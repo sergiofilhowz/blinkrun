@@ -117,3 +117,22 @@ final class FewAskTests: XCTestCase {
         XCTAssertEqual(String(AttributedString(t[parts][t.range(of: "two three")!]).characters), "three")
     }
 }
+/// What the styles of Foundation are in JSON, and how they are told of.
+final class StyleShapeTests: XCTestCase {
+    private func json(_ v: some Encodable) throws -> String { let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]; return String(decoding: try e.encode([v]), as: UTF8.self) }
+    func testAddresses() throws {
+        XCTAssertEqual(try json(URL.FormatStyle.Component.host), "[8]")
+        XCTAssertEqual(try json(URL.FormatStyle.ComponentDisplayOption.omitWhen(.host, matches: ["a.b"])), #"[{"condition":{"component":8,"requirements":["a.b"]},"option":0}]"#)
+        XCTAssertEqual(try json(URL.FormatStyle.HostDisplayOption.omitSpecificSubdomains(["www"], includeMultiLevelSubdomains: true)), #"[{"omitMultiLevelSubdomains":true,"omitSpecificSubdomains":["www"],"option":{"displayed":{}}}]"#)
+        XCTAssertEqual("\(URL.FormatStyle.ComponentDisplayOption.displayWhen(.user, matches: ["a"]))", #"displayed(condition: if username matches ["a"])"#)
+        let style = URL.FormatStyle(host: .omitSpecificSubdomains(["www"], when: .scheme, matches: ["https"]), path: .omitWhen(.host, matches: ["www.a.b"]))
+        XCTAssertEqual(style.format(URL(string: "https://www.a.b/c")!), "https://a.b"); XCTAssertEqual(style.format(URL(string: "ftp://www.a.c/c")!), "ftp://www.a.c/c")
+    }
+    func testNamesAndDays() throws {
+        XCTAssertEqual(try json(PersonNameComponents()), "[{}]")
+        XCTAssertEqual(try json(PersonNameComponents(givenName: "Ana", phoneticRepresentation: PersonNameComponents(givenName: "ana"))), #"[{"givenName":"Ana","phoneticRepresentation":{"givenName":"ana"}}]"#)
+        XCTAssertEqual(try json(PersonNameComponents.FormatStyle(style: .long, locale: Locale(identifier: "en_US"))), #"[{"locale":{"current":0,"identifier":"en_US"},"style":3}]"#)
+        XCTAssertTrue(try json(Date.VerbatimFormatStyle(format: "\(year: .defaultDigits)", timeZone: .gmt, calendar: Calendar(identifier: .gregorian))).contains(#""formatPattern":"y""#))
+        XCTAssertTrue(try json(Locale.current).contains(#""current":1"#)); XCTAssertTrue(try json(Locale.current).contains(#""preferences":{"#))
+    }
+}

@@ -230,13 +230,13 @@ extension Date {
         }
     }
     public struct VerbatimFormatStyle: ParseableFormatStyle, Sendable {
-        public var parseStrategy: ParseStrategy { ParseStrategy(said, locale, timeZone, calendar) }
-        let said: String
+        public var parseStrategy: ParseStrategy { ParseStrategy(formatPattern, locale, timeZone, calendar) }
+        let formatPattern: String
         public var locale: Locale?, timeZone: TimeZone, calendar: Calendar
-        public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar) { (said, self.locale, self.timeZone, self.calendar) = (format.said, locale, timeZone, calendar) }
+        public init(format: FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar) { (formatPattern, self.locale, self.timeZone, self.calendar) = (format.said, locale, timeZone, calendar) }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func format(_ d: Date) -> String { text(d) }
-        func text(_ d: Date, told: ((UInt8, Int, Int) -> Void)? = nil) -> String { var c = calendar; c.timeZone = timeZone; return DatePattern.held(said).text(d, c, locale ?? Locale(identifier: ""), told: told) }
+        func text(_ d: Date, told: ((UInt8, Int, Int) -> Void)? = nil) -> String { var c = calendar; c.timeZone = timeZone; return DatePattern.held(formatPattern).text(d, c, locale ?? Locale(identifier: ""), told: told) }
         func attributed(_ d: Date) -> AttributedString { AttributedString(fields: { text(d, told: $0) }, (locale ?? Locale(identifier: "")).held) }
     }
     public struct ParseStrategy: Foundation.ParseStrategy, Sendable {

@@ -7,45 +7,52 @@ extension URL {
     public init<S: Foundation.ParseStrategy>(_ v: S.ParseInput, strategy: S) throws where S.ParseOutput == URL { self = try strategy.parse(v) }
 
     public struct FormatStyle: ParseableFormatStyle, Sendable {
-        public enum Component: Int, Codable, Hashable, Sendable, CustomStringConvertible { case scheme, user, password, host, port, path, query, fragment; public var description: String { ["scheme", "user", "password", "host", "port", "path", "query", "fragment"][rawValue] } }
-        /// Whether a part is shown, which another part of the same URL may say.
-        fileprivate enum When: Codable, Hashable, Sendable {
-            case always, never, notForHTTP, when(Component, Set<String>), unless(Component, Set<String>)
-            func holds(_ u: URL) -> Bool {
-                switch self {
-                case .always: return true
-                case .never: return false
-                case .notForHTTP: return u.scheme != "http" && u.scheme != "https"
-                case .when(let c, let s): return u.said(c).map(s.contains) ?? false
-                case .unless(let c, let s): return !(u.said(c).map(s.contains) ?? false)
-                }
-            }
+        public enum Component: Int, Codable, Hashable, Sendable, CustomStringConvertible {
+            case scheme = 1, user = 2, password = 4, host = 8, port = 16, path = 32, query = 64, fragment = 128
+            public var description: String { switch self { case .scheme: "scheme"; case .user: "username"; case .password: "password"; case .host: "host"; case .port: "port"; case .path: "path"; case .query: "query"; case .fragment: "fragment" } }
         }
-        public struct ComponentDisplayOption: Codable, Hashable, Sendable {
-            fileprivate let when: When
-            public static var always: Self { Self(when: .always) }
-            public static var never: Self { Self(when: .never) }
-            public static var omitIfHTTPFamily: Self { Self(when: .notForHTTP) }
-            public static func displayWhen(_ c: Component, matches: Set<String>) -> Self { Self(when: .when(c, matches)) }
-            public static func omitWhen(_ c: Component, matches: Set<String>) -> Self { Self(when: .unless(c, matches)) }
+        /// What a part of the same URL has to be
+        fileprivate struct Condition: Codable, Hashable, Sendable, CustomStringConvertible {
+            let component: Component, requirements: Set<String>
+            static let isHTTP = Self(component: .scheme, requirements: ["http", "https"])
+            func holds(_ u: URL) -> Bool { u.said(component).map(requirements.contains) ?? false }
+            var description: String { "if \(component) matches \(requirements.sorted())" }
         }
-        public struct HostDisplayOption: Codable, Hashable, Sendable {
-            fileprivate let when: When
-            /// The names in front that are left out, when that is asked for, and whether `a` of `www.a.b.c` may go too.
-            fileprivate var left: Set<String> = [], several = false, leaves = When.never
-            public static var always: Self { Self(when: .always) }
-            public static var never: Self { Self(when: .never) }
-            public static var omitIfHTTPFamily: Self { Self(when: .notForHTTP) }
-            public static func displayWhen(_ c: Component, matches: Set<String>) -> Self { Self(when: .when(c, matches)) }
-            public static func omitWhen(_ c: Component, matches: Set<String>) -> Self { Self(when: .unless(c, matches)) }
-            public static func omitSpecificSubdomains(_ names: Set<String> = [], includeMultiLevelSubdomains: Bool = false) -> Self { Self(when: .always, left: names, several: includeMultiLevelSubdomains, leaves: .always) }
-            public static func omitSpecificSubdomains(_ names: Set<String> = [], includeMultiLevelSubdomains: Bool = false, when c: Component, matches: Set<String>) -> Self { Self(when: .always, left: names, several: includeMultiLevelSubdomains, leaves: .when(c, matches)) }
+        public struct ComponentDisplayOption: Codable, Hashable, Sendable, CustomStringConvertible {
+            fileprivate enum Option: Int, Codable { case omitted, displayed }
+            fileprivate let option: Option, condition: Condition?
+            fileprivate init(_ o: Option, _ c: Condition? = nil) { (option, condition) = (o, c) }
+            public static var always: Self { Self(.displayed) }
+            public static var never: Self { Self(.omitted) }
+            public static var omitIfHTTPFamily: Self { Self(.omitted, .isHTTP) }
+            public static func displayWhen(_ c: Component, matches: Set<String>) -> Self { Self(.displayed, Condition(component: c, requirements: matches)) }
+            public static func omitWhen(_ c: Component, matches: Set<String>) -> Self { Self(.omitted, Condition(component: c, requirements: matches)) }
+            fileprivate func holds(_ u: URL) -> Bool { (condition?.holds(u) ?? true) == (option == .displayed) }
+            public var description: String { condition.map { "\(option)(condition: \($0))" } ?? (option == .displayed ? "always" : "never") }
+        }
+        public struct HostDisplayOption: Codable, Hashable, Sendable, CustomStringConvertible {
+            fileprivate enum Option: Codable { case omitted, displayed }
+            fileprivate let option: Option, condition: Condition?
+            /// The names in front that are left out, when that is asked for, and whether `a` of `www.a.b.c` may go too; the condition is then theirs.
+            private var omitSpecificSubdomains: Set<String>?, omitMultiLevelSubdomains = false
+            private init(_ o: Option, _ c: Condition? = nil) { (option, condition) = (o, c) }
+            private init(_ names: Set<String>, _ several: Bool, _ c: Condition?) { (option, condition, omitSpecificSubdomains, omitMultiLevelSubdomains) = (.displayed, c, names, several) }
+            public static var always: Self { Self(.displayed) }
+            public static var never: Self { Self(.omitted) }
+            public static var omitIfHTTPFamily: Self { Self(.omitted, .isHTTP) }
+            public static func displayWhen(_ c: Component, matches: Set<String>) -> Self { Self(.displayed, Condition(component: c, requirements: matches)) }
+            public static func omitWhen(_ c: Component, matches: Set<String>) -> Self { Self(.omitted, Condition(component: c, requirements: matches)) }
+            public static func omitSpecificSubdomains(_ names: Set<String> = [], includeMultiLevelSubdomains: Bool = false) -> Self { Self(names, includeMultiLevelSubdomains, nil) }
+            public static func omitSpecificSubdomains(_ names: Set<String> = [], includeMultiLevelSubdomains: Bool = false, when c: Component, matches: Set<String>) -> Self { Self(names, includeMultiLevelSubdomains, Condition(component: c, requirements: matches)) }
+            // (The bracket that is never closed is so on an iPhone.)
+            public var description: String { option == .omitted ? condition.map { "omitted(condition: \($0))" } ?? "never" : "displayed(omitMultiLevelSubdomains: \(omitMultiLevelSubdomains), omitSpecificSubdomains: \((omitSpecificSubdomains ?? []).sorted()), condition: \(condition.map { "\($0)" } ?? "no condition")" }
             func said(_ u: URL) -> String? {
-                guard when.holds(u), let h = u.said(.host) else { return nil }
-                guard leaves.holds(u) else { return h }
+                let met = condition?.holds(u) ?? true
+                guard option == .omitted ? !met : met || omitSpecificSubdomains != nil, let h = u.said(.host) else { return nil }
+                guard let left = omitSpecificSubdomains, met else { return h }
                 let names = h.split(separator: ".", omittingEmptySubsequences: false)
                 if names.count > 2, left.contains(String(names[0])) { return names.dropFirst().joined(separator: ".") }
-                return several && names.count > 2 ? names.suffix(2).joined(separator: ".") : h
+                return omitMultiLevelSubdomains && names.count > 2 ? names.suffix(2).joined(separator: ".") : h
             }
         }
         var scheme: ComponentDisplayOption, user: ComponentDisplayOption, password: ComponentDisplayOption, host: HostDisplayOption, port: ComponentDisplayOption, path: ComponentDisplayOption, query: ComponentDisplayOption, fragment: ComponentDisplayOption
@@ -62,7 +69,7 @@ extension URL {
         public func query(_ o: ComponentDisplayOption = .never) -> Self { with { $0.query = o } }
         public func fragment(_ o: ComponentDisplayOption = .never) -> Self { with { $0.fragment = o } }
         public func format(_ u: URL) -> String {
-            func part(_ c: Component, _ o: ComponentDisplayOption) -> String? { o.when.holds(u) ? u.said(c) : nil }
+            func part(_ c: Component, _ o: ComponentDisplayOption) -> String? { o.holds(u) ? u.said(c) : nil }
             var out = "", name = host.said(u) ?? ""
             if !name.isEmpty {
                 if let p = part(.port, port) { name += ":" + p }
@@ -77,8 +84,8 @@ extension URL {
         }
         /// What is always shown has to be there. (For a part that is shown but now and then, and for a host, unmeasured.)
         public var parseStrategy: URL.ParseStrategy {
-            func asked<T>(_ o: When) -> URL.ParseStrategy.ComponentParseStrategy<T> { o == .always ? .required : .optional }
-            return URL.ParseStrategy(scheme: asked(scheme.when), user: asked(user.when), password: asked(password.when), host: asked(host.when), port: asked(port.when), path: asked(path.when), query: asked(query.when), fragment: asked(fragment.when))
+            func asked<T>(_ o: Bool) -> URL.ParseStrategy.ComponentParseStrategy<T> { o ? .required : .optional }
+            return URL.ParseStrategy(scheme: asked(scheme == .always), user: asked(user == .always), password: asked(password == .always), host: asked(host == .always), port: asked(port == .always), path: asked(path == .always), query: asked(query == .always), fragment: asked(fragment == .always))
         }
     }
     fileprivate func said(_ c: FormatStyle.Component) -> String? {
@@ -96,8 +103,9 @@ extension URL {
     }
 
     public struct ParseStrategy: Foundation.ParseStrategy, Sendable {
-        public enum ComponentParseStrategy<Component: Codable & Hashable & Sendable>: Codable, Hashable, Sendable {
+        public enum ComponentParseStrategy<Component: Codable & Hashable & Sendable>: Codable, Hashable, Sendable, CustomStringConvertible {
             case required, optional, defaultValue(Component)
+            public var description: String { switch self { case .required: "required"; case .optional: "optional"; case .defaultValue(let d): "assumeValueIfMissing(\(d)" } }
             /// What there is after all, or nil if it had to be there.
             func settle(_ c: Component?) -> Component?? { switch self { case .required: return c == nil ? nil : .some(c); case .optional: return .some(c); case .defaultValue(let d): return .some(c ?? d) } }
         }

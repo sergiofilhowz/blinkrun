@@ -4,6 +4,17 @@ public struct PersonNameComponents: Hashable, Codable, Sendable, CustomStringCon
     public var namePrefix: String?, givenName: String?, middleName: String?, familyName: String?, nameSuffix: String?, nickname: String?
     private var own: [PersonNameComponents] = []
     public var phoneticRepresentation: PersonNameComponents? { get { own.first } set { own = newValue.map { [$0] } ?? [] } }
+    private enum CodingKeys: CodingKey { case namePrefix, givenName, middleName, familyName, nameSuffix, nickname, phoneticRepresentation }
+    public init(from d: any Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        func part(_ k: CodingKeys) throws -> String? { try c.decodeIfPresent(String.self, forKey: k) }
+        self.init(namePrefix: try part(.namePrefix), givenName: try part(.givenName), middleName: try part(.middleName), familyName: try part(.familyName), nameSuffix: try part(.nameSuffix), nickname: try part(.nickname), phoneticRepresentation: try c.decodeIfPresent(Self.self, forKey: .phoneticRepresentation))
+    }
+    public func encode(to e: any Encoder) throws {
+        var c = e.container(keyedBy: CodingKeys.self)
+        for (k, v) in [(CodingKeys.namePrefix, namePrefix), (.givenName, givenName), (.middleName, middleName), (.familyName, familyName), (.nameSuffix, nameSuffix), (.nickname, nickname)] { try c.encodeIfPresent(v, forKey: k) }
+        try c.encodeIfPresent(phoneticRepresentation, forKey: .phoneticRepresentation)
+    }
     public init() {}
     public init(namePrefix: String? = nil, givenName: String? = nil, middleName: String? = nil, familyName: String? = nil, nameSuffix: String? = nil, nickname: String? = nil, phoneticRepresentation: PersonNameComponents? = nil) {
         (self.namePrefix, self.givenName, self.middleName, self.familyName, self.nameSuffix, self.nickname) = (namePrefix, givenName, middleName, familyName, nameSuffix, nickname)
@@ -23,7 +34,7 @@ public struct PersonNameComponents: Hashable, Codable, Sendable, CustomStringCon
     public init<S: Foundation.ParseStrategy>(_ v: S.ParseInput, strategy: S) throws where S.ParseOutput == PersonNameComponents { self = try strategy.parse(v) }
     public struct FormatStyle: ParseableFormatStyle, Sendable {
         public var parseStrategy: ParseStrategy { ParseStrategy() }
-        public enum Style: String, Codable, Sendable { case short, medium, long, abbreviated }
+        public enum Style: Int, Codable, Sendable { case short = 1, medium, long, abbreviated }
         public var style: Style, locale: Locale
         public init(style: Style = .medium, locale: Locale = .autoupdatingCurrent) { (self.style, self.locale) = (style, locale) }
         public func locale(_ l: Locale) -> Self { Self(style: style, locale: l) }

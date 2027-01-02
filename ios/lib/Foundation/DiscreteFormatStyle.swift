@@ -119,7 +119,7 @@ extension Date.ComponentsFormatStyle: DiscreteFormatStyle {
     public func input(after r: Range<Date>) -> Range<Date>? { unmeasured() }
 }
 extension Date.VerbatimFormatStyle: DiscreteFormatStyle {
-    private func stay(_ d: Date) -> (from: Date, to: Date?)? { var c = calendar; c.timeZone = timeZone; return DatePattern.held(said).stay(d, c) }
+    private func stay(_ d: Date) -> (from: Date, to: Date?)? { var c = calendar; c.timeZone = timeZone; return DatePattern.held(formatPattern).stay(d, c) }
     public func discreteInput(before d: Date) -> Date? { stay(d)?.from.before }
     public func discreteInput(after d: Date) -> Date? { stay(d)?.to }
 }

@@ -408,7 +408,7 @@ extension PredicateBindings { mutating func put(_ k: PredicateExpressions.Variab
         /// Only one that is a text, and not what a builder or a modifier made
         public init?(_ c: some RegexComponent) { guard case .pattern(let s) = c.regex._tree else { return nil }; (regex, stringRepresentation) = (Regex(c.regex), s) }
         fileprivate init(any c: some RegexComponent) { (regex, stringRepresentation) = (Regex(c.regex), "\(c.regex)") }
-        public var description: String { "\(regex)" }
+        public var description: String { stringRepresentation }
     }
     public struct StringContainsRegex<Subject: StandardPredicateExpression, Regex: StandardPredicateExpression>: StandardPredicateExpression, CustomStringConvertible where Subject.Output: BidirectionalCollection, Regex.Output: RegexComponent, Subject.Output.SubSequence == Substring {
         public let subject: Subject, regex: Regex
