@@ -301,11 +301,13 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         // An Armenian accent stands over the vowel before it, and takes no room of its own.
         if b == 0x55B || b == 0x55C || b == 0x55E { return [0x561, 0x565, 0x567, 0x568, 0x56B, 0x578, 0x582, 0x585].contains(a < 0x561 ? a + 0x30 : a) ? -advance(b) : a == 0x587 && b == 0x55B ? size * -600 / 2048 : 0 }
         if a >= 0x660, a < 0x700, let w = Scripts.pair(a, b, large: arabic.large, bold: arabicBolder) { return hasEvenDigits ? 0 : w * size / 2048 }
-        return Beside.width(a, b, sign: sign, bold: bolder) * size / 2048
+        return Beside.width(a, b, sign: sign, bold: bolder(b)) * size / 2048
     }
     /// How much of the bold letters is in those that come from elsewhere.
     var larger: CGFloat { lent.large }
     var bolder: CGFloat { (place.light == 1 ? place.between : 0) / (system == .serif ? 0.3253 : 0.317) }
+    /// The same for a letter of a script whose fonts are regular or bold and nothing between: Sinhala, Burmese, Khmer.
+    func bolder(_ c: UInt32) -> CGFloat { (0xD80..<0xE00).contains(c) || (0x1000..<0x10A0).contains(c) || (0x1780..<0x1800).contains(c) ? bolder < 0.3 ? 0 : 1 : bolder }
     /// How much farther the pen goes after a consonant that a sign makes one of with the one before it; nothing if the two don't join. `joiner` is what stands after the
     /// sign, if it says how it is to be written.
     public func joint(_ a: UInt32, _ sign: UInt32, _ b: UInt32, joiner: UInt32 = 0) -> CGFloat {
@@ -315,7 +317,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         if sign == 0xDCA { return joiner != 0x200D ? 0 : b == 0xDBB ? -advance(b) : b == 0xDBA ? size * -173 / 2048 : a == 0xD9A && b == 0xDC2 ? size * -410 / 2048 : 0 }
         if sign == 0x1039, a == 0x103A { return -advance(0x1004) }
         if sign == 0xD4D, a == 0xD7B { return b == 0xD31 ? size * -1138 / 2048 : 0 }
-        if joiner == 0x200D { return Beside.half(a, sign, bold: bolder) * size / 2048 }
+        if joiner == 0x200D { return Beside.half(a, sign, bold: bolder(a)) * size / 2048 }
         guard let w = beside(a, b, sign), w != 0 else { return 0 }
         // One letter has one letter's space beside it.
         if Self.standsApart(b) { return w - apart * size / 2048 }

@@ -206,7 +206,7 @@ extension CTFont {
             }
             last = i
         }
-        return w + Syllables.more(units, bold: bolder) * size / 2048
+        return w + Syllables.more(units, bold: bolder(UInt32(units[units.startIndex]))) * size / 2048
     }
 }
 extension CTLine {

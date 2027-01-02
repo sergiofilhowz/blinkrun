@@ -31,7 +31,7 @@ import XCTest
             func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { tell(subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).width); return .zero }
             func placeSubviews(in: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {}
         }
-        for (room, width) in [(55, 55), (CGFloat(55).nextUp, 55 + 1 / 3), ((200 / 3 as CGFloat).nextDown, 200 / 3), (259 / 3, 259 / 3), (85, 85)] as [(CGFloat, CGFloat)] {
+        for (room, width) in [(55, 55), (CGFloat(55).nextUp, 55 + 1 / 3), (200 / 3, 67), ((200 / 3 as CGFloat).nextDown, 200 / 3), (259 / 3, 259 / 3), (85, 85)] as [(CGFloat, CGFloat)] {
             var said: CGFloat = 0
             UIHostingController(rootView: Asks(width: room, tell: { said = $0 }) { Text("List all new or modified files") }).view.layoutIfNeeded()
             XCTAssertEqual(said, width, accuracy: 1e-9, "\(room)")

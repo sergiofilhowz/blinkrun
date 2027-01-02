@@ -452,9 +452,8 @@ final class TextBox: Box {
         if env.isBlank, let w = p.width, w.isFinite, l.lines.indices.contains(where: { isFull($0, l) }) { s.width = w }
         if let least: Int = env.told("leastLines"), string(1).length > 0, l.lines.count < least, let one = l.lines.first { s.height += CGFloat(least - l.lines.count) * (one.height + env.lineSpacing) }
         // In pixels of 1/3: 121 of them are 40.33333333333333, and not the …36 that a label of UIKit says.
-        // One that fills its room has the next pixel as soon as the room is a hair more than a whole number of them. What a stack shares out isn't more where its
-        // parts are as near to one as numbers get. (A Layout that offers exactly 200 / 3 gets 67 on a phone, which is a stack's sum without what ours leaves over.)
-        let pixel = 1 / scale, fills = p.width.map { $0.isFinite && s.width >= $0 } == true, hair = fills && (s.width * scale).rounded() / scale < s.width ? 0 : 0.00005
+        // One that fills its room has the next pixel as soon as the room is a hair more than a whole number of them, as a third of 200 is.
+        let pixel = 1 / scale, hair = p.width.map { $0.isFinite && s.width >= $0 } == true ? 0 : 0.00005
         return CGSize(width: max(0, (s.width / pixel - hair).rounded(.up) * pixel) + 0, height: (s.height * scale - 0.001).rounded(.up) * pixel)
     }
     /// A line that goes on in the next one.

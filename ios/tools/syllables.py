@@ -21,8 +21,9 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'modules', 
 SCRIPTS = ['deva', 'beng', 'guru', 'gujr', 'orya', 'taml', 'telu', 'knda', 'mlym', 'sinh', 'mymr', 'khmr']
 # What nobody sees: a fiftieth of a point in letters of 17
 LEAST = 2
-# How much more than a headline's the letters are bold that were asked for
+# How much more than a headline's the letters are bold that were asked for, and the scripts that have only one kind of bold letters
 BOLD = 0.5 / 0.317
+STEPS = {'sinh', 'mymr', 'khmr'}
 
 
 def read(path):
@@ -94,12 +95,13 @@ def main():
     folder, asked = sys.argv[1:]
     asked, widths, pairs = open(asked).read(), {}, {}
     for script in SCRIPTS:
+        by = 1 if script in STEPS else BOLD
         (apple, near), (ours, close) = (read(os.path.join(folder, of, script + '.txt')) for of in ('answer', 'ours'))
         for s in sorted({s for _, s in apple}, key=len):
             a, b = (apple[font, s] - ours[font, s] for font in ('17', 'bold'))
             usual, bold = found(s, widths) or (0, 0)
-            if max(abs(a - usual), abs(b - usual - (bold - usual) * BOLD)) > LEAST:
-                widths[s] = (a, round(a + (b - a) / BOLD))
+            if max(abs(a - usual), abs(b - usual - (bold - usual) * by)) > LEAST:
+                widths[s] = (a, round(a + (b - a) / by))
         for p in sorted(re.search(r'let %sPairs = """\n(.*?)\n"""' % script, asked, re.S).group(1).split(), key=len):
             s, c = p.split('|')
             v, usual = near.get(p, 0) - close.get(p, 0), (found(s, {k[:-1]: v for k, v in pairs.items() if k[-1] == c}) or (0,))[0]
