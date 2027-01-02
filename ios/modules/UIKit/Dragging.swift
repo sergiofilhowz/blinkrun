@@ -8,9 +8,10 @@ import CoreGraphics
 @_foreign public nonisolated enum UIDropOperation: UInt, Sendable { case cancel, forbidden, copy, move }
 @MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider } }
 @MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView, parameters: UIDragPreviewParameters; public init(view: UIView, parameters: UIDragPreviewParameters) { (self.view, self.parameters) = (view, parameters) }; public convenience init(view: UIView) { self.init(view: view, parameters: UIDragPreviewParameters()) } }
-@MainActor @preconcurrency open class UIPreviewParameters: NSObject {
+@MainActor @preconcurrency open class UIPreviewParameters: NSObject, NSCopying {
+    open func copy(with zone: NSZone? = nil) -> Any { let p = type(of: self).init(); (p.visiblePath, p.backgroundColor, p.shadowPath) = (visiblePath, backgroundColor, shadowPath); return p }
     open var visiblePath: UIBezierPath?, backgroundColor: UIColor! = .systemBackground, shadowPath: UIBezierPath?
-    public override init() { super.init() }
+    public required override init() { super.init() }
     /// Around lines of words there is a little room.
     public init(textLineRects all: [NSValue]) { super.init(); let p = UIBezierPath(); for r in all { p.append(UIBezierPath(roundedRect: r.cgRectValue.insetBy(dx: -6, dy: -4), cornerRadius: 6)) }; visiblePath = p }
 }

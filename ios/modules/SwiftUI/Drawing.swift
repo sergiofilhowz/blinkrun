@@ -27,8 +27,8 @@
         b.write(p)
     }
     /// The parts as one: faded together.
-    func layer(blend: CGBlendMode = .normal, filters: [ListFilter] = [], _ body: (Pen) -> Void) {
-        list.layer(opacity: fade, blend: blend, filters: filters)
+    func layer(blend: CGBlendMode = .normal, filters: [ListFilter] = [], bounds: CGRect? = nil, _ body: (Pen) -> Void) {
+        list.layer(opacity: fade, blend: blend, bounds: bounds, filters: filters)
         var p = self
         p.fade = 1
         body(p)
@@ -422,7 +422,7 @@ extension Box {
         if let m = self as? Marked {
             switch m.name {
             case "shadow": let far = 3 * (m.values[1] as! CGFloat); r = r.union(r.offsetBy(dx: m.values[2] as! CGFloat, dy: m.values[3] as! CGFloat).insetBy(dx: -far, dy: -far))
-            case "blur": let far = -3 * (m.values[0] as! CGFloat); r = r.insetBy(dx: far, dy: far)
+            case "blur" where !(m.values[1] as! Bool): let far = -3 * (m.values[0] as! CGFloat); r = r.insetBy(dx: far, dy: far)
             default: break
             }
         }
@@ -463,6 +463,15 @@ extension CGPoint {
     }
 }
 extension Marked {
+    /// An opaque blur ends where the view does, sees nothing of what lies beyond, and is black where there is nothing. (Not measured yet.)
+    private func blurred(_ n: CGFloat, _ opaque: Bool, _ pen: Pen, _ body: (Pen) -> Void) {
+        guard opaque, n > 0 else { return pen.layer(filters: n > 0 ? [.blur(n)] : [], body) }
+        let r = pen.snap(frame)
+        pen.list.save()
+        pen.list.clip(.rect(r))
+        pen.layer(filters: [.firmBlur(n)], bounds: r) { $0.list.fill(.rect(r), .color(.black)); body($0) }
+        pen.list.restore()
+    }
     /// All that a background covers that goes on under the edges, as far as it is on its way.
     var reachWide: CGRect {
         guard let wide else { return frame }
@@ -515,7 +524,7 @@ extension Marked {
             pen.cut(own)
             list.restore()
         case "shadow": change(.shadow(CGSize(width: number(2), height: number(3)), number(1), (v[0] as! Color).resolve(in: e).cgColor))
-        case "blur": if number(0) > 0 { change(.blur(number(0))) } else { own.write(pen) }
+        case "blur": if number(0) > 0 { blurred(number(0), v[1] as! Bool, pen) { own.write($0) } } else { own.write(pen) }
         case "brightness": let b = number(0); change(.colors([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0]))
         case "contrast": let c = number(0), t = (1 - c) / 2; change(.colors([c, 0, 0, 0, t, 0, c, 0, 0, t, 0, 0, c, 0, t, 0, 0, 0, 1, 0]))
         case "saturation": change(.saturation(number(0)))
@@ -621,7 +630,7 @@ extension Marked {
         case "scaleEffect": let two = v.count == 3, x = number(0), y = two ? number(1) : x; if x != 0, y != 0 { turn(CGAffineTransform(scaleX: x, y: y), frame.at(v[two ? 2 : 1] as! UnitPoint)) }
         case "rotationEffect": turn(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
         case "rotation3DEffect": if let t = space(v[0] as! Turn3) { turn3(t, pen) { seen(c.inner, pen) } } else { seen(c.inner, pen) }
-        case "blur": pen.layer(filters: number(0) > 0 ? [.blur(number(0))] : []) { seen(c.inner, $0) }
+        case "blur": blurred(number(0), v[1] as! Bool, pen) { seen(c.inner, $0) }
         case "brightness": let b = number(0); pen.layer(filters: [.colors([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0])]) { seen(c.inner, $0) }
         case "contrast": let k = number(0), t = (1 - k) / 2; pen.layer(filters: [.colors([k, 0, 0, 0, t, 0, k, 0, 0, t, 0, 0, k, 0, t, 0, 0, 0, 1, 0])]) { seen(c.inner, $0) }
         case "saturation": pen.layer(filters: [.saturation(number(0))]) { seen(c.inner, $0) }

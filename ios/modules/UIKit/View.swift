@@ -835,7 +835,7 @@ extension UIFont {
     }
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial, systemUltraThinMaterialLight, systemThinMaterialLight, systemMaterialLight, systemThickMaterialLight, systemChromeMaterialLight, systemUltraThinMaterialDark, systemThinMaterialDark, systemMaterialDark, systemThickMaterialDark, systemChromeMaterialDark }
-@MainActor @preconcurrency open class UIVisualEffect: NSObject {}
+@MainActor @preconcurrency open class UIVisualEffect: NSObject, NSCopying { public func copy(with zone: NSZone? = nil) -> Any { twin() }; func twin() -> UIVisualEffect { self } }
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect {
     public typealias Style = UIBlurEffectStyle
     public let style: Style
@@ -854,6 +854,7 @@ extension UIFont {
     public let style: Style
     open var tintColor: UIColor?, isInteractive = false
     public init(style: Style = .regular) { self.style = style; super.init() }
+    override func twin() -> UIVisualEffect { let g = UIGlassEffect(style: style); (g.tintColor, g.isInteractive) = (tintColor, isInteractive); return g }
 }
 @_foreign public nonisolated enum UIVibrancyEffectStyle: Int, Sendable { case label, secondaryLabel, tertiaryLabel, quaternaryLabel, fill, secondaryFill, tertiaryFill, separator }
 /// What is in it has one ink, whatever its own colours are.
@@ -871,7 +872,7 @@ extension UIFont {
     }
 }
 /// Glasses that lie near each other, as one.
-@MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() } }
+@MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() }; override func twin() -> UIVisualEffect { let g = UIGlassContainerEffect(); g.spacing = spacing; return g } }
 @MainActor @preconcurrency open class UIVisualEffectView: UIView {
     open var effect: UIVisualEffect? { didSet { setNeedsDisplay(); tell() } }
     private func tell() {

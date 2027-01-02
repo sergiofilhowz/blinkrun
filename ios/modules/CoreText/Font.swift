@@ -102,7 +102,8 @@ public enum FontShelf {
 }
 
 /// A font at a size. UIKit's `UIFont` is this same class: on an iPhone each is taken for the other.
-public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
+public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public func copy(with zone: NSZone? = nil) -> Any { self }
     public private(set) var descriptor: CTFontDescriptor
     public let size: CGFloat, matrix: CGAffineTransform
     /// Nil for the iPhone's own fonts, which aren't on this machine.
@@ -492,7 +493,8 @@ enum Blanks {
     static func part(_ i: Int, _ all: [Int]) -> CGFloat { CGFloat(all[i]) / 2048 }
 }
 
-public final class CTFontDescriptor: NSObject, NSSecureCoding, @unchecked Sendable {
+public final class CTFontDescriptor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public func copy(with zone: NSZone? = nil) -> Any { self }
     public let attributes: [NSString: Any]
     public init(_ attributes: [NSString: Any]) { self.attributes = attributes }
     public static var supportsSecureCoding: Bool { true }

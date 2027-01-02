@@ -300,6 +300,22 @@ import XCTest
         XCTAssertEqual(heights("") { $0.lineLimit(3, reservesSpace: true) }, [64.29, 64.29, 64.29, 64.29])
         XCTAssertEqual(heights("One\nTwo") { $0.textFieldStyle(.roundedBorder) }, [52, 8, 42.5, 52])
     }
+    /// An empty one shows what it asks for, in the looks that this has of its own, and its border is around all of it.
+    func testWhatAnEmptyFieldThatGrowsShows() throws {
+        func seen(_ words: String, _ prompt: Text, _ axis: Axis = .vertical) throws -> Pixels {
+            let r = ImageRenderer(content: TextField("Title", text: .constant(words), prompt: prompt, axis: axis).textFieldStyle(.roundedBorder).frame(width: 120, height: 50).background(.white))
+            r.scale = 2
+            return Pixels(try XCTUnwrap(r.uiImage))
+        }
+        func reds(_ p: Pixels) -> Int { var n = 0; for y in 0..<100 { for x in 0..<240 { let c = p.at(CGFloat(x) / 2, CGFloat(y) / 2); if c[0] > 200, c[1] < 120 { n += 1 } } }; return n }
+        for axis in [Axis.vertical, .horizontal] {
+            XCTAssertGreaterThan(reds(try seen("", Text("Prompt").foregroundColor(.red), axis)), 50)
+            XCTAssertEqual(reds(try seen("Words", Text("Prompt").foregroundColor(.red), axis)), 0)
+            XCTAssertEqual(reds(try seen("", Text("Prompt"), axis)), 0)
+        }
+        let empty = try seen("", Text(""))
+        XCTAssertGreaterThan(empty.ink(in: CGRect(x: 50, y: 0, width: 1, height: 25)), 0, "the line above")
+    }
     /// The ways of older programs: each says whether there was something, and puts it where it's told.
     func testAScannerThatPutsWhatItReads() {
         let s = Scanner(string: "  width: 12.5 px; 0xFF 7 end")

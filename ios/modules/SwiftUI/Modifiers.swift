@@ -17,7 +17,7 @@ extension VisualEffect {
     public nonisolated func opacity(_ o: Double) -> some VisualEffect { with("opacity", o) }
     public nonisolated func scaleEffect(_ k: CGFloat, anchor: UnitPoint = .center) -> some VisualEffect { with("scaleEffect", k, anchor) }
     public nonisolated func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some VisualEffect { with("scaleEffect", x, y, anchor) }
-    public nonisolated func blur(radius: CGFloat, opaque: Bool = false) -> some VisualEffect { with("blur", radius) }
+    public nonisolated func blur(radius: CGFloat, opaque: Bool = false) -> some VisualEffect { with("blur", radius, opaque) }
     public nonisolated func rotationEffect(_ a: Angle, anchor: UnitPoint = .center) -> some VisualEffect { with("rotationEffect", a, anchor) }
     public nonisolated func brightness(_ v: Double) -> some VisualEffect { with("brightness", v) }
     public nonisolated func contrast(_ v: Double) -> some VisualEffect { with("contrast", v) }

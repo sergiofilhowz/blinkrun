@@ -258,6 +258,16 @@ import XCTest
         XCTAssertEqual(p.at(11, 1), [0, 0, 0, 0], "a corner that the circle leaves free")
         XCTAssertEqual(Int(p.at(35, 10)[3]), 128, accuracy: 2)
     }
+    /// One that is opaque has edges, and nothing comes in from beyond them.
+    func testABlurThatIsOpaqueHasEdges() throws {
+        func seen(_ opaque: Bool) throws -> Pixels { try picture(HStack(spacing: 0) { Color(red: 1, green: 0, blue: 0); Color(red: 0, green: 0, blue: 1) }.frame(width: 20, height: 20).blur(radius: 4, opaque: opaque).padding(10).background(.white)) }
+        let hard = try seen(true), soft = try seen(false)
+        XCTAssertEqual(hard.at(8, 20), [255, 255, 255, 255])
+        XCTAssertEqual(hard.at(10.5, 20)[1], 0)
+        XCTAssertEqual(Int(hard.at(19.5, 11)[0]), 134, accuracy: 12)
+        XCTAssertLessThan(soft.at(8, 20)[1], 240)
+        XCTAssertGreaterThan(soft.at(10.5, 20)[1], 60)
+    }
     func testAGroupFadesEachPartByItselfUnlessItIsMadeOne() throws {
         let two = ZStack { Color.black; Color.black }.frame(width: 10, height: 10)
         XCTAssertEqual(Int(try picture(two.opacity(0.5)).at(5, 5)[3]), 191, accuracy: 2)

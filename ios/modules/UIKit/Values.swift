@@ -75,7 +75,8 @@ private nonisolated struct TraitValues: UIMutableTraits {
     var own: [ObjectIdentifier: Any] = [:]
     subscript<T: UITraitDefinition>(trait: T.Type) -> T.Value { get { own[ObjectIdentifier(trait)] as? T.Value ?? T.defaultValue } set { own[ObjectIdentifier(trait)] = newValue } }
 }
-public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable {
+public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecked Sendable {
+    public func copy(with zone: NSZone? = nil) -> Any { self }
     private let values: TraitValues
     private init(_ values: TraitValues) { self.values = values }
     public override convenience init() { self.init(TraitValues()) }
@@ -513,11 +514,48 @@ extension CGRect {
 
 // MARK: Drawing
 
-public nonisolated final class UIBezierPath: NSObject, @unchecked Sendable {
+open nonisolated class UIBezierPath: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private var own = CGMutablePath()
-    public var lineWidth: CGFloat = 1, lineCapStyle = CGLineCap.butt, lineJoinStyle = CGLineJoin.miter, miterLimit: CGFloat = 10, usesEvenOddFillRule = false, flatness: CGFloat = 0.6
+    open var lineWidth: CGFloat = 1, lineCapStyle = CGLineCap.butt, lineJoinStyle = CGLineJoin.miter, miterLimit: CGFloat = 10, usesEvenOddFillRule = false, flatness: CGFloat = 0.6
     private var dash: (lengths: [CGFloat], phase: CGFloat) = ([], 0)
     public override init() { super.init() }
+    open func copy(with zone: NSZone? = nil) -> Any {
+        let p = UIBezierPath()
+        (p.own, p.lineWidth, p.lineCapStyle, p.lineJoinStyle, p.miterLimit, p.usesEvenOddFillRule, p.flatness, p.dash) = (own.mutableCopy()!, lineWidth, lineCapStyle, lineJoinStyle, miterLimit, usesEvenOddFillRule, flatness, dash)
+        return p
+    }
+    public class var supportsSecureCoding: Bool { true }
+    /// Each step by its number, and its points after that.
+    open func encode(with c: NSCoder) {
+        var all: [Double] = []
+        for s in own.steps {
+            let (n, points): (Double, [CGPoint]) = switch s { case .move(let p): (0, [p]); case .line(let p): (1, [p]); case .quad(let p, let a): (2, [p, a]); case .curve(let a, let b, let p): (3, [a, b, p]); case .close: (4, []) }
+            all.append(n)
+            for p in points { all += [Double(p.x), Double(p.y)] }
+        }
+        c.encode(all.map { NSNumber(value: $0) } as NSArray, forKey: "UIBezierPathSteps")
+        c.encode([lineWidth, CGFloat(lineCapStyle.rawValue), CGFloat(lineJoinStyle.rawValue), miterLimit, usesEvenOddFillRule ? 1 : 0, flatness, dash.phase].map { NSNumber(value: Double($0)) } as NSArray, forKey: "UIBezierPathLooks")
+        c.encode(dash.lengths.map { NSNumber(value: Double($0)) } as NSArray, forKey: "UIBezierPathDash")
+    }
+    public required init?(coder c: NSCoder) {
+        super.init()
+        func read(_ key: String) -> [CGFloat]? { (c.decodeObject(of: [NSArray.self, NSNumber.self], forKey: key) as? [NSNumber])?.map { CGFloat($0.doubleValue) } }
+        guard let all = read("UIBezierPathSteps"), let looks = read("UIBezierPathLooks"), looks.count == 7 else { return nil }
+        var i = 0
+        func point() -> CGPoint { i += 2; return i <= all.count ? CGPoint(x: all[i - 2], y: all[i - 1]) : .zero }
+        while i < all.count {
+            i += 1
+            switch all[i - 1] {
+            case 0: own.move(to: point())
+            case 1: own.addLine(to: point())
+            case 2: let p = point(); own.addQuadCurve(to: p, control: point())
+            case 3: let a = point(), b = point(); own.addCurve(to: point(), control1: a, control2: b)
+            default: own.closeSubpath()
+            }
+        }
+        (lineWidth, lineCapStyle, lineJoinStyle, miterLimit, usesEvenOddFillRule, flatness) = (looks[0], CGLineCap(rawValue: Int32(looks[1])) ?? .butt, CGLineJoin(rawValue: Int32(looks[2])) ?? .miter, looks[3], looks[4] != 0, looks[5])
+        dash = (read("UIBezierPathDash") ?? [], looks[6])
+    }
     public convenience init(rect: CGRect) { self.init(); own.addRect(rect) }
     public convenience init(ovalIn r: CGRect) { self.init(); own.addEllipse(in: r) }
     public convenience init(cgPath: CGPath) { self.init(); own.addPath(cgPath) }
@@ -531,26 +569,26 @@ public nonisolated final class UIBezierPath: NSObject, @unchecked Sendable {
         own.closeSubpath()
     }
     public convenience init(arcCenter: CGPoint, radius: CGFloat, startAngle: CGFloat, endAngle: CGFloat, clockwise: Bool) { self.init(); addArc(withCenter: arcCenter, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: clockwise) }
-    public var cgPath: CGPath { get { own.copy()! } set { own = newValue.mutableCopy()! } }
-    public func move(to p: CGPoint) { own.move(to: p) }
-    public func addLine(to p: CGPoint) { own.addLine(to: p) }
-    public func addCurve(to p: CGPoint, controlPoint1 a: CGPoint, controlPoint2 b: CGPoint) { own.addCurve(to: p, control1: a, control2: b) }
-    public func addQuadCurve(to p: CGPoint, controlPoint c: CGPoint) { own.addQuadCurve(to: p, control: c) }
+    open var cgPath: CGPath { get { own.copy()! } set { own = newValue.mutableCopy()! } }
+    open func move(to p: CGPoint) { own.move(to: p) }
+    open func addLine(to p: CGPoint) { own.addLine(to: p) }
+    open func addCurve(to p: CGPoint, controlPoint1 a: CGPoint, controlPoint2 b: CGPoint) { own.addCurve(to: p, control1: a, control2: b) }
+    open func addQuadCurve(to p: CGPoint, controlPoint c: CGPoint) { own.addQuadCurve(to: p, control: c) }
     /// Here `clockwise` is as it looks on the screen, with y going down.
-    public func addArc(withCenter c: CGPoint, radius: CGFloat, startAngle: CGFloat, endAngle: CGFloat, clockwise: Bool) { own.addArc(center: c, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: !clockwise) }
-    public func close() { own.closeSubpath() }
-    public func removeAllPoints() { own = CGMutablePath() }
-    public func append(_ p: UIBezierPath) { own.addPath(p.own) }
-    public func apply(_ t: CGAffineTransform) { own = own.mutableCopy(using: [t])! }
-    public func setLineDash(_ p: UnsafePointer<CGFloat>?, count: Int, phase: CGFloat) { dash = (p.map { Array(UnsafeBufferPointer(start: $0, count: count)) } ?? [], phase) }
-    public var isEmpty: Bool { own.isEmpty }
-    public var bounds: CGRect { own.boundingBoxOfPath }
-    public var currentPoint: CGPoint { own.currentPoint }
-    public func contains(_ p: CGPoint) -> Bool { own.contains(p, using: usesEvenOddFillRule ? .evenOdd : .winding) }
+    open func addArc(withCenter c: CGPoint, radius: CGFloat, startAngle: CGFloat, endAngle: CGFloat, clockwise: Bool) { own.addArc(center: c, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: !clockwise) }
+    open func close() { own.closeSubpath() }
+    open func removeAllPoints() { own = CGMutablePath() }
+    open func append(_ p: UIBezierPath) { own.addPath(p.own) }
+    open func apply(_ t: CGAffineTransform) { own = own.mutableCopy(using: [t])! }
+    open func setLineDash(_ p: UnsafePointer<CGFloat>?, count: Int, phase: CGFloat) { dash = (p.map { Array(UnsafeBufferPointer(start: $0, count: count)) } ?? [], phase) }
+    open var isEmpty: Bool { own.isEmpty }
+    open var bounds: CGRect { own.boundingBoxOfPath }
+    open var currentPoint: CGPoint { own.currentPoint }
+    open func contains(_ p: CGPoint) -> Bool { own.contains(p, using: usesEvenOddFillRule ? .evenOdd : .winding) }
     @MainActor private func within(_ body: (CGContext) -> Void) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; ctx.saveGState(); ctx.beginPath(); ctx.addPath(own); body(ctx); ctx.restoreGState() }
-    @MainActor public func fill() { within { $0.fillPath(using: usesEvenOddFillRule ? .evenOdd : .winding) } }
-    @MainActor public func stroke() { within { $0.setLineWidth(lineWidth); $0.setLineCap(lineCapStyle); $0.setLineJoin(lineJoinStyle); $0.setMiterLimit(miterLimit); $0.setLineDash(phase: dash.phase, lengths: dash.lengths); $0.strokePath() } }
-    @MainActor public func addClip() { guard let ctx = UIGraphicsGetCurrentContext() else { return }; ctx.beginPath(); ctx.addPath(own); ctx.clip(using: usesEvenOddFillRule ? .evenOdd : .winding) }
+    @MainActor open func fill() { within { $0.fillPath(using: usesEvenOddFillRule ? .evenOdd : .winding) } }
+    @MainActor open func stroke() { within { $0.setLineWidth(lineWidth); $0.setLineCap(lineCapStyle); $0.setLineJoin(lineJoinStyle); $0.setMiterLimit(miterLimit); $0.setLineDash(phase: dash.phase, lengths: dash.lengths); $0.strokePath() } }
+    @MainActor open func addClip() { guard let ctx = UIGraphicsGetCurrentContext() else { return }; ctx.beginPath(); ctx.addPath(own); ctx.clip(using: usesEvenOddFillRule ? .evenOdd : .winding) }
 }
 
 nonisolated(unsafe) private var contexts: [CGContext] = []
