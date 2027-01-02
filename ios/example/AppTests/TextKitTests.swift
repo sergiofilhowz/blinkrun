@@ -244,6 +244,44 @@ import XCTest
         XCTAssertEqual(tokens("ภาษาไทยง่าย", kCFStringTokenizerUnitWord), ["ภาษาไทย", "ง่าย"])
     }
     /// Each as a simulator of iOS 27.2 cuts it.
+    /// The ground of marked words reaches two points beyond them, and a view that draws it is still one of the newer layout.
+    func testMarkedWordsHaveAGround() throws {
+        final class Hears: UITextView { var drawn: [NSRange] = []; override func drawTextHighlightBackground(for r: NSTextRange, origin: CGPoint) {
+            guard let m = textLayoutManager else { return }
+            drawn.append(NSRange(location: m.offset(from: m.documentRange.location, to: r.location), length: m.offset(from: r.location, to: r.endLocation)))
+            super.drawTextHighlightBackground(for: r, origin: origin)
+        } }
+        let t = Hears(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), s = NSMutableAttributedString(string: "before marked words after", attributes: [.font: UIFont.systemFont(ofSize: 17), .foregroundColor: UIColor.black])
+        s.addAttributes([.textHighlightStyle: NSAttributedString.TextHighlightStyle.default, .textHighlightColorScheme: NSAttributedString.TextHighlightColorScheme.pink], range: NSRange(location: 7, length: 12))
+        (t.attributedText, t.backgroundColor) = (s, .white)
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        w.addSubview(t)
+        w.isHidden = false
+        let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+        XCTAssertEqual(t.drawn.first, NSRange(location: 0, length: 25))
+        XCTAssertNotNil(t.textLayoutManager)
+        let from = t.caretRect(for: try XCTUnwrap(t.position(from: t.beginningOfDocument, offset: 7))).midX, to = t.caretRect(for: try XCTUnwrap(t.position(from: t.beginningOfDocument, offset: 19))).midX
+        func isGround(_ x: CGFloat) -> Bool { let c = p.at(x, 10).prefix(3).map(Int.init); return c[0] > 250 && c[1] < 230 && c[2] < 235 }
+        XCTAssertFalse(isGround(from - 4))
+        XCTAssertTrue(isGround(from + 3))
+        XCTAssertTrue(isGround(to - 1))
+        XCTAssertFalse(isGround(to + 4))
+        w.isHidden = true
+    }
+    /// Where the surroundings say so, a paragraph begins at the side of the phone's language, and not at that of its own words.
+    func testTheSideOfAParagraphMayBeThePhones() throws {
+        let t = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 60)), w = UIWindow(frame: t.frame)
+        t.font = .systemFont(ofSize: 17)
+        t.text = "מילים בעברית"
+        w.addSubview(t)
+        w.isHidden = false
+        XCTAssertGreaterThan(t.caretRect(for: t.beginningOfDocument).minX, 280)
+        t.traitOverrides.resolvesNaturalAlignmentWithBaseWritingDirection = false
+        w.layoutIfNeeded()
+        XCTAssertEqual(t.caretRect(for: t.beginningOfDocument).minX, 101, accuracy: 1)
+        XCTAssertEqual(t.textLayoutManager?.resolvesNaturalAlignmentWithBaseWritingDirection, false)
+        w.isHidden = true
+    }
     func testWordsAreFoundWithoutBlanksAndTagged() {
         func words(_ s: String) -> String {
             let t = NLTokenizer(unit: .word)

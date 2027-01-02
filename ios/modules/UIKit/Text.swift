@@ -553,7 +553,9 @@ open class NSLayoutManager: NSObject {
     /// What no line has to do with: how letters look only as long as somebody says so, and paragraphs that aren't shown.
     var overlay: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { painted = nil } }
     /// How a text view has its links.
-    var links: [NSAttributedString.Key: Any] = [:] { didSet { if !(links as NSDictionary).isEqual(oldValue as NSDictionary) { painted = nil } } }
+    var links: [NSAttributedString.Key: Any] = [:] { didSet { if !(links as NSDictionary).isEqual(oldValue as NSDictionary) { painted = nil; if Self.takesRoom(links) != Self.takesRoom(oldValue) || Self.takesRoom(links) { laid = nil } } } }
+    /// The newer way to lay out text has links as wide as they are drawn.
+    private static func takesRoom(_ a: [NSAttributedString.Key: Any]) -> Bool { a[.font] != nil || a[.kern] != nil || a[.tracking] != nil || a[.paragraphStyle] != nil || a[.baselineOffset] != nil }
     /// The colours of words that are marked as with a pen.
     var marks: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { if !marks.elementsEqual(oldValue, by: { $0.range == $1.range && ($0.a as NSDictionary).isEqual($1.a as NSDictionary) }) { painted = nil } } }
     /// What a text view found in its text, which looks like a link.
@@ -599,7 +601,7 @@ open class NSLayoutManager: NSObject {
         let last = delegate == nil ? laid : nil
         guard let c = textContainers.first else { return Laid(text: NSAttributedString().lines(), sizes: [], count: 0) }
         func isEndless(_ c: NSTextContainer) -> Bool { c.size.width <= 0 || c.size.width > 1e6 }
-        let size = c.size, storage = textStorage ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = isEndless(c), count = storage.length
+        let size = c.size, storage = (startsParagraphsApart && Self.takesRoom(links) ? looks : textStorage) ?? NSTextStorage(), pad = c.lineFragmentPadding, endless = isEndless(c), count = storage.length
         func around(_ c: NSTextContainer) -> ((CGFloat, CGFloat) -> (top: CGFloat, spaces: [TextLines.Space]))? {
             if c.exclusionPaths.isEmpty { return nil }
             let shapes = c.exclusionPaths.map { Obstacle($0.cgPath, evenOdd: $0.usesEvenOddFillRule) }

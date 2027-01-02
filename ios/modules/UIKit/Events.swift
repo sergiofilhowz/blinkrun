@@ -389,7 +389,7 @@ extension UIResponder: UIResponderStandardEditActions {}
         self.preferredElementSize = preferredElementSize
     }
     public init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, identifier: Identifier? = nil, options: Options = [], children: [UIMenuElement] = []) {
-        (self.children, self.options, self.identifier) = (children, options, identifier ?? Identifier(UUID().uuidString))
+        (self.children, self.options, self.identifier) = (children, options, identifier ?? Identifier("com.apple.menu.dynamic." + UUID().uuidString))
         super.init(title, image)
         self.subtitle = subtitle
     }
@@ -412,7 +412,7 @@ extension UIResponder: UIResponderStandardEditActions {}
     override func twin() -> UIMenuElement { let a = UIAction(title: title, identifier: identifier, discoverabilityTitle: discoverabilityTitle, attributes: attributes, state: state, handler: handler); (a.selectedImage, a.repeatBehavior) = (selectedImage, repeatBehavior); return a }
     public init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, selectedImage: UIImage? = nil, preferredImageVisibility: ImageVisibility = .automatic, identifier: Identifier? = nil, discoverabilityTitle: String? = nil, attributes: Attributes = [], state: State = .off, handler: @escaping UIActionHandler) {
         self.selectedImage = selectedImage
-        (self.handler, self.identifier, self.attributes, self.state, self.discoverabilityTitle) = (handler, identifier ?? Identifier(UUID().uuidString), attributes, state, discoverabilityTitle)
+        (self.handler, self.identifier, self.attributes, self.state, self.discoverabilityTitle) = (handler, identifier ?? Identifier("com.apple.action.dynamic." + UUID().uuidString), attributes, state, discoverabilityTitle)
         super.init(title, image)
         (self.subtitle, self.preferredImageVisibility) = (subtitle, preferredImageVisibility)
     }

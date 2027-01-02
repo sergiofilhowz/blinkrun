@@ -426,8 +426,13 @@ extension UITextViewDelegate {
     var finds: (text: String, types: UIDataDetectorTypes, all: [Detected])?
     /// Where it is only read, each paragraph is found by itself.
     override open var part: AskedPart? {
-        guard Asked.isOn, !isEditable, !isField, textStorage.length > 0 else { return super.part }
+        guard Asked.isOn, !isField, textStorage.length > 0 else { return super.part }
         let all = textStorage.string as NSString
+        if isEditable {
+            // Here a link is as high as what is chosen, and where its first line is.
+            let links = linked(in: NSRange(location: 0, length: all.length)).compactMap { r in parts(r).first.map { AskedPiece(self, .link, all.substring(with: r), $0) } }
+            return links.isEmpty ? super.part : AskedPart(nil, links)
+        }
         var at = 0, pieces: [NSObject] = []
         while at < all.length {
             var end = 0, last = 0
@@ -436,8 +441,8 @@ extension UITextViewDelegate {
             if own.length > 0 {
                 // A link over several lines is tapped on its first one.
                 var links: [NSObject] = []
-                if isSelectable { for r in linked(in: own) { if let one = parts(r).first { links.append(AskedPiece(self, .link, all.substring(with: r), parts(r).reduce(.null) { $0.union($1) }, point: convert(CGPoint(x: one.midX, y: one.midY), to: nil))) } } }
-                pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top), in: links))
+                for r in linked(in: own) { let places = rows(r); if let one = places.first { links.append(AskedPiece(self, .link, all.substring(with: r), places.reduce(.null) { $0.union($1) }, point: convert(CGPoint(x: one.midX, y: one.midY), to: nil))) } }
+                pieces.append(AskedPiece(self, .textView, all.substring(with: own).replacingOccurrences(of: "\u{FFFC}", with: ""), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top), in: links))
             }
             at = end
         }
@@ -471,7 +476,7 @@ extension UITextViewDelegate {
         if newer == nil, laying.textStorage == nil { textStorage.addLayoutManager(laying) }
         choosing = Choosing(self)
     }
-    private var choosing: Choosing!
+    var choosing: Choosing!
     private var newer: (layout: NSTextLayoutManager, text: NSTextContentManager)?
     /// The newer text layout, unless the older one was wanted or asked for.
     open var textLayoutManager: NSTextLayoutManager? {
@@ -585,9 +590,9 @@ extension UITextViewDelegate {
         a[.attachment] = nil
         (typing, isOwn) = (a, false)
     }
-    private var ownLinks: [NSAttributedString.Key: Any]?
+    private var ownLinks: [NSAttributedString.Key: Any]?, ownMarks: [NSAttributedString.Key: Any]?
     /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
-    open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor as Any] } set { ownLinks = newValue; setNeedsDisplay() } }
+    open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor!] } set { ownLinks = newValue; laying.links = linkTextAttributes; setNeedsDisplay() } }
     open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none; @available(iOS, unavailable) case roundedRect }
     open var isFindInteractionEnabled = false { didSet {
@@ -609,7 +614,14 @@ extension UITextViewDelegate {
         for (r, f) in all { textStorage.addAttribute(.font, value: f, range: r) }
         if let f = font?.again(traitCollection) { typing[.font] = f }
     }
-    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
+    override func traitsMayHaveChanged() {
+        super.traitsMayHaveChanged()
+        grow()
+        let own = traitCollection.resolvesNaturalAlignmentWithBaseWritingDirection
+        if own != sides { sides = own; textLayoutManager?.resolvesNaturalAlignmentWithBaseWritingDirection = own }
+    }
+    /// Whether each paragraph begins at the side that its own words do, as the surroundings say.
+    private var sides = true
     open var isEditable = true, isSelectable = true
     private var ownInput: UIView?, ownBar: UIView?
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
@@ -678,7 +690,7 @@ extension UITextViewDelegate {
             for r in parts(one.range) where r.intersects(bounds) { p.addRoundedRect(in: r, cornerWidth: 3, cornerHeight: 3) }
             list.fill(.path(p), .color(Looks.ink(one.isNow ? .systemYellow : .systemYellow.withAlphaComponent(0.3), traitCollection)))
         }
-        if isFirstResponder, picked.length > 0 {
+        if isFirstResponder, picked.length > 0, !choosing.isQuiet {
             // One shape, since the pieces of two lines touch.
             let p = CGMutablePath()
             for r in parts(picked) { p.addRect(r) }
@@ -709,7 +721,7 @@ extension UITextViewDelegate {
     }
     // MARK: Words marked as with a pen
     /// How those look that have no colours by name
-    open var textHighlightAttributes: [NSAttributedString.Key: Any]! { get { ownMarks ?? [.foregroundColor: tintColor as Any, NSAttributedString.Key("NSTextHighlightOutlineColor"): UIColor.secondarySystemFill] } set { ownMarks = newValue; setNeedsDisplay() } }
+    open var textHighlightAttributes: [NSAttributedString.Key: Any]! { get { ownMarks ?? [.foregroundColor: tintColor!, NSAttributedString.Key("NSTextHighlightOutlineColor"): UIColor.secondarySystemFill] } set { ownMarks = newValue; setNeedsDisplay() } }
     /// All of them that can be seen, in one.
     open func drawTextHighlightBackground(for r: NSTextRange, origin: CGPoint) {
         guard let ctx = UIGraphicsGetCurrentContext(), let a = r.location as? Mark, let b = r.endLocation as? Mark else { return }

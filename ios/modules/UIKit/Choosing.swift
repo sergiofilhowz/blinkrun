@@ -97,6 +97,8 @@ extension Choosable {
         return abs(a.midY - b.midY) < 1 && abs(p.x - a.midX) < abs(p.x - b.midX) ? w.location : NSMaxRange(w)
     }
 
+    /// While something else of the text has its menu, nothing tells what is chosen.
+    var isQuiet = false { didSet { shows(); own.field.setNeedsDisplay() } }
     /// The text has the keyboard from now on.
     func comes() { came = CACurrentMediaTime(); shows() }
     func goes() { close(); shows() }
@@ -227,7 +229,7 @@ extension Choosable {
     // MARK: The handles
     /// Puts them there, or takes them away, by what is chosen now.
     func shows() {
-        guard own.keeper.isFirstResponder, own.takesChoice, own.chosen.length > 0 || ends?.isHeld == true, let w = own.field.window else { ends?.removeFromSuperview(); ends = nil; return }
+        guard !isQuiet, own.keeper.isFirstResponder, own.takesChoice, own.chosen.length > 0 || ends?.isHeld == true, let w = own.field.window else { ends?.removeFromSuperview(); ends = nil; return }
         if let ends { return ends.setNeedsDisplay() }
         let e = ChoiceEnds(own, self)
         ends = e

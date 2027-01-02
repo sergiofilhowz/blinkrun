@@ -1,9 +1,8 @@
 import Foundation
 @_spi(Modules) import QuartzCore
 
-// What can be tapped in a text that is only read: links, pictures, and words that the app has marked.
-// A guess from Apple's documentation until it is measured: what is in a link's menu and how it looks, the order in which a
-// delegate with the older methods and the newer ones is asked, and that nothing of it is there in a text that is written in.
+// What can be tapped in a text: links, pictures, and words that the app has marked. Measured with a link that no other app opens; what the menu of a web page has
+// in it is a guess.
 
 @_foreign public nonisolated enum UITextItemInteraction: Int, Sendable { case invokeDefaultAction, presentActions, preview }
 @MainActor @preconcurrency public final class UITextItem: NSObject {
@@ -31,9 +30,9 @@ extension UITextView {
         default: (v as? String).map { .tag($0) }
         }
     }
-    /// What lies under a finger, where the text is only read.
+    /// What lies under a finger
     func item(at p: CGPoint) -> UITextItem? {
-        guard isSelectable, !isEditable, textStorage.length > 0 else { return nil }
+        guard isSelectable, textStorage.length > 0 else { return nil }
         let q = CGPoint(x: p.x - textContainerInset.left, y: p.y - textContainerInset.top + laying.head), i = laying.characterIndex(for: q, in: textContainer, fractionOfDistanceBetweenInsertionPoints: nil), whole = NSRange(location: 0, length: textStorage.length)
         guard i < whole.length else { return nil }
         for k in [NSAttributedString.Key.link, .textItemTag, .attachment] {
@@ -79,38 +78,78 @@ extension UITextView {
         }
     }
     private func lets(_ f: (any UITextViewDelegate) -> Bool) -> Bool { told.map(f) ?? true }
-    /// A tap does what the app says, and else opens a link.
+    private func primary(_ i: UITextItem) -> (own: UIAction?, usual: UIAction) {
+        let usual = UIAction(identifier: UIAction.Identifier("UITextInteractableItemDefaultAction")) { _ in if case .link(let u) = i.content { Self.open(u) } }
+        return (told.map { $0.textView(self, primaryActionFor: i, defaultAction: usual) } ?? usual, usual)
+    }
+    /// A tap does what the app says, and else opens a link. Where the app has nothing for it, a link shows its menu.
     func takes(_ i: UITextItem) {
-        let usual = UIAction { _ in if case .link(let u) = i.content { Self.open(u) } }
-        let to = told, own = to.map { $0.textView(self, primaryActionFor: i, defaultAction: usual) } ?? usual
-        guard let own, own !== usual || older(i, .invokeDefaultAction) else { return }
+        let (own, usual) = primary(i)
+        guard let own else { if case .link = i.content { opens(i, tapped: true) }; return }
+        guard own !== usual || older(i, .invokeDefaultAction) else { return }
         own.performWithSender(self, target: nil)
     }
     private static func open(_ u: URL) {
         if u.scheme == "x-apple-data-detectors" { unready("what a date, an address or a flight that a text view found opens") as Void }
         UIApplication.shared.open(u)
     }
-    /// A finger that stays there opens a menu.
-    func opens(_ i: UITextItem) {
+    /// A finger that stays there opens a menu. What was chosen before is chosen again when that is gone.
+    func opens(_ i: UITextItem, tapped: Bool = false) {
+        if !tapped { _ = primary(i) }
         guard older(i, .presentActions) else { return }
-        var all: [UIMenuElement] = []
-        if case .link(let u) = i.content {
-            all = [
-                UIAction(title: "Open Link", image: UIImage(systemName: "safari")) { _ in Self.open(u) },
-                UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in UIPasteboard.general.url = u },
-                UIAction(title: "Share…", image: UIImage(systemName: "square.and.arrow.up")) { _ in unready("sharing a link of a text") as Void },
-            ]
-        }
-        let to = told, usual = UIMenu(children: all)
+        let to = told, usual = UIMenu(title: title(i), identifier: UIMenu.Identifier("UITextItemDefaultMenuIdentifier"), children: actions(i)), had = selectedRange
         guard let c = to.map({ $0.textView(self, menuConfigurationFor: i, defaultMenu: usual) }) ?? .init(menu: usual), !c.menu.children.isEmpty else { return }
-        let r = parts(i.range).reduce(CGRect.null) { $0.union($1) }.intersection(bounds), moves = MenuMoves(nil)
+        choosing.isQuiet = true
+        if !tapped { becomeFirstResponder() }
+        selectedRange = i.range
+        let moves = MenuMoves(nil), rows = rows(i.range), r = rows.reduce(CGRect.null) { $0.union($1) }
         to?.textView(self, textItemMenuWillDisplayFor: i, animator: moves)
         moves.go()
-        Menus.open(c.menu, at: r, of: self, by: self) { [weak self] in
+        let gone = { [weak self] in
             guard let self else { return }
             let moves = MenuMoves(nil)
-            self.told?.textView(self, textItemMenuWillEndFor: i, animator: moves)
+            if !tapped { selectedRange = had }
+            choosing.isQuiet = false
+            told?.textView(self, textItemMenuWillEndFor: i, animator: moves)
             moves.go()
+        }
+        if tapped {
+            // The words keep a ground over them for as long as the menu is there.
+            let over = CAShapeLayer(), p = CGMutablePath()
+            for one in Self.grounds(rows.map { ($0.minY, $0.height, $0.minX - 4.3, $0.maxX + 4.3) }, isLast: false) { p.addPath(one) }
+            (over.path, over.fillColor) = (p, UIColor.systemFill.resolvedColor(with: traitCollection).cgColor)
+            layer.addSublayer(over)
+            Menus.open(c.menu, at: r, of: self, by: i, under: true) { over.removeFromSuperlayer(); gone() }
+        } else {
+            // The words alone are lifted, or what the app has for them.
+            if let v = c.preview?.view {
+                let mid = v.superview == nil ? UIPreviewTarget(container: self, center: CGPoint(x: r.midX, y: r.midY)) : UIPreviewTarget(container: v.superview!, center: v.center)
+                if v.bounds.isEmpty { v.frame.size = v.sizeThatFits(r.size) }
+                return Menus.open(c.menu, of: UITargetedPreview(view: v, parameters: UIPreviewParameters(), target: mid), by: self, shown: nil, gone: gone)
+            }
+            let size = CGSize(width: r.width.rounded(.up) + 28, height: r.height.rounded(.up) + 20), plate = CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height), image = UIView(frame: r)
+            Menus.open(c.menu, at: plate, of: self, by: self, lift: { [weak self] list, scale in self?.letters(i.range, into: list, scale: scale) }, looks: Menus.Lifted(ground: backgroundColor.flatMap { $0.cgColor.alpha > 0 ? $0 : nil } ?? .systemBackground) { _ in },
+                lifted: { [weak self] in [AskedPiece(self ?? image, .image, "", r)] }, gone: gone)
+        }
+    }
+    /// The places of some letters, line by line, as high as the lines are
+    func rows(_ r: NSRange) -> [CGRect] { laying.segments(r, toTheEdge: false).filter { $0.rect.width > 0 }.map { $0.rect.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top - laying.head) } }
+    private func title(_ i: UITextItem) -> String { if case .link(let u) = i.content { u.absoluteString } else { "" } }
+    private func actions(_ i: UITextItem) -> [UIMenuElement] {
+        func one(_ title: String, _ symbol: String, _ f: @escaping () -> Void) -> UIMenuElement { UIAction(title: title, image: UIImage(systemName: symbol)) { _ in f() } }
+        switch i.content {
+        case .link(let u):
+            let isPage = u.scheme?.hasPrefix("http") == true
+            return [
+                one(isPage ? "Open Link" : "Open", "safari") { Self.open(u) }, one(isPage ? "Copy Link" : "Copy", "link") { UIPasteboard.general.url = u },
+                one("Share…", "square.and.arrow.up") { unready("sharing a link of a text") as Void },
+            ]
+        case .textAttachment(let a):
+            return [
+                one("Copy Image", "doc.on.doc") { UIPasteboard.general.image = a.image ?? a.contents.flatMap { UIImage(data: $0) } },
+                one("Save to Camera Roll", "square.and.arrow.down") { if let p = a.image ?? a.contents.flatMap({ UIImage(data: $0) }) { UIImageWriteToSavedPhotosAlbum(p, nil, nil, nil) } },
+            ]
+        case .tag: return []
         }
     }
 }

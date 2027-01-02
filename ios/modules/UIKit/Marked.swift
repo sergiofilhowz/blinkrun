@@ -35,19 +35,16 @@ extension UITextView {
         typealias Row = (y: CGFloat, height: CGFloat, from: CGFloat, to: CGFloat, parts: [(from: CGFloat, to: CGFloat, color: UIColor)])
         var rows: [Row] = []
         for one in marked(r) {
-            for s in layoutManager.segments(one.range, toTheEdge: false) where s.rect.width > 0 {
+            for s in laying.segments(one.range, toTheEdge: false) where s.rect.width > 0 {
                 let a = s.rect.minX + p.x, b = s.rect.maxX + p.x, y = s.rect.minY + p.y
                 if let i = rows.lastIndex(where: { $0.y == y && a <= $0.to + 0.01 && b >= $0.from - 0.01 }) { (rows[i].from, rows[i].to) = (min(rows[i].from, a), max(rows[i].to, b)); rows[i].parts.append((a, b, one.ground)) }
                 else { rows.append((y, s.rect.height, a, b, [(a, b, one.ground)])) }
             }
         }
-        let end = layoutManager.extraLineFragmentRect.isEmpty && r.location + r.length >= textStorage.length ? rows.map { $0.y }.max() : nil
-        for one in rows {
-            let over = rows.first { abs($0.y + $0.height - one.y) < 0.01 && $0.from < one.to && $0.to > one.from }, under = rows.first { abs(one.y + one.height - $0.y) < 0.01 && $0.from < one.to && $0.to > one.from }
-            // The last line of a text ends as if another of its width came.
-            let next = under.map { ($0.from, $0.to) } ?? (end == one.y ? (one.from, one.to) : nil)
+        let isLast = laying.extraLineFragmentRect.isEmpty && r.location + r.length >= textStorage.length
+        for (one, path) in zip(rows, Self.grounds(rows.map { ($0.y, $0.height, $0.from - 2, $0.to + 2) }, isLast: isLast)) {
             ctx.saveGState()
-            Self.outline(one.from - 2, one.to + 2, one.y, one.y + one.height, over.map { ($0.from - 2, $0.to + 2) }, next.map { ($0.0 - 2, $0.1 + 2) }, in: ctx)
+            ctx.addPath(path)
             ctx.clip()
             for (n, c) in one.parts.enumerated() {
                 let a = n == 0 ? c.from - 8 : c.from, b = n == one.parts.count - 1 ? c.to + 8 : c.to
@@ -57,8 +54,16 @@ extension UITextView {
             ctx.restoreGState()
         }
     }
+    /// The ground of each of some lines, which are one shape where they touch. `isLast`: the lowest ends as if another of its width came, as the last line of a text does.
+    static func grounds(_ rows: [(y: CGFloat, height: CGFloat, from: CGFloat, to: CGFloat)], isLast: Bool) -> [CGPath] {
+        let end = isLast ? rows.map { $0.y }.max() : nil
+        return rows.map { one in
+            let over = rows.first { abs($0.y + $0.height - one.y) < 0.01 && $0.from < one.to && $0.to > one.from }, under = rows.first { abs(one.y + one.height - $0.y) < 0.01 && $0.from < one.to && $0.to > one.from }
+            return outline(one.from, one.to, one.y, one.y + one.height, over.map { ($0.from, $0.to) }, under.map { ($0.from, $0.to) } ?? (end == one.y ? (one.from, one.to) : nil))
+        }
+    }
     /// A line's ground: round where it ends, and hollow where the line over it or under it goes on farther.
-    private static func outline(_ a: CGFloat, _ b: CGFloat, _ top: CGFloat, _ bottom: CGFloat, _ over: (CGFloat, CGFloat)?, _ under: (CGFloat, CGFloat)?, in ctx: CGContext) {
+    private static func outline(_ a: CGFloat, _ b: CGFloat, _ top: CGFloat, _ bottom: CGFloat, _ over: (CGFloat, CGFloat)?, _ under: (CGFloat, CGFloat)?) -> CGPath {
         // How round a corner is, and less than nothing where it is hollow.
         func round(_ more: CGFloat?) -> CGFloat { guard let more else { return 4 }; return more > 0.01 ? min(4, max(1, more)) : -min(4, max(1, -more - 4)) }
         let lt = round(over.map { $0.0 - a }), rt = round(over.map { b - $0.1 }), rb = round(under.map { b - $0.1 }), lb = round(under.map { $0.0 - a }), p = CGMutablePath()
@@ -72,6 +77,6 @@ extension UITextView {
         p.addLine(to: CGPoint(x: a, y: top + abs(lt)))
         p.addArc(tangent1End: CGPoint(x: a, y: top), tangent2End: CGPoint(x: a + lt, y: top), radius: abs(lt))
         p.closeSubpath()
-        ctx.addPath(p)
+        return p
     }
 }

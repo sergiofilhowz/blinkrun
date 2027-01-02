@@ -233,14 +233,14 @@ extension Text {
         case .key(let k):
             let parts = k.inlines(e.whereabouts)
             if let l = k.language(e.locale) { a[.language] = l }
-            if parts.count == 1, parts[0].text == nil, parts[0].look == 0 { return written(parts[0].said) }
+            if parts.count == 1, parts[0].text == nil, parts[0].look == 0, parts[0].link == nil { return written(parts[0].said) }
             let m = NSMutableAttributedString()
             for one in parts {
                 if let t = one.text { m.append(t.attributed(e, voice, a)); continue }
                 var b = a
                 if one.look & 7 != 0 { b[.font] = Voice(weight: one.look & 1 != 0 ? .bold : nil, italic: one.look & 2 != 0 ? true : nil, mono: one.look & 4 != 0 ? true : nil).around(voice).all.uiKit(e) }
                 if one.look & 8 != 0 { b[.strikethroughStyle] = NSNumber(value: 1) }
-                if let to = one.link { b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) }; if let u = URL(string: to) { b[.link] = u } }
+                if let to = one.link { b[.heldInk] = nil; b[.foregroundColor] = e.dye(TintShapeStyle()).color.map { UIColor(cgColor: $0) }; if let u = URL(string: to) { b[.link] = u } }
                 let s = written(one.said).string
                 m.append(NSAttributedString(string: s, attributes: b))
             }

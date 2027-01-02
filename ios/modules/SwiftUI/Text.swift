@@ -351,14 +351,14 @@ extension AttributeScopes {
         public enum TrackingAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Tracking" }
         public enum BaselineOffsetAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.BaselineOffset" }
         public let font: FontAttribute, foregroundColor: ForegroundColorAttribute, backgroundColor: BackgroundColorAttribute, strikethroughStyle: StrikethroughStyleAttribute, underlineStyle: UnderlineStyleAttribute, kern: KerningAttribute, tracking: TrackingAttribute, baselineOffset: BaselineOffsetAttribute
-        public enum AdaptiveImageGlyphAttribute: AttributedStringKey { public typealias Value = AttributedString.AdaptiveImageGlyph; public static let name = NSAttributedString.Key.adaptiveImageGlyph.rawValue }
+        public enum AdaptiveImageGlyphAttribute: AttributedStringKey { public typealias Value = AttributedString.AdaptiveImageGlyph; public static let name = "SwiftUI.AdaptiveImageGlyph" }
         public let adaptiveImageGlyph: AdaptiveImageGlyphAttribute, lineHeight: CoreTextAttributes.LineHeightAttribute, alignment: CoreTextAttributes.TextAlignmentAttribute
         public let foundation: FoundationAttributes, accessibility: AccessibilityAttributes
     }
     /// What lines and paragraphs are, in names that all of Apple's texts share.
     public enum CoreTextAttributes {
-        public enum LineHeightAttribute: AttributedStringKey { public typealias Value = AttributedString.LineHeight; public static let name = "CTLineHeight" }
-        public enum TextAlignmentAttribute: AttributedStringKey { public typealias Value = AttributedString.TextAlignment; public static let name = "CTTextAlignment" }
+        public enum LineHeightAttribute: AttributedStringKey { public typealias Value = AttributedString.LineHeight; public static let name = "CoreText.LineHeight" }
+        public enum TextAlignmentAttribute: AttributedStringKey { public typealias Value = AttributedString.TextAlignment; public static let name = "CoreText.TextAlignment" }
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
 }
