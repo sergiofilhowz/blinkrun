@@ -71,7 +71,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             let n = NumberPattern("#;" + negative)
             (p.minusPrefix, p.minusSuffix) = (n.minusPrefix, n.minusSuffix)
         }
-        if said.positive == nil, isMoney { (p.least, p.most) = (locale.held.fractions(currencyCode), locale.held.fractions(currencyCode)) }
+        if said.positive == nil, isMoney { let n = locale.held.fractions(numberStyle == .currencyPlural ? locale.held.money ?? "XXX" : currencyCode); (p.least, p.most) = (n, n) }
         made = p
         return p
     }
@@ -195,9 +195,10 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
             layout.put(d, &out)
         }
         if numberStyle == .currencyPlural {
-            let v = max(d.fraction, layout.fraction), name = l.currency(l.money ?? currencyCode).plural.split(separator: ";").map(String.init)
+            // It is the money of the place that is named, whatever was set.
+            let own = l.money ?? "XXX", v = max(d.fraction, layout.fraction), name = l.currency(own).plural.split(separator: ";").map(String.init)
             let s = (d.minus ? minusSign : "") + String(decoding: out, as: UTF8.self)
-            return (l.form(l.list("cp"), abs(n.doubleValue), digits: v) ?? "{0} {1}").drop { $0 != "{" }.replacingOccurrences(of: "}{", with: "}\u{a0}{").replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: l.form(name, abs(n.doubleValue), digits: v) ?? currencyCode)
+            return (l.form(l.list("cp"), abs(n.doubleValue), digits: v) ?? "{0} {1}").drop { $0 != "{" }.replacingOccurrences(of: "}{", with: "}\u{a0}{").replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: l.form(name, abs(n.doubleValue), digits: v) ?? own)
         }
         if numberStyle == .ordinal { return l.inRow(n.doubleValue) }
         let minus = d.minus
@@ -240,8 +241,9 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         (r.minusBefore, r.minusAfter) = (said.texts["np"] ?? p.minusPrefix ?? "-" + p.prefix, said.texts["ns"] ?? p.minusSuffix ?? p.suffix)
         if numberStyle == .currencyPlural {
             (r.after, r.minusAfter) = (" ¤", " ¤")
-            r.money = [currencyCode]
-            for one in locale.held.currency(currencyCode).plural.split(separator: ";") { r.money.append(String(one.drop { $0 != "~" }.dropFirst())) }
+            let own = locale.held.money ?? "XXX"
+            r.money = [own]
+            for one in locale.held.currency(own).plural.split(separator: ";") { r.money.append(String(one.drop { $0 != "~" }.dropFirst())) }
             if isLenient { r.money.append(currencySymbol) }
         }
         if numberStyle == .ordinal {

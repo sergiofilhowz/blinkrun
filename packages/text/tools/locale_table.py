@@ -32,7 +32,9 @@ ADDED = {n: up for up, all in (x.split(': ') for x in '''en_001: en_AL en_AR en_
 en: en_CL en_CN en_CO en_KR en_MX en_SA en_TR en_TW
 es_419: es_AG es_BB es_BM es_BQ es_BS es_CW es_DM es_GD es_GY es_HT es_KN es_KY es_LC es_TC es_TT es_VC es_VG es_VI
 es: es_003 es_CA'''.split('\n')) for n in all.split()}
-def chain(n): return [n, *chain(ADDED[n])] if n in ADDED else data.chain(n)
+# Of these the dates are as in most of English, and all else as in the United States.
+DATED = {'en_CL', 'en_CO', 'en_MX', 'en_SA'}
+def chain(n, path=()): return [n, *chain('en_001' if n in DATED and path[:1] == ('calendar',) else ADDED[n])] if n in ADDED else data.chain(n)
 
 
 def found(name, path, kind): return data.found(name, path, kind)
@@ -52,7 +54,7 @@ def whole_of(name, path, kind):
         if isinstance(v, dict): return {k: p for k, x in v.items() for p in [plain(x)] if p is not None}
         return [plain(x) for x in v] if isinstance(v, list) else v
     out = None
-    for one in chain(name):
+    for one in chain(name, path):
         here, rest = data.own(one, kind), list(path)
         while rest and here is not None and not isinstance(here, icu.Alias):
             k = rest.pop(0)
@@ -157,7 +159,7 @@ def names(n, calendar, tail, out):
         if isinstance(eras, dict): eras = [eras.get(str(i)) for i in range(1 + max([int(k) for k in eras if k.isdigit()] or [-1]))]
         # Those of Japan are counted from Meiji on, its first year of our calendar.
         out.put(tail + 'G' + w, eras[-5:] if calendar == 'japanese' else eras)
-    out.put(tail + 'D', [x if isinstance(x, str) else x[0] for x in get(n, g + ['DateTimePatterns']) or []]); out.put(tail + 'Dt', get(n, g + ['DateTimePatterns%atTime']))
+    out.put(tail + 'D', [x if isinstance(x, str) else x[0] for x in get(n, g + ['DateTimePatterns']) or []]); out.put(tail + 'Dt', get(n, g + ['DateTimePatterns%atTime']) or (['{1} {0}'] * 4 if n == 'root' else None))
     all = clean(get(n, g + ['availableFormats']))
     out.put(tail + 'S', [k + '~' + (f if isinstance(f, str) else f.get('other', '')) for k, f in sorted(all.items()) if f and k not in ('MMMMW', 'yw')]) # Apple's knows of no weeks here.
 
@@ -324,7 +326,7 @@ def says(n, part):
     """Whether a file has anything there but where it takes from."""
     own = data.own(n, KINDS[part]) or {}
     if part == 'system': return n in SYSTEM
-    return (part, n) in MEASURED or part == 'words' and apart(n) or any(not k.startswith('%%') and k != 'Version' for k in own)
+    return (part, n) in MEASURED or n in DATED and part == 'calendars' or part == 'words' and apart(n) or any(not k.startswith('%%') and k != 'Version' for k in own)
 
 
 @functools.cache
@@ -360,6 +362,7 @@ def world():
     week = sup['weekData']; base = week['001']; of = lambda v: f'{v[0]},{v[1]},{v[2]},{v[4]}'
     # As Apple's has it.
     week = week | {r: [*v, *week.get(r, base)[2:]] for r, v in dict(CN=[1, 5], DZ=[2, 1], JO=[1, 1], SI=[2, 4]).items()}
+    week |= dict(BD=[*week.get('BD', base)[:2], *week['EG'][2:]], DZ=[*week['DZ'][:2], *base[2:]])
     out.put('weeks', ['001~' + of(base)] + [r + '~' + of(v) for r, v in week.items() if r != '001' and of(v) != of(base)])
     out.put('within', [k + '~' + ','.join(v) for k, v in sorted(sup['territoryContainment'].items()) if isinstance(v, list)])
     # Where a day has twice twelve hours, and the languages that do otherwise there.
@@ -466,7 +469,7 @@ def patch(n, part, out):
         if l == 'en': swap('Ma La', ('Sept', 'Sep'))
         if l == 'pl': out['Dt'] = "|".join(["{1} 'o' {0}"] * 3 + ['{1}, {0}'])
         if n == 'en_CA': out['aw'] = out['aa'] = 'AM|PM'
-        if l == 'sv': out['S'] += '|MMMM~MMMM'; out['Dt'] = '{1} {0}|{1} {0}|{1} {0}|{1} {0}'; item('D', 0, "'kl'. HH:mm:ss zzzz"); swap('S', ('~LLLL', '~MMMM'))
+        if l == 'sv': out['S'] += '|MMM~MMM|MMMM~MMMM'; out['Dt'] = '{1} {0}|{1} {0}|{1} {0}|{1} {0}'; item('D', 0, "'kl'. HH:mm:ss zzzz"); swap('S', ('~LLLL', '~MMMM'))
         if l == 'de': out['S'] = re.sub(r'(?<!E)E, ', 'E ', out['S']) + '|MMMMEEEEd~EEEE, d. MMMM'; out['cap'] = '1'
         if l in ('ja', 'zh'): swap('D S', ('日E', '日 E')); swap('S', ('~H:mm (E)', '~E H:mm'), ('~EHH:mm', '~E HH:mm'))
         if l == 'zh' and '_Hant' not in n:
@@ -478,25 +481,45 @@ def patch(n, part, out):
         if 'S' in out: out['S'] = '|'.join(k + '~' + v for k, v in sorted(dict(x.split('~', 1) for x in out['S'].split('|')).items()))
     if part == 'relative':
         if l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))
-        if l == 'nb': swap('rwday rsday rnday', ('one~om {0} døgn', 'one~om {0} dag'), ('one~for {0} døgn', 'one~for {0} dag'), ('døgn', 'dager'))
+        if l in ('nb', 'no'): swap('rwday rsday rnday', ('one~om {0} døgn', 'one~om {0} dag'), ('one~for {0} døgn', 'one~for {0} dag'), ('døgn', 'dager'))
         if n.startswith('zh_Hant'): out.update({k: re.sub(r' ?\{0\} ?', '{0}', v) for k, v in out.items() if k[0] == 'r' and '{0}' in v})
         if l == 'ru': swap('rnday', ('дн.', 'дн'))
+    if part == 'calendars' and l == 'ar':
+        # The year stands apart from the month, and a Muslim's month is never a number.
+        for k in [k for k in out if k.endswith(':D')]: item(k, 4, lambda x: re.sub('MMMM y', 'MMMM، y', x)); item(k, 5, lambda x: re.sub('MMMM y', 'MMMM، y', x))
+        item('yislamic:D', 6, 'd MMM، y G'); item('yislamic:D', 7, 'd MMM، y G')
+        out['yislamic:Dt'] = '|'.join(['{1}، {0}'] * 4); item('yislamic:D', 12, '{1}، {0}')
+        for k in [k for k in out if k.endswith((':D', ':S'))]: out[k] = out[k].replace('h:mm a', 'h:mm\xa0a').replace('h:mm:ss a', 'h:mm:ss\xa0a')
+    if part == 'calendars' and l == 'fa':
+        # What joins a day and a time, as with the other calendar but for the signs between.
+        ways = ['{1} ساعت {0}', '{1} ساعت {0}', '{1}، {0}', '{1}, {0}']; out['ypersian:Dt'] = '|'.join(ways)
+        for i, v in enumerate([ways[2], *ways], 8): item('ypersian:D', i, v)
     if part == 'units' and l == 'en': swap('uwgeneric', (' temperature', ''))
     if part == 'units' and l == 'ar': swap('uwgeneric usgeneric ungeneric', ('°', '°\u200f'))
     if part == 'coins' and l == 'ja': item('cJPY', 0, '¥'); item('cJPY', 1, '￥')
     if part == 'languages':
         if l == 'en': named('Nl', zh_Hans='Chinese, Simplified', zh_Hant='Chinese, Traditional'); named('Ntcalendar', dangi='Korean Calendar')
         if l == 'ja': swap('Np', ('{0} ({1})', '{0}（{1}）')); swap('Nsa', ('(', '（'), (')', '）'))
+    if part == 'words':
+        # A thousand by itself, and what goes with two or five of them.
+        if l == 'ro': swap('ws', ('una sută', 'o sută'), ('una mie', 'o mie'), ('12: >>sprezece', '12: >>sprezece;\x1f16: șaisprezece;\x1f17: >>sprezece'), ('1000000: <%spellout-cardinal-neuter< milion[', '1000000: un milion['), ('< mii[ >>];', '< mii[ >>];\x1f20000: <%spellout-cardinal-feminine< de mii[ >>];'))
+        if l == 'hr': swap('ws', ('1000: tisuću[', '1000: tisuća['), ('< tisuće[', '< $(cardinal,one{tisuća}few{tisuće}other{tisuća})$['), ('5000: <%spellout-cardinal-feminine< tisuća[ >>];\x1f', ''), ('1000000: <%spellout-cardinal-masculine< milijun[', '1000000: milijun['))
+        if l == 'sr': swap('ws', ('[ и >>]', '[ >>]'), ('[ i >>]', '[ >>]'), ('<%spellout-cardinal-feminine< хиљаду[', 'хиљада['), ('<%spellout-cardinal-feminine< hiljadu[', 'hiljada['), ('< хиљада[', '< $(cardinal,one{хиљада}few{хиљаде}other{хиљада})$['), ('< hiljada[', '< $(cardinal,one{hiljada}few{hiljade}other{hiljada})$['))
+        if l == 'cs': swap('ws', ('1000: <%spellout-cardinal-feminine< tisíc[ >>];\x1f2000: <%spellout-cardinal-feminine<', '1000: tisíc[ >>];\x1f2000: <%spellout-cardinal-masculine<'), ('5000: <%spellout-cardinal-feminine<', '5000: <%spellout-cardinal-masculine<'), ('%spellout-numbering:\x1f0: =%spellout-cardinal-masculine=;', '%spellout-numbering:\x1f0: =%spellout-cardinal-masculine=;\x1f1: jedna;\x1f2: =%spellout-cardinal-masculine=;'))
+        if l == 'sk': swap('ws', ('100: <%spellout', '100: sto[ >>];\x1f200: <%spellout'), ('1000: <%spellout-cardinal-feminine< tisíc[', '1000: tisíc[ >>];\x1f2000: <%spellout-cardinal-feminine< $(cardinal,few{tisíce}other{tisíc})$['), ('miliardov', 'miliárd'))
+        if l == 'el': swap('ws', ('εννενήντα', 'ενενήντα'), ('χίλιάδες', 'χιλιάδες'))
+        if l == 'gu': swap('ws', ('નવ્વાણું', 'નવાણું'))
     if part == 'regions':
         if l == 'en': named('Nr', CN='China mainland', GS='So. Georgia & So. Sandwich Isl.', IO='Chagos Archipelago')
         if l == 'pt': named('Nr', CI='Côte d’Ivoire')
     if part == 'zones':
         if l == 'ru': item('zIndia', 1, 'Индия, стандартное время')
         if n in ('en', 'en_US'): out['z/Pacific/Honolulu'] = '||||HST|'
-    for up in reversed(chain(n)):
+    for up in reversed(chain(n, ('calendar',) if part in ('core', 'calendars', 'intervals') else ())):
         for k, v in MEASURED.get((part, up), {}).items():
             # `S+` is what of a line is otherwise, and the rest stays.
-            if k[-1] == '+': v = '|'.join(a + '~' + b for a, b in sorted((dict(x.split('~', 1) for x in out.get(k[:-1], '').split('|') if x) | dict(x.split('~', 1) for x in v.split('|'))).items(), key=lambda x: x[0].encode()) if b)
+            # Another calendar's are all of them, so that what it has like the rest comes along.
+            if k[-1] == '+': v = '|'.join(a + '~' + b for a, b in sorted((dict(x.split('~', 1) for x in (out.get(k[:-1]) or k[0] == 'y' and out.get('ygeneric:' + k[:-1].split(':')[1]) or '').split('|') if x) | dict(x.split('~', 1) for x in v.split('|'))).items(), key=lambda x: x[0].encode()) if b)
             out[k.rstrip('+')] = v
 
 

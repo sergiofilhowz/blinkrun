@@ -58,7 +58,7 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
     public var collationIdentifier: String? { held.keywords["collation"] }
     public var collatorIdentifier: String? { identifier }
     public var numberingSystem: NumberingSystem { NumberingSystem(held.keywords["numbers"] ?? held.numbering) }
-    public var availableNumberingSystems: [NumberingSystem] { Set([held.numbering, "latn"] + held.list("nu")).sorted().map { NumberingSystem($0) } }
+    public var availableNumberingSystems: [NumberingSystem] { ([held.numbering] + Set(["latn"] + held.list("nu")).subtracting([held.numbering]).sorted()).map { NumberingSystem($0) } }
     public var timeZone: TimeZone? { held.keywords["timezone"].flatMap { TimeZone(identifier: $0) } }
     public var calendar: Calendar { var c = Calendar(identifier: held.calendar); c.locale = self; return c }
     public var firstDayOfWeek: Weekday { Weekday(number: held.week.first) }
