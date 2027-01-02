@@ -165,8 +165,8 @@ extension SubscriptionStoreControlStyle where Self == PagedProminentPickerSubscr
 /// What a plan costs, and what it costs at first
 enum Terms {
     static func pace(_ p: Product) -> String { p.displayPrice + "/" + unit(p.subscription?.subscriptionPeriod) }
-    private static func unit(_ p: Product.SubscriptionPeriod?) -> String { p.map { $0.value == 1 ? $0.unit.localizedDescription : $0.formatted() } ?? "" }
-    private static func time(_ o: Product.SubscriptionOffer) -> String { let p = o.period, n = p.value * max(1, o.periodCount); return "\(n) \(p.unit.localizedDescription)" + (n == 1 ? "" : "s") }
+    private static func unit(_ p: Product.SubscriptionPeriod?) -> String { p.map { $0.value == 1 ? $0.unit.localizedDescription.lowercased() : $0.formatted() } ?? "" }
+    private static func time(_ o: Product.SubscriptionOffer) -> String { let p = o.period, n = p.value * max(1, o.periodCount); return "\(n) \(p.unit.localizedDescription.lowercased())" + (n == 1 ? "" : "s") }
     static func first(_ o: Product.SubscriptionOffer, _ p: Product) -> String {
         switch o.paymentMode {
         case .freeTrial: "\(time(o)) free, then \(pace(p))"

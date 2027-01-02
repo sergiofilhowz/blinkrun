@@ -125,4 +125,17 @@ import XCTest
         XCTAssertNil(ProductIconPhase.loading.error)
         XCTAssertEqual(SKError.privacyAcknowledgementRequired.rawValue, 9)
     }
+    /// What an app shows as it is
+    func testWhatAPersonReads() {
+        func said(_ e: some LocalizedError) -> [String?] { [e.localizedDescription, e.failureReason, e.recoverySuggestion] }
+        XCTAssertEqual(said(StoreKitError.userCancelled), ["Request Canceled", "This request was canceled.", "Try again."])
+        XCTAssertEqual(said(StoreKitError.notAvailableInStorefront), ["Item Unavailable", "This item is unavailable in your country or region.", nil])
+        XCTAssertEqual(said(StoreKitError.networkError(URLError(.timedOut))), ["The operation couldn’t be completed. (NSURLErrorDomain error -1001.)", nil, nil])
+        XCTAssertEqual(said(Product.PurchaseError.invalidQuantity), ["Unable to Complete Purchase", "This quantity is invalid.", "Select a different quantity and try again."])
+        XCTAssertEqual(said(Product.PurchaseError.purchaseNotAllowed), ["Unable to Complete Purchase", "Purchases are currently not allowed on this device.", nil])
+        XCTAssertEqual([Product.SubscriptionInfo.RenewalState.subscribed, .inGracePeriod, .revoked].map(\.localizedDescription), ["Currently subscribed", "Billing grace period", "Access revoked"])
+        XCTAssertEqual([Product.ProductType.nonConsumable, .autoRenewable].map(\.localizedDescription), ["Non-consumable product", "Auto-renewable subscription"])
+        XCTAssertEqual([Product.SubscriptionPeriod.Unit.week, .year].map(\.localizedDescription), ["Week", "Year"])
+        XCTAssertEqual(Transaction.OfferType.code.localizedDescription, "Offer code")
+    }
 }

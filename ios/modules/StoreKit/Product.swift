@@ -9,7 +9,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let consumable = Self(rawValue: "Consumable"), nonConsumable = Self(rawValue: "Non-Consumable"), nonRenewable = Self(rawValue: "Non-Renewing Subscription"), autoRenewable = Self(rawValue: "Auto-Renewable Subscription"), subscriptionBundle = Self(rawValue: "Subscription Bundle"), subscriptionSuite = Self(rawValue: "Subscription Suite")
-        public var localizedDescription: String { rawValue }
+        public var localizedDescription: String { [Self.consumable: "Consumable product", .nonConsumable: "Non-consumable product", .nonRenewable: "Non-renewing subscription", .autoRenewable: "Auto-renewable subscription", .subscriptionBundle: "Subscription bundle", .subscriptionSuite: "Subscription suite"][self] ?? rawValue }
     }
     public let id: String, type: ProductType, displayName: String, description: String, price: Decimal, isFamilyShareable: Bool, subscription: SubscriptionInfo?
     public var priceFormatStyle: Decimal.FormatStyle.Currency { Self.money }
@@ -60,7 +60,28 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
     public enum PurchaseResult: Sendable { case success(VerificationResult<Transaction>), userCancelled, pending }
     public enum PurchaseError: LocalizedError, Hashable, Sendable {
         case invalidQuantity, productUnavailable, purchaseNotAllowed, ineligibleForOffer, invalidOfferIdentifier, invalidOfferPrice, invalidOfferSignature, missingOfferParameters, paymentMethodBindingConfigurationRequired
-        public var errorDescription: String? { switch self { case .invalidQuantity: "The quantity is invalid"; case .productUnavailable: "Item Unavailable"; case .purchaseNotAllowed: "Purchase Not Allowed"; default: "Unable to Purchase" } }
+        public var errorDescription: String? { self == .productUnavailable ? "Item Unavailable" : "Unable to Complete Purchase" }
+        public var failureReason: String? {
+            switch self {
+            case .invalidQuantity: "This quantity is invalid."
+            case .productUnavailable: "This item is currently unavailable."
+            case .purchaseNotAllowed: "Purchases are currently not allowed on this device."
+            case .ineligibleForOffer: "You’re not eligible for this offer."
+            case .invalidOfferIdentifier, .invalidOfferPrice: "This offer is not available."
+            case .invalidOfferSignature: "This offer could not be verified."
+            case .missingOfferParameters: "This offer could not be applied."
+            case .paymentMethodBindingConfigurationRequired: nil
+            }
+        }
+        public var recoverySuggestion: String? {
+            switch self {
+            case .invalidQuantity: "Select a different quantity and try again."
+            case .productUnavailable: "Contact the developer for more information."
+            case .ineligibleForOffer: "Try again without the offer."
+            case .invalidOfferIdentifier, .invalidOfferPrice, .invalidOfferSignature, .missingOfferParameters: "Try again without the offer or contact the developer."
+            case .purchaseNotAllowed, .paymentMethodBindingConfigurationRequired: nil
+            }
+        }
     }
     /// It is bought at once: the sheet of Apple's that asks once more isn't shown here.
     @discardableResult public func purchase(options: Set<PurchaseOption> = []) async throws -> PurchaseResult {
@@ -95,7 +116,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
     public struct SubscriptionPeriod: Hashable, Sendable {
         public enum Unit: Hashable, Comparable, Sendable {
             case day, week, month, year
-            public var localizedDescription: String { "\(self)" }
+            public var localizedDescription: String { "\(self)".capitalized }
             public func formatted() -> String { "\(self)".capitalized }
             public func formatted(_ f: FormatStyle) -> String { f.format(self) }
             /// The name of the unit in the shop's language: that of a time of one, without its number.
@@ -135,7 +156,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
             var bought: Transaction.OfferType { [Self.introductory: .introductory, .promotional: .promotional, .winBack: .winBack][self] ?? .code }
             public var localizedDescription: String { self == .introductory || self == .promotional || self == .winBack ? bought.localizedDescription : "" }
         }
-        public struct PaymentMode: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let freeTrial = Self(rawValue: "FreeTrial"), payAsYouGo = Self(rawValue: "PayAsYouGo"), payUpFront = Self(rawValue: "PayUpFront"); public var localizedDescription: String { [Self.freeTrial: "Free Trial", .payAsYouGo: "Pay as You Go", .payUpFront: "Pay Up Front"][self] ?? "" } }
+        public struct PaymentMode: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let freeTrial = Self(rawValue: "FreeTrial"), payAsYouGo = Self(rawValue: "PayAsYouGo"), payUpFront = Self(rawValue: "PayUpFront"); public var localizedDescription: String { [Self.freeTrial: "Free trial", .payAsYouGo: "Pay as you go", .payUpFront: "Pay up front"][self] ?? "" } }
         public let id: String?, type: OfferType, price: Decimal, period: SubscriptionPeriod, periodCount: Int, paymentMode: PaymentMode
         public var displayPrice: String { price.formatted(Product.money) }
         /// What a server says that an offer may be had: nobody here looks whether it is right.
@@ -159,7 +180,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         public static func status(for group: String) async throws -> [Status] { now(group) }
         public static func status(transactionID: UInt64) async throws -> Status? { Shop.here.all.first { $0.id == transactionID }?.group.flatMap { now($0).first } }
         private static func now(_ group: String) -> [Status] { Shop.here.all.last { $0.group == group }.map { [Status(state: $0.revoked != nil ? .revoked : $0.period != nil && ($0.ends() ?? .distantPast) > Date() ? .subscribed : .expired, transaction: .verified(Transaction($0)), renewalInfo: .verified(RenewalInfo($0)))] } ?? [] }
-        public struct RenewalState: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let subscribed = Self(rawValue: 1), expired = Self(rawValue: 2), inBillingRetryPeriod = Self(rawValue: 3), inGracePeriod = Self(rawValue: 4), revoked = Self(rawValue: 5); public var localizedDescription: String { ["Subscribed", "Expired", "In Billing Retry Period", "In Grace Period", "Revoked"][max(0, min(4, rawValue - 1))] } }
+        public struct RenewalState: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let subscribed = Self(rawValue: 1), expired = Self(rawValue: 2), inBillingRetryPeriod = Self(rawValue: 3), inGracePeriod = Self(rawValue: 4), revoked = Self(rawValue: 5); public var localizedDescription: String { ["Currently subscribed", "Subscription expired", "Billing retry period", "Billing grace period", "Access revoked"][max(0, min(4, rawValue - 1))] } }
         public struct Status: Hashable, Sendable {
             public let state: RenewalState, transaction: VerificationResult<Transaction>, renewalInfo: VerificationResult<RenewalInfo>
             public static var updates: Statuses { Statuses() }
@@ -171,9 +192,9 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
                 public let rawValue: Int
                 public init(rawValue: Int) { self.rawValue = rawValue }
                 public static let autoRenewDisabled = Self(rawValue: 1), billingError = Self(rawValue: 2), didNotConsentToPriceIncrease = Self(rawValue: 3), productUnavailable = Self(rawValue: 4), unknown = Self(rawValue: 5), unbundled = Self(rawValue: 6)
-                public var localizedDescription: String { [1: "Auto-Renew Disabled", 2: "Billing Error", 3: "Did Not Consent to Price Increase", 4: "Product Unavailable", 6: "Unbundled"][rawValue] ?? "Unknown" }
+                public var localizedDescription: String { [1: "Auto-renew disabled", 2: "Subscription billing error", 3: "Did not consent to subscription price increase", 4: "Subscription not available", 6: "Unbundled"][rawValue] ?? "Unknown" }
             }
-            @frozen public enum PriceIncreaseStatus: Hashable, Sendable { case noIncreasePending, pending, agreed; public var localizedDescription: String { switch self { case .noIncreasePending: "No Increase Pending"; case .pending: "Pending"; case .agreed: "Agreed" } } }
+            @frozen public enum PriceIncreaseStatus: Hashable, Sendable { case noIncreasePending, pending, agreed; public var localizedDescription: String { switch self { case .noIncreasePending: "No price increase pending"; case .pending: "Price increase pending"; case .agreed: "Price increase accepted" } } }
             public let currentProductID: String, originalTransactionID: UInt64, willAutoRenew: Bool, autoRenewPreference: String?, renewalDate: Date?, recentSubscriptionStartDate: Date, environment: AppStore.Environment, expirationReason: ExpirationReason?, signedDate: Date
             public var isInBillingRetry: Bool { false }
             public var gracePeriodExpirationDate: Date? { nil }
@@ -265,7 +286,7 @@ public struct Transaction: Identifiable, Hashable, @unchecked Sendable {
     public struct OwnershipType: RawRepresentable, Hashable, Codable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let purchased = Self(rawValue: "PURCHASED"), familyShared = Self(rawValue: "FAMILY_SHARED"), assigned = Self(rawValue: "ASSIGNED") }
     public struct RevocationReason: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let developerIssue = Self(rawValue: 1), other = Self(rawValue: 0), upgradedToBundle = Self(rawValue: 2); public var localizedDescription: String { self == .developerIssue ? "Developer issue" : self == .upgradedToBundle ? "Upgraded to bundle" : "Other" } }
     public struct RevocationType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fullRefund = Self(rawValue: "REFUND_FULL"), proratedRefund = Self(rawValue: "REFUND_PRORATED"), familyRevocation = Self(rawValue: "FAMILY_REVOKE"), assignmentRevocation = Self(rawValue: "ASSIGNMENT_REVOKE") }
-    public struct OfferType: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let introductory = Self(rawValue: 1), promotional = Self(rawValue: 2), code = Self(rawValue: 3), winBack = Self(rawValue: 4), retention = Self(rawValue: 5); public var localizedDescription: String { [1: "Introductory", 2: "Promotional", 3: "Code", 4: "Win-back", 5: "Retention"][rawValue] ?? "" } }
+    public struct OfferType: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let introductory = Self(rawValue: 1), promotional = Self(rawValue: 2), code = Self(rawValue: 3), winBack = Self(rawValue: 4), retention = Self(rawValue: 5); public var localizedDescription: String { [1: "Introductory offer", 2: "Promotional offer", 3: "Offer code", 4: "Win-back offer", 5: "Retention offer"][rawValue] ?? "" } }
     /// What made it cheaper
     public struct Offer: Hashable, Sendable {
         public struct PaymentMode: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let freeTrial = Self(rawValue: "FREE_TRIAL"), payAsYouGo = Self(rawValue: "PAY_AS_YOU_GO"), payUpFront = Self(rawValue: "PAY_UP_FRONT"), oneTime = Self(rawValue: "ONE_TIME") }
@@ -361,7 +382,9 @@ public struct Transaction: Identifiable, Hashable, @unchecked Sendable {
 
 public enum StoreKitError: LocalizedError, Sendable {
     case unknown, userCancelled, networkError(URLError), systemError(any Error), notAvailableInStorefront, notEntitled, unsupported, invalidPresentationContext
-    public var errorDescription: String? { switch self { case .userCancelled: "Request Canceled"; case .networkError: "Network Unavailable"; case .notAvailableInStorefront: "Not Available"; case .notEntitled: "Missing Entitlement"; default: "Unable to Complete Request" } }
+    public var errorDescription: String? { switch self { case .userCancelled: "Request Canceled"; case .networkError(let e): e.localizedDescription; case .systemError(let e): e.localizedDescription; case .notAvailableInStorefront: "Item Unavailable"; default: "Unable to Complete Request" } }
+    public var failureReason: String? { switch self { case .unknown: "Something went wrong."; case .userCancelled: "This request was canceled."; case .notAvailableInStorefront: "This item is unavailable in your country or region."; case .notEntitled: "The app is not entitled to complete this request."; default: nil } }
+    public var recoverySuggestion: String? { switch self { case .unknown, .userCancelled: "Try again."; default: nil } }
 }
 public struct Storefront: Hashable, Sendable {
     public let id: String, countryCode: String
