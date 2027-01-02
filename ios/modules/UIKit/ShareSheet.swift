@@ -5,7 +5,7 @@ import CoreGraphics
 // How it is laid out is not measured yet.
 
 @MainActor @preconcurrency open class UIActivity: NSObject {
-    @_foreign("UIActivityType") public nonisolated struct ActivityType: Hashable, Sendable {
+    @_foreign("UIActivityType") public nonisolated struct ActivityType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public init(_ rawValue: String) { self.rawValue = rawValue }

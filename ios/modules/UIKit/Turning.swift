@@ -173,5 +173,5 @@ final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
     func ends() { arrives(); let all = after; after = []; for f in all { f(self) } }
 }
 
-@_foreign public struct UITransitionContextViewControllerKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let from = Self(rawValue: "UITransitionContextFromViewController"), to = Self(rawValue: "UITransitionContextToViewController") }
-@_foreign public struct UITransitionContextViewKey: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let from = Self(rawValue: "UITransitionContextFromView"), to = Self(rawValue: "UITransitionContextToView") }
+@_foreign public struct UITransitionContextViewControllerKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let from = Self(rawValue: "UITransitionContextFromViewController"), to = Self(rawValue: "UITransitionContextToViewController") }
+@_foreign public struct UITransitionContextViewKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let from = Self(rawValue: "UITransitionContextFromView"), to = Self(rawValue: "UITransitionContextToView") }

@@ -34,7 +34,7 @@ import Foundation
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }
 }
 @MainActor @preconcurrency public final class UISceneSession: NSObject {
-    @_foreign public nonisolated struct Role: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication"), windowExternalDisplayNonInteractive = Self(rawValue: "UIWindowSceneSessionRoleExternalDisplayNonInteractive") }
+    @_foreign public nonisolated struct Role: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication"), windowExternalDisplayNonInteractive = Self(rawValue: "UIWindowSceneSessionRoleExternalDisplayNonInteractive") }
     public let persistentIdentifier = UUID().uuidString, role = Role.windowApplication
     public internal(set) lazy var configuration = UISceneConfiguration(name: nil, sessionRole: .windowApplication)
     public weak var scene: UIScene?

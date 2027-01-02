@@ -11,7 +11,7 @@ import CoreGraphics
 @_foreign public nonisolated enum UITextSmartDashesType: Int, Sendable { case `default`, no, yes }
 @_foreign public nonisolated enum UITextSmartInsertDeleteType: Int, Sendable { case `default`, no, yes }
 @_foreign public nonisolated enum UITextInlinePredictionType: Int, Sendable { case `default`, no, yes }
-@_foreign public nonisolated struct UITextContentType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name")
+@_foreign public nonisolated struct UITextContentType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let URL = Self(rawValue: "url"), username = Self(rawValue: "username"), password = Self(rawValue: "password"), newPassword = Self(rawValue: "new-password"), oneTimeCode = Self(rawValue: "one-time-code"), emailAddress = Self(rawValue: "email"), name = Self(rawValue: "name")
     public static let givenName = Self(rawValue: "given-name"), familyName = Self(rawValue: "family-name"), middleName = Self(rawValue: "additional-name"), namePrefix = Self(rawValue: "honorific-prefix"), nameSuffix = Self(rawValue: "honorific-suffix"), nickname = Self(rawValue: "nickname"), jobTitle = Self(rawValue: "organization-title"), organizationName = Self(rawValue: "organization"), location = Self(rawValue: "location"), fullStreetAddress = Self(rawValue: "street-address"), streetAddressLine1 = Self(rawValue: "address-line1"), streetAddressLine2 = Self(rawValue: "address-line2"), addressCity = Self(rawValue: "address-level2"), addressState = Self(rawValue: "address-level1"), addressCityAndState = Self(rawValue: "address-level1+2"), sublocality = Self(rawValue: "address-level3"), countryName = Self(rawValue: "country-name"), postalCode = Self(rawValue: "postal-code"), telephoneNumber = Self(rawValue: "tel"), creditCardNumber = Self(rawValue: "cc-number"), creditCardName = Self(rawValue: "cc-name"), creditCardGivenName = Self(rawValue: "cc-given-name"), creditCardMiddleName = Self(rawValue: "cc-additional-name"), creditCardFamilyName = Self(rawValue: "cc-family-name"), creditCardSecurityCode = Self(rawValue: "cc-csc"), creditCardExpiration = Self(rawValue: "cc-exp"), creditCardExpirationMonth = Self(rawValue: "cc-exp-month"), creditCardExpirationYear = Self(rawValue: "cc-exp-year"), creditCardType = Self(rawValue: "cc-type"), birthdate = Self(rawValue: "bday"), birthdateDay = Self(rawValue: "bday-day"), birthdateMonth = Self(rawValue: "bday-month"), birthdateYear = Self(rawValue: "bday-year"), dateTime = Self(rawValue: "date-time"), flightNumber = Self(rawValue: "flight-number"), shipmentTrackingNumber = Self(rawValue: "shipment-tracking-number") }
 @_foreign public nonisolated enum UIWritingToolsBehavior: Int, Sendable { case none = -1, `default`, complete, limited }
 @_foreign public nonisolated enum UITextMathExpressionCompletionType: Int, Sendable { case `default`, no, yes }
@@ -841,7 +841,11 @@ extension UITextFieldDelegate {
     open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
     open var adjustsFontSizeToFitWidth = false { didSet { redo() } }
     open var minimumFontSize: CGFloat = 0 { didSet { redo() } }
-    open var placeholder: String?, attributedPlaceholder: NSAttributedString?, textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    /// The same words, with a look of their own or without.
+    open var placeholder: String? { get { holder?.string } set { holder = newValue.map { NSAttributedString(string: $0) } } }
+    open var attributedPlaceholder: NSAttributedString? { get { holder } set { holder = newValue } }
+    private var holder: NSAttributedString?
+    open var textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
     open var borderStyle = BorderStyle.none { didSet { if borderStyle != oldValue { grounds(); setNeedsDisplay() } } }
     /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
     private func dressed(_ shown: String, _ room: CGFloat? = nil) -> NSAttributedString {
@@ -883,7 +887,7 @@ extension UITextFieldDelegate {
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var isEditing: Bool { isFirstResponder }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, words.isEmpty ? placeholder ?? attributedPlaceholder?.string : words, []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, words.isEmpty ? placeholder : words, []) }
     private lazy var choosing = Choosing(self)
     /// Fingers are listened to from the moment it is seen.
     open override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { choosing.shows() } }
@@ -1045,7 +1049,7 @@ extension UITextFieldDelegate {
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
+        let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         // Apple's at the twelve sizes of text: a line in whole pixels and a little more, whatever room its style wants between lines. With nothing in it, it isn't lower than 22.
         let tall = ((font?.lineHeight ?? 0) * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0), high = held.isEmpty ? bare : tall
@@ -1146,7 +1150,7 @@ extension UITextFieldDelegate {
     private func letters(into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, font = font ?? .systemFont(ofSize: 17), empty = words.isEmpty, box = empty ? placeholderRect(forBounds: bounds) : self.box
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
-        let shown = empty ? attributedPlaceholder ?? NSAttributedString(string: placeholder ?? "", attributes: [.font: font]) : laying().text
+        let shown = empty ? attributedPlaceholder ?? NSAttributedString() : laying().text
         if isSecureTextEntry, !empty {
             let size = font.pointSize, d = Self.dot.size * size
             for i in 0..<words.count { list.fill(.ellipse(CGRect(x: ((pen(0) + (CGFloat(i) * Self.dot.step + Self.dot.start) * size) * scale).rounded() / scale, y: ((box.midY - d / 2) * scale).rounded() / scale, width: d, height: d)), .color(ink(textColor ?? .label))) }

@@ -625,7 +625,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
     private struct Most: DetentResolutionContext { let maximumDetentValue: CGFloat }
     /// How high it stands: a part of the screen, or what the app says.
     @MainActor public final class Detent: NSObject {
-        @_foreign public nonisolated struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
+        @_foreign public nonisolated struct Identifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
         public let identifier: Identifier
         private let own: (any DetentResolutionContext) -> CGFloat?
         private init(_ i: Identifier, _ f: @escaping (any DetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }

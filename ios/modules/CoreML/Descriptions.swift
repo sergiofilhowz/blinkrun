@@ -176,7 +176,7 @@ open class MLFeatureDescription: NSObject, NSCopying, @unchecked Sendable {
         return "\(name) : \(type.word)\(more)\(isOptional ? "?" : "")"
     }
 }
-public struct MLModelMetadataKey: RawRepresentable, Hashable, Sendable {
+public struct MLModelMetadataKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let description = Self(rawValue: "MLModelDescriptionKey"), versionString = Self(rawValue: "MLModelVersionStringKey"), author = Self(rawValue: "MLModelAuthorKey"), license = Self(rawValue: "MLModelLicenseKey"), creatorDefinedKey = Self(rawValue: "MLModelCreatorDefinedKey")

@@ -168,7 +168,7 @@ open class MLArrayBatchProvider: NSObject, MLBatchProvider, @unchecked Sendable 
 // MARK: Pictures
 
 extension MLFeatureValue {
-    public struct ImageOption: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let cropRect = Self(rawValue: "MLFeatureValueImageOptionCropRect"), cropAndScale = Self(rawValue: "MLFeatureValueImageOptionCropAndScale") }
+    public struct ImageOption: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let cropRect = Self(rawValue: "MLFeatureValueImageOptionCropRect"), cropAndScale = Self(rawValue: "MLFeatureValueImageOptionCropAndScale") }
     public convenience init(cgImage i: CGImage, orientation o: CGImagePropertyOrientation = .up, pixelsWide w: Int, pixelsHigh h: Int, pixelFormatType f: OSType, options: [ImageOption: Any]? = nil) throws {
         // 0: the middle that fills it, 1: all of it with edges, 2: all of it, stretched, which is so where nothing is said.
         let way = (options?[.cropAndScale] as? NSNumber)?.intValue ?? 2, part = options?[.cropRect] as? CGRect ?? CGRect(x: 0, y: 0, width: 1, height: 1)

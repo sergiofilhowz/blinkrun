@@ -221,7 +221,7 @@ extension UIResponder: UIResponderStandardEditActions {}
     init(_ title: String, _ image: UIImage?) { (self.title, self.image) = (title, image) }
 }
 @MainActor @preconcurrency open class UIMenu: UIMenuElement {
-    @_foreign public struct Identifier: Hashable, Sendable {
+    @_foreign public struct Identifier: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ raw: String) { rawValue = raw }
         public init(rawValue: String) { self.rawValue = rawValue }
@@ -243,7 +243,7 @@ extension UIResponder: UIResponderStandardEditActions {}
     open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); (m.preferredElementSize, m.displayPreferences) = (preferredElementSize, displayPreferences); return m }
 }
 @MainActor @preconcurrency open class UIAction: UIMenuElement, UIMenuLeaf {
-    @_foreign public struct Identifier: Hashable, Sendable {
+    @_foreign public struct Identifier: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ raw: String) { rawValue = raw }
         public init(rawValue: String) { self.rawValue = rawValue }

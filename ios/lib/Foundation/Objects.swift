@@ -278,8 +278,15 @@ open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         }
     }
     open override func isEqual(_ object: Any?) -> Bool {
-        guard let other = object as? NSValue, let a = held as? AnyHashable, let b = other.held as? AnyHashable else { return self === object as AnyObject? }
-        return a == b
+        guard let other = object as? NSValue, other !== self else { return self === object as AnyObject? }
+        if let a = held as? AnyHashable, let b = other.held as? AnyHashable { return a == b }
+        if type(of: held) is AnyClass { return isOne(held, other.held) }
+        return _openExistential(held) { isSame($0, other.held) }
+    }
+    /// What no `==` is known of is the same where its bytes are.
+    private func isSame<T>(_ a: T, _ b: Any) -> Bool {
+        guard let b = b as? T else { return false }
+        return withUnsafeBytes(of: a) { a in withUnsafeBytes(of: b) { memcmp(a.baseAddress!, $0.baseAddress!, a.count) == 0 } }
     }
     open override var hash: Int { (held as? AnyHashable)?.hashValue ?? 0 }
     open override var description: String {

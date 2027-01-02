@@ -7,7 +7,7 @@
 }
 @_foreign public enum NSKeyValueChange: UInt, Sendable { case setting = 1, insertion, removal, replacement }
 @_foreign public enum NSKeyValueSetMutationKind: UInt, Sendable { case union = 1, minus, intersect, set }
-@_foreign public struct NSKeyValueChangeKey: Hashable, RawRepresentable, Sendable {
+@_foreign public struct NSKeyValueChangeKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let kindKey = Self(rawValue: "kind"), newKey = Self(rawValue: "new"), oldKey = Self(rawValue: "old"), indexesKey = Self(rawValue: "indexes"), notificationIsPriorKey = Self(rawValue: "notificationIsPrior")
