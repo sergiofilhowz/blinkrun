@@ -269,17 +269,23 @@ pub fn (p: Parser).past_group(i: usize) usize {
 struct Seen {
     // Where `override` is said in it, but for what is right in a type
     overrides: List<u32>,
-    // The group is the block of a type, and this is asked too:
+    // The group is the block of a type, and this is asked too, of what is right in it and not
+    // deeper:
     of_type: bool,
-    // Where each block that is right in it begins and where it is over, in their order
+    // Where each block begins and where it is over, in their order
     blocks: List<[2]u32>,
-    // Whether a word is right in it, and not deeper, that begins a type, an alias or an associated
-    // type: it may be a name, but none is missing.
-    types: bool,
-    // Whether an operator is written right in it
+    // Where each type, alias and associated type begins, with what is said before its word
+    types: List<u32>,
+    // Whether there may be more of them, or not all of these
+    unsure: bool,
+    // Whether an operator is written there
     operators: bool,
-    // Where `override` is said right in it
+    // Where `override` is said
     overriding: List<u32>,
+    // How many brackets are open, and where the words began that may stand before a type: 0 for
+    // none
+    brackets: usize,
+    head: usize,
 }
 
 fn Seen.new() Seen {
@@ -287,49 +293,106 @@ fn Seen.new() Seen {
         overrides: List<u32>.new(),
         of_type: false,
         blocks: List<[2]u32>.new(),
-        types: false,
+        types: List<u32>.new(),
+        unsure: false,
         operators: false,
         overriding: List<u32>.new(),
+        brackets: 0,
+        head: 0,
     }
 }
 
 // Looks at a word that is right in a type.
 fn (p: Parser).look_at(from: usize, end: usize, seen: mut Seen) {
-    match p.src[from] {
-        's', 'e', 'a', 'p', 't' => {
-            match p.src[from..<end] {
-                "struct", "enum", "actor", "protocol", "typealias", "associatedtype" => {
-                    seen.types = true
+    let before: u8 = p.byte(from - 1)
+    if seen.brackets > 0 || before == '.' || before == '`' {
+        seen.head = 0
+        return
+    }
+    let head: usize = seen.head
+    seen.head = 0
+    match p.src[from..<end] {
+        "struct", "enum", "actor", "protocol", "typealias", "associatedtype", "class" => {
+            let next: usize = p.past_blanks(end)
+            let first: u8 = p.byte(next)
+            if first == '\n' {
+                // Its name may be on the next line, or this is a name.
+                seen.unsure = true
+            } else if first == '`' || is_name_byte(first) {
+                if p.src[from] == 'c' {
+                    // `class var`, `class nonisolated func`: a member of its own
+                    match p.src[next..<p.word_end(next)] {
+                        "func", "var", "subscript", "override", "nonisolated", "final" => return
+                        "public", "open", "internal", "private", "fileprivate", "package" => return
+                        _ => {}
+                    }
                 }
-                _ => {}
-            }
-        }
-        'o' => {
-            if p.src[from..<end] == "override" {
-                seen.overriding->push(u32(from))
-            }
-        }
-        'c' => {
-            if p.src[from..<end] == "class" {
-                // `class func` and `class var` are members of its own.
-                let next: usize = p.past_blanks(end)
-                match p.src[next..<p.word_end(next)] {
-                    "func", "var" => {}
-                    _ => seen.types = true
+                if head != 0 {
+                    seen.types->push(u32(head))
+                } else {
+                    seen.types->push(u32(from))
                 }
             }
         }
-        'f' => {
-            if p.src[from..<end] == "func" {
-                // `≠` is an operator, `é` the begin of a name.
-                let first: u8 = p.byte(p.past_blanks(end))
-                seen.operators = (
-                    seen.operators || first >= 128 || (first != '`' && !is_name_byte(first))
-                )
+        "public", "open", "internal", "private", "fileprivate", "package", "final", "indirect" => {
+            seen.head = head
+            if head == 0 {
+                seen.head = from
+            }
+        }
+        "nonisolated", "static", "distributed" => {
+            seen.head = head
+            if head == 0 {
+                seen.head = from
+            }
+        }
+        "override" => seen.overriding->push(u32(from))
+        "func" => {
+            // `≠` is an operator, `é` the begin of a name.
+            let first: u8 = p.byte(p.past_blanks(end))
+            seen.operators = (
+                seen.operators || first >= 128 || (first != '`' && !is_name_byte(first))
+            )
+        }
+        _ => {}
+    }
+}
+
+// Looks at anything else that is right in a type, but for comments and blocks. Gives where it goes
+// on.
+fn (p: Parser).look_beside(at: usize, seen: mut Seen) usize {
+    match p.src[at] {
+        ' ', '\n', '\t', '\r' => return at + 1
+        '(', '[' => seen.brackets += 1
+        ')', ']' => {
+            if seen.brackets > 0 {
+                seen.brackets -= 1
+            }
+        }
+        '@' => {
+            // `@Some.name(…)`
+            if seen.head == 0 {
+                seen.head = at
+            }
+            var end: usize = p.word_end(at + 1)
+            for p.byte(end) == '.' {
+                end = p.word_end(end + 1)
+            }
+            if p.byte(end) == '(' {
+                end = p.past_group(end)
+            }
+            return end
+        }
+        '#' => {
+            if p.is_directive(at) {
+                // What is in one that doesn't hold isn't there.
+                seen.unsure = true
             }
         }
         _ => {}
     }
+    seen.head = 0
+    return at + 1
 }
 
 // Which bytes may mean something in a block that is passed over
@@ -359,6 +422,19 @@ fn (p: Parser).past_group_noting(i: usize, seen: mut Seen) usize {
                 p.look_at(at, end, mut seen)
                 at = end
                 continue
+            }
+            match src[at] {
+                '{', '}', '"', '/' => {}
+                '#' => {
+                    if !p.opens_string(at) && p.byte(at + 1) != '/' {
+                        at = p.look_beside(at, mut seen)
+                        continue
+                    }
+                }
+                _ => {
+                    at = p.look_beside(at, mut seen)
+                    continue
+                }
             }
         } else if braces && !p.telling[usize(src[at])] {
             at += 1
@@ -428,24 +504,6 @@ fn (p: Parser).past_group_noting(i: usize, seen: mut Seen) usize {
         at += 1
     }
     return at
-}
-
-// Where `override` is said in a part of the text that was left unread.
-pub fn (p: Parser).overriding_in(from: usize, to: usize) []u32 in p {
-    var first: usize = 0
-    var end: usize = p.overriding.len()
-    for first < end {
-        let half: usize = (first + end) / 2
-        if usize(p.overriding[half]) < from {
-            first = half + 1
-        } else {
-            end = half
-        }
-    }
-    for end < p.overriding.len() && usize(p.overriding[end]) < to {
-        end += 1
-    }
-    return p.overriding[first..<end]
 }
 
 // The name that is declared after the words that stand at a place: `override public func f()`.

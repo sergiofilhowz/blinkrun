@@ -294,6 +294,8 @@ pub const TY_MEMBERS: usize = 3
 pub const UNREAD: u32 = 0x80000000
 // Operators are among them.
 pub const OPERATED: u32 = 0x40000000
+// Of such a one the types, aliases and associated types, which are read: a list
+pub const TY_TYPES: usize = 5
 // what an extension extends; the primary associated types of a protocol, a list of names
 pub const TY_SUBJECT: usize = 4
 

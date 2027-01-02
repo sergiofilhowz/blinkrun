@@ -107,8 +107,10 @@ pub struct Parser {
     // What is read is of a library that is only used: most of its types nobody ever asks for their
     // members, and those stay text.
     pub leaves: bool,
-    // Where `override` is said right in a type that was left so, in the order of the text
-    overriding: List<u32>,
+    // Where `override` is said right in a type that was left so, by where its members begin
+    pub overriding: Map<u32, List<u32>>,
+    // The types that are in what is read and were read before it: a list of nodes
+    known: u32,
     // Of the type that is being read, where each block right in it begins and where it is over, as
     // far as that was seen before; and by which bytes it is seen
     blocks: List<[2]u32>,
@@ -154,7 +156,8 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         held: List<Held>.new(),
         moves: Set<u32>.new(),
         leaves: false,
-        overriding: List<u32>.new(),
+        overriding: Map<u32, List<u32>>.new(),
+        known: 0,
         blocks: List<[2]u32>.new(),
         telling: telling(),
     }
@@ -281,6 +284,16 @@ pub fn (p: mut Parser)->members_at(from: u32, to: u32) u32 {
     p->begin(from, to)
     p->next()
     return p->member_items()
+}
+
+// The members of a library's type that were left unread, all but its types, which are in a list.
+pub fn (p: mut Parser)->members_left(from: u32, to: u32, types: u32) u32 {
+    p->begin(from, to)
+    p.known = types
+    p->next()
+    let out: u32 = p->member_items()
+    p.known = 0
+    return out
 }
 
 // An expression that nobody wrote
