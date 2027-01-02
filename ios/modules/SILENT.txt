@@ -38,3 +38,8 @@ SwiftUI View.previewDisplayName: for Xcode's canvas
 SwiftUI View.sensoryFeedback: felt, not seen; a simulator does nothing
 SwiftUI View.userActivity: for Handoff and Spotlight on other devices
 SwiftUI View.writingToolsBehavior: a simulator has no Apple Intelligence
+
+# For an account that nobody has here: `performRequests` says so and fails as on a phone without one.
+AuthenticationServices ASAuthorizationOpenIDRequest.requestedScopes: what the account would tell
+AuthenticationServices ASAuthorizationOpenIDRequest.requestedOperation: what the account would be asked for
+AuthenticationServices ASAuthorizationController.customAuthorizationMethods: buttons of the sheet with the accounts, which there is none of without one

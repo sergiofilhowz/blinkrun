@@ -50,6 +50,7 @@ const APP_FILLS: u8 = 55
 const APP_GUARDS: u8 = 56
 const APP_SEEKS: u8 = 57
 const APP_SHOWS_FOUND: u8 = 58
+const APP_TAKES_PICTURE: u8 = 59
 const APP_COOKIES: u8 = 60
 const APP_SETS_COOKIE: u8 = 61
 const APP_DROPS_COOKIE: u8 = 62

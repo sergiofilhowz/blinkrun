@@ -160,6 +160,12 @@ struct PageView: UIViewRepresentable {
             guard e.linkURL?.path == "/last" else { return completionHandler(nil) }
             completionHandler(UIContextMenuConfiguration { usual in UIMenu(children: [UIAction(title: "Ours of \(usual.count > 0)") { [weak self] _ in self?.say("ours", web) }]) })
         }
+        /// What was copied, if it is a picture
+        func hears(_ web: WKWebView) {
+            NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self, weak web] _ in
+                MainActor.assumeIsolated { if let web, let i = UIPasteboard.general.image { self?.say("\(Int(i.size.width * i.scale)) by \(Int(i.size.height * i.scale))", web) } }
+            }
+        }
         func webView(_ web: WKWebView, contextMenuWillPresentForElement e: WKContextMenuElementInfo) { say("comes", web) }
         func webView(_ web: WKWebView, contextMenuDidEndForElement e: WKContextMenuElementInfo) { say("ends", web) }
     }
@@ -172,6 +178,7 @@ struct PageView: UIViewRepresentable {
         let web = WKWebView(frame: .zero, configuration: c)
         web.allowsBackForwardNavigationGestures = true
         web.uiDelegate = context.coordinator
+        context.coordinator.hears(web)
         web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds, "films": Self.films, "keys": Self.keys][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: URL(string: "pages://app/"))
         return web
     }
@@ -226,6 +233,8 @@ struct PageView: UIViewRepresentable {
         <p style="-webkit-touch-callout: none; -webkit-user-select: none"><a href="pages://app/last" onclick="event.preventDefault(); tell('kept')">Kept</a></p>
         <p id=words onclick="tell('words')" style="font-size: 30px">word</p>
         <p><input aria-label=Field id=field></p>
+        <p><img alt=Blue width=120 src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUAQMAAADFiO34AAAAA1BMVEUAAP+KeNJXAAAADElEQVR42mNgGBgAAAB4AAE1M26kAAAAAElFTkSuQmCC"></p>
+        <iframe height=100 srcdoc="<img alt=Inner width=80 src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUAQMAAADFiO34AAAAA1BMVEUAAP+KeNJXAAAADElEQVR42mNgGBgAAAB4AAE1M26kAAAAAElFTkSuQmCC'>"></iframe>
         <script>
         const tell = t => said.textContent += ' ' + t
         document.addEventListener('copy', () => tell('copy'))

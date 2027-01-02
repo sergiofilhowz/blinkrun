@@ -100,7 +100,7 @@ struct Stand {
         if judges { behaves() }
         dresses()
         scripts()
-        if !configuration.userContentController.rules.isEmpty { rules() }
+        if !configuration.userContentController.rules.isEmpty || configuration.others != nil { rules() }
         listens()
         looksElsewhere()
     }
@@ -176,7 +176,7 @@ struct Stand {
     }
     func rules() {
         guard isOpen else { return }
-        let all = configuration.userContentController.rules.map { $0.told() }
+        let all = (configuration.userContentController.rules + [configuration.others].compactMap(\.self)).map { $0.told() }
         tells(.usesRules) { n in n.word(UInt32(all.count)); for x in all { n.word(x) } }
     }
     func listens() {
@@ -362,6 +362,9 @@ struct Stand {
 
     /// What the app has begun, by its own number, until the page has one for it; what is under way, by the page's; and what is there and not done.
     private var asked: [UInt32: WKNavigation] = [:], trips: [UInt32: WKNavigation] = [:], here: WKNavigation?, frames: [UInt32: URLRequest] = [:]
+    /// Pictures of a page that the app wants to be seen only when it is whole; the one before it is seen until then.
+    private var waiting: [Reader] = []
+    private func showsWhole() { let all = waiting; waiting = []; for var r in all { hears(.tiles, &r) } }
     /// Whether all of the document has come: what is drawn from then on is more than its beginning.
     private var isRead = false, hasAnswer = false, begun = ContinuousClock.now
     private func trip(_ id: UInt32) -> WKNavigation { if let n = trips[id] { return n }; let n = WKNavigation(); trips[id] = n; return n }
@@ -378,6 +381,7 @@ struct Stand {
         r.zoom = pageZoom
         switch kind {
         case .tiles:
+            if here != nil, configuration.suppressesIncrementalRendering { return waiting.append(r) }
             let c = content.takes(&r)
             if c != base { base = c; wears() }
             swipe?.isDrawn()
@@ -415,6 +419,7 @@ struct Stand {
         case .finished:
             guard let t = here else { return }
             here = nil
+            showsWhole()
             turns { s in if s.step == .committed { s.step = .finished; s.progress = 1 } }
             detects()
             navigationDelegate?.webView(self, didFinish: t)
@@ -425,6 +430,7 @@ struct Stand {
                 // What is there was stopped before it was whole.
                 guard let t = here else { return }
                 here = nil
+                showsWhole()
                 turns { s in (s.step, s.progress) = (.finished, 1) }
                 navigationDelegate?.webView(self, didFail: t, withError: e)
                 return
@@ -559,6 +565,7 @@ struct Stand {
             let stays = p == .allow && frame == 1 && !configuration.lets(q.url), p = stays ? .cancel : p
             if p != .allow, isOurs { turns { $0.asked = nil } }
             if p == .allow, frame == 1, configuration.bars(q.url) != isBarred { isBarred.toggle(); scripts(); listens() }
+            if how.isLockdownModeEnabled { unready("web pages in Lockdown Mode (`isLockdownModeEnabled`)") as Void }
             let isDesktop = frame == 1 && (how.preferredContentMode == .desktop || how.preferredContentMode == .recommended && !WKWebViewConfiguration.hasSmallScreen)
             if isDesktop { trips[id]?.effectiveContentMode = .desktop }
             let saved = p == .download ? WKDownload(q, a.sourceFrame, self, byUser: cause == 1 || cause == 2) : nil
@@ -709,6 +716,11 @@ struct Stand {
         measures()
         let dots = pixels, at = CGRect(x: (part.minX + scroll.bounds.minX) / k, y: (part.minY + scroll.bounds.minY) / k, width: part.width / k, height: part.height / k)
         snaps(at, k * width / part.width * dots, opaque: isOpaque) { done(UIImage(cgImage: $0, scale: dots, orientation: .up), nil) }
+    }
+    /// The page's own picture at a place, as large as its file says; nobody hears of one that is gone.
+    func takes(pictureAt p: CGPoint, _ frame: UInt32, _ done: @escaping (UIImage) -> Void) {
+        let n = Pages.later { r in if r.flag() { done(UIImage(cgImage: CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word())))) } }
+        tells(.takesPicture) { o in o.word(n); o.word(frame); o.long(p.x); o.long(p.y) }
     }
     /// A part of the page, in points of its own, with so many dots for each
     func snaps(_ part: CGRect, _ dots: CGFloat, opaque: Bool, _ done: @escaping (CGImage) -> Void) {
