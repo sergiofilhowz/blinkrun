@@ -148,13 +148,17 @@ static int is_there(const char *name, size_t n, const struct numbers **how) {
     if (n < 5 || n > 31 || !islower(name[0]) || !islower(name[1]) || name[2] != '_' || !isupper(name[3]) || !isupper(name[4])) return 0;
     int letters = n == 11 && !strncmp(name + 5, ".UTF-8", 6);
     if (n > 5 && !letters && strncmp(name + 5, ".ISO", 4)) return 0;
+    int spoken = 0;
     for (size_t i = 0; i < sizeof written / sizeof *written; i++) {
         for (const char *at = written[i].names; *at; at += at[5] ? 6 : 5) {
+            if (!strncmp(at, name, 2)) spoken = 1;
             if (strncmp(at, name, 5)) continue;
             *how = &written[i];
             return written[i].point != 0;
         }
     }
+    // Of a language that no country here has, there is none.
+    if (!spoken) return 0;
     __not_ready("setlocale of a language whose numbers aren't known", 0);
 }
 
