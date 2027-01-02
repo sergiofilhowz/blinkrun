@@ -274,8 +274,8 @@ extension BoardCoder {
         stands(b)
         item(b)
         let n = at
-        b.isOfBoard = true
-        if let s = n["style"] { b.style = s == "done" ? .done : .plain }
+        // Save and Done of the system, too, stand out only if the file says so.
+        b.style = n["style"] == "done" ? .done : .plain
         if let w = n.number("width") { b.width = w }
         if let c = color(n, "tintColor") { b.tintColor = c }
         if let h = n.bool("hidden") { b.isHidden = h }

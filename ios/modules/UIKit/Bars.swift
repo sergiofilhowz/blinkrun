@@ -94,7 +94,7 @@ final class BarButton: UIControl {
     var words: String? { item.words }
     /// It has a piece of glass of its own, in the tint.
     /// One that the system calls Done or Save is, but not one of a storyboard: that only is if its style says so.
-    var isLoud: Bool { item.style == .done || item.style == .prominent || (item.kind == .done || item.kind == .save) && !item.isOfBoard }
+    var isLoud: Bool { item.style == .done || item.style == .prominent }
     private var font: UIFont { said(state_)[.font] as? UIFont ?? .systemFont(ofSize: BarSize.words(traitCollection), weight: isLoud ? .semibold : .medium) }
     /// A sign is as large and as heavy as the words would be.
     private var look: Symbol.Look { let f = said(state_)[.font] as? UIFont; return Symbol.Look(size: f?.pointSize ?? BarSize.words(traitCollection), weight: f?.weight ?? UIFont.Weight.medium.rawValue, scale: .large) }

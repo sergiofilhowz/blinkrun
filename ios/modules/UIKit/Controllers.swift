@@ -580,8 +580,6 @@ import CoreGraphics
     open var isHidden = false { didSet { changed() } }
     open var tintColor: UIColor? { didSet { changed() } }
     open var style = Style.plain { didSet { if style != oldValue { changed() } } }
-    /// Out of a storyboard, which says all that is to be known of its looks
-    var isOfBoard = false
     open var customView: UIView? { didSet { changed() } }
     open var target: AnyObject?, action: Selector?, menu: UIMenu?
     open var primaryAction: UIAction? { didSet { if let a = primaryAction { if title == nil { title = a.title }; if image == nil { image = a.image } } } }
@@ -597,8 +595,8 @@ import CoreGraphics
     public init(title: String? = nil, image: UIImage? = nil, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = nil; super.init(); (self.title, self.image, self.primaryAction, self.menu) = (title ?? primaryAction?.title, image ?? primaryAction?.image, primaryAction, menu) }
     public init(image: UIImage?, style: Style = .plain, target: Any?, action: Selector?) { kind = nil; super.init(); (self.image, self.style, self.target, self.action) = (image, style, target as AnyObject?, action) }
     public init(customView v: UIView) { kind = nil; super.init(); customView = v }
-    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); if k == .done { style = .done }; (self.target, self.action) = (target as AnyObject?, action) }
-    public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); if k == .done { style = .done }; (self.primaryAction, self.menu) = (primaryAction, menu) }
+    public init(barButtonSystemItem k: SystemItem, target: Any? = nil, action: Selector? = nil) { kind = k; super.init(); if k == .done || k == .save { style = .done }; (self.target, self.action) = (target as AnyObject?, action) }
+    public init(systemItem k: SystemItem, primaryAction: UIAction? = nil, menu: UIMenu? = nil) { kind = k; super.init(); if k == .done || k == .save { style = .done }; (self.primaryAction, self.menu) = (primaryAction, menu) }
     public class func flexibleSpace() -> UIBarButtonItem { UIBarButtonItem(barButtonSystemItem: .flexibleSpace) }
     public class func fixedSpace(_ w: CGFloat) -> UIBarButtonItem { let i = UIBarButtonItem(barButtonSystemItem: .fixedSpace); i.width = w; return i }
 }
