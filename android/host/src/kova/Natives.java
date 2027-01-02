@@ -144,20 +144,21 @@ final class Natives {
 
     /** The app's thread is always a beat late, as on the emulator, where a frame outlasts its own: a frame runs at the end of its beat, and the beat that comes
         then is for the next one, whoever asks for it meanwhile. So what the app posts within a frame comes after the next one, always, and not only when this
-        machine is slow. */
+        machine is slow. Only what draws takes that long: a frame after one that drew nothing, as a web view asks for without end, is there on its beat, and the app is idle until then. */
     static void scheduleVsync(long id) {
         Screen s; synchronized (screens) { s = screens.get((int) id - 1); if (s.asked) return; s.asked = true; }
         // The next beat, and its own time: a thread that was busy then finds the frame ahead of what it posted since, as Choreographer orders them
         long now = SystemClock.uptimeNanos(); boolean app = s.handler.getLooper() == Looper.getMainLooper();
-        boolean here = app && s.here > 0 && (now - s.here < FRAME || inFrame());
+        boolean next = app && s.here > 0 && (now - s.here < FRAME || inFrame()), light = next && !drew && !kova.Screen.drawing(), here = next && !light;
         long at = here ? s.here : (now / FRAME + 1) * FRAME;
         s.handler.postAtTime(() -> {
-            if (app) {
+            if (light) s.here = at;
+            else if (app) {
                 long start = SystemClock.uptimeNanos(), end = at + FRAME, left = (end + 999_999) / 1_000_000 * 1_000_000 - start;
                 s.here = Math.max(end, start / FRAME * FRAME);
                 if (left > 0) try { java.lang.Thread.sleep(left / 1_000_000, (int) (left % 1_000_000)); } catch (InterruptedException e) { java.lang.Thread.currentThread().interrupt(); }
             }
-            synchronized (screens) { s.asked = false; }
+            synchronized (screens) { s.asked = false; } if (app) drew = false;
             DisplayEventReceiver r = (DisplayEventReceiver) s.receiver.get();
             if (r == null) return;
             s.frame++; frames++;
@@ -175,7 +176,9 @@ final class Natives {
     // Who waits for a renderer's next frame. No buffer goes anywhere, and they are told so.
     private static final java.util.Map<Long, ArrayList<Object>> waiting = new java.util.HashMap<>();
     static void frameWork(long renderer, Object callback) { if (callback != null) synchronized (waiting) { waiting.computeIfAbsent(renderer, k -> new ArrayList<>()).add(callback); } }
+    private static volatile boolean drew;
     static void drawFrame(long renderer) {
+        drew = true;
         ArrayList<Object> now; synchronized (waiting) { now = waiting.remove(renderer); }
         if (now != null) for (Object o : now) tell(o);
         if (pageDrawn()) Web.shown();

@@ -68,6 +68,9 @@ final class Screen {
         catch (ReflectiveOperationException e) { return null; }
     }
 
+    private static final Field SCHEDULED; static { try { SCHEDULED = ViewRootImpl.class.getDeclaredField("mTraversalScheduled"); SCHEDULED.setAccessible(true); } catch (NoSuchFieldException e) { throw new Error(e); } }
+    /** Whether a window waits for its turn to be drawn. */
+    static boolean drawing() { for (Window w : shown()) { ViewRootImpl r = root(w.client); try { if (r != null && SCHEDULED.getBoolean(r)) return true; } catch (IllegalAccessException e) { throw new RuntimeException(e); } } return false; }
     static List<Window> shown() { List<Window> l = new ArrayList<>(); synchronized (windows) { for (Window w : windows.values()) if (w.shown) l.add(w); } return l; }
     static Rect frame(ViewRootImpl r) { try { Field f = ViewRootImpl.class.getDeclaredField("mWinFrame"); f.setAccessible(true); return new Rect((Rect) f.get(r)); } catch (ReflectiveOperationException e) { throw new Error(e); } }
     /** The window a finger at x, y touches: the top one there, or a modal one above it. */

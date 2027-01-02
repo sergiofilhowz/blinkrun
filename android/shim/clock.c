@@ -23,6 +23,7 @@
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
+#include <sys/timerfd.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -385,11 +386,59 @@ long syscall(long n, ...) {
     return ret(raw(n, a, b, c, d, e, f));
 }
 
+// Timers that are files (timerfd), as Chromium's loops have for what they do later. The kernel's own would ring by the machine's clock: so it isn't set, and whoever
+// waits for the looper it is in waits until the timer's moment as well, and sets it off then.
+#define TIMERS 64
+static struct { _Atomic int fd, in; clockid_t clock; _Atomic int64_t until, every; } timers[TIMERS]; static _Atomic int timed;      // fd: 0 is a free one; in: the epoll that watches it
+static int timer(int fd) { if (fd > 0) for (int i = 0, n = atomic_load(&timed); i < n; i++) if (atomic_load(&timers[i].fd) == fd) return i; return -1; }
+int timerfd_create(clockid_t c, int flags) {
+    int fd = (int)ret(raw(SYS_timerfd_create, c, flags, 0, 0, 0, 0)); if (fd <= 0 || !jumping()) return fd;
+    int i = timer(fd); for (int k = 0; i < 0 && k < TIMERS; k++) { int free = 0; if (atomic_compare_exchange_strong(&timers[k].fd, &free, fd)) i = k; }
+    if (i < 0) return fd;
+    timers[i].clock = c; atomic_store(&timers[i].in, 0); atomic_store(&timers[i].until, NEVER); atomic_store(&timers[i].every, 0); for (int n = atomic_load(&timed); n <= i && !atomic_compare_exchange_strong(&timed, &n, i + 1);) { }
+    return fd;
+}
+int epoll_ctl(int ep, int op, int fd, struct epoll_event *ev) {
+    long r = raw(SYS_epoll_ctl, ep, op, fd, (long)ev, 0, 0); int i = r ? -1 : timer(fd); if (i >= 0) atomic_store(&timers[i].in, op == EPOLL_CTL_DEL ? 0 : ep); return (int)ret(r);
+}
+static long set(int fd, int64_t in) { struct itimerspec t = {{0, 0}, {in / 1000000000, in % 1000000000}}; return raw(SYS_timerfd_settime, fd, 0, (long)&t, 0, 0, 0); }
+/** Sets off those of looper [ep] whose moment came. The moment of the next one. */
+static int64_t ring(int ep) {
+    int64_t next = NEVER;
+    for (int i = 0, n = atomic_load(&timed); i < n; i++) {
+        int fd = atomic_load(&timers[i].fd); if (!fd || atomic_load(&timers[i].in) != ep) continue;
+        int64_t u = atomic_load(&timers[i].until), every = atomic_load(&timers[i].every);
+        if (u != NEVER && u <= now()) {
+            if (set(fd, 1) < 0) { atomic_store(&timers[i].fd, 0); continue; }       // closed since, and the number is another file's
+            struct pollfd p = {fd, POLLIN, 0}; struct timespec most = {0, 10000000}; raw(SYS_ppoll, (long)&p, 1, (long)&most, 0, 0, 0);
+            u = every ? u + every : NEVER; atomic_store(&timers[i].until, u);
+        }
+        if (u < next) next = u;
+    }
+    return next;
+}
+int timerfd_settime(int fd, int flags, const struct itimerspec *to, struct itimerspec *was) {
+    int i = jumping() ? timer(fd) : -1; if (i < 0 || !to) return (int)ret(raw(SYS_timerfd_settime, fd, flags, (long)to, (long)was, 0, 0));
+    long r = set(fd, 0); if (r < 0) return (int)ret(r);        // and nothing of the last one is left to read
+    int64_t u = atomic_load(&timers[i].until), want = span(&to->it_value), until = !want ? NEVER : flags & TFD_TIMER_ABSTIME ? want + machine(CLOCK_MONOTONIC) - machine(timers[i].clock) : now() + want;
+    if (was) { was->it_interval = spec(atomic_load(&timers[i].every)); was->it_value = spec(u == NEVER ? 0 : u - now()); }
+    atomic_store(&timers[i].every, span(&to->it_interval)); atomic_store(&timers[i].until, until);
+    if (!atomic_load(&timers[i].in) && until != NEVER) set(fd, until <= now() ? 1 : takes(until - now()));      // in no looper: as near as the machine's clock gets
+    return 0;
+}
+
 // Loopers
 int epoll_pwait(int fd, struct epoll_event *ev, int max, int ms, const sigset_t *mask) {
-    if (ms == 0 || !jumping()) return (int)ret(raw(SYS_epoll_pwait, fd, (long)ev, max, ms, (long)mask, 8));
-    long r = raw(SYS_epoll_pwait, fd, (long)ev, max, 0, (long)mask, 8); if (r) return (int)ret(r);     // what is there already
+    if (!jumping()) return (int)ret(raw(SYS_epoll_pwait, fd, (long)ev, max, ms, (long)mask, 8));
+    int64_t rings = atomic_load(&timed) ? ring(fd) : NEVER;
+    long r = raw(SYS_epoll_pwait, fd, (long)ev, max, 0, (long)mask, 8); if (r || ms == 0) return (int)ret(r);     // what is there already
     int64_t until = ms < 0 ? NEVER : now() + ms * 1000000LL;
+    if (rings < until) {
+        struct awaited w = {0, 0, fd}; if (enter_wait(rings, &w)) leave_wait();
+        else { do r = raw(SYS_epoll_pwait, fd, (long)ev, max, (takes(rings - now()) + 999999) / 1000000, (long)mask, 8); while (r == 0 && now() < rings); leave_wait(); }
+        if (r && !(r == -EINTR && now() >= rings)) return (int)ret(r);
+        ring(fd); return (int)ret(raw(SYS_epoll_pwait, fd, (long)ev, max, 0, (long)mask, 8));
+    }
     struct awaited w = {0, 0, fd}; if (enter_wait(until, &w)) { leave_wait(); return 0; }
     do r = raw(SYS_epoll_pwait, fd, (long)ev, max, ms < 0 ? -1 : (takes(until - now()) + 999999) / 1000000, (long)mask, 8); while (r == 0 && until != NEVER && now() < until);
     leave_wait();
