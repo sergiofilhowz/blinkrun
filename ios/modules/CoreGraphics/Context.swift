@@ -26,6 +26,16 @@ public enum Mark: @unchecked Sendable {
     case letters(any ListFont, CGFloat, [ListLetter], line: CGFloat?, up: Bool), list(DisplayList)
 }
 
+extension Mark {
+    /// A picture of a space with more colours than sRGB, whichever of them it has (measured)
+    var isWide: Bool {
+        switch self {
+        case .image(let i, _), .tiles(let i, _): !i.isMask && i.colorSpace?.isWideGamutRGB == true
+        default: false
+        }
+    }
+}
+
 /// Keeps what is drawn, in order, until somebody wants the pixels: those of a context without memory of its own are only made then.
 public final class CGContext: @unchecked Sendable {
     /// What is drawn here is never brighter than white, so nothing brighter is asked for.
@@ -117,7 +127,7 @@ public final class CGContext: @unchecked Sendable {
         if let painted { list.image(painted, to: CGRect(x: 0, y: 0, width: width, height: height), by: .nearest) }
         write(into: list)
         let now = list.image(width: width, height: height, scale: 1, opaque: isOpaque)
-        let k = wide == nil && marks.contains(where: { [$0.pen.fill, $0.pen.stroke].contains { $0.isBeyond } }) ? .drawn(opaque: isOpaque, wide: true) : kind
+        let k = wide == nil && marks.contains(where: { $0.mark.isWide || [$0.pen.fill, $0.pen.stroke].contains { $0.isBeyond } }) ? .drawn(opaque: isOpaque, wide: true) : kind
         now.lies(k, row: k.row(width))
         (painted, marks) = (now, [])
         return now
@@ -183,6 +193,11 @@ public final class CGContext: @unchecked Sendable {
     public func setShadow(offset: CGSize, blur: CGFloat, color: CGColor?) { pen.shadow = color == nil ? nil : (offset, blur, color) }
     public func setShadow(offset: CGSize, blur: CGFloat) { pen.shadow = (offset, blur, CGColor(gray: 0, alpha: 1 / 3)) }
     public var interpolationQuality: CGInterpolationQuality { get { pen.interpolation } set { pen.interpolation = newValue } }
+    /// How much brighter than white what is drawn may be; only a space that goes on above white takes it.
+    public func setEDRTargetHeadroom(_ h: Float) -> Bool {
+        guard let s = colorSpace, s.isHDR || s.isExtended else { return false }
+        unready("a picture that is brighter than white")
+    }
     public func setShouldAntialias(_ on: Bool) { pen.antialias = on }
     public func setAllowsAntialiasing(_ on: Bool) {}
     public func setShouldSmoothFonts(_ on: Bool) {}

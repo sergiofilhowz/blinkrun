@@ -362,6 +362,35 @@ fn (h: mut Hevc)->read_raw(x: usize, y: usize, side: usize) {
     h.guesses->start(h.data, (bits + 7) / 8)
 }
 
+// The ways that are likelier than others, by those of what is beside a block; `inner` and `lower`
+// say that this is another part of the same one.
+fn (h: Hevc).likely_ways(x: usize, y: usize, inner: bool, lower: bool) [3]u32 {
+    let at: usize = h.unit(x, y)
+    // Whatever stands beside it that isn't foretold from its own picture counts as a mean.
+    var a: u32 = 1
+    var b: u32 = 1
+    if inner || (x > 0 && h.is_there(x - 1, y) && (h.flags[at - 1] & IS_ALONE) != 0) {
+        a = u32(h.ways[at - 1])
+    }
+    let first_row: bool = (y & ((1 << usize(h.film.square)) - 1)) == 0
+    if lower || (!first_row && h.is_there(x, y - 1) && (h.flags[at - h.units] & IS_ALONE) != 0) {
+        b = u32(h.ways[at - h.units])
+    }
+    if a == b && a >= 2 {
+        return [a, 2 + (a + 29) % 32, 2 + (a - 1) % 32]
+    }
+    if a == b {
+        return [0, 1, 26]
+    }
+    if a != 0 && b != 0 {
+        return [a, b, 0]
+    }
+    if a != 1 && b != 1 {
+        return [a, b, 1]
+    }
+    return [a, b, 26]
+}
+
 // From which side a block is foretold, of light and of colours.
 fn (h: mut Hevc)->read_ways(x: usize, y: usize, side: usize, four: bool) {
     var count: usize = 1
@@ -379,34 +408,7 @@ fn (h: mut Hevc)->read_ways(x: usize, y: usize, side: usize, four: bool) {
         let left: usize = x + (i & 1) * part
         let top: usize = y + (i >> 1) * part
         let at: usize = h.unit(left, top)
-        // Whatever stands beside it that isn't foretold from its own picture counts as a mean.
-        var a: u32 = 1
-        var b: u32 = 1
-        if (i & 1) == 1 || (x > 0 && h.is_there(x - 1, top) && (h.flags[at - 1] & IS_ALONE) != 0) {
-            a = u32(h.ways[at - 1])
-        }
-        if (
-            (i >> 1) == 1
-            || (
-                (y & ((1 << usize(h.film.square)) - 1)) != 0
-                && h.is_there(left, y - 1)
-                && (h.flags[at - h.units] & IS_ALONE) != 0
-            )
-        ) {
-            b = u32(h.ways[at - h.units])
-        }
-        var likely: [3]u32 = [0, 1, 26]
-        if a == b && a >= 2 {
-            likely = [a, 2 + (a + 29) % 32, 2 + (a - 1) % 32]
-        } else if a != b {
-            var third: u32 = 26
-            if a != 0 && b != 0 {
-                third = 0
-            } else if a != 1 && b != 1 {
-                third = 1
-            }
-            likely = [a, b, third]
-        }
+        var likely: [3]u32 = h.likely_ways(left, top, (i & 1) == 1, (i >> 1) == 1)
         var way: u32 = 0
         if usual[i] {
             var k: usize = 0

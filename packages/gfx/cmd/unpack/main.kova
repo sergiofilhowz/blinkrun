@@ -1,7 +1,8 @@
 // Unpacks H.265: unpack FILE OUT, where the file has what holds for all pictures as HEIC has it and
 // then the pictures, each with its length before it in four bytes, the lowest first. Writes the
 // samples of the last one, two bytes each. `unpack --spoil N FILE…` reads N spoilt copies of each
-// file: none may stop the program, whatever comes out.
+// file: none may stop the program, whatever comes out. `unpack --pack FILE WIDTH STEP OUT` packs px
+// of four bytes each, as coarse as the step says.
 
 import gfx::hevc
 import std
@@ -19,6 +20,35 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
             spoil(pieces_of(file.bytes()), u32.parse(args[2]) ?? 100)
         }
         try stdout::print("fine\n", io)
+        return 0
+    }
+    if args[1] == "--pack" && args.len() > 5 {
+        var reader = try fs::FileReader.open(args[2], io)
+        let file: String = try reader->read_all(1 << 30, io)
+        let b: []u8 = file.bytes()
+        var px = List<u32>.new()
+        for i in 0..<(b.len() / 4) {
+            px->push(u32(b[i * 4]) | (u32(b[i * 4 + 1]) << 8) | (u32(b[i * 4 + 2]) << 16))
+        }
+        let width: u32 = u32.parse(args[3]) ?? 1
+        let sheets: List<hevc::Sheet> = hevc::sheets_of(
+            width,
+            u32(px.len()) / width,
+            px,
+            args.len() == 6,
+        )
+        let one: hevc::Packed = hevc::press_sheets(
+            sheets,
+            width,
+            u32(px.len()) / width,
+            8,
+            i32.parse(args[4]) ?? 26,
+        )
+        var writer = try fs::FileWriter.open(args[5], fs::IfExists.Truncate, io)
+        for part in [one.config.clone(), one.picture.clone()] {
+            try writer->write(u32.to_little_endian(u32(part.len())), io)
+            try writer->write(part, io)
+        }
         return 0
     }
     var reader = try fs::FileReader.open(args[1], io)

@@ -1,0 +1,295 @@
+import std::math
+import std::mem
+
+// Writes JPEG files that come in steps: each scan has the whole picture, coarse at first and finer
+// with every one that follows, in libjpeg's usual order. Each has codes of its own.
+
+// What a scan says: of one part, or of ALL_PARTS, the places `first` to `last` of each block but
+// for the `low` lowest bits. Where `before` isn't 0 that many were left out until now, and one more
+// bit of each is said.
+struct StepScan {
+    part: usize,
+    first: usize,
+    last: usize,
+    before: u32,
+    low: u32,
+}
+
+const ALL_PARTS: usize = 9
+
+const COLOR_SCANS: [10]StepScan = [
+    StepScan{ part: ALL_PARTS, first: 0, last: 0, before: 0, low: 1 },
+    StepScan{ part: 0, first: 1, last: 5, before: 0, low: 2 },
+    StepScan{ part: 2, first: 1, last: 63, before: 0, low: 1 },
+    StepScan{ part: 1, first: 1, last: 63, before: 0, low: 1 },
+    StepScan{ part: 0, first: 6, last: 63, before: 0, low: 2 },
+    StepScan{ part: 0, first: 1, last: 63, before: 2, low: 1 },
+    StepScan{ part: ALL_PARTS, first: 0, last: 0, before: 1, low: 0 },
+    StepScan{ part: 2, first: 1, last: 63, before: 1, low: 0 },
+    StepScan{ part: 1, first: 1, last: 63, before: 1, low: 0 },
+    StepScan{ part: 0, first: 1, last: 63, before: 1, low: 0 },
+]
+
+// What a scan consists of, before its codes are known: from the lowest bits on up to 16 bits, how
+// many they are, the symbol before them and which table that is of; or BARE, which has no symbol.
+struct ScanWords {
+    all: List<u32>,
+    which: u32,
+    // So many blocks have nothing more, and the bits that set right what was said of them
+    ended: u32,
+    waiting: List<u32>,
+}
+
+const BARE: u32 = 0x8000_0000
+
+fn (s: mut ScanWords)->symbol(symbol: u32, value: u32, count: u32) {
+    let tail: u32 = value & ((u32(1) << count) - 1)
+    s.all->push((s.which << 28) | (symbol << 20) | (count << 16) | tail)
+}
+
+fn (s: mut ScanWords)->bit(b: u32) {
+    let n: usize = s.all.len()
+    if n > 0 && (s.all[n - 1] & BARE) != 0 {
+        let count: u32 = (s.all[n - 1] >> 16) & 31
+        if count < 16 {
+            let had: u32 = s.all[n - 1] & 0xFFFF
+            s.all[n - 1] = BARE | ((count + 1) << 16) | (had << 1) | b
+            return
+        }
+    }
+    s.all->push(BARE | (1 << 16) | b)
+}
+
+fn (s: mut ScanWords)->end_blocks() {
+    if s.ended == 0 {
+        return
+    }
+    let bits: u32 = bits_in(i32(s.ended)) - 1
+    let many: u32 = s.ended
+    s->symbol(bits << 4, many, bits)
+    s.ended = 0
+    let late: List<u32> = mem::replace(mut s.waiting, List<u32>.new())
+    for b in late {
+        s->bit(b)
+    }
+}
+
+fn (s: mut ScanWords)->block(block: [64]i16, scan: StepScan) {
+    var run: u32 = 0
+    for k in scan.first..=scan.last {
+        let v: i32 = i32(block[k])
+        let strong: i32 = math::abs(v) >> i32(scan.low)
+        if strong == 0 {
+            run += 1
+            continue
+        }
+        s->end_blocks()
+        for run > 15 {
+            s->symbol(0xF0, 0, 0)
+            run -= 16
+        }
+        let bits: u32 = bits_in(strong)
+        if v < 0 {
+            s->symbol((run << 4) | bits, ~u32(strong), bits)
+        } else {
+            s->symbol((run << 4) | bits, u32(strong), bits)
+        }
+        run = 0
+    }
+    if run > 0 {
+        s.ended += 1
+        if s.ended == 0x7FFF {
+            s->end_blocks()
+        }
+    }
+}
+
+// One more bit of each: of those that were there already it is only said, those that are new have
+// their places.
+fn (s: mut ScanWords)->finer_block(block: [64]i16, scan: StepScan) {
+    var last_new: usize = 0
+    for k in scan.first..=scan.last {
+        if (math::abs(i32(block[k])) >> i32(scan.low)) == 1 {
+            last_new = k
+        }
+    }
+    var run: u32 = 0
+    var late = List<u32>.new()
+    for k in scan.first..=scan.last {
+        let v: i32 = i32(block[k])
+        let strong: i32 = math::abs(v) >> i32(scan.low)
+        if strong == 0 {
+            run += 1
+            continue
+        }
+        for run > 15 && k <= last_new {
+            s->end_blocks()
+            s->symbol(0xF0, 0, 0)
+            run -= 16
+            for b in late {
+                s->bit(b)
+            }
+            late = List<u32>.new()
+        }
+        if strong > 1 {
+            late->push(u32(strong) & 1)
+            continue
+        }
+        s->end_blocks()
+        if v < 0 {
+            s->symbol((run << 4) | 1, 0, 1)
+        } else {
+            s->symbol((run << 4) | 1, 1, 1)
+        }
+        for b in late {
+            s->bit(b)
+        }
+        late = List<u32>.new()
+        run = 0
+    }
+    if run > 0 || late.len() > 0 {
+        s.ended += 1
+        s.waiting->append(own late)
+        if s.ended == 0x7FFF || s.waiting.len() > 900 {
+            s->end_blocks()
+        }
+    }
+}
+
+// The codes of what a scan has, and then itself.
+fn (w: mut JpegWriter)->scan(words: ScanWords, scan: StepScan, parts: usize) {
+    var often: [2][256]u32 = [[256]u32.filled(0), [256]u32.filled(0)]
+    var used: [2]bool = [false, false]
+    for one in words.all {
+        if (one & BARE) == 0 {
+            let which: usize = usize((one >> 28) & 1)
+            often[which][usize((one >> 20) & 0xFF)] += 1
+            used[which] = true
+        }
+    }
+    let codes: [2]JpegCodes = [best_codes(often[0]), best_codes(often[1])]
+    var kind: u8 = 0
+    if scan.first > 0 {
+        kind = 0x10
+    }
+    for i in 0..<2 {
+        if used[i] {
+            w->table(kind + u8(i), codes[i])
+        }
+    }
+    if scan.part == ALL_PARTS {
+        w.out->append([0xFF, 0xDA, 0, u8(6 + 2 * parts), u8(parts), 1, 0])
+        if parts > 1 {
+            w.out->append([2, 0x10, 3, 0x10])
+        }
+    } else {
+        w.out->append([0xFF, 0xDA, 0, 8, 1, u8(scan.part + 1), u8(math::min(scan.part, 1))])
+    }
+    w.out->append([u8(scan.first), u8(scan.last), u8((scan.before << 4) | scan.low)])
+    for one in words.all {
+        let count: u32 = (one >> 16) & 31
+        if (one & BARE) == 0 {
+            let code: u32 = codes[usize((one >> 28) & 1)].codes[usize((one >> 20) & 0xFF)]
+            w->put(code & 0xFFFF, code >> 16)
+            if (count & 15) > 0 {
+                w->put(one & 0xFFFF, count & 15)
+            }
+        } else {
+            w->put(one & 0xFFFF, count)
+        }
+    }
+    w->fill_up()
+}
+
+// As `write_jpeg`, in steps.
+pub fn write_jpeg_in_steps(
+    width: u32,
+    height: u32,
+    pixels: []u32,
+    light: [64]u32,
+    color: [64]u32,
+    how: ColorSize,
+) List<u8> {
+    let w: usize = usize(width)
+    let h: usize = usize(height)
+    var writer = JpegWriter{ out: List<u8>.new(), held: 0, count: 0 }
+    if w == 0 || h == 0 || w > 65500 || h > 65500 {
+        return writer.out
+    }
+    var parts: usize = 3
+    if how == ColorSize.Gray {
+        parts = 1
+    }
+    let planes: [3]Plane = planes_of(w, h, pixels, how == ColorSize.Halved)
+    let step: usize = planes[0].columns / planes[1].columns
+    let small_w: usize = (w + step - 1) / step
+    let small_h: usize = (h + step - 1) / step
+    let columns: [3]usize = [(w + 7) / 8, (small_w + 7) / 8, (small_w + 7) / 8]
+    let rows: [3]usize = [(h + 7) / 8, (small_h + 7) / 8, (small_h + 7) / 8]
+    let blocks: [3]List<[64]i16> = [
+        planes[0].blocks(light, columns[0], rows[0], step),
+        planes[1].blocks(color, columns[1], rows[1], 1),
+        planes[2].blocks(color, columns[2], rows[2], 1),
+    ]
+    writer.out->append([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1])
+    writer.out->append([1, 0, 0, 1, 0, 1, 0, 0])
+    writer->scales(0, light)
+    if parts > 1 {
+        writer->scales(1, color)
+    }
+    writer.out->append([0xFF, 0xC2, 0, u8(8 + 3 * parts), 8])
+    writer->put16(height)
+    writer->put16(width)
+    writer.out->append([u8(parts), 1, u8((step << 4) | step), 0])
+    if parts > 1 {
+        writer.out->append([2, 0x11, 1, 3, 0x11, 1])
+    }
+    for scan in COLOR_SCANS {
+        if scan.part != ALL_PARTS && scan.part >= parts {
+            continue
+        }
+        var words = ScanWords{ all: List<u32>.new(), which: 0, ended: 0, waiting: List<u32>.new() }
+        if scan.part < ALL_PARTS {
+            words.which = u32(math::min(scan.part, 1))
+            for y in 0..<rows[scan.part] {
+                for x in 0..<columns[scan.part] {
+                    let block: [64]i16 = blocks[scan.part][y * planes[scan.part].columns + x]
+                    if scan.before == 0 {
+                        words->block(block, scan)
+                    } else {
+                        words->finer_block(block, scan)
+                    }
+                }
+            }
+            words->end_blocks()
+            writer->scan(words, scan, parts)
+            continue
+        }
+        var last: [3]i32 = [0, 0, 0]
+        for y in 0..<planes[1].rows {
+            for x in 0..<planes[1].columns {
+                for part in 0..<parts {
+                    words.which = u32(math::min(part, 1))
+                    for at in planes[part].unit_of(part, x, y, step) {
+                        let v: i32 = i32(blocks[part][at][0]) >> i32(scan.low)
+                        if scan.before > 0 {
+                            words->bit(u32.wrap(v) & 1)
+                            continue
+                        }
+                        let more: i32 = v - last[part]
+                        last[part] = v
+                        let bits: u32 = bits_in(more)
+                        if more < 0 {
+                            words->symbol(bits, u32.wrap(more - 1), bits)
+                        } else {
+                            words->symbol(bits, u32.wrap(more), bits)
+                        }
+                    }
+                }
+            }
+        }
+        writer->scan(words, scan, parts)
+    }
+    writer.out->append([0xFF, 0xD9])
+    return writer.out
+}

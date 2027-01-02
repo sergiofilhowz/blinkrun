@@ -73,6 +73,8 @@ pub struct Module {
     // imports it: `#import <UIKit/UIKit.h>` in `Eureka.h`, or in the header that bridges an app to
     // C
     pub shown: List<String>,
+    // The header of a framework that has its name, wherever it lies in its folders
+    header: String,
     // The folder of its own, in the app's, that its resources lie in
     pub bundle: String,
     // It is a package's.
@@ -101,6 +103,7 @@ pub fn Module.of(name: String) Module {
         headers: "",
         needs: List<String>.new(),
         shown: List<String>.new(),
+        header: "",
         bundle: "",
         outside: false,
         makes_macros: false,
@@ -279,6 +282,8 @@ fn (m: mut Module)->take_folder(folder: String, below: String, left_out: Set<Str
 fn (m: mut Module)->take(at: String, name: String) {
     if name.ends_with(".swift") {
         m.files->push(at.clone())
+    } else if name == "${m.name}.h" {
+        m.header = at.clone()
     } else if !ends_as(name, NOT_KEPT) {
         m.resources->push(Resource{ from: at.clone(), to: name.clone() })
     }

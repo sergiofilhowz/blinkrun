@@ -90,6 +90,10 @@ open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, _AssetOfFile, @unch
     open var preferredTransform: CGAffineTransform { tracks.first { $0.mediaType == .video }?.preferredTransform ?? .identity }
     open func tracks(withMediaType t: AVMediaType) -> [AVAssetTrack] { tracks.filter { $0.mediaType == t } }
 }
+/// `AVAsset(url:)` makes an asset of the other class, which only what a protocol gives to a class can do.
+public protocol _OfURL {}
+extension AVAsset: _OfURL {}
+extension _OfURL where Self: AVAsset { public init(url: URL) { self = AVURLAsset(url: url, options: nil) as! Self } }
 open class AVURLAsset: AVAsset, @unchecked Sendable {
     public let url: URL, resourceLoader = AVAssetResourceLoader()
     public init(url: URL, options: [String: Any]?) { self.url = url; super.init() }
@@ -128,10 +132,16 @@ open class AVAssetImageGenerator: NSObject, @unchecked Sendable {
     private static func picture(_ f: Film) throws -> Never { if f.tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }
     open func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { try Self.picture(try await asset.film()) }
     open func copyCGImage(at: CMTime, actualTime: UnsafeMutablePointer<CMTime>?) throws -> CGImage { try Self.picture(try asset.read()) }
-    open func generateCGImagesAsynchronously(forTimes all: [NSValue], completionHandler f: @escaping CompletionHandler) {
-        for t in all { Task.detached { [self] in do { _ = try await image(at: t.timeValue) } catch { f(t.timeValue, nil, .zero, .failed, error) } } }
+    open func generateCGImagesAsynchronously(forTimes all: [NSValue], completionHandler: @escaping CompletionHandler) {
+        Task.detached { [self] in
+            for t in all.map(\.timeValue) {
+                do { let i = try await image(at: t); completionHandler(t, i.image, i.actualTime, .succeeded, nil) } catch { completionHandler(t, nil, .zero, .failed, error) }
+            }
+        }
     }
-    open func generateCGImageAsynchronously(for t: CMTime, completionHandler f: @escaping @Sendable (CGImage?, CMTime, (any Error)?) -> Void) { Task.detached { [self] in do { _ = try await image(at: t) } catch { f(nil, .zero, error) } } }
+    open func generateCGImageAsynchronously(for t: CMTime, completionHandler: @escaping @Sendable (CGImage?, CMTime, (any Error)?) -> Void) {
+        generateCGImagesAsynchronously(forTimes: [NSValue(time: t)]) { completionHandler($1, $2, $4) }
+    }
     open func cancelAllCGImageGeneration() {}
 }
 
@@ -159,7 +169,7 @@ public final class AVCaptureDevice: NSObject, @unchecked Sendable {
     public class func requestAccess(for t: AVMediaType) async -> Bool { await withCheckedContinuation { c in requestAccess(for: t) { c.resume(returning: $0) } } }
 }
 
-extension NSValue { public convenience init(time t: CMTime) { self.init(holding: t) }; public var timeValue: CMTime { held as? CMTime ?? .invalid }; public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }
+extension NSValue { public convenience init(time t: CMTime) { self.init(holding: t) }; public convenience init(timeRange r: CMTimeRange) { self.init(holding: r) }; public var timeValue: CMTime { held as? CMTime ?? .invalid }; public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }
 
 // MARK: Films piece by piece, which nobody packs or unpacks here
 

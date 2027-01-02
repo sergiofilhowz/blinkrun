@@ -1,0 +1,356 @@
+import std::math
+
+// The bits of an H.265 file while it is written: plain ones in its heads, and guessed ones in its
+// pictures. What `bits.kova` reads.
+
+struct Pen {
+    bytes: List<u8>,
+    // Plain bits that don't fill a byte yet.
+    part: u32,
+    filled: u32,
+    // Guessed bits that aren't decided yet: a byte that waits, for what comes may still add one to
+    // it, and after it `many` less one that are 255.
+    low: u32,
+    range: u32,
+    left: i32,
+    waiting: u32,
+    many: u32,
+    states: [ALL_STATES]u8,
+    // Nothing is written while blocks are only tried, but what room they would take, in parts of a
+    // bit of which 256 are one.
+    tries: bool,
+    room: u64,
+    prices: List<u32>,
+    ranges: List<u8>,
+    likely: List<u8>,
+    unlikely: List<u8>,
+}
+
+fn Pen.new() Pen {
+    let t: Tables = Tables.new()
+    // How likely the unlikelier is falls by the same factor from state to state.
+    var prices = List<u32>.new()
+    for i in 0..<64 {
+        let p: f64 = 0.5 * math::pow(0.0375, f64(i) / 63.0)
+        prices->push(u32(math::round(-256.0 * math::log2(1.0 - p))))
+        prices->push(u32(math::round(-256.0 * math::log2(p))))
+    }
+    return Pen{
+        bytes: List<u8>.new(),
+        part: 0,
+        filled: 0,
+        low: 0,
+        range: 510,
+        left: 23,
+        waiting: 255,
+        many: 0,
+        states: [ALL_STATES]u8.filled(0),
+        tries: false,
+        room: 0,
+        prices: own prices,
+        ranges: t.ranges.clone(),
+        likely: t.likely.clone(),
+        unlikely: t.unlikely.clone(),
+    }
+}
+
+fn (p: mut Pen)->put(v: u32, bits: u32) {
+    for i in 0..<bits {
+        p.part = (p.part << 1) | ((v >> (bits - 1 - i)) & 1)
+        p.filled += 1
+        if p.filled == 8 {
+            p.bytes->push(u8(p.part))
+            p.part = 0
+            p.filled = 0
+        }
+    }
+}
+
+// A number that says itself how long it is.
+fn (p: mut Pen)->put_any(v: u32) {
+    var bits: u32 = 0
+    for ((v + 1) >> (bits + 1)) != 0 {
+        bits += 1
+    }
+    p->put(0, bits)
+    p->put(v + 1, bits + 1)
+}
+
+fn (p: mut Pen)->put_signed(v: i32) {
+    if v > 0 {
+        p->put_any(u32(2 * v - 1))
+    } else {
+        p->put_any(u32(-2 * v))
+    }
+}
+
+// The end of a part: a one, and zeros up to a whole byte.
+fn (p: mut Pen)->close() {
+    p->put(1, 1)
+    for p.filled != 0 {
+        p->put(0, 1)
+    }
+}
+
+// What is written so far as one part of a file, and a new one begins. Bytes are put in that keep it
+// from looking like the start of another.
+fn (p: mut Pen)->take_part() List<u8> {
+    var out = List<u8>.new()
+    var zeros: u32 = 0
+    for b in p.bytes {
+        if zeros == 2 && b < 4 {
+            out->push(3)
+            zeros = 0
+        }
+        out->push(b)
+        if b == 0 {
+            zeros += 1
+        } else {
+            zeros = 0
+        }
+    }
+    p.bytes = List<u8>.new()
+    return out
+}
+
+fn (p: mut Pen)->bit(kind: usize, v: bool) {
+    let s: usize = usize(p.states[kind])
+    let as_guessed: bool = v == ((s & 1) == 1)
+    if p.tries {
+        p.room += u64(p.prices[(s >> 1) * 2 + usize(one_if(!as_guessed))])
+        if as_guessed {
+            p.states[kind] = p.likely[s]
+        } else {
+            p.states[kind] = p.unlikely[s]
+        }
+        return
+    }
+    let less: u32 = u32(p.ranges[(s >> 1) * 4 + usize((p.range >> 6) & 3)])
+    p.range -= less
+    if as_guessed {
+        p.states[kind] = p.likely[s]
+        if p.range >= 256 {
+            return
+        }
+        p.low <<= 1
+        p.range <<= 1
+        p.left -= 1
+    } else {
+        p.states[kind] = p.unlikely[s]
+        var up: u32 = 0
+        for (less << up) < 256 {
+            up += 1
+        }
+        p.low = (p.low + p.range) << up
+        p.range = less << up
+        p.left -= i32(up)
+    }
+    p->move_on()
+}
+
+fn (p: mut Pen)->even(v: bool) {
+    if p.tries {
+        p.room += 256
+        return
+    }
+    p.low <<= 1
+    if v {
+        p.low += p.range
+    }
+    p.left -= 1
+    p->move_on()
+}
+
+fn (p: mut Pen)->evens(v: u32, bits: u32) {
+    if p.tries {
+        p.room += u64(bits) * 256
+        return
+    }
+    for i in 0..<bits {
+        p->even(((v >> (bits - 1 - i)) & 1) == 1)
+    }
+}
+
+// Whether the slice ends here.
+fn (p: mut Pen)->ends(v: bool) {
+    p.range -= 2
+    if v {
+        p.low = (p.low + p.range) << 7
+        p.range = 256
+        p.left -= 7
+    } else {
+        if p.range >= 256 {
+            return
+        }
+        p.low <<= 1
+        p.range <<= 1
+        p.left -= 1
+    }
+    p->move_on()
+}
+
+fn (p: mut Pen)->move_on() {
+    if p.left >= 12 {
+        return
+    }
+    let first: u32 = p.low >> u32(24 - p.left)
+    p.left += 8
+    p.low &= 0xffffffff >> u32(p.left)
+    if first == 255 {
+        p.many += 1
+        return
+    }
+    if p.many > 0 {
+        p->let_go(first >> 8)
+    }
+    p.many = 1
+    p.waiting = first & 255
+}
+
+// Writes what waits, now that it is known whether one is added to it.
+fn (p: mut Pen)->let_go(more: u32) {
+    p->put((p.waiting + more) & 255, 8)
+    for _ in 1..<p.many {
+        p->put((255 + more) & 255, 8)
+    }
+    p.many = 0
+}
+
+fn (p: mut Pen)->begin_guessing() {
+    p.low = 0
+    p.range = 510
+    p.left = 23
+    p.waiting = 255
+    p.many = 0
+}
+
+fn (p: mut Pen)->end_guessing() {
+    let over: u32 = p.low >> u32(32 - p.left)
+    if p.many > 0 {
+        p->let_go(over)
+    }
+    if over != 0 {
+        p.low -= 1 << u32(32 - p.left)
+    }
+    p->put(p.low >> 8, u32(24 - p.left))
+}
+
+// The heads of a picture by itself: what films say, what their pictures look like, and the
+// picture's own. `width` and `height` are as they are shown.
+fn (p: mut Pen)->put_profile(colors: u32, bits: u32, width: u32, height: u32) {
+    if colors == 0 {
+        p->put(4, 8)
+        p->put(0x08000000, 32)
+        if bits > 8 {
+            p->put(0xbdc8, 16)
+        } else {
+            p->put(0xbfc8, 16)
+        }
+    } else if bits > 8 {
+        p->put(2, 8)
+        p->put(0x20000000, 32)
+        p->put(0xb000, 16)
+    } else {
+        p->put(1, 8)
+        p->put(0x60000000, 32)
+        p->put(0xb000, 16)
+    }
+    p->put(0, 32)
+    // How much a reader has to hold, in thirtieths.
+    let px: u32 = width * height
+    let most: [8]u32 = [36864, 122880, 245760, 552960, 983040, 2228224, 8912896, 35651584]
+    let level: [8]u32 = [30, 60, 63, 90, 93, 120, 150, 180]
+    var k: usize = 0
+    for k < 7 && px > most[k] {
+        k += 1
+    }
+    p->put(level[k], 8)
+}
+
+fn film_head(colors: u32, bits: u32, width: u32, height: u32) List<u8> {
+    var p: Pen = Pen.new()
+    p->put(0x40010c01, 32)
+    p->put(0xffff, 16)
+    p->put_profile(colors, bits, width, height)
+    p->put(1, 1)
+    for _ in 0..<3 {
+        p->put_any(0)
+    }
+    p->put(0, 6)
+    p->put_any(0)
+    p->put(0, 2)
+    p->close()
+    return p->take_part()
+}
+
+fn shape_head(colors: u32, bits: u32, width: u32, height: u32) List<u8> {
+    var p: Pen = Pen.new()
+    p->put(0x420101, 24)
+    p->put_profile(colors, bits, width, height)
+    p->put_any(0)
+    p->put_any(colors)
+    let wide: u32 = (width + 7) / 8 * 8
+    let high: u32 = (height + 7) / 8 * 8
+    p->put_any(wide)
+    p->put_any(high)
+    if wide == width && high == height {
+        p->put(0, 1)
+    } else {
+        var part: u32 = 2
+        if colors == 0 {
+            part = 1
+        }
+        p->put(1, 1)
+        p->put_any(0)
+        p->put_any((wide - width) / part)
+        p->put_any(0)
+        p->put_any((high - height) / part)
+    }
+    p->put_any(bits - 8)
+    p->put_any(bits - 8)
+    p->put_any(0)
+    p->put(1, 1)
+    for _ in 0..<3 {
+        p->put_any(0)
+    }
+    // Blocks of 8 to 32 px, turned in squares of 4 to 32, each as large as its block.
+    for v in [_]u32([0, 2, 0, 3, 0, 0]) {
+        p->put_any(v)
+    }
+    p->put(0, 4)
+    p->put_any(0)
+    p->put(0, 2)
+    // Edges of large blocks are smoothed more.
+    p->put(1, 1)
+    // All of the range is used, and the colours are mixed as in old television.
+    p->put(1, 1)
+    p->put(0, 2)
+    p->put(1, 1)
+    p->put(5, 3)
+    p->put(3, 2)
+    p->put(2, 8)
+    p->put(2, 8)
+    p->put(6, 8)
+    p->put(0, 8)
+    p->close()
+    return p->take_part()
+}
+
+fn look_head(step: i32) List<u8> {
+    var p: Pen = Pen.new()
+    p->put(0x4401, 16)
+    p->put_any(0)
+    p->put_any(0)
+    p->put(0, 7)
+    p->put_any(0)
+    p->put_any(0)
+    p->put_signed(step - 26)
+    p->put(0, 3)
+    p->put_signed(0)
+    p->put_signed(0)
+    p->put(0, 10)
+    p->put_any(0)
+    p->put(0, 2)
+    p->close()
+    return p->take_part()
+}
