@@ -563,12 +563,12 @@ extension Namespace: Installed { mutating func install(_ node: Node, _ slot: ino
 private final class Followed { let object: AnyObject, link: AnyCancellable; init(_ o: AnyObject, _ l: AnyCancellable) { (object, link) = (o, l) } }
 @MainActor func follow<T: ObservableObject>(_ o: T, _ node: Node, _ slot: inout AnyObject?) { if (slot as? Followed)?.object !== o { slot = Followed(o, o.objectWillChange.sink { [weak node] _ in node?.changedFromAnywhere() }) } }
 extension StateObject: Kept__ {}
-extension StateObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let f = slot as? Followed { own = Box_(f.object as? T) } else { follow(wrappedValue, node, &slot) } } }
+extension StateObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let f = slot as? Followed { own = Box_(f.object as? ObjectType) } else { follow(wrappedValue, node, &slot) } } }
 extension ObservedObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { follow(wrappedValue, node, &slot) } }
 extension EnvironmentObject: Kept__ {}
 extension EnvironmentObject: Installed, Asking {
-    mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env[objectOf: T.self]; if let given { follow(given, node, &slot) } }
-    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old[objectOf: T.self] !== new[objectOf: T.self] }
+    mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env[objectOf: ObjectType.self]; if let given { follow(given, node, &slot) } }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old[objectOf: ObjectType.self] !== new[objectOf: ObjectType.self] }
 }
 extension Environment: Kept__ {}
 extension Environment: Installed, Asking {

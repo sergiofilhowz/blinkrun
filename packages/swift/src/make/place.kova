@@ -84,6 +84,8 @@ struct Aim {
     r: Request,
     self: Val,
     args: List<Val>,
+    // The `init` among its accessors is given the value: `self.x = …` in an `init`
+    starts: bool,
 }
 
 fn Aim.at(place: Val) Aim {
@@ -95,6 +97,7 @@ fn Aim.at(place: Val) Aim {
         r: Request.of(0, 0, 0, 0),
         self: Val.nothing(0),
         args: List<Val>.new(),
+        starts: false,
     }
 }
 
@@ -954,7 +957,9 @@ fn (m: mut Maker)->aim_member(node: u32, n: lang::Node, x: Names) Aim {
         self = m.names_of(n.a).main.decl
     }
     let of: u32 = m->type_of_node(n.a)
-    if m.is_class(of) || m.is_class(owner) || m.leaves_base(p.decl) {
+    // (The `init` that it may have for its first value changes it all the same.)
+    let leaves: bool = m.leaves_base(p.decl) && m.starting(p.decl, self) == null
+    if m.is_class(of) || m.is_class(owner) || leaves {
         return m->aim_in(r, m->steady(m->link(n.a)), self)
     }
     return m->aim_in(r, m->open_place(n.a), self)
@@ -1027,6 +1032,10 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         return m->plain_aim(r, self)
     }
     if m.is_open_self(r.decl, r.self_type) {
+        return out
+    }
+    if (d.flags & lang::D_COMPUTED) != 0 && name != 0 && m.starting(r.decl, name) != null {
+        out.starts = true
         return out
     }
     if (d.flags & lang::D_REQUIREMENT) != 0 {
@@ -1299,6 +1308,10 @@ fn (m: mut Maker)->fire(a: Aim, v: Val) {
     var type: u32 = m->type_of_decl(a.r.decl, a.r.pack, a.r.self_type)
     if m.w.decl(a.r.decl).kind == lang::Dk.Subscript {
         type = m.w.types.result(type)
+    }
+    if a.starts {
+        m->start_by(a.r.decl, a.r.self_type, a.self, m->convert(v, type))
+        return
     }
     m->set_member(a.r, a.args, a.self, m->convert(v, type))
 }

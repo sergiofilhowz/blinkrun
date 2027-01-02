@@ -1,0 +1,21 @@
+init 2.0
+5.0° 200.0°
+init 1.0
+set 2.0
+set 3.0
+300.0°
+init 3.0
+there 300.0
+there 8.0
+300.0° 8.0°
+name none
+maybe nil
+none (4, ["a"]) 9
+name mine
+maybe Optional(3)
+mine! (5, [1.5])
+[10, 20, 0] nil 2
+gone
+not 4
+3
+exit 0

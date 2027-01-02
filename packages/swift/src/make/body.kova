@@ -887,6 +887,7 @@ fn (m: mut Maker)->init_statements(decl: u32) {
         }
         m->statement(m.w.p.tree.item(list, i))
         m->mind_made(decl, m.w.p.tree.item(list, i))
+        m->mind_started(m.w.p.tree.item(list, i))
     }
 }
 
@@ -984,6 +985,9 @@ fn (m: mut Maker)->set_first_values(type: u32, self: Val) {
             m->now_set(m.at, field)
         }
         m->close(mark)
+    }
+    if m.w.nominals[info].starters.len() > 0 {
+        m->start_all(type, self, List<Val>.new(), List<i32>.new())
     }
     m->close(before)
     m.whole = whole

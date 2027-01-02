@@ -184,7 +184,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
                 .navigationDestination(for: Int.self) { [weak self] i in Seat { if let self, self.tabs.indices.contains(i) { [self.tabs[i]] } else { [] } } }
             var e = inner
             e[told: "stackName"] = [String(system: "More", as: "tab")]
-            more = grow(more, NavigationStack(content: list, way: way, columns: nil), e, self)
+            more = grow(more, NavigationStack<NavigationPath, _>(content: list, way: way, columns: nil), e, self)
         }
         var e = env
         scheme = said.scheme
