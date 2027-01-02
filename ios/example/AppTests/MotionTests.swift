@@ -1,6 +1,6 @@
 @_spi(Modules) import QuartzCore
 import SwiftUI
-import UIKit
+@_spi(Modules) import UIKit
 import XCTest
 @testable import App
 
@@ -283,6 +283,31 @@ import XCTest
         for (t, apple) in [(0.25, [-60, 50, 220, 182, 159, 0]), (0.4, [-26, 20, 220, 172, 102, 0]), (0.6, [-21, 26, 172, 220, 0, 102]), (0.85, [-67, 76, 194, 220, 0, 198])] {
             XCTAssertLessThanOrEqual(zip(plate(t), apple).map { abs($0 - $1) }.max()!, 1, "\(t): \(plate(t))")
         }
+        w.isHidden = true
+    }
+    func testAScreenComesByTurningOver() {
+        let w = UIWindow(frame: UIScreen.main.bounds), a = UIViewController(), b = UIViewController()
+        (a.view.backgroundColor, b.view.backgroundColor) = (UIColor(red: 1, green: 0, blue: 0, alpha: 1), UIColor(red: 0, green: 0, blue: 1, alpha: 1))
+        (b.modalPresentationStyle, b.modalTransitionStyle) = (.fullScreen, .flipHorizontal)
+        w.rootViewController = a
+        w.isHidden = false
+        turn()
+        /// Whether red or blue is seen at its left edge, in its middle and at its right one.
+        func row() -> String { let p = Pixels(UIScreen.main.picture()); return [2, 200, 400].map { x in let c = p.at(x, 430); return c[1] > 20 || c[0] < 20 && c[2] < 20 ? "-" : c[0] > c[2] ? "a" : "b" }.joined() }
+        func goes(_ go: () -> Void) -> [String] {
+            Frame.stands = 1000
+            go()
+            turn()
+            defer { Frame.stands = nil; RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.85)) }
+            return [0.01, 0.25, 0.5, 0.74].map { Frame.stands = 1000 + $0; return row() }
+        }
+        var over = 0
+        XCTAssertEqual(goes { a.present(b, animated: true) { over += 1 } }, ["aaa", "-a-", "-b-", "bbb"])
+        XCTAssertEqual([over, a.view.window == nil ? 1 : 0], [1, 1])
+        XCTAssertEqual(row(), "bbb")
+        XCTAssertEqual(goes { a.dismiss(animated: true) { over += 1 } }, ["bbb", "-b-", "-a-", "aaa"])
+        XCTAssertEqual([over, b.view.window == nil ? 1 : 0, b.view.layer.away ? 1 : 0], [2, 1, 0])
+        XCTAssertEqual(row(), "aaa")
         w.isHidden = true
     }
     func testATransitionGoesFromWhatWasSeenLast() {

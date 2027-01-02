@@ -189,8 +189,8 @@ extension UIViewControllerTransitioningDelegate {
 private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     let way: UIModalTransitionStyle, goes: Bool
     init(_ w: UIModalTransitionStyle, goes: Bool) { (way, self.goes) = (w, goes) }
-    var motion: Motion { Swing.sheet.motion }
-    func transitionDuration(using c: (any UIViewControllerContextTransitioning)?) -> TimeInterval { 0.506 }
+    var motion: Motion { (way == .flipHorizontal ? Swing.turn : .sheet).motion }
+    func transitionDuration(using c: (any UIViewControllerContextTransitioning)?) -> TimeInterval { way == .flipHorizontal ? Swing.turn.lasts : 0.506 }
     func animateTransition(using c: any UIViewControllerContextTransitioning) {
         guard let who = c.viewController(forKey: goes ? .from : .to), let v = c.view(forKey: goes ? .from : .to) ?? who.viewIfLoaded else { return c.completeTransition(true) }
         if !goes { UIView.performWithoutAnimation { v.frame = c.finalFrame(for: who); c.containerView.addSubview(v); c.containerView.layoutIfNeeded() } }
@@ -201,7 +201,12 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
             let at = v.center
             if !goes { v.center.y += far }
             motion.run({ v.center = self.goes ? CGPoint(x: at.x, y: at.y + far) : at }) { _ in c.completeTransition(!c.transitionWasCancelled) }
-        default: unready("a screen that comes by turning over, or as a page that curls")
+        case .flipHorizontal:
+            let s = Swing.turn
+            s.turns(c.containerView.layer, back: goes)
+            if goes { v.layer.away = true }
+            s.after { v.layer.away = false; c.completeTransition(!c.transitionWasCancelled) }
+        default: unready("a screen that comes as a page that curls")
         }
     }
 }

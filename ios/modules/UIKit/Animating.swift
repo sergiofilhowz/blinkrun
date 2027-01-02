@@ -17,6 +17,14 @@ import os
     public static var sheet: Swing { Swing(18.257, lasts: 0.506) }
     /// One that is pushed off: by this part of its way in a second.
     static func sheet(push: Double) -> Swing { Swing(18.257, push: push, lasts: 0.506) }
+    /// All that is there turns over as another screen comes. How long that takes isn't measured.
+    static var turn: Swing { Swing(1, lasts: 0.75) }
+    /// The layer that holds both shows from here on how the one turns into the other.
+    func turns(_ l: CALayer, back: Bool) {
+        let t = CATransition()
+        (t.type, t.subtype, t.duration, t.timingFunction) = (.flip, back ? .fromLeft : .fromRight, lasts, CAMediaTimingFunction(name: .easeInEaseOut))
+        l.add(t, forKey: kCATransition)
+    }
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
@@ -63,7 +71,7 @@ import os
     func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
     /// The same for what an app changes
     public func moves(_ f: @escaping () -> Void, _ done: @escaping () -> Void) { motion.run(f) { _ in done() } }
-    var motion: Motion { Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
+    var motion: Motion { speed == 1 ? Motion(lasts, 0, []) : Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
 }
 
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.

@@ -78,7 +78,7 @@ extension CALayerDelegate {
     nonisolated(unsafe) public static var plays = false
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
-    nonisolated(unsafe) static var isPassing = false
+    nonisolated(unsafe) static var isPassing = false, laysOut = false
     nonisolated(unsafe) static var fresh: [(CALayer, CAAnimation)] = []
     /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
     /// What a layout asks for itself waits for the next picture.
@@ -101,7 +101,9 @@ extension CALayerDelegate {
         let begins = firsts
         firsts = []
         for f in begins { f() }
+        laysOut = true
         MainActor.assumeIsolated { pass() }
+        laysOut = false
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
         for (layer, a) in fresh { a.beginTime = layer.clock(t) }
@@ -349,7 +351,7 @@ extension CALayerDelegate {
     @_spi(Modules) nonisolated(unsafe) public internal(set) static var isQuiet = false
     /// They are for that moment what they were in the last picture.
     nonisolated(unsafe) static var isBack = false
-    private var tells: Bool { isSeen && !Self.isQuiet && !Frame.isPassing && Frame.pass != nil }
+    private var tells: Bool { isSeen && !Self.isQuiet && !Frame.laysOut && Frame.pass != nil }
     /// Something of its look that only its view knows becomes another: see `Frame.changed`.
     @_spi(Modules) public final func changes(_ back: @escaping () -> () -> Void) { if tells { Frame.changed.append(back) } }
     /// A picture of what is so, without what moves.
