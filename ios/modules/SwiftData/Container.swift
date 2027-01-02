@@ -157,10 +157,15 @@ public struct PersistentIdentifier: Hashable, Comparable, Identifiable, Codable,
         public static func < (a: ID, b: ID) -> Bool { a.url.absoluteString < b.url.absoluteString }
         public var description: String { "ID(backing: SwiftData.PersistentIdentifier.PersistentIdentifierBacking.\(said))" }
     }
-    /// The object's, or what was read from a text
-    private let own: NSManagedObjectID?, read: String, number: Int64, store: String?
+    /// The object's, or what was read from a text. Apple's has it in parts of these names, and apps go through a `Mirror` of it to Core Data.
+    private struct Implementation: Sendable, CustomReflectable {
+        let own: NSManagedObjectID?
+        var customMirror: Mirror { Mirror(self, children: ["managedObjectID": own as Any, "isTemporary": own?.isTemporaryID ?? false], displayStyle: .struct) }
+    }
+    private let implementation: Implementation, read: String, number: Int64, store: String?
+    private var own: NSManagedObjectID? { implementation.own }
     public let entityName: String
-    init(_ i: NSManagedObjectID) { (own, read, number, store, entityName) = (i, "", i._number, nil, i.entity.name ?? "") }
+    init(_ i: NSManagedObjectID) { (implementation, read, number, store, entityName) = (Implementation(own: i), "", i._number, nil, i.entity.name ?? "") }
     private var text: String { own?._text ?? read }
     private var address: URL { URL(string: text) ?? URL(fileURLWithPath: "/") }
     public var id: ID { ID(url: address, said: own?.isTemporaryID == true ? "temporaryIdentifier(SwiftData.TemporaryPersistentIdentifierImplementation)" : "managedObjectID(\(own?.description ?? "<\(read)>"))") }
@@ -179,7 +184,7 @@ public struct PersistentIdentifier: Hashable, Comparable, Identifiable, Codable,
     public init(from d: any Decoder) throws {
         let w = try d.container(keyedBy: Keys.self).decode(Written.self, forKey: .implementation)
         let t = w.uriRepresentation.absoluteString
-        (own, read, number, store, entityName) = (nil, t, NSManagedObjectID._number(t), w.storeIdentifier, w.entityName)
+        (implementation, read, number, store, entityName) = (Implementation(own: nil), t, NSManagedObjectID._number(t), w.storeIdentifier, w.entityName)
     }
     public func encode(to e: any Encoder) throws {
         var c = e.container(keyedBy: Keys.self)
@@ -189,7 +194,7 @@ public struct PersistentIdentifier: Hashable, Comparable, Identifiable, Codable,
         let t = "x-coredata://\(NSManagedObjectID._safe(storeIdentifier))/\(entityName)/p\(NSManagedObjectID._safe("\(primaryKey)"))"
         return Self(own: nil, read: t, number: NSManagedObjectID._number(t), store: storeIdentifier, entityName: entityName)
     }
-    private init(own: NSManagedObjectID?, read: String, number: Int64, store: String?, entityName: String) { (self.own, self.read, self.number, self.store, self.entityName) = (own, read, number, store, entityName) }
+    private init(own: NSManagedObjectID?, read: String, number: Int64, store: String?, entityName: String) { (self.implementation, self.read, self.number, self.store, self.entityName) = (Implementation(own: own), read, number, store, entityName) }
     /// What its store calls it: a number or a text
     var key: Any { let t = address.lastPathComponent.dropFirst(); return Int64(t).map { NSNumber(value: $0) } ?? String(t) }
 }

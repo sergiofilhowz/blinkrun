@@ -232,13 +232,13 @@ public final class DefaultStore: DataStore, DataStoreBatching, HistoryProviding 
     public func erase() throws { try container.erase() }
     public func cachedSnapshots(for all: [PersistentIdentifier], editingState e: EditingState) throws -> [PersistentIdentifier: DefaultSnapshot] {
         let c = context(e)
-        return all.reduce(into: [:]) { out, i in if let o = i.key(in: container.coordinator).flatMap({ try? c._core.existingObject(with: $0) }) as? _Object { out[i] = DefaultSnapshot(o) } }
+        return all.reduce(into: [:]) { out, i in if let o = i.key(in: container.coordinator).flatMap({ try? c._nsContext.existingObject(with: $0) }) as? _Object { out[i] = DefaultSnapshot(o) } }
     }
     public func save(_ r: DataStoreSaveChangesRequest<DefaultSnapshot>) throws -> DataStoreSaveChangesResult<DefaultSnapshot> {
         let c = context(r.editingState)
         var new: [PersistentIdentifier: _Object] = [:]
-        for s in r.inserted { if let e = container.coordinator.managedObjectModel.entitiesByName[s.persistentIdentifier.entityName] { let o = _Object(entity: e, insertInto: c._core); _ = o.model; new[s.persistentIdentifier] = o } }
-        func there(_ i: PersistentIdentifier) -> _Object? { new[i] ?? i.key(in: container.coordinator).flatMap { c._core.object(with: $0) as? _Object } }
+        for s in r.inserted { if let e = container.coordinator.managedObjectModel.entitiesByName[s.persistentIdentifier.entityName] { let o = _Object(entity: e, insertInto: c._nsContext); _ = o.model; new[s.persistentIdentifier] = o } }
+        func there(_ i: PersistentIdentifier) -> _Object? { new[i] ?? i.key(in: container.coordinator).flatMap { c._nsContext.object(with: $0) as? _Object } }
         for s in r.inserted + r.updated {
             guard let o = there(s.persistentIdentifier) else { continue }
             for (n, p) in o.entity.propertiesByName {
@@ -246,7 +246,7 @@ public final class DefaultStore: DataStore, DataStoreBatching, HistoryProviding 
                 if p is NSRelationshipDescription { o.setValue((v as? PersistentIdentifier).flatMap(there) ?? (v as? [PersistentIdentifier]).map { NSSet(array: $0.compactMap(there)) }, forKey: n) } else { o.setValue(v, forKey: n) }
             }
         }
-        for s in r.deleted { if let o = there(s.persistentIdentifier) { c._core.delete(o) } }
+        for s in r.deleted { if let o = there(s.persistentIdentifier) { c._nsContext.delete(o) } }
         try c.save()
         return DataStoreSaveChangesResult(for: identifier, remappedIdentifiers: new.mapValues { PersistentIdentifier($0.objectID) })
     }

@@ -14,6 +14,10 @@ open class NSExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendabl
     public init(_ o: _Own) { _own = o; super.init() }
     public convenience init(forConstantValue v: Any?) { self.init(.constant(v)) }
     public convenience init(forKeyPath p: String) { self.init(.path(nil, p)) }
+    public convenience init<Root, Value>(forKeyPath p: KeyPath<Root, Value>) {
+        guard let text = p._kvcKeyPathString else { fatalError("Could not extract a String from KeyPath \(p)") }
+        self.init(forKeyPath: text)
+    }
     public convenience init(forVariable v: String) { self.init(.variable(v)) }
     public convenience init(forAggregate all: [Any]) { self.init(.list(all.map { $0 as? NSExpression ?? NSExpression(forConstantValue: $0) })) }
     public convenience init(block: @escaping (Any?, [Any], NSMutableDictionary?) -> Any, arguments: [NSExpression]?) { self.init(.block(block, arguments)) }

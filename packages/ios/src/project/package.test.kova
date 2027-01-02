@@ -1,0 +1,15 @@
+import std::testing
+
+test "targets of a project that say which package they are one of" {
+    var plan: Plan = Plan.new()
+    for name in ["", "pulse", "ours", "ours"] {
+        var m: Module = Module.of("M")
+        m.joins = name.clone()
+        plan.modules->push(own m)
+    }
+    plan->join(["nuke", "pulse"])
+    testing::expect(plan.modules[0].package == 0)
+    testing::expect(plan.modules[1].package == 2)
+    testing::expect(plan.modules[2].package == 3)
+    testing::expect(plan.modules[3].package == 3)
+}

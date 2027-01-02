@@ -524,7 +524,7 @@ open class NSSortDescriptor: NSObject, NSCopying, NSSecureCoding, @unchecked Sen
     public init<Root, Value>(keyPath: KeyPath<Root, Value>, ascending: Bool, comparator: @escaping Comparator) {
         // What Objective-C knows has a name.
         (key, self.ascending, self.keyPath, how) = (Root.self is NSObject.Type ? keyPath._path : nil, ascending, keyPath, comparator)
-        value = { ($0 as? Root).flatMap { _plainOptional($0[keyPath: keyPath]) } }
+        value = { ($0 as? Root).flatMap { _bareValue($0[keyPath: keyPath]) } }
     }
     public convenience init(key: String?, ascending: Bool, selector: Selector?) {
         self.init(key: key, ascending: ascending, comparator: selector.flatMap { Self.named[$0.name] } ?? { a, b in
@@ -588,8 +588,10 @@ open class NSSortDescriptor: NSObject, NSCopying, NSSecureCoding, @unchecked Sen
     open override var hash: Int { (key ?? "").hashValue }
     open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), NO, \(selector?.name ?? "compare:"))" }
 }
-/// What is in an optional that is known only as anything
-func _plainOptional(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return x is NSNull ? nil : x }; return nil }
+/// What is in an optional that is known only as anything, however many there are around it
+public func _unwrapped(_ v: Any) -> Any? { guard let m = v as? any OptionalValue else { return v }; return m.inner.flatMap { $0 }.flatMap(_unwrapped) }
+/// The same, with nothing for an `NSNull`
+public func _bareValue(_ v: Any) -> Any? { _unwrapped(v).flatMap { $0 is NSNull ? nil : $0 } }
 
 // MARK: Text of the old kind, `{ a = 1; }`
 

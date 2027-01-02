@@ -87,6 +87,8 @@ pub struct Module {
     pub package: u32,
     // The name of that package
     pub package_name: String,
+    // The package that a target of a project says it is one of: `SWIFT_PACKAGE_NAME`
+    joins: String,
     // Files of it are in Objective-C.
     pub has_objc: bool,
     // It is the program that makes macros.
@@ -118,6 +120,7 @@ pub fn Module.of(name: String) Module {
         outside: false,
         package: 0,
         package_name: "",
+        joins: "",
         has_objc: false,
         makes_macros: false,
         names_assets: true,

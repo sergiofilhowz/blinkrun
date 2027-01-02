@@ -371,7 +371,7 @@ final class FocusCell<V: Hashable> {
     let named: UserDefaults?
     var given: UserDefaults?
     private let read: (UserDefaults) -> Value, write: (UserDefaults, Value) -> Void
-    private init(_ s: UserDefaults?, _ r: @escaping (UserDefaults) -> Value, _ w: @escaping (UserDefaults, Value) -> Void) { (named, read, write) = (s, r, w) }
+    @_spi(Modules) public init(_ s: UserDefaults?, _ r: @escaping (UserDefaults) -> Value, _ w: @escaping (UserDefaults, Value) -> Void) { (named, read, write) = (s, r, w) }
     var store: UserDefaults { named ?? given ?? .standard }
     /// Reads it anew each time.
     var reader: () -> Value { { [store, read] in read(store) } }

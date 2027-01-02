@@ -29,8 +29,8 @@ open class NSMergeConflict: NSObject, @unchecked Sendable {
 }
 open class NSConstraintConflict: NSObject, @unchecked Sendable {
     public let constraint: [String], constraintValues: [String: Any], databaseObject: NSManagedObject?, databaseSnapshot: [String: Any]?, conflictingObjects: [NSManagedObject], conflictingSnapshots: [[AnyHashable: Any]]
-    public init(constraint c: [String], databaseObject d: NSManagedObject?, databaseSnapshot s: [String: Any]?, conflictingObjects o: [NSManagedObject], conflictingSnapshots all: [Any]) {
-        (constraint, databaseObject, databaseSnapshot, conflictingObjects, conflictingSnapshots) = (c, d, s, o, all.compactMap { $0 as? [AnyHashable: Any] })
+    public init(constraint c: [String], databaseObject d: NSManagedObject?, databaseSnapshot s: [AnyHashable: Any]?, conflictingObjects o: [NSManagedObject], conflictingSnapshots all: [Any]) {
+        (constraint, databaseObject, databaseSnapshot, conflictingObjects, conflictingSnapshots) = (c, d, s as? [String: Any], o, all.compactMap { $0 as? [AnyHashable: Any] })
         constraintValues = Dictionary(c.map { ($0, o.first?.value(forKey: $0) ?? NSNull()) }) { $1 }
     }
     public convenience init(constraint c: [String], database d: NSManagedObject?, databaseSnapshot s: [AnyHashable: Any]?, conflicting o: [NSManagedObject], conflictingSnapshots all: [Any]) { self.init(constraint: c, databaseObject: d, databaseSnapshot: s.map { Dictionary($0.map { ("\($0.key)", $0.value) }) { $1 } }, conflictingObjects: o, conflictingSnapshots: all) }

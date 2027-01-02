@@ -5,7 +5,7 @@
 open class BGTaskRequest: NSObject, NSCopying, @unchecked Sendable { public let identifier: String; open var earliestBeginDate: Date?; fileprivate init(own: String) { identifier = own }; open func copy(with: NSZone? = nil) -> Any { self } }
 open class BGAppRefreshTaskRequest: BGTaskRequest, @unchecked Sendable { public init(identifier: String) { super.init(own: identifier) } }
 open class BGProcessingTaskRequest: BGTaskRequest, @unchecked Sendable { open var requiresNetworkConnectivity = false, requiresExternalPower = false; public init(identifier: String) { super.init(own: identifier) } }
-open class BGHealthResearchTaskRequest: BGProcessingTaskRequest, @unchecked Sendable { open var protectionTypeOfRequiredData = "" }
+open class BGHealthResearchTaskRequest: BGProcessingTaskRequest, @unchecked Sendable { open var protectionTypeOfRequiredData: NSString = "" }
 open class BGContinuedProcessingTaskRequest: BGTaskRequest, @unchecked Sendable { @_foreign public enum SubmissionStrategy: Int, Sendable { case fail, queue }; @_foreign public struct Resources: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let gpu = Self(rawValue: 1) }; open var title: String, subtitle: String, strategy = SubmissionStrategy.queue, requiredResources: Resources = []; public init(identifier: String, title: String, subtitle: String) { (self.title, self.subtitle) = (title, subtitle); super.init(own: identifier) } }
 open class BGTask: NSObject, @unchecked Sendable { public let identifier: String; open var expirationHandler: (() -> Void)?; fileprivate init(_ i: String) { identifier = i }; open func setTaskCompleted(success: Bool) {} }
 open class BGAppRefreshTask: BGTask, @unchecked Sendable {}

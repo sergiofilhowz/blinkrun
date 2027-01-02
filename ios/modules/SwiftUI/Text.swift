@@ -106,8 +106,9 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
     public static func == (a: Self, b: Self) -> Bool { a.isLike(b) && a.pieces.allSatisfy { switch $0 { case .own, .text: true; default: false } } }
 
     /// `%lld files`; a literal with no values is its own key, signs and all.
+    private var isPlain: Bool { if pieces.count == 1, case .own = pieces[0] { true } else { false } }
     private var key: String {
-        if pieces.count == 1, case .own(let s) = pieces[0] { return s }
+        if isPlain, case .own(let s) = pieces[0] { return s }
         return pieces.map { switch $0 { case .own(let s): s.replacingOccurrences(of: "%", with: "%%"); case .value(let mark, _): mark; case .text, .formed: "%@" } }.joined()
     }
     /// The pieces of its translation, or its own if there is none.
@@ -129,6 +130,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
             }
         }
         guard b.hasWords, let found = b.wording(key, table, l), !found.isEmpty else { return apart(pieces) }
+        if isPlain { return [.own(found.plain)] }
         let values = pieces.filter { if case .own = $0 { false } else { true } }
         return apart(found.parts(values.map { if case .value(_, let v) = words($0) { v } else { .words("") } }, l).compactMap {
             switch $0 {

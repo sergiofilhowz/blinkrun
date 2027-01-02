@@ -23,9 +23,9 @@ public final class _Results<Element: PersistentModel> {
             context = c
             for l in listeners { NotificationCenter.default.removeObserver(l) }
             listeners = [
-                NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c._core, queue: nil) { [weak self] n in self?.changed(n) },
+                NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c._nsContext, queue: nil) { [weak self] n in self?.changed(n) },
                 // What another context saves is asked for; the models that are here become what they are there.
-                NotificationCenter.default.addObserver(forName: .NSManagedObjectContextDidSave, object: nil, queue: nil) { [weak self, weak core = c._core] n in
+                NotificationCenter.default.addObserver(forName: .NSManagedObjectContextDidSave, object: nil, queue: nil) { [weak self, weak core = c._nsContext] n in
                     guard let self, let from = n.object as? NSManagedObjectContext, let core, from !== core, from.persistentStoreCoordinator === core.persistentStoreCoordinator else { return }
                     goes { [weak self] in if let self, self.fetch() { self.tell() } }
                 },
@@ -37,7 +37,7 @@ public final class _Results<Element: PersistentModel> {
     private func fetch() -> Bool {
         guard let asked, let context else { return false }
         do {
-            let now = try context._core.fetch(asked._request() as NSFetchRequest<NSManagedObject>)
+            let now = try context._nsContext.fetch(asked._request() as NSFetchRequest<NSManagedObject>)
             error = nil
             if now.elementsEqual(objects, by: ===) { return false }
             (objects, models, round) = (now, context._models(now), round + 1)

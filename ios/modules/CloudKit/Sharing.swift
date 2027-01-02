@@ -115,8 +115,8 @@ open class CKShare: CKRecord, @unchecked Sendable {
     public convenience init(rootRecord r: CKRecord, share i: CKRecord.ID) { self.init(rootRecord: r, shareID: i) }
     public init(recordZoneID z: CKRecordZone.ID) { super.init(recordType: CKRecord.SystemType.share, recordID: CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: z)) }
     public override func encode(with c: NSCoder) { super.encode(with: c); c.encode(publicPermission.rawValue, forKey: "PublicPermission"); c.encode(participants as NSArray, forKey: "Participants"); c.encode(allowsAccessRequests, forKey: "AllowsAccessRequests") }
-    public required init?(coder c: NSCoder) {
-        super.init(coder: c)
+    public required init(coder c: NSCoder) {
+        super.init(coder: c)!
         (publicPermission, allowsAccessRequests) = (ParticipantPermission(rawValue: c.decodeInteger(forKey: "PublicPermission")) ?? .none, c.decodeBool(forKey: "AllowsAccessRequests"))
         if let all = c.decodeObject(of: [NSArray.self, Participant.self], forKey: "Participants") as? [Participant], !all.isEmpty { participants = all }
     }
