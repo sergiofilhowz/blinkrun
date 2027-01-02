@@ -409,6 +409,8 @@ pub struct Checked {
     // It is only so because something else is.
     pub follows: bool,
     pub wrong_sure: bool,
+    // What one of its `return`s gives has to be made an optional for what is asked of it.
+    pub wraps: bool,
     pub next: u32,
 }
 
@@ -461,6 +463,10 @@ pub struct Program {
     pub problems: List<Problem>,
     // What Apple's compiler only warns of is looked for too.
     pub warns: bool,
+    // What was seen in reading that is wrong in the Swift 6 language mode alone
+    early: List<Failure>,
+    // Which parameter the last call that was looked at gives nothing for
+    absent: u32,
     // module and name: the last declaration of that name
     globals: Map<u64, u32>,
     // declaration and name: the types inside of it
@@ -701,6 +707,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         reach: List<bool>.new(),
         problems: List<Problem>.new(),
         warns: false,
+        early: List<Failure>.new(),
+        absent: 0,
         globals: Map<u64, u32>.new(),
         nested: Map<u64, u32>.new(),
         members: Map<u64, u32>.new(),
@@ -824,6 +832,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
             wrong_node: 0,
             follows: false,
             wrong_sure: false,
+            wraps: false,
             next: 0,
         },
     )
@@ -914,9 +923,37 @@ pub fn (w: mut Program)->surface() {
 pub const TOO_DEEP: String = "this goes too deep: in what is nested in it, or in what rests on something else one after the other"
 
 pub fn (w: mut Program)->problem(node: u32, text: String) {
-    let at: u32 = w.p.tree.at(node).at
+    if w.p.lost.len() > 0 && w.names_lost(node) {
+        return
+    }
+    w->problem_from(node, w.place_of_value(node), text)
+}
+
+// The same where it begins
+fn (w: mut Program)->problem_at_start(node: u32, text: String) {
+    w->problem_from(node, w.node(node).at, text)
+}
+
+fn (w: mut Program)->problem_from(node: u32, at: u32, text: String) {
     if w.problems.len() < 10000 {
         w.problems->push(Problem{ node: node, at: at, text: text.clone(), .. })
+    }
+}
+
+// Whether something in it couldn't be read: then what it lacks may be just that.
+fn (w: Program).lacks_some(node: u32) bool {
+    return w.p.gaps.len() > 0 && w.p.is_torn(w.node(node).at, w.node(node).end)
+}
+
+// Whether what is at a node goes by a name that couldn't be read where it may be declared: that it
+// isn't there is nothing to tell.
+fn (w: Program).names_lost(node: u32) bool {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Name, Nk.TypeName => return w.p.lost.contains(n.a)
+        Nk.Member => return w.p.lost.contains(n.b) || (n.a != 0 && w.names_lost(n.a))
+        Nk.Call, Nk.Labelled, Nk.Specialized => return w.names_lost(n.a)
+        _ => return false
     }
 }
 

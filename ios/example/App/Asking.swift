@@ -87,6 +87,37 @@ struct TreeView: View {
         }
     }
 }
+/// The same, after something else
+struct LaterView: View {
+    @State private var on = false
+    var body: some View { if on { TreeView() } else { Button("Show") { on = true } } }
+}
+
+/// What is made of many things: a month to pick a day from, a wheel, a box, and rows that say what lies under and between them.
+struct MadeView: View {
+    let rows: Bool
+    @State private var day = Calendar.current.date(from: DateComponents(year: 2027, month: 2, day: 16))!
+    @State private var one = 1
+    var body: some View {
+        if rows {
+            List {
+                Group {
+                    Group { Text("A"); Text("B").listRowSeparator(.visible); Text("C") }.listRowSeparator(.hidden)
+                    Text("None").listRowBackground(nil as Color?)
+                    Text("Red").listRowBackground(Color.red)
+                }.listRowBackground(Color.yellow)
+                Color.blue
+            }.listStyle(.plain)
+        } else {
+            VStack {
+                DatePicker("Day", selection: $day, displayedComponents: .date).datePickerStyle(.graphical)
+                GroupBox("Box") { Text("Inside") }
+                Picker("Wheel", selection: $one) { ForEach(0..<7) { Text("No \($0)") } }.pickerStyle(.wheel)
+            }
+        }
+    }
+}
+
 /// Something to scroll, and somewhere to go from it.
 struct RowsView: View {
     var body: some View {

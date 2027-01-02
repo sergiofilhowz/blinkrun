@@ -118,8 +118,11 @@ extension UIScrollView {
     }
     /// A finger has it: what it did by itself is over.
     func taken() {
+        let rests = going == .stands
         stops()
         rehold()
+        // What rests past its end, where a title that got small left it, gives way at once as if the finger had pulled it that far.
+        if rests { let e = ends; pulled.y = contentOffset.y > e.y.upperBound + 0.5 ? contentOffset.y : pulled.y }
         hand = true
         delegate?.scrollViewWillBeginDragging(self)
         if keyboardDismissMode == .onDrag { _ = window?.first?.resignFirstResponder() }

@@ -83,7 +83,7 @@ final class Linear: One {
 }
 final class LinearClasses: One {
     let weights: [[Double]], offset: [Double], isProbit: Bool, oneByOne: Bool, labels: [AnyHashable]
-    init(_ d: MLModelDescription, _ w: Wire) { (weights, offset, isProbit, oneByOne, labels) = (w.all(1).map { $0.wire.doubles(1) }, w.doubles(2), w.int(3) == 1, w.int(4) == 1, w.labels(100, 101) ?? []); d.classLabels = labels.map(\.base); super.init(d) }
+    init(_ d: MLModelDescription, _ w: Wire) { (weights, offset, isProbit, oneByOne, labels) = (w.all(1).map { $0.wire.doubles(1) }, w.doubles(2), w.int(3) == 1, w.int(4) == 1, w.labels(100, 101) ?? []); d.classLabels = listed(labels); super.init(d) }
     override func out(_ v: MLFeatureValue) throws -> [String: MLFeatureValue] {
         let x = numbers(v)
         try sized(x, weights.first?.count ?? 0)
@@ -156,7 +156,7 @@ final class Wood: One {
 }
 final class WoodClasses: One {
     let trees: Trees, way: Int, labels: [AnyHashable]
-    init(_ d: MLModelDescription, _ w: Wire) { (trees, way, labels) = (Trees(w[1]?.wire ?? w), w.int(2), w.labels(100, 101) ?? []); d.classLabels = labels.map(\.base); super.init(d) }
+    init(_ d: MLModelDescription, _ w: Wire) { (trees, way, labels) = (Trees(w[1]?.wire ?? w), w.int(2), w.labels(100, 101) ?? []); d.classLabels = listed(labels); super.init(d) }
     override func out(_ v: MLFeatureValue) throws -> [String: MLFeatureValue] {
         let y = after(way, try trees.run(numbers(v)))
         return d.classes(labels, y.count == 1 && labels.count == 2 ? [1 - y[0], y[0]] : y)
@@ -196,7 +196,7 @@ final class SupportedClasses: One {
     init(_ d: MLModelDescription, _ w: Wire) {
         (kernel, counts, alpha, rho) = (Kernel(w, sparse: 3, dense: 4), w.ints(2), w.all(5).map { $0.wire.doubles(1) }, w.doubles(6))
         (a, b, labels) = (w.doubles(7), w.doubles(8), w.labels(100, 101) ?? [])
-        d.classLabels = labels.map(\.base)
+        d.classLabels = listed(labels)
         super.init(d)
     }
     /// Each class against each other, as libsvm's file has them: the class with the most votes, and shares where the file says how sure a vote is.
@@ -257,7 +257,9 @@ final class Places: One {
     override func out(_ v: MLFeatureValue) -> [String: MLFeatureValue] {
         var x = [Double](repeating: 0, count: n)
         for (k, one) in v.dictionaryValue { if let i = at[whole(k).map { AnyHashable($0) } ?? k] { x[i] = one.doubleValue } }
-        return d.outputs.first.map { [$0.name: $0.value(x)] } ?? [:]
+        guard let o = d.outputs.first else { return [:] }
+        if o.type == .dictionary { return [o.name: MLFeatureValue(.dictionary(x.indices.reduce(into: [:]) { if x[$1] != 0 { $0[AnyHashable(Int64($1))] = x[$1] as NSNumber } }), .dictionary)] }
+        return [o.name: o.value(x)]
     }
 }
 final class Hot: One {
@@ -266,7 +268,7 @@ final class Hot: One {
     override func out(_ v: MLFeatureValue) throws -> [String: MLFeatureValue] {
         guard let o = d.outputs.first else { return [:] }
         let key: AnyHashable = v.type == .string ? AnyHashable(v.stringValue) : AnyHashable(Int64(numbers(v).first ?? 0)), i = at[key]
-        if i == nil, !ignores { throw wrong(.generic, "The model doesn't know the category \(key.base).") }
+        if i == nil, !ignores { throw wrong(.generic, "MLOneHotEncoder: unknown category \(v), expected one of {\((listed(at.keys.sorted { at[$0]! < at[$1]! }) as NSArray).description)}") }
         if sparse || o.type == .dictionary { return [o.name: MLFeatureValue(.dictionary(i.map { [AnyHashable(Int64($0)): 1] } ?? [:]), .dictionary)] }
         var x = [Double](repeating: 0, count: n)
         if let i { x[i] = 1 }
@@ -295,7 +297,7 @@ final class Mended: One {
 final class Norm: One {
     let way: Int
     init(_ d: MLModelDescription, _ w: Wire) { way = w.int(1); super.init(d) }
-    override func make(_ x: [Double]) -> [Double] { let n = way == 0 ? x.map(abs).max() ?? 0 : way == 1 ? x.reduce(0) { $0 + abs($1) } : dot(x, x).squareRoot(); return n == 0 ? x : x.map { $0 / n } }
+    override func make(_ x: [Double]) -> [Double] { let n = way == 0 ? x.max() ?? 0 : way == 1 ? x.reduce(0) { $0 + abs($1) } : dot(x, x).squareRoot(); return n == 0 ? x : x.map { $0 / n } }
 }
 final class Named: One {
     let to: [AnyHashable: AnyHashable], other: AnyHashable?
@@ -326,8 +328,7 @@ final class Neighbours: One {
     init(_ d: MLModelDescription, _ w: Wire) {
         samples = w[1]?.wire.all(2).map { $0.wire.floats(1) } ?? []
         (k, labels, other, near) = (w[3]?.wire.int(1) ?? 5, w.labels(100, 101) ?? [], w[110].map { AnyHashable($0.text) } ?? w[111].map { AnyHashable(Int64($0.int)) }, w.has(210))
-        var seen: Set<AnyHashable> = []
-        d.classLabels = labels.filter { seen.insert($0).inserted }.map(\.base)
+        d.classLabels = listed(labels)
         super.init(d)
     }
     override func out(_ v: MLFeatureValue) -> [String: MLFeatureValue] {
@@ -337,10 +338,13 @@ final class Neighbours: One {
         all.sort { ($0.far, $0.at) < ($1.far, $1.at) }
         var order: [AnyHashable] = [], votes: [AnyHashable: Double] = [:]
         for l in labels where votes[l] == nil { votes[l] = 0; order.append(l) }
-        for one in all.prefix(k) { votes[labels[one.at], default: 0] += near ? 1 / (Double(one.far) + 1e-6) : 1 }
-        let sum = votes.values.reduce(0, +)
-        guard sum > 0 else { return other.map { l in d.predictedFeatureName.map { [$0: MLFeatureValue(label: l)] } ?? [:] } ?? [:] }
-        return d.classes(order, order.map { votes[$0]! / sum })
+        for one in all.prefix(k) { votes[labels[one.at], default: 0] += self.near ? 1 / (Double(one.far) + 1e-6) : 1 }
+        let sum = votes.values.reduce(0, +), near = all.prefix(k)
+        // Apple's gives these too, though the model doesn't name them.
+        let more: [String: MLFeatureValue] = ["_debugNearestDistances": MLFeatureValue(sequence: MLSequence(int64s: near.map { $0.far as NSNumber })), "_debugNearestFeatureIndices": MLFeatureValue(sequence: MLSequence(int64s: near.map { $0.at as NSNumber })),
+            "_debugNearestLabels": MLFeatureValue(sequence: labels.first?.base is String ? MLSequence(strings: near.map { labels[$0.at].base as? String ?? "" }) : MLSequence(int64s: near.map { (whole(labels[$0.at]) ?? 0) as NSNumber }))]
+        guard sum > 0 else { return more.merging(other.flatMap { l in d.predictedFeatureName.map { [$0: MLFeatureValue(label: l)] } } ?? [:]) { a, _ in a } }
+        return d.classes(order, order.map { votes[$0]! / sum }).merging(more) { a, _ in a }
     }
 }
 
@@ -352,7 +356,7 @@ final class Boxes: Runner {
         self.d = d
         (labels, perClass, overlap, least) = (w.labels(100, 101), w[1]?.wire.isTrue(1) ?? false, w.double(110), w.double(111))
         names = [200, 201, 202, 203, 210, 211].reduce(into: [:]) { $0[$1] = w.text($1) }
-        if let labels { d.classLabels = labels.map(\.base) }
+        if let labels { d.classLabels = listed(labels) }
     }
     func run(_ g: [String: MLFeatureValue]) throws -> [String: MLFeatureValue] {
         guard let c = g[names[200]!]?.multiArrayValue, let b = g[names[201]!]?.multiArrayValue else { throw wrong(.featureType, "Feature \(names[200]!) is required but not specified.") }
