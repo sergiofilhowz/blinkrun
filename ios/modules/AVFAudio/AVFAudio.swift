@@ -1,7 +1,7 @@
 @_exported import AudioToolbox
 @_exported import CoreMedia
 
-// Sound. The buffers, the formats and the session are real; nothing is converted or spoken yet, and nobody hears what is played.
+// Sound: its formats and buffers, and the session. Nobody hears what is played.
 
 public typealias AVAudioFrameCount = UInt32
 public typealias AVAudioFramePosition = Int64
@@ -11,134 +11,185 @@ public typealias AVAudioPacketCount = UInt32
 @_foreign public enum AVAudioCommonFormat: UInt, Sendable { case otherFormat, pcmFormatFloat32, pcmFormatFloat64, pcmFormatInt16, pcmFormatInt32; var bytes: Int { [0, 4, 8, 2, 4][Int(rawValue)] }; var word: String { ["Other", "Float32", "Float64", "Int16", "Int32"][Int(rawValue)] } }
 public let AVAudioFileTypeKey = "AVAudioFileTypeKey", AVFormatIDKey = "AVFormatIDKey", AVSampleRateKey = "AVSampleRateKey", AVNumberOfChannelsKey = "AVNumberOfChannelsKey", AVEncoderBitRateKey = "AVEncoderBitRateKey", AVEncoderAudioQualityKey = "AVEncoderAudioQualityKey", AVLinearPCMBitDepthKey = "AVLinearPCMBitDepthKey", AVLinearPCMIsFloatKey = "AVLinearPCMIsFloatKey", AVLinearPCMIsBigEndianKey = "AVLinearPCMIsBigEndianKey", AVLinearPCMIsNonInterleaved = "AVLinearPCMIsNonInterleaved"
 
-public final class AVAudioFormat: NSObject, @unchecked Sendable {
-    public let commonFormat: AVAudioCommonFormat, sampleRate: Double, channelCount: AVAudioChannelCount, isInterleaved: Bool
-    public init?(commonFormat: AVAudioCommonFormat, sampleRate: Double, channels: AVAudioChannelCount, interleaved: Bool) { guard channels > 0, sampleRate > 0 else { return nil }; (self.commonFormat, self.sampleRate, channelCount, isInterleaved) = (commonFormat, sampleRate, channels, interleaved) }
-    public convenience init?(standardFormatWithSampleRate r: Double, channels: AVAudioChannelCount) { self.init(commonFormat: .pcmFormatFloat32, sampleRate: r, channels: channels, interleaved: false) }
-    public var isStandard: Bool { commonFormat == .pcmFormatFloat32 && !isInterleaved }
-    public var settings: [String: Any] { [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: Int(channelCount)] }
-    var description_: AudioStreamBasicDescription { let b = UInt32(commonFormat.bytes) * (isInterleaved ? channelCount : 1); return AudioStreamBasicDescription(mSampleRate: sampleRate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: (commonFormat == .pcmFormatInt16 || commonFormat == .pcmFormatInt32 ? 4 : 1) | 8 | (isInterleaved ? 0 : 32), mBytesPerPacket: b, mFramesPerPacket: 1, mBytesPerFrame: b, mChannelsPerFrame: channelCount, mBitsPerChannel: UInt32(commonFormat.bytes * 8), mReserved: 0) }
-    public var streamDescription: UnsafePointer<AudioStreamBasicDescription> { let p = UnsafeMutablePointer<AudioStreamBasicDescription>.allocate(capacity: 1); p.initialize(to: description_); return UnsafePointer(p) }
-    public override var description: String { "<AVAudioFormat 0x\(String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16)): \(channelCount < 10 ? " " : "")\(channelCount) ch, \(String(repeating: " ", count: max(0, 6 - String(Int(sampleRate)).count)))\(Int(sampleRate)) Hz, \(commonFormat.word)\(channelCount < 2 ? "" : isInterleaved ? ", interleaved" : ", deinterleaved")>" }
-    public override func isEqual(_ o: Any?) -> Bool { guard let o = o as? AVAudioFormat else { return false }; return description_ == o.description_ }
-    public override var hash: Int { sampleRate.hashValue }
+open class AVAudioFormat: NSObject, NSSecureCoding, @unchecked Sendable {
+    public let commonFormat: AVAudioCommonFormat, sampleRate: Double, channelCount: AVAudioChannelCount, isInterleaved: Bool, channelLayout: AVAudioChannelLayout?
+    let look: AudioStreamBasicDescription
+    open var magicCookie: Data?
+    private init(_ a: AudioStreamBasicDescription, _ l: AVAudioChannelLayout?) {
+        var a = a
+        let isFloat = a.mFormatFlags & kAudioFormatFlagIsFloat != 0, isApart = a.mFormatID == kAudioFormatLinearPCM && a.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
+        let isPlain = a.mFormatID == kAudioFormatLinearPCM && a.mFormatFlags & kAudioFormatFlagIsBigEndian == 0 && a.mBytesPerFrame == a.mBitsPerChannel / 8 * (isApart ? 1 : a.mChannelsPerFrame)
+        commonFormat = !isPlain ? .otherFormat : switch (a.mBitsPerChannel, isFloat) { case (32, true): .pcmFormatFloat32; case (64, true): .pcmFormatFloat64; case (16, false): .pcmFormatInt16; case (32, false): .pcmFormatInt32; default: .otherFormat }
+        // Of one channel nothing can be interleaved or not, and Apple's keeps what was said.
+        (sampleRate, channelCount, isInterleaved, channelLayout) = (a.mSampleRate, a.mChannelsPerFrame, !isApart, l)
+        a.mReserved = 0
+        look = a
+    }
+    private static func plain(_ f: AVAudioCommonFormat, _ rate: Double, _ n: AVAudioChannelCount, _ woven: Bool) -> AudioStreamBasicDescription {
+        let b = UInt32(f.bytes) * (woven ? n : 1)
+        return AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM, mFormatFlags: (f == .pcmFormatInt16 || f == .pcmFormatInt32 ? kAudioFormatFlagIsSignedInteger : kAudioFormatFlagIsFloat) | kAudioFormatFlagIsPacked | (woven ? 0 : kAudioFormatFlagIsNonInterleaved), mBytesPerPacket: b, mFramesPerPacket: 1, mBytesPerFrame: b, mChannelsPerFrame: n, mBitsPerChannel: UInt32(f.bytes * 8), mReserved: 0)
+    }
+    public convenience init?(commonFormat f: AVAudioCommonFormat, sampleRate r: Double, channels n: AVAudioChannelCount, interleaved woven: Bool) { guard n > 0, r > 0, f != .otherFormat else { return nil }; self.init(Self.plain(f, r, n, woven), nil) }
+    public convenience init(commonFormat f: AVAudioCommonFormat, sampleRate r: Double, interleaved woven: Bool, channelLayout l: AVAudioChannelLayout) { self.init(Self.plain(f, r, l.channelCount, woven), l) }
+    public convenience init?(standardFormatWithSampleRate r: Double, channels n: AVAudioChannelCount) { guard n > 0, r > 0 else { return nil }; self.init(Self.plain(.pcmFormatFloat32, r, n, false), nil) }
+    public convenience init(standardFormatWithSampleRate r: Double, channelLayout l: AVAudioChannelLayout) { self.init(Self.plain(.pcmFormatFloat32, r, l.channelCount, false), l) }
+    public convenience init?(streamDescription p: UnsafePointer<AudioStreamBasicDescription>) { guard p.pointee.mSampleRate > 0, p.pointee.mChannelsPerFrame > 0 else { return nil }; self.init(p.pointee, nil) }
+    public convenience init?(streamDescription p: UnsafePointer<AudioStreamBasicDescription>, channelLayout l: AVAudioChannelLayout?) { guard p.pointee.mSampleRate > 0, p.pointee.mChannelsPerFrame > 0 else { return nil }; self.init(p.pointee, l) }
+    public convenience init(cmAudioFormatDescription d: CMAudioFormatDescription) { self.init(CMAudioFormatDescriptionGetStreamBasicDescription(d)!.pointee, nil) }
+    public convenience init?(settings s: [String: Any]) {
+        func number(_ k: String) -> Int? { (s[k] as? NSNumber)?.intValue }
+        guard let id = number(AVFormatIDKey), let rate = (s[AVSampleRateKey] as? NSNumber)?.doubleValue, let n = number(AVNumberOfChannelsKey), rate > 0, n > 0 else { return nil }
+        var a = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: AudioFormatID(id), mFormatFlags: 0, mBytesPerPacket: 0, mFramesPerPacket: 0, mBytesPerFrame: 0, mChannelsPerFrame: UInt32(n), mBitsPerChannel: 0, mReserved: 0)
+        if a.mFormatID == kAudioFormatLinearPCM {
+            let bits = number(AVLinearPCMBitDepthKey) ?? 16, apart = number(AVLinearPCMIsNonInterleaved) == 1
+            a.mFormatFlags = (number(AVLinearPCMIsFloatKey) == 1 ? kAudioFormatFlagIsFloat : kAudioFormatFlagIsSignedInteger) | kAudioFormatFlagIsPacked | (number(AVLinearPCMIsBigEndianKey) == 1 ? kAudioFormatFlagIsBigEndian : 0) | (apart ? kAudioFormatFlagIsNonInterleaved : 0)
+            (a.mBitsPerChannel, a.mBytesPerFrame, a.mFramesPerPacket) = (UInt32(bits), UInt32(bits / 8 * (apart ? 1 : n)), 1)
+            a.mBytesPerPacket = a.mBytesPerFrame
+        } else if a.mFormatID == kAudioFormatMPEG4AAC { a.mFramesPerPacket = 1024 }
+        self.init(a, nil)
+    }
+    open var isStandard: Bool { commonFormat == .pcmFormatFloat32 && !isInterleaved }
+    open var settings: [String: Any] {
+        var s: [String: Any] = [AVFormatIDKey: Int(look.mFormatID), AVSampleRateKey: sampleRate, AVNumberOfChannelsKey: Int(channelCount)]
+        if look.mFormatID == kAudioFormatLinearPCM { s.merge([AVLinearPCMBitDepthKey: Int(look.mBitsPerChannel), AVLinearPCMIsFloatKey: look.mFormatFlags & kAudioFormatFlagIsFloat != 0, AVLinearPCMIsBigEndianKey: look.mFormatFlags & kAudioFormatFlagIsBigEndian != 0, AVLinearPCMIsNonInterleaved: !isInterleaved] as [String: Any]) { $1 } }
+        return s
+    }
+    // It lies where a pointer to it stays good as long as the format does.
+    private lazy var lies: UnsafeMutablePointer<AudioStreamBasicDescription> = { let p = UnsafeMutablePointer<AudioStreamBasicDescription>.allocate(capacity: 1); p.initialize(to: look); return p }()
+    private var isLying = false
+    open var streamDescription: UnsafePointer<AudioStreamBasicDescription> { isLying = true; return UnsafePointer(lies) }
+    deinit { if isLying { lies.deallocate() } }
+    open var formatDescription: CMAudioFormatDescription {
+        var a = look, out: CMFormatDescription?
+        _ = CMAudioFormatDescriptionCreate(allocator: nil, asbd: &a, layoutSize: 0, layout: nil, magicCookieSize: 0, magicCookie: nil, extensions: nil, formatDescriptionOut: &out)
+        return out!
+    }
+    open override var description: String { "<AVAudioFormat 0x\(String(UInt(bitPattern: ObjectIdentifier(self).hashValue), radix: 16)): \(channelCount < 10 ? " " : "")\(channelCount) ch, \(String(repeating: " ", count: max(0, 6 - String(Int(sampleRate)).count)))\(Int(sampleRate)) Hz, \(commonFormat.word)\(channelCount < 2 ? "" : isInterleaved ? ", interleaved" : ", deinterleaved")>" }
+    open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? AVAudioFormat else { return false }; return look == o.look && channelLayout == o.channelLayout }
+    open override var hash: Int { sampleRate.hashValue }
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(sampleRate, forKey: "rate"); c.encode(Int(channelCount), forKey: "channels"); c.encode(Int(commonFormat.rawValue), forKey: "common"); c.encode(isInterleaved, forKey: "interleaved") }
+    public required convenience init?(coder c: NSCoder) { self.init(commonFormat: AVAudioCommonFormat(rawValue: UInt(c.decodeInteger(forKey: "common"))) ?? .pcmFormatFloat32, sampleRate: c.decodeDouble(forKey: "rate"), channels: AVAudioChannelCount(c.decodeInteger(forKey: "channels")), interleaved: c.decodeBool(forKey: "interleaved")) }
 }
-open class AVAudioBuffer: NSObject { public let format: AVAudioFormat; init(_ f: AVAudioFormat) { format = f } }
-open class AVAudioPCMBuffer: AVAudioBuffer, @unchecked Sendable {
+/// Which channel stands where
+open class AVAudioChannelLayout: NSObject, @unchecked Sendable {
+    public let layoutTag: AudioChannelLayoutTag
+    public init?(layoutTag t: AudioChannelLayoutTag) { guard t & 0xFFFF > 0 else { return nil }; layoutTag = t }
+    public init(layout p: UnsafePointer<AudioChannelLayout>) { layoutTag = p.pointee.mChannelLayoutTag }
+    open var channelCount: AVAudioChannelCount { layoutTag & 0xFFFF }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? AVAudioChannelLayout)?.layoutTag == layoutTag }
+    open override var hash: Int { Int(layoutTag) }
+}
+open class AVAudioBuffer: NSObject, @unchecked Sendable {
+    public let format: AVAudioFormat
+    init(_ f: AVAudioFormat) { format = f }
+    open var mutableAudioBufferList: UnsafeMutablePointer<AudioBufferList> { unready("the list of this buffer of sound") }
+    public var audioBufferList: UnsafePointer<AudioBufferList> { UnsafePointer(mutableAudioBufferList) }
+}
+open class AVAudioPCMBuffer: AVAudioBuffer, NSCopying, @unchecked Sendable {
     public let frameCapacity: AVAudioFrameCount
-    public var frameLength: AVAudioFrameCount = 0
-    private let memory: UnsafeMutableRawPointer, channels: UnsafeMutablePointer<UnsafeMutableRawPointer>
-    private let list: UnsafeMutableRawPointer
+    public var frameLength: AVAudioFrameCount = 0 { didSet { if frameLength > frameCapacity { _raise(sounds, "required condition is false: frameLength <= _imp->_frameCapacity") }; size() } }
+    private let memory: UnsafeMutableRawPointer?, channels: UnsafeMutablePointer<UnsafeMutableRawPointer>, list: UnsafeMutableAudioBufferListPointer
+    private var away: ((UnsafePointer<AudioBufferList>) -> Void)?
     public init?(pcmFormat f: AVAudioFormat, frameCapacity n: AVAudioFrameCount) {
-        guard f.commonFormat != .otherFormat else { return nil }
+        guard f.look.mFormatID == kAudioFormatLinearPCM else { _raise(sounds, "required condition is false: isPCMFormat") }
         frameCapacity = n
-        let each = Int(n) * f.commonFormat.bytes, count = Int(f.channelCount), all = max(16, each * count)
-        memory = .allocate(byteCount: all, alignment: 16)
-        memory.initializeMemory(as: UInt8.self, repeating: 0, count: all)
-        channels = .allocate(capacity: count)
-        for c in 0..<count { channels[c] = memory + (f.isInterleaved ? c * f.commonFormat.bytes : c * each) }
-        list = .allocate(byteCount: MemoryLayout<AudioBufferList>.size + count * MemoryLayout<AudioBuffer>.stride, alignment: 16)
+        let each = Int(n) * Int(f.look.mBytesPerFrame), count = f.isInterleaved ? 1 : Int(f.channelCount), wide = Int(f.look.mBitsPerChannel / 8)
+        let m = UnsafeMutableRawPointer.allocate(byteCount: max(16, each * count), alignment: 16)
+        m.initializeMemory(as: UInt8.self, repeating: 0, count: max(16, each * count))
+        memory = m
+        channels = .allocate(capacity: Int(f.channelCount))
+        for c in 0..<Int(f.channelCount) { channels[c] = m + (f.isInterleaved ? c * wide : c * each) }
+        list = AudioBufferList.allocate(maximumBuffers: count)
+        for c in 0..<count { list[c] = AudioBuffer(mNumberChannels: f.isInterleaved ? f.channelCount : 1, mDataByteSize: 0, mData: m + c * each) }
         super.init(f)
     }
-    deinit { memory.deallocate(); channels.deallocate(); list.deallocate() }
+    /// Over somebody else's samples, which are given back at its end
+    public init?(pcmFormat f: AVAudioFormat, bufferListNoCopy l: UnsafePointer<AudioBufferList>, deallocator: ((UnsafePointer<AudioBufferList>) -> Void)? = nil) {
+        let from = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: l)), wide = Int(f.look.mBitsPerChannel / 8)
+        guard from.count == (f.isInterleaved ? 1 : Int(f.channelCount)), let first = from.first?.mData else { return nil }
+        (memory, away, frameCapacity) = (nil, deallocator, from[0].mDataByteSize / max(1, f.look.mBytesPerFrame))
+        channels = .allocate(capacity: Int(f.channelCount))
+        for c in 0..<Int(f.channelCount) { channels[c] = f.isInterleaved ? first + c * wide : from[c].mData ?? first }
+        list = AudioBufferList.allocate(maximumBuffers: from.count)
+        for c in 0..<from.count { list[c] = from[c] }
+        super.init(f)
+        frameLength = frameCapacity
+    }
+    deinit { away?(UnsafePointer(list.unsafeMutablePointer)); memory?.deallocate(); channels.deallocate(); UnsafeMutableRawPointer(list.unsafeMutablePointer).deallocate() }
+    private func size() { for c in 0..<list.count { list[c].mDataByteSize = frameLength * format.look.mBytesPerFrame } }
     public var stride: Int { format.isInterleaved ? Int(format.channelCount) : 1 }
     private func data<T>(_ t: T.Type, _ f: AVAudioCommonFormat) -> UnsafePointer<UnsafeMutablePointer<T>>? { format.commonFormat == f ? UnsafeRawPointer(channels).assumingMemoryBound(to: UnsafeMutablePointer<T>.self) : nil }
     public var floatChannelData: UnsafePointer<UnsafeMutablePointer<Float>>? { data(Float.self, .pcmFormatFloat32) }
     public var int16ChannelData: UnsafePointer<UnsafeMutablePointer<Int16>>? { data(Int16.self, .pcmFormatInt16) }
     public var int32ChannelData: UnsafePointer<UnsafeMutablePointer<Int32>>? { data(Int32.self, .pcmFormatInt32) }
-    public var mutableAudioBufferList: UnsafeMutablePointer<AudioBufferList> {
-        let p = list.bindMemory(to: AudioBufferList.self, capacity: 1), n = format.isInterleaved ? 1 : Int(format.channelCount), size = UInt32(Int(frameLength) * format.commonFormat.bytes * stride)
-        p.pointee.mNumberBuffers = UInt32(n)
-        let buffers = (list + MemoryLayout<AudioBufferList>.offset(of: \.mBuffers)!).bindMemory(to: AudioBuffer.self, capacity: n)
-        for i in 0..<n { buffers[i] = AudioBuffer(mNumberChannels: UInt32(stride), mDataByteSize: size, mData: channels[i]) }
-        return p
+    open override var mutableAudioBufferList: UnsafeMutablePointer<AudioBufferList> { list.unsafeMutablePointer }
+    public func copy(with z: NSZone? = nil) -> Any {
+        let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCapacity)!
+        b.frameLength = frameLength
+        for c in 0..<list.count { if let from = list[c].mData, let to = b.list[c].mData { to.copyMemory(from: from, byteCount: Int(list[c].mDataByteSize)) } }
+        return b
     }
-    public var audioBufferList: UnsafePointer<AudioBufferList> { UnsafePointer(mutableAudioBufferList) }
+
+    // MARK: As numbers from -1 to 1
+
+    func samples(_ c: Int, _ from: Int, _ n: Int) -> [Float] {
+        let p = channels[c], s = stride
+        return switch format.commonFormat {
+        case .pcmFormatFloat32: { let p = p.assumingMemoryBound(to: Float.self); return s == 1 ? Array(UnsafeBufferPointer(start: p + from, count: n)) : (0..<n).map { p[(from + $0) * s] } }()
+        case .pcmFormatFloat64: { let p = p.assumingMemoryBound(to: Double.self); return (0..<n).map { Float(p[(from + $0) * s]) } }()
+        case .pcmFormatInt16: { let p = p.assumingMemoryBound(to: Int16.self); return (0..<n).map { Float(p[(from + $0) * s]) / 32768 } }()
+        case .pcmFormatInt32: { let p = p.assumingMemoryBound(to: Int32.self); return (0..<n).map { Float(Double(p[(from + $0) * s]) / 2147483648) } }()
+        case .otherFormat: unready("samples of a format that is none of the common ones")
+        }
+    }
+    func put(_ v: [Float], _ c: Int, _ at: Int) {
+        let p = channels[c], s = stride
+        switch format.commonFormat {
+        case .pcmFormatFloat32: let p = p.assumingMemoryBound(to: Float.self); for i in 0..<v.count { p[(at + i) * s] = v[i] }
+        case .pcmFormatFloat64: let p = p.assumingMemoryBound(to: Double.self); for i in 0..<v.count { p[(at + i) * s] = Double(v[i]) }
+        case .pcmFormatInt16: let p = p.assumingMemoryBound(to: Int16.self); for i in 0..<v.count { p[(at + i) * s] = Int16(max(-32768, min(32767, (v[i] * 32768).rounded()))) }
+        case .pcmFormatInt32: let p = p.assumingMemoryBound(to: Int32.self); for i in 0..<v.count { p[(at + i) * s] = Int32(max(-2147483648, min(2147483647, (Double(v[i]) * 2147483648).rounded()))) }
+        case .otherFormat: unready("samples of a format that is none of the common ones")
+        }
+    }
 }
-public final class AVAudioTime: NSObject, @unchecked Sendable {
+/// Packets of a sound that is packed. Nothing here packs or unpacks one.
+open class AVAudioCompressedBuffer: AVAudioBuffer, @unchecked Sendable {
+    public let packetCapacity: AVAudioPacketCount, maximumPacketSize: Int, data: UnsafeMutableRawPointer
+    open var packetCount: AVAudioPacketCount = 0, byteLength: UInt32 = 0
+    public let packetDescriptions: UnsafeMutablePointer<AudioStreamPacketDescription>?
+    public init(format f: AVAudioFormat, packetCapacity n: AVAudioPacketCount, maximumPacketSize size: Int) {
+        (packetCapacity, maximumPacketSize) = (n, size)
+        data = .allocate(byteCount: max(16, Int(n) * size), alignment: 16)
+        data.initializeMemory(as: UInt8.self, repeating: 0, count: max(16, Int(n) * size))
+        let d = UnsafeMutablePointer<AudioStreamPacketDescription>.allocate(capacity: max(1, Int(n)))
+        d.initialize(repeating: AudioStreamPacketDescription(), count: max(1, Int(n)))
+        packetDescriptions = d
+        super.init(f)
+    }
+    deinit { data.deallocate(); packetDescriptions?.deallocate() }
+    open var byteCapacity: UInt32 { UInt32(Int(packetCapacity) * maximumPacketSize) }
+}
+/// By what name Apple's raises where sound is asked for what can't be
+let sounds = NSExceptionName("com.apple.coreaudio.avfaudio")
+open class AVAudioTime: NSObject, @unchecked Sendable {
     public let hostTime: UInt64, isHostTimeValid: Bool, sampleTime: AVAudioFramePosition, isSampleTimeValid: Bool, sampleRate: Double
     public init(hostTime: UInt64) { (self.hostTime, isHostTimeValid, sampleTime, isSampleTimeValid, sampleRate) = (hostTime, true, 0, false, 0) }
     public init(sampleTime: AVAudioFramePosition, atRate: Double) { (hostTime, isHostTimeValid, self.sampleTime, isSampleTimeValid, sampleRate) = (0, false, sampleTime, true, atRate) }
+    public init(hostTime: UInt64, sampleTime: AVAudioFramePosition, atRate: Double) { (self.hostTime, isHostTimeValid, self.sampleTime, isSampleTimeValid, sampleRate) = (hostTime, true, sampleTime, true, atRate) }
+    public convenience init(audioTimeStamp p: UnsafePointer<AudioTimeStamp>, sampleRate r: Double) { self.init(hostTime: p.pointee.mHostTime, sampleTime: AVAudioFramePosition(p.pointee.mSampleTime), atRate: r) }
+    open var audioTimeStamp: AudioTimeStamp { var t = AudioTimeStamp(); (t.mSampleTime, t.mHostTime) = (Double(sampleTime), hostTime); t.mFlags = (isSampleTimeValid ? .sampleTimeValid : AudioTimeStampFlags()).union(isHostTimeValid ? .hostTimeValid : []); return t }
+    /// What it lacks of the two, by another time that has both
+    open func extrapolateTime(fromAnchor a: AVAudioTime) -> AVAudioTime? {
+        guard a.isHostTimeValid, a.isSampleTimeValid else { return nil }
+        if isHostTimeValid { return AVAudioTime(hostTime: hostTime, sampleTime: a.sampleTime + AVAudioFramePosition(((Self.seconds(forHostTime: hostTime) - Self.seconds(forHostTime: a.hostTime)) * a.sampleRate).rounded()), atRate: a.sampleRate) }
+        guard isSampleTimeValid, sampleRate == a.sampleRate else { return nil }
+        return AVAudioTime(hostTime: Self.hostTime(forSeconds: Self.seconds(forHostTime: a.hostTime) + Double(sampleTime - a.sampleTime) / sampleRate), sampleTime: sampleTime, atRate: sampleRate)
+    }
     public class func seconds(forHostTime t: UInt64) -> TimeInterval { Double(t) / 1e9 }
-    public class func hostTime(forSeconds s: TimeInterval) -> UInt64 { UInt64(s * 1e9) }
+    public class func hostTime(forSeconds s: TimeInterval) -> UInt64 { UInt64(max(0, s) * 1e9) }
 }
-@_foreign public enum AVAudioConverterInputStatus: Int, Sendable { case haveData, noDataNow, endOfStream }
-@_foreign public enum AVAudioConverterOutputStatus: Int, Sendable { case haveData, inputRanDry, endOfStream, error }
-public final class AVAudioConverter: NSObject, @unchecked Sendable {
-    public typealias InputBlock = (AVAudioPacketCount, UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer?
-    public let inputFormat: AVAudioFormat, outputFormat: AVAudioFormat
-    public var sampleRateConverterQuality = 0, downmix = false, channelMap: [NSNumber] = []
-    public init?(from: AVAudioFormat, to: AVAudioFormat) { (inputFormat, outputFormat) = (from, to) }
-    @discardableResult public func convert(to: AVAudioBuffer, error: NSErrorPointer, withInputFrom: InputBlock) -> AVAudioConverterOutputStatus { unready("changing the format of a sound") }
-    public func convert(to: AVAudioPCMBuffer, from: AVAudioPCMBuffer) throws { unready("changing the format of a sound") as Void }
-    public func reset() {}
-}
-public final class AVAudioFile: NSObject, @unchecked Sendable {
-    public let url: URL
-    public init(forReading u: URL) throws { url = u; super.init(); unready("reading a file of sound") as Void }
-    public init(forWriting u: URL, settings: [String: Any]) throws { url = u; super.init(); unready("writing a file of sound") as Void }
-    public init(forWriting u: URL, settings: [String: Any], commonFormat: AVAudioCommonFormat, interleaved: Bool) throws { url = u; super.init(); unready("writing a file of sound") as Void }
-    public var length: AVAudioFramePosition { 0 }
-    public var fileFormat: AVAudioFormat { unready() }
-    public var processingFormat: AVAudioFormat { unready() }
-    public func write(from: AVAudioPCMBuffer) throws { unready("writing a file of sound") as Void }
-    public func read(into: AVAudioPCMBuffer) throws { unready("reading a file of sound") as Void }
-}
-
-// MARK: The engine
-
-open class AVAudioNode: NSObject, @unchecked Sendable {
-    public internal(set) weak var engine: AVAudioEngine?
-    open func outputFormat(forBus: AVAudioNodeBus) -> AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)! }
-    open func inputFormat(forBus: AVAudioNodeBus) -> AVAudioFormat { outputFormat(forBus: forBus) }
-    open func installTap(onBus: AVAudioNodeBus, bufferSize: AVAudioFrameCount, format: AVAudioFormat?, block: @escaping (AVAudioPCMBuffer, AVAudioTime) -> Void) {}
-    open func removeTap(onBus: AVAudioNodeBus) {}
-    open func reset() {}
-}
-open class AVAudioMixerNode: AVAudioNode, @unchecked Sendable { open var outputVolume: Float = 1, volume: Float = 1 }
-open class AVAudioIONode: AVAudioNode, @unchecked Sendable { open private(set) var isVoiceProcessingEnabled = false; open func setVoiceProcessingEnabled(_ on: Bool) throws { isVoiceProcessingEnabled = on } }
-open class AVAudioInputNode: AVAudioIONode, @unchecked Sendable { open var isVoiceProcessingInputMuted = false, isVoiceProcessingAGCEnabled = true }
-open class AVAudioOutputNode: AVAudioIONode, @unchecked Sendable {}
-@_foreign public struct AVAudioPlayerNodeBufferOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let loops = Self(rawValue: 1), interrupts = Self(rawValue: 2), interruptsAtLoop = Self(rawValue: 4) }
-@_foreign public enum AVAudioPlayerNodeCompletionCallbackType: Int, Sendable { case dataConsumed, dataRendered, dataPlayedBack }
-open class AVAudioPlayerNode: AVAudioNode, @unchecked Sendable {
-    public private(set) var isPlaying = false
-    open var volume: Float = 1
-    open func play() { unready("playing a sound") as Void }
-    open func play(at: AVAudioTime?) { unready("playing a sound") as Void }
-    open func pause() { isPlaying = false }
-    open func stop() { isPlaying = false }
-    open var lastRenderTime: AVAudioTime? { nil }
-    open func playerTime(forNodeTime: AVAudioTime) -> AVAudioTime? { nil }
-    open func scheduleBuffer(_ b: AVAudioPCMBuffer, completionHandler: (() -> Void)? = nil) {}
-    open func scheduleBuffer(_ b: AVAudioPCMBuffer, at: AVAudioTime?, options: AVAudioPlayerNodeBufferOptions = [], completionHandler: (() -> Void)? = nil) {}
-    open func scheduleBuffer(_ b: AVAudioPCMBuffer, at: AVAudioTime?, options: AVAudioPlayerNodeBufferOptions = [], completionCallbackType: AVAudioPlayerNodeCompletionCallbackType, completionHandler: ((AVAudioPlayerNodeCompletionCallbackType) -> Void)? = nil) {}
-    open func scheduleBuffer(_ b: AVAudioPCMBuffer, completionCallbackType: AVAudioPlayerNodeCompletionCallbackType, completionHandler: ((AVAudioPlayerNodeCompletionCallbackType) -> Void)? = nil) {}
-}
-@_foreign public enum AVAudioEngineManualRenderingMode: Int, Sendable { case offline, realtime }
-@_foreign public enum AVAudioEngineManualRenderingStatus: Int, Sendable { case error = -1, success, insufficientDataFromInputNode, cannotDoInCurrentContext }
-open class AVAudioEngine: NSObject, @unchecked Sendable {
-    public override init() { super.init() }
-    public private(set) lazy var inputNode: AVAudioInputNode = { let n = AVAudioInputNode(); n.engine = self; return n }()
-    public private(set) lazy var outputNode: AVAudioOutputNode = { let n = AVAudioOutputNode(); n.engine = self; return n }()
-    public private(set) lazy var mainMixerNode: AVAudioMixerNode = { let n = AVAudioMixerNode(); n.engine = self; return n }()
-    public var attachedNodes: Set<AVAudioNode> = []
-    public var isRunning: Bool { false }
-    open func attach(_ n: AVAudioNode) { attachedNodes.insert(n); n.engine = self }
-    open func detach(_ n: AVAudioNode) { attachedNodes.remove(n); n.engine = nil }
-    open func connect(_ a: AVAudioNode, to: AVAudioNode, format: AVAudioFormat?) {}
-    open func disconnectNodeOutput(_ n: AVAudioNode) {}
-    open func disconnectNodeInput(_ n: AVAudioNode) {}
-    open func prepare() {}
-    open func start() throws { unready("starting the engine of sound") as Void }
-    open func pause() {}
-    open func stop() {}
-    open func reset() {}
-    public private(set) var isInManualRenderingMode = false, manualRenderingFormat = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1)!, manualRenderingMaximumFrameCount: AVAudioFrameCount = 0
-    open func enableManualRenderingMode(_ m: AVAudioEngineManualRenderingMode, format: AVAudioFormat, maximumFrameCount: AVAudioFrameCount) throws { (isInManualRenderingMode, manualRenderingFormat, manualRenderingMaximumFrameCount) = (true, format, maximumFrameCount) }
-    open func renderOffline(_ n: AVAudioFrameCount, to: AVAudioPCMBuffer) throws -> AVAudioEngineManualRenderingStatus { unready("the sound that an engine makes") }
-}
-extension NSNotification.Name { public static let AVAudioEngineConfigurationChange = NSNotification.Name("AVAudioEngineConfigurationChangeNotification") }
 
 // MARK: The session
 
@@ -193,12 +244,3 @@ public final class AVAudioApplication: NSObject, @unchecked Sendable {
     public private(set) var isInputMuted = false
     public func setInputMuted(_ m: Bool) throws { isInputMuted = m }
 }
-
-// MARK: Voices
-
-@_foreign public enum AVSpeechBoundary: Int, Sendable { case immediate, word }
-public final class AVSpeechSynthesisVoice: NSObject, @unchecked Sendable { public let language: String, identifier: String, name: String; public init?(language: String?) { (self.language, identifier, name) = (language ?? "en-US", language ?? "en-US", "Voice") }; public class func speechVoices() -> [AVSpeechSynthesisVoice] { [AVSpeechSynthesisVoice(language: "en-US")!] } }
-public final class AVSpeechUtterance: NSObject, @unchecked Sendable { public let speechString: String; public var voice: AVSpeechSynthesisVoice?, rate: Float = 0.5, volume: Float = 1, pitchMultiplier: Float = 1, preUtteranceDelay: TimeInterval = 0, postUtteranceDelay: TimeInterval = 0; public init(string: String) { speechString = string } }
-public protocol AVSpeechSynthesizerDelegate: NSObjectProtocol { func speechSynthesizer(_ s: AVSpeechSynthesizer, didStart: AVSpeechUtterance); func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish: AVSpeechUtterance); func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel: AVSpeechUtterance) }
-extension AVSpeechSynthesizerDelegate { public func speechSynthesizer(_ s: AVSpeechSynthesizer, didStart: AVSpeechUtterance) {}; public func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish: AVSpeechUtterance) {}; public func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel: AVSpeechUtterance) {} }
-open class AVSpeechSynthesizer: NSObject, @unchecked Sendable { public override init() { super.init() }; public weak var delegate: (any AVSpeechSynthesizerDelegate)?; open var isSpeaking: Bool { false }; open var isPaused: Bool { false }; open var usesApplicationAudioSession = true; open func speak(_ u: AVSpeechUtterance) { unready("speaking") as Void }; @discardableResult open func stopSpeaking(at: AVSpeechBoundary) -> Bool { false }; @discardableResult open func pauseSpeaking(at: AVSpeechBoundary) -> Bool { false }; @discardableResult open func continueSpeaking() -> Bool { false } }

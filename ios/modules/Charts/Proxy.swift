@@ -4,14 +4,16 @@
 public struct ChartProxy {
     let solved: Solved, room: GeometryProxy, shift: CGPoint
     private func main<T>(_ f: @MainActor (Solved) -> T) -> T { let s = solved; return MainActor.assumeIsolated { f(s) } }
-    public var plotSize: CGSize { main { $0.plot.size } }
+    public var plotSize: CGSize { main { $0.field } }
     public var plotAreaSize: CGSize { plotSize }
-    public var plotFrame: Anchor<CGRect>? { room._anchor(main { $0.plot }) }
-    public var plotAreaFrame: Anchor<CGRect> { room._anchor(main { $0.plot }) }
-    public var plotContainerFrame: Anchor<CGRect>? { plotFrame }
+    public var plotFrame: Anchor<CGRect>? { room._anchor(frame) }
+    public var plotAreaFrame: Anchor<CGRect> { room._anchor(frame) }
+    public var plotContainerFrame: Anchor<CGRect>? { room._anchor(main { $0.plot }) }
+    /// All of the plot, also what of it is scrolled away.
+    private var frame: CGRect { main { CGRect(origin: $0.plot.origin, size: $0.field) } }
 
-    public func position<P: Plottable>(forX v: P) -> CGFloat? { main { $0.x.at(v.datum) }.map { $0 - shift.x } }
-    public func position<P: Plottable>(forY v: P) -> CGFloat? { main { $0.y.at(v.datum) }.map { $0 - shift.y } }
+    public func position<P: Plottable>(forX v: P) -> CGFloat? { main { $0.isNowhere(.horizontal) ? nil : $0.x.at(v.datum) }.map { $0 - shift.x } }
+    public func position<P: Plottable>(forY v: P) -> CGFloat? { main { $0.isNowhere(.vertical) ? nil : $0.y.at(v.datum) }.map { $0 - shift.y } }
     public func position<X: Plottable, Y: Plottable>(for v: (x: X, y: Y)) -> CGPoint? { guard let x = position(forX: v.x), let y = position(forY: v.y) else { return nil }; return CGPoint(x: x, y: y) }
     public func positionRange<P: Plottable>(forX v: P) -> ClosedRange<CGFloat>? { range(main { $0.x }, v.datum, shift.x) }
     public func positionRange<P: Plottable>(forY v: P) -> ClosedRange<CGFloat>? { range(main { $0.y }, v.datum, shift.y) }

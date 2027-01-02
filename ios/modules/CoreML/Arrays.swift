@@ -49,7 +49,7 @@ open class MLMultiArray: NSObject, NSSecureCoding, @unchecked Sendable {
         frees = { $0.deallocate() }
     }
     public convenience init(shape s: [NSNumber], dataType t: MLMultiArrayDataType) throws {
-        guard !s.isEmpty, s.allSatisfy({ $0.intValue >= 0 }) else { throw wrong(.generic, "Invalid shape for MLMultiArray.") }
+        guard s.allSatisfy({ $0.intValue >= 0 }) else { throw wrong(.generic, "Failed to initialize MLMultiArray with shape, dataType, and storage order. (Underlying exception: integer overflow in multiplication.)") }
         self.init(s.map(\.intValue), t)
     }
     public init(dataPointer p: UnsafeMutableRawPointer, shape s: [NSNumber], dataType t: MLMultiArrayDataType, strides f: [NSNumber], deallocator d: ((UnsafeMutableRawPointer) -> Void)? = nil) throws {
@@ -106,7 +106,8 @@ open class MLMultiArray: NSObject, NSSecureCoding, @unchecked Sendable {
     private func number(_ offset: Int) -> NSNumber {
         switch dataType {
         case .double: get(offset) as NSNumber
-        case .int32, .int8: Int32(get(offset)) as NSNumber
+        case .int32: Int32(get(offset)) as NSNumber
+        case .int8: Int8(get(offset)) as NSNumber
         default: Float(get(offset)) as NSNumber
         }
     }
@@ -129,9 +130,13 @@ open class MLMultiArray: NSObject, NSSecureCoding, @unchecked Sendable {
     open override var hash: Int { count }
     /// As Apple's: what it is, then its rows.
     open override var description: String {
-        func rows(_ d: Int, _ at: Int) -> String { d == sizes.count ? "\(number(at))" : "[" + (0..<sizes[d]).map { rows(d + 1, at + $0 * far[d]) }.joined(separator: d == sizes.count - 1 ? "," : ",\n ") + "]" }
+        func row(_ d: Int, _ at: Int) -> String { (0..<sizes[d]).map { "\(number(at + $0 * far[d]))" }.joined(separator: ",") }
         let by = sizes.map(String.init).joined(separator: " × ")
-        return sizes.count > 2 ? "\(dataType.word) \(by) array" : "\(dataType.word) \(sizes.count == 1 ? "\(by) vector" : "\(by) matrix")\n" + rows(0, 0)
+        return switch sizes.count {
+        case 1: "\(dataType.word) \(by) vector\n[" + row(0, 0) + "]"
+        case 2: "\(dataType.word) \(by) matrix\n[" + (0..<sizes[0]).map { row(1, $0 * far[0]) }.joined(separator: ";\n ") + "]"
+        default: "\(dataType.word) \(by) array"
+        }
     }
     public static var supportsSecureCoding: Bool { true }
     open func encode(with c: NSCoder) { c.encode(shape as NSArray, forKey: "shape"); c.encode(dataType.rawValue, forKey: "type"); c.encode(Data(doubles.flatMap { withUnsafeBytes(of: $0, Array.init) }), forKey: "numbers") }
@@ -202,7 +207,9 @@ extension MLShapedArrayProtocol {
         var out: [Scalar] = []
         func walk(_ d: Int, _ o: Int) { if d == at.count { out.append(all[o]) } else { for i in at[d] { walk(d + 1, o + i * far[d]) } } }
         walk(0, 0)
-        return MLShapedArraySlice(scalars: out, shape: keep.map { at[$0].count })
+        var made = MLShapedArraySlice(scalars: out, shape: keep.map { at[$0].count })
+        made.from = (all, at.indices.filter { !keep.contains($0) }.map { at[$0].lowerBound }, keep.map { at[$0] }, at.map(\.lowerBound))
+        return made
     }
     fileprivate mutating func put(_ r: [any MLShapedArrayRangeExpression], _ new: MLShapedArraySlice<Scalar>) {
         let (at, _) = cut(r), far = strides, from = new.scalars
@@ -240,6 +247,8 @@ public struct MLShapedArray<Scalar: MLShapedArrayScalar>: MLShapedArrayProtocol 
 public struct MLShapedArraySlice<Scalar: MLShapedArrayScalar>: MLShapedArrayProtocol {
     public let shape: [Int]
     public var scalars: [Scalar]
+    /// What it was cut out of, and where, which its description tells
+    fileprivate var from: (base: [Scalar], at: [Int], ranges: [Range<Int>], origin: [Int])?
     public typealias Index = Int
     public typealias Element = MLShapedArraySlice<Scalar>
     public typealias SubSequence = MLShapedArraySlice<Scalar>
@@ -249,13 +258,19 @@ public struct MLShapedArraySlice<Scalar: MLShapedArrayScalar>: MLShapedArrayProt
     public subscript(scalarAt i: [Int]) -> Scalar { get { scalars[zip(i, strides).reduce(0) { $0 + $1.0 * $1.1 }] } set { scalars[zip(i, strides).reduce(0) { $0 + $1.0 * $1.1 }] = newValue } }
 }
 extension MLShapedArray: Equatable where Scalar: Equatable {}
-extension MLShapedArraySlice: Equatable where Scalar: Equatable {}
+extension MLShapedArraySlice: Equatable where Scalar: Equatable { public static func == (a: Self, b: Self) -> Bool { a.shape == b.shape && a.scalars == b.scalars } }
 extension MLShapedArray: Hashable where Scalar: Hashable {}
-extension MLShapedArraySlice: Hashable where Scalar: Hashable {}
+extension MLShapedArraySlice: Hashable where Scalar: Hashable { public func hash(into h: inout Hasher) { h.combine(shape); h.combine(scalars) } }
 extension MLShapedArray: Sendable where Scalar: Sendable {}
 extension MLShapedArraySlice: Sendable where Scalar: Sendable {}
-extension MLShapedArray: CustomStringConvertible { public var description: String { shape.isEmpty ? scalars.map { "\($0)" }.joined() : MLMultiArray(self).description } }
-extension MLShapedArraySlice: CustomStringConvertible { public var description: String { shape.isEmpty ? scalars.map { "\($0)" }.joined() : MLMultiArray(self).description } }
+private func row<S>(_ all: [S]) -> String { all.map { "\($0) " }.joined() }
+extension MLShapedArray: CustomStringConvertible { public var description: String { row(scalars) } }
+extension MLShapedArraySlice: CustomStringConvertible {
+    public var description: String {
+        let f = from ?? (scalars, [], shape.map { 0..<$0 }, shape.map { _ in 0 })
+        return "MLShapedArraySlice<\(Scalar.self)>(shape: \(shape), baseShapedArray: \(row(f.base)), baseIndices: \(f.at), sliceRanges: \(f.ranges), originIndices: \(f.origin))"
+    }
+}
 extension MLShapedArray: ExpressibleByIntegerLiteral where Scalar: BinaryFloatingPoint { public init(integerLiteral v: Int) { self.init(scalars: [Scalar(v)], shape: []) } }
 extension MLShapedArray: ExpressibleByFloatLiteral where Scalar: BinaryFloatingPoint { public init(floatLiteral v: Double) { self.init(scalars: [Scalar(v)], shape: []) } }
 
