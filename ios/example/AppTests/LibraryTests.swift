@@ -84,8 +84,10 @@ extension PhotoTests {
         }
         await open()
         let a = try await add(10, 10), b = try await add(20, 20), c = try await add(30, 30), l = PHPhotoLibrary.shared()
-        try await l.performChanges { PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "Trip").addAssets([a, b, c] as NSArray) }
-        let trip = try XCTUnwrap(PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil).firstObject), ear = Ear(PHAsset.fetchAssets(in: trip, options: nil))
+        nonisolated(unsafe) var id = ""
+        try await l.performChanges { let r = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "Walk"); r.addAssets([a, b, c] as NSArray); id = r.placeholderForCreatedAssetCollection.localIdentifier }
+        // By what it is called by: other tests have albums too.
+        let trip = try XCTUnwrap(PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject), ear = Ear(PHAsset.fetchAssets(in: trip, options: nil))
         l.register(ear)
         defer { l.unregisterChangeObserver(ear) }
         func change(_ f: @escaping @Sendable () -> Void) async throws { let e = expectation(description: "heard"); ear.more = e; try await l.performChanges(f); await fulfillment(of: [e], timeout: 5) }
