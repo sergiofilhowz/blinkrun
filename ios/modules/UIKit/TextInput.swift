@@ -1082,7 +1082,7 @@ extension UITextFieldDelegate {
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         // Apple's at the twelve sizes of text: a line in whole pixels and a little more, whatever room its style wants between lines. With nothing in it, it isn't lower than 22.
         let tall = ((font?.lineHeight ?? 0) * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0), high = held.isEmpty ? bare : tall
-        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, high + 8)) : CGSize(width: w.rounded(.up) + 2 * side, height: high + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0))
+        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, high + 8)) : CGSize(width: w.rounded(.up) + (background == nil ? 2 : 4) * side, height: high + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0))
     }
     /// How high it is with nothing in it.
     @_spi(Modules) public var bare: CGFloat { max(22, (font?.lineHeight ?? 0).rounded(.up)) }
@@ -1133,7 +1133,7 @@ extension UITextFieldDelegate {
     }
     func empties() { text = "" }
     /// Pictures of the app's own in place of the border, which the round one doesn't let through
-    open var background: UIImage? { didSet { setNeedsDisplay() } }
+    open var background: UIImage? { didSet { setNeedsDisplay(); invalidateIntrinsicContentSize() } }
     open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
     /// The round border is filled with its colour, instead of all of its rectangle.
     override func grounds() { if borderStyle == .roundedRect { layer.backgroundColor = nil; setNeedsDisplay() } else { super.grounds() } }

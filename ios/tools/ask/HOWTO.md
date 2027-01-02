@@ -6,6 +6,8 @@ the clock at 9:41). A round starts when the Mac mini has a slot, half an hour or
 
     $Q/ask new ios-uikit-tables          # makes the folder from a template: also --uikit, --func, --app, --ask, --tests, --uitests
     … write Question.swift …
+    $Q/ask check ios-uikit-tables        # in your worktree: whether it's complete, and the types of every line, Ask.swift's too, by your own build; takes no time.
+                                         # What it names is a mistake of yours or something that we don't have yet; neither stops the question
     $Q/ask try ios-uikit-tables          # in your worktree: the same question with your own build, into ours/
     touch $Q/ios-uikit-tables/ready      # complete: it goes along with the next round
     $Q/ask compare ios-uikit-tables      # ours/ against answer/: lines, trees, pixels

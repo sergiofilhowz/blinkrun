@@ -5,12 +5,13 @@ import UIKit
 
 /// Small things that apps say of their bars, and older names for what there is.
 @MainActor struct BarItemTests {
-    @Test func aBarThatIsBlackIsDark() {
+    /// Measured: the hour over it stays black.
+    @Test func aBarThatIsBlackLeavesTheHourAsItIs() {
         let n = UINavigationController(rootViewController: UIViewController())
         #expect(n.preferredStatusBarStyle == .default)
         n.navigationBar.barStyle = .black
         #expect(n.navigationBar.barStyle == .black)
-        #expect(n.preferredStatusBarStyle == .lightContent)
+        #expect(n.preferredStatusBarStyle == .default)
     }
     @Test func itemsHaveNamesForTests() {
         let b = UIBarButtonItem(title: "Save", style: .plain, target: nil, action: nil), t = UITabBarItem(title: "Home", image: nil, tag: 1)

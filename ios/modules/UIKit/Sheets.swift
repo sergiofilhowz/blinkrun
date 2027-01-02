@@ -131,6 +131,7 @@ final class Stage: UIView {
         view.frame = plate.bounds
         lining?.frame = plate.bounds
         c.stands(onGlass: isGlass, over: lining != nil)
+        view.isDye = isGlass && lining == nil && view.backgroundColor.map { $0.cgColor.alpha > 0 } == true
         setNeedsDisplay()
     }
     // MARK: A finger that has it
@@ -320,6 +321,7 @@ final class Stage: UIView {
         plate.transform = p == nil ? .identity : CGAffineTransform(scaleX: 1 + 4 / plate.bounds.width, y: 1 + 4 / plate.bounds.width)
         setNeedsDisplay()
     }
+    override func removeFromSuperview() { super.removeFromSuperview(); shown?.viewIfLoaded?.isDye = false }
     private let glow = Looks.Glow(0.11, spread: 55)
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share * rest
@@ -341,6 +343,7 @@ final class Stage: UIView {
         let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
         Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet ? .sheet : way == .popover || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, dark: dark)
         if way == .popover, let c = shown?.popoverPresentationController?.backgroundColor { list.fill(tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, .color(Looks.ink(c, traitCollection))) }
+        if let v = shown?.viewIfLoaded, v.isDye, let c = v.backgroundColor { Looks.glass(into: list, shape, tint: Looks.ink(c, traitCollection), small: 0, shade: false, dark: dark) }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         if let grab, isUserInteractionEnabled, grab.contains(convert(p, to: plate)) { return self }

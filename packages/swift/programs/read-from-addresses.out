@@ -1,0 +1,104 @@
+-- data
+text: "hello"
+nothing: ""
+created: "new"
+empty: ""
+other: "hello"
+a%20b?q=1#f: "a%20b"
+mapped: 5
+-- wrong
+none: NSError NSCocoaErrorDomain 256 The file “none” couldn’t be opened. [NSURL=http://127.0.0.1:port/none]
+broken: NSError NSCocoaErrorDomain 256 The file “broken” couldn’t be opened. [NSURL=http://127.0.0.1:port/broken]
+login: "who"
+short: NSError NSCocoaErrorDomain 256 The file “short” couldn’t be opened. [NSURL=http://127.0.0.1:port/short]
+closes: NSError NSCocoaErrorDomain 256 The file “closes” couldn’t be opened. [NSURL=http://127.0.0.1:port/closes]
+none/name.txt: "none/name.txt"
+http://127.0.0.1:9/one.txt: NSError NSCocoaErrorDomain 256 The file “one.txt” couldn’t be opened. [NSURL=http://127.0.0.1:9/one.txt]
+https://127.0.0.1:9/: NSError NSCocoaErrorDomain 256 The file couldn’t be opened. [NSURL=https://127.0.0.1:9/]
+nothing:a: NSError NSCocoaErrorDomain 256 The file couldn’t be opened. [NSURL=nothing:a]
+one: NSError NSCocoaErrorDomain 256 The file “one” couldn’t be opened. [NSURL=one]
+about:blank: ""
+http:///a: NSError NSCocoaErrorDomain 256 The file “a” couldn’t be opened. [NSURL=http:///a]
+file:///none/there.txt: NSError NSCocoaErrorDomain 260 The file “there.txt” couldn’t be opened because there is no such file. [NSFilePath=/none/there.txt, NSURL=file:///none/there.txt, NSUnderlyingError=error] below NSPOSIXErrorDomain 2 []
+data:,a: "a"
+-- strings
+text as UTF-8: "hello"
+text guessed: NSError NSCocoaErrorDomain 260 The file “text” couldn’t be opened because there is no such file. [NSFilePath=/text, NSURL=http://127.0.0.1:port/text, NSUnderlyingError=error] below NSPOSIXErrorDomain 2 []
+latin as UTF-8: NSError NSCocoaErrorDomain 259 The file couldn’t be opened because it isn’t in the correct format. []
+latin guessed: NSError NSCocoaErrorDomain 260 The file “latin” couldn’t be opened because there is no such file. [NSFilePath=/latin, NSURL=http://127.0.0.1:port/latin, NSUnderlyingError=error] below NSPOSIXErrorDomain 2 []
+utf16 as UTF-8: NSError NSCocoaErrorDomain 259 The file couldn’t be opened because it isn’t in the correct format. []
+utf16 guessed: NSError NSCocoaErrorDomain 260 The file “utf16” couldn’t be opened because there is no such file. [NSFilePath=/utf16, NSURL=http://127.0.0.1:port/utf16, NSUnderlyingError=error] below NSPOSIXErrorDomain 2 []
+none as UTF-8: NSError NSCocoaErrorDomain 256 The file “none” couldn’t be opened. [NSURL=http://127.0.0.1:port/none]
+none guessed: NSError NSCocoaErrorDomain 260 The file “none” couldn’t be opened because there is no such file. [NSFilePath=/none, NSURL=http://127.0.0.1:port/none, NSUnderlyingError=error] below NSPOSIXErrorDomain 2 []
+nobody: NSError NSCocoaErrorDomain 256 The file “one.txt” couldn’t be opened. [NSURL=http://127.0.0.1:9/one.txt]
+NSString: NSError NSCocoaErrorDomain 264 The file “latin” couldn’t be opened because the text encoding of its contents can’t be determined. [NSURL=http://127.0.0.1:port/latin]
+-- old
+NSData: 5
+NSData none: nil
+NSData throws: NSError NSCocoaErrorDomain 256 The file “none” couldn’t be opened. [NSURL=http://127.0.0.1:port/none]
+NSDictionary: {
+    a = 1;
+}
+NSArray: nil
+NSDictionary throws: NSError NSCocoaErrorDomain 256 The file “none” couldn’t be opened. [NSURL=http://127.0.0.1:port/none]
+XMLParser: true
+XMLParser none: true
+write: NSError NSCocoaErrorDomain 518 The file couldn’t be saved because the specified URL type isn’t supported. []
+FileHandle: NSError NSCocoaErrorDomain 4 The file “text” doesn’t exist. [NSFilePath=/text, NSUnderlyingError=error] below NSPOSIXErrorDomain 2 []
+InputStream: false
+reachable: NSError NSCocoaErrorDomain 262 The file couldn’t be opened because the specified URL type isn’t supported. []
+exists: false
+-- kept
+kept: kept 31
+kept: kept 32
+cookie: c
+cookie: c
+jar 1 cache true
+-- main
+on the main thread: hello
+-- lines
+line "one"
+line "two"
+line "three"
+lines threw NSError NSURLErrorDomain -1011 The operation couldn’t be completed. (NSURLErrorDomain error -1011.) []
+bytes 5
+nobody threw NSURLErrorDomain -1004
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /text HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /nothing HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /created HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /empty HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /other HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /text HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /a%20b?q=1 HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /text HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /none HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /broken HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /login HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /login HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /short HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /closes HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /closes HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /closes HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /none/name.txt HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /text HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /latin HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /utf16 HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /none HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /latin HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /text HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /none HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /none HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /plist HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /plist HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /none HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /text HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /none HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /kept HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /kept HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | GET /cookie HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | Cookie: a=b | GET /cookie HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | Cookie: a=b | GET /text HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | Cookie: a=b | GET /lines HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | Cookie: a=b | GET /none HTTP/1.1
+heard Accept-Encoding: gzip, deflate | Accept-Language: en-US,en;q=0.9 | Accept: */* | Connection: keep-alive | Cookie: a=b | GET /text HTTP/1.1
+exit 0

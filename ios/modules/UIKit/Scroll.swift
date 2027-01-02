@@ -312,7 +312,7 @@ extension UIScrollViewDelegate {
 
 // MARK: Controls
 
-@MainActor @preconcurrency open class UIControl: UIView {
+@MainActor @preconcurrency open class UIControl: UIView, UIContextMenuInteractionDelegate {
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     public convenience init(frame: CGRect, primaryAction: UIAction?) { self.init(frame: frame); if let primaryAction { does(primaryAction) } }
@@ -349,7 +349,14 @@ extension UIScrollViewDelegate {
         let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
         return switch contentHorizontalAlignment { case .leading: turned ? .right : .left; case .trailing: turned ? .left : .right; default: contentHorizontalAlignment }
     }
-    open var showsMenuAsPrimaryAction = false, isContextMenuInteractionEnabled = false
+    open var showsMenuAsPrimaryAction = false
+    /// Whether a long press asks it for a menu. A button that is given one turns it on.
+    open var isContextMenuInteractionEnabled = false {
+        didSet {
+            guard isContextMenuInteractionEnabled != oldValue, let i = contextMenuInteraction else { return }
+            if isContextMenuInteractionEnabled { if i.view == nil { addInteraction(i) } } else { removeInteraction(i) }
+        }
+    }
     open var isSymbolAnimationEnabled = false
     /// What a pointer that rests on it is told. A phone has none.
     open var toolTip: String?
@@ -431,12 +438,23 @@ extension UIScrollViewDelegate {
         if self is UISegmentedControl { return tell(.primaryActionTriggered, event) }
         if let b = self as? UIButton, b.changesSelectionAsPrimaryAction, b.menu == nil { b.isSelected.toggle() }
         if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b, fixed: b.preferredMenuElementOrder == .fixed) }
+        if showsMenuAsPrimaryAction, isContextMenuInteractionEnabled, let i = contextMenuInteraction, let c = contextMenuInteraction(i, configurationForMenuAtLocation: CGPoint(x: bounds.midX, y: bounds.midY)), let m = c.actionProvider?([]) {
+            sendActions(for: .menuActionTriggered)
+            contextMenuInteraction(i, willDisplayMenuFor: c, animator: nil)
+            return Menus.open(m, at: bounds, of: self, by: self, fixed: c.preferredMenuElementOrder == .fixed) { [weak self] in self?.contextMenuInteraction(i, willEndFor: c, animator: nil) }
+        }
         tell(.touchUpInside, event)
         if let s = self as? UISlider { s.says() } else { tell(.primaryActionTriggered, event) }
     }
     open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }
     public func performPrimaryAction() { tapped() }
-    public private(set) lazy var contextMenuInteraction: UIContextMenuInteraction? = UIContextMenuInteraction(own: { [weak self] in (self as? UIButton).flatMap { $0.showsMenuAsPrimaryAction ? nil : $0.menu } })
+    public private(set) lazy var contextMenuInteraction: UIContextMenuInteraction? = UIContextMenuInteraction(own: { [weak self] in (self as? UIButton).flatMap { $0.showsMenuAsPrimaryAction ? nil : $0.menu } }, self)
+    // What a menu asks and tells is the control's own to answer.
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? { nil }
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration c: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration c: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
 }
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
 @MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol {

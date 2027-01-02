@@ -25,6 +25,8 @@ struct Mean {
     init(across: CGFloat, begun: Bool) { (self.across, self.begun) = (across, begun) }
     /// What those that nobody has seen are taken for, and how long the whole was said to be: for a room across
     var one: CGFloat?, told: CGFloat?, across: CGFloat?
+    /// How much further on than those before it say what is in sight stands, and with it all others
+    var slid: CGFloat = 0
     /// The part that was in sight when it last counted
     var seen: (from: CGFloat, to: CGFloat)? { didSet { far = max(far, seen?.to ?? 0) } }
     private(set) var far: CGFloat = 0
@@ -48,6 +50,8 @@ struct Looked {
     /// These, the first and the last of those with boxes, have none from now on.
     func rest(_ all: [Resting])
     func guess(_ p: ProposedViewSize) -> Guess
+    /// Whether what is in those without a node is told by their value
+    var isOpen: Bool { get }
     var rested: [Resting] { get }
 }
 /// What an element without boxes is taken for: how large each of its boxes is, and how many it has.
@@ -68,10 +72,13 @@ struct Parts {
     var parts: Parts { get }
     /// Whether one of them has this name: by the `ForEach` that makes it or, if that counts, by `id(_:)`
     func has(_ id: AnyHashable, said: Bool) -> Bool
+    /// Whether all of them are told by that: a view of an app that stands for several shows them only in its body.
+    static var isOpen: Bool { get }
 }
 /// What it is without what is said of it
 @MainActor private func bare(_ t: Any.Type) -> Any.Type { var t = t; while let m = t as? any Modified.Type { t = m.inner }; return t }
 @MainActor func varies(_ t: Any.Type) -> Bool { (bare(t) as? any Many.Type)?.varies ?? false }
+@MainActor func isOpen(_ t: Any.Type) -> Bool { let t = bare(t); return (t as? any Many.Type)?.isOpen ?? (t is any Basic.Type) }
 @MainActor func parts(_ v: any View) -> Parts {
     var v = v
     while let one = v as? any Modified { v = one.content }
@@ -84,6 +91,8 @@ struct Parts {
 }
 extension ForEach: Many where Content: View {
     static var varies: Bool { !(Data.self is any FromViews.Type) }
+    /// What isn't one of these is a row.
+    static var isOpen: Bool { !(bare(Content.self) is any Many.Type) || SwiftUI.isOpen(Content.self) }
     var parts: Parts {
         if SwiftUI.varies(Content.self) { return data.reduce(into: Parts()) { $0.add(SwiftUI.parts(content($1))) } }
         let one = bare(Content.self)
@@ -99,28 +108,33 @@ extension ForEach: Many where Content: View {
 }
 extension Section: Many where Parent: View, Content: View, Footer: View {
     static var varies: Bool { true }
+    static var isOpen: Bool { SwiftUI.isOpen(Content.self) }
     var parts: Parts { Parts(rows: open?.wrappedValue == false ? 0 : SwiftUI.parts(content).all, heads: min(1, SwiftUI.parts(header).all), feet: min(1, SwiftUI.parts(footer).all)) }
     func has(_ id: AnyHashable, said: Bool) -> Bool { SwiftUI.has(header, id, said: true) || SwiftUI.has(content, id, said: said) || SwiftUI.has(footer, id, said: true) }
 }
 extension TupleView: Many {
     static var varies: Bool { _Shape.of(T.self).fields.contains { SwiftUI.varies($0.type) } }
+    static var isOpen: Bool { _Shape.of(T.self).fields.allSatisfy { SwiftUI.isOpen($0.type) } }
     var parts: Parts { all.reduce(into: Parts()) { $0.add(SwiftUI.parts($1)) } }
     func has(_ id: AnyHashable, said: Bool) -> Bool { all.contains { SwiftUI.has($0, id, said: said) } }
 }
 extension Group: Many where Content: View {
     static var varies: Bool { SwiftUI.varies(Content.self) }
+    static var isOpen: Bool { SwiftUI.isOpen(Content.self) }
     var parts: Parts { SwiftUI.parts(content) }
     func has(_ id: AnyHashable, said: Bool) -> Bool { SwiftUI.has(content, id, said: said) }
 }
 /// Whether one is there at all isn't asked of each: that would be as many views as there are elements.
 extension Optional: Many where Wrapped: View {
     static var varies: Bool { SwiftUI.varies(Wrapped.self) }
+    static var isOpen: Bool { SwiftUI.isOpen(Wrapped.self) }
     var parts: Parts { map { SwiftUI.parts($0) } ?? Parts() }
     func has(_ id: AnyHashable, said: Bool) -> Bool { map { SwiftUI.has($0, id, said: said) } ?? false }
 }
 extension _ConditionalContent: Many where A: View, B: View {
     private var one: any View { switch storage { case .trueContent(let a): a; case .falseContent(let b): b } }
     static var varies: Bool { SwiftUI.varies(A.self) || SwiftUI.varies(B.self) }
+    static var isOpen: Bool { SwiftUI.isOpen(A.self) && SwiftUI.isOpen(B.self) }
     var parts: Parts { SwiftUI.parts(one) }
     func has(_ id: AnyHashable, said: Bool) -> Bool { SwiftUI.has(one, id, said: said) }
 }
@@ -289,7 +303,7 @@ extension Averaging {
         var long: CGFloat, whole: CGFloat, last: Box?, by: Box
         switch sequence(first: box, next: { $0.inside.first }).first(where: { $0 is LazyStack || $0 is Cells }) {
         case let s as LazyStack:
-            (long, last, by) = (s.own.size(s.inner(s.proposal))[axis], s.own.all.last, s)
+            (long, last, by) = (s.own.size(s.inner(s.proposal))[axis] + mean.slid, s.own.all.last, s)
             whole = long
             let far = mean.far
             for b in s.own.all { if let r = b as? RunBox { whole += r.unseen(r.proposal) * (now - used) } else if b.frame.origin[axis] >= far { whole += now - b.frame.size[axis] } }
@@ -303,11 +317,10 @@ extension Averaging {
         guard anyhow || mean.told == nil || ends || grew && (whole > mean.told! * 1.1 || whole < mean.told! / 1.1) else { return }
         guard whole != mean.told || now != used else { return }
         (mean.one, mean.told) = (now, whole)
-        let was = h.isWaking
-        h.isWaking = true
-        resize()
-        h.isWaking = was
+        putsAnew(h)
     }
+    /// All stands where those before it say, and how much further on it was.
+    func stands(_ h: Host) -> CGFloat { let by = mean.slid; if by != 0 { mean.slid = 0; putsAnew(h) }; return by }
 }
 extension Lazy {
     /// Whether what `n` shows is out of sight. What stands for many rows, as a modifier of all of them does, never is as a whole.
@@ -340,13 +353,7 @@ extension Lazy {
     func rouse(_ h: Host) {
         guard let own = lazyBox, let canvas = own.canvas, h.view.window != nil || !(canvas.view is UIScrollView) else { return }
         let scroll = canvas.view as? UIScrollView, axis = lazyAxis
-        if let l = looked, let n = l.first.node, let scroll {
-            looked!.first.node = nil
-            if let laid, let b = n.made?.first.flatMap({ outer($0, laid.by, canvas) }) {
-                let by = start(row(b).frame, b) - zero(laid.all) - l.at
-                if abs(by) > 0.01 { var to = scroll.contentOffset; to[axis] += by; scroll.contentOffset = to }
-            }
-        }
+        if let scroll { holds(scroll, canvas, h) }
         let seen = scroll.map { Host.reads ? far($0) : $0.bounds }
         if let seen, seen.width <= 0 || seen.height <= 0 { return }
         if let now = scroll?.bounds {
@@ -420,6 +427,32 @@ extension Lazy {
         if let first { looked!.first.node = first.of.node(at: first.at) }
         if woke, let me = self as? any Averaging { (me.mean.one, me.mean.grew) = (me.mean.now, true) } else if self is any Averaging, looked != nil, let seen { counts(after: seen, h) }
     }
+    /// What is in sight stays there, however long what is before it turns out to be, and so does the scroll view: all of the stack stands by so much
+    /// further on. Only near its beginning, which has to be where it belongs, the scroll view goes along.
+    private func holds(_ scroll: UIScrollView, _ canvas: Board, _ h: Host) {
+        let node = looked?.first.node, stack = self as? any Averaging, slid = stack?.mean.slid ?? 0
+        looked?.first.node = nil
+        guard let laid, node != nil || slid != 0 else { return }
+        let axis = lazyAxis
+        var by: CGFloat = 0, at: Box?
+        if let node, let b = node.made?.first.flatMap({ outer($0, laid.by, canvas) }) { (at, by) = (b, start(row(b).frame, b) - zero(laid.all) - looked!.at) }
+        else if slid != 0 { at = laid.all.first { $0.canvas === canvas && shows($0.frame, in: scroll.bounds) } }
+        guard let at else { return }
+        if let stack, laid.by is Stack, !(axis == .horizontal && at.turned), scroll.bounds.origin[axis] > laid.by.frame.origin[axis] - slid + scroll.bounds.size[axis] {
+            guard abs(by) > 0.01 else { return }
+            stack.mean.slid -= by
+        } else {
+            guard abs(by - slid) > 0.01 else { return }
+            var to = scroll.contentOffset
+            let least = axis == .horizontal ? -scroll.adjustedContentInset.left : -scroll.adjustedContentInset.top
+            if slid == 0 { to[axis] += by } else if to[axis] > least { to[axis] = max(least, to[axis] + by - slid) }
+            scroll.contentOffset = to
+            if slid == 0 { return }
+            stack?.mean.slid = 0
+        }
+        putsAnew(h)
+    }
+    fileprivate func putsAnew(_ h: Host) { let was = h.isWaking; h.isWaking = true; resize(); h.isWaking = was }
     /// The things between two places that have a view, or the rows of a grid: how long each is
     private func lengths(_ from: CGFloat, _ to: CGFloat) -> [CGFloat] {
         guard let laid, let canvas = lazyBox?.canvas else { return [] }

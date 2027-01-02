@@ -93,6 +93,8 @@ public final class CGContext: @unchecked Sendable {
             let m = pen.letters
             if m == .fillStroke || m == .fillClip || m == .fillStrokeClip { add(.fill(more, .winding)) }
             if m == .stroke || m == .fillStroke || m == .strokeClip || m == .fillStrokeClip { add(.stroke(more)) }
+            // Words that are only found and copied, as over a picture of a page: in a file they are there.
+            if m == .invisible, makesFile { var none = pen; none.fill = CGColor(gray: 0, alpha: 0); marks.append((mark, none)) }
             if m.rawValue > 3 { pen.clips.append((more.copy(using: [pen.transform])!, .winding)) }
             return
         }

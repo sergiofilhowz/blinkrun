@@ -6,27 +6,27 @@ import UIKit
 @_foreign public enum SKTextureFilteringMode: Int, Sendable { case nearest, linear }
 
 open class SKTexture: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    /// The image that it is a part of, in px with its first row at the top, and how many of them make a point
+    /// The image that it is a part of, in px with its first row at the top, and how large it is in points
     private final class Sheet: @unchecked Sendable {
-        private var has: (CGImage, CGFloat)?, make: (() -> (CGImage, CGFloat))?
+        private var has: (CGImage, CGSize)?, make: (() -> (CGImage, CGSize))?
         let name: String?
-        init(_ n: String?, _ f: @escaping () -> (CGImage, CGFloat)) { (name, make) = (n, f) }
-        var image: (CGImage, CGFloat) { if let has { return has }; let i = make!(); (has, make) = (i, nil); return i }
+        init(_ n: String?, _ f: @escaping () -> (CGImage, CGSize)) { (name, make) = (n, f) }
+        var image: (CGImage, CGSize) { if let has { return has }; let i = make!(); (has, make) = (i, nil); return i }
     }
     private let sheet: Sheet, part: CGRect
     open var filteringMode = SKTextureFilteringMode.linear, usesMipmaps = false
     private init(_ s: Sheet, _ r: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) { (sheet, part) = (s, r) }
-    init(_ i: CGImage, points s: CGSize) { (sheet, part) = (Sheet(nil) { (i, CGFloat(i.width) / max(s.width, 1e-9)) }, CGRect(x: 0, y: 0, width: 1, height: 1)) }
+    init(_ i: CGImage, points s: CGSize) { (sheet, part) = (Sheet(nil) { (i, s) }, CGRect(x: 0, y: 0, width: 1, height: 1)) }
     public convenience init(imageNamed n: String) { self.init(n, UIImage(named: n) == nil ? SKTextureAtlas.find(n) : nil) }
     convenience init(_ n: String, _ i: UIImage?) {
         self.init(Sheet(n) {
             if let i = i ?? UIImage(named: n) ?? UIImage(named: (n as NSString).deletingPathExtension) { return Self.px(i) }
             print("SKTexture: Error loading image resource: \"\(n)\"")
-            return (Self.missing, 1)
+            return (Self.missing, CGSize(width: 128, height: 128))
         })
     }
     public convenience init(image: UIImage) { self.init(Sheet(nil) { Self.px(image) }) }
-    public convenience init(cgImage: CGImage) { self.init(Sheet(nil) { (cgImage, 1) }) }
+    public convenience init(cgImage: CGImage) { self.init(Sheet(nil) { (cgImage, CGSize(width: cgImage.width, height: cgImage.height)) }) }
     public convenience init(rect: CGRect, in t: SKTexture) {
         let p = t.part
         self.init(t.sheet, CGRect(x: p.minX + rect.minX * p.width, y: p.minY + rect.minY * p.height, width: rect.width * p.width, height: rect.height * p.height))
@@ -40,7 +40,7 @@ open class SKTexture: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     }
     public convenience init(data: Data, size: CGSize, flipped: Bool) {
         let (w, h) = (Int(size.width), Int(size.height))
-        self.init(Sheet(nil) { (Self.made(flipped ? data : Data((0..<h).reversed().flatMap { data[(data.startIndex + $0 * w * 4)..<(data.startIndex + ($0 + 1) * w * 4)] }), w, h), 1) })
+        self.init(Sheet(nil) { (Self.made(flipped ? data : Data((0..<h).reversed().flatMap { data[(data.startIndex + $0 * w * 4)..<(data.startIndex + ($0 + 1) * w * 4)] }), w, h), CGSize(width: w, height: h)) })
     }
     public convenience init(noiseWithSmoothness s: CGFloat, size: CGSize, grayscale: Bool) { self.init(vectorNoise: s, size, grayscale ? 1 : 3) }
     public convenience init(vectorNoiseWithSmoothness s: CGFloat, size: CGSize) { self.init(vectorNoise: s, size, 3) }
@@ -61,17 +61,26 @@ open class SKTexture: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
                     out[(y * w + x) * 4 + 3] = 255
                 }
             }
-            return (Self.made(out, w, h), 1)
+            return (Self.made(out, w, h), CGSize(width: w, height: h))
         })
     }
     public required convenience init?(coder c: NSCoder) {
-        guard let n = (c.decodeObject(forKey: "_subTextureName") ?? c.decodeObject(forKey: "_imgName")) as? String else { unready("a texture that is in an archive itself") }
-        self.init(imageNamed: n)
+        if let n = (c.decodeObject(forKey: "_subTextureName") ?? c.decodeObject(forKey: "_imgName")) as? String { self.init(imageNamed: n) } else {
+            // Its picture is there itself, as a PNG, with how large it is in points.
+            let s = (c.decodeObject(forKey: "_size") as? NSValue)?.cgSizeValue, r = (c.decodeObject(forKey: "_textRect") as? NSValue)?.cgRectValue
+            guard let d = c.decodeObject(forKey: "_imageData") as? Data, let i = UIImage(data: d)?.cgImage else { return nil }
+            let part = r ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+            self.init(Sheet(nil) { (i, s.map { CGSize(width: $0.width / max(part.width, 1e-9), height: $0.height / max(part.height, 1e-9)) } ?? CGSize(width: i.width, height: i.height)) }, part)
+        }
         filteringMode = SKTextureFilteringMode(rawValue: c.decodeInteger(forKey: "_filteringMode")) ?? .linear
     }
     public func encode(with c: NSCoder) {
-        guard let n = sheet.name else { unready("a texture without a name in an archive") }
-        c.encode(n as Any?, forKey: "_imgName"); c.encode(filteringMode.rawValue, forKey: "_filteringMode")
+        if let n = sheet.name { c.encode(n as Any?, forKey: "_imgName") } else {
+            let i = image, whole = CGSize(width: i.width, height: i.height)
+            c.encode(UIImage(cgImage: i).pngData() as Any?, forKey: "_imageData"); c.encode(true, forKey: "_isData")
+            c.encode(NSValue(cgSize: whole) as Any?, forKey: "_pixelSize"); c.encode(NSValue(cgSize: size()) as Any?, forKey: "_size"); c.encode(NSValue(cgRect: part) as Any?, forKey: "_textRect")
+        }
+        c.encode(filteringMode.rawValue, forKey: "_filteringMode")
     }
     public class var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { let t = SKTexture(sheet, part); (t.filteringMode, t.usesMipmaps) = (filteringMode, usesMipmaps); return t }
@@ -79,26 +88,29 @@ open class SKTexture: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private static func made(_ d: Data, _ w: Int, _ h: Int) -> CGImage {
         CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: CGDataProvider(data: d as CFData)!, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
     }
-    private static func px(_ i: UIImage) -> (CGImage, CGFloat) {
-        if i.imageOrientation == .up, let c = i.seenImage { return (c, i.scale) }
+    private static func px(_ i: UIImage) -> (CGImage, CGSize) {
+        if i.imageOrientation == .up, let c = i.seenImage { return (c, CGSize(width: CGFloat(c.width) / i.scale, height: CGFloat(c.height) / i.scale)) }
         let f = UIGraphicsImageRendererFormat()
         f.scale = i.scale
-        return MainActor.assumeIsolated { (UIGraphicsImageRenderer(size: i.size, format: f).image { _ in i.draw(at: .zero) }.cgImage!, i.scale) }
+        return MainActor.assumeIsolated { (UIGraphicsImageRenderer(size: i.size, format: f).image { _ in i.draw(at: .zero) }.cgImage!, i.size) }
     }
-    /// A red cross on white, where there is no picture of that name
+    /// A red cross in a black frame, where there is no picture of that name
     private static let missing: CGImage = MainActor.assumeIsolated {
         let f = UIGraphicsImageRendererFormat()
         f.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128), format: f).image { c in
-            UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
-            UIColor.red.setStroke()
-            let p = UIBezierPath(); p.move(to: .zero); p.addLine(to: CGPoint(x: 128, y: 128)); p.move(to: CGPoint(x: 128, y: 0)); p.addLine(to: CGPoint(x: 0, y: 128)); p.lineWidth = 12; p.stroke()
+            UIColor.black.setFill(); c.fill(CGRect(x: 2, y: 2, width: 124, height: 124))
+            UIColor.white.setFill(); c.fill(CGRect(x: 4, y: 4, width: 120, height: 120))
+            UIColor(red: 0.894, green: 0.125, blue: 0, alpha: 1).setFill()
+            let p = UIBezierPath()
+            for (i, (x, y)) in [(18, 13), (46.5, 13), (65, 42), (83.5, 13), (111.5, 13), (80.5, 63), (112.5, 115), (83.5, 115), (64, 82), (44.5, 115), (15.5, 115), (48, 63)].enumerated() as EnumeratedSequence<[(Double, Double)]> { if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) } }
+            p.close(); p.fill()
         }.cgImage!
     }
 
     open func textureRect() -> CGRect { part }
     /// In points
-    open func size() -> CGSize { let (i, k) = sheet.image; return CGSize(width: CGFloat(i.width) / k * part.width, height: CGFloat(i.height) / k * part.height) }
+    open func size() -> CGSize { let s = sheet.image.1; return CGSize(width: s.width * part.width, height: s.height * part.height) }
     var image: CGImage { sheet.image.0 }
     /// Its part of the image in px, where y goes down
     var piece: CGRect { let (i, _) = sheet.image, w = CGFloat(i.width), h = CGFloat(i.height); return CGRect(x: part.minX * w, y: (1 - part.maxY) * h, width: part.width * w, height: part.height * h) }
@@ -110,8 +122,8 @@ open class SKTexture: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open func applying(_ f: CIFilter) -> Self {
         f.setValue(CIImage(cgImage: cgImage()), forKey: kCIInputImageKey)
         guard let o = f.outputImage, let i = CIContext().createCGImage(o, from: o.extent) else { return self }
-        let k = sheet.image.1
-        return SKTexture(i, points: CGSize(width: CGFloat(i.width) / k, height: CGFloat(i.height) / k)) as! Self
+        let (own, s) = sheet.image
+        return SKTexture(i, points: CGSize(width: CGFloat(i.width) * s.width / CGFloat(own.width), height: CGFloat(i.height) * s.height / CGFloat(own.height))) as! Self
     }
     /// How opaque each px of it is, row by row from the top
     func cover() -> (w: Int, h: Int, alpha: [UInt8]) {
@@ -122,8 +134,7 @@ open class SKTexture: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     }
     open override var description: String {
         let s = size()
-        if let n = sheet.name { return "<SKTexture> '\(n)' (\(Int(s.width)) x \(Int(s.height)))" }
-        return "<SKTexture> '(null)' (\(Int(s.width)) x \(Int(s.height)))"
+        return "<SKTexture> '\(sheet.name ?? "<data>")' (\(Int(s.width)) x \(Int(s.height)))"
     }
 }
 
@@ -143,10 +154,12 @@ open class SKTextureAtlas: NSObject, NSSecureCoding, @unchecked Sendable {
     public required convenience init?(coder c: NSCoder) { guard let n = c.decodeObject(forKey: "_atlasName") as? String else { return nil }; self.init(named: n) }
     public func encode(with c: NSCoder) { c.encode(title as Any?, forKey: "_atlasName") }
     public class var supportsSecureCoding: Bool { true }
+    open override var description: String { "<SKTextureAtlas> '\(title)' \(textureNames.count) textures:\n (\n\(textureNames.map { "    \"\(textureNamed($0))\"" }.joined(separator: ",\n"))\n)" }
     open var textureNames: [String] { given.isEmpty ? names.keys.sorted() : given.keys.sorted() }
     open func textureNamed(_ n: String) -> SKTexture {
         if let g = given[n] ?? given[Self.bare(n)] { return g as? SKTexture ?? (g as? UIImage).map { SKTexture(image: $0) } ?? (g as? String).map { SKTexture(imageNamed: $0) } ?? SKTexture(imageNamed: n) }
-        return SKTexture(n, names[n].flatMap(Self.read) ?? names.first { Self.bare($0.key) == Self.bare(n) }.flatMap { Self.read($0.value) })
+        let own = names[n] == nil ? names.keys.sorted().first { Self.bare($0) == Self.bare(n) } ?? n : n
+        return SKTexture(own, names[own].flatMap(Self.read))
     }
     open func preload(completionHandler f: @escaping () -> Void) { DispatchQueue.main.async { f() } }
     open class func preloadTextureAtlases(_ all: [SKTextureAtlas], withCompletionHandler f: @escaping () -> Void) { DispatchQueue.main.async { f() } }

@@ -24,7 +24,7 @@ def tree(path):
     return lines
 
 
-def pictures(a, b, to):
+def pictures(a, b, to, hour=True):
     from PIL import Image, ImageChops
     x, y = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
     lies = x.size != y.size and x.size == y.size[::-1]
@@ -32,6 +32,9 @@ def pictures(a, b, to):
         y = min((y.transpose(t) for t in (Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_270)), key=lambda t: sum(i * n for i, n in enumerate(ImageChops.difference(x, t).convert("L").histogram())))
     if x.size != y.size:
         return "%dx%d, Apple's %dx%d" % (x.size + y.size)
+    if not hour and x.size == (1206, 2622) and not lies:
+        at = (150, 72, 292, 124)
+        y.paste(x.crop(at), at)
     d = ImageChops.difference(x, y).convert("L")
     off = d.point(lambda v: 255 if v > 8 else 0)
     many = off.histogram()[255]
@@ -51,12 +54,14 @@ def compare(folder, most=60):
     ours, theirs, wrong = os.path.join(folder, "ours"), os.path.join(folder, "answer"), 0
     skip = ("log.txt", "tests.txt", "cases.txt", "crash.txt", "failed.txt")
     names = sorted({f for d in (ours, theirs) if os.path.isdir(d) for f in os.listdir(d) if f not in skip and not f.endswith((".log", ".tree"))})
+    log = os.path.join(theirs, "log.txt")
+    hour = not (os.path.exists(log) and open(log, encoding="utf-8", errors="replace").read(12) == "region en-BR")  # those phones said 09:41, not 9:41, in the bar
     for f in names:
         a, b = os.path.join(ours, f), os.path.join(theirs, f)
         if not os.path.exists(a) or not os.path.exists(b):
             said = "only " + ("Apple's" if os.path.exists(b) else "ours")
         elif f.endswith(".png"):
-            said = pictures(a, b, os.path.join(folder, "diff", f))
+            said = pictures(a, b, os.path.join(folder, "diff", f), hour)
         elif open(a, "rb").read() == open(b, "rb").read():
             said = None
         else:

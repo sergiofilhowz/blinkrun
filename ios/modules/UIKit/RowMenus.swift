@@ -36,12 +36,19 @@ extension UIViewController {
     func onPlate(_ tapped: @escaping () -> Void) -> Menus.Shown { let s = preferredContentSize; var p = Menus.Shown(self, s.width > 0 && s.height > 0 ? s : nil); p.tapped = tapped; return p }
 }
 
+extension UITargetedPreview {
+    /// A menu goes back to where it came from, and to nowhere else yet.
+    func isBack(of p: UITargetedPreview) { if view !== p.view, view.window != nil { unready("a context menu that goes into another view than it came out of") } }
+}
+
 /// Who has rows with menus.
 @MainActor protocol Menued: Rowed {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration?
     /// The one that is lit by a finger isn't any more.
     func rowsLetGo()
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview?
+    /// What it goes back into
+    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview?
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves)
     /// What the app shows over the menu was tapped.
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves)
@@ -79,12 +86,13 @@ extension UIViewController {
         open = i
         table.rowMenu(c, comes: true, moves)
         moves.go()
-        Menus.open(m, of: shown, by: shown.view, shown: own.map { o in o.onPlate { [weak self] in
-            let moves = MenuMoves(o)
+        let taps = { [weak self] in
+            let moves = MenuMoves(own)
             self?.table.rowMenu(c, tapped: moves)
             Menus.close()
             moves.go()
-        } }) { [weak self] in
+        }
+        Menus.open(m, of: shown, by: shown.view, shown: own.map { $0.onPlate(taps) }) { [weak self] in
             self?.open = nil
             // What was chosen happens first.
             DispatchQueue.main.async { MainActor.assumeIsolated {
@@ -92,7 +100,9 @@ extension UIViewController {
                 let moves = MenuMoves(own)
                 self.table.rowMenu(c, comes: false, moves)
                 moves.go()
+                self.table.rowLeaves(i, c)?.isBack(of: shown)
             } }
         }
+        Menus.now?.taken = taps
     }
 }

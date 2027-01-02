@@ -37,8 +37,7 @@ do {
 
 // Messages: a kind and a length before each, things, datagrams, and a WebSocket
 let typed = await serve(try NetworkListener { TLV(type: UInt8.self, length: UInt16.self) { TCP() } }) { c in
-    for try await m in c.messages { try await c.send(m.content + Data([33]), type: m.metadata.type + 1) }
-    await kept.keep("no more")
+    do { for try await m in c.messages { try await c.send(m.content + Data([33]), type: m.metadata.type + 1) } } catch { await kept.keep("no more") }
 }
 do {
     let c = NetworkConnection(to: typed.at) { TLV(type: UInt8.self, length: UInt16.self) { TCP() } }

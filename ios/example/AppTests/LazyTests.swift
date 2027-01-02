@@ -52,11 +52,15 @@ import XCTest
         func top(_ v: UIScrollView) -> CGFloat { window.layoutIfNeeded(); RunLoop.main.run(until: Date() + 0.05); return v.contentOffset.y + v.adjustedContentInset.top }
         // As Apple's simulator has it: rows of 70 points, taken for 52 until they show; what is over them has 62.33 and is taken for 50.
         let hand = Hand()
+        var seen: [Int: CGFloat] = [:]
         var v = show(List { Sections(hand: hand) { _ in 20 } }.listStyle(.plain), hand)
-        let seen = (v.contentSize.height - 50 * 1090 - 12.33) / 18
-        XCTAssertEqual(seen, 5, accuracy: 0.1)
+        let high = (v.contentSize.height - 50 * 1090 - 12.33) / 18
+        XCTAssertEqual(high, 5, accuracy: 0.1)
+        let whole = v.contentSize
+        hand.to?("nobody")
+        XCTAssertEqual(top(v), 0); XCTAssertEqual(v.contentSize, whole)
         hand.to?("head 30")
-        XCTAssertEqual(top(v), 30 * 1090 + 12.33 + seen * 18 + 22, accuracy: 70)
+        XCTAssertEqual(top(v), 30 * 1090 + 12.33 + high * 18 + 22, accuracy: 70)
         // Sections of other lengths are each as long as they say.
         v = show(List { Sections(hand: hand) { $0 == 49 ? 1000 : 1 } }.listStyle(.plain), hand)
         XCTAssertEqual(v.contentSize.height, 50 * 50 + 1049 * 52, accuracy: 300)
@@ -64,6 +68,25 @@ import XCTest
         XCTAssertEqual(v.contentSize.height, 99 * 100 / 2 * 40)
         hand.to?("row 70 3")
         XCTAssertEqual(top(v), (70 * 69 / 2 + 3) * 40)
+        // What is in sight and where it is stays, however wide those turn out to be that were passed over; and the first is at the beginning.
+        v = show(ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(0..<1000, id: \.self) { n in Color.red.frame(width: 40 + CGFloat(n), height: 40).onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minX } action: { seen[n] = $1 }.onDisappear { seen[n] = nil } } } }, hand)
+        for k in 1...5 { v.contentOffset.x += 700; _ = top(v); XCTAssertEqual(v.contentOffset.x, CGFloat(k) * 700) }
+        for _ in 0..<60 { v.contentOffset.x = max(0, v.contentOffset.x - 90); _ = top(v) }
+        XCTAssertEqual(seen[0], 0); XCTAssertEqual(seen[1], 40); XCTAssertEqual(v.contentOffset.x, 0)
+        for _ in 0..<3 { v.contentOffset.x += 700; _ = top(v) }
+        v.contentOffset.x = 0; _ = top(v)
+        XCTAssertEqual(seen[0], 0); XCTAssertEqual(seen[1], 40); XCTAssertEqual(v.contentOffset.x, 0)
+        // What is in the body of a view of ours is found too, and who isn't there makes nobody appear.
+        struct Part: View { let s: Int; var body: some View { Section { ForEach(0..<9) { Color.red.frame(height: 50).id("row \(s) \($0)") } } header: { Color.blue.frame(height: 50) } } }
+        v = show(ScrollView { LazyVStack(spacing: 0) { ForEach(0..<40, id: \.self) { Part(s: $0) } } }, hand)
+        hand.to?("row 20 3")
+        XCTAssertEqual(top(v), 20 * 500 + 200)
+        // What is over a section goes to the top too, once it is known how long those before it are.
+        v = show(ScrollView { LazyVStack(spacing: 0) { ForEach(0..<50, id: \.self) { s in Section { ForEach(0..<20, id: \.self) { Color.red.frame(height: CGFloat(30 + (s * 20 + $0) % 7 * 20)) } } header: { Color.blue.frame(height: 20).id("head \(s)") } } } }, hand)
+        for _ in 0..<20 { v.contentOffset.y += 300; _ = top(v) }
+        hand.to?("head 30"); _ = top(v)
+        hand.to?("head 3")
+        XCTAssertEqual(top(v), 3 * 20 + (0..<60).reduce(0) { $0 + CGFloat(30 + $1 % 7 * 20) }, accuracy: 0.34)
         // A name of no type finds what has it by `id(_:)`, and no element of a ForEach.
         struct Plain: View { let hand: Hand; var body: some View { ScrollView { LazyVStack(spacing: 0) { ForEach(0..<100, id: \.self) { Color.red.frame(height: 40).id("\($0)") } } } } }
         v = show(Plain(hand: hand), hand)

@@ -121,7 +121,7 @@ private func take(_ file: Int32) {
     var kind: Int32 = 0, size: UInt32 = 4, family: Int32 = 0
     let isSocket = _option(file, 1, 3, &kind, &size) >= 0
     if isSocket { size = 4; _ = _option(file, 1, 39, &family, &size) } else { guard _native_stat(file).first.map({ mode_t($0) & S_IFMT }) == S_IFIFO else { return } }
-    manners[file] = Manner(blocks: _flagsOf(file) & 0o4000 == 0, family: isSocket ? (family == 10 ? AF_INET6 : family) : 0, type: kind)
+    manners[file] = Manner(blocks: _flagsOf(file) & 0o4000 == 0, family: isSocket ? (family == 10 ? AF_INET6 : family) : 0, type: kind).fresh
     _nonblocking(file)
 }
 

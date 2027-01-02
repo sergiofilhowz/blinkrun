@@ -71,7 +71,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UITabBarAppearance: UIBarAppearance {
     open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITabBarAppearance, super.isEqual(o) else { return false }; return o === self || stackedLayoutAppearance === o.stackedLayoutAppearance || stackedLayoutAppearance.says(as: o.stackedLayoutAppearance) }
     open var stackedLayoutAppearance = UITabBarItemAppearance(), inlineLayoutAppearance = UITabBarItemAppearance(style: .inline), compactInlineLayoutAppearance = UITabBarItemAppearance(style: .compactInline)
-    open var selectionIndicatorTintColor: UIColor?, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
+    open var selectionIndicatorTintColor: UIColor?, selectionIndicatorImage: UIImage?, stackedItemPositioning = UITabBar.ItemPositioning.automatic, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
 }
 @MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol { func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) }
 extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) {} }
@@ -155,9 +155,10 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     private func goes() { if window != nil, UIView.areAnimationsEnabled { chase.go(at(selectedItem)) } else { chase.put(at(selectedItem)) } }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard !ones.isEmpty else { return }
-        let t = traitCollection, dark = t.userInterfaceStyle == .dark, look = scrollEdgeAppearance ?? standardAppearance
-        if look.ground == .solid || look.backgroundColor != nil || barTintColor != nil { list.fill(.rect(bounds), .color(Looks.ink(look.backgroundColor ?? barTintColor ?? .systemBackground, t))) }
-        Looks.glass(into: list, Looks.capsule((glass.layer.presentation() ?? glass.layer).frame), dark: dark)
+        // Measured: no ground and no line, whatever an appearance says.
+        let t = traitCollection, dark = t.userInterfaceStyle == .dark
+        // On a ground of the app's own there is no glass, only the plate of the tab that shows.
+        if backgroundColor == nil { Looks.glass(into: list, Looks.capsule((glass.layer.presentation() ?? glass.layer).frame), dark: dark) }
         guard !isSmall, let on = ones.first(where: { $0.item === selectedItem }) else { return }
         Looks.tabOn(into: list, CGRect(x: chase.now(), y: 4, width: on.bounds.width, height: on.bounds.height), dark: dark)
         if moves { Frame.moves = true }

@@ -18,6 +18,8 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
+    /// How it goes on paper
+    open func viewPrintFormatter() -> UIViewPrintFormatter { UIViewPrintFormatter(self) }
     @_foreign public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
     @_foreign public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
     @_foreign("UIViewAutoresizing") public nonisolated struct AutoresizingMask: OptionSet, Sendable {
@@ -188,7 +190,9 @@ import CoreGraphics
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
     open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; grounds() } }
     /// Gives its colour to its layer.
-    func grounds() { layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor }
+    func grounds() { layer.backgroundColor = isDye ? nil : backgroundColor?.resolvedColor(with: traitCollection).cgColor; if isDye { (sequence(first: self, next: \.superview).first { $0 is Stage })?.setNeedsDisplay() } }
+    /// What a controller shows on a piece of glass has no ground: its colour is that of a second piece, as large as it is, which a test finds in it.
+    final var isDye = false { didSet { if isDye != oldValue { grounds() } } }
     private var ownTint: UIColor?
     final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }

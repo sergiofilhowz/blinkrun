@@ -99,11 +99,27 @@ extension UITextField {
 // MARK: What goes by itself
 
 extension UIImage: NSItemProviderWriting, NSItemProviderReading {
-    public class var writableTypeIdentifiersForItemProvider: [String] { ["public.png", "public.jpeg"] }
-    public func loadData(withTypeIdentifier t: String, forItemProviderCompletionHandler done: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress? { done(t == "public.jpeg" ? jpegData(compressionQuality: 1) : pngData(), nil); return nil }
-    public class var readableTypeIdentifiersForItemProvider: [String] { ["public.png", "public.jpeg", "com.compuserve.gif", "public.heic", "public.tiff", "com.microsoft.bmp", "public.image"] }
-    public class func object(withItemProviderData d: Data, typeIdentifier: String) throws -> Self {
-        guard let i = UIImage(data: d) else { throw NSError(domain: NSItemProvider.errorDomain, code: NSItemProvider.ErrorCode.unavailableCoercionError.rawValue) }
+    public class var writableTypeIdentifiersForItemProvider: [String] { ["com.apple.uikit.image", "public.heic", "public.png", "public.jpeg"] }
+    public func loadData(withTypeIdentifier t: String, forItemProviderCompletionHandler done: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress? {
+        switch t {
+        case "public.jpeg": done(jpegData(compressionQuality: 1), nil)
+        case "public.heic": unready("a picture written as HEIC") as Void
+        // As the phone writes it for itself: how many of its pixels make a point is known there.
+        case "com.apple.uikit.image": done(pngData().map { Data("\(Double(scale))\n".utf8) + $0 }, nil)
+        default: done(pngData(), nil)
+        }
+        return nil
+    }
+    public class var readableTypeIdentifiersForItemProvider: [String] {
+        let raw = ["canon.tif", "adobe", "dxo", "canon.cr2", "canon.cr3", "leafamerica", "hasselblad.fff", "hasselblad.3fr", "nikon", "nikon.nrw", "nikon.nefx", "pentax", "samsung", "sony", "sony.sr2", "sony.arw", "sony.axr", "epson", "kodak", "phaseone"]
+        let old = ["canon.crw", "fuji", "panasonic", "panasonic.rw2", "leica", "leica.rwl", "konicaminolta", "olympus.sr", "olympus.or"]
+        func named(_ n: [String]) -> [String] { n.map { "com." + $0 + ($0.contains(".") ? "-raw-image" : ".raw-image") } }
+        return ["com.apple.uikit.image", "public.heic", "public.png", "public.tiff", "public.jpeg", "com.compuserve.gif"] + named(raw) + ["public.jpeg-2000", "com.apple.atx", "org.khronos.astc", "org.khronos.ktx", "org.khronos.ktx2", "public.jpeg-xl", "org.nema.dicom", "public.avif", "public.avis", "public.heics", "public.heif"] + named(old)
+            + ["com.microsoft.ico", "com.microsoft.bmp", "com.apple.icns", "com.adobe.photoshop-image", "com.microsoft.cur", "com.truevision.tga-image", "com.ilm.openexr-image", "org.webmproject.webp", "public.radiance", "public.pbm", "public.mpo-image", "public.pvr", "com.microsoft.dds"]
+    }
+    public class func object(withItemProviderData d: Data, typeIdentifier t: String) throws -> Self {
+        if t == "com.apple.uikit.image", let end = d.firstIndex(of: 10), let scale = Double(String(decoding: d[..<end], as: UTF8.self)), let i = UIImage(data: Data(d[(end + 1)...]), scale: CGFloat(scale)) { return i as! Self }
+        guard let i = UIImage(data: d) else { throw NSItemProvider._Nothing() }
         return i as! Self
     }
 }
@@ -121,5 +137,26 @@ extension UIColor: NSItemProviderWriting, NSItemProviderReading {
         let c = String(decoding: d, as: UTF8.self).split(separator: " ").compactMap { Double($0).map { CGFloat($0) } }
         guard c.count == 4 else { throw NSError(domain: NSItemProvider.errorDomain, code: NSItemProvider.ErrorCode.unavailableCoercionError.rawValue) }
         return UIColor(red: c[0], green: c[1], blue: c[2], alpha: c[3]) as! Self
+    }
+}
+/// Words with their looks, as this phone writes them for itself, and plain ones for the others
+extension NSAttributedString: NSItemProviderWriting, NSItemProviderReading {
+    public class var writableTypeIdentifiersForItemProvider: [String] { ["com.apple.uikit.attributedstring", "com.apple.rtfd", "com.apple.flat-rtfd", "public.utf8-plain-text"] }
+    public class var readableTypeIdentifiersForItemProvider: [String] { ["com.apple.uikit.attributedstring", "com.apple.rtfd", "com.apple.flat-rtfd", "public.rtf", "com.apple.webarchive", "public.html", "public.utf8-plain-text", "public.plain-text"] }
+    public func loadData(withTypeIdentifier t: String, forItemProviderCompletionHandler done: @escaping @Sendable (Data?, (any Error)?) -> Void) -> Progress? {
+        do {
+            switch t {
+            case "com.apple.uikit.attributedstring": done(try NSKeyedArchiver.archivedData(withRootObject: self, requiringSecureCoding: false), nil)
+            case "com.apple.rtfd", "com.apple.flat-rtfd": done(try data(from: NSRange(location: 0, length: length), documentAttributes: [.documentType: DocumentType.rtfd]), nil)
+            default: done(Data(string.utf8), nil)
+            }
+        } catch { done(nil, error) }
+        return nil
+    }
+    public class func object(withItemProviderData d: Data, typeIdentifier t: String) throws -> Self {
+        let way: DocumentType? = switch t { case "com.apple.rtfd", "com.apple.flat-rtfd": .rtfd; case "public.rtf": .rtf; case "public.html": .html; default: nil }
+        if t == "com.apple.uikit.attributedstring", let s = try NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: d) { return self.init(attributedString: s) }
+        if t == "com.apple.webarchive" { unready("a page kept as a web archive") as Void }
+        return try way.map { self.init(attributedString: try NSAttributedString(data: d, options: [.documentType: $0], documentAttributes: nil)) } ?? self.init(string: String(decoding: d, as: UTF8.self))
     }
 }

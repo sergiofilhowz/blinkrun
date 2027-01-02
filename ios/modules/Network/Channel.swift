@@ -1,12 +1,11 @@
 import Foundation
 
 // Connections for `async` code (iOS 26): NetworkConnection, NetworkListener and NetworkBrowser, over NWConnection, NWListener and NWBrowser.
-// A connection starts with the first thing that is asked of it, and is cancelled when nobody holds it any more.
+// A connection starts with the first thing that is asked of it, and is cancelled when nobody holds it any more, or when a task that waits for it is.
 //
-// From Apple's public pages, and streams of bytes beside Apple's. UNMEASURED: what is thrown where a task that waits is cancelled (here the
-// connection is cancelled with it) and where `run` is called again; that what a listener's handler throws is the end of that connection
-// only; what the metadata of messages have besides the `type` of TLV.
+// From Apple's public pages, and streams, messages, listeners and who is told of what beside Apple's.
 
+extension NWConnection.ContentContext { fileprivate var _isClose: Bool { protocolMetadata.contains { ($0 as? NWProtocolWebSocket.Metadata)?.opcode == .close } } }
 private let channels = DispatchQueue(label: "com.apple.network.channels")
 
 /// Handlers, which may belong to an actor, one after the other in the order of what they are told. Nothing runs before the first of them.
@@ -77,26 +76,40 @@ public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equata
 
     func begin() { inner.start(queue: channels) }
     private typealias Piece = (bytes: Data?, came: _Came)
+    /// The end of the stream, where what came before it was given
+    private var end: _Came?
     private func took(_ ask: @escaping @Sendable (NWConnection, @escaping NWConnection.Received) -> Void) async throws -> Piece {
         begin()
         let c = inner
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (k: CheckedContinuation<Piece, any Error>) in
-                ask(c) { d, x, whole, e in if let e, d == nil { k.resume(throwing: e) } else { k.resume(returning: (d, _Came(context: x, whole: whole))) } }
+                ask(c) { d, x, whole, e in
+                    guard let e, d == nil, x?._isClose != true else { return k.resume(returning: (d, _Came(context: x, whole: whole))) }
+                    // Who hears of the states hears first of the one that it fails with, and last of the end.
+                    if e == .posix(.ECANCELED) { k.resume(throwing: e) } else { channels.async { k.resume(throwing: e) } }
+                }
             }
         } onCancel: { c.cancel() }
     }
     fileprivate func piece(_ least: Int, _ most: Int) async throws -> ApplicationProtocol.Message<Data> {
-        let p = try await took { $0.receive(minimumIncompleteLength: least, maximumLength: most, completion: $1) }
+        if let e = end { end = nil; return (Data(), ApplicationProtocol._metadata(e)) }
+        var p = try await took { $0.receive(minimumIncompleteLength: least, maximumLength: most, completion: $1) }
+        // That the stream ends with what came is said by itself, after it.
+        if p.came.whole, let n = p.bytes?.count, n >= least, n > 0 { end = p.came; p.came = _Came(context: .init(identifier: "Stream", metadata: p.came.protocols), whole: false) }
         return (p.bytes ?? Data(), ApplicationProtocol._metadata(p.came))
     }
     /// A whole message; nil after the last one
-    fileprivate func message() async throws -> ApplicationProtocol.Message<Data>? {
-        let p = try await took { $0.receiveMessage(completion: $1) }
-        guard p.bytes != nil || p.came.message != nil || !p.came.protocols.isEmpty else { return nil }
-        return (p.bytes ?? Data(), ApplicationProtocol._metadata(p.came))
+    fileprivate func message(counted: Bool) async throws -> ApplicationProtocol.Message<Data>? {
+        while true {
+            var p: Piece
+            do { p = try await took { $0.receiveMessage(completion: $1) } } catch NWError.posix(.ENODATA) { throw NWError.posix(.EINVAL) }
+            guard p.bytes != nil || p.came.message != nil || !p.came.protocols.isEmpty else { return nil }
+            if p.bytes == nil, p.came.context?._isClose == true { if counted { continue }; return nil }
+            if counted { p.came.size = p.bytes?.count ?? 0 }
+            return (p.bytes ?? Data(), ApplicationProtocol._metadata(p.came))
+        }
     }
-    fileprivate func one() async throws -> ApplicationProtocol.Message<Data> { if let m = try await message() { return m }; throw NWError.posix(.ENODATA) }
+    fileprivate func one() async throws -> ApplicationProtocol.Message<Data> { if let m = try await message(counted: false) { return m }; throw NWError.posix(.EINVAL) }
     fileprivate func put(_ d: Data?, _ m: [NWProtocolMetadata], last: Bool = false, whole: Bool = true, in given: NWConnection.ContentContext? = nil) async throws {
         begin()
         let c = inner, x = given ?? .init(identifier: "Message", isFinal: last, metadata: m)
@@ -132,8 +145,11 @@ extension NetworkChannel where ApplicationProtocol: StreamProtocol {
 extension NetworkChannel where ApplicationProtocol: MessageProtocol {
     public var messages: AsyncThrowingStream<ApplicationProtocol.Message<ApplicationProtocol.ContentType>, any Error> {
         AsyncThrowingStream { [self] in
-            guard let m = try await message() else { return nil }
-            return (try ApplicationProtocol._content(m.content), m.metadata)
+            do {
+                // (Coder's and those of datagrams end; the others throw where they do.)
+                guard let m = try await message(counted: true) else { if ApplicationProtocol._endsQuietly { return nil }; throw NWError.posix(.EINVAL) }
+                return (try ApplicationProtocol._content(m.content), m.metadata)
+            } catch { if case .waiting = state { return nil }; throw error }
         }
     }
 }
@@ -243,7 +259,7 @@ public final class NetworkListener<ApplicationProtocol: NetworkProtocolOptions>:
     public typealias StateUpdateHandler = @isolated(any) @Sendable (NetworkListener<ApplicationProtocol>, NetworkListener<ApplicationProtocol>.State) -> Void
     public typealias ServiceRegistrationUpdateHandler = @isolated(any) @Sendable (NetworkListener<ApplicationProtocol>, NetworkListener<ApplicationProtocol>.ServiceRegistrationChange) -> Void
     private let inner: NWListener, news = News()
-    private var ran = false, heard: StateUpdateHandler?
+    private var heard: StateUpdateHandler?, runs: [AsyncThrowingStream<NWConnection, any Error>.Continuation] = []
     private init(_ p: NWParameters, _ s: (any ListenerProvider)?) throws { inner = try NWListener(using: p); inner.service = s?.service }
     public convenience init(for provider: (any ListenerProvider)? = nil, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) throws { let p = NWParameters(); builder()._stack.put(on: p); try self.init(p, provider) }
     public convenience init(for provider: (any ListenerProvider)? = nil, using builder: NWParametersBuilder<ApplicationProtocol>) throws { try self.init(builder.whole, provider) }
@@ -259,25 +275,24 @@ public final class NetworkListener<ApplicationProtocol: NetworkProtocolOptions>:
         return self
     }
     public func run(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>) async throws -> Void) async throws {
-        if ran { throw NWError.posix(.EINVAL) }
-        ran = true
-        let (all, k) = AsyncThrowingStream<NWConnection, any Error>.makeStream()
+        // Who runs it last has the connections; the others wait until they are cancelled.
+        let (all, k) = AsyncThrowingStream<NWConnection, any Error>.makeStream(), isFirst = runs.isEmpty
+        runs.append(k)
         inner.newConnectionHandler = { k.yield($0) }
         inner.stateUpdateHandler = { [weak self] s in
             guard let self else { return }
             let now: State = switch s { case .setup: .setup; case .waiting(let e): .waiting(e); case .ready: .ready; case .failed(let e): .failed(e); case .cancelled: .cancelled }
             if let heard { news.tell { await heard(self, now) } }
-            switch s { case .failed(let e): k.finish(throwing: e); case .cancelled: k.finish(); default: break }
+            switch s { case .failed(let e): for k in runs { k.finish(throwing: e) }; case .cancelled: for k in runs { k.finish() }; default: break }
         }
         inner.start(queue: channels)
         let l = inner
-        defer { l.cancel() }
         try await withTaskCancellationHandler {
             try await withThrowingDiscardingTaskGroup { g in
                 for try await c in all { let n = NetworkConnection<ApplicationProtocol>(c); g.addTask { defer { n.inner.cancel() }; try? await handler(n) } }
                 g.cancelAll()
             }
-        } onCancel: { l.cancel() }
+        } onCancel: { if isFirst { l.cancel() } else { k.finish() } }
     }
 }
 
