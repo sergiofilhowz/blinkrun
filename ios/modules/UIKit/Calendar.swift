@@ -233,9 +233,10 @@ final class DatePlate: UIControl {
     let isDay: Bool
     init(_ p: UIDatePicker, day: Bool) { (picker, isDay) = (p, day); super.init(frame: .zero); isOpaque = false }
     required init?(coder: NSCoder) { unready() }
-    private static let font = UIFont.systemFont(ofSize: 17)
-    private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
+    private var font: UIFont { .systemFont(ofSize: UIFont.TextStyle.body.points(traitCollection.preferredContentSizeCategory)) }
+    private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: font]); return (s, s.lines(font: font)) }
     var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 24 }
+    var high: CGFloat { max(22, (font.lineHeight * 3 - 0.01).rounded(.up) / 3) + 14 }
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (picker.words(day: isDay), nil, picker.isEnabled ? .button : [.button, .notEnabled]) }
@@ -243,7 +244,7 @@ final class DatePlate: UIControl {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let (s, l) = text, t = traitCollection
         list.fill(Looks.capsule(bounds), .color(Looks.ink(.tertiarySystemFill, t)))
-        s.write(l, at: CGPoint(x: 12, y: bounds.midY - 11), font: Self.font, color: Looks.ink(!picker.isEnabled ? .tertiaryLabel : isOpen ? tintColor : .label, t), into: list)
+        s.write(l, at: CGPoint(x: 12, y: bounds.midY - l.size.height / 2), font: font, color: Looks.ink(!picker.isEnabled ? .tertiaryLabel : isOpen ? tintColor : .label, t), into: list)
     }
 }
 

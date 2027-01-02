@@ -288,11 +288,13 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open override var intrinsicContentSize: CGSize {
         if hasWheels { return CGSize(width: 320, height: Phone.current.isLying ? 162 : 216) }
         if isInline { return CGSize(width: 320, height: inlineHeight(room)) }
-        let all = [day, time].compactMap { $0?.fit }
-        return CGSize(width: all.reduce(-4) { $0 + $1 + 4 }, height: 34.333)
+        let all = [day, time].compactMap { $0 }, wide = all.map(\.fit), high = all.first?.high ?? 36
+        return stands ? CGSize(width: wide.max() ?? 0, height: CGFloat(all.count) * (high + 4) - 4) : CGSize(width: wide.reduce(-4) { $0 + $1 + 4 }, height: high)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        guard isInline, size.width > 0, size.width < 10_000 else { return intrinsicContentSize }
+        guard !hasWheels, size.width > 0, size.width < 10_000 else { return intrinsicContentSize }
+        // Plates are at the end of all there is.
+        if !isInline { return CGSize(width: size.width, height: intrinsicContentSize.height) }
         return CGSize(width: size.width, height: inlineHeight(size.width))
     }
 
@@ -440,6 +442,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         if !timed { time?.removeFromSuperview(); time = nil } else if time == nil { let p = DatePlate(self, day: false); time = p; addSubview(p) }
         if !dated { day?.removeFromSuperview(); day = nil } else if day == nil { let p = DatePlate(self, day: true); day = p; addSubview(p) }
     }
+    private var stands: Bool { traitCollection.preferredContentSizeCategory.isAccessibilityCategory }
     private func placePlates() {
         if let month {
             let h = month.high(min(394, bounds.width))
@@ -449,8 +452,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             if let time { time.frame = CGRect(x: month.frame.maxX - 5 / 3 - 8 - time.fit + 1 / 3, y: h - 4, width: time.fit, height: 36) }
             return
         }
-        // They end where it ends.
+        // They end where it ends, one over the other where words are very large.
         var x = bounds.maxX
+        if stands { var y: CGFloat = 0; for p in [day, time] { if let p { p.frame = CGRect(x: x - p.fit, y: y, width: p.fit, height: p.high); y += p.high + 4 } }; return }
         for p in [time, day] { if let p { p.frame = CGRect(x: x - p.fit, y: 0, width: p.fit, height: bounds.height); x -= p.fit + 4 } }
     }
     private func inlineHeight(_ w: CGFloat) -> CGFloat { (month?.high(min(394, w)) ?? 0) + (datePickerMode == .date ? 0 : 42) }

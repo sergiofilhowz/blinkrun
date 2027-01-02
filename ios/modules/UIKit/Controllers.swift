@@ -530,6 +530,8 @@ import CoreGraphics
     open var isHidden = false { didSet { changed() } }
     open var tintColor: UIColor? { didSet { changed() } }
     open var style = Style.plain { didSet { if style != oldValue { changed() } } }
+    /// Out of a storyboard, which says all that is to be known of its looks
+    var isOfBoard = false
     open var customView: UIView? { didSet { changed() } }
     open var target: AnyObject?, action: Selector?, menu: UIMenu?
     open var primaryAction: UIAction? { didSet { if let a = primaryAction { if title == nil { title = a.title }; if image == nil { image = a.image } } } }
