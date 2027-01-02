@@ -141,8 +141,10 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open func substring(to i: Int) -> String { places.cut(NSRange(location: 0, length: i), held) }
     open func substring(with r: NSRange) -> String { places.cut(r, held) }
 
-    open func hasPrefix(_ s: String) -> Bool { held.hasPrefix(s) }
-    open func hasSuffix(_ s: String) -> Bool { held.hasSuffix(s) }
+    open func hasPrefix(_ s: String) -> Bool { held.hasPrefix(s) || mayBegin(held.unicodeScalars.first, s.unicodeScalars.first) && held.find(s, .anchored, from: held.startIndex, to: held.endIndex, loose: true) != nil }
+    open func hasSuffix(_ s: String) -> Bool { held.hasSuffix(s) || mayBegin(held.unicodeScalars.last, s.unicodeScalars.last) && held.find(s, [.anchored, .backwards], from: held.startIndex, to: held.endIndex, loose: true) != nil }
+    /// A digit is the same in every writing, and a letter with its marks may begin in the middle; but of two in ASCII that differ nothing is left to be found.
+    private func mayBegin(_ a: Unicode.Scalar?, _ b: Unicode.Scalar?) -> Bool { if let a, let b { return a == b || a.value >= 0x80 || b.value >= 0x80 }; return false }
     open func contains(_ s: String) -> Bool { range(of: s).location != NSNotFound }
     open func range(of s: String, options: CompareOptions = []) -> NSRange { range(of: s, options: options, range: NSRange(location: 0, length: length)) }
     open func range(of s: String, options: CompareOptions = [], range r: NSRange, locale: Locale? = nil) -> NSRange {
@@ -210,7 +212,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open func applyingTransform(_ t: StringTransform, reverse: Bool) -> String? { held.applyingTransform(t, reverse: reverse) }
 
     open func appending(_ s: String) -> String { held + s }
-    open func components(separatedBy s: String) -> [String] { held.components(separatedBy: s) }
+    open func components(separatedBy s: String) -> [String] { held.pieces(s, [], loose: true) }
     open func components(separatedBy s: CharacterSet) -> [String] { held.components(separatedBy: s) }
     open func trimmingCharacters(in s: CharacterSet) -> String { held.trimmingCharacters(in: s) }
     open func padding(toLength n: Int, withPad p: String, startingAt i: Int) -> String { held.padding(toLength: n, withPad: p, startingAt: i) }

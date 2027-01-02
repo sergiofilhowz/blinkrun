@@ -396,7 +396,9 @@ def world():
     week = week | {r: [*v, *week.get(r, base)[2:]] for r, v in dict(CN=[1, 5], DZ=[2, 1], JO=[1, 1], SI=[2, 4]).items()}
     week |= dict(BD=[*week.get('BD', base)[:2], *week['EG'][2:]], DZ=[*week['DZ'][:2], *base[2:]])
     out.put('weeks', ['001~' + of(base)] + [r + '~' + of(v) for r, v in week.items() if r != '001' and of(v) != of(base)])
-    out.put('within', [k + '~' + ','.join(v) for k, v in sorted(sup['territoryContainment'].items()) if isinstance(v, list)])
+    within = sup['territoryContainment']
+    out.put('within', [k + '~' + ','.join(v) for k, v in sorted(within.items()) if isinstance(v, list)])
+    out.put('groups', [k + '~' + ','.join(v) for k, v in sorted(within['grouping'].items())])
     # Where a day has twice twelve hours, and the languages that do otherwise there.
     hours = {r: v for r, v in sup['timeData'].items() if isinstance(v, dict) and 'preferred' in v}
     out.put('twelve', sorted(r for r, v in hours.items() if v['preferred'] in ('h', 'hb', 'hB') and '_' not in r))

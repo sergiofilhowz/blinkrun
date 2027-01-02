@@ -129,9 +129,21 @@ open class NSOrderedCollectionChange: NSObject, @unchecked Sendable {
 }
 open class NSOrderedCollectionDifference: NSObject, Sequence, @unchecked Sendable {
     public let insertions: [NSOrderedCollectionChange], removals: [NSOrderedCollectionChange]
-    public init(changes: [NSOrderedCollectionChange]) { (insertions, removals) = (changes.filter { $0.changeType == .insert }.sorted { $0.index < $1.index }, changes.filter { $0.changeType == .remove }.sorted { $0.index < $1.index }) }
+    public init(changes: [NSOrderedCollectionChange]) {
+        (insertions, removals) = (changes.filter { $0.changeType == .insert }.sorted { $0.index < $1.index }, changes.filter { $0.changeType == .remove }.sorted { $0.index < $1.index })
+        super.init()
+        for all in [insertions, removals] where zip(all, all.dropFirst()).contains(where: { $0.index == $1.index }) { _raise(.invalidArgumentException, "Remove index duplicated between index set and additional changes parameters") }
+        // What moved goes from one place and comes to another, and each of the two knows the other one.
+        func pairs(_ all: [NSOrderedCollectionChange], _ turned: Bool) -> [[Int]] { all.filter { $0.associatedIndex != NSNotFound }.map { turned ? [$0.associatedIndex, $0.index] : [$0.index, $0.associatedIndex] } }
+        if Set(pairs(insertions, false)) != Set(pairs(removals, true)) { _raise(.invalidArgumentException, "Inconsistent associations for moves") }
+    }
+    open override var description: String {
+        func many(_ n: Int, _ s: String) -> String { "\(n) \(s)\(n == 1 ? "" : "s")" }
+        return super.description + "(\(many(insertions.count, "insertion")), \(many(removals.count, "removal")))"
+    }
     public convenience init(insert inserts: IndexSet, insertedObjects: [Any]?, remove removes: IndexSet, removedObjects: [Any]?) { self.init(insert: inserts, insertedObjects: insertedObjects, remove: removes, removedObjects: removedObjects, additionalChanges: []) }
     public convenience init(insert inserts: IndexSet, insertedObjects: [Any]?, remove removes: IndexSet, removedObjects: [Any]?, additionalChanges more: [NSOrderedCollectionChange]) {
+        for (places, objects, what) in [(inserts, insertedObjects, "inserted"), (removes, removedObjects, "removed")] { if let objects, objects.count != places.count { _raise(.invalidArgumentException, "Count of \(what) objects does not match count of \(what) indexes") } }
         func all(_ places: IndexSet, _ objects: [Any]?, _ type: NSCollectionChangeType) -> [NSOrderedCollectionChange] { places.enumerated().map { n, i in NSOrderedCollectionChange(object: objects?[n], type: type, index: i) } }
         self.init(changes: all(inserts, insertedObjects, .insert) + all(removes, removedObjects, .remove) + more)
     }

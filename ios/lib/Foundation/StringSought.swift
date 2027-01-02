@@ -24,6 +24,8 @@ struct SoughtText {
         // The first of it that is a letter, a digit or a mark says by which of the two.
         byWeight = all.first { $0.value >= 0x80 ? $0.properties.isAlphabetic || $0.properties.numericType != nil || Self.goesOn($0) : Character($0).isLetter || Character($0).isNumber }.map { Self.isWeighed($0) || Self.isNorthern($0.value) && (Self.goesOn($0) || $0.properties.generalCategory == .spacingMark) } ?? false
         drops = o.contains(.diacriticInsensitive)
+        // A sign of kana that is written in two is the same as in one.
+        let needle = drops && all.contains { $0.value == 0x3099 || $0.value == 0x309A } ? _native_normalize(needle, 1) : needle
         withBytes(needle) { bytes in
             var s = self, i = 0
             (s.from, s.to) = (0, bytes.count)

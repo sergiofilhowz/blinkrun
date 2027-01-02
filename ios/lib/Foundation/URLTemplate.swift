@@ -32,15 +32,13 @@ extension URL {
             var all: [Part] = [], rest = template[...]
             while let open = rest.firstIndex(where: { $0 == "{" || $0 == "}" }) {
                 guard rest[open] == "{", let shut = rest[open...].firstIndex(of: "}"), let holes = Self.holes(rest[rest.index(after: open)..<shut]) else { return nil }
-                if open > rest.startIndex { guard Self.fits(rest[..<open]) else { return nil }; all.append(.plain(Self.kept(String(rest[..<open]), reserved: true))) }
+                if open > rest.startIndex { all.append(.plain(Self.kept(String(rest[..<open]), reserved: true))) }
                 all.append(holes)
                 rest = rest[rest.index(after: shut)...]
             }
-            if !rest.isEmpty { guard Self.fits(rest) else { return nil }; all.append(.plain(Self.kept(String(rest), reserved: true))) }
+            if !rest.isEmpty { all.append(.plain(Self.kept(String(rest), reserved: true))) }
             (text, parts) = (template, all)
         }
-        /// What may not stand in an address, not even between the holes
-        private static func fits(_ s: Substring) -> Bool { !s.unicodeScalars.contains { $0.value <= 32 || $0.value == 127 || "\"'<>\\^`|".unicodeScalars.contains($0) } }
         private static func holes(_ s: Substring) -> Part? {
             var s = s, sign: UInt8?
             if let c = s.utf8.first, "+#./;?&".utf8.contains(c) { sign = c; s = s.dropFirst() }
@@ -49,21 +47,11 @@ extension URL {
                 var one = one, h = Hole(name: "")
                 if one.last == "*" { h.apart = true; one = one.dropLast() } else if let colon = one.lastIndex(of: ":") {
                     let n = one[one.index(after: colon)...]
-                    guard (1...4).contains(n.count), n.utf8.allSatisfy({ (48...57).contains($0) }), n.first != "0" else { return nil }
-                    h.most = Int(n); one = one[..<colon]
+                    guard (1...4).contains(n.count), n.utf8.allSatisfy({ (48...57).contains($0) }), let most = Int(n), most > 0 else { return nil }
+                    h.most = most; one = one[..<colon]
                 }
-                // Letters, digits, `_` and `%20`, with dots between them but not two together
-                let u = Array(one.utf8)
-                guard !u.isEmpty, u.first != 46, u.last != 46 else { return nil }
-                var i = 0
-                while i < u.count {
-                    switch u[i] {
-                    case 48...57, 65...90, 97...122, 95: i += 1
-                    case 46 where u[i - 1] != 46: i += 1
-                    case 37 where i + 2 < u.count && isHex(u[i + 1]) && isHex(u[i + 2]): i += 3
-                    default: return nil
-                    }
-                }
+                // Letters, digits and `_`; the dots and `%20` that RFC 6570 has too are none of an iPhone's.
+                guard !one.isEmpty, one.utf8.allSatisfy({ c in (48...57).contains(c) || (65...90).contains(c) || (97...122).contains(c) || c == 95 }) else { return nil }
                 h.name = String(one)
                 all.append(h)
             }
@@ -111,5 +99,5 @@ extension URL {
         }
     }
     /// The address that is there when the holes are filled; what nothing is said of is left out.
-    public init?(template: Template, variables: [Template.VariableName: Template.Value]) { self.init(string: template.filled(variables), encodingInvalidCharacters: false) }
+    public init?(template: Template, variables: [Template.VariableName: Template.Value]) { self.init(string: template.filled(variables), encodingInvalidCharacters: true) }
 }

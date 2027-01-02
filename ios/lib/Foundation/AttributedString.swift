@@ -160,6 +160,9 @@ public protocol AttributedStringAttributeMutation {
     var utf16: AttributedString.UTF16View { get }
     subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? { get set }
     subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> K.Value? { get set }
+    subscript<S: AttributeScope>(dynamicMember path: KeyPath<AttributeScopes, S.Type>) -> ScopedAttributeContainer<S> { get set }
+    subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == AttributedString.Index { get }
+    subscript(_ ranges: RangeSet<AttributedString.Index>) -> DiscontiguousAttributedSubstring { get }
 }
 
 @dynamicMemberLookup public struct AttributedString: AttributedStringProtocol, ExpressibleByStringLiteral {

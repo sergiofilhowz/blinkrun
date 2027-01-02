@@ -5,8 +5,9 @@
 
 /// Places for pointers, some of them empty. Of objects that are held weakly, one that ends leaves its place empty.
 open class NSPointerArray: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public required init?(coder c: NSCoder) { unready("an NSPointerArray from an archive") }
-    open func encode(with c: NSCoder) { unready("an NSPointerArray in an archive") as Void }
+    /// Nor does a phone write one into an archive.
+    public required init?(coder c: NSCoder) { c.failWithError(CocoaError(.coderInvalidValue)); return nil }
+    open func encode(with c: NSCoder) { c.failWithError(CocoaError(.coderInvalidValue)) }
     public class var supportsSecureCoding: Bool { true }
     private struct Place { weak var weakly: AnyObject?; var held: AnyObject?; var bare: UnsafeMutableRawPointer? }
     private enum Way { case weak, strong, bare }
@@ -26,12 +27,12 @@ open class NSPointerArray: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         let o = Unmanaged<AnyObject>.fromOpaque(p).takeUnretainedValue()
         return way == .weak ? Place(weakly: o) : Place(held: o)
     }
-    private func at(_ i: Int, _ most: Int) { if i < 0 || i >= most { _raise(.invalidArgumentException, "*** -[NSConcretePointerArray \(most > places.count ? "insertPointer:atIndex:" : "pointerAtIndex:")]: attempt to access pointer at index \(i) beyond bounds \(places.count)") } }
-    open func pointer(at i: Int) -> UnsafeMutableRawPointer? { at(i, places.count); return places[i].bare ?? (places[i].held ?? places[i].weakly).map { Unmanaged.passUnretained($0).toOpaque() } }
+    private func at(_ i: Int, _ most: Int, _ what: String, _ name: String) { if i < 0 || i >= most { _raise(what == "access" ? .rangeException : .invalidArgumentException, "*** -[NSConcretePointerArray \(name)]: attempt to \(what) pointer at index \(UInt(bitPattern: i)) beyond bounds \(places.count)") } }
+    open func pointer(at i: Int) -> UnsafeMutableRawPointer? { at(i, places.count, "access", "pointerAtIndex:"); return places[i].bare ?? (places[i].held ?? places[i].weakly).map { Unmanaged.passUnretained($0).toOpaque() } }
     open func addPointer(_ p: UnsafeMutableRawPointer?) { places.append(place(p)) }
-    open func insertPointer(_ p: UnsafeMutableRawPointer?, at i: Int) { at(i, places.count + 1); places.insert(place(p), at: i) }
-    open func replacePointer(at i: Int, withPointer p: UnsafeMutableRawPointer?) { at(i, places.count); places[i] = place(p) }
-    open func removePointer(at i: Int) { at(i, places.count); places.remove(at: i) }
+    open func insertPointer(_ p: UnsafeMutableRawPointer?, at i: Int) { at(i, places.count + 1, "insert", "insertPointer:atIndex:"); places.insert(place(p), at: i) }
+    open func replacePointer(at i: Int, withPointer p: UnsafeMutableRawPointer?) { at(i, places.count, "replace", "replacePointerAtIndex:withPointer:"); places[i] = place(p) }
+    open func removePointer(at i: Int) { at(i, places.count, "remove", "removePointerAtIndex:"); places.remove(at: i) }
     open var count: Int {
         get { places.count }
         set { if newValue < places.count { places.removeLast(places.count - max(0, newValue)) } else if newValue > places.count { isHollow = true; places += Array(repeating: Place(), count: newValue - places.count) } }
@@ -45,6 +46,7 @@ open class NSPointerArray: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         return (0..<count).allSatisfy { o.pointer(at: $0) == pointer(at: $0) }
     }
     open override var hash: Int { count }
+    open override var description: String { "<NSConcretePointerArray: \(ObjectBox.at(self))>" }
 }
 
 // MARK: Notifications that wait
@@ -82,7 +84,8 @@ open class NotificationQueue: NSObject, @unchecked Sendable {
             if modes.contains(loop.currentMode ?? .default) || modes.contains(.common) { center.post(n) }
             return
         }
-        // The first of those that are alike is the one that stays, however each was to be posted.
+        // The first of those that are alike is the one that stays; but one that only waited for an idle moment gives way to one that doesn't.
+        if style == .asap { waiting.removeAll { $0.idle && alike($0.note, n, by) } }
         if waiting.contains(where: { alike($0.note, n, by) }) { return }
         waiting.append(Waiting(note: n, modes: modes, idle: style == .whenIdle))
         listen(loop, modes)
@@ -197,8 +200,8 @@ open class NSFileVersion: NSObject, @unchecked Sendable {
     private let changed: Date?
     private init(_ u: URL, _ s: [Int]) { url = u; changed = Files.date(s, 10) }
     open class func currentVersionOfItem(at u: URL) -> NSFileVersion? { Files.stat(u.path).map { NSFileVersion(u, $0) } }
-    open class func otherVersionsOfItem(at u: URL) -> [NSFileVersion]? { Files.there(u.path) ? [] : nil }
-    open class func unresolvedConflictVersionsOfItem(at u: URL) -> [NSFileVersion]? { Files.there(u.path) ? [] : nil }
+    open class func otherVersionsOfItem(at u: URL) -> [NSFileVersion]? { [] }
+    open class func unresolvedConflictVersionsOfItem(at u: URL) -> [NSFileVersion]? { [] }
     open class func getNonlocalVersionsOfItem(at u: URL, completionHandler f: @escaping @Sendable ([NSFileVersion]?, (any Error)?) -> Void) { f([], nil) }
     public convenience init?(ofItemAtURL u: URL, forPersistentIdentifier id: Any) { guard id as? Data == Data(u.path.utf8), let s = Files.stat(u.path) else { return nil }; self.init(u, s) }
     open class func version(itemAt u: URL, forPersistentIdentifier id: Any) -> NSFileVersion? { (id as? Data).flatMap { $0 == Data(u.path.utf8) ? currentVersionOfItem(at: u) : nil } }

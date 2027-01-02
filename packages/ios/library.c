@@ -810,6 +810,9 @@ IN_A_ROW modules_SwiftUI_Variants_swift[] = {
 IN_A_ROW modules_SwiftUI_Values_swift[] = {
 #embed "../../ios/modules/SwiftUI/Values.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_TypedPayload_swift[] = {
+#embed "../../ios/modules/SwiftUI/TypedPayload.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Tree_swift[] = {
 #embed "../../ios/modules/SwiftUI/Tree.swift" suffix(,)
 10};
@@ -2510,6 +2513,9 @@ IN_A_ROW lib_Foundation_XMLParser_swift[] = {
 10};
 IN_A_ROW lib_Foundation_Wording_swift[] = {
 #embed "../../ios/lib/Foundation/Wording.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_WindowsLocales_swift[] = {
+#embed "../../ios/lib/Foundation/WindowsLocales.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_Watching_swift[] = {
 #embed "../../ios/lib/Foundation/Watching.swift" suffix(,)
@@ -4353,6 +4359,7 @@ static const struct {
     {"lib/Foundation/UserDefaults.swift", lib_Foundation_UserDefaults_swift, sizeof lib_Foundation_UserDefaults_swift - 1},
     {"lib/Foundation/ValueTransformer.swift", lib_Foundation_ValueTransformer_swift, sizeof lib_Foundation_ValueTransformer_swift - 1},
     {"lib/Foundation/Watching.swift", lib_Foundation_Watching_swift, sizeof lib_Foundation_Watching_swift - 1},
+    {"lib/Foundation/WindowsLocales.swift", lib_Foundation_WindowsLocales_swift, sizeof lib_Foundation_WindowsLocales_swift - 1},
     {"lib/Foundation/Wording.swift", lib_Foundation_Wording_swift, sizeof lib_Foundation_Wording_swift - 1},
     {"lib/Foundation/XMLParser.swift", lib_Foundation_XMLParser_swift, sizeof lib_Foundation_XMLParser_swift - 1},
     {"lib/Foundation/XPC.swift", lib_Foundation_XPC_swift, sizeof lib_Foundation_XPC_swift - 1},
@@ -4920,6 +4927,7 @@ static const struct {
     {"modules/SwiftUI/Titles.swift", modules_SwiftUI_Titles_swift, sizeof modules_SwiftUI_Titles_swift - 1},
     {"modules/SwiftUI/Touching.swift", modules_SwiftUI_Touching_swift, sizeof modules_SwiftUI_Touching_swift - 1},
     {"modules/SwiftUI/Tree.swift", modules_SwiftUI_Tree_swift, sizeof modules_SwiftUI_Tree_swift - 1},
+    {"modules/SwiftUI/TypedPayload.swift", modules_SwiftUI_TypedPayload_swift, sizeof modules_SwiftUI_TypedPayload_swift - 1},
     {"modules/SwiftUI/Values.swift", modules_SwiftUI_Values_swift, sizeof modules_SwiftUI_Values_swift - 1},
     {"modules/SwiftUI/Variants.swift", modules_SwiftUI_Variants_swift, sizeof modules_SwiftUI_Variants_swift - 1},
     {"modules/SwiftUI/Views.swift", modules_SwiftUI_Views_swift, sizeof modules_SwiftUI_Views_swift - 1},

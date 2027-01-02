@@ -6,8 +6,6 @@ private final class Work: @unchecked Sendable {
     /// A part of it that is somebody else's: a manager's or a `Progress`'s
     struct Part { let count: Int, work: Work?, old: Progress? }
     var total: Int?, done = 0, parts: [Part] = [], own: [ObjectIdentifier: any Sendable] = [:]
-    /// What is left of managers that are gone
-    var left: [ObjectIdentifier: any Sendable] = [:]
     /// Of each that it is a part of
     var above: [Above] = []
     struct Above { weak var work: Work? }
@@ -19,7 +17,7 @@ private final class Work: @unchecked Sendable {
 
     var fraction: Double {
         if gone { return 1 }
-        guard let total, total > 0 else { return 0 }
+        guard let total else { return 0 }
         return parts.reduce(Double(done)) { $0 + Double($1.count) * ($1.work?.fraction ?? $1.old?.fractionCompleted ?? 0) } / Double(total)
     }
     var isFinished: Bool { gone || total.map { $0 > 0 && done >= $0 } ?? false }
@@ -40,32 +38,17 @@ private final class Work: @unchecked Sendable {
     /// Whether it is that work, or a part of it is
     func has(_ w: Work) -> Bool { self === w || parts.contains { $0.work?.has(w) ?? false } }
     func give(_ n: Int, _ w: Work) { change { parts.append(Part(count: n, work: w, old: nil)); w.above.append(Above(work: self)); summed.append(w) } }
-    /// Whose properties are summed up with its own, also when they are done
+    /// Whose properties are summed up with its own, also when they are done or nobody has them any more
     var summed: [Work] = []
+    func value<P: ProgressManager.Property>(_ p: P.Type) -> P.Value { if let v = own[ObjectIdentifier(p)] { return v as! P.Value }; return P.defaultValue }
+    /// Its own first, if only the usual one; then what each part says, of those that are gone as the property has it for them.
     func sum<P: ProgressManager.Property>(_ p: P.Type) -> P.Summary {
         var out = P.defaultSummary
-        if let v = own[ObjectIdentifier(p)] as? P.Value { P.reduce(into: &out, value: v) }
-        if let v = left[ObjectIdentifier(p)] as? P.Summary { out = P.merge(out, v) }
-        return summed.reduce(out) { P.merge($0, $1.sum(p)) }
+        P.reduce(into: &out, value: value(p))
+        return summed.reduce(out) { $1.gone ? P.finalSummary($0, $1.sum(p)) : P.merge($0, $1.sum(p)) }
     }
-    /// Its manager is gone: what it was to do counts as done, and each property says what stays of it.
-    func end() {
-        guard !gone else { return }
-        change {
-            gone = true
-            for a in above {
-                guard let w = a.work else { continue }
-                for u in used { u(w, self) }
-                w.summed.removeAll { $0 === self }
-                w.used += used
-            }
-        }
-    }
-    /// What keeps a property's sum in the one above, for each that was set here or below
-    var used: [(Work, Work) -> Void] = []
-    func use<P: ProgressManager.Property>(_ p: P.Type) {
-        if own[ObjectIdentifier(p)] == nil { used.append { up, me in up.left[ObjectIdentifier(p)] = P.finalSummary(up.left[ObjectIdentifier(p)] as? P.Summary ?? P.defaultSummary, me.sum(p)) } }
-    }
+    /// Its manager is gone: what it was to do counts as done.
+    func end() { if !gone { change { gone = true } } }
 }
 
 @dynamicMemberLookup public final class ProgressManager: Observable, Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
@@ -136,15 +119,18 @@ private final class Work: @unchecked Sendable {
     }
 
     public subscript<P: Property>(dynamicMember k: KeyPath<Properties, P.Type>) -> P.Value {
-        get { work.read { work.own[ObjectIdentifier(P.self)] as? P.Value ?? P.defaultValue } }
-        set { work.change { work.use(P.self); work.own[ObjectIdentifier(P.self)] = newValue } }
+        get { work.read { work.value(P.self) } }
+        set { work.change { work.own[ObjectIdentifier(P.self)] = newValue } }
     }
     /// What it and all that do a part of it say together
     public func summary<P: Property>(of k: KeyPath<Properties, P.Type>) -> P.Summary { work.read { work.sum(P.self) } }
 
     public static func == (a: ProgressManager, b: ProgressManager) -> Bool { a === b }
     public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
-    public var description: String { "Class Name: ProgressManager\nObject Identifier: \(ObjectIdentifier(self))\ntotalCount: \(totalCount.map(String.init) ?? "nil")\ncompletedCount: \(completedCount)\nfractionCompleted: \(fractionCompleted)\nisIndeterminate: \(isIndeterminate)\nisFinished: \(isFinished)" }
+    fileprivate var counts: String {
+        "totalCount: \(totalCount as Any)\ncompletedCount: \(completedCount)\nfractionCompleted: \(fractionCompleted)\nisIndeterminate: \(isIndeterminate)\nisFinished: \(isFinished)\ntotalFileCount: \(summary(of: \.totalFileCount))\ncompletedFileCount: \(summary(of: \.completedFileCount))\ntotalByteCount: \(summary(of: \.totalByteCount))\ncompletedByteCount: \(summary(of: \.completedByteCount))\nthroughput: \(summary(of: \.throughput))\nestimatedTimeRemaining: \(summary(of: \.estimatedTimeRemaining))"
+    }
+    public var description: String { "Class Name: ProgressManager\nObject Identifier: \(ObjectIdentifier(self))\n\(counts)" }
     public var debugDescription: String { description }
 }
 extension ProgressManager.Property where Value == Int, Summary == Int {
@@ -193,7 +179,7 @@ public struct Subprogress: ~Copyable, Sendable {
     public func summary<P: ProgressManager.Property>(of k: KeyPath<ProgressManager.Properties, P.Type>) -> P.Summary { manager.summary(of: k) }
     public static func == (a: ProgressReporter, b: ProgressReporter) -> Bool { a.manager === b.manager }
     public func hash(into h: inout Hasher) { h.combine(manager) }
-    public var description: String { manager.description }
+    public var description: String { "Class Name: ProgressReporter\nObject Identifier: \(ObjectIdentifier(self))\nprogressManager: \(manager)\n\(manager.counts)" }
     public var debugDescription: String { description }
 }
 

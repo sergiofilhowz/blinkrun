@@ -169,6 +169,8 @@ extension StringProtocol {
     }
 }
 
+/// What stands over or under a letter when texts are compared, and the colour of a skin.
+private func isOver(_ c: Unicode.Scalar) -> Bool { c.value >= 0x300 && ([.nonspacingMark, .enclosingMark].contains(c.properties.generalCategory) || (0x1F3FB...0x1F3FF).contains(c.value)) }
 /// Looks character by character at what is left of each once the options have let go of what they don't look at.
 struct FoldedSearch {
     let text: UnsafeBufferPointer<UInt8>, o: String.CompareOptions, loose: Bool, wanted: [UInt32], tongue: Locale?
@@ -300,9 +302,11 @@ extension StringProtocol {
 
     public func components<T: StringProtocol>(separatedBy separator: T) -> [String] {
         // The end of a line is found in `\r\n` too.
-        let o: String.CompareOptions = separator == "\n" ? .literal : []
+        pieces(separator, separator == "\n" ? .literal : [], loose: false)
+    }
+    func pieces(_ separator: some StringProtocol, _ o: String.CompareOptions, loose: Bool) -> [String] {
         var out: [String] = [], from = startIndex
-        findAll(separator, o, from: from, to: endIndex) { out.append(String(self[from..<$0.lowerBound])); from = $0.upperBound; return true }
+        findAll(separator, o, from: from, to: endIndex, loose: loose) { out.append(String(self[from..<$0.lowerBound])); from = $0.upperBound; return true }
         out.append(String(self[from..<endIndex]))
         return out
     }
@@ -344,8 +348,17 @@ extension StringProtocol {
         if let locale { return a.collate(b, o, locale) }
         return a.plainly(b, o)
     }
+    var unmarked: String {
+        let s = String(self)
+        return withBytes(s, isASCII) || !s.unicodeScalars.contains(where: isOver) ? s : String(String.UnicodeScalarView(s.unicodeScalars.filter { !isOver($0) }))
+    }
     private func plainly(_ b: String, _ o: String.CompareOptions) -> ComparisonResult {
-        let x = folded(String(self), o), y = folded(b, o)
+        var x = folded(String(self), o), y = folded(b, o)
+        // What folding leaves of marks, those of India's letters and of Arabic ones and the colour of a skin, doesn't count either.
+        if o.contains(.diacriticInsensitive), !o.contains(.literal) {
+            func bare(_ s: String) -> String { (s.unicodeScalars.contains { $0.value == 0x3099 || $0.value == 0x309A } ? s.precomposedStringWithCanonicalMapping : s).unmarked }
+            (x, y) = (bare(x), bare(y))
+        }
         if o.contains(.numeric) {
             if let r = byNumbers(x.precomposedStringWithCanonicalMapping, y.precomposedStringWithCanonicalMapping) { return r }
             return o.contains(.forcedOrdering) ? tied(b) : .orderedSame
@@ -422,18 +435,17 @@ extension StringProtocol {
     /// Where two texts go apart, one letter back, as how many bytes of each are the same; the third is who comes first when that is settled already.
     private func parting(_ b: String, _ o: String.CompareOptions, _ turkish: Locale?) -> (Int, Int, Int32?) {
         let x = Array(unicodeScalars), y = Array(b.unicodeScalars), marks = o.contains(.diacriticInsensitive), folds = o.folds
-        func isMark(_ c: Unicode.Scalar) -> Bool { c.value >= 0x300 && [.nonspacingMark, .enclosingMark].contains(c.properties.generalCategory) }
         func plain(_ c: Unicode.Scalar) -> String { folded(String(c), o, turkish) }
-        func same(_ c: Unicode.Scalar, _ d: Unicode.Scalar) -> Bool { c == d || folds && c.value < 0x10000 && d.value < 0x10000 && !(marks && isMark(c)) && plain(c) == plain(d) }
+        func same(_ c: Unicode.Scalar, _ d: Unicode.Scalar) -> Bool { c == d || folds && c.value < 0x10000 && d.value < 0x10000 && !(marks && isOver(c)) && plain(c) == plain(d) }
         var i = 0, j = 0, last = (0, 0)
         while true {
-            if marks, i > 0 { while i < x.count, isMark(x[i]) { i += 1 }; while j < y.count, isMark(y[j]) { j += 1 } }
+            if marks, i > 0 { while i < x.count, isOver(x[i]) { i += 1 }; while j < y.count, isOver(y[j]) { j += 1 } }
             if i == x.count || j == y.count { return (i, j, i == x.count ? j == y.count ? 0 : -1 : 1) }
             if !same(x[i], y[j]) { break }
-            if !isMark(x[i]) { last = (i, j) }
+            if !isOver(x[i]) { last = (i, j) }
             i += 1; j += 1
         }
-        if folds, i < x.count, j < y.count, !isMark(x[i]), !isMark(y[j]), folded(String(String.UnicodeScalarView(x[i...])), o, turkish) == folded(String(String.UnicodeScalarView(y[j...])), o, turkish), !(x[i...].contains { $0.value > 0xFFFF }) { return (i, j, 0) }
+        if folds, i < x.count, j < y.count, !isOver(x[i]), !isOver(y[j]), folded(String(String.UnicodeScalarView(x[i...])), o, turkish) == folded(String(String.UnicodeScalarView(y[j...])), o, turkish), !(x[i...].contains { $0.value > 0xFFFF }) { return (i, j, 0) }
         return (x[..<last.0].reduce(0) { $0 + UTF8.width($1) }, y[..<last.1].reduce(0) { $0 + UTF8.width($1) }, nil)
     }
     public func caseInsensitiveCompare<T: StringProtocol>(_ other: T) -> ComparisonResult {
