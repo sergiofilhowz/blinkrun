@@ -257,7 +257,7 @@ final class BarButton: UIControl {
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: stands) }
 
     // MARK: As what is under it is scrolled
-    private weak var page: UIScrollView?
+    private(set) weak var page: UIScrollView?
     /// How far that is pulled further down than the bar is high: it goes with it.
     private(set) var over: CGFloat = 0
     /// What of it folds away: the field of a search first, and then a large title.
@@ -291,7 +291,8 @@ final class BarButton: UIControl {
             let isGone = f.title > 0 && (was > most - 0.5 ? under > -0.1 : pull <= full - most)
             to = isGone ? most : pull >= full ? 0 : s.going == .glides ? min(to, f.field) : f.field
         }
-        over = by ? max(0, pull - full) : 0
+        // One that has nothing to unfold stays where it is.
+        over = by && most > 0 ? max(0, pull - full) : 0
         guard to != was || over != wasOver else { return }
         topItem?.folded = to
         s.loose.top = isUnder ? most - to : 0
@@ -672,6 +673,9 @@ extension UINavigationControllerDelegate {
     open func setNavigationBarHidden(_ h: Bool, animated: Bool) { if h != isNavigationBarHidden { slides(animated, navigationBar) { isNavigationBarHidden = h } } }
     open var isToolbarHidden = true { didSet { viewIfLoaded?.setNeedsLayout() } }
     open func setToolbarHidden(_ h: Bool, animated: Bool) { if h != isToolbarHidden { slides(animated, toolbar) { isToolbarHidden = h } } }
+    /// The bar at the top goes up with a finger. Once it is let go it is `slides` that has it.
+    func lifts(by d: CGFloat) { isNavigationBarHidden = true; (viewIfLoaded as? Screens)?.lifts(by: d) }
+    func drops(back: Bool) { isNavigationBarHidden = !back; (viewIfLoaded as? Screens)?.slides(navigationBar) }
     /// A bar goes out at its end of the screen, or comes from there, and the screen gets its room meanwhile.
     private func slides(_ animated: Bool, _ bar: UIView, _ change: () -> Void) {
         guard animated, outer == nil, let v = viewIfLoaded as? Screens, v.window != nil, UIView.areAnimationsEnabled else { return change() }
@@ -962,12 +966,22 @@ extension UINavigationControllerDelegate {
         }
         /// The bar that is on its way in or out
         private var slider: UIView?, slid = 0
+        /// How far up a finger has taken the one at the top, which counts as gone by then
+        private var lifted: CGFloat?
+        func lifts(by d: CGFloat) {
+            if lifted == nil { slid += 1 }
+            (slider, lifted) = (own.navigationBar, min(0, d))
+            lay()
+        }
+        /// The further it has to go the longer it takes: the spring of the keys for all of its way.
         func slides(_ bar: UIView) {
-            let first = bar.isHidden
+            let first = bar.isHidden, all = bar === own.toolbar ? 0 : max(safeAreaInsets.top, BarSize.drop) + bar.frame.height
+            let part = first || all == 0 ? 1 : max(0.1, min(1, (own.isNavigationBarHidden ? bar.frame.maxY : all - bar.frame.maxY) / all))
+            lifted = nil
             (slider, slid) = (bar, slid + 1)
             let mine = slid
             if first { UIView.performWithoutAnimation { lay(); bar.frame.origin.y = out(bar) } }
-            UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0) { self.setNeedsLayout(); self.layoutIfNeeded() } completion: { [weak self] _ in
+            UIView.animate(springDuration: 2 * .pi / 23.559 * part, bounce: 0) { self.setNeedsLayout(); self.layoutIfNeeded() } completion: { [weak self] _ in
                 guard let self, self.slid == mine else { return }
                 self.slider = nil
                 self.lay()
@@ -1003,7 +1017,7 @@ extension UINavigationControllerDelegate {
             let keys = window.map { convert(CGPoint(x: 0, y: Keyboard.top(in: $0)), from: $0).y } ?? bounds.height
             low.isOverKeys = seeker?.isActive == true && keys < bounds.height
             low.frame = CGRect(x: 0, y: low.isOverKeys ? keys - BarSize.toolsOverKeys : bounds.height - BarSize.toolsUp, width: bounds.width, height: BarSize.tools)
-            if own.outer == nil, !hasBar { bar.frame.origin.y = out(bar) }
+            if own.outer == nil, !hasBar { bar.frame.origin.y = lifted.map { bar.frame.minY + $0 } ?? out(bar) }
             if slider === low, own.isToolbarHidden, low.seat == nil { low.frame.origin.y = out(low) }
             room.frame = bounds
             room.safe = clear
