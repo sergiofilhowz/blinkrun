@@ -66,10 +66,7 @@ fn from_newer(text: String, file: String) plist::Value!ProjectError {
         n.targets->put(one.text_at("name"), one.text_at("id"))
         for phase in one.items_at("build-phases") {
             if phase.text_at("id") != "" {
-                n.phases->put(
-                    phase.text_at("id"),
-                    "${one.text_at("name")}/${phase.text_at("kind")}",
-                )
+                n.phases->put(phase.text_at("id"), phase_name(one.text_at("name"), phase))
             }
         }
     }
@@ -78,6 +75,13 @@ fn from_newer(text: String, file: String) plist::Value!ProjectError {
     top->put("sourceTree", plist::Value.text(GROUP))
     top->put("children", try n->take_all(v.items_at("files"), ""))
     root->put("mainGroup", plist::Value.text(n->keep("", own top)))
+    for one in v.items_at("imported-products") {
+        // What a project among the files makes
+        var product: Map<String, plist::Value> = an("PBXReferenceProxy")
+        product->put("path", plist::Value.text(one.text_at("name")))
+        product->put("sourceTree", plist::Value.text("BUILT_PRODUCTS_DIR"))
+        n->belongs(n->keep("", own product), one)
+    }
     let settings: plist::Value = v.get("build-settings") ?? plist::Value.dict()
     let list: String = try n->lists(settings, v.items_at("configurations"))
     root->put("buildConfigurationList", plist::Value.text(list))
@@ -209,11 +213,19 @@ fn (n: mut Newer)->take(v: plist::Value, around: String) String!ProjectError {
     }
     let id: String = n->keep(v.text_at("id"), own o)
     n.places->put("${around}${name}", id.clone())
-    for one in v.items_at("target-membership") {
-        if kind == "folder" {
-            n.folders->push(Belongs{ to: name_in(one), what: id.clone() })
-            continue
+    if kind == "folder" {
+        for one in v.texts_at("target-membership") {
+            n.folders->push(Belongs{ to: one.clone(), what: id.clone() })
         }
+    } else {
+        n->belongs(id, v)
+    }
+    return id
+}
+
+// Puts a file into the phases that it says.
+fn (n: mut Newer)->belongs(id: String, v: plist::Value) {
+    for one in v.items_at("target-membership") {
         var phase: String = path_in(one.get("build-phase") ?? one.clone())
         if phase.starts_with("id:") {
             phase = (n.phases.get(phase[3..]) ?? "").clone()
@@ -223,7 +235,6 @@ fn (n: mut Newer)->take(v: plist::Value, around: String) String!ProjectError {
         b->put("platformFilters", plist::Value.list(one.texts_at("platforms")))
         n.files->push(Belongs{ to: own phase, what: n->keep("", own b) })
     }
-    return id
 }
 
 // What of a folder its targets don't have, and other targets do
@@ -299,6 +310,18 @@ fn (n: mut Newer)->lists(settings: plist::Value, said: []plist::Value) String!Pr
 
 // ---- targets
 
+// What files call a phase of a target: `App/resources`, `App/copy/Embed Frameworks`
+fn phase_name(target: String, phase: plist::Value) String {
+    if phase.text_at("kind") == "" {
+        return "${target}/${phase.string()}"
+    }
+    var out: String = "${target}/${phase.text_at("kind")}"
+    if phase.text_at("name") != "" {
+        out->append("/${phase.text_at("name")}")
+    }
+    return out
+}
+
 fn belonging(all: []Belongs, to: String) plist::Value {
     var out = List<String>.new()
     for one in all {
@@ -329,36 +352,48 @@ fn (n: mut Newer)->target(v: plist::Value) String!ProjectError {
     o->put("buildConfigurationList", plist::Value.text(list))
     var phases = List<String>.new()
     for one in v.items_at("build-phases") {
-        var kind: String = one.text_at("kind")
-        if kind == "" {
-            kind = one.string()
-        }
-        var isa = "PBXSourcesBuildPhase"
-        if kind == "resources" {
+        var isa = ""
+        let named: String = phase_name(name, one)
+        let kind: String = named[(name.len() + 1)..].clone()
+        if kind == "compile-sources" {
+            isa = "PBXSourcesBuildPhase"
+        } else if kind == "resources" {
             isa = "PBXResourcesBuildPhase"
-        } else if kind != "compile-sources" {
+        } else if kind == "frameworks" {
+            isa = "PBXFrameworksBuildPhase"
+        } else if kind.starts_with("copy") {
+            isa = "PBXCopyFilesBuildPhase"
+        } else {
             continue
         }
         var phase: Map<String, plist::Value> = an(isa)
-        phase->put("files", belonging(n.files, "${name}/${kind}"))
+        phase->put("files", belonging(n.files, named))
         phases->push(n->keep(one.text_at("id"), own phase))
     }
     o->put("buildPhases", plist::Value.list(phases))
     o->put("fileSystemSynchronizedGroups", belonging(n.folders, name))
     var needs = List<String>.new()
     for one in v.items_at("dependencies") {
-        var other: String = one.text_at("target")
-        if other == "" {
-            other = one.string()
-        }
-        let id: ?String = n.targets.get(other)
-        // One of another project, or of a package
-        if id == null || one.text_at("kind") == "remoteTarget" {
-            continue
-        }
         var need: Map<String, plist::Value> = an("PBXTargetDependency")
-        need->put("target", plist::Value.text(id))
         need->put("platformFilters", plist::Value.list(one.texts_at("platforms")))
+        if one.text_at("kind") == "remoteTarget" {
+            let project: String = try n.place(path_in(one.get("project") ?? plist::Value.dict()))
+            var proxy: Map<String, plist::Value> = an("PBXContainerItemProxy")
+            proxy->put("containerPortal", plist::Value.text(project))
+            proxy->put("remoteGlobalIDString", plist::Value.text(one.text_at("target-id")))
+            need->put("targetProxy", plist::Value.text(n->keep("", own proxy)))
+        } else {
+            var other: String = one.text_at("target")
+            if other == "" {
+                other = one.string()
+            }
+            let id: ?String = n.targets.get(other)
+            if id == null {
+                // A package's
+                continue
+            }
+            need->put("target", plist::Value.text(id))
+        }
         needs->push(n->keep("", own need))
     }
     o->put("dependencies", plist::Value.list(needs))

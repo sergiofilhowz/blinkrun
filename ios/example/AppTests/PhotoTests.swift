@@ -49,7 +49,7 @@ import XCTest
     private func width(_ p: PhotosPickerItem?) async throws -> CGFloat? { try await p?.loadTransferable(type: Data.self).flatMap { UIImage(data: $0) }?.size.width }
 
     func testAPictureThatIsTappedIsChosenAndThePickerGoes() async throws {
-        let seen = try opened(["a.png", "b.png", "notes.txt"], at: 50)
+        let seen = try opened(["a.png", "b.png", "notes.txt"], at: 70)
         tap(200, 200)
         let got = try await width(seen.one)
         XCTAssertEqual(got, 5)
@@ -65,7 +65,7 @@ import XCTest
         XCTAssertEqual(all, [4, 6])
     }
     func testClosingItChoosesNothing() throws {
-        let seen = try opened([], at: 50)
+        let seen = try opened([], at: 70)
         tap(38, 100)
         XCTAssertNil(seen.one)
         XCTAssertNil(window.rootViewController?.presentedViewController)

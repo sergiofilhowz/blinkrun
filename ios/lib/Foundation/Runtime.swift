@@ -8,12 +8,24 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
     @discardableResult public func send(to target: AnyObject, _ a: Any? = nil, _ b: Any? = nil) -> Any? {
         if let call = _message(target, name, 0) { return call(target, a, b) }
         if let type = target as? AnyClass, let call = _classMessage(type, name) { return call(type, a, b) }
-        _raise(.invalidArgumentException, "-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())")
+        // What a class hasn't, another object may have for it.
+        if let other = (target as? NSObject)?.forwardingTarget(for: self) as AnyObject?, other !== target { return send(to: other, a, b) }
+        unknown(to: target)
     }
-    public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil || (target as? AnyClass).map { _classMessage($0, name) != nil } ?? false }
+    func unknown(to target: AnyObject) -> Never { _raise(.invalidArgumentException, "-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())") }
+    public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil || (target as? AnyClass).map { _classMessage($0, name) != nil } ?? false || (target as? NSObject)?.responds(to: self) == true }
     /// The class that has it, of the target's own and those above it
     public func _holder(in target: AnyObject) -> Any.Type? { _messageHolder(target, name) }
 }
+/// For a method that a class lets others have: whom it goes to, where the class itself says so. `must`: it has nothing for it.
+func _forwardedTo(_ object: AnyObject, _ name: String, _ must: Bool) -> Any? {
+    let s = Selector(name)
+    if let to = (object as? NSObject)?.forwardingTarget(for: s), to as AnyObject !== object, (to as AnyObject as? NSObject)?.responds(to: s) != false { return to }
+    return must ? s.unknown(to: object) : nil
+}
+/// For a class that says itself what it has
+func _respondsTo(_ object: AnyObject, _ name: String) -> Bool { (object as? NSObject)?.responds(to: Selector(name)) ?? false }
+
 public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
 public func NSClassFromString(_ name: String) -> AnyClass? { _classNamed(name) }
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
@@ -26,6 +38,7 @@ public func object_getClass(_ object: Any?) -> AnyClass? { object.flatMap { type
 public func class_getSuperclass(_ c: AnyClass?) -> AnyClass? { c.flatMap { _native_superclass($0) } }
 // A class is made here with the methods that it has: none is put in the place of another.
 public func class_getInstanceMethod(_ c: AnyClass?, _ name: Selector) -> Method? { unready("class_getInstanceMethod") }
+public func class_getInstanceSize(_ c: AnyClass?) -> Int { if c == nil { return 0 }; unready("class_getInstanceSize") }
 public func class_getClassMethod(_ c: AnyClass?, _ name: Selector) -> Method? { unready("class_getClassMethod") }
 public func class_getMethodImplementation(_ c: AnyClass?, _ name: Selector) -> IMP? { unready("class_getMethodImplementation") }
 @discardableResult public func class_addMethod(_ c: AnyClass?, _ name: Selector, _ with: IMP, _ types: UnsafePointer<CChar>?) -> Bool { unready("class_addMethod") }
@@ -45,6 +58,11 @@ extension NSObjectProtocol {
     }
 }
 extension NSObject {
+    /// What a class itself has: `sharedApplication` of a `UIApplication` that only an app may ask for
+    @discardableResult public class func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
+        guard let call = _classMessage(self, selector.name) else { _raise(.invalidArgumentException, "+[\(className(self)) \(selector.name)]: unrecognized selector sent to class \(Unmanaged.passUnretained(self as AnyObject).toOpaque())") }
+        return call(self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
+    }
     @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
         selector.send(to: self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
     }

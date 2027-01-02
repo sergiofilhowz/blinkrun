@@ -449,13 +449,13 @@ fn (r: mut Runner)->meta_of(info: u64) u64 {
 
 // Puts the method of an object that has this name at `out`, as a function
 // `(AnyObject, Any?, Any?) -> Any?`: 0 a method, 1 reads a variable, 2 writes it, 3 a method that
-// is given one more, 4 one that may throw. Whether there is one. 5 is a method of the class itself:
-// `object` is then a class, and it is a function `(AnyClass, Any?, Any?) -> Any?`. 6 is a method,
-// as 0, that the objects of a class have.
+// is given one more, 4 one that may throw. Whether there is one. 5 is a method of the class itself
+// and 7 reads a variable of it: `object` is then a class, and it is a function
+// `(AnyClass, Any?, Any?) -> Any?`. 6 is a method, as 0, that the objects of a class have.
 fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 {
     var made: u64 = 0
     match what {
-        5 => made = r->message_of(object, name, 5)
+        5, 7 => made = r->message_of(object, name, what)
         6 => made = r->message_of(object, name, 0)
         _ => made = r->message_of(raw::get64(object), name, what)
     }
@@ -475,11 +475,13 @@ fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
     }
     var at: u32 = r.m.info_types.get(info) ?? 0
     for at != 0 {
-        let decl: u32 = r.m.w->objc_member(r.m.decl_of(at), name, what == 1 || what == 2, what == 5)
+        let shared: bool = what == 5 || what == 7
+        let variable: bool = what == 1 || what == 2 || what == 7
+        let decl: u32 = r.m.w->objc_member(r.m.decl_of(at), name, variable, shared)
         if decl != 0 {
             let any: u32 = r.m.w->optional(lang::T_ANY)
             var object_type: u32 = r.m.w->any_of(r.m.w.core_type(lang::W_BIG_ANY_OBJECT))
-            if what == 5 {
+            if shared {
                 object_type = r.m.w.types->make(lang::Kd.Meta, object_type, [])
             }
             var takes = List<u32>.from([any, 0, object_type, 0, any, 0, any, 0])

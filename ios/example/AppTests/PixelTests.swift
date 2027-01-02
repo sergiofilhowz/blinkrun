@@ -91,6 +91,14 @@ import XCTest
         near(row(.red, .blue), [[254, 0, 1], [204, 0, 51], [128, 0, 128], [51, 0, 204], [1, 0, 254]])
     }
 
+    /// It is made in a square and drawn out to the layer's room: from one corner to the one across, the other two have the colour of the middle.
+    func testALayersGradientIsDrawnOutWithIt() {
+        let l = CAGradientLayer()
+        (l.frame, l.startPoint, l.endPoint, l.colors) = (CGRect(x: 0, y: 0, width: 200, height: 50), .zero, CGPoint(x: 1, y: 1), [UIColor.red.cgColor, UIColor.blue.cgColor])
+        let p = Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { l.render(in: $0.cgContext) })
+        for (x, y, red) in [(0.0, 0.0, 255), (199, 0, 128), (0, 49, 128), (100, 25, 128), (199, 49, 0), (100, 0, 191)] { XCTAssertEqual(Double(p.at(x, y)[0]), Double(red), accuracy: 3, "\(x), \(y)") }
+    }
+
     /// Inks are no lights: what they make together is duller than the numbers say.
     func testInksOnPaper() throws {
         let c = try XCTUnwrap(CGColor(colorSpace: XCTUnwrap(CGColorSpace(name: CGColorSpace.genericCMYK)), components: [0, 0, 0.5, 0.25, 1])?.converted(to: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), intent: .defaultIntent, options: nil)?.components)
