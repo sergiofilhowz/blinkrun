@@ -233,7 +233,11 @@ open class SCNLevelOfDetail: NSObject {
     public convenience init(geometry g: SCNGeometry?, screenSpaceRadius r: CGFloat) { self.init(g, r, 0) }
     public convenience init(geometry g: SCNGeometry?, worldSpaceDistance d: CGFloat) { self.init(g, 0, d) }
 }
-open class SCNGeometryTessellator: NSObject { open var tessellationFactorScale: CGFloat = 1, isAdaptive = false, isScreenSpace = false, edgeTessellationFactor: CGFloat = 1, insideTessellationFactor: CGFloat = 1, maximumEdgeLength: CGFloat = 1 }
+open class SCNGeometryTessellator: NSObject { open var tessellationFactorScale: CGFloat = 1, isAdaptive = false, isScreenSpace = false, edgeTessellationFactor: CGFloat = 1, insideTessellationFactor: CGFloat = 1, maximumEdgeLength: CGFloat = 1
+    /// Without it, and without a picture that moves the surface, the finer triangles lie as flat as the coarse ones.
+    open var smoothingMode = SCNTessellationSmoothingMode.none { didSet { if smoothingMode != .none { unready("a surface of SceneKit that is made rounder (SCNGeometryTessellator.smoothingMode)") } } }
+}
+@objc public enum SCNTessellationSmoothingMode: Int, Sendable { case none, pnTriangles, phong }
 
 // MARK: Hits
 
