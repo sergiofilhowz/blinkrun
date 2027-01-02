@@ -128,17 +128,13 @@ extension Image {
     /// Draws it in the colours that were asked for.
     @MainActor func paintSymbol(_ s: Symbol, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
         // One that is stretched fills its room with what is painted, and nothing stays free around that.
-        var room = r
-        if let _: (EdgeInsets, ResizingMode) = look("resizable") {
-            let d = s.drawn(in: CGRect(origin: .zero, size: r.size), look: e.symbolLook), x = r.width / max(0.01, d.width), y = r.height / max(0.01, d.height)
-            room = CGRect(x: r.minX - d.minX * x, y: r.minY - d.minY * y, width: r.width * x, height: r.height * y)
-        }
+        let room = stretches ? s.room(filling: r, e.symbolLook) : r
         let value: Double? = look("variableValue"), ink = pen.dye(ForegroundStyle(), e), original: Bool = (look("renderingMode") as TemplateRenderingMode?) == .original
         let way: SymbolVariableValueMode? = look("symbolVariableValueMode") ?? e.symbolVariableValueMode
         if (look("symbolColorRenderingMode") ?? e.symbolColorRenderingMode) == .gradient { unready("a symbol in gradients of its colours, symbolColorRenderingMode(.gradient)") as Void }
         let mode: SymbolRenderingMode? = look("symbolRenderingMode") ?? e.symbolRenderingMode ?? (original ? .multicolor : e.foregrounds.count > 1 ? .palette : s.wish.map { $0 == .multicolor ? .multicolor : $0 == .hierarchical ? .hierarchical : .monochrome })
         // What is painted has its place from the corner of the room on.
-        let dye: SymbolDye, share: CGFloat, at = CGRect(origin: .zero, size: room.size), last = max(0, e.foregrounds.count - 1)
+        let dye: SymbolDye, share: CGFloat, at = CGRect(origin: .zero, size: s.even(room.size, e.symbolLook)), last = max(0, e.foregrounds.count - 1)
         switch mode {
         case .hierarchical: (dye, share) = (.tiers(ink.ink(at)), ink.share)
         case .multicolor: (dye, share) = (.own(ink.ink(at)), ink.share)

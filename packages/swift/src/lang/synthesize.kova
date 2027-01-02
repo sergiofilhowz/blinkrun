@@ -1023,19 +1023,22 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
     return w.types->make(Kd.Function, 0, list)
 }
 
-// Whether a wrapper can be made of the value alone, by all who have the wrapper: an `init` that
-// some module adds to another's `Binding` for itself doesn't count.
+// Whether a wrapper can be made of the value alone, by an `init` that stands in the wrapper itself:
+// one that an extension adds doesn't count, whoever adds it.
 fn (w: mut Program)->wraps_value(type: u32, file: u32) bool {
     if w.types.kind(type) != Kd.Nominal {
         return false
     }
     let decl: u32 = w.types.at(type).a
     w->open(decl)
+    let home: Decl = w.decl(decl)
+    let all: Node = w.node(home.node)
     var at: u32 = w.members.get(pair(decl, W_INIT)) ?? 0
     for at != 0 {
         w->type_of(at)
         let d: Decl = w.decl(at)
-        var more = false
+        let place: u32 = w.node(d.node).at
+        var more: bool = d.file != home.file || place < all.at || place >= all.end
         for i in 0..<usize(d.count) {
             let p: ParamInfo = w.params[usize(d.info) + i]
             if i > 0 && p.value == 0 {

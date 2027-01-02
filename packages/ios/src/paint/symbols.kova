@@ -25,7 +25,7 @@ const MORE: usize = 18
 const SIDES: usize = 12
 
 // What the words of a drawing are that have a byte of their own, from 210 on
-const WORDS: String = "MLHVQCZOERAstwfgxyzijkh#%~$"
+const WORDS: String = "MLHVQCZOERAstwfgxyzijkh#%~$&"
 
 #c(never_blocks)
 fn table(at: usize, bytes: usize) usize {

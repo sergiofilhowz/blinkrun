@@ -6,8 +6,8 @@
 ANSWERS is a folder with exact.txt (`name look width,height,line top,left,bottom,right` in pixels at 10000 points, for the looks uS to bL: the
 thinnest, the usual and the boldest weight in the small, the medium and the large scale; `name sizes` has rooms of the usual look at the points of
 `POINTS`), rooms.txt (rooms at 300 points in the nine looks, and in the medium scale the box of what is covered), sides.txt (`name left,right,…` at 3000 points, what
-alignmentRectInsets leaves out at the sides, each third one in the medium scale), layers.txt (years), ways.txt (from right to left), aliases.txt (`old new` a line), palette.txt (`name - box box box`, where each rank is in a palette), values.txt (`name` and how
-much is covered at sixteen variable values from 0 to 1, of those where it isn't always the same) and
+alignmentRectInsets leaves out at the sides, each third one in the medium scale), layers.txt (years), ways.txt (from right to left), aliases.txt (`old new` a line), palette.txt (`name - box box box`, where each rank is in a palette), draws.txt (`name size a b c d color e`: what
+is another at a variable value of 0, a quarter, a half and 1 than without one where a line is asked for, and at 0 where a colour is, or 0) and
 colours.txt (`name rrggbbaa,left,top,right,bottom,count …`, where each colour is that it has by itself, ff00ff for the one it is given).
 """
 import collections
@@ -168,8 +168,8 @@ def main(folder):
         straight, mirrored = int(p[1]), int(p[2])
         if straight != 0:
             turns[p[0]] = ' mirrored' if 0 <= mirrored < max(12, straight * 0.15) else ' partly'
-    # Where nearly each value makes a difference a line is drawn to it, else there are steps.
-    values = {n: ' drawn' if sum(a != b for a, b in zip(some, some[1:])) > 13 else ' steps' for n, *some in lines('values.txt')}
+    # By itself a value lights steps. Who asks for a line that is drawn to it gets that where there is one, else the steps.
+    values = {p[0]: ' drawn' if p[7] == '0' else ' steps' if p[2] == p[7] else ' steps drawn' for p in lines('draws.txt')}
     spots = {n: some for n, *some in lines('colours.txt')}
     # Most are of one rank, or of two without colours of their own.
     colours = {n: coloured(ranks, spots.get(n, [])) for n, _, *ranks in lines('palette.txt')}
@@ -185,7 +185,7 @@ def main(folder):
 // more: how much more is free at the left than the law says, in the small scale in the thinnest, the usual and the boldest weight, then in the
 // large one, and the same of the right; then how much sticks out at the left and at the right of what it is lined up by, in the usual, the
 // thinnest and the boldest weight. Below the numbers are the symbols that measure this, each with the year since when it is there, and whether
-// it is turned over where words go from right to left, and whether a variable value lights steps of it or is drawn as a part of a line; after a # its ranks, a letter for the colour that each has by itself (- for the one it
+// it is turned over where words go from right to left, and whether a variable value lights steps of it or is drawn as a part of a line (the other way only who asks for that); after a # its ranks, a letter for the colour that each has by itself (- for the one it
 // is given, . for a rank that it hasn't), and a fourth one for the sign in a badge. After an @ is how far what is covered stays away from the
 // outline's left, top, right and bottom, in 300ths of the letters' size, in the thinnest, the usual and the boldest weight, if that is more than 1:
 // an outline has room in it for what is cut out around a badge or a stroke. At the end are names of before, and those that they have now.

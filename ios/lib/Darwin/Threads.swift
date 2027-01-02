@@ -135,7 +135,7 @@ public func pthread_exit(_ result: UnsafeMutableRawPointer?) -> Never {
     if one.over { Running.all[number(thread)] = nil }
     return 0
 }
-@discardableResult public func pthread_setname_np(_ name: UnsafePointer<CChar>) -> Int32 {
+@available(*, noasync, message: "Thread lifecycle is owned by Swift Concurrency runtime") @discardableResult public func pthread_setname_np(_ name: UnsafePointer<CChar>) -> Int32 {
     let text = String(cString: name)
     if text.utf8.count > 63 { errno = ENAMETOOLONG; return -1 }
     if let one = Running.all[_stackSerial()] { one.name = text } else { Running.names[me()] = text }
@@ -247,8 +247,8 @@ private var lastKey: pthread_key_t = 256
     for one in Array(kept.keys) { kept[one]![key] = nil }
     return 0
 }
-public func pthread_getspecific(_ key: pthread_key_t) -> UnsafeMutableRawPointer? { return kept[me()]?[key] }
-@discardableResult public func pthread_setspecific(_ key: pthread_key_t, _ value: UnsafeRawPointer?) -> Int32 {
+@available(*, noasync, message: "Use Task Local Values instead") public func pthread_getspecific(_ key: pthread_key_t) -> UnsafeMutableRawPointer? { return kept[me()]?[key] }
+@available(*, noasync, message: "Use Task Local Values instead") @discardableResult public func pthread_setspecific(_ key: pthread_key_t, _ value: UnsafeRawPointer?) -> Int32 {
     if keys[key] == nil { return EINVAL }
     kept[me(), default: [:]][key] = value.map { UnsafeMutableRawPointer(mutating: $0) }
     return 0
@@ -323,9 +323,9 @@ private func made(_ m: UnsafeMutablePointer<pthread_mutex_t>) -> Bool {
     m.pointee.__sig = mutexSig
     return true
 }
-@discardableResult public func pthread_mutex_trylock(_ m: UnsafeMutablePointer<pthread_mutex_t>!) -> Int32 { return take(m, wait: false) }
-@discardableResult public func pthread_mutex_lock(_ m: UnsafeMutablePointer<pthread_mutex_t>!) -> Int32 { return take(m, wait: true) }
-@discardableResult public func pthread_mutex_unlock(_ m: UnsafeMutablePointer<pthread_mutex_t>!) -> Int32 {
+@available(*, noasync, message: "Use OSAllocatedUnfairLock's withLockIfAvailable or NSLock for async-safe scoped locking") @discardableResult public func pthread_mutex_trylock(_ m: UnsafeMutablePointer<pthread_mutex_t>!) -> Int32 { return take(m, wait: false) }
+@available(*, noasync, message: "Use OSAllocatedUnfairLock's withLock or NSLock for async-safe scoped locking") @discardableResult public func pthread_mutex_lock(_ m: UnsafeMutablePointer<pthread_mutex_t>!) -> Int32 { return take(m, wait: true) }
+@available(*, noasync, message: "Use OSAllocatedUnfairLock's withLock or NSLock for async-safe scoped locking") @discardableResult public func pthread_mutex_unlock(_ m: UnsafeMutablePointer<pthread_mutex_t>!) -> Int32 {
     if m.pointee.__sig != mutexSig && !made(m) { return EINVAL }
     // Anybody may give back one of the first kind.
     if m.pointee.kind != 0 && (m.pointee.held == 0 || m.pointee.owner != _stackSerial()) { return EPERM }
@@ -366,7 +366,7 @@ private func wait(_ c: UnsafeMutablePointer<pthread_cond_t>, _ m: UnsafeMutableP
     m.pointee.held = held
     return told ? 0 : ETIMEDOUT
 }
-@discardableResult public func pthread_cond_wait(_ c: UnsafeMutablePointer<pthread_cond_t>!, _ m: UnsafeMutablePointer<pthread_mutex_t>!) -> Int32 { return wait(c, m, .max) }
+@available(*, noasync, message: "Use an asynchronous wait instead of a synchronous wait") @discardableResult public func pthread_cond_wait(_ c: UnsafeMutablePointer<pthread_cond_t>!, _ m: UnsafeMutablePointer<pthread_mutex_t>!) -> Int32 { return wait(c, m, .max) }
 @discardableResult public func pthread_cond_timedwait(_ c: UnsafeMutablePointer<pthread_cond_t>!, _ m: UnsafeMutablePointer<pthread_mutex_t>!, _ limit: UnsafePointer<timespec>!) -> Int32 {
     if limit.pointee.tv_nsec < 0 || limit.pointee.tv_nsec >= 1_000_000_000 { return EINVAL }
     let left = limit.pointee.tv_sec * 1_000_000_000 + limit.pointee.tv_nsec - _native_now()
@@ -416,9 +416,9 @@ private func rest(_ l: UnsafeMutablePointer<pthread_rwlock_t>, _ take: (UnsafeMu
         _ = wait(in: queue(l, 24))
     }
 }
-@discardableResult public func pthread_rwlock_rdlock(_ l: UnsafeMutablePointer<pthread_rwlock_t>!) -> Int32 { return rest(l) { pthread_rwlock_tryrdlock($0) } }
-@discardableResult public func pthread_rwlock_wrlock(_ l: UnsafeMutablePointer<pthread_rwlock_t>!) -> Int32 { return rest(l) { pthread_rwlock_trywrlock($0) } }
-@discardableResult public func pthread_rwlock_unlock(_ l: UnsafeMutablePointer<pthread_rwlock_t>!) -> Int32 {
+@available(*, noasync, message: "Use async-safe scoped locking instead") @discardableResult public func pthread_rwlock_rdlock(_ l: UnsafeMutablePointer<pthread_rwlock_t>!) -> Int32 { return rest(l) { pthread_rwlock_tryrdlock($0) } }
+@available(*, noasync, message: "Use async-safe scoped locking instead") @discardableResult public func pthread_rwlock_wrlock(_ l: UnsafeMutablePointer<pthread_rwlock_t>!) -> Int32 { return rest(l) { pthread_rwlock_trywrlock($0) } }
+@available(*, noasync, message: "Use async-safe scoped locking instead") @discardableResult public func pthread_rwlock_unlock(_ l: UnsafeMutablePointer<pthread_rwlock_t>!) -> Int32 {
     if l.pointee.__sig != bothSig { return EINVAL }
     if l.pointee.writes != 0 { l.pointee.writes = 0 } else if l.pointee.readers != 0 { l.pointee.readers -= 1 }
     if l.pointee.readers == 0 { tell(queue(l, 24), all: true) }
@@ -435,16 +435,16 @@ public typealias os_unfair_lock = os_unfair_lock_s
 public typealias os_unfair_lock_t = UnsafeMutablePointer<os_unfair_lock>
 private var atLocks: Queue { return (UnsafeMutableRawPointer(__error()!) + 8).assumingMemoryBound(to: UnsafeMutablePointer<Waiting>?.self) }
 private func short() -> UInt32 { return UInt32(truncatingIfNeeded: _stackSerial()) }
-public func os_unfair_lock_lock(_ l: os_unfair_lock_t) {
+@available(*, noasync, message: "Use OSAllocatedUnfairLock.performWhileLocked() for async-safe scoped locking") public func os_unfair_lock_lock(_ l: os_unfair_lock_t) {
     precondition(l.pointee._os_unfair_lock_opaque != short(), "BUG IN CLIENT OF LIBPLATFORM: Trying to recursively lock an os_unfair_lock")
     while !os_unfair_lock_trylock(l) { _ = wait(in: atLocks, of: Int(bitPattern: l)) }
 }
-public func os_unfair_lock_trylock(_ l: os_unfair_lock_t) -> Bool {
+@available(*, noasync, message: "Use OSAllocatedUnfairLock.tryPerformWhileLocked() for async-safe scoped locking") public func os_unfair_lock_trylock(_ l: os_unfair_lock_t) -> Bool {
     if l.pointee._os_unfair_lock_opaque != 0 { return false }
     l.pointee._os_unfair_lock_opaque = short()
     return true
 }
-public func os_unfair_lock_unlock(_ l: os_unfair_lock_t) {
+@available(*, noasync, message: "Use OSAllocatedUnfairLock.performWhileLocked() for async-safe scoped locking") public func os_unfair_lock_unlock(_ l: os_unfair_lock_t) {
     precondition(l.pointee._os_unfair_lock_opaque == short(), "BUG IN CLIENT OF LIBPLATFORM: Unlock of an os_unfair_lock not owned by current thread")
     l.pointee._os_unfair_lock_opaque = 0
     var at = atLocks

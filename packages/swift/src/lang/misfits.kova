@@ -73,6 +73,9 @@ fn lines_of(text: String) List<String> {
 fn (role: Rl).said_of(from: String, to: String) String {
     match role {
         Rl.Argument => {
+            if to == "(any AnyObject)?" || to == "any AnyObject" {
+                return "argument type '${from}' expected to be an instance of a class or class-constrained type"
+            }
             return "cannot convert value of type '${from}' to expected argument type '${to}'"
         }
         Rl.Specified => return "cannot convert value of type '${from}' to specified type '${to}'"

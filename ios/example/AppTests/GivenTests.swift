@@ -54,6 +54,19 @@ import XCTest
         }
     }
 
+    /// A name for a level counts from the ink that was said, and not from the level that is said around it.
+    func testLevelsWithinLevels() throws {
+        func ink(_ s: some ShapeStyle, in change: (AnyView) -> AnyView) throws -> [UInt8] { try Pixels(XCTUnwrap(ImageRenderer(content: change(AnyView(Rectangle().fill(s).frame(width: 4, height: 4)))).uiImage)).at(2, 2) }
+        func pale(_ v: AnyView) -> AnyView { AnyView(v.foregroundStyle(.secondary)) }
+        func same(_ s: some ShapeStyle, _ b: UIColor, _ what: String, in change: (AnyView) -> AnyView = pale) throws { XCTAssertEqual(try ink(s, in: change), try ink(Color(uiColor: b)) { $0 }, what) }
+        try same(.foreground, .secondaryLabel, "what was said")
+        try same(.primary, .label, "the first is the whole ink again")
+        try same(.secondary, .secondaryLabel, "and the second isn't paler than it")
+        try same(.secondary, .secondaryLabel, "said twice around it") { pale(pale($0)) }
+        try same(.secondary, .systemRed.withAlphaComponent(0.5), "of a colour") { AnyView($0.foregroundStyle(.red)) }
+        try same(HierarchicalShapeStyle.tertiary.secondary, .secondaryLabel, "one level of another is the last one") { $0 }
+    }
+
     func testTheOlderNamesOfTheSizes() {
         XCTAssertEqual(ContentSizeCategory(.extraSmall), .extraSmall)
         XCTAssertEqual(ContentSizeCategory(.accessibilityExtraLarge), .accessibilityExtraLarge)

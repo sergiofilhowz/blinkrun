@@ -2973,7 +2973,7 @@ fn (w: mut Program)->write(notes: []Note) {
                     w.facts->of(n.node).flags |= FACT_LATER_WAITS
                 }
             }
-            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place => {}
+            Nt.Builder, Nt.Texts, Nt.Throws, Nt.Quiet, Nt.Tied, Nt.Place, Nt.Item => {}
         }
     }
 }

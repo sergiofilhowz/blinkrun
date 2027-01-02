@@ -33,7 +33,7 @@ extension NSEnumerator: NSFastEnumeration {}
 open class NSEnumerator: NSObject, Sequence, IteratorProtocol {
     open func nextObject() -> Any? { nil }
     public func next() -> Any? { nextObject() }
-    public func makeIterator() -> NSEnumerator { self }
+    @available(*, noasync) public func makeIterator() -> NSEnumerator { self }
     open var allObjects: [Any] { Array(self) }
 }
 final class Listing: NSEnumerator {
