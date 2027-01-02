@@ -90,7 +90,7 @@ extension AxisContent {
     public nonisolated func offset(_ s: CGSize) -> some AxisContent { _ChangedAxis(content: self) { $0.shift.width += s.width; $0.shift.height += s.height } }
     /// An axis is one layer as it is, and nothing can be done to one that would show it.
     public nonisolated func compositingLayer() -> some AxisContent { _ChangedAxis(content: self) { _ in } }
-    public nonisolated func compositingLayer<V: View>(@ViewBuilder style: @escaping (PlaceholderContentView<Self>) -> V) -> some AxisContent { let _: Never = unready("a style for the layer of an axis"); _ChangedAxis(content: self) { _ in } }
+    public nonisolated func compositingLayer<V: View>(@ViewBuilder style: @escaping (PlaceholderContentView<Self>) -> V) -> some AxisContent { let _: Never = unready("a style for the layer of an axis"); return _ChangedAxis(content: self) { _ in } }
 }
 extension AxisMark {
     public nonisolated func foregroundStyle<S: ShapeStyle>(_ s: S) -> some AxisMark { _ChangedAxisMark(content: self) { $0.ink = s } }
