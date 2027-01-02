@@ -32,7 +32,8 @@ extension ListNode {
             let row = key.flatMap { k in self.rows.first { $0.key == k } }
             guard key == nil || row != nil, let all = meant(row) else { return }
             if key == nil { return open(items.menu(all), at: scroll.flatMap { v in self.host.map { v.convert(CGRect(origin: p, size: .zero), to: $0.view) } }) }
-            open(items.menu(all), held: { [weak self] in self?.rows.first { $0.key == key } })
+            let others = all.count < 2 ? [] : rows.filter { r in r.key != key && r.value(items.choice).map(all.contains) == true }.map(\.key)
+            open(items.menu(all), held: { [weak self] in self?.rows.first { $0.key == key } }, others: others.map { k in { [weak self] in self?.rows.first { $0.key == k } } }, round: 15)
         }
     }
     /// A tap does what the app says instead of choosing the row, as long as the list isn't edited.

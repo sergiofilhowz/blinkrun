@@ -22,7 +22,7 @@ extension Node {
     var inMenu: Bool { env.told["inMenu"] != nil }
     /// Opens a menu with these views over a part of the screen.
     /// `held`: what stays in the light, as a menu of something that was held is opened.
-    func open(_ content: any View, fixed: Bool = false, held: (() -> Box?)? = nil, over: (any View)? = nil, at room: CGRect? = nil) {
+    func open(_ content: any View, fixed: Bool = false, held: (() -> Box?)? = nil, over: (any View)? = nil, at room: CGRect? = nil, others: [() -> RowBox?] = [], round: CGFloat? = nil) {
         guard let h = host else { return }
         // Growing something under it makes its boxes anew, which are nowhere yet.
         var at = held?().map { b in b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame } ?? room ?? reach(in: h.view)
@@ -35,17 +35,18 @@ extension Node {
         if held == nil { MenuReader.away = self }
         let open = OpenMenu(own, self, held == nil ? content : nil)
         MenuReader.shown = open
-        let lift: ((DisplayList, CGFloat) -> Void)? = held.map { held in { list, scale in
+        func lifts(_ held: @escaping () -> Box?) -> (DisplayList, CGFloat) -> Void { { list, scale in
             guard let b = held() else { return }
             // What is in a list lies where the list has come to.
             let zero = b.canvas?.view.convert(CGPoint.zero, to: h.view) ?? .zero, pen = Pen(list: list, scale: scale)
             list.save()
             list.transform(CGAffineTransform(translationX: zero.x, y: zero.y))
             MenuReader.isLifting = true
-            if let r = b as? RowBox { r.face(pen, first: true, last: true, lined: false) } else { b.write(pen) }
+            if let r = b as? RowBox { r.face(pen, first: round == nil, last: round == nil, lined: false) } else { b.write(pen) }
             MenuReader.isLifting = false
             list.restore()
         } }
+        let lift = held.map(lifts)
         // What UIKit knows of a place is where it is in pixels.
         let k = h.view.traitCollection.displayScale, low = low
         func snap(_ v: CGFloat) -> CGFloat { k > 0 ? (v * k + 1e-4).rounded() / k : v }
@@ -66,8 +67,16 @@ extension Node {
             return Menus.Shown(c, s)
         }
         Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed || env.menuOrder == .fixed, margin: low ? 28 : 8, lift: lift, looks: held.flatMap { $0() }.map { b in
-            Menus.Lifted(path: b.shape(for: .contextMenuPreview), round: (b as? RowBox)?.kind == .cards ? 26 : 15) { [weak b, weak h] on in MenuReader.lifted = on ? b : nil; MenuReader.from = on && !(b is RowBox) ? b?.node : nil; MenuReader.row = on ? (b as? RowBox)?.key : nil; h?.redrawn(); b?.canvas?.view.setNeedsDisplay() }
+            Menus.Lifted(path: b.shape(for: .contextMenuPreview), round: round ?? ((b as? RowBox)?.kind == .cards ? 26 : 15)) { [weak b, weak h] on in MenuReader.lifted = on ? b : nil; MenuReader.from = on && !(b is RowBox) ? b?.node : nil; MenuReader.row = on ? (b as? RowBox)?.key : nil; h?.redrawn(); b?.canvas?.view.setNeedsDisplay() }
         }, lifted: held.map { f in { f()?.carried() ?? [] } }, shown: plate) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { open.end() } } }
+        // Several that are meant lie on each other, and none of them looks chosen until it is over.
+        let under = others.compactMap { f in f().map { ($0, f) } }
+        guard let one = held?() as? RowBox, !under.isEmpty else { return }
+        MenuReader.rows = Set(([one] + under.map(\.0)).map(\.key))
+        Menus.add(under.map { b, f in
+            (Menus.Lifted(round: round ?? 26) { [weak h] on in if !on { MenuReader.rows = [] }; h?.redrawn(); b.canvas?.view.setNeedsDisplay() }, b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame, lifts { f() }, { f()?.carried() ?? [] })
+        }, number: under.count + 1, of: h.view)
+        h.redrawn(); one.canvas?.view.setNeedsDisplay()
     }
     fileprivate var envInMenu: EnvironmentValues {
         var e = env
@@ -111,7 +120,9 @@ extension Marked {
     static weak var from: Node?
     /// A row may be made anew while its menu is open.
     static var row: AnyHashable?
-    static func hides(_ b: Box) -> Bool { !isLifting && (b === lifted || from != nil && b.node === from && from?.boxes.first === b || row != nil && (b as? RowBox).map { $0.key == row } == true) }
+    static func hides(_ b: Box) -> Bool { !isLifting && (b === lifted || from != nil && b.node === from && from?.boxes.first === b || (b as? RowBox).map { AnyHashable($0.key) == row || rows.contains($0.key) } == true) }
+    /// Several that are meant together
+    static var rows: Set<ObjectIdentifier> = []
     static var isLifting = false
     static weak var away: Node? { didSet { oldValue?.host?.redrawn(); away?.host?.redrawn() } }
     /// What is in the menu that is open
@@ -134,7 +145,9 @@ extension Marked {
         groups.removeAll(where: \.isEmpty)
         return groups.count < 2 ? groups.first ?? [] : groups.map { UIMenu(options: .displayInline, children: $0) }
     }
-    private static func stays(_ n: Node) -> UIMenuElement.Attributes { n.env.told("menuStays") == MenuActionDismissBehavior.disabled ? .keepsMenuPresented : [] }
+    /// What is on a palette leaves the menu open, as what is picked of one does.
+    private static func stays(_ n: Node) -> UIMenuElement.Attributes { let how: MenuActionDismissBehavior? = n.env.told("menuStays"); return how == .disabled || onPalette && how != .enabled ? .keepsMenuPresented : [] }
+    private static var onPalette = false
     /// A test finds one by the name of its picture too, unless it is one of several to choose from.
     private static func named(_ e: UIMenuElement) -> UIMenuElement { e.accessibilityIdentifier = e.image?.symbolName; return e }
     /// What an app calls the label of a button is what its row is called, before the name of a picture.
@@ -158,6 +171,8 @@ extension Marked {
             switch part {
             case .menu: all.append(.one(named(UIMenu(title: words.title, subtitle: words.under, image: words.image, children: under("menuInside").map(read) ?? []))))
             case .strip(let strip, let isNamed):
+                onPalette = strip == .palette
+                defer { onPalette = false }
                 let inside = under("menuInside").map(read)?.map { $0.accessibilityIdentifier = nil; return $0 } ?? []
                 if strip == .palette { dress(inside, n) }
                 all.append(.one(UIMenu(title: isNamed ? words.title : "", options: strip == .palette ? [.displayInline, .displayAsPalette] : .displayInline, preferredElementSize: strip == .small ? .small : strip == .medium ? .medium : .automatic, children: inside)))

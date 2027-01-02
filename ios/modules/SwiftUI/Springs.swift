@@ -122,14 +122,45 @@ extension CustomAnimation {
 }
 extension Animation: CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String {
-        if case .spring(let s, let over) = own { return "FluidSpringAnimation(response: \(s.response), dampingFraction: \(s.dampingRatio), blendDuration: \(over), delay: 0.0)" }
-        if case .curve(let c, let d) = own, case .bow(let a, let b) = c.own {
-            let (cx, cy) = (3 * a.x, 3 * a.y), (bx, by) = (3 * (b.x - a.x) - cx, 3 * (b.y - a.y) - cy)
-            return "BezierAnimation(duration: \(d), curve: (extension in SwiftUI):SwiftUI.UnitCurve.CubicSolver(ax: \(1 - cx - bx), bx: \(bx), cx: \(cx), ay: \(1 - cy - by), by: \(by), cy: \(cy)))"
-        }
-        return "\(own)"
+        Self.says(own, "")
     }
-    public var debugDescription: String { "AnyAnimator(\(description))" }
+    public var debugDescription: String { "AnyAnimator(\(Self.says(own, "SwiftUI.")))" }
+    /// Of what kind it is, and what that says of itself: a name has its module before it but where an animation speaks for itself.
+    private static func kind(_ o: Own, _ m: String) -> String {
+        func with(_ o: Own, _ what: String) -> String { "\(m)InternalCustomAnimationModifiedContent<\(kind(o, m)), \(m)\(what)>" }
+        return switch o {
+        case .usual: m + "DefaultAnimation"
+        case .curve: m + "BezierAnimation"
+        case .spring: m + "FluidSpringAnimation"
+        case .physics: m + "SpringAnimation"
+        case .delayed(let o, _): with(o, "DelayAnimation")
+        case .faster(let o, _): with(o, "SpeedAnimation")
+        case .again(let o, _, _): with(o, "RepeatAnimation")
+        case .told(let o, _): with(o, "LogicalCompletionModifier")
+        case .custom(let a): m.isEmpty ? "\(type(of: a.v.base))" : String(reflecting: type(of: a.v.base))
+        }
+    }
+    private static func says(_ o: Own, _ m: String) -> String {
+        func with(_ o: Own, _ what: String) -> String {
+            let all = "SwiftUI."
+            return "(_base: SwiftUI.CustomAnimationModifiedContent<\(kind(o, all)), \(all)\(what.prefix { $0 != "(" })>(base: \(says(o, all)), modifier: \(all)\(what)))"
+        }
+        let name = kind(o, m)
+        switch o {
+        case .usual: return name + "()"
+        case .spring(let s, let over): return name + "(response: \(s.response), dampingFraction: \(s.dampingRatio), blendDuration: \(over), delay: 0.0)"
+        case .curve(let c, let d):
+            guard case .bow(let a, let b) = c.own else { return name + "(duration: \(d), curve: \(c))" }
+            let (cx, cy) = (3 * a.x, 3 * a.y), (bx, by) = (3 * (b.x - a.x) - cx, 3 * (b.y - a.y) - cy)
+            return name + "(duration: \(d), curve: (extension in SwiftUI):SwiftUI.UnitCurve.CubicSolver(ax: \(1 - cx - bx), bx: \(bx), cx: \(cx), ay: \(1 - cy - by), by: \(by), cy: \(cy)))"
+        case .physics(let s, let push): return name + "(mass: \(s.mass), stiffness: \(s.stiffness), damping: \(s.damping), initialVelocity: \(push))"
+        case .delayed(let o, let d): return name + with(o, "DelayAnimation(delay: \(d))")
+        case .faster(let o, let k): return name + with(o, "SpeedAnimation(speed: \(k))")
+        case .again(let o, let n, let back): return name + with(o, "RepeatAnimation(repeatCount: \(n as Any), autoreverses: \(back))")
+        case .told(let o, let d): return name + with(o, "LogicalCompletionModifier(duration: \(d))")
+        case .custom(let a): return m.isEmpty ? "\(a.v.base)" : String(reflecting: a.v.base)
+        }
+    }
 }
 extension Animation {
     /// How much of a way is behind it after some seconds. Nothing once it is over.
@@ -151,7 +182,7 @@ extension Animation {
     }
     /// The response a spring has by now.
     private func coil<V>(_ c: AnimationContext<V>) -> Double? {
-        func look(_ o: Own) -> Double? { switch o { case .spring(let s, let d): Self.response(s, d, c); case .faster(let o, _), .told(let o, _): look(o); default: nil } }
+        func look(_ o: Own) -> Double? { switch o { case .usual: Self.response(Spring(), 0, c); case .spring(let s, let d): Self.response(s, d, c); case .faster(let o, _), .told(let o, _): look(o); default: nil } }
         return look(own)
     }
     /// It goes from that of the one before to its own little by little, the longer the slower. How much it is held back is its own at once.
@@ -161,12 +192,13 @@ extension Animation {
         return from + (s.response - from) * p * p * (3 - 2 * p)
     }
     /// One of SwiftUI's own springs, that can be sent elsewhere on its way.
-    var swings: Bool { func look(_ o: Own) -> Bool { switch o { case .spring: true; case .faster(let o, _), .told(let o, _): look(o); default: false } }; return look(own) }
+    var swings: Bool { func look(_ o: Own) -> Bool { switch o { case .usual, .spring: true; case .faster(let o, _), .told(let o, _): look(o); default: false } }; return look(own) }
 
     private static func go<V: VectorArithmetic>(_ o: Own, _ way: V, _ t: Double, _ c: inout AnimationContext<V>, _ deep: Int) -> V? {
         func part(_ k: Double) -> V { var v = way; v.scale(by: k); return v }
         switch o {
         case .curve(let u, let d): return t > d ? nil : part(d > 0 ? u.value(at: t / d) : 1)
+        case .usual: return swing(Spring(), 0, way, t, &c)
         case .spring(let s, let d): return swing(s, d, way, t, &c)
         case .physics(let s, let push):
             return t >= rests(s, push) ? nil : part(s.value(target: 1.0, initialVelocity: push, time: t))
@@ -222,6 +254,7 @@ extension Animation {
     var scrolls: Double {
         func long(_ o: Own) -> Double {
             switch o {
+            case .usual: Self.rests(Spring(), 0)
             case .spring(let s, _): Self.rests(s, 0)
             case .delayed(let o, let d): long(o) + d
             case .faster(let o, let k): long(o) / max(k, 0.001)
@@ -234,6 +267,7 @@ extension Animation {
     private static func lasts(_ o: Own, _ rest: Bool) -> Double {
         switch o {
         case .curve(_, let d): return d
+        case .usual: return lasts(.spring(Spring()), rest)
         case .spring(let s, _): return rest ? over(o) : s.response
         case .physics(let s, let push): return rest ? rests(s, push) : s.response
         case .delayed(let o, let d): return lasts(o, rest) + d

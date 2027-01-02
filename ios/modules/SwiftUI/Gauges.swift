@@ -244,7 +244,7 @@ extension ControlGroup: Made {
     func made(_ n: Node) -> some View {
         let s = n.env[told: "controlGroupStyle"]?.first as? any ControlGroupStyle ?? AutomaticControlGroupStyle(), name = (content as? any HasName)?.name
         if n.inMenu {
-            let part: MenuPart = s is MenuControlGroupStyle ? .menu : s is PaletteControlGroupStyle ? .strip(.palette, named: name != nil) : s is CompactMenuControlGroupStyle ? .strip(.small, named: name != nil) : .strip(.medium, named: false)
+            let part: MenuPart = s is PaletteControlGroupStyle ? .strip(.palette, named: name != nil) : s is CompactMenuControlGroupStyle ? .strip(.small, named: name != nil) : .strip(.medium, named: name != nil)
             return AnyView(VStack { if let name { name.kept("menuTitle") }; content.kept("menuInside") }.kept("menuPart", part))
         }
         return AnyView(AnyView(erased(s, ControlGroupStyleConfiguration(content: .init(own: Given(content)), label: .init(own: Given((content as? any HasName)?.name ?? AnyView(Image(systemName: "ellipsis"))))))).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl))

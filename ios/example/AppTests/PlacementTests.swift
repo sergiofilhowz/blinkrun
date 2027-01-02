@@ -102,4 +102,32 @@ import XCTest
         XCTAssertEqual("\(g)", "<ScrollGeometry: contentOffset (1.0, 2.0), contentSize (3.0, 4.0), contentInsets <top: 5.0, leading: 6.0, bottom: 7.0, trailing: 8.0>, containerSize (9.0, 10.0), visibleRect (1.0, 2.0, 9.0, 10.0)>")
         let m = Mirror(reflecting: Animation.linear(duration: 2)); XCTAssertNil(m.displayStyle); XCTAssertEqual(m.children.map { $0.label ?? "" }, ["base"])
     }
+
+    // MARK: What an app's own subclass keeps
+
+    private final class Lifts: UIGestureRecognizer {
+        override init(target: Any?, action: Selector?) { super.init(target: target, action: action); delaysTouchesEnded = false }
+    }
+    /// One that says only what its first beginning does still begins without anything.
+    func testARecognizerOfAnAppBeginsWithNothing() { XCTAssertFalse(Lifts().delaysTouchesEnded) }
+
+    // MARK: What an animation says of itself
+
+    func testWhatAnAnimationSaysOfItself() {
+        XCTAssertEqual(Animation.default.description, "DefaultAnimation()")
+        XCTAssertEqual(Animation.default.debugDescription, "AnyAnimator(SwiftUI.DefaultAnimation())")
+        let line = "BezierAnimation(duration: 0.35, curve: (extension in SwiftUI):SwiftUI.UnitCurve.CubicSolver(ax: -2.0, bx: 3.0, cx: 0.0, ay: -2.0, by: 3.0, cy: 0.0))"
+        XCTAssertEqual(Animation.linear.debugDescription, "AnyAnimator(SwiftUI.\(line))")
+        XCTAssertEqual(Animation.linear.repeatForever(autoreverses: false).description, "InternalCustomAnimationModifiedContent<BezierAnimation, RepeatAnimation>(_base: SwiftUI.CustomAnimationModifiedContent<SwiftUI.BezierAnimation, SwiftUI.RepeatAnimation>(base: SwiftUI.\(line), modifier: SwiftUI.RepeatAnimation(repeatCount: nil, autoreverses: false)))")
+    }
+
+    // MARK: Marks of a slider
+
+    /// Steps alone have no marks, and a button stops at what it is near to where there are some.
+    func testASliderInHundredsSaysPercent() {
+        let host = UIHostingController(rootView: Slider(value: .constant(25), in: 0...100, step: 25)), w = UIWindow.ofThePhone()
+        w.rootViewController = host; w.makeKeyAndVisible(); w.layoutIfNeeded()
+        Asked.isOn = true
+        XCTAssertTrue(Asked.tree().contains { $0.kind == .slider && $0.value == "25%" })
+    }
 }

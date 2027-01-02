@@ -88,9 +88,24 @@ import XCTest
         let all = things()
         XCTAssertEqual(all.filter { $0.kind == .scrollView }.count, 1)
         XCTAssertEqual(all.filter { $0.label.hasPrefix("Flag") }.map(\.frame.height), [54, 54, 54])
-        XCTAssertEqual(all.filter { $0.label.hasPrefix("Do") }.map { ($0.frame.height * 3).rounded() / 3 }.sorted(), [155 / 3, 155 / 3, 77, 77, 77])
-        XCTAssertTrue(all.contains { $0.kind == .staticText && $0.label == "Named" })
-        XCTAssertEqual(all.filter { $0.kind == .button && $0.label == "Further" }.count, 1)
+        XCTAssertEqual(all.filter { $0.label.hasPrefix("Do") }.map { ($0.frame.height * 3).rounded() / 3 }.sorted(), [155 / 3, 155 / 3, 77, 77, 77, 77])
+        // One in the style of a menu is no menu in a menu: its name stands over it, as that of any other.
+        XCTAssertEqual(all.filter { $0.kind == .staticText && ["Named", "Further"].contains($0.label) }.count, 2)
+    }
+    private struct Bare: View {
+        let told: (String) -> Void
+        @State private var chosen = "a"
+        var body: some View { Picker("Pick", selection: $chosen) { Text("One").tag("a"); Text("Two"); Text("Three").tag("c") }.pickerStyle(.segmented).onChange(of: chosen) { told(chosen) } }
+    }
+    /// An option without a tag is seen, and is never chosen.
+    func testAnOptionWithoutATag() async throws {
+        var told: [String] = []
+        show(Bare { told.append($0) })
+        XCTAssertEqual(things().filter { $0.kind == .button }.map(\.label), ["One", "Two", "Three"])
+        try tap("Two")
+        try tap("Three")
+        await until { !told.isEmpty }
+        XCTAssertEqual(told, ["c"])
     }
 
     // MARK: Several values

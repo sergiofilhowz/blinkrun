@@ -250,7 +250,7 @@ final class RowBox: Around {
     /// A button of the app's in it is pressed and nothing is chosen, where a link chooses what it stands for.
     private var leads: Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { ($0 as? Marked)?.name == "leads" } }
     private lazy var isFixed = says("selectionDisabled", true)
-    var isChosen: Bool { guard let list, !list.chosen.isEmpty, let value else { return false }; return list.chosen.contains(value) }
+    var isChosen: Bool { guard let list, !list.chosen.isEmpty, let value, !MenuReader.rows.contains(key) else { return false }; return list.chosen.contains(value) }
     init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, said: [Box] = [], _ n: Node) {
         (self.kind, self.first, self.last, self.foot) = (kind, first, last, foot)
         let high: CGFloat = kind == .table ? 11 : 15

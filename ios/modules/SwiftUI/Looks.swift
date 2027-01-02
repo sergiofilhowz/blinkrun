@@ -159,7 +159,16 @@ struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevro
 @MainActor struct Options<S: Hashable> {
     var all: [(tag: S?, nodes: [Node])] = []
     /// By the `tag` that a view has, or by its name in the `ForEach` that made it. One whose tag is of another kind is shown with the rest, and isn't ever picked.
-    init(under n: Node) { look(n) }
+    private let top: Node
+    init(under n: Node) { top = n; look(n); if all.isEmpty { bare(n) } }
+    /// One that an app says no tag of is there like the others, and isn't ever picked.
+    private mutating func bare(_ n: Node) { if !(n is any Sectioned), !n.boxes.isEmpty, !n.boxes.allSatisfy({ $0 is LineBox }) { all.append((nil, [n])) } }
+    /// Not within one that is a single thing of several views.
+    private func isOpen(_ n: Node) -> Bool {
+        guard n !== top, let up = n.up else { return true }
+        let a = up.boxes, b = up.kids.flatMap(\.boxes)
+        return a.count == b.count && zip(a, b).allSatisfy { $0 === $1 } && isOpen(up)
+    }
     private mutating func look(_ n: Node) {
         if let t = n as? any Told, t.toldName == "tag" { all.append((t.tagged(S.self), [n])); return }
         if let e = n as? any Named {
@@ -171,7 +180,8 @@ struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevro
             }
             return
         }
-        n.kids.forEach { look($0) }
+        guard n.kids.count > 1, !(n is any Sectioned) else { return n.kids.forEach { look($0) } }
+        for k in n.kids { let had = all.count; look(k); if all.count == had, isOpen(n) { bare(k) } }
     }
 }
 /// Of all that there is to pick, the one with this tag.

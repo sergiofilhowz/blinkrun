@@ -319,14 +319,16 @@ extension Slider: Made {
     func made(_ n: Node) -> some View {
         let long = range.upperBound - range.lowerBound, part = long > 0 ? max(0, min(1, (value.wrappedValue - range.lowerBound) / long)) : 0
         func go(to p: Double) {
-            var v = range.lowerBound + max(marks.usable.lowerBound, min(marks.usable.upperBound, p)) * long
+            // The phone's own knows it as a Float, and with marks but no steps it stands at one of those.
+            var v = range.lowerBound + Double(Float(max(marks.usable.lowerBound, min(marks.usable.upperBound, p)))) * long
+            if step == nil, let m = marks.ticks.min(by: { abs($0 - p) < abs($1 - p) }) { v = range.lowerBound + m * long }
             if let step, step > 0 { v = min(range.upperBound, range.lowerBound + ((v - range.lowerBound) / step).rounded() * step) }
             if v != value.wrappedValue { value.wrappedValue = v }
         }
         return HStack {
             if let least { least }
             SliderTrack(part: part, marks: marks, go: go, editing: editing)
-                .accessibilityValue(range == 0...1 ? String(systemPercent: Int((part * 100).rounded()), bare: true) : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
+                .accessibilityValue(range == 0...1 || range == 0...100 ? String(systemPercent: Int((part * 100).rounded()), bare: true) : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
                 .kept("along", CGFloat(part))
@@ -430,7 +432,7 @@ extension Picker: Made {
             HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
                 if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
-                    HStack(spacing: 4) { ZStack { chosen }.frame(minHeight: (n.env.font ?? .body).line(n.env)); UpDown() }
+                    HStack(spacing: 4) { ZStack { chosen }.frame(minHeight: now != nil || tags.contains(selection.wrappedValue) ? (n.env.font ?? .body).line(n.env) : 0); UpDown() }
                         .font((n.env.font ?? .body).leading(.tight))
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))

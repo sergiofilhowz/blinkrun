@@ -92,7 +92,9 @@ extension Slider {
         value: Binding<V>, in bounds: ClosedRange<V>, step: V.Stride = 1, neutralValue: V? = nil, enabledBounds: ClosedRange<V>? = nil, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> some View = { EmptyView() },
         @ViewBuilder minimumValueLabel: () -> ValueLabel = { EmptyView() }, @ViewBuilder maximumValueLabel: () -> ValueLabel = { EmptyView() }, tick: (V) -> SliderTick<V>? = { _ in nil }, onEditingChanged: @escaping (Bool) -> Void = { _ in }
     ) where V.Stride: BinaryFloatingPoint {
-        self.init(value, bounds, Double(step), onEditingChanged, label(), minimumValueLabel(), maximumValueLabel(), SliderMarks(bounds, neutralValue, enabledBounds, []))
+        var marks = SliderMarks(bounds, neutralValue, enabledBounds, [])
+        marks.ticks = SliderMarks.steps(Double(bounds.upperBound) - Double(bounds.lowerBound), Double(step))
+        self.init(value, bounds, Double(step), onEditingChanged, label(), minimumValueLabel(), maximumValueLabel(), marks)
     }
 }
 extension View {
