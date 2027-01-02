@@ -16,12 +16,6 @@ extension EncodableAttributedStringKey where Value: Encodable { public static fu
 extension DecodableAttributedStringKey where Value: Decodable { public static func decode(from d: any Decoder) throws -> Value { try Value(from: d) } }
 
 public protocol AttributeScope: DecodingConfigurationProviding, EncodingConfigurationProviding, SendableMetatype { static func _has(_ name: String) -> Bool; static var decodingConfiguration: AttributeScopeCodableConfiguration { get }; static var encodingConfiguration: AttributeScopeCodableConfiguration { get } }
-/// What an app puts in a scope of its own the types of its fields say; there is never a value to look into.
-extension AttributeScope {
-    public static func _has(_ name: String) -> Bool {
-        _Shape.of(Self.self).fields.contains { f in (f.type as? any AttributedStringKey.Type)?.name == name || (f.type as? any AttributeScope.Type)?._has(name) == true }
-    }
-}
 /// Only its type is ever used: a path through it names a key.
 @dynamicMemberLookup public enum AttributeDynamicLookup { public subscript<T: AttributedStringKey>(_: T.Type) -> T { get { unready("a value of AttributeDynamicLookup") } } }
 public enum AttributeScopes {}
