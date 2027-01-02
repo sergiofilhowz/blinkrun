@@ -342,6 +342,11 @@ import CoreGraphics
     override var pane: CGRect { style == .insetGrouped ? CGRect(x: bounds.minX, y: 0, width: bounds.width, height: .greatestFiniteMagnitude) : bounds }
     /// Its rows go under what is kept clear at the top and the bottom, and are higher there.
     private var isUnder = false
+    /// With other letters each row and each title may be as high as never before.
+    open override func traitCollectionDidChange(_ was: UITraitCollection?) {
+        super.traitCollectionDidChange(was)
+        if let was, was.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory { laidWidth = -1; setNeedsLayout() }
+    }
     private func snap(_ v: CGFloat) -> CGFloat { let k = max(1, traitCollection.displayScale); return (v * k - 0.01).rounded(.up) / k }
     /// A row that is seen may have another height by now.
     func grew(_ c: UITableViewCell) {

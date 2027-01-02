@@ -118,7 +118,9 @@ extension UIWindow {
     /// Who has a finger that lands. What moves by itself and stops for it has it already.
     private func land(_ touch: UITouch, _ event: UIEvent) -> Hold? {
         let p = touch.location(in: self)
-        guard let view = hitTest(p, with: event) else { return nil }
+        let found = hitTest(p, with: event)
+        Menus.landed(p, in: self)
+        guard let view = found else { return nil }
         touch.on = view
         var all: [UIGestureRecognizer] = []
         for v in sequence(first: view, next: \.superview) {

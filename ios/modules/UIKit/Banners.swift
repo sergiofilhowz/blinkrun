@@ -6,8 +6,7 @@ import Foundation
 
 extension Board {
     /// Over everything of the app; only its plate is for a finger.
-    final class BannerPane: UIWindow {
-        override var canBecomeKey: Bool { false }
+    final class BannerPane: Pane {
         override func hitTest(_ p: CGPoint, with e: UIEvent?) -> UIView? { let v = super.hitTest(p, with: e); return v is Banner || v?.superview is Banner ? v : nil }
     }
     private(set) static var banner: BannerPane?

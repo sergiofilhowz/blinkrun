@@ -72,7 +72,7 @@ import CoreGraphics
     open func dividerImage(forLeftSegmentState l: State, rightSegmentState r: State) -> UIImage? { pictures["\(l.rawValue) \(r.rawValue)"] }
     open override var part: AskedPart? {
         // Each is half of it, also of one that is wider than it is drawn.
-        func half(_ i: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, String(system: name), name: name, mirrored(CGRect(x: i * bounds.width / 2, y: 0, width: bounds.width / 2, height: 32), in: CGRect(x: 0, y: 0, width: bounds.width, height: 32)), enabled: on) }
+        func half(_ i: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, String(system: name), name: accessibilityIdentifier.map { "\($0)-\(name)" } ?? name, mirrored(CGRect(x: i * bounds.width / 2, y: 0, width: bounds.width / 2, height: 32), in: CGRect(x: 0, y: 0, width: bounds.width, height: 32)), enabled: on) }
         return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(1, "Increment", isEnabled && more)])
     }
 }
