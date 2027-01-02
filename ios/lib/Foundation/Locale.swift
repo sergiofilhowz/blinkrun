@@ -413,7 +413,7 @@ final class LocaleData: @unchecked Sendable {
     // MARK: Its table
 
     /// The places to look in, the closest first. What no language has is as English has it.
-    private lazy var places: [String] = {
+    private(set) lazy var places: [String] = {
         guard let language, language != "root", variant != "POSIX" else { return variant == "POSIX" ? LocaleText.chain("en") : ["root", "en"] }
         let full = LocaleData.likely(language, script, region)
         var names: [String] = []

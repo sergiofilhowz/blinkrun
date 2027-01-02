@@ -10,6 +10,11 @@
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
 
+# /tmp is small and everybody's: nothing of ours goes there.
+if os.environ.get("TMPDIR", "/tmp").rstrip("/") == "/tmp":
+    os.environ["TMPDIR"] = tempfile.tempdir = os.path.expanduser("~/.cache/blinkrun/tmp/asks")
+    os.makedirs(tempfile.tempdir, exist_ok=True)
+
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.dont_write_bytecode = True

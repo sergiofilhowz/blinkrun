@@ -89,7 +89,7 @@ final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     override func again() {
         guard var v = view else { return }
         ask(&v, &slots) { v in
-            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
+            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIViewController(context: context); own!.stack = ups().lazy.compactMap { ($0 as? any Stacked)?.controller }.first { _ in true }; if let c = host?.controller { c.addChild(own!); own!.didMove(toParent: c) } }
             v.updateUIViewController(own!, context: context)
         }
         view = v
@@ -243,6 +243,7 @@ final class AreaNode: Node {
         area.isEditable = env.isEnabled
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt, text, given.grows)
         if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
+        area.showsHorizontalScrollIndicator = given.grows
         let f = env.words
         if !same(area.font, f) { area.font = f; resize() }
         telling = true

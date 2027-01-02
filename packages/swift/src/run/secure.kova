@@ -1,5 +1,6 @@
 import net::tls
 import std
+import std::crypto
 import std::mem
 import swiftc::raw
 
@@ -15,12 +16,15 @@ fn phase_code(phase: tls::Phase) u64 {
         tls::Phase.Open => return 2
         tls::Phase.Over => return 3
         tls::Phase.Failed => return 4
+        tls::Phase.Signing => return 5
     }
 }
 
 // `what`, for the one numbered `one`: 0 begins, for the name and the protocols in the `count` bytes
 // at `at`, each ended by a zero, after
-//   a byte that has 1 for TLS 1.2 and 2 for 1.3; it gives the number
+//   a byte that has 1 for TLS 1.2, 2 for 1.3, 4 for a server, 8 for one that asks for a certificate
+//   and 16 for one that insists on it, and a byte that says how many suites come next, two bytes
+//   each, in the order in which they are wanted; it gives the number
 // 1 takes `count` bytes that came, and gives the phase
 // 2 puts up to `count` bytes that are to go at `at`, and says how many
 // 3 those have gone
@@ -28,26 +32,41 @@ fn phase_code(phase: tls::Phase) u64 {
 // 5 seals `count` bytes
 // 6 says whether the certificates are good, and gives the phase
 // 7 a fact: 0 the phase, 1 the version, 2 the suite, 3 the alert, 4 whether it was the server's, 5
-//   how many certificates there are, 6 whether one was asked for
+//   how many certificates there are, 6 whether one was asked for, 7 the scheme of what is to be
+//   signed
 // 8 says that nothing more comes from here
 // 9 lets it go
-// 10 puts the name of the protocol at `at`, and says how long it is; 11.. the certificates
+// 10 puts the name of the protocol at `at`, and says how long it is
+// 11 who this side is: the kind of its key, a byte, and its certificates, each after its length in
+//   three bytes
+// 12 a key that both sides have: the length of its name in two bytes, its name, and it
+// 13 puts what is to be signed at `at`, and says how long it is
+// 14 takes its signature, or nothing where there is none, and gives the phase
+// 15 puts the name that the client asked for at `at`, and says how long it is; 32.. the certificates
 fn (r: mut Runner)->secure(what: u64, one: u64, at: u64, count: u64, io: std::Io) u64 {
     let i: usize = usize(one)
     if what == 0 {
         var bytes = List<u8>.new()
         raw::take(at, count, mut bytes)
+        let first: usize = 2 + 2 * usize(bytes[1])
+        var suites = List<u16>.new()
+        for pair in bytes[2..<first].chunks(2) {
+            suites->push(u16.from_big_endian(pair))
+        }
         var names = List<String>.new()
-        for name in String.from(bytes[1..].clone()).split("\0") {
+        for name in String.from(bytes[first..].clone()).split("\0") {
             names->push(name.clone())
         }
-        let engine: tls::Engine = tls::Engine.client(
-            names[0],
-            names[1..],
-            (bytes[0] & 1) != 0,
-            (bytes[0] & 2) != 0,
-            io,
-        )
+        let old: bool = (bytes[0] & 1) != 0
+        let new: bool = (bytes[0] & 2) != 0
+        let engine: tls::Engine
+        if (bytes[0] & 4) != 0 {
+            let asks: bool = (bytes[0] & 8) != 0
+            let needs: bool = (bytes[0] & 16) != 0
+            engine = tls::Engine.server(names[1..], suites, old, new, asks, needs)
+        } else {
+            engine = tls::Engine.client(names[0], names[1..], suites, old, new, io)
+        }
         for j in 0..<r.secures.len() {
             if r.secures[j] == null {
                 r.secures[j] = own engine
@@ -106,14 +125,53 @@ fn talk(e: mut tls::Engine, what: u64, at: u64, count: u64, io: std::Io) u64 {
                 3 => return u64(e.alert)
                 4 => return u64(e.heard)
                 5 => return u64(e.chain.len())
-                _ => return u64(e.requested)
+                6 => return u64(e.requested)
+                _ => return u64(e.scheme)
             }
         }
         8 => e->close()
         10 => return put_all(e.protocol, at, count)
-        _ => return put_all(e.chain[usize(what - 11)].raw(), at, count)
+        11 => {
+            var bytes = List<u8>.new()
+            raw::take(at, count, mut bytes)
+            e->show(identity_of(bytes))
+        }
+        12 => {
+            var bytes = List<u8>.new()
+            raw::take(at, count, mut bytes)
+            let n: usize = 2 + usize(u16.from_big_endian(bytes[..<2]))
+            let key = crypto::Secret.from(bytes[n..])
+            e->share(tls::Psk{ name: bytes[2..<n].clone(), key: own key })
+        }
+        13 => return put_all(e.signing, at, count)
+        14 => {
+            var bytes = List<u8>.new()
+            raw::take(at, count, mut bytes)
+            e->signed(bytes, io)
+            return phase_code(e.phase)
+        }
+        15 => return put_all(e.asked_name, at, count)
+        _ => return put_all(e.chain[usize(what - 32)].raw(), at, count)
     }
     return 0
+}
+
+fn identity_of(bytes: []u8) tls::Identity {
+    let key: tls::KeyKind
+    match bytes[0] {
+        0 => key = tls::KeyKind.P256
+        1 => key = tls::KeyKind.P384
+        2 => key = tls::KeyKind.P521
+        _ => key = tls::KeyKind.Rsa
+    }
+    var chain = List<List<u8>>.new()
+    var at: usize = 1
+    for at < bytes.len() {
+        let n = usize(u32.from_big_endian([0, bytes[at], bytes[at + 1], bytes[at + 2]]))
+        chain->push(bytes[(at + 3)..<(at + 3 + n)].clone())
+        at += 3 + n
+    }
+    return tls::Identity{ chain: own chain, key: key }
 }
 
 fn put_some(bytes: []u8, at: u64, count: u64) u64 {

@@ -22,7 +22,7 @@ is compressed in small blocks (deflate), so that a question unpacks two or three
              the thinnest and in the boldest. All first numbers of the block, low bytes and then high bytes, then all second ones, and so on.
   drawings   256 a block, in the order of the names, each ended by 0: 1 to 200 is a number from -20 to 179, 201 and a byte half that byte,
              202 and two bytes that number less 10000 in tenths, 203 a length and a word, from 210 on a word of `WORDS`.
-  rest       one block. How many colourings there are (1), and each with four letters and one for a variable value (s: steps, d: a line that is drawn), those that most have first. Then the measures that have 18
+  rest       one block. How many colourings there are (1), and each with four letters and one for a variable value (s: steps, d: a line that is drawn, b: both), those that most have first. Then the measures that have 18
              numbers more (sizes.txt says which): how many they are (2), how much further the number of
              each is than that of the one before, and the numbers, again column by column. Then what stays free within the outline: how many
              there are (1), and of each the twelve numbers of sizes.txt, column by column; those that are nearly the same are one.
@@ -39,7 +39,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLACE = os.path.join(HERE, 'symbols')
 NAMES, MEASURES, DRAWINGS = 1024, 512, 256
 YEARS = ['2019', '2019.1', '2020', '2020.1', '2020.2', '2021', '2021.1', '2021.2', '2021.3', '2022', '2022.1', '2022.2', '2023', '2023.1', '2023.2', '2023.3', '2023.4', '2024', '2024.1', '2024.2', '2024.3', '2024.4', '2025', '2025.1', '2026', '2026.1', '2026.2']
-WORDS = 'M L H V Q C Z O E R A s t w f g x y z i j k h # % ~ $'.split()
+WORDS = 'M L H V Q C Z O E R A s t w f g x y z i j k h # % ~ $ &'.split()
 
 
 def read_sizes():
@@ -55,7 +55,7 @@ def read_sizes():
             else:
                 now = tuple(int(x) for x in words)
         else:
-            names[words[0]] = (now, words[1], 1 if 'mirrored' in words else 2 if 'partly' in words else 0, (next((w[1:] for w in words if w[0] == '#'), '').ljust(4, '.') + ('s' if 'steps' in words else 'd' if 'drawn' in words else '.')).replace('.....', ''), next((tuple(map(int, w[1:].split(','))) for w in words if w[0] == '@'), None))
+            names[words[0]] = (now, words[1], 1 if 'mirrored' in words else 2 if 'partly' in words else 0, (next((w[1:] for w in words if w[0] == '#'), '').ljust(4, '.') + ('b' if 'steps' in words and 'drawn' in words else 's' if 'steps' in words else 'd' if 'drawn' in words else '.')).replace('.....', ''), next((tuple(map(int, w[1:].split(','))) for w in words if w[0] == '@'), None))
     return names, old
 
 

@@ -272,7 +272,7 @@ final class TextBox: Box {
             if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); (p.lineSpacing, p.lineBreakStrategy) = (env.lineSpacing, .standard); m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
-        if k == 1, let f = env.segmentFont { t = NSAttributedString(string: t.string, attributes: [.font: f, .foregroundColor: UIColor.label.resolvedColor(with: env.traits)]) }
+        if k == 1, let f = env.segmentFont { t = NSAttributedString(string: t.string, attributes: [.font: f, .foregroundColor: env.segmentInk]) }
         if k == 1, env.isTakenOut, t.length > 0 { t = blank(t) }
         if words.count > 8 { words.removeSubrange(1..<5) }
         words.append((k, t))
@@ -406,7 +406,14 @@ final class TextBox: Box {
 extension Image {
     /// The size that it has by itself.
     func natural(_ e: EnvironmentValues) -> CGSize {
-        if symbolName != nil { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return sign(e)?.size(e.symbolLook) ?? .zero }
+        if symbolName != nil {
+            if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }
+            guard let s = sign(e) else { return .zero }
+            let all = s.size(e.symbolLook)
+            guard stretches else { return all }
+            let f = s.free(e.symbolLook)
+            return CGSize(width: all.width - f.left - f.right, height: all.height - f.top - f.bottom)
+        }
         switch own {
         case .ui(let i): return i.size
         case .pixels(let c, let s): return CGSize(width: CGFloat(c.width) / s, height: CGFloat(c.height) / s)

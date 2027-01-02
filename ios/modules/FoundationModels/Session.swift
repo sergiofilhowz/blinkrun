@@ -11,9 +11,9 @@ import Observation
     public init(useCase: UseCase = .general, guardrails: Guardrails = .default) {}
     public var availability: Availability { .unavailable(.deviceNotEligible) }
     public var isAvailable: Bool { availability == .available }
-    public var supportedLanguages: Set<Locale.Language> { Set(["da", "de", "en-GB", "en", "es", "fr", "it", "ja", "ko", "nl", "nb", "pt", "pt-PT", "sv", "tr", "vi", "zh", "zh-TW"].map { Locale.Language(identifier: $0) }) }
+    public var supportedLanguages: Set<Locale.Language> { Set(["da", "de", "en", "en-AU", "en-GB", "en-IN", "es", "es-419", "es-US", "fr", "fr-CA", "it", "ja", "ko", "nl", "nb", "pt", "pt-PT", "sv", "tr", "vi", "zh", "zh-HK", "zh-TW"].map { Locale.Language(identifier: $0) }) }
     public func supportsLocale(_ l: Locale = .current) -> Bool { supportedLanguages.contains { $0.languageCode == l.language.languageCode } }
-    public var contextSize: Int { 4096 }
+    public var contextSize: Int { 8192 }
 }
 public struct GenerationOptions: Equatable, Sendable {
     public struct SamplingMode: Equatable, Sendable {

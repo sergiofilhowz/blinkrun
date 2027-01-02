@@ -29,10 +29,13 @@ test "what is wrong, in a line" {
 test "tests of two bundles that are called the same" {
     var one: TestResult = Verdict.Failed.one_of("a < b")
     one.module = "OtherTests"
-    let all = List<TestResult>.from([Verdict.Passed.one_of(""), own one])
-    let said: String = results_json(all)
-    testing::expect(said.contains("\"ATests/testOne\""))
-    testing::expect(said.contains("\"OtherTests.ATests/testOne\""))
+    // Whichever ended first
+    let first: TestResult = Verdict.Passed.one_of("")
+    for all in [[first.clone(), one.clone()], [one.clone(), first.clone()]] {
+        let said: String = results_json(all)
+        testing::expect(said.contains("\"ATests/testOne\""))
+        testing::expect(said.contains("\"OtherTests.ATests/testOne\""))
+    }
 }
 
 test "for the next round and for CI" {

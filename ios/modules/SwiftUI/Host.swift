@@ -230,8 +230,10 @@
         defer { busy = false; (motion, overrides, calm, isStill) = (nil, [:], [], false) }
         turn += 1
         sway()
+        // A menu that is open says what has changed too.
+        var changed = false
         for round in 0..<60 {
-            renew()
+            if renew() { changed = true }
             let whole = view.bounds, all = whole.inset(by: safeInsets), keys = keysTop
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
@@ -254,6 +256,7 @@
             for f in left { f() }
             focusing?.settle(self)
             if once { once = false; continue }
+            if late.isEmpty, !unplaced_, changed, let menu = MenuReader.shown, menu.isIn(self) { changed = false; after.append { [weak menu] in menu?.again() } }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
     }
@@ -267,8 +270,10 @@
             for n in all { let w = Int(n.tells ? n.turns : n.wave); while waves.count <= w { waves.append([]) }; waves[w].append(n) }
             for wave in waves { for n in wave.reversed() where !n.gone { n.settle(self) } }
         }
+        // The first screen of a stack was there before what lies over it from the beginning.
+        func inOrder(_ all: [any Settling]) { if fresh.count > 1 { each(all.filter { isFresh($0) }); each(all.filter { !isFresh($0) }) } else { each(all) } }
         if view.window != nil {
-            guard rouses else { return each(all) }
+            guard rouses else { return inOrder(all) }
             // Rows that go out of sight hear it before new ones that come. Rows of a stack that come back hear it before those that go.
             func lazy(_ n: Node) -> Node? { n.ups().dropFirst().first { $0 is any Lazy } }
             var new: Set<ObjectIdentifier> = [], back: [any Settling] = [], gone: [any Settling] = [], others: [any Settling] = []
@@ -279,7 +284,7 @@
                 else if l is ListNode || new.contains(ObjectIdentifier(l)) || !appears(n) { others.append(n) }
                 else { back.append(n) }
             }
-            each(back); each(gone); each(others)
+            each(back); each(gone); inOrder(others)
             return
         }
         // All goes: screens of their own before what is around them, and the rows of a list from the first on.

@@ -143,20 +143,29 @@ import XCTest
             try same(.fill.quaternary.secondary, .secondarySystemFill, "a level is said once")
             try same(.background.opacity(0.5).secondary, .secondarySystemBackground.withAlphaComponent(0.5), "the second ground, half gone")
             try same(.background.quaternary, dark ? .systemGray4 : .systemGray6, "the fourth ground")
+            try same(.placeholder, .systemPurple, "a hint is the second of the words")
             try same(.link, .link, "a link")
             try same(.windowBackground, .systemBackground, "a window")
-            try same(.selection, .systemOrange, "what is chosen")
+            try same(.selection, .systemBlue, "what is chosen, whatever the tint")
             try same(.foreground.secondary, .systemPurple, "the second of two that were said")
             try same(.foreground.quaternary, .systemPurple, "and the last one for all levels below")
-            try same(.secondary, .systemPurple, "the second by its name alone")
+            try same(.secondary, .systemPurple, "the same by itself")
+            try same(HierarchicalShapeStyle.secondary.tertiary, .systemPurple, "and below itself")
+            try same(Color.primary, .label, "the words' own colour")
+            try same(Color.primary.secondary, .secondaryLabel, "with UIKit's levels")
+            try same(Color.secondary.secondary, .secondaryLabel, "which aren't counted twice")
+            try same(Color.secondary.tertiary, .tertiaryLabel, "the third")
+            try same(Color(uiColor: .label).secondary, .label.withAlphaComponent(0.5), "where a colour of UIKit's gets paler")
             try same(.placeholder, .systemPurple, "a hint is of the second level")
             try same(Color.red.secondary, .systemRed.withAlphaComponent(0.5), "a level below a colour")
         }
     }
     func testAListOfCards() {
         for dark in [false, true] {
-            show(List(0..<3) { Text("Row \($0)") }, dark: dark)
+            show(List(0..<3) { i in HStack(spacing: 0) { Text("Row \(i)"); Rectangle().fill(.secondary).frame(width: 10, height: 10); Rectangle().fill(Color.secondary).frame(width: 10, height: 10) }.frame(width: 300, alignment: .trailing) }, dark: dark)
             let p = screen()
+            check(p, 321, 123, dark ? [142, 142, 143] : [127, 127, 127], "the second level of words in a row: a half of the first")
+            check(p, 331, 123, dark ? [152, 152, 159] : [138, 138, 142], "and that of the colour")
             check(p, 5, 300, dark ? [0, 0, 0] : [242, 242, 247], "the ground")
             check(p, 200, 125, dark ? [28, 28, 30] : [255, 255, 255], "a card")
         }

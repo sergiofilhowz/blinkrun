@@ -223,7 +223,9 @@ fn (entity: Tag).class_text(parts: List<Tag>, classes: Map<String, String>) Stri
         let called: String = p.says("name")
         match p.name {
             "attribute" => {
-                out->append("    @NSManaged public var ${as_name(called)}: ${p.type_of()}\n")
+                out->append(
+                    "    @NSManaged nonisolated public var ${as_name(called)}: ${p.type_of()}\n",
+                )
             }
             "relationship" => {
                 let to: String = classes.get(p.says("destinationEntity")) ?? "NSManagedObject"
@@ -234,10 +236,12 @@ fn (entity: Tag).class_text(parts: List<Tag>, classes: Map<String, String>) Stri
                         type = "NSOrderedSet?"
                     }
                 }
-                out->append("    @NSManaged public var ${as_name(called)}: ${type}\n")
+                out->append("    @NSManaged nonisolated public var ${as_name(called)}: ${type}\n")
             }
             "fetchedProperty" => {
-                out->append("    @NSManaged public var ${as_name(called)}: [NSManagedObject]\n")
+                out->append(
+                    "    @NSManaged nonisolated public var ${as_name(called)}: [NSManagedObject]\n",
+                )
             }
             _ => {}
         }
@@ -249,7 +253,7 @@ fn (entity: Tag).class_text(parts: List<Tag>, classes: Map<String, String>) Stri
         }
         let to: String = classes.get(p.says("destinationEntity")) ?? "NSManagedObject"
         let many: String = upper_ascii(p.says("name"))
-        let f = "    @NSManaged public func"
+        let f = "    @NSManaged nonisolated public func"
         out->append("extension ${class} {\n")
         var sets = "NSSet"
         if p.says("ordered") == "YES" {

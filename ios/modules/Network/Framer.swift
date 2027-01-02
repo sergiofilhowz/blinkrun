@@ -5,8 +5,7 @@ import Native
 // Protocols that an app writes itself: what it makes of the bytes that come and of the messages that go. Its code runs on the stack of the
 // connection, one call after the other.
 //
-// UNMEASURED: when `handleInput` is called besides for bytes that came (once more at their end), and that `parseInput` calls nobody where
-// less is there than is asked for; what the messages and the contexts of who receives are called.
+// UNMEASURED: two framers, one over the other; one over TLS; `parseOutput` where less goes than is asked for.
 
 public protocol NWProtocolFramerImplementation: AnyObject {
     static var label: String { get }
@@ -31,14 +30,16 @@ public class NWProtocolFramer: NWProtocol {
         let definition: Definition
         private var values: [String: Any] = [:]
         public init(definition d: Definition) { definition = d }
-        public subscript(key: String) -> Any? { get { values[key] } set { values[key] = newValue } }
+        /// What is kept is an object: a text comes back as an `NSString`.
+        public subscript(key: String) -> Any? { get { values[key] } set { values[key] = newValue.map { $0 as AnyObject } } }
     }
     public final class Message: NWProtocolMetadata, @unchecked Sendable {
         let definition: Definition
         private var values: [String: Any] = [:]
         public init(definition d: NWProtocolFramer.Definition) { definition = d }
         public init(instance i: Instance) { definition = i.options.definition }
-        public subscript(key: String) -> Any? { get { values[key] } set { values[key] = newValue } }
+        /// What is kept is an object: a text comes back as an `NSString`.
+        public subscript(key: String) -> Any? { get { values[key] } set { values[key] = newValue.map { $0 as AnyObject } } }
     }
 
     /// One framer of one connection. Above it is the app or another framer, below it the net or another one.
@@ -56,7 +57,8 @@ public class NWProtocolFramer: NWProtocol {
         private var owed: (left: Int, message: Message, whole: Bool)?
         private var goes: (bytes: [UInt8], at: Int)?
         private var through = (input: false, output: false), works: [() -> Void] = [], alarm = 0
-        var up: ([UInt8], Message, Bool) -> Void = { _, _, _ in }, down: ([UInt8]) -> Void = { _ in }
+        /// To who is above: a part of a message, whether it is its last, and whether it is the last of what has come
+        var up: ([UInt8], Message, Bool, Bool) -> Void = { _, _, _, _ in }, down: ([UInt8]) -> Void = { _ in }
 
         init(_ o: Options, _ c: NWConnection, _ remote: NWEndpoint, _ local: NWEndpoint?) {
             (options, connection, parameters, self.remote, self.local) = (o, c, c.parameters, remote, local)
@@ -79,10 +81,10 @@ public class NWProtocolFramer: NWProtocol {
                     if n == 0, o.left > 0 { return }
                     owed = o.left == n ? nil : (o.left - n, o.message, o.whole)
                     at += n
-                    up(Array(come[(at - n)..<at]), o.message, o.whole && owed == nil)
+                    up(Array(come[(at - n)..<at]), o.message, o.whole && owed == nil, n > 0 && at == come.count)
                     if owed != nil { return }
                 }
-                if through.input { if at < come.count { let b = Array(come[at...]); at = come.count; up(b, Message(definition: options.definition), false) }; return }
+                if through.input { if at < come.count { let b = Array(come[at...]); at = come.count; up(b, Message(definition: options.definition), false, true) }; return }
                 let was = come.count - at
                 if was < max(1, needs), !(ended && was > 0) { return }
                 needs = it.handleInput(framer: self)
@@ -100,7 +102,8 @@ public class NWProtocolFramer: NWProtocol {
         /// What it asked to have done; whether there was something
         func work() -> Bool { if works.isEmpty { return false }; let all = works; works = []; for w in all { w() }; return true }
         func stop() -> Bool { it.stop(framer: self) }
-        func over() { alarm += 1; it.cleanup(framer: self); it = nil }
+        /// The last it hears, where the app hears what became of the connection
+        func over(_ q: DispatchQueue) { alarm += 1; q.async { [self, connection] in it.cleanup(framer: self); it = nil; withExtendedLifetime(connection) {} } }
 
         // MARK: What it can do
 
@@ -117,22 +120,23 @@ public class NWProtocolFramer: NWProtocol {
             let n = alarm
             DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(Int(clamping: ms))) { [weak self] in guard let self, alarm == n else { return }; async { [weak self] in guard let self else { return }; if self.alarm == n { self.it?.wakeup(framer: self) } } }
         }
-        /// Gives what is there, `most` at most; what `parse` answers is left behind, be it there already or not. False if less than `least` is there.
+        /// Gives what is there, `most` at most; what `parse` answers is left behind, be it there already or not. Nothing is given, and the answer
+        /// is false, if less than `least` is there.
         public func parseInput(minimumIncompleteLength least: Int, maximumLength most: Int, parse: (UnsafeMutableRawBufferPointer?, Bool) -> Int) -> Bool {
             let there = come.count - at
-            if there < least, !(ended && there > 0) { return false }
+            if there < least, !(ended && there > 0) { _ = parse(UnsafeMutableRawBufferPointer(start: nil, count: 0), ended); return false }
             let n = min(there, most), last = ended && n == there, here = at
             let took = come.withUnsafeMutableBytes { parse(n == 0 ? nil : UnsafeMutableRawBufferPointer(rebasing: $0[here..<(here + n)]), last) }
             at += min(took, there)
             skips = max(0, took - there)
             return there >= least
         }
-        public func deliverInput(data: Data, message: Message, isComplete: Bool) { up([UInt8](data), message, isComplete) }
+        public func deliverInput(data: Data, message: Message, isComplete: Bool) { up([UInt8](data), message, isComplete, false) }
         /// True if all of it was there.
         public func deliverInputNoCopy(length: Int, message: Message, isComplete: Bool) -> Bool {
             let n = min(length, come.count - at), all = n == length
             at += n
-            if n > 0 || all { up(Array(come[(at - n)..<at]), message, isComplete && all) }
+            if n > 0 || all { up(Array(come[(at - n)..<at]), message, isComplete && all, n > 0 && at == come.count) }
             if !all { owed = (length - n, message, isComplete) }
             return all
         }
@@ -159,14 +163,14 @@ final class Framers {
     let all: [NWProtocolFramer.Instance]
     /// What is to go to the net, how much of it has gone, and who is told when it has gone so far
     private(set) var out: [UInt8] = [], sent = 0
-    private var gone = 0, marks: [(at: Int, done: (NWError?) -> Void)] = []
+    private var drops = false, gone = 0, marks: [(at: Int, done: (NWError?) -> Void)] = []
     var owed: Int { out.count - sent }
     var owes: Bool { sent < out.count }
-    init(_ o: [NWProtocolFramer.Options], _ c: NWConnection, _ remote: NWEndpoint, _ local: NWEndpoint?, _ up: @escaping ([UInt8], NWProtocolFramer.Message, Bool) -> Void) {
+    init(_ o: [NWProtocolFramer.Options], _ c: NWConnection, _ remote: NWEndpoint, _ local: NWEndpoint?, _ up: @escaping ([UInt8], NWProtocolFramer.Message, Bool, Bool) -> Void) {
         all = o.map { NWProtocolFramer.Instance($0, c, remote, local) }
         for (i, f) in all.enumerated() {
-            f.up = i == 0 ? up : { [unowned f = all[i - 1]] b, _, _ in f.take(b, end: false) }
-            f.down = i + 1 < all.count ? { [unowned f = all[i + 1]] b in f.send(b, nil, true) } : { [unowned self] b in out += b }
+            f.up = i == 0 ? up : { [unowned f = all[i - 1]] b, _, _, _ in f.take(b, end: false) }
+            f.down = i + 1 < all.count ? { [unowned f = all[i + 1]] b in f.send(b, nil, true) } : { [unowned self] b in if !drops { out += b } }
         }
     }
     var problem: NWError? { all.lazy.compactMap(\.problem).first }
@@ -185,6 +189,8 @@ final class Framers {
         if let b { all[0].send(b, m, whole) }
         if owes { marks.append((gone + owed, done)) } else { done(nil) }
     }
+    /// One that comes too late is made into bytes all the same, which go nowhere.
+    func lose(_ b: [UInt8], _ m: NWProtocolFramer.Message?, _ whole: Bool) { drops = true; all[0].send(b, m, whole); drops = false }
     func work() { while all.reduce(false, { $1.work() || $0 }) {} }
     func went(_ n: Int) {
         sent += n
@@ -195,5 +201,5 @@ final class Framers {
     func fail(_ e: NWError) { for m in marks { m.done(e) }; marks = [] }
     /// True if nobody has more to do.
     func stop() -> Bool { all.reduce(true) { $1.stop() && $0 } }
-    func over() { for f in all { f.over() } }
+    func over(_ q: DispatchQueue) { for f in all { f.over(q) } }
 }

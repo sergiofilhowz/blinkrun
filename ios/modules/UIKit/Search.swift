@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // UISearchBar and its field, and UISearchController: a field at the bottom of the screen that goes over the keys, or under a
@@ -51,7 +52,7 @@ extension UISearchBarDelegate {
         let glass = UIImageView(image: UIImage(systemName: "magnifyingglass")!.with(look: Symbol.Look(size: 17, scale: .medium)).withRenderingMode(.alwaysTemplate))
         glass.tintColor = .label
         glass.frame.size = CGSize(width: 61 / 3.0, height: 58 / 3.0)
-        glass.accessibilityLabel = "Search"
+        glass.accessibilityLabel = String(system: "Search")
         (leftView, leftViewMode, clearButtonMode) = (glass, .always, .whileEditing)
         borderStyle = .roundedRect
         returnKeyType = .search
@@ -141,7 +142,7 @@ extension UISearchBarDelegate {
 /// The round button that ends a search.
 final class EndButton: UIControl {
     let lift = Looks.Lift()
-    var name = "Close"
+    var name = String(system: "Close")
     override var isHighlighted: Bool { didSet { if oldValue != isHighlighted { lift.press(isHighlighted); setNeedsDisplay() } } }
     override var isEnabled: Bool { didSet { setNeedsDisplay() } }
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { lift.at = one.location(in: self) }; super.touchesBegan(t, with: event) }
@@ -323,7 +324,7 @@ final class EndButton: UIControl {
         guard place == .own else { return nil }
         // What is behind it is a picture, and so is what is behind its scopes.
         let bed = AskedPiece(self, .image, bounds, in: [])
-        return AskedPart(.other, hasScopes ? subviews.filter { $0 !== scopes } + [bed, AskedPiece(self, .image, CGRect(x: 0, y: bounds.height - 47, width: bounds.width, height: 47), in: []), scopes] : [bed] + subviews)
+        return AskedPart(.other, hasScopes ? subviews.filter { $0 !== scopes } + [bed, AskedPiece(self, .image, CGRect(x: 0, y: bounds.height - 47, width: bounds.width, height: 47), in: []), scopes] : [bed, AskedPiece(self, .other, bounds, in: subviews)])
     }
 
     // MARK: What happens to it
@@ -419,7 +420,7 @@ extension UISearchControllerDelegate {
     public init(searchResultsController c: UIViewController?) { searchResultsController = c; super.init(nibName: nil, bundle: nil); sets() }
     public override init(nibName: String?, bundle: Bundle?) { searchResultsController = nil; super.init(nibName: nibName, bundle: bundle); sets() }
     public required init?(coder: NSCoder) { unready("a search controller out of a storyboard") }
-    private func sets() { searchBar.seeker = self; searchBar.frame.size = CGSize(width: UIScreen.main.bounds.width, height: 64); searchBar.placeholder = "Search" }
+    private func sets() { searchBar.seeker = self; searchBar.frame.size = CGSize(width: UIScreen.main.bounds.width, height: 64); searchBar.placeholder = String(system: "Search") }
     public let searchBar = UISearchBar()
     public let searchResultsController: UIViewController?
     open weak var searchResultsUpdater: (any UISearchResultsUpdating)?
@@ -501,7 +502,7 @@ extension UISearchControllerDelegate {
         var shades = false
         override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self && !shades ? nil : v }
         override var part: AskedPart? { AskedPart(.other, subviews) }
-        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn && shades ? ("Activate to dismiss", nil, []) : nil }
+        override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn && shades ? (String(system: "Activate to dismiss"), nil, []) : nil }
     }
     open override func loadView() { let v = Veil(frame: UIScreen.main.bounds); v.addAction(UIAction { [weak self] _ in self?.ends() }, for: .touchUpInside); view = v }
     /// It is over the screen that is searched, under its bars, as one that is presented there. What is found is in it from the beginning.

@@ -112,6 +112,7 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     case is NSDate: CFDateGetTypeID()
     case is SecTrust: SecTrustGetTypeID()
     case is SecCertificate: SecCertificateGetTypeID()
+    case is SecIdentity: SecIdentityGetTypeID()
     case is SecPolicy: SecPolicyGetTypeID()
     case is SecAccessControl: SecAccessControlGetTypeID()
     case is SecKey: SecKeyGetTypeID()

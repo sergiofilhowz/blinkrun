@@ -63,6 +63,7 @@ final class WatchedKey {
 }
 
 /// All who watch, by the object: nobody pays for it who isn't watched.
+/// Who came last hears first of what has changed, and last of what will.
 enum KeyWatchers {
     static var all: [ObjectIdentifier: [WatchedKey]] = [:]
     /// What is changing: who was told before is told after. What a setter does inside of itself by another setter of the same key counts once.
@@ -126,7 +127,7 @@ enum KeyWatchers {
         let name = plain(key), id = ObjectIdentifier(object)
         guard let i = changing.lastIndex(where: { $0.id == id && $0.name == name && $0.bySetter == bySetter }) else { return }
         let one = changing.remove(at: i)
-        for (w, direct, old) in one.who where !w.isOver {
+        for (w, direct, old) in one.who.reversed() where !w.isOver {
             if w.isDeep { w.join() }
             let parts = direct && one.kind != .setting
             var new: Any?
@@ -138,12 +139,13 @@ enum KeyWatchers {
     }
     /// A class of ours says what a key had: it has its new value already.
     static func have(_ object: AnyObject, _ key: String, _ old: Any) {
-        for one in who(object, plain(key)) where !one.watch.isOver {
-            let w = one.watch
-            let was: Any? = !w.options.contains(.old) ? nil : one.rest.isEmpty ? old : (old as? NSObject)?.value(forKeyPath: one.rest.joined(separator: ".")) as Any
-            if w.options.contains(.prior) { w.told(.init(old: was, prior: true)) }
+        let all = who(object, plain(key))
+        func was(_ one: WatchedKey) -> Any? { !one.watch.options.contains(.old) ? nil : one.rest.isEmpty ? old : (old as? NSObject)?.value(forKeyPath: one.rest.joined(separator: ".")) as Any }
+        for one in all where one.watch.options.contains(.prior) && !one.watch.isOver { one.watch.told(.init(old: was(one), prior: true)) }
+        for one in all.reversed() where !one.watch.isOver {
+            let w = one.watch, old = was(one)
             if w.isDeep { w.join() }
-            w.told(.init(old: was, new: w.options.contains(.new) ? w.read() : nil))
+            w.told(.init(old: old, new: w.options.contains(.new) ? w.read() : nil))
         }
     }
     /// Those of a list that are at these places

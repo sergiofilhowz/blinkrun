@@ -1,6 +1,6 @@
 @_spi(Modules) import QuartzCore
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // What a finger does to text: a tap puts the caret at the end of a word that is nearest, two choose the word and three the
 // paragraph; one that stays down takes the caret along; and what is chosen has a handle at both ends.
@@ -149,14 +149,14 @@ import Foundation
         func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIAction(title: title, image: UIImage(systemName: symbol)) { _ in unready(what) as Void } }
         func inner(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIMenu(title: title, image: UIImage(systemName: symbol), children: [later(title, symbol, what)]) }
         let some = own.chosen.length > 0, word = some && own is UITextView && word(own.chosen.location) == own.chosen
-        var edits = [can("Cut", "scissors", Selector("cut:")), can("Copy", "doc.on.doc", Selector("copy:"))]
-        if UIPasteboard.general.hasStrings { edits.append(can("Paste", "doc.on.clipboard", Selector("paste:"))) }
-        if !some { edits += [can("Select", "character.cursor.ibeam", Selector("select:")), can("Select All", "character.textbox", Selector("selectAll:"))] }
+        var edits = [can(String(system: "Cut"), "scissors", Selector("cut:")), can(String(system: "Copy"), "doc.on.doc", Selector("copy:"))]
+        if UIPasteboard.general.hasStrings { edits.append(can(String(system: "Paste"), "doc.on.clipboard", Selector("paste:"))) }
+        if !some { edits += [can(String(system: "Select"), "character.cursor.ibeam", Selector("select:")), can(String(system: "Select All"), "character.textbox", Selector("selectAll:"))] }
         var groups = [edits.compactMap { $0 }]
-        if own.takesCaret { groups.append((word ? [inner("Replace…", "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner("AutoFill", "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
+        if own.takesCaret { groups.append((word ? [inner(String(system: "Replace…"), "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner(String(system: "AutoFill"), "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
         if some {
-            groups.append([later("Look Up", "info.circle", "looking up a word"), later("Translate", "translate", "a translation"), later("Search Web", "magnifyingglass", "a search in the web for a word")])
-            groups.append([later("Share…", "square.and.arrow.up", "sharing a word")])
+            groups.append([later(String(system: "Look Up"), "info.circle", "looking up a word"), later(String(system: "Translate"), "translate", "a translation"), later(String(system: "Search Web"), "magnifyingglass", "a search in the web for a word")])
+            groups.append([later(String(system: "Share…"), "square.and.arrow.up", "sharing a word")])
         }
         let all: [UIMenuElement] = groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) }
         guard let m = own.menu(all), !m.children.isEmpty else { return }

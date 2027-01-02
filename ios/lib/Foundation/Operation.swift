@@ -52,7 +52,7 @@ open class Operation: NSObject, @unchecked Sendable {
         op.waiting.removeAll { $0.object === self }
         queue?.look()
     }
-    open func waitUntilFinished() { if !isFinished { line.wait() } }
+    @available(*, noasync, message: "Use completionBlock or a dependent Operation instead") open func waitUntilFinished() { if !isFinished { line.wait() } }
 
     /// It has ended: who waits for it goes on.
     private func ended() {
@@ -111,7 +111,7 @@ open class OperationQueue: NSObject, @unchecked Sendable {
         look()
     }
     public func addOperation(_ block: @escaping @Sendable () -> Void) { addOperation(BlockOperation(block: block)) }
-    open func addOperations(_ ops: [Operation], waitUntilFinished wait: Bool) {
+    @available(*, noasync, message: "Use addBarrierBlock or a dependent Operations instead") open func addOperations(_ ops: [Operation], waitUntilFinished wait: Bool) {
         for one in ops { addOperation(one) }
         if wait { for one in ops { one.waitUntilFinished() } }
     }
@@ -125,7 +125,7 @@ open class OperationQueue: NSObject, @unchecked Sendable {
         override var isReady: Bool { before.allSatisfy { $0.isFinished } }
     }
     open func cancelAllOperations() { for one in operations { one.cancel() } }
-    open func waitUntilAllOperationsAreFinished() { while operationCount > 0 { line.wait() } }
+    @available(*, noasync, message: "Use addBarrierBlock or a dependent Operations instead") open func waitUntilAllOperationsAreFinished() { while operationCount > 0 { line.wait() } }
 
     /// Who watches how many there are hears before and after.
     private func count(_ before: Bool) {

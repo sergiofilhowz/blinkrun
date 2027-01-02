@@ -168,17 +168,22 @@ import Network
         c.rect = CGRect(x: 0, y: 90, width: 20, height: 20)
         let i = try await e.web.takeSnapshot(configuration: c)
         #expect(i.size == CGSize(width: 20, height: 20))
-        func colour(_ x: Int, _ y: Int) -> [UInt8] {
+        func colour(_ x: Int, _ y: Int, of i: UIImage) -> [UInt8] {
             var dot: [UInt8] = [0, 0, 0, 0]
             let d = CGContext(data: &dot, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             d.draw(i.cgImage!.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
             return dot
         }
-        #expect(colour(2, 2) == [255, 0, 0, 255] && colour(2, i.cgImage!.height - 2) == [0, 0, 255, 255])
+        #expect(colour(2, 2, of: i) == [255, 0, 0, 255] && colour(2, i.cgImage!.height - 2, of: i) == [0, 0, 255, 255])
         #expect(try await e.web.find("FAR away").matchFound)
         #expect(try await e.web.evaluateJavaScript("getSelection() + ''") as? String == "far away")
         #expect(e.web.scrollView.contentOffset.y > 1000)
         #expect(!(try await e.web.find("nowhere").matchFound))
+        // A picture that is made of shapes, over a ground with a gradient.
+        await e.show("<meta name=viewport content='width=device-width'><body style='margin:0;background:linear-gradient(#00f,#00f)'><img style='display:block' src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='lime'/></svg>\">")
+        c.rect = CGRect(x: 0, y: 30, width: 20, height: 20)
+        let shapes = try await e.web.takeSnapshot(configuration: c)
+        #expect(colour(2, 2, of: shapes) == [0, 255, 0, 255] && colour(2, shapes.cgImage!.height - 2, of: shapes) == [0, 0, 255, 255])
     }
 
     /// Variables of an app's scripts are out of the page's sight, and the other way round; the document is the same for both.
