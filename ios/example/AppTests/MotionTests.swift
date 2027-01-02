@@ -84,7 +84,8 @@ import XCTest
         w.layoutIfNeeded()
         return w
     }
-    private func seen(_ w: UIWindow) -> Pixels { Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }) }
+    /// In the screen's own px: made smaller, an edge lies between two of them.
+    private func seen(_ w: UIWindow) -> Pixels { Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 3))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }) }
     /// Where something dark begins on the line at the top.
     private func left(_ w: UIWindow) -> Int? { let p = seen(w); return (0..<300).first { p.at(Double($0) + 0.5, 5)[0] < 128 } }
     private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
