@@ -39,7 +39,7 @@ import CoreGraphics
         guard again || first !== holder || first != nil else { return }
         let goesOn = first != nil && first !== holder
         holder = first
-        defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() } }
+        defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() }; UITextInteraction.look() }
         let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil } }, over = giver?.inputAccessoryView
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
@@ -165,8 +165,8 @@ private final class Ears: UITextInputDelegate {
     weak var keys: KeysView?
     func selectionWillChange(_ i: (any UITextInput)?) {}
     func textWillChange(_ i: (any UITextInput)?) {}
-    func selectionDidChange(_ i: (any UITextInput)?) { keys?.look() }
-    func textDidChange(_ i: (any UITextInput)?) { keys?.look() }
+    func selectionDidChange(_ i: (any UITextInput)?) { keys?.look(); UITextInteraction.look() }
+    func textDidChange(_ i: (any UITextInput)?) { keys?.look(); UITextInteraction.look() }
 }
 
 // MARK: The keys
@@ -511,7 +511,7 @@ final class KeysView: UIView {
                 one = piece(k, .button, String(system: name).lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
             case .space: one = piece(k, .key, "space", "space")
             case .emoji:
-                let r = CGRect(x: 8.477, y: bounds.height - 68.301, width: 68.085, height: 68.735)
+                let r = CGRect(x: 8.477, y: bounds.height - (lies ? 65.301 : 68.301), width: 68.085, height: 68.735)
                 beside.insert(AskedPiece(self, .button, "Emoji", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)]), at: 0)
                 continue
             case .talk: beside += [voice(low, true), voice(low, true)]; continue
@@ -555,12 +555,13 @@ final class KeysView: UIView {
             let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: parts)
             guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [Asked.isDeep ? box(row, [page]) : page])]
         }
+        // What is in the corners is beside the keys on a phone that lies, and under them on one that stands.
         if Asked.isDeep {
             let low = CGRect(x: 0, y: r.minY, width: bounds.width, height: bounds.height - r.minY), back = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + 1)
-            return AskedPart(.other, guesses + [Shells.deep(3, back, [], box), box(r, [AskedPiece(self, .keyboard, r, in: [box(r, [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])])]), box(low, beside)])
+            let board = box(r, [AskedPiece(self, .keyboard, r, in: [box(r, [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])])]), corners = box(low, beside)
+            return AskedPart(.other, guesses + [Shells.deep(3, back, [], box)] + (lies ? [corners, board] : [board, corners]))
         }
         let board = [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])]
-        // What is in the corners is beside the keys on a phone that lies, and under them on one that stands.
         return AskedPart(.other, guesses + (lies ? beside + board : board + beside))
     }
     /// Each key is heard and found by its name.

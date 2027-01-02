@@ -61,7 +61,17 @@ public func CFDataGetBytePtr(_ d: CFData!) -> UnsafePointer<UInt8>! { d.length =
 public func CFDataGetMutableBytePtr(_ d: CFMutableData!) -> UnsafeMutablePointer<UInt8>! { d.length == 0 ? nil : d.mutableBytes.assumingMemoryBound(to: UInt8.self) }
 public func CFDataGetBytes(_ d: CFData!, _ r: CFRange, _ to: UnsafeMutablePointer<UInt8>!) { d.getBytes(to, range: NSRange(location: r.location, length: r.length)) }
 public func CFDataAppendBytes(_ d: CFMutableData!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) { d.append(bytes, length: length) }
-public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
+public func CFStringGetLength(_ s: CFString!) -> CFIndex { s.length }
+public typealias UniChar = UInt16
+public func CFStringGetCharacterAtIndex(_ s: CFString!, _ i: CFIndex) -> UniChar { s.character(at: i) }
+public func CFStringGetCharacters(_ s: CFString!, _ r: CFRange, _ to: UnsafeMutablePointer<UniChar>!) { s.getCharacters(to, range: NSRange(location: r.location, length: r.length)) }
+public func CFStringGetRangeOfComposedCharactersAtIndex(_ s: CFString!, _ i: CFIndex) -> CFRange { let r = s.rangeOfComposedCharacterSequence(at: i); return CFRange(location: r.location, length: r.length) }
+/// Its own letters, if they happen to lie there so: those of ASCII do, and are the same in every code of bytes. Nobody may count on them.
+public func CFStringGetCStringPtr(_ s: CFString!, _ encoding: CFStringEncoding) -> UnsafePointer<CChar>? {
+    guard let code = CFStringBuiltInEncodings(rawValue: encoding), ![.unicode, .UTF16BE, .UTF16LE, .UTF32, .UTF32BE, .UTF32LE].contains(code), (s as String).utf8.allSatisfy({ $0 > 0 && $0 < 128 }) else { return nil }
+    return s.utf8String
+}
+public func CFStringGetCharactersPtr(_ s: CFString!) -> UnsafePointer<UniChar>? { nil }
 public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
 /// One that isn't bridged to `UUID`
 public final class CFUUID: Hashable, @unchecked Sendable {

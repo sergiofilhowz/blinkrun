@@ -47,8 +47,82 @@ struct Looked {
     func wake(from i: Int, while more: (Node) -> Bool)
     /// These, the first and the last of those with boxes, have none from now on.
     func rest(_ all: [Resting])
-    func guess(_ p: ProposedViewSize) -> (box: CGSize, each: CGFloat)
+    func guess(_ p: ProposedViewSize) -> Guess
     var rested: [Resting] { get }
+}
+/// What an element without boxes is taken for: how large each of its boxes is, and how many it has.
+struct Guess {
+    let box: CGSize, parts: Parts
+    var each: CGFloat { parts.all }
+}
+/// How many views something is beside each other, and which of them are over and under the rows of a section
+struct Parts {
+    var rows: CGFloat = 0, heads: CGFloat = 0, feet: CGFloat = 0
+    var all: CGFloat { rows + heads + feet }
+    mutating func add(_ o: Parts, _ k: CGFloat = 1) { rows += k * o.rows; heads += k * o.heads; feet += k * o.feet }
+}
+/// A view that is several. How many, and what their names are, its value says: what is far from the screen needs no node for that.
+@MainActor protocol Many {
+    /// Whether it may be another number of them each time
+    static var varies: Bool { get }
+    var parts: Parts { get }
+    /// Whether one of them has this name: by the `ForEach` that makes it or, if that counts, by `id(_:)`
+    func has(_ id: AnyHashable, said: Bool) -> Bool
+}
+/// What it is without what is said of it
+@MainActor private func bare(_ t: Any.Type) -> Any.Type { var t = t; while let m = t as? any Modified.Type { t = m.inner }; return t }
+@MainActor func varies(_ t: Any.Type) -> Bool { (bare(t) as? any Many.Type)?.varies ?? false }
+@MainActor func parts(_ v: any View) -> Parts {
+    var v = v
+    while let one = v as? any Modified { v = one.content }
+    return (v as? any Many)?.parts ?? Parts(rows: v is EmptyView ? 0 : 1)
+}
+@MainActor func has(_ v: any View, _ id: AnyHashable, said: Bool) -> Bool {
+    var v = v
+    while let one = v as? any Modified { if said, one.name == "id", one.values.first as? AnyHashable == (id.base as? Untyped)?.id ?? id { return true }; v = one.content }
+    return (v as? any Many)?.has(id, said: said) ?? false
+}
+extension ForEach: Many where Content: View {
+    static var varies: Bool { !(Data.self is any FromViews.Type) }
+    var parts: Parts {
+        if SwiftUI.varies(Content.self) { return data.reduce(into: Parts()) { $0.add(SwiftUI.parts(content($1))) } }
+        let one = bare(Content.self)
+        guard one is any Many.Type, let first = data.first else { return Parts(rows: one == EmptyView.self ? 0 : CGFloat(data.count)) }
+        var all = Parts()
+        all.add(SwiftUI.parts(content(first)), CGFloat(data.count))
+        return all
+    }
+    func has(_ name: AnyHashable, said: Bool) -> Bool {
+        let inner = said && Content.self is any Modified.Type || Content.self is any Many.Type
+        return data.contains { !unnamed && AnyHashable(id($0)) == name || inner && SwiftUI.has(content($0), name, said: said) }
+    }
+}
+extension Section: Many where Parent: View, Content: View, Footer: View {
+    static var varies: Bool { true }
+    var parts: Parts { Parts(rows: open?.wrappedValue == false ? 0 : SwiftUI.parts(content).all, heads: min(1, SwiftUI.parts(header).all), feet: min(1, SwiftUI.parts(footer).all)) }
+    func has(_ id: AnyHashable, said: Bool) -> Bool { SwiftUI.has(header, id, said: true) || SwiftUI.has(content, id, said: said) || SwiftUI.has(footer, id, said: true) }
+}
+extension TupleView: Many {
+    static var varies: Bool { _Shape.of(T.self).fields.contains { SwiftUI.varies($0.type) } }
+    var parts: Parts { all.reduce(into: Parts()) { $0.add(SwiftUI.parts($1)) } }
+    func has(_ id: AnyHashable, said: Bool) -> Bool { all.contains { SwiftUI.has($0, id, said: said) } }
+}
+extension Group: Many where Content: View {
+    static var varies: Bool { SwiftUI.varies(Content.self) }
+    var parts: Parts { SwiftUI.parts(content) }
+    func has(_ id: AnyHashable, said: Bool) -> Bool { SwiftUI.has(content, id, said: said) }
+}
+/// Whether one is there at all isn't asked of each: that would be as many views as there are elements.
+extension Optional: Many where Wrapped: View {
+    static var varies: Bool { SwiftUI.varies(Wrapped.self) }
+    var parts: Parts { map { SwiftUI.parts($0) } ?? Parts() }
+    func has(_ id: AnyHashable, said: Bool) -> Bool { map { SwiftUI.has($0, id, said: said) } ?? false }
+}
+extension _ConditionalContent: Many where A: View, B: View {
+    private var one: any View { switch storage { case .trueContent(let a): a; case .falseContent(let b): b } }
+    static var varies: Bool { SwiftUI.varies(A.self) || SwiftUI.varies(B.self) }
+    var parts: Parts { SwiftUI.parts(one) }
+    func has(_ id: AnyHashable, said: Bool) -> Bool { SwiftUI.has(one, id, said: said) }
 }
 /// An element that was in sight and is far from it now.
 struct Resting {
@@ -61,13 +135,20 @@ struct Resting {
 }
 /// What the boxes of some elements are together
 struct Tally {
-    var sum = CGSize.zero, widest = CGSize.zero, count: CGFloat = 0
-    @MainActor mutating func add(_ b: Box, _ p: ProposedViewSize) {
+    var sum = CGSize.zero, widest = CGSize.zero, parts = Parts()
+    var count: CGFloat { parts.all }
+    @MainActor mutating func add(_ b: Box, _ p: ProposedViewSize, _ one: Parts = Parts(rows: 1)) {
+        if let s = b.section {
+            for h in s.header { add(h, p, Parts(heads: 1)) }
+            for r in s.rows { add(r, p) }
+            for f in s.footer { add(f, p, Parts(feet: 1)) }
+            return
+        }
         let late = b.core as? LateBox, s = b.size(p)
-        add(Tally(sum: s, widest: s, count: 1), late.map { CGFloat($0.count) * $0.each(p) } ?? 1)
+        add(Tally(sum: s, widest: s, parts: one), late.map { CGFloat($0.count) * $0.each(p) } ?? 1)
     }
     mutating func add(_ t: Tally, _ k: CGFloat = 1) {
-        sum.width += k * t.sum.width; sum.height += k * t.sum.height; count += k * t.count
+        sum.width += k * t.sum.width; sum.height += k * t.sum.height; parts.add(t.parts, k)
         widest = CGSize(width: max(widest.width, t.widest.width), height: max(widest.height, t.widest.height))
     }
 }
@@ -101,9 +182,13 @@ struct Lengths {
 /// Elements without boxes, one after the other. Its size is that of one of their boxes; who puts them knows how many there are.
 final class LateBox: Box {
     let from: Int, count: Int, rests: ArraySlice<Resting>
+    /// What each is that says so itself
+    let own: [Parts]?
     weak var by: (any Runs)?
-    init(_ from: Int, _ count: Int, _ rests: ArraySlice<Resting>, _ n: Node) { (self.from, self.count, self.rests) = (from, count, rests); super.init(n) }
-    private func guess(_ p: ProposedViewSize) -> (box: CGSize, each: CGFloat) { (node as? any Sleeper)?.guess(p) ?? (.zero, 1) }
+    init(_ from: Int, _ count: Int, _ rests: ArraySlice<Resting>, _ own: [Parts]?, _ n: Node) { (self.from, self.count, self.rests, self.own) = (from, count, rests, own); super.init(n) }
+    func guess(_ p: ProposedViewSize) -> Guess { (node as? any Sleeper)?.guess(p) ?? Guess(box: .zero, parts: Parts(rows: 1)) }
+    /// Whether they are sections of a list
+    var isOfSections: Bool { (node as? any Sleeper)?.all.contains { $0.boxes.contains { $0.section != nil } } ?? false }
     /// How many boxes each has, as far as anybody knows
     func each(_ p: ProposedViewSize) -> CGFloat { guess(p).each }
     override func measure(_ p: ProposedViewSize) -> CGSize { guess(p).box }
@@ -118,25 +203,29 @@ final class LateBox: Box {
 /// Those of a stack or a list, each like the first of them with all that is around it.
 final class RunBox: Box, Runs {
     let first: Box, late: LateBox, axis: Axis, gap: CGFloat
-    private var lengths: (p: ProposedViewSize, all: Lengths)?
-    init(_ first: Box, _ late: LateBox, _ axis: Axis, _ gap: CGFloat, _ n: Node) { (self.first, self.late, self.axis, self.gap) = (first, late, axis, gap); super.init(n); late.by = self }
+    /// How long one is that has never shown, where that doesn't go by those that have
+    let long: ((Parts) -> CGFloat)?
+    private var lengths: (p: ProposedViewSize, all: Lengths, unseen: CGFloat)?
+    init(_ first: Box, _ late: LateBox, _ axis: Axis, _ gap: CGFloat, _ n: Node, long: ((Parts) -> CGFloat)? = nil) { (self.first, self.late, self.axis, self.gap, self.long) = (first, late, axis, gap, long); super.init(n); late.by = self }
     override var inside: [Box] { [first] }
     override var rims: ViewSpacing { first.rims }
     override var along: Axis? { get { first.along } set { first.along = newValue } }
     override func forget() { super.forget(); lengths = nil }
     private func lengths(_ p: ProposedViewSize) -> Lengths {
         if let l = lengths, l.p == p { return l.all }
-        // A list takes a row that nobody has seen to be as high as its least one.
-        let box = node is ListNode ? 52 : (node as? any Averaging)?.mean.one ?? first.size(p)[axis], each = late.each(p)
+        let box = (node as? any Averaging)?.mean.one ?? (long == nil ? first.size(p)[axis] : 0)
+        func length(_ n: Parts) -> CGFloat { long?(n) ?? n.all * box + (n.all - 1) * gap }
         // Where most show nothing, those that aren't known still have a place each.
-        var all = Lengths(late.count, max(each * box + (each - 1) * gap, 0.5 - gap), gap)
-        for r in late.rests { if r.tally.count == 0 { all.add(r.at - late.from, -gap) } else if r.across == p[axis.other] { all.add(r.at - late.from, r.length) } }
-        lengths = (p, all)
+        var all = Lengths(late.count, max(length(late.guess(p).parts), 0.5 - gap), gap), next = 0, unseen: CGFloat = 0
+        func say(until k: Int) { if let own = late.own { while next < k { all.add(next, own[next].all == 0 ? -gap : length(own[next])); unseen += own[next].all; next += 1 } } }
+        for r in late.rests where r.tally.count == 0 || r.across == p[axis.other] { let k = r.at - late.from; say(until: k); all.add(k, r.tally.count == 0 ? -gap : r.length); next = k + 1 }
+        say(until: late.count)
+        lengths = (p, all, unseen + CGFloat(all.unknown) * late.each(p))
         return all
     }
     override func measure(_ p: ProposedViewSize) -> CGSize { var s = first.size(p); s[axis] = lengths(p).whole; return s }
     /// How many things nobody has seen are in it
-    func unseen(_ p: ProposedViewSize) -> CGFloat { CGFloat(lengths(p).unknown) * late.each(p) }
+    func unseen(_ p: ProposedViewSize) -> CGFloat { _ = lengths(p); return lengths!.unseen }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { first.line(id, p) }
     override func place(_ g: Ground) { first.put(frame.origin, proposal, g, by: self) }
     private var isBack: Bool { axis == .horizontal && turned }
@@ -305,6 +394,7 @@ extension Lazy {
                         was += run.spot(k, of: b).size[axis] + run.gap
                         k += 1
                         for b in n.boxes {
+                            if b.section != nil, let long = run.long { var t = Tally(); t.add(b, p); at += long(t.parts); continue }
                             let many = (b.core as? LateBox).map { CGFloat($0.count) * $0.each(p) } ?? 1, one = many == 1 ? nil : (self as? any Averaging)?.mean.one
                             at += many * ((one ?? b.size(p)[axis]) + more + run.gap)
                         }

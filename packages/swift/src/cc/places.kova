@@ -220,6 +220,11 @@ fn (w: mut World)->read(s: Spot) Val {
     }
     let l: Leaves = w.t->leaves(s.type)
     if l.count == MANY {
+        if s.home != 0 {
+            // A part with more pieces than the whole, as in a union whose whole is one word
+            let x: Where = w->spill(s)
+            return Val{ count: MANY, v: [0, 0, 0, 0], base: x.base, at: x.at }
+        }
         return Val{ count: MANY, v: [0, 0, 0, 0], base: s.base, at: s.at }
     }
     var out: Val = NO_VAL
@@ -257,9 +262,20 @@ fn (w: mut World)->write(s: Spot, v: Val) {
     }
     let l: Leaves = w.t->leaves(s.type)
     if l.count == MANY {
-        let to: u32 = w->start_of(Where{ base: s.base, at: s.at })
+        var x = Where{ base: s.base, at: s.at }
+        if s.home != 0 {
+            x = w->spill(s)
+        }
+        let to: u32 = w->start_of(x)
         let from: u32 = w->start_of(Where{ base: v.base, at: v.at })
         w.m.c->copy_bytes(to, from, i64.wrap(w.t.size(s.type)))
+        if s.home != 0 {
+            let h: Home = w.m.homes[usize(s.home)]
+            for i in 0..<usize(h.leaves.count) {
+                let now: u32 = w.m.c->load(h.leaves.leaf[i].w, x.base, i64(h.leaves.leaf[i].at))
+                w.m.c->copy_to(h.v[i], now)
+            }
+        }
         return
     }
     if s.home != 0 && l.count > 1 {
