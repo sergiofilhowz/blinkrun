@@ -1,5 +1,6 @@
 import gfx
 import gfx::raster
+import gfx::sfnt
 import std
 import std::math
 import std::testing
@@ -707,4 +708,25 @@ fn alpha_of_still(x: u32, io: std::Io) u32 {
     var m: Maker = Maker.new(60, 40, 1.0)
     m->stem(10.0, 30.0, 40.0)
     return alpha(m.painted(io), x, 24)
+}
+
+test "letters are where our own font has them when nobody says where an iPhone does" (
+    sim: testing::World,
+) {
+    let io: std::Io = sim.io()
+    let opened: Fonts!std::IoError = Fonts.open([], "", io)
+    if opened.error != null {
+        panic("no fonts")
+    }
+    var fonts: Fonts = own opened
+    // As if tools/places.py --none had taken the file away
+    fonts.reads_places = true
+    let at: Place = Place.of(PLAIN, 400.0, 17.0, false, false)
+    let wish = sfnt::AxisValue{ tag: OPTICAL_SIZE, value: at.shape() }
+    let set: gfx::FontSet = fonts->select(FAMILIES[SANS], at.thick(), [wish], false)
+    let letter: Letter = fonts->letter(set, Fitting.Placed{ at: at }, "H").clone()
+    testing::expect(!letter.placed)
+    // As high as Inter's capitals
+    let box: raster::Rect = letter.path.bounds()
+    testing::expect(is_at((box.bottom - box.top) / KEPT_SIZE, 1490.0 / 2048.0))
 }
