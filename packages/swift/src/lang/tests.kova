@@ -163,7 +163,7 @@ fn (w: mut Program)->add_to_file(file: u32, text: String, new: bool) {
         }
     }
     w->find_reach()
-    w->collect_from(w.node(block).a, file)
+    w->collect_from(w.node(block).a, [], file)
 }
 
 fn (t: mut Testing)->note(file: u32, text: String) {

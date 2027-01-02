@@ -76,6 +76,8 @@ import CoreGraphics
         /// Which way the letters go and how wide they are, where a longer text says it that they were a part of.
         var ways: Ways?, wide: [CGFloat]?
         private static let usual = (1...12).map { (CGFloat($0) * 28, NSTextAlignment.left, CharacterSet?.none) }
+        /// How much more room some letters take, for small words that stand over them.
+        var widened: [Int: CGFloat] = [:]
         public init() {}
         public init(_ p: NSParagraphStyle?) {
             guard let p else { return }
@@ -100,6 +102,7 @@ import CoreGraphics
             var w = Way(p)
             w.pages = pages
             (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.ends, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder, w.keepsWords) = (width, lines, pitch, around, pad, sharesRows, sides, ends, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder, keepsWords)
+            w.widened = widened
             if w.hyphens == 0 { w.hyphens = usualHyphens }
             if isLabel { w.ending = nil; if p == nil { w.strategy = .standard } }
             w.indent(p)
@@ -118,6 +121,10 @@ import CoreGraphics
     public private(set) var bare: CGFloat = 0
     /// What stands before the items of lists, by where they begin: 25 points before their words.
     public fileprivate(set) var marks: [Int: String] = [:]
+    /// The room that each attachment wants around its place on the baseline, by where it is.
+    public fileprivate(set) var rooms: [Int: CGRect] = [:]
+    /// Small words that stand over letters, by where those begin.
+    var rubies: [Int: [RubyWord]] = [:]
     /// Where each UTF-16 unit starts, from the start of its line; and one more, for the end. What goes to the left has its left end there.
     public private(set) var pens: [CGFloat] = []
     public private(set) var advances: [CGFloat]
@@ -138,6 +145,7 @@ import CoreGraphics
         func styled(_ i: Int) -> Int { var (low, high) = (0, styles.count - 1); while low < high { let mid = (low + high) / 2; if styles[mid].end > i { high = mid } else { low = mid + 1 } }; return low }
         ways = way.ways ?? (styles.isEmpty ? Ways(units, way: way.start) : Ways(units, ways: { styles[styled($0)].way.start }, turned: styles.contains { $0.way.start == 2 }))
         advances = way.wide ?? Self.advances(units, runs, ways, second: way.isOlder || way.isNewer || way.isLabel)
+        if way.wide == nil { for (i, w) in way.widened where i < advances.count { advances[i] += w } }
         if let hidden { for i in units.indices { if let w = hidden[i] { advances[i] = w } } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, isSystem: Bool, size: CGFloat)] = [], end = 0
@@ -746,11 +754,13 @@ extension NSAttributedString {
     /// The lines of this text in a width, by what its letters say of themselves.
     @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .bare, hidden: [CGFloat?]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
         let units = Array(string.utf16)
+        var hasRuby = false
         var runs: [TextLines.Run] = [], stands: [(run: Int, at: Int, one: NSTextAttachment, looks: [NSAttributedString.Key: Any])] = [], styles: [(end: Int, style: NSParagraphStyle?)] = [], held: [(end: Int, one: HeldParagraph?)] = [], at = 0, way = TextLines.Way(units.isEmpty ? nil : attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         while at < units.count {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let one = a[.attachment] as? NSTextAttachment
+            if a[.ruby] != nil { hasRuby = true }
             if let one { stands.append((runs.count, at, one, a)) } else if units[at] == 0xFFFC, a[.adaptiveImageGlyph] != nil { unready("a picture that stands for a letter (NSAdaptiveImageGlyph)") as Void }
             let font = NSAttributedString.Key.shaped(a[.font] as? CTFont ?? usual, a)
             runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: NSAttributedString.Key.lift(a, font), room: one == nil ? nil : .zero, tall: a[.tall] as? CTFont, language: a[.language] as? String ?? Self.spoken, hyphenates: font.isOfStyle, typeset: a[.typeset] as? String, follows: a[.tightened] != nil && at > 0 && runs.last?.font == font))
@@ -765,12 +775,17 @@ extension NSAttributedString {
         (way.width, way.lines) = (width, atMost)
         way.pitch = held.first?.one?.pitch
         more(&way)
-        for s in stands {
-            var r = s.one.room(s.looks, s.at, width.isFinite ? width : 1e7, in: way.container)
+        var rooms: [Int: CGRect] = [:]
+        func take(_ s: (run: Int, at: Int, one: NSTextAttachment, looks: [NSAttributedString.Key: Any]), _ x: CGFloat, _ top: CGFloat) {
+            var r = s.one.room(s.looks, s.at, width, in: way.container, font: runs[s.run].font, x: x, top: way.isOlder ? top : nil)
+            rooms[s.at] = r
             // The room that it asks for at both sides it has where there is a container, and not in a label.
             if way.container != nil { r.size.width += 2 * s.one.lineLayoutPadding }
             runs[s.run].room = r
         }
+        for s in stands { take(s, 0, 0) }
+        let rubies = hasRuby && !way.isOlder ? self.rubies(usual, units) : nil
+        if let rubies { way.widened = rubies.more }
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
         if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) {
             let ways = Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft })
@@ -786,9 +801,37 @@ extension NSAttributedString {
             }
         }
         var all = TextLines(units, runs, way, hidden: hidden, styles: ways)
+        // Where an app's own attachment stands is known once there are lines: it is asked again then, and if it wants another room there, lines are made once more.
+        let own = stands.filter { $0.one.isAsked }
+        for _ in own.isEmpty ? 0..<0 : 0..<2 {
+            let was = rooms
+            for s in own {
+                guard let l = all.lines.first(where: { $0.range.contains(s.at) }) else { continue }
+                let p = styles.first { $0.end > s.at }?.style, from = l.range.lowerBound
+                take(s, (all.ways == nil ? all.pens[s.at] : 0) + ((from == 0 || [10, 13, 0x2029].contains(units[from - 1]) ? p?.firstLineHeadIndent : p?.headIndent) ?? 0), l.top)
+            }
+            if rooms == was { break }
+            all = TextLines(units, runs, way, hidden: hidden, styles: ways)
+        }
+        all.rooms = rooms
+        if let rubies { all.rubies = rubies.words }
         if held.contains(where: { $0.one?.side != nil }) { all.sides = held.map { ($0.end, $0.one?.side) } }
         if !way.isOlder, !way.isLabel, styles.contains(where: { $0.style?.textLists.isEmpty == false }) { all.marks = Self.marks(units, styles) }
         return all
+    }
+    /// Small words over letters need room beside them, which goes by what stands there.
+    private func rubies(_ usual: CTFont, _ units: [UInt16]) -> (more: [Int: CGFloat], words: [Int: [RubyWord]]) {
+        var more: [Int: CGFloat] = [:], words: [Int: [RubyWord]] = [:]
+        enumerateAttribute(.ruby, in: NSRange(location: 0, length: length)) { v, r, _ in
+            guard v is CTRubyAnnotation else { return }
+            func goes(_ i: Int) -> Bool { units.indices.contains(i) && ![10, 13, 0x2028, 0x2029].contains(units[i]) }
+            let from = goes(r.location - 1) ? r.location - 1 : r.location, to = goes(NSMaxRange(r)) ? NSMaxRange(r) + 1 : NSMaxRange(r), part = NSMutableAttributedString(attributedString: attributedSubstring(from: NSRange(location: from, length: to - from)))
+            part.enumerateAttribute(.font, in: NSRange(location: 0, length: part.length)) { f, r, _ in if f == nil { part.addAttribute(.font, value: usual, range: r) } }
+            let one = CTRubyAnnotation.set(part, NSRange(location: r.location - from, length: r.length))
+            for (i, w) in one.more.enumerated() where w != 0 && from + i < NSMaxRange(r) { more[from + i, default: 0] += w }
+            words[r.location] = one.words
+        }
+        return (more, words)
     }
     /// Tables are laid out cell by cell, each one as a text of its own.
     @MainActor private func tabled(_ width: CGFloat, _ atMost: Int, _ usual: CTFont, _ hidden: [CGFloat?]?, _ way: TextLines.Way, _ ways: Ways?, _ more: @escaping (inout TextLines.Way) -> Void) -> TextLines {

@@ -153,17 +153,17 @@ extension DragGesture: Felt {
     }
 }
 extension SpatialEventGesture: Felt {
-    private static var count = 0
     /// Each finger by itself, from when it lands until it lifts: two at the most, and the gesture is over when the first of them lifts.
+    /// Every gesture counts them from the first.
     func feel() -> Feel<Value> {
         let s = coordinateSpace, kind: Value.Event.Kind = Touching.kind == .pencil ? .pencil : Touching.kind == .direct ? .touch : .pointer
-        var ids: [Int] = [], was: [Value.Event] = []
+        var ids: [Int] = [], count = 0, was: [Value.Event] = []
         return Following(drags: { _ in true }, pairs: true) { p in
             let places = [p.at, p.two?.at].compactMap { $0 }
             if p.phase == .waited, ids.count == places.count { return .waiting }
             let ends: Value.Event.Phase? = p.phase == .up ? .ended : p.phase == .cancelled ? .cancelled : nil
-            while ids.count < places.count { Self.count += 1; ids.append(Self.count) }
-            var all = places.indices.map { Value.Event(id: .init(own: ids[$0]), timestamp: p.time.timeIntervalSinceReferenceDate, kind: kind, location: p.place(places[$0], s), phase: ends ?? .active) }
+            while ids.count < places.count { count += 1; ids.append(count) }
+            var all = places.indices.map { Value.Event(id: .init(own: ids[$0]), timestamp: p.time.timeIntervalSinceReferenceDate, kind: kind, location: p.place(places[$0], s), inputDevicePose: kind == .pointer ? nil : .init(altitude: .degrees(90), azimuth: .zero), phase: ends ?? .active) }
             // The second has lifted: that is told once.
             if ids.count > places.count, var gone = was.last { ids.removeLast(); gone.phase = ends ?? .ended; gone.timestamp = p.time.timeIntervalSinceReferenceDate; all.append(gone) }
             was = all
@@ -452,8 +452,8 @@ extension Box {
             if let t = b as? TextBox, t.env.isEnabled, let l = t.links.first(where: { $0.rects.contains { $0.contains(p) } }) { usual.append(Rival(TapGesture().onEnded { t.env.openURL(l.to) }, t, alone: true)) }
             if let t = b as? TextBox, t.isChoosable { for g in t.choosing { usual.append(chooser(g, t)) } }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
-            // It is for other touches than this.
-            if m.isDeaf { continue }
+            // It is for other touches than this. That it is pressed is said all the same.
+            if m.isDeaf, m.name != "onLongPressGesture" { continue }
             func rival(_ g: some Gesture, _ kind: String) -> Rival { Rival(g, m, alone: kind != "simultaneousGesture") }
             switch m.name {
             case "gesture", "highPriorityGesture", "simultaneousGesture":
@@ -480,7 +480,7 @@ extension Box {
             case "onLongPressGesture":
                 let f = m.values[2] as! () -> Void, pressing = m.values[3] as? (Bool) -> Void
                 var off = false, on = false
-                let r = rival(LongPressGesture(minimumDuration: m.values[0] as! Double, maximumDistance: m.values[1] as! CGFloat).onEnded { _ in f() }, "")
+                let r = rival(LongPressGesture(minimumDuration: m.values[0] as! Double, maximumDistance: m.values[1] as! CGFloat, inputKinds: m.values.last as? GestureInputKinds ?? .all).onEnded { _ in f() }, "")
                 // It is pressed for as long as the finger is down, also when it was long enough, or went too far.
                 let stop = r.stop, feel = r.feel, wants = r.wants
                 r.feel = { p in

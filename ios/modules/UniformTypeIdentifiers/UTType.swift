@@ -1,7 +1,9 @@
 @_exported import Foundation
 
-public struct UTTagClass: Hashable, RawRepresentable, Sendable {
+public struct UTTagClass: Hashable, RawRepresentable, Codable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     public let rawValue: String
+    public var description: String { rawValue }
+    public var debugDescription: String { rawValue }
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let filenameExtension = Self(rawValue: "public.filename-extension"), mimeType = Self(rawValue: "public.mime-type")
 }
@@ -355,6 +357,8 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible, Cust
     private static func all(_ tag: String, _ c: UTTagClass, _ kind: UTType?) -> [UTType] {
         table.filter { (c == .filenameExtension ? $0.ends : c == .mimeType ? $0.mimes : []).contains(tag) }.map { UTType(id: $0.id) }.filter { kind == nil || $0.conforms(to: kind!) }
     }
+    /// One that nobody declares is taken too, if whoever asks for it wants that.
+    public init?(identifier: String, allowUndeclared: Bool) { if allowUndeclared, !identifier.isEmpty { self.init(id: identifier) } else { self.init(identifier) } }
     public init?(tag: String, tagClass: UTTagClass, conformingTo kind: UTType?) {
         let tag = tag.lowercased()
         guard !tag.isEmpty, tagClass != .filenameExtension || !tag.contains(" ") else { return nil }
@@ -388,6 +392,10 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible, Cust
         return out
     }
     public var localizedDescription: String? { known?.name }
+    /// What only an app's own declaration tells
+    private func said(_ key: String) -> Any? { ["UTExportedTypeDeclarations", "UTImportedTypeDeclarations"].lazy.flatMap { Bundle.main.infoDictionary?[$0] as? [[String: Any]] ?? [] }.first { $0["UTTypeIdentifier"] as? String == identifier }?[key] }
+    public var version: Int? { said("UTTypeVersion") as? Int }
+    public var referenceURL: URL? { (said("UTTypeReferenceURL") as? String).flatMap { URL(string: $0) } }
     public var description: String { identifier }
     public var debugDescription: String { "<\(known != nil ? "_UTCoreType" : "UTType") 0x\(String(UInt(bitPattern: identifier.hashValue) & 0xFFFFFFFF0, radix: 16))> \(identifier) (\(isDynamic ? "" : "not ")dynamic, \(isDeclared ? "" : "not ")declared)" }
 
@@ -395,6 +403,7 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible, Cust
     public static let data = Self(id: "public.data"), directory = Self(id: "public.directory"), resolvable = Self(id: "com.apple.resolvable"), symbolicLink = Self(id: "public.symlink")
     public static let executable = Self(id: "public.executable"), mountPoint = Self(id: "com.apple.mount-point"), aliasFile = Self(id: "com.apple.alias-file")
     public static let urlBookmarkData = Self(id: "com.apple.bookmark"), url = Self(id: "public.url"), fileURL = Self(id: "public.file-url"), text = Self(id: "public.text")
+    public static let markdown = Self(id: "net.daringfireball.markdown")
     public static let plainText = Self(id: "public.plain-text"), utf8PlainText = Self(id: "public.utf8-plain-text"), utf16ExternalPlainText = Self(id: "public.utf16-external-plain-text")
     public static let utf16PlainText = Self(id: "public.utf16-plain-text"), delimitedText = Self(id: "public.delimited-values-text")
     public static let commaSeparatedText = Self(id: "public.comma-separated-values-text"), tabSeparatedText = Self(id: "public.tab-separated-values-text")
@@ -479,4 +488,50 @@ extension NSItemProvider {
     @discardableResult public func loadFileRepresentation(for t: UTType, openInPlace: Bool = false, completionHandler done: @escaping @Sendable (URL?, Bool, (any Error)?) -> Void) -> Progress {
         openInPlace ? loadInPlaceFileRepresentation(forTypeIdentifier: t.identifier, completionHandler: done) : loadFileRepresentation(forTypeIdentifier: t.identifier) { done($0, false, $1) }
     }
+}
+
+/// What a type is for Objective-C.
+public final class UTTypeReference: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    let held: UTType
+    init(_ t: UTType) { held = t; super.init() }
+    public convenience init?(_ identifier: String) { guard let t = UTType(identifier) else { return nil }; self.init(t) }
+    public convenience init?(identifier: String) { self.init(identifier) }
+    public convenience init?(identifier: String, allowUndeclared: Bool) { guard let t = UTType(identifier: identifier, allowUndeclared: allowUndeclared) else { return nil }; self.init(t) }
+    public convenience init?(tag: String, tagClass: String, conformingTo t: UTType?) { guard let t = UTType(tag: tag, tagClass: UTTagClass(rawValue: tagClass), conformingTo: t) else { return nil }; self.init(t) }
+    public convenience init?(tag: String, tagClass: String, conformingToType t: UTType?) { self.init(tag: tag, tagClass: tagClass, conformingTo: t) }
+    public convenience init?(filenameExtension e: String, conformingTo t: UTType = .data) { guard let t = UTType(filenameExtension: e, conformingTo: t) else { return nil }; self.init(t) }
+    public convenience init?(filenameExtension e: String, conformingToType t: UTType) { self.init(filenameExtension: e, conformingTo: t) }
+    public convenience init?(mimeType m: String, conformingTo t: UTType = .data) { guard let t = UTType(mimeType: m, conformingTo: t) else { return nil }; self.init(t) }
+    public convenience init?(MIMEType m: String) { self.init(mimeType: m) }
+    public convenience init?(MIMEType m: String, conformingToType t: UTType) { self.init(mimeType: m, conformingTo: t) }
+    public convenience init(exportedAs id: String, conformingTo t: UTType? = nil) { self.init(UTType(exportedAs: id, conformingTo: t)) }
+    public convenience init(importedAs id: String, conformingTo t: UTType? = nil) { self.init(UTType(importedAs: id, conformingTo: t)) }
+    public class func types(tag: String, tagClass: String, conformingTo t: UTType?) -> [UTType] { UTType.types(tag: tag, tagClass: UTTagClass(rawValue: tagClass), conformingTo: t) }
+    public var identifier: String { held.identifier }
+    public var preferredFilenameExtension: String? { held.preferredFilenameExtension }
+    public var preferredMIMEType: String? { held.preferredMIMEType }
+    public var localizedDescription: String? { held.localizedDescription }
+    public var version: Int? { held.version }
+    public var referenceURL: URL? { held.referenceURL }
+    public var tags: [String: [String]] { Dictionary(uniqueKeysWithValues: held.tags.map { ($0.key.rawValue, $0.value) }) }
+    public var supertypes: Set<UTType> { held.supertypes }
+    public var isDynamic: Bool { held.isDynamic }
+    public var isDeclared: Bool { held.isDeclared }
+    public var isPublic: Bool { held.isPublic }
+    public func conforms(to t: UTType) -> Bool { held.conforms(to: t) }
+    public func isSubtype(of t: UTType) -> Bool { held.isSubtype(of: t) }
+    public func isSupertype(of t: UTType) -> Bool { held.isSupertype(of: t) }
+    public override func isEqual(_ o: Any?) -> Bool { (o as? UTTypeReference)?.held == held }
+    public override var hash: Int { held.hashValue }
+    public override var description: String { held.description }
+    public override var debugDescription: String { held.debugDescription }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(held.identifier, forKey: "identifier") }
+    public convenience init?(coder c: NSCoder) { guard let id = c.decodeObject(of: NSString.self, forKey: "identifier") else { return nil }; self.init(UTType(exportedAs: id as String)) }
+}
+extension UTType: ReferenceConvertible, ObjectBridged {
+    public typealias ReferenceType = UTTypeReference
+    public func _bridgeToObjectiveC() -> UTTypeReference { UTTypeReference(self) }
+    public static func from(_ o: UTTypeReference) -> UTType? { o.held }
 }

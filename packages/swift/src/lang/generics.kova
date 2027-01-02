@@ -2456,7 +2456,7 @@ fn (w: mut Program)->is_for(place: u32, decl: u32, protocol: u32, wanted: u32) b
 
 fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, wanted: u32) u32 {
     let a: Decl = w.decl(ask)
-    var at: u32 = w.members.get(pair(holder, a.name)) ?? 0
+    var at: u32 = w->first_member(holder, a.name)
     for at != 0 {
         let d: Decl = w.decl(at)
         // `case one(String)` is what a `static func one(_: Item) -> Self` asks for.

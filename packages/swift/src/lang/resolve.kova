@@ -255,12 +255,12 @@ fn (w: Program).module_seen(name: u32, file: u32) u32 {
 }
 
 fn (w: Program).type_in_module(module: u32, name: u32, file: u32) u32 {
-    let found: u32 = w.visible_type(w.globals.get(pair(module, name)) ?? 0, file)
+    let found: u32 = w.visible_type(w.known_global(module, name), file)
     if found != 0 {
         return found
     }
     for m in w.modules[usize(module)].exports {
-        let more: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let more: u32 = w.visible_type(w.known_global(m, name), file)
         if more != 0 {
             return more
         }
@@ -344,7 +344,7 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
         if w.only_by_name(m, file) {
             continue
         }
-        let found: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let found: u32 = w.visible_type(w.known_global(m, name), file)
         if found != 0 {
             return found
         }

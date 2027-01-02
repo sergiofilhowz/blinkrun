@@ -226,6 +226,10 @@ import CoreGraphics
     }
 
     // MARK: Fingers
+    private func part(_ i: Int) -> CGRect {
+        let e = edges(), a = i == 0 ? 0 : e[i] + gap * (CGFloat(i) - 0.5), b = i == ones.count - 1 ? bounds.width : e[i + 1] + gap * (CGFloat(i) + 0.5)
+        return CGRect(x: effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.width - b : a, y: 0, width: b - a, height: bounds.height)
+    }
     private func segment(_ p: CGPoint) -> Int? {
         let e = edges(), x = effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.width - p.x : p.x
         guard !ones.isEmpty else { return nil }
@@ -254,7 +258,7 @@ import CoreGraphics
         choose(i)
         says(i, event)
     }
-    public func spring(at p: CGPoint) -> Sprung? { !isSpringLoaded || !isEnabled ? nil : segment(p).flatMap { i in ones[i].isOn && i != chosen ? Sprung(ones[i]) { [weak self] in self?.lands(i, nil) } : nil } }
+    public func spring(at p: CGPoint) -> Sprung? { !isSpringLoaded || !isEnabled ? nil : segment(p).flatMap { i in ones[i].isOn && i != chosen ? Sprung(ones[i], .shade(self, part(i))) { [weak self] in self?.lands(i, nil) } : nil } }
     private func says(_ i: Int, _ event: UIEvent?) { if let a = ones[i].action { a.from = self; a.handler(a) }; tell(.valueChanged, event) }
     open override func cancelTracking(with event: UIEvent?) { (took, carries) = (nil, false); if chosen >= 0 { plate.go(CGFloat(chosen)) }; setNeedsDisplay() }
 

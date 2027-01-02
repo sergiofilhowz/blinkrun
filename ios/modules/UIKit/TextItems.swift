@@ -7,14 +7,9 @@ import Foundation
 @_foreign public nonisolated enum UITextItemInteraction: Int, Sendable { case invokeDefaultAction, presentActions, preview }
 @MainActor @preconcurrency public final class UITextItem: NSObject {
     public enum Content { case link(URL), textAttachment(NSTextAttachment), tag(String) }
-    @MainActor @preconcurrency public final class Preview: NSObject {
-        let view: UIView?
-        public init(view: UIView) { self.view = view; super.init() }
-        private override init() { view = nil; super.init() }
-        /// That of the system: a page for a link.
-        public static let `default` = Preview()
-    }
     @MainActor @preconcurrency public final class MenuConfiguration: NSObject {
+        /// The system's own, which is a page for a link, or a view of the app's.
+        public enum Preview { case `default`, view(UIView) }
         let preview: Preview?, menu: UIMenu
         public init(preview: Preview? = .default, menu: UIMenu) { (self.preview, self.menu) = (preview, menu); super.init() }
     }
@@ -122,7 +117,7 @@ extension UITextView {
             Menus.open(c.menu, at: r, of: self, by: i, under: true) { over.removeFromSuperlayer(); gone() }
         } else {
             // The words alone are lifted, or what the app has for them.
-            if let v = c.preview?.view {
+            if case .view(let v)? = c.preview {
                 let mid = v.superview == nil ? UIPreviewTarget(container: self, center: CGPoint(x: r.midX, y: r.midY)) : UIPreviewTarget(container: v.superview!, center: v.center)
                 if v.bounds.isEmpty { v.frame.size = v.sizeThatFits(r.size) }
                 return Menus.open(c.menu, of: UITargetedPreview(view: v, parameters: UIPreviewParameters(), target: mid), by: self, shown: nil, gone: gone)
