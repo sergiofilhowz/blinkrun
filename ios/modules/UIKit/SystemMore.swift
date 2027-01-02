@@ -19,8 +19,8 @@ extension UIApplication {
     public func setMinimumBackgroundFetchInterval(_ t: TimeInterval) {}
     public class var backgroundFetchIntervalMinimum: TimeInterval { 0 }
     public class var backgroundFetchIntervalNever: TimeInterval { .greatestFiniteMagnitude }
-    public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.statusBar) }
-    public var isStatusBarHidden: Bool { Phone.current.statusBar == 0 }
+    public var statusBarFrame: CGRect { UIStatusBarManager().statusBarFrame }
+    public var isStatusBarHidden: Bool { UIStatusBarManager().isStatusBarHidden }
     /// It was a little wheel beside the clock once, and is nothing now.
     public var isNetworkActivityIndicatorVisible: Bool { get { AppMore.turns } set { AppMore.turns = newValue } }
     // Nothing of an app is kept for the next time that it opens.
