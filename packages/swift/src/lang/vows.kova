@@ -13,6 +13,7 @@ pub fn (w: mut Program)->check_vows(modules: []u32) {
             continue
         }
         w.s.ctx = one
+        w->check_witnesses(one)
         match d.kind {
             Dk.Var => w->check_global(one, d)
             Dk.Struct, Dk.Class, Dk.Enum => {

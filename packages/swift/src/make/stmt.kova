@@ -1643,15 +1643,28 @@ fn (m: mut Maker)->build(p: lang::Pick, node: u32, given: []Val) Val {
     let r: Request = Request.of(p.decl, pack, self, m.mark())
     let arity: usize = m.w.types.arity(of)
     var args = List<Val>.new()
-    if arity == 1 && (m.w.types.param_flags(of, 0) & lang::ARG_VARIADIC) != 0 {
-        args->push(m->array_with(given, m.w.types.param(of, 0)))
-    } else if arity == 1 && (m.w.types.param_flags(of, 0) & lang::ARG_PACK) != 0 {
-        args->push(m->pack_up(m.w.types.param(of, 0), given))
-    } else {
-        for i, v in given {
-            if i < arity {
-                args->push(m->convert(v, m.w.types.param(of, i)))
+    var at: usize = 0
+    for i in 0..<arity {
+        let flags: u32 = m.w.types.param_flags(of, i)
+        let to: u32 = m.w.types.param(of, i)
+        if (flags & (lang::ARG_VARIADIC | lang::ARG_PACK)) == 0 {
+            if at < given.len() {
+                args->push(m->convert(given[at], to))
+                at += 1
             }
+            continue
+        }
+        // All but what those after it take
+        let after: usize = arity - i - 1
+        var some = List<Val>.new()
+        for given.len() > at + after {
+            some->push(given[at])
+            at += 1
+        }
+        if (flags & lang::ARG_VARIADIC) != 0 {
+            args->push(m->array_with(some, to))
+        } else {
+            args->push(m->pack_up(to, some))
         }
     }
     return m->call(r, own args, Val.nothing(lang::T_VOID))

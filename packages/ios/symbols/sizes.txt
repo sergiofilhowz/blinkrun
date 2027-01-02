@@ -4,7 +4,7 @@
 // more: how much more is free at the left than the law says, in the small scale in the thinnest, the usual and the boldest weight, then in the
 // large one, and the same of the right; then how much sticks out at the left and at the right of what it is lined up by, in the usual, the
 // thinnest and the boldest weight. Below the numbers are the symbols that measure this, each with the year since when it is there, and whether
-// it is turned over where words go from right to left, and whether a variable value lights steps of it or is drawn as a part of a line; after a # its ranks, a letter for the colour that each has by itself (- for the one it
+// it is turned over where words go from right to left, and whether a variable value lights steps of it or is drawn as a part of a line (the other way only who asks for that); after a # its ranks, a letter for the colour that each has by itself (- for the one it
 // is given, . for a rank that it hasn't), and a fourth one for the sign in a badge. After an @ is how far what is covered stays away from the
 // outline's left, top, right and bottom, in 300ths of the letters' size, in the thinnest, the usual and the boldest weight, if that is more than 1:
 // an outline has room in it for what is cut out around a badge or a stroke. At the end are names of before, and those that they have now.
@@ -392,7 +392,7 @@
  accessibility 2023 drawn #bb
  accessibility.fill 2023 #w.b
  airplane.circle 2020 mirrored drawn #oo
- airplay.audio.circle 2024 steps #--
+ airplay.audio.circle 2024 steps drawn #--
  airplay.video.circle 2024 drawn #--
  airtag 2021 #-
  airtag.fill 2021 #-
@@ -761,7 +761,7 @@
  e.circle.fill 2019 #w.-
  eject.circle 2020 drawn #--
  eject.circle.fill 2020 #w.-
- ellipsis.circle 2019 steps #--
+ ellipsis.circle 2019 steps drawn #--
  ellipsis.circle.fill 2019 steps #w.-
  envelope.circle 2019 drawn #--
  environments.circle 2025 drawn #--
@@ -1069,11 +1069,11 @@
  iphone.gen1.circle 2022.1 drawn #--
  iphone.gen1.crop.circle 2024 #-
  iphone.gen1.crop.homebutton.circle 2025 #-
- iphone.gen1.radiowaves.left.and.right.circle 2022.1 steps #--
+ iphone.gen1.radiowaves.left.and.right.circle 2022.1 steps drawn #--
  iphone.gen1.slash.circle 2022.1 drawn #--
  iphone.gen2.circle 2022.1 drawn #--
  iphone.gen2.crop.circle 2024 #-
- iphone.gen2.radiowaves.left.and.right.circle 2022.1 steps #--
+ iphone.gen2.radiowaves.left.and.right.circle 2022.1 steps drawn #--
  iphone.gen2.slash.circle 2022.1 drawn #--
  iphone.gen3.circle 2022.1 drawn #--
  iphone.gen3.crop.circle 2024 #-
@@ -1371,7 +1371,7 @@
  speaker.circle 2021 mirrored drawn #--
  speaker.slash.circle 2020 partly drawn #--
  speaker.slash.circle.rtl 2020 drawn #--
- speaker.wave.2.circle 2020 mirrored steps #--
+ speaker.wave.2.circle 2020 mirrored steps drawn #--
  sportscourt.circle 2022 drawn #--
  sportscourt.circle.fill 2022 #w.-
  square.and.arrow.up.circle 2021 drawn #--
@@ -1479,14 +1479,14 @@
  wake 2020 #-
  wake.circle 2021 drawn #--
  washer.circle 2023 drawn #--
- wave.3.backward.circle 2020 mirrored steps #--
- wave.3.down.circle 2024 steps #--
- wave.3.forward.circle 2020 mirrored steps #--
- wave.3.left.circle 2020 steps #--
- wave.3.right.circle 2020 steps #--
- wave.3.up.circle 2024 steps #--
- waveform.circle 2019 steps #--
- wifi.circle 2021 steps #bb
+ wave.3.backward.circle 2020 mirrored steps drawn #--
+ wave.3.down.circle 2024 steps drawn #--
+ wave.3.forward.circle 2020 mirrored steps drawn #--
+ wave.3.left.circle 2020 steps drawn #--
+ wave.3.right.circle 2020 steps drawn #--
+ wave.3.up.circle 2024 steps drawn #--
+ waveform.circle 2019 steps drawn #--
+ wifi.circle 2021 steps drawn #bb
  wifi.exclamationmark.circle 2023 drawn #--
  wind.circle 2022 drawn #--
  wind.snow.circle 2022 drawn #--
@@ -8449,8 +8449,8 @@
 31020 30509 4744 3738 3738 28437 25889 2360 3738 3738 36704 36228 7595 3738 3738
  iphone.gen3.landscape.slash 2024 #-- @0,13,1,13,0,21,1,20,0,26,1,26
 29881 29881 4307 2617 2617 28390 28390 3611 2617 2616 31994 31994 5344 2617 2618
- iphone.gen3.radiowaves.left.and.right.circle 2022.1 steps #--
- iphone.radiowaves.left.and.right.circle 2021 steps #--
+ iphone.gen3.radiowaves.left.and.right.circle 2022.1 steps drawn #--
+ iphone.radiowaves.left.and.right.circle 2021 steps drawn #--
 26759 31002 4916 1645 1643 23447 28419 3642 1827 1792 31397 36703 7738 1469 1503
  iphone.gen3.slash 2022.1 #-- @0,1,1,0,1,1,2,0,1,1,1,0
 28092 37272 7054 3738 1740 23356 33546 5630 3738 2649 34453 42460 9444 3738 1326
@@ -8734,7 +8734,7 @@
 26769 26762 2860 3198 3203 23142 23102 1039 3297 3299 30035 30069 4410 2991 2999
  line.diagonal.trianglehead.up.right.left.down 2025 #- @1,2,1,1,2,2,2,2,4,4,4,4
 33591 26292 2577 3738 3741 29418 24073 1467 3738 3738 40621 30528 4695 3738 3742
- lines.measurement.horizontal 2021 steps #-
+ lines.measurement.horizontal 2021 steps drawn #-
 29978 15396 1274 3738 3738 25143 13095 280 3738 3738 33448 19753 2734 3738 3738
  lines.measurement.horizontal.aligned.bottom 2025 steps #-
 26271 30561 4702 3738 3738 23953 26289 2566 3738 3738 31899 37287 8065 3738 3741
@@ -10275,7 +10275,7 @@
  slider.vertical.3 2020 #-
 33021 33036 5962 2617 2615 31713 31712 5316 2617 2617 33588 33590 6252 2617 2615
  slowmo 2019 steps #-
- timelapse 2019 drawn #-
+ timelapse 2019 steps #-
 35266 25659 2262 1808 1869 35332 25361 2081 1874 1869 38575 28599 3826 1863 1866
  smoke 2019 #-
 37625 27522 4186 1560 0 35075 26380 3176 2057 948 40408 31583 6575 2072 0 0 0 0 0 -1 0 -27 153 -18 43 -259 25 0 0 0 440 0 687

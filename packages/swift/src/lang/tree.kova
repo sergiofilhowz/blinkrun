@@ -263,6 +263,7 @@ pub const FOR_WHERE: usize = 2
 pub const FOR_BLOCK: usize = 3
 // 1 `case`, 2 `await`, 4 `try`, 8 `var`
 pub const FOR_FLAGS: usize = 4
+pub const FOR_IS_AWAIT: u32 = 2
 
 // `Accessor`
 pub const AC_NAME: usize = 0

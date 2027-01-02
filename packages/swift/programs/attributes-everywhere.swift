@@ -27,7 +27,8 @@ g(TA.self); g(TB.self)
 @propertyWrapper struct Xt<Value> { var wrappedValue: Value }
 enum O { @propertyWrapper struct Ct<Value> { var wrappedValue: Value }; @propertyWrapper struct _Bt<Value> { var wrappedValue: Value } }
 struct S { @_At var a = 1; @Xt var b = 2; @O._Bt var c = 3; @O.Ct var d = 4 }
-print(S()._a, S()._b, S()._c, S()._d)
+extension S { func told() { print(_a, _b, _c, _d) } }
+S().told()
 func twice(_ f: (Int) -> Int) -> Int { f(f(1)) }
 print(twice { async in async + 2 }, [3, 4].map { async in [async] })
 let run: () async throws -> Int = { () async throws in 4 }

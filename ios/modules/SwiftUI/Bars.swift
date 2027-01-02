@@ -15,6 +15,10 @@ public struct ToolbarItemPlacement: Hashable, Sendable {
 }
 /// Here they are views like all others, which only a bar shows.
 public protocol ToolbarContent: View {}
+/// What somebody may put elsewhere in a bar, where a bar can be changed: on a phone none can.
+public protocol CustomizableToolbarContent: ToolbarContent {}
+public struct ToolbarCustomizationBehavior: Sendable { let own: Int; public static let `default` = Self(own: 0), reorderable = Self(own: 1), disabled = Self(own: 2) }
+extension CustomizableToolbarContent { public nonisolated func customizationBehavior(_ b: ToolbarCustomizationBehavior) -> Self { self } }
 public typealias ToolbarContentBuilder = ViewBuilder
 extension TupleView: ToolbarContent {}
 extension _ConditionalContent: ToolbarContent {}
@@ -22,18 +26,18 @@ extension Optional: ToolbarContent where Wrapped: View {}
 extension EmptyView: ToolbarContent {}
 extension Group: ToolbarContent where Content: View {}
 
-public struct ToolbarItem<Content: View>: ToolbarContent, Basic {
+public struct ToolbarItem<Content: View>: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, content: Content
     public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
     public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
 }
-public struct ToolbarItemGroup<Content: View>: ToolbarContent, Basic {
+public struct ToolbarItemGroup<Content: View>: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, content: Content
     public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
 }
 public struct SpacerSizing: Equatable, Sendable { let own: Int; public static let flexible = Self(own: 0), fixed = Self(own: 1) }
 /// Parts the glass of the buttons on both sides of it.
-public struct ToolbarSpacer: ToolbarContent, Basic {
+public struct ToolbarSpacer: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, sizing: SpacerSizing
     public nonisolated init(_ s: SpacerSizing = .flexible, placement: ToolbarItemPlacement = .automatic) { (sizing, at) = (s, placement) }
 }
@@ -111,7 +115,7 @@ final class Leads: Doing {
             } else if let s = n as? any Sided {
                 // Those said nearer to the screen come first.
                 var own: [Item] = []
-                for one in s.sides { Self.gather(one, &own) }
+                for one in s.sides { Self.gather(one, &own); menus(one) }
                 items.insert(contentsOf: own, at: 0)
             }
         case "toolbarBackground":
@@ -125,6 +129,11 @@ final class Leads: Doing {
         default: break
         }
         if let s = n as? any Sided { if let k = s.inner { look(k) } } else { n.kids.forEach { look($0) } }
+    }
+    /// The menu of the title may stand among the buttons.
+    private mutating func menus(_ n: Node) {
+        guard let t = n as? any Told, t.toldName == "toolbarTitleMenu" else { return n.kids.forEach { menus($0) } }
+        if menu == nil, let view = t.toldValues[0] as? AnyView { menu = (view, n, t.toldTurn) }
     }
     private static func gather(_ n: Node, _ all: inout [Item], bare: Bool = false) {
         if let t = n as? any Told, t.toldName == "toolbarItem" { all.append(Item(at: (t.toldValues[0] as! ToolbarItemPlacement).own, node: n, isBare: bare)); return }
@@ -940,10 +949,10 @@ final class ScreenBox: Box, Drawn {
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
             if ground == nil, let said = UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) {
                 let top = canvas?.view.bounds.minY ?? frame.minY
-                if let said { list.fill(.rect(CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)), .color(said)) }
+                if let said { list.fill(.rect(CGRect(x: span.minX, y: top, width: span.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)), .color(said)) }
             } else if share > 0, ground == nil, !Box.goesOn(own, edge) {
-                let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: frame.minX - 2, y: -2000, width: frame.width + 4, height: edge + 2000)
-                switch own.first?.node?.firstScroll?.env.edges[.top] { case .hidden: break; case .soft: list.softened(under: CGRect(x: frame.minX, y: 0, width: frame.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, share, dark: dark, over: over, scale: pen.scale) }
+                let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: span.minX - 2, y: -2000, width: span.width + 4, height: edge + 2000)
+                switch own.first?.node?.firstScroll?.env.edges[.top] { case .hidden: break; case .soft: list.softened(under: CGRect(x: span.minX, y: 0, width: span.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, share, dark: dark, over: over, scale: pen.scale) }
             }
             if let big, gone < tall {
                 list.save()
@@ -955,7 +964,7 @@ final class ScreenBox: Box, Drawn {
             }
             // The app's own ground goes over the large title too.
             if let ground, stays || share > 0 {
-                let e = env.lit(scheme), top = canvas?.view.bounds.minY ?? frame.minY, all = CGRect(x: frame.minX, y: top, width: frame.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)
+                let e = env.lit(scheme), top = canvas?.view.bounds.minY ?? frame.minY, all = CGRect(x: span.minX, y: top, width: span.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)
                 if !stays { list.layer(opacity: share) }
                 pen.fill(.rect(pen.snap(all)), in: all, pen.dye(ground, e), e)
                 if !stays { list.restore() }
