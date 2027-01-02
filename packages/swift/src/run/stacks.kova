@@ -386,7 +386,7 @@ fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
         if wait > 1_000_000 {
             forget_spare()
         }
-        r->look_at_files(wait)
+        r->wait_for(wait)
         if raw::told_to_end() {
             try r->say_where(io)
             return
@@ -395,6 +395,28 @@ fn (r: mut Runner)->go_on(io: std::Io) !std::IoError {
 }
 
 const FOR_EVER: u64 = 1 << 60
+
+// Waits so many nanoseconds, or until something comes from a file; or goes past it, where that may
+// be done: see `raw/leap.kova`.
+fn (r: mut Runner)->wait_for(wait: u64) {
+    if wait == 0 || !raw::may_leap() || !r.hears_only_its_hour() {
+        r->look_at_files(wait, -1)
+        return
+    }
+    if wait == FOR_EVER {
+        raw::hour_rests(FOR_EVER * 4)
+    } else {
+        raw::hour_rests(raw::clock(false) + wait)
+    }
+    if r.watches.len() > 0 {
+        // What was sent before it was said that this one rests
+        r->look_at_files(0, -1)
+    }
+    if r.first == r.ready.len() && !raw::hour_leaps() {
+        r->look_at_files(wait, raw::bell())
+    }
+    raw::hour_goes_on()
+}
 
 const POLL: u64 = 271
 
@@ -408,14 +430,24 @@ fn (r: mut Runner)->look_soon() {
     }
     let now: u64 = raw::clock(false)
     if now - r.looked_at > 1_000_000 {
-        r->look_at_files(0)
+        r->look_at_files(0, -1)
     }
 }
 
+fn (r: Runner).hears_only_its_hour() bool {
+    for one in r.watches {
+        if !raw::is_line(one.file) {
+            return false
+        }
+    }
+    return true
+}
+
 // Waits so many nanoseconds, or until something comes from a file, and wakes who waits for it.
-fn (r: mut Runner)->look_at_files(wait: u64) {
+// Nobody is woken by `bell`, another file or below 0: it only ends the wait.
+fn (r: mut Runner)->look_at_files(wait: u64, bell: i32) {
     if r.told == 0 {
-        r.told = raw::pages(MOST_FILES * 8 + 16, false)
+        r.told = raw::pages(MOST_FILES * 8 + 24, false)
     }
     for i, one in r.watches {
         let at: u64 = r.told + 16 + u64(i) * 8
@@ -429,7 +461,12 @@ fn (r: mut Runner)->look_at_files(wait: u64) {
     if wait == FOR_EVER {
         until = 0
     }
-    let count: u64 = u64(r.watches.len())
+    var count: u64 = u64(r.watches.len())
+    if bell >= 0 {
+        raw::set32(r.told + 16 + count * 8, u32(bell))
+        raw::set16(r.told + 16 + count * 8 + 4, 1)
+        count += 1
+    }
     let got: u64 = raw::system(POLL, r.told + 16, count, until, 0, 8, 0)
     r.looked_at = raw::clock(false)
     if i64.wrap(got) <= 0 {

@@ -1,4 +1,5 @@
 import Foundation
+import Native
 import UIKit
 import XCTest
 
@@ -329,6 +330,8 @@ import XCTest
 @MainActor private final class Talk {
     private let file: Int32, path: String
     let pid: pid_t
+    /// Which one it is for `_Hour`
+    private let place: Int
     private(set) var isOver = false
     private static var count = 0
     /// How long an app may take to open, and to answer, which it does between two turns of its main thread
@@ -342,7 +345,7 @@ import XCTest
                 let lines = all.split(separator: "\n").dropFirst(), last = lines.lastIndex { $0.hasPrefix("The app was here") }
                 return last.map { ". " + lines[$0...].joined(separator: "\n") } ?? ""
             }
-            usleep(5000)
+            _Hour.outside { _ = usleep(5000) }
         }
         return ""
     }
@@ -365,7 +368,9 @@ import XCTest
         file = accept(door, nil, nil)
         var hello = [UInt8]()
         while let b = Self.read(file, 1)?.first, b != 10 { hello.append(b) }
-        pid = pid_t(String(decoding: hello, as: UTF8.self)) ?? 0
+        let words = String(decoding: hello, as: UTF8.self).split(separator: " ").map { Int($0) ?? 0 }
+        (pid, place) = words.count == 2 ? (pid_t(words[0]), words[1]) : (0, 0)
+        _Hour.talks(by: file)
     }
     private static func read(_ file: Int32, _ count: Int) -> [UInt8]? {
         var out = [UInt8](repeating: 0, count: count), at = 0
@@ -385,6 +390,7 @@ import XCTest
         if isOver { return nil }
         let line = Array((s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\n", with: "\\n") + "\n").utf8)
         var at = 0
+        _Hour.sends(to: place)
         while at < line.count {
             let n = line.withUnsafeBytes { write(file, $0.baseAddress! + at, line.count - at) }
             if n <= 0 { over(); return nil }
@@ -394,24 +400,23 @@ import XCTest
         var one = pollfd(fd: file, events: Int16(POLLIN), revents: 0)
         while poll(&one, 1, 1000) <= 0 {
             if ProcessInfo.processInfo.systemUptime < end { continue }
-            isOver = true
-            close(file)
+            leave()
             _XCTSystemFail("The app hasn't answered for \(Int(Self.patience)) s: its main thread is busy" + Self.stop(path))
             return nil
         }
         guard let size = Self.read(file, 4) else { over(); return nil }
         let count = size.reversed().reduce(0) { $0 << 8 | Int($1) }
-        if count == 0 { return [] }
-        guard let all = Self.read(file, count) else { over(); return nil }
+        guard let all = count == 0 ? [] : Self.read(file, count) else { over(); return nil }
+        _Hour.took()
         return all
     }
+    private func leave() { isOver = true; _Hour.isDone(with: file); close(file) }
     /// It closed the line by itself: if it didn't mean to, the test says why.
     private func over() {
         guard !isOver else { return }
-        isOver = true
-        close(file)
+        leave()
         let end = ProcessInfo.processInfo.systemUptime + 2
-        while Self.why(path) == nil, ProcessInfo.processInfo.systemUptime < end { usleep(5000) }
+        while Self.why(path) == nil, ProcessInfo.processInfo.systemUptime < end { _Hour.outside { _ = usleep(5000) } }
         guard let why = Self.why(path), !why.isEmpty else { return }
         // What isn't ready here is nothing that Apple's would do: that is said at once.
         if why.hasPrefix(Self.lacks) { return _XCTSystemFail("The app stopped\(why)") }
@@ -443,7 +448,7 @@ import XCTest
         String(decoding: ask("signposts " + [a, b, c].joined(separator: "\u{1F}")) ?? [], as: UTF8.self).split(separator: "\n").compactMap { let w = $0.split(separator: " ").compactMap { UInt64($0) }; return w.count == 2 ? (w[0], w[1]) : nil }
     }
     /// Whoever started it ends it: a number may be another process's by now.
-    func end() { if !isOver { _TestReport.tell("ends", path); var b: UInt8 = 0; while Foundation.read(file, &b, 1) > 0 {}; isOver = true; close(file) } }
+    func end() { if !isOver { _TestReport.tell("ends", path); var b: UInt8 = 0; _Hour.outside { while Foundation.read(file, &b, 1) > 0 {} }; leave() } }
 }
 
 // MARK: The phone

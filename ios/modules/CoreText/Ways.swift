@@ -87,6 +87,9 @@ enum Arabic {
         var b = i - 1, a = i + 1
         while b >= 0, join(units[b]) == .through { b -= 1 }
         while a < units.count, join(units[a]) == .through { a += 1 }
+        // A joiner that has no letter before it to join doesn't either.
+        while b > 0, units[b] == 0x200D, join(units[b - 1]) == .through || units[b - 1] == 0x200D { b -= 1 }
+        if b >= 0, units[b] == 0x200D, b == 0 || !isOne(units[b - 1]) { b = -1 }
         let before = b >= 0 && join(units[b]) == .both && (own == .both || own == .before), after = own == .both && a < units.count && [.both, .before].contains(join(units[a]))
         return before ? after ? 2 : 3 : after ? 1 : 0
     }
@@ -96,22 +99,25 @@ extension CTFont {
     /// How far the pen goes on after each Arabic letter in a stretch of a text, as part of its word.
     public func arabic(_ units: [UInt16], _ r: Range<Int>) -> [Int: CGFloat] {
         guard file == nil, !isMono, r.contains(where: { Arabic.isOne(units[$0]) }) else { return [:] }
-        var out: [Int: CGFloat] = [:], i = r.lowerBound, last: UInt16 = 0
-        let bold = bolder
+        var out: [Int: CGFloat] = [:], i = r.lowerBound, last: UInt16 = 0, lastForm = 0
+        // Heavy letters were asked as the heaviest, which are so much heavier than bold ones.
+        let bold = bolder, large = arabic.large, heavy = arabicBolder / 2.7013, light = arabic.light == 0 ? 1 - arabic.between : 0, over = max(0, min(80, size) - 28)
         while i < r.upperBound {
             let c = units[i]
             defer { i += 1 }
             guard (0x60C..<0x6D6).contains(c), !(0x660..<0x66E).contains(c), Arabic.join(c) != .through else { if !Arabic.isOne(c) { last = 0 }; continue }
             defer { last = c }
             let form = Arabic.form(units, i), many = 0x6D6 - 0x60C
-            if c == 0x644, i + 1 < r.upperBound, Arabic.isAlef(units[i + 1]) { out[i] = formed(4 * many + (form >= 2 ? 1 : 0)); out[i + 1] = 0; i += 1; continue }
+            if c == 0x644, i + 1 < r.upperBound, Arabic.isAlef(units[i + 1]) { out[i] = formed(4 * many + (form >= 2 ? 1 : 0)); out[i + 1] = 0; i += 1; lastForm = form; continue }
             var w = formed(form * many + Int(c - 0x60C))
             // Most letters at the end of a word come nearer to some: في.
             if form == 0 || form == 3, last != 0 { w += Beside.width(UInt32(last), UInt32(c), bold: bold) * size / 2048 }
-            // The yeh of Persian has more room inside a word than the one of Arabic.
-            if c == 0x6CC, form == 2 { w += (175 + 20 * bold) * size / 2048 }
+            if last != 0 { w += Scripts.inWord(last, c, joinsBefore: lastForm >= 2, joinsAfter: form == 1 || form == 2, large: large, bold: heavy) * size / 2048 }
+            // Large ones are nearer to each other where they join.
+            if form == 1 || form == 2 { w -= 0.318 * over * size / 2048 }
+            lastForm = form
             // God's name is one letter.
-            if c == 0x647, form == 3, i >= r.lowerBound + 2, units[i - 1] == 0x644, units[i - 2] == 0x644, Arabic.form(units, i - 2) == 1 { w -= (305 + 48 * bold - 49 * larger) * size / 2048 }
+            if c == 0x647, form == 3, i >= r.lowerBound + 2, units[i - 1] == 0x644, units[i - 2] == 0x644, Arabic.form(units, i - 2) == 1 { w -= (314 + 77.7 * arabicBolder - 125 * light - 51 * large - over) * size / 2048 }
             out[i] = w
         }
         return out

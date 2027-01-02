@@ -64,6 +64,9 @@ const HELP: String = """
       --list                           only say which tests there are
       --printed                        show what every test prints, not only those that fail
       --timeout <seconds>              limit of a test (default: 60, and 600 for one that drives an app)
+      --skip-waits                     while a test and its app only wait for a time to come, their clocks go on
+                                       to that time at once. What they measure stays as it is, but the date gets
+                                       ahead of this machine's. Only with --offline
       --output <folder>                results.json and junit.xml go there too, and what tests attach: to
                                        attachments/<Class.test>, where a test that passed leaves only what it
                                        keeps always, and one that fails as it drives the app also the screen
@@ -117,6 +120,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             prints: false,
             all: false,
             profiles: false,
+            skips: false,
             file: "shot.png",
             hour: "9:41",
             dark: false,
@@ -150,6 +154,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "--ui" => w.order.outer = true
                     "--all" => w.order.all = true
                     "--profile" => w.order.profiles = true
+                    "--skip-waits" => w.order.skips = true
                     "--timeout" => {
                         let most: i64 = i64(try number_of(given.name, try value_of(mut parser)))
                         w.order.limit = 1s * most

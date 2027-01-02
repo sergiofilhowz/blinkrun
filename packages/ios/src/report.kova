@@ -155,6 +155,15 @@ fn seconds(d: std::Duration) f64 {
 }
 
 pub fn results_json(all: []TestResult) String {
+    // Two bundles may have classes, and these tests, that are called the same: then the first of
+    // them by their names has it, whichever ended first.
+    var whose = Map<String, String>.new()
+    for one in all {
+        let first: ?String = whose.get(one.name)
+        if first == null || one.module < first {
+            whose->put(one.name.clone(), one.module.clone())
+        }
+    }
     var out = Map<String, json::Value>.new()
     for one in all {
         var row = Map<String, json::Value>.new()
@@ -184,9 +193,8 @@ pub fn results_json(all: []TestResult) String {
             }
             row->put("activities", json::Value.List{ items: own steps })
         }
-        // Two bundles may have classes, and these tests, that are called the same.
         var name: String = one.name.clone()
-        if out.get(name) != null {
+        if (whose.get(name) ?? "") != one.module {
             name = "${one.module}.${name}"
         }
         out->put(own name, json::Value.Object{ members: own row })

@@ -436,7 +436,10 @@ final class BarButton: UIControl {
         let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? tall : 36 : 0)) / 16)), look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
         if look.isDressed || look.shadowImage != nil || look.shadowColor !== UIBarAppearance.line { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(head, stands + max(0, self.over))), traitCollection) }
-        if look.isDressed {} else if share > 0, look.ground != .solid { list.scrolled(under: r, share, dark: dark, scale: scale) }
+        if look.isDressed {} else if share > 0, look.ground != .solid {
+            let said = page?.said(.top)
+            if said?.isHidden == true {} else if said?.style === UIScrollEdgeEffect.Style.soft { list.softened(under: CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head), far: 2000, dark: dark) } else { list.scrolled(under: r, share, dark: dark, scale: scale) }
+        }
         let ink = Looks.ink(.label, traitCollection)
         if let (s, l, r) = asks { s.write(l, at: r.origin, font: .systemFont(ofSize: 13), color: ink, into: list) }
         if large, up < tall, let title = topItem?.largeTitle ?? title {
@@ -632,7 +635,7 @@ extension UINavigationControllerDelegate {
     open override func show(_ c: UIViewController, sender: Any?) { pushViewController(c, animated: true) }
     override var tellsFirst: Bool { true }
     open var viewControllers: [UIViewController] { get { all } set { all = newValue } }
-    open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count) { all = c } }
+    open func setViewControllers(_ c: [UIViewController], animated: Bool) { turn(animated, back: c.count < all.count, to: c.last) { all = c } }
     open weak var delegate: (any UINavigationControllerDelegate)?
     open override var supportedInterfaceOrientations: UIInterfaceOrientationMask { delegate?.navigationControllerSupportedInterfaceOrientations(self) ?? super.supportedInterfaceOrientations }
     open var topViewController: UIViewController? { all.last }
@@ -663,12 +666,12 @@ extension UINavigationControllerDelegate {
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open override func loadView() { navigationBar.stack = self; view = Screens(self) }
-    open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false) { all.append(c) } }
+    open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false, to: c) { all.append(c) } }
     /// Keeps how it looks before another controller comes.
-    private func turn(_ animated: Bool, back: Bool, _ change: () -> Void) {
+    private func turn(_ animated: Bool, back: Bool, to next: UIViewController? = nil, _ change: () -> Void) {
         let v = viewIfLoaded as? Screens, was = all
         v?.stops()
-        if animated { v?.keep(back: back) }
+        if animated { v?.keep(back: back, next: next) }
         else { v?.host.kept = nil }
         change()
         // Who moves them is asked at once, and what goes along can be said from now on.
@@ -715,13 +718,17 @@ extension UINavigationControllerDelegate {
         private var turn: PageTurn?, turns = 0
         /// Who has the bar makes one go and the other come.
         var host: Screens { (own.outer?.viewIfLoaded as? Screens)?.host ?? self }
-        func keep(back: Bool, _ pull: PagePull? = nil) {
-            guard shown != nil, window != nil, UIView.areAnimationsEnabled else { return }
+        func keep(back: Bool, _ pull: PagePull? = nil, next: UIViewController? = nil) {
+            guard let shown, window != nil, UIView.areAnimationsEnabled else { return }
             let host = host
-            if host !== self { return host.keep(back: back, pull) }
+            if host !== self { return host.keep(back: back, pull, next: next) }
             layoutIfNeeded()
-            let k = traitCollection.displayScale
+            // One that grows out of a view of this one: that isn't in the picture of the screen.
+            let k = traitCollection.displayScale, grows = back || pull != nil ? nil : next.flatMap { n in n.preferredTransition?.source(on: shown, of: n) }, zoom = grows.map { PageTurn.Zoom($0, in: self, scale: k) }
+            grows?.view.layer.away = true
             seen { kept = PageTurn(page: page(k), buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(k), back: back, pull: pull) }
+            grows?.view.layer.away = false
+            kept?.zoom = zoom
         }
         private(set) lazy var finger = PageFinger(on: self) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() }
         private var pull: (by: PagePull, over: (Bool) -> Void)?
@@ -768,7 +775,8 @@ extension UINavigationControllerDelegate {
         func show(_ c: UIViewController?) {
             if let p = ownPass, let c, c === p.to, shown !== c { ownPass = nil; host.kept = nil; return passes(p.passing, c, p.before) }
             ownPass = nil
-            let host = host, turn = host.kept, moves = turn != nil
+            let host = host, moves = host.kept != nil
+            var turn = host.kept
             host.kept = nil
             defer { last = nil }
             guard shown !== c else { return }
@@ -776,7 +784,9 @@ extension UINavigationControllerDelegate {
             own.tabBarController?.viewIfLoaded?.setNeedsLayout()
             // It is made before the other one is told.
             c?.loadViewIfNeeded()
-            let was = shown, pass = turn.map { own.going ?? Coordinator(host, lasts: 0.35, from: was, to: c, pull: $0.pull) }
+            let was = shown, k = traitCollection.displayScale
+            var hidden: CALayer?
+            let pass = turn.map { own.going ?? Coordinator(host, lasts: 0.35, from: was, to: c, pull: $0.pull) }
             own.going = pass
             let left = was?.parts(moves), told = own.seen
             was?.navigationItem.searchController?.goes()
@@ -818,7 +828,12 @@ extension UINavigationControllerDelegate {
                 own.delegate?.navigationController(own, didShow: was, animated: true)
             }
             if turn != nil { c?.appears() }
+            if let t = turn, t.back, t.pull == nil, let was, let c, was.preferredTransition != nil {
+                layoutIfNeeded()
+                if let s = was.preferredTransition?.source(on: c, of: was) { turn!.zoom = PageTurn.Zoom(s, in: host, scale: k); hidden = s.view.layer; hidden?.away = true }
+            }
             let ends = host.run(turn, pass) { away in
+                hidden?.away = false
                 // Who is there now, or gone, can still ask what it was.
                 pass?.arrives()
                 if away { done() } else { comesBack() }

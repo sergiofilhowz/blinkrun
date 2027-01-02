@@ -1,5 +1,5 @@
 import SwiftUI
-import UIKit
+@_spi(Fingers) import UIKit
 import XCTest
 
 /// Screens that one reads from the right to the left.
@@ -113,6 +113,42 @@ import XCTest
         kept.reader?.scrollTo(10, anchor: .trailing)
         await arrives()
         XCTAssertEqual(row.contentOffset.x, 2000 - 1100)
+    }
+    private func pull(from a: CGPoint, by x: CGFloat) async throws {
+        let f = Finger(a, in: window)
+        f.down()
+        for i in 1...15 { f.move(to: CGPoint(x: a.x + x * CGFloat(i) / 15, y: a.y)); try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 1...5 { try await Task.sleep(for: .milliseconds(20)); f.move(to: CGPoint(x: a.x + x, y: a.y)) }
+        f.up()
+        try await Task.sleep(for: .milliseconds(700))
+    }
+    /// The upper screen of a stack goes away to the left, drawn there from the right; to the other side it stays.
+    func testAFingerDrawsAScreenAwayToTheLeft() async throws {
+        let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one)
+        n.pushViewController(two, animated: false)
+        shows(n)
+        await arrives()
+        try await pull(from: CGPoint(x: 3, y: 400), by: 300)
+        XCTAssertEqual(n.viewControllers, [one, two])
+        try await pull(from: CGPoint(x: 399, y: 400), by: -300)
+        XCTAssertEqual(n.viewControllers, [one])
+    }
+    /// What a row does at its end is at the left then, and comes as the row is drawn to the right.
+    func testWhatARowDoesComesFromTheOtherSide() async throws {
+        final class Said { var all: [String] = [] }
+        let said = Said()
+        shows(UIHostingController(rootView: List { ForEach(0..<3, id: \.self) { i in Text("Row \(i)").swipeActions { Button("Send") { said.all.append("send \(i)") } }.swipeActions(edge: .leading) { Button("Pin") { said.all.append("pin \(i)") } } } }))
+        await arrives()
+        func look(_ o: NSObject, _ n: String) -> CGRect? {
+            if o.accessibilityLabel == n, o.accessibilityFrame.width > 0 { return o.accessibilityFrame }
+            return ((o.accessibilityElements ?? []) + ((o as? UIView)?.subviews ?? [])).lazy.compactMap { ($0 as? NSObject).flatMap { look($0, n) } }.first
+        }
+        let words = try XCTUnwrap(look(window, "Row 0")), next = try XCTUnwrap(look(window, "Row 1"))
+        XCTAssertGreaterThan(words.minX, 300)
+        try await pull(from: CGPoint(x: 60, y: words.midY), by: 320)
+        XCTAssertEqual(said.all, ["send 0"])
+        try await pull(from: CGPoint(x: 340, y: next.midY), by: -320)
+        XCTAssertEqual(said.all, ["send 0", "pin 1"])
     }
     /// What a field asks for begins where the app's words do, whatever its letters are.
     func testWhatAFieldAsksFor() throws {

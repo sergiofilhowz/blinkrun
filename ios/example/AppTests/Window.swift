@@ -7,4 +7,8 @@ extension UIWindow {
     static func ofThePhone() -> UIWindow { UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene) }
 }
 /// Who comes is told that it is there when it has been laid out, and after the main queue had its turn.
-@MainActor func arrives() async { try? await Task.sleep(for: .milliseconds(20)) }
+/// However long that layout takes: what has been put into the queue at its end comes before what is put there now.
+@MainActor func arrives() async {
+    try? await Task.sleep(for: .milliseconds(20))
+    await withCheckedContinuation { c in DispatchQueue.main.async { c.resume() } }
+}
