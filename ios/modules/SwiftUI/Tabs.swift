@@ -76,7 +76,8 @@ struct TabFace: Equatable {
     var told: String { badge.map { n in Int(n).map { String(system: "{0} items", one: "{0} item", $0) } ?? n } ?? "" }
 }
 /// Has a row of tabs that gets small, or large again, as somebody scrolls.
-@MainActor protocol Shrinking: Node { func scrolled(_ v: UIScrollView) }
+@MainActor protocol Shrinking: Node { func scrolled(_ v: UIScrollView); func goes(_ v: UIScrollView, _ now: UIScrollView.Going) }
+extension Shrinking { func goes(_ v: UIScrollView, _ now: UIScrollView.Going) {} }
 
 final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shrinking {
     private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], scheme: ColorScheme?, count = 0
@@ -147,7 +148,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     override func again() {
         guard let view else { return }
         var inner = env
-        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "searchLink", "shrinks"] { inner[told: name] = nil }
+        for name in ["tabViewStyle", "largeTitle", "barSlides", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "searchLink", "shrinks"] { inner[told: name] = nil }
         if shrinks != nil { inner[told: "shrinks"] = [WeakNode(node: self)] }
         if env.told["tabViewSearchActivation"] != nil { inner[told: "searchLink"] = [SearchLink(own: link, turn: link.now)] }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }

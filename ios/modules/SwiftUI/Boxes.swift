@@ -37,6 +37,8 @@ struct Ground {
     var bare: CGRect?
     /// How high the buttons at the bottom are that what scrolls goes on under.
     var tools: CGFloat = 0
+    /// How much of a bar at the top is gone, that what scrolls had room for.
+    var slid: CGFloat = 0
 }
 
 @MainActor class Box {
