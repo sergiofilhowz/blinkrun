@@ -103,7 +103,7 @@ final class AskedPiece: UIAccessibilityElement {
         let seen = UIWindow.seen.filter { !($0 is Board.Pane) }
         if Asked.isDeep {
             t.kids = seen.filter { $0 !== Keyboard.window }.flatMap { all($0) } + (Shells.hasEffects ? [Shells.effects(t.frame)] : []) + seen.filter { $0 === Keyboard.window }.flatMap { all($0) }
-            return t
+            return t.deepened()
         }
         t.kids = seen.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }
         // What points at something comes with a window of its own, which has nothing, and so does a menu.

@@ -57,6 +57,7 @@ struct ExampleApp: App {
             switch screen {
             case "items": ItemsView().ignoresSafeArea()
             case "asking": AskingView()
+            case "tree": TreeView()
             case "rows": RowsView()
             case "over": OverView()
             case "barred": BarredView()

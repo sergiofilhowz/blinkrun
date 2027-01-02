@@ -8,7 +8,7 @@ extension Thing {
     static func deep(_ f: () -> Thing) -> Thing {
         Asked.isDeep = true
         defer { Asked.isDeep = false }
-        return f().deepened()
+        return f()
     }
     /// As another process finds it: between a window and what fills it there are two views.
     func deepened() -> Thing {

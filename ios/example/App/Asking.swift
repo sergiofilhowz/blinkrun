@@ -59,6 +59,34 @@ struct OverView: View {
     }
 }
 
+/// A little of much that has views of the system's own around it: rows with a header, bars, tabs, and what comes over them.
+struct TreeView: View {
+    @State private var sheet = false
+    @State private var balloon = false
+    @State private var asks = false
+    var body: some View {
+        TabView {
+            Tab("Rows", systemImage: "star") {
+                NavigationStack {
+                    List {
+                        Section("Some") { Text("One"); Text("Two") }
+                        Button("Three") {}
+                    }
+                    .navigationTitle("Tree")
+                    .toolbar { Button("Add", systemImage: "plus") {} }
+                }
+            }
+            Tab("Ways", systemImage: "heart") {
+                VStack(spacing: 30) {
+                    Button("Sheet") { sheet = true }.sheet(isPresented: $sheet) { Text("On the sheet") }
+                    Button("Balloon") { balloon = true }.popover(isPresented: $balloon) { Text("In the balloon").padding().presentationCompactAdaptation(.popover) }
+                    Button("Ask") { asks = true }.alert("Sure?", isPresented: $asks) { Button("Yes") {} }
+                    Menu("Menu") { Button("In it") {} }
+                }
+            }
+        }
+    }
+}
 /// Something to scroll, and somewhere to go from it.
 struct RowsView: View {
     var body: some View {
