@@ -27,6 +27,61 @@ import XCTest
         XCTAssertEqual(v.frame, CGRect(x: 0, y: 62, width: 402, height: 874))
     }
 
+    /// A context isn't the screen: it has no depth, and a shadow in it is a thing of its own.
+    func testWhatAContextMakesOfLayers() {
+        let box = CGRect(x: 20, y: 20, width: 40, height: 40)
+        let turned = picture { let l = plane(.red, box); l.transform = CATransform3DMakeRotation(0.8, 0, 1, 0); $0.addSublayer(l) }
+        check(turned, 40, 40, [255, 255, 255], "turned")
+        let flat = picture { let l = plane(.red, box); l.transform = CATransform3DMakeRotation(.pi / 2, 0, 0, 1); $0.addSublayer(l) }
+        check(flat, 40, 40, [255, 0, 0], "turned in its plane")
+        func shaded(_ make: (CALayer) -> Void) -> Pixels {
+            picture { let l = plane(.red, box); (l.shadowOpacity, l.shadowRadius, l.shadowOffset) = (1, 0, CGSize(width: 10, height: 10)); make(l); $0.addSublayer(l) }
+        }
+        // What its bounds cut has a shadow, and they don't cut that.
+        let cut = shaded { $0.masksToBounds = true; $0.backgroundColor = nil; $0.addSublayer(plane(.red, CGRect(x: 10, y: 10, width: 90, height: 10))) }
+        check(cut, 50, 35, [255, 0, 0], "cut")
+        check(cut, 65, 45, [0, 0, 0], "the shadow of what is cut")
+        check(cut, 75, 35, [255, 255, 255], "beyond it")
+        // Half a layer lies over half a shadow.
+        let half = shaded { $0.opacity = 0.5 }
+        check(half, 65, 65, [128, 128, 128], "the shadow of half a layer")
+        check(half, 50, 50, [192, 64, 64], "half a layer over it")
+        check(half, 25, 25, [255, 128, 128], "half a layer alone")
+    }
+
+    /// What is between two values where it isn't plain what there is.
+    func testWhatIsHalfWay() throws {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), l = CAShapeLayer()
+        w.isHidden = false
+        w.layer.addSublayer(l)
+        func at(_ t: Double, _ a: CAPropertyAnimation) throws -> CAShapeLayer {
+            (a.duration, a.beginTime, a.fillMode, l.speed, l.timeOffset) = (1, 1e-9, .both, 0, t)
+            l.removeAllAnimations()
+            l.add(a, forKey: "a")
+            CATransaction.flush()
+            return try XCTUnwrap(l.presentation())
+        }
+        // A line becomes a curve: it is one whose control points lie on its ends.
+        let line = CGMutablePath(), curve = CGMutablePath()
+        line.move(to: .zero); line.addLine(to: CGPoint(x: 60, y: 0))
+        curve.move(to: .zero); curve.addCurve(to: CGPoint(x: 60, y: 0), control1: CGPoint(x: 0, y: 40), control2: CGPoint(x: 60, y: 40))
+        let bends = CABasicAnimation(keyPath: "path")
+        (bends.fromValue, bends.toValue) = (line, curve)
+        let box = try XCTUnwrap(at(0.5, bends).path).boundingBoxOfPath
+        XCTAssertEqual(box.height, 15, accuracy: 0.01)
+        // What is turned over and turned goes the shorter way, and stays turned over.
+        func over(_ r: CGFloat) -> CATransform3D { CATransform3DRotate(CATransform3DMakeRotation(r, 0, 0, 1), .pi, 0, 1, 0) }
+        let turns = CABasicAnimation(keyPath: "transform")
+        (turns.fromValue, turns.toValue) = (over(0.6), over(0))
+        let t = try at(0.25, turns).transform, to = over(0.45)
+        for (a, b) in [(t.m11, to.m11), (t.m12, to.m12), (t.m21, to.m21), (t.m22, to.m22), (t.m33, to.m33)] { XCTAssertEqual(a, b, accuracy: 1e-4) }
+        // By jumps along a path it is only ever at the points of it.
+        let way = CGMutablePath(), jumps = CAKeyframeAnimation(keyPath: "position")
+        way.move(to: CGPoint(x: 10, y: 10)); way.addLine(to: CGPoint(x: 50, y: 10)); way.addLine(to: CGPoint(x: 50, y: 90))
+        (jumps.path, jumps.keyTimes, jumps.calculationMode) = (way, [0, 0.4, 0.8], .discrete)
+        for (when, where_) in [(0.1, CGPoint(x: 10, y: 10)), (0.39, CGPoint(x: 10, y: 10)), (0.6, CGPoint(x: 50, y: 10)), (0.9, CGPoint(x: 50, y: 90))] { XCTAssertEqual(try at(when, jumps).position, where_, "at \(when)") }
+    }
+
     func testAReplicatorShowsWhatItHasManyTimes() {
         let l = CAReplicatorLayer()
         l.frame = CGRect(x: 0, y: 0, width: 100, height: 20)

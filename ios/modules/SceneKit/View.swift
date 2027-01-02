@@ -355,7 +355,9 @@ open class SCNRenderer: NSObject, SCNSceneRenderer {
     open var autoenablesDefaultLighting: Bool { get { stage.lightsUp } set { stage.lightsUp = newValue } }
     open var isPlaying: Bool { get { stage.isPlaying } set { stage.isPlaying = newValue } }
     open var sceneTime: TimeInterval { get { stage.clock } set { stage.clock = newValue } }
-    open var loops = true, isJitteringEnabled = false, isTemporalAntialiasingEnabled = false, showsStatistics = false, debugOptions: SCNDebugOptions = [], usesReverseZ = true
+    open var loops = true, isJitteringEnabled = false, isTemporalAntialiasingEnabled = false, usesReverseZ = true
+    open var showsStatistics = false { didSet { if showsStatistics { unready("the statistics of an SCNRenderer") } } }
+    open var debugOptions: SCNDebugOptions = [] { didSet { if !debugOptions.isEmpty { unready("the debug options of an SCNRenderer") } } }
     open var currentViewport: CGRect { CGRect(origin: .zero, size: stage.size) }
     open func update(atTime t: CFTimeInterval) { stage.step(t) }
     open func render(atTime t: CFTimeInterval, viewport: CGRect, commandBuffer: any MTLCommandBuffer, passDescriptor: MTLRenderPassDescriptor) {
