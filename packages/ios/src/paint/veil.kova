@@ -36,6 +36,10 @@ struct Stop {
 }
 
 fn (v: Veil).widest() f32 {
+    // A list that says none is refused, but not before it was looked through.
+    if v.blurs.len() == 0 {
+        return v.wide
+    }
     return math::max(v.wide, v.blurs[v.blurs.len() - 1])
 }
 

@@ -383,6 +383,7 @@ fn (r: mut Reader)->glass() Glass {
         bend: r->number(),
         line: r->number(),
         glow: r->number(),
+        more: r->number(),
         side: [r->number(), r->number()],
         cap: [r->number(), r->number()],
         hue_wide: 0.0,
