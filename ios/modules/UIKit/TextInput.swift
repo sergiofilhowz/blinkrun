@@ -310,9 +310,11 @@ private final class Picked: UITextSelectionRect {
     func textViewDidBeginEditing(_ v: UITextView)
     func textViewDidEndEditing(_ v: UITextView)
     func textView(_ v: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool
+    func textView(_ v: UITextView, shouldChangeTextInRanges ranges: [NSValue], replacementText text: String) -> Bool
     func textViewDidChange(_ v: UITextView)
     func textViewDidChangeSelection(_ v: UITextView)
     func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
+    func textView(_ v: UITextView, editMenuForTextInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu?
     func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction?
     func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration?
     func textView(_ v: UITextView, textItemMenuWillDisplayFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating)
@@ -326,9 +328,12 @@ extension UITextViewDelegate {
     public func textViewDidBeginEditing(_ v: UITextView) {}
     public func textViewDidEndEditing(_ v: UITextView) {}
     public func textView(_ v: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool { true }
+    // Who has the newer ones isn't asked the older ones.
+    public func textView(_ v: UITextView, shouldChangeTextInRanges ranges: [NSValue], replacementText text: String) -> Bool { textView(v, shouldChangeTextIn: ranges.first?.rangeValue ?? v.selectedRange, replacementText: text) }
     public func textViewDidChange(_ v: UITextView) {}
     public func textViewDidChangeSelection(_ v: UITextView) {}
     public func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
+    public func textView(_ v: UITextView, editMenuForTextInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu? { textView(v, editMenuForTextIn: ranges.first?.rangeValue ?? v.selectedRange, suggestedActions: suggestedActions) }
     public func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction a: UIAction) -> UIAction? { a }
     public func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu m: UIMenu) -> UITextItem.MenuConfiguration? { .init(menu: m) }
     public func textView(_ v: UITextView, textItemMenuWillDisplayFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating) {}
@@ -636,7 +641,7 @@ extension UITextViewDelegate {
 
     // MARK: Typing
     private func put(_ s: String, in r: NSRange, asking: Bool = true, looks: NSAttributedString? = nil, marks: Bool = false) {
-        if asking, told?.textView(self, shouldChangeTextIn: r, replacementText: s) == false { return }
+        if asking, told?.textView(self, shouldChangeTextInRanges: [NSValue(range: r)], replacementText: s) == false { return }
         if let marked, marked != r { unmarkText() }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
@@ -847,10 +852,12 @@ extension UITextViewDelegate {
     func textFieldDidEndEditing(_ f: UITextField)
     func textFieldDidEndEditing(_ f: UITextField, reason: UITextField.DidEndEditingReason)
     func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool
+    func textField(_ f: UITextField, shouldChangeCharactersInRanges ranges: [NSValue], replacementString string: String) -> Bool
     func textFieldDidChangeSelection(_ f: UITextField)
     func textFieldShouldClear(_ f: UITextField) -> Bool
     func textFieldShouldReturn(_ f: UITextField) -> Bool
     func textField(_ f: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
+    func textField(_ f: UITextField, editMenuForCharactersInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu?
 }
 extension UITextFieldDelegate {
     public func textFieldShouldBeginEditing(_ f: UITextField) -> Bool { true }
@@ -860,10 +867,12 @@ extension UITextFieldDelegate {
     /// Who has this one isn't asked the other.
     public func textFieldDidEndEditing(_ f: UITextField, reason: UITextField.DidEndEditingReason) { textFieldDidEndEditing(f) }
     public func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool { true }
+    public func textField(_ f: UITextField, shouldChangeCharactersInRanges ranges: [NSValue], replacementString string: String) -> Bool { ranges.first.map { textField(f, shouldChangeCharactersIn: $0.rangeValue, replacementString: string) } ?? true }
     public func textFieldDidChangeSelection(_ f: UITextField) {}
     public func textFieldShouldClear(_ f: UITextField) -> Bool { true }
     public func textFieldShouldReturn(_ f: UITextField) -> Bool { true }
     public func textField(_ f: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
+    public func textField(_ f: UITextField, editMenuForCharactersInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu? { ranges.first.flatMap { textField(f, editMenuForCharactersIn: $0.rangeValue, suggestedActions: suggestedActions) } }
 }
 @MainActor @preconcurrency open class UITextField: UIControl, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
     public override init(frame: CGRect) { super.init(frame: frame) }
@@ -981,7 +990,7 @@ extension UITextFieldDelegate {
         sendActions(for: .editingDidEnd)
         return true
     }
-    func may(_ s: String, in r: NSRange) -> Bool { delegate?.textField(self, shouldChangeCharactersIn: r, replacementString: s) != false }
+    func may(_ s: String, in r: NSRange) -> Bool { delegate?.textField(self, shouldChangeCharactersInRanges: [NSValue(range: r)], replacementString: s) != false }
     /// Other words are in it, and the app has to hear of them.
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
@@ -1259,7 +1268,7 @@ extension UITextView: Choosable {
         let k = max(1, traitCollection.displayScale), more = 0.0504 * (font?.pointSize ?? 17), top = ((r.minY - more) * k).rounded() / k
         return CGRect(x: r.minX, y: top, width: r.width, height: ((r.maxY + more) * k).rounded() / k - top)
     }
-    func menu(_ usual: [UIMenuElement]) -> UIMenu? { told?.textView(self, editMenuForTextIn: picked, suggestedActions: usual) ?? UIMenu(children: usual) }
+    func menu(_ usual: [UIMenuElement]) -> UIMenu? { told?.textView(self, editMenuForTextInRanges: [NSValue(range: picked)], suggestedActions: usual) ?? UIMenu(children: usual) }
 }
 /// Empties a field.
 final class Wipe: UIControl {
@@ -1282,7 +1291,7 @@ extension UITextField: Choosable {
     var takesChoice: Bool { isEnabled }
     func edge(_ i: Int) -> CGRect { rect(i, i).offsetBy(dx: 1, dy: 0) }
     func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? spans(r.location, NSMaxRange(r)).map { $0.offsetBy(dx: 1, dy: 0) } : [] }
-    func menu(_ usual: [UIMenuElement]) -> UIMenu? { delegate?.textField(self, editMenuForCharactersIn: picked, suggestedActions: usual) ?? UIMenu(children: usual) }
+    func menu(_ usual: [UIMenuElement]) -> UIMenu? { delegate?.textField(self, editMenuForCharactersInRanges: [NSValue(range: picked)], suggestedActions: usual) ?? UIMenu(children: usual) }
 }
 
 /// How much of the caret is seen. It is whole for half a second after it came somewhere, then goes in steps and comes back, once a

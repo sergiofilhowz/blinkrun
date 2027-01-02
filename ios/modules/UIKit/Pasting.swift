@@ -48,7 +48,7 @@ extension UITextView {
             guard s.string.contains("\u{FFFC}") else { return insertText(s.string) }
             let at = selectedRange
             let d = delegate as? any UITextViewDelegate
-            guard d?.textView(self, shouldChangeTextIn: at, replacementText: s.string) ?? true else { return }
+            guard d?.textView(self, shouldChangeTextInRanges: [NSValue(range: at)], replacementText: s.string) ?? true else { return }
             textStorage.replaceCharacters(in: at, with: s)
             selectedRange = NSRange(location: at.location + s.length, length: 0)
             d?.textViewDidChange(self)

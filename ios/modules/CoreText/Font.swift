@@ -345,12 +345,21 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     }
     /// Whether a letter is an emoji wherever nothing else is said of it.
     @_spi(Modules) public func isPicture(_ c: UInt32) -> Bool {
+        if c >= 0x2000, let w = Written.all[c] { return w.pictures & 1 << stance.rawValue != 0 }
         if (0x1F000..<0x20000).contains(c) { return !Scripts.has(c) }
         guard c >= Signs.first, c < 0x2C00, glyph(c) == nil, system != .serif || !Scripts.has(c, .serif) else { return false }
         return (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] == Signs.emoji
     }
-    /// How far the pen goes on for a letter that another follows: a sign may be said to be a picture.
-    public func advance(_ letter: UInt32, then next: UInt32) -> CGFloat { next == 0xFE0F && Self.mayBePicture(letter) ? lock.withLock { picture.advance } : advance(letter) }
+    /// Whether a letter is an emoji where `next` comes after it, which may say so or the other thing.
+    @_spi(Modules) public func isPicture(_ c: UInt32, then next: UInt32) -> Bool { next == 0xFE0F && Self.mayBePicture(c) || isPicture(c) && (next != 0xFE0E || Written.all[c] == nil) }
+    /// How wide an emoji is that is to be a letter.
+    func written(_ c: UInt32) -> CGFloat? { Written.all[c].map { $0.widths[stance.rawValue] }.map { $0 == 2030 ? size * part(Signs.squares) : $0 * size / 2048 } }
+    private var stance: Written.Place { isForeign || !isSystem ? .other : system == .serif ? .serif : isMono ? .mono : .usual }
+    /// How far the pen goes on for a letter that another follows: a sign may be said to be a picture, or none.
+    public func advance(_ letter: UInt32, then next: UInt32) -> CGFloat {
+        guard next == 0xFE0F ? Self.mayBePicture(letter) : next == 0xFE0E && isPicture(letter) else { return advance(letter) }
+        return lock.withLock { next == 0xFE0E ? written(letter) ?? picture.advance : picture.advance }
+    }
     /// How far the pen goes on for a letter.
     public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter) + leaningSerif(letter); known[letter] = w; return w } }
     /// Whether a letter is a picture where it is told to be one: digits and some signs are, others take no notice.
@@ -382,7 +391,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         // What joins the letter before it, or says how to show it, has no width of its own.
         if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 || Self.isMark(c) { return 0 }
         // The serif font has the old ones from where other fonts have them.
-        if isPicture(c) { return isSystem && !isForeign && system == .serif && c < 0x10000 ? picture(true).advance : picture.advance }
+        if isPicture(c) { return isSystem && !isForeign && system != .usual && system != .rounded && UnicodeScalar(c)?.properties.isEmojiPresentation == false ? picture(true).advance : picture.advance }
+        if isForeign, let w = written(c) { return w }
         // Two that are whole names
         if c == 0xFDF2 || c == 0xFDFA, !isMono { return (c == 0xFDF2 ? 2449 + 141 * bolder - 55 * lent.large : 2163 + 21 * bolder - 27 * lent.large) * size / 2048 }
         let sign = c >= Signs.first && c < 0x2C00 ? (isMono ? Signs.mono : Signs.signs)[Int(c - Signs.first)] : 0

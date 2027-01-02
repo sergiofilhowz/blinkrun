@@ -14,6 +14,11 @@ nonisolated struct RtfReader {
     }
     private enum Target { case text, none, fonts, colors, exact, field, info, lists, mark }
     private struct Level { var format = "{decimal}", start = 1 }
+    /// What a row says of one of its cells.
+    private struct Said { var frame = TableFrame(), ground = 0, lies = TextCell.Lies.middle, width: CGFloat?, goesOn = false }
+    /// A table that is being read, where in it, what its row says, and the cell that the words go to.
+    private struct Grid { var table: TextTable?, frame = TableFrame(), row = 0, column = 0, all: [Said] = [], next = Said(), cell: TextCell?, isUsed = false }
+    private var grids: [Grid] = [], deep = 1, edge = (isTable: false, side: 0), nestEnd: Int?
     private let d: [UInt8]
     private var i = 0, now = Look(), groups: [Look] = [], out = NSMutableAttributedString(), fonts: [Int: (name: String, family: String)] = [:], colors: [UIColor?] = [], own = (r: 0, g: 0, b: 0, isSaid: false), exact: [CGFloat] = [], place = 0, words = "", bytes: [UInt8] = [], skip = 0, font = 0, usual = 0, field = ""
     private var encoding = String.Encoding.windowsCP1252, known: [String: Any] = [:], high: UInt16?, every: CGFloat = 36, paper = CGSize(width: 612, height: 792), margins: [CGFloat] = [72, 90, 72, 90], isCocoa = false, levels: [Level] = [], tables: [Int: [Level]] = [:], table = 0, uses: [Int: [NSTextList]] = [:]
@@ -87,6 +92,7 @@ nonisolated struct RtfReader {
         if now.hasStyle {
             let p = now.p.mutableCopy() as! NSMutableParagraphStyle
             if let all = uses[now.list] { p.textLists = Array(all.prefix(now.level + 1)) }
+            if now.isCell { p.cells = grids.prefix(deep).compactMap(\.cell) }
             a[.paragraphStyle] = p.copy()
         }
         if colors.indices.contains(now.color), let c = colors[now.color] { a[.foregroundColor] = c }
@@ -147,6 +153,53 @@ nonisolated struct RtfReader {
         say(name, n)
     }
     /// A paragraph of which nothing was said yet.
+    /// The cell at the place of the innermost table. One of which no width is said has a thin grey border, and is as wide as all others, whatever else there is of it.
+    private mutating func openCell() {
+        guard grids.indices.contains(deep - 1) else { return }
+        var g = grids[deep - 1]
+        let said = g.all.indices.contains(g.column) ? g.all[g.column] : Said()
+        if g.table == nil { g.table = TextTable(g.frame, collapses: said.width == nil, isEven: said.width == nil) } else { g.table!.frame = g.frame }
+        var f = said.frame
+        if said.width == nil {
+            (f.margin, f.padding, f.border) = ([0, 0, 0, 0], [0, 5, 0, 5], [1, 1, 1, 1])
+            f.inks = [CGColor](repeating: CGColor(srgbRed: 0.75, green: 0.75, blue: 0.75, alpha: 1), count: 4)
+        }
+        if colors.indices.contains(said.ground) { f.ground = colors[said.ground]?.cgColor }
+        let more = g.all.dropFirst(g.column + 1).prefix { $0.goesOn }.count
+        g.cell = TextCell(g.table!, row: g.row, column: g.column, columns: 1 + more, width: said.width ?? 0, frame: f, lies: said.lies)
+        grids[deep - 1] = g
+    }
+    private mutating func endCell() {
+        // One that the cell before it goes on in has nothing of its own, and one that ends with a table in it has no line after that.
+        if words.isEmpty, bytes.isEmpty, nestEnd == out.length {} else if grids.indices.contains(deep - 1), case let g = grids[deep - 1], g.all.indices.contains(g.column), g.all[g.column].goesOn { bytes = []; words = "" } else { put("\n"); flush() }
+        guard grids.indices.contains(deep - 1) else { return }
+        (grids[deep - 1].column, grids[deep - 1].isUsed) = (grids[deep - 1].column + 1, true)
+        if grids[deep - 1].column < grids[deep - 1].all.count { openCell() }
+    }
+    /// What begins with `cl` is of a cell, and with `tr` of the table. Sides are named by their first letter.
+    private mutating func sayOfCell(_ w: String, _ n: Int?) {
+        guard let last = grids.indices.last else { return }
+        let sides: [Character: Int] = ["t": 0, "r": 1, "b": 2, "l": 3], points = CGFloat(n ?? 0) / 20
+        switch w {
+        case "clcbpat": grids[last].next.ground = n ?? 0
+        case "clvertalt": grids[last].next.lies = .top
+        case "clvertalc": grids[last].next.lies = .middle
+        case "clvertalb": grids[last].next.lies = .bottom
+        case "clwWidth": grids[last].next.width = points
+        case "clmrg": grids[last].next.goesOn = true
+        case "cellx": grids[last].all.append(grids[last].next); grids[last].next = Said()
+        case "brdrw" where edge.isTable: grids[last].frame.border[edge.side] = points
+        case "brdrw": grids[last].next.frame.border[edge.side] = points
+        case "brdrcf":
+            guard let n, colors.indices.contains(n), let c = colors[n]?.cgColor else { return }
+            if edge.isTable { grids[last].frame.inks[edge.side] = c } else { grids[last].next.frame.inks[edge.side] = c }
+        default:
+            guard let end = w.last, let side = sides[end] else { return }
+            if w.hasPrefix("clbrdr") || w.hasPrefix("trbrdr") { edge = (w.hasPrefix("t"), side) }
+            if w.hasPrefix("clpad"), w.count == 6 { grids[last].next.frame.padding[side] = points }
+            if w.hasPrefix("clmar"), w.count == 6 { grids[last].next.frame.margin[side] = points }
+        }
+    }
     private mutating func begin() {
         now.p = NSMutableParagraphStyle()
         (now.p.tabStops, now.p.defaultTabInterval, now.p.alignment, now.p.baseWritingDirection) = ([], isCocoa ? 0 : every, .left, .leftToRight)
@@ -258,10 +311,19 @@ nonisolated struct RtfReader {
         case "margr": margins[3] = points
         case "viewkind": known["ViewMode"] = n ?? 0
         case "cocoartf": known["CocoaRTFVersion"] = n ?? 0; isCocoa = true
-        case "par": put("\n"); flush()
-        case "intbl": now.isCell = true
+        case "par": put("\n"); flush(); if !now.isCell { grids = [] }
+        case "intbl": now.isCell = true; now.hasStyle = true; deep = 1; if grids.first.map({ $0.cell == nil }) ?? false { openCell() }
+        case "itap": deep = max(1, n ?? 1); if now.isCell, grids.indices.contains(deep - 1), grids[deep - 1].cell == nil { openCell() }
+        case "trowd":
+            flush()
+            grids.removeLast(max(0, grids.count - deep))
+            if grids.count < deep { grids.append(Grid()) } else if grids[deep - 1].isUsed { (grids[deep - 1].row, grids[deep - 1].column, grids[deep - 1].isUsed) = (grids[deep - 1].row + 1, 0, false) }
+            (grids[grids.count - 1].all, grids[grids.count - 1].next, grids[grids.count - 1].cell) = ([], Said(), nil)
+        case _ where w.hasPrefix("cl") || w.hasPrefix("trbrdr") || w.hasPrefix("brdr") || w == "cellx": sayOfCell(w, n)
+        case "nestcell": endCell()
+        case "nestrow": flush(); nestEnd = out.length; deep = max(1, deep - 1)
         // The cells of a table are paragraphs; without one around them they are as if they weren't there.
-        case "cell": if now.isCell { put("\n"); flush() } else if !now.hasStyle { begin(); now.hasStyle = true }
+        case "cell": if now.isCell { deep = 1; grids.removeLast(max(0, grids.count - 1)); endCell() } else if !now.hasStyle { begin(); now.hasStyle = true }
         case "row": if !now.isCell { put("\n"); flush() }
         case "line": put("\u{2028}")
         case "page": put("\u{c}")
@@ -287,12 +349,21 @@ nonisolated struct RtfWriter {
 
     init(_ t: NSAttributedString, _ a: [NSAttributedString.DocumentAttributeKey: Any]) {
         let s = t.string as NSString
-        var body = "", at = 0, style: String?, was: [String: String] = [:], item = 0
+        var body = "", at = 0, style: String?, was: [String: String] = [:], item = 0, inside: [TextCell] = []
+        // The cells that each row of a table has.
+        var rows: [ObjectIdentifier: [Int: [TextCell]]] = [:]
+        t.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: s.length), options: []) { p, _, _ in
+            for c in (p as? NSParagraphStyle)?.cells ?? [] where rows[ObjectIdentifier(c.table)]?[c.row]?.contains(where: { $0 === c }) != true { rows[ObjectIdentifier(c.table), default: [:]][c.row, default: []].append(c) }
+        }
         while at < s.length {
             let r = s.paragraphRange(for: NSRange(location: at, length: 0)), own = t.attribute(.paragraphStyle, at: r.location, effectiveRange: nil) as? NSParagraphStyle
+            let cells = own?.cells ?? []
+            for (k, c) in cells.enumerated() where k >= inside.count || inside[k].table !== c.table || inside[k].row != c.row { body += row(c, k + 1, rows[ObjectIdentifier(c.table)]!) }
+            if inside != cells { style = nil }
+            inside = cells
             let list = own?.textLists.last, p = Self.rule(own) + (list == nil ? "" : place(own!.textLists))
             at = NSMaxRange(r)
-            if p != style { body += p; was["color"] = nil; if list == nil || style == nil || !p.contains("\\ls") || p != style { item = 0 }; style = p }
+            if p != style { body += p; (was["color"], was["strokeInk"]) = (nil, nil); if list == nil || style == nil || !p.contains("\\ls") || p != style { item = 0 }; style = p }
             item += 1
             // Who doesn't know lists reads what stands before an item here.
             var before = list.map { "{\\listtext\t\(Self.plain($0.marker(forItemNumber: $0.startingItemNumber + item - 1)))\t}" } ?? ""
@@ -304,11 +375,46 @@ nonisolated struct RtfWriter {
                 // What is said in a group is over after it.
                 if let to = (a[.link] as? URL)?.absoluteString ?? a[.link] as? String { body += "{\\field{\\*\\fldinst{HYPERLINK \"\(Self.plain(to))\"}}{\\fldrslt \(one)}}"; was = held } else { body += one }
             }
+            guard !cells.isEmpty else { continue }
+            // The last paragraph of a cell ends with it, and with the last cell its row.
+            let next = at < s.length ? (t.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle)?.cells ?? [] : []
+            for (k, c) in cells.enumerated().reversed() where k >= next.count || next[k] !== c {
+                if k == cells.count - 1, body.hasSuffix("\\\n") { body.removeLast(2) }
+                body += k > 0 ? "\\nestcell " : "\\cell "
+                let all = rows[ObjectIdentifier(c.table)]!, more = k < next.count && next[k].table === c.table
+                for _ in 1..<max(1, c.columns) { body += "\n\\pard\\intbl\\itap\(k + 1)\(k > 0 ? "\\nestcell" : "\\cell") " }
+                if !more || next[k].row != c.row { body += (c.row == all.keys.max() ? "\\lastrow" : "") + (k > 0 ? "\\nestrow" : "\\row\n") } else { body += "\n" }
+            }
         }
         let table = fonts.enumerated().map { i, f in (i > 0 && i % 3 == 0 ? "\n" : "") + "\\f\(i)\\\(f.hasPrefix(".") ? "fnil" : f.hasPrefix("Times") ? "froman" : f.hasPrefix("Courier") || f.hasPrefix("Menlo") ? "fmodern" : f.hasPrefix("Helvetica") || f.hasPrefix("Arial") ? "fswiss" : "fnil")\\fcharset0 \(f);" }.joined()
         let known = lists.isEmpty ? "" : "{\\*\\listtable" + lists.enumerated().map { i, l in "{\\list\\listtemplateid\(i + 1)\\listhybrid" + l.enumerated().map { Self.level($1, $0, 100 * i + $0 + 1) }.joined() + "{\\listname ;}\\listid\(i + 1)}" }.joined() + "}\n{\\*\\listoverridetable" + lists.indices.map { "{\\listoverride\\listid\($0 + 1)\\listoverridecount0\\ls\($0 + 1)}" }.joined() + "}\n"
+        if !rows.isEmpty { body = "\\deftab720\n" + body }
         page = "{\\rtf1\\ansi\\ansicpg1252\\cocoartf2908\n\\cocoatextscaling1\\cocoaplatform1{\\fonttbl\(table)}\n{\\colortbl;" + colors.map { "\\red\($0.0)\\green\($0.1)\\blue\($0.2);" }.joined() + "}\n{\\*\\expandedcolortbl;" + colors.enumerated().map { i, c in i == 0 ? ";" : "\\cssrgb\\c\(Self.part(c.0))\\c\(Self.part(c.1))\\c\(Self.part(c.2))" + (c.3 < 100_000 ? "\\c\(c.3)" : "") + ";" }.joined() + "}\n" + known + body + "}"
     }
+    /// What a row says of its cells before it has them.
+    private mutating func row(_ first: TextCell, _ deep: Int, _ all: [Int: [TextCell]]) -> String {
+        func edge(_ name: String, _ f: TableFrame, _ side: Int) -> String { "\\\(name)" + (f.border[side] > 0 ? "\\brdrs\\brdrw\(Self.twips(f.border[side]))\\brdrcf\(ink(UIColor(cgColor: f.inks[side]))) " : "\\brdrnil ") }
+        let f = first.table.frame, rows = all.keys.sorted(), hasEdge = f.border.contains { $0 > 0 }, count = all.values.joined().reduce(1) { max($0, $1.column + $1.columns) }
+        var s = "\n\\itap\(deep)\\trowd \\taflags0 \\trgaph108\\trleft-108 "
+        // The table has its upper edge in the first row and its lower one in the last.
+        if !hasEdge || first.row == rows[0] { s += edge("trbrdrt", f, 0) }
+        s += edge("trbrdrl", f, 3)
+        if !hasEdge { s += edge("trbrdrt", f, 0) } else if first.row == rows.last { s += edge("trbrdrb", f, 2) }
+        s += edge("trbrdrr", f, 1) + "\n"
+        for c in all[first.row] ?? [] {
+            let b = c.frame
+            for k in 0..<c.columns {
+                s += (c.columns > 1 ? k == 0 ? "\\clmgf " : "\\clmrg " : "") + "\\clvertal\(c.lies == .top ? "t" : c.lies == .middle ? "c" : "b") " + (b.ground.map { "\\clcbpat\(ink(UIColor(cgColor: $0))) " } ?? "\\clshdrawnil ")
+                if c.width > 0 { s += "\\clwWidth\(Int(c.width * 20))\\clftsWidth3 " }
+                for (n, i) in [("t", 0), ("l", 3), ("b", 2), ("r", 1)] { s += "\\clmar\(n)\(Self.twips(b.margin[i])) " }
+                for (n, i) in [("t", 0), ("l", 3), ("b", 2), ("r", 1)] { s += edge("clbrdr" + n, b, i) }
+                for (n, i) in [("t", 0), ("l", 3), ("b", 2), ("r", 1)] { s += "\\clpad\(n)\(Self.twips(b.padding[i])) " }
+                s += "\\gaph\\cellx\(8640 / count * (c.column + k + 1))\n"
+            }
+        }
+        return s
+    }
+    private static func twips(_ x: CGFloat) -> Int { Int((x * 20).rounded()) }
     private static func part(_ x: Int) -> Int { Int((Double(x) / 255 * 100_000).rounded()) }
     /// What a paragraph says of the list that it is in: one that begins as another one did is that one.
     private mutating func place(_ all: [NSTextList]) -> String {
@@ -321,7 +427,7 @@ nonisolated struct RtfWriter {
         let words = kind == nil ? "\\'01\\uc0\\u\(l.marker(forItemNumber: 1).utf16.first ?? 8226) ;" : "\\'01\\'0\(deep);", to = 720 * (deep + 1)
         return "{\\listlevel\\levelnfc\(kind ?? 23)\\levelnfcn\(kind ?? 23)\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat\(l.startingItemNumber)\\levelspace360\\levelindent0{\\*\\levelmarker \(plain(l.markerFormat.rawValue))}{\\leveltext\\leveltemplateid\(id)\(words)}{\\levelnumbers\(kind == nil ? "" : "\\'01");}\\fi-360\\li\(to)\\lin\(to) }"
     }
-    private static let order = ["font", "italic", "bold", "size", "color", "ground", "kern", "lift", "raised", "under", "struck", "stroke"]
+    private static let order = ["font", "italic", "bold", "size", "color", "ground", "kern", "lift", "raised", "under", "struck", "stroke", "strokeInk"]
     private static let ends = ["bold": "\\b0", "italic": "\\i0", "color": "\\cf0 ", "ground": "\\cb1 ", "lift": "\\up0 ", "raised": "\\nosupersub ", "kern": "\\kerning1\\expnd0\\expndtw0 ", "under": "\\ulnone ", "struck": "\\strike0\\striked0 ", "stroke": "\\outl0\\strokewidth0 "]
     private mutating func look(_ a: [NSAttributedString.Key: Any]) -> [String: String] {
         let f = a[.font] as? UIFont ?? HtmlWriter.plain, signs = f.fontDescriptor.symbolicTraits
@@ -334,11 +440,13 @@ nonisolated struct RtfWriter {
         if let g = a[.backgroundColor] { let n = ink(g); o["ground"] = "\\cb\(n) " }
         let lift = number(.baselineOffset), kern = number(.kern)
         if lift != 0 { o["lift"] = lift > 0 ? "\\up\(Int((lift * 2).rounded())) " : "\\dn\(Int((-lift * 2).rounded())) " }
+        if kern == 0, a[.kern] != nil { o["kern"] = "\\expnd0\\expndtw0\\kerning0\n" }
         if kern != 0 { o["kern"] = "\\kerning1\\expnd\(Int((kern * 4).rounded()))\\expndtw\(Int((kern * 20).rounded()))\n" }
         if number(.superscript) != 0 { o["raised"] = number(.superscript) > 0 ? "\\super " : "\\sub " }
         func line(_ key: NSAttributedString.Key) -> Int { a[key].map { ink($0) } ?? 0 }
         if number(.underlineStyle) != 0 { o["under"] = "\\\([2: "ulth", 9: "uldb", 0x101: "uld", 0x201: "uldash", 0x8001: "ulw"][Int(number(.underlineStyle))] ?? "ul") \\ulc\(line(.underlineColor)) " }
         if number(.strikethroughStyle) != 0 { o["struck"] = "\\strike \\strikec\(line(.strikethroughColor)) " }
+        if number(.strokeWidth) == 0, a[.strokeWidth] != nil { o["stroke"] = "\\outl0\\strokewidth0 "; o["strokeInk"] = "\\strokec\(line(.strokeColor)) " }
         if number(.strokeWidth) != 0 { o["stroke"] = "\\outl\\strokewidth\(Int((number(.strokeWidth) * 20).rounded())) \\strokec\(line(.strokeColor)) " }
         return o
     }
@@ -354,8 +462,7 @@ nonisolated struct RtfWriter {
     }
     private static func rule(_ given: NSParagraphStyle?) -> String {
         let p = given ?? .default
-        func twips(_ x: CGFloat) -> Int { Int((x * 20).rounded()) }
-        var s = "\\pard"
+        var s = "\\pard" + (p.cells.isEmpty ? "" : "\\intbl\\itap\(p.cells.count)")
         let tabs = p.ownTabs ?? p.tabStops ?? []
         for t in tabs { s += (t.alignment == .right ? "\\tqr" : t.alignment == .center ? "\\tqc" : "") + "\\tx\(twips(t.location))" }
         if p.defaultTabInterval > 0 { s += "\\pardeftab\(twips(p.defaultTabInterval))" }
@@ -366,7 +473,7 @@ nonisolated struct RtfWriter {
         if p.lineSpacing > 0 { s += "\\slleading\(twips(p.lineSpacing))" }
         if p.paragraphSpacingBefore > 0 { s += "\\sb\(twips(p.paragraphSpacingBefore))" }
         if p.paragraphSpacing > 0 { s += "\\sa\(twips(p.paragraphSpacing))" }
-        switch p.baseWritingDirection { case .rightToLeft: s += "\\rtlpar"; case .leftToRight: s += "\\ltrpar"; default: s += "\\pardirnatural" }
+        switch p.baseWritingDirection { case .rightToLeft: s += "\\rtlpar"; case .leftToRight: break; default: s += "\\pardirnatural" }
         switch p.alignment { case .left: s += "\\ql"; case .right: s += "\\qr"; case .center: s += "\\qc"; case .justified: s += "\\qj"; default: break }
         return s + "\\partightenfactor0\n"
     }

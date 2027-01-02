@@ -165,11 +165,13 @@ public final class CTLine: @unchecked Sendable {
                 var n = two ? 2 : 1
                 let c = two ? 0x10000 + (UInt32(units[at] & 0x3FF) << 10 | UInt32(units[at + 1] & 0x3FF)) : UInt32(units[at]), has = font.having(c)
                 // An emoji is one glyph with all that belongs to it.
-                let isPicture = has.file == nil && (has.isPicture(c) || at + n < end && units[at + n] == 0xFE0F && CTFont.mayBePicture(c))
+                let said = at + n < end ? UInt32(units[at + n]) : 0, isPicture = has.file == nil && has.isPicture(c, then: said)
                 let writer = !has.isSystem ? nil : isPicture ? Writers.pictures : Writers.name(of: c)
                 if runs.last?.font !== has || runs.last?.source !== font || runs.last!.start < r.location || turns(at) || writer != nil && runs.last!.writer != nil && runs.last!.writer != writer { var b = a; b[.init(kCTFontAttributeName as String)] = has; runs.append(CTRun(has, font, b, at)); last = nil }
                 let run = runs[runs.count - 1]
                 if run.writer == nil { run.writer = writer }
+                // Nor is one that is told to be a letter two.
+                if said == 0xFE0E, has.file == nil, has.isPicture(c), !isPicture { n += 1 }
                 if isPicture { n = String(decoding: units[at..<min(end, at + 40)], as: UTF16.self).first!.utf16.count }
                 let text = ways?.turned[at].map { String(decoding: [$0], as: UTF16.self) } ?? String(decoding: units[at..<at + n], as: UTF16.self)
                 var nearer: CGFloat = 0
@@ -194,7 +196,7 @@ public final class CTLine: @unchecked Sendable {
                 run.ups.append(lift)
                 let stop = c == 9 ? ((a[.init(kCTParagraphStyleAttributeName as String)] as? any ParagraphSaying)?.look ?? ParagraphLook()).stop(after: edge + width) : nil
                 if let stop, stop.part > 0 { tab = (run, run.glyphs.count - 1, stop.at - edge, stop.at - edge - width, stop.part) }
-                let w = stop.map { $0.at - edge - width } ?? run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture ? has.picture.advance : arabic[at] ?? has.advance(c))
+                let w = stop.map { $0.at - edge - width } ?? run.delegate.map { $0.calls.getWidth($0.ref) } ?? (isPicture && said == 0xFE0F ? has.picture.advance : arabic[at] ?? has.advance(c, then: said))
                 run.advances.append(w == 0 ? nearer : w + kern + nearer)
                 width += run.advances.last!
                 if !CTFont.isUnseen(c) { last = (run, c) }

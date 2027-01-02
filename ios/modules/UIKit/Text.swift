@@ -41,6 +41,7 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
         if own.tightens { c.encode(true, forKey: "NSAllowsTighteningForTruncation") }
         if let tabs = own.tabs { c.encode(tabs, forKey: "NSTabStops") }
         if !own.lists.isEmpty { c.encode(own.lists, forKey: "NSTextLists") }
+        if !own.cells.isEmpty { c.encode(own.cells, forKey: "NSTextBlocks") }
     }
     public required init?(coder c: NSCoder) {
         super.init()
@@ -52,6 +53,7 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
         (own.hyphens, own.usual, own.tightens) = (c.decodeFloat(forKey: "NSHyphenationFactor"), c.decodeBool(forKey: "NSUsesDefaultHyphenation"), c.decodeBool(forKey: "NSAllowsTighteningForTruncation"))
         own.tabs = c.decodeObject(of: [NSArray.self, NSTextTab.self], forKey: "NSTabStops") as? [NSTextTab]
         own.lists = c.decodeObject(of: [NSArray.self, NSTextList.self], forKey: "NSTextLists") as? [NSTextList] ?? []
+        own.cells = c.decodeObject(of: [NSArray.self, TextCell.self], forKey: "NSTextBlocks") as? [TextCell] ?? []
     }
     fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, usual = false, tabs: [NSTextTab]?, tab: CGFloat = 0, strategy = LineBreakStrategy.none, lists: [NSTextList] = [], cells: [TextCell] = [], tightens = false }
     fileprivate var own = Own()
