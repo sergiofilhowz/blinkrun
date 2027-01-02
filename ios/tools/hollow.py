@@ -10,14 +10,16 @@ in the test:
   compares  it has a helper that only says what differs (`assertSnapshot` and the like): nothing counts such a one, so that one has to be
             seen failing once
   nothing   conditions are written in it and it looked at none
+  branch    those that it looked at none of are all written inside of something: a `catch` that wasn't come to, a closure that wasn't called
   fewer     it looked at fewer than are written outside of any `if`, `guard`, `switch`, `for` and closure
   waits     it is written to wait for longer than it took
   silent    nothing is written in it that could fail: a crash would be all
 """
 import collections, pathlib, re, sys
 
-CONDITION = re.compile(r"\bXCT(?:Assert\w*|Unwrap|Fail)\b|#(?:expect|require)\b|\b(?:wait|fulfillment)\((?:for|of):|\bconfirmation\(")
-HELPER = re.compile(r"\b(?:assert\w*Snapshots?\w*|verifySnapshot|FBSnapshotVerify\w+|expectNoDifference|assertInline\w+|assert[A-Z]\w*|expect[A-Z]\w*|verify[A-Z]\w*)\s*\(")
+CONDITION = re.compile(r"\bXCT(?:Assert(?:True|False|Nil|NotNil|Equal|NotEqual|Identical|NotIdentical|GreaterThan|GreaterThanOrEqual|LessThan|LessThanOrEqual"
+                       r"|ThrowsError|NoThrow)?|Unwrap)\b|#(?:expect|require)\b|(?<!\.)\b(?:wait|fulfillment)\((?:for|of):\s*\[|\bconfirmation\(")
+HELPER = re.compile(r"\b(?:XCTAssert(?!(?:True|False|Nil|NotNil|Equal|NotEqual|Identical|NotIdentical|GreaterThan|GreaterThanOrEqual|LessThan|LessThanOrEqual|ThrowsError|NoThrow)?\b)\w+|assert\w*Snapshots?\w*|verifySnapshot|FBSnapshotVerify\w+|expectNoDifference|assertInline\w+|assert[A-Z]\w*|expect[A-Z]\w*|verify[A-Z]\w*)\s*\(")
 PICTURE = re.compile(r"\bassert\w*Snapshots?\w*|\bverifySnapshot|\bFBSnapshotVerify\w+|\.image\(|CIAreaMaximum|pngData\(\)|dataProvider|perceptual", re.I)
 WAIT = re.compile(r"\b(?:sleep\(|Thread\.sleep\(forTimeInterval:\s*|sleep\(for:\s*\.seconds\()([\d.]+)\)")
 TYPE = re.compile(r"\b(?:class|struct|extension|actor|enum)\s+(?!func\b|var\b|let\b)([\w.]+)[^{};]*?\{")
@@ -26,6 +28,9 @@ TEST = re.compile(r"(@Test\b[^\n]*(?:\n\s*(?:@|\.|\)|arguments)[^\n]*)*\s*)?\bfu
 
 def plain(text):
     """The source without what its comments and texts say, each as long as before."""
+    # What is for another system isn't compiled.
+    text = re.sub(r"(?ms)^[ \t]*#if\b[^\n]*(?:os\((?:macOS|Linux|Windows|Android|WASI)|canImport\((?:AppKit|Glibc|WinSDK))[^\n]*\n.*?^[ \t]*#(?:else|endif)", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
     def blank(m):
         return re.sub(r"[^\n]", " ", m.group(0)) if m.group(0)[0] == "/" else '"' + re.sub(r"[^\n]", " ", m.group(0)[1:-1]) + '"'
     return re.sub(r'//[^\n]*|/\*.*?\*/|"""(?:.*?)"""|"(?:\\.|[^"\\\n])*"', blank, text, flags=re.S)
@@ -107,7 +112,7 @@ def main():
         if HELPER.search(whole) and int(n) <= sure:
             lines["compares pictures" if PICTURE.search(whole) else "compares"].append(say)
         elif wanted and n == "0":
-            lines["nothing"].append(say)
+            lines["nothing" if sure else "branch"].append(say)
         elif int(n) < sure:
             lines["fewer"].append((*say[:3], f"{say[3]} ({sure} written)"))
         elif n == "0":
