@@ -9,6 +9,8 @@ extension _Pointer {
     init?(bitPattern: UInt) { if bitPattern == 0 { return nil }; self.init(_address: Int(bitPattern: bitPattern)) }
     init(_ other: OpaquePointer) { self.init(_address: other._address) }
     init?(_ other: OpaquePointer?) { guard let one = other else { return nil }; self.init(_address: one._address) }
+    func successor() -> Self { return advanced(by: 1) }
+    func predecessor() -> Self { return advanced(by: 0 - 1) }
     static func == (a: Self, b: Self) -> Bool { return a._address == b._address }
     static func < (a: Self, b: Self) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }
     // Where two of different types point to (SE-0334)
@@ -169,10 +171,29 @@ final class _Words {
     static func += (a: inout UnsafeMutablePointer<Pointee>, n: Int) { a = a.advanced(by: n) }
     static func -= (a: inout UnsafeMutablePointer<Pointee>, n: Int) { a = a.advanced(by: 0 - n) }
 }
-typealias AutoreleasingUnsafeMutablePointer = UnsafeMutablePointer
-extension UnsafeMutablePointer {
-    /// As `AutoreleasingUnsafeMutablePointer` has it, for a place that was made for something else
-    @_disfavoredOverload init<U>(_ other: UnsafeMutablePointer<U>) { self.init(_address: other._address) }
+
+// Where a method of Objective-C puts an object that it gives back besides its result
+@frozen @_native("ptr") struct AutoreleasingUnsafeMutablePointer<Pointee>: _Pointer {
+    typealias Stride = Int
+    @_native("same_bits") init(_address: Int)
+    @_native("same_bits") var _address: Int { get }
+    init<U>(_ from: UnsafeMutablePointer<U>) { self.init(_address: from._address) }
+    init?<U>(_ from: UnsafeMutablePointer<U>?) { guard let one = from else { return nil }; self.init(_address: one._address) }
+    var pointee: Pointee {
+        get { return _load(_address) }
+        nonmutating set { UnsafeMutablePointer<Pointee>(_address: _address).pointee = newValue }
+    }
+    subscript(i: Int) -> Pointee { return UnsafeMutablePointer<Pointee>(_address: _address)[i] }
+    @inline(__always) func distance(to other: AutoreleasingUnsafeMutablePointer<Pointee>) -> Int { return (other._address - _address) / _stride(Pointee.self) }
+    @inline(__always) func advanced(by n: Int) -> AutoreleasingUnsafeMutablePointer<Pointee> { return AutoreleasingUnsafeMutablePointer(_address: _address + n * _stride(Pointee.self)) }
+}
+extension UnsafeMutableRawPointer {
+    init<T>(_ other: AutoreleasingUnsafeMutablePointer<T>) { self.init(_address: other._address) }
+    init?<T>(_ other: AutoreleasingUnsafeMutablePointer<T>?) { guard let one = other else { return nil }; self.init(_address: one._address) }
+}
+extension UnsafeRawPointer {
+    init<T>(_ other: AutoreleasingUnsafeMutablePointer<T>) { self.init(_address: other._address) }
+    init?<T>(_ other: AutoreleasingUnsafeMutablePointer<T>?) { guard let one = other else { return nil }; self.init(_address: one._address) }
 }
 
 @frozen @_native("ptr") struct UnsafeRawPointer: _Pointer {

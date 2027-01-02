@@ -51,7 +51,9 @@ not ready: the gesture RotateGesture3D
   kinds says so once, and one that names them is not ready.
 - Swift Testing's tests run one after the other, where Apple's run side by side.
 
-Not ready are the icons of the home screen, apps other than the one that is tested, and Siri.
+While the app is not in front, `com.apple.springboard` has the home screen of a new phone, and a tap on the app's icon opens it. A notification's banner is shown over the app; a tap on it tells the app, a push upwards sends it away.
+
+Not ready are the menu of an icon and what deletes an app there, a picture of the home screen, what springboard says of a banner, apps other than the one that is tested, and Siri.
 
 ## How near it is
 
@@ -85,7 +87,7 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 - **Tell who watches a key of a managed object (`observe`, `addObserver`, `publisher(for:)`) what undo, redo, rollback and merging change.**
   A program in which that happens ends with exit 86; nobody is left without a word. Setting, refreshing, resetting and saving a context below tell them.
 - **Read a store that Apple's Core Data made**, as an app brings along that is filled in advance. `loadPersistentStores` gives an error that says so; a database that is opened with SQLite is read.
-- **Say an error of Foundation's in the app's language.** `localizedDescription` and its like are in English whatever the language is: the other languages' texts are Apple's, and nothing of Apple's is in here.
+- **Say an error of Foundation's in the app's language.** `localizedDescription` and its like, and what a `Progress` says of itself, are in English whatever the language is: the other languages' texts are Apple's, and nothing of Apple's is in here.
 - **Run an app that comes compiled**, or a package that is a binary of Apple's. It wants the sources.
 - **Be the judge.** What passes here and fails on an iPhone is a bug here.
 

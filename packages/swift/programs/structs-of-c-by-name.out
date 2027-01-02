@@ -1,0 +1,5 @@
+[3, 7] [2, 4, 6] ["0a", "1b"]
+5 WORDS
+true true
+true kCFStreamPropertyDataWritten a
+exit 0

@@ -26,8 +26,8 @@ public struct ASWebAuthenticationSessionError: _BridgedStoredNSError, @unchecked
 @objc public protocol ASAuthorizationProvider: NSObjectProtocol {}
 public protocol ASAuthorizationCredential: NSObjectProtocol {}
 open class ASAuthorization: NSObject, @unchecked Sendable {
-    public struct Scope: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let fullName = Self("full_name"), email = Self("email") }
-    public struct OpenIDOperation: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let operationImplicit = Self("implicit"), operationLogin = Self("login"), operationRefresh = Self("refresh"), operationLogout = Self("logout") }
+    public struct Scope: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let fullName = Self("full_name"), email = Self("email") }
+    public struct OpenIDOperation: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let operationImplicit = Self("implicit"), operationLogin = Self("login"), operationRefresh = Self("refresh"), operationLogout = Self("logout") }
     public let provider: any ASAuthorizationProvider, credential: any ASAuthorizationCredential
     init(_ p: any ASAuthorizationProvider, _ c: any ASAuthorizationCredential) { (provider, credential) = (p, c) }
 }

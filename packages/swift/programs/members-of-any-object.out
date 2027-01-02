@@ -1,0 +1,12 @@
+Optional(2) nil Optional("animal") Optional(2)
+xxx 6 Optional("xx") nil
+flies
+true false
+legs 2
+none
+Optional(nil) nil
+Optional(Optional("b")) b
+Optional(2) birds nil
+5 true false false
+Optional(4) Optional("TEXT") Optional(0)
+exit 0

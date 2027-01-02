@@ -563,7 +563,7 @@ static int scan(struct in *i, const char *f, va_list to) {
             if (c == '-' || c == '+') {
                 fits = !n || (real && (text[n - 1] | 32) == 'e');
             } else if (real) {
-                fits = (c >= '0' && c <= '9') || c == '.' || ((c | 32) == 'e' && n) ||
+                fits = (c >= '0' && c <= '9') || c == *__numbers()->point || ((c | 32) == 'e' && n) ||
                        strchr("infatyINFATY", c) != 0;
             } else if (c >= '0' && c <= '9') {
                 fits = !base || c - '0' < base;

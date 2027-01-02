@@ -238,7 +238,8 @@ final class DatePlate: UIControl {
     let isDay: Bool
     init(_ p: UIDatePicker, day: Bool) { (picker, isDay) = (p, day); super.init(frame: .zero); isOpaque = false }
     required init?(coder: NSCoder) { unready() }
-    private var font: UIFont { .systemFont(ofSize: UIFont.TextStyle.body.points(traitCollection.preferredContentSizeCategory)) }
+    /// The digits of a time are all as wide as each other.
+    private var font: UIFont { let n = UIFont.TextStyle.body.points(traitCollection.preferredContentSizeCategory); return isDay ? .systemFont(ofSize: n) : .monospacedDigitSystemFont(ofSize: n, weight: .regular) }
     private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: font]); return (s, s.lines(font: font)) }
     var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 24 }
     /// The digits of some languages need more room.

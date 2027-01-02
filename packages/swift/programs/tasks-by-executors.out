@@ -1,0 +1,9 @@
+before []
+true ["one a"]
+true []
+true 1 ["two a", "on b b"]
+1 0 ["back a"]
+["child as its parent a", "child of b b", "sum 3 a", "async let a", "c 3", "end"]
+1 true []
+[] 1 ["resumed 5 a"]
+exit 0

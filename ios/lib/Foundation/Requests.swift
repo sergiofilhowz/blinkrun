@@ -215,13 +215,13 @@ open class HTTPURLResponse: URLResponse, @unchecked Sendable {
 
 // MARK: Cookies
 
-@_foreign("NSHTTPCookiePropertyKey") public struct HTTPCookiePropertyKey: RawRepresentable, Hashable, Sendable {
+@_foreign("NSHTTPCookiePropertyKey") public struct HTTPCookiePropertyKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue s: String) { rawValue = s }
     public static let name = Self("Name"), value = Self("Value"), originURL = Self("OriginURL"), version = Self("Version"), domain = Self("Domain"), path = Self("Path"), secure = Self("Secure"), expires = Self("Expires"), comment = Self("Comment"), commentURL = Self("CommentURL"), discard = Self("Discard"), maximumAge = Self("Max-Age"), port = Self("Port"), sameSitePolicy = Self("SameSite"), setByJavaScript = Self("SetByJavaScript")
 }
-public struct HTTPCookieStringPolicy: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue s: String) { rawValue = s }; public static let sameSiteLax = Self(rawValue: "lax"), sameSiteStrict = Self(rawValue: "strict") }
+public struct HTTPCookieStringPolicy: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue s: String) { rawValue = s }; public static let sameSiteLax = Self(rawValue: "lax"), sameSiteStrict = Self(rawValue: "strict") }
 open class HTTPCookie: NSObject, @unchecked Sendable {
     @_foreign("NSHTTPCookieAcceptPolicy") public enum AcceptPolicy: UInt, Sendable { case always, never, onlyFromMainDocumentDomain }
     public let name: String, value: String, domain: String, path: String, version: Int, expiresDate: Date?, isSecure: Bool, isHTTPOnly: Bool, isSessionOnly: Bool, comment: String?, commentURL: URL?, portList: [NSNumber]?, sameSitePolicy: HTTPCookieStringPolicy?

@@ -166,6 +166,9 @@ pub struct Record {
     pub align: u32,
     // Where it is defined
     pub at: u32,
+    // What `swift_name` calls it, where that stands in the source
+    pub swift: u32,
+    pub swift_to: u32,
     // The words that it is handed over in, once they were asked for; `MANY` if they are too many
     pub leaf_count: u8,
     pub leaves: [4]Leaf,
@@ -406,6 +409,8 @@ fn (t: mut Types)->record(name: u32, union: bool, at: u32) u32 {
             size: 0,
             align: 1,
             at: at,
+            swift: 0,
+            swift_to: 0,
             leaf_count: UNASKED,
             leaves: [_]Leaf([
                 Leaf{ at: 0, w: 0 },

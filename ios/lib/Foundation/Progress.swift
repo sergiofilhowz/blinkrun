@@ -1,5 +1,5 @@
-@_foreign("NSProgressKind") public struct ProgressKind: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue s: String) { rawValue = s }; public static let file = Self(rawValue: "NSProgressKindFile") }
-public struct ProgressUserInfoKey: RawRepresentable, Hashable, Sendable {
+@_foreign("NSProgressKind") public struct ProgressKind: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue s: String) { rawValue = s }; public static let file = Self(rawValue: "NSProgressKindFile") }
+public struct ProgressUserInfoKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
     public static let estimatedTimeRemainingKey = Self(rawValue: "NSProgressEstimatedTimeRemainingKey"), throughputKey = Self(rawValue: "NSProgressThroughputKey"), fileOperationKindKey = Self(rawValue: "NSProgressFileOperationKindKey"), fileURLKey = Self(rawValue: "NSProgressFileURLKey"), fileTotalCountKey = Self(rawValue: "NSProgressFileTotalCountKey"), fileCompletedCountKey = Self(rawValue: "NSProgressFileCompletedCountKey")
@@ -49,7 +49,7 @@ open class Progress: NSObject, @unchecked Sendable {
     open func resume() { guard isPaused else { return }; isPaused = false; resumingHandler?(); for p in inner { p.0.resume() } }
     open var userInfo: [ProgressUserInfoKey: Any] { info }
     open func setUserInfoObject(_ v: Any?, forKey k: ProgressUserInfoKey) { info[k] = v }
-    @_foreign("NSProgressFileOperationKind") public struct FileOperationKind: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSProgressFileOperationKind") public struct FileOperationKind: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue s: String) { rawValue = s }
         private init(own s: String) { rawValue = "NSProgressFileOperationKind" + s }
@@ -61,9 +61,45 @@ open class Progress: NSObject, @unchecked Sendable {
     open var fileTotalCount: Int? { get { info[.fileTotalCountKey] as? Int } set { info[.fileTotalCountKey] = newValue } }
     open var fileCompletedCount: Int? { get { info[.fileCompletedCountKey] as? Int } set { info[.fileCompletedCountKey] = newValue } }
     open var throughput: Int? { get { info[.throughputKey] as? Int } set { info[.throughputKey] = newValue } }
-    open var estimatedTimeRemaining: TimeInterval? { get { info[.estimatedTimeRemainingKey] as? TimeInterval } set { info[.estimatedTimeRemainingKey] = newValue } }
-    open var localizedDescription: String! { get { if kind == .file { unready("the words of the progress of files") }; return said ?? (isIndeterminate ? "" : fractionCompleted.formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down)) + " completed") } set { said = newValue } }
-    open var localizedAdditionalDescription: String! { get { if kind == .file { unready("the words of the progress of files") }; return more ?? (isIndeterminate ? "" : "\(completedUnitCount.formatted()) of \(totalUnitCount.formatted())") } set { more = newValue } }
+    open var estimatedTimeRemaining: TimeInterval? { get { info[.estimatedTimeRemainingKey] as? TimeInterval } set { info[.estimatedTimeRemainingKey] = newValue.map { NSNumber(value: $0) } } }
+    open var localizedDescription: String! {
+        get {
+            if let said { return said }
+            if kind == .file { return (Progress.verbs[fileOperationKind?.rawValue ?? ""] ?? "Processing") + (files.map { $0 == 1 ? " 1 file…" : " \($0.formatted()) files…" } ?? " files…") }
+            return isIndeterminate || totalUnitCount == 0 ? "" : fractionCompleted.formatted(.percent.precision(.fractionLength(0)).rounded(rule: .down)) + " completed"
+        }
+        set { said = newValue }
+    }
+    /// What has come of how much, how fast it goes and how long it still takes: `1.2 MB of 5.0 MB (12 KB/s) — About 1 minute remaining`
+    open var localizedAdditionalDescription: String! {
+        get {
+            if let more { return more }
+            let (done, all) = (completedUnitCount, totalUnitCount)
+            var out = isIndeterminate || all == 0 ? "" : "\(done.formatted()) of \(all.formatted())", speed = ""
+            if kind == .file {
+                if all == 0, let n = fileTotalCount, n > 0, let c = fileCompletedCount { out = "\(c.formatted()) of \(n.formatted()) \(n == 1 ? "file" : "files")" }
+                else if all == 0 || all < 0 && done > all { out = "" }
+                else if done <= all { out = "\(Progress.size(done)) of \(Progress.size(all))" }
+                // A copy doesn't tell how fast it goes.
+                if ![.copying, .duplicating].contains(fileOperationKind) { speed = throughput.map { Progress.size(Int64($0)) + "/s" } ?? "" }
+            }
+            let left = estimatedTimeRemaining.map { t in
+                let f = DateComponentsFormatter()
+                (f.unitsStyle, f.allowedUnits, f.includesApproximationPhrase, f.includesTimeRemainingPhrase) = (.full, [.year, .month, .weekOfMonth, .day, .hour, .minute, .second], true, true)
+                return f.string(from: t) ?? ""
+            } ?? ""
+            if out.isEmpty { return left.isEmpty ? speed : speed.isEmpty ? left : "\(left) (\(speed))" }
+            return out + (speed.isEmpty ? "" : " (\(speed))") + (left.isEmpty ? "" : " — " + left)
+        }
+        set { more = newValue }
+    }
+    private static let verbs = ["Downloading", "Receiving", "Copying", "Uploading", "Duplicating"].reduce(into: ["NSProgressFileOperationKindDecompressingAfterDownloading": "Decompressing"]) { $0["NSProgressFileOperationKind" + $1] = $1 }
+    private var files: Int? { fileTotalCount.flatMap { $0 > 0 ? $0 : nil } ?? (fileURL == nil ? nil : 1) }
+    private static func size(_ n: Int64) -> String {
+        if n < 0 { return "\(UInt64(bitPattern: n))" }
+        let f = ByteCountFormatter(); f.countStyle = .file; f.zeroPadsFractionDigits = true
+        return f.string(fromByteCount: n)
+    }
     open override var description: String { "\(super.description) : Parent: \(parent.map { ObjectBox.at($0) } ?? "0x0") (portion: \(share)) / Fraction completed: \(String(format: "%.4f", fractionCompleted)) / Completed: \(completedUnitCount) of \(totalUnitCount)  " }
 }
 public protocol ProgressReporting: NSObjectProtocol { var progress: Progress { get } }

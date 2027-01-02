@@ -171,6 +171,42 @@ import XCTest
         XCTAssertEqual(c.fetchedObjects, [a, d])
         XCTAssertEqual(c.indexPath(forObject: d), IndexPath(row: 1, section: 0))
     }
+    /// Whose sections are kept under a name may ask for something else once those were given up.
+    func testAControllerWithACacheAsksForSomethingElse() throws {
+        let x = try container().viewContext
+        work("a", in: x); work("b", in: x)
+        try x.save()
+        let r = Work.fetchRequest()
+        r.sortDescriptors = [NSSortDescriptor(key: "title", ascending: true)]
+        let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: nil, cacheName: "works")
+        defer { NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: "works") }
+        try c.performFetch()
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["a", "b"])
+        NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: "works")
+        c.fetchRequest.predicate = NSPredicate(format: "title == 'b'")
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["b"])
+        NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: nil)
+        c.fetchRequest.predicate = NSPredicate(format: "title == 'a'")
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["a"])
+    }
+    func testAnIndexIsCopiedWhole() throws {
+        let e = NSEntityDescription(), a = NSAttributeDescription()
+        (e.name, a.name, a.attributeType) = ("Word", "text", .stringAttributeType)
+        e.properties = [a]
+        let part = NSFetchIndexElementDescription(property: a, collationType: .binary), index = NSFetchIndexDescription(name: "byText", elements: [part])
+        part.isAscending = false
+        index.partialIndexPredicate = NSPredicate(format: "text != nil")
+        e.indexes = [index]
+        XCTAssertTrue(index.entity === e)
+        let copy = (e.copy() as! NSEntityDescription).indexes[0]
+        XCTAssertEqual(copy.name, "byText")
+        XCTAssertEqual(copy.elements.map(\.propertyName), ["text"])
+        XCTAssertEqual(copy.elements.map(\.isAscending), [false])
+        XCTAssertEqual(copy.partialIndexPredicate, NSPredicate(format: "text != nil"))
+    }
     private final class Sections: NSObject, NSFetchedResultsControllerDelegate {
         var log: [String] = []
         func controller(_ c: NSFetchedResultsController<any NSFetchRequestResult>, didChange o: Any, at: IndexPath?, for type: NSFetchedResultsChangeType, newIndexPath: IndexPath?) { log.append("\((o as! Work).title ?? "") \(type.rawValue) \((o as! Work).isDeleted)") }

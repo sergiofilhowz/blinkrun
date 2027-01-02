@@ -99,6 +99,11 @@ fn (m: mut Maker)->make_code(id: u32) {
         Ik.EndAt, Ik.CopyAt => m->make_walk(id, key)
         Ik.PathRead, Ik.PathWrite, Ik.PathPut => m->make_path(id, key)
         Ik.Message => m->make_message(id, key)
+        Ik.Imp => m->make_imp(id, key)
+        Ik.Put => m->make_put(id, key)
+        Ik.Recast => m->make_recast(id, key)
+        Ik.Block => m->make_block(id, key)
+        Ik.Sent => m->make_sent(id, key)
         Ik.Main => m->make_main(id, key)
     }
     m->write_pads()
@@ -595,6 +600,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
         }
         var one: Request = r
         one.above = true
+        one.itself = true
         m->set_member(one, args, self, new)
         m->close(f.base)
         return none
@@ -620,6 +626,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     if above.decl != 0 {
         var one: Request = Request.of(above.decl, above.pack, above.type, m.mark())
         one.above = true
+        one.itself = true
         let l: u32 = (
             m.w.decl(above.decl).flags & (lang::D_COMPUTED | lang::D_OBSERVED | lang::D_LAZY)
         )
@@ -2739,6 +2746,19 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             if m.w.decl(found.decl).kind == lang::Dk.Subscript && kind == Ik.Body {
                 kind = Ik.Getter
             }
+            var what: u32 = A_METHOD
+            if kind == Ik.Getter {
+                what = A_GETTER
+            } else if kind == Ik.Setter {
+                what = A_SETTER
+            }
+            let put: u32 = m->put_for(q.decl, what, type, found.type)
+            if put != 0 {
+                var key: Key = Key.of(Ik.Put, q.decl, q.pack)
+                key.type = m->plain_type(m->self_of(q.decl, q.pack))
+                key.node = ((put - 1) << 2) | what
+                return m->instance(key)
+            }
             if kind != Ik.Setter && found.decl != q.decl {
                 let asked: u32 = m->type_of_decl(
                     q.decl,
@@ -2851,7 +2871,7 @@ fn (m: mut Maker)->make_stand(id: u32, key: Key) {
 }
 
 // What an object of class `type` has for a member of a class above it.
-fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
+pub fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
     let d: lang::Decl = m.w.decl(decl)
     let own_type: u32 = m->plain_type(m->self_of(decl, pack))
     // One that takes more than is asked for, which stands for it where none takes just that

@@ -592,7 +592,10 @@ fn (w: mut Program)->show_nominal(out: mut String, decl: u32, type: u32, how: u3
     if around != 0 && how != AS_CALLED {
         if how == AS_WHOLE {
             let place: u32 = d.parent
-            if w.decl(place).kind == Dk.Extension && w.module_of(place) != w.module_of(around) {
+            let apart: bool = (
+                w.decl(place).kind == Dk.Extension && w.module_of(place) != w.module_of(around)
+            )
+            if apart || w.is_conditional(place) {
                 out->append("(extension in ")
                 out->append(w.module_shown(place))
                 out->append("):")

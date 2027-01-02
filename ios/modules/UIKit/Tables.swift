@@ -11,18 +11,53 @@ nonisolated struct TableFrame {
     /// All three are a whole number of points together: the margin has what is added.
     func side(_ i: Int) -> CGFloat { (margin[i] + border[i] + padding[i]).rounded(.up) }
 }
-nonisolated final class TextTable: @unchecked Sendable {
-    let frame: TableFrame, collapses: Bool
-    init(_ f: TableFrame, collapses c: Bool) { (frame, collapses) = (f, c) }
+nonisolated extension TableFrame {
+    /// From an archive, as numbers after each other.
+    init(_ c: NSCoder) {
+        self.init()
+        let all = (c.decodeObject(of: [NSArray.self, NSNumber.self], forKey: "frame") as? [NSNumber] ?? []).map { CGFloat(truncating: $0) }
+        guard all.count == 28 || all.count == 32 else { return }
+        (margin, border, padding) = (Array(all[0..<4]), Array(all[4..<8]), Array(all[8..<12]))
+        func ink(_ i: Int) -> CGColor { CGColor(srgbRed: all[i], green: all[i + 1], blue: all[i + 2], alpha: all[i + 3]) }
+        inks = stride(from: 12, to: 28, by: 4).map(ink)
+        if all.count == 32 { ground = ink(28) }
+    }
+    func write(_ c: NSCoder) {
+        let colors = (inks + (ground.map { [$0] } ?? [])).flatMap { one -> [CGFloat] in
+            var (r, g, b, a): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+            UIColor(cgColor: one).getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r, g, b, a]
+        }
+        c.encode((margin + border + padding + colors).map { NSNumber(value: Double($0)) } as NSArray, forKey: "frame")
+    }
 }
-nonisolated final class TextCell: Hashable, @unchecked Sendable {
-    enum Lies { case top, middle, bottom }
+nonisolated final class TextTable: NSObject, NSSecureCoding, @unchecked Sendable {
+    static var supportsSecureCoding: Bool { true }
+    /// `isEven`: all columns are as wide as each other, and the table as its room, whatever its cells say.
+    var frame: TableFrame
+    let collapses: Bool, isEven: Bool
+    init(_ f: TableFrame, collapses c: Bool, isEven e: Bool = false) { (frame, collapses, isEven) = (f, c, e) }
+    init?(coder c: NSCoder) { (frame, collapses, isEven) = (TableFrame(c), c.decodeBool(forKey: "collapses"), c.decodeBool(forKey: "even")) }
+    func encode(with c: NSCoder) { frame.write(c); c.encode(collapses, forKey: "collapses"); c.encode(isEven, forKey: "even") }
+}
+nonisolated final class TextCell: NSObject, NSSecureCoding, @unchecked Sendable {
+    static var supportsSecureCoding: Bool { true }
+    enum Lies: Int { case top, middle, bottom }
     let table: TextTable, row: Int, rows: Int, column: Int, columns: Int, width: CGFloat, frame: TableFrame, lies: Lies
     init(_ t: TextTable, row: Int, rows: Int = 1, column: Int, columns: Int = 1, width w: CGFloat, frame f: TableFrame, lies l: Lies = .middle) {
         (table, self.row, self.rows, self.column, self.columns, width, frame, lies) = (t, row, rows, column, columns, w, f, l)
     }
-    static func == (a: TextCell, b: TextCell) -> Bool { a === b }
-    func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
+    init?(coder c: NSCoder) {
+        guard let t = c.decodeObject(of: TextTable.self, forKey: "table") else { return nil }
+        (table, row, rows, column, columns) = (t, c.decodeInteger(forKey: "row"), max(1, c.decodeInteger(forKey: "rows")), c.decodeInteger(forKey: "column"), max(1, c.decodeInteger(forKey: "columns")))
+        (width, frame, lies) = (CGFloat(c.decodeDouble(forKey: "width")), TableFrame(c), Lies(rawValue: c.decodeInteger(forKey: "lies")) ?? .middle)
+    }
+    func encode(with c: NSCoder) {
+        c.encode(table, forKey: "table")
+        for (k, v) in [("row", row), ("rows", rows), ("column", column), ("columns", columns), ("lies", lies.rawValue)] { c.encode(v, forKey: k) }
+        c.encode(Double(width), forKey: "width")
+        frame.write(c)
+    }
     /// Cells whose borders are one have the one at their right and the one under them from their neighbour.
     func side(_ i: Int) -> CGFloat { table.collapses ? frame.padding[i] + (i == 0 || i == 3 ? frame.border[i] : 0) : frame.side(i) }
     var sides: CGFloat { side(1) + side(3) }
@@ -82,7 +117,7 @@ nonisolated final class TextCell: Hashable, @unchecked Sendable {
             let table = paragraphs[at].cells[deep].table
             while end < all.upperBound, paragraphs[end].cells.count > deep, paragraphs[end].cells[deep].table === table { end += 1 }
             y = self.table(at..<end, deep, x, width, y.all)
-            // The older layout goes on right under the last words, whatever the table has there.
+            // The older layout goes on right under the words of the last cell, whatever the table has there.
             if isOlder, end < all.upperBound, paragraphs[end].cells.count <= deep { y.next = y.words }
             at = end
         }
@@ -112,40 +147,47 @@ nonisolated final class TextCell: Hashable, @unchecked Sendable {
             let own = one.column..<one.column + one.columns, lacks = outer(one) - columns[own].reduce(0, +)
             if lacks > 0 { columns[own.upperBound - 1] += lacks }
         }
+        if table.isEven {
+            // Without an end to its room a column is as wide as what is in it.
+            let most = width.isFinite ? (width / CGFloat(columns.count)).rounded(.down) : cells.reduce(0) { most, one in
+                max(most, one.range.reduce(0) { max($0, lay(NSRange(paragraphs[$1].range), .infinity, 0).whole.width) }.rounded(.up) + one.cell.sides)
+            }
+            for i in columns.indices { columns[i] = most }
+        }
         let whole = columns.reduce(0, +), room = width - f.side(1) - f.side(3)
         if whole > room, whole > 0 { for i in columns.indices { columns[i] = max(1, (columns[i] * room / whole - free[i]).rounded(.down)) + free[i] } }
         let wide = columns.reduce(0, +), from = x + (width.isFinite ? min(f.side(3), max(0, width - wide)) : f.side(3))
         // Each cell is laid out at the top first: where its words are is known once all of its row are there.
-        var rows: [Int: (top: CGFloat, height: CGFloat, under: CGFloat)] = [:], laid: [(cell: TextCell, x: CGFloat, width: CGFloat, parts: Range<Int>, boxes: Range<Int>, height: CGFloat)] = []
+        var rows: [Int: (top: CGFloat, height: CGFloat)] = [:], laid: [(cell: TextCell, x: CGFloat, width: CGFloat, parts: Range<Int>, boxes: Range<Int>, height: CGFloat)] = []
         for (c, own) in cells {
             let left = from + columns[..<c.column].reduce(0, +) + c.side(3), room = max(1, columns[c.column..<c.column + c.columns].reduce(0, +) - c.sides), a = parts.count, b = boxes.count
             let low = flow(own, deep + 1, left, room, 0)
             laid.append((c, left, room, a..<parts.count, b..<boxes.count, low.words))
-            for k in c.row..<c.row + c.rows where rows[k] == nil { rows[k] = (0, 0, 0) }
+            for k in c.row..<c.row + c.rows where rows[k] == nil { rows[k] = (0, 0) }
             if c.rows == 1 { rows[c.row]!.height = max(rows[c.row]!.height, c.side(0) + low.words + c.side(2)) }
-            rows[c.row + c.rows - 1]!.under = max(rows[c.row + c.rows - 1]!.under, c.side(2))
         }
         for one in laid where one.cell.rows > 1 {
             let c = one.cell, lacks = c.side(0) + one.height + c.side(2) - (c.row..<c.row + c.rows).reduce(0) { $0 + rows[$1]!.height }
             if lacks > 0 { rows[c.row + c.rows - 1]!.height += lacks }
         }
-        var y = top + f.side(0), under: CGFloat = 0
-        for k in rows.keys.sorted() { rows[k]!.top = y; y += rows[k]!.height; under = rows[k]!.under }
+        var y = top + f.side(0), words = y
+        for k in rows.keys.sorted() { rows[k]!.top = y; y += rows[k]!.height }
         if isLimited, isCut, laid.allSatisfy(\.parts.isEmpty) { return Below(words: top, next: top, all: top) }
         let edge = table.collapses ? laid.reduce(0) { max($0, $1.cell.frame.border[2]) } / 2 : 0, side = table.collapses ? laid.reduce(0) { max($0, $1.cell.frame.border[1]) } / 2 : 0
         let box = CGRect(x: from - f.padding[3] - f.border[3], y: top + f.margin[0], width: wide + side + f.padding[1] + f.padding[3] + f.border[1] + f.border[3], height: y + edge + f.padding[2] + f.border[2] - top - f.margin[0])
         // Of a border that cells have together half is outside, and at the top nobody counts that half.
-        boxes.append(TextLines.Box(rect: box, whole: CGRect(x: box.minX - f.margin[3], y: top + edge, width: box.width + f.margin[1] + f.margin[3], height: box.maxY + f.margin[2] - top - edge), border: f.border, inks: f.inks, ground: f.ground, deep: 2 * deep))
+        boxes.append(TextLines.Box(rect: box, whole: table.isEven ? nil : CGRect(x: box.minX - f.margin[3], y: top + edge, width: box.width + f.margin[1] + f.margin[3], height: box.maxY + f.margin[2] - top - edge), border: f.border, inks: f.inks, ground: f.ground, deep: 2 * deep))
         for one in laid {
             let c = one.cell, last = rows[c.row + c.rows - 1]!, first = rows[c.row]!.top + c.side(0), high = last.top + last.height - c.side(2) - first
             let down = first + (c.lies == .top ? 0 : c.lies == .middle ? (high - one.height) / 2 : high - one.height)
+            words = down + one.height
             for i in one.parts { parts[i].top += down }
             for i in one.boxes { boxes[i].rect.origin.y += down; boxes[i].whole?.origin.y += down }
             let p = c.frame.padding, b = c.frame.border
             boxes.append(TextLines.Box(rect: CGRect(x: one.x - p[3] - b[3], y: first - p[0] - b[0], width: one.width + p[1] + p[3] + b[1] + b[3], height: high + p[0] + p[2] + b[0] + b[2]), border: b, inks: c.frame.inks, ground: c.frame.ground, deep: 2 * deep + 1))
         }
-        right = max(right, from + wide + f.side(1) + side)
-        return Below(words: y - under, next: y + edge, all: y + edge + f.side(2))
+        if !table.isEven { right = max(right, from + wide + f.side(1) + side) }
+        return Below(words: words, next: y + edge, all: y + edge + f.side(2))
     }
 }
 

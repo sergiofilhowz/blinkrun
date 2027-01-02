@@ -229,7 +229,13 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
             if LocaleData.likely(f[0], f[1], nil) == f { return "\(f[0])-\(f[1])" }
             return maximalIdentifier
         }
-        public var characterDirection: LanguageDirection { ["Arab", "Aran", "Hebr", "Thaa", "Syrc", "Nkoo", "Adlm", "Rohg", "Mand"].contains(script?.identifier ?? "") ? .rightToLeft : .leftToRight }
+        public var characterDirection: LanguageDirection { ["Arab", "Aran", "Hebr", "Thaa", "Syrc", "Nkoo", "Adlm", "Rohg", "Mand"].contains(script?.identifier ?? "") && !isStrange ? .rightToLeft : .leftToRight }
+        /// In a script that there is nothing known of for the language, which then goes as the language does: Azeri in Arabic letters
+        private var isStrange: Bool {
+            guard let l = components.languageCode?.identifier, let s = components.script?.identifier, LocaleData.likely(l, nil, nil)[1] != s else { return false }
+            let all = Locale.availableIdentifiers
+            return all.contains(l) && !all.contains("\(l)_\(s)")
+        }
         public var lineLayoutDirection: LanguageDirection { .topToBottom }
         /// Whose words it takes where it has none of its own: British English of the one of the world, Mexico's Spanish of Latin America's.
         public var parent: Language? {
@@ -612,7 +618,7 @@ open class NSLocale: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open func encode(with c: NSCoder) { c.encode(localeIdentifier, forKey: "NS.identifier") }
     public static var supportsSecureCoding: Bool { true }
 
-    public struct Key: RawRepresentable, Hashable, Sendable {
+    public struct Key: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         private init(_ s: String) { rawValue = s }

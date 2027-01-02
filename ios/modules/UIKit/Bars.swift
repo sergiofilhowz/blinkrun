@@ -713,13 +713,15 @@ extension UINavigationControllerDelegate {
     open func setToolbarHidden(_ h: Bool, animated: Bool) { if h != isToolbarHidden { slides(animated, toolbar) { isToolbarHidden = h } } }
     /// The bar at the top goes up with a finger. Once it is let go it is `slides` that has it.
     func lifts(by d: CGFloat) { isNavigationBarHidden = true; (viewIfLoaded as? Screens)?.lifts(by: d) }
-    func drops(back: Bool) { isNavigationBarHidden = !back; (viewIfLoaded as? Screens)?.slides(navigationBar) }
+    func drops(back: Bool) { isNavigationBarHidden = !back; (viewIfLoaded as? Screens)?.slides(navigationBar, byHand: true) }
+    /// By a tap, a quick finger or the keys
+    func hides(_ h: Bool) { slides(true, navigationBar, byHand: true) { isNavigationBarHidden = h } }
     /// A bar goes out at its end of the screen, or comes from there, and the screen gets its room meanwhile.
-    private func slides(_ animated: Bool, _ bar: UIView, _ change: () -> Void) {
+    private func slides(_ animated: Bool, _ bar: UIView, byHand: Bool = false, _ change: () -> Void) {
         guard animated, outer == nil, let v = viewIfLoaded as? Screens, v.window != nil, UIView.areAnimationsEnabled else { return change() }
         v.layoutIfNeeded()
         change()
-        v.slides(bar)
+        v.slides(bar, byHand: byHand)
     }
     public init(navigationBarClass b: AnyClass?, toolbarClass t: AnyClass?) {
         super.init(nibName: nil, bundle: nil)
@@ -1018,19 +1020,21 @@ extension UINavigationControllerDelegate {
             (slider, lifted) = (own.navigationBar, min(0, d))
             lay()
         }
-        /// The further it has to go the longer it takes: the spring of the keys for all of its way.
-        func slides(_ bar: UIView) {
+        /// By an app's word it goes in `hideShowBarDuration`, slow at both ends. After a finger and with the keys it has the spring of the keys, and the further it has to go the longer it takes: all measured.
+        func slides(_ bar: UIView, byHand: Bool) {
             let first = bar.isHidden, all = bar === own.toolbar ? 0 : max(safeAreaInsets.top, BarSize.drop) + bar.frame.height
-            let part = first || all == 0 ? 1 : max(0.1, min(1, (own.isNavigationBarHidden ? bar.frame.maxY : all - bar.frame.maxY) / all))
             lifted = nil
             (slider, slid) = (bar, slid + 1)
             let mine = slid
             if first { UIView.performWithoutAnimation { lay(); bar.frame.origin.y = out(bar) } }
-            UIView.animate(springDuration: 2 * .pi / 23.559 * part, bounce: 0) { self.setNeedsLayout(); self.layoutIfNeeded() } completion: { [weak self] _ in
+            let go = { self.setNeedsLayout(); self.layoutIfNeeded() }, ends = { [weak self] (_: Bool) in
                 guard let self, self.slid == mine else { return }
                 self.slider = nil
                 self.lay()
             }
+            guard byHand else { return UIView.animate(withDuration: UINavigationController.hideShowBarDuration, animations: go, completion: ends) }
+            let part = first || all == 0 ? 1 : max(0.1, min(1, (own.isNavigationBarHidden ? bar.frame.maxY : all - bar.frame.maxY) / all))
+            UIView.animate(springDuration: 2 * .pi / 23.559 * part, bounce: 0, animations: go, completion: ends)
         }
         private func out(_ bar: UIView) -> CGFloat { bar === own.toolbar ? bounds.height : -bar.frame.height }
         /// The bar got lower, or higher.

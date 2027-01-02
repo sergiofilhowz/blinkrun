@@ -798,8 +798,10 @@ c fn str_case(out: u64, low: u64, high: u64, from: u64, end: u64, how: u64) u64 
         raw::change_case(to, count, how == 0)
         return 0
     }
-    let whole: String = kova_text(b.at + from, count)
+    var whole: String = kova_text(b.at + from, count)
     if how == 0 {
+        // Letter by letter: a sigma that ends a word is as any other.
+        whole = whole.replace_all("Σ", "σ")
         put_kova_text(out, unicode::lower_text(whole, unicode::CaseRules.Root))
     } else if how == 1 {
         put_kova_text(out, unicode::upper_text(whole, unicode::CaseRules.Root))

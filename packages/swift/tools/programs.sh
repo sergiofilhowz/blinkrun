@@ -10,6 +10,8 @@
 #
 # Each has a folder of its own for what is temporary, as an app has, and nothing stays in the machine's.
 set -u
+# A program keeps the mask of who starts it, and a Mac's is this one.
+umask 022
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 swift=${SWIFT:-kova-out/dev/swift}
 . tools/out.sh

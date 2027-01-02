@@ -4,7 +4,7 @@ import UIKit
 // A surface: lists of numbers for its corners, and lists of which corners make its triangles, lines and points.
 
 public class SCNGeometrySource: NSObject, NSSecureCoding {
-    @_foreign public struct Semantic: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct Semantic: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let vertex = Self(rawValue: "kGeometrySourceSemanticVertex"), normal = Self(rawValue: "kGeometrySourceSemanticNormal"), color = Self(rawValue: "kGeometrySourceSemanticColor"), texcoord = Self(rawValue: "kGeometrySourceSemanticTexcoord")
@@ -237,7 +237,7 @@ open class SCNGeometryTessellator: NSObject { open var tessellationFactorScale: 
 
 // MARK: Hits
 
-@_foreign public struct SCNHitTestOption: RawRepresentable, Hashable, Sendable {
+@_foreign public struct SCNHitTestOption: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let firstFoundOnly = Self(rawValue: "kHitTestFirstFoundOnly"), sortResults = Self(rawValue: "kHitTestSortResults"), clipToZRange = Self(rawValue: "kHitTestClipToZRange"), backFaceCulling = Self(rawValue: "kHitTestBackFaceCulling"), boundingBoxOnly = Self(rawValue: "kHitTestBoundingBoxOnly")
