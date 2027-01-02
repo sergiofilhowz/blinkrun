@@ -267,7 +267,7 @@ import CoreGraphics
 private final class Glass: UIWindow {
     override var isSystems: Bool { true }
     /// Nor have the keys one once they are on their way out, or while there is a menu, which a finger next to it sends away and does nothing else.
-    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { guard Keyboard.isThere, Menus.now?.isWhole != true else { return nil }; let v = super.hitTest(p, with: event); return v === self ? nil : v }
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { guard Keyboard.isThere, Menus.now?.isAlone != true else { return nil }; let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
 /// What stands at the bottom of the keyboard's window: the keys, or the app's own view in their place, and over them what the app wants there.
 private final class Stand: UIView {

@@ -160,6 +160,8 @@ final class MenuStage: UIView {
     required init?(coder: NSCoder) { unready() }
     /// Not the row of words over what somebody has chosen
     var isWhole: Bool { cells == nil }
+    /// Whether it leaves nothing else to a finger and to who asks for elements. One out of a bar over the keys stands among those.
+    var isAlone: Bool { isWhole && superview !== Keyboard.window }
     /// The rows of the one on top are the cells of a list as high as the screen.
     override var part: AskedPart? {
         if let cells { return AskedPart(.other, cells.asked) }
@@ -313,7 +315,7 @@ final class MenuStage: UIView {
         return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3 + 1e-4).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3 + 1e-4).rounded() / 3)), width: w, height: h)
     }
     private func larger(_ r: CGRect) -> CGSize { let k = min(1 + min(0.15, 26 / max(1, r.width, r.height)), max(0.1, (bounds.width - 32) / max(1, r.width))); return CGSize(width: (r.width * k * 3 - 1e-3).rounded(.up) / 3, height: (r.height * k * 3 - 1e-3).rounded(.up) / 3) }
-    private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top) }
+    private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: max(min(bounds.maxY - safe.bottom, Keyboard.top(in: window)), window === Keyboard.window ? from.maxY : 0) - safe.top) }
     private func place() {
         let safe = window?.safeAreaInsets ?? .zero, all = room
         if let cells { return cells.place(from, in: all, wished: over) }
