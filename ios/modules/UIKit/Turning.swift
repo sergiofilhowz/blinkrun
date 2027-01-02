@@ -151,6 +151,24 @@ extension UIViewControllerTransitionCoordinator {
     @discardableResult public func animate(alongsideTransition a: ((any UIViewControllerTransitionCoordinatorContext) -> Void)?) -> Bool { animate(alongsideTransition: a, completion: nil) }
 }
 
+/// A finger that takes away what is presented. What is said to go along stands on the same part of the way.
+@MainActor final class Taking {
+    private final class Hand: Meter, @unchecked Sendable {
+        weak var of: Taking?
+        override var part: Double { MainActor.assumeIsolated { Double(of?.share() ?? 1) } }
+        override var isMoving: Bool { MainActor.assumeIsolated { of?.isOver == false } }
+    }
+    let share: () -> CGFloat
+    private let hand = Hand()
+    private var isOver = false
+    /// Whether it goes, once the finger has let go
+    var goes: Bool?
+    /// What says that it is away
+    var told: () -> Void = {}
+    init(_ s: @escaping () -> CGFloat) { share = s; hand.of = self }
+    func moves(_ f: () -> Void) { Motion(0.506, 0, .curveLinear, meter: hand).run(f, nil) }
+    func ends() { isOver = true; hand.ends(at: goes == true ? 1 : 0) }
+}
 /// What a controller is given while its window turns, or while one takes the place of another.
 final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
     private weak var place: UIView?
@@ -159,22 +177,22 @@ final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
     private var along: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], after: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = [], changes: [(any UIViewControllerTransitionCoordinatorContext) -> Void] = []
     private var isOver = false
     /// A finger does it, and how fast that was when it let go
-    private let pull: PagePull?
+    private let pull: PagePull?, taking: Taking?
     private var speed: CGFloat = 1
     private(set) var transitionDuration: TimeInterval
     let targetTransform: CGAffineTransform, isAnimated: Bool
-    init(_ v: UIView, lasts: TimeInterval, turn: CGAffineTransform = .identity, _ animated: Bool = true, from: UIViewController? = nil, to: UIViewController? = nil, pull: PagePull? = nil, style: UIModalPresentationStyle = .none, after old: Coordinator? = nil) {
+    init(_ v: UIView, lasts: TimeInterval, turn: CGAffineTransform = .identity, _ animated: Bool = true, from: UIViewController? = nil, to: UIViewController? = nil, pull: PagePull? = nil, taking: Taking? = nil, style: UIModalPresentationStyle = .none, after old: Coordinator? = nil) {
         presentationStyle = style == .automatic ? .formSheet : style
         // What was said before anything moved goes along with what comes in its place.
         if let old, !old.isOver { (along, after) = (old.along, old.after) }
-        (place, transitionDuration, targetTransform, isAnimated, self.from, self.to, self.pull) = (v, animated ? lasts : 0, turn, animated, from, to, pull)
+        (place, transitionDuration, targetTransform, isAnimated, self.from, self.to, self.pull, self.taking) = (v, animated ? lasts : 0, turn, animated, from, to, pull, taking)
     }
-    var initiallyInteractive: Bool { pull != nil }
+    var initiallyInteractive: Bool { pull != nil || taking != nil }
     /// It says so once it is over, and no sooner.
     var isInterruptible: Bool { isOver }
-    var isInteractive: Bool { pull.map { $0.goes == nil } ?? false }
-    var isCancelled: Bool { pull?.goes == false }
-    var percentComplete: CGFloat { pull?.share ?? 0 }
+    var isInteractive: Bool { pull.map { $0.goes == nil } ?? taking.map { $0.goes == nil } ?? false }
+    var isCancelled: Bool { pull?.goes == false || taking?.goes == false }
+    var percentComplete: CGFloat { pull?.share ?? taking?.share() ?? 0 }
     var completionVelocity: CGFloat { speed }
     var completionCurve: UIView.AnimationCurve { UIView.AnimationCurve(rawValue: 7)! }
     var containerView: UIView { place ?? UIView() }
@@ -190,6 +208,8 @@ final class Coordinator: NSObject, UIViewControllerTransitionCoordinator {
     /// The finger has let go.
     func letsGo(_ v: CGFloat) { speed = v; let all = changes; changes = []; for f in all { f(self) } }
     func goesAlong() { let all = along; along = []; for f in all { f(self) } }
+    /// With a finger that has it
+    func goesAlong(with t: Taking) { if !along.isEmpty { t.moves(goesAlong) } }
     /// As a sheet goes, or a question; without a motion once all is laid out.
     func goesAlong(with s: Swing?) {
         if let s { transitionDuration = s.lasts }

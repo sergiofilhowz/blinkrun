@@ -300,6 +300,37 @@ import CoreGraphics
         guard let c = covers ?? presentingViewController?.over, let from = c.from else { completion?(); return }
         from.sends(c, animated, completion)
     }
+    /// A finger begins to take it away. Its screens are told at once; and that they are there again, if it lets them be: measured.
+    final func isTaken(_ t: Taking) -> Bool {
+        guard let from, from.over === self, over == nil, passage == .stands, let w = viewIfLoaded?.window else { return false }
+        passage = .goes
+        let p = Coordinator(w, lasts: 0.506, from: self, to: from, taking: t, style: standing)
+        (passes, from.passes) = (p, p)
+        t.told = parts(true)
+        Frame.over { p.goesAlong(with: t) }
+        return true
+    }
+    /// The finger has let go of it, and it goes on by itself.
+    final func goesOn(_ t: Taking, _ speed: CGFloat, _ completion: @escaping () -> Void) {
+        guard let from else { return }
+        t.goes = true
+        passes?.letsGo(speed)
+        givesFocusBack(from: [self])
+        from.leave([self], nil, true, by: t) { t.ends(); completion() }
+    }
+    final func staysAfterAll(_ t: Taking, _ speed: CGFloat) { t.goes = false; passes?.letsGo(speed) }
+    /// It stands again where it stood.
+    final func standsAgain(_ t: Taking) {
+        t.ends()
+        passage = .comes
+        coming(true)()
+        passage = .stands
+        let pass = passes
+        passes = nil
+        from?.passes = nil
+        pass?.ends()
+        passed()
+    }
     /// It goes, and all that is over it.
     private func sends(_ c: UIViewController, _ animated: Bool, _ completion: (() -> Void)?) {
         guard over === c else { completion?(); return }
@@ -312,7 +343,7 @@ import CoreGraphics
         if let own { (c.passing, passing) = (own, own) } else if let window { let p = Coordinator(window, lasts: 0, moves, from: c, to: self, style: c.standing); (c.passes, passes) = (p, p) }
         Frame.first { self.leave(all, own, moves, completion) }
     }
-    private func leave(_ all: [UIViewController], _ own: Passing?, _ moves: Bool, _ completion: (() -> Void)?) {
+    private func leave(_ all: [UIViewController], _ own: Passing?, _ moves: Bool, by hand: Taking? = nil, _ completion: (() -> Void)?) {
         if let own, let c = all.first {
             return c.leaves(own, over: self) { ok in
                 c.passage = .stands
@@ -321,7 +352,7 @@ import CoreGraphics
                 c.passed()
             }
         }
-        let away = all.reversed().map { $0.parts(moves, last: $0 === all.last) }, window = (ground?.view ?? view).window, back = all[0].fills && window != nil ? coming(moves) { stepsIn() } : {}
+        let away = hand.map { [$0.told] } ?? all.reversed().map { $0.parts(moves, last: $0 === all.last) }, window = (ground?.view ?? view).window, back = all[0].fills && window != nil ? coming(moves) { stepsIn() } : {}
         var left = all.count
         func gone() {
             left -= 1

@@ -138,7 +138,8 @@ import XCTest
         d.roundsToMinuteInterval = false
         d.date = at
         XCTAssertEqual(d.date, at)
-        XCTAssertEqual(d.frame.width, 204.333, accuracy: 0.01, "as large as it wants to be from the beginning")
+        // By whether the hour of now has one digit or two.
+        XCTAssertTrue([204.333, 214.667].contains { abs($0 - d.frame.width) < 0.01 }, "as large as it wants to be from the beginning: \(d.frame.width)")
         d.preferredDatePickerStyle = .compact
         XCTAssertEqual(d.frame.height, 36)
         XCTAssertGreaterThan(d.frame.width, 100)
