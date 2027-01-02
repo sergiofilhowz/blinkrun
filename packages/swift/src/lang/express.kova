@@ -639,6 +639,36 @@ fn (w: Program).names_pack(type: u32) bool {
     return false
 }
 
+// Where the only thing found for a call is a name that a protocol has for a type, an extension of
+// it may have another: `typealias Body = Whole` beside `typealias Body = _Body`. Either may be
+// meant.
+fn (w: mut Program)->add_extended(first: usize) {
+    if w.s.choices.len() != first + 1 {
+        return
+    }
+    let found: Choice = w.s.choices[first]
+    let protocol: u32 = w.decl(found.decl).parent
+    if found.base == 0 || w.decl(found.decl).kind != Dk.Alias {
+        return
+    }
+    if w.decl(protocol).kind != Dk.Protocol {
+        return
+    }
+    var at: u32 = w.nested.get(pair(protocol, w.decl(found.decl).name)) ?? 0
+    for at != 0 {
+        let d: Decl = w.decl(at)
+        let is_other: bool = (
+            d.kind == Dk.Alias
+            && w.decl(d.parent).kind == Dk.Extension
+            && w.visible(at, w.decl(w.s.ctx).file)
+        )
+        if is_other && w->place_fits(found.base, d.parent) {
+            w.s.choices->push(Choice{ decl: at, base: found.base, how: found.how })
+        }
+        at = d.next
+    }
+}
+
 // Puts what a name may be into `choices`. Gives the `self` it is a member of, or 0.
 fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
     let first: usize = w.s.choices.len()
@@ -731,6 +761,9 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
                     w.s.choices[first].base = 0
                     w.s.choices[first].how = HOW_PLAIN
                 }
+            }
+            if call != 0 {
+                w->add_extended(first)
             }
             if w.s.choices.len() > first && (call == 0 || w->any_takes(first, call)) {
                 return self

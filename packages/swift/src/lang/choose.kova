@@ -908,7 +908,8 @@ pub fn (w: mut Program)->erase(type: u32) u32 {
     let t: Ty = w.types.at(type)
     match t.kind {
         Kd.Opened => return t.a
-        Kd.Member => return w->bound(type, w.env)
+        // (What a `some` hides depends on what is in the `any`, and only its protocols are known.)
+        Kd.Member, Kd.Opaque => return w->bound(type, w.env)
         Kd.Nominal => {
             var list: List<u32> = w.types.list_of(type).clone()
             for i in 0..<list.len() {

@@ -211,7 +211,8 @@ extension NSObject {
             if c.prior { change[.notificationIsPriorKey] = NSNumber(value: true) }
             observer.observeValue(forKeyPath: path, of: self, change: change, context: context)
         }
-        Named.all.append(Named(who: ObjectIdentifier(observer), path: path, context: context, watch: watch))
+        Named.all.removeAll { $0.on == ObjectIdentifier(self) && $0.watch.root == nil }
+        Named.all.append(Named(who: ObjectIdentifier(observer), on: ObjectIdentifier(self), path: path, context: context, watch: watch))
         watch.begin()
     }
     public func removeObserver(_ observer: NSObject, forKeyPath path: String) { Named.remove(observer, path, self) { _ in true } }
@@ -219,14 +220,16 @@ extension NSObject {
 }
 private struct Named {
     static var all: [Named] = []
-    let who: ObjectIdentifier, path: String, context: UnsafeMutableRawPointer?, watch: KeyWatch
+    let who: ObjectIdentifier, on: ObjectIdentifier, path: String, context: UnsafeMutableRawPointer?, watch: KeyWatch
     static func remove(_ observer: NSObject, _ path: String, _ object: NSObject, _ fits: (UnsafeMutableRawPointer?) -> Bool) {
-        guard let i = all.lastIndex(where: { $0.watch.root === object && $0.who == ObjectIdentifier(observer) && $0.path == path && fits($0.context) }) else {
+        // (An object that ends takes who watches it away in its `deinit`, where nobody finds it any more but by its address.)
+        let on = ObjectIdentifier(object)
+        guard let i = all.lastIndex(where: { $0.on == on && $0.who == ObjectIdentifier(observer) && $0.path == path && fits($0.context) }) else {
             func name(_ o: NSObject) -> String { "<\(className(type(of: o))) 0x\(String(UInt(bitPattern: ObjectIdentifier(o)), radix: 16))>" }
             _raise(.rangeException, "Cannot remove an observer \(name(observer)) for the key path \"\(path)\" from \(name(object)) because it is not registered as an observer.")
         }
         all.remove(at: i).watch.end()
-        all.removeAll { $0.watch.root == nil }
+        all.removeAll { $0.on != on && $0.watch.root == nil }
     }
 }
 

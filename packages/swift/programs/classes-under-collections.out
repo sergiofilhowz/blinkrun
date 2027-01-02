@@ -1,0 +1,5 @@
+3;1;2;["a3", "b1"] [2, -1] IndexingIterator<Row>
+[6, 2, 4] [1, 2, 3] Optional(3) true [3, 1, 2] Optional(2) Optional(2)
+[9, 2, 3] [0, 2, 6] 2 Slice<Row> [9, 2]
+3 14 true
+exit 0

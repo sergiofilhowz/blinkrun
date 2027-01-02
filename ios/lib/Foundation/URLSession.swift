@@ -158,6 +158,14 @@ open class URLSession: NSObject, @unchecked Sendable {
     }
     public func data(for r: URLRequest, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await dataOf(made(URLSessionDataTask(), r, d), d) }
     public func data(from u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await data(for: plain(u), delegate: d) }
+    // The same as Objective-C has them, without anybody who is told: `fetch: session.data(from:)`
+    public func data(for r: URLRequest) async throws -> (Data, URLResponse) { try await data(for: r, delegate: nil) }
+    public func data(from u: URL) async throws -> (Data, URLResponse) { try await data(from: u, delegate: nil) }
+    public func upload(for r: URLRequest, from b: Data) async throws -> (Data, URLResponse) { try await upload(for: r, from: b, delegate: nil) }
+    public func upload(for r: URLRequest, fromFile u: URL) async throws -> (Data, URLResponse) { try await upload(for: r, fromFile: u, delegate: nil) }
+    public func download(for r: URLRequest) async throws -> (URL, URLResponse) { try await download(for: r, delegate: nil) }
+    public func download(from u: URL) async throws -> (URL, URLResponse) { try await download(from: u, delegate: nil) }
+    public func download(resumeFrom b: Data) async throws -> (URL, URLResponse) { try await download(resumeFrom: b, delegate: nil) }
     public func upload(for r: URLRequest, from b: Data, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await dataOf(made(URLSessionUploadTask(), body(r, b), d), d) }
     public func upload(for r: URLRequest, fromFile u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { let t = made(URLSessionUploadTask(), body(r, nil), d); t.file = u; return try await dataOf(t, d) }
     private func file(_ t: URLSessionDownloadTask, _ d: (any URLSessionTaskDelegate)?) async throws -> (URL, URLResponse) {

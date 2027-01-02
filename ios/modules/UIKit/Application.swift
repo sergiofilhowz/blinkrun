@@ -14,12 +14,23 @@ public nonisolated struct Phone: Sendable {
     /// Apple's simulator gives the name it has itself.
     public var name = getenv("SIMULATOR_DEVICE_NAME").map { String(cString: $0) } ?? "iPhone", model = "iPhone", machine = "iPhone18,3", idiom = UIUserInterfaceIdiom.phone, system = "27.2", size = CGSize(width: 402, height: 874), scale: CGFloat = 3, frames = 120
     /// What the island and the home bar take.
-    public var safeArea: UIEdgeInsets { isLying ? UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62) : UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0) }
-    public var statusBar: CGFloat { isLying ? 0 : 54 }
+    public var safeArea: UIEdgeInsets {
+        let top = above, bar: CGFloat = top == 20 ? 0 : 34
+        return isLying ? UIEdgeInsets(top: 0, left: top == 20 ? 0 : top, bottom: bar == 0 ? 0 : 20, right: top == 20 ? 0 : top) : UIEdgeInsets(top: top, left: 0, bottom: bar, right: 0)
+    }
+    public var statusBar: CGFloat { isLying ? 0 : above == 62 ? 54 : above }
+    /// By how high a phone is: those with a button under the screen have neither notch nor bar.
+    private var above: CGFloat { size.height < 2 * size.width ? 20 : [812: 50, 844: 47, 852: 59, 896: 48, 926: 47, 932: 59][size.height] ?? 62 }
     /// How round its glass is at the corners: what lies as far from two edges as its own corners need has corners around the same middle.
     public static let corner: CGFloat = 62
     public init() {}
-    nonisolated(unsafe) public static var current = Phone()
+    /// Another one for tests whose pictures were taken on it: `BLINKRUN_PHONE=375x667@2`, its points and its scale.
+    nonisolated(unsafe) public static var current: Phone = {
+        var phone = Phone()
+        let n = (getenv("BLINKRUN_PHONE").map { String(cString: $0) } ?? "").split { $0 == "x" || $0 == "@" }.compactMap { Double(String($0)) }
+        if n.count == 3 { (phone.size, phone.scale) = (CGSize(width: n[0], height: n[1]), CGFloat(n[2])) }
+        return phone
+    }()
 }
 
 @MainActor @preconcurrency public final class UIScreen: NSObject, UITraitEnvironment {
