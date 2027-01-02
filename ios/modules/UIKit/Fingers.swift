@@ -27,7 +27,7 @@ extension UIWindow {
     }
     /// Brings what is scrolled on this screen back to its top. Of several it is the uppermost one under the finger that isn't there yet, and one around another goes first.
     /// Whether there was one.
-    func clockTapped(_ x: CGFloat) -> Bool {
+    @_spi(Fingers) public func clockTapped(_ x: CGFloat) -> Bool {
         var top = topmost, all: [UIScrollView] = []
         if let s = top?.seeks?.searchResultsController, s.viewIfLoaded?.isHidden == false { top = s }
         func look(_ v: UIView) {

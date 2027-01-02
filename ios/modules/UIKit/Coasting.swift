@@ -281,5 +281,5 @@ extension UIScrollView {
     final var hasBarAtLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// Tools at the bottom float over what scrolls.
     @_spi(Modules) open var hasTools: Bool { isUnderTools }
-    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController?.toolbar.isHidden == false } }; return false }
+    private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isToolbarHidden || $0.toolbar.seat != nil } == true } }; return false }
 }
