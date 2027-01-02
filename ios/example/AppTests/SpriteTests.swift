@@ -154,6 +154,24 @@ import XCTest
         XCTAssertGreaterThan(still.position.x, from + 3); XCTAssertEqual(still.position.y, 300, accuracy: 0.01)
     }
 
+    /// Who is at a place, in a room and on a line
+    func testWhoIsWhere() async {
+        let s = Stage(size: CGSize(width: 300, height: 400)); s.physicsWorld.gravity = .zero
+        for (name, x, b) in [("ball", 100, SKPhysicsBody(circleOfRadius: 20)), ("box", 200, SKPhysicsBody(rectangleOf: CGSize(width: 30, height: 30))), ("edge", 250, SKPhysicsBody(edgeFrom: CGPoint(x: 0, y: -40), to: CGPoint(x: 0, y: 40)))] as [(String, CGFloat, SKPhysicsBody)] {
+            let n = SKNode(); (n.name, n.position, n.physicsBody) = (name, CGPoint(x: x, y: 100), b); s.addChild(n)
+        }
+        _ = show(s)
+        await until { s.times.count > 2 }
+        let w = s.physicsWorld
+        XCTAssertEqual(w.body(at: CGPoint(x: 110, y: 110))?.node?.name, "ball"); XCTAssertNil(w.body(at: CGPoint(x: 150, y: 100))); XCTAssertEqual(w.body(at: CGPoint(x: 205, y: 90))?.node?.name, "box")
+        XCTAssertEqual(w.body(in: CGRect(x: 110, y: 90, width: 20, height: 20))?.node?.name, "ball"); XCTAssertNil(w.body(in: CGRect(x: 140, y: 90, width: 20, height: 20)))
+        var met: [(String, CGPoint, CGVector)] = []
+        w.enumerateBodies(alongRayStart: CGPoint(x: 0, y: 100), end: CGPoint(x: 300, y: 100)) { b, p, n, _ in met.append((b.node!.name!, p, n)) }
+        XCTAssertEqual(Set(met.map(\.0)), ["ball", "box", "edge"])
+        for (name, x) in [("ball", 80), ("box", 185), ("edge", 250)] as [(String, CGFloat)] { let m = met.first { $0.0 == name }; XCTAssertEqual(m?.1.x ?? 0, x, accuracy: 1, name); XCTAssertEqual(m?.2.dx ?? 0, -1, accuracy: 0.001, name) }
+        XCTAssertEqual(w.body(alongRayStart: CGPoint(x: 150, y: 100), end: CGPoint(x: 210, y: 100))?.node?.name, "box")
+    }
+
     func testAnActionThatMovesABodyAndConstraints() async {
         let s = Stage(size: CGSize(width: 300, height: 400)), leads = SKNode(), looks = SKNode(), held = SKNode()
         for n in [leads, looks, held] { s.addChild(n) }
