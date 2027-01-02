@@ -325,7 +325,13 @@ extension Averaging {
         (mean.one, mean.told) = (now, whole)
         putsAnew(h)
     }
-    /// All stands where those before it say, and how much further on it was. What nobody has seen has one gap more when somebody goes beyond it.
+    /// Whether the first of all is in sight, and some between it and that place have no view
+    func leapsFar(from v: UIScrollView, to r: CGRect) -> Bool {
+        guard let all = laid?.all, let first = all.first, !(first is RunBox), shows(first.frame, in: v.bounds) else { return false }
+        return all.contains { $0 is RunBox && $0.frame.origin[lazyAxis] < r.origin[lazyAxis] }
+    }
+    /// All stands where those before it say, and how much further on it was. What nobody has seen has one gap more when somebody goes beyond it from where
+    /// all begins.
     func stands(_ h: Host, far: Bool) -> CGFloat {
         let by = mean.slid, now = far && !(lazyAxis == .horizontal && lazyBox?.turned == true) ? (laid?.by as? Stack)?.all.lazy.compactMap { ($0 as? RunBox)?.gap }.first ?? 0 : 0
         if by != now { mean.slid = now; putsAnew(h) }

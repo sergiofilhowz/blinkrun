@@ -97,6 +97,26 @@ import XCTest
         // At the end, which comes nearer with it, no row moves either.
         XCTAssertEqual(says(from: 60 * 48 - 8 - 812, 50, rows: 60) { $0.items.removeFirst() }, [-48, 0])
     }
+    @MainActor private final class Hand { var to: ((Int) -> Void)? }
+    private struct Jumps: View {
+        let hand: Hand
+        var body: some View { ScrollViewReader { p in ScrollView { LazyVStack { ForEach(0..<1000, id: \.self) { _ in Color.red.frame(height: 40) } } }.ignoresSafeArea().onAppear { hand.to = { p.scrollTo($0, anchor: .top) } } } }
+    }
+    /// From where all begins a jump beyond what has no view counts one gap more, whether the row itself was seen before or not; from elsewhere it doesn't.
+    func testAGapMoreFromTheBeginning() {
+        let hand = Hand()
+        window.rootViewController = UIHostingController(rootView: Jumps(hand: hand))
+        wait()
+        let v = scroll(in: window)!
+        func goes(_ n: Int) -> CGFloat { hand.to?(n); wait(); wait(); return v.contentOffset.y }
+        XCTAssertEqual(goes(500), 24_008)
+        v.contentOffset.y = 0
+        wait()
+        XCTAssertEqual(goes(500), 24_008)
+        XCTAssertEqual(goes(200), 9600)
+        XCTAssertEqual(goes(700), 33_600)
+        XCTAssertEqual(goes(0), 0)
+    }
     /// With an animation too nothing in sight moves, not even on the way.
     func testNothingMovesOnTheWay() {
         func picture() -> Data { UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) } }
