@@ -90,7 +90,7 @@ import CoreGraphics
     func moves(to r: NSRange) { chosen = r }
     func tells(change: Bool) {}
     func menu(_ usual: [UIMenuElement]) -> UIMenu? { UIMenu(children: usual) }
-    public override func canPerformAction(_ a: Selector, withSender: Any?) -> Bool { a == Selector("copy:") && chosen.length > 0 }
+    public override func canPerformAction(_ a: Selector, withSender s: Any?) -> Bool { a == Selector("copy:") ? chosen.length > 0 : !UIResponder.edits.contains(a.name) && super.canPerformAction(a, withSender: s) }
     public override func copy(_ sender: Any?) { UIPasteboard.general.string = whole.substring(with: chosen).replacingOccurrences(of: "\u{FFFC}", with: "") }
 
     public override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { for r in parts(chosen) { list.fill(.rect(r), .color(Looks.choice(self))) } }

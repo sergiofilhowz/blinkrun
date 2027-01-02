@@ -57,7 +57,7 @@ import CoreGraphics
     func canLoadObjects(ofClass: any NSItemProviderReading.Type) -> Bool
 }
 @MainActor @preconcurrency public protocol UIDragSession: UIDragDropSession { var localContext: Any? { get set } }
-@MainActor @preconcurrency public protocol UIDropSession: UIDragDropSession {
+@MainActor @preconcurrency public protocol UIDropSession: UIDragDropSession, ProgressReporting {
     var localDragSession: (any UIDragSession)? { get }
     /// A window with a bar that fills, where what is dropped takes long to come. What one app gives itself is there at once.
     var progressIndicatorStyle: UIDropSessionProgressIndicatorStyle { get set }
@@ -287,6 +287,8 @@ extension DragPicture {
 /// What is under way, from the press to where its picture comes to rest. It is the session that both ends are told of.
 @_spi(Modules) public final class Dragging: NSObject, UIDragSession, UIDropSession {
     public var progressIndicatorStyle = UIDropSessionProgressIndicatorStyle.default
+    /// That of all that was asked for of what it brings
+    public let progress = Progress()
     public private(set) static var now: Dragging?
     /// `given` once somebody has taken it, `ended` when its picture is at rest.
     public enum Step { case begins, moved, ends(UIDropOperation), given(UIDropOperation), ended(UIDropOperation) }

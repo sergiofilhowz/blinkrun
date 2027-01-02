@@ -26,8 +26,9 @@ public struct FetchDescriptor<T: PersistentModel> {
         return says(predicate) == says(d.predicate) && sortBy == d.sortBy && fetchLimit == d.fetchLimit && fetchOffset == d.fetchOffset && includePendingChanges == d.includePendingChanges
     }
 }
+/// Apple's calls no two alike that have a condition, not even one and itself.
 extension FetchDescriptor: Equatable {
-    public static func == (a: Self, b: Self) -> Bool { a._isSame(b) && a.propertiesToFetch == b.propertiesToFetch && a.relationshipKeyPathsForPrefetching == b.relationshipKeyPathsForPrefetching }
+    public static func == (a: Self, b: Self) -> Bool { a.predicate == nil && a._isSame(b) && a.propertiesToFetch == b.propertiesToFetch && a.relationshipKeyPathsForPrefetching == b.relationshipKeyPathsForPrefetching }
 }
 
 /// What a fetch in batches gives: models come when they are asked for.

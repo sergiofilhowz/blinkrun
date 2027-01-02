@@ -162,8 +162,8 @@ public typealias NSCollectionLayoutSectionVisibleItemsInvalidationHandler = ([an
 final class Around: NSObject, NSCollectionLayoutEnvironment, NSCollectionLayoutContainer {
     let contentSize: CGSize, contentInsets: NSDirectionalEdgeInsets, traitCollection: UITraitCollection
     /// Which section it is, of how many
-    let section: Int, of: Int
-    init(_ s: CGSize, _ i: NSDirectionalEdgeInsets = .zero, _ t: UITraitCollection, section n: Int = 0, of all: Int = 1) { (contentSize, contentInsets, traitCollection, section, of) = (s, i, t, n, all) }
+    let section: Int, of: Int, isUnderLarge: Bool
+    init(_ s: CGSize, _ i: NSDirectionalEdgeInsets = .zero, _ t: UITraitCollection, section n: Int = 0, of all: Int = 1, under: Bool = false) { (contentSize, contentInsets, traitCollection, section, of, isUnderLarge) = (s, i, t, n, all, under) }
     var container: any NSCollectionLayoutContainer { self }
     var effectiveContentSize: CGSize { CGSize(width: contentSize.width - contentInsets.leading - contentInsets.trailing, height: contentSize.height - contentInsets.top - contentInsets.bottom) }
     var effectiveContentInsets: NSDirectionalEdgeInsets { contentInsets }

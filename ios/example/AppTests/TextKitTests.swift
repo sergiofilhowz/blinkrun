@@ -940,7 +940,7 @@ import XCTest
         XCTAssertEqual(m.location(forGlyphAt: 3).x - m.location(forGlyphAt: 2).x, 42, accuracy: 0.01)
     }
 
-    /// A storage tells everybody of each edit, its delegate in between.
+    /// A storage tells everybody of each edit, its delegate last.
     func testAStorageTellsEverybody() {
         final class Hearer: NSObject, NSTextStorageDelegate {
             var told: [String] = []
@@ -951,7 +951,7 @@ import XCTest
         s.delegate = hearer
         let seen = [NSTextStorage.willProcessEditingNotification, NSTextStorage.didProcessEditingNotification].map { name in NotificationCenter.default.addObserver(forName: name, object: s, queue: nil) { _ in hearer.told.append(name == NSTextStorage.willProcessEditingNotification ? "before" : "after") } }
         s.replaceCharacters(in: NSRange(location: 0, length: 1), with: "S")
-        XCTAssertEqual(hearer.told, ["before", "will", "did", "after"])
+        XCTAssertEqual(hearer.told, ["before", "will", "after", "did"])
         seen.forEach(NotificationCenter.default.removeObserver)
     }
 
@@ -1334,5 +1334,81 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
         let text = UIWritingToolsCoordinator.Context(attributedString: NSAttributedString(string: "a"), range: NSRange(location: 0, length: 1))
         XCTAssertNil(v.writingToolsCoordinator.startTextAnimation(.indicateGrammar, for: text.range, in: text, writingDirection: .natural))
         XCTAssertFalse(v.writingToolsCoordinator.showGrammarPresentation(for: text.range, in: text))
+    }
+    /// A letter that a delegate calls one without a sign takes no room, or as much as it says, or goes to the next tab; it is asked with the line it stands in.
+    func testLettersThatADelegateTakesForSigns() {
+        final class Hides: NSObject, NSLayoutManagerDelegate {
+            var action = NSLayoutManager.ControlCharacterAction(), usual: [Int] = [], lines: [CGRect] = [], pens: [CGFloat] = []
+            func layoutManager(_ m: NSLayoutManager, shouldGenerateGlyphs g: UnsafePointer<CGGlyph>, properties p: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes c: UnsafePointer<Int>, font f: UIFont, forGlyphRange r: NSRange) -> Int {
+                m.setGlyphs(g, properties: (0..<r.length).map { c[$0] == 2 ? .controlCharacter : p[$0] }, characterIndexes: c, font: f, forGlyphRange: r)
+                return r.length
+            }
+            func layoutManager(_ m: NSLayoutManager, shouldUse a: NSLayoutManager.ControlCharacterAction, forControlCharacterAt i: Int) -> NSLayoutManager.ControlCharacterAction { if i == 2 { usual.append(a.rawValue); return action }; return a }
+            func layoutManager(_ m: NSLayoutManager, boundingBoxForControlGlyphAt g: Int, for c: NSTextContainer, proposedLineFragment r: CGRect, glyphPosition p: CGPoint, characterIndex i: Int) -> CGRect { lines.append(r); pens.append(p.x); return CGRect(x: 0, y: 0, width: 30, height: 10) }
+        }
+        func pen(_ a: NSLayoutManager.ControlCharacterAction) -> (CGFloat, Hides) {
+            let s = NSTextStorage(string: "ab#cd", attributes: [.font: UIFont.systemFont(ofSize: 17)]), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: 200, height: 1000)), h = Hides()
+            h.action = a
+            m.delegate = h
+            s.addLayoutManager(m)
+            m.addTextContainer(c)
+            return (m.location(forGlyphAt: 3).x, h)
+        }
+        XCTAssertEqual(pen([]).0, 23.96, accuracy: 0.05)
+        XCTAssertEqual(pen(.zeroAdvancement).0, 23.96, accuracy: 0.05)
+        XCTAssertEqual(pen(.horizontalTab).0, 33, accuracy: 0.05)
+        let (x, h) = pen([.whitespace, .zeroAdvancement])
+        XCTAssertEqual(x, 53.96, accuracy: 0.05)
+        XCTAssertEqual(h.usual, [NSLayoutManager.ControlCharacterAction.zeroAdvancement.rawValue])
+        XCTAssertEqual(h.lines.first?.height ?? 0, 20.29, accuracy: 0.05)
+        XCTAssertEqual(h.pens.first ?? 0, 18.96, accuracy: 0.05)
+    }
+    /// An app's own kind of text mends what has changed itself, and hears of a change before its delegate does.
+    func testAnOwnStorageMendsItself() {
+        final class Own: NSTextStorage {
+            let inner = NSMutableAttributedString()
+            var log: [String] = []
+            override var string: String { inner.string }
+            override func attributes(at i: Int, effectiveRange r: NSRangePointer?) -> [NSAttributedString.Key: Any] { inner.attributes(at: i, effectiveRange: r) }
+            override func replaceCharacters(in r: NSRange, with s: String) { inner.replaceCharacters(in: r, with: s); edited(.editedCharacters, range: r, changeInLength: (s as NSString).length - r.length) }
+            override func setAttributes(_ a: [NSAttributedString.Key: Any]?, range r: NSRange) { inner.setAttributes(a, range: r); edited(.editedAttributes, range: r, changeInLength: 0) }
+            override func invalidateAttributes(in r: NSRange) { log.append("void \(r.location) \(r.length)"); super.invalidateAttributes(in: r) }
+            override func fixAttributes(in r: NSRange) { log.append("fix \(r.location) \(r.length)"); super.fixAttributes(in: r) }
+        }
+        let s = Own()
+        s.append(NSAttributedString(string: "words", attributes: [.font: UIFont.systemFont(ofSize: 17)]))
+        XCTAssertEqual(s.log, ["void 0 5", "fix 0 5"])
+        s.addAttribute(.foregroundColor, value: UIColor.red, range: NSRange(location: 0, length: 2))
+        XCTAssertEqual(s.log.suffix(2), ["void 0 2", "fix 0 2"])
+        XCTAssertFalse(s.fixesAttributesLazily)
+    }
+    /// Who shows a text hears once that it has to be laid out again; the letters around one that no pair moves go together.
+    func testWhoShowsATextIsAsked() {
+        final class Port: NSObject, NSTextViewportLayoutControllerDelegate {
+            var asked = 0
+            func viewportBounds(for c: NSTextViewportLayoutController) -> CGRect { CGRect(x: 0, y: 0, width: 200, height: 50) }
+            func textViewportLayoutController(_ c: NSTextViewportLayoutController, configureRenderingSurfaceFor f: NSTextLayoutFragment) {}
+            func textViewportLayoutControllerReceivedSetNeedsLayout(_ c: NSTextViewportLayoutController) { asked += 1 }
+        }
+        let s = NSTextContentStorage(), m = NSTextLayoutManager(), c = NSTextContainer(size: CGSize(width: 200, height: 0)), p = Port()
+        s.addTextLayoutManager(m)
+        m.textContainer = c
+        s.textStorage = NSTextStorage(string: "one\ntwo", attributes: [.font: UIFont.systemFont(ofSize: 17)])
+        m.textViewportLayoutController.delegate = p
+        m.textViewportLayoutController.layoutViewport()
+        XCTAssertEqual(p.asked, 0)
+        for _ in 0..<2 { s.performEditingTransaction { s.textStorage!.replaceCharacters(in: NSRange(location: 0, length: 3), with: "another") } }
+        XCTAssertEqual(p.asked, 1)
+        let t = NSTextStorage(string: "AVATAR fine", attributes: [.font: UIFont.systemFont(ofSize: 17)]), old = NSLayoutManager(), box = NSTextContainer(size: CGSize(width: 300, height: 1000))
+        t.addLayoutManager(old)
+        old.addTextContainer(box)
+        XCTAssertEqual(old.firstUnlaidCharacterIndex(), 0)
+        XCTAssertEqual(old.range(ofNominallySpacedGlyphsContaining: 1), NSRange(location: 1, length: 1))
+        XCTAssertEqual(old.range(ofNominallySpacedGlyphsContaining: 6), NSRange(location: 4, length: 7))
+        XCTAssertEqual(old.firstUnlaidCharacterIndex(), 11)
+        // Under the last line is the end of its last letter.
+        var part: CGFloat = 0
+        XCTAssertEqual(old.characterIndex(for: CGPoint(x: 2, y: 500), in: box, fractionOfDistanceBetweenInsertionPoints: &part), 10)
+        XCTAssertEqual(part, 1)
     }
 }

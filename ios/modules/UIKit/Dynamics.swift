@@ -381,7 +381,7 @@ extension UICollisionBehaviorDelegate {
 
 /// A part of the plane
 @MainActor @preconcurrency open class UIRegion: NSObject, NSCopying {
-    public init?(coder: NSCoder) { unready("a region out of an archive") }
+    public required init?(coder: NSCoder) { unready("a region out of an archive") }
     private let has: @Sendable (CGPoint) -> Bool
     private init(_ f: @escaping @Sendable (CGPoint) -> Bool) { has = f; super.init() }
     public convenience init(radius r: CGFloat) { self.init { hypot($0.x, $0.y) <= r } }

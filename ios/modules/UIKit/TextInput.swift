@@ -426,6 +426,29 @@ extension UITextViewDelegate {
 }
 @_foreign public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), address = Self(rawValue: 4), calendarEvent = Self(rawValue: 8), shipmentTrackingNumber = Self(rawValue: 16), flightNumber = Self(rawValue: 32), lookupSuggestion = Self(rawValue: 64), money = Self(rawValue: 128), physicalValue = Self(rawValue: 256), all = Self(rawValue: .max) }
 
+extension UIScrollView {
+    /// Scrolls up or down as little as it takes to have all of that in sight.
+    fileprivate func follow(_ c: CGRect, in s: UIScrollView? = nil, animated: Bool = false) {
+        let s = s ?? self, i = s.adjustedContentInset, high = s.bounds.height, now = s.contentOffset.y
+        var y = now
+        if c.maxY > y + high - i.bottom { y = c.maxY + i.bottom - high }
+        if c.minY < y + i.top { y = c.minY - i.top }
+        let to = CGPoint(x: s.contentOffset.x, y: min(max((y * 3).rounded() / 3, -i.top), max(-i.top, s.contentSize.height + i.bottom - high)))
+        if y != now, to.y != now { s.setContentOffset(to, animated: animated) }
+    }
+}
+extension UIView {
+    /// Those that it is in scroll until that is in sight.
+    fileprivate func reveals(_ r: CGRect, animated: Bool = false) {
+        for v in sequence(first: self, next: \.superview).dropFirst() { if let s = v as? UIScrollView, s.isScrollEnabled, !(s.revealsByItself && self is UITextField) { s.follow(convert(r, to: s), animated: animated) } }
+    }
+    /// Who got the focus is brought there once the keys are told of, when an app has made room for them.
+    fileprivate func comesIntoSight(_ r: @escaping () -> CGRect?) {
+        guard window != nil else { return }
+        DispatchQueue.main.async { [weak self] in if let self, self.isFirstResponder, self.window != nil, let r = r() { self.reveals(r, animated: UIView.areAnimationsEnabled) } }
+    }
+}
+
 /// The words, the lines, the caret and the calls to its delegate are real.
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
     /// SwiftUI's field that grows is one of these.
@@ -676,15 +699,12 @@ extension UITextViewDelegate {
         guard window != nil, bounds.height > 0 else { return }
         let c = caretRect(for: Place(NSMaxRange(picked)))
         guard !isScrollEnabled else { return follow(c, in: self) }
-        if isField { return }
-        for v in sequence(first: self as UIView, next: \.superview).dropFirst() { if let s = v as? UIScrollView, s.isScrollEnabled { follow(convert(c.insetBy(dx: 0, dy: -4), to: s), in: s) } }
+        if !isField { reveals(lineOfCaret) }
     }
-    private func follow(_ c: CGRect, in s: UIScrollView) {
-        let i = s.adjustedContentInset, high = s.bounds.height, now = s.contentOffset.y
-        var y = now
-        if c.maxY > y + high - i.bottom { y = c.maxY + i.bottom - high }
-        if c.minY < y + i.top { y = c.minY - i.top }
-        if y != now { s.contentOffset.y = min(max(y, -i.top), max(-i.top, s.contentSize.height + i.bottom - high)) }
+    /// The line that the caret is in, with a little room over and under it; the last one, as long as nothing is in it, has that of the text too.
+    private var lineOfCaret: CGRect {
+        let at = NSMaxRange(picked), r = spot(at), isNew = at == (text as NSString).length && at > 0 && (text as NSString).character(at: at - 1) == 10
+        return CGRect(x: r.minX, y: r.minY - 4, width: 2, height: r.height + 8 + (isNew ? textContainerInset.bottom : 0))
     }
     private var measuring = false
     /// Whoever asks how large the content is has it with the words that there are now, laid out again or not.
@@ -815,6 +835,7 @@ extension UITextViewDelegate {
         if isEditable, told?.textViewShouldBeginEditing(self) == false { return false }
         guard super.becomeFirstResponder() else { return false }
         choosing.comes()
+        if !isScrollEnabled, !isField { comesIntoSight { [weak self] in self?.lineOfCaret } }
         if isEditable { told?.textViewDidBeginEditing(self); NotificationCenter.default.post(name: UITextView.textDidBeginEditingNotification, object: self) }
         return true
     }
@@ -1399,9 +1420,10 @@ extension UITextFieldDelegate {
         follows()
         choosing.comes()
         setNeedsLayout()
-        delegate?.textFieldDidBeginEditing(self)
         sendActions(for: .editingDidBegin)
+        delegate?.textFieldDidBeginEditing(self)
         NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: self)
+        comesIntoSight { [weak self] in self?.bounds }
         return true
     }
     @discardableResult open override func resignFirstResponder() -> Bool {
@@ -1410,8 +1432,8 @@ extension UITextFieldDelegate {
         follows()
         choosing.goes()
         setNeedsLayout()
-        delegate?.textFieldDidEndEditing(self, reason: .committed)
         sendActions(for: .editingDidEnd)
+        delegate?.textFieldDidEndEditing(self, reason: .committed)
         NotificationCenter.default.post(name: UITextField.textDidEndEditingNotification, object: self, userInfo: [UITextField.didEndEditingReasonUserInfoKey: DidEndEditingReason.committed.rawValue])
         Keyboard.gives()
         return true
@@ -1420,9 +1442,17 @@ extension UITextFieldDelegate {
     /// Other words are in it, and the app has to hear of them.
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
+        // Letters stand after all tokens, wherever the caret is among them.
+        if !s.isEmpty, r.location < heads.count {
+            let last = max(NSMaxRange(r), heads.count)
+            for i in (r.location..<min(heads.count, NSMaxRange(r))).reversed() { heads.remove(at: i); words = (words as NSString).replacingCharacters(in: NSRange(location: i, length: 1), with: "") }
+            looks = nil
+            let end = last - r.length, n = heads.count
+            return put(s, in: NSRange(location: n, length: max(0, end - n)), asking: asking)
+        }
         let n = heads.count, gone = r.location < n ? r.location..<min(n, NSMaxRange(r)) : n..<n
         // An app counts from its first letter.
-        if asking, !may(s, in: NSRange(location: max(0, r.location - n), length: r.length - gone.count)) { return }
+        if asking, Writer.isPerson, !may(s, in: NSRange(location: max(0, r.location - n), length: r.length - gone.count)) { return }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
         inputDelegate?.textWillChange(self)
@@ -1447,9 +1477,11 @@ extension UITextFieldDelegate {
         inputDelegate?.textDidChange(self)
         moves(to: NSRange(location: at + r.length, length: 0))
     }
+    /// Who listens for its end by the return key has it end with that.
+    private func returns() { let ends = allControlEvents.contains(.editingDidEndOnExit); sendActions(for: .editingDidEndOnExit); sendActions(for: .primaryActionTriggered); if ends { resignFirstResponder() } }
     open var hasText: Bool { !words.isEmpty }
     open func insertText(_ s: String) {
-        if s == "\n" { if delegate?.textFieldShouldReturn(self) != false { sendActions(for: [.editingDidEndOnExit, .primaryActionTriggered]) }; return }
+        if s == "\n" { if delegate?.textFieldShouldReturn(self) != false { returns() }; return }
         let r = marked ?? picked
         marked = nil
         put(s, in: r)
@@ -1543,7 +1575,7 @@ extension UITextFieldDelegate {
         }
     }
     /// The parts of what is chosen, which are more than one where some of it is read from the right.
-    fileprivate func spans(_ a: Int, _ b: Int) -> [CGRect] {
+    final func spans(_ a: Int, _ b: Int) -> [CGRect] {
         let all = isSecureTextEntry ? [] : lines().parts(a..<b), own = rect(a, b)
         guard !all.isEmpty else { return [own] }
         let l = lines(), from = box.minX - push + max(0, box.width - l.size.width) * side(l)
@@ -1624,7 +1656,7 @@ extension UITextFieldDelegate {
         changedByHand()
         if !isFirstResponder { becomeFirstResponder() }
     }
-    func empties() { heads = []; text = "" }
+    func empties() { (heads, looks) = ([], nil); holds("") }
     /// Pictures of the app's own in place of the border, which the round one doesn't let through
     open var background: UIImage? { didSet { setNeedsDisplay(); invalidateIntrinsicContentSize() } }
     open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
@@ -1745,7 +1777,7 @@ extension UITextFieldDelegate {
     public nonisolated static let textDidBeginEditingNotification = Notification.Name("UITextFieldTextDidBeginEditingNotification"), textDidChangeNotification = Notification.Name("UITextFieldTextDidChangeNotification"), textDidEndEditingNotification = Notification.Name("UITextFieldTextDidEndEditingNotification"), didEndEditingReasonUserInfoKey = "UITextFieldEndEditingReasonKey"
 }
 
-extension UIView { fileprivate func px(_ v: CGFloat, _ way: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> CGFloat { let k = max(1, traitCollection.displayScale); return (v * k).rounded(way) / k } }
+extension UIView { func px(_ v: CGFloat, _ way: FloatingPointRoundingRule = .toNearestOrAwayFromZero) -> CGFloat { let k = max(1, traitCollection.displayScale); return (v * k).rounded(way) / k } }
 extension UITextView: Choosable {
     var whole: NSString { textStorage.string as NSString }
     var chosen: NSRange { get { picked } set { move(to: newValue) } }
@@ -1782,7 +1814,12 @@ extension UITextField: Choosable {
     var takesCaret: Bool { true }
     var takesChoice: Bool { isEnabled }
     func edge(_ i: Int) -> CGRect { rect(i, i).offsetBy(dx: 1, dy: 0) }
-    func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? spans(r.location, NSMaxRange(r)).map { $0.offsetBy(dx: 1, dy: 0) } : [] }
+    func parts(_ r: NSRange) -> [CGRect] {
+        let end = NSMaxRange(r), all = r.length > 0 ? spans(r.location, end) : []
+        // Tokens are chosen by their plates.
+        if r.length > 0, end <= heads.count, let last = heads[end - 1] as? TokenMark { return all.map { CGRect(x: $0.minX + TokenMark.before, y: px($0.midY - TokenMark.high / 2, .down), width: $0.width - TokenMark.before - last.after(end - 1), height: TokenMark.high) } }
+        return all.map { $0.offsetBy(dx: 1, dy: 0) }
+    }
     func menuComes(_ a: any UIEditMenuInteractionAnimating) { willPresentEditMenu(animator: a) }
     func menuGoes(_ a: any UIEditMenuInteractionAnimating) { willDismissEditMenu(animator: a) }
     func menu(_ usual: [UIMenuElement]) -> UIMenu? { delegate?.textField(self, editMenuForCharactersInRanges: [NSValue(range: picked)], suggestedActions: usual) ?? UIMenu(children: usual) }

@@ -76,11 +76,12 @@ came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more`, `-rest` (
 - Two coordinators of one file, in Core Data: ~~a row is the newest at any time~~ a coordinator gives what it has read until the row is fetched again or
   `stalenessInterval` is over, and a conflict tells of both [stale, fresh of `ios-store-coredata-silent`; twice of `-coredata-three`]. What
   `shouldRefreshRefetchedObjects` changes, a batch and a merge of another coordinator's notice, and when the store's own metadata is written [`ios-store-others`]
-- What came with Apple's protocols [`ios-store-conform`, `-conform-new`]: the identifier of a history token is the token; what `Schema.Unique`, `Schema.Index` and a
-  `ResultsObserver` say for who debugs, and the first two as properties and as JSON; that two `FetchDescriptor`s are equal if all that they ask for is, a
-  predicate by what it says; the texts of a purchase's options, a period and a `VerificationResult` for who debugs, and of an error of giving back; that
-  what is found comes before another by its rank; the raw values of `SearchPipelineDataType` and `SearchableItemAttribute`; the keys of a zone's
-  configuration in an archive
+- What came with Apple's protocols [`ios-store-conform`, `-conform-new`]: ~~the identifier of a history token is the token~~ it is a number; ~~two
+  `FetchDescriptor`s are equal if all that they ask for is~~ not if they have a condition; what `Schema.Unique`, `Schema.Index` and a
+  `ResultsObserver` say for who debugs and as JSON, a purchase's options, a period, a `VerificationResult` and an error of giving back are in Apple's
+  words now. Still ours: that what is found comes before another by its rank (Apple's simulator found nothing), the text of a condition in a
+  `ResultsObserver`'s, and two of a zone's keys in an archive, `fetchChangesMadeByThisDevice` and `newestFirst`. Asked again: the raw values of all of
+  `SearchableItemAttribute`, options of a purchase that came later, an index for places in a schema [`ios-store-conform-more`]
 - Migration by a mapping: what comes after the objects are made [whole, removed, inferred of `ios-store-mapping`]; ~~its progress goes on when an entity is
   done~~ once it has begun; ~~what is removed is passed over~~ it is made like any other if somebody fetches it, which fails; ~~the new store is another
   one~~ it is the same, with all that an app wrote beside its objects

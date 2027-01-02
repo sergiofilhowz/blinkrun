@@ -59,9 +59,24 @@ extension Phone {
         let w = UIApplication.shared.keyWindow ?? UIWindow.seen.first, all = ways(w), may = wanted.map { all.intersection($0) } ?? all
         guard !may.isEmpty else { return all }
         // Who wants the phone as it is keeps it so, where it may be.
-        if wanted == nil, w?.topmost?.staysTurned == true, may.contains(Phone.way.mask) { return nil }
+        if let top = w?.topmost, top !== asked { asks(top) }
+        if wanted == nil, stays, may.contains(Phone.way.mask), UIInterfaceOrientation(held: held) != kept { missed = UIInterfaceOrientation(held: held) != Phone.way; return nil }
         if let new = order(Phone.way).first(where: { may.contains($0.mask) }) { turn(to: new, animated) }
         return nil
+    }
+    /// Who was asked last whether the phone stays as it is, and what it said. It is asked once when it comes, and again when it says that it thinks otherwise.
+    private static weak var asked: UIViewController?
+    private(set) static var stays = false
+    /// How it stood then: should it be elsewhere by the app's own word, it still goes back there with the phone.
+    private static var kept: UIInterfaceOrientation?
+    private static func asks(_ top: UIViewController) { let was = stays; (asked, stays) = (top, top.staysTurned); kept = stays ? was ? kept : Phone.way : nil }
+    /// The phone was turned meanwhile, and the app didn't go along.
+    private static var missed = false
+    /// An app that lets go stays as it stands, as Apple's does. That it goes along with what it missed isn't measured.
+    static func asksWhetherItStays() {
+        guard let top = (UIApplication.shared.keyWindow ?? UIWindow.seen.first)?.topmost else { return }
+        asks(top)
+        if !stays, missed { missed = false; settle() }
     }
     /// While it is announced that the phone turns: how it was.
     fileprivate(set) static var wasLying: Bool?

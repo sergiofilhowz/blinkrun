@@ -11,6 +11,7 @@
     /// Each before those under it
     public var items: [Item] { var out: [Item] = []; walk(rootItems, false, &out); return out }
     public var visibleItems: [Item] { var out: [Item] = []; walk(rootItems, true, &out); return out }
+    public var expandedItems: [Item] { items.filter(open.contains) }
     public func contains(_ i: Item) -> Bool { all.contains(i) }
     public func isExpanded(_ i: Item) -> Bool { open.contains(i) }
     public func isVisible(_ i: Item) -> Bool { guard contains(i) else { return false }; var at = i; while let u = ups[at] { if !open.contains(u) { return false }; at = u }; return true }

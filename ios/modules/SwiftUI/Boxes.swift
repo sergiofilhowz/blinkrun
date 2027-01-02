@@ -790,6 +790,8 @@ final class Bleeding: Around {
         let room = bled(frame, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - frame.width }, height: proposal.height.map { $0 + room.height - frame.height })
         var g = g
         if g.bare == nil, of.contains(.container) { g.bare = g.safe }
+        // Who doesn't mind the keyboard isn't told of it either.
+        if edges.contains(.bottom), of.contains(.keyboard), let end = g.own, let b = g.bare { g.bare!.size.height = max(b.height, end - b.minY) }
         g.safe = bled(g.safe, g, edges, of)
         if edges.contains(.bottom), of.contains(.keyboard) { g.own = nil }
         // It begins where its room does, or ends there if only the far edge is one that it goes under. Nobody puts it in the middle.

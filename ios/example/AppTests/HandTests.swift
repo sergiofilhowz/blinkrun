@@ -373,4 +373,25 @@ import XCTest
         await turn()
         XCTAssertTrue(other.isFirstResponder)
     }
+
+    /// A field that gets the focus is brought into sight whole, and of a text that doesn't scroll by itself the line of the caret; what an app keeps clear at the end counts, and the keys alone don't.
+    func testWhatIsWrittenInComesIntoSight() {
+        let s = UIScrollView(frame: window.bounds), f = UITextField(frame: CGRect(x: 20, y: 1200, width: 300, height: 40)), t = UITextView(frame: CGRect(x: 20, y: 600, width: 340, height: 400))
+        (s.contentSize, s.contentInsetAdjustmentBehavior) = (CGSize(width: 380, height: 1600), .never)
+        (t.isScrollEnabled, t.font, t.text) = (false, .systemFont(ofSize: 17), "1\n2\n3\n4")
+        window.rootViewController!.view.addSubview(s)
+        s.addSubview(f); s.addSubview(t)
+        func turn(_ n: Double = 0.45) { RunLoop.main.run(until: Date(timeIntervalSinceNow: n)) }
+        XCTAssertTrue(f.becomeFirstResponder())
+        turn()
+        XCTAssertEqual(s.contentOffset.y, 1240 - window.bounds.height, accuracy: 0.34)
+        s.contentInset.bottom = 328
+        s.contentOffset.y = 0
+        XCTAssertTrue(t.becomeFirstResponder())
+        turn()
+        let low = window.bounds.height - 328
+        XCTAssertEqual(s.contentOffset.y, 600 + 8 + 4 * 20.287 + 4 - low, accuracy: 0.34)
+        t.insertText("\n")
+        XCTAssertEqual(s.contentOffset.y, 600 + 8 + 5 * 20.287 + 12 - low, accuracy: 0.34)
+    }
 }

@@ -404,7 +404,7 @@ open class NSPersistentContainer: NSObject, @unchecked Sendable {
 /// On a phone without an iCloud account it keeps everything here, and tells nobody. What needs the cloud says that it isn't there.
 open class NSPersistentCloudKitContainer: NSPersistentContainer, @unchecked Sendable {
     public static let eventChangedNotification = Notification.Name("NSPersistentCloudKitContainerEventChangedNotification"), eventNotificationUserInfoKey = "event"
-    public enum EventType: Int, Sendable { case setup, `import`, export }
+    @_foreign("NSPersistentCloudKitContainerEventType") public enum EventType: Int, Sendable { case setup, `import`, export }
     public typealias SchemaInitializationOptions = NSPersistentCloudKitContainerSchemaInitializationOptions
     open class Event: NSObject, NSCopying, @unchecked Sendable { open func copy(with zone: NSZone? = nil) -> Any { self }; public let identifier = UUID(), storeIdentifier = "", type = EventType.setup, startDate = Date(), endDate: Date? = nil, succeeded = false, error: (any Error)? = nil }
     override func _ready(_ d: NSPersistentStoreDescription) { d.setOption(NSNumber(value: true), forKey: NSPersistentHistoryTrackingKey) }
@@ -419,7 +419,7 @@ open class NSPersistentCloudKitContainerOptions: NSObject, @unchecked Sendable {
     public final var _scope = 2
     public init(containerIdentifier s: String) { containerIdentifier = s }
 }
-public struct NSPersistentCloudKitContainerSchemaInitializationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let dryRun = Self(rawValue: 2), printSchema = Self(rawValue: 4) }
+@_foreign public struct NSPersistentCloudKitContainerSchemaInitializationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let dryRun = Self(rawValue: 2), printSchema = Self(rawValue: 4) }
 /// What was set up, brought in and sent out. Without an account nothing ever is.
 open class NSPersistentCloudKitContainerEventRequest: NSPersistentStoreRequest, @unchecked Sendable {
     open var resultType = NSPersistentCloudKitContainerEventResult.ResultType.events
@@ -431,7 +431,7 @@ open class NSPersistentCloudKitContainerEventRequest: NSPersistentStoreRequest, 
     open class func fetchForEvents() -> NSFetchRequest<any NSFetchRequestResult> { let r = NSFetchRequest<any NSFetchRequestResult>(entityName: "Event"); r.entity = entity; return r }
 }
 open class NSPersistentCloudKitContainerEventResult: NSPersistentStoreResult, @unchecked Sendable {
-    public enum ResultType: Int, Sendable { case events = 0, countEvents }
+    @_foreign("NSPersistentCloudKitContainerEventResultType") public enum ResultType: Int, Sendable { case events = 0, countEvents }
     public let result: Any?, resultType: ResultType
     init(_ t: ResultType) { (result, resultType) = (t == .countEvents ? NSNumber(value: 0) : [NSPersistentCloudKitContainer.Event](), t) }
 }

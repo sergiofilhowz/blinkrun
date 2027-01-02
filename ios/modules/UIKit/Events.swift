@@ -31,7 +31,7 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UIKey: NSObject {
-    public init?(coder: NSCoder) { unready("a key out of an archive") }
+    public required init?(coder: NSCoder) { unready("a key out of an archive") }
     private let own: (code: UIKeyboardHIDUsage, letters: String, plain: String, held: UIKeyModifierFlags)
     public init(keyCode: UIKeyboardHIDUsage, characters: String, charactersIgnoringModifiers: String, modifierFlags: UIKeyModifierFlags) { own = (keyCode, characters, charactersIgnoringModifiers, modifierFlags) }
     @MainActor public override convenience init() { self.init(keyCode: UIKeyboardHIDUsage(rawValue: 0), characters: "", charactersIgnoringModifiers: "", modifierFlags: []) }
@@ -187,6 +187,7 @@ import CoreGraphics
     open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         // A view finds only with what finds in it, whatever else is written for that.
         if let v = self as? UIView, UIResponder.finds.contains(action.name) { return v.interactions.contains { $0 is UIFindInteraction } }
+        if let o = MenuMaker.offers, o.who === self, o.what.contains(action.name) { return true }
         guard let has = action._holder(in: self) else { return false }
         return has != UIResponder.self || !UIResponder.edits.contains(action.name) && !UIResponder.common.contains(action.name)
     }
@@ -241,7 +242,7 @@ import CoreGraphics
     open func toggleSidebar(_ sender: Any?) {}
     /// Each of the looks that the chosen words have becomes another one.
     @objc(updateTextAttributesWithConversionHandler:) open func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler) {}
-    open func buildMenu(with builder: any UIMenuBuilder) {}
+    @objc(buildMenuWithBuilder:) open func buildMenu(with builder: any UIMenuBuilder) {}
     open func validate(_ command: UICommand) {}
     open func updateUserActivityState(_ activity: NSUserActivity) {}
     open var userActivity: NSUserActivity?
@@ -280,6 +281,7 @@ import CoreGraphics
     open var accessibilityNavigationStyle: UIAccessibilityNavigationStyle { get { hear(\.style) ?? .automatic } set { say(\.style, newValue) } }
     open var accessibilityExpandedStatus: UIAccessibility.ExpandedStatus { get { hear(\.opened) ?? .unsupported } set { say(\.opened, newValue) } }
     open var accessibilityLanguage: String? { get { hear(\.language) } set { say(\.language, newValue) } }
+    open var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { hear(\.touches) ?? [] } set { say(\.touches, newValue) } }
     open var accessibilityTextualContext: UIAccessibilityTextualContext? { get { hear(\.context) } set { say(\.context, newValue) } }
     open var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { hear(\.actions) } set { say(\.actions, newValue) } }
     open var accessibilityCustomRotors: [UIAccessibilityCustomRotor]? { get { hear(\.rotors) } set { say(\.rotors, newValue) } }

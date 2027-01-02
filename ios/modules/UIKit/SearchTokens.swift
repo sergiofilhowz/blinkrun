@@ -27,23 +27,29 @@ final class TokenMark: NSTextAttachment {
     weak var field: UISearchTextField?
     init(_ t: UISearchToken) { token = t; super.init(data: nil, ofType: nil) }
     required init?(coder: NSCoder) { nil }
-    private static let side: CGFloat = 4, gap: CGFloat = 5, high: CGFloat = 73 / 3.0, before: CGFloat = 2 / 3.0, after: CGFloat = 4 / 3.0
+    static let high: CGFloat = 73 / 3.0, before: CGFloat = 5 / 3.0
+    private static let side: CGFloat = 4, gap: CGFloat = 14 / 3.0, after: CGFloat = 4 / 3.0, most: CGFloat = 160
+    /// What is free after the one at a place: letters stand farther away than the next one.
+    func after(_ i: Int) -> CGFloat { field.map { i == $0.heads.count - 1 && $0.whole.length > $0.heads.count } == true ? Self.after + Self.before : Self.after }
     private var font: UIFont { field?.font ?? .systemFont(ofSize: 17) }
     private var icon: UIImage? { token.icon.map { $0.isSymbolImage ? $0.with(look: Symbol.Look(size: font.pointSize, scale: .small)) : $0 } }
-    private var words: NSAttributedString { NSAttributedString(string: token.text, attributes: [.font: font]) }
+    private static let tight: NSParagraphStyle = { let s = NSMutableParagraphStyle(); s.allowsDefaultTighteningForTruncation = true; return s }()
+    private var words: NSAttributedString { NSAttributedString(string: token.text, attributes: [.font: font, .paragraphStyle: Self.tight]) }
+    /// Long ones end in three dots.
+    private func line(_ i: CGSize?) -> TextLines { let held = i.map { $0.width + (token.text.isEmpty ? 0 : Self.gap) } ?? 0; return words.lines(width: Self.most - Self.before - Self.after - 2 * Self.side - held, atMost: 1, font: font) }
     override func attachmentBounds(for container: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect {
-        let i = icon?.size ?? .zero, w = words.lines(font: font).size.width, high = max(Self.high, font.lineHeight + 4)
+        let i = icon?.size ?? .zero, one = line(icon?.size), isCut = one.truncated, w = (one.size.width * 3 - 0.01).rounded(.up) / 3, high = max(Self.high, font.lineHeight + 4)
         // Its middle is that of a line, which doesn't get another place by it.
-        return CGRect(x: 0, y: (font.ascender + font.descender) / 2 - high / 2, width: Self.before + 2 * Self.side + i.width + (i.width > 0 && w > 0 ? Self.gap : 0) + w + Self.after, height: high)
+        return CGRect(x: 0, y: (font.ascender + font.descender) / 2 - high / 2, width: (isCut ? Self.most - Self.after : Self.before + 2 * Self.side + i.width + (i.width > 0 && w > 0 ? Self.gap : 0) + w) + after(characterIndex), height: high)
     }
     override func draws(into list: DisplayList, in r: CGRect, _ a: [NSAttributedString.Key: Any], at i: Int, _ b: CGRect, tint: CGColor?) {
         guard let field else { return }
-        let t = field.traitCollection, r = CGRect(x: r.minX + Self.before, y: r.minY, width: r.width - Self.before - Self.after, height: r.height), ink = UIColor.white.cgColor
+        let t = field.traitCollection, r = CGRect(x: r.minX + Self.before, y: (r.minY * 3).rounded(.down) / 3, width: r.width - Self.before - after(i), height: r.height), ink = UIColor.white.cgColor
         let isPicked = field.isFirstResponder && NSLocationInRange(i, field.chosen), ground: UIColor = isPicked ? field.tintColor : field.tokenBackgroundColor ?? .systemGray
-        list.fill(.rounded(r, [5, 5, 5, 5], smooth: true), .color(Looks.ink(ground, t)))
+        list.fill(isPicked ? .rect(r) : .rounded(r, [5, 5, 5, 5], smooth: true), .color(Looks.ink(ground, t)))
         var x = r.minX + Self.side
         if let icon { icon.write(into: list, in: CGRect(x: x, y: r.midY - icon.size.height / 2, width: icon.size.width, height: icon.size.height), tint: ink); x += icon.size.width + Self.gap }
-        let l = words.lines(font: font)
+        let l = line(icon?.size)
         words.write(l, at: CGPoint(x: x, y: r.midY - l.size.height / 2), font: font, color: ink, into: list)
     }
 }
@@ -68,7 +74,9 @@ extension UISearchTextField {
         guard allowsCopyingTokens, let d = delegate as? any UISearchTextFieldDelegate else { return [] }
         return tokens.enumerated().filter { NSLocationInRange($0.offset, chosen) }.map { d.searchTextField(self, itemProviderForCopying: $0.element) }.filter { !$0.registeredTypeIdentifiers.isEmpty }
     }
-    var marks: [AskedPiece] { tokens.enumerated().compactMap { i, t in parts(NSRange(location: i, length: 1)).first.map { r in AskedPiece(self, .other, t.text, CGRect(x: r.minX - 2, y: bounds.midY - 61 / 6.0, width: r.width + 1, height: 61 / 3.0)) } } }
+    var marks: [AskedPiece] { tokens.enumerated().compactMap { i, t in
+        spans(i, i + 1).first.map { r in AskedPiece(self, .other, t.text, CGRect(x: r.minX, y: ((bounds.midY - 61 / 6.0) * 3).rounded() / 3, width: r.width, height: 61 / 3.0), selected: isFirstResponder && NSLocationInRange(i, chosen)) }
+    } }
 }
 
 // MARK: What is suggested
@@ -92,21 +100,23 @@ extension UISearchSuggestion {
     public init(localizedSuggestion s: String, localizedDescription d: String? = nil, iconImage i: UIImage? = nil) { (localizedAttributedSuggestion, localizedSuggestion, localizedDescription, iconImage) = (nil, s, d, i); super.init() }
     public init(localizedAttributedSuggestion s: NSAttributedString, localizedDescription d: String? = nil, iconImage i: UIImage? = nil) { (localizedAttributedSuggestion, localizedSuggestion, localizedDescription, iconImage) = (s, s.string, d, i); super.init() }
 }
-/// A list of them over what was found, as SwiftUI's
-final class Hints: UITableView, UITableViewDataSource, UITableViewDelegate {
+/// A list of them over what was found
+final class Hints: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegate {
     var all: [any UISearchSuggestion] = [] { didSet { reloadData() } }
     private let picks: (any UISearchSuggestion) -> Void
-    init(_ picks: @escaping (any UISearchSuggestion) -> Void) { self.picks = picks; super.init(frame: .zero, style: .plain); (dataSource, delegate) = (self, self) }
-    required init?(coder: NSCoder) { nil }
-    func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { all.count }
-    func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
-        let c = t.dequeueReusableCell(withIdentifier: "hint") ?? UITableViewCell(style: .default, reuseIdentifier: "hint"), one = all[i.row]
+    private let row = UICollectionView.CellRegistration<UICollectionViewListCell, any UISearchSuggestion> { c, _, one in
         var look = c.defaultContentConfiguration()
         if let s = one.localizedAttributedSuggestion { look.attributedText = s } else { look.text = one.localizedSuggestion }
-        look.image = one.iconImage
+        (look.image, look.imageProperties.tintColor) = (one.iconImage, .label)
         c.contentConfiguration = look
-        c.accessibilityLabel = one.localizedDescription
-        return c
     }
-    func tableView(_ t: UITableView, didSelectRowAt i: IndexPath) { t.deselectRow(at: i, animated: true); picks(all[i.row]) }
+    init(_ picks: @escaping (any UISearchSuggestion) -> Void) {
+        self.picks = picks
+        super.init(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: UICollectionLayoutListConfiguration(appearance: .grouped)))
+        (dataSource, delegate) = (self, self)
+    }
+    required init?(coder: NSCoder) { nil }
+    func collectionView(_ v: UICollectionView, numberOfItemsInSection s: Int) -> Int { all.count }
+    func collectionView(_ v: UICollectionView, cellForItemAt i: IndexPath) -> UICollectionViewCell { v.dequeueConfiguredReusableCell(using: row, for: i, item: all[i.item]) }
+    func collectionView(_ v: UICollectionView, didSelectItemAt i: IndexPath) { v.deselectItem(at: i, animated: true); picks(all[i.item]) }
 }

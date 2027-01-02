@@ -33,7 +33,7 @@ extension UIViewImplicitlyAnimating {
 
 // MARK: How fast when
 
-public protocol UITimingCurveProvider: NSCopying {
+public protocol UITimingCurveProvider: NSCoding, NSCopying {
     var timingCurveType: UITimingCurveType { get }
     var cubicTimingParameters: UICubicTimingParameters? { get }
     var springTimingParameters: UISpringTimingParameters? { get }
@@ -105,7 +105,7 @@ extension UITimingCurveProvider {
         override func lost() { MainActor.assumeIsolated { animator?.loses() } }
     }
     public let timingParameters: (any UITimingCurveProvider)?, delay: TimeInterval = 0
-    private let given: Double
+    let given: Double
     open var duration: TimeInterval { timing.law(given).lasts }
     open var isInterruptible = true, isUserInteractionEnabled = true, isManualHitTestingEnabled = false, pausesOnCompletion = false
     /// Whether a finger moves it evenly, whatever its way of going is
@@ -136,8 +136,10 @@ extension UITimingCurveProvider {
     }
     open func addAnimations(_ animation: @escaping () -> Void) { addAnimations(animation, delayFactor: 0) }
     open func addCompletion(_ completion: @escaping (UIViewAnimatingPosition) -> Void) { ends.append(completion) }
+    /// What is due is done before and after its blocks.
+    open var flushUpdates = false
     private func move(_ body: () -> Void, since: Double) {
-        let p = Pace(self, since: since), m = Motion(duration, 0, [], meter: p)
+        let p = Pace(self, since: since), m = Motion(duration, 0, flushUpdates ? .flushUpdates : [], meter: p)
         m.held = isInterruptible && !isManualHitTestingEnabled ? .seen : .going
         paces.append(p)
         if let v = timing.springTimingParameters?.initialVelocity, v != .zero { let both = (Pace(self, since: since, .x), Pace(self, since: since, .y)); m.axes = both; paces += [both.0, both.1] }
