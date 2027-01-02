@@ -156,15 +156,14 @@ func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> I
         // What is heard on a queue is asked with `kevent` only.
         if isQueue(file) { return done(-6) }
         // A file of somebody else's, that would hold up everybody, unless it is one that nobody is to wait for
-        if _look([(file, events)])[0] == 0, !dont, _native_call(72, Int(file), 3) & 0o4000 == 0 { _ = _waitFile(file, events) }
+        if _look([(file, events)])[0] == 0, !dont, _native_call(72, Int(file), 3) & 0o4000 == 0, _waitFile(file, events) & 32 != 0 { return done(-9) }
         return done(call())
     }
     if events == 4, manner.problem != 0 { return done(-Int(theProblem(file))) }
     let time = events == 4 ? manner.sends : manner.receives, until = time == 0 ? UInt64.max : _now(0) &+ time
     while true {
         var r = call()
-        // For the kernel it makes no sense to read from one in the file system that nobody is connected to.
-        if r == -22, events == 1, manner.family == AF_UNIX { r = -57 }
+        if r < 0 { r = named(r, manner, events) }
         if r <= 0, r == 0 || r == -35, let e = manners[file]?.problem, e != 0 { return done(-Int(theProblem(file))) }
         if r != -35 { return done(r) }
         if dont || !manner.blocks {
@@ -175,7 +174,19 @@ func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> I
         }
         if _waitFile(file, events, until: until) == 0 { return done(-35) }
         // It was closed meanwhile, and the number may be another's by now.
-        if manners[file]?.born != manner.born { return done(-9) }
+        if manners[file]?.born != manner.born { return done(manner.isListening ? -53 : -9) }
+    }
+}
+/// Sockets say some of what goes wrong in other words than the kernel: to read from one in the file system that nobody is connected to makes no sense for
+/// it, and one whose other end went without reading all is torn for it, where that is the end and no more.
+private func named(_ r: Int, _ m: Manner, _ events: UInt16) -> Int {
+    switch (r, m.family == AF_UNIX, events == 1) {
+    case (-22, true, true): return -57
+    case (-54, true, true): return 0
+    case (-57, true, false) where m.isDatagram: return -39
+    case (-61, true, false) where m.isDatagram: return -54
+    case (-32, false, false) where m.isIdle: return -57
+    default: return r
     }
 }
 /// What went wrong, which is told once
@@ -227,7 +238,11 @@ public func pipe(_ two: UnsafeMutablePointer<Int32>!) -> Int32 {
     (two[0], two[1]) = (a, b)
     return 0
 }
-public func bind(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int32 { return done(_bind(s, linux(address, size))) }
+public func bind(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int32 {
+    let r = _bind(s, linux(address, size))
+    // One that has a name already isn't asked whether somebody else has the new one.
+    return done(r == -48 && manners[s]?.family == AF_UNIX && (_ownAddress(s)?.raw.count ?? 0) > 2 ? -22 : r)
+}
 public func listen(_ s: Int32, _ most: Int32) -> Int32 {
     let r = done(_listen(s, most))
     if r == 0 { manners[s]?.isListening = true; awake(s) }
@@ -254,7 +269,7 @@ public func connect(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: soc
     if _waitFile(s, 4, until: most > 0 ? _now(0) + UInt64(most) * 1_000_000_000 : .max) == 0 { return done(-60) }
     return done(-_problem(s))
 }
-public func shutdown(_ s: Int32, _ how: Int32) -> Int32 { return done(_shutdown(s, how)) }
+public func shutdown(_ s: Int32, _ how: Int32) -> Int32 { return done(manners[s]?.family == AF_UNIX && _peerAddress(s) == nil ? -57 : _shutdown(s, how)) }
 func flags(_ f: Int32) -> Int { return Int(f & 7) | (f & MSG_WAITALL != 0 ? 0x100 : 0) | (f & MSG_EOR != 0 ? 0x80 : 0) }
 @discardableResult public func send(_ s: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ flags: Int32) -> Int { return sendto(s, from, count, flags, nil, 0) }
 @discardableResult public func sendto(_ s: Int32, _ from: UnsafeRawPointer!, _ count: Int, _ how: Int32, _ to: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int {
@@ -300,7 +315,10 @@ public func getpeername(_ s: Int32, _ to: UnsafeMutablePointer<sockaddr>!, _ siz
     manners[file] = nil
     manners.closes(file, false)
     forget(file)
-    return done(_native_close(file))
+    let r = _native_close(file)
+    // Who waited for it goes on first.
+    if r == 0, (UnsafeRawPointer(__error()!) + 72).load(as: Int.self) != 0 { _yieldStack() }
+    return done(r)
 }
 @discardableResult public func read(_ file: Int32, _ into: UnsafeMutableRawPointer!, _ count: Int) -> Int { return done(file, 1, false) { _native_read(file, into, count) } }
 @discardableResult public func write(_ file: Int32, _ from: UnsafeRawPointer!, _ count: Int) -> Int {
@@ -320,13 +338,13 @@ public func dup(_ file: Int32) -> Int32 { return fcntl(file, F_DUPFD, 0) }
     return r
 }
 public func poll(_ files: UnsafeMutablePointer<pollfd>!, _ count: nfds_t, _ timeout: Int32) -> Int32 {
-    let all = (0..<Int(count)).map { i -> (file: Int32, events: UInt16) in
+    var all = (0..<Int(count)).map { i -> (file: Int32, events: UInt16) in
         let events = Int32(files[i].events)
         let own = (events & toRead != 0 ? 1 : 0) | (events & toWrite != 0 ? 4 : 0) | events & 2 | (events & (toRead | POLLHUP) != 0 ? noMore : 0)
         return (events == 0 ? -1 : files[i].fd, UInt16(own))
     }
     // All is asked of each file; only what this one wants is waited for.
-    let asked = all.map { (file: $0.file, events: UInt16(noMore | 7)) }
+    var asked = all.map { (file: $0.file, events: UInt16(noMore | 7)) }
     let until = timeout < 0 ? UInt64.max : _now(0) + UInt64(timeout) * 1_000_000
     while true {
         var out: Int32 = 0, isFresh = false
@@ -337,7 +355,9 @@ public func poll(_ files: UnsafeMutablePointer<pollfd>!, _ count: nfds_t, _ time
         }
         if out != 0 || _now(0) >= until { return out }
         // The kernel would say all the time that a socket that has called nobody is over.
-        if isFresh { _rest(until: min(until, _now(0) + 10_000_000)) } else { _ = _waitFiles(all, until: until) }
+        if isFresh { _rest(until: min(until, _now(0) + 10_000_000)); continue }
+        // Nothing more is heard of a file that is closed meanwhile.
+        for (i, came) in _waitFiles(all, until: until).enumerated() where came & 32 != 0 && all[i].file >= 0 { (all[i].file, asked[i].file) = (-1, -1) }
     }
 }
 private let toRead: Int32 = 0xC3, toWrite: Int32 = 0x104, noMore: Int32 = 0x2000

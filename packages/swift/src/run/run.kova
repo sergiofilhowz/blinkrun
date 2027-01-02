@@ -461,7 +461,7 @@ fn begin_streams(at: u64) {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [60]String = [
+const ASKS: [61]String = [
     "trap",
     "unready",
     "try_failed",
@@ -522,6 +522,7 @@ const ASKS: [60]String = [
     "rt.thrown",
     "rt.thrown_at",
     "rt.system_told",
+    "rt.file_closes",
 ]
 
 fn (r: mut Runner)->name_functions() {
@@ -993,6 +994,10 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
         }
         "rt.symbol" => return r->symbol(text_of(asked(0), asked(1)))
         "rt.system_told" => return try r->system_told(io)
+        "rt.file_closes" => {
+            r->file_closes(i32.wrap(i64.wrap(asked(0))))
+            return 0
+        }
         "rt.where" => {
             let place: String = r.nearest_own()
             put_kova_text(asked(0), place)

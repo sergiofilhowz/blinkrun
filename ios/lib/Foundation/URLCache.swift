@@ -1,12 +1,22 @@
 // What came once and may be given again: in memory, and in files when there is to be room on the disk.
 
-open class CachedURLResponse: NSObject, NSCopying, @unchecked Sendable {
+open class CachedURLResponse: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let response: URLResponse, data: Data, userInfo: [AnyHashable: Any]?, storagePolicy: URLCache.StoragePolicy
     public init(response: URLResponse, data: Data) { (self.response, self.data, userInfo, storagePolicy) = (response, data, nil, .allowed) }
     public init(response: URLResponse, data: Data, userInfo: [AnyHashable: Any]? = nil, storagePolicy: URLCache.StoragePolicy) { (self.response, self.data, self.userInfo, self.storagePolicy) = (response, data, userInfo, storagePolicy) }
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? CachedURLResponse).map { $0 === self || $0.response.isEqual(response) && $0.data == data && $0.storagePolicy == storagePolicy } ?? false }
     open override var hash: Int { response.hash }
+    open class var supportsSecureCoding: Bool { true }
+    open func encode(with c: NSCoder) {
+        c.encode(response, forKey: "response"); c.encode(data, forKey: "data"); c.encode(Int(storagePolicy.rawValue), forKey: "policy")
+        if let userInfo { c.encode(userInfo, forKey: "info") }
+    }
+    public required init?(coder c: NSCoder) {
+        guard let r = c.decodeObject(of: [URLResponse.self, HTTPURLResponse.self], forKey: "response") as? URLResponse, let d = c.decodeObject(of: NSData.self, forKey: "data") else { return nil }
+        (response, data, storagePolicy) = (r, d as Data, URLCache.StoragePolicy(rawValue: UInt(c.decodeInteger(forKey: "policy"))) ?? .allowed)
+        userInfo = c.containsValue(forKey: "info") ? c.decodeObject(of: [NSDictionary.self, NSString.self, NSNumber.self, NSData.self, NSDate.self, NSURL.self], forKey: "info") as? [AnyHashable: Any] : nil
+    }
 }
 
 open class URLCache: NSObject, @unchecked Sendable {

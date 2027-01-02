@@ -115,7 +115,13 @@ int __wait_file(int file, int events, unsigned long until) {
     }
 }
 
-int __wait_again(int file, int events) { return __file_blocks(file) ? __wait_most(file, events) : 0; }
+// Nobody who has waited goes on with the number of a file that was closed meanwhile.
+int __wait_again(int file, int events) {
+    int came = __file_blocks(file) ? __wait_most(file, events) : 0;
+    if (!(came & 32)) return came;
+    errno = EBADF;
+    return 0;
+}
 int __wait_most(int file, int events) {
     struct { long seconds, micros; } most = {0, 0};
     int size = sizeof most;
@@ -129,9 +135,11 @@ int __wait_most(int file, int events) {
 int __wait_turn(int file, int events) {
 #ifdef __IN_SWIFT
     struct { int file; short events, came; } one = {file, (short)events, 0};
-    if (!__native_system(SYS_poll, (long)&one, 1, 0, 0, 0, 0, 0) && __file_blocks(file) && !__wait_again(file, events)) {
+    if (!__native_system(SYS_poll, (long)&one, 1, 0, 0, 0, 0, 0) && __file_blocks(file)) {
+        int had = errno;
         errno = EAGAIN;
-        return 0;
+        if (!__wait_again(file, events)) return 0;
+        errno = had;
     }
 #endif
     return 1;

@@ -84,13 +84,11 @@ half a second later
 receive threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
 cancelled
 -- closed
-client preparing
-client ready
 client 3: 62 79 65 close Optional(Network.NWProtocolWebSocket.CloseCode.protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.goingAway))
-client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
 client threw NWError POSIXErrorCode(rawValue: 57): Socket is not connected
 client sends threw NWError POSIXErrorCode(rawValue: 57): Socket is not connected
 server then 3: 62 79 65 close Optional(Network.NWProtocolWebSocket.CloseCode.protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.goingAway))
 server sends threw NWError POSIXErrorCode(rawValue: 57): Socket is not connected
+client was [Network.NetworkChannel<Network.WebSocket>.State.preparing, Network.NetworkChannel<Network.WebSocket>.State.ready, Network.NetworkChannel<Network.WebSocket>.State.failed(POSIXErrorCode(rawValue: 57): Socket is not connected)]
 run is over
 exit 0

@@ -977,7 +977,8 @@ final class Load {
                 m.negotiatedTLSProtocolVersion = tls_protocol_version_t(rawValue: s.version)
                 m.negotiatedTLSCipherSuite = tls_ciphersuite_t(rawValue: s.suite)
                 m.networkProtocolName = s.protocol.isEmpty ? nil : s.protocol
-                try believe(s, name)
+                // The server is told that it isn't believed.
+                do { try believe(s, name) } catch { s.trust(false); _ = s.flush(); throw error }
                 if s.isAsked { try introduce(s, name) }
                 s.trust(true)
             case .open:

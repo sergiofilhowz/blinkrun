@@ -186,7 +186,10 @@ open class FileHandle: NSObject, @unchecked Sendable {
         if handler(events) == nil { return }
         stack = _spawn { [weak self] in
             while let file = self?.fileDescriptor, file >= 0, self?.handler(events) != nil {
-                if _waitFiles([(file, events)])[0] != 0, let h = self, h.fileDescriptor == file { h.handler(events)?(h) }
+                let came = _waitFiles([(file, events)])[0]
+                // Somebody else has closed it.
+                if came & 32 != 0 { break }
+                if came != 0, let h = self, h.fileDescriptor == file { h.handler(events)?(h) }
             }
             if events == 1 { self?.reader = 0 } else { self?.writer = 0 }
         }

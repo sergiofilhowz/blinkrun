@@ -11,7 +11,7 @@
   way: proxy false again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
   completed nil
   heard GET http://b.test:8080/ HTTP/1.1 | Host: b.test:8080 | Proxy-Connection: keep-alive | Accept: */* | User-Agent | Accept-Language: en-US,en;q=0.9 | Accept-Encoding: gzip, deflate | Connection: keep-alive
-  response 200 http://b.test:8080
+  response 200 http://b.test:8080/
   data "hi"
   way: proxy false again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
   completed nil

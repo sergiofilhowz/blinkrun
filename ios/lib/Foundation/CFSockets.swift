@@ -59,7 +59,7 @@ public final class CFSocket: _CFKind, @unchecked Sendable {
         if watcher != 0 { _wake(watcher); return }
         guard isValid, isScheduled > 0, events != 0 else { return }
         watcher = _spawn { [self] in
-            while isValid, isScheduled > 0, events != 0 { if _waitFiles([(file, events)])[0] != 0 { source?.fire(); break } }
+            while isValid, isScheduled > 0, events != 0 { let came = _waitFiles([(file, events)])[0]; if came & 32 != 0 { break }; if came != 0 { source?.fire(); break } }
             watcher = 0
         }
     }

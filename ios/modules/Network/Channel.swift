@@ -83,7 +83,11 @@ public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equata
         let c = inner
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (k: CheckedContinuation<Piece, any Error>) in
-                ask(c) { d, x, whole, e in if let e, d == nil, x?._isClose != true { k.resume(throwing: e) } else { k.resume(returning: (d, _Came(context: x, whole: whole))) } }
+                ask(c) { d, x, whole, e in
+                    guard let e, d == nil, x?._isClose != true else { return k.resume(returning: (d, _Came(context: x, whole: whole))) }
+                    // Who hears of the states hears first of the one that it fails with, and last of the end.
+                    if e == .posix(.ECANCELED) { k.resume(throwing: e) } else { channels.async { k.resume(throwing: e) } }
+                }
             }
         } onCancel: { c.cancel() }
     }

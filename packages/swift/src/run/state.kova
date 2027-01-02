@@ -101,6 +101,14 @@ pub const AT_ENDS: u64 = 328
 // Where the address of who is asked instead of the system is, or 0: see `files.kova`.
 pub const SAYS_FILES: u64 = 336
 
+// How many stacks wait for a file; where the address is of who is told that a file is closed for
+// which some do; and how many had waited for the last one that was closed.
+pub const WATCHING: u64 = 344
+
+pub const LEAVES: u64 = 352
+
+pub const LEFT: u64 = 360
+
 // From 512 to 672 are the texts that are shown, `SHOWN` in `text.kova`.
 
 // From 16384 to 16640: whether the program has a network, in `raw/flight.kova`: only it uses it.

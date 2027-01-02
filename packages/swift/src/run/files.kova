@@ -76,14 +76,18 @@ fn is_one_of(all: []u64, n: u64) bool {
     return false
 }
 
-// From now on the program's calls of the system come by here.
+// From now on the program's calls of the system come by here, if that is wanted.
 fn (r: Runner).mind_files() {
+    set_kept(LEAVES, r.m.runtime.get("rt.file_closes") ?? 0)
     if r.environment.contains("BLINKRUN_FILES=1") {
         set_kept(SAYS_FILES, r.m.runtime.get("rt.system_told") ?? 0)
     } else {
         set_kept(SAYS_FILES, 0)
     }
 }
+
+// Whose an object is that ends isn't written down.
+const SOMEBODY: String = "?"
 
 // The calls that led here, the nearest first, and the first module that isn't the system's
 fn (r: mut Runner)->who_calls() [2]String {
@@ -111,7 +115,9 @@ fn (r: mut Runner)->who_calls() [2]String {
         if parts.len() < 2 || parts[0] == "Native" {
             continue
         }
-        if by == "" && parts[0] != "Darwin" && parts[0] != "C" && parts[0] != "Swift" {
+        if by == "" && parts[1].ends_with(" (end)") {
+            by = SOMEBODY
+        } else if by == "" && parts[0] != "Darwin" && parts[0] != "C" && parts[0] != "Swift" {
             by = parts[0].clone()
         }
         if shown < 14 {
@@ -146,7 +152,7 @@ fn kind_of_file(file: u64) String {
     raw::take(room + 2048, u64(math::max(n, 0)), mut bytes)
     raw::give_pages(room, 4096)
     if n < 0 {
-        return "no file"
+        return ""
     }
     return String.over(bytes).clone()
 }
@@ -156,7 +162,12 @@ fn (r: mut Runner)->say_of_file(file: u64, what: String, io: std::Io) !std::IoEr
         return
     }
     r.files.said += 1
-    var all = "files: ${what}\n  it is ${kind_of_file(file)}; here:"
+    let kind: String = kind_of_file(file)
+    var all = "files: ${what}"
+    if kind != "" {
+        all->append("\n  it is ${kind}")
+    }
+    all->append("\n  here:")
     let who: [2]String = r->who_calls()
     all->append(who[0])
     let past: ?Past = r.files.all.get(file)
@@ -182,6 +193,11 @@ fn (r: mut Runner)->system_told(io: std::Io) u64!std::IoError {
     let at: u64 = asked(4)
     let second: u64 = asked(2)
     let size: u64 = asked(3)
+    if n == CLOSE {
+        r->file_closes(i32.wrap(i64.wrap(a)))
+    } else if (n == 33 || n == 292) && a != second {
+        r->file_closes(i32.wrap(i64.wrap(second)))
+    }
     // (The seventh word is on the stack, behind where the call came from.)
     let out: u64 = raw::system_of_program(n, a, second, size, at, asked(5), asked(7))
     let got: i64 = i64.wrap(out)
@@ -203,7 +219,8 @@ fn (r: mut Runner)->system_told(io: std::Io) u64!std::IoError {
             r.files.all->put(a, own now)
         }
         let pair = "${by} ${who[1]}"
-        if by != "" && by != who[1] && !(r.files.pairs.get(pair) ?? false) {
+        let known: bool = by != "" && by != SOMEBODY && who[1] != SOMEBODY
+        if known && by != who[1] && !(r.files.pairs.get(pair) ?? false) {
             r.files.pairs->put(own pair, true)
             try r->say_of_file(a, "${file} was opened by ${by} and is closed by ${who[1]}", io)
         }

@@ -110,7 +110,7 @@ open class Stream: NSObject, @unchecked Sendable {
         guard waits, !said, watcher == 0 else { return }
         let events: UInt16 = self is InputStream ? 1 : 4, file = file
         watcher = _spawn { [weak self] in
-            while let s = self, s.state == .open, s.isHeard, _look([(file, events)])[0] == 0 { _ = _waitFiles([(file, events)]) }
+            while let s = self, s.state == .open, s.isHeard, _look([(file, events)])[0] == 0 { if _waitFiles([(file, events)])[0] & 32 != 0 { s.watcher = 0; return } }
             self?.watcher = 0
             self?.tell([])
         }

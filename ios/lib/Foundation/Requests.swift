@@ -1,6 +1,6 @@
 // What is asked of a server and what it answers, as values. What sends them is with the runtime.
 
-open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
+open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
     @_foreign("NSURLRequestCachePolicy") public enum CachePolicy: UInt, Sendable { case useProtocolCachePolicy, reloadIgnoringLocalCacheData, returnCacheDataElseLoad, returnCacheDataDontLoad, reloadIgnoringLocalAndRemoteCacheData, reloadRevalidatingCacheData; public static let reloadIgnoringCacheData = Self.reloadIgnoringLocalCacheData }
     @_foreign("NSURLRequestNetworkServiceType") public enum NetworkServiceType: UInt, Sendable { case `default` = 0, voip, video, background, voice, responsiveData = 6, avStreaming = 8, responsiveAV, callSignaling = 11 }
     @_foreign("NSURLRequestAttribution") public enum Attribution: UInt, Sendable { case developer, user }
@@ -18,7 +18,45 @@ open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, @unchecked Senda
     open var allHTTPHeaderFields: [String: String]? { held.allHTTPHeaderFields }
     open var httpBody: Data? { held.httpBody }
     open var httpBodyStream: InputStream? { held.httpBodyStream }
+    open var mainDocumentURL: URL? { held.mainDocumentURL }
+    open var networkServiceType: NetworkServiceType { held.networkServiceType }
+    open var attribution: Attribution { held.attribution }
+    open var allowsCellularAccess: Bool { held.allowsCellularAccess }
+    open var allowsExpensiveNetworkAccess: Bool { held.allowsExpensiveNetworkAccess }
+    open var allowsConstrainedNetworkAccess: Bool { held.allowsConstrainedNetworkAccess }
+    open var assumesHTTP3Capable: Bool { held.assumesHTTP3Capable }
+    open var requiresDNSSECValidation: Bool { held.requiresDNSSECValidation }
+    open var allowsPersistentDNS: Bool { held.allowsPersistentDNS }
+    open var cookiePartitionIdentifier: String? { held.cookiePartitionIdentifier }
+    open var httpShouldHandleCookies: Bool { held.httpShouldHandleCookies }
+    open var httpShouldUsePipelining: Bool { held.httpShouldUsePipelining }
     open func value(forHTTPHeaderField f: String) -> String? { held.value(forHTTPHeaderField: f) }
+
+    open class var supportsSecureCoding: Bool { true }
+    /// A body that is a stream is lost on the way.
+    open func encode(with c: NSCoder) {
+        let r = held, flags = NSURLRequest.flags.enumerated().reduce(0) { $0 | (r[keyPath: $1.element] ? 1 << $1.offset : 0) }
+        for (n, o) in [("url", r.url as Any?), ("main", r.mainDocumentURL), ("method", r.httpMethod), ("fields", r.allHTTPHeaderFields), ("body", r.httpBody), ("partition", r.cookiePartitionIdentifier)] where o != nil { c.encode(o, forKey: n) }
+        for (n, i) in [("policy", r.cachePolicy.rawValue), ("service", r.networkServiceType.rawValue), ("attribution", r.attribution.rawValue), ("flags", UInt(flags))] { c.encode(Int(i), forKey: n) }
+        c.encode(r.timeoutInterval, forKey: "timeout")
+    }
+    public required init?(coder c: NSCoder) {
+        func object<T: NSObject & NSSecureCoding>(_ t: T.Type, _ n: String) -> T? { c.decodeObject(of: t, forKey: n) }
+        guard let p = CachePolicy(rawValue: UInt(c.decodeInteger(forKey: "policy"))), let s = NetworkServiceType(rawValue: UInt(c.decodeInteger(forKey: "service"))) else { return nil }
+        var r = URLRequest(url: URL(fileURLWithPath: "/"), cachePolicy: p, timeoutInterval: c.decodeDouble(forKey: "timeout"))
+        (r.url, r.mainDocumentURL, r.networkServiceType) = (object(NSURL.self, "url") as URL?, object(NSURL.self, "main") as URL?, s)
+        (r.httpMethod, r.cookiePartitionIdentifier) = (object(NSString.self, "method") as String?, object(NSString.self, "partition") as String?)
+        r.allHTTPHeaderFields = c.decodeObject(of: [NSDictionary.self, NSString.self], forKey: "fields") as? [String: String]
+        if let b = object(NSData.self, "body") { r.httpBody = b as Data }
+        r.attribution = Attribution(rawValue: UInt(c.decodeInteger(forKey: "attribution"))) ?? .developer
+        let all = c.decodeInteger(forKey: "flags")
+        for (i, f) in NSURLRequest.flags.enumerated() { r[keyPath: f] = all >> i & 1 == 1 }
+        held = r
+        super.init()
+    }
+    private static let flags: [WritableKeyPath<URLRequest, Bool>] = [
+        \.allowsCellularAccess, \.allowsExpensiveNetworkAccess, \.allowsConstrainedNetworkAccess, \.assumesHTTP3Capable, \.requiresDNSSECValidation, \.allowsPersistentDNS, \.httpShouldHandleCookies, \.httpShouldUsePipelining,
+    ]
 }
 open class NSMutableURLRequest: NSURLRequest, @unchecked Sendable {
     open override var url: URL? { get { held.url } set { held.url = newValue } }
@@ -28,6 +66,18 @@ open class NSMutableURLRequest: NSURLRequest, @unchecked Sendable {
     open override var allHTTPHeaderFields: [String: String]? { get { held.allHTTPHeaderFields } set { held.allHTTPHeaderFields = newValue } }
     open override var httpBody: Data? { get { held.httpBody } set { held.httpBody = newValue } }
     open override var httpBodyStream: InputStream? { get { held.httpBodyStream } set { held.httpBodyStream = newValue } }
+    open override var mainDocumentURL: URL? { get { held.mainDocumentURL } set { held.mainDocumentURL = newValue } }
+    open override var networkServiceType: NetworkServiceType { get { held.networkServiceType } set { held.networkServiceType = newValue } }
+    open override var attribution: Attribution { get { held.attribution } set { held.attribution = newValue } }
+    open override var allowsCellularAccess: Bool { get { held.allowsCellularAccess } set { held.allowsCellularAccess = newValue } }
+    open override var allowsExpensiveNetworkAccess: Bool { get { held.allowsExpensiveNetworkAccess } set { held.allowsExpensiveNetworkAccess = newValue } }
+    open override var allowsConstrainedNetworkAccess: Bool { get { held.allowsConstrainedNetworkAccess } set { held.allowsConstrainedNetworkAccess = newValue } }
+    open override var assumesHTTP3Capable: Bool { get { held.assumesHTTP3Capable } set { held.assumesHTTP3Capable = newValue } }
+    open override var requiresDNSSECValidation: Bool { get { held.requiresDNSSECValidation } set { held.requiresDNSSECValidation = newValue } }
+    open override var allowsPersistentDNS: Bool { get { held.allowsPersistentDNS } set { held.allowsPersistentDNS = newValue } }
+    open override var cookiePartitionIdentifier: String? { get { held.cookiePartitionIdentifier } set { held.cookiePartitionIdentifier = newValue } }
+    open override var httpShouldHandleCookies: Bool { get { held.httpShouldHandleCookies } set { held.httpShouldHandleCookies = newValue } }
+    open override var httpShouldUsePipelining: Bool { get { held.httpShouldUsePipelining } set { held.httpShouldUsePipelining = newValue } }
     open func setValue(_ v: String?, forHTTPHeaderField f: String) { held.setValue(v, forHTTPHeaderField: f) }
     open func addValue(_ v: String, forHTTPHeaderField f: String) { held.addValue(v, forHTTPHeaderField: f) }
 }

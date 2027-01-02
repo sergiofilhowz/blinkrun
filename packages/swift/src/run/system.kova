@@ -15,6 +15,17 @@ c fn system_call(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, _: u64)
     if told != 0 {
         return raw::call8(told, n, a, b, c, d, e, f, 0)
     }
+    if n == 3 {
+        set_kept(LEFT, 0)
+    }
+    // `close`, `dup2` and `dup3` to another
+    if (n == 3 || ((n == 33 || n == 292) && a != b)) && kept(WATCHING) != 0 {
+        var file: u64 = a
+        if n != 3 {
+            file = b
+        }
+        if raw::call8(kept(LEAVES), file, 0, 0, 0, 0, 0, 0, 0) != 0 {}
+    }
     return raw::system_of_program(n, a, b, c, d, e, f)
 }
 
