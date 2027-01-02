@@ -48,7 +48,7 @@ struct UnderFinger {
                 // One that hasn't the keys yet gets them by the tap that this becomes as the finger leaves.
                 does = writes(at: p) ? .places : .comes
                 if does == .places { closes(); picks(.caret, p); look(at: p) }
-            } else if it.hasMenu { opens(it) } else if it.hasWords {
+            } else if it.hasMenu { opens(it) } else if it.hasWords, web.choosesWords {
                 does = .chooses
                 closes()
                 picks(.word, p)
