@@ -352,7 +352,7 @@ extension CTFont {
     public nonisolated class func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { CTFont(.system(weight.rawValue, mono: true), size: size) }
     public nonisolated class func monospacedDigitSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight).withEvenDigits }
     /// This font with digits as wide as each other.
-    public nonisolated var withEvenDigits: CTFont { let had = descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? []; return CTFont(descriptor.adding([kCTFontFeatureSettingsAttribute: had + [[AnyHashable(kCTFontOpenTypeFeatureTag): "tnum", AnyHashable(kCTFontOpenTypeFeatureValue): 1]]]), size: size, matrix: matrix) }
+    public nonisolated var withEvenDigits: CTFont { let had = descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? []; return CTFont(descriptor.adding([kCTFontFeatureSettingsAttribute: had + [[AnyHashable(kCTFontFeatureTypeIdentifierKey): 6, AnyHashable(kCTFontFeatureSelectorIdentifierKey): 0]]]), size: size, matrix: matrix) }
     /// This font at another weight, if its file has them all.
     public nonisolated func atWeight(_ w: CGFloat) -> CTFont {
         if let face { return Faces.like(face, weight: w, traits: face.traits).map { $0 === face ? self : CTFont(CTFontDescriptor([kCTFontNameAttribute: $0.postScript]), size: size, matrix: matrix) } ?? self }
@@ -371,7 +371,7 @@ extension CTFont {
         let c = (traits ?? .current).preferredContentSizeCategory, size = style.points(c)
         // Each text asks for its own again and again, and from any thread. Two categories may have letters of one size, and not lines.
         if let f = asking.withLock({ preferred[style] }), f.category == c { return f.font }
-        let usual = CTFont(CTFontDescriptor([CTFontDescriptor.usage: style.rawValue]), size: size), f = (c == .large ? usual : usual.leaded(style, c)).grown(style.rawValue, style.points())
+        let usual = CTFont(CTFontDescriptor([CTFontDescriptor.usage: style.rawValue, CTFontDescriptor.category: c.place]), size: size), f = (c == .large ? usual : usual.leaded(style, c)).grown(style.rawValue, style.points())
         asking.withLock { preferred[style] = (c, f) }
         return f
     }
@@ -384,7 +384,7 @@ extension CTFont {
     nonisolated func again(_ t: UITraitCollection) -> CTFont? {
         guard let g = grows else { return nil }
         let s = TextStyle(rawValue: g.style), c = t.preferredContentSizeCategory
-        if isOfStyle { return s.points(c) == size ? nil : withSize(s.points(c)).leaded(s, c).grown(g.style, g.from) }
+        if isOfStyle { return s.points(c) == size ? nil : CTFont(descriptor.adding([CTFontDescriptor.category: c.place]), size: s.points(c)).leaded(s, c).grown(g.style, g.from) }
         let to = min(g.most, UIFontMetrics(forTextStyle: s).scaledValue(for: g.from, compatibleWith: t))
         return to == size ? nil : withSize(to)
     }

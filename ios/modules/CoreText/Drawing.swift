@@ -36,7 +36,6 @@ extension CTFont: SizedFont {
     /// How far its letters lean to the right on their way up.
     public var slant: CGFloat { matrix.c + (leans ? Self.lean : 0) }
     private static let lean: CGFloat = 0.176
-    var leans: Bool { isSystem && Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0) & 1 != 0 }
     /// How many times as high an x is as in our letters with serifs, which are those of the system's font at 17 points. That one calls its own lower than it draws
     /// them in large sizes.
     private var smallOnes: CGFloat {

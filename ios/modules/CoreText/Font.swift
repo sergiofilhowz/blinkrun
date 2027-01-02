@@ -292,6 +292,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     public enum System: UInt32, Sendable { case usual = 1, mono, rounded, serif }
     public lazy var system: System = descriptor.own?.design ?? .usual
     public var isMono: Bool { face?.isWide ?? (file == nil && system == .mono) }
+    /// One of the system's whose letters lean
+    lazy var leans = isSystem && descriptor.ownSigns & 1 != 0
     /// As the traits say it: 0 is regular and 0.4 bold.
     public lazy var weight: CGFloat = {
         let w = face?.weight ?? file?.weight ?? descriptor.ownWeight

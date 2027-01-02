@@ -591,14 +591,20 @@ extension UIView {
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
-        set { takes(newValue ?? NSAttributedString(string: "")) }
+        set { if newValue == nil, textStorage.length == 0 { saysNothing() }; takes(newValue ?? NSAttributedString(string: "")) }
     }
+    private func saysNothing() { textStorage.edited([.editedCharacters, .editedAttributes], range: NSRange(location: 0, length: 0), changeInLength: 0) }
     /// Other words for all of them. One writes on after the last of them, and where there are none any more as the first of the old ones looked.
     private func takes(_ t: NSAttributedString) {
         let was = picked, now = NSRange(location: t.length, length: 0)
         if t.length == 0, textStorage.length > 0, was != now { held = now; marked = nil; learn() }
-        // Nothing in place of nothing is no change, of which nobody hears.
-        if textStorage.length + t.length > 0 { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: t) }
+        // The same in place of the same is no change, of which nobody hears.
+        if !textStorage.isEqual(to: t) {
+            textStorage.beginEditing()
+            textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: t)
+            if t.length == 0 { saysNothing() }
+            textStorage.endEditing()
+        }
         (marked, beneath) = (nil, nil)
         changes.removeAllActions()
         step = nil
