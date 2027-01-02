@@ -98,7 +98,7 @@ extension Toggle: Made {
         let own: any View = switch s {
         // A switch has no words: it hangs from the line that they stand on.
         case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Hanging().callAsFunction { Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint) }.alignmentGuide(.firstTextBaseline) { _ in 0 })
-        case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
+        case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }.kept("ofControl")
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
         }
@@ -165,7 +165,7 @@ extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given,
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
         // Where there is no room for it, it scrolls, and goes without its picture.
         ViewThatFits(in: .vertical) {
-            what(label.labelStyle(EmptyLabelStyle()))
+            what(label.labelStyle(EmptyLabelStyle())).padding(.vertical, 16)
             ScrollView { what(label.labelStyle(.titleOnly).font(.title3.weight(.bold))).padding(.vertical, 16).frame(maxWidth: .infinity) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -338,6 +338,7 @@ extension Stepper: Made {
             .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }
             .padding(.vertical, n.inList && !hidden ? -6 : 0)
         }
+        .kept("ofControl")
         .kept("stepper", label, now as Any))
     }
 }
@@ -412,6 +413,7 @@ extension ColorPicker: Made {
                 c.opens(in: n.host?.view.window)
             }
         }
+        .kept("ofControl")
         .kept("well", label, chosen)
     }
 }
@@ -427,7 +429,7 @@ extension DatePicker: Made {
             if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown).kept("kind", Kind.datePicker, label) }
             else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).kept("kind", Kind.datePicker, label).padding(.leading, hidden ? 0 : 8) }
             else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? nil : 34.333 + UIFont.room(.body)).padding(.vertical, n.inList ? 0.1667 : 0) }
-        })
+        }.kept("ofControl"))
     }
     private func erased<S: DatePickerStyle>(_ s: S, _ c: DatePickerStyleConfiguration) -> any View { Styled(kind: "datePickerStyle", style: s) { $0.makeBody(configuration: c) } }
 }

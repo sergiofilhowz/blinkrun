@@ -6,9 +6,10 @@ enum Rim: Equatable, Sendable {
     case words(over: CGFloat, under: CGFloat, lead: CGFloat)
     case symbol(over: CGFloat, under: CGFloat)
 
-    static func words(size s: CGFloat, leading: CGFloat) -> Rim {
+    /// `more`: what the letters of the app's language have its lines higher by, which keeps others farther away too.
+    static func words(size s: CGFloat, leading: CGFloat, more: CGFloat = 0) -> Rim {
         let step = (0.12 * s * 3 - 0.001).rounded(.up) / 3 - 0.12 * s
-        return .words(over: 0.3612 * s + step, under: 0.6088 * s + step, lead: max(0, (leading * 3 - 0.001).rounded(.up) / 3))
+        return .words(over: 0.3612 * s + step + 0.6 * more, under: 0.6088 * s + step + 1.06 * more, lead: max(0, (leading * 3 - 0.001).rounded(.up) / 3))
     }
     /// From the lower edge of this one to the upper edge of another.
     func down(to b: Rim) -> CGFloat {

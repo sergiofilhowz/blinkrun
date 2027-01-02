@@ -118,7 +118,7 @@ extension CTFont {
         return ["ja", "zh", "ko"].contains(language) ? all(["Body"], 0.0005) : language == "ar" ? all(["Title2"], 0.0005) : needs[1].of.contains(language) ? all(["Title0", "Title2", "Body", "Subhead", "Caption2"], 0.0001) : [:]
     }()
     /// What the app's own language has a text style's lines higher by.
-    func roomOfApp() -> (up: CGFloat, down: CGFloat) { Self.spoken.map { room(for: $0) } ?? (0, 0) }
+    @_spi(Modules) public func roomOfApp() -> (up: CGFloat, down: CGFloat) { Self.spoken.map { room(for: $0) } ?? (0, 0) }
     /// The same for another language than the app's.
     @_spi(Modules) public func room(instead language: String) -> (up: CGFloat, down: CGFloat) { let (a, b) = (room(for: language), roomOfApp()); return (a.up - b.up, a.down - b.down) }
     /// How much higher and lower than usual a text style's letters stand in a line in some language.

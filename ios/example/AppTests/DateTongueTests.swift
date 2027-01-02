@@ -1,4 +1,5 @@
 @_spi(Fingers) @_spi(Modules) import UIKit
+import SwiftUI
 import XCTest
 
 /// Wheels and plates of dates in other languages than English, and what makes room for the letters of the app's own.
@@ -124,5 +125,25 @@ import XCTest
         XCTAssertEqual(b.intrinsicContentSize.width, 262 / 3, accuracy: 0.4)
         XCTAssertEqual(b.intrinsicContentSize.height, 103 / 3, accuracy: 0.01)
         speaking("ar") { XCTAssertEqual(UIPasteControl().intrinsicContentSize.height, 103 / 3, accuracy: 0.01) }
+    }
+    /// The name of a control and what is beside it keep others away as the control does, and words do so by how high the lines of the language are.
+    func testWhatIsBetweenControls() throws {
+        func tops(_ l: String?) throws -> [CGFloat] {
+            UIFont.speaks(l)
+            defer { UIFont.speaks(nil) }
+            window.rootViewController = UIHostingController(rootView: VStack {
+                Text("Word"); Toggle("A", isOn: .constant(true)); Toggle("B", isOn: .constant(true)); Stepper("C", value: .constant(1)); ColorPicker("D", selection: .constant(.red)); DatePicker("E", selection: .constant(.now))
+                Color.red.frame(height: 10).accessibilityElement().accessibilityLabel("Plain"); Text("Last")
+            })
+            window.isHidden = false; window.layoutIfNeeded()
+            let all = Asked.tree()
+            func f(_ n: String, _ k: Kind) throws -> CGRect { try XCTUnwrap(all.first { $0.kind == k && $0.label == n }, n).frame }
+            let word = try f("Word", .staticText), a = try f("A", .switch), b = try f("B", .switch), plain = try XCTUnwrap(all.first { $0.label == "Plain" }).frame, last = try f("Last", .staticText)
+            return [a.minY - word.maxY, b.minY - a.maxY, last.minY - plain.maxY].map { ($0 * 3).rounded() / 3 }
+        }
+        // Where a word begins depends on what is before it, up to a pixel.
+        for (l, all) in [(nil, [32 / 3, 8, 19 / 3]), ("ar", [38 / 3, 8, 23 / 3]), ("hi", [15, 8, 26 / 3])] as [(String?, [CGFloat])] {
+            for (own, apples) in zip(try tops(l), all) { XCTAssertEqual(own, apples, accuracy: 0.34, l ?? "en") }
+        }
     }
 }
