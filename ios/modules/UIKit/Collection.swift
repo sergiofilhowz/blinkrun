@@ -298,7 +298,7 @@ import CoreGraphics
         }
         for v in ready.values { put(away: v) }
         ready = [:]
-        for (k, v) in shown where !seen.contains(k) && k != lifted {
+        for (k, v) in shown where !seen.contains(k) && k != lifted && !v.holdsFocus {
             if parting == 0 { end(k) } else if let a = leaving?(k) { put(v, a) }
         }
         for one in sides?.all ?? [] { if one.frame != one.cell.frame { one.frame = one.cell.frame } }
@@ -385,8 +385,10 @@ import CoreGraphics
     open func indexPath(forSupplementaryView v: UICollectionReusableView) -> IndexPath? { v.key.flatMap { k in k.kind != nil && shown[k] === v ? k.path : nil } }
     open func cellForItem(at i: IndexPath) -> UICollectionViewCell? { cell(i) }
     open func supplementaryView(forElementKind k: String, at i: IndexPath) -> UICollectionReusableView? { shown[Kept(kind: k, isPlate: false, path: i)] }
-    open var visibleCells: [UICollectionViewCell] { laid(); return cells.sorted { $0.key < $1.key }.map(\.value) }
-    open var indexPathsForVisibleItems: [IndexPath] { laid(); return shown.keys.filter { $0.kind == nil }.map(\.path).sorted() }
+    open var visibleCells: [UICollectionViewCell] { laid(); return cells.filter { isSeen($0.value) }.sorted { $0.key < $1.key }.map(\.value) }
+    open var indexPathsForVisibleItems: [IndexPath] { laid(); return shown.filter { $0.key.kind == nil && isSeen($0.value) }.map(\.key.path).sorted() }
+    /// One that somebody writes in stays when it is scrolled away.
+    private func isSeen(_ v: UIView) -> Bool { !v.holdsFocus || v.frame.intersects(bounds) }
     open func visibleSupplementaryViews(ofKind k: String) -> [UICollectionReusableView] { laid(); return shown.filter { $0.key.kind == k && !$0.key.isPlate }.sorted { $0.key.path < $1.key.path }.map(\.value) }
     open func indexPathsForVisibleSupplementaryElements(ofKind k: String) -> [IndexPath] { laid(); return shown.keys.filter { $0.kind == k && !$0.isPlate }.map(\.path).sorted() }
     open func isUncommitted() -> Bool { depth > 0 }
