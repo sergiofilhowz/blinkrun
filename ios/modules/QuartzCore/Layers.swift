@@ -161,7 +161,8 @@ extension CALayerDelegate {
     /// Those that come to their end at the same time are told of it as they were of their beginning: measured.
     fileprivate static func finishes(_ a: CAAnimation) {
         finished.append(a)
-        if finished.count == 1 { after(0) { let all = finished.sorted { $0.turn < $1.turn }; finished = []; for a in all { a.stops(true) } } }
+        // Each has a timer of its own, and those of one time go off a few millionths of a second apart.
+        if finished.count == 1 { after(0.001) { let all = finished.sorted { $0.turn < $1.turn }; finished = []; for a in all { a.stops(true) } } }
     }
     /// The layers of which something is another than in the last picture
     nonisolated(unsafe) fileprivate static var older: [CALayer] = []
