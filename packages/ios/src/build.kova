@@ -113,6 +113,43 @@ fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Fail
     return all
 }
 
+// What the library has to have though nobody imports it: SceneKit reads the meshes of other
+// programs with Model I/O, which is there for an app that has such a file.
+fn brought_along(plan: project::Plan, all: sources::Sources, io: std::Io) List<String> {
+    var out = List<String>.new()
+    for m in plan.modules {
+        if !all.mentions(m.name, "import SceneKit") {
+            continue
+        }
+        for other in plan.modules {
+            for one in other.resources {
+                if has_mesh(one.from, io) {
+                    out->push("ModelIO")
+                    return out
+                }
+            }
+        }
+    }
+    return out
+}
+
+// Whether a file, or one of those in a folder, is a mesh that Model I/O reads.
+fn has_mesh(at: String, io: std::Io) bool {
+    for end in [".obj", ".stl", ".ply"] {
+        if at.ends_with(end) {
+            return true
+        }
+    }
+    if at.ends_with(".scnassets") {
+        for name in names_in(at, io) {
+            if has_mesh("${at}/${name}", io) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
 // Whether a module is written with SwiftUI.
 fn shows_screens(files: List<sources::File>) bool {
     for one in files {
@@ -144,6 +181,7 @@ fn read_tests(plan: project::Plan, io: std::Io) lang::Program!Failure {
     for one in plan.modules {
         names->push(one.name.clone())
     }
+    names->append(brought_along(plan, all, io))
     // What Xcode's XCTest brings along; tests inside of an app hardly ever ask for it
     var beside: List<String> = plan.driving.clone()
     for name in plan.tests {

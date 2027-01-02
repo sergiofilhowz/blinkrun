@@ -70,6 +70,14 @@ open class PHObject: NSObject, NSCopying, @unchecked Sendable {
     public func copy(with: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? PHObject)?.localIdentifier == localIdentifier }
     open override var hash: Int { localIdentifier.hashValue }
+    /// The same one with something else said of it
+    fileprivate func isOther(_ now: PHObject) -> Bool {
+        switch (self, now) {
+        case let (a, b) as (PHAsset, PHAsset): a.isFavorite != b.isFavorite || a.isHidden != b.isHidden || a.creationDate != b.creationDate || a.modificationDate != b.modificationDate
+        case let (a, b) as (PHAssetCollection, PHAssetCollection): a.localizedTitle != b.localizedTitle
+        default: false
+        }
+    }
 }
 open class PHObjectPlaceholder: PHObject, @unchecked Sendable {}
 open class PHAsset: PHObject, @unchecked Sendable {
@@ -110,10 +118,10 @@ open class PHAsset: PHObject, @unchecked Sendable {
         switch k { case "mediaType": mediaType.rawValue; case "mediaSubtypes", "mediaSubtype": Int(mediaSubtypes.rawValue); case "creationDate": creationDate; case "modificationDate": modificationDate; case "pixelWidth": pixelWidth; case "pixelHeight": pixelHeight; case "duration": duration; case "isFavorite", "favorite": isFavorite; case "isHidden", "hidden": isHidden; case "localIdentifier": localIdentifier; default: super.value(forKey: k) }
     }
 
-    private static func found(_ o: PHFetchOptions?, _ which: (PHAsset) -> Bool = { _ in true }) -> PHFetchResult<PHAsset> {
+    private static func found(_ o: PHFetchOptions?, _ which: @escaping (PHAsset) -> Bool = { _ in true }) -> PHFetchResult<PHAsset> {
         PHPhotoLibrary.ask()
         guard PHPhotoLibrary.sees else { return PHFetchResult([]) }
-        return PHFetchResult(kept(Roll.shared.all(), o).filter(which).first(o?.fetchLimit ?? 0))
+        return PHFetchResult(o) { o in kept(Roll.shared.all(), o).filter(which).first(o?.fetchLimit ?? 0) }
     }
     fileprivate static func kept(_ all: [PHAsset], _ o: PHFetchOptions?) -> [PHAsset] {
         var all = all.filter { (o?.includeHiddenAssets == true || !$0.isHidden) && (o?.predicate?.evaluate(with: $0) ?? true) }
@@ -123,7 +131,7 @@ open class PHAsset: PHObject, @unchecked Sendable {
     open class func fetchAssets(with o: PHFetchOptions?) -> PHFetchResult<PHAsset> { found(o) }
     open class func fetchAssets(with t: PHAssetMediaType, options o: PHFetchOptions?) -> PHFetchResult<PHAsset> { found(o) { $0.mediaType == t } }
     open class func fetchAssets(withLocalIdentifiers i: [String], options o: PHFetchOptions?) -> PHFetchResult<PHAsset> { found(o) { i.contains($0.localIdentifier) } }
-    open class func fetchAssets(in c: PHAssetCollection, options o: PHFetchOptions?) -> PHFetchResult<PHAsset> { PHPhotoLibrary.sees ? PHFetchResult(kept(c.all(), o).first(o?.fetchLimit ?? 0)) : PHFetchResult([]) }
+    open class func fetchAssets(in c: PHAssetCollection, options o: PHFetchOptions?) -> PHFetchResult<PHAsset> { PHPhotoLibrary.sees ? PHFetchResult(o) { o in kept(c.all(), o).first(o?.fetchLimit ?? 0) } : PHFetchResult([]) }
     open class func fetchKeyAssets(in c: PHAssetCollection, options o: PHFetchOptions?) -> PHFetchResult<PHAsset>? { let all = fetchAssets(in: c, options: o); return PHFetchResult(Array(all.items.suffix(3))) }
 }
 extension Array { fileprivate func first(_ most: Int) -> [Element] { most > 0 ? Array(prefix(most)) : self } }
@@ -131,11 +139,20 @@ extension Array { fileprivate func first(_ most: Int) -> [Element] { most > 0 ? 
 open class PHFetchOptions: NSObject, NSCopying, @unchecked Sendable {
     open var predicate: NSPredicate?, sortDescriptors: [NSSortDescriptor]?, includeHiddenAssets = false, includeAllBurstAssets = false, includeAssetSourceTypes: PHAssetSourceType = [], fetchLimit = 0, wantsIncrementalChangeDetails = true
     public override init() { super.init() }
-    public func copy(with: NSZone? = nil) -> Any { let o = PHFetchOptions(); (o.predicate, o.sortDescriptors, o.includeHiddenAssets, o.fetchLimit) = (predicate, sortDescriptors, includeHiddenAssets, fetchLimit); return o }
+    public func copy(with: NSZone? = nil) -> Any { let o = PHFetchOptions(); (o.predicate, o.sortDescriptors, o.includeHiddenAssets, o.fetchLimit, o.wantsIncrementalChangeDetails) = (predicate, sortDescriptors, includeHiddenAssets, fetchLimit, wantsIncrementalChangeDetails); return o }
 }
 open class PHFetchResult<ObjectType: AnyObject>: NSObject, NSCopying, NSFastEnumeration, @unchecked Sendable {
     let items: [ObjectType]
-    init(_ i: [ObjectType]) { items = i }
+    /// How it was asked for, to ask again once something is different
+    private let again: (() -> [ObjectType])?
+    let tellsSteps: Bool
+    init(_ i: [ObjectType]) { (items, again, tellsSteps) = (i, nil, true) }
+    init(_ o: PHFetchOptions?, _ f: @escaping (PHFetchOptions?) -> [ObjectType]) {
+        let o = o?.copy() as? PHFetchOptions
+        (items, again, tellsSteps) = (f(o), { f(o) }, o?.wantsIncrementalChangeDetails != false)
+    }
+    private init(_ i: [ObjectType], _ f: @escaping () -> [ObjectType], _ steps: Bool) { (items, again, tellsSteps) = (i, f, steps) }
+    func now() -> PHFetchResult { again.map { PHFetchResult($0(), $0, tellsSteps) } ?? self }
     public override convenience init() { self.init([]) }
     public func copy(with: NSZone? = nil) -> Any { self }
     open var count: Int { items.count }
@@ -158,7 +175,7 @@ open class PHCollection: PHObject, @unchecked Sendable {
     open var localizedTitle: String? { nil }
     open var canContainAssets: Bool { true }
     open var canContainCollections: Bool { false }
-    open class func fetchTopLevelUserCollections(with o: PHFetchOptions?) -> PHFetchResult<PHCollection> { PHFetchResult(PHAssetCollection.albums() as [PHCollection]) }
+    open class func fetchTopLevelUserCollections(with o: PHFetchOptions?) -> PHFetchResult<PHCollection> { PHFetchResult(o) { _ in PHAssetCollection.albums() as [PHCollection] } }
 }
 open class PHAssetCollection: PHCollection, @unchecked Sendable {
     public let assetCollectionType: PHAssetCollectionType, assetCollectionSubtype: PHAssetCollectionSubtype
@@ -181,18 +198,20 @@ open class PHAssetCollection: PHCollection, @unchecked Sendable {
         return names.compactMap { all[$0] }
     }
     static func albums() -> [PHAssetCollection] { PHPhotoLibrary.sees ? Roll.shared.notes.albums.map { PHAssetCollection(.album, .albumRegular, $0.title, $0.id) } : [] }
-    private static func found(_ all: [PHAssetCollection], _ o: PHFetchOptions?) -> PHFetchResult<PHAssetCollection> {
-        var all = all.filter { o?.predicate?.evaluate(with: $0) ?? true }
-        if let s = o?.sortDescriptors, !s.isEmpty { all = (all as NSArray).sortedArray(using: s) as! [PHAssetCollection] }
-        return PHFetchResult(all.first(o?.fetchLimit ?? 0))
+    private static func found(_ all: @escaping () -> [PHAssetCollection], _ o: PHFetchOptions?) -> PHFetchResult<PHAssetCollection> {
+        PHFetchResult(o) { o in
+            var all = all().filter { o?.predicate?.evaluate(with: $0) ?? true }
+            if let s = o?.sortDescriptors, !s.isEmpty { all = (all as NSArray).sortedArray(using: s) as! [PHAssetCollection] }
+            return all.first(o?.fetchLimit ?? 0)
+        }
     }
     open class func fetchAssetCollections(with t: PHAssetCollectionType, subtype s: PHAssetCollectionSubtype, options o: PHFetchOptions?) -> PHFetchResult<PHAssetCollection> {
         PHPhotoLibrary.ask()
         guard PHPhotoLibrary.sees else { return PHFetchResult([]) }
-        return found((t == .album ? albums() : t == .smartAlbum ? smart.map { PHAssetCollection(.smartAlbum, $0.0, $0.1, PHAsset.identifier("album \($0.0.rawValue)")) } : []).filter { s == .any || $0.assetCollectionSubtype == s }, o)
+        return found({ (t == .album ? albums() : t == .smartAlbum ? smart.map { PHAssetCollection(.smartAlbum, $0.0, $0.1, PHAsset.identifier("album \($0.0.rawValue)")) } : []).filter { s == .any || $0.assetCollectionSubtype == s } }, o)
     }
-    open class func fetchAssetCollections(withLocalIdentifiers i: [String], options o: PHFetchOptions?) -> PHFetchResult<PHAssetCollection> { found(albums().filter { i.contains($0.localIdentifier) }, o) }
-    open class func fetchAssetCollectionsContaining(_ a: PHAsset, with t: PHAssetCollectionType, options o: PHFetchOptions?) -> PHFetchResult<PHAssetCollection> { found(albums().filter { t == .album && $0.all().contains(a) }, o) }
+    open class func fetchAssetCollections(withLocalIdentifiers i: [String], options o: PHFetchOptions?) -> PHFetchResult<PHAssetCollection> { found({ albums().filter { i.contains($0.localIdentifier) } }, o) }
+    open class func fetchAssetCollectionsContaining(_ a: PHAsset, with t: PHAssetCollectionType, options o: PHFetchOptions?) -> PHFetchResult<PHAssetCollection> { found({ albums().filter { t == .album && $0.all().contains(a) } }, o) }
     open class func transientAssetCollection(with a: [PHAsset], title: String?) -> PHAssetCollection { Passing(a, title) }
 }
 private final class Passing: PHAssetCollection, @unchecked Sendable { private let some: [PHAsset]; init(_ a: [PHAsset], _ t: String?) { some = a; super.init(.album, .albumRegular, t, UUID().uuidString) }; override func all() -> [PHAsset] { some } }
@@ -211,7 +230,7 @@ open class PHPhotoLibrary: NSObject, @unchecked Sendable {
     open class func authorizationStatus(for l: PHAccessLevel) -> PHAuthorizationStatus { switch _Permissions.status(adds(l) ? "photos-add" : "photos") { case .undetermined: .notDetermined; case .denied: .denied; case .granted: .authorized } }
     open class func authorizationStatus() -> PHAuthorizationStatus { authorizationStatus(for: .readWrite) }
     private static func ask(_ l: PHAccessLevel, _ f: @escaping (Bool) -> Void) {
-        if adds(l) { _Permissions.ask("photos-add", "Would Like to Add to your Photos", reason: "NSPhotoLibraryAddUsageDescription", otherwise: true, f) }
+        if adds(l) { _Permissions.ask("photos-add", "Allow “%@” to add photos and videos to your photo library?", reason: "NSPhotoLibraryAddUsageDescription", otherwise: true, f) }
         else { _Permissions.ask("photos", "Would Like Full Access to Your Photo Library", reason: "NSPhotoLibraryUsageDescription", allow: "Allow Full Access", otherwise: true, f) }
     }
     /// Who only looks asks, too.
@@ -256,15 +275,12 @@ open class PHPersistentChangeToken: NSObject, @unchecked Sendable {}
 /// What is different: each list is asked for once more and laid beside the one from before.
 open class PHChange: NSObject, @unchecked Sendable {
     open func changeDetails<T: PHObject>(for o: T) -> PHObjectChangeDetails<T>? {
-        guard let a = o as? PHAsset else { return nil }
-        let now = Roll.shared.all().first { $0 == a }
-        return now == nil ? PHObjectChangeDetails(o, nil) : now!.isFavorite != a.isFavorite || now!.isHidden != a.isHidden || now!.creationDate != a.creationDate ? PHObjectChangeDetails(o, now as? T) : nil
+        let all: [PHObject] = o is PHAsset ? Roll.shared.all() : PHAssetCollection.albums()
+        guard let now = all.first(where: { $0 == o }) as? T else { return o is PHAsset || (o as? PHAssetCollection)?.assetCollectionType == .album ? PHObjectChangeDetails(o, nil) : nil }
+        return o.isOther(now) ? PHObjectChangeDetails(o, now) : nil
     }
     open func changeDetails<T: PHObject>(for r: PHFetchResult<T>) -> PHFetchResultChangeDetails<T>? {
-        guard let old = r as? PHFetchResult<PHAsset> else { return nil }
-        let all = Roll.shared.all(), was = Set(old.items), isNewestFirst = (old.items.first?.creationDate ?? .distantPast) > (old.items.last?.creationDate ?? .distantFuture)
-        let now = PHAsset.kept(all, nil), after = (isNewestFirst ? now.reversed() : now).filter { a in was.contains(a) || old.items.allSatisfy { $0.mediaType == a.mediaType } || Set(old.items.map(\.mediaType)).count > 1 || old.items.isEmpty }
-        let d = PHFetchResultChangeDetails(r, PHFetchResult(after as! [T]))
+        let d = PHFetchResultChangeDetails(r, r.now())
         return d.isSame ? nil : d
     }
 }
@@ -273,14 +289,23 @@ open class PHFetchResultChangeDetails<T: PHObject>: NSObject, @unchecked Sendabl
     public let fetchResultBeforeChanges: PHFetchResult<T>, fetchResultAfterChanges: PHFetchResult<T>
     init(_ a: PHFetchResult<T>, _ b: PHFetchResult<T>) { (fetchResultBeforeChanges, fetchResultAfterChanges) = (a, b) }
     private func others(_ a: PHFetchResult<T>, _ b: PHFetchResult<T>) -> IndexSet { let has = Set(b.items); return IndexSet(a.items.indices.filter { !has.contains(a.items[$0]) }) }
-    open var hasIncrementalChanges: Bool { true }
-    open var hasMoves: Bool { false }
-    open var removedIndexes: IndexSet? { others(fetchResultBeforeChanges, fetchResultAfterChanges) }
-    open var insertedIndexes: IndexSet? { others(fetchResultAfterChanges, fetchResultBeforeChanges) }
-    open var changedIndexes: IndexSet? { let old = Dictionary(uniqueKeysWithValues: fetchResultBeforeChanges.items.map { ($0.localIdentifier, $0) }); return IndexSet(fetchResultAfterChanges.items.indices.filter { i in let n = fetchResultAfterChanges.items[i]; return (old[n.localIdentifier] as? PHAsset).map { $0.isFavorite != (n as! PHAsset).isFavorite || $0.creationDate != (n as! PHAsset).creationDate } ?? false }) }
-    open var removedObjects: [T] { fetchResultBeforeChanges.objects(at: removedIndexes!) }
-    open var insertedObjects: [T] { fetchResultAfterChanges.objects(at: insertedIndexes!) }
-    open var changedObjects: [T] { fetchResultAfterChanges.objects(at: changedIndexes!) }
-    open func enumerateMoves(_ f: @escaping (Int, Int) -> Void) {}
-    var isSame: Bool { removedIndexes!.isEmpty && insertedIndexes!.isEmpty && changedIndexes!.isEmpty }
+    /// An app that didn't want them gets the whole new one, and nothing of what became of the old one.
+    open var hasIncrementalChanges: Bool { fetchResultBeforeChanges.tellsSteps }
+    /// From where to where, once what is gone is gone and what is new is there: one after the other.
+    private var moves: [(Int, Int)] {
+        let end = fetchResultAfterChanges.items, new = others(fetchResultAfterChanges, fetchResultBeforeChanges), gone = others(fetchResultBeforeChanges, fetchResultAfterChanges)
+        var now = fetchResultBeforeChanges.items.enumerated().filter { !gone.contains($0.offset) }.map(\.element), out: [(Int, Int)] = []
+        for i in new { now.insert(end[i], at: min(i, now.count)) }
+        for i in end.indices where now[i] != end[i] { let from = now.firstIndex(of: end[i])!; now.insert(now.remove(at: from), at: i); out.append((from, i)) }
+        return out
+    }
+    open var hasMoves: Bool { hasIncrementalChanges && !moves.isEmpty }
+    open var removedIndexes: IndexSet? { hasIncrementalChanges ? others(fetchResultBeforeChanges, fetchResultAfterChanges) : nil }
+    open var insertedIndexes: IndexSet? { hasIncrementalChanges ? others(fetchResultAfterChanges, fetchResultBeforeChanges) : nil }
+    open var changedIndexes: IndexSet? { guard hasIncrementalChanges else { return nil }; let old = Dictionary(uniqueKeysWithValues: fetchResultBeforeChanges.items.map { ($0.localIdentifier, $0) }); return IndexSet(fetchResultAfterChanges.items.indices.filter { i in let n = fetchResultAfterChanges.items[i]; return old[n.localIdentifier]?.isOther(n) ?? false }) }
+    open var removedObjects: [T] { fetchResultBeforeChanges.objects(at: removedIndexes ?? []) }
+    open var insertedObjects: [T] { fetchResultAfterChanges.objects(at: insertedIndexes ?? []) }
+    open var changedObjects: [T] { fetchResultAfterChanges.objects(at: changedIndexes ?? []) }
+    open func enumerateMoves(_ f: @escaping (Int, Int) -> Void) { if hasIncrementalChanges { moves.forEach(f) } }
+    var isSame: Bool { guard hasIncrementalChanges else { return fetchResultBeforeChanges.items == fetchResultAfterChanges.items }; return removedIndexes!.isEmpty && insertedIndexes!.isEmpty && changedIndexes!.isEmpty && !hasMoves }
 }

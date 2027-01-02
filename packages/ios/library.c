@@ -24,6 +24,9 @@ IN_A_ROW modules__RealityKit_SwiftUI_RealityView_swift[] = {
 IN_A_ROW modules__PassKit_SwiftUI_Buttons_swift[] = {
 #embed "../../ios/modules/_PassKit_SwiftUI/Buttons.swift" suffix(,)
 10};
+IN_A_ROW modules__ModelIO_SceneKit_Bridges_swift[] = {
+#embed "../../ios/modules/_ModelIO_SceneKit/Bridges.swift" suffix(,)
+10};
 IN_A_ROW modules__Metal_SpriteKit_Renderer_swift[] = {
 #embed "../../ios/modules/_Metal_SpriteKit/Renderer.swift" suffix(,)
 10};
@@ -32,6 +35,9 @@ IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
 10};
 IN_A_ROW modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift" suffix(,)
+10};
+IN_A_ROW modules__AVFoundation_RealityKit_Films_swift[] = {
+#embed "../../ios/modules/_AVFoundation_RealityKit/Films.swift" suffix(,)
 10};
 IN_A_ROW modules_XCUIAutomation_Location_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Location.swift" suffix(,)
@@ -1074,6 +1080,9 @@ IN_A_ROW modules_RealityKit_Shapes_swift[] = {
 IN_A_ROW modules_RealityKit_Scene_swift[] = {
 #embed "../../ios/modules/RealityKit/Scene.swift" suffix(,)
 10};
+IN_A_ROW modules_RealityKit_Renderer_swift[] = {
+#embed "../../ios/modules/RealityKit/Renderer.swift" suffix(,)
+10};
 IN_A_ROW modules_RealityKit_Parts_swift[] = {
 #embed "../../ios/modules/RealityKit/Parts.swift" suffix(,)
 10};
@@ -1085,6 +1094,9 @@ IN_A_ROW modules_RealityKit_Meshes_swift[] = {
 10};
 IN_A_ROW modules_RealityKit_Materials_swift[] = {
 #embed "../../ios/modules/RealityKit/Materials.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_LowLevel_swift[] = {
+#embed "../../ios/modules/RealityKit/LowLevel.swift" suffix(,)
 10};
 IN_A_ROW modules_RealityKit_Load_swift[] = {
 #embed "../../ios/modules/RealityKit/Load.swift" suffix(,)
@@ -1268,6 +1280,30 @@ IN_A_ROW modules_MultipeerConnectivity_Nearby_swift[] = {
 10};
 IN_A_ROW modules_MultipeerConnectivity_Browser_swift[] = {
 #embed "../../ios/modules/MultipeerConnectivity/Browser.swift" suffix(,)
+10};
+IN_A_ROW modules_ModelIO_Shapes_swift[] = {
+#embed "../../ios/modules/ModelIO/Shapes.swift" suffix(,)
+10};
+IN_A_ROW modules_ModelIO_Objects_swift[] = {
+#embed "../../ios/modules/ModelIO/Objects.swift" suffix(,)
+10};
+IN_A_ROW modules_ModelIO_Mesh_swift[] = {
+#embed "../../ios/modules/ModelIO/Mesh.swift" suffix(,)
+10};
+IN_A_ROW modules_ModelIO_Material_swift[] = {
+#embed "../../ios/modules/ModelIO/Material.swift" suffix(,)
+10};
+IN_A_ROW modules_ModelIO_Kinds_swift[] = {
+#embed "../../ios/modules/ModelIO/Kinds.swift" suffix(,)
+10};
+IN_A_ROW modules_ModelIO_Files_swift[] = {
+#embed "../../ios/modules/ModelIO/Files.swift" suffix(,)
+10};
+IN_A_ROW modules_ModelIO_Buffers_swift[] = {
+#embed "../../ios/modules/ModelIO/Buffers.swift" suffix(,)
+10};
+IN_A_ROW modules_ModelIO_Asset_swift[] = {
+#embed "../../ios/modules/ModelIO/Asset.swift" suffix(,)
 10};
 IN_A_ROW modules_MobileCoreServices_MobileCoreServices_swift[] = {
 #embed "../../ios/modules/MobileCoreServices/MobileCoreServices.swift" suffix(,)
@@ -1961,6 +1997,9 @@ IN_A_ROW modules_AVFAudio_Voices_swift[] = {
 10};
 IN_A_ROW modules_AVFAudio_Tapes_swift[] = {
 #embed "../../ios/modules/AVFAudio/Tapes.swift" suffix(,)
+10};
+IN_A_ROW modules_AVFAudio_Session_swift[] = {
+#embed "../../ios/modules/AVFAudio/Session.swift" suffix(,)
 10};
 IN_A_ROW modules_AVFAudio_Notes_swift[] = {
 #embed "../../ios/modules/AVFAudio/Notes.swift" suffix(,)
@@ -3944,6 +3983,7 @@ static const struct {
     {"modules/AVFAudio/Files.swift", modules_AVFAudio_Files_swift, sizeof modules_AVFAudio_Files_swift - 1},
     {"modules/AVFAudio/Films.swift", modules_AVFAudio_Films_swift, sizeof modules_AVFAudio_Films_swift - 1},
     {"modules/AVFAudio/Notes.swift", modules_AVFAudio_Notes_swift, sizeof modules_AVFAudio_Notes_swift - 1},
+    {"modules/AVFAudio/Session.swift", modules_AVFAudio_Session_swift, sizeof modules_AVFAudio_Session_swift - 1},
     {"modules/AVFAudio/Tapes.swift", modules_AVFAudio_Tapes_swift, sizeof modules_AVFAudio_Tapes_swift - 1},
     {"modules/AVFAudio/Voices.swift", modules_AVFAudio_Voices_swift, sizeof modules_AVFAudio_Voices_swift - 1},
     {"modules/AVFoundation/AVFoundation.swift", modules_AVFoundation_AVFoundation_swift, sizeof modules_AVFoundation_AVFoundation_swift - 1},
@@ -4175,6 +4215,14 @@ static const struct {
     {"modules/MetalPerformanceShaders/MetalPerformanceShaders.swift", modules_MetalPerformanceShaders_MetalPerformanceShaders_swift, sizeof modules_MetalPerformanceShaders_MetalPerformanceShaders_swift - 1},
     {"modules/MetricKit/MetricKit.swift", modules_MetricKit_MetricKit_swift, sizeof modules_MetricKit_MetricKit_swift - 1},
     {"modules/MobileCoreServices/MobileCoreServices.swift", modules_MobileCoreServices_MobileCoreServices_swift, sizeof modules_MobileCoreServices_MobileCoreServices_swift - 1},
+    {"modules/ModelIO/Asset.swift", modules_ModelIO_Asset_swift, sizeof modules_ModelIO_Asset_swift - 1},
+    {"modules/ModelIO/Buffers.swift", modules_ModelIO_Buffers_swift, sizeof modules_ModelIO_Buffers_swift - 1},
+    {"modules/ModelIO/Files.swift", modules_ModelIO_Files_swift, sizeof modules_ModelIO_Files_swift - 1},
+    {"modules/ModelIO/Kinds.swift", modules_ModelIO_Kinds_swift, sizeof modules_ModelIO_Kinds_swift - 1},
+    {"modules/ModelIO/Material.swift", modules_ModelIO_Material_swift, sizeof modules_ModelIO_Material_swift - 1},
+    {"modules/ModelIO/Mesh.swift", modules_ModelIO_Mesh_swift, sizeof modules_ModelIO_Mesh_swift - 1},
+    {"modules/ModelIO/Objects.swift", modules_ModelIO_Objects_swift, sizeof modules_ModelIO_Objects_swift - 1},
+    {"modules/ModelIO/Shapes.swift", modules_ModelIO_Shapes_swift, sizeof modules_ModelIO_Shapes_swift - 1},
     {"modules/MultipeerConnectivity/Browser.swift", modules_MultipeerConnectivity_Browser_swift, sizeof modules_MultipeerConnectivity_Browser_swift - 1},
     {"modules/MultipeerConnectivity/Nearby.swift", modules_MultipeerConnectivity_Nearby_swift, sizeof modules_MultipeerConnectivity_Nearby_swift - 1},
     {"modules/MultipeerConnectivity/Peers.swift", modules_MultipeerConnectivity_Peers_swift, sizeof modules_MultipeerConnectivity_Peers_swift - 1},
@@ -4236,10 +4284,12 @@ static const struct {
     {"modules/RealityKit/Animation.swift", modules_RealityKit_Animation_swift, sizeof modules_RealityKit_Animation_swift - 1},
     {"modules/RealityKit/Entities.swift", modules_RealityKit_Entities_swift, sizeof modules_RealityKit_Entities_swift - 1},
     {"modules/RealityKit/Load.swift", modules_RealityKit_Load_swift, sizeof modules_RealityKit_Load_swift - 1},
+    {"modules/RealityKit/LowLevel.swift", modules_RealityKit_LowLevel_swift, sizeof modules_RealityKit_LowLevel_swift - 1},
     {"modules/RealityKit/Materials.swift", modules_RealityKit_Materials_swift, sizeof modules_RealityKit_Materials_swift - 1},
     {"modules/RealityKit/Meshes.swift", modules_RealityKit_Meshes_swift, sizeof modules_RealityKit_Meshes_swift - 1},
     {"modules/RealityKit/Painter.swift", modules_RealityKit_Painter_swift, sizeof modules_RealityKit_Painter_swift - 1},
     {"modules/RealityKit/Parts.swift", modules_RealityKit_Parts_swift, sizeof modules_RealityKit_Parts_swift - 1},
+    {"modules/RealityKit/Renderer.swift", modules_RealityKit_Renderer_swift, sizeof modules_RealityKit_Renderer_swift - 1},
     {"modules/RealityKit/Scene.swift", modules_RealityKit_Scene_swift, sizeof modules_RealityKit_Scene_swift - 1},
     {"modules/RealityKit/Shapes.swift", modules_RealityKit_Shapes_swift, sizeof modules_RealityKit_Shapes_swift - 1},
     {"modules/RealityKit/Values.swift", modules_RealityKit_Values_swift, sizeof modules_RealityKit_Values_swift - 1},
@@ -4587,9 +4637,11 @@ static const struct {
     {"modules/XCUIAutomation/Home.swift", modules_XCUIAutomation_Home_swift, sizeof modules_XCUIAutomation_Home_swift - 1},
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift - 1},
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift - 1},
+    {"modules/_AVFoundation_RealityKit/Films.swift", modules__AVFoundation_RealityKit_Films_swift, sizeof modules__AVFoundation_RealityKit_Films_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
     {"modules/_Metal_SpriteKit/Renderer.swift", modules__Metal_SpriteKit_Renderer_swift, sizeof modules__Metal_SpriteKit_Renderer_swift - 1},
+    {"modules/_ModelIO_SceneKit/Bridges.swift", modules__ModelIO_SceneKit_Bridges_swift, sizeof modules__ModelIO_SceneKit_Bridges_swift - 1},
     {"modules/_PassKit_SwiftUI/Buttons.swift", modules__PassKit_SwiftUI_Buttons_swift, sizeof modules__PassKit_SwiftUI_Buttons_swift - 1},
     {"modules/_RealityKit_SwiftUI/RealityView.swift", modules__RealityKit_SwiftUI_RealityView_swift, sizeof modules__RealityKit_SwiftUI_RealityView_swift - 1},
     {"modules/_SceneKit_SwiftUI/SceneView.swift", modules__SceneKit_SwiftUI_SceneView_swift, sizeof modules__SceneKit_SwiftUI_SceneView_swift - 1},

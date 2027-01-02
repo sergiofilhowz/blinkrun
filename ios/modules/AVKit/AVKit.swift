@@ -54,11 +54,19 @@ open class AVPlayerViewController: UIViewController {
         return videoGravity == .resize ? b : CGRect(x: b.midX - s.width * k / 2, y: b.midY - s.height * k / 2, width: s.width * k, height: s.height * k)
     }
     private let controls = Controls(), film = UIView()
+    private var ending: (any NSObjectProtocol)?
+    deinit { MainActor.assumeIsolated { if let ending { NotificationCenter.default.removeObserver(ending) } } }
     open override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
         for v in [film, contentOverlayView!, controls] { v.frame = view.bounds; v.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(v) }
         controls.close = { [weak self] in self?.dismiss(animated: true) }
+        // Over all of the screen already it stays as it is.
+        controls.begins = { [weak self] in if let self, entersFullScreenWhenPlaybackBegins, parent != nil { unready("a film in a part of the screen that takes all of it when it begins (entersFullScreenWhenPlaybackBegins)") as Void } }
+        ending = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: nil) { [weak self] n in
+            let of = (n.object as? AVPlayerItem).map(ObjectIdentifier.init)
+            DispatchQueue.main.async { if let self, exitsFullScreenWhenPlaybackEnds, presentingViewController != nil, parent == nil, of == player?.currentItem.map(ObjectIdentifier.init) { dismiss(animated: true) } }
+        }
         controls.choose = { [weak self] in self?.selectSpeed($0) }
         controls.speeds = speeds
         // Who listens hears of the picture, too.
@@ -76,7 +84,8 @@ private final class Controls: UIView {
     private var round: [(UIVisualEffectView, UIButton)] = []
     private weak var player: AVPlayer?
     private var watch: Any?, seen: [NSKeyValueObservation] = [], hiding: Timer?
-    var close: () -> Void = {}, choose: (AVPlaybackSpeed) -> Void = { _ in }
+    private var wasOn = false
+    var begins: () -> Void = {}, close: () -> Void = {}, choose: (AVPlaybackSpeed) -> Void = { _ in }
     var speeds: [AVPlaybackSpeed] = [] { didSet { speed.menu = UIMenu(children: speeds.map { s in UIAction(title: s.localizedName) { [weak self] _ in self?.choose(s) } }) } }
     var hasClose = false { didSet { out.superview?.superview?.isHidden = !hasClose } }
     var isOff = false { didSet { isHidden = isOff } }
@@ -133,6 +142,7 @@ private final class Controls: UIView {
     private static func words(_ s: Double) -> String { let n = Int(s.rounded(.down)); return n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60) }
     private func tell() {
         let on = player.map { $0.timeControlStatus != .paused } ?? false, at = player?.currentTime().seconds ?? 0
+        if on != wasOn { wasOn = on; if on { begins() } }
         play.setImage(UIImage(systemName: on ? "pause.fill" : "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 30, weight: .semibold)), for: .normal)
         play.accessibilityLabel = on ? String(system: "Pause") : String(system: "Play")
         gone.text = length == nil ? "--:--" : Self.words(at)
@@ -242,12 +252,34 @@ extension AVPictureInPictureControllerDelegate {
     public nonisolated class var pictureInPictureButtonStartImage: UIImage { UIImage(systemName: "pip.enter")! }
     public nonisolated class var pictureInPictureButtonStopImage: UIImage { UIImage(systemName: "pip.exit")! }
     open weak var delegate: (any AVPictureInPictureControllerDelegate)?
-    public let playerLayer: AVPlayerLayer
+    /// What the small window shows
+    public final class ContentSource: NSObject {
+        public let playerLayer: AVPlayerLayer?, sampleBufferDisplayLayer: AVSampleBufferDisplayLayer?, activeVideoCallContentViewController: AVPictureInPictureVideoCallViewController?
+        public private(set) weak var sampleBufferPlaybackDelegate: (any AVPictureInPictureSampleBufferPlaybackDelegate)?, activeVideoCallSourceView: UIView?
+        public init(playerLayer l: AVPlayerLayer) { (playerLayer, sampleBufferDisplayLayer, activeVideoCallContentViewController) = (l, nil, nil) }
+        public init(sampleBufferDisplayLayer l: AVSampleBufferDisplayLayer, playbackDelegate d: any AVPictureInPictureSampleBufferPlaybackDelegate) { (playerLayer, sampleBufferDisplayLayer, activeVideoCallContentViewController, sampleBufferPlaybackDelegate) = (nil, l, nil, d) }
+        public init(activeVideoCallSourceView v: UIView, contentViewController c: AVPictureInPictureVideoCallViewController) { (playerLayer, sampleBufferDisplayLayer, activeVideoCallContentViewController, activeVideoCallSourceView) = (nil, nil, c, v) }
+    }
+    open var contentSource: ContentSource?
+    open var playerLayer: AVPlayerLayer { contentSource?.playerLayer ?? AVPlayerLayer() }
     open var canStartPictureInPictureAutomaticallyFromInline = false, requiresLinearPlayback = false
     public init?(playerLayer: AVPlayerLayer) { return nil }
+    public init(contentSource c: ContentSource) { contentSource = c; super.init() }
     open var isPictureInPicturePossible: Bool { false }
     open var isPictureInPictureActive: Bool { false }
     open var isPictureInPictureSuspended: Bool { false }
+    open func invalidatePlaybackState() {}
+    /// It isn't possible, which isPictureInPicturePossible says.
     open func startPictureInPicture() {}
     open func stopPictureInPicture() {}
 }
+open class AVPictureInPictureVideoCallViewController: UIViewController {}
+@MainActor @preconcurrency public protocol AVPictureInPictureSampleBufferPlaybackDelegate: NSObjectProtocol {
+    func pictureInPictureController(_ c: AVPictureInPictureController, setPlaying: Bool)
+    func pictureInPictureControllerTimeRangeForPlayback(_ c: AVPictureInPictureController) -> CMTimeRange
+    func pictureInPictureControllerIsPlaybackPaused(_ c: AVPictureInPictureController) -> Bool
+    func pictureInPictureController(_ c: AVPictureInPictureController, didTransitionToRenderSize: CMVideoDimensions)
+    func pictureInPictureController(_ c: AVPictureInPictureController, skipByInterval: CMTime, completion: @escaping () -> Void)
+    func pictureInPictureControllerShouldProhibitBackgroundAudioPlayback(_ c: AVPictureInPictureController) -> Bool
+}
+extension AVPictureInPictureSampleBufferPlaybackDelegate { public func pictureInPictureControllerShouldProhibitBackgroundAudioPlayback(_ c: AVPictureInPictureController) -> Bool { false } }

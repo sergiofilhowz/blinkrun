@@ -115,7 +115,9 @@ extension Box {
     /// What is lazy is one thing for a test, around all that is told of its rows; a stack and a grid of the plain kind are nothing.
     func around(_ all: [NSObject]) -> [NSObject] {
         guard Asked.isOn, !all.isEmpty, self is LazyStack || self is Cells, !(node is ListNode) else { return all }
-        return [piece(.other, at: all.reduce(.null) { $0.union($1.asked) }, in: all, byPlace: true)]
+        let one = piece(.other, at: all.room, in: all, byPlace: true)
+        one.more!.isLone = true
+        return [one]
     }
     /// A row of a list, unless it is out of sight. What is alone in it is as large as it is.
     private func cell(_ inside: [NSObject], _ r: CGRect, chosen: Bool = false) -> [NSObject] {

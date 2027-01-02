@@ -79,7 +79,23 @@ open class SKPaymentQueue: NSObject, @unchecked Sendable {
     open private(set) var transactions: [SKPaymentTransaction] = []
     open var transactionObservers: [any SKPaymentTransactionObserver] { ears.compactMap(\.value) }
     open var storefront: SKStorefront? { SKStorefront() }
-    open func add(_ o: any SKPaymentTransactionObserver) { if !ears.contains(where: { $0.value === o }) { ears.append(Ear(value: o)) } }
+    open func add(_ o: any SKPaymentTransactionObserver) {
+        if !ears.contains(where: { $0.value === o }) { ears.append(Ear(value: o)) }
+        guard !hears else { return }
+        hears = true
+        // What is bought elsewhere, or allowed by who was asked
+        Shop.here.ears[UUID()] = { s in DispatchQueue.main.async { self.came(s) } }
+    }
+    private var hears = false
+    private func came(_ s: Sale) {
+        let waiting = transactions.first { $0.transactionState == .deferred && $0.payment.productIdentifier == s.product }, p = SKMutablePayment()
+        p.productIdentifier = s.product
+        let t = waiting ?? SKPaymentTransaction(p, .purchased)
+        (t.transactionState, t.transactionIdentifier, t.transactionDate) = (s.revoked == nil ? .purchased : .failed, "\(s.id)", s.bought)
+        guard s.revoked == nil else { return }
+        if waiting == nil { transactions.append(t) }
+        tell([t])
+    }
     open func remove(_ o: any SKPaymentTransactionObserver) { ears.removeAll { $0.value === o || $0.value == nil } }
     private func tell(_ all: [SKPaymentTransaction]) { transactionObservers.forEach { $0.paymentQueue(self, updatedTransactions: all) } }
     open func add(_ p: SKPayment) {
@@ -88,7 +104,14 @@ open class SKPaymentQueue: NSObject, @unchecked Sendable {
         DispatchQueue.main.async {
             self.tell([t])
             DispatchQueue.main.async {
-                if let good = Shop.here.goods.first(where: { $0.id == p.productIdentifier }) {
+                if Shop.here.fails { (t.transactionState, t.error) = (.failed, Shop.here.failure) }
+                else if let good = Shop.here.goods.first(where: { $0.id == p.productIdentifier }) {
+                    // Who waits for somebody's yes hears of it again only then.
+                    guard !Shop.here.asks else {
+                        Shop.here.wish(good, many: p.quantity, token: p.applicationUsername.flatMap { UUID(uuidString: $0) })
+                        t.transactionState = .deferred
+                        return self.tell([t])
+                    }
                     _noted("StoreKit's sheet that confirms a purchase isn't shown: what the app buys is bought")
                     let s = Shop.here.sells(good, many: p.quantity, token: p.applicationUsername.flatMap { UUID(uuidString: $0) })
                     (t.transactionState, t.transactionIdentifier, t.transactionDate) = (.purchased, "\(s.id)", s.bought)

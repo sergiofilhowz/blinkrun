@@ -215,7 +215,12 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
 }
 
 @MainActor @preconcurrency open class AVPlayerLayer: CALayer, @unchecked Sendable {
-    open var player: AVPlayer?, videoGravity = AVLayerVideoGravity.resizeAspect
+    open var player: AVPlayer? { didSet { setNeedsDisplay() } }
+    open var videoGravity = AVLayerVideoGravity.resizeAspect, pixelBufferAttributes: [String: Any]?
+    public override init() { super.init() }
+    public override init(layer: Any) { super.init(layer: layer) }
+    public required init?(coder: NSCoder) { super.init(coder: coder) }
+    public convenience init(player p: AVPlayer?) { self.init(); player = p }
     private var hasPicture: Bool { player?.currentItem?.hasPicture ?? false }
     open override func paint(into list: DisplayList, scale: CGFloat) { if hasPicture { unready("the picture of an AVPlayer") } }
     open var isReadyForDisplay: Bool { hasPicture }
