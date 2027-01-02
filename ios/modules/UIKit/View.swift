@@ -394,6 +394,7 @@ import CoreGraphics
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
     open func invalidateIntrinsicContentSize() {
         if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() }
+        Keyboard.grew(self)
         if isHosted { Self.hosts[ObjectIdentifier(self)]?() }
     }
     /// It stands in a tree of SwiftUI, which hears when it wants another size.
@@ -696,7 +697,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public var coordinateSpace: any UICoordinateSpace { self }
     /// Whoever types in here stops. Whether nobody does any more.
     @discardableResult public func endEditing(_ force: Bool) -> Bool {
-        guard let one = window?.first, let v = one as? UIView, v === self || v.isDescendant(of: self) else { return true }
+        // What stands over the keys has its focus where the one stands who brought it.
+        guard let one = window?.first ?? windowOfResponder?.first, let v = one as? UIView, v === self || v.isDescendant(of: self) || self is UIWindow else { return true }
         return one.resignFirstResponder()
     }
     /// What a finger of who hears the screen finds at a place: the one on top that says something.

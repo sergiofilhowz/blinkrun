@@ -125,11 +125,11 @@ extension UIWindow {
         case .keyboardRightArrow: go(.right)
         case .keyboardUpArrow: go(.up)
         case .keyboardDownArrow: go(.down)
-        case .keyboardDeleteOrBackspace: input.deleteBackward()
-        case .keyboardReturnOrEnter, .keypadEnter: input.insertText("\n")
+        case .keyboardDeleteOrBackspace: Writer.erases(in: input)
+        case .keyboardReturnOrEnter, .keypadEnter: Writer.writes("\n", in: input)
         case .keyboardEscape: break
-        case .keyboardTab: if !(first is UITextField) { input.insertText("\t") }
-        default: if !k.characters.isEmpty, !held.contains(.control) { input.insertText(held.isEmpty && Keyboard.writesLarge ? k.characters.uppercased() : k.characters) }
+        case .keyboardTab: if !(first is UITextField) { Writer.writes("\t", in: input) }
+        default: if !k.characters.isEmpty, !held.contains(.control) { Writer.writes(held.isEmpty && Keyboard.writesLarge ? k.characters.uppercased() : k.characters, in: input) }
         }
     }
     /// Who has a finger that lands. What moves by itself and stops for it has it already.

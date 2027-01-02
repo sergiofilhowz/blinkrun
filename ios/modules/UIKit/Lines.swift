@@ -265,18 +265,25 @@ import CoreGraphics
             lines.removeLast(); lying.removeLast()
             return end
         }
-        /// Where the lines of the paragraph that begins at `from` end, if its language has them chosen all at once.
+        /// Whether the lines of a paragraph fill their room, and may have a word more than fits, whose room comes from the blanks.
+        func fills() -> Bool { way.alignment == .justified && !way.isOlder }
+        /// How large the letters are, for the lines that are to fill their room.
+        var sizes: [CGFloat] = []
+        func sized() -> [CGFloat] { if sizes.isEmpty { sizes = runs.flatMap { [CGFloat](repeating: $0.font.size, count: $0.count) } }; return sizes }
+        /// Where the lines of the paragraph that begins at `from` end, if its language or its side has them chosen all at once.
         func evened(_ from: Int, _ first: CGFloat, _ rest: CGFloat) -> [Int] {
-            guard ways == nil, !may.isEmpty, !way.isOlder, way.ending == nil, way.around == nil, way.mayEnd == nil, rest > 0, rest.isFinite, let run = one(at: from), run.hyphenates, let language = run.language, language.hasPrefix("de") else { return [] }
+            guard !may.isEmpty, !way.isOlder, !way.byLetter, way.ending == nil, way.around == nil, way.mayEnd == nil, rest > 0, rest.isFinite, let run = one(at: from) else { return [] }
+            let hyphens = run.hyphenates || way.hyphens >= 1, language = run.language ?? "", fills = fills()
+            guard fills || ways == nil && run.hyphenates && language.hasPrefix("de") else { return [] }
             var end = from, far: [CGFloat] = [0]
             while end < n, ![10, 13, 0x2028, 0x2029].contains(units[end]) { if units[end] == 9 { return [] }; far.append(far[end - from] + advances[end]); end += 1 }
-            guard far[end - from] > first else { return [] }
+            guard far[end - from] > first, !fills || !units[from..<end].contains(where: { Spread.kind($0) == .ideograph || (0xE00...0x109F).contains($0) || (0x1780...0x17FF).contains($0) || (0x3040...0x30FF).contains($0) }) else { return [] }
             var cuts = [Bool](repeating: false, count: end - from), word = from
-            for k in from + 1..<end + 1 where k == end || may[k] && units[k - 1] != 0xAD {
-                for (i, c) in (Breaks.hyphens(Array(units[word..<k]), language) ?? []).enumerated() where c { cuts[word - from + i] = true }
+            if !fills || hyphens && ways == nil { for k in from + 1..<end + 1 where k == end || may[k] && units[k - 1] != 0xAD {
+                for (i, c) in (Breaks.allHyphens(Array(units[word..<k]), language) ?? []).enumerated() where c { cuts[word - from + i] = true }
                 word = k
-            }
-            let one = Evened(units: units, range: from..<end, first: first, rest: rest, keepsWords: way.alignment == .center, isHeavy: run.font.weight >= 0.3)
+            } }
+            let one = Evened(units: units, range: from..<end, first: first, rest: rest, isJustified: fills, keepsWords: way.alignment == .center, isHeavy: run.font.weight >= 0.3)
             return one.ends(far, may: { may[$0] && breaks($0) }, cuts: { cuts[$0 - from] || units[$0 - 1] == 0xAD }, hyphen: { let w = sign($0); return w.from + w.width })
         }
         /// Words of Korean stay whole where a paragraph says so.
@@ -357,15 +364,16 @@ import CoreGraphics
             // Tabs are counted from the edge; from the right, from where the line begins.
             let origin = !swapped ? indent : way.isNewer ? max(0, -way.tail) : way.isOlder ? fresh ? way.first : way.head : 0
             var pen: CGFloat = 0, i = at, seen: CGFloat = 0, spot = -1, spotWidth: CGFloat = 0, soft = -1, ended = false, wrapped = false
-            if fresh {
-                (first, start) = (lines.count, at)
+            if fresh || fills() && !chosen.isEmpty && !chosen.contains(where: { $0 > at }) {
+                if fresh { (first, start) = (lines.count, at) }
                 let other = (way.tail <= 0 ? whole + way.tail : min(way.tail, whole)) - way.head + 0.001
                 chosen = evened(at, room, other)
             }
             // The last line that there is room for has what fits, where dots end it.
             let isLast = way.lines > 0 && lines.count - turned == way.lines - 1 && ![.byWordWrapping, .byCharWrapping].contains(way.cutting)
-            let aim = isLast ? nil : chosen.first { $0 > at }, cuts = aim.map { !may[$0] || units[$0 - 1] == 0xAD } ?? false
-            if let aim, !cuts { least = aim }
+            let aim = isLast ? nil : chosen.first { $0 > at }, goesOn = aim.map { $0 < n && ![10, 13, 0x2028, 0x2029].contains(units[$0]) } ?? false, cuts = goesOn && aim.map { !may[$0] || units[$0 - 1] == 0xAD } ?? false
+            if let aim, goesOn, !cuts { least = aim }
+            let held = fills() ? aim ?? 0 : 0
             while i < n {
                 let c = units[i]
                 pens[i] = pen
@@ -375,13 +383,19 @@ import CoreGraphics
                 pen += advances[i]
                 let blank = c == 0x20 && !(way.byLetter && way.isNewer)
                 if !blank {
-                    if pen > room, i > at { wrapped = true; break }
+                    if pen > room, i > at, i >= held { wrapped = true; break }
                     seen = pen
                 }
                 i += 1
                 // A soft hyphen ends a line where there is room for the hyphen that is seen then.
                 if c == 0xAD, i < may.count, !way.byLetter { if case let w = sign(i), pen + w.from + w.width <= room { soft = i }; continue }
                 if i < may.count, !way.byLetter, may[i], breaks(i) { spot = i; spotWidth = seen; if i == least { wrapped = true; pens[i] = pen; break } }
+            }
+            // What a line is too wide comes from its blanks, and there is its hyphen too.
+            if held > 0, refused == nil, case let hyphen = cuts && wrapped && i == aim ? sign(i) : (from: 0, width: 0), case let over = (hyphen.width > 0 ? pens[i] + hyphen.from + hyphen.width : seen) - room + 0.001, over > 0.001 {
+                share(at..<i, -over, units, sized())
+                if hyphen.width > 0 { pens[i] -= over }
+                (seen, spotWidth) = (min(seen, room - 0.001), min(spotWidth, room - 0.001))
             }
             if wrapped, let mode = way.ending {
                 // A paragraph of one line, whatever it has.
@@ -433,6 +447,11 @@ import CoreGraphics
                 while end > at, units[end - 1] == 0x20 { end -= 1 }
                 (spot, spotWidth) = (k, pens[end])
             }
+            // What is left of a word, or a short one, that would have to be too wide goes on with the letters of the next word, if that is too wide for any line.
+            if wrapped, held > 0, spot > at, i < n, room - spotWidth > 5 * spotWidth || (at..<spot).filter({ units[$0] != 0x20 && advances[$0] != 0 }).count < 2 {
+                let end = (spot + 1..<n + 1).first { $0 == n || may[$0] || [10, 13, 0x2028, 0x2029].contains(units[$0]) } ?? n
+                if advances[spot..<end].reduce(0, +) - (units[end - 1] == 0x20 ? advances[end - 1] : 0) > way.width - way.head { while i < end, pen + advances[i] <= room { pens[i] = pen; pen += advances[i]; i += 1; seen = pen }; pens[i] = pen; spot = -1 }
+            }
             if wrapped, cuts, i == aim {
                 let w = sign(i)
                 close(at, i, pens[i] + w.from + w.width, indent, last: false, hyphen: pens[i] + w.from)
@@ -456,7 +475,7 @@ import CoreGraphics
             break
         }
         if way.width.isFinite, lying.contains(where: { $0.alignment == .justified && !$0.last }) {
-            let sizes = runs.flatMap { [CGFloat](repeating: $0.font.size, count: $0.count) }
+            let sizes = sized()
             for (i, one) in lying.enumerated() where one.alignment == .justified && !one.last { spread(i, to: one.edge, units, sizes); widest = max(widest, lines[i].x + lines[i].width); bare = max(bare, lines[i].x + lines[i].width) }
         }
         staysAtEnd = way.isNewer
@@ -478,18 +497,26 @@ import CoreGraphics
     /// A line of a justified paragraph fills its room: its blanks take what is left, and its letters what is too much for them.
     private mutating func spread(_ i: Int, to edge: CGFloat, _ units: [UInt16], _ sizes: [CGFloat]) {
         let line = lines[i], rest = edge - line.x - line.width
-        var end = line.range.upperBound
-        while end > line.range.lowerBound, units[end - 1] == 0x20 { end -= 1 }
-        // What is before a tab stays where it is.
-        let from = units[line.range.lowerBound..<end].lastIndex(of: 9).map { $0 + 1 } ?? line.range.lowerBound
-        let seen = ways.map { ways in ways.seen(from..<end).flatMap { ways.isLeftward($0.lowerBound) ? Array($0.reversed()) : Array($0) } } ?? Array(from..<end), cells = seen.filter { advances[$0] != 0 }
-        guard rest > 0, cells.count > 1 else { return }
-        for (k, room) in zip(cells, Spread.rooms(cells.map { (Spread.kind(units[$0]), sizes[$0]) }, rest)) { advances[k] += room }
-        var pen = pens[from]
-        for k in from..<line.range.upperBound { pens[k] = pen; pen += advances[k] }
+        guard rest > 0 else { return }
+        // A letter alone can't fill it. The blank after it counts for nothing, as in the lines that are full.
+        guard share(line.range, rest, units, sizes) else { lines[i].full = line.width; return }
         lines[i].width += rest
         lines[i].full = max(lines[i].width, min(line.full + rest, edge - line.x))
         if let h = line.hyphen { lines[i].hyphen = h + rest }
+    }
+
+    /// Gives the blanks and letters of a line so much more room, or less.
+    @discardableResult private mutating func share(_ r: Range<Int>, _ rest: CGFloat, _ units: [UInt16], _ sizes: [CGFloat]) -> Bool {
+        var end = r.upperBound
+        while end > r.lowerBound, units[end - 1] == 0x20 { end -= 1 }
+        // What is before a tab stays where it is.
+        let from = units[r.lowerBound..<end].lastIndex(of: 9).map { $0 + 1 } ?? r.lowerBound
+        let seen = ways.map { ways in ways.seen(from..<end).flatMap { ways.isLeftward($0.lowerBound) ? Array($0.reversed()) : Array($0) } } ?? Array(from..<end), cells = seen.filter { advances[$0] != 0 }
+        guard cells.count > 1 else { return false }
+        for (k, room) in zip(cells, Spread.rooms(cells.map { (Spread.kind(units[$0]), sizes[$0]) }, rest)) { advances[k] += room }
+        var pen = pens[from]
+        for k in from..<r.upperBound { pens[k] = pen; pen += advances[k] }
+        return true
     }
 
     /// Puts the letters of a line where they are seen. The spaces that it was broken at are past its end, which may be the left one.
