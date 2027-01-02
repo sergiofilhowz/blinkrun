@@ -1025,7 +1025,8 @@ extension UITextFieldDelegate {
         var (left, right) = (r.minX + side, r.maxX - side)
         if leftView != nil, shows(leftViewMode) { left = mirrored(leftViewRect(forBounds: r), in: r).maxX + (borderStyle == .none ? 0 : 7) }
         if rightView != nil, shows(rightViewMode) { right = mirrored(rightViewRect(forBounds: r), in: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = mirrored(clearButtonRect(forBounds: r), in: r).minX - 3 }
-        return mirrored(CGRect(x: left, y: r.minY, width: max(0, right - left), height: r.height), in: r)
+        // The bezel's upper edge is a point thicker than its lower one.
+        return mirrored(CGRect(x: left, y: r.minY + (borderStyle == .bezel ? 1 : 0), width: max(0, right - left), height: r.height), in: r)
     }
     open override func layoutSubviews() {
         super.layoutSubviews()
@@ -1040,7 +1041,7 @@ extension UITextFieldDelegate {
         } else if let b = wipe { b.removeFromSuperview(); wipe = nil }
     }
     private(set) var wipe: Wipe?
-    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 14), .tertiaryLabel) }
+    var wipeLook: (Symbol.Look, UIColor) { (Symbol.Look(size: 17), UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.2) }) }
     private func wiped() {
         guard delegate?.textFieldShouldClear(self) != false else { return }
         inputDelegate?.textWillChange(self)
@@ -1075,7 +1076,6 @@ extension UITextFieldDelegate {
         let t = traitCollection
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
         bed(into: list)
-        if clears { UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))?.write(into: list, in: { let c = clearButtonRect(forBounds: bounds); return c.insetBy(dx: (c.width - 17) / 2, dy: (c.height - 17) / 2) }(), tint: ink(.tertiaryLabel)) }
         let font = font ?? .systemFont(ofSize: 17), box = words.isEmpty ? placeholderRect(forBounds: bounds) : self.box, empty = words.isEmpty
         list.save()
         list.clip(.rect(box.insetBy(dx: -1, dy: -4)))

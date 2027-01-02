@@ -96,7 +96,7 @@ struct Plate {
     }
 }
 /// The words beside a picture in the list of a sidebar: a button's aren't in the tint, only its picture is.
-struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let black = n.env.inkOfButton && n.env.told("inList") == true; if black { own.foregroundStyle(EnvironmentValues.system(.label)) } else { own } } }
+struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let black = n.env.inkOfButton && n.env.told["listStyle"]?.first is SidebarListStyle; if black { own.foregroundStyle(EnvironmentValues.system(.label)) } else { own } } }
 /// Of a screen with nothing on it: the picture stands over the name.
 struct EmptyLabelStyle: LabelStyle {
     func makeBody(configuration c: Configuration) -> some View {
