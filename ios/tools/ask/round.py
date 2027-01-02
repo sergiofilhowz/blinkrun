@@ -97,7 +97,7 @@ class Phone:
     """One of our simulators."""
     def __init__(self, letter, udid, name):
         self.letter, self.udid, self.name = letter, udid, name
-        self.dark = self.anew = self.resting = False
+        self.dark = self.anew = self.resting = self.busy = False
         self.over = 0  # when it's done with what it is at, about
         self.falls, self.has, self.opening, self.keyboards = 0, set(), None, ""
 
@@ -806,9 +806,13 @@ class Errands:
                     if mine and q.quiet == quiet:
                         self.all.append((q, mine, dark, quiet, typed(q)))
 
+    def end(self, phone):
+        """Until when it may work: as long as the other one is at something long there's no reason to stand still."""
+        return min(HARD - 120, max([self.until] + [p.over for p in PHONES if p is not phone and p.busy]))
+
     def beside(self, phone, spare):
         """What of `more` can be done by then."""
-        until = min(self.until, self.soft) if phone is PHONES[0] else self.until
+        until = self.soft if phone is PHONES[0] and self.soft < SOFT else self.end(phone)
         return [e for e in self.more if self.at.get(e[0].name, phone) is phone and cost(e) <= spare and passed() + phone.ahead + cost(e) <= until]
 
     def next(self, phone):
@@ -845,13 +849,13 @@ class Errands:
                         return None
                     self.lock.wait(2)
                     continue
-                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.until] or self.beside(phone, spare)
+                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.end(phone)] or self.beside(phone, spare)
                 if not free:
                     return None
                 kind = next((e for e in free if e[2] == phone.wants), free[0])
                 part, sum_ = [], 0
                 for e in [e for e in free if e[2:] == kind[2:]]:
-                    if part and (sum_ + cost(e) > min(spare, 240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.until):
+                    if part and (sum_ + cost(e) > min(spare, 240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.end(phone)):
                         break
                     part.append(e)
                     sum_ += cost(e)

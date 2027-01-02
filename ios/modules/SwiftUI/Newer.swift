@@ -61,7 +61,7 @@ public struct TabPlacement: Hashable, Sendable { let own: Int; public static let
 /// What a person changed of the sidebar. On a phone there is none, and it stays as it was read.
 public struct TabViewCustomization: Codable, Equatable, Sendable {
     public struct TabCustomization: Equatable, Sendable { public var tabBarVisibility: Visibility = .automatic, sidebarVisibility: Visibility = .automatic }
-    public struct SectionCustomization: Equatable, Sendable { public var tabOrder: [String]? { nil } }
+    public struct SectionCustomization: Equatable, Sendable { public var tabOrder: [String]? { nil }; public mutating func resetTabOrder() {} }
     private var tabs: [String: [Int]] = [:]
     private static let order: [Visibility] = [.automatic, .visible, .hidden]
     public init() {}

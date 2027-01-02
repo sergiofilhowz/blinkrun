@@ -47,7 +47,7 @@ public struct CoreSpotlightSource: Sendable {
     public init(fetchAttributes: [SearchableItemAttribute] = []) { self.fetchAttributes = fetchAttributes }
     public init(searchableIndexDelegate: (any CSSearchableIndexDelegate)?, fetchAttributes: [SearchableItemAttribute] = []) { (self.searchableIndexDelegate, self.fetchAttributes) = (searchableIndexDelegate, fetchAttributes) }
 }
-public struct FileSource: Sendable { public var fetchAttributes: [SearchableItemAttribute], maximumResultCount: Int?; public init(fetchAttributes: [SearchableItemAttribute] = []) { self.fetchAttributes = fetchAttributes } }
+public struct FileSource: Sendable { public var fetchAttributes: [SearchableItemAttribute], maximumResultCount: Int?, scopes: [URL] = []; public init(fetchAttributes: [SearchableItemAttribute] = []) { self.fetchAttributes = fetchAttributes } }
 public struct SearchSource: Sendable {
     enum Way: Sendable { case index(CoreSpotlightSource), files(FileSource) }
     let way: Way
