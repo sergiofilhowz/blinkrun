@@ -4,11 +4,13 @@ public struct Button<Label: View>: Basic {
     let role: ButtonRole?, action: @MainActor () -> Void, label: Label
     /// In a row of a list only its label hears a finger, whatever its style.
     var isApart = false
+    /// It opens a menu and does nothing else: a finger that rests doesn't have to lift for that.
+    var opensMenu = false
     /// Whether its row is marked while no finger is on it: where it led to is there.
     var open: (@MainActor () -> Bool)?
     public nonisolated init(role: ButtonRole? = nil, action: @escaping @MainActor () -> Void, @ViewBuilder label: () -> Label) { (self.role, self.action, self.label) = (role, action, label()) }
 }
-extension Button { func opened(_ f: @escaping @MainActor () -> Bool) -> Self { var b = self; b.open = f; return b } }
+extension Button { var forMenu: Self { var b = self; b.opensMenu = true; return b }; func opened(_ f: @escaping @MainActor () -> Bool) -> Self { var b = self; b.open = f; return b } }
 extension Button where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, role: ButtonRole? = nil, action: @escaping @MainActor () -> Void) { self.init(role: role, action: action) { Text(s) } }

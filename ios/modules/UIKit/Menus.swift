@@ -34,6 +34,8 @@ import CoreGraphics
         var tapped: (() -> Void)?
         public init(_ c: UIViewController, _ s: CGSize?) { (controller, size) = (c, s) }
     }
+    /// So long a finger rests on a button that has nothing but a menu until that opens under it. Not measured.
+    public static let rest = 0.15
     /// Opens a menu at a part of a view. What was held stays in the light, drawn by `lift` in the view's own places, and the rest of the
     /// screen gets darker. The rows of a menu that opens upwards begin at the bottom, unless their order is `fixed`.
     public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 8, lift: ((DisplayList, CGFloat) -> Void)? = nil, looks: Lifted? = nil, lifted: (() -> [NSObject])? = nil, shown: Shown? = nil, gone: (() -> Void)? = nil) {
@@ -127,6 +129,8 @@ final class MenuStage: UIView {
         (self.from, menu) = (from, m)
         super.init(frame: w.bounds)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        held = w.resting.map { ($0, $0.location(in: nil), false) }
+        if !held.isEmpty { DispatchQueue.main.async { [weak self, weak w] in MainActor.assumeIsolated { guard let self else { return }; w?.leave(to: self) } } }
         if inRow { let c = MenuCells(m, self); cells = c; addSubview(c) } else { add(MenuPanel(m, self)) }
     }
     required init?(coder: NSCoder) { unready() }
@@ -366,6 +370,23 @@ final class MenuStage: UIView {
         if let f = shown?.tapped, let plate, plate.frame.contains(p) { return f() }
         if let f = taken, raised.offsetBy(dx: 0, dy: moved).contains(p) { return f() }
         if panels.count > 1, panels.dropLast().contains(where: { $0.frame.contains(p) }) { back() } else if panels.last?.frame.contains(p) != true, cells?.frame.contains(p) != true { Menus.close() }
+    }
+    /// Fingers that were on the glass as it came, and where: they go on over its rows, and choose the one that they lift from.
+    /// One that rests where it was does nothing, also if a row has come under it.
+    private var held: [(touch: UITouch, from: CGPoint, slides: Bool)] = []
+    private weak var under: UIControl?
+    func has(_ t: UITouch) -> Bool { held.contains { $0.touch === t } }
+    func follows(_ t: UITouch) {
+        guard let i = held.firstIndex(where: { $0.touch === t }) else { return }
+        let p = t.location(in: self), lifts = t.phase == .ended || t.phase == .cancelled
+        if hypot(p.x - held[i].from.x, p.y - held[i].from.y) > 10 { held[i].slides = true }
+        let row = held[i].slides && t.phase != .cancelled && (panels.last?.frame ?? cells?.frame)?.contains(p) == true ? sequence(first: super.hitTest(p, with: nil), next: { $0?.superview }).lazy.compactMap { $0 as? UIControl }.first { $0.isEnabled } : nil
+        if row !== under { under?.isHighlighted = false; under = row; (row as? MenuRow)?.at = p; row?.isHighlighted = true }
+        guard lifts else { return }
+        held.remove(at: i)
+        under = nil
+        row?.isHighlighted = false
+        row?.performPrimaryAction()
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         // The menu of a selection takes no more than its own place: any other finger goes on to where it is, and the menu goes (see `landed`).
@@ -723,7 +744,7 @@ final class MenuRow: UIControl {
         }
     }
     /// Where the finger came down, in the window.
-    private var at = CGPoint.zero
+    fileprivate var at = CGPoint.zero
     override func touchesBegan(_ t: Set<UITouch>, with event: UIEvent?) { if let one = t.first { at = one.location(in: nil) }; super.touchesBegan(t, with: event) }
     private var left: CGFloat { marked ? 43 : 28 }
     private var texts: [(NSAttributedString, TextLines, UIFont)] {

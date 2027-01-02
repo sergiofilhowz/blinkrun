@@ -353,19 +353,22 @@ extension Box {
     }
     init(press p: any Pressed, _ b: Box, row: Bool = false) {
         (box, alone, press, self.row) = (b, true, p, row)
+        var lies = false
         feel = { at in
             // Where the button is now: it may have moved from under the finger, or be gone.
             let own = p.boxes.first ?? b, room = row ? sequence(first: own, next: \.over).first { $0 is RowBox } ?? own : own
             let near = p.host?.shows(p) != false && room.frame.insetBy(dx: -40, dy: -40).contains(at.at)
             switch at.phase {
-            case .down: p.lift.at = at.at; p.press(near); return .waiting
-            case .moved: p.press(near); return .waiting
+            case .down: p.lift.at = at.at; p.press(near); lies = near; return .waiting
+            case .moved: p.press(near); lies = near; return .waiting
             case .up: p.press(false); if near { p.fire(); return .done }; return .failed
             case .cancelled: p.press(false); return .failed
-            case .waited: return .waiting
+            case .waited:
+                guard p.opensMenu, lies, at.time.timeIntervalSince(at.began) > Menus.rest - 0.001 else { return .waiting }
+                p.press(false); p.fire(); return .done
             }
         }
-        (stop, wants) = ({ p.press(false) }, { nil })
+        (stop, wants) = ({ p.press(false) }, { p.opensMenu && lies ? Menus.rest : nil })
     }
 }
 /// A finger, and those that may have it.

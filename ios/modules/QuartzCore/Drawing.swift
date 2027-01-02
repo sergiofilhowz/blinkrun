@@ -220,6 +220,8 @@ extension CALayer {
         let x = bounds.minX + anchorPoint.x * bounds.width, y = bounds.minY + anchorPoint.y * bounds.height
         return CATransform3DMakeTranslation(-x, -y, 0).then(t).then(CATransform3DMakeTranslation(x, y, 0))
     }
+    /// How its picture is taken when it gets smaller, and when it gets larger.
+    @_spi(Modules) public final var sampling: (smaller: ListSampling, larger: ListSampling) { (minificationFilter == .nearest ? .nearest : minificationFilter == .trilinear ? .halves(CGFloat(minificationFilterBias)) : .linear, magnificationFilter == .nearest ? .nearest : .linear) }
     /// The picture that a layer has, as its gravity says.
     func paintContents(into list: DisplayList) {
         guard let contents else { return }
@@ -235,13 +237,13 @@ extension CALayer {
         func own(_ r: CGRect) -> CGRect { contentsAreFlipped() ? r : CGRect(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height) }
         let w = CGFloat(image.width), h = CGFloat(image.height), part = own(contentsRect), from = CGRect(x: part.minX * w, y: part.minY * h, width: part.width * w, height: part.height * h)
         let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), to = placed(size)
-        let way: ListSampling = minificationFilter == .nearest ? .nearest : minificationFilter == .trilinear ? .halves(CGFloat(minificationFilterBias)) : .linear, larger: ListSampling = magnificationFilter == .nearest ? .nearest : .linear
+        let (way, larger) = sampling
         guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, by: way, larger: larger, smooth: isSmooth, beyond: holds(to)) }
         // Its edges keep their size, and what is between them stretches.
         let c = own(contentsCenter), left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
         let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
         let us = [from.minX, from.minX + c.minX * from.width, from.minX + c.maxX * from.width, from.maxX], vs = [from.minY, from.minY + c.minY * from.height, from.minY + c.maxY * from.height, from.maxY]
-        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), to: r, by: way, larger: larger) } }
+        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: DisplayList.stretched(CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), of: from, to: CGSize(width: r.width * contentsScale, height: r.height * contentsScale)), to: r, by: way, larger: larger) } }
     }
     /// Where a picture of a size goes. Its gravity is meant as if y went up: where that isn't turned over, the top is below.
     func placed(_ s: CGSize) -> CGRect {
