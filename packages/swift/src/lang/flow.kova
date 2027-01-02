@@ -214,6 +214,9 @@ fn (w: mut Program)->check_ways() {
         return
     }
     for way in all {
+        if w.lacks_some(way.node) {
+            continue
+        }
         var f = Walk{
             block: way.node,
             now: somewhere(),
@@ -1357,8 +1360,7 @@ fn (w: mut Program)->pass_function(decl: u32, node: u32, f: mut Walk) {
         }
         let from: usize = w.p.tree.len()
         let block: u32 = w.p->body(body)
-        if w.p.failure != null {
-            w->say_failure()
+        if w->say_failure() {
             return
         }
         w->check_blocks(from, w.p.tree.len())
@@ -2182,7 +2184,7 @@ fn (w: Program).catches_all(items: u32) bool {
     }
     for x in w.p.tree.items(items) {
         let i: Node = w.node(x)
-        if i.b == 0 && (i.a == 0 || w.node(i.a).kind == Nk.Binding) {
+        if i.b == 0 && (i.a == 0 || w.takes_errors(i.a)) {
             return true
         }
     }

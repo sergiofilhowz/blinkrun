@@ -1,0 +1,234 @@
+// `public`, `private(set)`, `open`: whether they may stand where they do, as Apple's
+// `TypeCheckAttr.cpp` has it. How far a declaration is seen with them is asked in `sights.kova`.
+
+fn (w: mut Program)->check_modifiers(id: u32, d: Decl) {
+    if d.mods == 0 || w.node(d.mods).c == 0 {
+        return
+    }
+    if id > 1 && w.decl(id - 1).mods == d.mods {
+        // `public var a, b`: once
+        return
+    }
+    let word: u32 = u32(d.access)
+    let set: u32 = w.node(d.mods).c / 16
+    if word != 0 {
+        if w->refuse_modifier(d, word, false) {
+            return
+        }
+        w->check_word(id, d, word)
+    }
+    if set != 0 {
+        w->check_set(id, d, set)
+    }
+}
+
+// What may have none at all
+fn (w: mut Program)->refuse_modifier(d: Decl, level: u32, set: bool) bool {
+    var said: String = "'${told_level(level)}'"
+    if set {
+        said = "'${told_level(level)}(set)'"
+    }
+    let at: u32 = w.place_of_access(d.mods, set)
+    if d.kind == Dk.Extension && w.p.tree.count(w.field(w.node(d.node).c, TY_INHERITS)) > 0 {
+        let text = "${said} modifier cannot be used with extensions that declare protocol conformances"
+        w->refuse_at(d.node, at, text, How.Hard)
+        return true
+    }
+    if d.kind == Dk.Deinit || d.kind == Dk.Case {
+        w->refuse_at(d.node, at, "${said} modifier cannot be applied to this declaration", How.Hard)
+        return true
+    }
+    if w.decl(d.parent).kind == Dk.Protocol {
+        w->refuse_at(d.node, at, "${said} modifier cannot be used in protocols", How.Hard)
+        return true
+    }
+    return false
+}
+
+fn (w: mut Program)->check_word(id: u32, d: Decl, level: u32) {
+    let at: u32 = w.place_of_access(d.mods, false)
+    if d.kind == Dk.Extension {
+        if level == ACCESS_OPEN {
+            let text = "extensions cannot be declared 'open'; declare individual members as 'open' instead"
+            w->refuse_at(d.node, at, text, How.Hard)
+            return
+        }
+        let subject: u32 = w.subject(id)
+        if subject == 0 || w.module_of(subject) != w.module_of(id) {
+            return
+        }
+        let whole: u32 = w->said_access(subject)
+        if level > whole {
+            let of = "extension of ${told_level(whole)} ${w.told_kind(subject)}"
+            let text = "${of} cannot be declared ${told_level(level)}"
+            w->refuse_at(d.node, at, text, How.Hard)
+        }
+        return
+    }
+    let around: Decl = w.decl(d.parent)
+    if around.kind == Dk.Extension {
+        let asked: Sight = w->sight_asked(d.parent)
+        var least: u32 = level
+        if least > ACCESS_PUBLIC {
+            least = ACCESS_PUBLIC
+        }
+        if asked.level != 0 && least > asked.level {
+            var most: u32 = asked.level
+            if asked.shut {
+                most = ACCESS_PRIVATE
+            }
+            let what = "${with_article(told_level(level))} ${w.told_kind(id)}"
+            let text = "cannot declare ${what} in an extension with ${told_level(most)} requirements"
+            w->refuse_at(d.node, at, text, How.Hard)
+            return
+        }
+        w->mind_word(id, d, level, at)
+    }
+    if level == ACCESS_OPEN && !w.can_be_open(id, d) {
+        let text = "only classes and overridable class members can be declared 'open'; use 'public'"
+        w->refuse_at(d.node, at, text, How.Hard)
+    }
+}
+
+// What the extension says for all of its members, said again or otherwise
+fn (w: mut Program)->mind_word(id: u32, d: Decl, level: u32, at: u32) {
+    let whole: u32 = u32(w.decl(d.parent).access)
+    let subject: u32 = w.subject(d.parent)
+    if whole == 0 || whole > ACCESS_PUBLIC || whole > w->said_access(subject) {
+        return
+    }
+    var each: u32 = whole
+    if each < ACCESS_FILE {
+        each = ACCESS_FILE
+    }
+    let said = "'${told_level(level)}' modifier"
+    if level > each {
+        let text = "${said} conflicts with extension's default access of '${told_level(whole)}'"
+        w->refuse_at(d.node, at, text, How.Mild)
+    } else if level == each {
+        var of: String = with_article(told_level(whole))
+        if whole == ACCESS_PRIVATE {
+            of = "a private (equivalent to fileprivate)"
+        }
+        let text = "${said} is redundant for ${w.told_kind(id)} declared in ${of} extension"
+        w->refuse_at(d.node, at, text, How.Mild)
+    }
+}
+
+// A class, or what another class may have its own of
+fn (w: Program).can_be_open(id: u32, d: Decl) bool {
+    if d.kind == Dk.Class {
+        return true
+    }
+    let subject: u32 = w.subject(w.holder(id))
+    if subject == 0 || w.decl(subject).kind != Dk.Class {
+        return false
+    }
+    match d.kind {
+        Dk.Function, Dk.Var, Dk.Subscript => {}
+        _ => return false
+    }
+    if d.mods != 0 && (w.node(d.mods).a & (MOD_STATIC | MOD_FINAL)) != 0 {
+        return false
+    }
+    return (d.flags & D_LET) == 0 || d.kind != Dk.Var || (d.flags & D_STATIC) == 0
+}
+
+// `private(set)`
+fn (w: mut Program)->check_set(id: u32, d: Decl, set: u32) {
+    let at: u32 = w.place_of_access(d.mods, true)
+    let said = "'${told_level(set)}(set)' modifier"
+    if d.kind != Dk.Var && d.kind != Dk.Subscript {
+        let text = "${said} can only be applied to variables and subscripts"
+        w->refuse_at(d.node, at, text, How.Hard)
+        return
+    }
+    if w->refuse_modifier(d, set, true) {
+        return
+    }
+    var kind = "subscript"
+    if d.kind == Dk.Var {
+        kind = "property"
+        if w.holder(id) == 0 {
+            kind = "variable"
+        }
+    }
+    let fixed: bool = (d.flags & D_LET) != 0
+    let computed: bool = (d.flags & D_COMPUTED) != 0 || d.kind == Dk.Subscript
+    if (d.flags & D_WRAPPED) == 0 && (fixed || (computed && (d.flags & D_SETTABLE) == 0)) {
+        let several: [_]String = [
+            "read-only properties",
+            "read-only variables",
+            "read-only subscripts",
+        ]
+        var of: String = several[0].clone()
+        if d.kind == Dk.Subscript {
+            of = several[2].clone()
+        } else if fixed && kind == "variable" {
+            of = "constants"
+        } else if kind == "variable" {
+            of = several[1].clone()
+        }
+        w->refuse_at(d.node, at, "${said} cannot be applied to ${of}", How.Hard)
+        return
+    }
+    var whole: u32 = u32(d.access)
+    if whole == 0 {
+        whole = w->said_access(id)
+    }
+    if set > whole {
+        let text = "${told_level(whole)} ${kind} cannot have ${with_article(told_level(set))} setter"
+        w->refuse_at(d.node, at, text, How.Hard)
+    } else if set == whole {
+        let of: String = with_article(told_level(whole))
+        w->refuse_at(d.node, at, "${said} is redundant for ${of} ${w.told_kind(id)}", How.Mild)
+    }
+}
+
+fn with_article(level: String) String {
+    if level == "internal" || level == "open" {
+        return "an ${level}"
+    }
+    return "a ${level}"
+}
+
+// Where the word stands among the modifiers, or the one of the setter: `private(set)`
+fn (w: Program).place_of_access(mods: u32, set: bool) u32 {
+    let n: Node = w.node(mods)
+    let end: usize = usize(n.end)
+    var i: usize = usize(n.at)
+    for i < end {
+        var past: usize = i
+        for one in w.p.tree.items(n.b) {
+            if usize(w.node(one).at) == i {
+                past = usize(w.node(one).end)
+            }
+        }
+        if past == i && w.p.src[i] == '/' {
+            past = w.p.past_comment(i)
+        }
+        if past > i {
+            i = past
+            continue
+        }
+        let stop: usize = w.p.word_end(i)
+        if stop == i {
+            i += 1
+            continue
+        }
+        let word: String = w.p.src[i..<stop]
+        let level: bool = [
+            "private",
+            "fileprivate",
+            "internal",
+            "package",
+            "public",
+            "open",
+        ].contains(word)
+        if level && (w.p.byte(w.p.past_blanks(stop)) == '(') == set {
+            return u32(i)
+        }
+        i = stop
+    }
+    return n.at
+}

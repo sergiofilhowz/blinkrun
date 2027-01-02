@@ -98,7 +98,7 @@ struct Wrapper<T> { var value: T }
 extension Wrapper: Sendable where T: Sendable {}
 struct Both<T: Sendable>: Sendable { let wrapped: Wrapper<T>; let maybe: T? }
 enum Failing: Error { case text(String), other(any Error), value(Value), both(Int, [String]) }
-struct Named: LocalizedError { var errorDescription: String? { "no" } let code: Int }
+struct Named: LocalizedError { var errorDescription: String? { "no" }; let code: Int }
 protocol Quiet: Sendable { var n: Int { get } }
 struct Silent: Quiet { var n = 1; var made: @Sendable () -> Void = {} }
 class Older { func wait() async {}; nonisolated func stay() {}; func plain() {} }

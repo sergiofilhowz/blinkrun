@@ -28,6 +28,21 @@ struct Frame {
     apart: u32,
     // The optional of what nobody knows yet that it goes to, or 0: `compactMap { … }`
     maybe: u32,
+    // The one statement that there is in it, or 0
+    only: u32,
+    // See `Checked.wraps`
+    wraps: bool = false,
+}
+
+// How many levels of `?` a type has
+fn (w: Program).levels_of(type: u32) usize {
+    var count: usize = 0
+    var at: u32 = w.unwrapped(type)
+    for at != 0 {
+        count += 1
+        at = w.unwrapped(at)
+    }
+    return count
 }
 
 // `[]` or `[:]`
@@ -353,8 +368,11 @@ fn (w: mut Program)->solve_for(pattern: u32, node: u32, to: u32, scope: u32) u32
     let logged: usize = w.log.len()
     let told: usize = w.problems.len()
     let given: u32 = w->solve(node, to, scope)
+    if w.node(pattern).kind != Nk.PatternTuple || to != 0 {
+        return given
+    }
     let count: usize = w.p.tree.count(w.node(pattern).a)
-    if w.node(pattern).kind != Nk.PatternTuple || to != 0 || w.has_parts(given, count) {
+    if w.has_parts(given, count) {
         return given
     }
     let from: usize = w->said_in(told, node)
@@ -1186,6 +1204,8 @@ fn (w: mut Program)->check_inside(
         empties: List<u32>.new(),
         apart: 0,
         maybe: maybe,
+        only: w.only_one(node),
+        ..
     }
     var given: u32 = result
     let n: Node = w.node(node)
@@ -1268,6 +1288,7 @@ fn (w: mut Program)->check_inside(
             wrong_node: wrong_node,
             follows: follows,
             wrong_sure: wrong_sure,
+            wraps: f.wraps,
             next: w.checked_at.get(key) ?? 0,
         },
     )
@@ -1332,6 +1353,8 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
                 empties: List<u32>.new(),
                 apart: 0,
                 maybe: 0,
+                only: 0,
+                ..
             }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
@@ -1492,6 +1515,8 @@ fn (w: mut Program)->main_statements(node: u32) {
         empties: List<u32>.new(),
         apart: 0,
         maybe: 0,
+        only: 0,
+        ..
     }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
@@ -1659,6 +1684,7 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 return scope
             }
             let type: u32 = w->solve(n.a, f.result, scope)
+            f.wraps = f.wraps || w.levels_of(type) < w.levels_of(f.result)
             if f.result == 0 {
                 if f.found == 0 {
                     f.found = type
@@ -1746,9 +1772,56 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
         Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias => {}
         // `check_local` refuses these.
         Nk.Import, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Associated, Nk.Deinit => {}
-        _ => w->solve(node, 0, scope)
+        _ => {
+            let logged: usize = w.log.len()
+            let told: usize = w.problems.len()
+            let out: u32 = w->solve(node, 0, scope)
+            if out == T_ERROR && f.only == node && f.result == T_VOID && w.nobody_said(told) {
+                // `{ _ in fatal("no") }` that gives nothing, of a `func fatal<T>() -> T`: that is
+                // what its `T` is.
+                let from: usize = w->said_in(told, node)
+                let problems: List<Problem> = w.problems[from..].clone()
+                let notes: List<Note> = w.log[logged..].clone()
+                w.log->keep_first(logged)
+                w.problems->keep_first(from)
+                if w->solve(node, T_VOID, scope) == T_ERROR {
+                    // Something else is wrong, and was told rightly the first time.
+                    w.log->keep_first(logged)
+                    w.log->append(own notes)
+                    w->forget(from, node)
+                    w.problems->append(own problems)
+                }
+            }
+        }
     }
     return scope
+}
+
+fn (w: Program).nobody_said(from: usize) bool {
+    for i in from..<w.problems.len() {
+        let text: String = w.problems[i].text
+        if text.ends_with("could not be inferred") || text.ends_with("said to know the type") {
+            return true
+        }
+    }
+    return false
+}
+
+// The one statement of a closure, or of a block; or 0
+fn (w: Program).only_one(node: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Closure {
+        return 0
+    }
+    return w.only_in(w.field(n.a, CL_BLOCK))
+}
+
+fn (w: Program).only_in(block: u32) u32 {
+    let list: u32 = w.node(block).a
+    if w.p.tree.count(list) != 1 {
+        return 0
+    }
+    return w.p.tree.item(list, 0)
 }
 
 fn (w: mut Program)->say_no_loop(over: u32, type: u32, all: u32) {
@@ -3045,6 +3118,23 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
     return 0
 }
 
+// Whether `self` is a `Self` there, and not only one of the class around it: so it is in a member
+// of a class that gives one.
+fn (w: mut Program)->gives_own(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Function && d.kind != Dk.Var && d.kind != Dk.Subscript {
+        return false
+    }
+    if w.decl(w.type_around(decl)).kind != Dk.Class {
+        return false
+    }
+    var type: u32 = w->type_of(decl)
+    if w.types.kind(type) == Kd.Function && d.kind != Dk.Var {
+        type = w.types.result(type)
+    }
+    return w.types.has(type, HAS_DYNAMIC)
+}
+
 // `self` and the parameters
 fn (w: mut Program)->entry_scope(decl: u32) u32 {
     let d: Decl = w.decl(decl)
@@ -3087,6 +3177,9 @@ pub fn (w: mut Program)->self_scope(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     let own_id: u32 = w->self_type(decl)
     var type: u32 = w->reduce(own_id, w->generics_of(decl))
+    if w->gives_own(decl) {
+        type = w.types->make(Kd.Dynamic, type, [])
+    }
     if (d.flags & D_STATIC) != 0 {
         type = w.types->make(Kd.Meta, type, [])
     }
@@ -3107,8 +3200,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
     if w.node(body).kind == Nk.Body {
         let from: usize = w.p.tree.len()
         block = w.p->body(body)
-        if w.p.failure != null {
-            w->say_failure()
+        if w->say_failure() {
             return
         }
         if !w.modules[usize(w.module_of(w.s.ctx))].library {
@@ -3127,6 +3219,8 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         empties: List<u32>.new(),
         apart: 0,
         maybe: 0,
+        only: w.only_in(block),
+        ..
     }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {

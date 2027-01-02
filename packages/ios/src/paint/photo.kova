@@ -1,6 +1,8 @@
+import gfx
 import gfx::codec
 import gfx::hevc
 import std
+import std::math
 
 // Pictures of a file whose pictures lean on those before them. One file is kept, the last: the next
 // picture of it then costs itself alone.
@@ -93,4 +95,42 @@ fn (e: mut Easel)->photo(bytes: []u8, cpu: std::Cpu) ?codec::Picture {
         }
     }
     return photo.shown(e.show.colors, e.show.alpha)
+}
+
+// A picture as H.265. After its number: how large tiles are, how coarse its colours are and how
+// coarse its opacity is, NOT_SAID when it has none, and whether it is grey. The answer has the
+// colours and the opacity as `pack_at` reads them.
+fn packed_photo(picture: gfx::Surface, bytes: []u8, cpu: std::Cpu) List<u8> {
+    let tile: u32 = word_at(bytes, 4)
+    let step: i32 = i32(math::min(word_at(bytes, 8), 51))
+    let clear: bool = word_at(bytes, 12) != NOT_SAID
+    var out = List<u8>.new()
+    var px: List<u32> = picture.pixels.clone()
+    if clear {
+        for i in 0..<px.len() {
+            px[i] = codec::divided(px[i])
+        }
+    }
+    let colored: bool = word_at(bytes, 16) == 0
+    put_pack(mut out, hevc::pack_photo(picture.width, picture.height, px, colored, tile, step, cpu))
+    if !clear {
+        push_word(mut out, 0)
+        return out
+    }
+    for i in 0..<px.len() {
+        px[i] = picture.pixels[i] >> 24
+    }
+    let fine: i32 = i32(math::min(word_at(bytes, 12), 51))
+    put_pack(mut out, hevc::pack_photo(picture.width, picture.height, px, false, tile, fine, cpu))
+    return out
+}
+
+fn put_pack(out: mut List<u8>, pack: hevc::Pack) {
+    push_word(mut out, u32(pack.pictures.len()))
+    push_word(mut out, u32(pack.config.len()))
+    out->append(pack.config)
+    for p in pack.pictures {
+        push_word(mut out, u32(p.len()))
+        out->append(p)
+    }
 }

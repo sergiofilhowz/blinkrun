@@ -55,6 +55,9 @@ extension View {
     public nonisolated func accessibilityDirectTouch(_ on: Bool = true, options: AccessibilityDirectTouchOptions = []) -> some View { kept("accessibilityDirectTouch", on, options) }
     @_disfavoredOverload public nonisolated func accessibilityCustomContent<A: StringProtocol, B: StringProtocol>(_ a: A, _ b: B) -> some View { kept("accessibilityCustomContent", String(a), String(b)) }
     public nonisolated func speechSpellsOutCharacters(_ on: Bool = true) -> some View { kept("speechSpellsOutCharacters", on) }
+    public nonisolated func speechAlwaysIncludesPunctuation(_ on: Bool = true) -> some View { kept("speechAlwaysIncludesPunctuation", on) }
+    public nonisolated func speechAnnouncementsQueued(_ on: Bool = true) -> some View { kept("speechAnnouncementsQueued", on) }
+    public nonisolated func speechAdjustedPitch(_ by: Double) -> some View { kept("speechAdjustedPitch", by) }
 }
 
 // MARK: For who hears the screen and turns its rotor, which nobody here does
@@ -121,7 +124,6 @@ extension View {
     public nonisolated func accessibilityScrollStatus(_ k: LocalizedStringKey, isEnabled: Bool = true) -> some View { self }
     public nonisolated func accessibilityScrollStatus(_ t: Text, isEnabled: Bool = true) -> some View { self }
     @_disfavoredOverload public nonisolated func accessibilityScrollStatus<S: StringProtocol>(_ s: S, isEnabled: Bool = true) -> some View { self }
-    public nonisolated func speechAdjustedPitch(_ p: Double) -> some View { self }
 }
 
 public protocol AXChartDescriptorRepresentable { func makeChartDescriptor() -> AXChartDescriptor; func updateChartDescriptor(_ d: AXChartDescriptor) }

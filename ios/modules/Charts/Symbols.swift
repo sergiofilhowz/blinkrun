@@ -12,8 +12,6 @@ public struct BasicChartSymbolShape: ChartSymbolShape, Hashable, Sendable {
     /// Only its rim, so thick.
     var rim: CGFloat?
     public static let circle = Self(kind: .circle), square = Self(kind: .square), triangle = Self(kind: .triangle), diamond = Self(kind: .diamond), pentagon = Self(kind: .pentagon), plus = Self(kind: .plus), cross = Self(kind: .cross), asterisk = Self(kind: .asterisk)
-    /// In the order that a scale gives them out.
-    static let all: [Self] = [.circle, .square, .triangle, .diamond, .pentagon, .plus, .cross, .asterisk]
     public func strokeBorder(lineWidth: CGFloat = 1) -> Self { var s = self; s.rim = lineWidth; return s }
     public var perceptualUnitRect: CGRect { CGRect(x: 0, y: 0, width: 1, height: 1) }
     public nonisolated func path(in r: CGRect) -> Path {

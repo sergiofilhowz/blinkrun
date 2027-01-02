@@ -10,8 +10,11 @@ public struct UIViewRepresentableContext<R: UIViewRepresentable> { public let co
     static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator)
     func makeCoordinator() -> Coordinator
     func sizeThatFits(_ p: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize?
+    /// How it was said before there was a `sizeThatFits`, and still is by some
+    func _overrideSizeThatFits(_ size: inout CGSize, in proposedSize: _ProposedSize, uiView: UIViewType)
 }
-extension UIViewRepresentable { public static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator) {}; public func sizeThatFits(_ p: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize? { nil }; public var body: Never { unready("the body of \(Self.self)") } }
+public struct _ProposedSize: Equatable, Sendable { var width: CGFloat?, height: CGFloat? }
+extension UIViewRepresentable { public static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator) {}; public func _overrideSizeThatFits(_ size: inout CGSize, in proposedSize: _ProposedSize, uiView: UIViewType) {}; public func sizeThatFits(_ p: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize? { nil }; public var body: Never { unready("the body of \(Self.self)") } }
 extension UIViewRepresentable where Coordinator == Void { public func makeCoordinator() {} }
 public struct UIViewControllerRepresentableContext<R: UIViewControllerRepresentable> { public let coordinator: R.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues() }
 @MainActor @preconcurrency public protocol UIViewControllerRepresentable: View where Body == Never {

@@ -159,13 +159,13 @@ import CoreGraphics
         return CGSize(width: low != nil && high != nil ? low!.size.width + high!.size.width : UIView.noIntrinsicMetric, height: (currentThumbImage?.size.height ?? 34) - 1)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: intrinsicContentSize.height) }
-    open func minimumValueImageRect(forBounds b: CGRect) -> CGRect { minimumValueImage.map { CGRect(x: b.minX, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
-    open func maximumValueImageRect(forBounds b: CGRect) -> CGRect { maximumValueImage.map { CGRect(x: b.maxX - $0.size.width, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
+    open func minimumValueImageRect(forBounds b: CGRect) -> CGRect { minimumValueImage.map { mirrored(CGRect(x: b.minX, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height), in: b) } ?? .zero }
+    open func maximumValueImageRect(forBounds b: CGRect) -> CGRect { maximumValueImage.map { mirrored(CGRect(x: b.maxX - $0.size.width, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height), in: b) } ?? .zero }
     open func trackRect(forBounds b: CGRect) -> CGRect {
-        let left = minimumValueImage == nil ? b.minX : minimumValueImageRect(forBounds: b).maxX + 11, right = maximumValueImage == nil ? b.maxX : maximumValueImageRect(forBounds: b).minX - 11
-        guard isOld else { return CGRect(x: left, y: b.midY - 3, width: max(0, right - left), height: 6) }
+        let left = minimumValueImage == nil ? b.minX : mirrored(minimumValueImageRect(forBounds: b), in: b).maxX + 11, right = maximumValueImage == nil ? b.maxX : mirrored(maximumValueImageRect(forBounds: b), in: b).minX - 11
+        guard isOld else { return mirrored(CGRect(x: left, y: b.midY - 3, width: max(0, right - left), height: 6), in: b) }
         let high = max(currentMinimumTrackImage?.size.height ?? 0, currentMaximumTrackImage?.size.height ?? 0), thick = currentMinimumTrackImage != nil && currentMaximumTrackImage != nil ? high : 4
-        return CGRect(x: left + 3, y: b.midY - thick / 2, width: max(0, right - left - 6), height: thick)
+        return mirrored(CGRect(x: left + 3, y: b.midY - thick / 2, width: max(0, right - left - 6), height: thick), in: b)
     }
     open func thumbRect(forBounds b: CGRect, trackRect r: CGRect, value v: Float) -> CGRect {
         let size = currentThumbImage?.size ?? (isOld ? CGSize(width: 27, height: 27) : CGSize(width: 37, height: 24)), p = long > 0 ? CGFloat((v - minimumValue) / long) : 0, r = isOld ? r.insetBy(dx: -3, dy: 0) : r

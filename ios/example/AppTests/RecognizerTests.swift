@@ -66,14 +66,14 @@ import XCTest
     func testKindsOfTouch() {
         let c = UIViewController(), ears = (0..<4).map { _ in Ear() }
         for (i, kinds) in ([[0], [2], [0, 1, 2, 3], []] as [[NSNumber]]).enumerated() {
-            let v = UIView(frame: CGRect(x: 0, y: 100 * i, width: 200, height: 100)), g = UITapGestureRecognizer(target: ears[i], action: #selector(Ear.hears))
+            let v = UIView(frame: CGRect(x: 0, y: 100 * i + 100, width: 200, height: 100)), g = UITapGestureRecognizer(target: ears[i], action: #selector(Ear.hears))
             g.allowedTouchTypes = kinds
             v.addGestureRecognizer(g)
             c.view.addSubview(v)
         }
         window.rootViewController = c
         window.layoutIfNeeded()
-        for i in 0..<4 { tap(100, CGFloat(100 * i + 50)) }
+        for i in 0..<4 { tap(100, CGFloat(100 * i + 150)) }
         XCTAssertEqual(ears.map(\.taps), [1, 0, 1, 0])
     }
     /// It is made once, told when its view is another, and gone with it.

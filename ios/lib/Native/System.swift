@@ -128,7 +128,8 @@ public func _native_waiting(_ file: Int32) -> Int {
     let r = withUnsafeMutablePointer(to: &count) { system(16, Int(file), 0x541B, Int(bitPattern: $0)) }
     return r < 0 ? r : Int(count)
 }
-public func _native_sync(_ file: Int32) -> Int32 { Int32(system(74, Int(file))) }
+/// The others go first: they'd go on in threads of their own while this one waits for the disk.
+public func _native_sync(_ file: Int32) -> Int32 { _yieldStack(); return Int32(system(74, Int(file))) }
 
 private extension [Int] { func and(_ more: () -> Int) -> [Int] { return isEmpty ? self : self + [more()] } }
 /// Words of `struct statx`, and the flags of the file

@@ -31,6 +31,7 @@ extension AVAsyncProperty where Root: AVAsset {
     public static var tracks: AVAsyncProperty<Root, [AVAssetTrack]> { .init { try await $0.allTracks() } }
     /// Asked of a file that can't be read, it is no error but the answer.
     public static var isPlayable: AVAsyncProperty<Root, Bool> { .init { a in do { return try await a.film().isPlayable } catch is AVError { return false } } }
+    public static var isReadable: AVAsyncProperty<Root, Bool> { isPlayable }
     public static var preferredTransform: AVAsyncProperty<Root, CGAffineTransform> { .init { try await $0.film().tracks.first { $0.type == .video }?.turn ?? .identity } }
 }
 extension AVAsyncProperty where Root: AVAssetTrack {
@@ -52,7 +53,10 @@ open class AVAssetTrack: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sen
     open var timeRange: CMTimeRange { CMTimeRange(start: .zero, duration: track.duration) }
     init(_ t: Film.Track) { track = t }
 }
-open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable {
+/// Who makes an asset of a file is given one that knows of it.
+public protocol _AssetOfFile {}
+extension _AssetOfFile where Self: AVAsset { public init(url: URL) { self = AVURLAsset(url: url, options: nil) as! Self } }
+open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, _AssetOfFile, @unchecked Sendable {
     private let lock = NSLock()
     private var reading: Task<Film, any Error>?
     /// What the file says of itself. It is read once.
@@ -71,22 +75,29 @@ open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable
     open func cancelLoading() { lock.withLock { reading?.cancel() } }
 
     // As it was asked before there was `load`: who asks waits until the file is read.
-    private func now<T>(_ other: T, _ f: @escaping (Film) -> T) -> T {
+    func read() throws -> Film {
         let done = DispatchSemaphore(value: 0)
-        nonisolated(unsafe) var out = other, f = f
-        Task.detached { if let film = try? await self.film() { out = f(film) }; done.signal() }
+        nonisolated(unsafe) var out: Result<Film, any Error> = .failure(AVError(.unknown))
+        Task.detached { do { out = .success(try await self.film()) } catch { out = .failure(error) }; done.signal() }
         done.wait()
-        return out
+        return try out.get()
     }
+    private func now<T>(_ other: T, _ f: (Film) -> T) -> T { (try? read()).map(f) ?? other }
+    open var isReadable: Bool { isPlayable }
     open var duration: CMTime { now(.zero, \.duration) }
     open var tracks: [AVAssetTrack] { now([]) { $0.tracks.map { AVAssetTrack($0) } } }
     open var isPlayable: Bool { now(false, \.isPlayable) }
     open var preferredTransform: CGAffineTransform { tracks.first { $0.mediaType == .video }?.preferredTransform ?? .identity }
     open func tracks(withMediaType t: AVMediaType) -> [AVAssetTrack] { tracks.filter { $0.mediaType == t } }
 }
+/// `AVAsset(url:)` makes an asset of the other class, which only what a protocol gives to a class can do.
+public protocol _OfURL {}
+extension AVAsset: _OfURL {}
+extension _OfURL where Self: AVAsset { public init(url: URL) { self = AVURLAsset(url: url, options: nil) as! Self } }
 open class AVURLAsset: AVAsset, @unchecked Sendable {
     public let url: URL, resourceLoader = AVAssetResourceLoader()
-    public init(url: URL, options: [String: Any]? = nil) { self.url = url; super.init() }
+    public init(url: URL, options: [String: Any]?) { self.url = url; super.init() }
+    public convenience init(url: URL) { self.init(url: url, options: nil) }
     override func read() async throws -> Film { try await Film.read(FilmBytes(url, resourceLoader)) }
 }
 public let AVURLAssetPreferPreciseDurationAndTimingKey = "AVURLAssetPreferPreciseDurationAndTimingKey", AVURLAssetOverrideMIMETypeKey = "AVURLAssetOverrideMIMETypeKey"
@@ -111,7 +122,28 @@ public final class AVAssetResourceLoadingRequest: NSObject, @unchecked Sendable 
     public func finishLoading() { end(nil) }
     public func finishLoading(with e: (any Error)?) { end(e ?? URLError(.unknown)) }
 }
-public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity; private let asset: AVAsset; public init(asset: AVAsset) { self.asset = asset; super.init() }; public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }; public func cancelAllCGImageGeneration() {} }
+open class AVAssetImageGenerator: NSObject, @unchecked Sendable {
+    @_foreign("AVAssetImageGeneratorResult") public enum Result: Int, Sendable { case succeeded, failed, cancelled }
+    public typealias CompletionHandler = @Sendable (CMTime, CGImage?, CMTime, Result, (any Error)?) -> Void
+    public let asset: AVAsset
+    open var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity
+    public init(asset: AVAsset) { self.asset = asset; super.init() }
+    /// A film isn't unpacked here. Of what has no picture in it there is none at Apple's either.
+    private static func picture(_ f: Film) throws -> Never { if f.tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }
+    open func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { try Self.picture(try await asset.film()) }
+    open func copyCGImage(at: CMTime, actualTime: UnsafeMutablePointer<CMTime>?) throws -> CGImage { try Self.picture(try asset.read()) }
+    open func generateCGImagesAsynchronously(forTimes all: [NSValue], completionHandler: @escaping CompletionHandler) {
+        Task.detached { [self] in
+            for t in all.map(\.timeValue) {
+                do { let i = try await image(at: t); completionHandler(t, i.image, i.actualTime, .succeeded, nil) } catch { completionHandler(t, nil, .zero, .failed, error) }
+            }
+        }
+    }
+    open func generateCGImageAsynchronously(for t: CMTime, completionHandler: @escaping @Sendable (CGImage?, CMTime, (any Error)?) -> Void) {
+        generateCGImagesAsynchronously(forTimes: [NSValue(time: t)]) { completionHandler($1, $2, $4) }
+    }
+    open func cancelAllCGImageGeneration() {}
+}
 
 @_foreign public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
@@ -137,4 +169,59 @@ public final class AVCaptureDevice: NSObject, @unchecked Sendable {
     public class func requestAccess(for t: AVMediaType) async -> Bool { await withCheckedContinuation { c in requestAccess(for: t) { c.resume(returning: $0) } } }
 }
 
-extension NSValue { public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }
+extension NSValue { public convenience init(time t: CMTime) { self.init(holding: t) }; public convenience init(timeRange r: CMTimeRange) { self.init(holding: r) }; public var timeValue: CMTime { held as? CMTime ?? .invalid }; public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }
+
+// MARK: Films piece by piece, which nobody packs or unpacks here
+
+@_foreign("AVAssetReaderStatus") public enum _ReaderStatus: Int, Sendable { case unknown, reading, completed, failed, cancelled }
+open class AVAssetReaderOutput: NSObject {
+    open var alwaysCopiesSampleData = true
+    open func copyNextSampleBuffer() -> CMSampleBuffer? { nil }
+}
+open class AVAssetReaderTrackOutput: AVAssetReaderOutput { public let track: AVAssetTrack, outputSettings: [String: Any]?; public init(track: AVAssetTrack, outputSettings: [String: Any]?) { (self.track, self.outputSettings) = (track, outputSettings) } }
+open class AVAssetReader: NSObject {
+    public typealias Status = _ReaderStatus
+    public let asset: AVAsset
+    open var status: Status { .unknown }
+    open var error: (any Error)? { nil }
+    open var timeRange = CMTimeRange(start: .zero, duration: .positiveInfinity)
+    open private(set) var outputs: [AVAssetReaderOutput] = []
+    public init(asset: AVAsset) throws { self.asset = asset }
+    open func canAdd(_ o: AVAssetReaderOutput) -> Bool { true }
+    open func add(_ o: AVAssetReaderOutput) { outputs.append(o) }
+    open func startReading() -> Bool { unready("a film that is read piece by piece") }
+    open func cancelReading() {}
+}
+@_foreign("AVAssetWriterStatus") public enum _WriterStatus: Int, Sendable { case unknown, writing, completed, failed, cancelled }
+open class AVAssetWriterInput: NSObject {
+    public let mediaType: AVMediaType, outputSettings: [String: Any]?
+    open var expectsMediaDataInRealTime = false, transform = CGAffineTransform.identity
+    open var isReadyForMoreMediaData: Bool { false }
+    public init(mediaType: AVMediaType, outputSettings: [String: Any]?) { (self.mediaType, self.outputSettings) = (mediaType, outputSettings) }
+    open func append(_ b: CMSampleBuffer) -> Bool { false }
+    open func markAsFinished() {}
+    open func requestMediaDataWhenReady(on: DispatchQueue, using f: @escaping () -> Void) {}
+}
+open class AVAssetWriterInputPixelBufferAdaptor: NSObject {
+    public let assetWriterInput: AVAssetWriterInput, sourcePixelBufferAttributes: [String: Any]?
+    open var pixelBufferPool: CVPixelBufferPool? { nil }
+    public init(assetWriterInput: AVAssetWriterInput, sourcePixelBufferAttributes: [String: Any]? = nil) { (self.assetWriterInput, self.sourcePixelBufferAttributes) = (assetWriterInput, sourcePixelBufferAttributes) }
+    open func append(_ b: CVPixelBuffer, withPresentationTime: CMTime) -> Bool { false }
+}
+open class AVAssetWriter: NSObject {
+    public typealias Status = _WriterStatus
+    public let outputURL: URL, outputFileType: AVFileType
+    open var status: Status { .unknown }
+    open var error: (any Error)? { nil }
+    open var shouldOptimizeForNetworkUse = false
+    open private(set) var inputs: [AVAssetWriterInput] = []
+    public init(outputURL: URL, fileType: AVFileType) throws { (self.outputURL, outputFileType) = (outputURL, fileType) }
+    open func canAdd(_ i: AVAssetWriterInput) -> Bool { true }
+    open func add(_ i: AVAssetWriterInput) { inputs.append(i) }
+    open func startWriting() -> Bool { unready("a film that is written") }
+    open func startSession(atSourceTime: CMTime) {}
+    open func endSession(atSourceTime: CMTime) {}
+    open func finishWriting(completionHandler: @escaping () -> Void) { completionHandler() }
+    open func finishWriting() async {}
+    open func cancelWriting() {}
+}

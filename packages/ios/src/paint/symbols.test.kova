@@ -1,3 +1,6 @@
+import std
+import std::fs
+import std::math
 import std::testing
 
 fn asked(kind: u8, name: String) List<u8> {
@@ -43,8 +46,36 @@ test "what is no symbol has no answer" {
     }
 }
 
-test "a drawing comes as it was written" {
-    let answer: List<u8> = asked(1, "exclamationmark")
-    testing::expect(String.over(answer) == "& 52 109 0 M 7 4 L 7 60 w 0.8 M 7 86 V 86.1 w 1.6 ")
+// Drawings are redrawn now and then, so what comes is held against the file that they are written
+// in; a number is kept in tenths.
+test "a drawing comes as it was written" (io: std::Io) {
+    var file: fs::FileReader = try fs::FileReader.open("../../symbols/drawings.txt", io)
+    let all: String = try file->read_all(1 << 24, io)
+    var found: u32 = 0
+    for line in all.lines() {
+        let parts: ?std::Cut = line.cut(" ")
+        if parts == null || line.starts_with("//") {
+            continue
+        }
+        let answer: List<u8> = asked(1, parts.before)
+        var written = List<String>.new()
+        for word in parts.after.words() {
+            written->push(word.clone())
+        }
+        var i: usize = 0
+        for word in String.over(answer).words() {
+            testing::expect(i < written.len())
+            let value: ?f64 = f64.parse(written[i])
+            if value == null {
+                testing::expect(word == written[i])
+            } else {
+                testing::expect(math::abs((f64.parse(word) ?? 99_999) - value) < 0.0501)
+            }
+            i += 1
+        }
+        testing::expect(i == written.len())
+        found += 1
+    }
+    testing::expect(found > 2000)
     testing::expect(asked(1, "no.such.symbol").len() == 0)
 }

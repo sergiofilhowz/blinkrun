@@ -282,7 +282,7 @@ extension CALayer {
     }
     /// A layer has a time too: before it begins and after its `duration` there is nothing of it, unless it is to be filled. A mask is always there.
     var hasTime: Bool {
-        guard beginTime != 0 || duration < .infinity, !masks else { return true }
+        guard beginTime != 0 || duration < .infinity, superlayer?.mask !== self else { return true }
         let t = Frame.time, since = (superlayer?.below(t) ?? t) - beginTime, gone = since < 0 ? since * max(1e-9, Double(speed)) : since * Double(speed), all = repeatDuration > 0 ? repeatDuration : duration * (autoreverses ? 2 : 1) * Double(repeatCount > 0 ? repeatCount : 1)
         let next = gone < 0 ? -gone : all - gone
         if next > 0, next < .infinity, speed != 0 { Self.wakes(in: next / Double(abs(speed))) }

@@ -246,5 +246,10 @@ import CoreGraphics
 
     // MARK: Who asks
     open override var part: AskedPart? { var p = AskedPart(.segmentedControl, ones); p.isOn = true; return p }
-    private func part(of o: One) -> AskedPart? { AskedPart(.button, o.image == nil ? [] : [o.picture]) }
+    /// A test is told of parts as wide as each other, also where they have widths of their own.
+    private func part(of o: One) -> AskedPart? {
+        let wide = bounds.width / CGFloat(max(1, ones.count))
+        let even = apportionsSegmentWidthsByContent ? nil : ones.firstIndex { $0 === o }.map { convert(mirrored(CGRect(x: CGFloat($0) * wide, y: 0, width: wide, height: bounds.height)), to: nil) }
+        return AskedPart(.button, o.image == nil ? [] : [o.picture], frame: even)
+    }
 }

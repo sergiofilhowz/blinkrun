@@ -118,8 +118,7 @@ pub fn (w: mut Program)->open_beside(module: u32, seen: String, name: String) {
 fn (w: mut Program)->add_to_file(file: u32, text: String, new: bool) {
     let range: [2]u32 = w.p->add(text)
     let block: u32 = w.p->file_at(range[0], range[1])
-    if w.p.failure != null {
-        w->say_failure()
+    if w->say_failure() {
         return
     }
     for name in [W_BIG_XCTEST, W_BIG_TESTING] {

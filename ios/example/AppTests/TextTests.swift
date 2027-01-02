@@ -300,4 +300,22 @@ import XCTest
         XCTAssertEqual(heights("") { $0.lineLimit(3, reservesSpace: true) }, [64.29, 64.29, 64.29, 64.29])
         XCTAssertEqual(heights("One\nTwo") { $0.textFieldStyle(.roundedBorder) }, [52, 8, 42.5, 52])
     }
+    /// The ways of older programs: each says whether there was something, and puts it where it's told.
+    func testAScannerThatPutsWhatItReads() {
+        let s = Scanner(string: "  width: 12.5 px; 0xFF 7 end")
+        var name: NSString?, number = 0.0, hex: UInt32 = 0, whole = 0
+        XCTAssertTrue(s.scanUpTo(":", into: &name))
+        XCTAssertEqual(name, "width")
+        XCTAssertFalse(s.scanDouble(&number))
+        XCTAssertTrue(s.scanString(":", into: nil))
+        XCTAssertTrue(s.scanDouble(&number))
+        XCTAssertEqual(number, 12.5)
+        XCTAssertTrue(s.scanUpToCharacters(from: .decimalDigits, into: &name))
+        XCTAssertEqual(name, "px; ")
+        XCTAssertTrue(s.scanHexInt32(&hex) && s.scanInt(&whole))
+        XCTAssertEqual([Int(hex), whole], [255, 7])
+        XCTAssertFalse(s.scanInt(&whole))
+        XCTAssertTrue(s.scanCharacters(from: .letters, into: &name) && s.isAtEnd)
+        XCTAssertEqual(name, "end")
+    }
 }

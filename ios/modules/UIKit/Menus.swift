@@ -47,6 +47,7 @@ import CoreGraphics
         away?.away = true
         (s.who, s.gone, s.fixed, s.margin) = (who, gone, fixed, margin)
         now = s
+        Shells.hasEffects = true
         w.addSubview(s)
         s.layoutIfNeeded()
         s.comes(out: away)
@@ -848,7 +849,14 @@ final class MenuCells: UIView {
     /// A test finds its words, and a button at each end to go on, whether there is more or not.
     var asked: [NSObject] {
         func page(_ name: String, _ x: CGFloat) -> NSObject { AskedPiece(self, .button, name, CGRect(x: x, y: 4, width: 36, height: 36)) }
-        return [AskedPiece(self, .collectionView, bounds, in: shown.map(\.asked)), page(String(system: "Previous Page"), -31), page(String(system: "Next Page"), bounds.width - 4)]
+        let pages = [page(String(system: "Previous Page"), -31), page(String(system: "Next Page"), bounds.width - 4)]
+        guard Asked.isDeep else { return [AskedPiece(self, .collectionView, bounds, in: shown.map(\.asked))] + pages }
+        // Between two of them is a line, and what they are in is less wide than their glass.
+        func box(_ r: CGRect, _ all: [NSObject] = []) -> NSObject { AskedPiece(self, .other, r, in: all) }
+        let less = CGRect(x: 0, y: 0, width: bounds.width - 8, height: bounds.height)
+        let words = shown.enumerated().flatMap { i, c in (i == 0 ? [] : [box(CGRect(x: c.frame.minX, y: 0, width: 1, height: bounds.height), [box(CGRect(x: c.frame.minX, y: 13, width: 1, height: 18))])]) + [c.asked] }
+        let own = box(less, [box(less.offsetBy(dx: 4, dy: 0), [AskedPiece(self, .collectionView, bounds, in: words)])] + pages + [box(.zero, [box(.zero)])])
+        return [box(less, [box(bounds, [own, Shells.glass(bounds) { AskedPiece(self, .other, $0, in: $1) }])])]
     }
     func place(_ from: CGRect, in room: CGRect) {
         let most = room.width - 32, high: CGFloat = 44, size: CGFloat = 36
@@ -889,7 +897,10 @@ private final class MenuCell: UIControl {
     required init?(coder: NSCoder) { unready() }
     override var standsFor: NSObject? { own }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
-    var asked: NSObject { AskedPiece(self, .menuItem, own.title, bounds, in: own.title.isEmpty ? [] : [AskedPiece(self, .staticText, own.title, CGRect(x: 16, y: 13, width: bounds.width - 32, height: 18))], enabled: isEnabled) }
+    var asked: NSObject {
+        let r = CGRect(x: 16, y: 13, width: bounds.width - 32, height: 18), words = own.title.isEmpty ? [] : [AskedPiece(self, .staticText, own.title, r)]
+        return AskedPiece(self, .menuItem, own.title, bounds, in: words.isEmpty || !Asked.isDeep ? words : [AskedPiece(self, .other, r, in: words)], enabled: isEnabled)
+    }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         Looks.menu(own, traitCollection, into: list) { ink in
             if own.title.isEmpty, let n = own.image?.symbolName { Looks.symbol(n, 17, .regular, at: CGPoint(x: bounds.midX, y: bounds.midY), ink, into: list, scale: scale) }

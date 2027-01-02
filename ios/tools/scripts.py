@@ -10,6 +10,8 @@ ten of its kind.
 
     python3 tools/scripts.py --empty                 # makes the table empty: then ask our library
     python3 tools/scripts.py QUESTION-FOLDER...
+
+It writes the one of modules/CoreText/Writers.swift too, from the answer that says which font writes what the system's lacks.
 """
 import base64
 import collections
@@ -19,13 +21,14 @@ import sys
 import textwrap
 import unicodedata
 
+WRITERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'modules', 'CoreText', 'Writers.swift')
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'modules', 'CoreText', 'Scripts.swift')
 FONTS = ['17', '17 bold', '34', 'serif 17', 'serif bold 17', 'serif 34', 'Helvetica', 'light 17', 'black 17', 'serif light 17', 'rounded 17', 'rounded bold 17', 'rounded 34', 'mono 17', 'mono bold 17']
 
 
 def read(folder):
     out = {}
-    for name in ('letters.txt', 'serif.txt', 'marks.txt', 'others.txt', 'weights.txt', 'designs.txt'):
+    for name in ('letters.txt', 'signs.txt', 'serif.txt', 'marks.txt', 'others.txt', 'weights.txt', 'designs.txt'):
         path = os.path.join(folder, name)
         for line in open(path) if os.path.exists(path) else []:
             m = re.match(r'(%s) ([0-9a-f]+) (.*)' % '|'.join(sorted(FONTS, key=len, reverse=True)), line)
@@ -99,17 +102,20 @@ def units(width, size):
     return round(width / size * 2048)
 
 
-def one(w, usual, bold, large, arabic=False, evenly=False):
+def one(w, usual, bold, large, arabic=False, evenly=False, steps=False):
     # What fills a square goes by a rule of its own.
     if usual == '17' and all(abs(w[f] - v) < 0.003 for f, v in (('17', 16.851), ('17 bold', 16.851), ('34', 32.211))):
         return 0, 0, 1, 0, 0
+    # So does what is as wide as kana are.
+    if usual == '17' and all(abs(w[f] - v) < 0.003 for f, v in (('17', 16.126), ('17 bold', 16.126), ('34', 32.081))):
+        return 1, 0, 1, 0, 0
     a = units(w[usual], 17)
     own = large in w and abs(w[large] - 2 * w[usual]) > 0.003
     more, light = units(w.get(bold, w[usual]), 17) - a, units(w.get('light 17', w['17']), 17) - a if usual == '17' else 0
     # The other two were asked in a real bold, which goes farther than what the system calls bold.
     if usual in ('serif 17', 'rounded 17') and own:
         more = round(more * 0.317 / 0.5)
-    even = own or evenly or usual == '17' and 'black 17' in w and abs(w['black 17'] - w[bold]) > 0.02
+    even = own or evenly or not steps and usual == '17' and 'black 17' in w and abs(w['black 17'] - w[bold]) > 0.02
     # Light letters are a third of the way to the lightest ones where there are any between.
     # It counts all letters of the rounded font as large ones, which at 17 points are so much farther from each other.
     by = 17 if own and usual == 'rounded 17' else 0
@@ -118,7 +124,7 @@ def one(w, usual, bold, large, arabic=False, evenly=False):
 
 def same(w, one, fonts, ours):
     """Whether a letter of the rounded font or the one for code is as wide as what stands there without its own table: as the system's `one` says, or else as `ours`."""
-    if one and (one[0] or one[2] != 1):
+    if one and (one[0] > 1 or one[2] != 1):
         a, bold, way, large, _ = one
         bold = a + bold * (1 if way == 0 else 0.5 / 0.317)
         by = [(a, 17), (bold, 17), (a, 34)] if way != 1 or len(fonts) < 3 else [(a + large + 17, 17), (bold + large + 17, 17), (a + large - 5, 34)]
@@ -174,13 +180,33 @@ def words(folder):
     return bytes(out)
 
 
-def write(names):
-    s = open(OUT).read()
+def writers(folder):
+    """Which font writes what the system's lacks: in answer.txt a line has `lacks system17`, the first letter in hexadecimal, a font, and how wide each letter from there on is."""
+    of, path = {}, os.path.join(folder, 'answer.txt')
+    for line in open(path) if os.path.exists(path) else []:
+        m = re.match(r'lacks system17 ([0-9a-f]+) (\S+): (.*)', line)
+        if m:
+            name = re.sub(r'^(\..*)-Regular$', r'\1', m[2])
+            of.update({int(m[1], 16) + i: '' if name in ('.SFUI', 'LastResort') else name for i in range(len(m[3].split()))})
+    if not of:
+        return None
+    names, out, last, before = [n for n, _ in collections.Counter(n for n in of.values() if n).most_common()], bytearray(), 0, ''
+    # What nobody asked is as what has no name.
+    for c in sorted(set(of) | {c + 1 for c in of}):
+        name = of.get(c, '')
+        if name != before:
+            out += number(c - last) + number(names.index(name) + 1 if name else 0)
+            last, before = c, name
+    return {'names': names, 'table': bytes(out)}
+
+
+def write(names, to=OUT):
+    s = open(to).read()
     for name, data in names.items():
         i = s.index('let %s = """\n' % name) + len('let %s = """\n' % name)
-        rows = ''.join('        ' + r + '\\\n' for r in textwrap.wrap(base64.b64encode(data).decode(), 240))
+        rows = ''.join('        ' + r + '\\\n' for r in textwrap.wrap(base64.b64encode(data).decode(), 240)) if isinstance(data, bytes) else '        ' + ' '.join(data) + '\\\n'
         s = s[:i] + (rows or '\n') + ('\n' if rows else '') + s[s.index('        """', i):]
-    open(OUT, 'w').write(s)
+    open(to, 'w').write(s)
 
 
 def main():
@@ -190,6 +216,9 @@ def main():
     for folder in sys.argv[1:]:
         near = digits(os.path.join(folder, 'answer')) or near
         inside = words(folder) or inside
+        fonts = writers(os.path.join(folder, 'answer'))
+        if fonts:
+            write(fonts, WRITERS)
         for to, name in ((said, 'answer'), (ours, 'ours')):
             for c, w in read(os.path.join(folder, name)).items():
                 # What an earlier question said of a letter goes first: it was asked by itself.
@@ -202,7 +231,7 @@ def main():
         def differs(fonts):
             return any(f in w and abs(w[f] - ours.get(c, {}).get(f, -99)) > 0.005 * (2 if f.endswith('34') else 1) for f in fonts)
         if all(f in w for f in FONTS[:3]) and (differs(FONTS[:3]) or differs(FONTS[7:9])):
-            system[c] = one(w, *FONTS[:3], arabic=0x600 <= c < 0x700 or 0x750 <= c < 0x780 or 0x8A0 <= c < 0x900 or c >= 0xFB50, evenly=0xB80 <= c < 0xC00 or 0xD00 <= c < 0xD80)
+            system[c] = one(w, *FONTS[:3], arabic=0x600 <= c < 0x700 or 0x750 <= c < 0x780 or 0x8A0 <= c < 0x900 or c >= 0xFB50, evenly=0xB80 <= c < 0xC00 or 0xD00 <= c < 0xD80, steps=0x1200 <= c < 0x1380)
         if 'serif 17' in w:
             s = one(w, *FONTS[3:6])
             # Two that differ by one are as wide as each other, rounded.

@@ -71,8 +71,8 @@ import CoreGraphics
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State) { pictures["\(l.rawValue) \(r.rawValue)"] = i }
     open func dividerImage(forLeftSegmentState l: State, rightSegmentState r: State) -> UIImage? { pictures["\(l.rawValue) \(r.rawValue)"] }
     open override var part: AskedPart? {
-        func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, name, name: name, CGRect(x: x, y: 0, width: 47, height: 32), enabled: on) }
-        return AskedPart(.stepper, [half(0, String(system: "Decrement"), isEnabled && less), half(47, String(system: "Increment"), isEnabled && more)])
+        func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, String(system: name), name: name, mirrored(CGRect(x: x, y: 0, width: 47, height: 32), in: CGRect(origin: .zero, size: Looks.stepperSize)), enabled: on) }
+        return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(47, "Increment", isEnabled && more)])
     }
 }
 
