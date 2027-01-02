@@ -24,7 +24,7 @@ import CoreGraphics
     /// that has one line because its style says so. `named` is the room that a font by name wants under it. `uncut` is how wide a line with dots would be that broke as others do. `hang` is how far the blanks of a line that is read from the right go out past its left end.
     public struct Line { public var page = 0, range: Range<Int>, x: CGFloat = 0, top: CGFloat, height: CGFloat, ascent: CGFloat, descent: CGFloat, width: CGFloat, below: CGFloat, gap: CGFloat, after: CGFloat, full: CGFloat, whole: CGFloat, hang: CGFloat = 0, space: Space?, hyphen: CGFloat?, ending: NSLineBreakMode?, gone: Range<Int>?, indent: CGFloat, named: CGFloat, edge: CGFloat?, lead: CGFloat, uncut: CGFloat = 0; public var baseline: CGFloat { top + height - below } }
     /// The ground and the borders of a table or a cell, `deep` ones in others. `whole` is a table with its margins.
-    struct Box { var rect: CGRect, whole: CGRect?, border: [CGFloat], inks: [CGColor], ground: CGColor?, deep: Int }
+    struct Box { var rect: CGRect, whole: CGRect?, border: [CGFloat], inks: [UIColor?], ground: UIColor?, deep: Int }
     private(set) var boxes: [Box] = []
     /// A part of a row that no shape is in, from one x to another.
     public struct Space { public var from: CGFloat, to: CGFloat; public init(from: CGFloat, to: CGFloat) { (self.from, self.to) = (from, to) } }
@@ -129,13 +129,13 @@ import CoreGraphics
     private var joints: Set<Int> = [], staysAtEnd = false
 
     /// `styles` has how paragraphs are laid out that start before each of these places, if not all are as `way` says.
-    public init(_ units: [UInt16], _ runs: [Run], _ way: Way, hidden: [Bool]? = nil, styles: [(end: Int, way: Way)] = []) {
+    public init(_ units: [UInt16], _ runs: [Run], _ way: Way, hidden: [CGFloat?]? = nil, styles: [(end: Int, way: Way)] = []) {
         var way = way
         /// The place among the styles of the one that holds where a paragraph starts.
         func styled(_ i: Int) -> Int { var (low, high) = (0, styles.count - 1); while low < high { let mid = (low + high) / 2; if styles[mid].end > i { high = mid } else { low = mid + 1 } }; return low }
         ways = way.ways ?? (styles.isEmpty ? Ways(units, way: way.start) : Ways(units, ways: { styles[styled($0)].way.start }, turned: styles.contains { $0.way.start == 2 }))
         advances = way.wide ?? Self.advances(units, runs, ways, second: way.isOlder || way.isNewer || way.isLabel)
-        if let hidden { for i in units.indices where hidden[i] { advances[i] = 0 } }
+        if let hidden { for i in units.indices { if let w = hidden[i] { advances[i] = w } } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, isSystem: Bool, size: CGFloat)] = [], end = 0
         for r in runs { end += r.count; let f = r.tall ?? r.font, more = r.typeset.map(f.room(instead:)) ?? (0, 0); fonts.append((end, max(f.ascentOfFile + more.up + r.lift, r.room.map { $0.maxY } ?? 0), max(f.descentOfFile + more.down - r.lift, r.room.map { -$0.minY } ?? 0), f.isSystem || way.leading == .all ? f.leadingOfFile : 0, f.isSystem, f.size)) }
@@ -707,7 +707,7 @@ extension NSAttributedString {
     /// The language whose hyphens words have that say none.
     @MainActor private static let spoken = Locale.preferredLanguages.first ?? "en"
     /// The lines of this text in a width, by what its letters say of themselves.
-    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .bare, hidden: [Bool]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
+    @_spi(Modules) @MainActor public func lines(width: CGFloat = .infinity, atMost: Int = 0, font usual: CTFont = .bare, hidden: [CGFloat?]? = nil, _ more: (inout TextLines.Way) -> Void = { _ in }) -> TextLines {
         let units = Array(string.utf16)
         var runs: [TextLines.Run] = [], stands: [(run: Int, at: Int, one: NSTextAttachment, looks: [NSAttributedString.Key: Any])] = [], styles: [(end: Int, style: NSParagraphStyle?)] = [], at = 0, way = TextLines.Way(units.isEmpty ? nil : attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
         while at < units.count {
@@ -737,14 +737,14 @@ extension NSAttributedString {
         return all
     }
     /// Tables are laid out cell by cell, each one as a text of its own.
-    @MainActor private func tabled(_ width: CGFloat, _ atMost: Int, _ usual: CTFont, _ hidden: [Bool]?, _ way: TextLines.Way, _ ways: Ways?, _ more: @escaping (inout TextLines.Way) -> Void) -> TextLines {
+    @MainActor private func tabled(_ width: CGFloat, _ atMost: Int, _ usual: CTFont, _ hidden: [CGFloat?]?, _ way: TextLines.Way, _ ways: Ways?, _ more: @escaping (inout TextLines.Way) -> Void) -> TextLines {
         if way.pages.count > 1 { unready("a table in a text that goes on in another container") }
         if way.around != nil { unready("a table in a text that goes around a shape") }
         let bare = NSMutableAttributedString(attributedString: self), page = way.pages.first
         bare.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: length)) { v, r, _ in
             guard let p = v as? NSParagraphStyle, !p.cells.isEmpty else { return }
             let own = p.mutableCopy() as! NSMutableParagraphStyle
-            own.cells = []
+            own.textBlocks = []
             bare.addAttribute(.paragraphStyle, value: own, range: r)
         }
         var all = Tabling(self, way, atMost: atMost) { r, width, most in
@@ -785,7 +785,7 @@ extension NSParagraphStyle: ParagraphSaying {
     @_spi(Modules) public nonisolated var way: UInt32 { baseWritingDirection == .leftToRight ? 1 : baseWritingDirection == .rightToLeft ? 2 : 0 }
     @_spi(Modules) public nonisolated var look: ParagraphLook {
         var l = ParagraphLook()
-        l.alignment = switch alignment { case .left: .left; case .right: .right; case .center: .center; case .justified: .justified; default: .natural }
+        l.alignment = CTTextAlignment(alignment)
         l.wrap = CTLineBreakMode(rawValue: UInt8(lineBreakMode.rawValue)) ?? .byWordWrapping
         l.isLeftward = baseWritingDirection == .rightToLeft
         (l.first, l.head, l.tail, l.multiple) = (firstLineHeadIndent, headIndent, tailIndent, lineHeightMultiple)

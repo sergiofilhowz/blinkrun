@@ -45,6 +45,7 @@ extension UITextView {
         Pasting.take(all, into: self, typingAttributes, plain: !allowsEditingTextAttributes) { [self] got in
             guard !got.isEmpty, let r = selectedTextRange else { return }
             let s = pasteDelegate?.textPasteConfigurationSupporting(self, combineItemAttributedStrings: got, for: r) ?? got.reduce(into: NSMutableAttributedString()) { $0.append($1) }
+            if let to = pasteDelegate?.textPasteConfigurationSupporting?(self, performPasteOf: s, to: r) { selectedTextRange = textRange(from: to.end, to: to.end); return }
             guard s.string.contains("\u{FFFC}") else { return insertText(s.string) }
             let at = selectedRange
             let d = told

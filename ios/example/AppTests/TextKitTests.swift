@@ -782,6 +782,159 @@ import XCTest
         XCTAssertTrue(Own().responds(to: #selector(UIResponder.copy(_:))))
         XCTAssertFalse(Own().responds(to: #selector(UIResponder.cut(_:))))
     }
+
+    /// A table that an app makes of blocks, and a block around paragraphs: their words stand in cells, and an archive has all of it.
+    func testBlocksOfAnAppsOwn() throws {
+        let t = NSTextTable(), text = NSMutableAttributedString(), font = UIFont.systemFont(ofSize: 17)
+        t.numberOfColumns = 2
+        func add(_ words: String, _ b: NSTextBlock) { let p = NSMutableParagraphStyle(); p.textBlocks = [b]; text.append(NSAttributedString(string: words + "\n", attributes: [.paragraphStyle: p, .font: font])) }
+        for (i, w) in ["one", "two", "three", "four"].enumerated() {
+            let c = NSTextTableBlock(table: t, startingRow: i / 2, rowSpan: 1, startingColumn: i % 2, columnSpan: 1)
+            c.setWidth(1, type: .absolute, for: .border)
+            c.setBorderColor(.red, rectEdge: .minYEdge)
+            add(w, c)
+        }
+        let round = NSTextBlock()
+        round.setWidth(10, type: .absolute, for: .padding)
+        round.backgroundColor = .systemGray
+        add("under", round)
+        XCTAssertEqual(round.width(for: .padding, rectEdge: .maxXEdge), 10)
+        XCTAssertEqual(round.width(for: .margin, rectEdge: .maxXEdge), 0)
+        let v = UITextView(usingTextLayoutManager: false)
+        v.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+        v.attributedText = text
+        func at(_ word: String) -> CGRect { v.caretRect(for: v.position(from: v.beginningOfDocument, offset: (v.text as NSString).range(of: word).location)!) }
+        XCTAssertEqual(at("one").minY, at("two").minY)
+        XCTAssertEqual(at("one").minX, at("three").minX)
+        XCTAssertEqual(at("two").minX, at("four").minX)
+        XCTAssertGreaterThan(at("two").minX, at("one").minX + 30)
+        XCTAssertGreaterThan(at("three").minY, at("one").maxY - 2)
+        XCTAssertEqual(at("under").minX - at("one").minX, 9, accuracy: 0.5)
+        let data = try NSKeyedArchiver.archivedData(withRootObject: text, requiringSecureCoding: true), back = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: data))
+        let cell = try XCTUnwrap((back.attribute(.paragraphStyle, at: 4, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.first as? NSTextTableBlock)
+        XCTAssertEqual([cell.startingRow, cell.startingColumn, cell.table.numberOfColumns], [0, 1, 2])
+        XCTAssertEqual(cell.borderColor(for: .minYEdge), .red)
+    }
+
+    /// A letter that a delegate takes for one that controls the text has the room that the delegate says, and isn't seen.
+    func testAControlLetterHasARoomOfItsOwn() {
+        final class Giver: NSObject, NSLayoutManagerDelegate {
+            func layoutManager(_ m: NSLayoutManager, shouldGenerateGlyphs g: UnsafePointer<CGGlyph>, properties p: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes c: UnsafePointer<Int>, font: UIFont, forGlyphRange r: NSRange) -> Int {
+                var all = Array(UnsafeBufferPointer(start: p, count: r.length))
+                for i in 0..<r.length where (m.textStorage!.string as NSString).character(at: c[i]) == 0x23 { all[i] = .controlCharacter }
+                m.setGlyphs(g, properties: all, characterIndexes: c, font: font, forGlyphRange: r)
+                return r.length
+            }
+            func layoutManager(_ m: NSLayoutManager, shouldUse a: NSLayoutManager.ControlCharacterAction, forControlCharacterAt i: Int) -> NSLayoutManager.ControlCharacterAction { .whitespace }
+            func layoutManager(_ m: NSLayoutManager, boundingBoxForControlGlyphAt g: Int, for c: NSTextContainer, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect { CGRect(x: 0, y: 0, width: 42, height: 10) }
+        }
+        let s = NSTextStorage(string: "ab#cd", attributes: [.font: UIFont.systemFont(ofSize: 17)]), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: 200, height: 100)), giver = Giver()
+        m.delegate = giver
+        s.addLayoutManager(m)
+        m.addTextContainer(c)
+        XCTAssertEqual(m.location(forGlyphAt: 3).x - m.location(forGlyphAt: 2).x, 42, accuracy: 0.01)
+    }
+
+    /// A storage tells everybody of each edit, its delegate in between.
+    func testAStorageTellsEverybody() {
+        final class Hearer: NSObject, NSTextStorageDelegate {
+            var told: [String] = []
+            func textStorage(_ s: NSTextStorage, willProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int) { told.append("will") }
+            func textStorage(_ s: NSTextStorage, didProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int) { told.append("did") }
+        }
+        let s = NSTextStorage(string: "some"), hearer = Hearer()
+        s.delegate = hearer
+        let seen = [NSTextStorage.willProcessEditingNotification, NSTextStorage.didProcessEditingNotification].map { name in NotificationCenter.default.addObserver(forName: name, object: s, queue: nil) { _ in hearer.told.append(name == NSTextStorage.willProcessEditingNotification ? "before" : "after") } }
+        s.replaceCharacters(in: NSRange(location: 0, length: 1), with: "S")
+        XCTAssertEqual(hearer.told, ["before", "will", "did", "after"])
+        seen.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    /// Words that are read from the right stand there only where somebody says so.
+    func testNaturalIsByTheWordsOrByThePhone() {
+        func first(_ byWords: Bool) -> CGFloat {
+            let s = NSTextContentStorage(), m = NSTextLayoutManager(), c = NSTextContainer(size: CGSize(width: 200, height: 100))
+            s.addTextLayoutManager(m)
+            m.textContainer = c
+            m.resolvesNaturalAlignmentWithBaseWritingDirection = byWords
+            s.textStorage = NSTextStorage(string: "שלום", attributes: [.font: UIFont.systemFont(ofSize: 17)])
+            m.ensureLayout(for: m.documentRange)
+            var x: CGFloat = -1
+            m.enumerateTextSegments(in: m.documentRange, type: .standard, options: []) { _, r, _, _ in x = r.minX; return true }
+            return x
+        }
+        XCTAssertEqual(first(false), 5)
+        XCTAssertGreaterThan(first(true), 100)
+    }
+    func testWordsComeInWithTheirLooks() {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        (v.font, v.text, v.selectedRange) = (.systemFont(ofSize: 17), "one two three", NSRange(location: 4, length: 3))
+        v.insertAttributedText(NSAttributedString(string: "red", attributes: [.foregroundColor: UIColor.red]))
+        XCTAssertEqual(v.text, "one red three")
+        XCTAssertEqual(v.textStorage.attribute(.foregroundColor, at: 5, effectiveRange: nil) as? UIColor, .red)
+        XCTAssertEqual(v.selectedRange, NSRange(location: 7, length: 0))
+        let all = v.textRange(from: v.beginningOfDocument, to: v.endOfDocument)!
+        XCTAssertEqual((v as any UITextInput).attributedText?(in: all).string, "one red three")
+        XCTAssertEqual(v.textStyling(at: v.selectedTextRange!.start, in: .backward)?[.foregroundColor] as? UIColor, .red)
+        XCTAssertEqual(v.position(within: all, atCharacterOffset: 5).map { v.characterOffset(of: $0, within: all) }, 5)
+        XCTAssertNil(v.position(within: all, atCharacterOffset: 50))
+        // New looks for the chosen ones, which can be taken back.
+        v.selectedRange = NSRange(location: 0, length: 3)
+        v.updateTextAttributes { $0.merging([.underlineStyle: 1]) { $1 } }
+        XCTAssertEqual(v.textStorage.attribute(.underlineStyle, at: 2, effectiveRange: nil) as? Int, 1)
+        XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 3, effectiveRange: nil))
+        v.undoManager?.undo()
+        XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 2, effectiveRange: nil))
+    }
+    func testATextKeepsRoomForWordsToCome() throws {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        (v.font, v.text, v.selectedRange) = (.systemFont(ofSize: 17), "one two", NSRange(location: 3, length: 0))
+        let after = v.caretRect(for: v.endOfDocument).minX, room = v.insertTextPlaceholder(with: CGSize(width: 50, height: 0))
+        v.layoutIfNeeded()
+        XCTAssertEqual(try XCTUnwrap(room.rects.first).rect.width, 50, accuracy: 0.01)
+        XCTAssertEqual(v.caretRect(for: v.endOfDocument).minX, after + 50, accuracy: 0.5)
+        v.remove(room)
+        XCTAssertEqual(v.text, "one two")
+        XCTAssertEqual(room.rects.count, 0)
+    }
+    func testATextTellsWhoAskedForItsMessages() {
+        let v = UITextView(), other = UITextView()
+        var changed = 0
+        let token = NotificationCenter.default.addObserver(of: v, for: .textDidChange) { m in if m.textView === v { changed += 1 } }
+        v.insertText("four ")
+        other.insertText("other")
+        NotificationCenter.default.removeObserver(token)
+        v.insertText("five ")
+        XCTAssertEqual(changed, 1)
+    }
+    func testAFieldOfAnAppDrawsItsWords() {
+        final class Own: UITextField {
+            var drawn: [String] = []
+            override func drawText(in r: CGRect) { drawn.append("text"); UIColor.red.setFill(); UIRectFill(r) }
+            override func drawPlaceholder(in r: CGRect) { drawn.append("placeholder"); super.drawPlaceholder(in: r) }
+        }
+        let f = Own(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+        (f.backgroundColor, f.placeholder) = (.white, "nothing")
+        func seen() -> Pixels { Pixels(UIGraphicsImageRenderer(size: f.bounds.size).image { f.layer.render(in: $0.cgContext) }) }
+        _ = seen()
+        XCTAssertEqual(f.drawn, ["placeholder"])
+        f.text = "words"
+        let p = seen()
+        XCTAssertEqual(f.drawn, ["placeholder", "text"])
+        let red = p.at(100, 20)
+        XCTAssertTrue(red[0] > 200 && red[1] < 90 && red[2] < 90, "\(red)")
+    }
+    func testWhatIsCarriedOfAText() {
+        let (s, m, c) = (NSTextStorage(string: "one two three four five six", attributes: [.font: UIFont.systemFont(ofSize: 17)]), NSLayoutManager(), NSTextContainer(size: CGSize(width: 80, height: 500)))
+        c.lineFragmentPadding = 0
+        m.addTextContainer(c)
+        s.addLayoutManager(m)
+        let one = UITextDragPreviewRenderer(layoutManager: m, range: NSRange(location: 4, length: 18))
+        XCTAssertGreaterThan(one.firstLineRect.minX, 0)
+        XCTAssertEqual(one.firstLineRect.maxY, one.bodyRect.isEmpty ? one.lastLineRect.minY : one.bodyRect.minY, accuracy: 0.01)
+        XCTAssertLessThan(one.lastLineRect.maxX, 80)
+        XCTAssertGreaterThan(one.image.size.height, 40)
+    }
 }
 private struct Coming: TextAttribute {}
 private struct Comes: TextRenderer, Animatable {

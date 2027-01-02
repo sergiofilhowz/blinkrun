@@ -17,8 +17,7 @@ import Foundation
     }
     @MainActor @preconcurrency public final class MenuConfiguration: NSObject {
         let preview: Preview?, menu: UIMenu
-        public init(menu: UIMenu) { (preview, self.menu) = (.default, menu); super.init() }
-        public init(preview: Preview?, menu: UIMenu) { (self.preview, self.menu) = (preview, menu); super.init() }
+        public init(preview: Preview? = .default, menu: UIMenu) { (self.preview, self.menu) = (preview, menu); super.init() }
     }
     public let content: Content, range: NSRange
     init(_ c: Content, _ r: NSRange) { (content, range) = (c, r); super.init() }

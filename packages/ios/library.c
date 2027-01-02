@@ -222,6 +222,9 @@ IN_A_ROW modules_UIKit_TextScope_swift[] = {
 IN_A_ROW modules_UIKit_TextNames_swift[] = {
 #embed "../../ios/modules/UIKit/TextNames.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_TextMessages_swift[] = {
+#embed "../../ios/modules/UIKit/TextMessages.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_TextItems_swift[] = {
 #embed "../../ios/modules/UIKit/TextItems.swift" suffix(,)
 10};
@@ -230,6 +233,9 @@ IN_A_ROW modules_UIKit_TextInteraction_swift[] = {
 10};
 IN_A_ROW modules_UIKit_TextInput_swift[] = {
 #embed "../../ios/modules/UIKit/TextInput.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_TextFormatting_swift[] = {
+#embed "../../ios/modules/UIKit/TextFormatting.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_TextDrop_swift[] = {
 #embed "../../ios/modules/UIKit/TextDrop.swift" suffix(,)
@@ -590,6 +596,9 @@ IN_A_ROW modules_UIKit_BoardControllers_swift[] = {
 10};
 IN_A_ROW modules_UIKit_BoardCells_swift[] = {
 #embed "../../ios/modules/UIKit/BoardCells.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Blocks_swift[] = {
+#embed "../../ios/modules/UIKit/Blocks.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_BarsHiding_swift[] = {
 #embed "../../ios/modules/UIKit/BarsHiding.swift" suffix(,)
@@ -4333,6 +4342,7 @@ static const struct {
     {"modules/UIKit/BarLooks.swift", modules_UIKit_BarLooks_swift, sizeof modules_UIKit_BarLooks_swift - 1},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift - 1},
     {"modules/UIKit/BarsHiding.swift", modules_UIKit_BarsHiding_swift, sizeof modules_UIKit_BarsHiding_swift - 1},
+    {"modules/UIKit/Blocks.swift", modules_UIKit_Blocks_swift, sizeof modules_UIKit_Blocks_swift - 1},
     {"modules/UIKit/BoardCells.swift", modules_UIKit_BoardCells_swift, sizeof modules_UIKit_BoardCells_swift - 1},
     {"modules/UIKit/BoardControllers.swift", modules_UIKit_BoardControllers_swift, sizeof modules_UIKit_BoardControllers_swift - 1},
     {"modules/UIKit/BoardControls.swift", modules_UIKit_BoardControls_swift, sizeof modules_UIKit_BoardControls_swift - 1},
@@ -4453,9 +4463,11 @@ static const struct {
     {"modules/UIKit/TextChecker.swift", modules_UIKit_TextChecker_swift, sizeof modules_UIKit_TextChecker_swift - 1},
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift - 1},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift - 1},
+    {"modules/UIKit/TextFormatting.swift", modules_UIKit_TextFormatting_swift, sizeof modules_UIKit_TextFormatting_swift - 1},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift - 1},
     {"modules/UIKit/TextInteraction.swift", modules_UIKit_TextInteraction_swift, sizeof modules_UIKit_TextInteraction_swift - 1},
     {"modules/UIKit/TextItems.swift", modules_UIKit_TextItems_swift, sizeof modules_UIKit_TextItems_swift - 1},
+    {"modules/UIKit/TextMessages.swift", modules_UIKit_TextMessages_swift, sizeof modules_UIKit_TextMessages_swift - 1},
     {"modules/UIKit/TextNames.swift", modules_UIKit_TextNames_swift, sizeof modules_UIKit_TextNames_swift - 1},
     {"modules/UIKit/TextScope.swift", modules_UIKit_TextScope_swift, sizeof modules_UIKit_TextScope_swift - 1},
     {"modules/UIKit/Things.swift", modules_UIKit_Things_swift, sizeof modules_UIKit_Things_swift - 1},

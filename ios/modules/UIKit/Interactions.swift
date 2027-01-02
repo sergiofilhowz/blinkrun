@@ -79,33 +79,43 @@ extension UIPointerInteractionDelegate {
 @MainActor @preconcurrency public final class UIPointerInteraction: Interaction { public weak var delegate: (any UIPointerInteractionDelegate)?; public var isEnabled = true; public init(delegate: (any UIPointerInteractionDelegate)?) { self.delegate = delegate; super.init() }; public func invalidate() {} }
 
 // MARK: The same in a text
-@MainActor @preconcurrency public protocol UITextDraggable: UITextInput { var textDragDelegate: (any UITextDragDelegate)? { get set }; var textDragInteraction: UIDragInteraction? { get } }
-@MainActor @preconcurrency public protocol UITextDroppable: UITextInput { var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
+@MainActor @preconcurrency public protocol UITextDraggable: UITextInput { var isTextDragActive: Bool { get }; var textDragOptions: UITextDragOptions { get set }; var textDragDelegate: (any UITextDragDelegate)? { get set }; var textDragInteraction: UIDragInteraction? { get } }
+@MainActor @preconcurrency public protocol UITextDroppable: UITextInput { var isTextDropActive: Bool { get }; var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
+@_foreign public nonisolated struct UITextDragOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let stripTextColorFromPreviews = Self(rawValue: 1) }
+/// Whether a text that nobody can write in takes words that are let go over it, and can be written in after that.
+@_foreign public nonisolated enum UITextDropEditability: UInt, Sendable { case no, temporary, yes }
 @MainActor @preconcurrency public protocol UITextDragRequest: NSObjectProtocol { var dragRange: UITextRange { get }; var suggestedItems: [UIDragItem] { get }; var existingItems: [UIDragItem] { get }; var isSelected: Bool { get }; var dragSession: any UIDragSession { get } }
 @MainActor @preconcurrency public protocol UITextDropRequest: NSObjectProtocol { var dropPosition: UITextPosition { get }; var suggestedProposal: UITextDropProposal { get }; var isSameView: Bool { get }; var dropSession: any UIDropSession { get } }
-@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { @_foreign("UITextDropAction") public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; @_foreign("UITextDropPerformer") public enum Performer: Int, Sendable { case view, delegate }; public var dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false }
+@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { @_foreign("UITextDropAction") public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; @_foreign("UITextDropPerformer") public enum Performer: Int, Sendable { case view, delegate }; @_foreign("UITextDropProgressMode") public enum ProgressMode: UInt, Sendable { case system, custom }; public var dropProgressMode = ProgressMode.system, dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false }
 @MainActor @preconcurrency public protocol UITextDragDelegate: NSObjectProtocol {
     func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag: any UITextDragRequest) -> [UIDragItem]
     func textDraggableView(_ v: UIView & UITextDraggable, dragPreviewForLiftingItem: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview?
+    func textDraggableView(_ v: UIView & UITextDraggable, willAnimateLiftWith: any UIDragAnimating, session: any UIDragSession)
     func textDraggableView(_ v: UIView & UITextDraggable, dragSessionWillBegin: any UIDragSession)
     func textDraggableView(_ v: UIView & UITextDraggable, dragSessionDidEnd: any UIDragSession, with: UIDropOperation)
 }
 extension UITextDragDelegate {
     public func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag r: any UITextDragRequest) -> [UIDragItem] { r.suggestedItems }
     public func textDraggableView(_ v: UIView & UITextDraggable, dragPreviewForLiftingItem: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview? { nil }
+    public func textDraggableView(_ v: UIView & UITextDraggable, willAnimateLiftWith: any UIDragAnimating, session: any UIDragSession) {}
     public func textDraggableView(_ v: UIView & UITextDraggable, dragSessionWillBegin: any UIDragSession) {}
     public func textDraggableView(_ v: UIView & UITextDraggable, dragSessionDidEnd: any UIDragSession, with: UIDropOperation) {}
 }
-@MainActor @preconcurrency public protocol UITextDropDelegate: NSObjectProtocol {
+@objc @MainActor @preconcurrency public protocol UITextDropDelegate: NSObjectProtocol {
     func textDroppableView(_ v: UIView & UITextDroppable, proposalForDrop: any UITextDropRequest) -> UITextDropProposal
+    func textDroppableView(_ v: UIView & UITextDroppable, willBecomeEditableForDrop: any UITextDropRequest) -> UITextDropEditability
     func textDroppableView(_ v: UIView & UITextDroppable, willPerformDrop: any UITextDropRequest)
+    func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidUpdate: any UIDropSession)
+    @objc optional func textDroppableView(_ v: UIView & UITextDroppable, previewForDroppingAllItemsWithDefault: UITargetedDragPreview) -> UITargetedDragPreview?
     func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnter: any UIDropSession)
     func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession)
     func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession)
 }
 extension UITextDropDelegate {
     public func textDroppableView(_ v: UIView & UITextDroppable, proposalForDrop r: any UITextDropRequest) -> UITextDropProposal { r.suggestedProposal }
+    public func textDroppableView(_ v: UIView & UITextDroppable, willBecomeEditableForDrop: any UITextDropRequest) -> UITextDropEditability { .no }
     public func textDroppableView(_ v: UIView & UITextDroppable, willPerformDrop: any UITextDropRequest) {}
+    public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidUpdate: any UIDropSession) {}
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnter: any UIDropSession) {}
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession) {}
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession) {}
@@ -121,9 +131,10 @@ extension UITextDropDelegate {
 @MainActor @preconcurrency public protocol UIPasteConfigurationSupporting: NSObjectProtocol { var pasteConfiguration: UIPasteConfiguration? { get set } }
 @MainActor @preconcurrency public protocol UITextPasteConfigurationSupporting: UIPasteConfigurationSupporting { var pasteDelegate: (any UITextPasteDelegate)? { get set } }
 @MainActor @preconcurrency public protocol UITextPasteItem: NSObjectProtocol { var itemProvider: NSItemProvider { get }; var localObject: Any? { get }; var defaultAttributes: [NSAttributedString.Key: Any] { get }; func setResult(string: String); func setResult(attributedString: NSAttributedString); func setResult(attachment: NSTextAttachment); func setNoResult(); func setDefaultResult() }
-@MainActor @preconcurrency public protocol UITextPasteDelegate: NSObjectProtocol {
+@objc @MainActor @preconcurrency public protocol UITextPasteDelegate: NSObjectProtocol {
     func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, transform: any UITextPasteItem)
     func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, combineItemAttributedStrings: [NSAttributedString], for: UITextRange) -> NSAttributedString
+    @objc optional func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, performPasteOf: NSAttributedString, to: UITextRange) -> UITextRange
     func textPasteConfigurationSupporting(_ s: any UITextPasteConfigurationSupporting, shouldAnimatePasteOf: NSAttributedString, to: UITextRange) -> Bool
 }
 extension UITextPasteDelegate {
@@ -141,14 +152,23 @@ extension UITextPasteDelegate {
     public init(identifier: AnyHashable?, sourcePoint: CGPoint) { (self.identifier, self.sourcePoint) = (identifier ?? AnyHashable(UUID()), sourcePoint) }
 }
 @MainActor @preconcurrency public protocol UIEditMenuInteractionAnimating: NSObjectProtocol { func addCompletion(_ c: @escaping () -> Void); func addAnimations(_ a: @escaping () -> Void) }
+/// What an app wants done along with a menu that comes or goes, and after it: both at once, since an edit menu is there without a way.
+final class EditMoves: NSObject, UIEditMenuInteractionAnimating {
+    private var along: [() -> Void] = [], after: [() -> Void] = []
+    func addAnimations(_ a: @escaping () -> Void) { along.append(a) }
+    func addCompletion(_ c: @escaping () -> Void) { after.append(c) }
+    static func tell(_ who: (EditMoves) -> Void) { let m = EditMoves(); who(m); for f in m.along + m.after { f() } }
+}
 @MainActor @preconcurrency public protocol UIEditMenuInteractionDelegate: NSObjectProtocol {
     func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu?
     func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect
+    func editMenuInteraction(_ i: UIEditMenuInteraction, willPresentMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating)
     func editMenuInteraction(_ i: UIEditMenuInteraction, willDismissMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating)
 }
 extension UIEditMenuInteractionDelegate {
     public func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions a: [UIMenuElement]) -> UIMenu? { UIMenu(children: a) }
     public func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect { .null }
+    public func editMenuInteraction(_ i: UIEditMenuInteraction, willPresentMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {}
     public func editMenuInteraction(_ i: UIEditMenuInteraction, willDismissMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {}
 }
 @MainActor @preconcurrency public final class UIEditMenuInteraction: Interaction {
@@ -160,16 +180,14 @@ extension UIEditMenuInteractionDelegate {
         config = c
         open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: [])
         guard let open, let view, !open.children.isEmpty else { return }
+        EditMoves.tell { delegate?.editMenuInteraction(self, willPresentMenuFor: c, animator: $0) }
         let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null
         Menus.words(open, at: r.isNull ? CGRect(origin: c.sourcePoint, size: .zero) : r, of: view, by: view, over: c.preferredArrowDirection == .down ? true : c.preferredArrowDirection == .up ? false : nil) { [weak self] in
             guard let self else { return }
             self.open = nil
-            let a = After()
-            delegate?.editMenuInteraction(self, willDismissMenuFor: c, animator: a)
-            a.all.forEach { $0() }
+            EditMoves.tell { self.delegate?.editMenuInteraction(self, willDismissMenuFor: c, animator: $0) }
         }
     }
-    private final class After: NSObject, UIEditMenuInteractionAnimating { var all: [() -> Void] = []; func addCompletion(_ c: @escaping () -> Void) { all.append(c) }; func addAnimations(_ a: @escaping () -> Void) { a() } }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }
     private var config: UIEditMenuConfiguration?
     public func reloadVisibleMenu() { if let config, open != nil { presentEditMenu(with: config) } }

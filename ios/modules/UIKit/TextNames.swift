@@ -20,6 +20,62 @@ public final class UITextAlternatives: NSObject, Sendable {
     public init(primaryString p: String, alternativeStrings a: [String]) { (primaryString, alternativeStrings) = (p, a); super.init() }
 }
 
+/// How sure somebody is who wrote down what was said.
+@_foreign public nonisolated enum UITextAlternativeStyle: Int, Sendable { case none, lowConfidence }
+/// What a keyboard proposes for an answer. Nobody proposes anything here.
+@MainActor @preconcurrency open class UIInputSuggestion: NSObject { override init() { super.init() } }
+/// Room that a text keeps for words that are still to come.
+@MainActor @preconcurrency open class UITextPlaceholder: NSObject {
+    private final class Gap: NSTextAttachment { override func image(forBounds b: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { UIImage() } }
+    let mark: NSTextAttachment
+    private weak var text: UITextView?
+    init(_ s: CGSize, in v: UITextView) {
+        (mark, text) = (Gap(), v)
+        super.init()
+        mark.bounds = CGRect(x: 0, y: 0, width: s.width, height: s.height > 0 ? s.height : v.font?.capHeight ?? 0)
+    }
+    var range: NSRange? {
+        guard let s = text?.textStorage else { return nil }
+        var at: NSRange?
+        s.enumerateAttribute(.attachment, in: NSRange(location: 0, length: s.length), options: []) { v, r, stop in if v as AnyObject? === mark { at = r; stop.pointee = true } }
+        return at
+    }
+    open var rects: [UITextSelectionRect] { range.flatMap { r in text?.selectionRects(for: Span(r)) } ?? [] }
+}
+/// A picture that stands for a letter, made by the keyboard of a person who drew one. There is no such keyboard here; what somebody kept of one
+/// can be carried along, not seen.
+open nonisolated class NSAdaptiveImageGlyph: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    open class var supportsSecureCoding: Bool { true }
+    open class var contentType: UTType { .heic }
+    public let imageContent: Data
+    public init(imageContent: Data) { self.imageContent = imageContent; super.init() }
+    public required init(coder c: NSCoder) { imageContent = c.decodeObject(of: [NSData.self], forKey: "imageContent") as? Data ?? Data(); super.init() }
+    open func encode(with c: NSCoder) { c.encode(imageContent as NSData, forKey: "imageContent") }
+    open func copy(with zone: NSZone? = nil) -> Any { self }
+    open var contentIdentifier: String { unready("the name of a picture that stands for a letter (NSAdaptiveImageGlyph)") }
+    open var contentDescription: String { unready("the words for a picture that stands for a letter (NSAdaptiveImageGlyph)") }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSAdaptiveImageGlyph)?.imageContent == imageContent }
+    open override var hash: Int { imageContent.hashValue }
+}
+extension NSAttributedString.Key { public static let adaptiveImageGlyph = NSAttributedString.Key("CTAdaptiveImageProvider") }
+extension NSAttributedString {
+    public convenience init(adaptiveImageGlyph g: NSAdaptiveImageGlyph, attributes a: [NSAttributedString.Key: Any] = [:]) { self.init(string: "\u{FFFC}", attributes: a.merging([.adaptiveImageGlyph: g]) { $1 }) }
+}
+
+extension UITextInput {
+    /// A caret leans to what comes, but for one at the end of a line that goes on in the next.
+    var usualAffinity: UITextStorageDirection {
+        guard let r = selectedTextRange, tokenizer.isPosition(r.end, atBoundary: .line, inDirection: UITextDirection(rawValue: 0)), !tokenizer.isPosition(r.end, atBoundary: .paragraph, inDirection: UITextDirection(rawValue: 1)) else { return .forward }
+        return .backward
+    }
+    func place(in r: UITextRange, _ n: Int) -> UITextPosition? { position(from: r.start, offset: n).flatMap { compare($0, to: r.end) == .orderedDescending || compare($0, to: r.start) == .orderedAscending ? nil : $0 } }
+    /// The caret goes to the letter that is closest to where a finger has carried it.
+    func carryCaret(_ c: CGRect, by d: CGPoint) {
+        guard let to = closestPosition(to: CGPoint(x: c.midX + d.x, y: c.midY + d.y)) else { return }
+        selectedTextRange = textRange(from: to, to: to)
+    }
+}
+
 /// The text that the keys of an app write into, as much as they see of it
 @MainActor @preconcurrency public protocol UITextDocumentProxy: UIKeyInput {
     var documentContextBeforeInput: String? { get }

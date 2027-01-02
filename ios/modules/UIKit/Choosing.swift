@@ -26,6 +26,8 @@ import CoreGraphics
     func tells(change: Bool)
     /// The app's say in the menu.
     func menu(_ usual: [UIMenuElement]) -> UIMenu?
+    func menuComes(_ a: any UIEditMenuInteractionAnimating)
+    func menuGoes(_ a: any UIEditMenuInteractionAnimating)
     /// Whether a finger there may begin, and that one did or is done.
     func begins(at p: CGPoint) -> Bool
     func ends()
@@ -36,6 +38,8 @@ extension Choice {
     func unit(_ i: Int, _ g: UITextGranularity) -> NSRange? { nil }
     func begins(at p: CGPoint) -> Bool { true }
     func ends() {}
+    func menuComes(_ a: any UIEditMenuInteractionAnimating) {}
+    func menuGoes(_ a: any UIEditMenuInteractionAnimating) {}
     var drawsEnds: Bool { false }
 }
 /// A view or a field of the system whose text can be chosen.
@@ -201,7 +205,12 @@ extension Choosable {
         r = r.intersection(own.field.bounds)
         if r.isNull { return }
         isOpen = true
-        Menus.words(m, at: r, of: own.field, by: own.keeper) { [weak self] in self?.isOpen = false; self?.shut = CACurrentMediaTime() }
+        EditMoves.tell { own.menuComes($0) }
+        Menus.words(m, at: r, of: own.field, by: own.keeper) { [weak self] in
+            guard let self else { return }
+            (isOpen, shut) = (false, CACurrentMediaTime())
+            EditMoves.tell { self.own.menuGoes($0) }
+        }
     }
 
     // MARK: The handles
