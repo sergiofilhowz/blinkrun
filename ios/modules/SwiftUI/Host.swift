@@ -74,6 +74,7 @@
         guard !late.isEmpty else { return false }
         changes += 1
         (motion, isStill, overrides, calm, aim) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [], late[0].how?.anchor)
+        (keepsPace, staysPut) = (late[0].how?.keepsPace == true, late[0].how?.staysPut == true)
         turn += 1
         var turns = 0, all: [Node] = []
         while !late[0].nodes.isEmpty, turns < 10_000 {
@@ -98,6 +99,8 @@
     var sways = false { didSet { if sways, busy { sway() } } }
     private func sway() { if sways, motion == nil { motion = .keys }; sways = false }
     private(set) var isStill = false
+    /// What was said of scrolling with it
+    private(set) var keepsPace = false, staysPut = false
     /// What `animation` and `transaction` say for those under them, in this turn.
     private var overrides: [ObjectIdentifier: Animation?] = [:]
     /// Those under whom nothing is to move in this turn, and who said it
@@ -248,7 +251,7 @@
     private func go() {
         guard !busy else { return }
         busy = true
-        defer { busy = false; (motion, overrides, calm, isStill, aim) = (nil, [:], [], false, nil) }
+        defer { busy = false; (motion, overrides, calm, isStill, aim) = (nil, [:], [], false, nil); (keepsPace, staysPut) = (false, false) }
         turn += 1
         sway()
         // A menu that is open says what has changed too.
@@ -467,6 +470,10 @@ final class HostView: UIView, AskedHost {
     override func pressesBegan(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .down); if !rest.isEmpty { super.pressesBegan(rest, with: e) } }
     override func pressesChanged(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .repeat); if !rest.isEmpty { super.pressesChanged(rest, with: e) } }
     override func pressesEnded(_ p: Set<UIPress>, with e: UIPressesEvent?) { let rest = host.presses(p, .up); if !rest.isEmpty { super.pressesEnded(rest, with: e) } }
+    override func canPerformAction(_ a: Selector, withSender s: Any?) -> Bool { host.can(a.name) ?? super.canPerformAction(a, withSender: s) }
+    override func copy(_ s: Any?) { host.copies("copyable") }
+    override func cut(_ s: Any?) { host.copies("cuttable") }
+    override func paste(_ s: Any?) { host.pastes() }
     override func layoutSubviews() { super.layoutSubviews(); host.pass() }
     @objc(_performShortcutKeyCommand:) private func pressed(_ c: Any?) { if let c = c as? UIKeyCommand { host.press(c) } }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {

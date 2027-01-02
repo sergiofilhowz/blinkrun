@@ -42,6 +42,8 @@ struct _Sort {
     /// For one to one: the table it leads to
     struct One { let place: Int, root: Int32 }
     var many: [Many] = [], ones: [One] = [], unique: [[Int]] = []
+    /// Where relationships to many are that have no other side. A table has one column for who somebody belongs to, and no room for two.
+    var alone: [Int] = []
 }
 
 /// Something that is saved, one row of it
@@ -73,6 +75,10 @@ public final class _Shelf {
     private var backs: [Int64: Known<Int64, [_Link]>] = [:]
     /// Which row has these values, for what there may be only one of
     private var uniques: [Int: Known<[_Kept], Int64>] = [:]
+    /// The same for those that have no other side
+    private var owners: [Int64: Known<Int64, Int64>] = [:]
+    /// A store of objects, and not of tables
+    var isMemory = false
     private final class Known<K: Hashable, V> { var all: [K: V]; init(_ a: [K: V]) { all = a } }
     var tracks = false
 
@@ -111,13 +117,14 @@ public final class _Shelf {
         try file.add(1, w)
     }
     private func settle() {
-        (sorts, byName, backs, uniques) = ([], [:], [:], [:])
+        (sorts, byName, backs, owners, uniques) = ([], [:], [:], [:], [:])
         for (i, e) in model.enumerated() { byName[e["name"] as! String] = Int32(i) }
         for (i, e) in model.enumerated() {
             var s = _Sort(name: e["name"] as! String, root: Int32(root(i)))
             for (at, p) in (e["properties"] as! [[String: Any]]).enumerated() {
                 guard let to = p["to"] as? String, let there = byName[to] else { continue }
                 if p["max"] as? Int == 1 { s.ones.append(.init(place: at, root: Int32(root(Int(there))))) }
+                else if p["inverse"] == nil { s.alone.append(at) }
                 else if let back = p["derived"] as? Int { s.many.append(.init(place: at, root: Int32(root(Int(there))), back: back)) }
             }
             s.unique = e["unique"] as? [[Int]] ?? []
@@ -248,6 +255,7 @@ public final class _Shelf {
     func row(_ l: _Link) -> _Row? { tables[Int(sorts[Int(l.entity)].root)][l.pk] }
     private func apply(_ a: _Act) {
         let sort = sorts[Int(a.entity)], t = Int(sort.root), old = a.kind == .insert ? nil : tables[t][a.pk]
+        if !isMemory, let r = a.row { for place in sort.alone { take(r, from: old, t, place) } }
         if let r = a.row { tables[t].put(r) } else { _ = tables[t].remove(a.pk) }
         for (key, known) in backs where key >> 32 == Int64(sort.root) {
             let place = Int(key & 0xFFFF_FFFF)
@@ -262,6 +270,30 @@ public final class _Shelf {
             let places = sorts[key >> 16].unique[key & 0xFFFF]
             if let old, let k = values(old, places), known.all[k] == a.pk { known.all[k] = nil }
             if let r = a.row, let k = values(r, places) { known.all[k] = a.pk }
+        }
+    }
+    /// Who comes into this row's relationship leaves that of another row.
+    private func take(_ r: _Row, from old: _Row?, _ t: Int, _ place: Int) {
+        guard place < r.values.count, case .links(let now) = r.values[place] else { return }
+        var had = Set<Int64>()
+        if let old, place < old.values.count, case .links(let l) = old.values[place] { had = Set(l.map(\.pk)) }
+        let new = now.filter { !had.contains($0.pk) }
+        if new.isEmpty { return }
+        let key = Int64(t) << 32 | Int64(place)
+        let known = owners[key] ?? {
+            var all: [Int64: Int64] = [:]
+            tables[t].each { r in if place < r.values.count, case .links(let l) = r.values[place] { for x in l { all[x.pk] = r.pk } } }
+            let k = Known(all)
+            owners[key] = k
+            return k
+        }()
+        for x in new {
+            if let was = known.all.updateValue(r.pk, forKey: x.pk), was != r.pk, let row = tables[t][was], place < row.values.count, case .links(let l) = row.values[place] {
+                let left = l.filter { $0.pk != x.pk }
+                var all = row.values
+                all[place] = left.isEmpty ? .none : .links(left)
+                tables[t].put(_Row(row.entity, row.pk, row.version, all))
+            }
         }
     }
     /// The rows that have this one on the other side, by where that is kept

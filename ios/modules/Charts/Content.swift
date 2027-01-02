@@ -65,7 +65,7 @@ struct Look {
     /// The plot that it is part of, for who listens.
     var whole: Int?
 }
-enum Effect { case blur(CGFloat), shadow(Color, CGFloat, CGFloat, CGFloat), clip(any Shape, FillStyle), mask([One]), together }
+enum Effect { case blur(CGFloat), shadow(Color, CGFloat, CGFloat, CGFloat), clip(any Shape, FillStyle), mask([One]), together, styled((AnyView) -> AnyView) }
 
 /// What one mark was given for one way.
 enum Side {
@@ -149,6 +149,7 @@ extension ChartContent {
         return _Changed(self) { l, c in MainActor.assumeIsolated { let own = Collector(); own.walk(over, Look()); l.effects.append((c.count(), .mask(own.marks))) } }
     }
     public nonisolated func compositingLayer() -> some ChartContent { effect(.together) }
+    public nonisolated func compositingLayer<V: View>(@ViewBuilder style f: @escaping (PlaceholderContentView<Self>) -> V) -> some ChartContent { effect(.styled { AnyView(f(PlaceholderContentView()).holding($0)) }) }
     public nonisolated func accessibilityLabel(_ t: Text) -> some ChartContent { changed { $0.label = t } }
     public nonisolated func accessibilityLabel(_ k: LocalizedStringKey) -> some ChartContent { accessibilityLabel(Text(k)) }
     @_disfavoredOverload public nonisolated func accessibilityLabel(_ r: LocalizedStringResource) -> some ChartContent { accessibilityLabel(Text(r)) }
@@ -180,10 +181,12 @@ public struct MarkDimension: Hashable, Sendable, ExpressibleByIntegerLiteral, Ex
     func of(_ whole: CGFloat, or usual: CGFloat) -> CGFloat { switch own { case .automatic: usual; case .ratio(let r): whole * r; case .inset(let n): max(0, whole - 2 * n); case .fixed(let n): n } }
 }
 /// The same, for each of many.
-public struct MarkDimensions<DataElement> {
+public struct MarkDimensions<DataElement>: ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral {
     let of: (DataElement) -> MarkDimension
     init(_ d: MarkDimension) { of = { _ in d } }
     init(of: @escaping (DataElement) -> MarkDimension) { self.of = of }
+    public init(integerLiteral n: Int) { self.init(.fixed(CGFloat(n))) }
+    public init(floatLiteral n: Double) { self.init(.fixed(CGFloat(n))) }
     public static var automatic: Self { Self(.automatic) }
     public static func ratio(_ r: CGFloat) -> Self { Self(.ratio(r)) }
     public static func inset(_ n: CGFloat) -> Self { Self(.inset(n)) }

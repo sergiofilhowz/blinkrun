@@ -28,8 +28,15 @@ extension View { fileprivate func spot(_ r: CGRect) -> some View { layoutValue(k
 private struct Beyond: View {
     let draw: (inout GraphicsContext) -> Void
     private let by: CGFloat
-    nonisolated init(by: CGFloat = 50, _ f: @escaping (inout GraphicsContext) -> Void) { (self.by, draw) = (by, f) }
-    var body: some View { Canvas { c, _ in c.translateBy(x: by, y: by); draw(&c) }.padding(-by).allowsHitTesting(false) }
+    /// Views that are drawn among the rest, each by its number
+    private let among: [(id: Int, view: AnyView)]
+    nonisolated init(by: CGFloat = 50, among: [(id: Int, view: AnyView)] = [], _ f: @escaping (inout GraphicsContext) -> Void) { (self.by, self.among, draw) = (by, among, f) }
+    var body: some View {
+        Group {
+            if among.isEmpty { Canvas { c, _ in c.translateBy(x: by, y: by); draw(&c) } }
+            else { Canvas { c, _ in c.translateBy(x: by, y: by); draw(&c) } symbols: { ForEach(among, id: \.id) { $0.view.tag($0.id) } } }
+        }.padding(-by).allowsHitTesting(false)
+    }
 }
 
 private struct Face: View {
@@ -66,7 +73,7 @@ private struct Face: View {
         .scrollClipDisabled()
         .clipShape(Path(strip.offsetBy(dx: -s.plot.minX, dy: -s.plot.minY)))
         .scrollPosition(Binding(get: { hold.place(way, s) }, set: { _ in }))
-        .scrollTargetBehavior(Aiming(solved: s))
+        .scrollTargetBehavior(Aiming(chart: p))
         .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, at in shift = at; hold.went(to: at, way, s) }
     }
 }
@@ -116,7 +123,7 @@ private struct Traced: View, Animatable {
     let solved: Solved
     var at: Places
     nonisolated var animatableData: Places { get { at } set { at = newValue } }
-    var body: some View { Beyond { c in solved.plot(&c, at) } }
+    var body: some View { solved.plot(at) }
 }
 /// Every corner of every form. Two plots whose forms have as many corners can be between each other; others can't.
 struct Places: VectorArithmetic {
@@ -172,22 +179,37 @@ extension Solved {
             d.draw(d.resolve(t), in: CGRect(x: -w.at.height / 2, y: -w.at.width / 2, width: w.at.height + 1, height: w.at.width + 1))
         }
     }
-    func plot(_ c: inout GraphicsContext, _ at: Places) {
+    fileprivate func plot(_ at: Places) -> Beyond {
         var i = 0, paths: [Path] = []
         let now = at.all
         for f in forms { paths.append(f.path.moved { i += 2; return i <= now.count ? CGPoint(x: now[i - 2], y: now[i - 1]) : .zero }) }
-        draw(&c, 0..<forms.count, paths, 0)
+        return sheet(0..<forms.count, paths, 0)
+    }
+    private func sheet(_ r: Range<Int>, _ paths: [Path], _ deep: Int) -> Beyond { Beyond(among: styled(r, paths, deep)) { self.draw(&$0, r, paths, deep) } }
+    /// Those at `i` and after it that share its effect
+    private func together(_ i: Int, _ r: Range<Int>, _ deep: Int) -> Range<Int> {
+        var to = i + 1
+        while to < r.upperBound, forms[to].effects.count > deep, forms[to].effects[deep].id == forms[i].effects[deep].id { to += 1 }
+        return i..<to
+    }
+    /// The layers that the app has in its hand as a view, each as large as the plot
+    private func styled(_ r: Range<Int>, _ paths: [Path], _ deep: Int) -> [(id: Int, view: AnyView)] {
+        var i = r.lowerBound, out: [(id: Int, view: AnyView)] = []
+        while i < r.upperBound {
+            guard forms[i].effects.count > deep else { i += 1; continue }
+            let e = forms[i].effects[deep], these = together(i, r, deep)
+            if case .styled(let f) = e.what { out.append((e.id, f(AnyView(sheet(these, paths, deep + 1).frame(width: field.width, height: field.height))))) } else { out += styled(these, paths, deep + 1) }
+            i = these.upperBound
+        }
+        return out
     }
     /// Forms that have the first `deep` of their effects already.
     private func draw(_ c: inout GraphicsContext, _ r: Range<Int>, _ paths: [Path], _ deep: Int) {
         var i = r.lowerBound
         while i < r.upperBound {
             guard forms[i].effects.count > deep else { draw(forms[i], paths[i], &c); i += 1; continue }
-            let e = forms[i].effects[deep]
-            var to = i + 1
-            while to < r.upperBound, forms[to].effects.count > deep, forms[to].effects[deep].id == e.id { to += 1 }
+            let e = forms[i].effects[deep], these = together(i, r, deep)
             var d = c
-            let these = i..<to
             switch e.what {
             case .blur(let n): d.addFilter(.blur(radius: n)); d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
             case .shadow(let ink, let n, let x, let y): d.addFilter(.shadow(color: ink, radius: n, x: x, y: y)); d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
@@ -195,8 +217,9 @@ extension Solved {
             case .clip(let s, let style): d.clip(to: s.path(in: these.reduce(CGRect.null) { $0.union(paths[$1].boundingRect) }), style: style); draw(&d, these, paths, deep + 1)
             case .mask(let marks): let cut = forms(of: marks); d.clipToLayer { c in for f in cut { self.draw(f, f.path, &c) } }; draw(&d, these, paths, deep + 1)
             case .together: d.drawLayer { self.draw(&$0, these, paths, deep + 1) }
+            case .styled: if let s = d.resolveSymbol(id: e.id) { d.draw(s, at: CGPoint(x: field.width / 2, y: field.height / 2)) }
             }
-            i = to
+            i = these.upperBound
         }
     }
     private func draw(_ f: Form, _ path: Path, _ c: inout GraphicsContext) {

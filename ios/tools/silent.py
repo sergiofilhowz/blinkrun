@@ -66,7 +66,7 @@ def silent():
             if kind != "protocol" and (m := EMPTY.search(line)) and "override" not in line:
                 nothing[m[1]].append((module, owner if module != "SwiftUI" or "some View" not in line else "View"))
             if module == "SwiftUI":
-                for one, other, first in re.findall(r'(?:kept\("(\w+)"|look\("(\w+)",)(?:,? (?:\w+: )?(\w+))?', line):
+                for one, other, first in re.findall(r'(?:(?:kept|attached)\("(\w+)"|look\("(\w+)",)(?:,? (?:\w+: )?(\w+))?', line):
                     name = one or other
                     kept[name] += 1
                     if first in does:

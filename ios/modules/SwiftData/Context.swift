@@ -2,8 +2,10 @@ import CoreData
 
 public struct FetchDescriptor<T: PersistentModel> {
     public var predicate: Predicate<T>?, sortBy: [SortDescriptor<T>]
-    public var fetchLimit: Int?, fetchOffset: Int?, includePendingChanges = true
+    public var fetchLimit: Int?, fetchOffset: Int? = 0, includePendingChanges = true
     public var propertiesToFetch: [PartialKeyPath<T>] = [], relationshipKeyPathsForPrefetching: [PartialKeyPath<T>] = []
+    // Nothing but their names is known, which Apple's text has.
+    var returnModelsAsFutures = false, triggerObservationChanges = false
     public init(predicate: Predicate<T>? = nil, sortBy: [SortDescriptor<T>] = []) { (self.predicate, self.sortBy) = (predicate, sortBy) }
 
     /// The same for Core Data
@@ -94,17 +96,14 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         if !o.isInserted, !again.contains(o) { again.append(o) }
     }
     public func delete<T: PersistentModel>(_ m: T) { let o = m._$o; if o.managedObjectContext === core { core.delete(o); core.processPendingChanges() } }
-    /// Goes straight to the store: this is no change of the context that waits to be saved.
+    /// Goes straight to the store: this is no change of the context that waits to be saved, and what the context has of them it keeps.
     public func delete<T: PersistentModel>(model t: T.Type, where p: Predicate<T>? = nil, includeSubclasses: Bool = true) throws {
         let c = NSManagedObjectContext(concurrencyType: .confinementConcurrencyType)
         (c.persistentStoreCoordinator, c.transactionAuthor) = (core.persistentStoreCoordinator, author)
         let r = FetchDescriptor<T>(predicate: p)._request() as NSFetchRequest<NSManagedObject>
         r.includesSubentities = includeSubclasses
         for o in try asked({ try c.fetch(r) }) { c.delete(o) }
-        c.processPendingChanges()
-        let gone = c._goneObjects.map(\.objectID)
         try c.save()
-        NSManagedObjectContext.mergeChanges(fromRemoteContextSave: [NSDeletedObjectsKey: gone], into: [core])
     }
     public func processPendingChanges() { core.processPendingChanges() }
     public func rollback() { again = []; core.rollback() }
@@ -128,9 +127,9 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     private func listen() {
         if !listeners.isEmpty || !isOfMain { return }
         listeners = [NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: _core, queue: nil) { [weak self] _ in self?.plan() }]
-            + ["UIApplicationDidEnterBackgroundNotification", "UIApplicationWillTerminateNotification"].map { NotificationCenter.default.addObserver(forName: Notification.Name($0), object: nil, queue: nil) { [weak self] _ in self?.autosave() } }
+            + ["UIApplicationDidEnterBackgroundNotification", "UIApplicationWillTerminateNotification", "UIApplicationWillResignActiveNotification", "UISceneWillDeactivateNotification", "UISceneDidEnterBackgroundNotification"].map { NotificationCenter.default.addObserver(forName: Notification.Name($0), object: nil, queue: nil) { [weak self] _ in self?.autosave() } }
     }
-    /// What was changed is saved 15 seconds later, or when the app goes: an app that wants it sooner says `save()`.
+    /// What was changed is saved 15 seconds later, or when the app or a window of it is left: an app that wants it sooner says `save()`.
     private func plan() {
         if !autosaveEnabled || isPlanned || !hasChanges { return }
         isPlanned = true
@@ -146,10 +145,10 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     // MARK: What is there
 
     public func _models<T: PersistentModel>(_ all: [NSManagedObject]) -> [T] { all.map { unsafeDowncast($0, to: _Object.self).of(T.self) } }
-    private func asked<R>(_ f: () throws -> R) throws -> R { do { return try f() } catch is _Unsupported { throw SwiftDataError.unsupportedPredicate } }
+    private func asked<R>(_ f: () throws -> R) throws -> R { do { return try f() } catch let e as _Unsupported { throw SwiftDataError._refusing(e) } }
     public func fetch<T: PersistentModel>(_ d: FetchDescriptor<T>) throws -> [T] { try asked { _models(try core.fetch(d._request() as NSFetchRequest<NSManagedObject>)) } }
     public func fetch<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int) throws -> FetchResultsCollection<T> {
-        if d.includePendingChanges, hasChanges { throw SwiftDataError.includePendingChangesWithBatchSize }
+        if d.includePendingChanges { throw SwiftDataError.includePendingChangesWithBatchSize }
         return try asked { FetchResultsCollection(all: try core.fetch(d._request() as NSFetchRequest<NSManagedObject>)) }
     }
     public func fetchCount<T: PersistentModel>(_ d: FetchDescriptor<T>) throws -> Int { try asked { try core.count(for: d._request() as NSFetchRequest<NSManagedObject>) } }
@@ -160,8 +159,14 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         r.resultType = .managedObjectIDResultType
         return try asked { try core.fetch(r).map { PersistentIdentifier($0) } }
     }
-    public func fetchIdentifiers<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int) throws -> [PersistentIdentifier] { try fetchIdentifiers(d) }
+    public func fetchIdentifiers<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int) throws -> [PersistentIdentifier] {
+        if d.includePendingChanges { throw SwiftDataError.includePendingChangesWithBatchSize }
+        return try fetchIdentifiers(d)
+    }
+    /// Goes over what was saved.
     public func enumerate<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int = 5000, allowEscapingMutations: Bool = false, block: (T) throws -> Void) throws {
+        var d = d
+        d.includePendingChanges = false
         for m in try fetch(d) { try block(m) }
     }
     public func model(for id: PersistentIdentifier) -> any PersistentModel {

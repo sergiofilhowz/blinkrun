@@ -51,6 +51,10 @@ final class Chooser: Node, Pressed {
     func fire() { list?.choose(key) }
 }
 extension RowBox {
+    /// What a `reorderable` put around what is in it
+    var carries: Marked? { sequence(first: of as Box, next: { ($0 as? Around)?.own }).lazy.compactMap { $0 as? Marked }.first { $0.name == "onDrag" && ($0.values[0] as? Offer)?.collection != nil } }
+    /// All that its list has chosen, from the top down
+    var chosenWithIt: [AnyHashable] { guard let l = node as? ListNode, let c = l.choice else { return [] }; let now = c.now(); return l.rows.compactMap { $0.value(c) }.filter(now.contains) }
     /// What it stands for: its tag, or what the `ForEach` knows it by.
     func value(_ c: Choice) -> AnyHashable? {
         for one in sequence(first: of as Box, next: { ($0 as? Around)?.own }) {
