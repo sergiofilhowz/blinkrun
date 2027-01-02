@@ -387,7 +387,7 @@ fn (w: mut Program)->drop_overridden(from: usize, split: usize) {
             let own_one: u32 = w.s.choices[k].decl
             let above: u32 = w.s.choices[i].decl
             if (
-                (w.decl(own_one).flags & D_OVERRIDE) != 0
+                (w.decl(own_one).flags & (D_OVERRIDE | D_HIDES)) != 0
                 && w.decl(own_one).kind == w.decl(above).kind
                 && ((w.decl(own_one).flags ^ w.decl(above).flags) & D_STATIC) == 0
             ) {

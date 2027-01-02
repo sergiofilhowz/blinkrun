@@ -25,6 +25,10 @@ fn (w: mut Program)->check_override(one: u32) {
     if d.kind == Dk.Actor {
         return
     }
+    // One of its own, which hides the one above
+    if d.kind != Dk.Init && (d.flags & D_HIDES) != 0 {
+        return
+    }
     let says: bool = (d.flags & D_OVERRIDE) != 0
     let holder: u32 = w.holder(one)
     let subject: u32 = w.subject(holder)

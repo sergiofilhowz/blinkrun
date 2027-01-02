@@ -117,6 +117,18 @@ extension View {
     }
 }
 
+/// How the pictures to choose from stand in a page. Only the one over the page is drawn.
+public struct PhotosPickerStyle: Hashable, Sendable { let own: Int; public static let presentation = Self(own: 0), inline = Self(own: 1), compact = Self(own: 2) }
+extension View {
+    public nonisolated func photosPickerStyle(_ s: PhotosPickerStyle) -> some View { if s != .presentation { unready("pictures to choose from that stand in the page") }; return self }
+    public nonisolated func photosPickerDisabledCapabilities(_ c: PHPickerConfiguration.Capabilities) -> some View { self }
+    public nonisolated func photosPickerAccessoryVisibility(_ v: Visibility, edges: Edge.Set = .all) -> some View { self }
+}
+extension PHPhotoLibrary {
+    @MainActor public func presentLimitedLibraryPicker(from c: UIViewController) { unready("the page on which an app is given more pictures") }
+    @MainActor public func presentLimitedLibraryPicker(from c: UIViewController, completionHandler f: @escaping ([String]) -> Void) { unready("the page on which an app is given more pictures") }
+}
+
 /// What a view of SwiftUI's wants of the picker, and where the answer goes.
 struct Asks {
     let one: Binding<PhotosPickerItem?>?, many: Binding<[PhotosPickerItem]>?, most: Int, how: PhotosPickerSelectionBehavior, matching: PHPickerFilter?, mode: PHPickerConfiguration.AssetRepresentationMode

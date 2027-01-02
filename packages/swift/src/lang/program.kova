@@ -80,6 +80,9 @@ pub const D_CONVENIENCE: u32 = 524288
 // Of a local `let`: its value comes after it.
 pub const D_LATER: u32 = 524288
 
+// Of a member other than `init`: `@_nonoverride`, it hides the one above and doesn't stand for it.
+pub const D_HIDES: u32 = 524288
+
 pub const D_REQUIRED: u32 = 1048576
 
 // A protocol asks for it
