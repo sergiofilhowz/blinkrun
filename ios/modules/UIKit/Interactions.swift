@@ -201,15 +201,7 @@ extension UIEditMenuInteractionDelegate {
     }
     /// What the system suggests by itself: all that it knows and that somebody from this view on says to be able to do
     private static func usual(_ v: UIView) -> [UIMenuElement] {
-        func can(_ all: (String, String, String)...) -> [UIMenuElement] {
-            all.compactMap { title, symbol, name in v.target(forAction: Selector(name), withSender: nil) == nil ? nil : UICommand(title: title, image: UIImage(systemName: symbol), action: Selector(name)) }
-        }
-        let edits = can((String(system: "Cut"), "scissors", "cut:"), (String(system: "Copy"), "doc.on.doc", "copy:"), (String(system: "Paste"), "doc.on.clipboard", "paste:"), (String(system: "Delete"), "trash", "delete:"),
-            (String(system: "Select"), "character.cursor.ibeam", "select:"), (String(system: "Select All"), "character.textbox", "selectAll:"))
-        let styles = can((String(system: "Bold"), "bold", "toggleBoldface:"), (String(system: "Italic"), "italic", "toggleItalics:"), (String(system: "Underline"), "underline", "toggleUnderline:"))
-        // In other languages these aren't known yet.
-        let inside = Bundle.main.preferredLocalizations.first?.hasPrefix("en") != false ? styles : [UIDeferredMenuElement { _ in unready("bold and italic words in a menu, in this language") as Void }]
-        return Menus.inline([edits, styles.isEmpty ? [] : [UIMenu(title: String(system: "Format"), image: UIImage(systemName: "bold.italic.underline"), children: inside)]])
+        MenuMaker.asked(v, EditMenu.words(fills: false))
     }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }
     private var config: UIEditMenuConfiguration?

@@ -124,6 +124,10 @@ extension UIWindow {
                 return UIApplication.shared.sendAction(action, to: on, from: c, for: nil)
             }
         }
+        // What the app has put into the bar of menus
+        for c in MenuMaker.keys where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
+            if let action = c.action, let on = to.target(forAction: action, withSender: c) { return UIApplication.shared.sendAction(action, to: on, from: c, for: nil) }
+        }
         return false
     }
     private func type(_ p: UIPress) {

@@ -591,6 +591,9 @@ IN_A_ROW modules_UIKit_Events_swift[] = {
 IN_A_ROW modules_UIKit_Evened_swift[] = {
 #embed "../../ios/modules/UIKit/Evened.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_EditMenu_swift[] = {
+#embed "../../ios/modules/UIKit/EditMenu.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_EdgeEffects_swift[] = {
 #embed "../../ios/modules/UIKit/EdgeEffects.swift" suffix(,)
 10};
@@ -4981,6 +4984,7 @@ static const struct {
     {"modules/UIKit/Dynamics.swift", modules_UIKit_Dynamics_swift, sizeof modules_UIKit_Dynamics_swift - 1},
     {"modules/UIKit/Echo.swift", modules_UIKit_Echo_swift, sizeof modules_UIKit_Echo_swift - 1},
     {"modules/UIKit/EdgeEffects.swift", modules_UIKit_EdgeEffects_swift, sizeof modules_UIKit_EdgeEffects_swift - 1},
+    {"modules/UIKit/EditMenu.swift", modules_UIKit_EditMenu_swift, sizeof modules_UIKit_EditMenu_swift - 1},
     {"modules/UIKit/Evened.swift", modules_UIKit_Evened_swift, sizeof modules_UIKit_Evened_swift - 1},
     {"modules/UIKit/Events.swift", modules_UIKit_Events_swift, sizeof modules_UIKit_Events_swift - 1},
     {"modules/UIKit/FilePages.swift", modules_UIKit_FilePages_swift, sizeof modules_UIKit_FilePages_swift - 1},

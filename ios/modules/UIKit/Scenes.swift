@@ -75,6 +75,7 @@ extension UIApplication {
         var first = scenes ? nil : window(scene)
         _ = app.delegate?.application(app, willFinishLaunchingWithOptions: nil)
         _ = app.delegate?.application(app, didFinishLaunchingWithOptions: nil)
+        MenuMaker.buildsBar()
         center.post(name: didFinishLaunchingNotification, object: app)
         if scenes {
             let session = scene.session, how = app.delegate?.application(app, configurationForConnecting: session, options: options) ?? session.configuration

@@ -187,6 +187,7 @@ import CoreGraphics
     open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         // A view finds only with what finds in it, whatever else is written for that.
         if let v = self as? UIView, UIResponder.finds.contains(action.name) { return v.interactions.contains { $0 is UIFindInteraction } }
+        if let o = MenuMaker.offers, o.who === self, o.what.contains(action.name) { return true }
         guard let has = action._holder(in: self) else { return false }
         return has != UIResponder.self || !UIResponder.edits.contains(action.name) && !UIResponder.common.contains(action.name)
     }
@@ -241,7 +242,7 @@ import CoreGraphics
     open func toggleSidebar(_ sender: Any?) {}
     /// Each of the looks that the chosen words have becomes another one.
     @objc(updateTextAttributesWithConversionHandler:) open func updateTextAttributes(conversionHandler: UITextAttributesConversionHandler) {}
-    open func buildMenu(with builder: any UIMenuBuilder) {}
+    @objc(buildMenuWithBuilder:) open func buildMenu(with builder: any UIMenuBuilder) {}
     open func validate(_ command: UICommand) {}
     open func updateUserActivityState(_ activity: NSUserActivity) {}
     open var userActivity: NSUserActivity?
