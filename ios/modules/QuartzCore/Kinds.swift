@@ -134,12 +134,6 @@ extension CALayer {
     public static let none = Self(rawValue: "none"), vertically = Self(rawValue: "vertically"), horizontally = Self(rawValue: "horizontally"), both = Self(rawValue: "both")
 }
 
-/// Drawn in parts as they are needed on Apple's. Here nothing is kept as px, and all is drawn at once.
-@MainActor @preconcurrency open class CATiledLayer: CALayer, @unchecked Sendable {
-    open class func fadeDuration() -> CFTimeInterval { 0.25 }
-    open var levelsOfDetail = 1, levelsOfDetailBias = 0, tileSize = CGSize(width: 256, height: 256)
-}
-
 // MARK: Words
 
 @_foreign public struct CATextLayerTruncationMode: NamedText, Hashable, Sendable {

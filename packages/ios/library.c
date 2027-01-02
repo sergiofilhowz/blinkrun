@@ -1287,6 +1287,9 @@ IN_A_ROW modules_QuickLookThumbnailing_QuickLookThumbnailing_swift[] = {
 IN_A_ROW modules_QuickLook_QuickLook_swift[] = {
 #embed "../../ios/modules/QuickLook/QuickLook.swift" suffix(,)
 10};
+IN_A_ROW modules_QuartzCore_Tiles_swift[] = {
+#embed "../../ios/modules/QuartzCore/Tiles.swift" suffix(,)
+10};
 IN_A_ROW modules_QuartzCore_Movement_swift[] = {
 #embed "../../ios/modules/QuartzCore/Movement.swift" suffix(,)
 10};
@@ -4717,6 +4720,7 @@ static const struct {
     {"modules/QuartzCore/Layers.swift", modules_QuartzCore_Layers_swift, sizeof modules_QuartzCore_Layers_swift - 1},
     {"modules/QuartzCore/Metal.swift", modules_QuartzCore_Metal_swift, sizeof modules_QuartzCore_Metal_swift - 1},
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift - 1},
+    {"modules/QuartzCore/Tiles.swift", modules_QuartzCore_Tiles_swift, sizeof modules_QuartzCore_Tiles_swift - 1},
     {"modules/QuickLook/QuickLook.swift", modules_QuickLook_QuickLook_swift, sizeof modules_QuickLook_QuickLook_swift - 1},
     {"modules/QuickLookThumbnailing/QuickLookThumbnailing.swift", modules_QuickLookThumbnailing_QuickLookThumbnailing_swift, sizeof modules_QuickLookThumbnailing_QuickLookThumbnailing_swift - 1},
     {"modules/RealityKit/Animation.swift", modules_RealityKit_Animation_swift, sizeof modules_RealityKit_Animation_swift - 1},

@@ -248,7 +248,11 @@ import CoreGraphics
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
-    open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; hears(.drawing, { $0.setNeedsDisplay() }) { traitCollection.performAsCurrent { draw(bounds) } } }
+    open func draw(_ layer: CALayer, in ctx: CGContext) {
+        // A part of a layer in tiles, away from the main thread: nobody there may hear which traits it is drawn by.
+        if layer is CATiledLayer { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; return draw(ctx.boundingBoxOfClipPath) }
+        UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; hears(.drawing, { $0.setNeedsDisplay() }) { traitCollection.performAsCurrent { draw(bounds) } }
+    }
     open func display(_ layer: CALayer) {}
     /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
     open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
@@ -630,7 +634,7 @@ import CoreGraphics
     public private(set) static var areAnimationsEnabled = true
     public class func setAnimationsEnabled(_ on: Bool) { areAnimationsEnabled = on }
 
-    open override var accessibilityFrame: CGRect { get { hear(\.frame) ?? window.map { convert(bounds, to: $0).offsetBy(dx: $0.frame.minX, dy: $0.frame.minY) } ?? frame } set { say(\.frame, newValue) } }
+    open override var accessibilityFrame: CGRect { get { hear(\.frame) ?? window.map { convert(bounds, to: $0).offsetBy(dx: $0.frame.minX, dy: $0.frame.minY) } ?? .zero } set { say(\.frame, newValue) } }
 }
 @_foreign public nonisolated enum UISemanticContentAttribute: Int, Sendable { case unspecified, playback, spatial, forceLeftToRight, forceRightToLeft }
 @MainActor @preconcurrency public protocol UITraitOverrides: UIMutableTraits { func contains(_ t: any UITraitDefinition.Type) -> Bool; mutating func remove(_ t: any UITraitDefinition.Type) }

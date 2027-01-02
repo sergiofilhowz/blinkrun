@@ -67,7 +67,6 @@ SwiftUI View.navigationSplitViewColumnWidth: one column shows at a time on a pho
 SwiftUI View.navigationSplitViewStyle: one column shows at a time on a phone
 SwiftUI View.presentationSizing: measured (ios-stage-1-edges): a sheet of a phone is the same with every one
 SwiftUI View.handlesExternalEvents: which of several windows gets them; a phone has one
-UIKit UIBarButtonItemGroup.alwaysAvailable: whether a bar that its user can change may lose it, which an iPad's can be
 UIKit UIKeyboardLayoutGuide.followsUndockedKeyboard: a phone's keyboard can't be taken from its place
 UIKit UIScene.requestingScene: which of several windows asked for another; a phone has one
 UIKit UISceneWindowingBehaviors.*: the buttons of a window
