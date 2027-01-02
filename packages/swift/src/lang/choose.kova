@@ -1036,6 +1036,12 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         w.open_holes = holes
         w->note_vars()
         type = w->reduce(w->clear(type), w.env)
+        if (d.flags & D_PACK) != 0 && w.types.kind(type) == Kd.Pack {
+            // `each P` in a type of an `each P`, which has all of them as one argument
+            if w.types.at(type).count == 1 && w.types.kind(w.types.part(type, 0)) == Kd.Each {
+                type = w.types.at(w.types.part(type, 0)).a
+            }
+        }
         let meta: u32 = w.types->make(Kd.Meta, type, [])
         w->note(Nt.Pick, node, c.decl, type, c.base, c.how)
         return w->relate(meta, into, Ck.Equal, node)
@@ -3160,8 +3166,11 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
                 result = w->kind_beside(c.b, 0)
             }
         } else if (result == 0 || result == T_ANY) && others == 0 {
-            // `a ? 1.5 : 1 + 2`, also where that is printed
+            // `a ? 1.5 : 1 + 2`, also where that is printed, and `2 * 3 / 4.0`
             result = w->kind_beside(c.b, 0)
+            if result == 0 {
+                result = w->real_beside(c.b, 0)
+            }
         }
         if result != 0 && result != T_ERROR {
             w->look_in(result, c.c, true, file)
@@ -3383,6 +3392,77 @@ fn (w: Program).is_text_sum(node: u32, op: u32) bool {
         Nk.Infix => return n.c == op && w.is_text_sum(n.a, op) && w.is_text_sum(n.b, op)
         _ => return false
     }
+}
+
+// Of a sum of nothing but numbers: 2 where one of them has a point, 1 where none has; 0 of all
+// else.
+fn (w: Program).number_sum(node: u32) u32 {
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.FloatLiteral => return 2
+        Nk.IntLiteral => return 1
+        Nk.Paren => return w.number_sum(n.a)
+        Nk.Prefix => return w.number_sum(n.b)
+        Nk.Infix => {
+            let first: u32 = w.number_sum(n.a)
+            if first == 0 {
+                return 0
+            }
+            let second: u32 = w.number_sum(n.b)
+            if second == 0 || second > first {
+                return second
+            }
+            return first
+        }
+        _ => return 0
+    }
+}
+
+// What a sum of whole numbers is of for what the operators around it stand before or after:
+// `2 * 3 / 4.0`, `1 + 2 < 3.5`.
+fn (w: mut Program)->real_beside(type: u32, depth: usize) u32 {
+    let at: u32 = w->head(type)
+    if w.types.kind(at) != Kd.Var || depth > 40 {
+        return 0
+    }
+    var one: u32 = w.info(at).wait
+    for one != 0 {
+        let wait: Wait = w.s.waits[usize(one)]
+        one = wait.next
+        let c: Con = w.s.cons[usize(wait.con)]
+        if c.done {
+            continue
+        }
+        if c.kind == Ck.Operator {
+            let call: CallInfo = w.s.calls[usize(c.d)]
+            for i in 0..<usize(call.count) {
+                let arg: ArgInfo = w.s.args[usize(call.first) + i]
+                if w->head(arg.type) != at && w.number_sum(arg.node) == 2 {
+                    return w->core_of(W_BIG_DOUBLE, [])
+                }
+            }
+            return w->real_beside(c.b, depth + 1)
+        }
+        let goes: bool = c.kind == Ck.Convert || c.kind == Ck.Give || c.kind == Ck.Argument
+        if goes && w->head(c.a) == at {
+            // `on ? 1 + 2 : 3 * 2 / 4.0`, `max(1 + 2, 2 * 1.75)`
+            let to: u32 = w->head(c.b)
+            if to == at || w.types.kind(to) != Kd.Var {
+                continue
+            }
+            var other: u32 = w.info(to).wait
+            for other != 0 {
+                let beside: Wait = w.s.waits[usize(other)]
+                other = beside.next
+                let b: Con = w.s.cons[usize(beside.con)]
+                if b.kind == c.kind && w->head(b.b) == to && w.number_sum(b.node) == 2 {
+                    return w->core_of(W_BIG_DOUBLE, [])
+                }
+            }
+            return w->real_beside(to, depth + 1)
+        }
+    }
+    return 0
 }
 
 // `color == .red` of a class that has its `==` from the one above it: the name is one of its own.
@@ -4734,7 +4814,13 @@ fn (w: mut Program)->next_step() Step {
             // `setOption(.timeout, value: 3)`: which option it is says what its value is.
             rank = 331
         }
-        if rank == 250 && info.kind == V_PLAIN && best.rank > 249 && w->has_only_nil(v, b) {
+        if (
+            rank >= 250
+            && rank <= 265
+            && info.kind == V_PLAIN
+            && best.rank > 249
+            && w->has_only_nil(v, b)
+        ) {
             // Whatever else there is may say of what.
             rank = 940
         }
@@ -4860,7 +4946,8 @@ fn (w: mut Program)->is_empty_literal(c: Con) bool {
     return w->is_unsaid(c.c) || (c.b == LIT_DICTIONARY && w->is_unsaid(c.d))
 }
 
-// Whether it is what a list or a dictionary has, and only `nil` is there: `[nil]`, `["a": nil]`
+// Whether it is what a list or a dictionary has, and only `nil` is there, `[nil]`, `["a": nil]`, or
+// what only a closure goes to besides.
 fn (w: mut Program)->has_only_nil(v: u32, b: Bounds) bool {
     if b.lower != 0 || b.upper != 0 || b.literals != (u32(1) << LIT_NIL) {
         return false
@@ -4874,6 +4961,13 @@ fn (w: mut Program)->has_only_nil(v: u32, b: Bounds) bool {
             && (w->head(c.c) == v || w->head(c.d) == v)
         ) {
             return true
+        }
+        if !c.done && (c.kind == Ck.Convert || c.kind == Ck.Give) && w->head(c.b) == v {
+            // `on ? nil : { (n: Int) in n }`
+            let from: u32 = w->head(c.a)
+            if w.types.kind(from) == Kd.Var && w.info(from).kind == V_CLOSURE {
+                return true
+            }
         }
     }
     return false
@@ -6072,6 +6166,9 @@ fn (w: mut Program)->search() bool {
     match step.kind {
         Sk.Fail => return false
         Sk.Done => {
+            if w->follow_items() {
+                return w->search()
+            }
             if w.s.firm {
                 var notes: List<Note> = w.s.notes.clone()
                 w->solve_notes(mut notes)
@@ -6815,11 +6912,14 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
             ways->push(one)
         }
     }
-    let of: Nk = w.node(info.node).kind
-    let in_list: bool = of == Nk.ArrayLiteral || of == Nk.DictionaryLiteral
-    if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 && in_list && !w->is_of_set(v) {
-        // `[1, "a"]`: what has nothing in common is in an `any`.
+    if info.kind == V_PLAIN && b.upper == 0 && b.below > 1 && w.has_list() && !w->is_of_set(v) {
+        // `[1, "a"]`, `Array([1, "a"])`, `["a": 1, "b": text ?? 2]`: what has nothing in common is
+        // in an `any`.
         ways->push(T_ANY)
+    }
+    if info.kind == V_PLAIN && b.below > 1 && b.lower != T_VOID && w->beside_nothing(v) {
+        // `both({ count() }, { log() })` of a `T` each: what the other one gives is let go of.
+        ways->push(T_VOID)
     }
     let is_any: bool = b.lower == T_ANY || b.upper == T_ANY
     var found = false
@@ -6883,6 +6983,22 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
         }
     }
     return found
+}
+
+// Whether one of the closures that say what a type is gives nothing.
+fn (w: mut Program)->beside_nothing(v: u32) bool {
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if !c.done && c.kind == Ck.Convert && c.c == OF_A_BODY && w->head(c.a) == T_VOID {
+            if w->head(c.b) == v {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Whether a number is among literals of these kinds.
@@ -7358,6 +7474,43 @@ fn (w: mut Program)->is_loose_operator(choice: Choice) bool {
     }
     let g: u32 = w->generics_of(choice.decl)
     return w.generics[usize(g)].owner == choice.decl
+}
+
+// `[all(), Row<Int>()] as [any View]`, where nothing says which `Row<T>` the first is: as a list of
+// one type it would be the other's, and so it is.
+fn (w: mut Program)->follow_items() bool {
+    for i in 0..<w.s.notes.len() {
+        let n: Note = w.s.notes[i]
+        if n.what != Nt.Item {
+            continue
+        }
+        let type: u32 = w->head(n.a)
+        if w.types.kind(type) != Kd.Nominal || !w.has_open_var(type) {
+            continue
+        }
+        var other: u32 = 0
+        for j in 0..<w.s.notes.len() {
+            let beside: Note = w.s.notes[j]
+            if beside.what == Nt.Item && beside.b == n.b && j != i {
+                let one: u32 = w->head(beside.a)
+                if w.types.kind(one) != Kd.Nominal || w.types.at(one).a != w.types.at(type).a {
+                    other = 0
+                    break
+                }
+                if !w.has_open_var(one) {
+                    other = one
+                }
+            }
+        }
+        if other != 0 {
+            let m: Mark = w.mark()
+            if w->relate(type, other, Ck.Equal, n.node) {
+                return true
+            }
+            w->undo(m)
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->keep_solution() {

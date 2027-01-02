@@ -12,7 +12,7 @@ import XCTest
 @MainActor final class NearTests: XCTestCase {
     private final class Peer: NSObject, MCSessionDelegate, MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate, @unchecked Sendable {
         let id: MCPeerID, session: MCSession
-        var got: [String] = [], joined: XCTestExpectation?, heard: XCTestExpectation?, left: XCTestExpectation?, takes = true
+        var got: [String] = [], joined: XCTestExpectation?, heard: XCTestExpectation?, left: XCTestExpectation?, takes = true, slow: UInt32 = 0
         init(_ n: String) { id = MCPeerID(displayName: n); session = MCSession(peer: id, securityIdentity: nil, encryptionPreference: .none); super.init(); session.delegate = self }
         func session(_ s: MCSession, peer p: MCPeerID, didChange state: MCSessionState) { got.append("\(p.displayName) \(state.rawValue)"); if state == .connected { joined?.fulfill() } else if state == .notConnected { left?.fulfill() } }
         func session(_ s: MCSession, didReceive d: Data, fromPeer p: MCPeerID) { got.append("\(p.displayName): \(String(decoding: d, as: UTF8.self))"); heard?.fulfill() }
@@ -21,7 +21,7 @@ import XCTest
             // Meanwhile more comes than a stream holds.
             usleep(100_000)
             var all = 0, room = [UInt8](repeating: 0, count: 5000)
-            while case let k = i.read(&room, maxLength: 5000), k > 0 { all += k }
+            while case let k = i.read(&room, maxLength: 5000), k > 0 { all += k; if slow > 0 { usleep(slow) } }
             got.append("\(n) of \(p.displayName): \(all)")
             heard?.fulfill()
         }
@@ -160,6 +160,24 @@ import XCTest
         a.session.disconnect()
         wait(for: [b.left!], timeout: 10)
         XCTAssertEqual(b.session.connectedPeers, [])
+        withExtendedLifetime(all) {}
+    }
+    /// What is written faster than it is read waits, and none of it is lost: more than what lies between the two has room for.
+    func testAStreamWaitsForWhoReadsSlowly() throws {
+        let a = Peer("Ann"), b = Peer("Ben")
+        a.slow = 500
+        (a.joined, b.joined) = (expectation(description: "a"), expectation(description: "b"))
+        let all = join(a, [b])
+        wait(for: [a.joined!, b.joined!], timeout: 10)
+        a.heard = expectation(description: "stream")
+        let o = try b.session.startStream(withName: "song", toPeer: a.id)
+        o.open()
+        let piece = [UInt8](repeating: 3, count: 10_000)
+        var n = 0
+        while n < 400_000 { n += o.write(piece, maxLength: min(10_000, 400_000 - n)) }
+        o.close()
+        wait(for: [a.heard!], timeout: 10)
+        XCTAssertEqual(a.got.last, "song of Ben: 400000")
         withExtendedLifetime(all) {}
     }
     /// Who joins is joined to all that are there, though nobody of them has asked for it.

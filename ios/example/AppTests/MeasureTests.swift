@@ -35,6 +35,14 @@ import XCTest
         XCTAssertEqual(fitting(t.allowsTightening(true), 170).width, 165.33, accuracy: 0.01)
         XCTAssertEqual(fitting(t.allowsTightening(true), 180).width, 174.67, accuracy: 0.01)
     }
+    /// One line too is set smaller where it is too high, and two are one where there is no room for both at their smallest. As a simulator says.
+    func testWordsShrinkForTheirHeightToo() {
+        func high(_ t: some View, _ w: CGFloat, _ h: CGFloat) -> String { let s = UIHostingController(rootView: t.font(.title2)).sizeThatFits(in: CGSize(width: w, height: h)); return String(format: "%.2fx%.2f", s.width, s.height) }
+        let one = Text("Small enough to fit").lineLimit(1).minimumScaleFactor(0.5), two = Text("one\ntwo").minimumScaleFactor(0.5)
+        XCTAssertEqual([30, 26.5, 24, 20.5, 19.5, 14, 5].map { high(one, 300, $0) }, ["177.00x26.33", "177.00x26.33", "163.33x24.00", "142.33x20.33", "137.67x19.67", "102.67x14.00", "98.67x13.33"])
+        XCTAssertEqual(high(Text("Small enough to fit").lineLimit(1).minimumScaleFactor(0.1), 300, 0), "21.67x3.00")
+        XCTAssertEqual([60, 52, 40, 30, 27].map { high(two, 300, $0) }, ["35.67x54.33", "34.33x52.00", "27.00x39.67", "21.00x29.67", "28.33x13.33"])
+    }
     /// Letters come nearer to each other until the line fits, as they stand in pairs all the while. As a simulator says.
     func testASqueezedLineIsAsWideAsItsRoom() {
         let t = Text("A line that is squeezed a little").lineLimit(1).allowsTightening(true)

@@ -325,8 +325,10 @@ final class TextBox: Box {
         let isPlain = env.renderer == nil && env.minimumScaleFactor < 1
         func most(_ k: CGFloat) -> (lines: Int, whole: Bool) {
             let l = lines(width, limit, k)
-            guard let h = p.height, h.isFinite, l.size.height > h + 0.17, l.lines.count > 1 else { return (limit, !l.truncated && !(l.breaksWords && isPlain)) }
-            return (max(1, l.lines.prefix { $0.top + $0.height <= h + 0.17 }.count), false)
+            let isLow = p.height.map { $0.isFinite && l.size.height > $0 + 0.001 } == true
+            // One line too is set smaller for its height, if it may be.
+            guard isLow, l.lines.count > 1 else { return (limit, !l.truncated && !(l.breaksWords && isPlain) && !(isLow && isPlain)) }
+            return (max(1, l.lines.prefix { $0.top + $0.height <= p.height! + 0.001 }.count), false)
         }
         // Smaller letters, if they may be, when not all fits or a word would be cut in two: by a quarter of a point each time. Where an app draws
         // the words itself they get as large as they can, and words are cut.
@@ -334,7 +336,7 @@ final class TextBox: Box {
         if !now.whole, env.minimumScaleFactor < 1, isPlain {
             let size = ((string(1).length > 0 ? string(1).attribute(.font, at: 0, effectiveRange: nil) as? UIFont : nil) ?? usual).pointSize * 4
             func part(_ n: Int) -> CGFloat { CGFloat(n) / size }
-            var low = max(1, Int((env.minimumScaleFactor * size + 0.001).rounded(.down))), high = Int(size.rounded(.up))
+            var low = max(1, Int((env.minimumScaleFactor * size).rounded())), high = Int(size.rounded(.up))
             (k, now) = (part(low), most(part(low)))
             if now.whole { while high - low > 1 { let mid = (low + high) / 2, m = most(part(mid)); if m.whole { (low, k, now) = (mid, part(mid), m) } else { high = mid } } }
         } else if !now.whole, env.minimumScaleFactor < 1 {
@@ -406,7 +408,14 @@ final class TextBox: Box {
 extension Image {
     /// The size that it has by itself.
     func natural(_ e: EnvironmentValues) -> CGSize {
-        if symbolName != nil { if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }; return sign(e)?.size(e.symbolLook) ?? .zero }
+        if symbolName != nil {
+            if e.isBlank { let s = e.blankSymbol.room; return CGSize(width: s, height: s) }
+            guard let s = sign(e) else { return .zero }
+            let all = s.size(e.symbolLook)
+            guard stretches else { return all }
+            let f = s.free(e.symbolLook)
+            return CGSize(width: all.width - f.left - f.right, height: all.height - f.top - f.bottom)
+        }
         switch own {
         case .ui(let i): return i.size
         case .pixels(let c, let s): return CGSize(width: CGFloat(c.width) / s, height: CGFloat(c.height) / s)

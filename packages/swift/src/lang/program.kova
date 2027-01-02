@@ -420,6 +420,9 @@ pub struct Problem {
     pub follows: bool = false,
     // It is wrong whatever the types around it are, as a name that isn't there.
     pub sure: bool = false,
+    // The closure of a macro that it was found in, by the macro: it is told if all else there is
+    // right.
+    pub inside: u32 = 0,
     // The types of ours that the expression is about
     pub about: List<u32> = List<u32>.new(),
 }
@@ -994,8 +997,22 @@ pub fn (w: Program).type_around(decl: u32) u32 {
 }
 
 // Where something was written that is copied into a text that nobody wrote. Before a copy it says
-// `/*@1234*/`, its place.
+// `/*@1234*/`, its place, and `/*@*/` where the copy ends. What is no copy stands where the macro
+// does that it came from.
 fn (w: Program).written_at(at: u32) u32 {
+    let from: u32 = w.copied_from(at)
+    if from != at {
+        return from
+    }
+    for g in w.p.grafts {
+        if at >= g[0] && at <= g[1] {
+            return w.node(g[2]).at
+        }
+    }
+    return at
+}
+
+fn (w: Program).copied_from(at: u32) u32 {
     var end: u32 = 0
     for f in w.files {
         if at >= f.from && at <= f.to {
@@ -1017,7 +1034,7 @@ fn (w: Program).written_at(at: u32) u32 {
             from = from * 10 + u32(w.p.src[k] - '0')
             k += 1
         }
-        if k + 2 <= usize(at) && w.p.src[k] == '*' && w.p.src[k + 1] == '/' {
+        if k > i + 1 && k + 2 <= usize(at) && w.p.src[k] == '*' && w.p.src[k + 1] == '/' {
             return from + (at - u32(k) - 2)
         }
         return at

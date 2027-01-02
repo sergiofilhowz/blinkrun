@@ -316,12 +316,15 @@ private final class Outward: NSObject, StreamDelegate {
         line.wire.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
     }
 }
-/// Carries what comes from the wire to the stream that the app reads; no more is taken before that is read.
+/// Carries what comes from the wire to the stream that the app reads; no more is taken before that is read. Its line holds it: while it waits
+/// for room nothing is asked of the wire, and a stream doesn't hold its delegate.
 private final class Inward: NSObject, StreamDelegate {
     let line: Line, to: OutputStream
     private var held: [UInt8] = [], at = 0, over = false
     init(_ l: Line, _ o: OutputStream) { (line, to) = (l, o) }
     func begin() {
+        let others = line.ended
+        line.ended = { [self] in others?(); end() }
         CFWriteStreamSetDispatchQueue(to, Line.queue)
         to.delegate = self
         to.open()

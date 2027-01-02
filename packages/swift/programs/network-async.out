@@ -1,0 +1,14 @@
+setup true
+answer 4660 ready
+["hello", "7"] preparing ready true
+abc! 6
+! 9 ["hello", "7", "no more"]
+Say(n: 1, s: "a!")
+Say(n: 2, s: "a!")
+Say(n: 3, s: "a!")
+[4, 4]
+4
+first second third text
+1 true v4 true
+over
+exit 0

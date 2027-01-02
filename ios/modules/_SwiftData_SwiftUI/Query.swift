@@ -45,17 +45,24 @@ extension Scene {
 /// What a query keeps while its view is there
 private final class Queried<Element: PersistentModel> {
     var models: [Element] = [], error: (any Error)?, tell: () -> Void = {}
-    private var objects: [NSManagedObject] = [], asked: FetchDescriptor<Element>?, listener: (any NSObjectProtocol)?
+    private var objects: [NSManagedObject] = [], asked: FetchDescriptor<Element>?, listeners: [any NSObjectProtocol] = []
     private weak var context: ModelContext?
-    deinit { listener.map { NotificationCenter.default.removeObserver($0) } }
+    deinit { for l in listeners { NotificationCenter.default.removeObserver(l) } }
 
     func look(_ d: FetchDescriptor<Element>, _ c: ModelContext) {
         if c === context, let asked, asked._isSame(d) { return }
         asked = d
         if c !== context {
             context = c
-            listener.map { NotificationCenter.default.removeObserver($0) }
-            listener = NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c._core, queue: nil) { [weak self] n in self?.changed(n) }
+            for l in listeners { NotificationCenter.default.removeObserver(l) }
+            listeners = [
+                NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c._core, queue: nil) { [weak self] n in self?.changed(n) },
+                // What another context saves is asked for; the models that are here become what they are there.
+                NotificationCenter.default.addObserver(forName: .NSManagedObjectContextDidSave, object: nil, queue: nil) { [weak self, weak core = c._core] n in
+                    guard let from = n.object as? NSManagedObjectContext, let core, from !== core, from.persistentStoreCoordinator === core.persistentStoreCoordinator else { return }
+                    DispatchQueue.main.async { if let self, self.fetch() { self.tell() } }
+                },
+            ]
         }
         _ = fetch()
     }
