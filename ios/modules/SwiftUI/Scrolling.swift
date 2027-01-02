@@ -73,6 +73,7 @@ final class HostingScrollView: UIScrollView {
     private let kept = Written()
     override func setNeedsDisplay() { super.setNeedsDisplay(); kept.drop() }
     override var isRows: Bool { node is ListNode }
+    override var isOfSwiftUI: Bool { true }
     override func isOthers(_ d: CGPoint) -> Bool { node?.host?.drags(hypot(d.x, d.y)) == true }
     override func went(from: Going, to: Going) {
         (node as? ScrollNode)?.went(from, to)
@@ -140,8 +141,9 @@ class ScrollNode: OneNode, Scrolls {
         if let m: ScrollDismissesKeyboardMode = env.told("scrollDismissesKeyboard") { view.keyboardDismissMode = m == .immediately ? .onDrag : m == .interactively ? .interactive : .none }
         if let b: ScrollBounceBehavior = env.told("scrollBounceBehavior") { view.alwaysBounceVertical = b == .always && a.contains(.vertical) } else { view.alwaysBounceVertical = a.contains(.vertical) }
         behavior = env.told("scrollTargetBehavior")
+        if let any = behavior as? AnyScrollTargetBehavior { behavior = any.own }
         view.isPagingEnabled = behavior is PagingScrollTargetBehavior
-        view.decelerationRate = behavior is ViewAlignedScrollTargetBehavior ? .fast : .normal
+        view.decelerationRate = behavior?.properties(context: ScrollTargetBehaviorPropertiesContext(environment: env, axes: axes)).limitsScrolls == true ? .fast : .normal
         phases = (env[told: "onScrollPhaseChange"] ?? []).compactMap { ($0 as? [Any])?.first }
         wants = (env[told: "defaultScrollAnchor"] ?? []).compactMap { $0 as? [Any] }.map { ($0.count > 1 ? $0[1] as? ScrollAnchorRole : nil, $0[0] as? UnitPoint) }
         refresh = env[told: "refreshable"]?.first as? @Sendable () async -> Void
@@ -681,18 +683,73 @@ final class Flashes<V: Equatable>: Doing {
     override func began(after old: Doing?) { was = (old as? Flashes<V>)?.was }
     override func settle(_ h: Host) { let flash = was.map { $0 != value } ?? first; was = value; if flash { node?.firstScroll?.scroll?.flashScrollIndicators() } }
 }
+/// Holds a scroll view where a position says, and tells the position where a finger went.
 final class ScrollAt: Doing {
     let place: Binding<ScrollPosition>, anchor: UnitPoint?
-    private var was: ScrollPosition?
+    private var was: ScrollPosition?, offset: (at: CGPoint, size: CGSize)?
     nonisolated init(_ b: Binding<ScrollPosition>, _ a: UnitPoint?) { (place, anchor) = (b, a) }
-    override func began(after old: Doing?) { was = (old as? ScrollAt)?.was }
+    override func began(after old: Doing?) { let old = old as? ScrollAt; (was, offset) = (old?.was, old?.offset) }
     override func settle(_ h: Host) {
         let now = reading { place.wrappedValue }
-        guard was != now, let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
-        if was != nil { h.asksLengths(in: v) }
-        was = now
-        if let id = now.name { node.scrollTo(id, anchor, with: h.motion) }
-        else if let p = now.point { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading, with: h.motion) }
-        else if let e = now.edge { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: h.motion) }
+        guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
+        func to(_ e: Edge, _ m: Animation?) { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: m) }
+        if was != now {
+            if was != nil { h.asksLengths(in: v) }
+            was = now
+            if !now.isPositionedByUser {
+                if let id = now.name { node.scrollTo(id, now.anchor ?? anchor, with: h.motion) }
+                else if let p = now.point { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading, with: h.motion) }
+                else if let e = now.edge { to(e, h.motion) }
+            }
+            offset = nil
+            h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
+            return
+        }
+        guard let old = offset else { return }
+        defer { offset = (v.contentOffset, v.contentSize); if v.going == .stands { v.wentByHand = false } }
+        if v.isScrollAnimating { return }
+        if old.size != v.contentSize {
+            // What it names stays in sight as others come and go, and so does the edge it is at.
+            if v.isTracking { return }
+            if let id = now.name { if let p = node.place(of: id), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(id, now.anchor ?? anchor) } }
+            else if let e = now.edge, !v.wentByHand { to(e, nil) }
+        } else if v.wentByHand, old.at != v.contentOffset {
+            var next = now
+            next.went(to: now.namesNone ? nil : s.target(now.anchor ?? anchor ?? .top) ?? nil)
+            if next != now { was = next; place.wrappedValue = next }
+        }
+    }
+}
+/// What a view does on its way in at one end of a scroll view and out at the other.
+final class Crossing: Doing {
+    let leading: ScrollTransitionConfiguration, trailing: ScrollTransitionConfiguration, axis: Axis?, make: (ScrollTransitionPhase) -> any VisualEffect
+    /// Where it is for one that goes by time and not with the finger: -1, 0 or 1, or on the way from one to another.
+    private var part: Flow<Double>?
+    nonisolated init(_ a: ScrollTransitionConfiguration, _ b: ScrollTransitionConfiguration, _ x: Axis?, _ f: @escaping (ScrollTransitionPhase) -> any VisualEffect) { (leading, trailing, axis, make) = (a, b, x, f) }
+    override func began(after old: Doing?) { part = (old as? Crossing)?.part }
+    override func wrap(_ b: Box, _ n: Node) -> Box { Marked("scrollTransition", [self], b, n) }
+    /// How much of its way out it has gone at either end: -1 and 1 where nothing of it is in sight.
+    private func gone(_ b: Box) -> (Double, ScrollTransitionConfiguration) {
+        guard let room = b.scrolledRoom else { return (0, .identity) }
+        let scroll = b.node?.ups().dropFirst().lazy.compactMap({ $0 as? any Scrolls }).first(where: { _ in true })
+        let a = axis ?? (scroll?.axes_ == .horizontal ? .horizontal : .vertical), size = b.frame.size[a], long = room.size[a]
+        // How far in it is from each end; where it is in farther than asked from both it looks like itself.
+        func out(_ inside: CGFloat, _ c: ScrollTransitionConfiguration) -> Double { let d = c.from.depth(size, long); return inside >= d - 0.01 ? 0 : d <= 0 ? 1 : Double(min(1, (d - inside) / d)) }
+        let first = out(size - room.origin[a], leading), last = out(room.origin[a] + long, trailing)
+        return first > last ? (-first, leading) : (last, trailing)
+    }
+    func effect(_ b: Box) -> any VisualEffect {
+        let (v, c) = gone(b), own = make(.identity)
+        switch c.way {
+        case .none: return own
+        case .along(let curve):
+            part = nil
+            return v == 0 ? own : Mixed.of(own, make(v < 0 ? .topLeading : .bottomTrailing), CGFloat(curve.value(at: abs(v))))
+        case .moved(let a):
+            let to = v == 0 ? 0.0 : v < 0 ? -1 : 1
+            if part == nil { part = Flow(to) } else { part!.go(to: to, a) }
+            let now = part!.now()
+            return now == 0 ? own : Mixed.of(own, make(now < 0 ? .topLeading : .bottomTrailing), CGFloat(abs(now)))
+        }
     }
 }

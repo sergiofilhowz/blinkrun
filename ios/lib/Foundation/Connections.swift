@@ -63,9 +63,9 @@ final class Pool {
         while let i = idle.lastIndex(where: { $0.key == key }) { let l = idle.remove(at: i); if l.isQuiet { return l }; l.close() }
         return nil
     }
-    /// A connection that is there, or nil with the right to make one; waits while there are as many as may be.
+    /// A connection that is there, or nil with the right to make one; waits while there are as many as may be. One that is there then is
+    /// for who has waited, who was called and takes it as soon as its stack goes on.
     func take(_ key: String, _ most: Int, _ priority: Float, _ wait: () throws -> Void) throws -> Link? {
-        if let l = quiet(key) { busy[key, default: 0] += 1; return l }
         if busy[key, default: 0] >= max(1, most) {
             let me = Waiting(_currentStack(), priority)
             lines[key, default: []].append(me)
@@ -74,10 +74,8 @@ final class Pool {
                 if me.called { next(key) }
                 throw error
             }
-            return quiet(key)
-        }
-        busy[key, default: 0] += 1
-        return nil
+        } else { busy[key, default: 0] += 1 }
+        return quiet(key)
     }
 
     /// Those that many requests share; who makes the first to a server, whom the others wait for, as it may be all that they need; and

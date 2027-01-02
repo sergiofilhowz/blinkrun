@@ -62,7 +62,10 @@ public final class Activity<Attributes: ActivityAttributes>: Identifiable, @unch
     public var activityStateUpdates: AsyncStream<ActivityState> { states.stream([activityState]) }
     public var contentUpdates: AsyncStream<ActivityContent<ContentState>> { contents.stream([content]) }
     public var contentStateUpdates: AsyncStream<ContentState> { let all = contentUpdates; return AsyncStream { c in Task { for await one in all { c.yield(one.state) }; c.finish() } } }
-    public func update(_ c: ActivityContent<ContentState>) async { guard activityState == .active || activityState == .stale else { return }; content = c; contents.tell(c) }
+    public func update(_ c: ActivityContent<ContentState>) async {
+        // Another process keeps it, and what it has come back a moment after this one is done.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in guard let self, activityState == .active || activityState == .stale else { return }; content = c; contents.tell(c) }
+    }
     public func update(_ c: ActivityContent<ContentState>, alertConfiguration: AlertConfiguration?) async { await update(c) }
     public func update(_ c: ActivityContent<ContentState>, alertConfiguration: AlertConfiguration? = nil, timestamp: Date) async { await update(c) }
     public func update(using s: ContentState, alertConfiguration: AlertConfiguration? = nil) async { await update(ActivityContent(state: s, staleDate: nil)) }

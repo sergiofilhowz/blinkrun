@@ -23,6 +23,13 @@ import XCTest
         XCTAssertNil(c.parent)
         near(c.position, [1, 0, 0]); near(c.scale, [2, 2, 2])
     }
+    func testAForceIsTakenBackBeforeItActs() {
+        let a = ModelEntity(mesh: .generateBox(size: 1), materials: [], collisionShape: .generateBox(size: [1, 1, 1]), mass: 2)
+        a.physicsMotion = PhysicsMotionComponent(linearVelocity: [1, 0, 0])
+        a.addForce([0, 600, 0], relativeTo: nil)
+        a.clearForcesAndTorques()
+        near(a.physicsMotion?.linearVelocity ?? [9, 9, 9], [1, 0, 0])
+    }
     func testLookingAtSomethingTurnsItsBackward() {
         let a = Entity()
         a.look(at: [0, 0, 0], from: [0, 0, 2], relativeTo: nil)

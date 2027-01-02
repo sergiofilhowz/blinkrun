@@ -360,14 +360,15 @@ import CoreGraphics
     static func darker(_ k: CGFloat) -> [CGFloat] { [k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, 1, 0] }
     /// The round well of a colour picker, 28 points wide.
     /// The wheel of all colours, paler towards the middle. With a colour only its edge is left, and nothing is between the two.
+    /// It is as large as its room, and never more than 36 points.
     public static func well(into list: DisplayList, in r: CGRect, _ color: CGColor?) {
-        let c = CGPoint(x: r.midX, y: r.midY), wheel = CGMutablePath()
+        let c = CGPoint(x: r.midX, y: r.midY), wheel = CGMutablePath(), all = min(18, r.width / 2, r.height / 2)
         func round(_ n: CGFloat) -> CGRect { CGRect(x: c.x - n, y: c.y - n, width: 2 * n, height: 2 * n) }
-        wheel.addEllipse(in: round(14))
-        if color != nil { wheel.addEllipse(in: round(11)) }
+        wheel.addEllipse(in: round(all))
+        if color != nil { wheel.addEllipse(in: round(all - 3)) }
         list.fill(.path(wheel), .angular(ring.enumerated().map { ($1, CGFloat($0) / 24) } + [(ring[0], 1)], c, 0), rule: .evenOdd)
-        list.fill(.path(wheel), .radial([(CGColor(gray: 0.91, alpha: 1), 0), (CGColor(gray: 0.91, alpha: 0), 1)], c, 0, c, 14), rule: .evenOdd)
-        if let color { list.fill(.ellipse(round(9)), .color(color)) }
+        list.fill(.path(wheel), .radial([(CGColor(gray: 0.91, alpha: 1), 0), (CGColor(gray: 0.91, alpha: 0), 1)], c, 0, c, all), rule: .evenOdd)
+        if let color { list.fill(.ellipse(round(all - 5)), .color(color)) }
     }
     private static let ring: [CGColor] = [0xE83632, 0xD93C6D, 0xC5389F, 0xB733D0, 0x9D38D8, 0x803ADF, 0x6339E8, 0x576CE8, 0x4498E8, 0x37C0E5, 0x37CFC6, 0x3ADAA2, 0x36E783, 0x54E867, 0x6BE849, 0x82E737, 0xA0E439, 0xC1E438, 0xE3E234, 0xE8CF3B, 0xE8B638, 0xE89F38, 0xE88338, 0xE8633A].map { CGColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
 }

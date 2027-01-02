@@ -53,7 +53,19 @@ extension UIActivityViewController {
             if p.canLoadObject(ofClass: UIImage.self) { p.loadObject(ofClass: UIImage.self) { o, _ in put(o) } }
             else if p.canLoadObject(ofClass: NSURL.self) { p.loadObject(ofClass: NSURL.self) { o, _ in put((o as? NSURL).map { $0 as URL }) } }
             else if p.canLoadObject(ofClass: NSString.self) { p.loadObject(ofClass: NSString.self) { o, _ in put((o as? NSString).map { $0 as String }) } }
-            else { put(p) }
+            else if let type = p.registeredTypeIdentifiers.first {
+                // Anything else is a file of that kind.
+                p.loadFileRepresentation(forTypeIdentifier: type) { u, _ in
+                    guard let u else { return }
+                    let to = Filed.free(u.lastPathComponent, in: FileManager.default.temporaryDirectory)
+                    if (try? FileManager.default.copyItem(at: u, to: to)) != nil { put(to) }
+                }
+            }
+        }
+        guard !all.isEmpty else { return }
+        c.activityItemsConfigurationPreviewForItem(at: 0, intent: .thumbnail, suggestedSize: CGSize(width: 48, height: 48))?.loadObject(ofClass: UIImage.self) { i, _ in
+            nonisolated(unsafe) let i = i as? UIImage
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.face = i } }
         }
     }
 }

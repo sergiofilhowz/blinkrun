@@ -30,7 +30,11 @@ open class BGTaskScheduler: NSObject, @unchecked Sendable {
         precondition(known.insert(i).inserted, "Launch handler for task with identifier \(i) has already been registered")
         return true
     }
-    open func submit(_ r: BGTaskRequest) throws { throw Error(isPermitted(r.identifier) ? .unavailable : .notPermitted) }
+    /// Who asks for work that nobody would do is stopped, before anything else is looked at. SwiftUI's own way to say who does it counts too.
+    open func submit(_ r: BGTaskRequest) throws {
+        guard known.contains(r.identifier) || _BackgroundWork.named.contains(r.identifier) else { _raise(.internalInconsistencyException, "No launch handler registered for task with identifier \(r.identifier)") }
+        throw Error(isPermitted(r.identifier) ? .unavailable : .notPermitted)
+    }
     open func cancel(taskRequestWithIdentifier: String) {}
     open func cancelAllTaskRequests() {}
     open func getPendingTaskRequests(completionHandler f: @escaping ([BGTaskRequest]) -> Void) { DispatchQueue.global().async { f([]) } }

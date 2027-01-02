@@ -45,6 +45,8 @@ COMMANDS = {
 LOOKS = {
     'idle': ('an app that nobody touches, for ten seconds', 'rows', 10, None),
     'scroll': ('a long list in SwiftUI, scrolled for five seconds', 'rows', 5, 'scroll'),
+    'pinned': ('a stack of sections whose headers stay, scrolled for five seconds', 'pinned', 5, 'scroll'),
+    'grid': ('a grid of sections, scrolled for five seconds', 'grid', 5, 'scroll'),
     'table': ('a long list in UIKit, scrolled for five seconds', 'table', 5, 'scroll'),
     'moves': ('things that move for ever, for ten seconds', 'moves', 10, None),
     'type': ('a hundred letters typed after 300 words', 'type', 5, 'type'),

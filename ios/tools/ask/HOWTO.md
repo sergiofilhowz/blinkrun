@@ -72,7 +72,7 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
     // ios: 27.0            the oldest iOS that the app is for, 26.0 if not said: for what is "only available in iOS 26.4 or newer"
-    // keyboards: ar he emoji  the phone has these keyboards too, beside the English one, only while this question runs (these three are there; it costs two starts of the phone)
+    // keyboards: ar he emoji  the phone has these keyboards too, beside the English one, only while this question runs; it costs two starts of the phone, 200 s. Not needed for an app in such a language: with `locale: ar_EG` it has ar, en-GB and emoji by itself, and goes by that whatever is set here
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
     // together             cases share a launch of the app, one after the other: see below
@@ -98,7 +98,7 @@ a sleep of 10 ms too long by 2.07 ms; a picture of the whole screen takes 53 ms 
 without a neighbour, is where in a frame things start (0 to 17 ms). Others build on that machine too, so a series of pictures may still have a hole: take times from what the app itself writes down.
 
 **The phones are in en_US again**, since 23:25 on 2027-01-01, and so are the system's own words, the bar (9:41) and the keyboard with its suggestions. Nothing is kept back for the
-keyboard or for the system's screens any more; `// keyboard: any` does no harm and isn't needed. Only what uses `typeKey` still waits: after it a phone shows no keyboard of its own any more.
+keyboard or for the system's screens any more; `// keyboard: any` does no harm and isn't needed. What uses `typeKey` waits until there are several: after it a phone shows no keyboard of its own any more and has to be erased, so they go together, once in a while, at the end of a round.
 From 18:13 until then they were in en-BR. An answer from that time begins with the line `region en-BR, pt-BR: …` in `log.txt`: its bar says 09:41 (`ask compare` overlooks that), the keyboard's suggestions
 may be missing in it, and words or dates that the system itself writes may be of that region. What your app writes is right in them. If one of those matters to you: `ask again <name> <cases>`.
 

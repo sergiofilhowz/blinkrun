@@ -395,8 +395,12 @@ import CoreGraphics
     final var isStandIn = false
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
-        let h: UIPresentationController = modalPresentationStyle == .popover ? popoverPresentationController! : plainHow
-        return h
+        // A sheet's own is the one that `sheetPresentationController` gives: whoever hears of the one hears of the other.
+        switch toldStyle {
+        case .popover: return popoverPresentationController
+        case .automatic, .pageSheet, .formSheet: return sheet
+        default: return plainHow
+        }
     }
     private lazy var plainHow = UIPresentationController(presentedViewController: self, presenting: nil)
     /// As the app itself presents it
@@ -408,7 +412,9 @@ import CoreGraphics
     func presented(as t: UITraitCollection?) { imposed = t }
     func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
-    open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
+    /// A popover has none to show: what it is where there is little room, its own controller tells.
+    open var sheetPresentationController: UISheetPresentationController? { toldStyle == .popover ? nil : sheet }
+    final lazy var sheet: UISheetPresentationController = UISheetPresentationController(presentedViewController: self, presenting: nil)
     open var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
     private var tabItem: UITabBarItem?
     /// What its tab says. One that has nothing of its own says what the first of its screens does.
@@ -615,6 +621,8 @@ extension UIPopoverPresentationControllerDelegate {
     open var passthroughViews: [UIView]?
     open var popoverLayoutMargins = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10), canOverlapSourceViewRect = false
     open var backgroundColor: UIColor? { didSet { containerView?.setNeedsDisplay() } }
+    /// The sheet that it is where there is too little room for an arrow.
+    open var adaptiveSheetPresentationController: UISheetPresentationController { presentedViewController.sheet }
     open var popoverBackgroundViewClass: AnyClass? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
     open var sourceItem: (any UIPopoverPresentationControllerSourceItem)? { didSet { if let v = sourceItem as? UIView { sourceView = v } else if let b = sourceItem as? UIBarButtonItem { barButtonItem = b } } }
 }

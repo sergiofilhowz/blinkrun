@@ -65,15 +65,17 @@ open class DateFormatter: Formatter, @unchecked Sendable {
         return p
     }
 
-    open func string(from d: Date) -> String {
-        guard d.timeIntervalSinceReferenceDate.isFinite else { return "" }
+    open func string(from date: Date) -> String {
+        guard date.timeIntervalSinceReferenceDate.isFinite else { return "" }
+        // Of the nearest thousandth of a second, as Apple's has it, though the styles of a date cut them.
+        let d = DatePattern.nearest(date)
         if doesRelativeDateFormatting, said == nil, dateStyle != .none, let day = relative(d) {
             guard timeStyle != .none else { return day }
             let l = spoken
             let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: "'", with: "''") + "'")], time: DatePattern(l.styled(date: 0, time: Int(timeStyle.rawValue)), quoted: true).pieces, width: 4 - Int(dateStyle.rawValue), at: true)
             return DatePattern(PatternFinder.text(p)).text(d, used, locale, ownNames, context: formattingContext)
         }
-        return pattern.text(d, used, locale, ownNames, context: formattingContext)
+        return pattern.text(d, used, locale, ownNames, context: formattingContext, spelled: dateStyle != .none && (used.identifier == .hebrew || used.identifier == .chinese && dateStyle != .short))
     }
     private func relative(_ d: Date) -> String? {
         let c = used, days = c.wall(d).day - c.wall(Date()).day
@@ -139,8 +141,8 @@ open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
     static func text(_ d: Date, _ timeZone: TimeZone, _ o: Options, strict: Bool) -> String {
         guard d.timeIntervalSinceReferenceDate.isFinite else { return "" }
         let dash = o.contains(.withDashSeparatorInDate), t = d.timeIntervalSinceReferenceDate
-        // Thousandths are rounded, and may so make the next second.
-        let ms = o.contains(.withFractionalSeconds) ? Int((t * 1000).rounded()) : d.seconds * 1000, s = Civil.floor(ms, 1000), zone = timeZone.zone.at(s).offset, day = Civil.floor(s + zone, 86400), left = s + zone - day * 86400
+        // Thousandths are rounded, and may so make the next second; a style cuts them.
+        let ms = !o.contains(.withFractionalSeconds) ? d.seconds * 1000 : strict ? d.seconds * 1000 + Int((t - Double(d.seconds)) * 1000) : Int(((t + 978_307_200) * 1000 + 0.5).rounded(.down)) - 978_307_200_000, s = Civil.floor(ms, 1000), zone = timeZone.zone.at(s).offset, day = Civil.floor(s + zone, 86400), left = s + zone - day * 86400
         let (y, m, dd) = Civil.date(day, julian: true)
         var out: [UInt8] = []
         func sep() { if dash, !out.isEmpty { out.append(45) } }

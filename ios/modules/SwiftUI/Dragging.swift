@@ -8,26 +8,34 @@
 extension DropDelegate { public func validateDrop(info: DropInfo) -> Bool { true }; public func dropEntered(info: DropInfo) {}; public func dropUpdated(info: DropInfo) -> DropProposal? { nil }; public func dropExited(info: DropInfo) {} }
 public struct DropInfo {
     public let location: CGPoint
-    let providers: [NSItemProvider]
+    let drag: Dragging
+    var providers: [NSItemProvider] { MainActor.assumeIsolated { drag.items.map(\.itemProvider) } }
+    @MainActor func session(_ p: DropSession.Phase) -> DropSession { drag.session(p, at: location) }
     public func hasItemsConforming(to types: [UTType]) -> Bool { !itemProviders(for: types).isEmpty }
     public func itemProviders(for types: [UTType]) -> [NSItemProvider] { providers.filter { p in types.contains { p.hasItemConforming(to: $0) } } }
 }
 public enum DropOperation: Sendable { case cancel, forbidden, copy, move, delete }
-public struct DropProposal: Sendable { public let operation: DropOperation; public init(operation: DropOperation) { self.operation = operation } }
+public struct DropProposal: Sendable {
+    public let operation: DropOperation, operationOutsideApplication: DropOperation?
+    public init(operation: DropOperation) { (self.operation, operationOutsideApplication) = (operation, nil) }
+    /// There is only one app here.
+    public init(withinApplication: DropOperation, outsideApplication: DropOperation) { (operation, operationOutsideApplication) = (withinApplication, outsideApplication) }
+}
 
 /// What a view gives to who takes it up, and the picture of it that an app has.
 struct Offer {
-    let provider: @MainActor () -> NSItemProvider, preview: (any View)?
+    let gives: @MainActor () -> Gift?, preview: (any View)?
+    /// The container that it is of, if that has a name
+    var space: Namespace.ID?
     /// Only where a `reorderContainer` is around it
     var reorders = false
     @MainActor static func has(_ b: Box) -> Offer? { guard let m = b as? Marked, m.name == "onDrag", m.env.isEnabled, let o = m.values[0] as? Offer, !o.reorders || m.env.told("reorders") == true else { return nil }; return o }
 }
 extension View {
-    public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { kept("onDrag", Offer(provider: { Self.carried(v()) }, preview: nil)) }
-    public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { kept("onDrag", Offer(provider: { Self.carried(v()) }, preview: preview())) }
-    public nonisolated func onDrag(_ f: @escaping () -> NSItemProvider) -> some View { kept("onDrag", Offer(provider: f, preview: nil)) }
-    public nonisolated func onDrag<V: View>(_ f: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View { kept("onDrag", Offer(provider: f, preview: preview())) }
-    private nonisolated static func carried<T: Transferable>(_ v: T) -> NSItemProvider { let p = NSItemProvider(); p.register(v); return p }
+    public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { gives { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
+    public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { gives(preview: preview()) { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
+    public nonisolated func onDrag(_ f: @escaping () -> NSItemProvider) -> some View { gives { Gift(items: [f()]) } }
+    public nonisolated func onDrag<V: View>(_ f: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View { gives(preview: preview()) { Gift(items: [f()]) } }
 
     public nonisolated func onDrop(of types: [UTType], delegate: any DropDelegate) -> some View { kept("onDrop", types, delegate) }
     public nonisolated func onDrop(of types: [UTType], isTargeted: Binding<Bool>?, perform: @escaping ([NSItemProvider]) -> Bool) -> some View { onDrop(of: types, isTargeted: isTargeted) { all, _ in perform(all) } }
@@ -39,7 +47,7 @@ extension View {
     }
 }
 /// What those that have no delegate are told by.
-private struct Simple: DropDelegate {
+struct Simple: DropDelegate {
     let near: (Bool) -> Void, gets: (DropInfo) -> Bool
     func dropEntered(info: DropInfo) { near(true) }
     func dropExited(info: DropInfo) { near(false) }
@@ -67,7 +75,7 @@ final class Loading<T: Transferable>: @unchecked Sendable {
 // MARK: Who has it, and who would take it
 
 /// A modifier under the finger, and the finger's place as it has it.
-@MainActor private struct Reached {
+@MainActor struct Reached {
     let box: Marked, at: CGPoint
     /// Of a list, that it is in.
     var row: RowBox? { sequence(first: box as Box, next: \.over).lazy.compactMap { $0 as? RowBox }.first { _ in true } }
@@ -86,12 +94,13 @@ extension HostView: DropPlaces {
         return all.reversed().flatMap { $0 }
     }
     /// A whole row of a list takes nothing, as on Apple's.
-    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
+    func dropPlaces(at p: CGPoint) -> [any DropPlace] { reached(p).compactMap { $0.box.name == "onDrop" && $0.box.env.isEnabled && $0.box.values.dropFirst(2).first as? Bool != false && $0.row?.wears($0.box) != true ? Taker($0) : nil } }
     fileprivate func given(at p: CGPoint) -> Dragging? {
         let all = reached(p)
-        guard let one = all.first(where: { $0.box.name == "onDrag" }), let g = Offer.has(one.box), let canvas = one.box.canvas else { return nil }
+        guard let i = all.firstIndex(where: { $0.box.name == "onDrag" }), let g = Offer.has(all[i].box), let canvas = all[i].box.canvas, let gift = g.all(Array(all[i...])) else { return nil }
+        let one = all[i]
         let d = Dragging(from: self), env = one.box.env, row = one.row, whole = row?.wears(one.box) == true ? row : nil
-        d.items = [UIDragItem(itemProvider: g.provider())]
+        d.items = gift.items.map { UIDragItem(itemProvider: $0) }
         // Of a list it is all of the row. It stays as it was when it was taken up, whatever becomes of it.
         let r = whole?.frame ?? one.box.frame
         func kept(_ f: (Pen) -> Void) -> DisplayList {
@@ -127,6 +136,7 @@ extension HostView: DropPlaces {
                 list?.scroll?.setNeedsDisplay()
             }
         }
+        Offer.watched(d, gift.ids, Array(all[i...]))
         if let m = all.first(where: { $0.box.name == "contextMenu" && $0.box.env.isEnabled })?.box ?? row?.menu { d.menu = m.menuOpens(row) }
         return d
     }
@@ -154,26 +164,28 @@ private final class Taker: DropPlace {
     private let on: Reached, node: Node
     init(_ r: Reached) { (on, node) = (r, r.box.node!) }
     var placeID: ObjectIdentifier { ObjectIdentifier(node) }
-    /// The modifier as it is now: the one before it may have been told of a state that is no more.
-    private var box: Marked { node.boxes.lazy.compactMap { $0 as? Marked }.first { $0.name == "onDrop" } ?? on.box }
-    private var types: [UTType] { box.values[0] as! [UTType] }
-    private var delegate: any DropDelegate { box.values[1] as! any DropDelegate }
-    private func info(_ d: Dragging) -> DropInfo {
-        let p = box.canvas.map { box.brought(d.location(in: $0.view)) } ?? .zero, all = d.items.map(\.itemProvider)
-        return DropInfo(location: CGPoint(x: p.x - box.frame.minX, y: p.y - box.frame.minY), providers: all)
-    }
+    private var types: [UTType] { on.now.values[0] as! [UTType] }
+    private var delegate: any DropDelegate { on.now.values[1] as! any DropDelegate }
+    private func info(_ d: Dragging) -> DropInfo { DropInfo(location: on.place(d), drag: d) }
+    /// What the views around it say of its drops, or hear of them
+    private func around(_ name: String) -> [Reached] { sequence(first: on.now as Box, next: \.over).compactMap { b in (b as? Marked).flatMap { $0.name == name ? Reached(box: $0, at: .zero) : nil } } }
+    private func say(_ p: DropSession.Phase, _ d: Dragging) { for one in around("onDropSessionUpdated") { (one.box.values[0] as? (DropSession) -> Void)?(d.session(p, at: one.place(d))) } }
     var asksAgain: Bool { true }
     func takes(_ d: Dragging) -> Bool { let i = info(d); return i.hasItemsConforming(to: types) && delegate.validateDrop(info: i) }
-    func entered(_ d: Dragging) { delegate.dropEntered(info: info(d)) }
+    func entered(_ d: Dragging) { delegate.dropEntered(info: info(d)); say(.entering, d) }
     func goes(_ d: Dragging) -> UIDropOperation {
-        switch delegate.dropUpdated(info: info(d))?.operation ?? .copy { case .copy: .copy; case .move, .delete: .move; case .forbidden: .forbidden; case .cancel: .cancel }
+        say(.active, d)
+        let own = delegate.dropUpdated(info: info(d))?.operation
+        return (around("dropConfiguration").first.flatMap { one in (one.box.values[0] as? (DropSession) -> DropConfiguration)?(d.session(.active, at: one.place(d))).operation } ?? own ?? .copy).kit
     }
-    func left(_ d: Dragging) { delegate.dropExited(info: info(d)) }
+    func left(_ d: Dragging) { delegate.dropExited(info: info(d)); say(.exiting, d) }
     func gets(_ d: Dragging) {
         // A delegate isn't told that what it gets has left, and who only knows whether something is near is told first.
         if let near = delegate as? Simple { near.dropExited(info: info(d)) }
         _ = delegate.performDrop(info: info(d))
+        say(.ended(DropOperation(d.operation)), d)
     }
+    func concludes(_ d: Dragging) { say(.dataTransferCompleted, d) }
 }
 
 extension Image: Transferable {

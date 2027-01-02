@@ -36,10 +36,10 @@ open class SFSpeechRecognizer: NSObject, @unchecked Sendable {
     open class func requestAuthorization(_ f: @escaping (SFSpeechRecognizerAuthorizationStatus) -> Void) { _Permissions.ask("speech", "Would Like to Access Speech Recognition", reason: "NSSpeechRecognitionUsageDescription", otherwise: true) { yes in DispatchQueue.global().async { f(yes ? .authorized : .denied) } } }
     public let locale: Locale
     /// `SFSpeechRecognizer()` can give nothing, and NSObject's own `init()` can't: so it isn't that one.
-    public convenience init?(_own: Void = ()) { self.init(locale: Locale(identifier: "en-US")) }
+    public convenience init?(_own: Void = ()) { self.init(locale: Locale(identifier: "en_US")) }
     public init?(locale l: Locale) { let id = l.identifier.replacingOccurrences(of: "_", with: "-"); guard Self.languages.contains(where: { $0 == id || $0.hasPrefix(id + "-") }) else { return nil }; locale = l }
-    open var isAvailable: Bool { false }
-    open var supportsOnDeviceRecognition: Bool { get { false } set {} }
+    open var isAvailable: Bool { true }
+    open var supportsOnDeviceRecognition: Bool { get { true } set {} }
     open weak var delegate: (any SFSpeechRecognizerDelegate)?
     open var defaultTaskHint = SFSpeechRecognitionTaskHint.unspecified, queue = OperationQueue.main
     /// What it says with no network and no words of its own on the phone.

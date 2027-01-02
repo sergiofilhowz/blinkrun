@@ -54,6 +54,24 @@ public final class _Secure {
     public var certificates: [[UInt8]] { return (0..<fact(5)).map { name(32 + $0) } }
     /// Whether the other end would like one of ours
     public var isAsked: Bool { return fact(6) != 0 }
+    /// Whom the other end believes, each as its certificates have it, where it says so as it asks
+    public var authorities: [[UInt8]] {
+        let all = name(16)
+        var out: [[UInt8]] = [], i = 0
+        while i + 2 <= all.count { let n = Int(all[i]) << 8 | Int(all[i + 1]); out.append(Array(all[(i + 2)..<min(all.count, i + 2 + n)])); i += 2 + n }
+        return out
+    }
+    /// The ways to sign that the other end said it knows
+    public var verifies: [UInt16] { let all = name(17); return stride(from: 0, to: all.count - 1, by: 2).map { UInt16(all[$0]) << 8 | UInt16(all[$0 + 1]) } }
+    /// Bytes that only the two ends know (RFC 5705). Nothing before there are keys.
+    public func secret(_ label: [UInt8], _ context: [UInt8]?, _ count: Int) -> [UInt8]? {
+        var room = [UInt8(label.count >> 8), UInt8(label.count & 255)] + label
+        if let context { room += [1, UInt8(context.count >> 8), UInt8(context.count & 255)] + context } else { room += [0, 0, 0] }
+        let head = room.count
+        room += [UInt8](repeating: 0, count: max(0, count - head))
+        let n = room.withUnsafeMutableBytes { _tls(18, one, Int(bitPattern: $0.baseAddress), count) }
+        return n == 0 ? nil : Array(room[..<n])
+    }
     /// What the client asked for, by name
     public var host: String { return String(decoding: name(15), as: UTF8.self) }
 

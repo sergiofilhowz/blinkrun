@@ -36,12 +36,24 @@ import XCTest
         let picture = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { _ in }.cgImage!
         var heard: (any Error)?
         XCTAssertThrowsError(try VNImageRequestHandler(cgImage: picture).perform([VNDetectBarcodesRequest { heard = $1 }])) { XCTAssertEqual(($0 as NSError).code, VNError.Code.internalError.rawValue) }
-        XCTAssertEqual(heard?.localizedDescription, "Could not create inference context")
+        XCTAssertEqual(heard?.localizedDescription, "request VNDetectBarcodesRequest was cancelled")
         do { _ = try await DetectBarcodesRequest().perform(on: picture); XCTFail("codes are found") } catch { XCTAssertEqual((error as NSError).code, 8) }
     }
     func testThereIsNoCamera() {
         XCTAssertFalse(VNDocumentCameraViewController.isSupported)
         XCTAssertFalse(DataScannerViewController.isSupported)
         XCTAssertTrue(DataScannerViewController.isAvailable)
+    }
+    /// What Apple's simulator lacks a processor for says so, the same as there.
+    func testWhatNoSimulatorCanDoFails() async throws {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 20, height: 20)) }.cgImage!
+        for r in [VNDetectFaceCaptureQualityRequest(), VNDetectHumanRectanglesRequest(), VNRecognizeAnimalsRequest(), VNGenerateForegroundInstanceMaskRequest(), VNGeneratePersonInstanceMaskRequest()] as [VNRequest] {
+            XCTAssertThrowsError(try VNImageRequestHandler(cgImage: picture).perform([r])) { XCTAssertEqual(($0 as NSError).code, VNError.Code.internalError.rawValue) }
+        }
+        for r in [VNGenerateAttentionBasedSaliencyImageRequest(), VNGenerateObjectnessBasedSaliencyImageRequest(), VNCalculateImageAestheticsScoresRequest()] as [VNRequest] {
+            XCTAssertThrowsError(try VNImageRequestHandler(cgImage: picture).perform([r])) { XCTAssertEqual(($0 as NSError).domain, NSOSStatusErrorDomain) }
+        }
+        do { _ = try await DetectFaceRectanglesRequest().perform(on: picture); XCTFail("a face was found") } catch { XCTAssertEqual(error.localizedDescription, "Could not create inference context") }
+        do { _ = try await DetectBarcodesRequest().perform(on: picture); XCTFail("a code was read") } catch { XCTAssertEqual(error.localizedDescription, "Failed to create barcode detector.") }
     }
 }

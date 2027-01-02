@@ -61,6 +61,17 @@ import XCTest
         tap(100, 100); tap(60, 130); tap(200, 100); tap(300, 100)
         XCTAssertEqual(log.all, ["tap 50 50 true", "tap 10 80 true"])
     }
+    private struct Places: UIGestureRecognizerRepresentable {
+        let log: Log
+        func makeUIGestureRecognizer(context: Context) -> UITapGestureRecognizer { UITapGestureRecognizer() }
+        func handleUIGestureRecognizerAction(_ g: UITapGestureRecognizer, context: Context) { for p in [context.converter.convert(globalPoint: CGPoint(x: 70, y: 80)), context.converter.convert(globalPoint: CGPoint(x: 70, y: 80), to: .named("all"))] { log.all.append("\(Int(p.x)) \(Int(p.y))") } }
+    }
+    func testAPlaceOfTheWindowInItsView() {
+        let log = Log()
+        shows(ZStack { Color.red.frame(width: 100, height: 100).gesture(Places(log: log)).position(x: 100, y: 100) }.coordinateSpace(.named("all")).padding(.leading, 10).ignoresSafeArea())
+        tap(100, 100)
+        XCTAssertEqual(log.all, ["10 30", "60 80"])
+    }
     final class Ear: NSObject { var taps = 0; @objc func hears() { taps += 1 } }
     /// One that waits for a pencil doesn't hear a finger.
     func testKindsOfTouch() {
