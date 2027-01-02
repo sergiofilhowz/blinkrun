@@ -231,19 +231,22 @@ extension DisclosureGroup: Made {
 private struct Disclosing: View {
     let given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: () -> AnyView
     @State private var own = false
+    @Environment(\.tableDepth) private var depth
     init(given: Binding<Bool>?, rows: Bool, chooses: Bool, label: AnyView, content: @escaping () -> AnyView) { (self.given, self.rows, self.chooses, self.label, self.content) = (given, rows, chooses, label, content) }
     /// What opens it, and each thing in it: in a list, rows of the list.
     private func parts(_ on: Binding<Bool>) -> some View {
         Group {
             let arrow = Chevron(open: on.wrappedValue, black: true), open = { on.wrappedValue.toggle() }
+            // Of a table's only the arrow opens it, which takes no room of the columns.
+            if rows, depth != nil { label.overlay(alignment: .trailing) { Button(action: open) { arrow.contentShape(Rectangle()) }.buttonStyle(QuietButtonStyle()) } }
             // A row that can be chosen is chosen by a finger on it, and only its arrow opens it.
-            if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).springLoadingBehavior(.disabled) }
+            else if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).springLoadingBehavior(.disabled) }
             else {
                 let what = HStack { label; Spacer(minLength: 0); arrow }.contentShape(Rectangle())
                 // Whatever the app says, nothing that is carried opens it.
                 Group { if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } } }.springLoadingBehavior(.disabled)
             }
-            if rows { Inside(open: on.wrappedValue) { AnyView(content().padding(.leading, 20)) } } else if on.wrappedValue { VStack { content() } }
+            if rows { Inside(open: on.wrappedValue) { depth.map { AnyView(content().environment(\.tableDepth, $0 + 1)) } ?? AnyView(content().padding(.leading, 20)) } } else if on.wrappedValue { VStack { content() } }
         }
     }
     var body: some View { let on = given ?? $own; if rows { parts(on) } else { VStack(spacing: 0) { parts(on) } } }

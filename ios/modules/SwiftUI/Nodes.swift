@@ -463,10 +463,11 @@ final class LazyStack: Box {
     /// The first two things in it, but for headers
     private let firsts: [Box]
     let pins: [PinBox]
-    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, _ n: Node) {
+    /// `heads`: those in `all` that stay in sight in a list, which knows them
+    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, heads: [PinBox] = [], _ n: Node) {
         // A section in a lazy stack is its header, its rows and its footer, one after the other.
         let (all, pins) = PinBox.pinned(all.flatMap { b in b.section.map { $0.header + $0.rows + $0.footer } ?? [b] }, which, axis, n)
-        self.pins = pins
+        self.pins = pins + heads
         own = Stack(axis, guide, gap, all.map { b in (b.core as? LateBox).map { RunBox(b, $0, axis, gap ?? b.rims.distance(to: b.rims, along: axis), n) } ?? b }, n)
         firsts = own.all.prefix(2).filter { !($0 is RunBox) && $0.core.node?.isHeader(under: n) != true }
         super.init(n)

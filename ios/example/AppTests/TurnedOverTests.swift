@@ -113,6 +113,7 @@ import XCTest
         let d = UIDatePicker(), c = UIViewController()
         d.date = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 11, minute: 41))!
         d.preferredDatePickerStyle = .compact
+        d.date = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 10, minute: 7))!
         d.frame.origin = CGPoint(x: 100, y: 100)
         d.frame.size = d.intrinsicContentSize
         c.view.addSubview(d)

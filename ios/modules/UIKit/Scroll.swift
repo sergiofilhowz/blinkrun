@@ -187,6 +187,7 @@ extension UIScrollViewDelegate {
     }
     /// As what scrolls by itself does, however far it is: slowly, faster, slowly, half a wave of 0.3 s. Measured.
     @_spi(Modules) public func glides(says: Bool = true, done: (() -> Void)? = nil, to: @escaping () -> CGPoint?) { glide(0.3, along: { (1 - cos(.pi * $0 / 0.3)) / 2 }, says: says, to: to, done: done) }
+    private var tellsEnd = false
     private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
     private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("Scroll_Deceleration", coasting != nil); if coasting == nil, !hand { marks("Scroll_DraggingAndDeceleration", false) } } } }
     /// For a test that measures how long it moved
@@ -243,10 +244,14 @@ extension UIScrollViewDelegate {
     /// Goes on for `seconds` to where `to` says, which may be another place at each step; `along`: how far it is, of 1. Whoever
     /// moves the content meanwhile moves the way that is left with it, but for a finger, which stops it.
     @_spi(Modules) public func glide(_ seconds: Double, along: @escaping (Double) -> Double, says: Bool = true, to: @escaping () -> CGPoint?, done: (() -> Void)? = nil) {
+        // One that is on its way is over when another begins. To where it is already it doesn't go, and nobody hears of it.
+        let ends = tellsEnd && gliding != nil
         stops()
+        if ends { delegate?.scrollViewDidEndScrollingAnimation(self) }
+        tellsEnd = says
         let began = CACurrentMediaTime()
         var from = contentOffset, last = from, goal = to() ?? from
-        guard goal != from else { DispatchQueue.main.async { if says { self.delegate?.scrollViewDidEndScrollingAnimation(self) }; done?() }; return }
+        guard goal != from else { if let done { DispatchQueue.main.async(execute: done) }; return }
         let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] t in
             MainActor.assumeIsolated {
                 guard let self, self.gliding === t else { return t.invalidate() }
