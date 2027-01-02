@@ -490,10 +490,18 @@ def strange(phone, part):
 
 
 def watch(phone, log, questions, over):
-    """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow: who exceeds the time of its case is ended here,
-    with the process that runs the tests, and xcodebuild goes on with the next by another one."""
+    """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow, and now and then for ever for one that crashed as it
+    opened: who exceeds the time of its cases is ended here, and who has been silent for longer than one case may take, with the process that runs the
+    tests, and xcodebuild goes on with the next by another one."""
     limits = {"%s %s" % (q.module, t): allowed(cs) for q in questions for t, cs, _ in q.launches()}
+    one = {q.module: (os.path.join(OUT, q.name), max([limit(s) for _, s in q.cases] + [60])) for q in questions}
     now, since, done = None, time.time(), set()
+
+    def silent(of):
+        """For how long neither the log nor the answer has had anything new, beyond what one case may take."""
+        to, most = one.get(of.split()[0], ("", 300))
+        files = [log] + (glob.glob(os.path.join(to, "*")) if to else [])
+        return time.time() - max([os.path.getmtime(f) for f in files if os.path.exists(f)] + [since]) > most + 90
     while not over.wait(5):
         try:
             with open(log, encoding="utf-8", errors="replace") as f:
@@ -503,7 +511,7 @@ def watch(phone, log, questions, over):
         last = (len(all), all[-1][0]) if all and all[-1][1] == "started" else None
         if last != now:
             now, since = last, time.time()
-        if now and now not in done and time.time() - since > limits.get(now[1], 240) + 60:
+        if now and now not in done and (time.time() - since > limits.get(now[1], 240) + 60 or silent(now[1])):
             done.add(now)
             say("%s holds everybody up, so it's ended" % now[1])
             simctl("terminate", phone.udid, next((q.bundle for q in questions if q.module == now[1].split()[0]), ""))
