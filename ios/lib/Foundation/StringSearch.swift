@@ -74,15 +74,15 @@ extension StringProtocol {
 
     /// Looks between two of the text's own places. Bytes in, places out.
     /// `loose` is how what is older than Swift's String looks: a line's end is in `\r\n`, and one face in a family.
-    func find(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Index, to: Index, loose: Bool = false) -> Range<Index>? {
+    func find(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Index, to: Index, loose: Bool = false, locale: Locale? = nil) -> Range<Index>? {
         var at: Range<Index>?
-        findAll(needle, o, from: from, to: to, loose: loose) { at = $0; return false }
+        findAll(needle, o, from: from, to: to, loose: loose, locale: locale) { at = $0; return false }
         return at
     }
     /// One after the other, from the end with `.backwards`, for as long as `more` wants another.
-    func findAll(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Index, to: Index, loose: Bool = false, _ more: (Range<Index>) -> Bool) {
+    func findAll(_ needle: some StringProtocol, _ o: String.CompareOptions, from: Index, to: Index, loose: Bool = false, locale: Locale? = nil, _ more: (Range<Index>) -> Bool) {
         var a = utf8.distance(from: startIndex, to: from), z = utf8.distance(from: startIndex, to: to)
-        let backwards = o.contains(.backwards)
+        let backwards = o.contains(.backwards), tongue = o.contains(.caseInsensitive) && locale?.hasTwoIs == true ? locale : nil
         /// Says what was found, and goes on behind it.
         func found(_ at: Range<Int>) -> Bool {
             if backwards { z = at.lowerBound } else { a = at.upperBound }
@@ -91,6 +91,7 @@ extension StringProtocol {
         withBytes(self) { text in
             let known: Bool = withBytes(needle) { n in
                 guard n.count > 0, z > a else { return true }
+                if tongue != nil { return false }
                 let plainNeedle = isASCII(n), folds = o.folds
                 if folds, !(plainNeedle && isASCII(text)) { return false }
                 if !plainNeedle, !o.contains(.literal), !(isPlain(n) && isPlain(text)) { return false }
@@ -122,9 +123,9 @@ extension StringProtocol {
                 return true
             }
             if known { return }
-            let wanted = FoldedSearch.seen(String(needle), o)
+            let wanted = FoldedSearch.seen(String(needle), o, tongue)
             guard !wanted.isEmpty else { return }
-            var s = FoldedSearch(text: text, from: a, to: z, o: o, loose: loose, wanted: wanted)
+            var s = FoldedSearch(text: text, from: a, to: z, o: o, loose: loose, wanted: wanted, tongue: tongue)
             while a < z, let at = s.find(), found(at) { (s.from, s.to) = (a, z) }
         }
     }
@@ -132,16 +133,16 @@ extension StringProtocol {
 
 /// Looks character by character at what is left of each once the options have let go of what they don't look at.
 private struct FoldedSearch {
-    let text: UnsafeBufferPointer<UInt8>, o: String.CompareOptions, loose: Bool, wanted: [UInt32]
+    let text: UnsafeBufferPointer<UInt8>, o: String.CompareOptions, loose: Bool, wanted: [UInt32], tongue: Locale?
     var from: Int, to: Int
     /// What single ones come to: a text has few, many times each.
     private var known: [UInt32: [UInt32]] = [:]
 
-    init(text: UnsafeBufferPointer<UInt8>, from: Int, to: Int, o: String.CompareOptions, loose: Bool, wanted: [UInt32]) { (self.text, self.from, self.to, self.o, self.loose, self.wanted) = (text, from, to, o, loose, wanted) }
+    init(text: UnsafeBufferPointer<UInt8>, from: Int, to: Int, o: String.CompareOptions, loose: Bool, wanted: [UInt32], tongue: Locale?) { (self.text, self.from, self.to, self.o, self.loose, self.wanted, self.tongue) = (text, from, to, o, loose, wanted, tongue) }
 
     /// Nothing of a character that is only marks.
-    static func seen(_ s: String, _ o: String.CompareOptions) -> [UInt32] {
-        let all = folded(o.contains(.literal) ? s : s.precomposedStringWithCanonicalMapping, o).unicodeScalars
+    static func seen(_ s: String, _ o: String.CompareOptions, _ l: Locale?) -> [UInt32] {
+        let all = folded(o.contains(.literal) ? s : s.precomposedStringWithCanonicalMapping, o, l).unicodeScalars
         // The colour of a skin is taken for a mark here, and nowhere else.
         return o.contains(.diacriticInsensitive) ? all.compactMap { (0x1F3FB...0x1F3FF).contains($0.value) ? nil : $0.value } : all.map { $0.value }
     }
@@ -171,15 +172,15 @@ private struct FoldedSearch {
             guard i < to else { return nil }
             let e = end(i), c = text[i]
             if e == i + 1 {
-                guard wanted[k] == UInt32(o.contains(.caseInsensitive) ? lower(c) : c) else { return nil }
+                guard wanted[k] == (c == 73 && tongue != nil ? 0x131 : UInt32(o.contains(.caseInsensitive) ? lower(c) : c)) else { return nil }
                 k += 1
             } else {
                 var all: [UInt32]
                 if e == next(i) {
                     var v = UInt32(c & (c < 0xE0 ? 0x1F : c < 0xF0 ? 0x0F : 0x07))
                     for j in i + 1..<e { v = v << 6 | UInt32(text[j] & 0x3F) }
-                    if let one = known[v] { all = one } else { all = FoldedSearch.seen(string(i, e), o); known[v] = all }
-                } else { all = FoldedSearch.seen(string(i, e), o) }
+                    if let one = known[v] { all = one } else { all = FoldedSearch.seen(string(i, e), o, tongue); known[v] = all }
+                } else { all = FoldedSearch.seen(string(i, e), o, tongue) }
                 if all.isEmpty, k == 0 { return nil }
                 for x in all { guard k < wanted.count, wanted[k] == x else { return nil }; k += 1 }
             }
@@ -200,6 +201,17 @@ private struct FoldedSearch {
     }
 }
 
+func folded(_ s: String, _ o: String.CompareOptions, _ l: Locale?) -> String {
+    guard o.contains(.caseInsensitive), let l else { return folded(s, o) }
+    if l.hasTwoIs {
+        // The marks go first: what is left of an `İ` then is an I.
+        let bare = folded(s.replacingOccurrences(of: "I\u{307}", with: "i", options: .literal), o.subtracting(.caseInsensitive))
+        return folded(bare.replacingOccurrences(of: "İ", with: "i", options: .literal).replacingOccurrences(of: "I", with: "ı", options: .literal), o.intersection([.caseInsensitive, .widthInsensitive]))
+    }
+    // Lithuanian tells the dot that stays under a grave accent.
+    if l.language.languageCode?.identifier == "lt", !o.contains(.diacriticInsensitive), s.unicodeScalars.contains("Ì") { return folded(s.replacingOccurrences(of: "Ì", with: "i\u{307}\u{300}", options: .literal), o) }
+    return folded(s, o)
+}
 func folded(_ s: String, _ o: String.CompareOptions) -> String {
     guard o.folds else { return s }
     if withBytes(s, isASCII) {
@@ -212,12 +224,12 @@ func folded(_ s: String, _ o: String.CompareOptions) -> String {
 extension StringProtocol {
     public func range<T: StringProtocol>(of other: T, options o: String.CompareOptions = [], range r: Range<Index>? = nil, locale: Locale? = nil) -> Range<Index>? {
         if o.contains(.regularExpression) { return regexRange(String(other), o, r) }
-        return find(other, o, from: r?.lowerBound ?? startIndex, to: r?.upperBound ?? endIndex)
+        return find(other, o, from: r?.lowerBound ?? startIndex, to: r?.upperBound ?? endIndex, locale: locale)
     }
     public func contains<T: StringProtocol>(_ other: T) -> Bool { find(other, [], from: startIndex, to: endIndex) != nil }
-    public func localizedCaseInsensitiveContains<T: StringProtocol>(_ other: T) -> Bool { find(other, .caseInsensitive, from: startIndex, to: endIndex, loose: true) != nil }
+    public func localizedCaseInsensitiveContains<T: StringProtocol>(_ other: T) -> Bool { find(other, .caseInsensitive, from: startIndex, to: endIndex, loose: true, locale: .current) != nil }
     public func localizedStandardContains<T: StringProtocol>(_ other: T) -> Bool { localizedStandardRange(of: other) != nil }
-    public func localizedStandardRange<T: StringProtocol>(of other: T) -> Range<Index>? { find(other, [.caseInsensitive, .diacriticInsensitive], from: startIndex, to: endIndex, loose: true) }
+    public func localizedStandardRange<T: StringProtocol>(of other: T) -> Range<Index>? { find(other, [.caseInsensitive, .diacriticInsensitive], from: startIndex, to: endIndex, loose: true, locale: .current) }
 
     public func rangeOfCharacter(from set: CharacterSet, options o: String.CompareOptions = [], range r: Range<Index>? = nil) -> Range<Index>? {
         let r = r ?? startIndex..<endIndex, all = unicodeScalars
@@ -314,17 +326,19 @@ extension StringProtocol {
     /// Digits as the numbers they make; nil when that leaves the two the same.
     private func byNumbers(_ x: String, _ y: String) -> ComparisonResult? {
         let a = Array(x.unicodeScalars), b = Array(y.unicodeScalars)
-        func digit(_ c: Unicode.Scalar) -> Bool { c.value >= 48 && c.value <= 57 }
+        /// What a digit of any script is worth
+        func worth(_ c: Unicode.Scalar) -> UInt32? { c.value < 0x80 ? c.value >= 48 && c.value <= 57 ? c.value - 48 : nil : c.properties.generalCategory == .decimalNumber ? c.properties.numericValue.map { UInt32($0) } : nil }
+        func digit(_ c: Unicode.Scalar) -> Bool { worth(c) != nil }
         var i = 0, j = 0
         while i < a.count, j < b.count {
             if digit(a[i]), digit(b[j]) {
-                while i < a.count, a[i] == "0" { i += 1 }
-                while j < b.count, b[j] == "0" { j += 1 }
+                while i < a.count, worth(a[i]) == 0 { i += 1 }
+                while j < b.count, worth(b[j]) == 0 { j += 1 }
                 var m = i, n = j
                 while m < a.count, digit(a[m]) { m += 1 }
                 while n < b.count, digit(b[n]) { n += 1 }
                 if m - i != n - j { return m - i < n - j ? .orderedAscending : .orderedDescending }
-                while i < m { if a[i] != b[j] { return a[i] < b[j] ? .orderedAscending : .orderedDescending }; i += 1; j += 1 }
+                while i < m { let c = worth(a[i])!, d = worth(b[j])!; if c != d { return c < d ? .orderedAscending : .orderedDescending }; i += 1; j += 1 }
                 continue
             }
             if a[i] != b[j] { return a[i] < b[j] ? .orderedAscending : .orderedDescending }
@@ -335,8 +349,8 @@ extension StringProtocol {
     func collate(_ other: some StringProtocol, _ o: String.CompareOptions, _ locale: Locale) -> ComparisonResult {
         let a = String(self), b = String(other)
         if a.utf8.elementsEqual(b.utf8) { return .orderedSame }
-        let turkish = o.contains(.caseInsensitive) && ["tr", "az"].contains(locale.held.language ?? "")
-        let (i, j, over) = turkish ? a.parting(b, o, true) : a.quickly(b, o) ?? a.parting(b, o, false)
+        let turkish = o.contains(.caseInsensitive) && ["tr", "az"].contains(locale.held.language ?? "") ? locale : nil
+        let (i, j, over) = turkish != nil ? a.parting(b, o, turkish) : a.quickly(b, o) ?? a.parting(b, o, nil)
         let r = over ?? _native_collate(i > 0 ? String(a.utf8.dropFirst(i))! : a, j > 0 ? String(b.utf8.dropFirst(j))! : b, locale.held.order, o.native | (o.contains(.numeric) ? 8 : 0))
         let forced = o.contains(.forcedOrdering)
         if r != 0, over == nil || !forced { return r < 0 ? .orderedAscending : .orderedDescending }
@@ -356,10 +370,10 @@ extension StringProtocol {
         } }
     }
     /// Where two texts go apart, one letter back, as how many bytes of each are the same; the third is who comes first when that is settled already.
-    private func parting(_ b: String, _ o: String.CompareOptions, _ turkish: Bool) -> (Int, Int, Int32?) {
+    private func parting(_ b: String, _ o: String.CompareOptions, _ turkish: Locale?) -> (Int, Int, Int32?) {
         let x = Array(unicodeScalars), y = Array(b.unicodeScalars), marks = o.contains(.diacriticInsensitive), folds = o.folds
         func isMark(_ c: Unicode.Scalar) -> Bool { c.value >= 0x300 && [.nonspacingMark, .enclosingMark].contains(c.properties.generalCategory) }
-        func plain(_ c: Unicode.Scalar) -> String { turkish && (c == "I" || c == "\u{130}") && o.contains(.caseInsensitive) ? c == "I" ? "\u{131}" : "i" : folded(String(c), o) }
+        func plain(_ c: Unicode.Scalar) -> String { folded(String(c), o, turkish) }
         func same(_ c: Unicode.Scalar, _ d: Unicode.Scalar) -> Bool { c == d || folds && c.value < 0x10000 && d.value < 0x10000 && !(marks && isMark(c)) && plain(c) == plain(d) }
         var i = 0, j = 0, last = (0, 0)
         while true {
@@ -369,7 +383,7 @@ extension StringProtocol {
             if !isMark(x[i]) { last = (i, j) }
             i += 1; j += 1
         }
-        if folds, !turkish, i < x.count, j < y.count, !isMark(x[i]), !isMark(y[j]), folded(String(String.UnicodeScalarView(x[i...])), o) == folded(String(String.UnicodeScalarView(y[j...])), o), !(x[i...].contains { $0.value > 0xFFFF }) { return (i, j, 0) }
+        if folds, i < x.count, j < y.count, !isMark(x[i]), !isMark(y[j]), folded(String(String.UnicodeScalarView(x[i...])), o, turkish) == folded(String(String.UnicodeScalarView(y[j...])), o, turkish), !(x[i...].contains { $0.value > 0xFFFF }) { return (i, j, 0) }
         return (x[..<last.0].reduce(0) { $0 + UTF8.width($1) }, y[..<last.1].reduce(0) { $0 + UTF8.width($1) }, nil)
     }
     public func caseInsensitiveCompare<T: StringProtocol>(_ other: T) -> ComparisonResult {

@@ -95,6 +95,7 @@ final class NSTransitInformationCheckingResult: FoundResult, @unchecked Sendable
     init(_ r: NSRange, _ p: [NSTextCheckingKey: String]) { parts = p; super.init(r) }
     required init?(coder: NSCoder) { nil }
     override var resultType: CheckingType { .transitInformation }
+    override var addressComponents: [NSTextCheckingKey: String]? { parts }
     override var components: [NSTextCheckingKey: String]? { parts }
     override var told: String { parts.map { "\($0.key.rawValue) = \($0.value);" }.sorted().joined(separator: " ") }
     override func moved(_ r: NSRange) -> NSTextCheckingResult { NSTransitInformationCheckingResult(r, parts) }

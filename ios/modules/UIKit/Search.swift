@@ -38,7 +38,6 @@ extension UISearchBarDelegate {
 
 // MARK: The field
 
-@MainActor @preconcurrency public class UISearchToken: NSObject { public init(icon: UIImage?, text: String) { super.init(); unready("the tokens of a search field") }; public var representedObject: Any? }
 @MainActor @preconcurrency open class UISearchTextField: UITextField {
     /// Glass of its own; only a ground, as it comes out under a title; or nothing, where its bar was told of pictures.
     enum Ground { case glass, flat, none }
@@ -68,12 +67,20 @@ extension UISearchBarDelegate {
         font = .preferredFont(forTextStyle: .body, compatibleWith: t)
         if let v = leftView as? UIImageView, v.image?.symbolName == "magnifyingglass" { v.image = v.image!.with(look: RowSizes(t).glass); v.frame.size = v.image!.size; setNeedsLayout() }
     }
-    open var tokens: [UISearchToken] { get { [] } set { if !newValue.isEmpty { unready("the tokens of a search field") } } }
-    open var allowsDeletingTokens = true, allowsCopyingTokens = true, tokenBackgroundColor: UIColor!
-    open func insertToken(_ t: UISearchToken, at i: Int) { unready("the tokens of a search field") }
-    open func removeToken(at i: Int) { unready("the tokens of a search field") }
-    open var textualRange: UITextRange { textRange(from: beginningOfDocument, to: endOfDocument)! }
-    open var searchSuggestions: [any UISearchSuggestion]? { didSet { if searchSuggestions?.isEmpty == false { unready("the suggestions of a search field") } } }
+    open var allowsDeletingTokens = true, allowsCopyingTokens = true
+    open var tokenBackgroundColor: UIColor! { didSet { setNeedsDisplay() } }
+    override var keepsHeads: Bool { !allowsDeletingTokens }
+    /// Those of who searches with it. A field that stands by itself has nowhere to show them.
+    open var searchSuggestions: [any UISearchSuggestion]? {
+        get { bar?.seeker?.searchSuggestions }
+        set { if let s = bar?.seeker { s.searchSuggestions = newValue } else if newValue?.isEmpty == false { unready("the suggestions of a search field without a search controller") } }
+    }
+    open override func copy(_ sender: Any?) {
+        let all = copies()
+        guard !all.isEmpty else { return super.copy(sender) }
+        let words = selectedTextRange.flatMap { text(in: $0) } ?? ""
+        UIPasteboard.general.itemProviders = all + (words.isEmpty ? [] : [NSItemProvider(object: words as NSString)])
+    }
 
     private func down(_ h: CGFloat) -> CGFloat { bounds.height / 2 - (h + 2 / 3.0) / 2 }
     private var moved: (left: UIOffset, clear: UIOffset, words: UIOffset) { bar.map { ($0.shift(.search), $0.shift(.clear), $0.searchTextPositionAdjustment) } ?? (.zero, .zero, .zero) }
@@ -109,7 +116,8 @@ extension UISearchBarDelegate {
     }
     open override var part: AskedPart? {
         // By itself a test takes it for any other field.
-        var p = AskedPart(bar == nil ? .textField : .searchField, [leftView?.superview, rightView?.superview === self ? rightView : nil, wipe].compactMap { $0 === leftView?.superview ? leftView : $0 })
+        let beside: [NSObject] = [leftView, rightView, wipe].compactMap { $0?.superview === self ? $0 : nil }
+        var p = AskedPart(bar == nil ? .textField : .searchField, beside + marks)
         (p.placeholder, p.hasFocus) = (prompted, isFirstResponder)
         return p
     }
@@ -135,7 +143,6 @@ extension UISearchBarDelegate {
     override func empties() { super.empties(); if bar?.seeker?.isActive == true { bar?.seeker?.updates() } }
     open override func insertText(_ s: String) { if s == "\n", bar?.may(s, in: chosen) == false { return }; super.insertText(s); if s == "\n" { bar?.searched() } }
 }
-@MainActor @preconcurrency public protocol UISearchSuggestion: NSObjectProtocol {}
 
 // MARK: The bar
 
@@ -432,7 +439,18 @@ extension UISearchControllerDelegate {
     open var showsSearchResultsController = false { didSet { automaticallyShowsSearchResultsController = false; shows() } }
     open var scopeBarActivation = ScopeBarActivation.automatic
     open var ignoresSearchSuggestionsForSearchBarPlacementStacked = false
-    open var searchSuggestions: [any UISearchSuggestion]? { didSet { if searchSuggestions?.isEmpty == false { unready("the suggestions of a search") } } }
+    /// They are over what is found, until one is taken or there are none.
+    open var searchSuggestions: [any UISearchSuggestion]? { didSet { taken = nil; hints.all = searchSuggestions ?? []; shows() } }
+    private lazy var hints = Hints { [weak self] s in self?.takes(s) }
+    /// What was written when one was taken: there are none until somebody writes on.
+    private var taken: String?
+    private func takes(_ s: any UISearchSuggestion) {
+        let f = searchBar.searchTextField
+        (f.delegate as? any UISearchTextFieldDelegate)?.searchTextField(f, didSelect: s)
+        searchResultsUpdater?.updateSearchResults(for: self, selecting: s)
+        taken = searchBar.text ?? ""
+        shows()
+    }
     open var searchBarPlacement: UINavigationItem.SearchBarPlacement { item?.searchBarPlacement ?? .stacked }
 
     private(set) lazy var seat = LowSeat(searchBar)
@@ -465,6 +483,7 @@ extension UISearchControllerDelegate {
         on = false
         delegate?.willDismissSearchController(self)
         searchBar.searchTextField.text = ""
+        searchBar.searchTextField.holds([])
         // So often does Apple's say it.
         if !atOnce { for _ in 0..<(searchBar.place == .low ? 3 : 2) { updates() } }
         let gone = parts(isMoving)
@@ -530,7 +549,10 @@ extension UISearchControllerDelegate {
         guard let v = viewIfLoaded as? Veil else { return }
         let sees = on && searchResultsController != nil && (automaticallyShowsSearchResultsController ? searchBar.text?.isEmpty == false : showsSearchResultsController)
         v.shades = on && obscuresBackgroundDuringPresentation
-        v.isHidden = !sees && !v.shades
+        if taken != nil, taken != searchBar.text { taken = nil }
+        let hinted = on && !hints.all.isEmpty && taken == nil
+        if hinted { hints.frame = v.bounds; hints.autoresizingMask = [.flexibleWidth, .flexibleHeight]; v.addSubview(hints) } else { hints.removeFromSuperview() }
+        v.isHidden = !sees && !v.shades && !hinted
         searchResultsController?.viewIfLoaded?.isHidden = !sees
     }
     /// Its bar is in the page, and the bar over that is away.

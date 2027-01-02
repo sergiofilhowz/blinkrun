@@ -1,0 +1,15 @@
+Any
+Any
+2 2
+Any
+1
+Any
+Any
+Optional<Int>
+Optional<Int>
+2 2 2 2
+Array<Double> Array<Optional<Double>> Array<Optional<Double>> Array<Optional<Double>> Dictionary<String, Optional<Double>>
+2 ["Int", "String"] 1 ["Array<Int>"] 2 ["Array<Any>", "Int"] 1 ["Dictionary<String, Any>"] 2 ["Int", "String"] 1 ["Int"] 1 ["Array<Optional<Int>>"]
+maybe Int
+plain Int
+exit 0

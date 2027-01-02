@@ -169,13 +169,15 @@ speed() {
     for i in 1 2 3; do for who in last now; do
         one=$ios
         [ $who = last ] && one=$last/ios
-        BLINKRUN_NETWORK=off "$one" test "$last/example" --offline -j 4 --output "$out/speed/$who-$i" >"$out/speed-$who-$i.log" 2>&1 &
+        # The program itself says minutes where there are some; what the shell counts is exact.
+        (TIMEFORMAT='%U %S'; time BLINKRUN_NETWORK=off "$one" test "$last/example" --offline -j 4 --output "$out/speed/$who-$i" >"$out/speed-$who-$i.log" 2>&1) 2>"$out/speed-$who-$i.time" &
         pids+=($!)
     done; done
     for one in "${pids[@]}"; do wait "$one"; done
     # The least of three is the one that others disturbed least.
-    least() { grep -h 'of processor' "$out/speed-$1"-*.log | sed 's/^ *//; s/s of processor,//' | sort -n | awk -v n="$2" '{if (NR == 1 || $n < least) least = $n} END{print least}'; }
-    awk -v p="$(least last 1)" -v q="$(least now 1)" -v m="$(least last 2)" -v n="$(least now 2)" -v s="$(stat -c %s "$last/ios")" -v t="$(stat -c %s "$ios")" '
+    processor() { awk 'NF == 2 {n = $1 + $2; if (!least || n < least) least = n} END{printf "%.1f", least}' "$out/speed-$1"-*.time; }
+    memory() { sed -n 's/.*of processor, \([0-9]*\) MB at most.*/\1/p' "$out/speed-$1"-*.log | sort -n | head -1; }
+    awk -v p="$(processor last)" -v q="$(processor now)" -v m="$(memory last)" -v n="$(memory now)" -v s="$(stat -c %s "$last/ios")" -v t="$(stat -c %s "$ios")" '
         BEGIN {
             printf "%+.1f %% processor (%s s), %+.1f %% memory (%s MB), %+.1f %% size (%.1f MB)", (q/p-1)*100, q, (n/m-1)*100, n, (t/s-1)*100, t/1e6
             print (q > p*1.05 || n > m*1.05 || t > s*1.05) ? " GROWN" : ""

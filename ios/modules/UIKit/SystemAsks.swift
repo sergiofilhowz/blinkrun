@@ -21,6 +21,7 @@ import Foundation
     static func start() {
         let around = ProcessInfo.processInfo.environment
         guard around["XCTestConfigurationFilePath"] == nil, ["asked", "live", "shot"].contains(around["BLINKRUN_STAGE"]) else { return }
+        banners()
         _Permissions.show = { what, title, message, answers, then in
             DispatchQueue.main.async { MainActor.assumeIsolated { waiting.append(Question(what: what, title: title, message: message, answers: answers, then: then)); next() } }
         }

@@ -59,7 +59,7 @@ final class Recognizing<R: UIGestureRecognizerRepresentable>: Doing {
     override func settle(_ host: Host) { seat?.sits() }
     override func ended() { if let g = seat?.own { g.view?.removeGestureRecognizer(g) }; seat = nil }
 }
-public struct UIGestureRecognizerRepresentableContext<R: UIGestureRecognizerRepresentable> { public let coordinator: R.Coordinator, converter: UIGestureRecognizerRepresentableCoordinateSpaceConverter; public var environment = EnvironmentValues() }
+public struct UIGestureRecognizerRepresentableContext<Representable: UIGestureRecognizerRepresentable> { public let coordinator: Representable.Coordinator, converter: UIGestureRecognizerRepresentableCoordinateSpaceConverter; public var environment = EnvironmentValues() }
 @MainActor @preconcurrency public struct UIGestureRecognizerRepresentableCoordinateSpaceConverter {
     let seat: RecognizerSeat
     public var localLocation: CGPoint { seat.location(.local) }

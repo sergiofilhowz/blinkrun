@@ -46,6 +46,10 @@ open class NSPersonNameComponents: NSObject, NSCopying, NSSecureCoding, @uncheck
     public func copy(with zone: NSZone? = nil) -> Any { NSPersonNameComponents(held) }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSPersonNameComponents)?.held == held }
     open override var hash: Int { held.hashValue }
+    open override var description: String {
+        func part(_ n: String, _ v: Any?) -> String { "\(n) = \(v.map { "\($0)" } ?? "(null)")" }
+        return super.description + " {\([part("givenName", givenName), part("familyName", familyName), part("middleName", middleName), part("namePrefix", namePrefix), part("nameSuffix", nameSuffix), part("nickname", nickname)].joined(separator: ", ")) \(part("phoneticRepresentation", phoneticRepresentation)) }"
+    }
 }
 extension PersonNameComponents: ObjectBridged { public func _bridgeToObjectiveC() -> NSPersonNameComponents { NSPersonNameComponents(self) }; public static func from(_ o: NSPersonNameComponents) -> PersonNameComponents? { o.held } }
 extension FormatStyle where Self == PersonNameComponents.FormatStyle { public static func name(style: PersonNameComponents.FormatStyle.Style) -> Self { Self(style: style) } }
@@ -83,6 +87,11 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
     }
     open override func string(for o: Any?) -> String? { (o as? PersonNameComponents).map { string(from: $0) } }
     /// Known words before and after it; the first of the rest is the given name, the last is the family's.
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+        guard let n = personNameComponents(from: s) else { errorDescription?.pointee = "Person's name could not be detected" as NSString; return false }
+        out?.pointee = n as NSPersonNameComponents
+        return true
+    }
     open func personNameComponents(from s: String) -> PersonNameComponents? {
         var words = s.split(whereSeparator: \.isWhitespace).map(String.init), c = PersonNameComponents()
         guard !words.isEmpty else { return nil }

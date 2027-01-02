@@ -8,7 +8,7 @@ import Foundation
 extension AVMediaType {
     public static let metadata = Self(rawValue: "meta"), metadataObject = Self(rawValue: "mobj"), depthData = Self(rawValue: "dpth"), muxed = Self(rawValue: "muxx"), timecode = Self(rawValue: "tmcd"), closedCaption = Self(rawValue: "clcp")
 }
-@_foreign public struct AVVideoCodecType: Hashable, Sendable {
+@_foreign public struct AVVideoCodecType: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let h264 = Self(rawValue: "avc1"), hevc = Self(rawValue: "hvc1"), hevcWithAlpha = Self(rawValue: "muxa"), jpeg = Self(rawValue: "jpeg"), JPEGXL = Self(rawValue: "jxlc"), proRes422 = Self(rawValue: "apcn"), proRes422HQ = Self(rawValue: "apch"), proRes422LT = Self(rawValue: "apcs"), proRes422Proxy = Self(rawValue: "apco"), proRes4444 = Self(rawValue: "ap4h")
@@ -21,7 +21,7 @@ public let AVVideoCodecKey = "AVVideoCodecKey", AVVideoWidthKey = "AVVideoWidthK
 // MARK: Devices
 
 extension AVCaptureDevice {
-    @_foreign public struct DeviceType: Hashable, Sendable {
+    @_foreign public struct DeviceType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         private static func of(_ s: String) -> Self { Self(rawValue: "AVCaptureDeviceType" + s) }
@@ -188,7 +188,7 @@ open class AVCaptureConnection: NSObject, @unchecked Sendable {
 }
 
 open class AVCaptureSession: NSObject, @unchecked Sendable {
-    @_foreign public struct Preset: Hashable, Sendable {
+    @_foreign public struct Preset: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         private static func of(_ s: String) -> Self { Self(rawValue: "AVCaptureSessionPreset" + s) }
@@ -249,7 +249,7 @@ open class AVCaptureMultiCamSession: AVCaptureSession, @unchecked Sendable { ope
 // MARK: Codes and faces
 
 open class AVMetadataObject: NSObject, @unchecked Sendable {
-    @_foreign public struct ObjectType: Hashable, Sendable {
+    @_foreign public struct ObjectType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let qr = Self(rawValue: "org.iso.QRCode"), microQR = Self(rawValue: "org.iso.MicroQR"), aztec = Self(rawValue: "org.iso.Aztec"), dataMatrix = Self(rawValue: "org.iso.DataMatrix"), pdf417 = Self(rawValue: "org.iso.PDF417"), microPDF417 = Self(rawValue: "org.iso.MicroPDF417")

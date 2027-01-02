@@ -80,13 +80,13 @@ public final class NLTokenizer: NSObject {
     }
 }
 
-@_foreign public struct NLTagScheme: Hashable, Sendable, RawRepresentable {
+@_foreign public struct NLTagScheme: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let tokenType = Self("TokenType"), lexicalClass = Self("LexicalClass"), nameType = Self("NameType"), nameTypeOrLexicalClass = Self("NameTypeOrLexicalClass"), lemma = Self("Lemma"), language = Self("Language"), script = Self("Script"), sentimentScore = Self("SentimentScore")
 }
-@_foreign public struct NLTag: Hashable, Sendable, RawRepresentable {
+@_foreign public struct NLTag: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }

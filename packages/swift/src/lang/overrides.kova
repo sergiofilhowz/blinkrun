@@ -211,7 +211,9 @@ fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
             w->problem_at_name(one, "cannot override with a stored property '${name}'")
             return false
         }
-        if (a.flags & D_LET) != 0 {
+        // What is only read of Apple's classes is no `let`, however ours have it.
+        let library: bool = w.modules[usize(w.module_of(above))].library
+        if (a.flags & D_LET) != 0 && !library {
             w->problem(
                 d.node,
                 "cannot override immutable 'let' property '${name}' with the getter of a 'var'",

@@ -350,7 +350,7 @@ extension CAPropertyAnimation {
     }
 }
 
-@_foreign public struct CAAnimationRotationMode: Hashable, Sendable { public let rawValue: String; public static let rotateAuto = Self(rawValue: "auto"), rotateAutoReverse = Self(rawValue: "autoReverse") }
+@_foreign public struct CAAnimationRotationMode: NamedText, Hashable, Sendable { public let rawValue: String; public static let rotateAuto = Self(rawValue: "auto"), rotateAutoReverse = Self(rawValue: "autoReverse") }
 extension CAKeyframeAnimation {
     private var isPaced: Bool { calculationMode == .paced || calculationMode == .cubicPaced }
     private var isCubic: Bool { calculationMode == .cubic || calculationMode == .cubicPaced }

@@ -3,7 +3,7 @@ import Foundation
 
 // The kinds of things that health is told in. Of an amount: the unit that it's counted in, and whether many make a sum or an average.
 
-public struct HKQuantityTypeIdentifier: RawRepresentable, Hashable, Sendable {
+public struct HKQuantityTypeIdentifier: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private init(_ n: String) { rawValue = "HKQuantityTypeIdentifier" + n }
@@ -67,7 +67,7 @@ public struct HKQuantityTypeIdentifier: RawRepresentable, Hashable, Sendable {
         return all
     }()
 }
-public struct HKCategoryTypeIdentifier: RawRepresentable, Hashable, Sendable {
+public struct HKCategoryTypeIdentifier: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private init(_ n: String) { rawValue = "HKCategoryTypeIdentifier" + n }
@@ -87,14 +87,14 @@ public struct HKCategoryTypeIdentifier: RawRepresentable, Hashable, Sendable {
     public static let vaginalDryness = Self("VaginalDryness"), vomiting = Self("Vomiting"), wheezing = Self("Wheezing")
     static let all = Set("SleepAnalysis AppleStandHour CervicalMucusQuality OvulationTestResult PregnancyTestResult ProgesteroneTestResult MenstrualFlow IntermenstrualBleeding PersistentIntermenstrualBleeding ProlongedMenstrualPeriods IrregularMenstrualCycles InfrequentMenstrualCycles BleedingDuringPregnancy BleedingAfterPregnancy SexualActivity Contraceptive Pregnancy Lactation MindfulSession HighHeartRateEvent LowHeartRateEvent IrregularHeartRhythmEvent EnvironmentalAudioExposureEvent HeadphoneAudioExposureEvent ToothbrushingEvent HandwashingEvent LowCardioFitnessEvent AppleWalkingSteadinessEvent SleepApneaEvent AbdominalCramps Acne AppetiteChanges BladderIncontinence Bloating BreastPain ChestTightnessOrPain Chills Constipation Coughing Diarrhea Dizziness DrySkin Fainting Fatigue Fever GeneralizedBodyAche HairLoss Headache Heartburn HotFlashes LossOfSmell LossOfTaste LowerBackPain MemoryLapse MoodChanges Nausea NightSweats PelvicPain RapidPoundingOrFlutteringHeartbeat RunnyNose ShortnessOfBreath SinusCongestion SkippedHeartbeat SleepChanges SoreThroat VaginalDryness Vomiting Wheezing".split(separator: " ").map { "HKCategoryTypeIdentifier" + $0 })
 }
-public struct HKCharacteristicTypeIdentifier: RawRepresentable, Hashable, Sendable {
+public struct HKCharacteristicTypeIdentifier: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private init(_ n: String) { rawValue = "HKCharacteristicTypeIdentifier" + n }
     public static let activityMoveMode = Self("ActivityMoveMode"), biologicalSex = Self("BiologicalSex"), bloodType = Self("BloodType"), dateOfBirth = Self("DateOfBirth"), fitzpatrickSkinType = Self("FitzpatrickSkinType")
     public static let wheelchairUse = Self("WheelchairUse")
 }
-public struct HKCorrelationTypeIdentifier: RawRepresentable, Hashable, Sendable {
+public struct HKCorrelationTypeIdentifier: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private init(_ n: String) { rawValue = "HKCorrelationTypeIdentifier" + n }

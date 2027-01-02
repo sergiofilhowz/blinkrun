@@ -101,7 +101,7 @@ extension UIPasteboard {
     public func contains(pasteboardTypes t: [String], inItemSet s: IndexSet?) -> Bool { (s ?? IndexSet(items.indices)).contains { i in items.indices.contains(i) && t.contains { items[i][$0] != nil } } }
     public static let typeListString: [String] = ["public.utf8-plain-text", "public.text"], typeListURL: [String] = ["public.url"], typeListImage: [String] = ["public.png", "public.jpeg", "com.compuserve.gif", "com.apple.uikit.image"], typeListColor: [String] = ["com.apple.uikit.color"]
 
-    @_foreign("UIPasteboardDetectionPattern") public struct DetectionPattern: Hashable, Sendable {
+    @_foreign("UIPasteboardDetectionPattern") public struct DetectionPattern: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let probableWebURL = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.probable-web-url"), probableWebSearch = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.probable-web-search"), number = Self(rawValue: "com.apple.uikit.pasteboard-detection-pattern.number")

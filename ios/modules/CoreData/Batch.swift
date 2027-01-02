@@ -182,11 +182,12 @@ extension NSManagedObjectContext {
 }
 
 open class NSPersistentHistoryToken: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public static var supportsSecureCoding: Bool { true }
+    open class var supportsSecureCoding: Bool { true }
     public final let _numbers: [String: Int]
     public init(_ n: [String: Int]) { _numbers = n }
+    public override init() { _numbers = [:] }
     public required init?(coder c: NSCoder) { _numbers = (c.decodeObject(forKey: "numbers") as? [String: NSNumber])?.mapValues(\.intValue) ?? [:] }
-    public func encode(with c: NSCoder) { c.encode(_numbers.mapValues { NSNumber(value: $0) } as NSDictionary, forKey: "numbers") }
+    open func encode(with c: NSCoder) { c.encode(_numbers.mapValues { NSNumber(value: $0) } as NSDictionary, forKey: "numbers") }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSPersistentHistoryToken)?._numbers == _numbers }
     open override var hash: Int { _numbers.hashValue }

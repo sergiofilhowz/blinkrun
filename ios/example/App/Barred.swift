@@ -28,6 +28,7 @@ struct BarredView: View {
         case "asks": Color.clear.alert("Who?", isPresented: $sheet) { TextField("Name", text: $words); Button("Done") {} }
         case "kit": KitRows().ignoresSafeArea()
         case "floats": Floating().ignoresSafeArea()
+        case "prompted": Prompted().ignoresSafeArea()
         case "pages":
             VStack(spacing: 0) {
                 TabView { ForEach(0..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
@@ -115,4 +116,17 @@ private struct Floating: UIViewRepresentable {
         return all
     }
     func updateUIView(_ v: UIView, context: Context) {}
+}
+/// A bar with a prompt over its title
+private struct Prompted: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let first = UIViewController(), second = UIViewController(), n = UINavigationController()
+        first.title = "First"
+        (second.title, second.navigationItem.prompt) = ("Second", "What is asked")
+        second.view.backgroundColor = .systemBackground
+        second.navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Save", primaryAction: nil)
+        n.viewControllers = [first, second]
+        return n
+    }
+    func updateUIViewController(_ c: UINavigationController, context: Context) {}
 }

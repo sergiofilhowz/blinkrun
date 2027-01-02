@@ -9,16 +9,20 @@ extension StringProtocol {
         while out.count < n { out.append(with[k % with.count]); k += 1 }
         return String(decoding: out, as: UTF16.self)
     }
-    public var capitalized: String { titled(false) }
-    /// In a language's own way what starts with a digit is a word too: `3rd`, where Swift alone says `3Rd`.
-    private func titled(_ digits: Bool) -> String {
-        var out = "", inWord = false
+    public var capitalized: String { titled(.swift) }
+    /// In ICU's own way what starts with a digit is a word too, and a line holds two together: `3rd Foo_bar`, where Swift alone says `3Rd Foo_Bar`.
+    func titled(_ way: Tongue.Title, _ locale: Locale? = nil) -> String {
+        let own = way == .icu
+        var out = "", inWord = false, before: Character = " ", length = 0
         for c in self {
+            length = inWord ? length + 1 : 0
+            defer { before = c }
+            if let locale, c.isLetter, let own = inWord ? Tongue.next(c, after: length == 1 ? before : " ", locale) : Tongue.first(c, locale, own) { out += own; inWord = true; continue }
             // An ideograph or a kana is a word by itself.
-            if c.isLetter, !(c.unicodeScalars.first!.value >= 0x2E80 && c.unicodeScalars.first!.value < 0xAC00) { out += inWord ? c.lowercased() : c == "ß" ? "Ss" : c.unicodeScalars.count == 1 ? c.unicodeScalars.first!.properties.titlecaseMapping : c.uppercased(); inWord = true } else {
+            if c.isLetter, !(c.unicodeScalars.first!.value >= 0x2E80 && c.unicodeScalars.first!.value < 0xA4D0) { out += inWord ? c.lowercased() : way == .swift && c.isUppercase ? String(c) : c == "ß" ? "Ss" : c.unicodeScalars.count == 1 ? c.unicodeScalars.first!.properties.titlecaseMapping : c.uppercased(); inWord = true } else {
                 out.append(c)
                 // Inside a word an apostrophe between letters doesn't end it.
-                if digits, c.isNumber { inWord = true } else if inWord, !(c == "'" || c == "’" || c == "\u{AD}" || digits && c == "·") { inWord = false }
+                if own, c.isNumber || c == "_" { inWord = true } else if inWord, !(c == "'" || c == "’" || c == "\u{AD}" || own && c == "·") { inWord = false }
             }
         }
         return out
@@ -26,25 +30,18 @@ extension StringProtocol {
     public var localizedCapitalized: String { capitalized(with: .current) }
     public var localizedLowercase: String { lowercased(with: .current) }
     public var localizedUppercase: String { uppercased(with: .current) }
-    public func capitalized(with locale: Locale?) -> String { finalSigmas(titled(true)) }
-    /// Turkish and Azeri have their own two i's.
-    public func lowercased(with locale: Locale?) -> String {
-        guard let l = locale?.identifier.prefix(2), l == "tr" || l == "az" else { return finalSigmas(lowercased()) }
-        return finalSigmas(String(self).replacingOccurrences(of: "İ", with: "i").replacingOccurrences(of: "I", with: "ı").lowercased())
-    }
+    public func capitalized(with locale: Locale?) -> String { finalSigmas(titled(.icu, locale)) }
+    public func lowercased(with locale: Locale?) -> String { finalSigmas(locale.map { Tongue.lower(String(self), $0) } ?? lowercased()) }
     /// A sigma that ends a word has a form of its own, which Swift alone doesn't give.
-    private func finalSigmas(_ out: String) -> String {
+    func finalSigmas(_ out: String) -> String {
         guard utf8.contains(0xCE), out.contains("σ") else { return out }
         let was = Array(unicodeScalars), now = Array(out.unicodeScalars)
         guard was.count == now.count else { return out }
         func letter(_ i: Int) -> Bool { was.indices.contains(i) && was[i].properties.isCased }
         return String(String.UnicodeScalarView(now.indices.map { was[$0] == "Σ" && now[$0] == "σ" && letter($0 - 1) && !letter($0 + 1) ? "ς" : now[$0] }))
     }
-    public func uppercased(with locale: Locale?) -> String {
-        guard let l = locale?.identifier.prefix(2), l == "tr" || l == "az" else { return uppercased() }
-        return String(self).replacingOccurrences(of: "i", with: "İ").uppercased()
-    }
-    public func folding(options: String.CompareOptions = [], locale: Locale?) -> String { folded(String(self), options) }
+    public func uppercased(with locale: Locale?) -> String { locale.map { Tongue.upper(String(self), $0) } ?? uppercased() }
+    public func folding(options: String.CompareOptions = [], locale: Locale?) -> String { folded(String(self), options, locale) }
 
     public var decomposedStringWithCanonicalMapping: String { withBytes(self, isASCII) ? String(self) : _native_normalize(String(self), 0) }
     public var precomposedStringWithCanonicalMapping: String { withBytes(self, isASCII) ? String(self) : _native_normalize(String(self), 1) }
@@ -190,7 +187,7 @@ extension StringProtocol {
         }
     }
 }
-public struct StringTransform: RawRepresentable, Hashable, Sendable {
+public struct StringTransform: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }

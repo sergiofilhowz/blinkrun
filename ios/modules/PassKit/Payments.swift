@@ -4,7 +4,7 @@ import UIKit
 
 // Apple Pay. A simulator has four cards of its own and says that it can pay; the sheet that asks for the payment is the system's, and isn't here.
 
-public struct PKPaymentNetwork: RawRepresentable, Hashable, Sendable {
+public struct PKPaymentNetwork: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ s: String) { rawValue = s }
@@ -23,7 +23,7 @@ public struct PKMerchantCapability: OptionSet, Hashable, Sendable {
     public static var capability3DS: Self { .threeDSecure }; public static var capabilityEMV: Self { .emv }; public static var capabilityCredit: Self { .credit }; public static var capabilityDebit: Self { .debit }
 }
 public struct PKAddressField: OptionSet, Hashable, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let postalAddress = Self(rawValue: 1), phone = Self(rawValue: 2), email = Self(rawValue: 4), name = Self(rawValue: 8), all = Self(rawValue: 15) }
-public struct PKContactField: RawRepresentable, Hashable, Sendable {
+public struct PKContactField: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let postalAddress = Self(rawValue: "post"), emailAddress = Self(rawValue: "email"), phoneNumber = Self(rawValue: "phone"), name = Self(rawValue: "name"), phoneticName = Self(rawValue: "phoneticName")
@@ -78,7 +78,7 @@ open class PKDisbursementRequest: PKPaymentRequest, @unchecked Sendable {
     public override init() { super.init() }
     public convenience init(merchantIdentifier: String, currency: String, region: String, supportedNetworks: [PKPaymentNetwork], merchantCapabilities: PKMerchantCapability, summaryItems: [PKPaymentSummaryItem]) { self.init(); (self.merchantIdentifier, currencyCode, countryCode, self.supportedNetworks, self.merchantCapabilities, paymentSummaryItems) = (merchantIdentifier, currency, region, supportedNetworks, merchantCapabilities, summaryItems) }
 }
-public struct PKPaymentErrorKey: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let contactFieldUserInfoKey = Self(rawValue: "PKPaymentErrorContactField"), postalAddressUserInfoKey = Self(rawValue: "PKPaymentErrorPostalAddress") }
+public struct PKPaymentErrorKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let contactFieldUserInfoKey = Self(rawValue: "PKPaymentErrorContactField"), postalAddressUserInfoKey = Self(rawValue: "PKPaymentErrorPostalAddress") }
 public let PKPaymentErrorDomain = "PKPaymentErrorDomain"
 public struct PKPaymentError: _BridgedStoredNSError, @unchecked Sendable {
     public let _nsError: NSError

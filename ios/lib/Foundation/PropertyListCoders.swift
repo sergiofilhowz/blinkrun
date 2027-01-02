@@ -105,7 +105,7 @@ final class PlistReading: Decoder {
         let was = (at, self.trail)
         (at, self.trail) = (v, key.map { CodingTrail($0, trail) } ?? trail)
         defer { (at, self.trail) = was }
-        return try T(from: self)
+        return try type.init(from: self)
     }
     func container<K: CodingKey>(keyedBy: K.Type) throws -> KeyedDecodingContainer<K> { KeyedDecodingContainer(try PlistKeyed<K>(self, at, trail, nil)) }
     func unkeyedContainer() throws -> any UnkeyedDecodingContainer { try PlistUnkeyed(self, at, trail, nil) }

@@ -1,0 +1,366 @@
+import std::ascii
+import swiftc::lang
+import swiftc::make
+import swiftc::raw
+
+// The methods of classes that a program has in its hands, to ask what code they have and to put
+// another one there: see `make/exchange.kova`. What it has of one is its number here, times 16.
+
+pub struct Held {
+    seat: make::Seat,
+    // The member, or 0 for a method that was only added by its name
+    decl: u32,
+}
+
+// What a class itself has for a name of Objective-C, not those above it; `decl` is 0 without one.
+fn (r: mut Runner)->declared_in(type: u32, name: String) Held {
+    let class: u32 = r.m.decl_of(type)
+    var what: u32 = make::A_METHOD
+    var decl: u32 = r.m.w->objc_member(class, name, false, false)
+    if decl != 0 && r.m.w.decl(decl).kind == lang::Dk.Var {
+        what = make::A_GETTER
+    }
+    if decl == 0 && name.starts_with("set") && name.ends_with(":") && name.len() > 4 {
+        // `setHidden:` writes `isHidden`.
+        what = make::A_SETTER
+        let word: String = name[3..<(name.len() - 1)]
+        for one in ["${ascii::lower(word[..<1])}${word[1..]}", "is${word}"] {
+            if decl == 0 {
+                decl = r.m.w->objc_member(class, one, true, false)
+            }
+        }
+        if decl != 0 && (r.m.w.decl(decl).flags & lang::D_SETTABLE) == 0 {
+            decl = 0
+        }
+    }
+    if decl != 0 {
+        let ours: bool = r.m.w.modules[usize(r.m.w.module_of(decl))].library
+        if (ours && !r.m.w.is_public(decl)) || !r.m.w->is_objc(decl) {
+            decl = 0
+        }
+    }
+    if decl == 0 {
+        let atom: u32 = r.m.w.p.atoms->intern(name.bytes())
+        return Held{ seat: make::Seat{ type: type, what: make::A_METHOD, name: atom }, decl: 0 }
+    }
+    return Held{
+        seat: make::Seat{ type: type, what: what, name: r.m->seat_name(decl) },
+        decl: decl,
+    }
+}
+
+// The same for a class and those above it: what the first has that has it
+fn (r: mut Runner)->declared_above(type: u32, name: String) Held {
+    var at: u32 = type
+    for at != 0 {
+        let one: Held = r->declared_in(at, name)
+        if one.decl != 0 {
+            return one
+        }
+        at = r.m->plain_above(at)
+    }
+    return r->declared_in(type, name)
+}
+
+// The number of the method that a class has for a name, its own or one of those above it: 0 for
+// none. `alone`: only its own.
+fn (r: mut Runner)->method_named(info: u64, name: String, alone: bool) u64 {
+    var at: u32 = r.known_type(info)
+    for at != 0 {
+        let one: Held = r->declared_in(at, name)
+        if one.decl != 0 && !alone {
+            // One that stands for it below has the name of this one.
+            let below: make::Found = r.m->nearest(one.decl, r.m->pack_of(at), r.known_type(info))
+            let seat = make::Seat{ type: below.type, what: one.seat.what, name: one.seat.name }
+            return r->keep_method(Held{ seat: seat, decl: below.decl })
+        }
+        if one.decl != 0 {
+            return r->keep_method(one)
+        }
+        let above: Held = r->declared_above(at, name)
+        let here = make::Seat{ type: at, what: above.seat.what, name: above.seat.name }
+        if r.m.exchange.there.contains(here) {
+            return r->keep_method(Held{ seat: here, decl: 0 })
+        }
+        if alone {
+            return 0
+        }
+        at = r.m->plain_above(at)
+    }
+    return 0
+}
+
+fn (r: mut Runner)->keep_method(one: Held) u64 {
+    for i, h in r.methods {
+        if h.seat == one.seat {
+            return (u64(i) + 1) * 16
+        }
+    }
+    r.methods->push(one)
+    return u64(r.methods.len()) * 16
+}
+
+// What can't be had as a function in C, or ""
+fn (r: mut Runner)->why_no_code(method: u64) String {
+    let one: Held = r.methods[usize(method / 16 - 1)]
+    if one.decl == 0 || r.m.exchange.there.contains(one.seat) {
+        return ""
+    }
+    return r.m->why_no_imp(one.decl, one.seat.type)
+}
+
+// Where the code is that a method has now.
+fn (r: mut Runner)->code_of(method: u64) u64 {
+    let one: Held = r.methods[usize(method / 16 - 1)]
+    let n: ?u32 = r.m.exchange.there.get(one.seat)
+    if n != null {
+        return r.m.exchange.codes[usize(n)].at
+    }
+    return r->own_code(one)
+}
+
+// That of the member itself
+fn (r: mut Runner)->own_code(one: Held) u64 {
+    let pack: u32 = r.m->pack_of(one.seat.type)
+    let type: u32 = r.m->imp_type(one.decl, one.seat.what, pack, one.seat.type)
+    let id: u32 = r.m->instance(
+        make::Key{
+            kind: make::Ik.Imp,
+            decl: one.decl,
+            node: one.seat.what,
+            pack: pack,
+            type: one.seat.type,
+            b: type,
+            called: 0,
+        },
+    )
+    let at: u64 = r->make(id)
+    r.m->keep_imp(at, type)
+    return at
+}
+
+// Puts a code there. Whether it is known what that one takes.
+fn (r: mut Runner)->put_code(one: Held, code: u64) bool {
+    let n: ?u32 = r.m.imp_at(code)
+    if n == null {
+        return false
+    }
+    if one.decl != 0 && r->own_code(one) == code {
+        // As it was at first
+        r.m.exchange.there->remove(one.seat)
+    } else {
+        r.m.exchange.there->put(one.seat, n)
+    }
+    r->forget_found()
+    return true
+}
+
+// What calls have found until now may be another one.
+fn (r: mut Runner)->forget_found() {
+    r.m.exchange.times += 1
+    r.messages = Map<String, u64>.new()
+    for cell in r.m.exchange.cells {
+        raw::set64(cell, 1)
+    }
+    for i in 0..<KNOWN_COUNT {
+        raw::set64(raw::here() + KNOWN + i * 32, 0)
+    }
+}
+
+// Gives a class a method of its own: what one above it has for the name, or a new one. What it had
+// before, 1 where it had none, or 0 if nothing was put.
+fn (r: mut Runner)->add_code(info: u64, name: String, code: u64, replaces: bool) u64 {
+    let own_one: u64 = r->method_named(info, name, true)
+    if own_one != 0 {
+        if !replaces || r->why_no_code(own_one) != "" {
+            return 0
+        }
+        let was: u64 = r->code_of(own_one)
+        let there: Held = r.methods[usize(own_one / 16 - 1)]
+        if !r->put_code(there, code) {
+            return 0
+        }
+        return was
+    }
+    let type: u32 = r.known_type(info)
+    let above: Held = r->declared_above(type, name)
+    let seat = make::Seat{ type: type, what: above.seat.what, name: above.seat.name }
+    if !r->put_code(Held{ seat: seat, decl: 0 }, code) {
+        return 0
+    }
+    return 1
+}
+
+// The code of a method that a class has only since it was added by its name.
+fn (r: mut Runner)->added_in(type: u32, name: String) ?u32 {
+    if r.m.exchange.there.len() == 0 {
+        return null
+    }
+    let atom: u32 = r.m.w.p.atoms->intern(name.bytes())
+    return r.m.exchange.there.get(make::Seat{ type: type, what: make::A_METHOD, name: atom })
+}
+
+// What calls a code that was put for a name in a class, with what `message_of` is called with,
+// or 0. (The name may be of a method that isn't `dynamic`, which Swift's own calls don't go by.)
+fn (r: mut Runner)->put_message(type: u32, key: String, name: String, what: u64) u64 {
+    if r.m.exchange.there.len() == 0 || (what > 3 && what != 6) {
+        return 0
+    }
+    let atom: u32 = r.m.w.p.atoms->intern(name.bytes())
+    for of in [make::A_METHOD, make::A_GETTER, make::A_SETTER] {
+        let wanted: bool = (what == 2) == (of == make::A_SETTER)
+        let n: ?u32 = r.m.exchange.there.get(make::Seat{ type: type, what: of, name: atom })
+        if n == null || !wanted {
+            continue
+        }
+        let any: u32 = r.m.w->optional(lang::T_ANY)
+        let object: u32 = r.m.w->any_of(r.m.w.core_type(lang::W_BIG_ANY_OBJECT))
+        var takes = List<u32>.from([any, 0, object, 0, any, 0, any, 0])
+        if what == 3 {
+            takes->push(any)
+            takes->push(0)
+        }
+        var sent: make::Key = make::Key.for_type(make::Ik.Sent, 0, r.m.w->function(0, own takes))
+        sent.node = n
+        let made: u64 = r->make(r.m->instance(sent))
+        r.messages->put(key.clone(), made)
+        return made
+    }
+    return 0
+}
+
+// A code that somebody takes for a function of a type: itself, or one that hands on what it gets as
+// the other waits for it.
+fn (r: mut Runner)->code_as(code: u64, info: u64) u64 {
+    let type: u32 = r.known_type(info)
+    let n: ?u32 = r.m.imp_at(code)
+    if n == null || type == 0 {
+        return code
+    }
+    if r.m->same_in_c(r.m.exchange.codes[usize(n)].type, type) {
+        return code
+    }
+    var key: make::Key = make::Key.for_type(make::Ik.Recast, 0, type)
+    key.node = n
+    return r->make(r.m->instance(key))
+}
+
+// A closure as the code of a method; 0 if it is none, or takes no object.
+fn (r: mut Runner)->code_of_block(low: u64, high: u64) u64 {
+    let one: Seen = r->see(low, high)
+    if r.m.kind_of(one.type) != lang::Kd.Function || r.m.w.types.arity(one.type) == 0 {
+        return 0
+    }
+    let type: u32 = r.m->block_type(one.type)
+    r.m.exchange.blocks->push([raw::get64(one.at), raw::get64(one.at + 8)])
+    var key: make::Key = make::Key.for_type(make::Ik.Block, one.type, type)
+    key.node = u32(r.m.exchange.blocks.len()) - 1
+    let at: u64 = r->make(r.m->instance(key))
+    r.m->keep_imp(at, type)
+    return at
+}
+
+// The name of a method, or what it takes and gives in the letters of Objective-C.
+fn (r: mut Runner)->word_of(method: u64, letters: bool) String {
+    let one: Held = r.methods[usize(method / 16 - 1)]
+    if !letters {
+        let name: String = r.m.w.name_of(one.seat.name).clone()
+        if one.seat.what == make::A_SETTER {
+            return r.m.w.objc_setter(one.decl, name)
+        }
+        return name
+    }
+    var type: u32 = 0
+    let n: ?u32 = r.m.exchange.there.get(one.seat)
+    if n != null {
+        type = r.m.exchange.codes[usize(n)].type
+    } else {
+        type = r.m->imp_type(one.decl, one.seat.what, r.m->pack_of(one.seat.type), one.seat.type)
+    }
+    var rest = ""
+    var at: u32 = 0
+    for i in 0..<r.m.w.types.arity(type) {
+        let of: u32 = r.m.w.types.param(type, i)
+        rest->append("${r->letters_of(of)}${at}")
+        at += r->bytes_of(of)
+    }
+    return "${r->letters_of(r.m.w.types.result(type))}${at}${rest}"
+}
+
+// How many bytes one takes where it is given
+fn (r: mut Runner)->bytes_of(type: u32) u32 {
+    if ["@", ":", "#", "@?"].contains(r->letters_of(type)) {
+        return 8
+    }
+    let size: u32 = r.m->layout(type).size
+    if size < 4 {
+        return 4
+    }
+    return size
+}
+
+fn (r: mut Runner)->letters_of(type: u32) String {
+    let of: u32 = r.m.bare_type(type)
+    match r.m.kind_of(of) {
+        lang::Kd.Function => return "@?"
+        lang::Kd.Meta => return "#"
+        lang::Kd.Nominal => {}
+        _ => {
+            if type == lang::T_VOID {
+                return "v"
+            }
+            return "@"
+        }
+    }
+    let d: lang::Decl = r.m.w.decl(r.m.decl_of(of))
+    let name: String = r.m.w.name_of(d.name).clone()
+    if of == r.m->selector_type() {
+        return ":"
+    }
+    for one in SIMPLE {
+        if one[0] == name {
+            return one[1].clone()
+        }
+    }
+    if d.kind == lang::Dk.Enum {
+        return "q"
+    }
+    if d.kind != lang::Dk.Struct || !STRUCTS.contains(name) {
+        return "@"
+    }
+    let l: make::Layout = r.m->layout(of)
+    var out = "{${name}="
+    for i in 0..<usize(l.fields) {
+        out->append(r->letters_of(r.m.field_at(l, i).type))
+    }
+    out->append("}")
+    return out
+}
+
+const SIMPLE: [14][2]String = [
+    ["Bool", "B"],
+    ["Int", "q"],
+    ["UInt", "Q"],
+    ["Int64", "q"],
+    ["UInt64", "Q"],
+    ["Int32", "i"],
+    ["UInt32", "I"],
+    ["Int16", "s"],
+    ["UInt16", "S"],
+    ["Int8", "c"],
+    ["UInt8", "C"],
+    ["Double", "d"],
+    ["CGFloat", "d"],
+    ["Float", "f"],
+]
+
+const STRUCTS: [8]String = [
+    "CGPoint",
+    "CGSize",
+    "CGRect",
+    "CGVector",
+    "CGAffineTransform",
+    "UIEdgeInsets",
+    "NSDirectionalEdgeInsets",
+    "UIOffset",
+]

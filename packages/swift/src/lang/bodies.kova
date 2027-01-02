@@ -774,6 +774,16 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     return out
 }
 
+// Begins again with what there was to do, for a second and more patient try.
+fn (w: mut Program)->start_loosely(work: List<u32>) {
+    for one in work {
+        w.s.cons[usize(one)].queued = true
+    }
+    w.s.work = work.clone()
+    w.s.wrong = ""
+    w.s.loose = true
+}
+
 fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
     if w.s.wrong.len() > 0 {
         // It is wrong whatever the types turn out to be.
@@ -796,15 +806,10 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         first_text = w.s.wrong.clone()
         first_node = w.s.wrong_node
         w->undo(begun)
-        for one in work {
-            w.s.cons[usize(one)].queued = true
-        }
-        w.s.work = own work
-        w.s.wrong = ""
-        w.s.loose = true
+        w->start_loosely(work)
         ready = w->settle()
     }
-    let all: Mark = w.mark()
+    var all: Mark = w.mark()
     var found: bool = ready && w->search()
     if w.s.unfound.len() > 0 {
         w.s.best = null
@@ -829,11 +834,18 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         // `(97..<123).map { Unicode.Scalar($0) }.filter { all.contains($0) }`: of `UInt8`
         let node_then: u32 = w.s.wrong_node
         w->undo(all)
-        w.s.wrong = ""
         w.s.solved->clear()
+        if w.s.sums {
+            // The operators between lists were looked for before where they go was known.
+            w->undo(begun)
+            w->start_loosely(work)
+            ready = w->settle()
+            all = w.mark()
+        }
+        w.s.wrong = ""
         w.s.loose = true
         w.s.steps = LOOSE_FROM
-        found = w->search()
+        found = ready && w->search()
         if !found {
             w.s.wrong_node = node_then
         }
@@ -3091,7 +3103,12 @@ fn (w: mut Program)->write(notes: []Note) {
         let n: Note = notes[i]
         w->keep_place(n)
         match n.what {
-            Nt.Type => w.facts->of(n.node).type = n.a
+            Nt.Type => {
+                w.facts->of(n.node).type = n.a
+                if w.node(n.node).kind == Nk.IntLiteral {
+                    w->check_room(n.node, n.a)
+                }
+            }
             Nt.Pick, Nt.Operator => {
                 if n.b != 0 || w.decl(n.a).kind != Dk.Case {
                     // (A pattern may name a case that nobody can make.)
