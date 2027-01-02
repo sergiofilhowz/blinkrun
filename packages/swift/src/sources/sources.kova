@@ -296,17 +296,22 @@ fn imports_of(text: String, needs: mut List<String>) {
             continue
         }
         var next = false
+        var single = false
         for word in line.split(" ") {
             if word.len() == 0 {
                 continue
             }
             if next {
                 if KINDS_OF.contains(word) {
+                    single = true
                     continue
                 }
                 let name: String = first_name(word)
                 if !needs.contains(name) {
                     needs->push(own name)
+                }
+                if !single && word.contains(".") && !needs.contains(word) {
+                    needs->push(word.clone())
                 }
                 break
             }
@@ -347,6 +352,13 @@ const KINDS_OF: [8]String = [
 const BEFORE: [5]String = ["public", "internal", "private", "fileprivate", "package"]
 
 fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
+    let part: ?std::Cut = name.cut(".")
+    if part != null {
+        if s.are_bridged(part.before, part.after) {
+            s->want(part.after.clone(), mut order)
+        }
+        return
+    }
     var i: ?usize = s.index_of(name)
     if i == null {
         i = s->show_c(name)
@@ -377,6 +389,21 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
             }
         }
     }
+}
+
+// `import SceneKit.ModelIO` is a part of SceneKit that hands on all of Model I/O: here it is the
+// module that is there for both.
+fn (s: Sources).are_bridged(a: String, b: String) bool {
+    for m in s.modules {
+        let two: ?std::Cut = m.of_two()
+        if (
+            two != null
+            && ((two.before == a && two.after == b) || (two.before == b && two.after == a))
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 // `_CoreData_SwiftUI` has what is there for who imports both. The second hands it on.

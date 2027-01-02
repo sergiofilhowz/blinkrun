@@ -44,7 +44,11 @@ import SceneKit
     }
     /// What a material that is missing looks like
     private static let none: SCNMaterial = { let m = SCNMaterial(); (m.lightingModel, m.diffuse.contents) = (.constant, UIColor.magenta); return m }()
-    private static func put(_ p: SCNMaterialProperty, _ t: MaterialParameterTypes.Texture?, _ k: Float = 1) { guard let t else { return }; p.contents = t.resource.image; (p.wrapS, p.wrapT, p.intensity) = (.repeat, .repeat, CGFloat(k)) }
+    private static func put(_ p: SCNMaterialProperty, _ t: MaterialParameterTypes.Texture?, _ k: Float = 1) { guard let t else { return }; p.contents = t.resource.image; p.intensity = CGFloat(k); t.sampler.access { d in
+        func wrap(_ m: MTLSamplerAddressMode) -> SCNWrapMode { switch m { case .repeat: .repeat; case .mirrorRepeat, .mirrorClampToEdge: .mirror; case .clampToZero, .clampToBorderColor: .clampToBorder; default: .clamp } }
+        (p.wrapS, p.wrapT, p.minificationFilter, p.magnificationFilter) = (wrap(d.sAddressMode), wrap(d.tAddressMode), d.minFilter == .nearest ? .nearest : .linear, d.magFilter == .nearest ? .nearest : .linear)
+        p.mipFilter = d.mipFilter == .notMipmapped ? .none : d.mipFilter == .nearest ? .nearest : .linear
+    } }
     private static func share(_ p: SCNMaterialProperty, _ v: _Share) { p.contents = NSNumber(value: v.scale); put(p, v.texture, v.scale) }
     private static func share(_ p: SCNMaterialProperty, _ v: MaterialScalarParameter) { switch v { case .float(let f): p.contents = NSNumber(value: f); case .texture(let t): put(p, MaterialParameterTypes.Texture(t)) } }
     private static func dye(_ m: SCNMaterial, _ c: _Dye) { m.diffuse.contents = c.tint; if let t = c.texture { put(m.diffuse, t); m.multiply.contents = c.tint } }
@@ -95,7 +99,8 @@ import SceneKit
     /// Where it is seen from if nobody in the scene looks
     public var stand = Transform(translation: SIMD3(0, 0, 2))
     /// An entity that looks, and through which lens
-    public var camera: Entity? { var out: Entity?; scene.visit { if out == nil, $0.isActive, $0.components.has(PerspectiveCameraComponent.self) || $0.components.has(OrthographicCameraComponent.self) { out = $0 } }; return out }
+    weak var chosen: Entity?
+    public var camera: Entity? { if let chosen { return chosen }; var out: Entity?; scene.visit { if out == nil, $0.isActive, $0.components.has(PerspectiveCameraComponent.self) || $0.components.has(OrthographicCameraComponent.self) { out = $0 } }; return out }
     private func look() {
         if eye.parent == nil { room.rootNode.addChildNode(eye) }
         let e = camera, c = eye.camera!

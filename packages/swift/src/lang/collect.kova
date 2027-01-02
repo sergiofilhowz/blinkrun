@@ -149,6 +149,15 @@ fn (w: mut Program)->see_import(file: u32, n: Node) {
     if w.has_attribute(n.b, W_PRECONCURRENCY) {
         w.files[usize(file)].late->push(module)
     }
+    // `import SceneKit.ModelIO` hands on the second too, when there is a library of that name.
+    if n.c == 0 && w.p.tree.count(n.a) == 2 && w.modules[usize(module)].library {
+        let part: u32 = w.p.tree.item(n.a, 1)
+        for i in 0..<w.modules.len() {
+            if w.modules[i].name == part && w.modules[i].library {
+                w.files[usize(file)].sees->push(u32(i))
+            }
+        }
+    }
     let own_module: u32 = w.files[usize(file)].module
     let handed: bool = w.has_attribute(n.b, W_X_EXPORTED)
     if n.c != 0 {

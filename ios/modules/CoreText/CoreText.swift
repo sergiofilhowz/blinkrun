@@ -441,6 +441,17 @@ public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?,
     let all = UnsafeBufferPointer(start: s, count: n)
     return CTParagraphStyle(Dictionary(all.map { ($0.spec, Data(bytes: $0.value, count: $0.valueSize)) }) { $1 }, all.first { $0.spec == .tabStops }.map { ($0.value.load(as: CFArray.self) as NSArray).compactMap { $0 as? CTTextTab } })
 }
+public func CTParagraphStyleGetTypeID() -> CFTypeID { 0x435450 }
+extension CTParagraphStyle: _CFKind { public var _cfType: CFTypeID { CTParagraphStyleGetTypeID() } }
+/// Whether that much room is what the value takes; what nobody said is as it is without a style.
+public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ size: Int, _ to: UnsafeMutableRawPointer) -> Bool {
+    if s == .tabStops { guard size == MemoryLayout<CFArray>.size else { return false }; to.storeBytes(of: Unmanaged.passRetained((p.stops ?? []) as NSArray).toOpaque(), as: UnsafeMutableRawPointer.self); return true }
+    let first: Data = switch s { case .alignment: Data([CTTextAlignment.natural.rawValue]); case .lineBreakMode: Data([0]); case .baseWritingDirection: Data([0xFF]); default: Data(count: 8) }
+    let d = p.settings[s] ?? first
+    guard d.count == size else { return false }
+    d.withUnsafeBytes { to.copyMemory(from: $0.baseAddress!, byteCount: size) }
+    return true
+}
 nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTParagraphStyleAttributeName = "NSParagraphStyle" as CFString, kCTLigatureAttributeName = "NSLigature" as CFString, kCTForegroundColorAttributeName = "CTForegroundColor" as CFString, kCTForegroundColorFromContextAttributeName = "CTForegroundColorFromContext" as CFString, kCTWritingDirectionAttributeName = "NSWritingDirection" as CFString, kCTKernAttributeName = "NSKern" as CFString, kCTTrackingAttributeName = "CTTracking" as CFString
 nonisolated(unsafe) public let kCTUnderlineStyleAttributeName = "NSUnderline" as CFString, kCTUnderlineColorAttributeName = "NSUnderlineColor" as CFString, kCTBackgroundColorAttributeName = "CTBackgroundColor" as CFString, kCTStrokeWidthAttributeName = "NSStrokeWidth" as CFString, kCTStrokeColorAttributeName = "CTStrokeColor" as CFString
 nonisolated(unsafe) public let kCTSuperscriptAttributeName = "CTSuperscript" as CFString, kCTBaselineOffsetAttributeName = "NSBaselineOffset" as CFString, kCTRunDelegateAttributeName = "CTRunDelegate" as CFString, kCTLanguageAttributeName = "NSLanguage" as CFString

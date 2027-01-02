@@ -1,3 +1,4 @@
+import Metal
 import UIKit
 
 // What a surface is made of.
@@ -23,8 +24,12 @@ extension Material { public var name: String? { get { nil } set {} }; public var
     }
     private(set) var image: CGImage
     let named: String?
-    init(_ i: CGImage, _ n: String?) { (image, named) = (i, n) }
+    private let asked: Semantic?
+    init(_ i: CGImage, _ n: String?, _ s: Semantic? = nil) { (image, named, asked) = (i, n, s) }
     public var width: Int { image.width }
+    public var pixelFormat: MTLPixelFormat { image.colorSpace?.model == .monochrome ? .r8Unorm : isColor ? .rgba8Unorm_srgb : .rgba8Unorm }
+    /// Whether its numbers are light to be seen, and no data
+    var isColor: Bool { asked == .color || asked == nil || asked == .hdrColor }
     public var height: Int { image.height }
     public var depth: Int { 1 }
     public var arrayLength: Int { 1 }
@@ -38,17 +43,25 @@ extension Material { public var name: String? { get { nil } set {} }; public var
         throw ResourceError.missing(n)
     }
     private static func read(_ u: URL) throws -> CGImage { guard let i = UIImage(data: try Data(contentsOf: u))?.cgImage else { throw ResourceError.broken(u.lastPathComponent) }; return i }
-    public convenience init(named n: String, in b: Bundle? = nil, options: CreateOptions = CreateOptions(semantic: nil)) async throws { self.init(try Self.find(n, b), n) }
-    public convenience init(contentsOf u: URL, withName n: String? = nil, options: CreateOptions = CreateOptions(semantic: nil)) async throws { self.init(try Self.read(u), n) }
-    public convenience init(image: CGImage, withName n: String? = nil, options: CreateOptions) async throws { self.init(image, n) }
+    public convenience init(named n: String, in b: Bundle? = nil, options: CreateOptions = CreateOptions(semantic: nil)) async throws { self.init(try Self.find(n, b), n, options.semantic) }
+    public convenience init(contentsOf u: URL, withName n: String? = nil, options: CreateOptions = CreateOptions(semantic: nil)) async throws { self.init(try Self.read(u), n, options.semantic) }
+    public convenience init(image: CGImage, withName n: String? = nil, options: CreateOptions) async throws { self.init(image, n, options.semantic) }
     public static func load(named n: String, in b: Bundle? = nil) throws -> TextureResource { TextureResource(try find(n, b), n) }
-    public static func load(named n: String, in b: Bundle? = nil, options: CreateOptions) throws -> TextureResource { TextureResource(try find(n, b), n) }
+    public static func load(named n: String, in b: Bundle? = nil, options: CreateOptions) throws -> TextureResource { TextureResource(try find(n, b), n, options.semantic) }
     public static func load(contentsOf u: URL, withName n: String? = nil) throws -> TextureResource { TextureResource(try read(u), n) }
-    public static func load(contentsOf u: URL, withName n: String? = nil, options: CreateOptions) throws -> TextureResource { TextureResource(try read(u), n) }
+    public static func load(contentsOf u: URL, withName n: String? = nil, options: CreateOptions) throws -> TextureResource { TextureResource(try read(u), n, options.semantic) }
     public static func loadAsync(named n: String, in b: Bundle? = nil) -> LoadRequest<TextureResource> { LoadRequest { try load(named: n, in: b) } }
     public static func loadAsync(contentsOf u: URL, withName n: String? = nil) -> LoadRequest<TextureResource> { LoadRequest { try load(contentsOf: u, withName: n) } }
-    public static func generate(from i: CGImage, withName n: String? = nil, options: CreateOptions) throws -> TextureResource { TextureResource(i, n) }
+    public static func generate(from i: CGImage, withName n: String? = nil, options: CreateOptions) throws -> TextureResource { TextureResource(i, n, options.semantic) }
     public func replace(withImage i: CGImage, options: CreateOptions) throws { image = i }
+    /// Its px as they are, without those of its smaller copies
+    public func copy(to t: any MTLTexture) throws {
+        let n = pixelFormat == .r8Unorm ? 1 : 4, (w, h) = (width, height)
+        guard t.pixelFormat == pixelFormat, t.width == w, t.height == h else { unready("a picture of RealityKit's put into a texture of another kind or size") }
+        var px = [UInt8](repeating: 0, count: n * w * h)
+        px.withUnsafeMutableBytes { CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: n * w, space: image.colorSpace ?? (n == 1 ? CGColorSpaceCreateDeviceGray() : CGColorSpaceCreateDeviceRGB()), bitmapInfo: n == 1 ? 0 : CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h)) }
+        t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: px, bytesPerRow: n * w)
+    }
     public func replace(with i: CGImage, options: CreateOptions) async throws { image = i }
 }
 /// What comes later, for who waits with Combine.
@@ -70,7 +83,17 @@ public enum MaterialColorParameter: Equatable, @unchecked Sendable { case color(
 public enum MaterialScalarParameter: Equatable, ExpressibleByFloatLiteral, @unchecked Sendable { case float(Float), texture(TextureResource); public init(floatLiteral v: Float) { self = .float(v) } }
 public enum MaterialParameterTypes {
     public struct Texture: Equatable, @unchecked Sendable {
-        public struct Sampler: Equatable, Sendable { var (wrapsX, wrapsY, isSharp) = (true, true, false); public init() {} }
+        /// How its px are read, as Metal says it
+        public struct Sampler: Equatable, Sendable {
+            private var (s, t, r) = (MTLSamplerAddressMode.repeat, MTLSamplerAddressMode.repeat, MTLSamplerAddressMode.repeat), (least, most, mips) = (MTLSamplerMinMagFilter.linear, MTLSamplerMinMagFilter.linear, MTLSamplerMipFilter.linear)
+            private var steep = 1, border = MTLSamplerBorderColor.transparentBlack, (low, high) = (Float(0), Float.infinity)
+            public init() {}
+            public init(_ d: MTLSamplerDescriptor) { take(d) }
+            private mutating func take(_ d: MTLSamplerDescriptor) { (s, t, r, least, most, mips, steep, border, low, high) = (d.sAddressMode, d.tAddressMode, d.rAddressMode, d.minFilter, d.magFilter, d.mipFilter, d.maxAnisotropy, d.borderColor, d.lodMinClamp, d.lodMaxClamp) }
+            private var said: MTLSamplerDescriptor { let d = MTLSamplerDescriptor(); (d.sAddressMode, d.tAddressMode, d.rAddressMode, d.minFilter, d.magFilter, d.mipFilter, d.maxAnisotropy, d.borderColor, d.lodMinClamp, d.lodMaxClamp) = (s, t, r, least, most, mips, steep, border, low, high); return d }
+            public func access<R>(_ f: (MTLSamplerDescriptor) throws -> R) rethrows -> R { try f(said) }
+            public mutating func modify<R>(_ f: (MTLSamplerDescriptor) throws -> R) rethrows -> R { let d = said; defer { take(d) }; return try f(d) }
+        }
         public var resource: TextureResource, sampler = Sampler()
         public init(_ r: TextureResource) { resource = r }
         public init(_ r: TextureResource, sampler s: Sampler) { (resource, sampler) = (r, s) }
@@ -174,7 +197,12 @@ public struct UnlitMaterial: Material {
 }
 /// Hides what is behind it and isn't seen itself.
 public struct OcclusionMaterial: Material { public var name: String?, readsDepth = true, writesDepth = true, receivesDynamicLighting: Bool; public init() { receivesDynamicLighting = false }; public init(receivesDynamicLighting: Bool) { self.receivesDynamicLighting = receivesDynamicLighting } }
-public struct PortalMaterial: Material { public init() {} }
+public struct PortalMaterial: Material { public var faceCulling = MaterialParameterTypes.FaceCulling.back, triangleFillMode = MaterialParameterTypes.TriangleFillMode.fill; public init() {} }
+/// A film on a surface; what plays it comes with AVFoundation.
+public struct VideoMaterial: Material {
+    public var faceCulling = MaterialParameterTypes.FaceCulling.back, triangleFillMode = MaterialParameterTypes.TriangleFillMode.fill, readsDepth = true, writesDepth = true
+    private init() {}
+}
 
 /// Shaders that an app wrote itself
 public struct CustomMaterial: Material {
@@ -188,4 +216,16 @@ public struct CustomMaterial: Material {
 public struct ShaderGraphMaterial: Material {
     public init(named n: String, from file: String, in b: Bundle? = nil) async throws { unready("a material out of Reality Composer Pro (ShaderGraphMaterial)") }
     public init(named n: String, from data: Data) async throws { unready("a material out of Reality Composer Pro (ShaderGraphMaterial)") }
+    private var values: [String: MaterialParameters.Value] = [:]
+    public var parameterNames: [String] { values.keys.sorted() }
+    public var faceCulling = MaterialParameterTypes.FaceCulling.back, triangleFillMode = MaterialParameterTypes.TriangleFillMode.fill, readsDepth = true, writesDepth = true
+    public mutating func setParameter(name n: String, value v: MaterialParameters.Value) throws { values[n] = v }
+    public func getParameter(name n: String) -> MaterialParameters.Value? { values[n] }
+}
+extension MaterialParameterTypes {
+    /// What a graph of shaders is given from outside
+    public enum Value: @unchecked Sendable {
+        case textureResource(TextureResource), texture(Texture), color(CGColor), bool(Bool), int(Int32), float(Float), simd2Float(SIMD2<Float>), simd3Float(SIMD3<Float>), simd4Float(SIMD4<Float>)
+        case float2x2(simd_float2x2), float3x3(simd_float3x3), float4x4(simd_float4x4)
+    }
 }

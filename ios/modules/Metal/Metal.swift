@@ -125,8 +125,9 @@ public class MTLSamplerDescriptor: NSObject {
     public var label: String?
     public var minFilter = MTLSamplerMinMagFilter.nearest, magFilter = MTLSamplerMinMagFilter.nearest, mipFilter = MTLSamplerMipFilter.notMipmapped
     public var sAddressMode = MTLSamplerAddressMode.clampToEdge, tAddressMode = MTLSamplerAddressMode.clampToEdge, rAddressMode = MTLSamplerAddressMode.clampToEdge
-    public var maxAnisotropy = 1, normalizedCoordinates = true
+    public var maxAnisotropy = 1, normalizedCoordinates = true, lodMinClamp: Float = 0, lodMaxClamp: Float = .greatestFiniteMagnitude, borderColor = MTLSamplerBorderColor.transparentBlack
 }
+@_foreign public enum MTLSamplerBorderColor: UInt, Sendable { case transparentBlack, opaqueBlack, opaqueWhite }
 public class MTLCompileOptions: NSObject { public var fastMathEnabled = true, preprocessorMacros: [String: NSObject]? }
 public class MTLRenderPipelineColorAttachmentDescriptor: NSObject {
     public var pixelFormat = MTLPixelFormat.invalid, isBlendingEnabled = false, writeMask: MTLColorWriteMask = .all
