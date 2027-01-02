@@ -131,6 +131,7 @@ fn (r: mut Runner)->own_code(one: Held) u64 {
             pack: pack,
             type: one.seat.type,
             b: type,
+            called: 0,
         },
     )
     let at: u64 = r->make(id)
