@@ -253,8 +253,12 @@ final class DatePlate: UIControl {
     private var font: UIFont { let f = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection); return isDay ? f : f.withEvenDigits }
     private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: font]); return (s, s.lines(font: font)) }
     var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 24 }
-    /// A day alone is as high as its letters; beside a time both have the room between two lines too.
-    var high: CGFloat { ((font.lineHeight + (picker.datePickerMode == .date ? 0 : font.leading)) * 3 - 0.001).rounded(.up) / 3 + 14 }
+    /// As high as its letters; beside a time never less than two lines of the usual size are apart.
+    var high: CGFloat {
+        func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.001).rounded(.up) / 3 }
+        let usual = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+        return max(up(font.lineHeight), picker.datePickerMode == .date ? 0 : up(usual.lineHeight + usual.leading)) + 14
+    }
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (picker.words(day: isDay), nil, picker.isEnabled ? .button : [.button, .notEnabled]) }

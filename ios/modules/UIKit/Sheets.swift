@@ -625,6 +625,9 @@ final class QuestionView: UIView {
         var y: CGFloat = 65 / px - less * 0.4
         if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said || isBalloon ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY - (isBalloon && !said ? 2 : 0) }
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
+        // Where the letters of the language need higher lines, the words stand lower in the same room.
+        let more = UIFont.room(.headline, size: title.font.pointSize), low = more > 0 && !isBalloon ? (more + 2) / 3 : 0
+        if low > 0 { title.frame.origin.y += low + (said ? 1 / px : 0); words.frame.origin.y += low }
         plates = []
         let fields = c.textFields ?? []
         // Over the answers of a balloon that says nothing there is nothing, not even room.

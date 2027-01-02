@@ -161,7 +161,7 @@ extension NavigationLink: Made {
             .modifier(Led(open: kept, to: to))
     }
 }
-extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label(String(system: "Paste"), systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
+extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label(String(system: "Paste"), systemImage: "doc.on.clipboard").font(.system(size: 17)).padding(.horizontal, 8).frame(height: 103 / 3) } } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
         // Where there is no room for it, it scrolls, and goes without its picture.
         ViewThatFits(in: .vertical) {
@@ -363,6 +363,7 @@ extension Picker: Made {
                 if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
                     HStack(spacing: 4) { Only(tag: selection.wrappedValue, content: content); UpDown() }
+                        .font((n.env.font ?? .body).leading(.tight))
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))
                 }
@@ -425,7 +426,7 @@ extension DatePicker: Made {
             if !hidden, !month { label; Spacer() }
             if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown).kept("kind", Kind.datePicker, label) }
             else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).kept("kind", Kind.datePicker, label).padding(.leading, hidden ? 0 : 8) }
-            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? 36 : 34.333).padding(.vertical, n.inList ? 0.1667 : 0) }
+            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? nil : 34.333 + UIFont.room(.body)).padding(.vertical, n.inList ? 0.1667 : 0) }
         })
     }
     private func erased<S: DatePickerStyle>(_ s: S, _ c: DatePickerStyleConfiguration) -> any View { Styled(kind: "datePickerStyle", style: s) { $0.makeBody(configuration: c) } }

@@ -109,8 +109,9 @@ extension CTFont {
         (["ur", "ks"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.746),
         (["si", "hy"], [(0, 0), (100, 13.45)], 0.7512),
     ]
-    /// The language of the app, and the same if its letters need such room.
-    private static let language = Bundle.main.preferredLocalizations.first.flatMap { Locale(identifier: $0).language.languageCode?.identifier } ?? "en", spoken = needs.contains { $0.of.contains(language) } ? language : nil
+    /// The language of the app, and then the same if its letters need such room.
+    private static let language = Bundle.main.preferredLocalizations.first.flatMap { Locale(identifier: $0).language.languageCode?.identifier } ?? "en"
+    @_spi(Modules) public nonisolated(unsafe) static var spoken = needs.contains { $0.of.contains(language) } ? language : nil
     /// Sums that are a hair more than they should be in some languages, which a pixel more comes of where they are rounded up.
     private static let hair: [String: CGFloat] = {
         func all(_ styles: [String], _ v: CGFloat) -> [String: CGFloat] { Dictionary(uniqueKeysWithValues: styles.map { ($0, v) }) }

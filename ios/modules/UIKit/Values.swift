@@ -354,6 +354,8 @@ extension CTFont {
         asking.withLock { preferred[style] = (c, f) }
         return f
     }
+    /// A test lets the app speak a language whose letters need higher lines (none: as its own).
+    @_spi(Modules) public nonisolated static func speaks(_ l: String?) { CTFont.spoken = l; asking.withLock { preferred = [:] } }
     private nonisolated static let asking = NSLock()
     private nonisolated(unsafe) static var preferred: [TextStyle: (category: UIContentSizeCategory, font: CTFont)] = [:]
     private nonisolated func grown(_ style: String, _ from: CGFloat, _ most: CGFloat = .infinity) -> CTFont { grows = (style, from, most); return self }

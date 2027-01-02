@@ -360,7 +360,9 @@ final class Hairline: UIView {
         func snap(_ v: CGFloat) -> CGFloat { (v * px - 0.01).rounded() / px }
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let free = clear
-        var end = w - free.end - (hasHandle ? 56 : 0), held = false
+        // What is beside it, a handle or the letters of an index, keeps it as near as a sign does.
+        let beside: CGFloat = hasHandle ? 47 : table?.index?.superview != nil ? 15 : 0
+        var end = w - free.end - beside, held = beside > 0
         // Each has a column that is as wide as a symbol.
         let sizes = RowSizes(traitCollection)
         // Beside the corners of a phone on its side it is four points nearer to what is kept clear than to the edge of one that stands.

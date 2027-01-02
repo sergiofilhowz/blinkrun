@@ -105,7 +105,8 @@ import CoreGraphics
     open var sectionIndexTrackingBackgroundColor: UIColor? { didSet { index?.colours = indexColours } }
     private var indexColours: (UIColor?, UIColor?, UIColor?) { (sectionIndexColor, sectionIndexBackgroundColor, sectionIndexTrackingBackgroundColor) }
     /// The letters at its side; whether its source was asked for them
-    private var index: SideIndex?, askedIndex = false
+    private(set) var index: SideIndex?
+    private var askedIndex = false
     private func redress() { for c in cells.values { c.setNeedsLayout() } }
 
     // MARK: Heights
@@ -526,6 +527,8 @@ import CoreGraphics
     }
     open func reloadSectionIndexTitles() { askedIndex = false; setNeedsLayout() }
     private func indexed() {
+        let stood = index?.superview != nil
+        defer { if stood != (index?.superview != nil) { for c in cells.values { c.setNeedsLayout() } } }
         if !askedIndex {
             askedIndex = true
             index?.removeFromSuperview()
