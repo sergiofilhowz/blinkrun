@@ -341,7 +341,7 @@ extension UITextViewDelegate {
     public func textView(_ v: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool { true }
     public func textView(_ v: UITextView, shouldInteractWith textAttachment: NSTextAttachment, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool { true }
 }
-@_foreign public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), all = Self(rawValue: .max) }
+@_foreign public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), address = Self(rawValue: 4), calendarEvent = Self(rawValue: 8), shipmentTrackingNumber = Self(rawValue: 16), flightNumber = Self(rawValue: 32), lookupSuggestion = Self(rawValue: 64), money = Self(rawValue: 128), physicalValue = Self(rawValue: 256), all = Self(rawValue: .max) }
 
 /// The words, the lines, the caret and the calls to its delegate are real.
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
@@ -352,6 +352,9 @@ extension UITextViewDelegate {
     public let textStorage: NSTextStorage, textContainer: NSTextContainer
     let laying: NSLayoutManager
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
+    open var dataDetectorTypes: UIDataDetectorTypes = [] { didSet { if oldValue != dataDetectorTypes { setNeedsDisplay() } } }
+    /// What was found last, and in which text
+    var finds: (text: String, types: UIDataDetectorTypes, all: [Detected])?
     /// Where it is only read, each paragraph is found by itself.
     override open var part: AskedPart? {
         guard Asked.isOn, !isEditable, !isField, textStorage.length > 0 else { return super.part }
@@ -364,7 +367,7 @@ extension UITextViewDelegate {
             if own.length > 0 {
                 // A link over several lines is tapped on its first one.
                 var links: [NSObject] = []
-                if isSelectable { textStorage.enumerateAttribute(.link, in: own) { v, r, _ in if v != nil, let one = parts(r).first { links.append(AskedPiece(self, .link, all.substring(with: r), parts(r).reduce(.null) { $0.union($1) }, point: convert(CGPoint(x: one.midX, y: one.midY), to: nil))) } } }
+                if isSelectable { for r in linked(in: own) { if let one = parts(r).first { links.append(AskedPiece(self, .link, all.substring(with: r), parts(r).reduce(.null) { $0.union($1) }, point: convert(CGPoint(x: one.midX, y: one.midY), to: nil))) } } }
                 pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top), in: links))
             }
             at = end
@@ -380,6 +383,7 @@ extension UITextViewDelegate {
         begins()
     }
     private func begins() {
+        backgroundColor = .systemBackground
         textContainer.widthTracksTextView = true
         if let own = textContainer.textLayoutManager, let text = own.textContentManager { newer = (own, text); own.textViewportLayoutController.surface = self }
         else if textContainer.layoutManager == nil { laying.startsParagraphsApart = true; laying.addTextContainer(textContainer) }
@@ -388,6 +392,8 @@ extension UITextViewDelegate {
             guard let self else { return }
             // Only the older layout knows tables.
             if laying.startsParagraphsApart, textStorage.editedRange.location != NSNotFound, textStorage.hasTable(in: textStorage.editedRange) { _ = layoutManager }
+            // Who gives what is chosen another look writes on in it.
+            if picked.length > 0, textStorage.editedMask == .editedAttributes, NSIntersectionRange(textStorage.editedRange, picked).length > 0 { learn() }
             setNeedsLayout()
             setNeedsDisplay()
             // One that doesn't scroll is as high as its words, if nothing else says how high it is.
@@ -447,7 +453,8 @@ extension UITextViewDelegate {
         coder.nib?.read(self)
     }
 
-    private var told: (any UITextViewDelegate)? { delegate as? any UITextViewDelegate }
+    private(set) weak var told: (any UITextViewDelegate)?
+    open override var delegate: (any UITextViewDelegate)? { get { told } set { told = newValue; super.delegate = newValue } }
     private var marked: NSRange?, held = NSRange(location: 0, length: 0)
     /// What is chosen: the same letters by number when the app changes the text in its storage, and no more than there are.
     private var picked: NSRange {
@@ -462,14 +469,20 @@ extension UITextViewDelegate {
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); (marked, beneath) = (nil, nil); changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn() }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); (marked, beneath) = (nil, nil); changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn()
+            // From then on the view's own looks are those of the first letter.
+            if textStorage.length > 0 { let a = textStorage.attributes(at: 0, effectiveRange: nil); usual = (a[.font] as? UIFont, a[.foregroundColor] as? UIColor, (a[.paragraphStyle] as? NSParagraphStyle)?.alignment ?? .natural) }
+        }
     }
     private var look: [NSAttributedString.Key: Any] { var a: [NSAttributedString.Key: Any] = [:]; a[.font] = font; a[.foregroundColor] = textColor; if textAlignment != .natural { let p = NSMutableParagraphStyle(); p.alignment = textAlignment; a[.paragraphStyle] = p }; return a }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { let all = NSRange(location: 0, length: textStorage.length); if let v { textStorage.addAttribute(k, value: v, range: all) } else { textStorage.removeAttribute(k, range: all) }; typingAttributes[k] = v }
-    open var font: UIFont? { didSet { relook(.font, font) } }
-    open var textColor: UIColor? = .label { didSet { relook(.foregroundColor, textColor) } }
-    open var textAlignment = NSTextAlignment.natural {
-        didSet {
+    private var usual: (font: UIFont?, colour: UIColor?, side: NSTextAlignment) = (nil, .label, .natural)
+    open var font: UIFont? { get { usual.font } set { usual.font = newValue; relook(.font, newValue) } }
+    open var textColor: UIColor? { get { usual.colour } set { usual.colour = newValue; relook(.foregroundColor, newValue) } }
+    open var textAlignment: NSTextAlignment {
+        get { usual.side }
+        set {
+            usual.side = newValue
             func turned(_ p: Any?) -> NSParagraphStyle { let p = (p as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle(); p.alignment = textAlignment; return p }
             var all: [(NSRange, NSParagraphStyle)] = []
             textStorage.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: textStorage.length)) { p, r, _ in all.append((r, turned(p))) }
@@ -490,7 +503,7 @@ extension UITextViewDelegate {
     private var ownLinks: [NSAttributedString.Key: Any]?
     /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
     open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor as Any] } set { ownLinks = newValue; setNeedsDisplay() } }
-    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
+    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none; @available(iOS, unavailable) case roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
@@ -581,7 +594,7 @@ extension UITextViewDelegate {
             list.fill(.path(p), .color(Looks.choice(self)))
         }
         laying.links = linkTextAttributes
-        if !isEditable, !dataDetectorTypes.isEmpty, textStorage.length > 0 { unready("finding links, numbers and dates in a text view by itself: dataDetectorTypes") as Void }
+        laying.finds = detected.map(\.range)
         if textStorage.length == 0, let prompt, prompt.length > 0 {
             let f = font ?? .systemFont(ofSize: 17)
             seen { prompt.write(prompt.lines(width: textContainer.size.width, font: f), at: CGPoint(x: textContainerInset.left, y: textContainerInset.top), font: f, color: Looks.ink(.placeholderText, traitCollection), into: list) }

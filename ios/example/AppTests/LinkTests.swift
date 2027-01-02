@@ -57,6 +57,27 @@ import XCTest
         XCTAssertEqual(d.heard.count, 3)
         w.isHidden = true
     }
+    /// What a text view finds by itself is no part of its text.
+    func testAViewFindsLinksAndNumbers() throws {
+        let d = Newer(), (t, w) = text(d), before = UIApplication.shared.opened.count, s = "See www.example.org/a or call 408-555-0123."
+        t.text = s
+        t.dataDetectorTypes = [.link, .phoneNumber]
+        w.layoutIfNeeded()
+        let link = (s as NSString).range(of: "www.example.org/a"), number = (s as NSString).range(of: "408-555-0123")
+        d.gives = { _ in nil }
+        tap(try middle(t, link), w)
+        tap(try middle(t, number), w)
+        XCTAssertEqual(d.heard, ["http://www.example.org/a {4, 17}", "tel:4085550123 {30, 12}"])
+        t.textStorage.enumerateAttribute(.link, in: NSRange(location: 0, length: t.textStorage.length)) { v, _, _ in XCTAssertNil(v) }
+        // Only what was asked for, and nothing where one writes.
+        t.dataDetectorTypes = .phoneNumber
+        tap(try middle(t, link), w)
+        t.isEditable = true
+        tap(try middle(t, number), w)
+        XCTAssertEqual(d.heard.count, 2)
+        XCTAssertEqual(UIApplication.shared.opened.count, before)
+        w.isHidden = true
+    }
     func testOlderAppsAreAskedWhetherToOpenIt() throws {
         let d = Older(), (t, w) = text(d), before = UIApplication.shared.opened.count
         tap(try middle(t, terms), w)
@@ -91,6 +112,11 @@ import XCTest
         XCTAssertLessThan(blue[0] + blue[1], 150)
         t.linkTextAttributes = [:]
         XCTAssertLessThan(try ink(terms).reduce(0, +), 90)
+        t.linkTextAttributes = [.foregroundColor: UIColor(red: 0, green: 0, blue: 1, alpha: 1)]
+        t.attributedText = NSAttributedString(string: "Call me: 408-555-0123", attributes: [.font: UIFont.systemFont(ofSize: 17), .foregroundColor: UIColor.black])
+        XCTAssertLessThan(try ink(terms).reduce(0, +), 90)
+        t.dataDetectorTypes = .phoneNumber
+        XCTAssertGreaterThan(try ink(terms)[2], 200)
         w.isHidden = true
     }
 }
