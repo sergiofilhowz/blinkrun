@@ -85,7 +85,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     public convenience init(host: NWEndpoint.Host, port: NWEndpoint.Port, using p: NWParameters) { self.init(to: .hostPort(host: host, port: port), using: p) }
     init(_ w: Wire, _ p: NWParameters) { (endpoint, parameters, given, listened) = (Network.endpoint(w.other!), p, w, true); NWConnection.made += 1; number = NWConnection.made }
 
-    var isNear: Bool { (wire?.other).map { $0.family == 1 || $0.isLoopback || $0.isV6 && $0.host.starts(with: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127]) } ?? { if case .hostPort(let h, _) = endpoint { return switch h { case .name(let n, _): n == "localhost"; case .ipv4(let a): a.isLoopback; case .ipv6(let a): a.isLoopback } }; return false }() }
+    var isNear: Bool { (wire?.other).map { $0.family == 1 || $0.isLoopback || $0.isV6 && $0.host.starts(with: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127]) } ?? host?.isNear ?? false }
+    private var host: NWEndpoint.Host? { switch endpoint { case .hostPort(let h, _): h; case .url(let u): u.host.map { .init($0) }; default: nil } }
     public var currentPath: NWPath? {
         guard queue != nil else { return nil }
         var p = isNear ? .loopback : NWPathMonitor.network
@@ -100,7 +101,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         return "[C\(number) \(s)\(endpoint) \(parameters)\(state == .ready ? ", path \("\(currentPath!)".replacingOccurrences(of: "satisfied),", with: "satisfied), viable,"))" : "")]"
     }
     /// The largest that goes as one: what a frame of the net holds
-    public var maximumDatagramSize: Int { isNear ? 16356 : 1472 }
+    public var maximumDatagramSize: Int { queue == nil ? 1500 : isNear ? 16356 : 1472 }
     public func metadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { d == NWProtocolTLS.definition ? tls : d == NWProtocolWebSocket.definition ? socket : d == NWProtocolTCP.definition && !parameters.udp ? wire.map { $0.metadata } : nil }
     private var tls: NWProtocolTLS.Metadata?, socket: NWProtocolWebSocket.Metadata?
 
@@ -748,8 +749,8 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
         public var txtRecord: Data?, txtRecordObject: NWTXTRecord?, noAutoRename = false
         fileprivate var text: [UInt8] { [UInt8](txtRecordObject?.data ?? txtRecord ?? Data([0])) }
         public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: Data? = nil) { (self.name, self.type, self.domain, self.txtRecord) = (name, type, domain, txtRecord) }
-        public init(applicationService n: String) { self.init(name: n, type: "_applicationservice") }
-        fileprivate var isOfApps: Bool { type == "_applicationservice" }
+        public init(applicationService n: String) { self.init(type: n); isOfApps = true }
+        fileprivate var isOfApps = false
         public init(name: String? = nil, type: String, domain: String? = nil, txtRecord: NWTXTRecord) { self.init(name: name, type: type, domain: domain); txtRecordObject = txtRecord }
         public var debugDescription: String { "\(name ?? "*").\(type).\(domain ?? "*")" }
     }

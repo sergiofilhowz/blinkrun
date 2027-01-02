@@ -8,8 +8,15 @@ public class NWProtocolQUIC: NWProtocol, @unchecked Sendable {
     public class Options: NWProtocolOptions, @unchecked Sendable {
         public enum Direction: Sendable { case bidirectional, unidirectional }
         public var alpn: [String] { get { securityProtocolOptions.protocols } set { securityProtocolOptions.protocols = newValue } }
-        public var idleTimeout = 30_000, initialMaxData = 0, initialMaxStreamDataBidirectionalLocal = 0, initialMaxStreamDataBidirectionalRemote = 0, initialMaxStreamDataUnidirectional = 0
-        public var initialMaxStreamsBidirectional = 0, initialMaxStreamsUnidirectional = 0, maxDatagramFrameSize = 0, maxUDPPayloadSize = 0
+        /// As C has them: what nobody has limited is the largest of numbers, and no `Int`. To ask for one of those ends the program, as it does on a phone.
+        var most = (data: UInt64.max, local: UInt64.max, remote: UInt64.max, one: UInt64.max, both: UInt64.max, single: UInt64.max)
+        public var initialMaxData: Int { get { Int(most.data) } set { most.data = UInt64(newValue) } }
+        public var initialMaxStreamDataBidirectionalLocal: Int { get { Int(most.local) } set { most.local = UInt64(newValue) } }
+        public var initialMaxStreamDataBidirectionalRemote: Int { get { Int(most.remote) } set { most.remote = UInt64(newValue) } }
+        public var initialMaxStreamDataUnidirectional: Int { get { Int(most.one) } set { most.one = UInt64(newValue) } }
+        public var initialMaxStreamsBidirectional: Int { get { Int(most.both) } set { most.both = UInt64(newValue) } }
+        public var initialMaxStreamsUnidirectional: Int { get { Int(most.single) } set { most.single = UInt64(newValue) } }
+        public var idleTimeout = 30_000, maxDatagramFrameSize = 0, maxUDPPayloadSize = 65535
         public var direction = Direction.bidirectional, isDatagram = false
         public let securityProtocolOptions = sec_protocol_options_t()
         public override init() {}
@@ -33,7 +40,7 @@ public class NWProtocolQUIC: NWProtocol, @unchecked Sendable {
     }
 }
 extension NWParameters {
-    public convenience init(quic: NWProtocolQUIC.Options) { self.init(); defaultProtocolStack.transportProtocol = quic }
+    public convenience init(quic: NWProtocolQUIC.Options) { self.init(); defaultProtocolStack.transportProtocol = quic; note = "attach protocol listener" }
     public class func quic(alpn: [String]) -> NWParameters { NWParameters(quic: .init(alpn: alpn)) }
     public class func quicDatagram(alpn: [String]) -> NWParameters { let o = NWProtocolQUIC.Options(alpn: alpn); o.isDatagram = true; return NWParameters(quic: o) }
     var quic: Bool { defaultProtocolStack.transportProtocol is NWProtocolQUIC.Options }

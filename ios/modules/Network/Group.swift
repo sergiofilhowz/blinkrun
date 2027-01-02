@@ -181,8 +181,9 @@ extension NWConnection {
         own.peers[a] = self
     }
     public convenience init?(from g: NWConnectionGroup, to e: NWEndpoint? = nil, using: NWProtocolOptions? = nil) {
-        if !(g.descriptor is NWMulticastGroup) { unready("QUIC") }
-        self.init(g, address(e))
+        guard g.descriptor is NWMulticastGroup else { return nil }
+        // Of one that wasn't started it is a connection like others.
+        if g.queue == nil, let e, address(e) != nil { self.init(to: e, using: g.parameters) } else { self.init(g, address(e)) }
     }
     public convenience init?(message m: NWConnectionGroup.Message) { guard let g = m.group else { return nil }; self.init(g, m.from) }
 }

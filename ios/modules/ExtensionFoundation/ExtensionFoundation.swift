@@ -30,7 +30,7 @@ public struct AppExtensionPoint: Hashable, Sendable {
     public struct Name: Sendable { let value: String; public init(_ v: StaticString) { value = "\(v)" } }
     public struct UserInterface: Attribute, Sendable { public let value: Bool; public init(_ v: Bool = true) { value = v } }
     public struct EnhancedSecurity: Attribute, Sendable { public let value: Bool; public init(_ v: Bool = true) { value = v } }
-    public struct Scope: Attribute, Sendable { public enum Restriction: Sendable { case none, application }; let restriction: Restriction; public init(restriction: Restriction = .application) { self.restriction = restriction } }
+    public struct Scope: Attribute, Sendable { public enum Restriction: Sendable { @available(iOS, unavailable) case none; case application }; let restriction: Restriction; public init(restriction: Restriction = .application) { self.restriction = restriction } }
     public struct Identifier: Sendable { let id: String; public init(host: StaticString, name: StaticString) { id = "\(host).\(name)" } }
     /// The app's own, named after its bundle
     @resultBuilder public struct Definition { public static func buildBlock<each T>(_ name: Name, _ attributes: repeat each T) -> AppExtensionPoint where repeat each T: Attribute { AppExtensionPoint(_id: "\(Bundle.main.bundleIdentifier ?? "").\(name.value)") } }

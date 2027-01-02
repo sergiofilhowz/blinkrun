@@ -98,7 +98,7 @@ extension NEHotspotConfigurationManager {
 // MARK: The rest
 
 public let NERelayClientErrorDomain = "NERelayClientErrorDomain"
-@_foreign public enum NERelayManagerClientError: Int, Sendable { case none = 1, dnsFailed, serverUnreachable, serverDisconnected, certificateMissing, certificateInvalid, certificateExpired, pvDConfigurationInvalid, pvDConfigurationTruncated, other }
+@_foreign public enum NERelayManagerClientError: Int, Sendable { case none = 1, dnsFailed, serverUnreachable, serverDisconnected, certificateMissing, certificateInvalid, certificateExpired, serverCertificateInvalid, serverCertificateExpired, pvDConfigurationTruncated, other }
 extension NERelayManager {
     /// No relay is in use, so none has failed.
     open func getLastClientErrors(_ seconds: TimeInterval, completionHandler f: @escaping @Sendable ([any Error]?) -> Void) { DispatchQueue.main.async { f([]) } }

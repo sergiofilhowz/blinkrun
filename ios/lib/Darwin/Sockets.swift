@@ -424,16 +424,18 @@ public func gai_strerror(_ code: Int32) -> UnsafePointer<CChar>! {
     let all = ["Unknown error", "Address family for nodename not supported", "Temporary failure in name resolution", "Invalid value for ai_flags", "Non-recoverable failure in name resolution", "ai_family not supported", "Memory allocation failure", "No address associated with nodename", "nodename nor servname provided, or not known", "servname not supported for ai_socktype", "ai_socktype not supported", "System error", "Bad hints", "ai_protocol not supported", "argument buffer overflow"]
     return UnsafePointer(lasting(code > 0 && Int(code) < all.count ? all[Int(code)] : "Unknown error"))
 }
-/// The few services that go by a name everywhere, before /etc/services is asked.
-private func service(_ name: String) -> UInt16? {
-    if let n = UInt16(name) { return n }
-    if let n = ["http": 80, "https": 443, "ftp": 21, "ssh": 22, "domain": 53, "smtp": 25][name] { return UInt16(n) }
+/// The few services that go by a name everywhere, and then those of /etc/services: the names of each, its port and what it goes over
+private func services(_ fits: ([String], UInt16, String) -> Bool) -> ([String], UInt16, String)? {
+    for (name, n) in [("http", 80), ("https", 443), ("ftp", 21), ("ssh", 22), ("domain", 53), ("smtp", 25)] as [(String, UInt16)] { for way in ["tcp", "udp"] where fits([name], n, way) { return ([name], n, way) } }
     for line in (_wholeFile("/etc/services") ?? []).split(separator: 10) {
         let words = line.prefix { $0 != 35 }.split { $0 == 32 || $0 == 9 }.map { String(decoding: $0, as: UTF8.self) }
-        if words.count > 1, words[0] == name || words.dropFirst(2).contains(name) { return UInt16(words[1].prefix { $0 != "/" }) }
+        guard words.count > 1, let cut = words[1].firstIndex(of: "/"), let n = UInt16(words[1][..<cut]) else { continue }
+        let one = ([words[0]] + words.dropFirst(2), n, String(words[1][words[1].index(after: cut)...]))
+        if fits(one.0, one.1, one.2) { return one }
     }
     return nil
 }
+private func service(_ name: String) -> UInt16? { UInt16(name) ?? services { names, _, _ in names.contains(name) }?.1 }
 public func getaddrinfo(_ host: UnsafePointer<CChar>!, _ port: UnsafePointer<CChar>!, _ hints: UnsafePointer<addrinfo>!, _ out: UnsafeMutablePointer<UnsafeMutablePointer<addrinfo>?>!) -> Int32 {
     let h = hints?.pointee ?? addrinfo()
     if host == nil && port == nil { return EAI_NONAME }
@@ -512,6 +514,11 @@ public func getnameinfo(_ address: UnsafePointer<sockaddr>!, _ size: socklen_t, 
     public init() { self = _zeros() }
     public init(p_name: UnsafeMutablePointer<CChar>!, p_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, p_proto: Int32) { (self.p_name, self.p_aliases, self.p_proto) = (p_name, p_aliases, p_proto) }
 }
+@_foreign public struct servent {
+    public var s_name: UnsafeMutablePointer<CChar>!, s_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, s_port: Int32, s_proto: UnsafeMutablePointer<CChar>!
+    public init() { self = _zeros() }
+    public init(s_name: UnsafeMutablePointer<CChar>!, s_aliases: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>!, s_port: Int32, s_proto: UnsafeMutablePointer<CChar>!) { (self.s_name, self.s_aliases, self.s_port, self.s_proto) = (s_name, s_aliases, s_port, s_proto) }
+}
 public var h_errno: Int32 = 0
 private typealias Names = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>
 private func list(_ all: [UnsafeMutablePointer<CChar>]) -> Names {
@@ -521,7 +528,8 @@ private func list(_ all: [UnsafeMutablePointer<CChar>]) -> Names {
     return out
 }
 private let host = UnsafeMutablePointer<hostent>.allocate(capacity: 1), proto = UnsafeMutablePointer<protoent>.allocate(capacity: 1)
-private var hostRoom: [UnsafeMutableRawPointer] = [], protoRoom: Names?
+private let served = UnsafeMutablePointer<servent>.allocate(capacity: 1)
+private var hostRoom: [UnsafeMutableRawPointer] = [], protoRoom: Names?, servedRoom: Names?
 public func gethostbyname(_ name: UnsafePointer<CChar>!) -> UnsafeMutablePointer<hostent>! { return gethostbyname2(name, AF_INET) }
 public func gethostbyname2(_ name: UnsafePointer<CChar>!, _ family: Int32) -> UnsafeMutablePointer<hostent>! {
     var hints = addrinfo(), found: UnsafeMutablePointer<addrinfo>?
@@ -559,3 +567,13 @@ private func protocolWhere(_ fits: ([String], Int32) -> Bool) -> UnsafeMutablePo
 }
 public func getprotobyname(_ name: UnsafePointer<CChar>!) -> UnsafeMutablePointer<protoent>! { let name = String(cString: name); return protocolWhere { names, _ in names.contains(name) } }
 public func getprotobynumber(_ number: Int32) -> UnsafeMutablePointer<protoent>! { return protocolWhere { $1 == number } }
+private func serviceWhere(_ way: UnsafePointer<CChar>?, _ fits: ([String], UInt16) -> Bool) -> UnsafeMutablePointer<servent>! {
+    let way = way.map { String(cString: $0) }
+    guard let (names, n, over) = services({ (way == nil || way == $2) && fits($0, $1) }) else { return nil }
+    servedRoom?.deallocate()
+    servedRoom = list(names.dropFirst().map(lasting))
+    served.initialize(to: servent(s_name: lasting(names[0]), s_aliases: servedRoom, s_port: Int32(n.bigEndian), s_proto: lasting(over)))
+    return served
+}
+public func getservbyname(_ name: UnsafePointer<CChar>!, _ way: UnsafePointer<CChar>!) -> UnsafeMutablePointer<servent>! { let name = String(cString: name); return serviceWhere(way) { names, _ in names.contains(name) } }
+public func getservbyport(_ port: Int32, _ way: UnsafePointer<CChar>!) -> UnsafeMutablePointer<servent>! { let n = UInt16(bigEndian: UInt16(truncatingIfNeeded: port)); return serviceWhere(way) { $1 == n } }

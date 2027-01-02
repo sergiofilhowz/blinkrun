@@ -62,6 +62,7 @@ open class NEAppProxyFlow: NSObject, @unchecked Sendable {
     open func closeReadWithError(_ e: (any Error)?) {}
     open func closeWriteWithError(_ e: (any Error)?) {}
     open func setMetadata(on: NWParameters) { unready("flows of a proxy") }
+    open var networkInterface: nw_interface_t?
 }
 open class NEAppProxyTCPFlow: NEAppProxyFlow, @unchecked Sendable {
     open var remoteFlowEndpoint: NWEndpoint { unready("flows of a proxy") }
