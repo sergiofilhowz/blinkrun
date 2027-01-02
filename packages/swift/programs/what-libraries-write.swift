@@ -84,3 +84,14 @@ func say<T>(_ m: String) -> T { print(m, T.self); return () as! T }
 func sync<A>() -> (A) -> Void { { _ in say("no") } }
 let notDone: (Int) -> Void = sync()
 notDone(3)
+
+// The `Context` of a protocol, named in a type that is inside of the one that conforms to it
+struct Seen<V> { let of: V }
+protocol Showing { associatedtype Shown; typealias Context = Seen<Self>; func update(_ s: Shown, _ c: Context) }
+struct Holding<Content, Storage>: Showing {
+    let content: Content, storage: Storage, all: [(Told) -> Void]
+    func update(_ s: Int, _ c: Context) { all.forEach { $0(Told(old: storage, context: c)) } }
+}
+extension Holding { struct Told { var old: Storage, context: Context } }
+let holding = Holding(content: "a", storage: 2, all: [{ print($0.old, $0.context.of.content) }])
+holding.update(1, Seen(of: holding))

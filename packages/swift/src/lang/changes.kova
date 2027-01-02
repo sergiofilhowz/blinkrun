@@ -387,6 +387,10 @@ fn (w: mut Program)->lies_in_base(decl: u32) bool {
     if w.decl(subject).kind != Dk.Protocol {
         return true
     }
+    if w->may_be_left_out(decl) {
+        // `q.n = 3` of an `optional var`: Apple's wants the variable itself to be one that changes.
+        return true
+    }
     if w->implies(subject, w.core_type(W_BIG_ANY_OBJECT)) {
         return false
     }
