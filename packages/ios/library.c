@@ -759,6 +759,9 @@ IN_A_ROW modules_SwiftUI_Resources_swift[] = {
 IN_A_ROW modules_SwiftUI_Reshaped_swift[] = {
 #embed "../../ios/modules/SwiftUI/Reshaped.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Reordering_swift[] = {
+#embed "../../ios/modules/SwiftUI/Reordering.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Recognizers_swift[] = {
 #embed "../../ios/modules/SwiftUI/Recognizers.swift" suffix(,)
 10};
@@ -4277,6 +4280,7 @@ static const struct {
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift - 1},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift - 1},
     {"modules/SwiftUI/Recognizers.swift", modules_SwiftUI_Recognizers_swift, sizeof modules_SwiftUI_Recognizers_swift - 1},
+    {"modules/SwiftUI/Reordering.swift", modules_SwiftUI_Reordering_swift, sizeof modules_SwiftUI_Reordering_swift - 1},
     {"modules/SwiftUI/Reshaped.swift", modules_SwiftUI_Reshaped_swift, sizeof modules_SwiftUI_Reshaped_swift - 1},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift - 1},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift - 1},
