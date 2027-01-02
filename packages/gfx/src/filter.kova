@@ -52,6 +52,9 @@ pub enum Filter {
     // `color-interpolation-filters` is `sRGB`.
     ToLinear,
     FromLinear,
+    // Colours times their alpha and back, around a matrix that counts on colours with it.
+    WithAlpha,
+    WithoutAlpha,
     // What each byte of a channel becomes, on colours without their alpha: SVG's
     // `feComponentTransfer`.
     Table {
@@ -97,6 +100,8 @@ enum Recolor {
     },
     ToLight,
     FromLight,
+    WithAlpha,
+    WithoutAlpha,
     Table {
         r: [256]u8,
         g: [256]u8,
@@ -525,6 +530,18 @@ fn recolored_pixel(p: u32, all: []Recolor) RealPixel {
                 g = light::from_light(g)
                 b = light::from_light(b)
             }
+            Recolor.WithAlpha => {
+                r = r * a
+                g = g * a
+                b = b * a
+            }
+            Recolor.WithoutAlpha => {
+                if a > 0.0 {
+                    r = math::min(r / a, 1.0)
+                    g = math::min(g / a, 1.0)
+                    b = math::min(b / a, 1.0)
+                }
+            }
             Recolor.Luma => {
                 a = math::min((0.2126 * r + 0.7152 * g + 0.0722 * b) * a, 1.0)
                 r = 0.0
@@ -794,6 +811,8 @@ fn (filter: Filter).step() ?Recolor {
         Filter.Opacity => return Recolor.Matrix{ m: scaling_matrix(1.0, 0.0, filter.by) }
         Filter.ToLinear => return Recolor.ToLight
         Filter.FromLinear => return Recolor.FromLight
+        Filter.WithAlpha => return Recolor.WithAlpha
+        Filter.WithoutAlpha => return Recolor.WithoutAlpha
         Filter.Table => return Recolor.Table{ r: filter.r, g: filter.g, b: filter.b, a: filter.a }
         Filter.Luma => return Recolor.Luma
         Filter.Tone => {

@@ -245,7 +245,8 @@ import XCTest
         XCTAssertEqual(rain2.particleBirthRate, 7); XCTAssertEqual(rain2.particleLifetime, 2); XCTAssertEqual(rain2.emissionAngle, 1, accuracy: 0.001)
         _ = show(t)
         await until { box2.isHidden }
-        XCTAssertEqual(box2.position, CGPoint(x: 30, y: 9)); XCTAssertEqual(box2.alpha, 0.5, accuracy: 0.001); XCTAssertEqual(box2.xScale, 2, accuracy: 0.001)
+        // It went there in as many steps as there were pictures.
+        XCTAssertEqual(box2.position.x, 30, accuracy: 0.001); XCTAssertEqual(box2.position.y, 9, accuracy: 0.001); XCTAssertEqual(box2.alpha, 0.5, accuracy: 0.001); XCTAssertEqual(box2.xScale, 2, accuracy: 0.001)
     }
 
     func testWhatTheySay() {

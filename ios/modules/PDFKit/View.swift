@@ -319,6 +319,8 @@ private final class PDFPageView: UIView {
     open func convert(_ r: CGRect, to p: PDFPage) -> CGRect { way(p).map { convert(r, to: content).applying($0.1.inverted()) } ?? r }
     open func convert(_ q: CGPoint, from p: PDFPage) -> CGPoint { way(p).map { convert(q.applying($0.1), from: content) } ?? q }
     open func convert(_ r: CGRect, from p: PDFPage) -> CGRect { way(p).map { convert(r.applying($0.1), from: content) } ?? r }
+    open var findInteraction: UIFindInteraction { unready("the bar for finding words in a PDFView") }
+    open func areaOfInterest(forMouse e: UIEvent) -> PDFAreaOfInterest { e.allTouches?.first.map { areaOfInterest(for: $0.location(in: self)) } ?? [] }
     open func areaOfInterest(for q: CGPoint) -> PDFAreaOfInterest {
         guard let p = page(for: q, nearest: false) else { return [] }
         let z = convert(q, to: p)

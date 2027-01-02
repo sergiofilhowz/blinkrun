@@ -58,6 +58,8 @@ public enum ListFilter {
     case toLinear, fromLinear
     /// Of a layer with bounds: beyond them it sees a mirror image of what is inside.
     case firmBlur(CGFloat)
+    /// Colours times how opaque they are, and back.
+    case withAlpha, withoutAlpha
     /// A shadow that lies over what casts it, or is there alone, or is where that isn't.
     case shade(CGSize, CGFloat, CGColor, CGBlendMode, above: Bool, only: Bool, inverted: Bool)
     public static func saturation(_ s: CGFloat) -> ListFilter {
@@ -243,6 +245,8 @@ public final class DisplayList: @unchecked Sendable {
             case .toLinear: words.append(6)
             case .fromLinear: words.append(7)
             case .firmBlur(let s): words.append(9); put(s)
+            case .withAlpha: words.append(10)
+            case .withoutAlpha: words.append(11)
             case .shade(let by, let s, let c, let blend, let above, let only, let inverted): words.append(8); put(by.width, by.height, s); put(c); put(blend); words.append((above ? 1 : 0) | (only ? 2 : 0) | (inverted ? 4 : 0))
             }
         }

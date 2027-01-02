@@ -37,6 +37,7 @@ open class CAEmitterCell: NSObject, NSCopying, CAMediaTiming, @unchecked Sendabl
     open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = .infinity, speed: Float = 1, timeOffset: CFTimeInterval = 0
     open var repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
     public override init() { super.init() }
+    public required init?(coder: NSCoder) { super.init(); take(from: coder) }
     open class func defaultValue(forKey key: String) -> Any? { self.init().shown(key) }
     open func shouldArchiveValue(forKey key: String) -> Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any {
@@ -56,7 +57,7 @@ open class CAEmitterCell: NSObject, NSCopying, CAMediaTiming, @unchecked Sendabl
             && (emitterCells ?? []).count == (o.emitterCells ?? []).count && zip(emitterCells ?? [], o.emitterCells ?? []).allSatisfy { $0.isLike($1) }
     }
 
-    private static let numbers = ["birthRate", "lifetime", "lifetimeRange", "emissionLatitude", "emissionLongitude", "emissionRange", "velocity", "velocityRange", "xAcceleration", "yAcceleration", "zAcceleration", "scale", "scaleRange", "scaleSpeed", "spin", "spinRange", "redRange", "greenRange", "blueRange", "alphaRange", "redSpeed", "greenSpeed", "blueSpeed", "alphaSpeed", "contentsScale", "beginTime", "duration", "speed", "timeOffset"]
+    static let numbers = ["birthRate", "lifetime", "lifetimeRange", "emissionLatitude", "emissionLongitude", "emissionRange", "velocity", "velocityRange", "xAcceleration", "yAcceleration", "zAcceleration", "scale", "scaleRange", "scaleSpeed", "spin", "spinRange", "redRange", "greenRange", "blueRange", "alphaRange", "redSpeed", "greenSpeed", "blueSpeed", "alphaSpeed", "contentsScale", "beginTime", "duration", "speed", "timeOffset"]
     /// Its values by their names, for a layer that is asked for `emitterCells.name.birthRate`.
     func shown(_ key: String) -> Any? {
         switch key {

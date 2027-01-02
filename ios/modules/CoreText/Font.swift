@@ -7,7 +7,7 @@ public final class FontFile: @unchecked Sendable {
     /// All that it says of itself, by the numbers that font files have for it
     let said: [Int: String]
     /// The axes that can be changed: each one's tag, with its smallest, usual and largest value.
-    public let axes: [(tag: UInt32, min: Double, usual: Double, max: Double)]
+    public let axes: [(tag: UInt32, min: Double, usual: Double, max: Double)], axisNames: [String]
     /// The glyph of each letter, and how wide each glyph is.
     public let glyphs: [UInt32: UInt16], widths: [UInt16]
     let bytes: [UInt8], tables: [String: Int], lock = NSLock()
@@ -45,6 +45,7 @@ public final class FontFile: @unchecked Sendable {
         capHeight = os2.map { u16($0) >= 2 ? i16($0 + 88) : 0 } ?? 0
         italicAngle = tables["post"].map { fixed($0 + 4) } ?? 0
         axes = tables["fvar"].map { at in (0..<u16(at + 8)).map { let a = at + u16(at + 4) + $0 * u16(at + 10); return (UInt32(u32(a)), fixed(a + 4), fixed(a + 8), fixed(a + 12)) } } ?? []
+        axisNames = tables["fvar"].map { at in (0..<u16(at + 8)).map { let a = at + u16(at + 4) + $0 * u16(at + 10); return names[u16(a + 18)] ?? String(decoding: bytes[a..<(a + 4)], as: UTF8.self) } } ?? []
         var glyphs: [UInt32: UInt16] = [:]
         if let cmap = tables["cmap"] {
             let all = (0..<u16(cmap + 2)).map { cmap + u32(cmap + 8 + 8 * $0) }

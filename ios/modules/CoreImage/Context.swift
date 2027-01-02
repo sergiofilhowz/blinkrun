@@ -139,8 +139,9 @@ public final class CIContext: NSObject, @unchecked Sendable {
     public func render(_ i: CIImage, toBitmap p: UnsafeMutableRawPointer, rowBytes: Int, bounds: CGRect, format: CIFormat, colorSpace: CGColorSpace?) { let b = Box(bounds); if !b.isEmpty, !b.isEndless { write(i, b, format, colorSpace, p, rowBytes) } }
     public func render(_ i: CIImage, to b: CVPixelBuffer) { render(i, to: b, bounds: CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(b), height: CVPixelBufferGetHeight(b)), colorSpace: CGColorSpace(name: CGColorSpace.sRGB)) }
     public func render(_ i: CIImage, to b: CVPixelBuffer, bounds: CGRect, colorSpace: CGColorSpace?) {
-        guard CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_32BGRA, let p = CVPixelBufferGetBaseAddress(b) else { unready("drawing with Core Image into frames of video that aren't BGRA") }
-        render(i, toBitmap: p, rowBytes: CVPixelBufferGetBytesPerRow(b), bounds: bounds, format: .BGRA8, colorSpace: colorSpace)
+        let kind = CVPixelBufferGetPixelFormatType(b)
+        guard let f = CIFormat(video: kind), let p = CVPixelBufferGetBaseAddress(b) else { unready("drawing with Core Image into frames of video of the kind \(kind)") }
+        render(i, toBitmap: p, rowBytes: CVPixelBufferGetBytesPerRow(b), bounds: bounds, format: f, colorSpace: colorSpace)
     }
     /// Into a picture of Metal: at once, or when that work is done.
     public func render(_ i: CIImage, to t: any MTLTexture, commandBuffer: (any MTLCommandBuffer)?, bounds: CGRect, colorSpace: CGColorSpace) {

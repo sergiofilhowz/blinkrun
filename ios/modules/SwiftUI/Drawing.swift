@@ -1058,17 +1058,17 @@ extension GraphicsContext {
                 let (all, from, to) = again(stops, at.min()!, at.max()!, how)
                 return .linear(all, CGPoint(x: a.x + d.x * from, y: a.y + d.y * from), CGPoint(x: a.x + d.x * to, y: a.y + d.y * to))
             }) }()
-        case .circles(let g, let c, let a, let d, let b, let how):
-            { let stops = how.isEmpty ? e.stops(g) : stops(g.shown(e), how, e); return how.again ? unready("a gradient between two circles that goes on beyond them") : Dye(own: .room { _ in .radial(stops, c, a, d, b) }) }()
-        case .radial(let g, let c, let a, let b, let how):
-            { let stops = stops(g, how, e); return Dye(own: .room { r in
-                guard how.again, b > a else { return .radial(stops, c, a, c, b) }
-                let far = hypot(max(abs(r.minX - c.x), abs(r.maxX - c.x)), max(abs(r.minY - c.y), abs(r.maxY - c.y)))
+        case .radial(let g, let c, let a, let d, let b, let how):
+            { let stops = (g as? AnyGradient).map { how.contains(.linearColor) ? stops($0.shown(e), how, e) : e.stops($0) } ?? stops(g as! Gradient, how, e); return Dye(own: .room { r in
+                guard how.again, b > a else { return .radial(stops, c, a, d, b) }
+                /// The circle that lies so far along the way from the first to the second.
+                func circle(_ t: CGFloat) -> (CGPoint, CGFloat) { (CGPoint(x: c.x + (d.x - c.x) * t, y: c.y + (d.y - c.y) * t), a + (b - a) * t) }
+                let far = hypot(max(abs(r.minX - c.x), abs(r.maxX - c.x)), max(abs(r.minY - c.y), abs(r.maxY - c.y))), apart = hypot(d.x - c.x, d.y - c.y)
                 // Towards the middle too, until there is no circle left.
-                let (all, from, to) = again(stops, -a / (b - a), (far - a) / (b - a), how), k = b - a, first = a + k * from
-                guard first < 0 else { return .radial(all, c, first, c, a + k * to) }
-                let last = a + k * to, cut = -first / (last - first)
-                return .radial([(EnvironmentValues.color(all, at: cut), 0)] + all.filter { $0.at > cut }.map { ($0.color, ($0.at - cut) / (1 - cut)) }, c, 0, c, last)
+                let (all, from, to) = again(stops, -a / (b - a), (far - a) / max(b - a - apart, (b - a) / 8), how), (p, first) = circle(from), (q, last) = circle(to)
+                guard first < 0 else { return .radial(all, p, first, q, last) }
+                let cut = -first / (last - first)
+                return .radial([(EnvironmentValues.color(all, at: cut), 0)] + all.filter { $0.at > cut }.map { ($0.color, ($0.at - cut) / (1 - cut)) }, circle(-a / (b - a)).0, 0, q, last)
             }) }()
         case .conic(let g, let c, let a, let how): { let stops = stops(g, how, e); return Dye(own: .room { _ in .angular(stops, c, a.radians) }) }()
         case .tiled(let i, let p, let r, let k): Dye(own: .room { _ in e.tiles(i, at: p, r, k) })

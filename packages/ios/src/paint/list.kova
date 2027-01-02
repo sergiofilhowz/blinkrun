@@ -281,6 +281,8 @@ fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
                 out->push(gfx::Filter.Blur{ x: sigma, y: sigma })
                 r.firm = true
             }
+            10 => out->push(gfx::Filter.WithAlpha)
+            11 => out->push(gfx::Filter.WithoutAlpha)
             _ => return ListError.Unknown{ what: "filter", code: kind }
         }
     }

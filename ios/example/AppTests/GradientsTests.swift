@@ -27,6 +27,46 @@ import XCTest
         same(try dots(MeshGradient(width: 3, height: 3, points: bent, colors: nine, smoothsColors: false), 256, 128, at), [[250, 128, 101], [245, 248, 239], [208, 210, 136], [198, 197, 66], [103, 208, 182]])
         same(try dots(MeshGradient(width: 2, height: 2, points: [[0.2, 0.2], [0.8, 0], [0, 1], [1, 0.8]], colors: [red, blue, green, yellow], background: .black, colorSpace: .perceptual), 256, 128, at), [[255, 57, 60], [93, 153, 224], [182, 156, 118], [133, 189, 83], [207, 196, 102]])
     }
+    /// What a canvas makes of its marks' colours, and fills with nets and with circles that don't share their middle
+    func testCanvasesHaveThemToo() throws {
+        func faint(_ f: GraphicsContext.Filter) -> some View { Canvas { c, s in c.addFilter(f); c.fill(Path(CGRect(origin: .zero, size: s)), with: .color(Color(.sRGB, red: 1, green: 0.5, blue: 0, opacity: 0.5))) }.background(.black) }
+        var m = ColorMatrix()
+        m.g1 = 1
+        // Half of the red comes to the green: as it is, or as what it is times how much there is of it.
+        same(try dots(faint(.colorMatrix(m, isPremultiplied: false)), 10, 10, [(15, 15)]), [[128, 128, 0]])
+        m = ColorMatrix()
+        m.g4 = 0.5
+        same(try dots(faint(.colorMatrix(m, isPremultiplied: false)), 10, 10, [(15, 15)]), [[128, 96, 0]])
+        same(try dots(faint(.colorMatrix(m, isPremultiplied: true)), 10, 10, [(15, 15)]), [[128, 128, 0]])
+        let net = MeshGradient(width: 2, height: 2, points: [[0, 0], [1, 0], [0, 1], [1, 1]], colors: [.red, .blue, .green, .yellow])
+        let at = [(30, 20), (200, 60), (100, 100)]
+        same(try dots(Canvas { c, s in c.fill(Path(CGRect(origin: .zero, size: s)), with: .meshGradient(net)) }, 80, 40, at), try dots(net, 80, 40, at))
+        let g = Gradient(colors: [.white, .black])
+        let round = try dots(Canvas { c, s in c.fill(Path(CGRect(origin: .zero, size: s)), with: .radialGradient(g.colorSpace(.device), startCenter: CGPoint(x: 30, y: 20), startRadius: 0, endCenter: CGPoint(x: 40, y: 20), endRadius: 20)) }, 80, 40, [(90, 60), (70, 60), (150, 60), (200, 60)])
+        XCTAssertGreaterThan(round[0][0], 248)
+        // As dark 7 points to the left as 20 to the right, where the circles go.
+        XCTAssertEqual(Double(round[1][0]), 85, accuracy: 6)
+        XCTAssertEqual(Double(round[2][0]), 85, accuracy: 6)
+        XCTAssertLessThan(round[3][0], 3)
+    }
+
+    func testARendererTellsOfChanges() async throws {
+        @MainActor @Observable final class Level { var v = 1 }
+        struct Reads: View { let l: Level; var body: some View { Text("\(l.v)") } }
+        let l = Level(), r = ImageRenderer(content: Reads(l: l))
+        r.isObservationEnabled = true
+        var n = 0
+        let c = r.objectWillChange.sink { _ in n += 1 }
+        _ = r.cgImage
+        let first = n
+        l.v = 2
+        try await Task.sleep(for: .seconds(0.1))
+        XCTAssertEqual(n, first + 1)
+        r.scale = 2
+        XCTAssertEqual(n, first + 2)
+        c.cancel()
+    }
+
     /// A symbol whose colours are in gradients: lighter at the top of it, the colour itself from 0.7 of its height on; white gets darker instead.
     func testSymbolsInGradients() throws {
         // A square of 34 points is as good as full, and 20 points of its height are seen here.

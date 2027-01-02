@@ -3,6 +3,7 @@ import CoreGraphics
 @_foreign public struct CAMediaTimingFillMode: NamedText, Hashable, Sendable { public let rawValue: String; public static let removed = Self(rawValue: "removed"), forwards = Self(rawValue: "forwards"), backwards = Self(rawValue: "backwards"), both = Self(rawValue: "both") }
 @_foreign public struct CAMediaTimingFunctionName: NamedText, Hashable, Sendable {
     public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
     public static let linear = Self(rawValue: "linear"), easeIn = Self(rawValue: "easeIn"), easeOut = Self(rawValue: "easeOut"), easeInEaseOut = Self(rawValue: "easeInEaseOut"), `default` = Self(rawValue: "default")
 }
 public final class CAMediaTimingFunction: NSObject, @unchecked Sendable {
@@ -34,6 +35,7 @@ extension CAAnimationDelegate {
 @_foreign public struct CAFrameRateRange: Equatable, Sendable {
     public var minimum: Float, maximum: Float, __preferred: Float
     public var preferred: Float? { get { __preferred == 0 ? nil : __preferred } set { __preferred = newValue ?? 0 } }
+    public init() { self = .default }
     public init(minimum: Float, maximum: Float, preferred: Float? = nil) { (self.minimum, self.maximum, __preferred) = (minimum, maximum, preferred ?? 0) }
     public static let `default` = CAFrameRateRange(minimum: 0, maximum: 0, preferred: 0)
 }
@@ -53,6 +55,8 @@ extension CALayer: @preconcurrency CAMediaTiming {}
 
 open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     open var timingFunction: CAMediaTimingFunction?, delegate: (any CAAnimationDelegate)?, isRemovedOnCompletion = true, preferredFrameRateRange = CAFrameRateRange.default
+    /// For what is in a scene of SceneKit: how long it takes to come in, and to go.
+    open var fadeInDuration: CGFloat = 0, fadeOutDuration: CGFloat = 0
     open var beginTime: CFTimeInterval = 0, duration: CFTimeInterval = 0, speed: Float = 1, timeOffset: CFTimeInterval = 0, repeatCount: Float = 0, repeatDuration: CFTimeInterval = 0, autoreverses = false, fillMode = CAMediaTimingFillMode.removed
     /// Says how far it is, in the place of the clock.
     @_spi(Modules) public var meter: Meter?
@@ -75,6 +79,9 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     /// It begins with the value that there was, though another movement hasn't got there yet.
     @_spi(Modules) public var jumps = false
     public override init() { super.init() }
+    public required init?(coder: NSCoder) { super.init(); take(from: coder) }
+    open class func defaultValue(forKey key: String) -> Any? { Self().value(forKey: key) }
+    open func shouldArchiveValue(forKey key: String) -> Bool { true }
     public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
     /// A layer keeps a copy, as it does on an iPhone.
     func copied() -> CAAnimation { let new = Self(); fill(new); return new }
@@ -83,7 +90,7 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
         (to.timingFunction, to.delegate, to.isRemovedOnCompletion, to.preferredFrameRateRange) = (timingFunction, delegate, isRemovedOnCompletion, preferredFrameRateRange)
         (to.beginTime, to.duration, to.speed, to.timeOffset, to.repeatCount, to.repeatDuration, to.autoreverses, to.fillMode) = (beginTime, duration, speed, timeOffset, repeatCount, repeatDuration, autoreverses, fillMode)
         (to.meter, to.axes, to.taken, to.tally) = (meter, axes, taken, tally)
-        (to.reach, to.jumps) = (reach, jumps)
+        (to.reach, to.jumps, to.fadeInDuration, to.fadeOutDuration) = (reach, jumps, fadeInDuration, fadeOutDuration)
     }
 }
 /// Those that were said at once: calls it when the last of them is over, and says whether that one came to its end: measured.
@@ -151,9 +158,9 @@ extension CGPoint: Nought {}
 extension CGSize: Nought {}
 extension CGRect: Nought {}
 open class CAPropertyAnimation: CAAnimation, @unchecked Sendable {
-    open var keyPath: String?, isAdditive = false, isCumulative = false
+    open var keyPath: String?, isAdditive = false, isCumulative = false, valueFunction: CAValueFunction?
     public convenience init(keyPath: String?) { self.init(); self.keyPath = keyPath }
-    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAPropertyAnimation; (to.keyPath, to.isAdditive, to.isCumulative) = (keyPath, isAdditive, isCumulative) }
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAPropertyAnimation; (to.keyPath, to.isAdditive, to.isCumulative, to.valueFunction) = (keyPath, isAdditive, isCumulative, valueFunction) }
 }
 open class CABasicAnimation: CAPropertyAnimation, @unchecked Sendable {
     open var fromValue: Any?, toValue: Any?, byValue: Any?
@@ -161,6 +168,14 @@ open class CABasicAnimation: CAPropertyAnimation, @unchecked Sendable {
 }
 open class CASpringAnimation: CABasicAnimation, @unchecked Sendable {
     open var mass: CGFloat = 1, stiffness: CGFloat = 100, damping: CGFloat = 10, initialVelocity: CGFloat = 0, allowsOverdamping = false
+    /// By how long it seems to take, and how far it swings: 0 is one that just doesn't, 1 one that never stops, and less than 0 one that creeps.
+    public convenience init(perceptualDuration d: CFTimeInterval, bounce b: CGFloat) {
+        self.init()
+        let w = 2 * .pi / d
+        (stiffness, damping) = (w * w, 2 * w * (b < 0 ? 1 / (1 + b) : 1 - b))
+    }
+    open var perceptualDuration: CFTimeInterval { 2 * .pi / (stiffness / mass).squareRoot() }
+    open var bounce: CGFloat { let z = damping / (2 * (stiffness * mass).squareRoot()); return z > 1 ? 1 / z - 1 : 1 - z }
     /// Until less than a thousandth is left of the way: one that swings by its bounds, any other looked at every tenth of a second.
     open var settlingDuration: CFTimeInterval {
         guard stiffness > 0, damping > 0, mass > 0 else { return .infinity }
@@ -175,7 +190,9 @@ open class CASpringAnimation: CABasicAnimation, @unchecked Sendable {
 @_foreign public struct CAAnimationCalculationMode: NamedText, Hashable, Sendable { public let rawValue: String; public static let linear = Self(rawValue: "linear"), discrete = Self(rawValue: "discrete"), paced = Self(rawValue: "paced"), cubic = Self(rawValue: "cubic"), cubicPaced = Self(rawValue: "cubicPaced") }
 open class CAKeyframeAnimation: CAPropertyAnimation, @unchecked Sendable {
     open var values: [Any]?, keyTimes: [NSNumber]?, timingFunctions: [CAMediaTimingFunction]?, calculationMode = CAAnimationCalculationMode.linear, path: CGPath?, rotationMode: CAAnimationRotationMode?
-    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAKeyframeAnimation; (to.values, to.keyTimes, to.timingFunctions, to.calculationMode, to.path, to.rotationMode) = (values, keyTimes, timingFunctions, calculationMode, path, rotationMode) }
+    /// How tight the curve is at each of the values, how sharp its corner there is, and to which side it leans.
+    open var tensionValues: [NSNumber]?, continuityValues: [NSNumber]?, biasValues: [NSNumber]?
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CAKeyframeAnimation; (to.values, to.keyTimes, to.timingFunctions, to.calculationMode, to.path, to.rotationMode) = (values, keyTimes, timingFunctions, calculationMode, path, rotationMode); (to.tensionValues, to.continuityValues, to.biasValues) = (tensionValues, continuityValues, biasValues) }
 }
 open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
     open var animations: [CAAnimation]?
@@ -197,7 +214,7 @@ open class CATransition: CAAnimation, @unchecked Sendable {
 }
 
 public final class CATransaction: NSObject {
-    private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, all = Crowd(), isOwn = true }
+    private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, all = Crowd(), isOwn = true, own: [String: Any] = [:] }
     /// What was set going in one, and in those within it: once all of that is over, or taken out again, its end is told.
     final class Crowd: @unchecked Sendable {
         var done: (() -> Void)?, within: Crowd?
@@ -236,6 +253,26 @@ public final class CATransaction: NSObject {
     public class func setAnimationTimingFunction(_ f: CAMediaTimingFunction?) { change { $0.timing = f } }
     public class func animationTimingFunction() -> CAMediaTimingFunction? { stack.last { $0.timing != nil }?.timing }
     public class func setCompletionBlock(_ done: (() -> Void)?) { change { $0.all.done = done } }
+    public class func completionBlock() -> (() -> Void)? { stack.last?.all.done }
+    /// The same by their names.
+    public class func value(forKey key: String) -> Any? {
+        switch key {
+        case kCATransactionAnimationDuration: return NSNumber(value: animationDuration())
+        case kCATransactionDisableActions: return NSNumber(value: disableActions())
+        case kCATransactionAnimationTimingFunction: return animationTimingFunction()
+        case kCATransactionCompletionBlock: return completionBlock()
+        default: return stack.last { $0.own[key] != nil }?.own[key]
+        }
+    }
+    public class func setValue(_ v: Any?, forKey key: String) {
+        switch key {
+        case kCATransactionAnimationDuration: setAnimationDuration(number(v) ?? 0)
+        case kCATransactionDisableActions: setDisableActions(number(v) ?? 0 != 0)
+        case kCATransactionAnimationTimingFunction: setAnimationTimingFunction(v as? CAMediaTimingFunction)
+        case kCATransactionCompletionBlock: setCompletionBlock(v as? () -> Void)
+        default: change { $0.own[key] = v }
+        }
+    }
 }
 
 /// Beats 60 times a second on the run loop it is added to.

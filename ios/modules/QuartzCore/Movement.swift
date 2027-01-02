@@ -294,8 +294,10 @@ extension CAAnimation {
             return
         }
         guard let a = self as? CAPropertyAnimation, let key = a.keyPath, let old = now(key) ?? a.standin else { return }
-        guard var v = a.value(m.part, m.seconds, old) else { return }
-        if a.isCumulative, m.turns > 0, let last = a.value(1, a.duration, old) { for _ in 0..<Int(m.turns) { v = Parts.add(last, v) } }
+        let was = a.valueFunction?.numbers(old) ?? old
+        guard var v = a.value(m.part, m.seconds, was) else { return }
+        if a.isCumulative, m.turns > 0, let last = a.value(1, a.duration, was) { for _ in 0..<Int(m.turns) { v = Parts.add(last, v) } }
+        if let f = a.valueFunction { guard let t = f.transform(v) else { return }; v = t }
         if a.isAdditive { v = Parts.add(old, v) }
         put(key, v)
         if let w = a as? CAKeyframeAnimation, let turn = w.turn(m.part) { put("turn", turn) }
@@ -411,8 +413,15 @@ extension CAKeyframeAnimation {
         let before = i > 0 ? Parts(values[i - 1])?.all : nil, after = i + 2 < n ? Parts(values[i + 2])?.all : nil
         let coming = i > 0 && long[i - 1] + long[i] > 0 ? long[i] / (long[i - 1] + long[i]) : 0, going = i + 2 < n && long[i + 1] + long[i] > 0 ? long[i] / (long[i + 1] + long[i]) : 0
         let u2 = u * u, u3 = u2 * u
+        // How much of the piece before a value and of the one after it there is in the way the curve goes there, by what Kochanek and Bartels made of three numbers.
+        func shares(_ at: Int, leaving: Bool) -> (Double, Double) {
+            func own(_ all: [NSNumber]?) -> Double { all.flatMap { at < $0.count ? $0[at].doubleValue : nil } ?? 0 }
+            let t = 1 - own(tensionValues), c = own(continuityValues) * (leaving ? 1 : -1), b = own(biasValues)
+            return (t * (1 + b) * (1 + c), t * (1 - b) * (1 - c))
+        }
+        let (a1, a2) = shares(i, leaving: true), (b1, b2) = shares(i + 1, leaving: false)
         return a.back((0..<a.all.count).map { k in
-            let p = a.all[k], q = b.all[k], v = before.map { (q - $0[k]) * coming } ?? q - p, w = after.map { ($0[k] - p) * going } ?? q - p
+            let p = a.all[k], q = b.all[k], v = before.map { ((p - $0[k]) * a1 + (q - p) * a2) * coming } ?? (q - p) * (a1 + a2) / 2, w = after.map { ((q - p) * b1 + ($0[k] - q) * b2) * going } ?? (q - p) * (b1 + b2) / 2
             return (2 * u3 - 3 * u2 + 1) * p + (u3 - 2 * u2 + u) * v + (3 * u2 - 2 * u3) * q + (u3 - u2) * w
         })
     }

@@ -334,12 +334,14 @@ extension UIView {
     /// The colours and sizes that hold where a view is.
     @_spi(Modules) public func seen(_ body: () -> Void) { traitCollection.performAsCurrent(body) }
     /// A picture of it as it stands now.
-    @_spi(Modules) public func picture(scale: CGFloat, opaque: Bool = false) -> CGImage {
+    /// `part`: counted from its own corner; else all of it.
+    @_spi(Modules) public func picture(scale: CGFloat, opaque: Bool = false, part: CGRect? = nil) -> CGImage {
         layer.layoutIfNeeded()
-        let list = DisplayList()
-        list.transform(CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: -bounds.minX * scale, ty: -bounds.minY * scale))
+        let list = DisplayList(), part = part ?? CGRect(origin: .zero, size: bounds.size)
+        list.transform(CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: -(bounds.minX + part.minX) * scale, ty: -(bounds.minY + part.minY) * scale))
         layer.writeOwn(into: list, scale: scale)
-        return list.image(width: max(1, Int((bounds.width * scale).rounded(.up))), height: max(1, Int((bounds.height * scale).rounded(.up))), scale: 1, opaque: opaque)
+        func px(_ x: CGFloat) -> Int { max(1, Int((x * scale - 0.001).rounded(.up))) }
+        return list.image(width: px(part.width), height: px(part.height), scale: 1, opaque: opaque)
     }
     /// Where a picture of a size goes, as `contentMode` says.
     func place(_ s: CGSize) -> CGRect { contentMode.place(s, in: bounds) }

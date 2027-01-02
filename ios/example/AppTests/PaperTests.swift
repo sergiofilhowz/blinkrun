@@ -58,6 +58,20 @@ import UIKit
         }
         #expect(dots(r, 70, 225)[0] > 200 && dots(r, 200, 225) == [255, 255, 255, 255])
     }
+    @Test func fieldsSayHowTheyLook() throws {
+        let look = PDFAppearanceCharacteristics()
+        (look.backgroundColor, look.caption, look.rotation) = (.red, "Go", 90)
+        let all = look.appearanceCharacteristicsKeyValues
+        #expect(all["/CA"] as? String == "Go")
+        #expect(all["/R"] as? Int == 90)
+        #expect((look.copy() as? PDFAppearanceCharacteristics)?.caption == "Go")
+        #expect(PDFAnnotation.lineStyle(fromName: PDFAnnotation.name(for: .diamond)) == .diamond)
+        let a = PDFAnnotation(bounds: CGRect(x: 0, y: 0, width: 50, height: 20), forType: .widget, withProperties: nil)
+        a.widgetFieldType = .button
+        a.setValue(look, forAnnotationKey: .widgetAppearanceDictionary)
+        #expect(a.caption == "Go")
+    }
+
     @Test func wordsAreFound() throws {
         let d = try #require(PDFDocument(data: bill())), p = d.page(at: 0)!
         #expect(d.findString("AND", withOptions: .caseInsensitive).count == 1 && d.findString("AND", withOptions: []).isEmpty)
