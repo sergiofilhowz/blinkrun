@@ -310,6 +310,9 @@ fn (e: mut Engine)->greet(said: own List<u8>, io: std::Io) !Alert {
     let old: bool = versions.contains(TLS12) || (versions.len() == 0 && hello.version >= TLS12)
     e.asked_name = hello.name.rest(said).clone()
     e.shake.schemes = numbers(hello.schemes.rest(said))
+    if e.shake.identity == null && e.shake.psks.len() == 0 {
+        return Alert.InternalError
+    }
     // Who has only keys from before has nothing to show in TLS 1.3, where they are another thing.
     if new && (e.shake.identity != null || !old || e.shake.psks.len() == 0) {
         try e->greet13(hello, own said, io)
@@ -320,7 +323,8 @@ fn (e: mut Engine)->greet(said: own List<u8>, io: std::Io) !Alert {
     }
 }
 
-// The first of this side's protocols that the client speaks too. None is no reason to go.
+// The first of this side's protocols that the client speaks too. Where both named some and share
+// none, they go apart, in Apple's words for it and not in those of RFC 7301.
 fn (e: mut Engine)->choose_protocol(offered: []u8) !Alert {
     var mine = Cursor.over(e.shake.protocols)
     for !mine.empty() {
@@ -333,6 +337,9 @@ fn (e: mut Engine)->choose_protocol(offered: []u8) !Alert {
                 return
             }
         }
+    }
+    if e.shake.protocols.len() > 0 && offered.len() > 0 {
+        return Alert.InternalError
     }
 }
 
@@ -364,9 +371,10 @@ fn hello_to_client(random: []u8, session: []u8, suite: Suite, extensions: []u8) 
 fn (e: mut Engine)->greet13(hello: ClientHello, said: own List<u8>, io: std::Io) !Alert {
     e.version = TLS13
     var chosen: ?Suite = null
+    // The longer key of AES, as Apple's servers have it, and else what the client likes best.
     for code in numbers(hello.suites.rest(said)) {
         let suite: ?Suite = suite_of(e.shake.suites, code)
-        if chosen == null && suite != null && !suite.tls12() {
+        if suite != null && !suite.tls12() && (chosen == null || code == 0x1302) {
             chosen = suite
         }
     }

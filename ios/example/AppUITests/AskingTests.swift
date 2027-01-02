@@ -303,6 +303,13 @@ final class ShotTests: XCTestCase {
             XCTAssertEqual([i.cgImage?.width, i.cgImage?.height], [1206, 2622])
             // Width and height stand at the head of a PNG.
             XCTAssertEqual([UInt8](one.pngRepresentation[16..<24]), [0, 0, 4, 0xB6, 0, 0, 10, 0x3E])
+            // Apple's takes that of an app for a place of the phone that stands. That of an element is right, and lies as the phone does.
+            let all = app.screenshot().image, button = app.buttons.firstMatch, part = button.screenshot().image, k = UIScreen.main.scale
+            XCTAssertEqual([all.cgImage?.width, all.cgImage?.height], [2622, 1206])
+            XCTAssertEqual(all.size, CGSize(width: 402, height: 874))
+            XCTAssertEqual(part.imageOrientation, way)
+            XCTAssertEqual(CGFloat(part.cgImage?.height ?? 0), button.frame.width * k, accuracy: 2)
+            XCTAssertEqual(part.size.width, button.frame.width, accuracy: 1)
         }
     }
 }

@@ -161,7 +161,8 @@ public enum Painter {
             return (CGImage(painted: first + UInt32(i), width: Int(number(a, at + 4)), height: Int(number(a, at + 8))), Double(number(a, at)) / 1000)
         }
     }
-    public static func png(_ i: CGImage, interlaced: Bool = false) -> Data { i.bring(); return Data(must(.encodePNG, four(i.listNumber) + four(interlaced ? 1 : 0))) }
+    /// With an opacity for each px if the picture has one, even where all of it is whole.
+    public static func png(_ i: CGImage, interlaced: Bool = false) -> Data { i.bring(); return Data(must(.encodePNG, four(i.listNumber) + four((interlaced ? 1 : 0) | (i.isClear ? 2 : 0)))) }
     /// How coarse light and colour are, row by row, each from 1 to 255.
     public static func jpeg(_ i: CGImage, light: [UInt8], color: [UInt8], halved: Bool, gray: Bool = false, steps: Bool = false) -> Data { i.bring(); return Data(must(.encodeJPEG, four(i.listNumber) + light + color + [gray ? 2 : halved ? 1 : 0, steps ? 1 : 0])) }
     /// A picture, or the tiles of one, as H.265: what holds for all of them, and each.

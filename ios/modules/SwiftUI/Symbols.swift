@@ -131,7 +131,7 @@ extension Image {
         let room = stretches ? s.room(filling: r, e.symbolLook) : r
         let value: Double? = look("variableValue"), ink = pen.dye(ForegroundStyle(), e), original: Bool = (look("renderingMode") as TemplateRenderingMode?) == .original
         let way: SymbolVariableValueMode? = look("symbolVariableValueMode") ?? e.symbolVariableValueMode
-        if (look("symbolColorRenderingMode") ?? e.symbolColorRenderingMode) == .gradient { unready("a symbol in gradients of its colours, symbolColorRenderingMode(.gradient)") as Void }
+        let soft = (look("symbolColorRenderingMode") ?? e.symbolColorRenderingMode) == .gradient
         let mode: SymbolRenderingMode? = look("symbolRenderingMode") ?? e.symbolRenderingMode ?? (original ? .multicolor : e.foregrounds.count > 1 ? .palette : s.wish.map { $0 == .multicolor ? .multicolor : $0 == .hierarchical ? .hierarchical : .monochrome })
         // What is painted has its place from the corner of the room on.
         let dye: SymbolDye, share: CGFloat, at = CGRect(origin: .zero, size: s.even(room.size, e.symbolLook)), last = max(0, e.foregrounds.count - 1)
@@ -144,6 +144,6 @@ extension Image {
         }
         if !ink.shadows.isEmpty { pen.list.layer(filters: ink.shadows.filters(e)) }
         defer { if !ink.shadows.isEmpty { pen.list.restore() } }
-        s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned, moving: pen.moving)
+        s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned, moving: pen.moving, soft: soft)
     }
 }

@@ -299,57 +299,72 @@ public struct UICellAccessory {
 final class CellSign: UIView {
     let what: UICellAccessory
     private weak var cell: UICollectionViewListCell?
-    private let picture: UIImage?
+    private var picture: UIImage?, sizes: RowSizes
     private var isDown = false { didSet { alpha = isDown ? 0.3 : 1 } }
     /// How far a chevron is turned, of an item whose own items are shown
     private var turn = Chase(0, 14)
     init(_ a: UICellAccessory, _ c: UICollectionViewListCell) {
         (what, cell) = (a, c)
-        func symbol(_ n: String, _ size: CGFloat, _ w: UIImage.SymbolWeight, _ s: UIImage.SymbolScale = .default) -> UIImage { UIImage(systemName: n, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: w, scale: s))! }
-        switch a.accessoryType {
-        case .disclosureIndicator, .outlineDisclosure: picture = symbol("chevron.forward", 13, .semibold)
-        case .checkmark: picture = symbol("checkmark", 17, .semibold)
-        case .detail: picture = symbol("info.circle", 17, .regular, .large)
-        case .popUpMenu: picture = symbol("chevron.up.chevron.down", 13, .semibold)
-        default: picture = nil
-        }
-        super.init(frame: CGRect(origin: .zero, size: Self.size(a)))
+        sizes = RowSizes(c.traitCollection)
+        super.init(frame: CGRect(origin: .zero, size: Self.size(a, sizes)))
+        picture = Self.symbol(a, sizes)
         if c.isOpen { turn = Chase(1, 14) }
         isOpaque = false
         isUserInteractionEnabled = ![.disclosureIndicator, .checkmark, .label, .reorder].contains(a.accessoryType)
     }
     required init?(coder: NSCoder) { nil }
-    static func size(_ a: UICellAccessory) -> CGSize {
+    /// The symbol that it is, or for those that are drawn the one that they are as large as
+    private static func symbol(_ a: UICellAccessory, _ s: RowSizes) -> UIImage? {
+        let (name, look): (String, RowSizes.Sign)
         switch a.accessoryType {
-        case .disclosureIndicator: CGSize(width: 14, height: 14)
-        case .popUpMenu: CGSize(width: 14, height: 14)
-        case .outlineDisclosure: CGSize(width: 44, height: 44)
-        case .checkmark: CGSize(width: 19, height: 52 / 3.0)
-        case .detail, .delete, .insert, .multiselect: CGSize(width: 25.667, height: 25.667)
-        case .reorder: CGSize(width: 27, height: 44)
+        case .disclosureIndicator, .outlineDisclosure: (name, look) = ("chevron.forward", .chevron)
+        case .popUpMenu: (name, look) = ("chevron.up.chevron.down", .chevron)
+        case .checkmark: (name, look) = ("checkmark", .check)
+        case .detail, .delete, .insert, .multiselect: (name, look) = ("info.circle", .info)
+        case .reorder: (name, look) = ("line.3.horizontal", .info)
+        case .label, .customView: return nil
+        }
+        return UIImage(systemName: name, withConfiguration: s.look(look))
+    }
+    static func size(_ a: UICellAccessory, _ sizes: RowSizes) -> CGSize {
+        let own = symbol(a, sizes)?.size ?? .zero
+        return switch a.accessoryType {
+        case .disclosureIndicator, .popUpMenu: CGSize(width: sizes.chevron, height: sizes.chevron)
+        case .outlineDisclosure: CGSize(width: max(44, sizes.chevron), height: max(44, sizes.chevron))
+        case .checkmark, .detail, .delete, .insert, .multiselect: own
+        case .reorder: CGSize(width: own.width, height: 44)
         case .label: { let f = font(a), s = NSAttributedString(string: a.text ?? "", attributes: [.font: f]).lines(font: f).size; return CGSize(width: (s.width * 3 - 0.01).rounded(.up) / 3, height: (s.height).rounded(.up)) }()
         case .customView: .zero
         }
     }
+    /// As large as the words beside it
+    func fit(_ now: RowSizes) {
+        guard what.accessoryType != .label, !(sizes == now) else { return }
+        sizes = now
+        picture = Self.symbol(what, now)
+        bounds.size = Self.size(what, now)
+        setNeedsDisplay()
+    }
     private static func font(_ a: UICellAccessory) -> UIFont { a.font ?? .preferredFont(forTextStyle: .body) }
     /// How much room it takes between the others
-    static func room(_ a: UICellAccessory, _ size: CGSize) -> CGFloat {
+    static func room(_ a: UICellAccessory, _ size: CGSize, _ sizes: RowSizes) -> CGFloat {
+        let column = sizes.isLarge ? 0 : sizes.column
         switch a.wide {
         case .custom(let w)?: return w
-        case .standard?: return 24
+        case .standard?: return sizes.isLarge ? max(24, size.width) : column
         default: break
         }
-        return switch a.accessoryType { case .disclosureIndicator, .outlineDisclosure, .popUpMenu: 14; case .checkmark, .detail, .delete, .insert, .multiselect, .reorder: 24; case .label, .customView: size.width }
+        return switch a.accessoryType { case .disclosureIndicator, .outlineDisclosure, .popUpMenu: sizes.chevron; case .checkmark, .detail, .delete, .insert, .multiselect, .reorder: sizes.isLarge ? size.width : column; case .label, .customView: size.width }
     }
     func open(_ on: Bool, animated: Bool) { if animated { turn.go(on ? 1 : 0) } else { turn = Chase(on ? 1 : 0, 14) }; setNeedsDisplay() }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let mid = CGPoint(x: bounds.midX, y: bounds.midY), t = traitCollection, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let c = Looks.ink(what.tint ?? { switch what.accessoryType { case .disclosureIndicator, .popUpMenu: .tertiaryLabel; case .label: .secondaryLabel; default: tintColor } }(), t)
         switch what.accessoryType {
-        case .delete: Looks.minus(into: list, at: mid, t)
-        case .insert: Looks.plus(into: list, at: mid, t)
-        case .multiselect: Looks.choice(into: list, at: mid, on: cell?.isSelected == true, tint: c, t)
-        case .reorder: Looks.handle(into: list, at: CGPoint(x: mid.x, y: mid.y + 0.519), wide: 21.49, thick: 1.404, apart: 4.776, t)
+        case .delete: Looks.minus(into: list, at: mid, grown: bounds.width / 25.667, t)
+        case .insert: Looks.plus(into: list, at: mid, grown: bounds.width / 25.667, t)
+        case .multiselect: Looks.choice(into: list, at: mid, on: cell?.isSelected == true, tint: c, look: sizes.round, t)
+        case .reorder: let k = bounds.width / 27; Looks.handle(into: list, at: CGPoint(x: mid.x, y: mid.y + 0.519 * k), wide: 21.49 * k, thick: 1.404 * k, apart: 4.776 * k, t)
         case .label: let f = Self.font(what), s = NSAttributedString(string: what.text ?? "", attributes: [.font: f]), l = s.lines(font: f); s.write(l, at: CGPoint(x: 0, y: (bounds.height - l.size.height) / 2), font: f, color: c, into: list)
         default:
             guard let picture else { return }
@@ -382,7 +397,7 @@ final class CellSign: UIView {
         case .delete: return ring("minus.circle.fill", String(system: "remove"))
         case .insert: return ring("plus.circle.fill", String(system: "add"))
         case .multiselect: let on = cell?.isSelected == true; return AskedPiece(self, .other, name, in: [sign(on ? "checkmark.circle.fill" : "circle", bounds, on ? String(system: "selected") : String(system: "Circle"))], enabled: false, selected: on)
-        case .reorder: return AskedPiece(self, .button, String(system: "Reorder {0}", cell?.first ?? ""), in: [AskedPiece(self, .image, String(system: "drag"), name: "line.horizontal.3", CGRect(x: 0, y: bounds.midY - 7.5, width: 27, height: 15))])
+        case .reorder: return AskedPiece(self, .button, String(system: "Reorder {0}", cell?.first ?? ""), in: [AskedPiece(self, .image, String(system: "drag"), name: "line.horizontal.3", middle)])
         case .customView: return self
         }
     }
@@ -468,13 +483,15 @@ final class CellSign: UIView {
     var handlePlace: CGRect? { signs.first { $0.a.accessoryType == .reorder && !$0.a.isHidden }.map { s in let r = s.view.frame; return CGRect(x: r.minX - 8.5, y: 0, width: 52, height: bounds.height) } }
     override func arrange(_ size: CGSize) {
         let w = size.width, h = size.height, px = max(1, traitCollection.displayScale), edge = row?.edge ?? 8, flip = flips
-        func middle(_ own: CGFloat) -> CGFloat { ((h - own) / 2 * px - 0.01).rounded() / px }
+        func middle(_ own: CGFloat) -> CGFloat { ((h - own) / 2 * px + (own == 44 ? 0.01 : -0.01)).rounded() / px }
+        let sizes = RowSizes(traitCollection)
+        for s in signs { (s.view as? CellSign)?.fit(sizes) }
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         // All of it is in what of the screen is safe, and the cell goes on to the edges.
         let (near, far) = sides, all = w - far
         var start = near + (indentsAccessories ? indent : 0), end = all, x = start + edge, led = false
         for s in signs where s.a.isLeading {
-            let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? CellSign.size(s.a), room = s.a.accessoryType == .customView && s.a.wide == nil ? max(24, own.width) : CellSign.room(s.a, own)
+            let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? s.view.bounds.size, room = s.a.accessoryType == .customView && s.a.wide == nil ? max(24, own.width) : CellSign.room(s.a, own, sizes)
             put(s.view, CGRect(x: x + (room - own.width) / 2, y: middle(own.height), width: own.width, height: own.height))
             x += room + 16
             led = true
@@ -486,7 +503,7 @@ final class CellSign: UIView {
         var line: CGRect?
         // The handle is at the very end, whatever else there is.
         for s in back.filter({ $0.a.accessoryType == .reorder }) + back.reversed().filter({ $0.a.accessoryType != .reorder }) {
-            let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? CellSign.size(s.a), room = CellSign.room(s.a, own)
+            let own = s.a.view.map { $0.bounds.size == .zero || $0 is UIControl || $0 is UILabel ? $0.sizeThatFits(.zero) : $0.bounds.size } ?? s.view.bounds.size, room = CellSign.room(s.a, own, sizes)
             let r = CGRect(x: at - room + (room - own.width) / 2, y: own.height > h ? 0 : middle(own.height), width: own.width, height: min(h, own.height))
             put(s.view, r)
             end = at - room

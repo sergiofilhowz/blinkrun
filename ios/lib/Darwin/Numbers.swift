@@ -183,6 +183,12 @@ public func atan2f(_ x: Float, _ y: Float) -> Float { atan2(x, y) }
 public func hypotf(_ x: Float, _ y: Float) -> Float { hypot(x, y) }
 public func fmaf(_ x: Float, _ y: Float, _ z: Float) -> Float { fma(x, y, z) }
 public func ldexpf(_ x: Float, _ n: Int32) -> Float { ldexp(x, Int(n)) }
+public func scalbnf(_ x: Float, _ n: Int32) -> Float { scalbn(x, Int(n)) }
+public func frexpf(_ x: Float, _ n: UnsafeMutablePointer<Int32>!) -> Float { let (part, by) = frexp(x); n.pointee = Int32(by); return part }
+public func logbf(_ x: Float) -> Float { logb(x) }
+public func ilogbf(_ x: Float) -> Int32 { Int32(ilogb(x)) }
+public func erff(_ x: Float) -> Float { erf(x) }
+public func erfcf(_ x: Float) -> Float { erfc(x) }
 
 // What doesn't fit is the smallest number, as on the machine.
 func _whole(_ x: Double) -> Int { Int(exactly: x) ?? Int.min }

@@ -198,18 +198,22 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         let w = place.light == 1 ? place.between : 0
         switch system {
         case .mono: return size * (1083 + 30 * min(1, w / 0.767)) / 2048
-        case .serif: return size * (Self.between(size, [(11, 1001), (17, 955), (28, 866), (48, 722)]) + 154 * w) / 2048
+        case .serif: return size * (Self.between(size, [(11, 1001), (17, 955), (28, 866), (48, 722)]) + Self.between(size, [(11, 41), (17, 78), (28, 154), (48, 277)]) * w) / 2048
         default: return size * ((1078 + 46 * w) * (1 - lent.large) + (1040 + 64 * w) * lent.large) / 2048
         }
     }
-    public var capHeightOfFile: CGFloat { scaled(1443, \.capitals) { $0.capHeight } }
+    public var capHeightOfFile: CGFloat { scaled(system == .serif ? 1444 : 1443, \.capitals) { $0.capHeight } }
 
     /// Which of the system's own fonts it is, by the name that UIKit gives it.
     public enum System: UInt32, Sendable { case usual = 1, mono, rounded, serif }
     public lazy var system: System = descriptor.own?.design ?? .usual
     public var isMono: Bool { face?.isWide ?? (file == nil && system == .mono) }
     /// As the traits say it: 0 is regular and 0.4 bold.
-    public lazy var weight: CGFloat = face?.weight ?? (isSystem ? descriptor.ownWeight : 0)
+    public lazy var weight: CGFloat = {
+        let w = face?.weight ?? (isSystem ? descriptor.ownWeight : 0)
+        // There are no slanted letters with serifs between regular and semibold.
+        return system == .serif && leans && CTFontDescriptor.weights[CTFontDescriptor.near(w)].name == "Medium" ? 0 : w
+    }()
     /// How much wider its letters are than usual, a share of them as the traits say it
     public lazy var width: CGFloat = face?.width ?? (isSystem ? descriptor.ownWidth : 0)
     /// The same as style sheets count it, from 100 to 900 with 400 for regular.
@@ -228,7 +232,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     lazy var widePlace = placed(width: width)
     private func placed(width: CGFloat) -> (light: Int, between: CGFloat, large: CGFloat, more: CGFloat) {
         // The letters with serifs have nothing lighter than regular.
-        let w = Self.between(system == .serif ? max(0, weight) : weight, width != 0 ? [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.235), (0.3, 1.407), (0.4, 1.593), (0.56, 1.81), (0.62, 2)] : [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.183), (0.3, 1.317), (0.4, 1.5), (0.56, 1.767), (0.62, 2)])
+        let w = system == .serif ? Self.between(weight, [(0, 1), (0.23, 1.1806), (0.3, 1.3144), (0.4, Self.serifBold), (0.56, 1.766), (0.62, 2)]) : Self.between(weight, width != 0 ? [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.235), (0.3, 1.407), (0.4, 1.593), (0.56, 1.81), (0.62, 2)] : [(-0.8, 0), (-0.6, 0.216), (-0.4, 0.659), (0, 1), (0.23, 1.183), (0.3, 1.317), (0.4, 1.5), (0.56, 1.767), (0.62, 2)])
         let sizes = system == .serif ? Letters.serifSizes : system == .rounded ? Letters.roundedSizes : Letters.systemSizes
         let i = w >= 1 ? 1 : 0
         let (large, more) = Letters.placed(size, sizes)
@@ -297,7 +301,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     }
     /// How much of the bold letters is in those that come from elsewhere.
     var larger: CGFloat { lent.large }
-    var bolder: CGFloat { (place.light == 1 ? place.between : 0) / 0.317 }
+    var bolder: CGFloat { (place.light == 1 ? place.between : 0) / (system == .serif ? 0.3253 : 0.317) }
     /// How much farther the pen goes after a consonant that a sign makes one of with the one before it; nothing if the two don't join. `joiner` is what stands after the
     /// sign, if it says how it is to be written.
     public func joint(_ a: UInt32, _ sign: UInt32, _ b: UInt32, joiner: UInt32 = 0) -> CGFloat {
@@ -348,7 +352,7 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     /// How far the pen goes on for a letter that another follows: a sign may be said to be a picture.
     public func advance(_ letter: UInt32, then next: UInt32) -> CGFloat { next == 0xFE0F && Self.mayBePicture(letter) ? lock.withLock { picture.advance } : advance(letter) }
     /// How far the pen goes on for a letter.
-    public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter); known[letter] = w; return w } }
+    public func advance(_ letter: UInt32) -> CGFloat { lock.withLock { if let w = known[letter] { return w }; let w = freshAdvance(letter) + leaningSerif(letter); known[letter] = w; return w } }
     /// Whether a letter is a picture where it is told to be one: digits and some signs are, others take no notice.
     static func mayBePicture(_ c: UInt32) -> Bool { c > 0x20 && UnicodeScalar(c)?.properties.isEmoji == true }
     /// What only says something of the letters around it: joiners, soft hyphens, marks of direction. No font shows it.
@@ -393,11 +397,14 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         // Bold is here as the system calls it, a little lighter than a bold font; other fonts have nothing between it and the regular one.
         // Dashes, quotes and squares aren't among them, and most texts have no other letters than those.
         if c >= 0x180, system == .rounded || !(0x2012..<0x2015).contains(c) && !(0x2018..<0x201B).contains(c) && !(0x201C..<0x201F).contains(c) && c != 0x2022 && c != 0x2026, !(0x3400..<0xA000).contains(c), !(0xAC00..<0xD7A4).contains(c) {
-            let isArabic = Self.isArabic(c), bold = isArabic ? arabicBolder : (place.light == 1 ? place.between : 0) / 0.317, large = isArabic ? arabic.large : Self.standsApart(c) ? 0 : lent.large, more = isArabic ? -5 * large : Self.standsApart(c) ? apart : lent.more
+            let isArabic = Self.isArabic(c), bold = isArabic ? arabicBolder : bolder, large = isArabic ? arabic.large : Self.standsApart(c) ? 0 : lent.large, more = isArabic ? -5 * large : Self.standsApart(c) ? apart : lent.more
             let at = isArabic ? arabic : place, light = at.light == 0 ? 1 - at.between : 0
             if system == .mono, let w = Scripts.width(c, large: 0, bold: bold, .code)?.width { return w / 2048 * size }
             // The rounded ones have a width for small letters and one for large ones, as the system's do; what is the same in all sizes is in the system's table.
             if system == .rounded, let one = Scripts.width(c, large: Self.between(size, [(17, 0), (28, 1)]), bold: bold, .rounded) { return (one.width + (one.own ? more : 0)) / 2048 * size }
+            if system == .serif, !isForeign, let w = Serifs.upright.width(c, large: place.large, bold: serifBolder) { return (w + place.more) / 2048 * size }
+            // Those with serifs were asked at 34 points, where there is half as much again of the large letters as at 28.
+            if system == .serif, !isForeign, let one = Scripts.width(c, large: place.large / 1.5172, bold: bold, light: light, .serif), one.own { return (one.width + place.more - 12 * place.large) / 2048 * size }
             if let one = (isForeign ? Scripts.width(c, large: 0, bold: bold, light: light, .foreign) : system == .serif ? Scripts.width(c, large: large, bold: bold, light: light, .serif) : nil) ?? Scripts.width(c, large: large, bold: bold, light: light), !isMono || !one.own || (0x530..<0x1D00).contains(c) || c >= 0x2E80 { return (one.width + (one.own ? more : 0)) / 2048 * size }
             if !isMono || c >= 0x2E80, Scripts.isLikeKana(c) { return size * kana }
         }
@@ -443,6 +450,16 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
         func like(_ c: UInt32) -> CGFloat { freshAdvance(c) / size }
         return i == 8 ? like(0x2E) : i == 9 || i == 11 ? (like(0x20) - more) / 2 + more : i == 10 ? (like(0x20) - more) / 4 + more : Blanks.part(i, Blanks.usual) + more
     }
+    /// Where bold is between the regular letters with serifs and the black ones.
+    private static let serifBold: CGFloat = 1.5131
+    private func leaningSerif(_ c: UInt32) -> CGFloat {
+        guard system == .serif, file == nil, face == nil, leans, !isForeign else { return 0 }
+        let c = hasEvenDigits && (0x30...0x39).contains(c) ? 0x30 : c, all = Serifs.leaning
+        // One that isn't known leans as what it is made of does.
+        func more(_ c: UInt32) -> CGFloat? { all.width(c, large: place.large, bold: serifBolder) }
+        return (more(c) ?? UnicodeScalar(c).flatMap { String($0).decomposedStringWithCanonicalMapping.unicodeScalars.first }.flatMap { more($0.value) } ?? 0) * size / 2048
+    }
+    var serifBolder: CGFloat { place.light == 1 ? place.between / (Self.serifBold - 1) : 0 }
     /// How much wider a letter is because it leans, as a part of the size. Only the usual letters are others then.
     private func leaning(_ c: UInt32) -> CGFloat {
         guard system == .usual, slant != matrix.c, (0x20..<0x180).contains(c) else { return 0 }

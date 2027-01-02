@@ -6,7 +6,8 @@ public struct Pen: @unchecked Sendable {
     public var lineWidth: CGFloat = 1, cap = CGLineCap.butt, join = CGLineJoin.miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0
     public var shadow: (offset: CGSize, blur: CGFloat, color: CGColor?)?
     /// In the space of the device.
-    public var clips: [(path: CGPath, rule: CGPathFillRule)] = [], masks: [Veil] = [], interpolation = CGInterpolationQuality.default, antialias = true, textMatrix = CGAffineTransform.identity
+    public var clips: [(path: CGPath, rule: CGPathFillRule)] = [], masks: [Veil] = [], interpolation = CGInterpolationQuality.default, asksForEdges = true, allowsEdges = true, textMatrix = CGAffineTransform.identity
+    var antialias: Bool { asksForEdges && allowsEdges }
     /// How many of them a layer that this is in has done already.
     var done = (clips: 0, masks: 0)
     /// Where patterns start, and what numbers alone are colours of.
@@ -93,6 +94,8 @@ public final class CGContext: @unchecked Sendable {
             let m = pen.letters
             if m == .fillStroke || m == .fillClip || m == .fillStrokeClip { add(.fill(more, .winding)) }
             if m == .stroke || m == .fillStroke || m == .strokeClip || m == .fillStrokeClip { add(.stroke(more)) }
+            // Words that are only found and copied, as over a picture of a page: in a file they are there.
+            if m == .invisible, makesFile { var none = pen; none.fill = CGColor(gray: 0, alpha: 0); marks.append((mark, none)) }
             if m.rawValue > 3 { pen.clips.append((more.copy(using: [pen.transform])!, .winding)) }
             return
         }
@@ -125,7 +128,7 @@ public final class CGContext: @unchecked Sendable {
         write(into: list)
         let now = list.image(width: width, height: height, scale: 1, opaque: isOpaque)
         let k = wide == nil && marks.contains(where: { $0.mark.isWide || [$0.pen.fill, $0.pen.stroke].contains { $0.isBeyond } }) ? .drawn(opaque: isOpaque, wide: true) : kind
-        now.lies(k, row: k.row(width))
+        now.lies(k, row: k.each == kind.each && bytesPerRow > 0 ? bytesPerRow : k.row(width))
         (painted, marks) = (now, [])
         return now
     }
@@ -196,8 +199,9 @@ public final class CGContext: @unchecked Sendable {
         guard let s = colorSpace, s.isHDR || s.isExtended else { return false }
         unready("a picture that is brighter than white")
     }
-    public func setShouldAntialias(_ on: Bool) { pen.antialias = on }
-    public func setAllowsAntialiasing(_ on: Bool) {}
+    public func setShouldAntialias(_ on: Bool) { pen.asksForEdges = on }
+    /// Both have to be wanted for edges that are smooth.
+    public func setAllowsAntialiasing(_ on: Bool) { pen.allowsEdges = on }
     public func setShouldSmoothFonts(_ on: Bool) {}
     public func setAllowsFontSmoothing(_ on: Bool) {}
     public func setAllowsFontSubpixelPositioning(_ on: Bool) {}

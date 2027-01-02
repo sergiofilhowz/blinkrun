@@ -129,6 +129,8 @@ public final class DisplayList: @unchecked Sendable {
     /// What comes now is drawn by itself first: it can't be mixed with what is below all of it.
     public var isApart: Bool { !groups.isEmpty }
     public init() {}
+    /// Layers written here are drawn as a context does it, and not as on a screen: pictures in its steps, and with the mean of all that a px covers.
+    @_spi(Modules) public var isOfContext = false
     /// A part of another. `blend` is the word there that says how all of it is mixed with what is below, which is then left out, and so is the opacity after it unless `keeps`.
     init(_ l: DisplayList, _ part: Range<Int>, _ blend: Int? = nil, keeps: Bool = false) {
         (words, fonts, images) = (Array(l.words[part]), l.fonts, l.images)
@@ -267,6 +269,11 @@ public final class DisplayList: @unchecked Sendable {
     public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, by way: ListSampling = .linear, larger: ListSampling? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil, smooth: Bool = true, beyond: Bool = false) {
         let from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard !from.isEmpty, !to.isEmpty else { return }
+        var way = way, larger = larger
+        if isOfContext {
+            if case .linear = way { way = .weighed } else if case .halves = way { way = .weighed }
+            if case .linear? = larger { larger = .weighed }
+        }
         op(11) {
             words.append(name(image)); put(from); put(to)
             words.append(way.number | (smooth ? 0 : 0x100) | (beyond ? 0x200 : 0) | (larger.map { ($0.number + 1) << 16 } ?? 0))

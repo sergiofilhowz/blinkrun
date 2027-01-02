@@ -191,7 +191,7 @@ extension UIImage {
                 }
                 if said?.isMany == true { dye = .own(i) }
             }
-            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, draws: said?.draws, opacity: opacity, blend: blend, moving: moving)
+            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, draws: said?.draws, opacity: opacity, blend: blend, moving: moving, soft: said?.isSoft == true)
         case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
@@ -275,22 +275,26 @@ extension UIView {
     func place(_ s: CGSize) -> CGRect { contentMode.place(s, in: bounds) }
 }
 extension UIView.ContentMode {
-    func place(_ s: CGSize, in r: CGRect) -> CGRect {
-        let g: CALayerContentsGravity = switch self {
+    func place(_ s: CGSize, in b: CGRect) -> CGRect {
+        let r = CALayer.place(s, in: b, gravity)
+        return CGRect(x: r.minX, y: b.minY + b.maxY - r.maxY, width: r.width, height: r.height)
+    }
+    /// What it is to a layer, to which y goes up: its top is what one sees below.
+    nonisolated var gravity: CALayerContentsGravity {
+        switch self {
         case .scaleToFill, .redraw: .resize
         case .scaleAspectFit: .resizeAspect
         case .scaleAspectFill: .resizeAspectFill
         case .center: .center
-        case .top: .top
-        case .bottom: .bottom
+        case .top: .bottom
+        case .bottom: .top
         case .left: .left
         case .right: .right
-        case .topLeft: .topLeft
-        case .topRight: .topRight
-        case .bottomLeft: .bottomLeft
-        case .bottomRight: .bottomRight
+        case .topLeft: .bottomLeft
+        case .topRight: .bottomRight
+        case .bottomLeft: .topLeft
+        case .bottomRight: .topRight
         }
-        return CALayer.place(s, in: r, g)
     }
 }
 

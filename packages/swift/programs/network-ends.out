@@ -1,0 +1,94 @@
+-- ends
+tlv got 4: 6c 61 73 74
+tlv threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
+tlv got 4: 67 6f 6e 65
+tlv threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
+tlv got 9: 63 61 6e 63 65 6c 6c 65 64
+tlv threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
+run is over
+coder got 7
+coder no more
+coder threw DecodingError
+run is over
+words got 4: 67 6f 6e 65
+words threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
+words got 6: 63 6c 6f 73 65 64
+words threw NWError POSIXErrorCode(rawValue: 57): Socket is not connected
+client after threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
+run is over
+-- nobody
+a preparing
+a waiting(POSIXErrorCode(rawValue: 61): Connection refused)
+receive threw NWError POSIXErrorCode(rawValue: 61): Connection refused
+… late
+again threw NWError POSIXErrorCode(rawValue: 89): Operation canceled
+a cancelled
+then send threw NWError POSIXErrorCode(rawValue: 89): Operation canceled
+threw CancellationError CancellationError()
+-- legacy
+c preparing
+got nil true Optional(POSIXErrorCode(rawValue: 61): Connection refused)
+sent Optional(POSIXErrorCode(rawValue: 61): Connection refused)
+c waiting(POSIXErrorCode(rawValue: 61): Connection refused)
+second sent Optional(POSIXErrorCode(rawValue: 89): Operation canceled)
+c cancelled
+-- again
+second has one
+second has one
+run again over
+cancelled the second
+run is over
+true true
+a third threw CancellationError CancellationError()
+-- taken
+second failed(POSIXErrorCode(rawValue: 48): Address already in use)
+a port that is taken threw NWError POSIXErrorCode(rawValue: 48): Address already in use
+run is over
+-- framer
+server got 3: 6f 6e 65 Metadata {framer: Message, isComplete: Bool, lastMessage: Bool, other: Array<NWProtocolMetadata>} Metadata(framer: Network.NWProtocolFramer.Message, isComplete: true, lastMessage: false, other: [Network.NWProtocolFramer.Message])
+client got 3: 6f 6e 65 Metadata(framer: Network.NWProtocolFramer.Message, isComplete: true, lastMessage: false, other: [Network.NWProtocolFramer.Message])
+server got 3: 74 77 6f Metadata {framer: Message, isComplete: Bool, lastMessage: Bool, other: Array<NWProtocolMetadata>} Metadata(framer: Network.NWProtocolFramer.Message, isComplete: true, lastMessage: false, other: [Network.NWProtocolFramer.Message])
+server threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
+client got 3: 74 77 6f Metadata(framer: Network.NWProtocolFramer.Message, isComplete: true, lastMessage: false, other: [Network.NWProtocolFramer.Message])
+then threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
+run is over
+-- last
+3 0! 
+3 0! 
+3 0! 
+3 0! 
+3 0! 
+11 0! 
+11 0! 
+11 0! 
+11 0! 
+11 0! 
+4 0! 
+4 0! 
+4 0! 
+4 0! 
+4 0! 
+run is over
+-- lengths
+server receive Metadata(type: 5, length: 0, isComplete: true, lastMessage: false, other: [Network.NWProtocolFramer.Message])
+server messages Metadata(type: 6, length: 4, isComplete: true, lastMessage: false, other: [Network.NWProtocolFramer.Message, Network.NWProtocolTCP.Metadata])
+client receive Metadata(type: 9, length: 0, isComplete: true, lastMessage: false, other: [Network.NWProtocolFramer.Message])
+client messages Metadata(type: 8, length: 4, isComplete: true, lastMessage: false, other: [Network.NWProtocolFramer.Message, Network.NWProtocolTCP.Metadata])
+run is over
+-- datagrams
+server got 3: 6f 6e 65
+4: 6f 6e 65 1
+no more
+run is over
+half a second later
+receive threw NWError POSIXErrorCode(rawValue: 22): Invalid argument
+cancelled
+-- closed
+client 3: 62 79 65 close Optional(Network.NWProtocolWebSocket.CloseCode.protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.goingAway))
+client threw NWError POSIXErrorCode(rawValue: 57): Socket is not connected
+client sends threw NWError POSIXErrorCode(rawValue: 57): Socket is not connected
+server then 3: 62 79 65 close Optional(Network.NWProtocolWebSocket.CloseCode.protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.goingAway))
+server sends threw NWError POSIXErrorCode(rawValue: 57): Socket is not connected
+client was [Network.NetworkChannel<Network.WebSocket>.State.preparing, Network.NetworkChannel<Network.WebSocket>.State.ready, Network.NetworkChannel<Network.WebSocket>.State.failed(POSIXErrorCode(rawValue: 57): Socket is not connected)]
+run is over
+exit 0

@@ -84,6 +84,26 @@ private func goOn(_ test: XCTestCase) {}
         var left = cases[...]
         while !left.isEmpty { left = try go(test, left, ask) }
     }
+    /// A question of the system that the app before this one left open lies over every other app too, and none gets active under it.
+    private func clear(_ test: XCTestCase) {
+        #if !BLINKRUN_IOS
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for _ in 0..<4 {
+            var told = ""
+            _ = attempt {
+                let alert = system.alerts.firstMatch
+                guard alert.exists else { return }
+                told = alert.label
+                let no = alert.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@ OR label IN %@", "Don", "Ask App Not", ["Cancel", "Not Now", "OK", "Close"])).firstMatch
+                (no.exists ? no : alert.buttons.firstMatch).tap()
+            }
+            goOn(test)
+            if told.isEmpty { return }
+            print("asked: '\(told)' was still on the screen and is closed now")
+            Thread.sleep(forTimeInterval: 0.6)
+        }
+        #endif
+    }
     private func go(_ test: XCTestCase, _ cases: ArraySlice<Case>, _ ask: ((XCUIApplication, Answer) throws -> Void)?) throws -> ArraySlice<Case> {
         let root = ProcessInfo.processInfo.environment["ASK_OUT"] ?? NSTemporaryDirectory(), files = FileManager.default
         let folder = URL(fileURLWithPath: root).appendingPathComponent(question), open = folder.appendingPathComponent("asked.go")
@@ -95,6 +115,7 @@ private func goOn(_ test: XCTestCase) {}
         app.launchEnvironment["BLINKRUN_HOUR"] = "9:41"
         #endif
         app.launchArguments = arguments
+        clear(test)
         defer { app.terminate() }
         app.launch()
         try Data().write(to: open)

@@ -97,7 +97,8 @@ extension UIDragInteractionDelegate {
 }
 @MainActor @preconcurrency public final class UIDragInteraction: Interaction {
     public weak var delegate: (any UIDragInteractionDelegate)?
-    public var isEnabled = true, allowsSimultaneousRecognitionDuringLift = false
+    public var isEnabled = true
+    public var allowsSimultaneousRecognitionDuringLift = false { didSet { if allowsSimultaneousRecognitionDuringLift { unready("other gestures while a drag is lifted") as Void } } }
     public init(delegate: any UIDragInteractionDelegate) { self.delegate = delegate; super.init() }
     private lazy var hold: DragHold = DragHold { [weak self] in self?.taken(at: $0) }
     public override func willMove(to v: UIView?) { super.willMove(to: v); view?.removeGestureRecognizer(hold) }

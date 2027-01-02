@@ -14,7 +14,7 @@ extension SecIdentity {
     public func _show(_ s: _Secure, _ others: [SecCertificate] = []) {
         let kind: _Secure.Key
         switch _key.own { case .rsa: kind = .rsa; case .curve(let c, _, _): kind = c == .p256 ? .p256 : c == .p384 ? .p384 : .p521; case .twisted: return }
-        s.show(kind, ([_certificate] + others.filter { $0 != _certificate }).map(\.der))
+        s.show(kind, ([_certificate] + others).map(\.der))
         s.sign = { [_key] way, text in
             let a: SecKeyAlgorithm
             switch way {

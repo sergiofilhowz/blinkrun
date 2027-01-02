@@ -62,6 +62,29 @@ import XCTest
         XCTAssertFalse(b.layer.away)
         XCTAssertEqual(colour(140, 210), [0, 0, 255, 255])
     }
+    private final class Order: NSObject, UIContextMenuInteractionDelegate {
+        var log: [String] = []
+        func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? { UIContextMenuConfiguration(identifier: "one" as NSString) { _ in UIMenu(children: [UIAction(title: "Copy") { _ in }]) } }
+        func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier d: any NSCopying) -> UITargetedPreview? { log.append("lifts"); return nil }
+        func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier d: any NSCopying) -> UITargetedPreview? { log.append("goes back"); return nil }
+        func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) { log.append("comes") }
+        func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) { log.append("ends") }
+        func contextMenuInteraction(_ i: UIContextMenuInteraction, willPerformPreviewActionForMenuWith c: UIContextMenuConfiguration, animator a: any UIContextMenuInteractionCommitAnimating) { log.append("tapped \(a.preferredCommitStyle.rawValue)") }
+    }
+    /// What is asked comes before what is told, and a tap on what is lifted is told too.
+    func testTheOrderOfWhatIsTold() async throws {
+        let t = Order(), b = UIView(frame: CGRect(x: 131, y: 200, width: 140, height: 80))
+        b.backgroundColor = .red
+        b.addInteraction(UIContextMenuInteraction(delegate: t))
+        window.rootViewController!.view.addSubview(b)
+        window.layoutIfNeeded()
+        try await hold(201, 240)
+        XCTAssertEqual(t.log, ["lifts", "comes"])
+        let f = Finger(CGPoint(x: 201, y: 240), in: window); f.down(); f.up()
+        await until { t.log.count > 4 }
+        XCTAssertEqual(t.log, ["lifts", "comes", "tapped 0", "ends", "goes back"])
+        XCTAssertFalse(Menus.isOpen)
+    }
     /// An app says what shape is lifted, and the ground of that.
     func testAShapeOfTheAppsIsLifted() async throws {
         let t = Teller(), b = box(t)

@@ -1,0 +1,179 @@
+== the server has lost it
+  hears 104 ["Location", "Upload-Draft-Interop-Version"]
+  sent first or last or again: from the start true of 3000000
+  metrics ["POST /up 0"]
+  completed NSURLErrorDomain -999 resume data true sent some request POST /up state 3
+  over
+  cancelled with true
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: text/plain | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server has enough
+  response 404 of /up
+  metrics ["HEAD /rest 404"]
+  completed nil resume data false sent 0 of 0 request POST /up state 3
+  over
+  server hears HEAD /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 0 | Content-Type: text/plain | Upload-Draft-Interop-Version: 6 | X-Own: own
+== the server has all of it
+  hears 104 ["Location", "Upload-Draft-Interop-Version"]
+  sent first or last or again: from the start true of 3000000
+  metrics ["POST /up 0"]
+  completed NSURLErrorDomain -999 resume data true sent some request POST /up state 3
+  over
+  cancelled with true
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: text/plain | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server has enough
+  response 204 of /up
+  metrics ["HEAD /rest 204"]
+  completed nil resume data false sent 0 of 0 request POST /up state 3
+  over
+  server hears HEAD /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 0 | Content-Type: text/plain | Upload-Draft-Interop-Version: 6 | X-Own: own
+== no offset
+  hears 104 ["Location", "Upload-Draft-Interop-Version"]
+  sent first or last or again: from the start true of 3000000
+  metrics ["POST /up 0"]
+  completed NSURLErrorDomain -999 resume data true sent some request POST /up state 3
+  over
+  cancelled with true
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: text/plain | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server has enough
+  sent first or last or again: from the start true of 3000000
+  response 200 of /up
+  data "ok"
+  metrics ["HEAD /rest 0", "PATCH /rest 200"]
+  completed nil resume data false sent 3000000 of 3000000 request POST /up state 3
+  over
+  server hears HEAD /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 0 | Content-Type: text/plain | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server hears PATCH /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: application/partial-upload | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | Upload-Offset: 0 | X-Own: own
+  server has 2900000
+== the rest is refused
+  hears 104 ["Location", "Upload-Draft-Interop-Version"]
+  sent first or last or again: from the start true of 3000000
+  metrics ["POST /up 0"]
+  completed NSURLErrorDomain -999 resume data true sent some request POST /up state 3
+  over
+  cancelled with true
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: text/plain | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server has enough
+  sent first or last or again: further on true of 3000000
+  response 409 of /up
+  data "no"
+  metrics ["HEAD /rest 0", "PATCH /rest 409"]
+  completed nil resume data false sent 3000000 of 3000000 request POST /up state 3
+  over
+  server hears HEAD /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 0 | Content-Type: text/plain | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server hears PATCH /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 2900000 | Content-Type: application/partial-upload | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | Upload-Offset: 100000 | X-Own: own
+  server has 2900000
+== PUT, a path
+  hears 104 ["Location", "Upload-Draft-Interop-Version"]
+  sent first or last or again: from the start true of 3000000
+  metrics ["PUT /up 0"]
+  completed NSURLErrorDomain -999 resume data true sent some request PUT /up state 3
+  over
+  cancelled with true
+  server hears PUT /up HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: text/plain | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server has enough
+  sent first or last or again: further on true of 3000000
+  response 200 of /up
+  data "ok"
+  metrics ["HEAD /only/path 0", "PATCH /only/path 200"]
+  completed nil resume data false sent 3000000 of 3000000 request PUT /up state 3
+  over
+  server hears HEAD /only/path HTTP/1.1 | Connection: keep-alive | Content-Length: 0 | Content-Type: text/plain | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server hears PATCH /only/path HTTP/1.1 | Connection: keep-alive | Content-Length: 2900000 | Content-Type: application/partial-upload | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | Upload-Offset: 100000 | X-Own: own
+  server has 2900000
+== the head has a length and 200
+  hears 104 ["Location", "Upload-Draft-Interop-Version"]
+  sent first or last or again: from the start true of 3000000
+  metrics ["POST /up 0"]
+  completed NSURLErrorDomain -999 resume data true sent some request POST /up state 3
+  over
+  cancelled with true
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: text/plain | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server has enough
+  sent first or last or again: further on true of 3000000
+  response 200 of /up
+  data "ok"
+  metrics ["HEAD /rest 0", "PATCH /rest 200"]
+  completed nil resume data false sent 3000000 of 3000000 request POST /up state 3
+  over
+  server hears HEAD /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 0 | Content-Type: text/plain | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server hears PATCH /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 2900000 | Content-Type: application/partial-upload | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | Upload-Offset: 100000 | X-Own: own
+  server has 2900000
+== out of a file
+  hears 104 ["Location", "Upload-Draft-Interop-Version"]
+  sent first or last or again: from the start true of 3000000
+  metrics ["POST /up 0"]
+  completed NSURLErrorDomain -999 resume data true sent some request POST /up state 3
+  over
+  cancelled with true
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: text/plain | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server has enough
+  sent first or last or again: further on true of 3000000
+  response 200 of /up
+  data "ok"
+  metrics ["HEAD /rest 0", "PATCH /rest 200"]
+  completed nil resume data false sent 3000000 of 3000000 request POST /up state 3
+  over
+  server hears HEAD /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 0 | Content-Type: text/plain | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server hears PATCH /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 2900000 | Content-Type: application/partial-upload | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | Upload-Offset: 100000 | X-Own: own
+  server has 2900000
+== with a limit
+  hears 104 ["Location", "Upload-Draft-Interop-Version", "Upload-Limit"]
+  sent first or last or again: from the start true of 3000000
+  metrics ["POST /up 0"]
+  completed NSURLErrorDomain -999 resume data true sent some request POST /up state 3
+  over
+  cancelled with true
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 3000000 | Content-Type: text/plain | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server has enough
+  sent first or last or again: further on true of 3000000
+  response 200 of /up
+  data "ok"
+  metrics ["HEAD /rest 0", "PATCH /rest 200"]
+  completed nil resume data false sent 3000000 of 3000000 request POST /up state 3
+  over
+  server hears HEAD /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 0 | Content-Type: text/plain | Upload-Draft-Interop-Version: 6 | X-Own: own
+  server hears PATCH /rest HTTP/1.1 | Connection: keep-alive | Content-Length: 2900000 | Content-Type: application/partial-upload | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6 | Upload-Offset: 100000 | X-Own: own
+  server has 2900000
+== upload(for:from:)
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 1 | Content-Type: application/x-www-form-urlencoded | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6
+== nothing to upload
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 0
+== PUT
+  server hears PUT /up HTTP/1.1 | Connection: keep-alive | Content-Length: 1 | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6
+== PATCH
+  server hears PATCH /up HTTP/1.1 | Connection: keep-alive | Content-Length: 1 | Upload-Complete: ?1 | Upload-Draft-Interop-Version: 6
+== a data task with a body
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 1 | Content-Type: application/x-www-form-urlencoded
+== own fields
+  server hears POST /up HTTP/1.1 | Connection: keep-alive | Content-Length: 1 | Content-Type: application/x-www-form-urlencoded | Upload-Complete: ?0 | Upload-Draft-Interop-Version: 9
+  out of 0 bytes: state 0 request nil no error
+  out of 7 bytes: state 0 request nil no error
+  metrics []
+  completed NSURLErrorDomain -999 resume data false sent some request GET /up state 3
+  over
+  not begun: false
+== by a queue
+  became streams
+  in opened 2 nil
+  out opened 2 nil
+  out has room 2 nil
+  wrote 2
+  out has room 2 nil
+  in has bytes 7 welcome
+  in has bytes 5 later
+  in end 5 nil
+  task 3
+  server got "hi"
+== by the main run loop
+  became streams
+  in opened 2 nil
+  out opened 2 nil
+  out has room 2 nil
+  wrote 2
+  out has room 2 nil
+  in has bytes 7 welcome
+  in has bytes 5 later
+  in end 5 nil
+  task 3
+  server got "hi"
+exit 0

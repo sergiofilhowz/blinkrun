@@ -1,0 +1,86 @@
+== with a length
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 200 state 1
+  became a stream: old 1 new 1 same id false request /a /a response 200 counts 0 0
+  read one: "hello" end false nil
+  read two: nil end true nil
+  read closed
+  done
+  write closed
+  completed stream task NSURLErrorDomain -999 state 3
+  wrote more: NSURLErrorDomain -999
+  server got end
+== without one
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 200 state 1
+  became a stream: old 1 new 1 same id false request /a /a response 200 counts 0 0
+  read one: "hello and on" end false nil
+  read two: nil end true nil
+  read closed
+  server got end
+  done
+  write closed
+  completed stream task NSURLErrorDomain -999 state 3
+  wrote more: NSURLErrorDomain -999
+== without one, a kind said
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 200 state 1
+  became a stream: old 1 new 1 same id false request /a /a response 200 counts 0 0
+  read one: "hello" end false nil
+  read two: " and on" end false nil
+  server got end
+  done
+  read closed
+  write closed
+  completed stream task NSURLErrorDomain -999 state 3
+  wrote more: NSURLErrorDomain -999
+== captured
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 200 state 1
+  became a stream: old 1 new 1 same id false request /a /a response 200 counts 0 0
+  became streams: not open not open task 3 counts 0 0
+  done
+  server got end
+== in chunks
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 200 state 1
+  became a stream: old 1 new 1 same id false request /a /a response 200 counts 0 0
+  read one: "hello" end false nil
+  read two: nil end true nil
+  read closed
+  done
+  write closed
+  completed stream task NSURLErrorDomain -999 state 3
+  wrote more: NSURLErrorDomain -999
+  server got end
+== a part, then the end
+  sent a nil
+  server got "a"
+  sent b POSIXErrorCode(rawValue: 57): Socket is not connected
+  server got end
+== a part, then another context
+  sent a nil
+  sent b nil
+  sent c nil
+  server got "acb"
+  server got end
+== a part, then the rest
+  sent a nil
+  sent b nil
+  sent c nil
+  sent d nil
+  server got "abcd"
+  server got end
+== a part, then the default stream
+  sent a nil
+  server got "a"
+  sent b POSIXErrorCode(rawValue: 57): Socket is not connected
+  sent c POSIXErrorCode(rawValue: 57): Socket is not connected
+  server got end
+== with another before it
+  sent a nil
+  sent b nil
+  sent c nil
+  server got "acb"
+  server got end
+exit 0

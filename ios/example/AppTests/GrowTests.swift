@@ -54,6 +54,28 @@ import XCTest
         XCTAssertEqual(d.width, 347 / 3.0, accuracy: 0.4)
         XCTAssertEqual(c.midY, d.midY, accuracy: 0.5)
     }
+    /// What stands at the ends of a cell in a list grows with the words, and with very large ones each takes what it needs.
+    func testSignsOfAList() {
+        func ends(_ size: UIContentSizeCategory, _ a: [UICellAccessory]) -> (CGRect, [CGRect]) {
+            let w = UIWindow.ofThePhone(), c = UICollectionView(frame: w.bounds, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: .init(appearance: .insetGrouped)))
+            let r = UICollectionView.CellRegistration<UICollectionViewListCell, String> { c, _, n in var g = UIListContentConfiguration.cell(); g.text = n; c.contentConfiguration = g; c.accessories = a }
+            let d = UICollectionViewDiffableDataSource<Int, String>(collectionView: c) { c, i, n in c.dequeueConfiguredReusableCell(using: r, for: i, item: n) }
+            var s = NSDiffableDataSourceSnapshot<Int, String>(); s.appendSections([0]); s.appendItems(["Words"])
+            c.traitOverrides.preferredContentSizeCategory = size
+            w.addSubview(c)
+            d.applySnapshotUsingReloadData(s)
+            c.layoutIfNeeded()
+            let cell = c.cellForItem(at: IndexPath(item: 0, section: 0))!
+            cell.layoutIfNeeded()
+            return (cell.contentView.frame, cell.subviews.filter { "\(type(of: $0))" == "CellSign" }.map(\.frame))
+        }
+        for (size, from, to, sign) in [(UIContentSizeCategory.extraSmall, 122 / 3.0, 338, CGSize(width: 64 / 3.0, height: 64 / 3.0)), (.large, 44, 336, CGSize(width: 77 / 3.0, height: 77 / 3.0)), (.extraExtraExtraLarge, 155 / 3.0, 991 / 3.0, CGSize(width: 104 / 3.0, height: 104 / 3.0)), (.accessibilityExtraLarge, 57, 949 / 3.0, CGSize(width: 37, height: 37))] as [(UIContentSizeCategory, CGFloat, CGFloat, CGSize)] {
+            let (room, all) = ends(size, [.delete(displayed: .always), .disclosureIndicator()])
+            XCTAssertEqual(room.minX, from, accuracy: 0.01, size.rawValue)
+            XCTAssertEqual(room.maxX, to, accuracy: 0.01, size.rawValue)
+            XCTAssertEqual(all.max { $0.width < $1.width }!.width, sign.width, accuracy: 0.01, size.rawValue)
+        }
+    }
     func testControls() {
         func size(_ v: UIView, _ c: UIContentSizeCategory) -> CGSize { v.traitOverrides.preferredContentSizeCategory = c; let s = v.intrinsicContentSize; return CGSize(width: (s.width * 3).rounded() / 3, height: (s.height * 3).rounded() / 3) }
         var g = UIButton.Configuration.filled()

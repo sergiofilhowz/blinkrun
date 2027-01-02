@@ -954,6 +954,7 @@ fn (p: mut Parser)->closure() u32 {
         e = p->effects()
         if p->take(Tk.Arrow) {
             result = p->type_whole()
+            p->has_place(result, OF_RESULT)
         }
         p->want_word(W_IN, "expected 'in' after the closure signature")
     }
