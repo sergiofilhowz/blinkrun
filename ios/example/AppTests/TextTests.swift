@@ -6,6 +6,28 @@ import XCTest
 
 /// Where the lines, the letters and the caret of a text are.
 @MainActor final class TextTests: XCTestCase {
+    /// A book in a row is asked how narrow it can be, which makes a line of each word: once it stands in its place none of them is held on to.
+    func testABookBesideSomethingIsLight() async throws {
+        func memory() -> Double {
+            var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            _ = withUnsafeMutablePointer(to: &info) { p in p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+            return Double(info.phys_footprint) / 1e6
+        }
+        let window = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene), words = String(repeating: "word and ", count: 40_000)
+        defer { window.isHidden = true }
+        func takes(_ s: String) async throws -> Double {
+            let was = memory()
+            window.rootViewController = UIHostingController(rootView: ScrollView { HStack { Color.red.frame(width: 20, height: 20); Text(s).multilineTextAlignment(.center) } })
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+            return memory() - was
+        }
+        _ = try await takes("word and")
+        let more = try await takes(words)
+        XCTAssertLessThan(more, 25)
+    }
+
     private func stack(_ s: String, width: CGFloat, font: UIFont = .systemFont(ofSize: 17)) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
         let storage = NSTextStorage(attributedString: NSAttributedString(string: s, attributes: [.font: font])), layout = NSLayoutManager(), box = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
         layout.addTextContainer(box)

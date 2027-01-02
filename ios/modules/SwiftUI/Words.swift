@@ -487,6 +487,13 @@ final class TextBox: Box {
         }
         return all
     }
+    /// A book that was asked how narrow it can be has a line for each word. Once it has its place how large that was is known, and the lines go.
+    override func place(_ g: Ground) {
+        super.place(g)
+        guard laid.count > 1, laid.contains(where: { $0.of.lines.count > 2_000 }) else { return }
+        let f = fit(proposal)
+        laid.removeAll { $0.of.lines.count > 2_000 && !($0.width == f.width && $0.lines == f.lines) }
+    }
     override func measure(_ p: ProposedViewSize) -> CGSize { env.renderer.map { $0.sizeThatFits(proposal: p, text: TextProxy(box: self)) } ?? plain(p) }
     /// How large the words are, whoever draws them.
     func plain(_ p: ProposedViewSize) -> CGSize {
@@ -509,7 +516,13 @@ final class TextBox: Box {
         return CGSize(width: max(0, (s.width / pixel - hair).rounded(.up) * pixel) + 0, height: (s.height * scale - 0.001).rounded(.up) * pixel)
     }
     /// A line that goes on in the next one.
-    func isFull(_ i: Int, _ l: TextLines) -> Bool { i < l.lines.count - 1 ? (string.string as NSString).character(at: l.lines[i].range.upperBound - 1) != 10 : l.truncated }
+    func isFull(_ i: Int, _ l: TextLines) -> Bool {
+        guard i < l.lines.count - 1 else { return l.truncated }
+        if spelt?.of !== string { spelt = (string, string.string as NSString) }
+        return spelt!.out.character(at: l.lines[i].range.upperBound - 1) != 10
+    }
+    /// The letters of it, which are counted once
+    private var spelt: (of: NSAttributedString, out: NSString)?
     override var rims: ViewSpacing { let f = string.length > 0 ? string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? env.words : usual; let more = f.roomOfApp(); return ViewSpacing(all: [.words(size: f.pointSize, leading: f.leading, more: more.up + more.down)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
         // The first line stands on a whole px, and the others as far from it as they are.
