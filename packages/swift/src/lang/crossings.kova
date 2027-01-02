@@ -287,16 +287,25 @@ fn (w: mut Program)->cross_body(b: Body, d: Decl, up: u32) Domain {
             domain = NO_DOMAIN
         }
     }
+    let local: bool = d.kind == Dk.Var && (d.flags & D_LOCAL) != 0 && w.holder(b.ctx) == 0
+    if local && b.how != VALUE && !domain.is_isolated() {
+        // What works out a variable of a function is in that function's actor, also within a
+        // closure (measured).
+        domain = w.rules.rooms[usize(w.room_of_function(up))].domain
+        if !domain.is_isolated() {
+            return NO_DOMAIN
+        }
+    }
     if domain.kind == Dm.Own {
         actor = b.self
         if actor == 0 {
-            actor = w.rules.rooms[usize(up)].actor
+            actor = w.rules.rooms[usize(w.room_of_function(up))].actor
         }
     } else if domain.kind == Dm.Given {
         let from: u32 = w.params[usize(domain.at)].node
         actor = w.bound_at(from)
         if actor == 0 {
-            actor = w.rules.rooms[usize(up)].actor
+            actor = w.rules.rooms[usize(w.room_of_function(up))].actor
         }
     }
     var self: u32 = b.self
