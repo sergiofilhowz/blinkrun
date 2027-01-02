@@ -505,21 +505,46 @@ extension UISheetPresentationController {
 }
 
 extension UIPopoverPresentationController {
-    /// Under what it comes from or over it, where there is room, with an arrow that ends there; else in its middle.
+    /// How far the arrow goes
+    private static let arrow: CGFloat = 13
+    /// Over what it comes from, after it, before it or under it, with an arrow that ends there: where most of it has room, then where its middle is nearest to
+    /// that of what it comes from, and then to the side where its own middle is nearer. What has no room at all begins in the corner, without an arrow; a question
+    /// of SwiftUI's is in the middle then. As measured for 264 places on a phone.
     func place(_ size: CGSize, in s: UIView, safe: UIEdgeInsets, end: CGFloat) -> (CGRect, tip: CGPoint?) {
-        let m = popoverLayoutMargins, all = CGRect(x: 0, y: safe.top + max(0, m.top - 10), width: s.bounds.width, height: end - safe.top - max(0, m.top - 10) - max(0, m.bottom - 10)), from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), arrow: CGFloat = 13
-        let x = max(m.left, min(all.maxX - m.right - size.width, from.midX - size.width / 2)), at = max(x + 34 + 15, min(x + size.width - 34 - 15, from.midX))
-        func px(_ y: CGFloat) -> CGFloat { (y * 3).rounded() / 3 }
-        // Over it, under it, after it or before it: wherever its middle can be that of what it comes from, and else where it has to move aside.
-        let y = max(all.minY, min(all.maxY - size.height, from.midY - size.height / 2)), beside = max(y + 34 + 15, min(y + size.height - 34 - 15, from.midY))
-        let ways: [(fits: Bool, mid: Bool, CGRect, CGPoint, to: UIPopoverArrowDirection)] = [
-            (from.minY - arrow - size.height >= all.minY, x == from.midX - size.width / 2, CGRect(x: x, y: from.minY - arrow - size.height, width: size.width, height: size.height), CGPoint(x: at, y: from.minY), .down),
-            (from.maxY + arrow + size.height <= all.maxY, x == from.midX - size.width / 2, CGRect(x: x, y: from.maxY + arrow, width: size.width, height: size.height), CGPoint(x: at, y: from.maxY), .up),
-            (from.maxX + arrow + size.width <= all.maxX - m.right, y == from.midY - size.height / 2, CGRect(x: from.maxX + arrow, y: y, width: size.width, height: size.height), CGPoint(x: from.maxX, y: beside), .left),
-            (from.minX - arrow - size.width >= m.left, y == from.midY - size.height / 2, CGRect(x: from.minX - arrow - size.width, y: y, width: size.width, height: size.height), CGPoint(x: from.minX, y: beside), .right)].filter { permittedArrowDirections.contains($0.to) }
-        if let w = ways.first(where: { $0.fits && $0.mid }) ?? ways.first(where: { $0.fits }) { arrowDirection = w.to; return (w.2, w.3) }
-        arrowDirection = []
-        return (CGRect(x: x, y: px(max(all.minY, from.midY - size.height / 2 - 0.83)), width: size.width, height: size.height), nil)
+        let m = popoverLayoutMargins, high = safe.top + max(0, m.top - 10), all = CGRect(x: 0, y: high, width: s.bounds.width, height: end - high - max(0, m.bottom - 10)), (left, right, arrow) = (safe.left + m.left, all.maxX - safe.right - m.right, Self.arrow)
+        let from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), (x, y) = (from.midX, from.midY)
+        var best: (r: CGRect, tip: CGPoint, to: UIPopoverArrowDirection, far: CGFloat, half: CGFloat)?
+        /// Where a side begins that is that long, and how far that is from where it would be: 1 is as far as its arrow can go.
+        func along(_ mid: CGFloat, _ long: CGFloat, _ from: CGFloat, _ to: CGFloat) -> (at: CGFloat, far: CGFloat) { let at = min(max(mid - long / 2, from), to - long); return (at, abs(at + long / 2 - mid) / max(1, long / 2 - arrow)) }
+        /// Its tip, which doesn't come into the corners
+        func tip(_ mid: CGFloat, _ at: CGFloat, _ long: CGFloat) -> CGFloat { let free = min(49, long / 2); return min(max(mid, at + free), at + long - free) }
+        func look(_ to: UIPopoverArrowDirection, _ r: CGRect, _ tip: CGPoint, _ far: CGFloat, _ half: CGFloat) {
+            guard permittedArrowDirections.contains(to), r.width > 0, r.height > 0 else { return }
+            if let b = best {
+                let more = r.width * r.height - b.r.width * b.r.height
+                guard more > 0.01 || more > -0.01 && (far < b.far - 1e-6 || far < b.far + 1e-6 && half < b.half - 0.01) else { return }
+            }
+            best = (r, tip, to, far, half)
+        }
+        let wide = min(size.width, right - left), tall = min(size.height, all.height), over = along(x, wide, left, right), beside = along(y, tall, all.minY, all.maxY)
+        // To a side it may begin over what it comes from, but not past the middle of that, nor by much.
+        let past = min(from.width / 2, 22)
+        let after = max(from.maxX + arrow - past, min(from.maxX + arrow, right - size.width)), before = min(from.minX - arrow + past, max(from.minX - arrow, left + size.width))
+        let up = min(size.height, from.minY - arrow - all.minY), down = min(size.height, all.maxY - from.maxY - arrow), ahead = min(size.width, right - after), back = min(size.width, before - left)
+        look(.down, CGRect(x: over.at, y: from.minY - arrow - up, width: wide, height: max(0, up)), CGPoint(x: tip(x, over.at, wide), y: from.minY), over.far, size.height)
+        look(.left, CGRect(x: after, y: beside.at, width: max(0, ahead), height: tall), CGPoint(x: after - arrow, y: tip(y, beside.at, tall)), beside.far, size.width)
+        look(.right, CGRect(x: before - back, y: beside.at, width: max(0, back), height: tall), CGPoint(x: before + arrow, y: tip(y, beside.at, tall)), beside.far, size.width)
+        look(.up, CGRect(x: over.at, y: from.maxY + arrow, width: wide, height: max(0, down)), CGPoint(x: tip(x, over.at, wide), y: from.maxY), over.far, size.height)
+        arrowDirection = best?.to ?? []
+        if let best { return (best.r, best.tip) }
+        guard presentedViewController is UIAlertController else { return (CGRect(origin: CGPoint(x: left, y: all.minY), size: size), nil) }
+        return (CGRect(x: max(left, min(right - size.width, x - size.width / 2)), y: (max(all.minY, y - size.height / 2 - 0.83) * 3).rounded() / 3, width: size.width, height: size.height), nil)
+    }
+    /// With its arrow
+    open override var frameOfPresentedViewInContainerView: CGRect {
+        guard let r = presentedViewController.stage?.plate.frame else { return super.frameOfPresentedViewInContainerView }
+        let a = Self.arrow
+        return switch arrowDirection { case .up: CGRect(x: r.minX, y: r.minY - a, width: r.width, height: r.height + a); case .down: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height + a); case .left: CGRect(x: r.minX - a, y: r.minY, width: r.width + a, height: r.height); case .right: CGRect(x: r.minX, y: r.minY, width: r.width + a, height: r.height); default: r }
     }
 }
 extension Looks {
@@ -625,8 +650,8 @@ final class QuestionView: UIView {
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
         plates = []
         let fields = c.textFields ?? []
-        // Over the answers of a balloon that says nothing there is nothing, not even room.
-        if isBalloon, title.isHidden, words.isHidden { y = -4 }
+        // Over the answers of a question that says nothing there is nothing, not even room.
+        if title.isHidden, words.isHidden, isBalloon || fields.isEmpty { y = -4 }
         if !fields.isEmpty { y = (y + 16 - less * 0.6).rounded() }
         if !fields.isEmpty { plates = [CGRect(x: 15, y: y, width: wide - 30, height: 48 * CGFloat(fields.count))] }
         for f in fields {

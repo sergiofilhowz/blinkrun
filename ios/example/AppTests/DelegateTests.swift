@@ -1,4 +1,5 @@
 @_spi(Fingers) @_spi(Modules) import UIKit
+import SwiftUI
 import XCTest
 import LinkPresentation
 @testable import App
@@ -67,6 +68,54 @@ import LinkPresentation
             c.dismiss(animated: false)
             wait(0.05)
         }
+    }
+
+    /// Where Apple's has them on the same phone: the side where there is room, where the middle is, and where its own middle is nearer.
+    func testWhereABalloonGoes() {
+        func says(_ w: CGFloat, _ h: CGFloat, _ x: CGFloat, _ y: CGFloat, _ from: CGSize = CGSize(width: 42, height: 20), _ ways: UIPopoverArrowDirection = .any) -> String {
+            let c = present(Says(.none)) { p in p.presentedViewController.preferredContentSize = CGSize(width: w, height: h); (p.sourceView, p.sourceRect, p.permittedArrowDirections) = (root.view, CGRect(origin: CGPoint(x: x, y: y), size: from), ways) }
+            let p = c.popoverPresentationController!, r = place(c.view), f = p.frameOfPresentedViewInContainerView
+            defer { c.dismiss(animated: false); wait(0.03) }
+            XCTAssertEqual(f.width - r.width + f.height - r.height, p.arrowDirection == [] ? 0 : 13, accuracy: 0.01)
+            return "\(p.arrowDirection.rawValue): \([r.minX, r.minY, r.width, r.height].map { Int($0.rounded()) })"
+        }
+        XCTAssertEqual(says(126, 68, 10, 80), "4: [65, 62, 126, 68]")
+        XCTAssertEqual(says(126, 68, 180, 80), "1: [138, 113, 126, 68]")
+        XCTAssertEqual(says(126, 68, 180, 430), "2: [138, 349, 126, 68]")
+        XCTAssertEqual(says(100, 103, 180, 430), "4: [235, 389, 100, 103]")
+        XCTAssertEqual(says(100, 103, 340, 80), "1: [292, 113, 100, 103]")
+        XCTAssertEqual(says(68, 68, 180, 131), "4: [235, 107, 68, 68]")
+        XCTAssertEqual(says(320, 200, 340, 430), "8: [10, 340, 320, 200]")
+        XCTAssertEqual(says(90, 400, 340, 700), "8: [237, 440, 90, 400]")
+        XCTAssertEqual(says(126, 68, 180, 131, CGSize(width: 42, height: 20), .down), "2: [138, 62, 126, 56]")
+        XCTAssertEqual(says(320, 200, 180, 800, CGSize(width: 42, height: 20), [.up, .left]), "4: [214, 640, 178, 200]")
+        XCTAssertEqual(says(126, 68, 0, 62, CGSize(width: 402, height: 778)), "0: [10, 62, 126, 68]")
+    }
+    /// SwiftUI's has its arrow where it is told, however little room there is, and comes from a part of the view or a point of it.
+    func testWhereSwiftUIsBalloonGoes() {
+        func says(_ y: CGFloat, _ anchor: PopoverAttachmentAnchor, _ edge: Edge?) -> String {
+            let v = Color.red.frame(width: 42, height: 20).popover(isPresented: .constant(true), attachmentAnchor: anchor, arrowEdge: edge) { Color.green.frame(width: 126, height: 68).presentationCompactAdaptation(.popover) }.position(x: 201, y: y).ignoresSafeArea()
+            window.rootViewController = UIHostingController(rootView: v)
+            wait(0.6)
+            guard let c = window.rootViewController?.presentedViewController else { return "none" }
+            let r = place(c.view)
+            defer { c.dismiss(animated: false); wait(0.03) }
+            return "\(c.popoverPresentationController!.arrowDirection.rawValue): \([r.minX, r.minY, r.height].map { Int($0.rounded()) })"
+        }
+        XCTAssertEqual(says(440, .rect(.bounds), nil), "2: [138, 349, 68]")
+        XCTAssertEqual(says(440, .rect(.bounds), .top), "1: [138, 463, 68]")
+        XCTAssertEqual(says(141, .rect(.bounds), .bottom), "2: [138, 62, 56]")
+        XCTAssertEqual(says(440, .rect(.bounds), .trailing), "8: [41, 406, 68]")
+        XCTAssertEqual(says(440, .point(.topLeading), nil), "2: [117, 349, 68]")
+        XCTAssertEqual(says(440, .rect(.rect(CGRect(x: 0, y: 0, width: 10, height: 10))), nil), "2: [122, 349, 68]")
+    }
+    /// A question that says nothing is no higher than its answers.
+    func testAQuestionWithoutWords() {
+        let c = UIAlertController(title: nil, message: nil, preferredStyle: .alert)
+        for t in ["Good", "Other"] { c.addAction(UIAlertAction(title: t, style: .default)) }
+        root.present(c, animated: false)
+        wait(0.05)
+        XCTAssertEqual(place(c.view), CGRect(x: 41, y: 411, width: 320, height: 80))
     }
 
     private final class Ends: NSObject, UIDragInteractionDelegate, UIDropInteractionDelegate {

@@ -146,7 +146,7 @@ import XCTest
             guard w.count == 13, let depth = Int(w[0]), let type = UInt(w[1]), let marks = Int(w[2]) else { continue }
             let s = Seen(Self.looks, all.count)
             s.elementType = ElementType(rawValue: type) ?? .other
-            (s.isEnabled, s.isSelected, s.hasFocus) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0)
+            (s.isEnabled, s.isSelected, s.hasKeys, s.hasFocus) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0, marks & 8 != 0)
             do { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
             func n(_ i: Int) -> CGFloat { CGFloat(Double(w[i]) ?? 0) }
             s.frame = CGRect(x: n(3), y: n(4), width: n(5), height: n(6))
@@ -556,12 +556,29 @@ public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
     let name: String
     init(_ d: Data, _ n: String) { (pngRepresentation, name) = (d, n) }
     public var image: UIImage { UIImage(data: pngRepresentation, scale: UIScreen.main.scale) ?? UIImage() }
-    /// Its px as the app stands
-    private var whole: CGImage? { let i = image; return i.cgImage.map { $0.redrawn(width: $0.width, height: $0.height, orientation: i.imageOrientation == .left ? 8 : i.imageOrientation == .right ? 6 : i.imageOrientation == .down ? 3 : 1) } }
+    /// What of it is there, for somebody in an app that stands as it does: its px lie as those of the whole phone
     func part(_ r: CGRect) -> XCUIScreenshot {
-        let k = UIScreen.main.scale
-        guard let all = whole, let cut = all.cropping(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral) else { return self }
-        return XCUIScreenshot(UIImage(cgImage: cut, scale: k, orientation: .up).pngData() ?? Data(), name)
+        let i = image, whole = i.size
+        return cut(i, switch i.imageOrientation {
+        case .left: CGRect(x: whole.height - r.maxY, y: r.minX, width: r.height, height: r.width)
+        case .right: CGRect(x: r.minY, y: whole.width - r.maxX, width: r.height, height: r.width)
+        case .down: CGRect(x: whole.width - r.maxX, y: whole.height - r.maxY, width: r.width, height: r.height)
+        default: r
+        })
+    }
+    /// That of an app. Of one that lies, Apple's takes its frame for a place of the phone that stands: what is beside that is black, and something is missing.
+    func app() -> XCUIScreenshot { let i = image; return i.imageOrientation == .left || i.imageOrientation == .right ? cut(i, CGRect(origin: .zero, size: i.size)) : self }
+    private func cut(_ i: UIImage, _ r: CGRect) -> XCUIScreenshot {
+        let k = UIScreen.main.scale, r = CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral
+        guard let all = i.cgImage, r.width >= 1, r.height >= 1 else { return self }
+        var part = all.cropping(to: r)
+        if part?.width != Int(r.width) || part?.height != Int(r.height), let c = CGContext(data: nil, width: Int(r.width), height: Int(r.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+            c.setFillColor(CGColor(gray: 0, alpha: 1))
+            c.fill(CGRect(origin: .zero, size: r.size))
+            c.draw(all, in: CGRect(x: -r.minX, y: r.height + r.minY - CGFloat(all.height), width: CGFloat(all.width), height: CGFloat(all.height)))
+            part = c.makeImage()
+        }
+        return part.map { XCUIScreenshot(UIImage(cgImage: $0, scale: k, orientation: i.imageOrientation).pngData() ?? Data(), name) } ?? self
     }
 }
 extension XCTCPUMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_of: a.name) { a.used } } }

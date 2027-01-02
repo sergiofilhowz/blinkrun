@@ -31,6 +31,7 @@ final class PageTests: XCTestCase {
 
     func testALinkIsFollowed() {
         open("form", "Who are you?")
+        XCTAssertTrue(page.links["about it"].hasFocus)
         page.links["about it"].tap()
         XCTAssertTrue(page.staticTexts["Another page"].waitForExistence(timeout: 5))
         XCTAssertFalse(page.links["about it"].exists)

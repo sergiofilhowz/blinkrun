@@ -425,7 +425,9 @@ extension UITabBarControllerDelegate {
         override var part: AskedPart? {
             guard Asked.isDeep else { return super.part }
             func box(_ r: CGRect, _ all: [NSObject]) -> NSObject { AskedPiece(self, .other, r, in: all) }
-            return AskedPart(.other, subviews.map { $0 === room ? box(bounds, [$0]) : $0 === own.tabBar && !$0.isHidden ? Shells.row([$0], $0.frame, bounds, box) : $0 })
+            // What an app has over the tabs is with them: before them, or after the one that is left while they are small.
+            let bar = own.tabBar, more: [NSObject] = bar.isHidden ? [] : plate.map { p in [box(p.frame, [p.content])] } ?? [], small = bar.isSmall
+            return AskedPart(.other, subviews.compactMap { $0 === room ? box(bounds, [$0]) : $0 === bar && !$0.isHidden ? Shells.row(small ? [$0] + more : more + [$0], $0.frame, bounds, over: plate != nil, isSmall: small, box) : $0 === plate && !more.isEmpty ? nil : $0 })
         }
         /// `first`: the new one is told before the one that goes.
         func show(_ c: UIViewController?, first: Bool, _ told: (() -> Void)?) {
