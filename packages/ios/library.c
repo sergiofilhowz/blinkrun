@@ -1203,6 +1203,9 @@ IN_A_ROW modules_Network_Proxies_swift[] = {
 IN_A_ROW modules_Network_Network_swift[] = {
 #embed "../../ios/modules/Network/Network.swift" suffix(,)
 10};
+IN_A_ROW modules_Network_Group_swift[] = {
+#embed "../../ios/modules/Network/Group.swift" suffix(,)
+10};
 IN_A_ROW modules_Network_Framer_swift[] = {
 #embed "../../ios/modules/Network/Framer.swift" suffix(,)
 10};
@@ -4113,6 +4116,7 @@ static const struct {
     {"modules/Network/Channel.swift", modules_Network_Channel_swift, sizeof modules_Network_Channel_swift - 1},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift - 1},
     {"modules/Network/Framer.swift", modules_Network_Framer_swift, sizeof modules_Network_Framer_swift - 1},
+    {"modules/Network/Group.swift", modules_Network_Group_swift, sizeof modules_Network_Group_swift - 1},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift - 1},
     {"modules/Network/Proxies.swift", modules_Network_Proxies_swift, sizeof modules_Network_Proxies_swift - 1},
     {"modules/Network/Reports.swift", modules_Network_Reports_swift, sizeof modules_Network_Reports_swift - 1},

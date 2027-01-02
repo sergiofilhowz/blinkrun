@@ -295,6 +295,14 @@ open class HTTPCookie: NSObject, @unchecked Sendable {
 /// An app's own, `shared`, is there again the next time that it runs; any other lives in memory.
 open class HTTPCookieStorage: NSObject, @unchecked Sendable {
     public static let shared = HTTPCookieStorage(Bundle.main.bundleIdentifier.flatMap { id in FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first.map { $0.appendingPathComponent("Cookies/\(id).cookies").path } })
+    private nonisolated(unsafe) static var groups: [String: HTTPCookieStorage] = [:]
+    /// What the apps of a group share
+    open class func sharedCookieStorage(forGroupContainerIdentifier id: String) -> HTTPCookieStorage {
+        if let s = groups[id] { return s }
+        let s = HTTPCookieStorage(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)?.appendingPathComponent("Library/Cookies/\(id).cookies").path)
+        groups[id] = s
+        return s
+    }
     private var all: [HTTPCookie] = [], writes: _Due?
     private let file: String?
     public override convenience init() { self.init(nil) }
