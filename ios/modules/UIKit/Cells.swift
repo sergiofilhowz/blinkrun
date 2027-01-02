@@ -589,13 +589,17 @@ extension Looks {
     weak var table: UITableView?
     override var madeFor: UIView? { table }
     /// Whether it is under the section, and whether the table made it, for a title.
-    var isFoot = false, isOwn = false
+    /// Words that an app gave it before have a header's letters until then.
+    var isFoot = false { didSet { if isFoot != oldValue, let words, words.font == usual(oldValue) { words.font = usual(isFoot) } } }
+    var isOwn = false
+    private func usual(_ foot: Bool) -> UIFont { foot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection).evenLines }
     private var words: UILabel?, more: UILabel?
+    var hasWords: Bool { words?.text?.isEmpty == false }
     public var textLabel: UILabel? {
         if words == nil, content == nil {
             let l = UILabel()
             // They go with what the phone has for its text, and not with a view that has another.
-            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection).evenLines, .secondaryLabel, table?.style == .plain ? 1 : 0)
+            (l.font, l.textColor, l.numberOfLines) = (usual(isFoot), .secondaryLabel, table?.style == .plain ? 1 : 0)
             contentView.addSubview(l)
             words = l
         }

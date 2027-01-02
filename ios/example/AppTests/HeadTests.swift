@@ -56,6 +56,57 @@ import XCTest
         XCTAssertEqual(t.headerView(forSection: 0)!.frame.minY, t.contentOffset.y + t.adjustedContentInset.top)
         w.isHidden = true
     }
+    private final class One: NSObject, UITableViewDataSource, UITableViewDelegate {
+        let view: () -> UIView?
+        init(_ v: @escaping () -> UIView?) { view = v }
+        func numberOfSections(in t: UITableView) -> Int { 2 }
+        func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 1 }
+        func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { UITableViewCell() }
+        func tableView(_ t: UITableView, viewForHeaderInSection s: Int) -> UIView? { view() }
+        func tableView(_ t: UITableView, viewForFooterInSection s: Int) -> UIView? { view() }
+    }
+    private final class High: NSObject, UITableViewDataSource, UITableViewDelegate {
+        let title: String?, high: CGFloat
+        init(_ t: String?, _ h: CGFloat) { (title, high) = (t, h) }
+        func numberOfSections(in t: UITableView) -> Int { 2 }
+        func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 1 }
+        func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { UITableViewCell() }
+        func tableView(_ t: UITableView, titleForHeaderInSection s: Int) -> String? { title }
+        func tableView(_ t: UITableView, heightForHeaderInSection s: Int) -> CGFloat { high }
+    }
+    private func ends(_ d: any UITableViewDataSource & UITableViewDelegate, _ style: UITableView.Style, _ then: (UITableView) -> Void = { _ in }) -> [CGFloat] {
+        let w = UIWindow.ofThePhone(), t = UITableView(frame: CGRect(x: 0, y: 0, width: 402, height: 874), style: style), c = UIViewController()
+        (t.dataSource, t.delegate) = (d, d)
+        w.rootViewController = c
+        c.view.addSubview(t)
+        w.isHidden = false
+        w.layoutIfNeeded()
+        then(t)
+        defer { w.isHidden = true }
+        return [t.rectForHeader(inSection: 0).height, t.rectForRow(at: IndexPath(row: 0, section: 0)).minY, t.rectForFooter(inSection: 0).height, t.rectForHeader(inSection: 1).height].map { ($0 * 3).rounded() / 3 }
+    }
+    /// What counts of what an app says of headers: a view's frame doesn't, nor a height where there is neither a title nor a view to ask for.
+    func testWhatAHeaderIsAsHighAs() {
+        func same(_ a: [CGFloat], _ b: [CGFloat], line: UInt = #line) { for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 0.01, "\(a)", line: line) } }
+        let framed = One { UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 50)) }, none = One { nil }, label = One { let l = UILabel(); l.text = "Words"; return l }
+        let old = One { let h = UITableViewHeaderFooterView(reuseIdentifier: nil); h.textLabel?.text = "Words"; return h }, empty = One { UITableViewHeaderFooterView(reuseIdentifier: nil) }
+        same(ends(framed, .plain), [28, 50, 28, 28])
+        same(ends(none, .plain) { XCTAssertNotNil($0.headerView(forSection: 0), "a plain table has one of its own") }, [28, 50, 28, 28])
+        same(ends(framed, .grouped), [53 / 3, 53 / 3, 52 / 3, 53 / 3])
+        same(ends(none, .grouped) { XCTAssertNil($0.headerView(forSection: 0)) }, [53 / 3, 53 / 3, 52 / 3, 53 / 3])
+        same(ends(label, .grouped), [61 / 3, 61 / 3, 61 / 3, 61 / 3])
+        same(ends(old, .grouped), [166 / 3, 166 / 3, 30, 38])
+        same(ends(empty, .grouped), [52 / 3, 52 / 3, 52 / 3, 52 / 3])
+        for h in [0, 30] as [CGFloat] { for t in [nil, ""] as [String?] {
+            same(ends(High(t, h), .grouped), [0, 35, 52 / 3, 53 / 3])
+            same(ends(High(t, h), .plain), [0, 0, 0, 0])
+        } }
+        same(ends(High("Title", 60), .grouped), [60, 60, 52 / 3, 60])
+        // A view of no height over all leaves the first section where it is; one of some height takes its room, but not that of a title.
+        same(ends(High(nil, 30), .grouped) { $0.tableHeaderView = UIView() }, [0, 35, 52 / 3, 53 / 3])
+        same(ends(High(nil, 30), .grouped) { $0.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 40)) }, [0, 40, 52 / 3, 53 / 3])
+        same(ends(High("Title", -1), .grouped) { $0.tableHeaderView = UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 40)) }, [166 / 3, 286 / 3, 52 / 3, 38])
+    }
     func testAGroupsFooterIsGuessedByItsWords() {
         (faces, rows) = (false, 4)
         let (t, w) = table(.insetGrouped)
