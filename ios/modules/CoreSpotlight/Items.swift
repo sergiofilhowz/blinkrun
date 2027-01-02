@@ -3,8 +3,8 @@
 
 // What an app puts where the phone is searched: a thing that can be found, and all that is known of it.
 
-public let CSSearchableItemActionType = "com.apple.corespotlightitem", CSSearchableItemActivityIdentifier = "kCSSearchableItemActivityIdentifier", CSQueryContinuationActionType = "com.apple.corespotlightquery", CSSearchQueryString = "kCSSearchQueryString", CSActionIdentifier = "CSActionIdentifier"
-public let CSMailboxInbox = "com.apple.mail.mailbox.inbox", CSMailboxDrafts = "com.apple.mail.mailbox.drafts", CSMailboxSent = "com.apple.mail.mailbox.sent", CSMailboxJunk = "com.apple.mail.mailbox.junk", CSMailboxTrash = "com.apple.mail.mailbox.trash", CSMailboxArchive = "com.apple.mail.mailbox.archive"
+public let CSSearchableItemActionType = "com.apple.corespotlightitem", CSSearchableItemActivityIdentifier = "kCSSearchableItemActivityIdentifier", CSQueryContinuationActionType = "com.apple.corespotlightquerycontinuation", CSSearchQueryString = "kCSSearchQueryString", CSActionIdentifier = "CoreSpotlightActionIdentifier"
+public let CSMailboxInbox = "mailbox.inbox", CSMailboxDrafts = "mailbox.drafts", CSMailboxSent = "mailbox.sent", CSMailboxJunk = "mailbox.junk", CSMailboxTrash = "mailbox.trash", CSMailboxArchive = "mailbox.archive"
 
 open class CSPerson: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let displayName: String?, handles: [String], handleIdentifier: String
@@ -169,6 +169,7 @@ open class CSSearchableItemAttributeSet: NSObject, NSCopying, NSSecureCoding, @u
     open var participants: [String]? { get { at() } set { put(newValue) } }
     open var contactKeywords: [String]? { get { at() } set { put(newValue) } }
     open var mediaTypes: [String]? { get { at() } set { put(newValue) } }
+    open var codecs: [String]? { get { at() } set { put(newValue) } }
     open var contributors: [String]? { get { at() } set { put(newValue) } }
     open var publishers: [String]? { get { at() } set { put(newValue) } }
     open var coverage: [String]? { get { at() } set { put(newValue) } }
@@ -270,7 +271,7 @@ open class CSSearchableItemAttributeSet: NSObject, NSCopying, NSSecureCoding, @u
 }
 
 open class CSSearchableItem: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public struct UpdateListenerOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let summarization = Self(rawValue: 1), priority = Self(rawValue: 2) }
+    public struct UpdateListenerOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let summarization = Self(rawValue: 2), priority = Self(rawValue: 4) }
     public init(uniqueIdentifier i: String?, domainIdentifier d: String?, attributeSet: CSSearchableItemAttributeSet) { (uniqueIdentifier, domainIdentifier, self.attributeSet) = (i ?? UUID().uuidString, d, attributeSet) }
     open var uniqueIdentifier: String, domainIdentifier: String?, expirationDate: Date! = Date(timeIntervalSinceNow: 30 * 86400), attributeSet: CSSearchableItemAttributeSet, isUpdate = false, updateListenerOptions: UpdateListenerOptions = []
     /// How well it fits what was looked for, once a query has found it

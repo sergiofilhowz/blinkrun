@@ -144,7 +144,11 @@ import os
             list.restore()
         }
         for b in buttons where !now.contains(where: { $0.at == b.at }) { faint(1 - changed(after: 0.05), b) }
-        for b in now { faint(buttons.contains { $0.at == b.at } ? 1 : changed(after: 0.107), b) }
+        for b in now {
+            guard let was = buttons.first(where: { $0.at == b.at }) else { faint(changed(after: 0.107), b); continue }
+            // One in the place of another is there once the finger has let go, and not at all if the screen comes back.
+            faint(1, pull.map { $0.goes != true } == true ? was : b)
+        }
     }
 }
 
