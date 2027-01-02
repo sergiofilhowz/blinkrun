@@ -111,4 +111,31 @@ import XCTest
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertEqual(heard.asked.count, 1); XCTAssertEqual(heard.ended, heard.asked); XCTAssertEqual(heard.signedIn, 1)
     }
+    /// As Apple's simulator has them: they stand in receipts, in an app's own files and in what it sends.
+    func testWhatIsWrittenForValues() {
+        XCTAssertEqual([Product.SubscriptionOffer.OfferType.introductory, .promotional, .winBack].map(\.rawValue), ["IntroOffer", "AdhocOffer", "Winback"])
+        XCTAssertEqual([Message.Reason.generic, .priceIncreaseConsent, .billingIssue, .winBackOffer].map(\.rawValue), [1, 2, 4, 5])
+        XCTAssertEqual([Product.PromotionInfo.Visibility.appStoreConnectDefault, .visible, .hidden].map(\.rawValue), [0, 1, 2])
+        XCTAssertEqual([SKStoreProductParameterITunesItemIdentifier, SKStoreProductParameterProductIdentifier], ["id", "offerName"])
+    }
+    func testWhatAStateHas() {
+        XCTAssertNil(EntitlementTaskState<VerificationResult<StoreKit.Transaction>?>.loading.transaction)
+        XCTAssertNil(EntitlementTaskState<VerificationResult<StoreKit.Transaction>?>.success(nil).transaction)
+        XCTAssertNotNil(ProductIconPhase.failure(StoreKitError.unknown).error)
+        XCTAssertNil(ProductIconPhase.loading.error)
+        XCTAssertEqual(SKError.privacyAcknowledgementRequired.rawValue, 9)
+    }
+    /// What an app shows as it is
+    func testWhatAPersonReads() {
+        func said(_ e: some LocalizedError) -> [String?] { [e.localizedDescription, e.failureReason, e.recoverySuggestion] }
+        XCTAssertEqual(said(StoreKitError.userCancelled), ["Request Canceled", "This request was canceled.", "Try again."])
+        XCTAssertEqual(said(StoreKitError.notAvailableInStorefront), ["Item Unavailable", "This item is unavailable in your country or region.", nil])
+        XCTAssertEqual(said(StoreKitError.networkError(URLError(.timedOut))), ["The operation couldn’t be completed. (NSURLErrorDomain error -1001.)", nil, nil])
+        XCTAssertEqual(said(Product.PurchaseError.invalidQuantity), ["Unable to Complete Purchase", "This quantity is invalid.", "Select a different quantity and try again."])
+        XCTAssertEqual(said(Product.PurchaseError.purchaseNotAllowed), ["Unable to Complete Purchase", "Purchases are currently not allowed on this device.", nil])
+        XCTAssertEqual([Product.SubscriptionInfo.RenewalState.subscribed, .inGracePeriod, .revoked].map(\.localizedDescription), ["Currently subscribed", "Billing grace period", "Access revoked"])
+        XCTAssertEqual([Product.ProductType.nonConsumable, .autoRenewable].map(\.localizedDescription), ["Non-consumable product", "Auto-renewable subscription"])
+        XCTAssertEqual([Product.SubscriptionPeriod.Unit.week, .year].map(\.localizedDescription), ["Week", "Year"])
+        XCTAssertEqual(Transaction.OfferType.code.localizedDescription, "Offer code")
+    }
 }

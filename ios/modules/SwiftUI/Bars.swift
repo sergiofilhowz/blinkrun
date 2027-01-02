@@ -7,10 +7,11 @@
 // MARK: What an app says
 
 public struct ToolbarItemPlacement: Hashable, Sendable {
-    enum Own: Sendable { case automatic, principal, leading, trailing, bottom, keyboard, confirm, cancel, status, subtitle, largeSubtitle, pinned, more }
+    enum Own: Sendable { case automatic, principal, leading, trailing, bottom, keyboard, confirm, cancel, status, subtitle, largeSubtitle, title, largeTitle, pinned, more }
     let own: Own
     public static let automatic = Self(own: .automatic), principal = Self(own: .principal), navigation = Self(own: .leading), status = Self(own: .status), keyboard = Self(own: .keyboard), bottomBar = Self(own: .bottom)
-    public static let subtitle = Self(own: .subtitle), largeSubtitle = Self(own: .largeSubtitle)
+    public static let subtitle = Self(own: .subtitle), largeSubtitle = Self(own: .largeSubtitle), largeTitle = Self(own: .largeTitle)
+    public static var title: Self { Self(own: .title) }
     public static let topBarLeading = Self(own: .leading), topBarTrailing = Self(own: .trailing), navigationBarLeading = Self(own: .leading), navigationBarTrailing = Self(own: .trailing), topBarPinnedTrailing = Self(own: .pinned)
     public static let primaryAction = Self(own: .trailing), secondaryAction = Self(own: .trailing), destructiveAction = Self(own: .trailing), confirmationAction = Self(own: .confirm), cancellationAction = Self(own: .cancel)
 }
@@ -821,7 +822,8 @@ final class ScreenBox: Box, Drawn {
     private weak var back: Box?
     private let ground: (any ShapeStyle)?, stays: Bool, scheme: ColorScheme?
     let own: [Box]
-    private let title: TitleBox?, big: TitleBox?, called: Box?, name: String?, middle: [Box], more: CGFloat,
+    private static func look(_ b: Box, _ pen: Pen) { if let t = b as? TitleBox { t.look(pen) } else { b.write(pen) } }
+    private let title: TitleBox?, big: Box?, called: Box?, name: String?, middle: [Box], more: CGFloat,
         /// What is under the title, and under the large one: words, or a view of the app's own
         line: Box?, bigLine: Box?, shows: Bool, large: Bool
     private let leads: Bool, climbs: Bool, slides: Slides?
@@ -871,9 +873,11 @@ final class ScreenBox: Box, Drawn {
         middle = at(.principal).flatMap(\.boxes)
         shows = !notes.hidden && !sought && (notes.title != nil || back != nil || seek.map { $0.at != .bottom } == true || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal, .pinned, .more).isEmpty)
         self.large = large && shows
+        // What an app puts where a title is goes before the words that it said.
+        let called = at(.title).flatMap(\.boxes).first ?? called
         (self.called, name) = (shows && middle.isEmpty ? called : nil, shows || seek?.on == true ? notes.title : nil)
         title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .own(.headline, .semibold, size: n.env.barWords - (notes.hasUnder ? 2 : 0)), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
-        big = large && shows ? notes.title.map { TitleBox($0, .own(.largeTitle, .bold, size: BarSize.title(n.env.textSize)), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
+        big = large && shows ? at(.largeTitle).flatMap(\.boxes).first ?? notes.title.map { TitleBox($0, .own(.largeTitle, .bold, size: BarSize.title(n.env.textSize)), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
         let wide = at(.largeSubtitle).flatMap(\.boxes).first, small = at(.subtitle).flatMap(\.boxes).first, text = notes.under
         line = shows && middle.isEmpty && !notes.noTitle ? small ?? text.map { TitleBox($0, .own(.caption1), notes.scheme, ink: .secondaryLabel, n) } : nil
         bigLine = large && shows ? wide ?? text.map { TitleBox($0, .own(.caption2, .medium), notes.scheme, ink: .secondaryLabel, n) } : nil
@@ -985,7 +989,7 @@ final class ScreenBox: Box, Drawn {
         guard has else { return (all, nil, said(low + under, low: true)) }
         let isUntold = shows && title == nil, isOwn = bare || isUntold && (lies || isNext || seek.map { $0.at != .bottom } == true)
         let unnamed = isOwn ? "_TtGC7SwiftUI32NavigationStackHosting" : isUntold && env.told["oldStack"] != nil ? "_TtGC7SwiftUI19UIHosting" : ""
-        let says: String = big?.words ?? title?.words ?? name ?? env.told("stackName") ?? unnamed
+        let says: String = (big as? TitleBox)?.words ?? title?.words ?? name ?? env.told("stackName") ?? unnamed
         var inBar = said(lead) + named
         inBar += center
         inBar += said(trail + over)
@@ -1165,7 +1169,7 @@ final class ScreenBox: Box, Drawn {
     func leftover(_ scale: CGFloat) -> DisplayList {
         drawn(scale) { pen in
             if isSought { if let end = seek?.end { buttons([end], pen) }; return }
-            if let big, gone < tall { pen.list.save(); pen.list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises))); big.look(pen); bigLine?.write(pen); pen.list.restore() } else { title?.look(pen); line?.write(pen) }
+            if let big, gone < tall { pen.list.save(); pen.list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises))); Self.look(big, pen); bigLine?.write(pen); pen.list.restore() } else { title?.look(pen); line?.write(pen) }
         }
     }
     /// How far the title goes with what is under it: it stays as the drawer opens.
@@ -1192,7 +1196,7 @@ final class ScreenBox: Box, Drawn {
                 list.save()
                 if gone > 0 { list.clip(.rect(CGRect(x: frame.minX, y: bar, width: frame.width, height: tall))) }
                 list.transform(CGAffineTransform(translationX: 0, y: -pen.snap(rises)))
-                big.look(pen)
+                Self.look(big, pen)
                 bigLine?.write(pen)
                 list.restore()
             }

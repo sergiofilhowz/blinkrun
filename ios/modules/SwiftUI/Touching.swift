@@ -11,16 +11,15 @@
     /// The same for a gesture that begins later.
     func since(_ p: Point, _ speed: CGSize, _ as: Phase? = nil) -> Point { Point(phase: `as` ?? phase, at: at, start: p.at, time: time, began: p.time, speed: speed, box: box, two: two) }
     /// A place on the box's canvas, as one of these spaces has it.
-    func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint {
-        let own = box.frame, there = box.frame(in: s), p = s == .global ? p : box.brought(p)
-        return s == .local ? CGPoint(x: p.x - own.minX, y: p.y - own.minY) : CGPoint(x: p.x - own.minX + there.minX, y: p.y - own.minY + there.minY)
-    }
+    func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint { box.place(p, in: s) }
 }
 extension Point {
     /// The other way round: a place of one of these spaces, in the window
     func inWindow(_ q: CGPoint, _ s: CoordinateSpace) -> CGPoint {
-        let there = box.frame(in: s), all = box.frame(in: .global)
-        return s == .local ? CGPoint(x: q.x + all.minX, y: q.y + all.minY) : CGPoint(x: q.x - there.minX + all.minX, y: q.y - there.minY + all.minY)
+        if s == .global { return q }
+        let m = s == .local ? box : box.named(s)
+        guard let m else { let there = box.frame(in: s), all = box.frame(in: .global); return CGPoint(x: q.x - there.minX + all.minX, y: q.y - there.minY + all.minY) }
+        return m.shown(CGRect(x: q.x + m.frame.minX, y: q.y + m.frame.minY, width: 0, height: 0)).origin
     }
 }
 /// How fast a finger is: as its last step, by a fourth, and for the rest as the one before.

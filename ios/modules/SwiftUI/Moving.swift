@@ -251,6 +251,8 @@ final class Effected: Around, Drawn {
     }
     func look(_ pen: Pen) { turn3(solid, pen) }
     override func inner(_ p: CGPoint) -> CGPoint? { p.before(mirrored(solid)) }
+    override var turns: Bool { !(of is any Unheard) }
+    override var turning3: CATransform3D? { mirrored(solid) }
 }
 
 // MARK: The same thing in two places

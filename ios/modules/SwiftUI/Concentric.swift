@@ -93,8 +93,14 @@ extension Edge.Corner.Style: ExpressibleByIntegerLiteral, ExpressibleByFloatLite
 public struct RoundedRectangularShapeCorners: Hashable, Sendable {
     public var topLeading: Edge.Corner.Style, topTrailing: Edge.Corner.Style, bottomLeading: Edge.Corner.Style, bottomTrailing: Edge.Corner.Style
     public init(topLeading: Edge.Corner.Style, topTrailing: Edge.Corner.Style, bottomLeading: Edge.Corner.Style, bottomTrailing: Edge.Corner.Style) { (self.topLeading, self.topTrailing, self.bottomLeading, self.bottomTrailing) = (topLeading, topTrailing, bottomLeading, bottomTrailing) }
-    init(_ n: CGFloat) { self.init(topLeading: .fixed(n), topTrailing: .fixed(n), bottomLeading: .fixed(n), bottomTrailing: .fixed(n)) }
+    init(each s: Edge.Corner.Style) { self.init(topLeading: s, topTrailing: s, bottomLeading: s, bottomTrailing: s) }
+    init(_ n: CGFloat) { self.init(each: .fixed(n)) }
+    public static var concentric: Self { Self(each: .concentric) }
+    public static func concentric(minimum: Edge.Corner.Style? = nil) -> Self { Self(each: minimum.map { .concentric(minimum: $0) } ?? .concentric) }
+    public static func fixed(_ r: CGFloat) -> Self { Self(r) }
+    public subscript(c: Edge.Corner) -> Edge.Corner.Style { switch c { case .topLeading: topLeading; case .topTrailing: topTrailing; case .bottomLeading: bottomLeading; case .bottomTrailing: bottomTrailing } }
 }
+extension RectangleCornerRadii { public subscript(c: Edge.Corner) -> CGFloat { switch c { case .topLeading: topLeading; case .topTrailing: topTrailing; case .bottomLeading: bottomLeading; case .bottomTrailing: bottomTrailing } } }
 public nonisolated protocol RoundedRectangularShape: Shape {
     typealias Corners = RoundedRectangularShapeCorners
     nonisolated func corners(in size: CGSize?) -> Corners?
