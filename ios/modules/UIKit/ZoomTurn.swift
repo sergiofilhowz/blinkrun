@@ -77,8 +77,8 @@ struct Flight {
     private static let behind: CGFloat = 0.9142
     /// The piece of the large screen that is there, where the places of that screen are, how round it is; and how much there is of what comes in it
     let piece: CGRect, page: CGAffineTransform, round: CGFloat, fresh: CGFloat
-    /// How large the other screen is, and how much of what lies over that is there
-    let near: CGFloat, dim: CGFloat
+    /// How large the other screen is, how much of what lies over that is there, and how much of the shadow
+    let near: CGFloat, dim: CGFloat, shade: CGFloat
 
     /// How much smaller it is once a finger took it so far: at one and a half times the screen it would be gone.
     static func share(_ far: CGFloat, _ g: PagePull.Grip, _ size: CGSize) -> CGFloat { max(0, far) / max(1, 1.5 * (g.side.y == 0 ? size.width : size.height)) }
@@ -102,17 +102,17 @@ struct Flight {
         let small = Place(scale: z.room.width / max(part.width, 1), seen: part, mid: CGPoint(x: z.room.midX, y: z.room.midY)), large = Place(scale: 1, seen: CGRect(origin: .zero, size: size), mid: CGPoint(x: whole.midX, y: whole.midY))
         // What it goes back into is where that is in the smaller screen behind, and the way there begins as much off.
         let off = CGPoint(x: (small.mid.x - large.mid.x) * (Self.behind - 1), y: (small.mid.y - large.mid.y) * (Self.behind - 1))
-        var at: Place, on: CGFloat, piece: CGRect?, near: CGFloat, dim: CGFloat
+        var at: Place, on: CGFloat, piece: CGRect?, near: CGFloat, shade: CGFloat
         if let pull = t.pull, let g = pull.grip {
             at = Self.held(pull.way, g, large)
-            (on, near, dim) = (0, Self.behind, 1)
+            (on, near, shade) = (0, Self.behind, 1)
             if let left = pull.left {
                 let age = Frame.time - left
                 if pull.goes == true {
                     at.mid = CGPoint(x: at.mid.x + off.x, y: at.mid.y + off.y)
                     on = Self.spring(15.7, 1, age)
                     at = at.to(small, size: Self.spring(14.35, 0.79, age + 0.0126), part: on, way: Self.spring(13.37, 0.812, age + 0.0126), across: g.side.y == 0 ? Self.spring(15, 0.854, age + 0.0126) : nil)
-                    (near, dim) = (Self.mix(Self.behind, 1, on), Self.lift(age))
+                    (near, shade) = (Self.mix(Self.behind, 1, on), Self.lift(age))
                 } else { let p = Self.spring(25.13, 1, age); at = at.to(large, size: p, part: p, way: p) }
             }
         } else if t.back {
@@ -121,14 +121,16 @@ struct Flight {
             // It is as high as the two say, whatever of it is in there.
             let s = CGSize(width: Self.mix(size.width, z.room.width, on), height: Self.mix(size.height, z.room.height, on))
             piece = CGRect(x: at.mid.x - s.width / 2, y: at.mid.y - s.height / 2, width: max(1, s.width), height: max(1, s.height))
-            (near, dim) = (Self.mix(Self.behind, 1, on), Self.lift(age))
+            (near, shade) = (Self.mix(Self.behind, 1, on), Self.lift(age))
         } else {
             on = Self.spring(18.93, 1, age)
             at = small.to(large, size: on, part: on, way: on)
-            (near, dim) = (Self.mix(1, Self.behind, on), Self.spring(60.9, 1, age))
+            (near, shade) = (Self.mix(1, Self.behind, on), Self.spring(60.9, 1, age))
         }
         let k = max(at.scale, 0.001), r = piece ?? CGRect(x: at.mid.x - at.seen.width * k / 2, y: at.mid.y - at.seen.height * k / 2, width: at.seen.width * k, height: at.seen.height * k)
-        (self.piece, self.near, self.dim) = (r, near, dim)
+        (self.piece, self.near, self.shade) = (r, near, shade)
+        // It is as dark there as that is smaller.
+        dim = max(0, min(1, (1 - near) / (1 - Self.behind))) * shade
         page = CGAffineTransform(translationX: r.minX - at.seen.minX * k, y: r.minY - at.seen.minY * k).scaledBy(x: k, y: k)
         fresh = max(0, min(1, on / 0.65))
         round = t.pull != nil && on == 0 ? 62 * k : Self.mix(t.back ? 62 * k : z.radius, t.back ? z.radius : 62, max(0, min(1, on)))
@@ -152,7 +154,8 @@ extension PageTurn {
         if back { page() } else { list.append(self.page) }
         list.restore()
         if let (e, t) = z.veil { list.layer(opacity: f.dim); e.draw(into: list, .rect(whole), t); list.restore() }
-        if z.veil == nil || z.dims != nil { list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * f.dim)! } ?? CGColor(gray: 0, alpha: 0.1 * f.dim))) }
+        if z.veil == nil || z.dims != nil { list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * f.dim)! } ?? CGColor(gray: 0, alpha: 0.15 * f.dim))) }
+        list.shadow(edge, CGSize(width: 0, height: 10 * f.page.a), sigma: 40 * f.page.a, CGColor(gray: 0, alpha: 0.4 * f.shade))
         /// What it grows out of is as wide as that part of the large screen which stands for it.
         func source() {
             let at = (z.part ?? CGRect(x: 0, y: 0, width: whole.width, height: whole.height)).applying(f.page), s = at.width / max(z.room.width, 1)

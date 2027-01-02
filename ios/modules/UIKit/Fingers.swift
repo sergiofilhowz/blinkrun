@@ -6,7 +6,7 @@ import CoreGraphics
 /// One finger from the moment it lands until it lifts.
 @MainActor private final class Hold {
     let touch: UITouch, view: UIView, start: CGPoint, began: TimeInterval
-    var recognizers: [UIGestureRecognizer], taken = false, landed = false, last: CGPoint, lastTime: TimeInterval
+    var recognizers: [UIGestureRecognizer], taken = false, landed = false, isLost = false, last: CGPoint, lastTime: TimeInterval
     init(_ t: UITouch, _ v: UIView, _ g: [UIGestureRecognizer], _ p: CGPoint) { (touch, view, recognizers, start, last, began, lastTime) = (t, v, g, p, p, t.timestamp, t.timestamp) }
     /// The scroll view that it is in, until when that keeps the finger to itself, and whether it let the view have it.
     weak var box: UIScrollView?
@@ -275,7 +275,9 @@ extension UIWindow {
         frees()
         rests()
     }
-    private func lose(_ lost: [Hold], _ event: UIEvent) {
+    private func lose(_ all: [Hold], _ event: UIEvent) {
+        let lost = all.filter { !$0.isLost }
+        for h in lost { h.isLost = true }
         let steps = lost.map(\.touch.step)
         // The fingers go on for the recognizer, and are over for the view.
         var done: [UIView] = []
@@ -332,6 +334,8 @@ extension UIGestureRecognizer {
 extension UIWindow {
     /// A recognizer knew by the time alone, with no finger moving.
     func took(_ g: UIGestureRecognizer) { lose(holds.filter { $0.recognizers.contains { $0 === g } && decide($0) }, UIEvent()); frees(); rests() }
+    /// One that is just being told that it has its fingers, and for which the views must have lost them by then.
+    func takes(_ g: UIGestureRecognizer) { lose(holds.filter { $0.taken && $0.landed && $0.recognizers.contains { $0 === g } }, UIEvent()) }
 }
 /// Fingers for a test: an event with one of them, or with several that do the same at once.
 @_spi(Fingers) public final class Finger: UITouch {
