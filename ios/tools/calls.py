@@ -141,6 +141,14 @@ def asks(owner, kind, said, more, module):
     free = owner == ""
     lines = []
     alone = "nonisolated " if "nonisolated" in said.words else "@MainActor "
+    # What a delegate may leave out is there or not: taken, not called.
+    if "optional" in said.words and said.kind in ("func", "var"):
+        if said.kind == "var": line = f"let _: ({said.result})? = me.{said.name}"
+        else:
+            labels = "".join((a[0] or "_") + ":" for a in said.args)
+            does = "".join(f" {w}" for w in ("async", "throws") if w in said.effects)
+            line = f"let _: (({', '.join(a[1] for a in said.args)}){does} -> {said.result or 'Void'})? = me.{said.name}" + (f"({labels})" if labels else "")
+        return [f"extension {owner} {{ {alone}func t_() {{ let me = self; {line} }} }}"]
     calls = [said.args]
     if any(a[2] for a in said.args):
         left = [a for a in said.args if not a[2]]
@@ -158,6 +166,7 @@ def asks(owner, kind, said, more, module):
         ins = [given(a, n) for n, a in enumerate(args)]
         put = ", ".join((f"{a[0]}: " if a[0] else "") + i[1] for a, i in zip(args, ins))
         takes = [i[0] for i in ins]
+        if said.kind == "case": takes = [re.sub(r"^(a\d+): (?=(@\w+ )*\(.*->)", r"\1: @escaping ", x) for x in takes]
         does = ("try " if "throws" in said.effects else "") + ("await " if "async" in said.effects else "")
         r, back = said.result, None
         opaque = r is not None and re.search(r"\bsome\b", r)
@@ -198,6 +207,8 @@ def asks(owner, kind, said, more, module):
         # (What has an ID can be told apart, which its declaration takes as said.)
         for t in dict.fromkeys(re.findall(r"(?<![\w.])([\w.]+)\.ID\b", " ".join(where + [a[1] for a in args]))):
             if t in " ".join(generics) and not any(re.match(re.escape(t) + r"\s*:\s*Identifiable", x) for x in where + generics): where.append(f"{t}: Identifiable")
+        # (Nor does it say that what it is of has to be comparable for it to be so.)
+        if said.name in ("==", "<") and not more and kind != "protocol" and args and (m := re.search(r"<([\w, ]+)>$", args[0][1])): where += [f"{x}: {'Equatable' if said.name == '==' else 'Comparable'}" for x in parts(m[1]) if re.fullmatch(r"\w+", x)]
         w = f" where {', '.join(where)}" if where else ""
         more = more + [f"{t}: Identifiable" for t in dict.fromkeys(re.findall(r"(?<![\w.])([\w.]+)\.ID\b", " ".join(more))) if not any(re.match(re.escape(t) + r"\s*:\s*Identifiable", x) for x in more)]
         g = f"<{', '.join(generics)}>" if generics else ""
@@ -273,7 +284,7 @@ def main():
     for n, m in sorted(found.items()):
         if not 0 <= n < len(whose): continue
         p, owner, text, k = whose[n]
-        if re.search(r"no member|cannot find|[Nn]o such|no type", m):
+        if re.search(r"no member|cannot find|[Nn]o such|no type|is not a member type", m):
             names += 1
             if "--names" not in sys.argv: continue
         if k and (p, text) in by[owner]: continue
