@@ -190,6 +190,11 @@ fn (w: Program).with_cuts(all: Question, node: u32) String {
         let cut: Cut = all.cuts[next]
         out->append("/*@${at}*/${w.p.src[usize(at)..<usize(cut.from)]}/*@${cut.from}*/_c${next}")
         at = cut.to
+        // A `?` or `!` is of what stands right before it, with no comment between.
+        for at < n.end && (w.p.src.bytes()[usize(at)] == '?' || w.p.src.bytes()[usize(at)] == '!') {
+            out->append(w.p.src[usize(at)..<usize(at + 1)])
+            at += 1
+        }
     }
     out->append("/*@${at}*/${w.p.src[usize(at)..<usize(n.end)]}")
     return out
@@ -286,7 +291,9 @@ fn (w: mut Program)->said(all: mut Question, node: u32) String {
             return ".input(${which})"
         }
     }
-    if n.kind != Nk.If && n.kind != Nk.Block && !w.is_about(all, node) {
+    // The `?` of `names?.contains($0.name)` stays with what comes after it.
+    let apart: bool = n.kind == Nk.If || n.kind == Nk.Block || n.kind == Nk.Chain
+    if !apart && !w.is_about(all, node) {
         if w.is_written_out(node) {
             return ".value(${w.text_of(node)})"
         }
