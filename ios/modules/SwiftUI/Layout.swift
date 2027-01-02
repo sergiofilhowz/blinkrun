@@ -122,31 +122,35 @@ public struct ScrollViewReader<Content: View>: Basic { public var content: (Scro
 /// Where a scroll view is: at an element, an edge or a point. A finger that scrolls makes it the user's: then it is at no edge and no point any more,
 /// and names the element that is in sight, if its names are of the type it was made for.
 public struct ScrollPosition: Equatable, Sendable {
-    private var id: UncheckedHashable?, spot: CGPoint?, side: Edge?, kind: ObjectIdentifier, byUser = false
+    private enum Spot: Equatable { case point(CGPoint), x(CGFloat), y(CGFloat) }
+    /// `turn` counts how often it was sent somewhere: to where it is already is another time too, and whoever watches hears it.
+    private var id: UncheckedHashable?, spot: Spot?, side: Edge?, kind: ObjectIdentifier, byUser = false, turn = 0
     private(set) var anchor: UnitPoint?
     struct UncheckedHashable: Equatable, @unchecked Sendable { let v: any Hashable & Sendable; static func == (a: Self, b: Self) -> Bool { AnyHashable(a.v) == AnyHashable(b.v) } }
     var name: AnyHashable? { id.map { AnyHashable($0.v) } }
     public init(idType: (some Hashable & Sendable).Type = Never.self) { kind = ObjectIdentifier(idType) }
     public init<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { (self.id, self.anchor, kind) = (UncheckedHashable(v: id), anchor, ObjectIdentifier(ID.self)) }
     public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { (side, kind) = (edge, ObjectIdentifier(idType)) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { (spot, kind) = (point, ObjectIdentifier(idType)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { (spot, kind) = (.point(point), ObjectIdentifier(idType)) }
     public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { self.init(idType: idType, point: CGPoint(x: x, y: y)) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { self.init(idType: idType, point: CGPoint(x: x, y: 0)) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { self.init(idType: idType, point: CGPoint(x: 0, y: y)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { (spot, kind) = (.x(x), ObjectIdentifier(idType)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { (spot, kind) = (.y(y), ObjectIdentifier(idType)) }
     public var viewID: (any Hashable & Sendable)? { id?.v }
     public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { id?.v as? T }
     public var edge: Edge? { side }
-    public var point: CGPoint? { spot }
-    public var x: CGFloat? { spot?.x }
-    public var y: CGFloat? { spot?.y }
+    public var point: CGPoint? { if case .point(let p) = spot { return p }; return nil }
+    public var x: CGFloat? { if case .x(let x) = spot { return x }; return nil }
+    public var y: CGFloat? { if case .y(let y) = spot { return y }; return nil }
+    /// The point to go to, where only one side of it is said from where it is now on the other.
+    func goal(from now: CGPoint) -> CGPoint? { switch spot { case .point(let p): p; case .x(let x): CGPoint(x: x, y: now.y); case .y(let y): CGPoint(x: now.x, y: y); case nil: nil } }
     public var isPositionedByUser: Bool { get { byUser } set { byUser = newValue; if newValue { (spot, side) = (nil, nil) } } }
-    private mutating func go(_ i: UncheckedHashable?, _ a: UnitPoint?, _ p: CGPoint?, _ e: Edge?) { (id, anchor, spot, side, byUser) = (i, a, p, e, false) }
+    private mutating func go(_ i: UncheckedHashable?, _ a: UnitPoint?, _ p: Spot?, _ e: Edge?) { (id, anchor, spot, side, byUser, turn) = (i, a, p, e, false, turn &+ 1) }
     public mutating func scrollTo<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { go(UncheckedHashable(v: id), anchor, nil, nil); kind = ObjectIdentifier(ID.self) }
     public mutating func scrollTo(edge: Edge) { go(nil, nil, nil, edge) }
-    public mutating func scrollTo(point: CGPoint) { go(nil, nil, point, nil) }
+    public mutating func scrollTo(point: CGPoint) { go(nil, nil, .point(point), nil) }
     public mutating func scrollTo(x: CGFloat, y: CGFloat) { scrollTo(point: CGPoint(x: x, y: y)) }
-    public mutating func scrollTo(x: CGFloat) { scrollTo(x: x, y: spot?.y ?? 0) }
-    public mutating func scrollTo(y: CGFloat) { scrollTo(x: spot?.x ?? 0, y: y) }
+    public mutating func scrollTo(x: CGFloat) { go(nil, nil, .x(x), nil) }
+    public mutating func scrollTo(y: CGFloat) { go(nil, nil, .y(y), nil) }
     /// Whether the names of elements are of no interest to it
     var namesNone: Bool { kind == ObjectIdentifier(Never.self) }
     /// A finger went on to where this element is.
@@ -240,12 +244,13 @@ public struct ScrollTransitionConfiguration: Sendable {
             return of(own)
         }
     }
-    enum Way: Sendable { case moved(Animation), along(UnitCurve), none }
+    enum Way: Sendable { case moved(Animation), along(UnitCurve, Animation?), none }
     var way: Way, from = Threshold.visible
     public static let animated = animated(), interactive = interactive(), identity = Self(way: .none)
-    public static func animated(_ a: Animation = .default) -> Self { Self(way: .moved(a)) }
-    public static func interactive(timingCurve: UnitCurve = .easeInOut) -> Self { Self(way: .along(timingCurve)) }
-    public func animation(_ a: Animation) -> Self { var c = self; c.way = .moved(a); return c }
+    public static func animated(_ a: Animation = .default) -> Self { Self(way: .moved(a), from: .visible(0.5)) }
+    public static func interactive(timingCurve: UnitCurve = .easeInOut) -> Self { Self(way: .along(timingCurve, nil)) }
+    /// One that goes with the finger comes behind it then.
+    public func animation(_ a: Animation) -> Self { var c = self; switch way { case .moved: c.way = .moved(a); case .along(let curve, _): c.way = .along(curve, a); case .none: break }; return c }
     public func threshold(_ t: Threshold) -> Self { var c = self; c.from = t; return c }
 }
 public enum ScrollTransitionPhase: Sendable { case topLeading, identity, bottomTrailing; public var isIdentity: Bool { self == .identity }; public var value: Double { self == .identity ? 0 : self == .topLeading ? -1 : 1 } }

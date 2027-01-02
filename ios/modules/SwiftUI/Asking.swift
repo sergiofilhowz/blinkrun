@@ -56,6 +56,9 @@ extension Box {
             if Asked.isDeep { return [b.shelled(tabs, seen(whole))] }
             let bar = [piece(.tabBar, String(system: "Tab Bar"), at: seen(whole), in: tabs)], more = b.accessory.map { [piece(.other, at: seen($0.frame), in: $0.spoken())] } ?? []
             return [piece(.other, in: b.own.spoken() + (b.isSmall ? bar + more : more + bar))]
+        case let b as PageBox where Asked.isDeep:
+            let all = b.own.spoken()
+            return all.isEmpty ? [] : [shell(seen(b.own.frame), all)]
         case let b as PagesBox:
             // Only the page that shows is there.
             // It lies on whole px, as a view of UIKit does.
@@ -67,7 +70,7 @@ extension Box {
                 let (room, _) = v.barRoom(r), x = r.maxX - room.right - 3, y = r.minY + room.top, h = r.height - room.top - room.bottom
                 bars = (0..<2).map { _ in piece(.other, String(system: "Vertical scroll bar") + ", " + String(system: "{0} pages", one: "{0} page", b.count()), value: String(systemPercent: 0), at: CGRect(x: x - 30, y: y, width: 30, height: h), in: [piece(.other, at: CGRect(x: x - 3, y: y + h - 10, width: 3, height: 7))]) }
             }
-            return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: Asked.isDeep ? [shells(4, r, here)] : here)] + bars)] + (b.dots?.spoken() ?? [])
+            return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: Asked.isDeep ? [shells(here.isEmpty ? 4 : 3, r, here)] : here)] + bars)] + (b.dots?.spoken() ?? [])
         case let b as RowBox:
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()
@@ -235,6 +238,12 @@ extension Marked {
             for one in all {
                 if let v = one as? Voiced { v.more = v.more ?? AskedPart(); v.more!.kind = k }
                 if let label, one.accessibilityLabel == nil { one.accessibilityLabel = label }
+                // The parts are drawn from whole points to whole points, and said to be as wide as each other; the whole ends a point before they do.
+                if k == .segmentedControl, let v = one as? Voiced, let parts = v.accessibilityElements as? [Voiced], !parts.isEmpty {
+                    let w = frame.width / CGFloat(parts.count)
+                    v.more!.frame = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
+                    for p in parts { let r = p.more?.frame ?? p.accessibilityFrame; p.more = p.more ?? AskedPart(); p.more!.frame = CGRect(x: frame.minX + ((r.midX - frame.minX) / w).rounded(.down) * w, y: r.minY, width: w, height: r.height) }
+                }
             }
             return all
         case "one":

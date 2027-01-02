@@ -129,7 +129,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     private static func said(_ b: Box, _ name: String) -> Marked? { sequence(first: b) { ($0 as? Around)?.own }.lazy.compactMap { $0 as? Marked }.first { $0.name == name } }
     /// What its tag says, or what the `ForEach` that made it calls it, or its place.
     private func tag(_ b: Box, _ i: Int) -> S? {
-        if let t = Self.said(b, "tag")?.values.first as? S { return t }
+        if let m = Self.said(b, "tag"), let t = tagged(m.values, S.self) { return t }
         var from = b.node
         while let n = from, n !== self, let up = n.up {
             if let e = up as? any Named, let k = e.all.firstIndex(where: { $0 === n }) { if let t = e.picked(at: e.awake[k]).base as? S { return t }; break }
@@ -546,6 +546,8 @@ final class OfPages: Doing {
 final class PageBox: Around {
     private let clear: PageRoom
     init(_ own: Box, _ c: PageRoom, _ n: Node) { clear = c; super.init(own, n) }
+    /// A page is as large as there is room, whatever is on it.
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(p); return CGSize(width: p.width ?? s.width, height: p.height ?? s.height) }
     /// Whether it is in sight: as long as nobody knows, the first is.
     var isSeen: Bool { guard frame.width > 0 else { return false }; guard let v = canvas?.view as? UIScrollView, v.bounds.width > 0 else { return frame.minX == 0 }; return v.bounds.minX < frame.maxX - 0.5 && v.bounds.maxX > frame.minX + 0.5 }
     override func place(_ g: Ground) {

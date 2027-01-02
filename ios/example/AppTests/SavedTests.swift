@@ -222,6 +222,32 @@ import XCTest
         XCTAssertEqual(Asked.tree().last { $0.kind == .pageIndicator }?.frame.minY ?? 0, 848.333, accuracy: 0.01)
     }
 
+    func testWhatIsSmallIsInTheMiddleOfItsPage() async throws {
+        show(VStack { Color.clear.frame(height: 150); TabView { Text("one"); Text("two") }.tabViewStyle(.page).frame(height: 100); Spacer() })
+        await until { Asked.tree().contains { $0.label == "one" } }
+        let words = try XCTUnwrap(Asked.tree().first { $0.label == "one" }).frame
+        XCTAssertEqual(words.midY, window.safeAreaInsets.top + 150 + 8 + 50, accuracy: 0.34)
+    }
+    /// Apple's: what one is sent to is all it says, and to be sent to the same place once more is a change too.
+    func testWhereAScrollViewIsSentTo() {
+        var p = ScrollPosition(idType: Int.self)
+        p.scrollTo(y: 333)
+        XCTAssertEqual(p.y, 333)
+        XCTAssertNil(p.x)
+        XCTAssertNil(p.point)
+        p.scrollTo(x: 5)
+        XCTAssertEqual(p.x, 5)
+        XCTAssertNil(p.y)
+        p.scrollTo(x: 0, y: 99)
+        XCTAssertEqual(p.point, CGPoint(x: 0, y: 99))
+        XCTAssertNil(p.y)
+        p.scrollTo(id: 22, anchor: .center)
+        let was = p
+        p.scrollTo(id: 22, anchor: .center)
+        XCTAssertNotEqual(p, was)
+        XCTAssertEqual(ScrollPosition(y: 4), ScrollPosition(y: 4))
+    }
+
     private struct Token: Identifiable { let id: Int; var text: String }
     func testTokensAreChangedInTheirView() async throws {
         final class Kept { var all: [String] = [] }
