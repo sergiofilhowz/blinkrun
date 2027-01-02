@@ -15,6 +15,8 @@
     /// Says that a value changed, if it did, before anything that came or went is told of.
     @discardableResult func hears() -> Bool { false }
     func ended() {}
+    /// It was on the screen and went before its turn to be told came: it hears both.
+    func missed() {}
     /// The focus is elsewhere. All that say who has it know that before a view is asked again.
     func look(_ host: Host) {}
     /// Whether it is an action of the app's: of several, what was said first of a view is done first, and what is inside before what is around it.
@@ -167,6 +169,7 @@ final class KeptNode<Content: View>: Node {
     var inTrees: Int { doing?.inTrees ?? 0 }
     var isTold: Bool { doing?.isTold == true }
     var isShown: Bool { doing?.isShown == true }
+    func misses() { doing?.missed() }
     var tells: Bool { name == "onChange" }
     override func ended() { doing?.ended() }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
@@ -182,8 +185,8 @@ final class KeptNode<Content: View>: Node {
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
-@MainActor protocol Settling: Node { func settle(_ h: Host); func hears(); var acts: Bool { get }; var measures: Bool { get }; var inTrees: Int { get }; var isTold: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
-extension Settling { func hears() {}; var acts: Bool { false }; var measures: Bool { false }; var inTrees: Int { 0 }; var isTold: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
+@MainActor protocol Settling: Node { func settle(_ h: Host); func hears(); func misses(); var acts: Bool { get }; var measures: Bool { get }; var inTrees: Int { get }; var isTold: Bool { get }; var tells: Bool { get }; /* it has said that it shows */ var isShown: Bool { get } }
+extension Settling { func hears() {}; func misses() {}; var acts: Bool { false }; var measures: Bool { false }; var inTrees: Int { 0 }; var isTold: Bool { false }; var tells: Bool { false }; var isShown: Bool { false } }
 extension KeptNode: Settling {}
 extension KeptNode: Phased {
     func phase(_ p: TransitionPhase) {
@@ -401,39 +404,47 @@ final class Appears: Doing {
     override func began(after old: Doing?) { if let old = old as? Appears { shown = old.shown } }
     override func settle(_ h: Host) { if let node, h.appears(node) != shown { shown.toggle(); if shown { come?() } else if let go { if h.goesLast(node) { h.parts(go) } else { go() } } } }
     override func ended() { if shown { shown = false; if let go { parts(go) } } }
+    override func missed() { come?(); if let go { parts(go) } }
 }
 final class Working: Doing {
     override var acts: Bool { true }
     let same: (Working) -> Bool, start: () -> Task<Void, Never>, id: Any?
-    private var task: Task<Void, Never>?, shown = false
+    /// What runs is that of the place, and not of one of the views that are made for it: a task begins at once, and may have the view made anew.
+    private final class Run { var task: Task<Void, Never>? }
+    private var run: Run?, shown = false
     override var isShown: Bool { shown }
     nonisolated init(id: Any?, same: @escaping (Working) -> Bool, _ start: @escaping () -> Task<Void, Never>) { (self.id, self.same, self.start) = (id, same, start) }
     private var restart = false
-    override func began(after old: Doing?) { guard let old = old as? Working else { return }; (task, shown) = (old.task, old.shown); restart = old.restart || shown && !same(old) }
+    override func began(after old: Doing?) { guard let old = old as? Working else { return }; (run, shown) = (old.run, old.shown); restart = old.restart || shown && !same(old) }
     override func settle(_ h: Host) {
         guard let node else { return }
         let now = h.appears(node)
         guard now != shown || restart && now else { return }
         (restart, shown) = (false, now)
-        if let old = task { if now { old.cancel() } else { h.parts { old.cancel() } } }
-        task = now ? start() : nil
+        let run = run ?? Run()
+        self.run = run
+        if let old = run.task { if now { old.cancel() } else { h.parts { old.cancel() } } }
+        run.task = nil
+        if now { run.task = start() }
     }
-    override func ended() { if let task { parts { task.cancel() } }; task = nil; shown = false }
+    override func ended() { if let task = run?.task { parts { task.cancel() } }; run?.task = nil; shown = false }
     /// Of a tree that goes with its window, and never said that it ended.
-    isolated deinit { if node?.gone != false { task?.cancel() } }
+    isolated deinit { if node?.gone != false { run?.task?.cancel() } }
 }
 final class Changes<V: Equatable>: Doing {
     override var acts: Bool { true }
     let value: V, first: Bool, tell_: (V, V) -> Void
     private var was: V?
     nonisolated init(_ v: V, first: Bool, _ f: @escaping (V, V) -> Void) { (value, self.first, tell_) = (v, first, f) }
-    override func began(after old: Doing?) { if let old = old as? Changes<V> { (was, shown) = (old.was, old.shown) } }
+    /// What it was when its view was first made is what it changes from, also where that is made anew before anybody was told of anything.
+    override func began(after old: Doing?) { if let old = old as? Changes<V> { (was, shown) = (old.was, old.shown) } else { was = value } }
     private var shown = false
     override func settle(_ h: Host) {
         // Who wants it from the beginning hears it each time that the view comes, as with `onAppear`.
-        let comes = first && node.map { h.appears($0) } == true, new = comes && !shown, heard = hears()
+        let comes = first && node.map { h.appears($0) } == true, new = comes && !shown
+        // Before it tells: what it says may have the view made anew, and the next one goes on from here.
         shown = comes
-        if new, !heard { tell_(value, value) }
+        if !hears(), new { tell_(value, value) }
     }
     @discardableResult override func hears() -> Bool {
         let from = was

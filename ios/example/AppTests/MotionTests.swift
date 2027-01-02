@@ -10,6 +10,50 @@ import XCTest
 
     // MARK: Curves and springs
 
+    /// A view that is made anew between two changes of one turn, while it is told that it came, hears of all that it would have heard of otherwise, and once.
+    func testWhatIsMadeAnewInBetweenIsToldAll() async throws {
+        @MainActor final class Log { var all: [String] = []; var tasks: [Task<Void, Never>] = []; func count(_ s: String) -> Int { all.filter { $0 == s }.count } }
+        struct Part: View {
+            let name: String, log: Log
+            var body: some View { Color.red.frame(height: 20).onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { _ in log.all.append("\(name) is somewhere") }.onAppear { log.all.append("\(name) came") }.onDisappear { log.all.append("\(name) went") } }
+        }
+        struct Whole: View {
+            let log: Log
+            @State private var isOther = false
+            @State private var on = false
+            @State private var x = 0.0
+            @State private var n = 0
+            var body: some View {
+                VStack {
+                    if isOther { Part(name: "other", log: log) } else { Part(name: "one", log: log) }
+                    Color.blue.opacity(x)
+                        .onChange(of: on) { a, b in log.all.append("\(a) to \(b)") }
+                        .onChange(of: n, initial: true) { _, n in log.all.append("n is \(n)"); if n == 0 { on = true; withAnimation(.linear(duration: 0.1)) { x = 0.5 } } }
+                        .task(id: n) {
+                            let own = n
+                            isOther = true
+                            withAnimation(.linear(duration: 0.2)) { x = 1 }
+                            do { try await Task.sleep(for: .seconds(60)); log.all.append("\(own) slept") } catch { log.all.append("\(own) was cancelled") }
+                        }
+                        .onTapGesture { n += 1 }
+                        .onAppear { log.all.append("here"); Task { try? await Task.sleep(for: .milliseconds(300)); n = 1 } }
+                }
+            }
+        }
+        let log = Log(), window = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+        window.rootViewController = UIHostingController(rootView: Whole(log: log))
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(800))
+        for one in ["here", "false to true", "n is 0", "n is 1", "0 was cancelled", "other came"] { XCTAssertEqual(log.count(one), 1, "\(one): \(log.all)") }
+        XCTAssertEqual(log.count("one came"), log.count("one went"), "\(log.all)")
+        window.rootViewController = nil
+        window.isHidden = true
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(log.count("1 was cancelled"), 1, "\(log.all)")
+        XCTAssertEqual(log.count("other went"), 1, "\(log.all)")
+    }
+
     /// Each of two things that change in one turn changes in its own way, also when one view reads both, and when somebody who is told of a change makes them.
     func testEachChangeHasItsOwnAnimation() async throws {
         @Observable @MainActor final class Seen { var x = 0.0; var y = 0.0; var pokes = 0 }

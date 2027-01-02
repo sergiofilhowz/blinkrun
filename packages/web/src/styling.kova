@@ -200,7 +200,7 @@ fn (p: mut Page)->renew_layout() {
     }
     p.view.layers.fresh = false
     // What shows only another colour or opacity moves nothing.
-    if p.view.boxes.version != p.view.boxes_seen {
+    if p.view.boxes.version != p.view.boxes_seen || p.waits_for_scale() {
         p.view.boxes_seen = p.view.boxes.version
         p.view.moves += 1
         p->scale_phone_page()

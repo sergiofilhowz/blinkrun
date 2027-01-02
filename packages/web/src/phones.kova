@@ -19,6 +19,8 @@ pub struct Phone {
     most: f64,
     // The page said another scale to begin with.
     begins: bool,
+    // The window or what the page asks for is another than the scale was worked out for.
+    waits: bool,
 }
 
 // What a `<meta name=viewport>` says.
@@ -65,6 +67,7 @@ fn (p: mut Page)->begin_phone(window: Size) {
         least: 0.0,
         most: LARGEST_SCALE,
         begins: false,
+        waits: true,
     }
     p.options.viewport = ViewportAsk{ .. }.page_in(window)
 }
@@ -87,6 +90,7 @@ fn (p: mut Page)->turn_phone(window: Size) {
     if before != null {
         var phone: Phone = before
         phone.window = window
+        phone.waits = true
         p.phone = phone
     }
     p.view.stale = true
@@ -109,10 +113,17 @@ fn (p: mut Page)->viewport_said(content: String) {
         phone.begins = true
     }
     phone.asks = asks
+    phone.waits = true
     p.phone = phone
     p.view.stale = true
     p.frames.wanted = true
     p->fit_phone_page()
+}
+
+// Another window, or another scale that the page asks for: that counts also where no box moved.
+fn (p: Page).waits_for_scale() bool {
+    let phone: ?Phone = p.phone
+    return phone != null && phone.waits && p.view.on_screen == null
 }
 
 // After a layout: how small the page has to be shown to fit, and how it is shown then.
@@ -122,6 +133,7 @@ fn (p: mut Page)->scale_phone_page() {
         return
     }
     var phone: Phone = before
+    phone.waits = false
     let content = f64(p.view.boxes.scroll_range(p.view.boxes.tree.root).w)
     let width: f64 = math::max(p.options.viewport.width, 1.0)
     let bounds: ScaleBounds = phone.asks.bounds(phone.window.width / width)

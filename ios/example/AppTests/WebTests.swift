@@ -896,4 +896,38 @@ import Network
         #expect(try await open("/c/d") == "in" && names.heard == ["finishes"])
         #expect(gate.heard.contains("/c/d true"))
     }
+
+    /// A page that is told its size and its scale goes to another scale when it is told one, also where nothing in it moves, and is no longer than whole pixels.
+    @Test func aPageIsToldAnotherScale() async throws {
+        let window = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+        defer { window.isHidden = true }
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        let high = 844.0 / 390, web = WKWebView(frame: CGRect(x: 0, y: 0, width: 311, height: (311 * high * 3).rounded(.down) / 3))
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        window.rootViewController!.view.addSubview(web)
+        func says(_ scale: Double) -> String {
+            let one = (scale * 1e6).rounded(.up) / 1e6
+            return "width=390, height=844, initial-scale=\(one), minimum-scale=\(one), maximum-scale=\(one), user-scalable=no"
+        }
+        web.loadHTMLString("<!doctype html><meta name=viewport content='\(says(311.0 / 390))'><style>*{margin:0}html,body{height:100%}</style>", baseURL: nil)
+        func comes(_ wide: Double) async throws {
+            var seen = ""
+            for _ in 0..<50 {
+                try await Task.sleep(for: .milliseconds(50))
+                seen = try await web.evaluateJavaScript("[innerWidth, document.documentElement.clientWidth, document.documentElement.clientHeight].join(' ')") as? String ?? ""
+                if seen == "390 390 844", abs(web.scrollView.zoomScale - wide / 390) < 0.001 { break }
+            }
+            #expect(seen == "390 390 844", "\(wide)")
+            #expect(abs(web.scrollView.zoomScale - wide / 390) < 0.001, "\(wide): \(web.scrollView.zoomScale)")
+            let all = web.scrollView.contentSize, room = web.bounds.size
+            #expect(all.width <= room.width + 0.001 && all.height <= room.height + 0.001, "\(all) in \(room)")
+        }
+        try await comes(311)
+        for wide in [420.0, 353, 207] {
+            _ = try await web.evaluateJavaScript("document.querySelector('meta').content = '\(says(wide / 390))'; 0")
+            web.frame.size = CGSize(width: wide, height: (wide * high * 3).rounded(.down) / 3)
+            try await comes(wide)
+        }
+    }
 }

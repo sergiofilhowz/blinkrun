@@ -331,7 +331,9 @@ struct Stand {
         if k != was { scroll.setZoomScale(k, animated: false) }
         content.transform = CGAffineTransform(scaleX: k, y: k)
         content.center = .zero
-        scroll.contentSize = CGSize(width: size.width * k, height: size.height * k)
+        // No longer than whole pixels of the screen.
+        let pixel = 1 / max(1, traitCollection.displayScale)
+        scroll.contentSize = CGSize(width: (size.width * k / pixel + 0.001).rounded(.down) * pixel, height: (size.height * k / pixel + 0.001).rounded(.down) * pixel)
         // At another scale of its own the page shows the same corner as before, not the same middle.
         if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - windowSize.width)) - room.left, y: max(0, min(corner.y * k, scroll.contentSize.height - windowSize.height)) - room.top) }
         if isShort { seen = (.zero, 0) }

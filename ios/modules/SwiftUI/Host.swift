@@ -68,13 +68,17 @@
         let own = (motion, isStill, overrides, calm, scrolls, saying, changed), now = Moving.now
         acting = false
         Moving.now = nil
+        let due = telling.filter { !$0.gone && !$0.isShown && appears($0) }
         while renew() { lays(); parted = true }
+        missed += due.filter(\.gone)
         Moving.now = now
         acting = true
         (motion, isStill, overrides, calm, scrolls, saying, changed) = own
     }
     /// The app is told of something in the middle of a turn, and nothing is being made or laid out.
     private var acting = false
+    /// Those whose turn to be told comes, and those among them that went before it did
+    private var telling: [any Settling] = [], missed: [any Settling] = []
     /// That was done just now: who hears of it does before the next is made anew.
     private var parted = false
     private func acts(_ f: () -> Void) { let was = acting; acting = true; f(); acting = was }
@@ -329,7 +333,10 @@
             for f in again { f() }
             let heard = !fresh.isEmpty
             var isHeard = true
-            acts { isHeard = tell(all.compactMap { $0.acts && !$0.node.gone && !$0.node.isTold ? $0.node : nil }, mayWait: round < 20) }
+            telling = all.compactMap { $0.acts && !$0.node.gone && !$0.node.isTold ? $0.node : nil }
+            acts { isHeard = tell(telling, mayWait: round < 20) }
+            telling = []
+            if !missed.isEmpty { let all = missed; missed = []; acts { for n in all { n.misses() } } }
             if !isHeard { continue }
             acts { for one in all.reversed() where one.node.isTold && !one.node.gone { one.node.settle(self) } }
             rouses = false
@@ -339,6 +346,8 @@
             acts { for f in left { f() } }
             focusing?.settle(self)
             if once { once = false; continue }
+            // What was made anew in between hears of it too.
+            if parted, round < 50 { continue }
             if late.isEmpty, !unplaced_, changed, let menu = MenuReader.shown, menu.isIn(self) { changed = false; after.append { [weak menu] in menu?.again() } }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; acts { for f in all { f() } } }
         }
