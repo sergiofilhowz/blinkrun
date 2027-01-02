@@ -67,6 +67,7 @@ extension TabContent {
     public nonisolated func sectionActions<V: View>(@ViewBuilder content: () -> V) -> some TabContent<TabValue> { self }
     public nonisolated func hidden(_ off: Bool = true) -> some TabContent<TabValue> { off ? nil : self }
     public nonisolated func disabled(_ off: Bool) -> some TabContent<TabValue> { told(AnyView(self).disabled(off)) }
+    public nonisolated func springLoadingBehavior(_ b: SpringLoadingBehavior) -> some TabContent<TabValue> { told(AnyView(self).springLoadingBehavior(b)) }
     public nonisolated func badge(_ n: Int) -> some TabContent<TabValue> { told(AnyView(self).badge(n)) }
     public nonisolated func badge(_ t: Text?) -> some TabContent<TabValue> { told(AnyView(self).badge(t)) }
     public nonisolated func badge(_ k: LocalizedStringKey?) -> some TabContent<TabValue> { told(AnyView(self).badge(k.map { Text($0) })) }

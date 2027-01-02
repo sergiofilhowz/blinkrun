@@ -4,13 +4,21 @@
 
 # Pointers, a keyboard that is plugged in, a pencil: a phone in a simulator without them.
 SwiftUI View.defersSystemGestures: the edges belong to the system's own gestures, which only the home indicator has here; its second swipe isn't shown
+SwiftUI SpatialEventCollection.inputDevicePose: how a pencil is held
+SwiftUI SpatialEventCollection.modifierKeys: keys held on a keyboard that is plugged in, while a finger is down
+SwiftUI View.defaultHoverEffect: for a pointer
 SwiftUI View.focusEffectDisabled: the ring around what has the focus is there with a keyboard that is plugged in
 SwiftUI View.focusScope: a remote control's or a keyboard's focus stays in it
 SwiftUI View.focusSection: a remote control's focus goes by it
+SwiftUI View.handGestureShortcut: the hand that wears a watch
 SwiftUI View.hoverEffect: for a pointer
-SwiftUI View.hoverEffectDisabled: for a pointer
 SwiftUI View.onContinuousHover: for a pointer
 SwiftUI View.onHover: for a pointer
+SwiftUI View.onPencilDoubleTap: a pencil's side
+SwiftUI View.onPencilSqueeze: a pencil's sides
+SwiftUI View.overlayArrangementEdge(): on which side of a fold it goes
+SwiftUI View.scrollInputBehavior: a watch's hand or a look; on an iPhone no kind of input has a name
+SwiftUI View.webViewScrollInputBehavior: as scrollInputBehavior
 UIKit UIButton.isPointerInteractionEnabled: for a pointer
 UIKit UIButton.pointerStyleProvider: for a pointer
 UIKit UIFocusGuide.*: a remote control's or a keyboard's focus goes by it
@@ -54,7 +62,6 @@ UIKit UIResponder.shouldGroupAccessibilityChildren: the order in which VoiceOver
 SwiftUI View.inspectorColumnWidth: an inspector is a sheet on a phone
 SwiftUI View.navigationSplitViewColumnWidth: one column shows at a time on a phone
 SwiftUI View.navigationSplitViewStyle: one column shows at a time on a phone
-SwiftUI View.onHingeChange: the phone has none
 SwiftUI View.presentationSizing: measured (ios-stage-1-edges): a sheet of a phone is the same with every one
 SwiftUI View.handlesExternalEvents: which of several windows gets them; a phone has one
 UIKit UIBarButtonItemGroup.alwaysAvailable: whether a bar that its user can change may lose it, which an iPad's can be

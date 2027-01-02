@@ -167,7 +167,24 @@ public struct ScrollGeometry: Equatable, Sendable {
 public struct ScrollPhaseChangeContext { public let geometry: ScrollGeometry; public var velocity: CGVector? }
 public struct ScrollTarget: Hashable, Sendable { public var rect: CGRect, anchor: UnitPoint?; public init(rect: CGRect, anchor: UnitPoint? = nil) { (self.rect, self.anchor) = (rect, anchor) }; public func hash(into h: inout Hasher) { h.combine(rect.minX); h.combine(rect.minY); h.combine(anchor) } }
 @dynamicMemberLookup public struct ScrollTargetBehaviorContext { public let originalTarget: ScrollTarget, velocity: CGVector, contentSize: CGSize, containerSize: CGSize, axes: Axis.Set; let env: EnvironmentValues; public subscript<T>(dynamicMember p: KeyPath<EnvironmentValues, T>) -> T { env[keyPath: p] } }
-public protocol ScrollTargetBehavior { typealias TargetContext = ScrollTargetBehaviorContext; func updateTarget(_ t: inout ScrollTarget, context: TargetContext) }
+public protocol ScrollTargetBehavior {
+    typealias TargetContext = ScrollTargetBehaviorContext
+    typealias Properties = ScrollTargetBehaviorProperties
+    typealias PropertiesContext = ScrollTargetBehaviorPropertiesContext
+    func updateTarget(_ t: inout ScrollTarget, context: TargetContext)
+    func properties(context: PropertiesContext) -> Properties
+}
+/// Whether a swipe goes less far than it does elsewhere.
+public struct ScrollTargetBehaviorProperties: Equatable, Sendable { public var limitsScrolls = false; public init() {} }
+public struct ScrollTargetBehaviorPropertiesContext { public let environment: EnvironmentValues, axes: Axis.Set }
+extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
+/// Any of them, for an app that now wants one and now another.
+public struct AnyScrollTargetBehavior: ScrollTargetBehavior {
+    let own: any ScrollTargetBehavior
+    public init(_ base: some ScrollTargetBehavior) { own = (base as? Self)?.own ?? base }
+    public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { own.updateTarget(&t, context: context) }
+    public func properties(context: PropertiesContext) -> Properties { own.properties(context: context) }
+}
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     public init() {}
     /// The page that it goes towards, which is at most the next one.
@@ -178,6 +195,7 @@ public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     }
 }
 public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public struct LimitBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), alwaysByOne = Self(own: 2), alwaysByFew = Self(own: 3), never = Self(own: 4) }; let limit: LimitBehavior; public init(limitBehavior: LimitBehavior = .automatic) { limit = limitBehavior }; public init(limitBehavior: LimitBehavior = .automatic, anchor: UnitPoint?) { limit = limitBehavior }
+    public func properties(context: PropertiesContext) -> Properties { var p = Properties(); p.limitsScrolls = true; return p }
     /// The scroll view that asks knows where its targets are.
     @MainActor static var aligns: (() -> [CGPoint])?
     /// To the start of the target that starts nearest to where it would go; if there is a limit, no more targets away than that.

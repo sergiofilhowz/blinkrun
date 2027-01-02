@@ -97,10 +97,13 @@ extension Gesture {
         }
     }
 }
-extension TapGesture: Felt { func feel() -> Feel<Void> { taps(count) { _ in } } }
-extension SpatialTapGesture: Felt { func feel() -> Feel<Value> { let s = space.coordinateSpace; return taps(count) { Value(location: $0.place($0.at, s)) } } }
+/// A gesture that only these touches make has nothing of others.
+@MainActor private func made<V>(by k: GestureInputKinds, _ f: @autoclosure () -> Feel<V>) -> Feel<V> { k.has(Touching.kind) ? f() : Feel() }
+extension TapGesture: Felt { func feel() -> Feel<Void> { made(by: kinds, taps(count) { _ in }) } }
+extension SpatialTapGesture: Felt { func feel() -> Feel<Value> { let s = space.coordinateSpace; return made(by: kinds, taps(count) { Value(location: $0.place($0.at, s)) }) } }
 extension LongPressGesture: Felt {
     func feel() -> Feel<Bool> {
+        guard kinds.has(Touching.kind) else { return Feel() }
         let (least, most) = (minimumDuration, maximumDistance)
         var said = false
         return Following(wants: { least }, sure: { false }) { p in
@@ -115,6 +118,7 @@ extension LongPressGesture: Felt {
 }
 extension DragGesture: Felt {
     func feel() -> Feel<Value> {
+        guard kinds.has(Touching.kind) else { return Feel() }
         let (least, s) = (minimumDistance, space.coordinateSpace)
         var on = false
         return Following(drags: { on || $0 >= least }) { p in
@@ -137,6 +141,8 @@ extension DragGesture: Felt {
             return p.phase == .up || p.phase == .cancelled ? .failed : .waiting
         }
         let t = p.time.timeIntervalSinceReferenceDate
+        // It begins as they move.
+        if p.phase == .waited, first == nil { return .waiting }
         if first == nil { let n = number(p.start, two.start, 0); first = n; gauge.starts(n, t) }
         if p.phase == .moved { gauge.sees(number(p.at, two.at, gauge.now), t) }
         if p.phase == .cancelled { return .failed }
@@ -147,6 +153,25 @@ extension DragGesture: Felt {
         return p.phase == .up ? .ended(v) : .changed(v)
     }
 }
+extension SpatialEventGesture: Felt {
+    private static var count = 0
+    /// Each finger by itself, from when it lands until it lifts: two at the most, and the gesture is over when the first of them lifts.
+    func feel() -> Feel<Value> {
+        let s = coordinateSpace, kind: Value.Event.Kind = Touching.kind == .pencil ? .pencil : Touching.kind == .direct ? .touch : .pointer
+        var ids: [Int] = [], was: [Value.Event] = []
+        return Following(drags: { _ in true }, pairs: true) { p in
+            let places = [p.at, p.two?.at].compactMap { $0 }
+            if p.phase == .waited, ids.count == places.count { return .waiting }
+            let ends: Value.Event.Phase? = p.phase == .up ? .ended : p.phase == .cancelled ? .cancelled : nil
+            while ids.count < places.count { Self.count += 1; ids.append(Self.count) }
+            var all = places.indices.map { Value.Event(id: .init(own: ids[$0]), timestamp: p.time.timeIntervalSinceReferenceDate, kind: kind, location: p.place(places[$0], s), phase: ends ?? .active) }
+            // The second has lifted: that is told once.
+            if ids.count > places.count, var gone = was.last { ids.removeLast(); gone.phase = ends ?? .ended; gone.timestamp = p.time.timeIntervalSinceReferenceDate; all.append(gone) }
+            was = all
+            return p.phase == .cancelled ? .failed : ends == nil ? .changed(Value(all: all)) : .ended(Value(all: all))
+        }
+    }
+}
 extension Point {
     fileprivate func anchor(_ c: CGPoint) -> UnitPoint { let r = box.frame, q = box.brought(c); return UnitPoint(x: r.width > 0 ? (q.x - r.minX) / r.width : 0, y: r.height > 0 ? (q.y - r.minY) / r.height : 0) }
 }
@@ -154,11 +179,11 @@ extension Point {
 /// The angle of the line between them, with as many whole turns as it had.
 @MainActor private func angle(_ a: CGPoint, _ b: CGPoint, _ was: CGFloat) -> CGFloat { let n = atan2(b.y - a.y, b.x - a.x); return n + ((was - n) / (2 * .pi)).rounded() * 2 * .pi }
 extension MagnifyGesture: Felt {
-    func feel() -> Feel<Value> { let least = minimumScaleDelta; return pair(apart, { abs($0 / $1 - 1) >= least }) { p, now, first, speed, c in Value(time: p.time, magnification: now / first, velocity: speed / first, startAnchor: p.anchor(c), startLocation: p.place(c, .local)) } }
+    func feel() -> Feel<Value> { let least = minimumScaleDelta; return made(by: kinds, pair(apart, { abs($0 / $1 - 1) >= least }) { p, now, first, speed, c in Value(time: p.time, magnification: now / first, velocity: speed / first, startAnchor: p.anchor(c), startLocation: p.place(c, .local)) }) }
 }
 extension MagnificationGesture: Felt { func feel() -> Feel<CGFloat> { let least = minimumScaleDelta; return pair(apart, { abs($0 / $1 - 1) >= least }) { _, now, first, _, _ in now / first } } }
 extension RotateGesture: Felt {
-    func feel() -> Feel<Value> { let least = CGFloat(minimumAngleDelta.radians); return pair(angle, { abs($0 - $1) >= least }) { p, now, first, speed, c in Value(time: p.time, rotation: .radians(now - first), velocity: .radians(speed), startAnchor: p.anchor(c), startLocation: p.place(c, .local)) } }
+    func feel() -> Feel<Value> { let least = CGFloat(minimumAngleDelta.radians); return made(by: kinds, pair(angle, { abs($0 - $1) >= least }) { p, now, first, speed, c in Value(time: p.time, rotation: .radians(now - first), velocity: .radians(speed), startAnchor: p.anchor(c), startLocation: p.place(c, .local)) }) }
 }
 extension RotationGesture: Felt { func feel() -> Feel<Angle> { let least = CGFloat(minimumAngleDelta.radians); return pair(angle, { abs($0 - $1) >= least }) { _, now, first, _, _ in .radians(now - first) } } }
 extension Heard: Felt {
@@ -190,7 +215,7 @@ extension AimedGesture: Felt {
 }
 extension GestureStateGesture: Felt {
     func feel() -> Feel<Value> {
-        let inner = own.felt(), cell = state.own, usual = state.first, change = change, reset = state.reset
+        let inner = base.felt(), cell = state.own, usual = state.first, change = body, reset = state.reset
         // It goes there as the app says with the value, or with what becomes of it at the end.
         func set(_ v: State, _ t: Transaction) { if t.animation == nil, !t.disablesAnimations { cell.value = v } else { withTransaction(t) { cell.value = v } } }
         func back() { var t = Transaction(); reset(cell.quiet, &t); set(usual, t) }
@@ -375,6 +400,8 @@ extension Box {
 @MainActor final class Touching {
     private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), pace = Pace(), timer: Timer?, lifted = false, after: [() -> Void] = []
     private weak var host: Host?
+    /// What touches: a finger, mostly.
+    fileprivate(set) static var kind = UITouch.TouchType.direct
     /// The second finger on a gesture that is made by two.
     private var two: (at: CGPoint, start: CGPoint)?
     var over: Bool { rivals.isEmpty }
@@ -418,6 +445,8 @@ extension Box {
             // A link among the words opens by itself.
             if let t = b as? TextBox, t.env.isEnabled, let l = t.links.first(where: { $0.rects.contains { $0.contains(p) } }) { usual.append(Rival(TapGesture().onEnded { t.env.openURL(l.to) }, t, alone: true)) }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
+            // It is for other touches than this.
+            if m.isDeaf { continue }
             func rival(_ g: some Gesture, _ kind: String) -> Rival { Rival(g, m, alone: kind != "simultaneousGesture") }
             switch m.name {
             case "gesture", "highPriorityGesture", "simultaneousGesture":
@@ -531,12 +560,13 @@ extension Box {
         } else if lifted { rivals = [] }
     }
 }
+private extension Marked { var isDeaf: Bool { values.contains { ($0 as? GestureInputKinds)?.has(Touching.kind) == false } } }
 extension Host {
     /// A finger is no point: a button or words with a tap have what comes down beside them, before what holds them. It is 20 points to a side, and less to a corner.
     /// One that comes down on words or a picture is theirs.
     private func beside(_ p: CGPoint, _ f: UITouch, _ on: Box?, _ top: Box) -> Box? {
         guard f.type == .direct else { return nil }
-        func hears(_ b: Box) -> Bool { b is PressBox || (b as? Marked).map { $0.name == "onTapGesture" && $0.env.isEnabled } == true }
+        func hears(_ b: Box) -> Bool { b is PressBox || (b as? Marked).map { $0.name == "onTapGesture" && $0.env.isEnabled && !$0.isDeaf } == true }
         let far: CGFloat = 20, holds = on.flatMap { sequence(first: $0, next: \.over).first { hears($0) || ($0 as? Marked)?.name.hasSuffix("esture") == true } }
         if let holds, holds === on { return nil }
         if let on, on.inside.isEmpty, !(on is HostedBox) { return nil }
@@ -584,13 +614,14 @@ extension Host {
     }
     private func land(_ all: [(UITouch, Date)], _ v: UIView, _ top: Box) {
         held.removeAll { $0.over }
-        var new: [(Touching, CGPoint, Date)] = []
+        var new: [(Touching, CGPoint, Date)] = [], joined: [Touching] = []
         for (f, now) in all {
             let p = f.location(in: v), id = ObjectIdentifier(f)
+            Touching.kind = f.type
             let row = ((v as? HostingScrollView)?.node as? ListNode)?.rows.first { $0.frame.contains(p) && (!$0.buttons.isEmpty || $0.menu != nil || $0.isOpen) }
             guard let b = top.hit(p).flatMap({ beside(p, f, $0, top) ?? $0 }) ?? beside(p, f, nil, top) ?? row else { continue }
             let with = fingers.values.first { $0.joins(p, b) }, t = Touching(b, p, self, row: row, now)
-            if let with { seconds[id] = with; t.isSecond() }
+            if let with { seconds[id] = with; joined.append(with); t.isSecond() }
             // The second tap of two goes on with those that wait for it.
             for one in held { t.takes(one) }
             for other in fingers.values { t.shares(other) }
@@ -598,6 +629,7 @@ extension Host {
             new.append((t, p, now))
         }
         for (t, p, now) in new { t.go(.down, p, now) }
+        for t in joined { t.go(.waited, t.at, all[0].1) }
     }
     private func finger(_ f: UITouch, _ v: UIView, _ top: Box, _ now: Date) {
         let p = f.location(in: v), id = ObjectIdentifier(f)
