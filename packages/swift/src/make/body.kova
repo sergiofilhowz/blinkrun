@@ -2631,6 +2631,7 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
         }
     } else {
         let l: Layout = m->layout(type)
+        raw::set64(at, m.metadata_kind(type))
         raw::set32(at + 24, l.size)
         raw::set32(at + 28, l.stride())
         if !l.plain && !m->is_object_form(type) {
@@ -2639,6 +2640,24 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
         }
     }
     return at
+}
+
+// What the first word says of a type whose address is read, in Apple's numbers: packages ask it
+// whether something is a struct. A class has its own there.
+fn (m: Maker).metadata_kind(type: u32) u64 {
+    match m.kind_of(type) {
+        lang::Kd.Tuple => return 769
+        lang::Kd.Function => return 770
+        lang::Kd.Any => return 771
+        lang::Kd.Meta => return 772
+        _ => {}
+    }
+    match m.sort_of(type) {
+        1, SORT_C_TEXT => return 512
+        3, SORT_C_ENUM => return 513
+        6 => return 514
+        _ => return 768
+    }
 }
 
 // What a value is to who looks at it from outside: 0 nothing to say, 1 struct, 2 class, 3 enum, 4

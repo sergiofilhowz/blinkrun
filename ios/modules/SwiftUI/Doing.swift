@@ -159,8 +159,13 @@ final class KeptNode<Content: View>: Node {
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         var own = kid?.preference(key)
         if let d = doing as? any Preferring { own = d.change(key, own) }
-        for n in side { if let v = n.preference(key) { if own == nil { own = v } else { K.reduce(value: &own!) { v } } } }
-        return own
+        var beside: K.Value?
+        for n in side { if let v = n.preference(key) { if beside == nil { beside = v } else { K.reduce(value: &beside!) { v } } } }
+        // What lies behind says it first.
+        if name == "background" { swap(&own, &beside) }
+        guard var all = own else { return beside }
+        if let beside { K.reduce(value: &all) { beside } }
+        return all
     }
 }
 /// `tells` of a value that changed, not that a view came or went.
