@@ -57,7 +57,8 @@ public final class _Object: NSManagedObject, @unchecked Sendable {
         registrar = r
         r._observed(i)
     }
-    public override func _willChange(_ i: Int) { if let registrar { if i < 0 { registrar._changingAll() } else { registrar._changing(i) } } }
+    /// That it goes is told to nobody who only reads it.
+    public override func _willChange(_ i: Int) { if let registrar { if i == -2 { return }; if i < 0 { registrar._changingAll() } else { registrar._changing(i) } } }
 
     public override func _isLost(_ c: NSManagedObjectContext?) {
         let who = PersistentIdentifier(objectID)
@@ -256,7 +257,7 @@ public final class _Model {
             p = a
         }
         p.name = f.name
-        (p.renamingIdentifier, p.versionHashModifier) = (said?.originalName == f.name ? nil : said?.originalName, said?.hashModifier)
+        (p.renamingIdentifier, p.versionHashModifier) = (said.flatMap { ["", f.name].contains($0.originalName) ? nil : $0.originalName }, said?.hashModifier)
         return p
     }
 }

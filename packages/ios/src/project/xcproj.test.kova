@@ -1,0 +1,94 @@
+import ios::plist
+import std::testing
+
+const SAMPLE: String = "{\n  // what Xcode 27 writes\n  \"default-configuration\": \"Release\",\n  \"configurations\": [ \"Debug\", { \"name\": \"Release\", \"file\": \"App/Release.xcconfig\" }, ],\n  \"localizations\": { \"development\": \"en\", \"supported\": [ \"Base\" ] },\n  \"packages\": [\n    { \"kind\": \"remote\", \"repository\": \"https://a.example/b\", \"version\": { \"version-range\": \"1.0.0..<2.5.0\" } },\n    { \"kind\": \"remote\", \"repository\": \"https://a.example/c\", \"version\": { \"up-to-next-minor-version\": \"1.2.3\" } },\n    { \"kind\": \"local\", \"path\": \"Kit\" },\n  ],\n  \"files\": [\n    { \"kind\": \"group\", \"path\": \"App\", \"children\": [\n      { \"path\": \"One.swift\", \"target-membership\": [ \"App/compile-sources\", { \"build-phase\": \"Tests/compile-sources\", \"platforms\": [ \"macos\" ] } ] },\n      { \"path\": \"Release.xcconfig\" },\n      { \"kind\": \"group\", \"name\": \"No folder\", \"children\": [ { \"path\": \"Two.swift\", \"target-membership\": [ [ \"App\", \"compile-sources\" ] ] } ] },\n      { \"kind\": \"variant-group\", \"name\": \"L.strings\", \"target-membership\": [ \"id:R1\" ], \"children\": [ { \"path\": \"en.lproj/L.strings\" } ] },\n    ] },\n    { \"kind\": \"folder\", \"path\": \"Shared\", \"target-membership\": [ \"App\" ], \"membership-exceptions\": [\n      { \"target\": \"App\", \"exclusions\": [ \"Info.plist\" ], \"platforms\": { \"Mac.swift\": [ \"macos\" ] } },\n      { \"target\": \"Tests\", \"inclusions\": [ \"Help.swift\" ] },\n    ] },\n    { \"path\": \"<PRODUCTS>/App.app\", \"id\": \"P1\", \"index\": false },\n  ],\n  \"targets\": [\n    { \"name\": \"App\", \"id\": \"T1\", \"product-type\": \"application\", \"build-phases\": [ \"compile-sources\", \"frameworks\", { \"kind\": \"resources\", \"id\": \"R1\" } ],\n      \"specialized-configurations\": [ { \"name\": \"Debug\", \"file\": { \"anchor\": \"Shared\", \"relative-path\": \"In/Debug.xcconfig\" } } ],\n      \"package-product-members\": [ { \"product-name\": \"Kit\", \"build-phase\": { \"build-phase\": \"frameworks\" } } ],\n      \"build-settings\": { \"A\": \"all\", \"A[config=Debug]\": [ \"$(inherited)\", \"d\\u00e9\" ], \"B[config=Release][sdk=iphone*]\": \"r\" } },\n    { \"name\": \"Tests\", \"id\": \"T2\", \"product-type\": \"bundle.unit-test\", \"build-phases\": [ \"compile-sources\" ], \"dependencies\": [ \"App\", { \"kind\": \"package\", \"product-name\": \"Lint\" } ] },\n  ],\n}\n"
+
+fn sample(configuration: String) Xcode!ProjectError {
+    let v: plist::Value = try from_newer(SAMPLE, "S.xcodeproj/project.xcproj")
+    return try Xcode.of(v, "/s/S.xcodeproj", configuration)
+}
+
+fn (x: Xcode).files_of(phase: String) String {
+    var out = List<String>.new()
+    for id in x.object(phase).texts_at("files") {
+        out->push(x.place_of(x.object(id).text_at("fileRef")))
+    }
+    return out.join(" ")
+}
+
+test "a project of Xcode 27" {
+    let x: Xcode = try sample("Debug")
+    testing::expect(x.root.text_at("developmentRegion") == "en")
+    testing::expect(x.root.texts_at("targets").join(" ") == "T1 T2")
+    let app: plist::Value = x.object("T1")
+    testing::expect(app.text_at("productType") == APPLICATION)
+    let phases: List<String> = app.texts_at("buildPhases")
+    testing::expect(x.files_of(phases[0]) == "/s/App/One.swift /s/App/Two.swift")
+    testing::expect(phases.len() == 3 && phases[2] == "R1")
+    testing::expect(x.files_of("R1") == "/s/App")
+    testing::expect(x.place_of("P1") == "")
+    let shared: List<String> = app.texts_at("fileSystemSynchronizedGroups")
+    testing::expect(x.place_of(shared[0]) == "/s/Shared")
+    let out: Set<String> = x.exceptions(shared[0], "T1", true)
+    testing::expect(out.contains("Info.plist") && out.contains("Mac.swift"))
+    testing::expect(x.exceptions(shared[0], "T2", false).contains("Help.swift"))
+    let tests: plist::Value = x.object("T2")
+    let theirs: plist::Value = x.object(tests.texts_at("buildPhases")[0])
+    testing::expect(!is_for_phones(x.object(theirs.texts_at("files")[0])))
+    testing::expect(tests.texts_at("dependencies").len() == 1)
+    testing::expect(x.object(tests.texts_at("dependencies")[0]).text_at("target") == "T1")
+    let kit: plist::Value = x.object(app.texts_at("packageProductDependencies")[0])
+    testing::expect(kit.text_at("productName") == "Kit")
+}
+
+test "settings of each configuration" {
+    for name in ["Debug", "Release"] {
+        let x: Xcode = try sample(name)
+        let list: plist::Value = x.object(x.object("T1").text_at("buildConfigurationList"))
+        testing::expect(list.text_at("defaultConfigurationName") == "Release")
+        for id in list.texts_at("buildConfigurations") {
+            let c: plist::Value = x.object(id)
+            let all: Map<String, String> = layer_of(c.get("buildSettings") ?? plist::Value.dict())
+            if c.text_at("name") == "Debug" {
+                testing::expect((all.get("A") ?? "") == "$(inherited) dé")
+                testing::expect(
+                    c.text_at("baseConfigurationReferenceRelativePath") == "In/Debug.xcconfig",
+                )
+                testing::expect(
+                    x.place_of(c.text_at("baseConfigurationReferenceAnchor")) == "/s/Shared",
+                )
+            } else {
+                testing::expect((all.get("A") ?? "") == "all")
+                testing::expect((all.get("B[sdk=iphone*]") ?? "") == "r")
+            }
+        }
+        let whole: plist::Value = x.object(x.root.text_at("buildConfigurationList"))
+        let release: plist::Value = x.object(whole.texts_at("buildConfigurations")[1])
+        testing::expect(
+            x.place_of(release.text_at("baseConfigurationReference")) == "/s/App/Release.xcconfig",
+        )
+    }
+}
+
+test "packages of Xcode 27" {
+    let x: Xcode = try sample("Debug")
+    let all: List<String> = x.root.texts_at("packageReferences")
+    let first: plist::Value = x.object(all[0]).get("requirement") ?? plist::Value.dict()
+    testing::expect(first.text_at("kind") == "versionRange")
+    testing::expect(first.text_at("minimumVersion") == "1.0.0")
+    testing::expect(first.text_at("maximumVersion") == "2.5.0")
+    let second: plist::Value = x.object(all[1]).get("requirement") ?? plist::Value.dict()
+    testing::expect(second.text_at("kind") == "upToNextMinorVersion")
+    testing::expect(second.text_at("minimumVersion") == "1.2.3")
+    testing::expect(x.object(all[2]).text_at("relativePath") == "Kit")
+}
+
+test "what a project of Xcode 27 asks for" {
+    let v: plist::Value!ProjectError = from_newer(
+        "{ \"required-capabilities\": [ \"glow\" ] }",
+        "project.xcproj",
+    )
+    testing::expect("${v.error}" == "project.xcproj asks for what isn't known here: glow")
+    let none: plist::Value!ProjectError = from_newer("{ \"a\" \"b\" }", "project.xcproj")
+    testing::expect("${none.error}" == "project.xcproj: line 1: there should be a `:`")
+}

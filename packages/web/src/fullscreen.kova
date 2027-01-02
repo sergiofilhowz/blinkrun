@@ -59,6 +59,23 @@ fn (p: Page).fullscreen_node() u32 {
     return top.node
 }
 
+// Whether an element fills the window, of this page or of one in it.
+pub fn (t: Tab).is_filled() bool {
+    return t.page.is_filled()
+}
+
+fn (p: Page).is_filled() bool {
+    if p.fullscreen_node() != 0 {
+        return true
+    }
+    for child in p.children {
+        if child.tab.page.is_filled() {
+            return true
+        }
+    }
+    return false
+}
+
 // ---- into it --------------------------------------------------------------------------------------------------------------
 
 pub fn (p: mut Page)->element_request_fullscreen(
@@ -109,6 +126,9 @@ fn (p: mut Page)->ask_for_fullscreen(vm: mut jsvm::Vm, node: u32, promise: jsvm:
 
 // Why an element can't fill the page, "" when it can.
 fn (p: Page).fullscreen_refusal(node: u32) String {
+    if !p.options.fills_window {
+        return "Fullscreen API is disabled"
+    }
     let it: dom::Node = p.dom.node(node)
     if !it.connected {
         return "Element is not connected"
@@ -330,9 +350,9 @@ pub fn (p: Page).document_webkit_is_full_screen(this: u32) bool {
 }
 
 pub fn (p: Page).document_fullscreen_enabled(this: u32) bool {
-    return this == p.document
+    return this == p.document && p.options.fills_window
 }
 
 pub fn (p: Page).document_webkit_fullscreen_enabled(this: u32) bool {
-    return this == p.document
+    return p.document_fullscreen_enabled(this)
 }

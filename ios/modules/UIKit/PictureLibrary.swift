@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 // Pictures out of this phone's library, as they were taken before there was PhotosUI, and into it. The library is the folder `Photos` in
 // the app's home, which PhotosUI and Photos have, too.
 
@@ -50,7 +51,7 @@ extension UIImagePickerControllerDelegate { public func imagePickerController(_ 
     @_foreign public nonisolated enum CameraDevice: Int, Sendable { case rear, front }
     @_foreign public nonisolated enum CameraFlashMode: Int, Sendable { case off = -1, auto, on }
     @_foreign public nonisolated enum QualityType: Int, Sendable { case typeHigh, typeMedium, typeLow, type640x480, typeIFrame1280x720, typeIFrame960x540 }
-    @_foreign public nonisolated struct InfoKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let originalImage = Self(rawValue: "UIImagePickerControllerOriginalImage"), editedImage = Self(rawValue: "UIImagePickerControllerEditedImage"), cropRect = Self(rawValue: "UIImagePickerControllerCropRect"), mediaURL = Self(rawValue: "UIImagePickerControllerMediaURL"), mediaType = Self(rawValue: "UIImagePickerControllerMediaType"), imageURL = Self(rawValue: "UIImagePickerControllerImageURL"), phAsset = Self(rawValue: "UIImagePickerControllerPHAsset"), livePhoto = Self(rawValue: "UIImagePickerControllerLivePhoto"), mediaMetadata = Self(rawValue: "UIImagePickerControllerMediaMetadata") }
+    @_foreign public nonisolated struct InfoKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let referenceURL = Self(rawValue: "UIImagePickerControllerReferenceURL"), originalImage = Self(rawValue: "UIImagePickerControllerOriginalImage"), editedImage = Self(rawValue: "UIImagePickerControllerEditedImage"), cropRect = Self(rawValue: "UIImagePickerControllerCropRect"), mediaURL = Self(rawValue: "UIImagePickerControllerMediaURL"), mediaType = Self(rawValue: "UIImagePickerControllerMediaType"), imageURL = Self(rawValue: "UIImagePickerControllerImageURL"), phAsset = Self(rawValue: "UIImagePickerControllerPHAsset"), livePhoto = Self(rawValue: "UIImagePickerControllerLivePhoto"), mediaMetadata = Self(rawValue: "UIImagePickerControllerMediaMetadata") }
     open var sourceType = SourceType.photoLibrary { didSet { precondition(sourceType != .camera, "*** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: 'Source type 1 not available'") } }
     open var mediaTypes = [UTType.image.identifier], cameraCaptureMode = CameraCaptureMode.photo, cameraDevice = CameraDevice.rear, cameraFlashMode = CameraFlashMode.auto, showsCameraControls = true, cameraOverlayView: UIView?, videoQuality = QualityType.typeMedium, allowsEditing = false, videoMaximumDuration: TimeInterval = 600
     public init() { super.init(rootViewController: PictureShelf()) }
@@ -109,7 +110,7 @@ private final class PictureShelf: UICollectionViewController {
         (grid.minimumLineSpacing, grid.minimumInteritemSpacing) = (2, 2)
         collectionView.backgroundColor = .systemBackground
         collectionView.register(Tile.self, forCellWithReuseIdentifier: "picture")
-        title = "Photos"
+        title = String(system: "Photos")
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(close))
     }
     override func viewWillAppear(_ animated: Bool) {

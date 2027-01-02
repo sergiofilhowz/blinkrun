@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 import UniformTypeIdentifiers
 
 // Files of this phone, chosen and put away by the system's own screen. What is "On My iPhone" is the folder `Files` in the app's home, as its
@@ -107,15 +107,15 @@ private final class FileShelf: UITableViewController {
     private let folder: URL
     private unowned let own: UIDocumentPickerViewController
     private var all: [Filed] = []
-    init(_ f: URL, _ c: UIDocumentPickerViewController) { (folder, own) = (f, c); super.init(style: .plain); title = f == Filed.folder ? "On My iPhone" : Filed(f).name }
+    init(_ f: URL, _ c: UIDocumentPickerViewController) { (folder, own) = (f, c); super.init(style: .plain); title = f == Filed.folder ? String(system: "On My iPhone") : Filed(f).name }
     required init?(coder: NSCoder) { nil }
     private var puts: Bool { !own.exported.isEmpty }
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [own] _ in own.cancel() })
         navigationItem.leftItemsSupplementBackButton = true
-        if puts { navigationItem.rightBarButtonItem = UIBarButtonItem(title: own.copies ? "Save" : "Move", primaryAction: UIAction { [own, folder] _ in own.put(in: folder) }) }
-        else if own.allowsMultipleSelection || own.wantsFolder { navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Open", primaryAction: UIAction { [unowned self] _ in opens() }) }
+        if puts { navigationItem.rightBarButtonItem = UIBarButtonItem(title: own.copies ? String(system: "Save") : String(system: "Move"), primaryAction: UIAction { [own, folder] _ in own.put(in: folder) }) }
+        else if own.allowsMultipleSelection || own.wantsFolder { navigationItem.rightBarButtonItem = UIBarButtonItem(title: String(system: "Open"), primaryAction: UIAction { [unowned self] _ in opens() }) }
         if own.allowsMultipleSelection { tableView.allowsMultipleSelectionDuringEditing = true; tableView.isEditing = true }
     }
     override func viewWillAppear(_ a: Bool) {
@@ -123,7 +123,7 @@ private final class FileShelf: UITableViewController {
         all = Filed.all(in: folder)
         tableView.reloadData()
         var none = UIContentUnavailableConfiguration.empty()
-        (none.image, none.text, none.secondaryText) = (UIImage(systemName: "folder"), "Folder is Empty", folder == Filed.folder ? "What is in the folder Files of the app's home shows here." : nil)
+        (none.image, none.text, none.secondaryText) = (UIImage(systemName: "folder"), String(system: "Folder is Empty"), folder == Filed.folder ? "What is in the folder Files of the app's home shows here." : nil)
         contentUnavailableConfiguration = all.isEmpty ? none : nil
         told()
     }
@@ -136,7 +136,7 @@ private final class FileShelf: UITableViewController {
         let f = all[i.row], c = UITableViewCell(style: .subtitle, reuseIdentifier: nil), n = f.name as NSString, ok = f.isFolder || own.takes(f)
         var q = c.defaultContentConfiguration()
         q.text = own.shouldShowFileExtensions || f.isFolder ? f.name : n.deletingPathExtension
-        q.secondaryText = f.isFolder ? "\(Filed.all(in: f.url).count) items" : "\(f.made.formatted(date: .numeric, time: .omitted)) - \(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file))"
+        q.secondaryText = f.isFolder ? String(system: "{0} items", one: "{0} item", Filed.all(in: f.url).count) : "\(f.made.formatted(date: .numeric, time: .omitted)) - \(ByteCountFormatter.string(fromByteCount: Int64(f.size), countStyle: .file))"
         (q.image, q.secondaryTextProperties.color) = (f.sign, .secondaryLabel)
         if !ok { (q.textProperties.color, q.secondaryTextProperties.color, q.imageProperties.tintColor) = (.tertiaryLabel, .tertiaryLabel, .tertiaryLabel) }
         c.contentConfiguration = q

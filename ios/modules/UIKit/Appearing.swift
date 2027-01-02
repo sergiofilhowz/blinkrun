@@ -55,6 +55,22 @@ extension UIPresentationController: UIAppearanceContainer {}
     /// What a kind that is drawn by somebody else was given for all of its kind, wherever they are
     public static func said<V: UIView>(_ k: V.Type) -> V? { all.last { $0.kind == k && $0.within.isEmpty && $0.traits == nil }?.view as? V }
 
+    /// A colour that an app gave to all of a kind, for SwiftUI's controls, which aren't views but look as these do at Apple's
+    public static func ink<V: UIView>(_ k: KeyPath<V, UIColor?>, _ t: UITraitCollection) -> CGColor? {
+        guard let v = said(V.self), let c = v[keyPath: k], !same(c, (fresh(V.self) as? V)?[keyPath: k]) else { return nil }
+        return Looks.ink(c, t)
+    }
+    /// The words of what is beside each other to choose from. They are labels too.
+    public static func segment(on: Bool, _ t: UITraitCollection) -> CGColor? {
+        let c = said(UISegmentedControl.self), a = on ? c?.titleTextAttributes(for: .selected) ?? c?.titleTextAttributes(for: .normal) : c?.titleTextAttributes(for: .normal)
+        return (a?[.foregroundColor] as? UIColor).map { Looks.ink($0, t) } ?? ink(\UILabel.textColor, t)
+    }
+    /// The tab that shows takes the colour of its picture for its words too; what is said of the others counts for nothing there.
+    public static func tab(_ t: UITraitCollection) -> CGColor? {
+        guard let b = said(UITabBar.self) else { return nil }
+        return (b.scrollEdgeAppearance ?? b.standardAppearance).stackedLayoutAppearance.selected.iconColor.map { Looks.ink($0, t) } ?? ink(\UITabBar.tintColor, t)
+    }
+
     static func same(_ a: Any?, _ b: Any?) -> Bool {
         guard let a = open(a), let b = open(b) else { return open(a) == nil && open(b) == nil }
         if let a = a as? NSObject, let b = b as? NSObject { return a === b || a.isEqual(b) }
@@ -102,7 +118,7 @@ extension UIPresentationController: UIAppearanceContainer {}
     private static let states: [UIControl.State] = [.normal, .highlighted, .disabled, .selected]
     private static let looks: [Look] = [
         one(\UIView.backgroundColor), two(UIView.self, { (v: UIView) -> UIColor? in v.givenTint }, { (v: UIView, c: UIColor?) -> Void in v.tintColor = c }), one(\UIView.semanticContentAttribute), one(\UIView.overrideUserInterfaceStyle), one(\UIView.isExclusiveTouch), one(\UIView.alpha), one(\UIView.isHidden), one(\UIView.isUserInteractionEnabled), one(\UIView.tintAdjustmentMode),
-        one(\UILabel.font), one(\UILabel.textColor), one(\UILabel.textAlignment), one(\UILabel.numberOfLines), one(\UILabel.adjustsFontSizeToFitWidth), one(\UILabel.minimumScaleFactor), one(\UILabel.shadowColor), one(\UILabel.shadowOffset), one(\UILabel.highlightedTextColor), one(\UILabel.adjustsFontForContentSizeCategory),
+        one(\UILabel.font), two(UILabel.self, { (l: UILabel) -> UIColor? in l.textColor }, { (l: UILabel, c: UIColor?) -> Void in if !l.isOfCell { l.textColor = c } }), one(\UILabel.textAlignment), one(\UILabel.numberOfLines), one(\UILabel.adjustsFontSizeToFitWidth), one(\UILabel.minimumScaleFactor), one(\UILabel.shadowColor), one(\UILabel.shadowOffset), one(\UILabel.highlightedTextColor), one(\UILabel.adjustsFontForContentSizeCategory),
         one(\UIScrollView.bounces), one(\UIScrollView.alwaysBounceVertical), one(\UIScrollView.keyboardDismissMode), one(\UIScrollView.showsVerticalScrollIndicator), one(\UIScrollView.showsHorizontalScrollIndicator), one(\UIScrollView.isPagingEnabled), one(\UIScrollView.isScrollEnabled), one(\UIScrollView.delaysContentTouches), one(\UIScrollView.contentInsetAdjustmentBehavior), one(\UIScrollView.indicatorStyle), one(\UIScrollView.scrollsToTop), one(\UIScrollView.contentInset),
         one(\UITableView.separatorColor), one(\UITableView.separatorStyle), one(\UITableView.separatorInset), one(\UITableView.sectionHeaderTopPadding), one(\UITableView.rowHeight), one(\UITableView.sectionHeaderHeight), one(\UITableView.sectionFooterHeight), one(\UITableView.tableFooterView), one(\UITableView.tableHeaderView), one(\UITableView.allowsSelection), one(\UITableView.estimatedRowHeight),
         one(\UITableViewCell.selectionStyle), one(\UITableViewCell.separatorInset), one(\UITableViewCell.accessoryType),

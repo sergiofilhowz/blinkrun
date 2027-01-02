@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 @_spi(Modules) import UIKit
 
@@ -88,7 +89,7 @@ final class SidePan: UIPanGestureRecognizer {
         }
         if edge == .trailing, buttons.isEmpty, row.deeds.deletes {
             hard = true
-            buttons.append(RowSide.Button(title: "Delete", symbol: "trash", ground: Looks.ink(.systemRed, row.env.traits), press: { [weak row] in row?.delete() }))
+            buttons.append(RowSide.Button(title: String(system: "Delete"), symbol: "trash", ground: Looks.ink(.systemRed, row.env.traits), press: { [weak row] in row?.delete() }))
         }
         guard !buttons.isEmpty else { nodes.forEach { $0.end() }; return nil }
         let side = RowSide(row.key, right: (edge == .trailing) != row.turned, full: full, buttons) { nodes.forEach { $0.end() } }
@@ -185,7 +186,7 @@ nonisolated public struct EditButton: View {
 private struct EditSwitch: Made {
     func made(_ n: Node) -> some View {
         let mode = n.env.editMode, on = mode?.wrappedValue.isEditing == true, sign = on && n.env.told["inBar"] != nil
-        Button(role: sign ? .confirm : nil, action: { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }) { if sign { Image(systemName: "checkmark").accessibilityLabel("Done").accessibilityRemoveTraits(.isSelected) } else { Text(on ? "Done" : "Edit") } }.kept("edits")
+        Button(role: sign ? .confirm : nil, action: { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }) { if sign { Image(systemName: "checkmark").accessibilityLabel(String(system: "Done")).accessibilityRemoveTraits(.isSelected) } else { Text(on ? String(system: "Done") : String(system: "Edit")) } }.kept("edits")
     }
 }
 // What `onDelete` and `onMove` are answered with.

@@ -118,6 +118,8 @@ fn (s: mut Screen)->tell_web(bytes: []u8, cpu: std::Cpu) List<u8> {
             sans: paint::own_font(paint::SANS),
             mono: paint::own_font(paint::MONO),
         }
+        // From here on nothing is passed over in this process: see ios/modules/WebKit/Wire.swift.
+        webview::set_ahead(f64(raw::ahead()) / 1e6)
         s.web = webview::Door.open(own fonts, s.is_offline)
     }
     s.web.tell(bytes, cpu)

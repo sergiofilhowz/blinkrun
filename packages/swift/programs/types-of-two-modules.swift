@@ -8,3 +8,5 @@ func f() { let c = Clock1(label: "q"); _ = c }
 f()
 print(Tint.clear.n, Tint.clear.wide(3))
 print(Tint.dark.red, Tint(red: 2).red)
+// One of them by another name: what is given says which
+print(Shade(3).n, Shade("blue").name, [1, 2].map { Shade($0) }.count)

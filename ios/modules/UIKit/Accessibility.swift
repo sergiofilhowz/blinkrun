@@ -77,7 +77,7 @@ extension NSObjectProtocol {
         public init(rawValue: UInt32) { self.rawValue = rawValue }
         public static let screenChanged = Self(rawValue: 1000), layoutChanged = Self(rawValue: 1001), announcement = Self(rawValue: 1008), pageScrolled = Self(rawValue: 1009), pauseAssistiveTechnology = Self(rawValue: 1010), resumeAssistiveTechnology = Self(rawValue: 1011)
     }
-    public nonisolated struct Settings: Sendable { public var voiceOver = false, reduceMotion = false, boldText = false, reduceTransparency = false, switchControl = false, differentiate = false, invert = false }
+    public nonisolated struct Settings: Sendable { public var switchLabels = false, buttonShapes = false, shakeToUndo = true, voiceOver = false, reduceMotion = false, boldText = false, reduceTransparency = false, switchControl = false, differentiate = false, invert = false }
     public static var settings = Settings()
     public private(set) static var posted: [(notification: Notification, argument: Any?)] = []
     @MainActor @preconcurrency public static func post(notification: Notification, argument: Any?) { posted.append((notification, argument)) }
@@ -90,8 +90,20 @@ extension NSObjectProtocol {
     @MainActor @preconcurrency public static var shouldDifferentiateWithoutColor: Bool { settings.differentiate }
     @MainActor @preconcurrency public static var prefersCrossFadeTransitions: Bool { false }
     @MainActor @preconcurrency public static var isSpeakScreenEnabled: Bool { false }
+    @MainActor @preconcurrency public static var isOnOffSwitchLabelsEnabled: Bool { settings.switchLabels }
+    @MainActor @preconcurrency public static var buttonShapesEnabled: Bool { settings.buttonShapes }
+    @MainActor @preconcurrency public static var isShakeToUndoEnabled: Bool { settings.shakeToUndo }
+    @MainActor @preconcurrency public static var prefersActionSliderAlternative: Bool { false }
+    @MainActor @preconcurrency public static var hearingDevicePairedEar: HearingDeviceEar { [] }
+    @_foreign("UIAccessibilityHearingDeviceEar") public nonisolated struct HearingDeviceEar: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let left = Self(rawValue: 2), right = Self(rawValue: 4), both: Self = [.left, .right] }
+    @MainActor @preconcurrency public static var isGuidedAccessEnabled: Bool { false }
     @MainActor @preconcurrency public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
     @MainActor @preconcurrency public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: UIScreen.main.coordinateSpace) }
+    @MainActor @preconcurrency public static func convertToScreenCoordinates(_ p: UIBezierPath, in view: UIView) -> UIBezierPath {
+        let o = view.convert(CGPoint.zero, to: UIScreen.main.coordinateSpace), x = view.convert(CGPoint(x: 1, y: 0), to: UIScreen.main.coordinateSpace), y = view.convert(CGPoint(x: 0, y: 1), to: UIScreen.main.coordinateSpace), to = p.copy() as! UIBezierPath
+        to.apply(CGAffineTransform(a: x.x - o.x, b: x.y - o.y, c: y.x - o.x, d: y.y - o.y, tx: o.x, ty: o.y))
+        return to
+    }
     @_foreign public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }
     public nonisolated static let voiceOverStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityVoiceOverStatusDidChangeNotification"), reduceMotionStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityReduceMotionStatusDidChangeNotification")
     public nonisolated static let elementFocusedNotification = Foundation.Notification.Name("UIAccessibilityElementFocusedNotification"), announcementDidFinishNotification = Foundation.Notification.Name("UIAccessibilityAnnouncementDidFinishNotification"), boldTextStatusDidChangeNotification = Foundation.Notification.Name("UIAccessibilityBoldTextStatusDidChangeNotification")
@@ -99,6 +111,8 @@ extension NSObjectProtocol {
 }
 extension NSAttributedString.Key {
     public nonisolated static let accessibilitySpeechQueueAnnouncement = Self(rawValue: "UIAccessibilitySpeechAttributeQueueAnnouncement"), accessibilitySpeechLanguage = Self(rawValue: "UIAccessibilitySpeechAttributeLanguage"), accessibilitySpeechPunctuation = Self(rawValue: "UIAccessibilitySpeechAttributePunctuation"), accessibilitySpeechAnnouncementPriority = Self(rawValue: "UIAccessibilitySpeechAttributeAnnouncementPriority")
+    public nonisolated static let accessibilitySpeechPitch = Self(rawValue: "UIAccessibilitySpeechAttributePitch"), accessibilitySpeechIPANotation = Self(rawValue: "UIAccessibilitySpeechAttributeIPANotation"), accessibilitySpeechSpellOut = Self(rawValue: "UIAccessibilitySpeechAttributeSpellOut")
+    public nonisolated static let accessibilityTextHeadingLevel = Self(rawValue: "UIAccessibilityTextAttributeHeadingLevel"), accessibilityTextCustom = Self(rawValue: "UIAccessibilityTextAttributeCustom"), accessibilityTextualContext = Self(rawValue: "UIAccessibilityTextAttributeContext")
 }
 
 @_foreign public nonisolated struct UIAccessibilityTextualContext: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let wordProcessing = Self(rawValue: "wordProcessing"), narrative = Self(rawValue: "narrative"), messaging = Self(rawValue: "messaging"), spreadsheet = Self(rawValue: "spreadsheet"), fileSystem = Self(rawValue: "fileSystem"), sourceCode = Self(rawValue: "sourceCode"), console = Self(rawValue: "console") }
@@ -124,3 +138,4 @@ extension UIColor {
         return shade + much + (names.first { h * 360 < $0.0 + 0.5 }?.1 ?? "red")
     }
 }
+@_foreign public nonisolated struct UIAccessibilityDirectTouchOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let silentOnTouch = Self(rawValue: 1), requiresActivation = Self(rawValue: 2) }

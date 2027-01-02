@@ -90,6 +90,7 @@ public final class _Shelf {
         return s
     }
     static func forget(_ path: String) { open[path] = nil }
+    static var besides: [String] { ["-wal", "-shm"] }
     var isNew: Bool { model.isEmpty }
 
     // MARK: What the rows are after

@@ -67,7 +67,7 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     @_spi(Modules) public var reach = Reach.going
     /// It begins with the value that there was, though another movement hasn't got there yet.
     @_spi(Modules) public var jumps = false
-    public required override init() { super.init() }
+    public override init() { super.init() }
     public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
     /// A layer keeps a copy, as it does on an iPhone.
     func copied() -> CAAnimation { let new = Self(); fill(new); return new }
@@ -151,15 +151,19 @@ open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
     open var animations: [CAAnimation]?
     override func fill(_ to: CAAnimation) { super.fill(to); (to as! CAAnimationGroup).animations = animations?.map { $0.copied() } }
 }
-@_foreign public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal") }
+@_foreign public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal")
+    /// How UIKit turns a view over.
+    @_spi(Modules) public static let flip = Self(rawValue: "oglFlip")
+}
 @_foreign public struct CATransitionSubtype: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
 public let kCATransition = "transition"
 /// From what a layer showed to what it shows now.
 open class CATransition: CAAnimation, @unchecked Sendable {
     open var type = CATransitionType.fade, subtype: CATransitionSubtype?, startProgress: Float = 0, endProgress: Float = 1
-    /// What it showed, in the space of its superlayer.
-    var before: DisplayList?
-    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CATransition; (to.type, to.subtype, to.startProgress, to.endProgress, to.before) = (type, subtype, startProgress, endProgress, before) }
+    /// What it showed, in the space of its superlayer, and the part of its own space that was drawn on.
+    var before: DisplayList?, drawn = CGRect.zero
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CATransition; (to.type, to.subtype, to.startProgress, to.endProgress, to.before, to.drawn) = (type, subtype, startProgress, endProgress, before, drawn) }
+    func keeps(_ l: CALayer) { Frame.asSeen { let b = DisplayList(); l.write(into: b, scale: CALayer.lastScale); (before, drawn) = (b, l.extent) } }
 }
 
 public final class CATransaction: NSObject {

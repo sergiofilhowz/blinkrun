@@ -22,12 +22,15 @@ extension NSAttributedString {
         guard length > 0 else { return }
         let units = Array(string.utf16)
         HeldInk.room = CGRect(origin: p, size: t.size)
+        let shorn = t.lines.last.flatMap { $0.isShorn ? $0 : nil }
+        if let shorn { list.save(); list.clip(.rect(CGRect(x: p.x + shorn.x, y: p.y - t.size.height, width: shorn.width, height: 3 * t.size.height))) }
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
             mark(t, line, CGPoint(x: x, y: y), usual, color, into: list)
             if line.gone != nil { cut(t, line, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
         }
+        if shorn != nil { list.restore() }
     }
     /// What stands before an item of a list, which looks as its first letter does.
     @MainActor func mark(_ t: TextLines, _ line: TextLines.Line, _ p: CGPoint, _ usual: UIFont, _ color: Ink, into list: DisplayList) {
@@ -52,15 +55,19 @@ extension NSAttributedString {
         looks[.dots] = true
         // Nothing comes nearer to the dots.
         if let own = looks.removeValue(forKey: .tightened) { looks[looks[.tracking] == nil ? .kern : .tracking] = own }
-        m.append(NSAttributedString(string: "\u{2026}", attributes: looks))
+        // A letter keeps the form that it had beside one that is gone.
+        let before = Ways.joins(whole, front) && front > all.lowerBound ? 1 : 0, after = Ways.joins(whole, back) && back < end ? 1 : 0
+        m.append(NSAttributedString(string: (before == 1 ? "\u{200D}" : "") + "\u{2026}" + (after == 1 ? "\u{200D}" : ""), attributes: looks))
         if back < end { m.append(attributedSubstring(from: NSRange(location: back, length: end - back))) }
         m.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: m.length))
-        // At the start they go as the first letter did that they stand for.
-        let dots = front < back ? t.ways.map { front == all.lowerBound ? $0.levels[front] : $0.dots(for: gone, of: all) } : nil
+        // What is left goes as it did.
+        let ways = t.ways.map { $0.cut(all, gone: gone, dots: $0.dots(for: gone, of: all, in: whole), before: before, after: after) }
         // What is left of a paragraph goes as all of it did, whichever way its first word goes now.
         let start: UInt32? = t.ways.map { $0.level(ofParagraphAt: all.lowerBound) & 1 == 1 ? 2 : 1 }
-        var one = m.lines(font: usual) { way in way.dots = dots.map { (front - all.lowerBound, $0) }; if let start { way.start = start } }
-        one.take(t.advances[all.lowerBound..<front] + [front < back && TextLines.isChinese(whole[front]) ? t.advances[front] : one.advances.indices.contains(front - all.lowerBound) ? one.advances[front - all.lowerBound] : 0] + t.advances[back..<end])
+        var one = m.lines(font: usual) { way in way.ways = ways; if let start { way.start = start } }
+        let at = front - all.lowerBound + before, own = front < back && TextLines.dots(of: usual, for: whole[front]) != nil ? t.advances[front] : one.advances.indices.contains(at) ? one.advances[at] : 0
+        let wide = Array(t.advances[all.lowerBound..<front]) + (before == 1 ? [0, own] : [own]) + (after == 1 ? [0] : []) + Array(t.advances[back..<end])
+        if ways == nil { one.take(wide) } else { one = m.lines(font: usual) { way in (way.ways, way.wide) = (ways, wide); if let start { way.start = start } } }
         return (m, one)
     }
     /// Some letters of a line, as they are: `p` is where the line starts on its baseline.
@@ -148,10 +155,10 @@ extension NSAttributedString {
 extension UIImage {
     /// Which way up it is, as files count it.
     nonisolated var exif: Int { switch imageOrientation { case .up: 1; case .upMirrored: 2; case .down: 3; case .downMirrored: 4; case .leftMirrored: 5; case .right: 6; case .rightMirrored: 7; case .left: 8 } }
-    /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape.
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false) {
+    /// Writes it into a room, stretched to fill it. `tint` colours what is only a shape. `per` is for how many px to a point edges are cut, where that isn't the picture's own scale.
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, tint: CGColor? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, by way: ListSampling = .linear, moving: SymbolMoving? = nil, smooth: Bool = true, beyond: Bool = false, per: CGFloat? = nil) {
         guard !r.isEmpty else { return }
-        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, moving: moving, smooth: smooth, beyond: beyond) }
+        if looks != nil { return seen(.current).write(into: list, in: r, tint: tint, blend: blend, opacity: opacity, by: way, moving: moving, smooth: smooth, beyond: beyond, per: per) }
         let ink = self.tint?.cgColor ?? tint
         switch own {
         case .none: return
@@ -174,7 +181,11 @@ extension UIImage {
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
             let shape = renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal
-            if let edges, let stretch = edges.pieces(size, r) { for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * scale, y: from.minY * scale, width: from.width * scale, height: from.height * scale), of: CGRect(x: 0, y: 0, width: size.width * scale, height: size.height * scale), to: CGSize(width: to.width * scale, height: to.height * scale)), to: to, by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }; return }
+            if let edges, let stretch = edges.pieces(size, r) {
+                let k = per ?? scale
+                for (from, to) in stretch { list.image(image, from: DisplayList.stretched(CGRect(x: from.minX * k, y: from.minY * k, width: from.width * k, height: from.height * k), of: CGRect(x: 0, y: 0, width: size.width * k, height: size.height * k), to: CGSize(width: to.width * k, height: to.height * k)), to: to, by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }
+                return
+            }
             if imageOrientation == .up { return list.image(image, to: r, by: way, blend: blend, opacity: opacity, tint: shape ? ink : nil, smooth: smooth, beyond: beyond) }
             list.save()
             list.transform(CGImage.upright(exif).concatenating(CGAffineTransform(a: r.width, b: 0, c: 0, d: r.height, tx: r.minX, ty: r.minY)))

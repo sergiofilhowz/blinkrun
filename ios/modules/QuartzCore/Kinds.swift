@@ -9,6 +9,7 @@ import Foundation
     override var spreads: Bool { true }
     override func writeLayers(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
         var turn = sublayerTransform == CATransform3DIdentity ? CATransform3DIdentity : around(sublayerTransform)
+        if let flip { turn = turn.then(CATransform3D(flip)) }
         if let under { turn = turn.then(under) }
         // What is farther from who looks comes first, by the middle of each.
         let all = (sublayers ?? []).filter { !$0.isHidden }.enumerated().map { i, one in
@@ -100,7 +101,7 @@ import Foundation
 /// A part of something larger: `scroll(to:)` says which.
 @MainActor @preconcurrency open class CAScrollLayer: CALayer, @unchecked Sendable {
     open var scrollMode = CAScrollLayerScrollMode.both
-    public required init() { super.init(); masksToBounds = true }
+    public override init() { super.init(); masksToBounds = true }
     public override init(layer: Any) { super.init(layer: layer) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open func scroll(to p: CGPoint) {
@@ -162,7 +163,7 @@ extension CALayer {
     open var truncationMode = CATextLayerTruncationMode.none { didSet { setNeedsDisplay() } }
     open var alignmentMode = CATextLayerAlignmentMode.natural { didSet { setNeedsDisplay() } }
     open var allowsFontSubpixelQuantization = false
-    public required init() { super.init(); needsDisplayOnBoundsChange = true }
+    public override init() { super.init(); needsDisplayOnBoundsChange = true }
     public override init(layer: Any) { super.init(layer: layer) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
 

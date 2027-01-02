@@ -44,6 +44,8 @@ not ready: the gesture RotateGesture3D
 
 - `--timeout` is the limit of one test, also of one whose thread never comes back. Without it a test has 60 s, and one that drives an app 600.
 - A test waits no longer than it has to: `waitForExistence` ends as soon as the element is there, where Xcode's looks for it once a second.
+- `--skip-waits` passes over what is only waited for: while nothing of a test and its app works, and nothing is under way between them, their clocks go on to the next time that one of them waits for. Durations and the order of what happens
+  are as ever, and so are the times of files that they write; the date gets ahead of this machine's. It needs `--offline`, and a process that shows a web page waits as ever from then on.
 - What the phone asks, such as for the camera, is asked and answered as there: by an interruption monitor, by the test itself, or by the answer that is suggested. `resetAuthorizationStatus` forgets it.
 - `performAccessibilityAudit` finds low contrast, places too small for a finger, things without words, text that is cut and letters that keep their size. Traits and things on the picture that are no elements are not looked for: an audit of all
   kinds says so once, and one that names them is not ready.
@@ -79,6 +81,8 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 - **Say that a program isn't safe with threads.** Isolation and `Sendable` aren't checked; `swiftc` refuses some programs that run here.
 - **Be a processor of its own kind.** It is `arch(arm64)` for an app, as on today's Macs; the last bit of `sin` or `exp` may differ.
 - **Apple's private functions and the Objective-C runtime** (`class_getInstanceMethod`, `IOHIDEventCreate…`). Code that uses them has to be changed or left out.
+- **Tell who watches a key of a managed object (`observe`, `addObserver`, `publisher(for:)`) what undo, redo, rollback and merging change.**
+  A program in which that happens ends with exit 86; nobody is left without a word. Setting, refreshing, resetting and saving a context below tell them.
 - **Read a store that Apple's Core Data made**, as an app brings along that is filled in advance. `loadPersistentStores` gives an error that says so; a database that is opened with SQLite is read.
 - **Run an app that comes compiled**, or a package that is a binary of Apple's. It wants the sources.
 - **Be the judge.** What passes here and fails on an iPhone is a bug here.

@@ -150,6 +150,11 @@ open class FileManager: NSObject, @unchecked Sendable {
         return u
     }
     open func url(forUbiquityContainerIdentifier id: String?) -> URL? { nil }
+    // Nobody is signed in to a cloud: nothing is there.
+    open func isUbiquitousItem(at url: URL) -> Bool { false }
+    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
+    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
+    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
     open var ubiquityIdentityToken: (any NSCoding & NSCopying & NSObjectProtocol)? { nil }
 
     // MARK: What is there
@@ -185,6 +190,8 @@ open class FileManager: NSObject, @unchecked Sendable {
         }
     }
     open func displayName(atPath p: String) -> String { Paths.last(p) }
+    /// It is the pool's: good for as long as what runs now does.
+    open func fileSystemRepresentation(withPath p: String) -> UnsafePointer<CChar> { NSString(string: p).fileSystemRepresentation }
     open func componentsToDisplay(forPath p: String) -> [String]? { fileExists(atPath: p) ? Paths.parts(p).map { $0 == "/" ? "/" : $0 } : nil }
 
     // MARK: Folders

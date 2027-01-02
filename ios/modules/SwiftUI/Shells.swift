@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // What a test finds around the rows of a list: the ground of each section, what fades out under the bars, the lines between rows, and in
@@ -48,6 +49,13 @@ extension ScreenBox {
         return shell(whole, [shells(2, r, [shell(CGRect(origin: r.origin, size: .zero), low)])])
     }
 }
+extension RowBox {
+    /// What the buttons at a side of it are in: a place as large as the row, the room that they have there, and a place for each.
+    func shelled(_ buttons: [NSObject], _ side: RowSide) -> Voiced {
+        let r = seen(whole(frame)), wide = side.aside.to, room = CGRect(x: side.right ? r.maxX - wide : r.minX, y: r.minY, width: wide, height: r.height)
+        return shell(r, [shells(2, room, buttons.map { b in shell(CGRect(x: b.asked.minX, y: r.minY, width: b.asked.width, height: r.height), [b]) })])
+    }
+}
 extension ListNode {
     func shelled(_ cells: [NSObject], _ s: HostingScrollView) -> [NSObject] {
         guard let top = s.top else { return cells }
@@ -66,7 +74,7 @@ extension ListNode {
             add(top.shell(top.seen(grounds[n])))
         }
         for one in cells {
-            guard let v = one as? Voiced, let box = v.box, box is RowBox || box is HeadBox, var more = v.more, let r = more.frame else { add(one); continue }
+            guard let v = one as? Voiced, let box = v.box, box is RowBox || box is HeadBox, var more = v.more, more.kind == .cell, let r = more.frame else { add(one); continue }
             if let n = grounds.firstIndex(where: { $0.minY <= box.frame.midY && box.frame.midY < $0.maxY }), n != now { begin(n) }
             let row = box as? RowBox
             var inside = more.inside ?? [], room = r, circle: [NSObject] = []
@@ -75,14 +83,15 @@ extension ListNode {
                 circle = [box.shell(c.asked, [c])]
                 room = CGRect(x: r.minX + (env.layoutDirection == .rightToLeft ? 0 : 44), y: r.minY, width: r.width - 44, height: r.height)
             }
-            more.inside = [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)] + circle
+            let moved = row?.side.map { $0.aside.to > 0 } == true ? [box.shell(r)] : []
+            more.inside = moved + [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)] + circle
             more.byPlace = false
             v.more = more
             add(v)
             // A line under it comes after what is next, and the one over a plain list after the first row.
             if let row = box as? RowBox {
                 func made(_ l: CGRect) -> NSObject { onGlass ? row.shells(2, row.seen(l), []) : row.shell(row.seen(l)) }
-                let all = row.lines(row.frame, first: row.first, last: row.last).filter { $0.intersects(seen) }, over = all.filter { row.kind == .plain && $0.minY == row.frame.minY }
+                let all = row.lines(row.frame, first: row.first, last: row.last, told: true).filter { $0.intersects(seen) }, over = all.filter { row.kind == .plain && $0.minY == row.frame.minY }
                 out += over.map(made)
                 lines += all.filter { !over.contains($0) }.map(made)
             }
@@ -110,7 +119,7 @@ extension TabsBox {
         var inBar = Shells.tabs(tabs, places, on: on, box)
         // The tab of a search would have a place of its own.
         if !isSmall, places.count < 5, (node as? any Tabbed)?.seeks == true { inBar.append(shell(CGRect(x: r.maxX - 76, y: r.minY + 7, width: 48, height: 48))) }
-        let bar = [piece(.tabBar, "Tab Bar", at: r, in: inBar)], more = accessory.map { [shells(3, seen($0.frame), $0.spoken())] } ?? []
+        let bar = [piece(.tabBar, String(system: "Tab Bar"), at: r, in: inBar)], more = accessory.map { [shells(3, seen($0.frame), $0.spoken())] } ?? []
         return shell(whole, [page, Shells.row(isSmall ? bar + more : more + bar, r, whole, over: accessory != nil, isSmall: isSmall, box)])
     }
 }

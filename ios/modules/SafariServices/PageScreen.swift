@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import UIKit
 import WebKit
 
@@ -49,11 +50,11 @@ import WebKit
     private func bars() {
         navigationItem.title = web.url?.host() ?? ""
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: ending, primaryAction: UIAction { [weak self] _ in self?.ends() })
-        navigationItem.rightBarButtonItem = web.isLoading ? item("Stop", "xmark") { $0.web.stopLoading() } : item("Reload", "arrow.clockwise") { $0.web.reload() }
+        navigationItem.rightBarButtonItem = web.isLoading ? item(String(system: "Stop"), "xmark") { $0.web.stopLoading() } : item(String(system: "Reload"), "arrow.clockwise") { $0.web.reload() }
         toolbarItems = [
-            item("Back", "chevron.backward", web.canGoBack) { $0.web.goBack() }, .flexibleSpace(), item("Forward", "chevron.forward", web.canGoForward) { $0.web.goForward() }, .flexibleSpace(),
-            item("Share", "square.and.arrow.up", web.url != nil) { $0.share() }, .flexibleSpace(),
-            item("Open in Safari", "safari", web.url != nil) { me in me.leaves(); if let u = me.web.url { UIApplication.shared.open(u) } },
+            item(String(system: "Back"), "chevron.backward", web.canGoBack) { $0.web.goBack() }, .flexibleSpace(), item(String(system: "Forward"), "chevron.forward", web.canGoForward) { $0.web.goForward() }, .flexibleSpace(),
+            item(String(system: "Share"), "square.and.arrow.up", web.url != nil) { $0.share() }, .flexibleSpace(),
+            item(String(system: "Open in Safari"), "safari", web.url != nil) { me in me.leaves(); if let u = me.web.url { UIApplication.shared.open(u) } },
         ]
     }
     private func share() {
@@ -91,7 +92,7 @@ import WebKit
         for (title, style, then) in answers { c.addAction(UIAlertAction(title: title, style: style) { [weak c] _ in then(c?.textFields?.first?.text) }) }
         present(c, animated: true)
     }
-    public func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable () -> Void) { says(f, m, nil, [("Close", .cancel, { _ in completionHandler() })]) }
-    public func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) { says(f, m, nil, [("Cancel", .cancel, { _ in completionHandler(false) }), ("OK", .default, { _ in completionHandler(true) })]) }
-    public func webView(_ w: WKWebView, runJavaScriptTextInputPanelWithPrompt m: String, defaultText: String?, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (String?) -> Void) { says(f, m, defaultText ?? "", [("Cancel", .cancel, { _ in completionHandler(nil) }), ("OK", .default, { completionHandler($0 ?? "") })]) }
+    public func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable () -> Void) { says(f, m, nil, [(String(system: "Close"), .cancel, { _ in completionHandler() })]) }
+    public func webView(_ w: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (Bool) -> Void) { says(f, m, nil, [(String(system: "Cancel"), .cancel, { _ in completionHandler(false) }), (String(system: "OK"), .default, { _ in completionHandler(true) })]) }
+    public func webView(_ w: WKWebView, runJavaScriptTextInputPanelWithPrompt m: String, defaultText: String?, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor @Sendable (String?) -> Void) { says(f, m, defaultText ?? "", [(String(system: "Cancel"), .cancel, { _ in completionHandler(nil) }), (String(system: "OK"), .default, { completionHandler($0 ?? "") })]) }
 }

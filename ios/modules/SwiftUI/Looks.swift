@@ -96,7 +96,7 @@ struct Plate {
     }
 }
 /// The words beside a picture in the list of a sidebar: a button's aren't in the tint, only its picture is.
-struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let black = n.env.inkOfButton && n.env.told("inList") == true; if black { own.foregroundStyle(EnvironmentValues.system(.label)) } else { own } } }
+struct Wording<V: View>: Made { let own: V; func made(_ n: Node) -> some View { let black = n.env.inkOfButton && n.env.told["listStyle"]?.first is SidebarListStyle; if black { own.foregroundStyle(EnvironmentValues.system(.label)) } else { own } } }
 /// Of a screen with nothing on it: the picture stands over the name.
 struct EmptyLabelStyle: LabelStyle {
     func makeBody(configuration c: Configuration) -> some View {
@@ -188,11 +188,13 @@ final class OnlyNode<S: Hashable, C: View>: OneNode {
 /// Parts as wide as each other, from whole points to whole points.
 struct EvenRow: Layout {
     var high: CGFloat = 31, least: CGFloat = 0
+    /// Each part begins where a point does.
+    var whole = true
     func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: p.width ?? CGFloat(subviews.count) * max(least, (subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0).rounded(.up) + 11), height: high) }
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count, high: high + 1); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
+        for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count, high: high + 1, whole: whole); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
     }
-    static func part(_ r: CGRect, _ i: Int, _ n: Int, high: CGFloat) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = (CGFloat(i) * w).rounded(.down), b = i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: high) }
+    static func part(_ r: CGRect, _ i: Int, _ n: Int, high: CGFloat, whole: Bool = true) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = whole ? (CGFloat(i) * w).rounded(.down) : CGFloat(i) * w, b = !whole ? a + w : i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: high) }
 }
 struct Segments<S: Hashable, C: View>: View {
     let selection: Binding<S>, tags: [S], content: C
@@ -216,7 +218,7 @@ struct Segments<S: Hashable, C: View>: View {
             Sketch(mirrors: true) { r, e, pen in
                 let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: high + 1))
                 if onGlass { return Looks.scopes(into: pen.list, in: r, on: now.map { CGRect(x: r.minX + r.width / CGFloat(tags.count) * CGFloat($0), y: r.minY, width: r.width / CGFloat(tags.count), height: r.height) }, dark: e.colorScheme == .dark) }
-                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, e.traits)
+                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, ink: Stamps.ink(\UISegmentedControl.selectedSegmentTintColor, e.traits), ground: Stamps.ink(\UISegmentedControl.backgroundColor, e.traits), e.traits)
             }
         }
         .frame(height: onGlass ? 36 : nil, alignment: .top)
@@ -254,6 +256,7 @@ extension LabeledContent where Label == Text, Content == Text {
 }
 extension EnvironmentValues {
     /// A segment has words or a picture, which look as the system has them whatever they say of themselves.
+    var segmentInk: UIColor { Stamps.segment(on: told("inSegment") == true, traits).map { UIColor(cgColor: $0) } ?? UIColor.label.resolvedColor(with: traits) }
     var segmentFont: UIFont? { let on: Bool? = told("inSegment"); return on.map { self[told: "scopes"] != nil ? .systemFont(ofSize: 15) : .systemFont(ofSize: 13, weight: $0 ? .medium : .regular) } }
 }
 extension LabeledContent: Made {

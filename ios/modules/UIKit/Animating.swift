@@ -13,10 +13,20 @@ import os
     /// So long nothing moves yet.
     private let late: Double
     private init(_ s: Double, push: Double = 0, lasts: Double, damping: Double = 1, late: Double = 0) { (speed, self.push, self.lasts, self.damping, self.late, from) = (s, push, lasts, damping, late, Frame.time) }
-    /// A sheet, whatever covers the screen, and the keyboard.
+    /// The keyboard, and what goes along with it
+    static var keys: Swing { Swing(23.559, lasts: Keyboard.long) }
+    /// A sheet, and whatever covers the screen
     public static var sheet: Swing { Swing(18.257, lasts: 0.506) }
     /// One that is pushed off: by this part of its way in a second.
     static func sheet(push: Double) -> Swing { Swing(18.257, push: push, lasts: 0.506) }
+    /// All that is there turns over as another screen comes. How long that takes isn't measured.
+    static var turn: Swing { Swing(1, lasts: 0.75) }
+    /// The layer that holds both shows from here on how the one turns into the other.
+    func turns(_ l: CALayer, back: Bool) {
+        let t = CATransition()
+        (t.type, t.subtype, t.duration, t.timingFunction) = (.flip, back ? .fromLeft : .fromRight, lasts, CAMediaTimingFunction(name: .easeInEaseOut))
+        l.add(t, forKey: kCATransition)
+    }
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
@@ -63,7 +73,7 @@ import os
     func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
     /// The same for what an app changes
     public func moves(_ f: @escaping () -> Void, _ done: @escaping () -> Void) { motion.run(f) { _ in done() } }
-    var motion: Motion { Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
+    var motion: Motion { speed == 1 ? Motion(lasts, 0, []) : Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
 }
 
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
@@ -72,7 +82,10 @@ import os
     public struct Button { let at: CGRect, plate: DisplayList, sign: DisplayList; public init(at: CGRect, plate: DisplayList, sign: DisplayList) { (self.at, self.plate, self.sign) = (at, plate, sign) } }
     public typealias Buttons = [Button]
     /// What the upper screen grows out of: where that is, how round, and its picture from a corner of its own
-    public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList; public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
+    public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList
+        /// What of the large one is where the source is, if that isn't its upper part; and what lies over the other
+        var part: CGRect?, dims: CGColor?
+        public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
     public var page: DisplayList, buttons: Buttons, back: Bool, zoom: Zoom?
     private let swing = Swing.page
     /// Where a finger does it
@@ -118,19 +131,25 @@ import os
         func way(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
         let r = CGRect(x: way(z.room.minX, whole.minX), y: way(z.room.minY, whole.minY), width: max(1, way(z.room.width, whole.width)), height: max(1, way(z.room.height, whole.height))), k = r.width / max(whole.width, 1), edge = Outline.rounded(r, way(z.radius, 62))
         if back { page() } else { list.append(self.page) }
-        list.fill(.rect(whole), .color(CGColor(gray: 0, alpha: 0.1 * on)))
+        list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * max(0, min(1, on)))! } ?? CGColor(gray: 0, alpha: 0.1 * on)))
         list.save()
         list.clip(edge)
         list.fill(.rect(r), .color(ground))
         list.save()
-        list.transform(CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k))
+        var go = CGAffineTransform(translationX: r.minX - whole.minX * k, y: r.minY - whole.minY * k).scaledBy(x: k, y: k), at = r
+        if let p = z.part {
+            let first = z.room.width / max(p.width, 1), k = way(first, 1)
+            go = CGAffineTransform(translationX: way(z.room.minX - p.minX * first, 0), y: way(z.room.minY - p.minY * first, 0)).scaledBy(x: k, y: k)
+            at = p.applying(go)
+        }
+        list.transform(go)
         if back { list.append(self.page) } else { page() }
         list.restore()
         // What it grows out of goes as it gets large.
         if on < 0.5, z.room.width > 0 {
-            let s = r.width / z.room.width
+            let s = at.width / z.room.width
             list.layer(opacity: 1 - 2 * max(0, on), filters: [])
-            list.transform(CGAffineTransform(translationX: r.minX, y: r.minY).scaledBy(x: s, y: s))
+            list.transform(CGAffineTransform(translationX: at.minX, y: at.minY).scaledBy(x: s, y: s))
             list.append(z.source)
             list.restore()
         }
@@ -198,6 +217,7 @@ import os
         if let spring {
             let s = CASpringAnimation(keyPath: key)
             (s.stiffness, s.damping, s.initialVelocity) = (spring.stiffness, spring.damping, spring.push)
+            s.timingFunction = CAMediaTimingFunction(name: .linear)
             a = s
         } else {
             a = CABasicAnimation(keyPath: key)
@@ -269,7 +289,7 @@ extension UIView {
     public class func animate(withDuration d: TimeInterval, delay: TimeInterval, usingSpringWithDamping z: CGFloat, initialSpringVelocity v: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
         Motion(d, delay, options, d > 0 ? Motion.spring(d, z, v) : nil).run(animations, completion)
     }
-    public class func animate(springDuration d: TimeInterval = 0.5, bounce: CGFloat = 0, initialSpringVelocity v: CGFloat = 0, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
+    public class func animate(springDuration d: TimeInterval = 0.5, bounce: CGFloat = 0, initialSpringVelocity v: CGFloat = 0, delay: TimeInterval = 0, options: AnimationOptions = [], animations: () -> Void, completion: ((Bool) -> Void)? = nil) {
         let w = 2 * .pi / max(d, 1e-4), z = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce), s = (w * w, 2 * z * w, Double(v)), a = CASpringAnimation()
         (a.stiffness, a.damping, a.initialVelocity) = (s.0, s.1, s.2)
         Motion(a.settlingDuration, delay, options, s).run(animations, completion)
@@ -278,8 +298,9 @@ extension UIView {
         let kind = options.rawValue >> 20 & 7
         guard d > 0, areAnimationsEnabled else { performWithoutAnimation(animations ?? {}); if let completion { DispatchQueue.main.async { completion(true) } }; return }
         guard view.window != nil, kind != 0 else { return Motion(d, 0, options).run(animations ?? {}, completion) }
-        if kind != 5 { unready("a transition that turns a view over, or curls it away") as Void }
         let t = CATransition()
+        // 1 and 2 go around an axis from above to below, 6 and 7 around one that lies.
+        if let way = [1: CATransitionSubtype.fromLeft, 2: .fromRight, 6: .fromTop, 7: .fromBottom][kind] { (t.type, t.subtype) = (.flip, way) } else if kind != 5 { unready("a transition that curls a view away") as Void }
         (t.duration, t.timingFunction) = (d, Motion.curve(options))
         view.layer.add(t, forKey: kCATransition)
         // What is changed in it is there at once, under the picture of what was.
@@ -341,4 +362,21 @@ extension UIView {
     public class func setAnimationCurve(_ c: AnimationCurve) { if !older.isEmpty { say { said.options = AnimationOptions(rawValue: UInt(c.rawValue) << 16) } } }
     public class func setAnimationRepeatCount(_ n: Float) { if !older.isEmpty { say { said.count = n } } }
     public class func setAnimationRepeatAutoreverses(_ b: Bool) { if !older.isEmpty { say { said.back = b } } }
+}
+/// The same for a movement that somebody else says: how far it is after so many seconds.
+@_spi(Modules) extension UIView {
+    private final class Told: Meter, @unchecked Sendable {
+        let since = Frame.time, lasts: Double, by: (Double) -> Double
+        init(_ l: Double, _ f: @escaping (Double) -> Double) { (lasts, by) = (l, f) }
+        override var part: Double { isMoving ? by(Frame.time - since) : 1 }
+        override var isMoving: Bool { Frame.time - since < lasts }
+    }
+    public class func moves(_ lasts: Double, by part: @escaping (Double) -> Double, _ changes: () -> Void, _ done: (() -> Void)?) {
+        guard areAnimationsEnabled, lasts > 0 else { changes(); if let done { DispatchQueue.main.async { done() } }; return }
+        let m = Motion(lasts, 0, [], meter: Told(lasts, part))
+        m.held = .going
+        m.run(changes, nil)
+        if let done, lasts.isFinite { Frame.after(lasts) { done() } }
+        Frame.ask()
+    }
 }

@@ -88,6 +88,7 @@ class Phone:
     def __init__(self, letter, udid, name):
         self.letter, self.udid, self.name = letter, udid, name
         self.dark = self.anew = self.resting = False
+        self.over = 0  # when it's done with what it is at, about
         self.falls, self.has, self.opening = 0, set(), None
 
     def is_ours(self):
@@ -574,9 +575,9 @@ def named(q):
 
 
 def turn(q):
-    """Who is named comes first, then who has waited longest since it was ready."""
+    """Who is named comes first, then who has a part of its answer, then who has waited longest since it was ready."""
     at, place = os.path.join(q.folder, "ready"), named(q)
-    return 1000 if place is None else place, os.path.getmtime(at) if os.path.exists(at) else 0, q.name
+    return 1000 if place is None else place, not os.path.exists(os.path.join(q.folder, ".answered")), os.path.getmtime(at) if os.path.exists(at) else 0, q.name
 
 
 TYPES = re.compile(r"typeText|typeKey|XCUIKeyboardKey|[bB]ecomeFirstResponder|FocusState|defaultFocus|searchFields|[tT]extFields|textViews|\.keyboards")
@@ -595,6 +596,8 @@ def kept(folder):
     said = "\n".join(read(f) for f in glob.glob(os.path.join(folder, "**/*.swift"), recursive=True))
     if re.search(r"\btypeKey\b", said):
         return "it uses typeKey, after which a phone shows no keyboard of its own any more"
+    if os.path.isdir(os.path.join(folder, "Project")) and "XCUIApplication" not in said:  # words for the compiler: nobody opens its app
+        return None
     if TYPES.search(said) and any(p.marked() for p in PHONES):
         return "it types, and a phone has seen a keyboard with keys"
     if (TYPES.search(said) or SYSTEMS.search(said)) and any(p.region() for p in PHONES):
@@ -723,14 +726,19 @@ class Errands:
                 quiet = [e for e in self.all if e[3] and e[0].settings.get("phone", one.letter) == one.letter and (self.first or passed() + one.ahead + cost(e) <= self.until)]
                 urgent = [e for e in quiet if named(e[0]) is not None]
                 fits = [e for e in fits if not e[3]]
-                fits = [e for e in fits if named(e[0]) is not None] or fits
+                fits, spare = [e for e in fits if named(e[0]) is not None] or fits, HARD
                 if quiet and not self.gone and (urgent or not fits or named(fits[0][0]) is None) or self.alone:
                     if phone.busy:  # it asks ahead
                         return None
-                    if phone is not one or any(p is not phone for p in self.at.values()):
-                        self.lock.wait(2)
-                        continue
-                    fits = urgent or quiet
+                    others = {id(p): p for p in self.at.values() if p is not phone}.values()
+                    if phone is not one or others:  # it stands still, unless the other one is at something long and there is what fits beside that
+                        spare = 0 if self.alone else max([p.over for p in others], default=0) - passed() - 15
+                        fits = [e for e in fits if cost(e) <= spare]
+                        if not fits:
+                            self.lock.wait(2)
+                            continue
+                    else:
+                        fits = urgent or quiet
                 if not fits or phone.resting or phone.falls > 2 or passed() > HARD - 60:
                     return None
                 free = [e for e in fits if self.at.get(e[0].name, phone) is phone]
@@ -745,12 +753,14 @@ class Errands:
                 kind = next((e for e in free if e[2] == phone.wants), free[0])
                 part, sum_ = [], 0
                 for e in [e for e in free if e[2:] == kind[2:]]:
-                    if part and (sum_ + cost(e) > (240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.until):
+                    if part and (sum_ + cost(e) > min(spare, 240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.until):
                         break
                     part.append(e)
                     sum_ += cost(e)
                 self.first = False
                 phone.wants = kind[2]
+                if not phone.busy:
+                    phone.over = passed() + sum_
                 self.alone = self.alone or kind[3]
                 for e in part:
                     self.all.remove(e)
@@ -788,7 +798,7 @@ def serve(phone, errands):
             now = ready(phone, errands.next(phone))
             while now:
                 part, seconds, dark = now
-                phone.busy, phone.ahead = True, seconds
+                phone.busy, phone.ahead, phone.over = True, seconds, passed() + seconds
                 following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
                 todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
                 if todo:
@@ -885,7 +895,19 @@ def work(questions):
     return rest
 
 
+def slot(at="~/.local/share/claude-mini/travas/vaga-*"):
+    """Whether a slot is ours. After an hour's wait the queue starts one without any, for the case that a slot hangs; that isn't for us."""
+    for f in glob.glob(os.path.expanduser(at)):
+        when, _, who = read(f).strip().partition(" ")
+        if who.startswith("blinkrun-ask ") and abs(time.time() - float(when)) < 120:
+            return True
+    return False
+
+
 if __name__ == "__main__":
+    if not slot():
+        print("an hour went by without a slot: to wait again")
+        sys.exit(0)
     signal.signal(signal.SIGTERM, over)
     signal.signal(signal.SIGHUP, over)
     for d in (INCOMING, OUT, WORK):

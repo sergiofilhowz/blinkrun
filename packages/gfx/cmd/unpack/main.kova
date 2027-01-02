@@ -1,0 +1,88 @@
+// Unpacks H.265: unpack FILE OUT, where the file has what holds for all pictures as HEIC has it and
+// then the pictures, each with its length before it in four bytes, the lowest first. Writes the
+// samples of the last one, two bytes each. `unpack --spoil N FILE…` reads N spoilt copies of each
+// file: none may stop the program, whatever comes out.
+
+import gfx::hevc
+import std
+import std::fs
+import std::stdout
+
+fn main(args: []String, io: std::Io) u8!std::IoError {
+    if args.len() < 3 {
+        return 2
+    }
+    if args[1] == "--spoil" {
+        for name in args[3..] {
+            var reader = try fs::FileReader.open(name, io)
+            let file: String = try reader->read_all(1 << 30, io)
+            spoil(pieces_of(file.bytes()), u32.parse(args[2]) ?? 100)
+        }
+        try stdout::print("fine\n", io)
+        return 0
+    }
+    var reader = try fs::FileReader.open(args[1], io)
+    let file: String = try reader->read_all(1 << 30, io)
+    let parts: List<List<u8>> = pieces_of(file.bytes())
+    let out: ?hevc::Samples = hevc::read_last(parts[0], parts[1..])
+    if out == null {
+        try stdout::print("broken\n", io)
+        return 1
+    }
+    try stdout::print("${out.width}x${out.height} ${out.bits[0]} bits, matrix ${out.matrix}\n", io)
+    var writer = try fs::FileWriter.open(args[2], fs::IfExists.Truncate, io)
+    if args.len() > 3 {
+        // As colours, by the numbers that are said: a matrix, and 1 if the samples are as far as
+        // they go.
+        let mix = hevc::Mix{ matrix: u32.parse(args[3]), full: args.len() > 4 && args[4] == "1" }
+        for px in out.colors(mix).pixels {
+            try writer->write(u32.to_little_endian(px), io)
+        }
+        return 0
+    }
+    for l in out.layers {
+        var bytes = List<u8>.new()
+        for v in l.data {
+            bytes->push(u8(v & 255))
+            bytes->push(u8(v >> 8))
+        }
+        try writer->write(bytes, io)
+    }
+    return 0
+}
+
+fn pieces_of(b: []u8) List<List<u8>> {
+    var out = List<List<u8>>.new()
+    var at: usize = 0
+    for at + 4 <= b.len() {
+        let long: usize = (
+            usize(b[at])
+            | (usize(b[at + 1]) << 8)
+            | (usize(b[at + 2]) << 16)
+            | (usize(b[at + 3]) << 24)
+        )
+        out->push(b[(at + 4)..<(at + 4 + long)].clone())
+        at += 4 + long
+    }
+    return out
+}
+
+fn spoil(parts: List<List<u8>>, times: u32) {
+    var state: u64 = u64(parts[1].len()) + 88172645463325252
+    for _ in 0..<times {
+        var copy: List<List<u8>> = parts.clone()
+        for _ in 0..<(1 + state % 4) {
+            state ^= state << 13
+            state ^= state >> 7
+            state ^= state << 17
+            // What holds for all matters most.
+            let part: usize = usize((state >> 40) % u64(copy.len() + 1)) % copy.len()
+            let at: usize = usize((state >> 8) % u64(copy[part].len()))
+            copy[part][at] = u8.wrap(state)
+        }
+        let out: ?hevc::Samples = hevc::read_last(copy[0], copy[1..])
+        if out != null && out.layers.len() == 0 {
+            return
+        }
+    }
+}

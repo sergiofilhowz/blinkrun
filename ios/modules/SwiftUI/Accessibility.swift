@@ -55,6 +55,76 @@ extension View {
     public nonisolated func accessibilityDirectTouch(_ on: Bool = true, options: AccessibilityDirectTouchOptions = []) -> some View { kept("accessibilityDirectTouch", on, options) }
     @_disfavoredOverload public nonisolated func accessibilityCustomContent<A: StringProtocol, B: StringProtocol>(_ a: A, _ b: B) -> some View { kept("accessibilityCustomContent", String(a), String(b)) }
     public nonisolated func speechSpellsOutCharacters(_ on: Bool = true) -> some View { kept("speechSpellsOutCharacters", on) }
+    public nonisolated func speechAlwaysIncludesPunctuation(_ on: Bool = true) -> some View { kept("speechAlwaysIncludesPunctuation", on) }
+    public nonisolated func speechAnnouncementsQueued(_ on: Bool = true) -> some View { kept("speechAnnouncementsQueued", on) }
+    public nonisolated func speechAdjustedPitch(_ by: Double) -> some View { kept("speechAdjustedPitch", by) }
+}
+
+// MARK: For who hears the screen and turns its rotor, which nobody here does
+
+public struct AccessibilitySystemRotor: Sendable {
+    let own: String
+    public static func links(visited: Bool) -> Self { Self(own: visited ? "visited" : "links") }
+    public static func headings(level: AccessibilityHeadingLevel) -> Self { Self(own: "headings \(level.own)") }
+    public static let links = Self(own: "links"), headings = Self(own: "headings"), boldText = Self(own: "boldText"), italicText = Self(own: "italicText"), underlineText = Self(own: "underlineText"), misspelledWords = Self(own: "misspelledWords"), images = Self(own: "images"), textFields = Self(own: "textFields"), tables = Self(own: "tables"), lists = Self(own: "lists"), landmarks = Self(own: "landmarks")
+}
+@MainActor @preconcurrency public protocol AccessibilityRotorContent { associatedtype Body: AccessibilityRotorContent; @AccessibilityRotorContentBuilder @MainActor @preconcurrency var body: Body { get } }
+extension Never: AccessibilityRotorContent {}
+/// One that has no more in it: what is told of it ends here.
+nonisolated public protocol BasicRotorContent: AccessibilityRotorContent where Body == Never {}
+extension BasicRotorContent { public var body: Never { unready("the body of \(Self.self)") } }
+public struct AccessibilityRotorEntry<ID: Hashable>: BasicRotorContent {
+    public nonisolated init(_ t: Text, id: ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
+    public nonisolated init(_ t: Text? = nil, id: ID, in n: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
+    public nonisolated init(_ k: LocalizedStringKey, id: ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
+    public nonisolated init(_ k: LocalizedStringKey, id: ID, in n: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, id: ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, id: ID, in n: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
+}
+extension AccessibilityRotorEntry where ID == Never { public nonisolated init(_ t: Text? = nil, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) {} }
+public struct TupleRotorContent<T>: BasicRotorContent { let value: T }
+public struct MaybeRotorContent<C: AccessibilityRotorContent>: BasicRotorContent { let own: C? }
+extension ForEach: AccessibilityRotorContent where Content: AccessibilityRotorContent {
+    public typealias Body = Never
+    public var body: Never { unready("the body of a ForEach") }
+    public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    public nonisolated init(_ data: Data, @AccessibilityRotorContentBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
+}
+@resultBuilder public struct AccessibilityRotorContentBuilder {
+    public static func buildExpression<C: AccessibilityRotorContent>(_ c: C) -> C { c }
+    public static func buildBlock<C: AccessibilityRotorContent>(_ c: C) -> C { c }
+    public static func buildBlock<each C: AccessibilityRotorContent>(_ c: repeat each C) -> TupleRotorContent<(repeat each C)> { TupleRotorContent(value: (repeat each c)) }
+    public static func buildIf<C: AccessibilityRotorContent>(_ c: C?) -> MaybeRotorContent<C> { MaybeRotorContent(own: c) }
+}
+extension View {
+    public nonisolated func accessibilityRotor<C: AccessibilityRotorContent>(_ t: Text, @AccessibilityRotorContentBuilder entries: @escaping () -> C) -> some View { self }
+    public nonisolated func accessibilityRotor<C: AccessibilityRotorContent>(_ k: LocalizedStringKey, @AccessibilityRotorContentBuilder entries: @escaping () -> C) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityRotor<S: StringProtocol, C: AccessibilityRotorContent>(_ s: S, @AccessibilityRotorContentBuilder entries: @escaping () -> C) -> some View { self }
+    public nonisolated func accessibilityRotor<C: AccessibilityRotorContent>(_ r: AccessibilitySystemRotor, @AccessibilityRotorContentBuilder entries: @escaping () -> C) -> some View { self }
+    public nonisolated func accessibilityRotor<E: Identifiable>(_ t: Text, entries: [E], entryLabel: KeyPath<E, String>) -> some View { self }
+    public nonisolated func accessibilityRotor<E: Identifiable>(_ k: LocalizedStringKey, entries: [E], entryLabel: KeyPath<E, String>) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityRotor<S: StringProtocol, E: Identifiable>(_ s: S, entries: [E], entryLabel: KeyPath<E, String>) -> some View { self }
+    public nonisolated func accessibilityRotor<E: Identifiable>(_ r: AccessibilitySystemRotor, entries: [E], entryLabel: KeyPath<E, String>) -> some View { self }
+    public nonisolated func accessibilityRotor<E, ID: Hashable>(_ t: Text, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { self }
+    public nonisolated func accessibilityRotor<E, ID: Hashable>(_ k: LocalizedStringKey, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityRotor<S: StringProtocol, E, ID: Hashable>(_ s: S, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { self }
+    public nonisolated func accessibilityRotor<E, ID: Hashable>(_ r: AccessibilitySystemRotor, entries: [E], entryID: KeyPath<E, ID>, entryLabel: KeyPath<E, String>) -> some View { self }
+    public nonisolated func accessibilityRotor(_ t: Text, textRanges: [Range<String.Index>]) -> some View { self }
+    public nonisolated func accessibilityRotor(_ k: LocalizedStringKey, textRanges: [Range<String.Index>]) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityRotor<S: StringProtocol>(_ s: S, textRanges: [Range<String.Index>]) -> some View { self }
+    public nonisolated func accessibilityRotor(_ r: AccessibilitySystemRotor, textRanges: [Range<String.Index>]) -> some View { self }
+    public nonisolated func accessibilityRotorEntry<ID: Hashable>(id: ID, in n: Namespace.ID) -> some View { self }
+    /// Where who hears the screen takes a view up and lets it go, and what is said as it scrolls
+    public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: Text) -> some View { self }
+    public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: LocalizedStringKey) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityDragPoint<S: StringProtocol>(_ p: UnitPoint, description: S) -> some View { self }
+    public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: Text) -> some View { self }
+    public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: LocalizedStringKey) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityDropPoint<S: StringProtocol>(_ p: UnitPoint, description: S) -> some View { self }
+    public nonisolated func accessibilityScrollStatus(_ k: LocalizedStringKey, isEnabled: Bool = true) -> some View { self }
+    public nonisolated func accessibilityScrollStatus(_ t: Text, isEnabled: Bool = true) -> some View { self }
+    @_disfavoredOverload public nonisolated func accessibilityScrollStatus<S: StringProtocol>(_ s: S, isEnabled: Bool = true) -> some View { self }
+    public nonisolated func speechAdjustedPitch(_ p: Double) -> some View { self }
 }
 
 public protocol AXChartDescriptorRepresentable { func makeChartDescriptor() -> AXChartDescriptor; func updateChartDescriptor(_ d: AXChartDescriptor) }

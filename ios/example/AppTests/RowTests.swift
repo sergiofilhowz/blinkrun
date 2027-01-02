@@ -45,6 +45,79 @@ import XCTest
         return CGPoint(x: r.midX, y: r.midY)
     }
 
+    /// What is said of a `ForEach`, a `Group` or a `Section` is said of each of its rows; what a row says itself comes first, and is beside it.
+    func testSidesOfManyRows() throws {
+        struct Many: View {
+            let of: Int, said: Said
+            private func go(_ n: String) -> some View { Button(n) { said.log.append(n) } }
+            private var rows: some View { ForEach(0..<3) { Text("Row \($0)") } }
+            var body: some View {
+                switch of {
+                case 0: List { rows.swipeActions { go("Go") } }
+                case 1: List { Group { Text("Row 0"); Text("Row 1"); Text("Row 2") }.swipeActions { go("Go") } }
+                case 2: List { Section { rows } header: { Text("Head") }.swipeActions { go("Go") } }
+                case 3: List { ForEach(0..<3) { n in Text("Row \(n)").swipeActions { go("Own") } }.swipeActions { go("Go") } }
+                default: List { ForEach(0..<3) { n in Text("Row \(n)").swipeActions { go("Own") } }.onDelete { _ in }.swipeActions(edge: .leading) { go("Go") } }
+                }
+            }
+        }
+        // Those nearest to the edge, and those beside them
+        for (of, all) in [["Go"], ["Go"], ["Go"], ["Own", "Go"], ["Own"]].enumerated() {
+            let said = Said()
+            window.rootViewController = UIHostingController(rootView: Many(of: of, said: said))
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            let y = try place("Row 1").y
+            for n in all.indices {
+                swipe(380, -CGFloat(60 * all.count + 30), y)
+                Frame.stands = Frame.time + 2
+                let f = Finger(CGPoint(x: 360 - 60 * CGFloat(n), y: y), in: window)
+                f.down(); f.up()
+                Frame.stands = Frame.time + 2
+            }
+            XCTAssertEqual(said.log, all, "\(of)")
+        }
+    }
+    /// `nil` is the ground of a row of which nothing is said; what isn't as high as the row lies in the middle of it.
+    func testGroundsOfRows() throws {
+        struct Grounds: View {
+            var body: some View {
+                List {
+                    Section { ForEach(0..<3) { Text("Row \($0)").listRowBackground($0 == 1 ? Color.red : nil) }.listRowBackground(Color.green); Text("Last") }.listRowBackground(Color.yellow)
+                    Text("Thin").listRowBackground(Color.blue.frame(height: 10))
+                }
+            }
+        }
+        window.rootViewController = UIHostingController(rootView: Grounds())
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let p = Pixels(window.screen.picture())
+        func at(_ row: String, _ dy: CGFloat = 0) throws -> [UInt8] { let y = try place(row).y; return Array(p.at(300, y + dy).prefix(3)) }
+        XCTAssertEqual(try at("Row 0"), [255, 255, 255])
+        XCTAssertEqual(try at("Row 2"), [255, 255, 255])
+        XCTAssertNotEqual(try at("Row 1"), [255, 255, 255])
+        XCTAssertNotEqual(try at("Last"), try at("Row 1"))
+        XCTAssertNotEqual(try at("Thin"), try at("Thin", -15))
+        XCTAssertEqual(try at("Thin", 15), try at("Thin", -15))
+    }
+    /// What `listRowInsets` says of a section is said of its header and footer as well, and moves the beginning of the lines, but not their end.
+    func testInsetsOfASection() throws {
+        struct Insets: View {
+            var body: some View {
+                List { Section { Text("One"); Text("Two") } header: { Text("Head") } footer: { Text("Foot") }.listRowInsets(EdgeInsets(top: 30, leading: 60, bottom: 2, trailing: 0)); Text("Other") }
+            }
+        }
+        window.rootViewController = UIHostingController(rootView: Insets())
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        let one = try place("One").y, two = try place("Two").y, p = Pixels(window.screen.picture())
+        XCTAssertEqual(two - one, 52.33, accuracy: 0.4)
+        XCTAssertEqual(one - (try place("Head").y), 52.33, accuracy: 0.4)
+        XCTAssertEqual(try place("Foot").y - two, 50, accuracy: 0.5)
+        // Under the words, which have 2 points to the end of their row
+        func inks(_ x: CGFloat) -> Bool { stride(from: one + 10.8, to: one + 13, by: 1 / 3).contains { p.at(x, $0) != p.at(40, $0) } }
+        XCTAssertTrue(inks(80)); XCTAssertTrue(inks(364)); XCTAssertFalse(inks(70)); XCTAssertFalse(inks(369))
+    }
     func testARowIsCarriedByItsHandle() throws {
         let said = show(.active), from = try place("Row 1"), to = try place("Row 4"), f = Finger(CGPoint(x: 402 - 43, y: from.y), in: window)
         f.down()

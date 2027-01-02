@@ -433,6 +433,21 @@ fn (t: Tint).turn_all(pixels: mut []u32) {
     }
 }
 
+// To sRGB from the colours of an ICC profile, where that is another space; px are premultiplied.
+pub fn (p: mut Picture)->turn_from(profile: []u8) {
+    if profile.len() == 0 {
+        return
+    }
+    let tint: ?Tint = tint_of_profile(profile, false)
+    if tint == null {
+        return
+    }
+    for px in mut p.pixels {
+        px.* = divided(px)
+    }
+    tint.turn_all(mut p.pixels)
+}
+
 // The same for px that are premultiplied already, as those of an animation.
 fn (t: Tint).turn_frames(frames: mut []Frame) {
     for f in mut frames {

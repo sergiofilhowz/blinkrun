@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import UIKit
 
 // A value in its range, things in a box, a few controls that belong together, and how a form is made: each by a style that an app can
@@ -22,7 +23,7 @@ extension Gauge: Made {
         let c = GaugeStyleConfiguration(value: value, label: Given(hidden ? AnyView(EmptyView()) : AnyView(label)), currentValueLabel: now.map { Given($0) }, minimumValueLabel: least.map { Given($0) }, maximumValueLabel: most.map { Given($0) }, markedValueLabels: marked.map { Given($0) })
         // A full ring says what it shows, every other one both what it is called and how much it is.
         let said: [any View] = s is AccessoryCircularCapacityGaugeStyle ? [now as (any View)? ?? label] : [label] + (now.map { [$0] } ?? [])
-        return AnyView(erased(s, c)).kept("gauge", "\(Int((value * 100).rounded()))%", said)
+        return AnyView(erased(s, c)).kept("gauge", String(systemPercent: Int((value * 100).rounded()), bare: true), said)
     }
     private func erased<S: GaugeStyle>(_ s: S, _ c: GaugeStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
@@ -194,7 +195,7 @@ public struct AutomaticControlGroupStyle: ControlGroupStyle {
         var body: some View {
             if around.told["inBar"] != nil { HStack { content } }
             else {
-                EvenRow().callAsFunction { content.buttonStyle(PartButtonStyle()).toggleStyle(PartToggleStyle()).labelStyle(.iconOnly) }
+                EvenRow(whole: false).callAsFunction { content.buttonStyle(PartButtonStyle()).toggleStyle(PartToggleStyle()).labelStyle(.iconOnly) }
                     .background { Sketch(mirrors: true) { r, e, pen in Looks.segments(into: pen.list, in: pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: 32)), on: nil, e.traits) } }
                     .opacity(enabled ? 1 : 0.5)
             }
@@ -214,8 +215,8 @@ private struct PartButtonStyle: ButtonStyle {
     }
 }
 /// One that can be on and off isn't a part that does something: its picture is there, pale, and two empty parts for its words and its switch.
-private struct PartToggleStyle: ToggleStyle {
-    func makeBody(configuration c: Configuration) -> some View { Button {} label: { c.label }.disabled(true); Button {} label: {}.disabled(true); Button {} label: {}.disabled(true) }
+struct PartToggleStyle: ToggleStyle {
+    func makeBody(configuration c: Configuration) -> some View { Button {} label: { c.label }.disabled(true); Button {} label: { Text(verbatim: "") }.disabled(true); Button {} label: { Text(verbatim: "") }.disabled(true) }
 }
 public struct NavigationControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.content } } }
 /// For a menu. Elsewhere there is nothing of it.
@@ -282,6 +283,12 @@ extension HorizontalAlignment {
 struct NamedRow<L: View, C: View>: View {
     let name: L, control: C
     var body: some View { HStack(alignment: .firstTextBaseline) { name; control.alignmentGuide(.formEdge) { $0[.leading] } } }
+}
+/// It hangs below the upper edge of its row, and doesn't say how far away what is above has to stay.
+struct Hanging: Layout {
+    func spacing(subviews: Subviews, cache: inout ()) -> ViewSpacing { var s = subviews[0].spacing; s.top = []; return s }
+    func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { subviews[0].sizeThatFits(p) }
+    func placeSubviews(in r: CGRect, proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews[0].place(at: r.origin, proposal: p) }
 }
 extension Node { var inColumns: Bool { env.told["inColumns"] != nil && !inList && !hidesLabels } }
 extension FormStyle where Self == AutomaticFormStyle { public nonisolated static var automatic: Self { Self() } }

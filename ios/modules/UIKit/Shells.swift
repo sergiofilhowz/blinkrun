@@ -23,7 +23,7 @@ extension Thing {
             w.kids = w.kids.map { k in
                 // What covers all of it is in one view.
                 if k.kind == .other, ((k.who as? UIView)?.next as? UIViewController)?.hidesAll == true { let o = Thing(fills); (o.frame, o.kids) = (w.frame, [k]); return o }
-                guard k.who === fills, k.kind == .other else { return k }
+                guard k.who === fills else { return k }
                 return (0..<(isTabs ? 3 : 2)).reduce(k) { t, n in let o = Thing(fills); (o.frame, o.kids) = (w.frame, (n == 0 ? dims : []) + [t]); return o }
             }
         }
@@ -33,7 +33,7 @@ extension Thing {
 }
 /// The views that the system's own glass and rows are made of. `Box` makes one, of its place and what is in it.
 @_spi(Modules) public enum Shells {
-    /// The first menu, balloon, keyboard or thing that is dragged brings a window of its own, which then stays, with nothing in it.
+    /// The first menu, balloon, keyboard or thing that is dragged, but not the row of a selection, brings a window of its own, which then stays, with nothing in it.
     @MainActor static var hasEffects = false
     /// That window. While there are keys it has the room that they take, and what the app has over them.
     @MainActor static func effects(_ whole: CGRect) -> Thing {

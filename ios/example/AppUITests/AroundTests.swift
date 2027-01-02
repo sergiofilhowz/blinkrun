@@ -109,4 +109,26 @@ final class AroundTests: XCTestCase {
         XCTAssertEqual(["A", "None", "Red"].map { row($0).otherElements.count }, [7, 5, 7])
         XCTAssertEqual(app.cells.allElementsBoundByIndex.last!.otherElements.count, 6)
     }
+    /// The buttons at the side of a row are beside it, not in it, and no line is over or under a row that was moved aside.
+    func testARowThatIsMovedAside() {
+        open("swiped")
+        let list = app.collectionViews.firstMatch, row = app.cells.containing(.staticText, identifier: "Row 1").firstMatch, was = row.frame
+        func lines() -> [CGFloat] { list.children(matching: .other).allElementsBoundByIndex.map(\.frame).filter { $0.height == 1 }.map(\.minY) }
+        XCTAssertEqual(lines(), [was.minY - 1, was.maxY - 1])
+        row.swipeLeft()
+        XCTAssertEqual(row.buttons.count, 0)
+        XCTAssertEqual(row.children(matching: .other).count, 3)
+        XCTAssertEqual(was.minX - row.frame.minX, 133.333, accuracy: 0.4)
+        XCTAssertEqual(list.buttons.allElementsBoundByIndex.map(\.label), ["Go", "Own"])
+        XCTAssertEqual(app.buttons["Go"].frame.width, app.buttons["Own"].frame.width, accuracy: 0.7)
+        XCTAssertEqual(app.buttons["Own"].frame.width, 51.667, accuracy: 0.4)
+        XCTAssertEqual(lines(), [])
+        app.buttons["Go"].tap()
+        XCTAssertEqual(app.staticTexts["told"].label, "go 1")
+        XCTAssertEqual(lines(), [was.minY - 1, was.maxY - 1])
+        row.swipeRight()
+        XCTAssertEqual(row.frame.minX - was.minX, 61.333, accuracy: 0.4)
+        app.buttons["Go"].tap()
+        XCTAssertEqual(app.staticTexts["told"].label, "first 1")
+    }
 }

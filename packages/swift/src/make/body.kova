@@ -89,6 +89,7 @@ fn (m: mut Maker)->make_code(id: u32) {
         Ik.Bound, Ik.Plain, Ik.Curried, Ik.Held => m->make_plain(id, key)
         Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter => m->make_witness(id, key)
         Ik.Open => m->make_open(id, key)
+        Ik.Stands => m->make_stand(id, key)
         Ik.Convert => m->make_convert(id, key)
         Ik.ConvertValue => m->make_convert_value(id, key)
         Ik.Cast => m->make_cast(id, key)
@@ -131,7 +132,7 @@ pub fn (m: mut Maker)->name_of(id: u32) String {
         Ik.Setter => what = "set"
         Ik.New => what = "new"
         Ik.Closure, Ik.Later => what = "closure"
-        Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter, Ik.Open => what = "witness"
+        Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter, Ik.Open, Ik.Stands => what = "witness"
         Ik.End => what = "end"
         Ik.EndAt => what = "end at"
         Ik.CopyAt => what = "copy"
@@ -352,7 +353,17 @@ fn (m: mut Maker)->body_of(decl: u32, kind: Ik) Val {
             }
             return m->run_block(m.w.field(m.w.node(at).c, lang::AC_BODY))
         }
-        Ik.Setter => return m->set_body(decl)
+        Ik.Setter => {
+            let told: bool = (d.flags & lang::D_STATIC) == 0 && m.is_class(f.self_type)
+            if !told || !m.w->tells_watchers(decl) {
+                return m->set_body(decl)
+            }
+            m->tell_who_watches(decl, lang::W_X_DYNAMIC_WILL)
+            let v: Val = m->set_body(decl)
+            m->tell_who_watches(decl, lang::W_X_DYNAMIC_DID)
+            m->close(f.base)
+            return v
+        }
         _ => {}
     }
     let at: u32 = m.accessor(decl, lang::W_GET)
@@ -465,6 +476,16 @@ fn (m: mut Maker)->lazy_body(decl: u32, self: Val) Val {
     return out
 }
 
+// Who watches a `dynamic` variable by its name hears before and after it is set.
+fn (m: mut Maker)->tell_who_watches(decl: u32, what: u32) {
+    let of: u32 = m.w.global_named(m.w.core_module(), what)
+    let any_object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
+    let object: Val = m->convert(m->self_here(decl), any_object)
+    let name: Val = m->text_value(m.w.name_of(m.w.decl(decl).name).clone())
+    let args: List<Val> = List<Val>.from([object, name])
+    m->call(Request.of(of, m->empty_pack(), 0, m.mark()), own args, Val.nothing(lang::T_VOID))
+}
+
 // What a setter does with `m.setting`.
 fn (m: mut Maker)->set_body(decl: u32) Val {
     let d: lang::Decl = m.w.decl(decl)
@@ -524,8 +545,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     let after: u32 = m.accessor(decl, lang::W_DID_SET)
     let above: Above = m->overridden(decl, f.pack)
     var old: Val = none
-    let watched: bool = m.w.is_watched(d.mods) && m.is_class(f.self_type)
-    if after != 0 || watched {
+    if after != 0 {
         if above.decl != 0 {
             old = m->read_member(above.decl, above.pack, self, above.type, true)
         } else if m.w.holder(decl) == 0 {
@@ -557,16 +577,6 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     m->write_back(writes)
     if after != 0 {
         m->observe(after, old, decl)
-    }
-    if watched {
-        let of: u32 = m.w.global_named(m.w.core_module(), lang::W_X_DYNAMIC_SET)
-        let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [old.type])
-        let now: Val = m->read_member(decl, f.pack, self, f.self_type, true)
-        let any_object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
-        let object: Val = m->convert(self, any_object)
-        let name: Val = m->text_value(m.w.name_of(d.name).clone())
-        let args: List<Val> = List<Val>.from([object, name, old, now])
-        m->call(Request.of(of, pack, 0, m.mark()), own args, none)
     }
     m->close(f.base)
     return none
@@ -1831,14 +1841,33 @@ fn (m: mut Maker)->make_message(id: u32, key: Key) {
     let given: List<Val> = m->take_params(mut list, key.b)
     list->push(m.c->variable(code::AS_64))
     m->entry(list)
-    let self: Val = m->from_any(given[0], key.type)
+    var self: Val = given[0]
+    if is_static(d) {
+        self = Val.words(m.w.types->make(lang::Kd.Meta, key.type, []), [m->loaded(self).v[0]])
+    } else {
+        self = m->from_any(self, key.type)
+    }
     var v: Val = Val.nothing(lang::T_VOID)
     let type: u32 = m->type_of_decl(key.decl, key.pack, key.type)
     let r: Request = Request.of(key.decl, key.pack, key.type, m.mark())
     if key.node == 2 {
-        m->set_member(r, [], self, m->given_as(given[1], type))
+        var new: Val = given[1]
+        if type == lang::T_ANY || m.is_class(type) || m.kind_of(type) == lang::Kd.Function {
+            new = m->given_as(new, type)
+        } else {
+            new = m->by_key(lang::W_X_KEYED, type, new)
+        }
+        m->set_member(r, [], self, new)
     } else if d.kind == lang::Dk.Var {
         v = m->read_member(key.decl, key.pack, self, key.type, false)
+        var plain: u32 = type
+        if m.w.unwrapped(type) != 0 {
+            plain = m.w.unwrapped(type)
+        }
+        let raw: u32 = m.w.core_type(lang::W_BIG_RAW_REPRESENTABLE)
+        if !m.is_class(plain) && m.w->satisfies(plain, raw, lang::NO_GENERICS) {
+            v = m->by_key(lang::W_X_UNKEYED, type, v)
+        }
     } else {
         var args = List<Val>.new()
         for i in 0..<m.w.types.arity(type) {
@@ -1859,6 +1888,17 @@ fn (m: mut Maker)->make_message(id: u32, key: Key) {
     let made: Val = m->take(m->convert(v, result))
     m->close(0)
     m->give(made, out)
+}
+
+// A value as it is for who knows it by its key, and back: see `_keyed` and `_unkeyed`.
+fn (m: mut Maker)->by_key(what: u32, type: u32, v: Val) Val {
+    let of: u32 = m.w.global_named(m.w.core_module(), what)
+    let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [type])
+    return m->call(
+        Request.of(of, pack, 0, m.mark()),
+        List<Val>.from([v]),
+        Val.nothing(lang::T_VOID),
+    )
 }
 
 // What is in an `Any?` as a value of this type: who calls says that it is one.
@@ -1974,6 +2014,18 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
     }
     m->entry(list)
     m->pass_on((d.flags & lang::D_ASYNC) != 0)
+    let done: u32 = m.c->label()
+    var home: Val = Val.nothing(result)
+    let hands: u32 = m->hands_on(key)
+    if hands != 0 {
+        home = m->home(result)
+        if m->hand_on(key, hands, args, new, m->from_any(held, key.type), home, done) {
+            m.c->put(done)
+            m->close(0)
+            m->give(home, out)
+            return
+        }
+    }
     for i in 0..<args.len() {
         let to: u32 = args[i].node
         if !args[i].place && args[i].type != to {
@@ -2012,6 +2064,14 @@ fn (m: mut Maker)->make_witness(id: u32, key: Key) {
         v = m->read_index(r, args, self)
     } else {
         v = m->call(r, own args, self)
+    }
+    if hands != 0 {
+        m->settle(m->convert(v, result), home)
+        m.c->jump(done)
+        m.c->put(done)
+        m->close(0)
+        m->give(home, out)
+        return
     }
     if m.c.ended() {
         return
@@ -2174,11 +2234,115 @@ fn (m: mut Maker)->make_has(id: u32, key: Key) {
     m.frames[0].inst = id
     var list = List<u32>.new()
     let out: Val = m->take_result(mut list, m.ids.truth)
+    let object: u32 = m.c->variable(code::AS_64)
+    list->push(object)
     m->entry(list)
+    let asks: u32 = m->own_answer(key.type, lang::W_RESPONDS, lang::W_X_RESPONDS_TO)
+    if asks != 0 {
+        m.node = m.w.decl(key.decl).node
+        let v: Val = m->ask_own(asks, key.decl, Val.words(key.type, [object]), [])
+        m->close(0)
+        m->give(v, out)
+        return
+    }
     m->give(
         Val.words(m.ids.truth, [m.c->number(i64(u32(m->has(key.decl, key.pack, key.type))))]),
         out,
     )
+}
+
+// A class of a program may say itself what it responds to, and hand on what it is asked and hasn't:
+// `responds(to:)` and `forwardingTarget(for:)`. The function of Foundation that asks an object of
+// such a class, or 0.
+fn (m: mut Maker)->own_answer(type: u32, word: u32, asks: u32) u32 {
+    let error: u32 = m.w->error_class()
+    if error == 0 || !m.is_class(type) {
+        return 0
+    }
+    let module: u32 = m.w.module_of(m.decl_of(error))
+    var at: u32 = type
+    for at != 0 && m.kind_of(at) == lang::Kd.Nominal {
+        for one in m.w->members_of(m.decl_of(at), word) {
+            let d: lang::Decl = m.w.decl(one)
+            if d.kind == lang::Dk.Function && !is_static(d) && m.w.module_of(one) != module {
+                return m.w.global_named(module, asks)
+            }
+        }
+        at = m->plain_above(at)
+    }
+    return 0
+}
+
+// Whom to ask who stands for an object in what its class hasn't: a function of Foundation, or 0.
+fn (m: mut Maker)->hands_on(key: Key) u32 {
+    if !m.is_class(key.type) || !m.w->may_be_left_out(key.decl) {
+        return 0
+    }
+    if m->has(key.decl, key.pack, key.type) {
+        return 0
+    }
+    let asks: u32 = m->own_answer(key.type, lang::W_FORWARDING_TARGET, lang::W_X_FORWARDED_TO)
+    if asks != 0 || m->find_witness(key.decl, key.pack, key.type).decl != 0 {
+        return asks
+    }
+    // It says that it has what it hasn't.
+    return m->own_answer(key.type, lang::W_RESPONDS, lang::W_X_FORWARDED_TO)
+}
+
+// Has another object do what is asked of this one, puts what comes of it into `home` and goes to
+// `done`; where there is none goes on, or ends the program if the class has nothing for it: then
+// the answer is true.
+fn (m: mut Maker)->hand_on(
+    key: Key,
+    asks: u32,
+    args: List<Val>,
+    new: Val,
+    self: Val,
+    home: Val,
+    done: u32,
+) bool {
+    let must: bool = m->find_witness(key.decl, key.pack, key.type).decl == 0
+    let any: u32 = m.w->any_of(m.w.subject(m.w.holder(key.decl)))
+    let mark: u32 = m.mark()
+    let flag: Val = Val.words(m.ids.truth, [m.c->number(i64(u32(must)))])
+    let found: Val = m->steady(m->cast(m->ask_own(asks, key.decl, self, [flag]), any))
+    let yes: u32 = m.c->label()
+    let no: u32 = m.c->label()
+    m->when_case(found, CASE_SOME, yes, no)
+    m.c->put(yes)
+    let to: Val = m->inside(found)
+    let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [any])
+    let r: Request = Request.of(key.decl, pack, any, m.mark())
+    var v: Val = Val.nothing(lang::T_VOID)
+    if key.kind == Ik.WitnessSetter {
+        m->set_member(r, args, to, new)
+    } else if m.w.decl(key.decl).kind == lang::Dk.Var {
+        v = m->read_member(key.decl, pack, to, any, false)
+    } else {
+        v = m->call(r, args.clone(), to)
+    }
+    m->settle(m->convert(v, home.type), home)
+    m->leave_to(mark)
+    m.c->jump(done)
+    m.c->put(no)
+    if must {
+        m.c->place(m.node)
+        m.c->trap(code::TRAP_CAST)
+    }
+    m->close(mark)
+    return must
+}
+
+// Asks an object by the name of a requirement.
+fn (m: mut Maker)->ask_own(asks: u32, decl: u32, self: Val, more: []Val) Val {
+    let any_object: u32 = m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
+    let name: Val = m->text_value(m.w.objc_name(decl))
+    var args = List<Val>.from([m->convert(self, any_object), name])
+    for v in more {
+        args->push(v)
+    }
+    let r: Request = Request.of(asks, m->empty_pack(), 0, m.mark())
+    return m->call(r, own args, Val.nothing(lang::T_VOID))
 }
 
 pub fn (m: mut Maker)->has(decl: u32, pack: u32, type: u32) bool {
@@ -2491,6 +2655,20 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             if m.w.decl(found.decl).kind == lang::Dk.Subscript && kind == Ik.Body {
                 kind = Ik.Getter
             }
+            if kind != Ik.Setter && found.decl != q.decl {
+                let asked: u32 = m->type_of_decl(
+                    q.decl,
+                    q.pack,
+                    m->plain_type(m->self_of(q.decl, q.pack)),
+                )
+                let given: u32 = m->type_of_decl(found.decl, found.pack, found.type)
+                if !m->is_taken_as(given, asked) {
+                    var key: Key = Key.of(Ik.Stands, found.decl, found.pack)
+                    key.type = found.type
+                    key.b = asked
+                    return m->instance(key)
+                }
+            }
             return m->instance(Key.of(kind, found.decl, found.pack))
         }
         Qk.New => {
@@ -2512,6 +2690,68 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             return m->instance(key)
         }
     }
+}
+
+// Whether who knows only the second type can call what is of the first one, word by word.
+fn (m: mut Maker)->is_taken_as(given: u32, asked: u32) bool {
+    if m.kind_of(asked) == lang::Kd.Function && m.kind_of(given) == lang::Kd.Function {
+        return m->same_calls(given, asked)
+    }
+    return m->same_form(given, asked)
+}
+
+// An override that gives a `String` for an `Any?`, or takes an optional for what always is there,
+// for who knows only the member that it stands for.
+fn (m: mut Maker)->make_stand(id: u32, key: Key) {
+    let d: lang::Decl = m.w.decl(key.decl)
+    let frame: usize = m->frame_for(id, key, key.type)
+    m.node = d.node
+    let real: u32 = m->type_of_decl(key.decl, key.pack, key.type)
+    var result: u32 = key.b
+    if d.kind != lang::Dk.Var {
+        result = m.w.types.result(key.b)
+    }
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    var args = List<Val>.new()
+    if d.kind != lang::Dk.Var {
+        args = m->take_params(mut list, key.b)
+    }
+    var of: u32 = key.type
+    if is_static(d) {
+        of = m.w.types->make(lang::Kd.Meta, key.type, [])
+    }
+    let self: Val = m->take_param(mut list, of, false)
+    m->entry(list)
+    m->pass_on((d.flags & lang::D_ASYNC) != 0)
+    for i in 0..<args.len() {
+        let flags: u32 = m.w.types.param_flags(real, i)
+        var to: u32 = m.w.types.param(real, i)
+        if (flags & lang::ARG_VARIADIC) != 0 {
+            to = m.w->array(to)
+        }
+        if (flags & lang::ARG_INOUT) != 0 {
+            args[i].place = true
+        } else if args[i].type != to {
+            args[i] = m->convert(args[i], to)
+        }
+    }
+    var r: Request = Request.of(key.decl, key.pack, key.type, m.mark())
+    r.above = true
+    var v: Val = Val.nothing(lang::T_VOID)
+    if d.kind == lang::Dk.Var {
+        v = m->read_member(key.decl, key.pack, self, key.type, true)
+    } else if d.kind == lang::Dk.Subscript {
+        v = m->read_index(r, args, self)
+    } else {
+        v = m->call(r, own args, self)
+    }
+    if m.c.ended() {
+        return
+    }
+    let made: Val = m->take(m->convert(v, result))
+    m->close(m.frames[frame].base)
+    m->give(made, out)
 }
 
 // What an object of class `type` has for a member of a class above it.
@@ -2646,7 +2886,7 @@ fn (m: mut Maker)->pack_like(one: u32, holder: u32, decl: u32, pack: u32, own_ty
         }
         // It takes as much as that one, or more: of two with one name, `f(_: Cat)` is another one
         // than `f(_: Animal)`.
-        if !m->same_form(q, p) {
+        if !m->same_form(q, p) && !m.w->takes_place_of(q, p, false) {
             return null
         }
     }

@@ -487,7 +487,7 @@ import CoreGraphics
         down = i
         waits?.invalidate()
         // A finger that scrolls doesn't light the cell that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; let q = t.location(in: self); if hasMenu, abs(q.x - p.x) < 10, abs(q.y - p.y) < 10 { menus.touched(i, at: p) }; light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; let q = t.location(in: self); if hasMenu, abs(q.x - p.x) < 10, abs(q.y - p.y) < 10 { self.menus.touched(i, at: p) }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -640,7 +640,7 @@ import CoreGraphics
     /// What a layout can ask about a change that is under way
     struct Passing { let way: Passage, olds: [Kept: UICollectionViewLayoutAttributes], fresh: Set<IndexPath> }
     private(set) var passing: Passing?
-    open func performBatchUpdates(_ updates: (() -> Void)?, completion: ((Bool) -> Void)? = nil) {
+    open func performBatchUpdates(@_noescape _ updates: (() -> Void)?, completion: ((Bool) -> Void)? = nil) {
         known()
         depth += 1
         updates?()
@@ -886,13 +886,15 @@ extension UICollectionView: Laden, DropPlaces {
     func cargoTold(_ s: Dragging, begins: Bool) {
         guard let d = dragDelegate else { return }
         if !begins { return d.collectionView(self, dragSessionDidEnd: s) }
+        s.isRestrictedToDraggingApplication = d.collectionView(self, dragSessionIsRestrictedToDraggingApplication: s)
+        s.allowsMoveOperation = d.collectionView(self, dragSessionAllowsMoveOperation: s)
         d.collectionView(self, dragSessionWillBegin: s)
-        (s.allowsMoveOperation, s.isRestrictedToDraggingApplication) = (d.collectionView(self, dragSessionAllowsMoveOperation: s), d.collectionView(self, dragSessionIsRestrictedToDraggingApplication: s))
     }
     func cargoState(_ i: IndexPath, _ on: Int) { cellForItem(at: i)?.dragStateDidChange(.init(rawValue: on)!) }
     var rowMenus: RowMenus { menus }
     func cargoMoves(_ i: IndexPath) -> Bool { canMove(i) }
     var isDock: Bool { dropDelegate != nil }
+    var sorts: Bool { false }
     func dropPlaces(at p: CGPoint) -> [any DropPlace] { dropDelegate != nil || dock.from != nil ? [dock] : [] }
     func dockMay(_ s: Dragging) -> Bool { dropDelegate?.collectionView(self, canHandle: s) == true }
     func dockTold(_ s: Dragging, _ e: Dock.Event) {
@@ -994,13 +996,14 @@ extension UICollectionView: Menued {
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.collectionView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.collectionView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.collectionView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { guard sides?.open == nil, let c = cellForItem(at: i) as? UICollectionViewListCell, c.handlePlace?.contains(convert(p, to: c)) == true else { return false }; return canMove(i) }
-    func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
-        if (cellForItem(at: carried?.now ?? from) as? UICollectionViewListCell)?.row == nil { return goal(from, now, plan.targetIndexPath(forInteractivelyMovingItem: now, withPosition: p)) }
+    func rowFinds(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath {
+        if (cellForItem(at: carried?.now ?? from) as? UICollectionViewListCell)?.row == nil { return plan.targetIndexPath(forInteractivelyMovingItem: now, withPosition: p) }
         // The place whose middle is nearest
         let all = (collectionViewLayout.layoutAttributesForElements(in: bounds) ?? []).filter { $0.representedElementCategory == .cell }
         guard let best = all.min(by: { abs($0.center.y - p.y) < abs($1.center.y - p.y) })?.indexPath else { return now }
-        return goal(from, now, best)
+        return best
     }
+    func rowAsks(_ from: IndexPath, _ best: IndexPath, now: IndexPath) -> IndexPath { goal(from, now, best) }
     func rowsPart(_ from: IndexPath, to: IndexPath) {
         if carried == nil { guard take(from) else { return } }
         part(to: to)
@@ -1010,24 +1013,34 @@ extension UICollectionView: Menued {
 
 // MARK: Its controller
 
+final class UICollectionViewControllerWrapperView: UIView {}
 @MainActor @preconcurrency open class UICollectionViewController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSource {
     private var first: UICollectionViewLayout?
     public init(collectionViewLayout l: UICollectionViewLayout) { first = l; super.init(nibName: nil, bundle: nil) }
     public override init(nibName n: String?, bundle b: Bundle?) { super.init(nibName: n, bundle: b) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var own: UICollectionView?
-    open var collectionView: UICollectionView! { get { _ = view; return own } set { own = newValue; if let newValue, newValue.superview == nil { view = newValue } } }
+    open var collectionView: UICollectionView! { get { _ = view; return own } set { if newValue !== own { own?.removeFromSuperview() }; own = newValue; if let newValue, newValue.superview == nil { ground(newValue) } } }
     open var collectionViewLayout: UICollectionViewLayout { own?.collectionViewLayout ?? first! }
     open var clearsSelectionOnViewWillAppear = true
     open var installsStandardGestureForInteractiveMovement = true { didSet { hold?.isEnabled = installsStandardGestureForInteractiveMovement } }
     open var useLayoutToLayoutNavigationTransitions = false { didSet { if useLayoutToLayoutNavigationTransitions { unready("a push from one layout to another") as Void } } }
     private var hold: UILongPressGestureRecognizer?
     open override func loadView() {
-        if boards() { own = viewIfLoaded as? UICollectionView ?? own; return }
+        if boards() { if let c = viewIfLoaded as? UICollectionView { own = c; ground(c) }; return }
         guard let first else { fatalError("UICollectionView must be initialized with a non-nil layout parameter") }
         let c = UICollectionView(frame: UIScreen.main.bounds, collectionViewLayout: first)
         (c.dataSource, c.delegate) = (self, self)
-        (own, view) = (c, c)
+        own = c
+        ground(c)
+    }
+    /// Its view has the collection in it, so that what an app adds to the view stays where it is while the collection scrolls.
+    private func ground(_ c: UICollectionView) {
+        let g = viewIfLoaded as? UICollectionViewControllerWrapperView ?? UICollectionViewControllerWrapperView(frame: c.frame)
+        g.autoresizingMask = c.autoresizingMask
+        if viewIfLoaded !== g { view = g }
+        (c.frame, c.autoresizingMask, c.preservesSuperviewLayoutMargins) = (g.bounds, [.flexibleWidth, .flexibleHeight], true)
+        g.insertSubview(c, at: 0)
     }
     open override func viewDidLoad() {
         super.viewDidLoad()

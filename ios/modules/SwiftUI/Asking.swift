@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // What a test of the interface finds in a tree of SwiftUI: the elements that VoiceOver has (Speaking.swift), and besides them the
@@ -51,7 +52,7 @@ extension Box {
             if b.env.verticalSizeClass == .compact, let all = b.canvas?.view.bounds { (whole.origin.x, whole.size.width) = (all.minX, all.width) }
             // What an app has over the row comes before it, and after it where it is beside it.
             if Asked.isDeep { return [b.shelled(tabs, seen(whole))] }
-            let bar = [piece(.tabBar, "Tab Bar", at: seen(whole), in: tabs)], more = b.accessory.map { [piece(.other, at: seen($0.frame), in: $0.spoken())] } ?? []
+            let bar = [piece(.tabBar, String(system: "Tab Bar"), at: seen(whole), in: tabs)], more = b.accessory.map { [piece(.other, at: seen($0.frame), in: $0.spoken())] } ?? []
             return [piece(.other, in: b.own.spoken() + (b.isSmall ? bar + more : more + bar))]
         case let b as PagesBox:
             let n = b.dots(), at = b.at
@@ -63,27 +64,29 @@ extension Box {
             var bars: [Voiced] = []
             if let v = b.node?.firstScroll?.scroll, b.count() > 0 {
                 let (room, _) = v.barRoom(r), x = r.maxX - room.right - 3, y = r.minY + room.top, h = r.height - room.top - room.bottom
-                bars = (0..<2).map { _ in piece(.other, "Vertical scroll bar, \(b.count()) page\(b.count() == 1 ? "" : "s")", value: "0%", at: CGRect(x: x - 30, y: y, width: 30, height: h), in: [piece(.other, at: CGRect(x: x - 3, y: y + h - 10, width: 3, height: 7))]) }
+                bars = (0..<2).map { _ in piece(.other, String(system: "Vertical scroll bar") + ", " + String(system: "{0} pages", one: "{0} page", b.count()), value: String(systemPercent: 0), at: CGRect(x: x - 30, y: y, width: 30, height: h), in: [piece(.other, at: CGRect(x: x - 3, y: y + h - 10, width: 3, height: 7))]) }
             }
-            return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: Asked.isDeep ? [shells(4, r, here)] : here)] + bars)] + (n > 0 ? [piece(.pageIndicator, value: "page \(at + 1) of \(n)", at: seen(CGRect(x: frame.minX, y: frame.maxY - 37.667, width: frame.width, height: 30.667)))] : [])
+            return [piece(.collectionView, at: r, in: [piece(.cell, at: r, in: Asked.isDeep ? [shells(4, r, here)] : here)] + bars)] + (n > 0 ? [piece(.pageIndicator, value: String(system: "page {0} of {1}", at + 1, n), at: seen(CGRect(x: frame.minX, y: frame.maxY - 37.667, width: frame.width, height: 30.667)))] : [])
         case let b as RowBox:
             guard let side = b.side, side.aside.to > 0 else {
                 let all = b.own.spoken()
                 for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(whole(b.frame)) }
                 let out = cell(all, b.frame, chosen: b.isChosen)
-                if let c = b.circle, let v = out.first as? Voiced { v.more!.inside?.append(piece(.image, b.isChosen ? "selected" : "Circle", name: b.isChosen ? "checkmark.circle.fill" : "circle", at: seen(CGRect(x: c.x - 12.833, y: c.y - 13, width: 25.667, height: 25.667)))) }
+                if let c = b.circle, let v = out.first as? Voiced { v.more!.inside?.append(piece(.image, b.isChosen ? String(system: "selected") : String(system: "Circle"), name: b.isChosen ? "checkmark.circle.fill" : "circle", at: seen(CGRect(x: c.x - 12.833, y: c.y - 13, width: 25.667, height: 25.667)))) }
                 return out
             }
-            // It is where it was moved to, and the buttons at its side are in it.
+            // It is where it was moved to, and the buttons are beside it, in the order of the screen.
             let by = side.right ? -side.aside.to : side.aside.to, inside = b.own.spoken()
             func move(_ o: NSObject) { if let v = o as? Voiced { v.more = v.more ?? AskedPart(); v.more!.frame = (v.more!.frame ?? v.accessibilityFrame).offsetBy(dx: by, dy: 0); v.more!.inside?.forEach(move) } }
             inside.forEach(move)
-            let buttons = zip(side.buttons, side.places(b.frame)).map { one, r in
+            let buttons = zip(side.buttons, side.places(b.frame)).map { one, r -> Voiced in
                 let size = NSAttributedString(string: one.title, attributes: [.font: RowSide.font]).lines(font: RowSide.font).size, p = piece(.button, one.title, name: one.symbol, at: seen(r), in: one.title.isEmpty ? [] : [piece(.staticText, one.title, at: seen(CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height)))])
                 p.act = one.press
                 return p
             }
-            return cell(inside, b.frame.offsetBy(dx: by, dy: 0)).map { c in if let v = c as? Voiced { v.more!.inside! += buttons }; return c }
+            let own = cell(inside, b.frame.offsetBy(dx: by, dy: 0)), all = (side.right ? buttons.reversed() : buttons) as [NSObject]
+            let beside = Asked.isDeep ? [b.shelled(all, side)] : all
+            return side.right ? own + beside : beside + own
         case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.gap, width: b.frame.width - 2 * b.side, height: b.frame.height - b.gap))
         default: return nil
         }
@@ -113,7 +116,7 @@ extension ScreenBox {
         let (content, bar, low) = asked, whole = canvas.map { $0.view.convert($0.view.bounds, to: nil) } ?? frame
         var all: [NSObject] = []
         if let bar { all.append(piece(.navigationBar, name: bar.name, at: seen(bar.frame), in: bar.inside, byPlace: true)) }
-        let row = { (low: [NSObject]) in self.piece(.toolbar, "Toolbar", name: "Toolbar", at: whole, in: Asked.isDeep ? [self.shelled(low: low, whole)] : low) }
+        let row = { (low: [NSObject]) in self.piece(.toolbar, String(system: "Toolbar"), name: "Toolbar", at: whole, in: Asked.isDeep ? [self.shelled(low: low, whole)] : low) }
         // An old one, but as a stack, with columns, or one that something is beside: two controllers of UIKit's are around it.
         let isOld = env.told("oldStack") == false, isApart = env.told["inspected"] != nil
         if Asked.isDeep {
@@ -211,7 +214,7 @@ extension Marked {
         case "one":
             // One element, with a smaller one for what moves in it.
             let k = values[0] as! Kind, value = values[2] as? String
-            func told() -> String { all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.joined(separator: ", ") }
+            func told() -> String { all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.joined(separator: String(system: ", ")) }
             // In a style of the app's nothing moves that is known of: all its words are in it.
             if values.count > 3, values[3] as? String == "styled" {
                 let said = told()
@@ -223,12 +226,12 @@ extension Marked {
             let inner = piece(k, value: value, at: k == .progressIndicator ? CGRect(x: r.minX, y: r.midY - high / 2, width: r.width, height: high) : r)
             let others = all.filter { $0 !== bar }
             for case let v as Voiced in others { v.more = AskedPart(frame: .zero) }
-            return [voice { let all = others.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }; $0.accessibilityLabel = all.isEmpty ? words(values[1]) : all.joined(separator: ", "); $0.accessibilityValue = value; $0.more = AskedPart(values.count > 3 && values[3] as? Bool == true ? .progressIndicator : k, [inner] + others) }]
+            return [voice { let all = others.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }; $0.accessibilityLabel = all.isEmpty ? words(values[1]) : all.joined(separator: String(system: ", ")); $0.accessibilityValue = value; $0.more = AskedPart(values.count > 3 && values[3] as? Bool == true ? .progressIndicator : k, [inner] + others) }]
         case "stepper":
-            let buttons = all.suffix(2), rest = all.dropLast(2), label = words(values[0]) ?? rest.first?.accessibilityLabel, value = values[1] as? String
-            for b in buttons { let n = b.accessibilityLabel ?? ""; b.accessibilityValue = value; (b as? Voiced)?.accessibilityIdentifier = n; b.accessibilityLabel = [label, n].compactMap { $0 }.joined(separator: ", ") }
+            let buttons = Array(all.suffix(2)), rest = all.dropLast(2), label = words(values[0]) ?? rest.first?.accessibilityLabel, value = values[1] as? String
+            for (i, b) in buttons.enumerated() { let n = b.accessibilityLabel ?? ""; b.accessibilityValue = value; (b as? Voiced)?.accessibilityIdentifier = i == 0 ? "Decrement" : "Increment"; b.accessibilityLabel = [label, n].compactMap { $0 }.joined(separator: ", ") }
             for case let v as Voiced in rest { v.more = v.more ?? AskedPart(); v.more!.isBeside = true; if !env.isEnabled { v.accessibilityTraits.insert(.notEnabled) } }
-            return [voice { $0.accessibilityLabel = label; $0.accessibilityValue = value; $0.more = AskedPart(.stepper, Array(buttons), frame: high(32)) }] + rest
+            return [voice { $0.accessibilityLabel = label; $0.accessibilityValue = value; $0.more = AskedPart(.stepper, buttons, frame: high(32)) }] + rest
         case "segment":
             // Words are on whether the whole is or not; a picture is off with it, and what it shows is not.
             for case let v as Voiced in all {
@@ -250,7 +253,7 @@ extension Marked {
         case "choice":
             for case let v as Voiced in all {
                 let now = v.accessibilityLabel
-                v.accessibilityLabel = [words(values[0]), now].compactMap { $0 }.joined(separator: ", ")
+                v.accessibilityLabel = [words(values[0]), now].compactMap { $0 }.joined(separator: String(system: ", "))
                 v.more = AskedPart(.button, (v.more?.inside ?? []).isEmpty ? (own.pressed?.own.spoken() ?? []).filter { !$0.accessibilityTraits.contains(.image) } : v.more!.inside!.filter { !$0.accessibilityTraits.contains(.image) })
                 for case let w as Voiced in v.more!.inside ?? [] { w.more = w.more ?? AskedPart(); w.more!.isOn = true }
             }
@@ -294,23 +297,23 @@ extension Marked {
             return [one]
         case "sought":
             // The field with its glass and what empties it.
-            let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, "Search", name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 19.333))
+            let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, String(system: "Search"), name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 19.333))
             let isUp = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0)
             return [voice {
-                $0.accessibilityLabel = words(values[0]) ?? "Search"
+                $0.accessibilityLabel = words(values[0]) ?? String(system: "Search")
                 // A token counts as its words and the sign that stands for it.
-                let tokens = all.compactMap { ($0 as? Voiced)?.more?.kind == .other ? $0.accessibilityLabel : nil }.map { $0 + ", \u{FFFC}" }.joined()
+                let tokens = all.compactMap { ($0 as? Voiced)?.more?.kind == .other ? $0.accessibilityLabel : nil }.map { $0 + String(system: ", ") + "\u{FFFC}" }.joined()
                 $0.accessibilityValue = tokens + (field?.text ?? "")
                 // At the top it is the glass, at the bottom what is within it.
                 var p = AskedPart(.searchField, [glass] + all.filter { $0 !== field }, frame: { let high: CGFloat = isUp ? 44 : 28; return CGRect(x: frame.minX, y: frame.midY - high / 2, width: frame.width, height: high) }())
                 (p.placeholder, p.hasFocus) = ($0.accessibilityLabel, field?.isFirstResponder == true)
-                for case let wipe as Voiced in all where wipe.accessibilityLabel == "Clear text" { wipe.more?.frame = seen(CGRect(x: frame.maxX - (isUp ? 34.333 : 33.333), y: frame.midY - 10.333, width: 20, height: 20)) }
+                for case let wipe as Voiced in all where wipe.accessibilityLabel == String(system: "Clear text") { wipe.more?.frame = seen(CGRect(x: frame.maxX - (isUp ? 34.333 : 33.333), y: frame.midY - 10.333, width: 20, height: 20)) }
                 $0.more = p
             }]
         case "worth":
             guard all.count == 2, all.allSatisfy({ $0.accessibilityTraits.contains(.staticText) }) else { return all }
             (all[0] as? Voiced)?.isMore = true
-            return [voice { $0.accessibilityLabel = all.compactMap(\.accessibilityLabel).joined(separator: ", "); $0.accessibilityTraits = .staticText }, all[0]]
+            return [voice { $0.accessibilityLabel = all.compactMap(\.accessibilityLabel).joined(separator: String(system: ", ")); $0.accessibilityTraits = .staticText }, all[0]]
         default: return all
         }
     }

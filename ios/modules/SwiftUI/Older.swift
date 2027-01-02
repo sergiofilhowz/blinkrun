@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import UIKit
 
 // How SwiftUI was written once, which apps still do. Apple marks most of it deprecated; each is said in what came after it.
@@ -36,7 +37,7 @@ public struct Alert {
         let kind: Kind, label: Text, action: () -> Void
         public static func `default`(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(kind: .plain, label: label, action: action ?? {}) }
         public static func cancel(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(kind: .cancel, label: label, action: action ?? {}) }
-        public static func cancel(_ action: (() -> Void)? = {}) -> Button { Button(kind: .cancel, label: Text("Cancel"), action: action ?? {}) }
+        public static func cancel(_ action: (() -> Void)? = {}) -> Button { Button(kind: .cancel, label: Text(verbatim: String(system: "Cancel")), action: action ?? {}) }
         public static func destructive(_ label: Text, action: (() -> Void)? = {}) -> Button { Button(kind: .destructive, label: label, action: action ?? {}) }
     }
     let title: Text, message: Text?, buttons: [Button]
@@ -99,7 +100,6 @@ extension View {
 
     // MARK: Fields
     public nonisolated func autocapitalization(_ t: UITextAutocapitalizationType) -> some View { textInputAutocapitalization(TextInputAutocapitalization(own: t)) }
-    public nonisolated func disableAutocorrection(_ d: Bool?) -> some View { autocorrectionDisabled(d ?? false) }
 
     // MARK: Accessibility
     public nonisolated func accessibility(label: Text) -> some View { accessibilityLabel(label) }
@@ -115,7 +115,6 @@ extension View {
     // MARK: Previews, which only Xcode shows
     public nonisolated func previewDevice(_ d: PreviewDevice?) -> some View { self }
     public nonisolated func previewLayout(_ l: PreviewLayout) -> some View { self }
-    public nonisolated func previewDisplayName(_ n: String?) -> some View { self }
     public nonisolated func previewInterfaceOrientation(_ o: InterfaceOrientation) -> some View { self }
 }
 public struct PreviewDevice: RawRepresentable, ExpressibleByStringLiteral, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(stringLiteral s: String) { rawValue = s } }

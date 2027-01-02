@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
@@ -92,9 +93,11 @@ extension Toggle: Made {
         if n.inMenu { return AnyView(VStack { label.kept("menuTitle") }.kept("menuPart", MenuPart.toggle(isOn))) }
         let c = ToggleStyleConfiguration(label: Given(label), isOn: isOn, isMixed: isMixed), hidden = n.env[told: "labelsHidden"] != nil
         let s = n.env[told: "toggleStyle"]?.first as? any ToggleStyle
+        // In a group of controls it is some parts, and none of them is one to turn on.
+        if let s = s as? PartToggleStyle { return AnyView(erased(s, c)) }
         let own: any View = switch s {
         // A switch has no words: it hangs from the line that they stand on.
-        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).alignmentGuide(.firstTextBaseline) { _ in 0 })
+        case nil where n.inColumns, is SwitchToggleStyle where n.inColumns: NamedRow(name: label, control: Hanging().callAsFunction { Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint) }.alignmentGuide(.firstTextBaseline) { _ in 0 })
         case nil, is SwitchToggleStyle: HStack { if !hidden { VStack(alignment: .leading) { label }; Spacer() }; Switch(isOn: isOn, tint: (s as? SwitchToggleStyle)?.tint).padding(.vertical, n.inList && !hidden ? -4 : 0) }
         case is ButtonToggleStyle: Button(action: { isOn.wrappedValue.toggle() }) { label }.buttonStyle(HeldButtonStyle(on: isOn.wrappedValue))
         case let s?: erased(s, c)
@@ -158,7 +161,7 @@ extension NavigationLink: Made {
             .modifier(Led(open: kept, to: to))
     }
 }
-extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label("Paste", systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
+extension PasteButton: Made { func made(_ n: Node) -> some View { let f = given, types = types; return Button(action: { f(UIPasteboard.general.itemProviders.filter { p in types.contains { p.hasItemConforming(to: $0) } }) }) { SwiftUI.Label(String(system: "Paste"), systemImage: "doc.on.clipboard").padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: 12)) } } }
 extension ContentUnavailableView: Made { func made(_ n: Node) -> some View {
         // Where there is no room for it, it scrolls, and goes without its picture.
         ViewThatFits(in: .vertical) {
@@ -211,13 +214,34 @@ final class Filling_: Box {
     override func place(_ g: Ground) { all.first?.put(frame.origin, ProposedViewSize(frame.size), g, by: self) }
 }
 /// Controls that are drawings, and the values that fingers and a voice move.
+/// Goes by a `Progress`, and is drawn again as that goes on, on whatever thread it does.
+private struct GoesOn: View {
+    let of: Progress
+    @State private var times = 0
+    @State private var eyes: [NSKeyValueObservation] = []
+    var body: some View {
+        _ = times
+        let words = (of.localizedDescription ?? "", of.localizedAdditionalDescription ?? "")
+        return ProgressView(value: of.isIndeterminate ? nil : of.fractionCompleted) { if !words.0.isEmpty { Text(verbatim: words.0) } } currentValueLabel: { if !words.1.isEmpty { Text(verbatim: words.1) } }
+            .onAppear {
+                let again: @Sendable () -> Void = { DispatchQueue.main.async { times += 1 } }
+                eyes = [of.observe(\.fractionCompleted) { _, _ in again() }, of.observe(\.localizedDescription) { _, _ in again() }, of.observe(\.localizedAdditionalDescription) { _, _ in again() }]
+                times += 1
+            }
+            .onDisappear { eyes = [] }
+    }
+}
 extension ProgressView: Made {
     func made(_ n: Node) -> some View {
+        if let own { return AnyView(GoesOn(of: own)) }
+        return AnyView(drawn(n))
+    }
+    @ViewBuilder private func drawn(_ n: Node) -> some View {
         let size = n.env.controlSize, style = n.env.told["progressViewStyle"]?.first, circle = value == nil || style is CircularProgressViewStyle
         let tint = ((style as? CircularProgressViewStyle)?.tint ?? (style as? LinearProgressViewStyle)?.tint).map { AnyShapeStyle($0) }
         if let s = style as? any ProgressViewStyle, !(s is DefaultProgressViewStyle || s is LinearProgressViewStyle || s is CircularProgressViewStyle) {
             let part = value.map { max(0, min(1, $0 / max(total, .leastNonzeroMagnitude))) }
-            AnyView(erased(s, ProgressViewStyleConfiguration(fractionCompleted: part, label: label.map { Given($0) }, currentValueLabel: now.map { Given($0) }))).kept("one", part == nil ? Kind.activityIndicator : .progressIndicator, label as Any, part.map { "\(Int($0 * 100))%" } as Any, "styled")
+            AnyView(erased(s, ProgressViewStyleConfiguration(fractionCompleted: part, label: label.map { Given($0) }, currentValueLabel: now.map { Given($0) }))).kept("one", part == nil ? Kind.activityIndicator : .progressIndicator, label as Any, part.map { String(systemPercent: Int($0 * 100)) } as Any, "styled")
         } else if circle {
             let d: CGFloat = size == .mini || size == .small ? 14 : size == .large || size == .extraLarge ? 37 : 20
             VStack { Sketch(width: d, height: d) { r, e, pen in Looks.spinner(into: pen.list, in: pen.snap(r), (tint ?? e.ownTint).flatMap { e.dye($0).color } ?? Looks.ink(.secondaryLabel, e.traits)) }.kept("sign", "bar"); if let label { label.foregroundStyle(Color(uiColor: .secondaryLabel)) } }.kept("one", Kind.activityIndicator, label as Any, "1", value != nil)
@@ -225,10 +249,10 @@ extension ProgressView: Made {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? e.tintInk, e.traits) }.accessibilityValue("\(Int(part * 100))%").kept("sign", "bar")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? Stamps.ink(\UIProgressView.progressTintColor, e.traits) ?? e.tintInk, track: Stamps.ink(\UIProgressView.trackTintColor, e.traits), e.traits) }.accessibilityValue(String(systemPercent: Int(part * 100))).kept("sign", "bar")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
-            .kept("one", Kind.progressIndicator, label as Any, "\(Int(part * 100))%")
+            .kept("one", Kind.progressIndicator, label as Any, String(systemPercent: Int(part * 100)))
         }
     }
     private func erased<S: ProgressViewStyle>(_ s: S, _ c: ProgressViewStyleConfiguration) -> any View { Styled(kind: "progressViewStyle", style: s) { $0.makeBody(configuration: c) } }
@@ -244,7 +268,7 @@ extension Slider: Made {
         return HStack {
             if let least { least }
             SliderTrack(part: part, go: go, editing: editing)
-                .accessibilityValue(range == 0...1 ? "\(Int((part * 100).rounded()))%" : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
+                .accessibilityValue(range == 0...1 ? String(systemPercent: Int((part * 100).rounded()), bare: true) : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
                 .kept("along", CGFloat(part))
@@ -262,7 +286,7 @@ private struct SliderTrack: View {
         thumb.told = { go(Double($0)) }
         thumb.begins = { editing(true) }
         thumb.rests = { editing(false) }
-        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: e.tintInk, e.traits) }
+        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: Stamps.ink(\UISlider.minimumTrackTintColor, e.traits) ?? e.tintInk, rest: Stamps.ink(\UISlider.maximumTrackTintColor, e.traits), thumb: Stamps.ink(\UISlider.thumbTintColor, e.traits) ?? .white, e.traits) }
             .contentShape(Rectangle())
             .gesture(Sliding(thumb: thumb, part: CGFloat(part), turned: way == .rightToLeft))
     }
@@ -307,8 +331,8 @@ extension Stepper: Made {
         return AnyView(HStack {
             if !hidden { label; Spacer() }
             HStack(spacing: 0) {
-                Button(action: { down?() }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel("Decrement").disabled(!less)
-                Button(action: { up?() }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel("Increment").disabled(!more)
+                Button(action: { editing(true); down?(); editing(false) }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel(String(system: "Decrement")).disabled(!less)
+                Button(action: { editing(true); up?(); editing(false) }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel(String(system: "Increment")).disabled(!more)
             }
             .buttonStyle(QuietButtonStyle())
             .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }

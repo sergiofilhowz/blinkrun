@@ -10,6 +10,23 @@ import XCTest
         storage.addLayoutManager(layout)
         return (storage, layout, box)
     }
+    /// Apple's, at each size of text: how high a field with words is and one without, in a border and bare. SwiftUI's with words is a third of a point higher at some.
+    func testHowHighFieldsAre() {
+        let all: [(UIContentSizeCategory, DynamicTypeSize, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (.extraSmall, .xSmall, 18.667, 22, 34, 34, 4), (.small, .small, 19.667, 22, 34, 34, 4), (.medium, .medium, 21, 22, 34, 34, 5), (.large, .large, 22, 22, 34, 34, 5),
+            (.extraLarge, .xLarge, 24.667, 23, 34, 34, 5), (.extraExtraLarge, .xxLarge, 27, 26, 35, 34, 5), (.extraExtraExtraLarge, .xxxLarge, 29.333, 28, 37.333, 36, 6),
+            (.accessibilityMedium, .accessibility1, 35.333, 34, 43.333, 42, 7), (.accessibilityLarge, .accessibility2, 41.333, 40, 49.333, 48, 8), (.accessibilityExtraLarge, .accessibility3, 49.667, 48, 57.667, 56, 9),
+            (.accessibilityExtraExtraLarge, .accessibility4, 58, 57, 66, 65, 10), (.accessibilityExtraExtraExtraLarge, .accessibility5, 65, 64, 73, 72, 12)]
+        for (c, d, words, none, round, hollow, wide) in all {
+            func high(_ style: UITextField.BorderStyle, _ s: String) -> CGSize { let f = UITextField(); (f.borderStyle, f.font, f.text) = (style, .preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: c)), s); return f.intrinsicContentSize }
+            for (has, wanted) in [(high(.none, "Words").height, words), (high(.none, "").height, none), (high(.roundedRect, "Words").height, round), (high(.roundedRect, "").height, hollow), (high(.none, "").width, wide), (high(.roundedRect, "").width, wide + 28)] { XCTAssertEqual(has, wanted, accuracy: 0.01, "\(d)") }
+            func size(_ v: some View) -> CGSize { UIHostingController(rootView: v.fixedSize().dynamicTypeSize(d)).sizeThatFits(in: CGSize(width: 1000, height: 1000)) }
+            XCTAssertEqual(size(TextField("", text: .constant("Words"))).height, words, accuracy: 0.34, "\(d)")
+            XCTAssertEqual(size(TextField("", text: .constant("Words")).textFieldStyle(.roundedBorder)).height, round, accuracy: 0.34, "\(d)")
+            XCTAssertEqual(size(TextField("", text: .constant(""))), CGSize(width: wide, height: none), "\(d)")
+            XCTAssertEqual(size(SecureField("", text: .constant("")).textFieldStyle(.roundedBorder)), CGSize(width: wide + 28, height: hollow), "\(d)")
+        }
+    }
     func testLinesOfALayout() {
         let (storage, layout, box) = stack("One\nTwo words\n", width: 200), h = UIFont.systemFont(ofSize: 17).lineHeight
         XCTAssertEqual(layout.numberOfGlyphs, 14)
@@ -282,5 +299,23 @@ import XCTest
         XCTAssertEqual(heights("1\n2\n3\n4\n5") { $0.lineLimit(3...) }, [110, 64.29, 64.29, 110])
         XCTAssertEqual(heights("") { $0.lineLimit(3, reservesSpace: true) }, [64.29, 64.29, 64.29, 64.29])
         XCTAssertEqual(heights("One\nTwo") { $0.textFieldStyle(.roundedBorder) }, [52, 8, 42.5, 52])
+    }
+    /// The ways of older programs: each says whether there was something, and puts it where it's told.
+    func testAScannerThatPutsWhatItReads() {
+        let s = Scanner(string: "  width: 12.5 px; 0xFF 7 end")
+        var name: NSString?, number = 0.0, hex: UInt32 = 0, whole = 0
+        XCTAssertTrue(s.scanUpTo(":", into: &name))
+        XCTAssertEqual(name, "width")
+        XCTAssertFalse(s.scanDouble(&number))
+        XCTAssertTrue(s.scanString(":", into: nil))
+        XCTAssertTrue(s.scanDouble(&number))
+        XCTAssertEqual(number, 12.5)
+        XCTAssertTrue(s.scanUpToCharacters(from: .decimalDigits, into: &name))
+        XCTAssertEqual(name, "px; ")
+        XCTAssertTrue(s.scanHexInt32(&hex) && s.scanInt(&whole))
+        XCTAssertEqual([Int(hex), whole], [255, 7])
+        XCTAssertFalse(s.scanInt(&whole))
+        XCTAssertTrue(s.scanCharacters(from: .letters, into: &name) && s.isAtEnd)
+        XCTAssertEqual(name, "end")
     }
 }

@@ -44,6 +44,8 @@
 struct Dye {
     enum Own { case color(CGColor), room((CGRect) -> Ink), material([ListFilter]) }
     var own: Own, opacity: CGFloat = 1, blend = BlendMode.normal, shadows: [ShadowStyle] = []
+    /// A net of colours ends where its room does: of a line along the edge only the inner half is there.
+    var ends = false
     /// A gradient is a layer of its own where it fills a box or an ellipse, and is drawn by another hand along lines, in letters and in other shapes: in 8 straight steps from colour to colour, and a turn around a point isn't stretched to the room there.
     /// Where something is cut out of a turn (`isCut`) it is the layer's but for that.
     var apart: ((CGRect, Bool) -> Ink)?
@@ -90,7 +92,7 @@ extension ChangedStyle: Changed { var base: any ShapeStyle { own }; var change: 
 
 extension EnvironmentValues {
     /// What `foregroundStyle` said, for each level that it said something for.
-    var foregrounds: [any ShapeStyle] { told["inSegment"] != nil ? [Color(uiColor: .label)] : told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
+    var foregrounds: [any ShapeStyle] { told["inSegment"] != nil ? [Color(uiColor: segmentInk)] : told["foregroundStyle"]?.compactMap { $0 as? any ShapeStyle } ?? [] }
     var tint_: any ShapeStyle { told["tint"]?.first as? any ShapeStyle ?? Color.accentColor }
     /// How things are where this holds, for what UIKit is asked.
     var traits: UITraitCollection { UITraitCollection.current.modifyingTraits { $0.userInterfaceStyle = colorScheme == .dark ? .dark : .light; $0.displayScale = displayScale; $0[UITraitAccessibilityContrast.self] = colorSchemeContrast == .increased ? .high : .normal } }
@@ -162,7 +164,7 @@ extension EnvironmentValues {
         case let g as AngularGradient:
             let stops = around(g.gradient, g.from, g.to)
             return Dye(own: .room { r in stretched(r) { s, t in .angular(stops, s.at(g.center, self), g.from.radians, t) } }, apart: { r, isCut in .angular(isCut ? stops : around(g.gradient, g.from, g.to, apart: true), r.at(g.center, self), g.from.radians) })
-        case let g as MeshGradient: return Dye(own: .room { r in g.ink(r, self) })
+        case let g as MeshGradient: return Dye(own: .room { r in g.ink(r, self) }, ends: true)
         case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.rect, p.scale) })
         default:
             let own = s.resolve(in: self) as any ShapeStyle
@@ -289,7 +291,7 @@ extension Pen {
         if case .material(let all) = d.own { material(all, in: s, rule, d.opacity * fade) }
         else {
             let isBox = if case .path = s { false } else { !isCut }
-            list.fill(s, isBox ? d.layer(room) : d.ink(room, isCut: isCut), rule: rule, blend: d.blend.core, opacity: d.share, smooth: smooth)
+            within(room, d) { list.fill(s, isBox ? d.layer(room) : d.ink(room, isCut: isCut), rule: rule, blend: d.blend.core, opacity: d.share, smooth: smooth) }
         }
         for one in d.shadows where one.inner {
             // The shadow of all that lies around it, on it alone.
@@ -308,7 +310,14 @@ extension Pen {
         list.backdrop(all, in: s, rule)
         if share < 1 { list.restore() }
     }
-    func stroke(_ s: Outline, in room: CGRect, _ d: Dye, _ line: StrokeStyle, smooth: Bool = true) { list.stroke(s, d.ink(room), ListLine(line), blend: d.blend.core, opacity: d.share, smooth: smooth) }
+    func stroke(_ s: Outline, in room: CGRect, _ d: Dye, _ line: StrokeStyle, smooth: Bool = true) { within(room, d) { list.stroke(s, d.ink(room), ListLine(line), blend: d.blend.core, opacity: d.share, smooth: smooth) } }
+    private func within(_ room: CGRect, _ d: Dye, _ body: () -> Void) {
+        guard d.ends else { return body() }
+        list.save()
+        list.clip(.rect(room), .winding)
+        body()
+        list.restore()
+    }
 }
 extension ListLine { init(_ s: StrokeStyle) { self.init(s.lineWidth, cap: s.lineCap, join: s.lineJoin, miter: s.miterLimit, dash: s.dash, phase: s.dashPhase) } }
 // MARK: Boxes
@@ -326,15 +335,6 @@ extension LinearGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValu
 extension RadialGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
 extension EllipticalGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
 extension AngularGradient: Painted { func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { pen.fill(.rect(pen.snap(r)), in: pen.snap(r), e.dye(self), e) } }
-extension _ShapeView: Painted {
-    var wash: (any ShapeStyle)? { under == nil ? style : nil }
-    func paint(_ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) {
-        let r = pen.snap(r)
-        (under?.own as? any Painted)?.paint(r, e, pen)
-        let s = (pen.node?.now(1, shape) ?? shape).lies(in: r, e.layoutDirection, by: pen.node?.boxes.first).outline, d = pen.dye(style, e)
-        if let line = line.map({ pen.node?.now(2, $0) ?? $0 }) { pen.stroke(s, in: r, d, line, smooth: fill.isAntialiased) } else { pen.fill(s, in: r, d, e, rule: fill.isEOFilled ? .evenOdd : .winding, smooth: fill.isAntialiased) }
-    }
-}
 
 extension Box {
     /// Writes it and all that is in it.
@@ -762,7 +762,7 @@ extension Image {
             pen.list.save()
             pen.list.transform(CGAffineTransform(a: r.width / size.width, b: 0, c: 0, d: r.height / size.height, tx: r.minX, ty: r.minY))
             pen.list.clip(.rect(CGRect(origin: .zero, size: size)))
-            GraphicsContext.write(c.marks.all, pen, e)
+            GraphicsContext.write(c.marks.all, pen, e, in: CGRect(origin: .zero, size: size))
             pen.list.restore()
         case .ui(let u):
             if u.symbolName != nil, u.renderingMode != .alwaysOriginal { return symbol() }
@@ -808,15 +808,16 @@ extension InkBox {
         pen.list.clip(.rect(r))
         pen.list.transform(CGAffineTransform(translationX: r.minX, y: r.minY))
         // What it mixes, it mixes with its own marks, not with what is below.
-        let apart = marks.contains { if case .core(let c) = $0.mark, c.mixes { return true }; return $0.blend != .normal }
+        let apart = marks.contains { if case .core(let c) = $0.mark, c.mixes { return true }; if case .fill(_, let s, _) = $0.mark, case .backdrop = s.own { return true }; return $0.blend != .normal }
         if apart { pen.list.layer(bounds: CGRect(origin: .zero, size: r.size)) }
-        GraphicsContext.write(marks, pen, env)
+        GraphicsContext.write(marks, pen, env, in: CGRect(origin: .zero, size: r.size))
         if apart { pen.list.restore() }
         pen.list.restore()
     }
 }
 extension GraphicsContext {
-    @MainActor static func write(_ all: [Drawn], _ pen: Pen, _ e: EnvironmentValues) {
+    /// `room`: the canvas, as far as it goes in the space that they are in. Something turned into it may come from as far beside it.
+    @MainActor static func write(_ all: [Drawn], _ pen: Pen, _ e: EnvironmentValues, in room: CGRect) {
         let list = pen.list
         for one in all {
             list.save()
@@ -833,7 +834,25 @@ extension GraphicsContext {
             // One shape alone needs no layer to be faint or to be mixed with what is there.
             let alone: Bool = switch one.mark { case .fill, .stroke, .image: one.filters.isEmpty; default: false }
             let blend = layers.isEmpty ? one.blend.own : .normal, layer = !alone && (!one.filters.isEmpty || one.opacity < 1 || blend != .normal) || { if case .layer = one.mark { true } else { false } }()
-            if layer { list.layer(opacity: one.opacity, blend: blend, filters: one.filters.flatMap { $0.parts(e) }) }
+            // With what is behind it, and the filters are for that.
+            if case .fill(let p, let s, let style) = one.mark, case .backdrop = s.own, layers.isEmpty, one.transform.isIdentity || one.clips.isEmpty {
+                if one.opacity < 1 || blend != .normal { list.layer(opacity: one.opacity, blend: blend) }
+                list.backdrop(one.filters.flatMap { $0.parts(e) }, in: p.applying(one.transform).outline, style.isEOFilled ? .evenOdd : .winding)
+                if one.opacity < 1 || blend != .normal { list.restore() }
+                list.restore()
+                continue
+            }
+            // What is turned on the way is a picture of its own, and the filters before that are for what is in it.
+            var turns = 0
+            if layer {
+                let steps = one.filters.split(omittingEmptySubsequences: false) { $0.turn != nil }.map(Array.init), ways = one.filters.compactMap(\.turn)
+                list.layer(opacity: one.opacity, blend: blend, filters: steps.last!.flatMap { $0.parts(e) })
+                for (m, before) in zip(ways, steps).reversed() {
+                    list.turned(room.insetBy(dx: -room.width, dy: -room.height), [m.m11, m.m21, m.m31, m.m12, m.m22, m.m32, m.m13, m.m23, m.m33])
+                    list.layer(filters: before.flatMap { $0.parts(e) })
+                    turns += 2
+                }
+            }
             else if !layers.isEmpty { list.save() }
             list.transform(one.transform)
             let share = layer ? 1 : CGFloat(one.opacity), mix = layer ? CGBlendMode.normal : blend
@@ -855,7 +874,7 @@ extension GraphicsContext {
                 if share < 1 || mix != .normal { list.layer(opacity: share, blend: mix) }
                 i.own.paint(to, e, pen)
                 if share < 1 || mix != .normal { list.restore() }
-            case .layer(let marks): write(marks, pen, e)
+            case .layer(let marks): write(marks, pen, e, in: room.applying(one.transform.inverted()))
             case .symbol(let s, let r):
                 guard s.size.width > 0, s.size.height > 0 else { break }
                 list.transform(CGAffineTransform(a: r.width / s.size.width, b: 0, c: 0, d: r.height / s.size.height, tx: r.minX, ty: r.minY))
@@ -863,12 +882,13 @@ extension GraphicsContext {
             case .letters(let l, let units, let moved): l.write(units, moved, pen)
             case .core(let c): c.write(into: list)
             }
+            for _ in 0..<turns { list.restore() }
             if layer || !layers.isEmpty { list.restore() }
             if !layers.isEmpty {
                 for (marks, t, share, inverse) in layers {
                     list.layer(opacity: share, blend: inverse ? .destinationOut : .destinationIn)
                     list.transform(t)
-                    write(marks, pen, e)
+                    write(marks, pen, e, in: room.applying(t.inverted()))
                     list.restore()
                 }
                 list.restore()
@@ -908,7 +928,7 @@ extension GraphicsContext {
     @MainActor private static func dye(_ s: Shading, _ e: EnvironmentValues) -> Dye {
         switch s.own {
         case .foreground: e.dye(ForegroundStyle())
-        case .backdrop: unready("the backdrop of a canvas")
+        case .backdrop: unready("the backdrop of a canvas for anything but to fill a path, or under a layer that clips")
         case .color(let c): e.dye(c)
         case .style(let s): e.dye(s)
         case .palette(let all): all.first.map { dye($0, e) } ?? e.dye(ForegroundStyle())

@@ -119,6 +119,42 @@ import XCTest
         }
         XCTAssertEqual(wide("٢٠٠", .monospacedDigitSystemFont(ofSize: 17, weight: .regular)), 30.156, accuracy: 0.01)
     }
+    /// Of the two parts of a vowel of Thai and Lao one stands over the consonant.
+    func testAVowelOfTwoPartsIsAsWideAsTheOneBeside() {
+        XCTAssertEqual(wide("น้ำ"), 19.13, accuracy: 0.05)
+        XCTAssertEqual(wide("กำ"), wide("กา"), accuracy: 0.01)
+        XCTAssertEqual(wide("ກຳ"), wide("ກາ"), accuracy: 0.01)
+    }
+    /// In a word two Arabic letters come nearer to each other, or don't, by the forms they have there.
+    func testWordsOfArabicAreAsWideInEverySize() {
+        for (word, all) in [("الكلمات", [(12, 37.055, 39.177), (17, 52.494, 55.501), (28, 83.686, 89.068)]), ("مرحبا", [(12, 25.975, 27.622), (17, 36.797, 39.131), (28, 58.748, 62.895)]), ("كل الكلمات العربية", [(12, 87.709, 92.541), (17, 123.391, 130.237), (28, 195.275, 208.449)])] as [(String, [(CGFloat, CGFloat, CGFloat)])] {
+            for (size, usual, bold) in all {
+                XCTAssertEqual(wide(word, .systemFont(ofSize: size)), usual, accuracy: size * 0.0012, "\(word) \(size)")
+                XCTAssertEqual(wide(word, .systemFont(ofSize: size, weight: .semibold)), bold, accuracy: size * 0.01, "\(word) \(size) semibold")
+            }
+        }
+        XCTAssertEqual(wide("\u{200D}ب"), wide("ب"), accuracy: 0.01, "a joiner with nothing to join")
+    }
+    /// Small letters of India stand farther apart, others don't; some fonts have three weights and some all of them.
+    func testLettersOfOtherScriptsGoBySizeAndWeight() {
+        for (letter, small, usual, large) in [("क", 10.08, 13.974, 17.864), ("అ", 10.788, 14.977, 19.162), ("க", 7.92, 11.22, 14.52), ("ก", 7.27, 10.3, 13.329)] as [(String, CGFloat, CGFloat, CGFloat)] {
+            for (size, w) in [(12, small), (17, usual), (22, large)] as [(CGFloat, CGFloat)] { XCTAssertEqual(wide(letter, .systemFont(ofSize: size)), w, accuracy: 0.02, "\(letter) \(size)") }
+        }
+        let weights: [UIFont.Weight] = [.medium, .bold, .black]
+        for (letter, all) in [("க", [11.466, 11.892, 12.563]), ("ก", [10.326, 10.326, 10.326]), ("あ", [16.126, 16.126, 16.688]), ("ｱ", [8.137, 8.137, 8.418])] as [(String, [CGFloat])] {
+            for (weight, w) in zip(weights, all) { XCTAssertEqual(wide(letter, .systemFont(ofSize: 17, weight: weight)), w, accuracy: 0.02, "\(letter) \(weight.rawValue)") }
+        }
+        XCTAssertEqual(wide("ก", .systemFont(ofSize: 17, weight: .light)), 10.2, accuracy: 0.02)
+    }
+    /// The rounded font and the one with serifs have signs and Cyrillic letters of their own.
+    func testSignsAndLettersOfTheOtherDesigns() {
+        func font(_ design: UIFontDescriptor.SystemDesign, _ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont { UIFont(descriptor: UIFont.systemFont(ofSize: size, weight: weight).fontDescriptor.withDesign(design)!, size: size) }
+        for (design, letter, usual, bold, large) in [(.rounded, "—", 17.374, 17.374, 34.382), (.rounded, "“", 8.06, 9.189, 15.755), (.rounded, "…", 12.941, 14.194, 25.517), (.rounded, "€", 13.215, 13.36, 26.064), (.serif, "П", 13.564, 14.232, 26.327), (.serif, "ж", 13.99, 15.546, 27.096)] as [(UIFontDescriptor.SystemDesign, String, CGFloat, CGFloat, CGFloat)] {
+            XCTAssertEqual(wide(letter, font(design, 17)), usual, accuracy: 0.02, letter)
+            XCTAssertEqual(wide(letter, font(design, 17, .bold)), bold, accuracy: 0.02, letter + " bold")
+            XCTAssertEqual(wide(letter, font(design, 34)), large, accuracy: 0.03, letter + " large")
+        }
+    }
     /// A digit and a sign are pictures where they are told to be, a letter never is.
     func testOnlySomeLettersCanBePictures() {
         for s in ["1", "#", "©"] { XCTAssertEqual(wide(s + "\u{FE0F}", .systemFont(ofSize: 20)), 25, accuracy: 0.01, s) }
@@ -157,5 +193,23 @@ import XCTest
         _ = high("Agx\nAgx", .system(size: 17), .large)
         XCTAssertEqual(held.last, 36.667, accuracy: 0.01)
         XCTAssertEqual(UIFont.preferredFont(forTextStyle: .extraLargeTitle).leading, -0.961, accuracy: 0.001)
+    }
+    /// Letters are as wide as Apple's between whole sizes too, where what comes to each of them for the size is a whole number of 2048ths.
+    func testSizesBetweenWholePoints() {
+        func wide(_ f: UIFont) -> CGFloat { NSAttributedString(string: "Small enough to fit", attributes: [.font: f]).size().width }
+        func design(_ d: UIFontDescriptor.SystemDesign, _ s: CGFloat) -> UIFont { UIFont(descriptor: UIFont.systemFont(ofSize: s).fontDescriptor.withDesign(d)!, size: s) }
+        for (size, wide17) in [(6.75, 64.214), (13.25, 115.601), (17.5, 146.229), (20.75, 168.582), (21.75, 175.384), (28.25, 225.586), (36.25, 287.115)] as [(CGFloat, CGFloat)] { XCTAssertEqual(wide(.systemFont(ofSize: size)), wide17, accuracy: 0.002, "\(size)") }
+        for (size, wide17) in [(10, 91.978), (12, 108.258), (15.5, 137.060), (21.5, 184.799), (34, 285.084)] as [(CGFloat, CGFloat)] { XCTAssertEqual(wide(design(.serif, size)), wide17, accuracy: 0.02, "\(size)") }
+    }
+    /// A feature of a font by the numbers that Apple's tables have for it
+    func testFeaturesByTheirNumbers() {
+        func wide(_ s: String, _ kind: Int?, _ which: Int = 0) -> CGFloat {
+            let d = UIFont.systemFont(ofSize: 17).fontDescriptor, f = UIFont(descriptor: kind.map { k in d.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: k, .selector: which]]]) } ?? d, size: 17)
+            return NSAttributedString(string: s, attributes: [.font: f]).size().width
+        }
+        XCTAssertLessThan(wide("1111", nil), wide("0000", nil) - 4)
+        XCTAssertEqual(wide("1111", kNumberSpacingType, kMonospacedNumbersSelector), wide("0000", kNumberSpacingType, kMonospacedNumbersSelector), accuracy: 0.001)
+        XCTAssertEqual(wide("1111", kNumberSpacingType, kProportionalNumbersSelector), wide("1111", nil), accuracy: 0.001)
+        XCTAssertEqual([kStylisticAltSixOnSelector, kStylisticAltTwentyOffSelector, kUpperCaseSmallCapsSelector, kContextualAlternatesOffSelector], [12, 41, 1, 1])
     }
 }

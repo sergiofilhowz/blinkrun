@@ -9,15 +9,17 @@ open class URLCredential: NSObject, NSCopying, NSSecureCoding, @unchecked Sendab
     open private(set) var user: String?, password: String?, persistence: Persistence
     /// A `SecTrust`, for a server that is to be believed.
     let trust: AnyObject?
+    /// Who this side is, for a server that asks for a certificate, and the certificates between that and who is believed
+    open private(set) var identity: SecIdentity?, certificates: [Any] = []
     public init(user: String, password: String, persistence: Persistence) { (self.user, self.password, self.persistence, trust) = (user, password, persistence, nil) }
+    public init(identity i: SecIdentity, certificates c: [Any]?, persistence p: Persistence) { (user, password, persistence, trust, identity, certificates) = (nil, nil, p, nil, i, c ?? []) }
     public init(trust: SecTrust) { (user, password, persistence, self.trust) = (nil, nil, .forSession, trust) }
     public required init?(coder c: NSCoder) { (user, password, persistence, trust) = (c.decodeObject(forKey: "user") as? String, c.decodeObject(forKey: "password") as? String, Persistence(rawValue: UInt(c.decodeInteger(forKey: "persistence"))) ?? .none, nil) }
     open func encode(with c: NSCoder) { c.encode(user, forKey: "user"); c.encode(password, forKey: "password"); c.encode(Int(persistence.rawValue), forKey: "persistence") }
     open class var supportsSecureCoding: Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open var hasPassword: Bool { password != nil }
-    open var certificates: [Any] { [] }
-    open override func isEqual(_ o: Any?) -> Bool { (o as? URLCredential).map { $0 === self || $0.user == user && $0.password == password && $0.persistence == persistence && $0.trust === trust } ?? false }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? URLCredential).map { $0 === self || $0.user == user && $0.password == password && $0.persistence == persistence && $0.trust === trust && $0.identity == identity } ?? false }
     open override var hash: Int { (user ?? "").hashValue }
 }
 

@@ -171,7 +171,9 @@ fn (s: Suite).record_limit() u64 {
         Suite.EcdheEcdsaAes256GcmSha384,
         Suite.EcdheRsaAes256GcmSha384,
         Suite.EcdheEcdsaChaCha20Poly1305Sha256,
-        Suite.EcdheRsaChaCha20Poly1305Sha256 => return u64.MAX
+        Suite.EcdheRsaChaCha20Poly1305Sha256,
+        Suite.PskAes128GcmSha256,
+        Suite.PskAes256GcmSha384 => return u64.MAX
     }
 }
 

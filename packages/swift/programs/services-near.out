@@ -2,7 +2,7 @@
 browser ready
 --
 1 results
-added Table._game._tcp.local. ["level": "3"]
+added Table._game._tcp.local. [level: 3]
 listener ready
 registered add(Table._game._tcp.local.)
 --
@@ -14,14 +14,14 @@ got who
 connection cancelled
 --
 1 results
-changed ["level": "4"] true
+changed [level: 4] true
 --
 2 results
-added Table (2)._game._tcp.local. [:]
-twin add(Table (2)._game._tcp.local.)
+added Table\032(2)._game._tcp.local. [:]
+twin add(Table\032(2)._game._tcp.local.)
 --
 1 results
-removed Table (2)._game._tcp.local.
+removed Table\032(2)._game._tcp.local.
 --
 browser cancelled
 --

@@ -58,6 +58,8 @@ final class GameTests: XCTestCase {
         XCTAssertEqual((0..<8).map { _ in s.nextBool() }, [false, false, false, false, false, true, true, true])
         s = source()
         XCTAssertEqual((0..<3).map { _ in s.nextUniform() }, [0.06537772, 0.11820753, 0.52067846])
+        let other = GKARC4RandomSource(seed: Data("seedling".utf8))
+        XCTAssertEqual((0..<3).map { _ in other.nextInt() }, [-1525729543, -48325180, -1068780361])
         s = source(); s.dropValues(3)
         XCTAssertEqual(s.nextInt(), 507697541)
         s = source()

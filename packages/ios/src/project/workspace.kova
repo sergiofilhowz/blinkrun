@@ -66,7 +66,7 @@ fn Workspace.open(file: String, io: std::Io) Workspace!ProjectError {
             groups->push(own at)
         } else if at.ends_with(".xcodeproj") {
             // One that a tool is to make, like that of CocoaPods, may not be there.
-            if is_file("${at}/project.pbxproj", io) {
+            if is_project(at, io) {
                 out.projects->push(own at)
             }
         } else if at != "" && is_file("${at}/Package.swift", io) {
@@ -74,6 +74,10 @@ fn Workspace.open(file: String, io: std::Io) Workspace!ProjectError {
         }
     }
     return out
+}
+
+fn Workspace.none() Workspace {
+    return Workspace{ projects: List<String>.new(), packages: List<String>.new() }
 }
 
 // The workspace of a folder, if there is one.
@@ -109,13 +113,13 @@ fn read_workspace(
     }
     let pins: String = "${file}/xcshareddata/swiftpm/Package.resolved"
     if with_app.len() == 1 {
-        return try read_xcode_with(with_app[0], wanted, configuration, w.packages, pins, io)
+        return try read_xcode_with(with_app[0], wanted, configuration, w, pins, io)
     }
     if wanted != "" {
         return wrong("${file} has no app ${wanted}")
     }
     if w.projects.len() == 1 {
-        return try read_xcode_with(w.projects[0], "", configuration, w.packages, pins, io)
+        return try read_xcode_with(w.projects[0], "", configuration, w, pins, io)
     }
     if w.projects.len() == 0 && w.packages.len() == 1 {
         return try read_package(w.packages[0], io)

@@ -4,7 +4,9 @@ import CoreGraphics
     public let rawValue: Float
     public init(_ v: Float) { rawValue = v }
     public init(rawValue: Float) { self.rawValue = rawValue }
-    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50)
+    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50), dragThatCanResizeScene = Self(510), sceneSizeStayPut = Self(500), dragThatCannotResizeScene = Self(490)
+    public static func + (a: Self, b: Float) -> Self { Self(a.rawValue + b) }
+    public static func - (a: Self, b: Float) -> Self { Self(a.rawValue - b) }
 }
 @_foreign("UILayoutConstraintAxis") public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
 @MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {
@@ -183,7 +185,9 @@ import CoreGraphics
     open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
-    open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor } }
+    open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; grounds() } }
+    /// Gives its colour to its layer.
+    func grounds() { layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor }
     private var ownTint: UIColor?
     final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
@@ -296,11 +300,11 @@ import CoreGraphics
         t.waiting = []
         for v in all where v.superview === self { if let r = v.tied?.place { v.tied!.place = nil; v.go(to: r) } }
     }
+    /// By its bounds and its centre, so that a view which has something to say about those is asked.
     private func go(to r: CGRect) {
-        let old = bounds.size, a = layer.anchorPoint
-        if r.size != old { resizes(r.size); layer.bounds.size = r.size }
-        layer.position = CGPoint(x: r.minX + a.x * r.width, y: r.minY + a.y * r.height)
-        sized(from: old)
+        let a = layer.anchorPoint, at = CGPoint(x: r.minX + a.x * r.width, y: r.minY + a.y * r.height)
+        if r.size != bounds.size { bounds.size = r.size }
+        if at != layer.position { center = at }
     }
     /// It is about to have this size, other than by its bounds.
     func resizes(_ s: CGSize) {}
@@ -460,7 +464,7 @@ import CoreGraphics
         // What is tied to the top of the keys goes with them.
         if inWindow != nil, tied?.own.contains(where: { $0.name == "UIViewKeyboardLayoutGuide" }) == true {
             tiesChanged()
-            if Keyboard.sways { UIView.animate(withDuration: 0.25, delay: 0, options: UIView.AnimationOptions(rawValue: 7 << 16)) { self.ground.layoutIfNeeded() } }
+            if Keyboard.sways { ground.layoutIfNeeded() }
         }
         for v in subviews { v.keyboardMoved() }
     }
@@ -527,7 +531,7 @@ import CoreGraphics
         lastTraits = now
         if let was, was !== now { Stamps.turned(self); if was.layoutDirection != now.layoutDirection { goesTheOtherWay() } }
         // One that was made before it was anywhere has the colours of nowhere.
-        if was !== now, backgroundColor != nil { layer.backgroundColor = backgroundColor?.resolvedColor(with: now).cgColor }
+        if was !== now, backgroundColor != nil { grounds() }
         // Measured: one that comes to where it is seen for the first time hears of it too, as if it had been like the screen.
         if let was = was ?? (isUnderWindow ? UIScreen.main.traitCollection : nil), was !== now || first {
             now.performAsCurrent {
@@ -613,7 +617,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 
 @MainActor @preconcurrency open class UIImageView: UIView {
-    open var image: UIImage? { didSet { if image !== oldValue { changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
+    open var image: UIImage? { didSet { if image !== oldValue, !CALayer.isQuiet { layer.changes { [self, old = oldValue] in let new = image; image = old; return { self.image = new } }; changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
     open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
     open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
@@ -687,15 +691,25 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
-    open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; (plain, rich) = (newValue, nil); resized() } }
-    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { (plain, rich) = (nil, newValue); resized() } }
-    open var font: UIFont! = .systemFont(ofSize: 17) { didSet { resized() } }
-    open var textColor: UIColor! = .label { didSet { setNeedsDisplay() } }
+    open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; remembers(); (plain, rich) = (newValue, nil); resized() } }
+    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); resized() } }
+    /// How it was, for a transition that is added once it is another.
+    private func remembers() {
+        layer.changes { [self, old = (plain, rich, font, textColor)] in
+            let new = (plain, rich, font, textColor)
+            (plain, rich, font, textColor) = old
+            return { (self.plain, self.rich, self.font, self.textColor) = new }
+        }
+    }
+    open var font: UIFont! = .systemFont(ofSize: 17) { willSet { remembers() } didSet { resized() } }
+    open var textColor: UIColor! = .label { willSet { remembers() } didSet { if !CALayer.isQuiet { setNeedsDisplay() } } }
     open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
     open var numberOfLines = 1 { didSet { resized() } }
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
     open var adjustsFontSizeToFitWidth = false { didSet { setNeedsDisplay() } }
     open var minimumScaleFactor: CGFloat = 0 { didSet { setNeedsDisplay() } }
+    /// Words run past in a focused button of a television alone.
+    open var enablesMarqueeWhenAncestorFocused = false
     open var preferredMaxLayoutWidth: CGFloat = 0 { didSet { if preferredMaxLayoutWidth != oldValue { resized() } } }
     open var allowsDefaultTighteningForTruncation = false { didSet { setNeedsDisplay() } }
     open var baselineAdjustment = UIBaselineAdjustment.alignBaselines { didSet { setNeedsDisplay() } }
@@ -717,15 +731,21 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])
         if all.length == 0 { return .zero }
+        // What its own shadow falls on is a part of it.
+        let more = rich == nil && shadowColor != nil ? CGSize(width: abs(shadowOffset.width), height: abs(shadowOffset.height)) : .zero
         let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        return CGSize(width: (s.width * px - 0.001).rounded(.up) / px + 0, height: (s.height * px - 0.001).rounded(.up) / px)
+        return CGSize(width: (s.width * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
     /// How wide its one line is where there is only so much room
     func cut(to room: CGFloat) -> CGFloat {
         (rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])).lines(width: max(1, room), atMost: 1, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }.size.width
     }
-    open var highlightedTextColor: UIColor?, shadowColor: UIColor?, shadowOffset = CGSize(width: 0, height: -1)
+    /// Its cell gave it its colour, which stands for more than what an app says of all labels.
+    var isOfCell = false
+    open var highlightedTextColor: UIColor?
+    open var shadowColor: UIColor? { didSet { resized() } }
+    open var shadowOffset = CGSize(width: 0, height: -1) { didSet { if shadowOffset != oldValue { resized() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
     open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(b.width, most: n); return CGRect(x: b.minX, y: b.minY + min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3), width: min(b.width, s.width), height: min(b.height, s.height)) }
     open func drawText(in r: CGRect) {
@@ -738,8 +758,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var vibrance: CGFloat?
     /// The lines that there is room for, smaller or closer together where that is allowed.
     private func fitted(_ m: NSMutableAttributedString, _ r: CGSize) -> (TextLines, UIFont) {
-        let all = NSRange(location: 0, length: m.length), least = r.height + 0.35
-        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.cutting = lineBreakMode } }
+        let all = NSRange(location: 0, length: m.length), least = r.height + 0.1
+        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.cutting = lineBreakMode; $0.keepsWords = numberOfLines != 1 } }
         func fits(_ t: TextLines) -> Bool { !t.truncated && !t.breaksWords && (t.lines.count < 2 || t.size.height <= least) }
         var font = font!, t = laid(numberOfLines, font)
         if adjustsFontSizeToFitWidth, !fits(t) {
@@ -786,10 +806,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         if let vibrance {
             return Looks.lit(vibrance, dark: traitCollection.userInterfaceStyle == .dark, into: list) { c in
                 m.addAttribute(.foregroundColor, value: UIColor(cgColor: c), range: all)
-                m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: c, into: list)
+                m.write(t, at: CGPoint(x: r.minX, y: y), font: font, color: c, into: list)
             }
         }
-        seen { m.write(t, at: CGPoint(x: r.minX, y: max(r.minY, y)), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, into: list) }
+        seen { m.write(t, at: CGPoint(x: r.minX, y: y), font: font, color: color.resolvedColor(with: traitCollection).cgColor, tint: tintColor.resolvedColor(with: traitCollection).cgColor, into: list) }
     }
     /// The words are drawn as views draw, so that an app's own `draw` or `drawText` can change it.
     open override func draw(_ rect: CGRect) { drawText(in: rect) }
@@ -805,7 +825,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let low = (end.baseline * px).rounded() / px
         return last ? (1, low - (l.size.height * px - 0.001).rounded(.up) / px) : (0, l.lines.count == 1 ? low : ((low - end.baseline + one.baseline) * px).rounded() / px)
     }
-    private func resized() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+    private func resized() { guard !CALayer.isQuiet else { return }; setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
 }
 /// Where the words of one line stand in a control that has them in its middle.
 extension UIFont {
@@ -847,6 +867,8 @@ extension UIFont {
         }
     }
     public let contentView = UIView()
+    override open var part: AskedPart? { AskedPart(nil, contentView.subviews, byPlace: true) }
+    public convenience init() { self.init(effect: nil) }
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView); tell() }
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); coder.nib?.read(self) }
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }

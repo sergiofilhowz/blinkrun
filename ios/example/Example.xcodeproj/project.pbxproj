@@ -4,7 +4,7 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-		B00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; TargetAttributes = {B00000000000000000000003 = {TestTargetID = B00000000000000000000002; }; B00000000000000000000040 = {TestTargetID = B00000000000000000000002; }; }; }; buildConfigurationList = B00000000000000000000010; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, "pt-BR"); mainGroup = B00000000000000000000004; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = B00000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (B00000000000000000000002, B00000000000000000000003, B00000000000000000000040); };
+		B00000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2700; TargetAttributes = {B00000000000000000000003 = {TestTargetID = B00000000000000000000002; }; B00000000000000000000040 = {TestTargetID = B00000000000000000000002; }; }; }; buildConfigurationList = B00000000000000000000010; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, "pt-BR", ar); mainGroup = B00000000000000000000004; minimizedProjectReferenceProxies = 1; preferredProjectObjectVersion = 77; productRefGroup = B00000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (B00000000000000000000002, B00000000000000000000003, B00000000000000000000040); };
 		B00000000000000000000002 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B00000000000000000000011;

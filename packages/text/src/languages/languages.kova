@@ -13,7 +13,7 @@ const ZONES: usize = 6
 const COINS: usize = 12
 
 // Tables of so many bits for each part
-const BITS: [13]u32 = [14, 14, 16, 16, 16, 16, 16, 15, 14, 14, 14, 13, 13]
+const BITS: [14]u32 = [14, 14, 16, 16, 16, 16, 16, 15, 14, 14, 14, 13, 13, 13]
 
 struct Place {
     from: usize,

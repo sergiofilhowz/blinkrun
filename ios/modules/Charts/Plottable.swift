@@ -58,7 +58,7 @@ extension _PlottedFloat {
 public protocol _PlottedWhole: PrimitivePlottableProtocol, BinaryInteger where PrimitivePlottable == Self {}
 extension _PlottedWhole {
     public var _plotted: _Plotted { _Plotted(own: .number(Double(self))) }
-    public init?(_plotted p: _Plotted) { guard case .number(let n) = p.own, n.isFinite else { return nil }; self.init(clamping: Int(n.rounded(.down))) }
+    public init?(_plotted p: _Plotted) { guard case .number(let n) = p.own, n.isFinite else { return nil }; self.init(clamping: Int(n.rounded())) }
     public static var _isWhole: Bool { true }
 }
 extension Double: _PlottedFloat { public typealias PrimitivePlottable = Double }

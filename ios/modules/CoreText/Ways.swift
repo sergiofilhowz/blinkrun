@@ -57,13 +57,32 @@ public struct Ways: Sendable {
         }
         return all.map(\.at)
     }
-    /// Which way the dots go that stand for letters of a line that are gone. They go as the nearest of these would, or in the middle as any that stays beside them and goes to the left.
-    public func dots(for gone: Range<Int>, of line: Range<Int>) -> UInt8 {
+    /// Which way a token goes that stands for letters of a line that are gone. It goes as the nearest of these would, or in the middle as any that stays beside them and goes to the left.
+    func token(for gone: Range<Int>, of line: Range<Int>) -> UInt8 {
         if gone.isEmpty { return level(ofParagraphAt: line.lowerBound) }
         if gone.lowerBound == line.lowerBound { return levels[gone.upperBound - 1] }
         return gone.upperBound == line.upperBound ? levels[gone.lowerBound] : max(levels[gone.lowerBound - 1], levels[gone.upperBound])
     }
-    public mutating func put(_ level: UInt8, at i: Int) { levels[i] = level }
+    /// The same for the dots of a view: as the first of these did, or in the middle as the last one where that was deeper in words
+    /// of the other kind. Blanks don't count, and numbers among words that go to the left do as those.
+    public func dots(for gone: Range<Int>, of line: Range<Int>, in units: [UInt16]) -> UInt8 {
+        let own = level(ofParagraphAt: line.lowerBound)
+        func depth(_ i: Int) -> UInt8 { own == 0 && levels[i] == 2 && (0x30...0x39).contains(units[i]) ? 1 : levels[i] }
+        guard let first = gone.first(where: { units[$0] != 0x20 }), let last = gone.last(where: { units[$0] != 0x20 }) else { return gone.isEmpty ? own : levels[gone.lowerBound] }
+        return gone.lowerBound > line.lowerBound && gone.upperBound < line.upperBound ? max(levels[gone.lowerBound], depth(last)) : depth(first)
+    }
+    /// Whether the letter before a place and the one after it are written as one.
+    @_spi(Modules) public static func joins(_ units: [UInt16], _ i: Int) -> Bool { i > 0 && i < units.count && Arabic.isOne(units[i - 1]) && Arabic.isOne(units[i]) && (1...2).contains(Arabic.form(units, i - 1)) }
+    /// A line of this text with dots for some of its letters: the others go as they did. `before` and `after` are how many joiners are beside the dots.
+    public func cut(_ line: Range<Int>, gone: Range<Int>, dots: UInt8, before: Int = 0, after: Int = 0) -> Ways {
+        var out = self
+        out.levels = Array(levels[line.lowerBound..<gone.lowerBound]) + Array(repeating: levels[max(0, gone.lowerBound - 1)], count: before) + [dots]
+        out.levels += Array(repeating: levels[min(levels.count - 1, gone.upperBound)], count: after) + Array(levels[gone.upperBound..<line.upperBound])
+        out.paragraphs = [(out.levels.count, level(ofParagraphAt: line.lowerBound))]
+        out.turned = [:]
+        for (i, c) in turned where line.contains(i) && !gone.contains(i) { out.turned[i < gone.lowerBound ? i - line.lowerBound : i - line.lowerBound - gone.count + before + 1 + after] = c }
+        return out
+    }
 }
 
 // Arabic letters of a word are joined, and each has another form for it: alone, as the first, in the middle and as the last.
@@ -87,6 +106,9 @@ enum Arabic {
         var b = i - 1, a = i + 1
         while b >= 0, join(units[b]) == .through { b -= 1 }
         while a < units.count, join(units[a]) == .through { a += 1 }
+        // A joiner that has no letter before it to join doesn't either.
+        while b > 0, units[b] == 0x200D, join(units[b - 1]) == .through || units[b - 1] == 0x200D { b -= 1 }
+        if b >= 0, units[b] == 0x200D, b == 0 || !isOne(units[b - 1]) { b = -1 }
         let before = b >= 0 && join(units[b]) == .both && (own == .both || own == .before), after = own == .both && a < units.count && [.both, .before].contains(join(units[a]))
         return before ? after ? 2 : 3 : after ? 1 : 0
     }
@@ -96,22 +118,25 @@ extension CTFont {
     /// How far the pen goes on after each Arabic letter in a stretch of a text, as part of its word.
     public func arabic(_ units: [UInt16], _ r: Range<Int>) -> [Int: CGFloat] {
         guard file == nil, !isMono, r.contains(where: { Arabic.isOne(units[$0]) }) else { return [:] }
-        var out: [Int: CGFloat] = [:], i = r.lowerBound, last: UInt16 = 0
-        let bold = bolder
+        var out: [Int: CGFloat] = [:], i = r.lowerBound, last: UInt16 = 0, lastForm = 0
+        // Heavy letters were asked as the heaviest, which are so much heavier than bold ones.
+        let bold = bolder, large = arabic.large, heavy = arabicBolder / 2.7013, light = arabic.light == 0 ? 1 - arabic.between : 0, over = max(0, min(80, size) - 28)
         while i < r.upperBound {
             let c = units[i]
             defer { i += 1 }
             guard (0x60C..<0x6D6).contains(c), !(0x660..<0x66E).contains(c), Arabic.join(c) != .through else { if !Arabic.isOne(c) { last = 0 }; continue }
             defer { last = c }
             let form = Arabic.form(units, i), many = 0x6D6 - 0x60C
-            if c == 0x644, i + 1 < r.upperBound, Arabic.isAlef(units[i + 1]) { out[i] = formed(4 * many + (form >= 2 ? 1 : 0)); out[i + 1] = 0; i += 1; continue }
+            if c == 0x644, i + 1 < r.upperBound, Arabic.isAlef(units[i + 1]) { out[i] = formed(4 * many + (form >= 2 ? 1 : 0)); out[i + 1] = 0; i += 1; lastForm = form; continue }
             var w = formed(form * many + Int(c - 0x60C))
             // Most letters at the end of a word come nearer to some: في.
             if form == 0 || form == 3, last != 0 { w += Beside.width(UInt32(last), UInt32(c), bold: bold) * size / 2048 }
-            // The yeh of Persian has more room inside a word than the one of Arabic.
-            if c == 0x6CC, form == 2 { w += (175 + 20 * bold) * size / 2048 }
+            if last != 0 { w += Scripts.inWord(last, c, joinsBefore: lastForm >= 2, joinsAfter: form == 1 || form == 2, large: large, bold: heavy) * size / 2048 }
+            // Large ones are nearer to each other where they join.
+            if form == 1 || form == 2 { w -= 0.318 * over * size / 2048 }
+            lastForm = form
             // God's name is one letter.
-            if c == 0x647, form == 3, i >= r.lowerBound + 2, units[i - 1] == 0x644, units[i - 2] == 0x644, Arabic.form(units, i - 2) == 1 { w -= (305 + 48 * bold - 49 * larger) * size / 2048 }
+            if c == 0x647, form == 3, i >= r.lowerBound + 2, units[i - 1] == 0x644, units[i - 2] == 0x644, Arabic.form(units, i - 2) == 1 { w -= (314 + 77.7 * arabicBolder - 125 * light - 51 * large - over) * size / 2048 }
             out[i] = w
         }
         return out

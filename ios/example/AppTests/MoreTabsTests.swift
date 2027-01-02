@@ -121,7 +121,7 @@ import XCTest
         f.up()
     }
     private func rows(_ b: TabBarMinimizeBehavior) -> some View {
-        TabView { ForEach(0..<3) { i in Tab("T\(i)", systemImage: "star") { List(0..<50, id: \.self) { Text("Row \($0)") } } } }.tabBarMinimizeBehavior(b)
+        TabView { ForEach(0..<3) { i in Tab("T\(i)", systemImage: "star") { List(0..<5000, id: \.self) { Text("Row \($0)") } } } }.tabBarMinimizeBehavior(b)
     }
     /// What an app puts over the row makes that as wide as itself, and goes beside what is left of it as somebody scrolls.
     func testWhatIsOverTheRow() throws {

@@ -310,7 +310,7 @@ extension AnyTransition {
             func open<M: ViewModifier>(_ m: M) -> any View { AnyView(v).modifier(m) }
             return open(m)
         case .custom(let t):
-            func open<T: Transition>(_ t: T) -> any View { t.body(content: PlaceholderContentView<T>(), phase: phase).environment(\.[told: "placeholder"], [v]) }
+            func open<T: Transition>(_ t: T) -> any View { t.body(content: PlaceholderContentView<T>(), phase: phase).holding(v) }
             return open(t)
         case .blurReplace: return AnyTransition(BlurReplaceTransition(configuration: .downUp)).around(v, phase)
         default: return v
