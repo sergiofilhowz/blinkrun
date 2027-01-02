@@ -82,7 +82,7 @@ public struct ButtonToggleStyle: ToggleStyle { public nonisolated init() {}; pub
 extension ToggleStyle where Self == SwitchToggleStyle { public nonisolated static var `switch`: Self { Self() } }
 extension ToggleStyle where Self == ButtonToggleStyle { public nonisolated static var button: Self { Self() } }
 
-public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; var now: AnyView? = nil, isMixed = false; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
+public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; var now: AnyView? = nil, also: [SelectionValue] = []; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
 extension Picker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(s) } } }
 public protocol PickerStyle {}
 public struct DefaultPickerStyle: PickerStyle { public nonisolated init() {} }; public struct SegmentedPickerStyle: PickerStyle { public nonisolated init() {} }; public struct MenuPickerStyle: PickerStyle { public nonisolated init() {} }; public struct WheelPickerStyle: PickerStyle { public nonisolated init() {} }; public struct InlinePickerStyle: PickerStyle { public nonisolated init() {} }
@@ -117,6 +117,18 @@ public struct NavigationLinkPickerStyle: PickerStyle { public nonisolated init()
 extension PickerStyle where Self == NavigationLinkPickerStyle { public static var navigationLink: Self { Self() } }
 public struct TabsPickerStyle: PickerStyle { public nonisolated init() {} }
 extension PickerStyle where Self == TabsPickerStyle { public static var tabs: Self { Self() } }
+/// Pictures next to one another in a menu; elsewhere it is segmented.
+public struct PalettePickerStyle: PickerStyle { public nonisolated init() {} }
+extension PickerStyle where Self == PalettePickerStyle { public static var palette: Self { Self() } }
+/// How a palette shows what is picked: on a ground, as another variant of its symbol, or not at all.
+public struct PaletteSelectionEffect: Sendable, Equatable {
+    enum Own: Sendable, Equatable { case automatic, custom, variant(SymbolVariants) }
+    let own: Own
+    public static var automatic: Self { Self(own: .automatic) }
+    public static var custom: Self { Self(own: .custom) }
+    public static func symbolVariant(_ v: SymbolVariants) -> Self { Self(own: .variant(v)) }
+}
+extension View { public nonisolated func paletteSelectionEffect(_ e: PaletteSelectionEffect) -> some View { kept("paletteSelectionEffect", e) } }
 
 public struct DatePickerComponents: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let hourAndMinute = Self(rawValue: 1), date = Self(rawValue: 2) }
 public struct DatePicker<Label: View>: Basic {

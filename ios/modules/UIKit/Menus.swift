@@ -875,7 +875,7 @@ private final class MenuTile: UIControl {
     }
     /// What is behind one that is chosen
     var back: CGRect? {
-        guard own.isOn else { return nil }
+        guard own.isOn, !own.isBare else { return nil }
         return switch kind { case .palette: CGRect(x: ((bounds.midX - 19) * 3).rounded() / 3, y: -2, width: 38, height: 38); case .small, .medium: bounds.insetBy(dx: 2, dy: 0) }
     }
     override var part: AskedPart? {
@@ -895,7 +895,7 @@ private final class MenuTile: UIControl {
             Looks.menu(own, traitCollection, image, at: CGPoint(x: m.x, y: kind == .medium ? m.y : spot("circle").midY), into: list, scale: scale)
         }
         Looks.menu(own, traitCollection, into: list) { ink in
-            if let n = image?.symbolName { let r = spot(n); Looks.symbol(n, 17, .regular, at: CGPoint(x: r.midX, y: r.midY), ink, turned: turns(image), into: list, scale: scale) }
+            if let n = image?.symbolName { let r = spot(n); Looks.symbol(n, 17, .regular, at: CGPoint(x: r.midX, y: r.midY), image!.renderingMode == .alwaysOriginal ? image!.tint?.resolvedColor(with: traitCollection).cgColor ?? ink : ink, turned: turns(image), into: list, scale: scale) }
             guard kind == .medium || image == nil else { return }
             let l = s.lines(width: bounds.width - 8, atMost: 1, font: f)
             s.write(l, at: CGPoint(x: ((bounds.midX - l.size.width / 2) * scale).rounded() / scale, y: words ? m.y - l.size.height / 2 : 35), font: f, color: ink, into: list)

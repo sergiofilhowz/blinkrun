@@ -366,6 +366,7 @@ import CoreGraphics
     @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}
     /// What a sheet has under this controller's view, in the place of the system's ground.
     @_spi(Modules) public var sheetGround: UIView? { get { stage?.lining } set { stage?.lining = newValue } }
+    @_spi(Modules) public var isSheetGroundOver: Bool { get { stage?.isLiningOver == true } set { stage?.isLiningOver = newValue } }
     /// Who presents it hears of another size, or else who it is in.
     open var preferredContentSize = CGSize.zero { didSet {
         guard preferredContentSize != oldValue else { return }
