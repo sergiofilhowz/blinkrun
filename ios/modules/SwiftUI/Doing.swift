@@ -59,7 +59,7 @@ final class KeptNode<Content: View>: Node {
     private var content: Content?, now: TransitionPhase?
     private var doing: Doing? { values.first as? Doing }
     override var comesAndGoes: Bool { name == "id" }
-    override var holds: Bool? { name == "holding" ? values[1] as? Bool : nil }
+    override var standsApart: Bool? { name == "holding" ? values[1] as? Bool : nil }
     override var opens: Bool { name == "popover" || name == "id" && isAlone }
     override var begins: Bool { name == "popover" }
     override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
