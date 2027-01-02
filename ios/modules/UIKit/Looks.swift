@@ -249,6 +249,15 @@ import CoreGraphics
         let over: CGFloat = loose ? 28 : 20, free = room - over
         return (own.map { over + (all < free ? $0 * free / all : $0 - (all - free) / n) }, over)
     }
+    /// Those beside one to search in that stands apart: three or four take all the room that leaves, and two where the row is `full`.
+    public static func tabsBeside(_ names: [String], full: Bool) -> (wide: [CGFloat], over: CGFloat) {
+        let room: CGFloat = 282
+        if names.count == 2, full { return ([room / 2, room / 2], 0) }
+        if names.count == 3 { return fullTabs(3, in: room) }
+        let font = UIFont.systemFont(ofSize: 10, weight: .medium)
+        if names.count > 3, !names.contains(where: { NSAttributedString(string: $0, attributes: [.font: font]).size().width > 56 }) { return (names.map { _ in 76 }, (76 * CGFloat(names.count) - room) / CGFloat(names.count - 1)) }
+        return tabs(names, in: room)
+    }
     /// Under what an app has over them, few tabs are as wide as that.
     public static func fullTabs(_ n: Int, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
         guard n > 1 else { return ([CGFloat](repeating: room, count: n), 0) }
