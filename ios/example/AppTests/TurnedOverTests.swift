@@ -105,15 +105,18 @@ import XCTest
         shows(t)
         let c = try XCTUnwrap(t.tableView.cellForRow(at: [0, 0])), own = c.contentView, from = own.frame.minX
         func seen() -> CGFloat { (own.layer.presentation() ?? own.layer).frame.minX }
+        CATransaction.flush()
         t.tableView.setEditing(true, animated: true)
         let to = own.frame.minX
+        // As it is in the first picture of that
+        CATransaction.flush()
         XCTAssertNotEqual(from, to)
         XCTAssertEqual(seen(), from, accuracy: abs(from - to) / 3)
         for v in c.subviews where v !== own && !v.isHidden { XCTAssertEqual((v.layer.presentation() ?? v.layer).frame, v.frame, "\(type(of: v))") }
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertEqual(seen(), to, accuracy: 0.1)
         t.tableView.setEditing(false, animated: false)
-        window.layoutIfNeeded()
+        CATransaction.flush()
         XCTAssertEqual(seen(), from, accuracy: 0.1)
     }
 

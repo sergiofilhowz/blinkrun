@@ -40,7 +40,7 @@ final class AssetTests: XCTestCase {
         func plain(_ c: UIColor) -> UIImage { UIGraphicsImageRenderer(size: box.size).image { c.setFill(); $0.fill(box) } }
         func looks(_ i: UIImage) -> [Bool] {
             [light, dark].map { t in
-                let v = UIImageView(image: i); v.frame = box; v.overrideUserInterfaceStyle = t.userInterfaceStyle
+                let v = UIImageView(image: i); v.frame = box; v.overrideUserInterfaceStyle = t.userInterfaceStyle; v.updateTraitsIfNeeded()
                 let c = Pixels(UIGraphicsImageRenderer(size: box.size).image { v.layer.render(in: $0.cgContext) }).at(2, 2)
                 return c[2] > c[0]
             }

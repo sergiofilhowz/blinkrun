@@ -87,7 +87,7 @@ import XCTest
         // With the largest letters it grows, if it is told to.
         let b = UIButton(type: .custom)
         b.setImage(plate(30, 20), for: .normal)
-        for one in [v, b] as [UIView] { one.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge }
+        for one in [v, b] as [UIView] { one.traitOverrides.preferredContentSizeCategory = .accessibilityExtraLarge; one.updateTraitsIfNeeded() }
         (v.adjustsImageSizeForAccessibilityContentSizeCategory, b.adjustsImageSizeForAccessibilityContentSizeCategory) = (true, true)
         XCTAssertEqual(v.intrinsicContentSize, CGSize(width: 66, height: 44))
         XCTAssertEqual(b.intrinsicContentSize, CGSize(width: 66, height: 44))
