@@ -9,6 +9,7 @@ import CoreText
 //   O x y r   E x y rx ry   R x y w h r                   a circle, an oval, a rectangle with round corners
 //   A x y r from to                                       a part of a circle, in degrees, clockwise from the right
 //   Ttext x y h                                           letters, by their middle and how high a capital is
+//   Utext x y h                                           the same in thin lines, as signs of money have them
 // and what becomes of it:
 //   s, t, w k     stroked: as thick as the weight says, four fifths of that, k times that
 //   f, g r        filled; filled and grown by half of r all around, with round corners
@@ -111,11 +112,11 @@ nonisolated struct SymbolSketch {
                 let c = at(), r = n(), a = n() * .pi / 180, b = n() * .pi / 180
                 path.move(to: CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a)))
                 path.addArc(center: c, radius: r, startAngle: a, endAngle: b, clockwise: b < a)
-            case UInt8(ascii: "T"):
+            case UInt8(ascii: "T"), UInt8(ascii: "U"):
                 var w = word()
                 let m = at()
                 if zero > 0 { w = String(String.UnicodeScalarView(w.unicodeScalars.map { $0.value >= 48 && $0.value <= 57 ? Unicode.Scalar($0.value - 48 + zero)! : $0 })) }
-                Self.letters(w, m, n(), weight, into: path)
+                Self.letters(w, m, n(), c == UInt8(ascii: "U") ? weight - 0.45 : weight, into: path)
                 reads = true
             case UInt8(ascii: "s"): end(1)
             case UInt8(ascii: "t"): end(0.8)

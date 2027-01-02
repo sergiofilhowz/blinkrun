@@ -54,7 +54,7 @@ nonisolated struct SymbolMaker {
         // x.badge.y, unless all of it is in a circle
         if name.contains(".badge."), let last = words.last(where: { $0 != "fill" }), last != "seal", Self.around.contains(last), Symbol.isKnown(name.hasSuffix(".fill") ? String(name.dropLast(6 + last.count)) : String(name.dropLast(1 + last.count))), let e = ring(words, box, depth) { return e }
         if let r = name.range(of: ".badge", options: .backwards), r.upperBound == name.endIndex || name[r.upperBound] == "." { return badge(String(name[..<r.lowerBound]), String(name[r.upperBound...].dropFirst()), box, outer ?? box, depth) }
-        if let r = name.range(of: ".trianglebadge.exclamationmark") { return badge(String(name[..<r.lowerBound]) + String(name[r.upperBound...]), "exclamationmark.triangle.fill", box, outer ?? box, depth) }
+        if let r = name.range(of: ".trianglebadge.exclamationmark") { return badge(String(name[..<r.lowerBound]) + String(name[r.upperBound...]), "exclamationmark.triangle", box, outer ?? box, depth) }
         if words.last == "slash", words.count > 1 { return slashed(name, String(name.dropLast(6)), box, outer ?? box, depth) }
         if name.hasSuffix(".slash.fill") { return slashed(name, name.dropLast(11) + ".fill", box, outer ?? box, depth) }
         if let e = ring(words, box, depth) { return e }
@@ -238,7 +238,7 @@ nonisolated struct SymbolMaker {
         out.append(SymbolPiece(path: disc, line: 2 * gap, filled: true, cut: .always))
         if mark.isEmpty { return out + [SymbolPiece(path: disc, line: 0, filled: true)] }
         // A sign is cut out of a disc, as are the hands of a clock; what is more than a sign stands by itself, and is full if there is such a one.
-        let m = ink(mark), k = r * (mark == "clock" ? 2 : mark == "plus" || mark == "minus" ? 1.21 : 1.07) / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play", "clock", "star", "airplane", "gauge.with.needle", "a", "automatic"]
+        let m = ink(mark), k = r * (mark == "clock" ? 2 : mark == "plus" || mark == "minus" ? 1.21 : mark == "exclamationmark.triangle" ? 1.16 : 1.07) / max(0.01, max(m.width, m.height)), signs: Set<String> = ["plus", "minus", "xmark", "checkmark", "exclamationmark", "questionmark", "ellipsis", "pause", "play", "clock", "star", "airplane", "gauge.with.needle", "a", "automatic"]
         let small = CGRect(x: c.x - m.width * k / 2, y: c.y - m.height * k / 2, width: m.width * k, height: m.height * k)
         if signs.contains(mark) || ["up", "down", "left", "right", "forward", "backward"].contains(where: { mark == "arrow." + $0 || mark == "chevron." + $0 }) || mark == "arrow.up.right" {
             out.append(SymbolPiece(path: disc, line: 0, filled: true))
