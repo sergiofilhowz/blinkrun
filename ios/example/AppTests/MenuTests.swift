@@ -14,7 +14,7 @@ import XCTest
         button.showsMenuAsPrimaryAction = true
         window.rootViewController!.view.addSubview(button)
     }
-    override func tearDown() async throws { tap(CGPoint(x: 5, y: 870)); window.isHidden = true }
+    override func tearDown() async throws { tap(CGPoint(x: 5, y: 780)); window.isHidden = true }
     private func tap(_ p: CGPoint) { let f = Finger(p, in: window); f.down(); f.up(); window.layoutIfNeeded() }
     private func open(_ m: UIMenu, at r: CGRect) async {
         (button.menu, button.frame) = (m, r)
@@ -80,7 +80,7 @@ import XCTest
         for (from, first) in [(CGPoint(x: 0, y: 100), CGPoint(x: 8, y: 110)), (CGPoint(x: 140, y: 400), CGPoint(x: 140, y: 410)), (CGPoint(x: 160, y: 460), CGPoint(x: 65, y: 448)), (CGPoint(x: 200, y: 640), CGPoint(x: 10, y: 628)), (CGPoint(x: 342, y: 100), CGPoint(x: 144, y: 110))] {
             await open(few, at: CGRect(origin: from, size: CGSize(width: 60, height: 40)))
             XCTAssertEqual(find(.button, "Row 1")?.origin, first, "from \(from)")
-            tap(CGPoint(x: 5, y: 870))
+            tap(CGPoint(x: 5, y: 780))
             try? await Task.sleep(for: .milliseconds(500))
         }
         // One that has no room on either side goes as far as the edge, and never gets longer than this.
@@ -95,14 +95,14 @@ import XCTest
         XCTAssertEqual(find(.button, "Row 1")?.minY, 588)
         XCTAssertEqual(find(.button, "Row 13")?.minY, 84)
         XCTAssertNil(find(.button, "Row 14"))
-        tap(CGPoint(x: 5, y: 870))
+        tap(CGPoint(x: 5, y: 780))
         try? await Task.sleep(for: .milliseconds(500))
         await open(UIMenu(title: "Head", children: rows(1...4) + [UIMenu(title: "Part", options: .displayInline, children: rows(5...12))]), at: from)
         XCTAssertEqual(find(.button, "Row 1")?.minY, 588)
         XCTAssertEqual(find(.button, "Row 5")?.minY, 399)
         XCTAssertEqual(find(.staticText, "Head")?.minY, 140)
         XCTAssertNil(find(.staticText, "Part"))
-        tap(CGPoint(x: 5, y: 870))
+        tap(CGPoint(x: 5, y: 780))
         try? await Task.sleep(for: .milliseconds(500))
     }
     /// A palette, small tiles and words, each right under the one before; what is chosen in them has something behind it.

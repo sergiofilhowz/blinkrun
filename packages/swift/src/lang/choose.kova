@@ -1819,7 +1819,11 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
             if w.is_core(b, W_BIG_ANY_HASHABLE) {
                 return true
             }
-            return w.decl(y.a).kind.is_class() && w->as_type(w->clear(a), y.a, w.env) != 0
+            if !w.decl(y.a).kind.is_class() {
+                return false
+            }
+            let above: u32 = w->as_type(w->clear(a), y.a, w.env)
+            return above != 0 && w->is_of_the_same(above, b)
         }
         Kd.Function => {
             if x.kind != Kd.Function || x.count == y.count {
@@ -4159,6 +4163,24 @@ fn (w: mut Program)->nearer(a: u32, b: u32) u32 {
     return a
 }
 
+// Of one class twice, whether nothing that is known says that they are of other things: a `Box<A>`
+// is no `Box<B>`, whatever an `A` goes to.
+fn (w: mut Program)->is_of_the_same(a: u32, b: u32) bool {
+    for i in 0..<usize(w.types.at(a).count) {
+        let p: u32 = w->head(w.types.part(a, i))
+        let q: u32 = w->head(w.types.part(b, i))
+        let known: bool = !w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR)
+        if p != q && known && w.is_plain(p) && w.is_plain(q) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (w: Program).is_plain(type: u32) bool {
+    return w.types.kind(type) == Kd.Nominal || w.types.kind(type) == Kd.Any
+}
+
 // Whether this class is the other one, or comes from it.
 fn (w: mut Program)->is_below(class: u32, other: u32) bool {
     return (
@@ -4259,8 +4281,11 @@ fn (w: mut Program)->join(a: u32, b: u32) u32 {
     // The nearest class above both
     var at: u32 = a
     for at != 0 {
-        if w.types.kind(at) == Kd.Nominal && w->as_type(b, w.types.at(at).a, w.env) != 0 {
-            return at
+        if w.types.kind(at) == Kd.Nominal {
+            let its: u32 = w->as_type(b, w.types.at(at).a, w.env)
+            if its != 0 && w->is_of_the_same(its, at) {
+                return at
+            }
         }
         at = w->superclass(at, w.env)
     }
