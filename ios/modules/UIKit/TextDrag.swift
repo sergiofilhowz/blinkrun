@@ -40,7 +40,7 @@ import CoreGraphics
                 l.append(list)
             }
         }
-        if let view { d.lifts = { [weak view] in if let view { view.textDragDelegate?.textDraggableView(view, willAnimateLiftWith: DropMoves(), session: d) } } }
+        if let view { d.lifts = { [weak view] in if let view { view.textDragDelegate?.textDraggableView(view, willAnimateLiftWith: $0, session: d) } } }
         d.tell = { [weak all, weak view] what in
             func over(_ o: UIDropOperation) { if let view { view.textDragDelegate?.textDraggableView(view, dragSessionDidEnd: d, with: o) } }
             switch what {

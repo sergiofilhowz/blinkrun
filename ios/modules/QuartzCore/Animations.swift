@@ -63,14 +63,18 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     /// Counts those that were said at once, until all of them are over.
     @_spi(Modules) public var tally: Tally?
     var crowd: CATransaction.Crowd?
-    func isOver(_ whole: Bool) { tally?.leaves(whole); crowd?.leaves(); crowd = nil }
+    /// It was set going since the last picture; by the app itself, and not by something that it changed; and its delegate heard that it began.
+    var isNew = false, isAsked = false, hasBegun = false
+    nonisolated(unsafe) static var isRunning = false
+    func starts() { if !hasBegun { hasBegun = true; delegate?.animationDidStart(self) } }
+    func stops(_ whole: Bool) { starts(); delegate?.animationDidStop(self, finished: whole); tally?.leaves(whole); crowd?.leaves(); crowd = nil }
     /// Where a finger finds what moves: where it is going, or where it is seen, and there either it and what is in it, or it alone.
     @_spi(Modules) public enum Reach: Int, Sendable { case going, seen, alone }
     @_spi(Modules) public var reach = Reach.going
     /// It begins with the value that there was, though another movement hasn't got there yet.
     @_spi(Modules) public var jumps = false
     public override init() { super.init() }
-    public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
+    public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; let was = Self.isRunning; Self.isRunning = true; defer { Self.isRunning = was }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
     /// A layer keeps a copy, as it does on an iPhone.
     func copied() -> CAAnimation { let new = Self(); fill(new); return new }
     open func copy(with zone: NSZone?) -> Any { copied() }
@@ -81,13 +85,13 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
         (to.reach, to.jumps) = (reach, jumps)
     }
 }
-/// Those that were said at once: calls it when the last of them is over, and says whether all came to their end.
+/// Those that were said at once: calls it when the last of them is over, and says whether that one came to its end: measured.
 @_spi(Modules) public final class Tally: @unchecked Sendable {
     private var open = 0, whole = true, done: ((Bool) -> Void)?
     public private(set) var isUsed = false
     public init(_ f: @escaping (Bool) -> Void) { done = f }
     func lands() { open += 1; isUsed = true }
-    func leaves(_ whole: Bool) { open -= 1; self.whole = self.whole && whole; if open == 0 { says() } }
+    func leaves(_ whole: Bool) { open -= 1; self.whole = whole; if open == 0 { says() } }
     private func says() { nonisolated(unsafe) let f = done, w = whole; done = nil; if let f { DispatchQueue.main.async { f(w) } } }
 }
 /// Something that says by itself how far its animations are: an animator, which may be held, turned round, or moved by a finger.
