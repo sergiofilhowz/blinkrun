@@ -321,7 +321,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         if let (e, at) = Files.remove(Paths.trimmed(p)) { throw CocoaError.file(e, at, reading: false, how: "Remove") }
     }
     open func removeItem(at url: URL) throws { try removeItem(atPath: try own(url, false)) }
-    open func trashItem(at url: URL, resultingItemURL: UnsafeMutablePointer<NSURL?>?) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
+    open func trashItem(at url: URL, resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
     @discardableResult open func replaceItemAt(_ old: URL, withItemAt new: URL, backupItemName: String? = nil, options: ItemReplacementOptions = []) throws -> URL? {
         func failed(_ e: any Error) -> any Error { CocoaError(.fileWriteUnknown, userInfo: ["NSFileOriginalItemLocationKey": old, NSURLErrorKey: old, "NSFileNewItemLocationKey": new, NSUnderlyingErrorKey: _convertErrorToNSError(e)]) }
         let a = old.path, b = new.path
@@ -339,7 +339,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         }
         return old
     }
-    open func replaceItem(at old: URL, withItemAt new: URL, backupItemName: String?, options: ItemReplacementOptions = [], resultingItemURL: UnsafeMutablePointer<NSURL?>?) throws {
+    open func replaceItem(at old: URL, withItemAt new: URL, backupItemName: String?, options: ItemReplacementOptions = [], resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws {
         let u = try replaceItemAt(old, withItemAt: new, backupItemName: backupItemName, options: options)
         resultingItemURL?.pointee = u.map { NSURL($0) }
     }

@@ -148,7 +148,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         guard let n = number(from: part) else { unready("NumberFormatter.getObjectValue(_:for:range:) of a text that only begins with a number, or doesn't") }
         out?.pointee = n
     }
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
     open override func string(for v: Any?) -> String? { (v as? NSNumber ?? v.flatMap(boxed) as? NSNumber).flatMap(string(from:)) }
     /// Measures have all the digits that tell a number from its neighbours, and not 15 at most.
     var exact = false

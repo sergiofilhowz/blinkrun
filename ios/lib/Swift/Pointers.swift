@@ -171,7 +171,30 @@ final class _Words {
     static func += (a: inout UnsafeMutablePointer<Pointee>, n: Int) { a = a.advanced(by: n) }
     static func -= (a: inout UnsafeMutablePointer<Pointee>, n: Int) { a = a.advanced(by: 0 - n) }
 }
-typealias AutoreleasingUnsafeMutablePointer = UnsafeMutablePointer
+
+// Where a method of Objective-C puts an object that it gives back besides its result
+@frozen @_native("ptr") struct AutoreleasingUnsafeMutablePointer<Pointee>: _Pointer {
+    typealias Stride = Int
+    @_native("same_bits") init(_address: Int)
+    @_native("same_bits") var _address: Int { get }
+    init<U>(_ from: UnsafeMutablePointer<U>) { self.init(_address: from._address) }
+    init?<U>(_ from: UnsafeMutablePointer<U>?) { guard let one = from else { return nil }; self.init(_address: one._address) }
+    var pointee: Pointee {
+        get { return _load(_address) }
+        nonmutating set { UnsafeMutablePointer<Pointee>(_address: _address).pointee = newValue }
+    }
+    subscript(i: Int) -> Pointee { return UnsafeMutablePointer<Pointee>(_address: _address)[i] }
+    @inline(__always) func distance(to other: AutoreleasingUnsafeMutablePointer<Pointee>) -> Int { return (other._address - _address) / _stride(Pointee.self) }
+    @inline(__always) func advanced(by n: Int) -> AutoreleasingUnsafeMutablePointer<Pointee> { return AutoreleasingUnsafeMutablePointer(_address: _address + n * _stride(Pointee.self)) }
+}
+extension UnsafeMutableRawPointer {
+    init<T>(_ other: AutoreleasingUnsafeMutablePointer<T>) { self.init(_address: other._address) }
+    init?<T>(_ other: AutoreleasingUnsafeMutablePointer<T>?) { guard let one = other else { return nil }; self.init(_address: one._address) }
+}
+extension UnsafeRawPointer {
+    init<T>(_ other: AutoreleasingUnsafeMutablePointer<T>) { self.init(_address: other._address) }
+    init?<T>(_ other: AutoreleasingUnsafeMutablePointer<T>?) { guard let one = other else { return nil }; self.init(_address: one._address) }
+}
 
 @frozen @_native("ptr") struct UnsafeRawPointer: _Pointer {
     typealias Stride = Int

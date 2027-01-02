@@ -249,7 +249,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         134110|An error occurred during persistent store migration.|
         """
 }
-public typealias NSErrorPointer = UnsafeMutablePointer<NSError?>?
+public typealias NSErrorPointer = AutoreleasingUnsafeMutablePointer<NSError?>?
 
 // MARK: The errors that Swift has a type for
 

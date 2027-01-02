@@ -25,7 +25,7 @@ open class LAContext: NSObject, _AuthenticationContext, @unchecked Sendable {
     open private(set) var biometryType = LABiometryType.none
     private var isGone = false
     private func problem(_ p: LAPolicy) -> LAError { isGone ? LAError(.invalidContext) : LAError(p == .deviceOwnerAuthentication ? .passcodeNotSet : .biometryNotEnrolled) }
-    open func canEvaluatePolicy(_ p: LAPolicy, error: UnsafeMutablePointer<NSError?>?) -> Bool { if !isGone { biometryType = .faceID }; error?.pointee = problem(p) as NSError; return false }
+    open func canEvaluatePolicy(_ p: LAPolicy, error: AutoreleasingUnsafeMutablePointer<NSError?>?) -> Bool { if !isGone { biometryType = .faceID }; error?.pointee = problem(p) as NSError; return false }
     open func evaluatePolicy(_ p: LAPolicy, localizedReason r: String, reply f: @escaping (Bool, (any Error)?) -> Void) {
         precondition(!r.isEmpty, "Non-empty localizedReason must be provided.")
         biometryType = .faceID
