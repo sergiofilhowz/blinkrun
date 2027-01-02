@@ -21,14 +21,13 @@ open class URLCredential: NSObject, NSCopying, NSSecureCoding, @unchecked Sendab
     open var hasPassword: Bool { password != nil }
     open override func isEqual(_ o: Any?) -> Bool { (o as? URLCredential).map { $0 === self || $0.user == user && $0.password == password && $0.persistence == persistence && $0.trust === trust && $0.identity == identity } ?? false }
     open override var hash: Int { (user ?? "").hashValue }
+    open override var description: String { "\(super.description): \(user ?? "(null)")" }
 }
 
 open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let host: String, port: Int, realm: String?, authenticationMethod: String
     private let named: String?, proxy: Bool
-    /// One that a session met says what is spoken with it; one that an app makes of a proxy doesn't.
-    private var isMet = false
-    convenience init(met w: _Between, _ method: String) { self.init(w.host, w.port, NSURLProtectionSpaceHTTPSProxy, nil, method, proxy: true); isMet = true }
+    convenience init(met w: _Between, _ method: String) { self.init(w.host, w.port, NSURLProtectionSpaceHTTPSProxy, nil, method, proxy: true) }
     /// The server's certificates, for a space of `NSURLAuthenticationMethodServerTrust`
     let trust: SecTrust?
     /// Whom the server believes, where it would like a certificate and says so
@@ -43,13 +42,16 @@ open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked S
     open func encode(with c: NSCoder) { c.encode(host, forKey: "host"); c.encode(port, forKey: "port"); c.encode(named, forKey: "protocol"); c.encode(realm, forKey: "realm"); c.encode(authenticationMethod, forKey: "method"); c.encode(proxy, forKey: "proxy") }
     open class var supportsSecureCoding: Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any { self }
-    open var `protocol`: String? { proxy && !isMet ? nil : named }
+    open var `protocol`: String? { named }
     open var proxyType: String? { proxy ? named : nil }
     open override func isProxy() -> Bool { proxy }
     open var receivesCredentialSecurely: Bool { named == "https" || authenticationMethod == NSURLAuthenticationMethodHTTPDigest || authenticationMethod == NSURLAuthenticationMethodServerTrust }
     open var distinguishedNames: [Data]? { believes }
     open var serverTrust: SecTrust? { trust }
-    open override func isEqual(_ o: Any?) -> Bool { (o as? URLProtectionSpace).map { $0.host == host && $0.port == port && $0.named == named && $0.realm == realm && $0.authenticationMethod == authenticationMethod && $0.proxy == proxy } ?? false }
+    /// Basic is what is meant where none is said.
+    private var way: String { authenticationMethod == NSURLAuthenticationMethodDefault ? NSURLAuthenticationMethodHTTPBasic : authenticationMethod }
+    open override var description: String { "\(super.description): Host:\(host), Server:\(named ?? "(null)"), Auth-Scheme:\(authenticationMethod), Realm:\(realm ?? "(null)"), Port:\(port), Proxy:\(proxy ? "YES" : "NO"), Proxy-Type:\(proxyType ?? "(null)")" }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? URLProtectionSpace).map { $0.host == host && $0.port == port && $0.named == named && $0.realm == realm && $0.way == way && $0.proxy == proxy } ?? false }
     open override var hash: Int { host.hashValue ^ port }
 }
 
@@ -81,27 +83,36 @@ private final class SessionSender: NSObject, URLAuthenticationChallengeSender {
     func rejectProtectionSpaceAndContinue(with challenge: URLAuthenticationChallenge) { none() }
 }
 
-/// Kept in memory: what is to be permanent stays for as long as the program does.
+public let NSURLCredentialStorageRemoveSynchronizableCredentials = "NSURLCredentialStorageRemoveSynchronizableCredentials"
+/// Kept in memory: what is to be permanent stays for as long as the program does, and isn't seen in the keychain.
+/// One that an app makes itself keeps nothing. Nobody is told of a change, whatever the name of the notification promises.
 open class URLCredentialStorage: NSObject, @unchecked Sendable {
-    public static let shared = URLCredentialStorage()
+    public static let shared = URLCredentialStorage(keeps: true)
     private var all: [URLProtectionSpace: [String: URLCredential]] = [:], defaults: [URLProtectionSpace: String] = [:]
-    public override init() {}
+    private let keeps: Bool
+    init(keeps: Bool) { self.keeps = keeps }
+    public override init() { keeps = false }
     open var allCredentials: [URLProtectionSpace: [String: URLCredential]] { all }
     open func credentials(for s: URLProtectionSpace) -> [String: URLCredential]? { all[s] }
-    open func set(_ c: URLCredential, for s: URLProtectionSpace) { if let u = c.user, c.persistence != .none { all[s, default: [:]][u] = c } }
+    open func set(_ c: URLCredential, for s: URLProtectionSpace) {
+        guard keeps, let u = c.user, c.persistence != .none else { return }
+        // The first is the one that is taken where none is named.
+        if all[s] == nil { defaults[s] = u }
+        all[s, default: [:]][u] = c
+    }
     open func remove(_ c: URLCredential, for s: URLProtectionSpace) { remove(c, for: s, options: nil) }
     open func remove(_ c: URLCredential, for s: URLProtectionSpace, options: [String: Any]?) {
-        guard let u = c.user else { return }
+        guard let u = c.user, let old = all[s]?[u], old.persistence != .synchronizable || options?[NSURLCredentialStorageRemoveSynchronizableCredentials] as? Bool ?? false else { return }
         all[s]?[u] = nil
         if all[s]?.isEmpty ?? false { all[s] = nil }
         if defaults[s] == u { defaults[s] = nil }
     }
     open func defaultCredential(for s: URLProtectionSpace) -> URLCredential? { defaults[s].flatMap { all[s]?[$0] } }
-    open func setDefaultCredential(_ c: URLCredential, for s: URLProtectionSpace) { set(c, for: s); if c.persistence != .none { defaults[s] = c.user } }
-    open func getCredentials(for s: URLProtectionSpace, task: URLSessionTask, completionHandler h: @escaping ([String: URLCredential]?) -> Void) { h(credentials(for: s)) }
+    open func setDefaultCredential(_ c: URLCredential, for s: URLProtectionSpace) { set(c, for: s); defaults[s] = c.persistence == .none ? nil : c.user }
+    open func getCredentials(for s: URLProtectionSpace, task: URLSessionTask, completionHandler h: @escaping ([String: URLCredential]?) -> Void) { let c = credentials(for: s); DispatchQueue.global().async { h(c) } }
     open func set(_ c: URLCredential, for s: URLProtectionSpace, task: URLSessionTask) { set(c, for: s) }
     open func remove(_ c: URLCredential, for s: URLProtectionSpace, options: [String: Any]?, task: URLSessionTask) { remove(c, for: s, options: options) }
-    open func getDefaultCredential(for s: URLProtectionSpace, task: URLSessionTask, completionHandler h: @escaping (URLCredential?) -> Void) { h(defaultCredential(for: s)) }
+    open func getDefaultCredential(for s: URLProtectionSpace, task: URLSessionTask, completionHandler h: @escaping (URLCredential?) -> Void) { let c = defaultCredential(for: s); DispatchQueue.global().async { h(c) } }
     open func setDefaultCredential(_ c: URLCredential, for s: URLProtectionSpace, task: URLSessionTask) { setDefaultCredential(c, for: s) }
 }
 extension NSNotification.Name { public static let NSURLCredentialStorageChanged = Self("NSURLCredentialStorageChangedNotification"), NSHTTPCookieManagerCookiesChanged = Self("NSHTTPCookieManagerCookiesChangedNotification"), NSHTTPCookieManagerAcceptPolicyChanged = Self("NSHTTPCookieManagerAcceptPolicyChangedNotification") }

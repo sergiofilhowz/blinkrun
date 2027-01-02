@@ -4,10 +4,10 @@ import Native
 // Connections and listeners: TCP and UDP, TLS for who calls, and WebSocket on them. Each has a stack of its own, on which all that it does
 // is written one after the other; while it has nothing to do nothing runs.
 
-private func posix(_ e: Int) -> NWError { .posix(POSIXErrorCode(rawValue: Int32(e)) ?? .EIO) }
+func posix(_ e: Int) -> NWError { .posix(POSIXErrorCode(rawValue: Int32(e)) ?? .EIO) }
 
 /// What goes to the other end and comes from it, however it gets there
-private final class Wire {
+final class Wire {
     let datagrams: Bool
     /// None once it is closed: its number may be another's by then.
     private(set) var file: Int32
@@ -42,13 +42,13 @@ private final class Wire {
     func finish() { secure?.close(); _ = _shutdown(file, 1) }
 }
 /// A socket for datagrams that many write to
-private final class Hub {
+final class Hub {
     let file: Int32
     var peers: [_Address: NWConnection] = [:]
     init(_ f: Int32) { file = f }
     deinit { _ = _native_close(file) }
 }
-private func endpoint(_ a: _Address) -> NWEndpoint {
+func endpoint(_ a: _Address) -> NWEndpoint {
     let port = NWEndpoint.Port(integerLiteral: a.port), h = Data(a.host)
     if !a.isV6 { return .hostPort(host: .ipv4(IPv4Address(h)!), port: port) }
     let six = IPv6Address(h)!
@@ -83,7 +83,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
     public init(to e: NWEndpoint, using p: NWParameters) { (endpoint, parameters, listened) = (e, p, false); NWConnection.made += 1; number = NWConnection.made }
     public convenience init(host: NWEndpoint.Host, port: NWEndpoint.Port, using p: NWParameters) { self.init(to: .hostPort(host: host, port: port), using: p) }
-    fileprivate init(_ w: Wire, _ p: NWParameters) { (endpoint, parameters, given, listened) = (Network.endpoint(w.other!), p, w, true); NWConnection.made += 1; number = NWConnection.made }
+    init(_ w: Wire, _ p: NWParameters) { (endpoint, parameters, given, listened) = (Network.endpoint(w.other!), p, w, true); NWConnection.made += 1; number = NWConnection.made }
 
     var isNear: Bool { (wire?.other).map { $0.family == 1 || $0.isLoopback || $0.isV6 && $0.host.starts(with: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 127]) } ?? { if case .hostPort(let h, _) = endpoint { return switch h { case .name(let n, _): n == "localhost"; case .ipv4(let a): a.isLoopback; case .ipv6(let a): a.isLoopback } }; return false }() }
     public var currentPath: NWPath? {
@@ -627,7 +627,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         framers?.over(queue!)
         framers = nil
     }
-    fileprivate func came(_ b: [UInt8]) { if let w = wire ?? given { w.heard(b); wake() } }
+    func came(_ b: [UInt8]) { if let w = wire ?? given { w.heard(b); wake() } }
 
     // MARK: Framers of the app
 
@@ -756,6 +756,8 @@ public final class NWListener: CustomDebugStringConvertible, @unchecked Sendable
     public let parameters: NWParameters
     public var service: Service? { didSet { if offered != nil { offer(oldValue) } } }
     public var serviceRegistrationUpdateHandler: (@Sendable (ServiceRegistrationChange) -> Void)?, stateUpdateHandler: (@Sendable (State) -> Void)?, newConnectionHandler: (@Sendable (NWConnection) -> Void)?
+    /// Only one for QUIC makes groups, which isn't ready.
+    public var newConnectionGroupHandler: (@Sendable (NWConnectionGroup) -> Void)?
     /// How many more are taken: the others wait.
     public var newConnectionLimit = NWListener.InfiniteConnectionLimit { didSet { if stack != 0 { _wake(stack) } } }
     public private(set) var state = State.setup, port: NWEndpoint.Port?, queue: DispatchQueue?

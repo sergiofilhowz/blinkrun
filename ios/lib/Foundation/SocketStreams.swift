@@ -199,6 +199,7 @@ public struct StreamSOCKSProxyConfiguration: RawRepresentable, Hashable, Sendabl
     init(_ s: String) { rawValue = s }
     public static let hostKey = Self("SOCKSProxy"), portKey = Self("SOCKSPort"), versionKey = Self("kCFStreamPropertySOCKSVersion"), userKey = Self("kCFStreamPropertySOCKSUser"), passwordKey = Self("kCFStreamPropertySOCKSPassword")
 }
+public let NSStreamSOCKSErrorDomain = "NSStreamSOCKSErrorDomain", NSStreamSocketSSLErrorDomain = "NSStreamSocketSSLErrorDomain"
 public struct StreamSOCKSProxyVersion: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }

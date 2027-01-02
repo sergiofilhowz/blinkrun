@@ -10,7 +10,7 @@ open class URLSessionConfiguration: NSObject, NSCopying, @unchecked Sendable {
     /// What an app puts here is asked before what the system has.
     static let own: [AnyClass] = [HTTPProtocol.self, WebSocketProtocol.self, FileProtocol.self, DataURLProtocol.self, AboutProtocol.self, FTPProtocol.self]
     open class var `default`: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (.shared, .shared, .shared); return c }
-    open class var ephemeral: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (URLCache(memoryCapacity: 512_000, diskCapacity: 0), HTTPCookieStorage(), URLCredentialStorage()); return c }
+    open class var ephemeral: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (URLCache(memoryCapacity: 512_000, diskCapacity: 0), HTTPCookieStorage(), URLCredentialStorage(keeps: true)); return c }
     /// It goes on no longer than the app does, and is as any other for the rest.
     open class func background(withIdentifier s: String) -> URLSessionConfiguration { let c = `default`; (c.identifier, c.sessionSendsLaunchEvents, c.urlCache) = (s, true, nil); return c }
     public override init() {}
