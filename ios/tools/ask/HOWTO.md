@@ -72,7 +72,7 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // args: -Key value     arguments of the app
     // swift: 6             the language's mode, 5 if not said
     // ios: 27.0            the oldest iOS that the app is for, 26.0 if not said: for what is "only available in iOS 26.4 or newer"
-    // keyboards: ar he emoji  the phone has these keyboards too, beside the English one, only while this question runs (these three are there; it costs two starts of the phone)
+    // keyboards: ar he emoji  the phone has these keyboards too, beside the English one, only while this question runs; it costs two starts of the phone, 200 s. Not needed for an app in such a language: with `locale: ar_EG` it has ar, en-GB and emoji by itself, and goes by that whatever is set here
     // scenes: none         no UIApplicationSceneManifest; nor is one made when your Info.plist has it or a UIMainStoryboardFile
     // isolation: none      without it everything is on the main actor, as in ios/example
     // together             cases share a launch of the app, one after the other: see below
