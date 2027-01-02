@@ -122,6 +122,48 @@ import XCTest
         f.up()
         try await Task.sleep(for: .milliseconds(700))
     }
+    /// What comes by a way that the app names comes from the other side: where a move begins, how far off it is, and what stays as it grows.
+    func testWhatComesByATransition() async throws {
+        final class Kept: ObservableObject { @Published var there = false }
+        struct Comes: View {
+            @ObservedObject var kept: Kept
+            var body: some View {
+                VStack(spacing: 10) {
+                    bar(.move(edge: .leading)); bar(.offset(x: 100)); bar(.scale(scale: 0.1, anchor: .leading))
+                    Spacer()
+                }.padding(.top, 20)
+            }
+            private func bar(_ t: AnyTransition) -> some View { ZStack { Color.clear; if kept.there { Color.black.frame(width: 60).transition(t) } }.frame(height: 40) }
+        }
+        let kept = Kept()
+        shows(UIHostingController(rootView: Comes(kept: kept).ignoresSafeArea()))
+        await arrives()
+        // So slow that it has hardly begun when it is looked at.
+        withAnimation(.linear(duration: 1000)) { kept.there = true }
+        await arrives()
+        let i = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }.cgImage!
+        var px = [UInt8](repeating: 0, count: i.width * i.height * 4)
+        CGContext(data: &px, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+        let scale = i.width / Int(window.bounds.width)
+        for (n, y, from, to) in [("move", 40, 231, 291), ("offset", 90, 71, 131), ("scale", 140, 225, 231)] {
+            let dark = (0..<i.width).filter { px[(y * scale * i.width + $0) * 4] < 100 }.map { CGFloat($0) / CGFloat(scale) }
+            XCTAssertEqual(try XCTUnwrap(dark.first, n), CGFloat(from), accuracy: 1.5, n)
+            XCTAssertEqual(try XCTUnwrap(dark.last, n), CGFloat(to), accuracy: 1.5, n)
+        }
+    }
+    /// The leaves of a page controller don't turn over: the next one comes from the right here too.
+    func testTheNextLeafIsAtTheRight() async throws {
+        let p = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal), one = UIViewController(), two = UIViewController()
+        p.setViewControllers([one], direction: .forward, animated: false)
+        shows(p)
+        await arrives()
+        p.setViewControllers([two], direction: .forward, animated: true)
+        try await Task.sleep(for: .milliseconds(30))
+        func left(_ c: UIViewController) -> CGFloat { c.view.convert(c.view.bounds, to: window).minX }
+        XCTAssertEqual(left(two) - left(one), window.bounds.width)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(left(two), 0)
+    }
     /// The upper screen of a stack goes away to the left, drawn there from the right; to the other side it stays.
     func testAFingerDrawsAScreenAwayToTheLeft() async throws {
         let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one)

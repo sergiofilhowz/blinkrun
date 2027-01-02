@@ -393,11 +393,11 @@ final class Coming {
             let p = CGFloat(parts[i].flow.now()), left = 1 - p
             switch parts[i].how {
             case .opacity: pen.fade *= max(0, min(1, p))
-            case .scale(let s, let at): let k = s + (1 - s) * p, o = r.at(at); t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: o.x * (1 - k), ty: o.y * (1 - k)))
+            case .scale(let s, let at): let k = s + (1 - s) * p, at = b.turned ? UnitPoint(x: 1 - at.x, y: at.y) : at, o = r.at(at); t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: o.x * (1 - k), ty: o.y * (1 - k)))
             case .move(let e): move(e, left)
             case .slide: move(goes ? .trailing : .leading, left)
             case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen.fade *= max(0, min(1, p))
-            case .offset(let s): t = t.concatenating(CGAffineTransform(translationX: s.width * left, y: s.height * left))
+            case .offset(let s): t = t.concatenating(CGAffineTransform(translationX: (b.turned ? -s.width : s.width) * left, y: s.height * left))
             case .glass(let g):
                 // Out of another it comes from a fifth of its size, and only what lies on it is pale. Out of nothing all of it is, and a little larger.
                 let k = g.isNear ? 0.2 + 0.8 * p : 1 + 0.2 * left

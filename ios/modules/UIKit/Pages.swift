@@ -68,7 +68,6 @@ extension UIPageViewControllerDelegate {
     }
     private var dots: UIPageControl?
     private var flat: Bool { navigationOrientation == .horizontal }
-    private var turned: Bool { flat && (viewIfLoaded?.effectiveUserInterfaceLayoutDirection == .rightToLeft) }
 
     override var tellsFirst: Bool { true }
     override var tellsFirstAtOnce: Bool { true }
@@ -115,7 +114,8 @@ extension UIPageViewControllerDelegate {
 
     // MARK: Where
     private var step: CGFloat { (flat ? scroll.bounds.width : scroll.bounds.height) }
-    private func offset(_ k: CGFloat) -> CGPoint { let d = step * (1 + (turned ? -k : k)); return flat ? CGPoint(x: d, y: 0) : CGPoint(x: 0, y: d) }
+    /// Where one reads from the right the next one is at the right too, as an iPhone has it: an app that wants it at the left gives the others the other way round.
+    private func offset(_ k: CGFloat) -> CGPoint { let d = step * (1 + k); return flat ? CGPoint(x: d, y: 0) : CGPoint(x: 0, y: d) }
     private var count: Int { let n = transitionStyle == .scroll && flat ? dataSource?.presentationCount(for: self) ?? -1 : -1; return n }
     open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); arrange() }
     private func arrange() {
@@ -166,7 +166,7 @@ extension UIPageViewControllerDelegate {
     /// There is nothing to go to where there is no page; where nobody asked yet there may be one.
     private func edges() {
         let some = (before: before != nil || !asked.before && dataSource != nil, after: after != nil || !asked.after && dataSource != nil)
-        let a = (turned ? some.after : some.before) ? 0 : -step, b = (turned ? some.before : some.after) ? 0 : -step
+        let a = some.before ? 0 : -step, b = some.after ? 0 : -step
         scroll.contentInset = flat ? UIEdgeInsets(top: 0, left: a, bottom: 0, right: b) : UIEdgeInsets(top: a, left: 0, bottom: b, right: 0)
     }
 
@@ -184,10 +184,10 @@ extension UIPageViewControllerDelegate {
     }
     private var tells: (() -> Void)?
     /// How far it is turned to the next one
-    private func far(_ s: UIScrollView) -> CGFloat { ((flat ? s.contentOffset.x : s.contentOffset.y) - step) * (turned ? -1 : 1) }
+    private func far(_ s: UIScrollView) -> CGFloat { (flat ? s.contentOffset.x : s.contentOffset.y) - step }
     open func scrollViewWillBeginDragging(_ s: UIScrollView) {
         guard coming == nil else { return }
-        let p = s.panGestureRecognizer.translation(in: s), on = (flat ? p.x : p.y) * (turned ? -1 : 1) <= 0
+        let p = s.panGestureRecognizer.translation(in: s), on = (flat ? p.x : p.y) <= 0
         ask(on, other: before == nil && after == nil)
         edges()
     }
