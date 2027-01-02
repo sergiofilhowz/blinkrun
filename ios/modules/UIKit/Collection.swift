@@ -1073,7 +1073,7 @@ final class UICollectionViewControllerWrapperView: UIView {}
     open override func loadView() {
         if boards() { if let c = viewIfLoaded as? UICollectionView { own = c; ground(c) }; return }
         guard let first else { fatalError("UICollectionView must be initialized with a non-nil layout parameter") }
-        let c = UICollectionView(frame: UIScreen.main.bounds, collectionViewLayout: first)
+        let c = UICollectionView(frame: UIScreen.main.bounds, collectionViewLayout: first).follows()
         (c.dataSource, c.delegate) = (self, self)
         own = c
         ground(c)

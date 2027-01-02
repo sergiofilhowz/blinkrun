@@ -780,7 +780,7 @@ extension UINavigationControllerDelegate {
     public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    open override func loadView() { navigationBar.stack = self; view = Screens(self) }
+    open override func loadView() { navigationBar.stack = self; view = Screens(self).follows() }
     open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false, to: c) { all.append(c) } }
     /// Keeps how it looks before another controller comes.
     private func turn(_ animated: Bool, back: Bool, to next: UIViewController? = nil, _ change: () -> Void) {

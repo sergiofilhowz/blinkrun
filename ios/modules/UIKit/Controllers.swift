@@ -24,7 +24,7 @@ import CoreGraphics
     }
     open var viewIfLoaded: UIView? { made }
     open var isViewLoaded: Bool { made != nil }
-    open func loadView() { if !boards() { made = UIView(frame: UIScreen.main.bounds) } }
+    open func loadView() { if !boards() { made = UIView(frame: UIScreen.main.bounds).follows() } }
     open func loadViewIfNeeded() { _ = view }
     open func viewDidLoad() {}
     /// Whether what it shows is edited
@@ -150,7 +150,9 @@ import CoreGraphics
     }
 
     /// Who was presented is followed by who presented it, and not by what it stands on.
-    open override var next: UIResponder? { (parent == nil ? from : nil) ?? made?.superview ?? parent }
+    open override var next: UIResponder? { (parent == nil ? from : nil) ?? made?.superview ?? parent ?? covering }
+    /// One whose view is out, as another covers the whole screen, goes on with the window of that one.
+    private var covering: UIWindow? { sequence(first: over, next: { $0?.over }).lazy.prefix { $0 != nil }.compactMap { $0?.made?.window }.first { _ in true } }
     public private(set) weak var parent: UIViewController?
     open private(set) var children: [UIViewController] = []
     /// Who takes one in while it is seen itself makes it come: that is said once more when it is there.
@@ -470,7 +472,7 @@ import CoreGraphics
     open var interfaceOrientation: UIInterfaceOrientation { viewIfLoaded?.window?.windowScene?.interfaceOrientation ?? .portrait }
     open var prefersInterfaceOrientationLocked: Bool { false }
     open var childViewControllerForInterfaceOrientationLock: UIViewController? { nil }
-    open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() { Turning.settle() }
+    open func setNeedsUpdateOfPrefersInterfaceOrientationLocked() { if seen { Turning.asksWhetherItStays() } }
     open var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
     open var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { .portrait }
     open var shouldAutorotate: Bool { true }

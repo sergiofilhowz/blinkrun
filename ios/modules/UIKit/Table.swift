@@ -1004,7 +1004,7 @@ extension UITableView {
     open var refreshControl: UIRefreshControl? { didSet { tableView.refreshControl = refreshControl } }
     open override func loadView() {
         if boards() { return }
-        let t = UITableView(frame: UIScreen.main.bounds, style: look)
+        let t = UITableView(frame: UIScreen.main.bounds, style: look).follows()
         (t.dataSource, t.delegate) = (self, self)
         view = t
     }

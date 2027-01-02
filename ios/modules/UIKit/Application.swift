@@ -191,6 +191,8 @@ extension UIApplicationDelegate {
 }
 
 @MainActor @preconcurrency open class UIApplication: UIResponder {
+    /// What nobody in the windows knows of is asked of the app at last, and of its delegate.
+    open override var next: UIResponder? { let d = delegate as? UIResponder; return d === self ? nil : d }
     @_foreign public nonisolated enum State: Int, Sendable { case active, inactive, background }
     @_foreign public nonisolated struct LaunchOptionsKey: NamedText, Hashable, Sendable {
         public let rawValue: String
@@ -259,7 +261,7 @@ extension UIApplicationDelegate {
     open func sendEvent(_ event: UIEvent) { for one in windows { one.sendEvent(event) } }
     @discardableResult @objc(sendAction:to:from:forEvent:) open func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
         guard let on = target ?? keyWindow?.first?.target(forAction: action, withSender: sender) else { return false }
-        action.send(to: on as AnyObject, sender)
+        action.send(to: on as AnyObject, sender, event)
         return true
     }
     open func setAlternateIconName(_ n: String?) async throws { alternateIconName = n }
@@ -360,6 +362,7 @@ extension UIApplication {
 }
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
+    open override var next: UIResponder? { UIApplication.shared }
     @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
     @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem?, notificationResponse: UNNotificationResponse? }
     @MainActor @preconcurrency open class ActivationRequestOptions: NSObject { open var requestingScene: UIScene? }

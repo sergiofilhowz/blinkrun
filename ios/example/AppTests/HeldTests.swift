@@ -233,9 +233,8 @@ import XCTest
     }
     /// What is told to be a sheet hangs on nothing; who listens to it is asked as what it is.
     func testASheetIsNoPopover() {
-        let c = UIViewController()
-        for s in [UIModalPresentationStyle.pageSheet, .formSheet] { c.modalPresentationStyle = s; XCTAssertNil(c.popoverPresentationController); XCTAssertNotNil(c.sheetPresentationController) }
-        c.modalPresentationStyle = .popover; XCTAssertNotNil(c.popoverPresentationController)
+        for s in [UIModalPresentationStyle.pageSheet, .formSheet] { let c = UIViewController(); c.modalPresentationStyle = s; XCTAssertNil(c.popoverPresentationController); XCTAssertNotNil(c.sheetPresentationController) }
+        let c = UIViewController(); c.modalPresentationStyle = .popover; XCTAssertNotNil(c.popoverPresentationController)
     }
     func testSwiftUIsPreviewAndShape() async throws {
         struct Two: View {

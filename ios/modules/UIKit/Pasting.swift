@@ -129,7 +129,7 @@ extension UITextField {
         }
     }
     /// The line of the words as high as in every language, in whole pixels
-    public override var intrinsicContentSize: CGSize { let s = face.intrinsicContentSize, line = (UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection).lineHeight * 3 - 0.01).rounded(.up) / 3 + 14; return CGSize(width: s.width, height: [.top, .bottom].contains(configuration.imagePlacement) ? s.height : line) }
+    public override var intrinsicContentSize: CGSize { let s = face.intrinsicContentSize, line = (UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection).pointSize).lineHeight * 3 - 0.01).rounded(.up) / 3 + 14; return CGSize(width: s.width, height: [.top, .bottom].contains(configuration.imagePlacement) ? s.height : line) }
     public override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
     @_spi(Modules) public override var part: AskedPart? { AskedPart(.button, []) }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Paste"), nil, .button) }

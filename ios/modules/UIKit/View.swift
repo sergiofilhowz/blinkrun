@@ -112,6 +112,8 @@ import CoreGraphics
         frame = CGRect(x: a, y: b, width: c, height: d)
         followed = Followed(CGRect(x: x, y: y, width: w, height: h), frame)
     }
+    /// The view of a controller that the system makes takes the size of who it is in, in both ways.
+    final func follows() -> Self { autoresizingMask = [.flexibleWidth, .flexibleHeight]; return self }
     open func convert(_ p: CGPoint, to view: UIView?) -> CGPoint { layer.convert(p, to: (view ?? window)?.layer) }
     open func convert(_ p: CGPoint, from view: UIView?) -> CGPoint { layer.convert(p, from: (view ?? window)?.layer) }
     open func convert(_ r: CGRect, to view: UIView?) -> CGRect { layer.convert(r, to: (view ?? window)?.layer) }
@@ -527,6 +529,7 @@ import CoreGraphics
         edges = now
         safeAreaInsetsDidChange()
         controller?.viewSafeAreaInsetsDidChange()
+        if insetsLayoutMarginsFromSafeArea { layoutMarginsDidChange(); controller?.viewLayoutMarginsDidChange() }
     }
     /// The keyboard came, went or has another height. Views that make room for it are laid out again.
     @_spi(Modules) open func keyboardMoved() {

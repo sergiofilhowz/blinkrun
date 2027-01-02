@@ -110,8 +110,9 @@ extension UIScene {
 }
 extension UIWindowScene {
     public var screenshotService: UIScreenshotService? { SceneMore.of(self).service }
-    public var windowingBehaviors: UISceneWindowingBehaviors? { SceneMore.of(self).behaviors }
-    public var isFullScreen: Bool { true }
+    public var windowingBehaviors: UISceneWindowingBehaviors? { UIApplication.shared.supportsMultipleScenes ? SceneMore.of(self).behaviors : nil }
+    /// Not even the one window of a phone says so.
+    public var isFullScreen: Bool { false }
     public var focusSystem: UIFocusSystem? { nil }
 }
 

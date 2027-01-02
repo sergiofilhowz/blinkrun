@@ -468,7 +468,7 @@ extension UITabBarControllerDelegate {
         func first(_ v: UIView) -> UIScrollView? { if let s = v as? UIScrollView, s.scrollsToTop { return s }; return v.subviews.lazy.compactMap(first).first }
         c.viewIfLoaded.flatMap(first)?.goesToTop()
     }
-    open override func loadView() { view = Seat(self) }
+    open override func loadView() { view = Seat(self).follows() }
     open override func viewDidLoad() { super.viewDidLoad(); shows() }
     open override var childForStatusBarStyle: UIViewController? { selectedViewController }
     open override var childForStatusBarHidden: UIViewController? { selectedViewController }
