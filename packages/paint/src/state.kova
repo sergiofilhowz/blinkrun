@@ -94,6 +94,9 @@ pub struct State {
     pub caret: layout::Rect,
     // Whether the page is the active one: selections are gray in others.
     pub active: bool,
+    // The ground of a selection as the phone draws it, whatever the author says; the text on it
+    // stays as it is. Null for a browser's.
+    pub chosen: ?gfx::Color = null,
 }
 
 pub fn State.new() State {

@@ -27,10 +27,10 @@ import XCTest
         override func viewDidDisappear(_ a: Bool) { log("gone") }
     }
     private final class Teller: NSObject, UIContextMenuInteractionDelegate, UITableViewDataSource, UITableViewDelegate {
-        var log: [String] = [], own = false, seen: () -> UITargetedPreview? = { nil }
+        var log: [String] = [], own = false, wish: CGSize? = CGSize(width: 200, height: 120), empty = false, seen: () -> UITargetedPreview? = { nil }
         private func menu(_ id: String) -> UIContextMenuConfiguration {
-            let preview: (() -> UIViewController?)? = !own ? nil : { let c = Shown(); c.log = { [weak self] in self?.log.append($0) }; c.preferredContentSize = CGSize(width: 200, height: 120); return c }
-            return UIContextMenuConfiguration(identifier: id as NSString, previewProvider: preview) { _ in UIMenu(children: [UIAction(title: "Copy") { _ in }]) }
+            let preview: (() -> UIViewController?)? = !own ? nil : { [unowned self] in let c = Shown(); c.log = { [weak self] in self?.log.append($0) }; if let w = self.wish { c.preferredContentSize = w }; return c }
+            return UIContextMenuConfiguration(identifier: id as NSString, previewProvider: preview) { [empty] _ in UIMenu(children: empty ? [] : [UIAction(title: "Copy") { _ in }]) }
         }
         func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? { menu("box") }
         func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier d: any NSCopying) -> UITargetedPreview? { log.append("lifts \(d)"); return seen() }
@@ -69,6 +69,39 @@ import XCTest
         let p = screen()
         XCTAssertEqual(p.at(201, 240), [255, 0, 0, 255])
         XCTAssertNotEqual(p.at(165, 204), [255, 0, 0, 255], "the corner of what is round")
+    }
+    /// Without a wish for a size a preview is as wide as the screen, less 32, and 300 less high; a wish that is too much is made smaller in its proportions; without a menu it is in the middle of the screen.
+    func testHowLargePreviewsAre() async throws {
+        let t = Teller(), b = box(t), green: [UInt8] = [0, 255, 0, 255]
+        t.own = true
+        func there(_ r: CGRect, _ what: String) {
+            let p = screen()
+            for (x, y) in [(r.midX, r.minY + 2), (r.midX, r.maxY - 2), (r.minX + 2, r.midY), (r.maxX - 2, r.midY)] { XCTAssertEqual(p.at(x, y), green, "\(what): \(x) \(y)") }
+            for (x, y) in [(r.midX, r.minY - 2), (r.midX, r.maxY + 2), (r.minX - 2, r.midY), (r.maxX + 2, r.midY)] { XCTAssertNotEqual(p.at(x, y), green, "\(what): beside \(x) \(y)") }
+        }
+        for (wish, empty, r, what) in [(nil, true, CGRect(x: 16, y: 173, width: 370, height: 528.33), "alone"), (CGSize(width: 804, height: 574), true, CGRect(x: 16, y: 305, width: 370, height: 264), "too wide"), (CGSize(width: 100, height: 1148), true, CGRect(x: 176, y: 150, width: 50, height: 574), "too high")] as [(CGSize?, Bool, CGRect, String)] {
+            (t.wish, t.empty) = (wish, empty)
+            try await hold(201, 240)
+            there(r, what)
+            Menus.close()
+            try await wait(0.5)
+        }
+        withExtendedLifetime(b) {}
+    }
+    /// What is lifted may be a view that isn't on the screen, and is where the app says.
+    func testAViewOfNowhereIsLifted() async throws {
+        let t = Teller(), b = box(t)
+        t.seen = {
+            let v = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 60)); v.backgroundColor = .red
+            let p = UITargetedPreview(view: v), there = p.retargetedPreview(with: UIPreviewTarget(container: b.superview!, center: CGPoint(x: 201, y: 400)))
+            XCTAssertTrue(there.view === v && there.target.center.y == 400)
+            return there
+        }
+        try await hold(201, 240)
+        let p = screen()
+        XCTAssertEqual(p.at(201, 400), [255, 0, 0, 255])
+        XCTAssertEqual(p.at(60, 400), [255, 0, 0, 255])
+        XCTAssertNotEqual(p.at(201, 440), [255, 0, 0, 255])
     }
     /// A controller of the app's over the menu, as large as it prefers to be: a tap on it is told, and sends the menu away.
     func testAPreviewOfTheApps() async throws {

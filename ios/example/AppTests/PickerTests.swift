@@ -1,5 +1,5 @@
 import XCTest
-import UIKit
+@_spi(Modules) import UIKit
 
 /// The system's screens to choose a colour and a font.
 @MainActor final class PickerTests: XCTestCase {
@@ -35,6 +35,21 @@ import UIKit
         XCTAssertEqual(g, 1)
         XCTAssertEqual(told, 1)
     }
+    /// Its parts are where Apple's are, and a test reads how light each colour is too.
+    func testTheScreenForAColour() async throws {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), p = UIColorPickerViewController()
+        w.rootViewController = c
+        w.isHidden = false
+        XCTAssertEqual(p.modalPresentationStyle, .formSheet)
+        (p.title, p.supportsAlpha, p.selectedColor) = ("Ink", false, UIColor(red: 0, green: 195 / 255, blue: 208 / 255, alpha: 1))
+        c.present(p, animated: false)
+        try await Task.sleep(for: .seconds(0.1))
+        XCTAssertEqual(find(UISegmentedControl.self, in: p.view).first?.frame, CGRect(x: 16, y: 70, width: 370, height: 32))
+        let all = Asked.tree()
+        XCTAssertNotNil(all.first { $0.label == "very light pastel chartreuse 97" })
+        XCTAssertNotNil(all.first { $0.label == "dark azure 34" })
+        XCTAssertNotNil(all.first { $0.label == "Add selected color to favorites" })
+    }
     func testAFontIsChosen() throws {
         let p = UIFontPickerViewController(), ears = Ears()
         p.delegate = ears
@@ -43,7 +58,7 @@ import UIKit
         w.isHidden = false
         w.layoutIfNeeded()
         let t = try XCTUnwrap(find(UITableView.self, in: p.view).first)
-        XCTAssertEqual(t.numberOfRows(inSection: 0), UIFont.familyNames.count)
+        XCTAssertEqual((0..<t.numberOfSections).reduce(0) { $0 + t.numberOfRows(inSection: $1) }, UIFont.familyNames.count)
         // Where there are only the system's own letters there is no family to choose.
         guard !UIFont.familyNames.isEmpty else { return }
         t.delegate?.tableView?(t, didSelectRowAt: IndexPath(row: 0, section: 0))

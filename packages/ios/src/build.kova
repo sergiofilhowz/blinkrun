@@ -81,6 +81,10 @@ fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Fail
         if classes != null {
             files->push(sources::File{ path: "CoreDataGenerated.swift", text: classes.clone(), .. })
         }
+        let learned: ?String = m.learned_classes(io)
+        if learned != null {
+            files->push(sources::File{ path: "CoreMLGenerated.swift", text: learned.clone(), .. })
+        }
         let texts: ?String!project::ProjectError = m.string_symbols(io)
         if texts.error != null {
             return Failure{ message: "${texts.error}" }
@@ -262,7 +266,11 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
                 continue
             }
             if one.from.ends_with(".xcdatamodeld") || one.from.ends_with(".xcdatamodel") {
-                try lay_model(one.from, "${into}/${one.to}", io)
+                try lay_model(one.from, "${into}/${one.to}", m.name, io)
+                continue
+            }
+            if one.from.ends_with(".mlmodel") || one.from.ends_with(".mlpackage") {
+                try lay_learned(one.from, "${into}/${one.to}", io)
                 continue
             }
             try copy(one.from, "${into}/${one.to}", io)
@@ -284,18 +292,45 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
 }
 
 // A data model as an app has it: `Shelf.momd` with a file for each version, and one that says which
-// of them is in use.
-fn lay_model(from: String, to: String, io: std::Io) !Failure {
+// of them is in use. A class "of the current module" has the name of that in it.
+fn lay_model(from: String, to: String, module: String, io: std::Io) !Failure {
     if from.ends_with(".xcdatamodel") {
-        return try copy("${from}/contents", "${to.trim_suffix(".xcdatamodel")}.mom", io)
+        return try lay_version(
+            "${from}/contents",
+            "${to.trim_suffix(".xcdatamodel")}.mom",
+            module,
+            io,
+        )
     }
     let folder = "${to.trim_suffix(".xcdatamodeld")}.momd"
     let all: project::Versions = project::versions_of(from, io)
     for name in all.names {
-        try copy("${from}/${name}.xcdatamodel/contents", "${folder}/${name}.mom", io)
+        try lay_version("${from}/${name}.xcdatamodel/contents", "${folder}/${name}.mom", module, io)
     }
-    let about: String = all.info_of_versions()
+    let about: String = all.info_of_versions(io)
     try write_whole("${folder}/VersionInfo.plist", about.bytes(), io)
+}
+
+fn lay_version(from: String, to: String, module: String, io: std::Io) !Failure {
+    let text: String = try read_whole(from, io)
+    try make_folder(path::dirname(to), io)
+    let own_class = "representedClassName=\"${module}."
+    try write_whole(to, text.replace_all("representedClassName=\".", own_class).bytes(), io)
+}
+
+// A model of Core ML's as an app has it: a folder, in which blinkrun's own Core ML finds the file
+// as it was, and the numbers that a package keeps beside it.
+fn lay_learned(from: String, to: String, io: std::Io) !Failure {
+    let folder = "${to.trim_suffix(".mlmodel").trim_suffix(".mlpackage")}.mlmodelc"
+    let file: ?String = project::model_file(from, io)
+    if file == null {
+        return Failure{ message: "${from} has no model that its Manifest.json names" }
+    }
+    try copy(file, "${folder}/model.mlmodel", io)
+    let numbers = "${path::dirname(file)}/weights"
+    if from.ends_with(".mlpackage") && is_there(numbers, io) {
+        try copy(numbers, "${folder}/weights", io)
+    }
 }
 
 // A catalogue of texts is a table for each language in an app.

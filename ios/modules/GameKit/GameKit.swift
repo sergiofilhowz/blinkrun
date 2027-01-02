@@ -17,8 +17,11 @@ public struct GKError: _BridgedStoredNSError, @unchecked Sendable {
 }
 /// What every question gets, for who isn't signed in
 private func refusal() -> GKError { GKError(.notAuthenticated, userInfo: [NSLocalizedDescriptionKey: "The requested operation could not be completed because local player has not been authenticated."]) }
-private func refuse(_ f: (((any Error)?) -> Void)?) { guard let f else { return }; DispatchQueue.main.async { f(refusal()) } }
-private func refuse<T>(_ f: ((T?, (any Error)?) -> Void)?) { guard let f else { return }; DispatchQueue.main.async { f(nil, refusal()) } }
+/// Scores and achievements are asked for all the same, and nobody answers.
+private func silence() -> GKError { GKError(.communicationsFailure, userInfo: [NSLocalizedDescriptionKey: "The requested operation could not be completed due to an error communicating with the server."]) }
+private func friendless() -> GKError { GKError(.friendListRestricted, userInfo: [NSLocalizedDescriptionKey: "The request to access Game Center friend list has been restricted"]) }
+private func refuse(_ f: (((any Error)?) -> Void)?, _ e: GKError = refusal()) { guard let f else { return }; DispatchQueue.main.async { f(e) } }
+private func refuse<T>(_ f: ((T?, (any Error)?) -> Void)?, _ e: GKError = refusal()) { guard let f else { return }; DispatchQueue.main.async { f(nil, e) } }
 
 // MARK: Players
 
@@ -43,23 +46,27 @@ open class GKPlayer: GKBasePlayer, @unchecked Sendable {
 open class GKLocalPlayer: GKPlayer, @unchecked Sendable {
     private static let one = GKLocalPlayer(guest: nil)
     open class var local: GKLocalPlayer { one }
+    // Who nobody is has a name and numbers too.
+    open override var alias: String { "Unknown" }
+    open override var gamePlayerID: String { "924F935E6F0A4D590E9E6BF29374E16CC810B3641854639F0E4D61E8D1A221BF" }
+    open override var teamPlayerID: String { "60FD99BD22F4A34ABBC97B5D5B75242FC3B3EF085D578A420DAAB4D0A79F945B" }
     /// Somebody who would sign in is asked to by the system, and what it says is that nobody did.
     open var authenticateHandler: ((UIViewController?, (any Error)?) -> Void)? { didSet { guard let f = authenticateHandler else { return }; _noted("GameKit: nobody is signed in to Game Center here"); refuse(Optional({ (e: (any Error)?) in f(nil, e) })) } }
     open var isAuthenticated: Bool { false }
     open var isUnderage: Bool { false }
-    open var isMultiplayerGamingRestricted: Bool { false }
-    open var isPersonalizedCommunicationRestricted: Bool { false }
+    open var isMultiplayerGamingRestricted: Bool { true }
+    open var isPersonalizedCommunicationRestricted: Bool { true }
     open var isPresentingFriendRequestViewController: Bool { false }
     private var ears: [any GKLocalPlayerListener] = []
     open func register(_ l: any GKLocalPlayerListener) { if !ears.contains(where: { $0 === l }) { ears.append(l) } }
     open func unregisterListener(_ l: any GKLocalPlayerListener) { ears.removeAll { $0 === l } }
     open func unregisterAllListeners() { ears = [] }
-    open func loadFriends(_ f: @escaping ([GKPlayer]?, (any Error)?) -> Void) { refuse(f) }
-    open func loadFriends() async throws -> [GKPlayer] { throw refusal() }
+    open func loadFriends(_ f: @escaping ([GKPlayer]?, (any Error)?) -> Void) { refuse(f, friendless()) }
+    open func loadFriends() async throws -> [GKPlayer] { throw friendless() }
     open func loadRecentPlayers() async throws -> [GKPlayer] { throw refusal() }
     open func loadChallengableFriends() async throws -> [GKPlayer] { throw refusal() }
-    open func loadFriendsAuthorizationStatus(_ f: @escaping (GKFriendsAuthorizationStatus, (any Error)?) -> Void) { DispatchQueue.main.async { f(.notDetermined, refusal()) } }
-    open func loadFriendsAuthorizationStatus() async throws -> GKFriendsAuthorizationStatus { throw refusal() }
+    open func loadFriendsAuthorizationStatus(_ f: @escaping (GKFriendsAuthorizationStatus, (any Error)?) -> Void) { DispatchQueue.main.async { f(.notDetermined, friendless()) } }
+    open func loadFriendsAuthorizationStatus() async throws -> GKFriendsAuthorizationStatus { throw friendless() }
     open func setDefaultLeaderboardIdentifier(_ i: String, completionHandler f: (((any Error)?) -> Void)? = nil) { refuse(f) }
     open func loadDefaultLeaderboardIdentifier(completionHandler f: ((String?, (any Error)?) -> Void)? = nil) { refuse(f) }
     open func fetchItems(forIdentityVerificationSignature f: ((URL?, Data?, Data?, UInt64, (any Error)?) -> Void)? = nil) { DispatchQueue.main.async { f?(nil, nil, nil, 0, refusal()) } }
@@ -90,6 +97,8 @@ public protocol GKLocalPlayerListener: GKChallengeListener, GKInviteEventListene
 
 // MARK: Scores and deeds
 
+/// A score is taken without a word, to be sent once there is somebody and a server.
+private func sent(_ f: (((any Error)?) -> Void)?) { _noted("GameKit: nobody is signed in to Game Center here, so a score is kept nowhere"); if let f { DispatchQueue.main.async { f(nil) } } }
 open class GKLeaderboard: NSObject, @unchecked Sendable {
     @_foreign("GKLeaderboardTimeScope") public enum TimeScope: Int, Sendable { case today, week, allTime }
     @_foreign("GKLeaderboardPlayerScope") public enum PlayerScope: Int, Sendable { case global, friendsOnly }
@@ -105,20 +114,20 @@ open class GKLeaderboard: NSObject, @unchecked Sendable {
     open var duration: TimeInterval { 0 }
     open var leaderboardDescription: String { "" }
     open var isHidden: Bool { false }
-    open class func loadLeaderboards(IDs i: [String]?, completionHandler f: @escaping ([GKLeaderboard]?, (any Error)?) -> Void) { refuse(f) }
-    open class func loadLeaderboards(IDs i: [String]?) async throws -> [GKLeaderboard] { throw refusal() }
-    open class func submitScore(_ s: Int, context c: Int, player p: GKPlayer, leaderboardIDs i: [String], completionHandler f: @escaping ((any Error)?) -> Void) { refuse(f) }
-    open class func submitScore(_ s: Int, context c: Int, player p: GKPlayer, leaderboardIDs i: [String]) async throws { throw refusal() }
-    open func submitScore(_ s: Int, context c: Int, player p: GKPlayer, completionHandler f: @escaping ((any Error)?) -> Void) { refuse(f) }
-    open func submitScore(_ s: Int, context c: Int, player p: GKPlayer) async throws { throw refusal() }
-    open func loadEntries(for p: PlayerScope, timeScope t: TimeScope, range r: NSRange, completionHandler f: @escaping (Entry?, [Entry]?, Int, (any Error)?) -> Void) { DispatchQueue.main.async { f(nil, nil, 0, refusal()) } }
-    open func loadEntries(for p: PlayerScope, timeScope t: TimeScope, range r: NSRange) async throws -> (Entry?, [Entry], Int) { throw refusal() }
-    open func loadEntries(for p: [GKPlayer], timeScope t: TimeScope, completionHandler f: @escaping (Entry?, [Entry]?, (any Error)?) -> Void) { DispatchQueue.main.async { f(nil, nil, refusal()) } }
-    open func loadEntries(for p: [GKPlayer], timeScope t: TimeScope) async throws -> (Entry?, [Entry]) { throw refusal() }
-    open func loadPreviousOccurrence() async throws -> GKLeaderboard? { throw refusal() }
-    open func loadImage() async throws -> UIImage { throw refusal() }
+    open class func loadLeaderboards(IDs i: [String]?, completionHandler f: @escaping ([GKLeaderboard]?, (any Error)?) -> Void) { refuse(f, silence()) }
+    open class func loadLeaderboards(IDs i: [String]?) async throws -> [GKLeaderboard] { throw silence() }
+    open class func submitScore(_ s: Int, context c: Int, player p: GKPlayer, leaderboardIDs i: [String], completionHandler f: @escaping ((any Error)?) -> Void) { sent(f) }
+    open class func submitScore(_ s: Int, context c: Int, player p: GKPlayer, leaderboardIDs i: [String]) async throws { sent(nil) }
+    open func submitScore(_ s: Int, context c: Int, player p: GKPlayer, completionHandler f: @escaping ((any Error)?) -> Void) { sent(f) }
+    open func submitScore(_ s: Int, context c: Int, player p: GKPlayer) async throws { sent(nil) }
+    open func loadEntries(for p: PlayerScope, timeScope t: TimeScope, range r: NSRange, completionHandler f: @escaping (Entry?, [Entry]?, Int, (any Error)?) -> Void) { DispatchQueue.main.async { f(nil, nil, 0, silence()) } }
+    open func loadEntries(for p: PlayerScope, timeScope t: TimeScope, range r: NSRange) async throws -> (Entry?, [Entry], Int) { throw silence() }
+    open func loadEntries(for p: [GKPlayer], timeScope t: TimeScope, completionHandler f: @escaping (Entry?, [Entry]?, (any Error)?) -> Void) { DispatchQueue.main.async { f(nil, nil, silence()) } }
+    open func loadEntries(for p: [GKPlayer], timeScope t: TimeScope) async throws -> (Entry?, [Entry]) { throw silence() }
+    open func loadPreviousOccurrence() async throws -> GKLeaderboard? { throw silence() }
+    open func loadImage() async throws -> UIImage { throw silence() }
 }
-open class GKLeaderboardSet: NSObject, @unchecked Sendable { open var title: String { "" }; open var groupIdentifier: String? { nil }; open var identifier: String?; public override init() {}; open class func loadLeaderboardSets() async throws -> [GKLeaderboardSet] { throw refusal() }; open func loadLeaderboards(handler f: @escaping ([GKLeaderboard]?, (any Error)?) -> Void) { refuse(f) } }
+open class GKLeaderboardSet: NSObject, @unchecked Sendable { open var title: String { "" }; open var groupIdentifier: String? { nil }; open var identifier: String?; public override init() {}; open class func loadLeaderboardSets() async throws -> [GKLeaderboardSet] { throw silence() }; open func loadLeaderboards(handler f: @escaping ([GKLeaderboard]?, (any Error)?) -> Void) { refuse(f, silence()) } }
 open class GKScore: NSObject, @unchecked Sendable {
     open var leaderboardIdentifier: String, value: Int64 = 0, context: UInt64 = 0, shouldSetDefaultLeaderboard = false
     public let date = Date(), player: GKPlayer
@@ -131,7 +140,7 @@ open class GKScore: NSObject, @unchecked Sendable {
 }
 open class GKAchievement: NSObject, NSSecureCoding, @unchecked Sendable {
     open class var supportsSecureCoding: Bool { true }
-    open var identifier: String, percentComplete = 0.0, showsCompletionBanner = false
+    open var identifier: String, percentComplete = 0.0, showsCompletionBanner = true
     public let player: GKPlayer, lastReportedDate = Date()
     public init(identifier i: String, player p: GKPlayer) { (identifier, player) = (i, p) }
     public convenience init(identifier i: String) { self.init(identifier: i, player: GKLocalPlayer.local) }
@@ -139,18 +148,18 @@ open class GKAchievement: NSObject, NSSecureCoding, @unchecked Sendable {
     public required init?(coder c: NSCoder) { (identifier, player) = (c.decodeObject(of: NSString.self, forKey: "identifier") as String? ?? "", GKLocalPlayer.local); super.init(); percentComplete = c.decodeDouble(forKey: "percentComplete") }
     open func encode(with c: NSCoder) { c.encode(identifier as NSString, forKey: "identifier"); c.encode(percentComplete, forKey: "percentComplete") }
     open var isCompleted: Bool { percentComplete >= 100 }
-    open class func loadAchievements(completionHandler f: (([GKAchievement]?, (any Error)?) -> Void)? = nil) { refuse(f) }
-    open class func loadAchievements() async throws -> [GKAchievement] { throw refusal() }
-    open class func resetAchievements(completionHandler f: (((any Error)?) -> Void)? = nil) { refuse(f) }
-    open class func resetAchievements() async throws { throw refusal() }
-    open class func report(_ a: [GKAchievement], withCompletionHandler f: (((any Error)?) -> Void)? = nil) { refuse(f) }
-    open class func report(_ a: [GKAchievement]) async throws { throw refusal() }
+    open class func loadAchievements(completionHandler f: (([GKAchievement]?, (any Error)?) -> Void)? = nil) { refuse(f, silence()) }
+    open class func loadAchievements() async throws -> [GKAchievement] { throw silence() }
+    open class func resetAchievements(completionHandler f: (((any Error)?) -> Void)? = nil) { refuse(f, silence()) }
+    open class func resetAchievements() async throws { throw silence() }
+    open class func report(_ a: [GKAchievement], withCompletionHandler f: (((any Error)?) -> Void)? = nil) { refuse(f, silence()) }
+    open class func report(_ a: [GKAchievement]) async throws { throw silence() }
 }
 open class GKAchievementDescription: NSObject, @unchecked Sendable {
     open var identifier: String { "" }; open var groupIdentifier: String? { nil }; open var title: String { "" }; open var achievedDescription: String { "" }; open var unachievedDescription: String { "" }; open var maximumPoints: Int { 0 }; open var isHidden: Bool { false }; open var isReplayable: Bool { false }
     override init() {}
-    open class func loadAchievementDescriptions(completionHandler f: (([GKAchievementDescription]?, (any Error)?) -> Void)? = nil) { refuse(f) }
-    open class func loadAchievementDescriptions() async throws -> [GKAchievementDescription] { throw refusal() }
+    open class func loadAchievementDescriptions(completionHandler f: (([GKAchievementDescription]?, (any Error)?) -> Void)? = nil) { refuse(f, silence()) }
+    open class func loadAchievementDescriptions() async throws -> [GKAchievementDescription] { throw silence() }
 }
 
 // MARK: Playing with others
@@ -159,9 +168,9 @@ open class GKAchievementDescription: NSObject, @unchecked Sendable {
 @_foreign public enum GKInviteRecipientResponse: Int, Sendable { case accepted, declined, failed, incompatible, unableToConnect, noAnswer }
 @_foreign public enum GKPlayerConnectionState: Int, Sendable { case unknown, connected, disconnected }
 open class GKMatchRequest: NSObject, @unchecked Sendable {
-    open var minPlayers = 2, maxPlayers = 2, playerGroup = 0, playerAttributes: UInt32 = 0xFFFF_FFFF, recipients: [GKPlayer]?, inviteMessage: String?, defaultNumberOfPlayers = 0, restrictToAutomatch = false, queueName: String?, properties: [String: Any]?, recipientResponseHandler: ((GKPlayer, GKInviteRecipientResponse) -> Void)?
+    open var minPlayers = 2, maxPlayers = 2, playerGroup = 1, playerAttributes: UInt32 = 0xFFFF_FFFF, recipients: [GKPlayer]?, inviteMessage: String?, defaultNumberOfPlayers = 0, restrictToAutomatch = false, queueName: String?, properties: [String: Any]?, recipientResponseHandler: ((GKPlayer, GKInviteRecipientResponse) -> Void)?
     public override init() {}
-    open class func maxPlayersAllowedForMatch(of t: GKMatchType) -> Int { t == .peerToPeer ? 4 : 16 }
+    open class func maxPlayersAllowedForMatch(of t: GKMatchType) -> Int { 16 }
 }
 open class GKInvite: NSObject, @unchecked Sendable { open var sender: GKPlayer { GKPlayer(guest: nil) }; open var isHosted: Bool { false }; open var playerGroup: Int { 0 }; open var playerAttributes: UInt32 { 0 }; override init() {} }
 @objc public protocol GKMatchDelegate: NSObjectProtocol {
@@ -228,7 +237,7 @@ public let GKTurnTimeoutDefault: TimeInterval = 604_800, GKTurnTimeoutNone: Time
 
 // MARK: What is shown
 
-/// The sign in the corner. It is only seen once somebody is signed in, which nobody is.
+/// The sign in the corner. It says that it is seen once it is wanted, and has no place as long as nobody is signed in.
 @MainActor open class GKAccessPoint: NSObject {
     @_foreign("GKAccessPointLocation") public enum Location: Int, Sendable { case topLeading, topTrailing, bottomLeading, bottomTrailing }
     private static let one = GKAccessPoint()
@@ -236,7 +245,7 @@ public let GKTurnTimeoutDefault: TimeInterval = 604_800, GKTurnTimeoutNone: Time
     open class var shared: GKAccessPoint { one }
     open var isActive = false, showHighlights = false, location = Location.topLeading
     open weak var parentWindow: UIWindow?
-    open var isVisible: Bool { false }
+    open var isVisible: Bool { isActive }
     open var isPresentingGameCenter: Bool { false }
     open var isFocused: Bool { get { false } set {} }
     open var frameInScreenCoordinates: CGRect { .zero }
@@ -265,13 +274,14 @@ public let GKTurnTimeoutDefault: TimeInterval = 604_800, GKTurnTimeoutNone: Time
     @objc optional func matchmakerViewController(_ c: GKMatchmakerViewController, didFind m: GKMatch)
     @objc optional func matchmakerViewController(_ c: GKMatchmakerViewController, didFindHostedPlayers p: [GKPlayer])
 }
-/// Who isn't signed in gets none.
 @MainActor open class GKMatchmakerViewController: UINavigationController {
     open weak var matchmakerDelegate: (any GKMatchmakerViewControllerDelegate)?
     open var isHosted = false, canStartWithMinimumPlayers = false
-    public init?(matchRequest r: GKMatchRequest) { nil }
+    public let matchRequest: GKMatchRequest
+    public init?(matchRequest r: GKMatchRequest) { matchRequest = r; super.init(nibName: nil, bundle: nil); super.setViewControllers([UIViewController()], animated: false) }
     public init?(invite i: GKInvite) { nil }
     public required init?(coder c: NSCoder) { nil }
+    open override func viewDidLoad() { super.viewDidLoad(); unready("the pages of Game Center") }
 }
 @MainActor @objc public protocol GKTurnBasedMatchmakerViewControllerDelegate: NSObjectProtocol {
     func turnBasedMatchmakerViewControllerWasCancelled(_ c: GKTurnBasedMatchmakerViewController)

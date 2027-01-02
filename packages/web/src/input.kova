@@ -17,6 +17,8 @@ pub struct InputState {
     pub names: InputNames,
     // ---- forms ----
     pub controls: Map<u32, Control>,
+    // How often one of them may have come to look otherwise without a change of the tree.
+    pub looks: u32,
     // Custom elements that are controls or have `ElementInternals`, and the ARIA attributes given
     // to those.
     pub customs: Map<u32, CustomControl>,
@@ -106,6 +108,7 @@ pub fn InputState.new(atoms: mut dom::Atoms) InputState {
     return InputState{
         names: InputNames.new(mut atoms),
         controls: Map<u32, Control>.new(),
+        looks: 0,
         customs: Map<u32, CustomControl>.new(),
         defaults: Map<LinkKey, String>.new(),
         links: Links.new(),

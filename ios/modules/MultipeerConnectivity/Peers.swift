@@ -70,8 +70,8 @@ final class Line: @unchecked Sendable {
     enum Kind: UInt8 { case look = 1, here, invite, yes, no, join, sure, data, meet, stream, file, done }
     static let queue = DispatchQueue(label: "com.apple.MultipeerConnectivity")
     let wire: NWConnection
-    /// Who hears what comes, and that nothing comes any more
-    var heard: ((Kind, [Data]) -> Void)?, ended: (() -> Void)?
+    /// Who hears what comes, and that nothing comes any more: the link that it belongs to, and what it is carried into
+    var heard: ((Kind, [Data]) -> Void)?, ended: (() -> Void)?, cut: (() -> Void)?
     /// From now on somebody else reads what comes.
     var isBare = false
     private var over = false
@@ -103,9 +103,9 @@ final class Line: @unchecked Sendable {
         over = true
         // What was said before still goes.
         if wire.state == .ready { wire.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [wire] _ in wire.cancel() }) } else { wire.cancel() }
-        let e = ended
-        (heard, ended) = (nil, nil)
-        e?()
+        let all = [ended, cut]
+        (heard, ended, cut) = (nil, nil, nil)
+        for e in all { e?() }
     }
 }
 

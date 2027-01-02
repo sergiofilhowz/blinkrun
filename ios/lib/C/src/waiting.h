@@ -8,14 +8,34 @@ struct waiting {
     struct waiting *next;
     long stack;
     long told;
+    // In the first of a line that is for one thing only: the last of it, for whoever comes next
+    struct waiting *last;
 };
 
-static void wait_begin(struct waiting *w, struct waiting **line) {
-    w->next = 0;
+static void wait_shared(struct waiting *w, struct waiting **line) {
+    w->next = w->last = 0;
     w->stack = __native_current(0);
     w->told = 0;
-    while (*line) line = &(*line)->next;
-    *line = w;
+    struct waiting *first = *line;
+    if (!first) {
+        *line = w;
+        return;
+    }
+    struct waiting *at = first->last ? first->last : first;
+    while (at->next) at = at->next;
+    at->next = w;
+    if (first->last) first->last = w;
+}
+static void wait_begin(struct waiting *w, struct waiting **line) {
+    wait_shared(w, line);
+    if (*line == w) w->last = w;
+}
+// The first of a line goes, or the one in the middle of a line that is for many things.
+static struct waiting *leave(struct waiting **line) {
+    struct waiting *w = *line;
+    *line = w->next;
+    if (w->next && w->last) w->next->last = w->last;
+    return w;
 }
 // Until somebody tells it, or until a time of `CLOCK_MONOTONIC` if that isn't 0: whether it was told
 static int wait_end(struct waiting *w, struct waiting **line, unsigned long until) {
@@ -26,8 +46,14 @@ static int wait_end(struct waiting *w, struct waiting **line, unsigned long unti
     }
     if (until) __native_stack(NATIVE_WAKE_AT, w->stack, 0);
     if (w->told) return 1;
-    while (*line != w) line = &(*line)->next;
-    *line = w->next;
+    if (*line == w) {
+        leave(line);
+        return 0;
+    }
+    struct waiting *first = *line, *at = first;
+    while (at->next != w) at = at->next;
+    at->next = w->next;
+    if (first->last == w) first->last = at;
     return 0;
 }
 static void wait_in(struct waiting **line) {
@@ -38,9 +64,8 @@ static void wait_in(struct waiting **line) {
 // Tells the first that waits, or all.
 static void tell(struct waiting **line, int all) {
     do {
-        struct waiting *w = *line;
-        if (!w) return;
-        *line = w->next;
+        if (!*line) return;
+        struct waiting *w = leave(line);
         w->told = 1;
         __native_stack(NATIVE_WAKE, w->stack, 0);
     } while (all);

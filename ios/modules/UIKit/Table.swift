@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -93,7 +94,7 @@ import CoreGraphics
     var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return insetsContentViewsToSafeArea && style != .insetGrouped ? (e.left, e.right) : (0, 0) }
     private var wasFree: (left: CGFloat, right: CGFloat) = (0, 0)
     open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
-    open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false
+    open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }
@@ -142,7 +143,8 @@ import CoreGraphics
         else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, isPlain) }
         else if p.asksHead { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, false) }
         else if isPlain { p.head = 0 }
-        else if s == 0 { (p.head, p.gap) = (0, 35) } else { p.head = 53 / 3.0 }
+        // Under a large title there is room enough.
+        else if s == 0 { (p.head, p.gap) = (0, isUnderLarge ? 0 : 35) } else { p.head = 53 / 3.0 }
         if isPlain, p.head > 0 { p.gap = pad }
         if f >= 0 { p.foot = p.under != nil || p.asksFoot || !isPlain ? f : 0 }
         else if p.under != nil { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, isPlain) }
@@ -162,6 +164,7 @@ import CoreGraphics
         sure = 0
         setNeedsLayout()
     }
+    override func roomChanged() { if !isPlain { renew() } }
     func moved(from s: Int) { sure = min(sure, s) }
     func line() {
         guard sure < parts!.count else { return }
@@ -462,7 +465,7 @@ import CoreGraphics
     /// How high it says it is, if it does: one of an app's by what it ties in it, one of the table's by its words.
     private func fit(_ v: UIView, _ s: Int) -> CGFloat? {
         guard let h = v as? UITableViewHeaderFooterView else { return nil }
-        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
+        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? isUnderLarge ? 53 / 3.0 : 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
         let t = h.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         return t > 0 ? snap(t) : nil
     }
@@ -629,7 +632,7 @@ import CoreGraphics
         (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { menus.touched(i, at: p) }; light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -744,7 +747,7 @@ import CoreGraphics
         }
         if let f = tableFooterView { inside.append(f) }
         var p = AskedPart(.table, inside)
-        p.after = Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
+        p.after = still != nil ? sides.all.flatMap(\.pieces) : Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
         return p
     }
 }
@@ -760,7 +763,7 @@ extension UITableView: Menued {
         if toldSays.has(name), let c = leading ? delegate!.tableView(self, leadingSwipeActionsConfigurationForRowAt: i) : delegate!.tableView(self, trailingSwipeActionsConfigurationForRowAt: i) { return c }
         if !leading, toldSays.has("tableView:editActionsForRowAt:"), let all = delegate!.tableView(self, editActionsForRowAt: i) { return UISwipeActionsConfiguration(actions: all.map { $0.newer(i) }) }
         guard !leading, sourceSays.has("tableView:commit:forRowAt:"), styleOf(i) == .delete else { return nil }
-        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? "Delete") { [weak self, weak cell = cells[i]] _, _, done in
+        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? String(system: "Delete")) { [weak self, weak cell = cells[i]] _, _, done in
             guard let self, let cell, let now = self.indexPath(for: cell) else { return done(false) }
             dataSource.tableView(self, commit: .delete, forRowAt: now)
             done(true)

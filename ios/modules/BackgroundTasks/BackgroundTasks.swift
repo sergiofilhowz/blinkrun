@@ -2,13 +2,6 @@
 
 // Work for later, when nobody looks. A simulator has no such time and says so to who asks for some.
 
-public struct BGTaskSchedulerError: _BridgedStoredNSError, @unchecked Sendable {
-    public let _nsError: NSError
-    public init(_nsError e: NSError) { _nsError = e }
-    @_foreign("BGTaskSchedulerErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = BGTaskSchedulerError; case unavailable = 1, tooManyPendingTaskRequests, notPermitted, immediateRunIneligible }
-    public static var errorDomain: String { "BGTaskSchedulerErrorDomain" }
-    public static let unavailable = Code.unavailable, tooManyPendingTaskRequests = Code.tooManyPendingTaskRequests, notPermitted = Code.notPermitted, immediateRunIneligible = Code.immediateRunIneligible
-}
 open class BGTaskRequest: NSObject, NSCopying, @unchecked Sendable { public let identifier: String; open var earliestBeginDate: Date?; fileprivate init(own: String) { identifier = own }; open func copy(with: NSZone? = nil) -> Any { self } }
 open class BGAppRefreshTaskRequest: BGTaskRequest, @unchecked Sendable { public init(identifier: String) { super.init(own: identifier) } }
 open class BGProcessingTaskRequest: BGTaskRequest, @unchecked Sendable { open var requiresNetworkConnectivity = false, requiresExternalPower = false; public init(identifier: String) { super.init(own: identifier) } }
@@ -20,6 +13,13 @@ open class BGProcessingTask: BGTask, @unchecked Sendable {}
 open class BGHealthResearchTask: BGProcessingTask, @unchecked Sendable {}
 open class BGContinuedProcessingTask: BGTask, @unchecked Sendable { public let progress = Progress(totalUnitCount: 0); open private(set) var title = "", subtitle = ""; open func updateTitle(_ t: String, subtitle s: String) { (title, subtitle) = (t, s) } }
 open class BGTaskScheduler: NSObject, @unchecked Sendable {
+    public struct Error: _BridgedStoredNSError, @unchecked Sendable {
+        public let _nsError: NSError
+        public init(_nsError e: NSError) { _nsError = e }
+        @_foreign("BGTaskSchedulerErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = BGTaskScheduler.Error; case unavailable = 1, tooManyPendingTaskRequests, notPermitted, immediateRunIneligible }
+        public static var errorDomain: String { "BGTaskSchedulerErrorDomain" }
+        public static let unavailable = Code.unavailable, tooManyPendingTaskRequests = Code.tooManyPendingTaskRequests, notPermitted = Code.notPermitted, immediateRunIneligible = Code.immediateRunIneligible
+    }
     public static let shared = BGTaskScheduler(), errorDomain = "BGTaskSchedulerErrorDomain"
     open class var supportedResources: BGContinuedProcessingTaskRequest.Resources { [] }
     private var known: Set<String> = []
@@ -30,7 +30,7 @@ open class BGTaskScheduler: NSObject, @unchecked Sendable {
         precondition(known.insert(i).inserted, "Launch handler for task with identifier \(i) has already been registered")
         return true
     }
-    open func submit(_ r: BGTaskRequest) throws { throw BGTaskSchedulerError(isPermitted(r.identifier) ? .unavailable : .notPermitted) }
+    open func submit(_ r: BGTaskRequest) throws { throw Error(isPermitted(r.identifier) ? .unavailable : .notPermitted) }
     open func cancel(taskRequestWithIdentifier: String) {}
     open func cancelAllTaskRequests() {}
     open func getPendingTaskRequests(completionHandler f: @escaping ([BGTaskRequest]) -> Void) { DispatchQueue.global().async { f([]) } }

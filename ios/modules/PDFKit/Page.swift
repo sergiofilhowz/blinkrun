@@ -19,7 +19,7 @@ open nonisolated class PDFPage: NSObject, NSCopying, @unchecked Sendable {
     /// The one that the file belongs to goes with its pages wherever they go.
     private(set) var file: PDFFile?, picture: UIImage?
     var notes: [PDFAnnotation]?
-    public required override init() { super.init() }
+    public override init() { super.init() }
     public convenience init?(image: UIImage) { self.init(image: image, options: [:]) }
     public convenience init?(image i: UIImage, options o: [ImageInitializationOption: Any]) {
         self.init()

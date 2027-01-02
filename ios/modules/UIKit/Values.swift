@@ -54,6 +54,7 @@ public nonisolated enum UITraitLayoutDirection: UITraitDefinition { public stati
 public nonisolated enum UITraitAccessibilityContrast: UITraitDefinition { public static let defaultValue = UIAccessibilityContrast.normal }
 public nonisolated enum UITraitUserInterfaceLevel: UITraitDefinition { public static let defaultValue = UIUserInterfaceLevel.base }
 public nonisolated enum UITraitListEnvironment: UITraitDefinition { public static let defaultValue = UIListEnvironment.none }
+public nonisolated enum UITraitTabAccessoryEnvironment: UITraitDefinition { public static let defaultValue = UITabAccessory.Environment.none }
 public nonisolated enum UITraitLegibilityWeight: UITraitDefinition { public static let defaultValue = UILegibilityWeight.regular }
 
 public nonisolated protocol UIMutableTraits {
@@ -61,6 +62,7 @@ public nonisolated protocol UIMutableTraits {
 }
 extension UIMutableTraits {
     public var listEnvironment: UIListEnvironment { get { self[UITraitListEnvironment.self] } set { self[UITraitListEnvironment.self] = newValue } }
+    public var tabAccessoryEnvironment: UITabAccessory.Environment { get { self[UITraitTabAccessoryEnvironment.self] } set { self[UITraitTabAccessoryEnvironment.self] = newValue } }
     public var userInterfaceLevel: UIUserInterfaceLevel { get { self[UITraitUserInterfaceLevel.self] } set { self[UITraitUserInterfaceLevel.self] = newValue } }
     public var userInterfaceStyle: UIUserInterfaceStyle { get { self[UITraitUserInterfaceStyle.self] } set { self[UITraitUserInterfaceStyle.self] = newValue } }
     public var displayScale: CGFloat { get { self[UITraitDisplayScale.self] } set { self[UITraitDisplayScale.self] = newValue } }
@@ -96,6 +98,7 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
     public var userInterfaceLevel: UIUserInterfaceLevel { values[UITraitUserInterfaceLevel.self] }
     public var legibilityWeight: UILegibilityWeight { values[UITraitLegibilityWeight.self] }
     public var listEnvironment: UIListEnvironment { values[UITraitListEnvironment.self] }
+    public var tabAccessoryEnvironment: UITabAccessory.Environment { values[UITraitTabAccessoryEnvironment.self] }
     public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel }
     /// Where no view is being drawn or laid out it is the screen's, in tests without an app too.
     public nonisolated static var current: UITraitCollection {

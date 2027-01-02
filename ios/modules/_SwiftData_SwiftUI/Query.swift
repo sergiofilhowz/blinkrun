@@ -4,9 +4,11 @@ import CoreData
 import SwiftData
 import SwiftUI
 
-private final class NoContext: @unchecked Sendable { @MainActor static let one = (try! ModelContainer(for: Schema([]), configurations: ModelConfiguration(isStoredInMemoryOnly: true))).mainContext }
+private final class NoContext: @unchecked Sendable { @MainActor static let one = try! ModelContainer(for: Schema([]), configurations: ModelConfiguration(isStoredInMemoryOnly: true)) }
 private struct ContextKey: EnvironmentKey { static var defaultValue: ModelContext? { nil } }
-extension EnvironmentValues { public var modelContext: ModelContext { get { self[ContextKey.self] ?? MainActor.assumeIsolated { NoContext.one } } set { self[ContextKey.self] = newValue } } }
+/// Who keeps the container of that context
+private struct ContainerKey: EnvironmentKey { static var defaultValue: ModelContainer? { nil } }
+extension EnvironmentValues { public var modelContext: ModelContext { get { self[ContextKey.self] ?? MainActor.assumeIsolated { NoContext.one.mainContext } } set { self[ContextKey.self] = newValue } } }
 
 /// A container is made once for a view, and lives as long as the view.
 private struct Contained: ViewModifier {
@@ -17,7 +19,7 @@ private struct Contained: ViewModifier {
     func body(content: Content) -> some View {
         let c = container()
         if undoes, c?.mainContext.undoManager == nil { c?.mainContext.undoManager = undoManager ?? UndoManager() }
-        return content.transformEnvironment(\.self) { if let c { $0.modelContext = c.mainContext } }
+        return content.transformEnvironment(\.self) { if let c { $0.modelContext = c.mainContext; $0[ContainerKey.self] = c } }
     }
     private func container() -> ModelContainer? {
         if kept.isTold { return kept.container }
@@ -30,7 +32,7 @@ private struct Contained: ViewModifier {
     }
 }
 extension View {
-    public func modelContainer(_ c: ModelContainer) -> some View { environment(\.modelContext, c.mainContext) }
+    public func modelContainer(_ c: ModelContainer) -> some View { transformEnvironment(\.self) { $0.modelContext = c.mainContext; $0[ContainerKey.self] = c } }
     public func modelContext(_ c: ModelContext) -> some View { environment(\.modelContext, c) }
     public func modelContainer(for t: any PersistentModel.Type, inMemory: Bool = false, isAutosaveEnabled: Bool = true, isUndoEnabled: Bool = false, onSetup: @escaping (Result<ModelContainer, any Error>) -> Void = { _ in }) -> some View { modelContainer(for: [t], inMemory: inMemory, isAutosaveEnabled: isAutosaveEnabled, isUndoEnabled: isUndoEnabled, onSetup: onSetup) }
     public func modelContainer(for types: [any PersistentModel.Type], inMemory: Bool = false, isAutosaveEnabled: Bool = true, isUndoEnabled: Bool = false, onSetup: @escaping (Result<ModelContainer, any Error>) -> Void = { _ in }) -> some View { modifier(Contained(types: types, inMemory: inMemory, autosaves: isAutosaveEnabled, undoes: isUndoEnabled, onSetup: onSetup)) }

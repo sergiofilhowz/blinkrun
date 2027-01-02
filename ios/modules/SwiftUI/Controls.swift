@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 public struct ButtonRole: Equatable, Sendable { let own: Int; public static let destructive = Self(own: 0), cancel = Self(own: 1), confirm = Self(own: 2), close = Self(own: 3) }
 public struct Button<Label: View>: Basic {
     let role: ButtonRole?, action: @MainActor () -> Void, label: Label
@@ -23,7 +24,7 @@ nonisolated public struct DefaultButtonLabel: View {
     let role: ButtonRole
     @Environment(\.self) private var around
     public var body: some View {
-        let (word, sign) = switch role { case .cancel: ("Cancel", "xmark"); case .close: ("Close", "xmark"); case .confirm: ("Done", "checkmark"); default: ("Delete", "trash") }
+        let (word, sign) = switch role { case .cancel: (String(system: "Cancel"), "xmark"); case .close: (String(system: "Close"), "xmark"); case .confirm: (String(system: "Done"), "checkmark"); default: (String(system: "Delete"), "trash") }
         if around.told("inBar") as ToolbarItemPlacement.Own? != nil { Label(word, systemImage: sign) } else { Text(word) }
     }
 }
@@ -127,12 +128,12 @@ extension Slider where Marks == EmptyView, Label == EmptyView {
 }
 public struct Stepper<Label: View>: Basic { let up: (() -> Void)?, down: (() -> Void)?, label: Label; var now: String?; public nonisolated init(@ViewBuilder label: () -> Label, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?) { (up, down, self.label) = (onIncrement, onDecrement, label()) } }
 extension Stepper {
-    public nonisolated init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) { self.init(label: label, onIncrement: { value.wrappedValue = value.wrappedValue.advanced(by: step) }, onDecrement: { value.wrappedValue = value.wrappedValue.advanced(by: -step) }); self.now = "\(value.wrappedValue)" }
+    public nonisolated init<V: Strideable>(value: Binding<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) { self.init(label: label, onIncrement: { value.wrappedValue = value.wrappedValue.advanced(by: step) }, onDecrement: { value.wrappedValue = value.wrappedValue.advanced(by: -step) }); self.now = String(systemNumber: value.wrappedValue) }
     /// At an end of the range there is no further.
     public nonisolated init<V: Strideable>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride = 1, @ViewBuilder label: () -> Label) {
         let now = value.wrappedValue
         self.init(label: label, onIncrement: now < r.upperBound ? { value.wrappedValue = min(r.upperBound, value.wrappedValue.advanced(by: step)) } : nil, onDecrement: now > r.lowerBound ? { value.wrappedValue = max(r.lowerBound, value.wrappedValue.advanced(by: -step)) } : nil)
-        self.now = "\(now)"
+        self.now = String(systemNumber: now)
     }
 }
 extension Stepper where Label == Text {
@@ -221,7 +222,7 @@ extension ShareLink where Label == DefaultShareLinkLabel {
     public nonisolated init<D: RandomAccessCollection>(_ t: Text, items: D, subject: Text? = nil, message: Text? = nil) where D.Element: Transferable { self.init(t, items.map { $0 }) }
     public nonisolated init<D: RandomAccessCollection, I: Transferable, J: Transferable>(_ t: Text, items: D, subject: Text? = nil, message: Text? = nil, preview: @escaping (D.Element) -> SharePreview<I, J>) where D.Element: Transferable { self.init(t, items.map { $0 }) }
 }
-public struct DefaultShareLinkLabel: View { var title = Text("Share…"); public var body: some View { SwiftUI.Label { title } icon: { Image(systemName: "square.and.arrow.up") } } }
+public struct DefaultShareLinkLabel: View { var title = Text(verbatim: String(system: "Share…")); public var body: some View { SwiftUI.Label { title } icon: { Image(systemName: "square.and.arrow.up") } } }
 /// What the sheet that shares shows of an item.
 public struct SharePreview<Image, Icon> { let title: Text }
 extension SharePreview where Image == Never, Icon == Never { public init(_ k: LocalizedStringKey) { title = Text(k) }; @_disfavoredOverload public init<S: StringProtocol>(_ s: S) { title = Text(s) } }
@@ -327,8 +328,8 @@ extension ContentUnavailableView where L == SwiftUI.Label<Text, Image>, D == Tex
 }
 
 public enum SearchUnavailableContent {
-    nonisolated public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label(text.map { "No Results for \u{201C}\($0)\u{201D}" } ?? "No Results", systemImage: "magnifyingglass") } }
-    nonisolated public struct Description: View { public var body: some View { Text("Check the spelling or try a new search.") } }
+    nonisolated public struct Label: View { let text: String?; public var body: some View { SwiftUI.Label(text.map { String(system: "No Results for “{0}”", $0) } ?? String(system: "No Results"), systemImage: "magnifyingglass") } }
+    nonisolated public struct Description: View { public var body: some View { Text(verbatim: String(system: "Check the spelling or try a new search.")) } }
     nonisolated public struct Actions: View { public var body: some View { EmptyView() } }
 }
 extension ContentUnavailableView where L == SearchUnavailableContent.Label, D == SearchUnavailableContent.Description, A == SearchUnavailableContent.Actions {

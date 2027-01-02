@@ -15,7 +15,7 @@ import UIKit
         func pickerView(_ v: UIPickerView, numberOfRowsInComponent c: Int) -> Int { 1000 }
         func pickerView(_ v: UIPickerView, rowHeightForComponent c: Int) -> CGFloat { 50 }
         func pickerView(_ v: UIPickerView, widthForComponent c: Int) -> CGFloat { c == 0 ? 80 : 120 }
-        func pickerView(_ v: UIPickerView, viewForRow r: Int, forComponent c: Int, reusing old: UIView?) -> UIView { let l = old as? UILabel ?? { made += 1; return UILabel() }(); l.text = "\(c).\(r)"; return l }
+        func pickerView(_ v: UIPickerView, viewForRow r: Int, forComponent c: Int, reusing old: UIView?) -> UIView { XCTAssertNil(old); made += 1; let l = UILabel(); l.text = "\(c).\(r)"; return l }
     }
     private var window: UIWindow!
     private func put(_ v: UIView) { window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)); window.isHidden = false; window.addSubview(v); window.layoutIfNeeded() }
@@ -31,6 +31,8 @@ import UIKit
         c.delegate = ears
         c.visibleDateComponents = DateComponents(year: 2027, month: 2)
         c.selectionBehavior = one
+        XCTAssertEqual(c.intrinsicContentSize.height, 484.333, accuracy: 0.001)
+        XCTAssertEqual(c.sizeThatFits(CGSize(width: 402, height: 900)).width, 391)
         put(c)
         XCTAssertEqual(ears.asked, Array(1...28))
         XCTAssertFalse(try XCTUnwrap(day(9, in: c)).isEnabled)
@@ -64,8 +66,9 @@ import UIKit
         XCTAssertNil(p.view(forRow: 40, forComponent: 1))
         p.selectRow(500, inComponent: 1, animated: false)
         XCTAssertEqual((p.view(forRow: 500, forComponent: 1) as? UILabel)?.text, "1.500")
+        XCTAssertEqual(p.view(forRow: 500, forComponent: 1)?.frame.minY ?? 0, 83, accuracy: 0.001)
         XCTAssertNil(p.view(forRow: 2, forComponent: 1))
-        // Only those that can be seen are made, and they are used again.
+        // Only those that can be seen are made.
         XCTAssertLessThan(ears.made, 20)
     }
 }

@@ -133,7 +133,7 @@ struct Keyframed<Of: View, Value, T: Equatable, V: View>: View {
         if isTold || !repeats { Frame.after(l.duration) { if from == began { rests = l.value(time: l.duration); line = nil } } }
     }
     var body: some View {
-        TimelineView(.animation(paused: line == nil)) { c in content(PlaceholderContentView<Of>(), now(c.date)).environment(\.[told: "placeholder"], [own]) }
+        TimelineView(.animation(paused: line == nil)) { c in content(PlaceholderContentView<Of>(), now(c.date)).holding(own) }
             .onAppear { if !isTold { go() } }
             .onChange(of: trigger) { go() }
     }
@@ -152,7 +152,7 @@ struct PhasesView<Of: View, P: Equatable, T: Equatable, V: View>: View {
         withAnimation(animation(phases[i]), completionCriteria: .removed) { at = i } completion: { if isTold, i == 0 { isGoing = false } else { next() } }
     }
     var body: some View {
-        content(PlaceholderContentView<Of>(), phases[min(at, phases.count - 1)]).environment(\.[told: "placeholder"], [own])
+        content(PlaceholderContentView<Of>(), phases[min(at, phases.count - 1)]).holding(own)
             .onAppear { here = true; if !isTold { next() } }
             .onDisappear { here = false }
             .onChange(of: trigger) { if !isGoing { next() } }

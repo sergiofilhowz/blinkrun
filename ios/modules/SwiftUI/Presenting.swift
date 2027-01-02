@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 import UniformTypeIdentifiers
 
@@ -178,43 +179,14 @@ final class Alerts: Doing {
             a.isEnabled = !p.isOff
             c.addAction(a)
         }
-        if all.isEmpty { c.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in self?.alert = nil; on.wrappedValue = false }) }
-        if sheet, !c.actions.contains(where: { $0.style == .cancel }) { c.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in self?.alert = nil; on.wrappedValue = false }) }
+        if all.isEmpty { c.addAction(UIAlertAction(title: String(system: "OK"), style: .default) { [weak self] _ in self?.alert = nil; on.wrappedValue = false }) }
+        if sheet, !c.actions.contains(where: { $0.style == .cancel }) { c.addAction(UIAlertAction(title: String(system: "Cancel"), style: .cancel) { [weak self] _ in self?.alert = nil; on.wrappedValue = false }) }
         alert = c
         from.present(c, animated: true)
     }
     /// The fields among its views go into the question.
     private func fields(_ n: Node) -> [FieldNode] { (n as? FieldNode).map { [$0] } ?? n.kids.flatMap(fields) }
     override func ended() { others.forEach { $0.end() }; if let alert { self.alert = nil; alert.presentingViewController?.dismiss(animated: false) } }
-}
-
-/// The system's own screen for files. A test chooses by its delegate, as a person would by a tap.
-final class PicksFiles: Doing {
-    private let on: Binding<Bool>, make: () -> UIDocumentPickerViewController?, picked: ([URL]) -> Void
-    private var picker: UIDocumentPickerViewController?, asked = false
-    private final class Ear: NSObject, UIDocumentPickerDelegate {
-        var done: ([URL]?) -> Void = { _ in }
-        func documentPicker(_ c: UIDocumentPickerViewController, didPickDocumentsAt all: [URL]) { done(all) }
-        func documentPickerWasCancelled(_ c: UIDocumentPickerViewController) { done(nil) }
-    }
-    private var ear: Ear?
-    nonisolated init(_ on: Binding<Bool>, _ make: @escaping () -> UIDocumentPickerViewController?, _ picked: @escaping ([URL]) -> Void) { (self.on, self.make, self.picked) = (on, make, picked) }
-    override func began(after old: Doing?) { if let old = old as? PicksFiles { (picker, ear) = (old.picker, old.ear) }; asked = false; ear?.done = { [weak self] in self?.done($0) } }
-    private func done(_ all: [URL]?) { let c = picker; picker = nil; on.wrappedValue = false; c?.presentingViewController?.dismiss(animated: true); if let all { picked(all) } }
-    override func again() { asked = false; if let node, let h = node.host { settle(h) } }
-    override func settle(_ h: Host) {
-        guard let node, !asked, h.view.window != nil else { return }
-        asked = true
-        let shown = reading { on.wrappedValue }
-        if !shown { if let picker { self.picker = nil; picker.presentingViewController?.dismiss(animated: true) }; return }
-        guard picker == nil else { return }
-        guard let from = h.free() else { asked = false; return }
-        guard let c = make() else { on.wrappedValue = false; return }
-        let e = Ear()
-        e.done = { [weak self] in self?.done($0) }
-        (ear, c.delegate, picker) = (e, e, c)
-        from.present(c, animated: true)
-    }
 }
 @MainActor protocol Growing: Node { func growOther(_ old: Node?, _ v: any View, _ env: EnvironmentValues) -> Node }
 extension KeptNode: Growing { func growOther(_ old: Node?, _ v: any View, _ env: EnvironmentValues) -> Node { Self.growAny(old, v, env, self) } }

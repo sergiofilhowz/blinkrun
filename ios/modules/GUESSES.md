@@ -1,0 +1,32 @@
+# Rarer frameworks: what is a guess
+
+These modules are written from Apple's documentation. Nothing of them has been compared with a simulator yet; the question to Apple is `ios-charts-rare`. Each lets an app run that imports it, and answers as a phone without the hardware, the account or the entitlement would.
+
+| Module | What works | What is a guess or missing |
+|---|---|---|
+| Accounts, Social | `SLRequest` and the sheet to write in | Twitter and the others are never available |
+| AdAttributionKit | calls that do nothing | it is said once that no advertiser hears of it |
+| AlarmKit | asks, keeps and counts down alarms and timers | nothing is drawn when one rings; the error without permission |
+| AppClip, SafetyKit, VideoSubscriberAccount, WorkoutKit | "not available", plans can be made | the numbers of the errors; a plan as a file says `unready` |
+| ARKit | `isSupported` is false, `run` fails with `unsupportedConfiguration`; `ARSCNView` draws its scene on black | the words of the errors |
+| CarPlay | all templates hold what they are given | nobody opens the scene; the largest sizes and counts |
+| CFNetwork | messages of HTTP are read and written, proxies are empty | streams (`CFReadStreamCreateForHTTPRequest`) are missing |
+| ClassKit | contexts and activities | nothing is kept after the app ends |
+| CoreAudioKit, CoreMIDI | sources and goals of the app's own hear each other | no instruments; the newer packets (`MIDIEventList`) are missing |
+| CoreNFC | messages and their bytes | no reading; the words of the error |
+| DeviceActivity, FamilyControls, ManagedSettings | settings are kept while the app runs | which error comes when somebody asks |
+| ExternalAccessory, NearbyInteraction, PushToTalk, ReplayKit, SharedWithYou | nothing is near, nothing is recorded | the errors |
+| FileProvider, NetworkExtension | | the errors without an entitlement |
+| GLKit | all sums | `GLKView` says `unready`: there is no OpenGL |
+| GroupActivities, LiveCommunicationKit | no groups; calls are kept and their delegate hears of them | the system's page of a call isn't drawn |
+| HomeKit | asks, keeps houses, rooms and scenes while the app runs | there are no accessories; which scenes a new house has |
+| ImagePlayground, JournalingSuggestions | not available | opening their pages says `unready` |
+| IOSurface | memory with rows at a multiple of 64 | |
+| MediaAccessibility | the settings of a new phone | every one of them |
+| Messages | messages, layouts, stickers | nobody opens an extension; the size of a sticker |
+| MusicKit | songs and albums from Apple's JSON; the library is empty | the catalogue can't be asked: which error comes |
+| QuickLookThumbnailing | pictures are made small, other files get a sheet of paper | the look and the size of the sheet |
+| SensitiveContentAnalysis | turned off, as on a new phone | |
+| ShazamKit | signatures hold the length of the sound | no sound is ever known; the bytes are our own |
+| SoundAnalysis | a model of the app's own | Apple's model isn't here: `unready` |
+| UserNotificationsUI, DataDetection | the types | |

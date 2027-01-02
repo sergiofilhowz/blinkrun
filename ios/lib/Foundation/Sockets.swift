@@ -226,7 +226,12 @@ open class URLSessionStreamTask: URLSessionTask, @unchecked Sendable {
         load?.wake()
     }
     public func write(_ d: Data, timeout: TimeInterval) async throws { try await withCheckedThrowingContinuation { (k: CheckedContinuation<Void, any Error>) in write(d, timeout: timeout) { if let e = $0 { k.resume(throwing: e) } else { k.resume() } } } }
-    open func captureStreams() { unready("URLSessionStreamTask.captureStreams()") }
+    /// What was asked for before is done, and then the connection is two streams, and the task is over.
+    open func captureStreams() { if gone == nil { captures = true; load?.wake() } }
+    fileprivate var captures = false
+    fileprivate(set) var isCaptured = false
+    /// A connection that is there already
+    var given: Link?
     open func closeWrite() { closesWrite = true; load?.wake() }
     open func closeRead() { closesRead = true; load?.wake() }
     /// How many of the readings and writings that were asked for come before the connection is secured; nil if it isn't to be
@@ -261,7 +266,7 @@ extension Load {
     }
     private func both(_ t: URLSessionStreamTask) throws {
         now = URLSessionTaskTransactionMetrics(request)
-        _ = try connect(request.url!, fresh: false)
+        if let l = t.given { t.given = nil; has(l) } else if link == nil { _ = try connect(request.url!, fresh: false) }
         let link = link!, session = session
         if let b = t.begun { let all = t.before == nil; session.call { b(nil, all) } }
         var halved = false, deaf = false
@@ -292,6 +297,11 @@ extension Load {
                 if t.reads[0].got.count >= r.least || t.ended { if waits { t.before!.reads -= 1 }; let d = t.reads.removeFirst().got, end = d.isEmpty && t.ended; session.call { r.done(end ? nil : Data(whole: d), end, nil) } }
             }
             if waits, t.before! == (0, 0) { continue }
+            if t.captures, t.reads.isEmpty, t.writes.isEmpty, !link.owes {
+                let (i, o) = Stream.pair(Wire(hand()!, t.host, t.port))
+                (t.captures, t.isCaptured) = (false, true)
+                return tell { $0.urlSession(session, streamTask: t, didBecome: i, outputStream: o) }
+            }
             if t.closesRead, !deaf, t.reads.isEmpty { deaf = true; tell { $0.urlSession(session, readClosedFor: t) } }
             if halved && deaf { return }
             let soon = min(t.reads.first?.until ?? .max, t.writes.first?.until ?? .max, limit)

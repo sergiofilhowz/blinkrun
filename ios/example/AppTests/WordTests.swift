@@ -18,7 +18,7 @@ import XCTest
         XCTAssertEqual(NSLocalizedString("Tab.Nearby", comment: ""), "Near you")
         XCTAssertEqual(NSLocalizedString("Nowhere", value: "instead", comment: ""), "instead")
         XCTAssertEqual(said("Nowhere \("at") all"), "Nowhere at all")
-        XCTAssertEqual(Bundle.main.localizations.filter { $0 != "Base" }.sorted(), ["en", "pt-BR"])
+        XCTAssertEqual(Bundle.main.localizations.filter { $0 != "Base" }.sorted(), ["ar", "en", "pt-BR"])
     }
     func testAWordGoesWithItsNumber() {
         func said(_ v: String.LocalizationValue) -> String { String(AttributedString(localized: v).characters) }

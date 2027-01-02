@@ -36,6 +36,7 @@ public struct EmptyWidgetConfiguration: WidgetConfiguration { public typealias B
 public struct _ManyWidgets: Widget { public nonisolated init() {}; public var body: some WidgetConfiguration { EmptyWidgetConfiguration() } }
 @resultBuilder public struct WidgetBundleBuilder {
     public static func buildExpression<W: Widget>(_ w: W) -> W { w }
+    public static func buildExpression<W: ControlWidget>(_ w: W) -> some Widget { _ManyWidgets() }
     public static func buildBlock() -> _ManyWidgets { _ManyWidgets() }
     public static func buildBlock<W: Widget>(_ w: W) -> W { w }
     public static func buildBlock<each W: Widget>(_ w: repeat each W) -> _ManyWidgets { _ManyWidgets() }
@@ -92,7 +93,8 @@ public enum ActivityFamily: Hashable, Sendable, CaseIterable { case small, mediu
 
 // MARK: Controls of the Control Center
 
-@MainActor @preconcurrency public protocol ControlWidget: Widget where Body == EmptyWidgetConfiguration { associatedtype Control: ControlWidgetConfiguration; @MainActor @preconcurrency var body: Self.Control { get } }
+@MainActor @preconcurrency public protocol ControlWidget { associatedtype Body: ControlWidgetConfiguration; @MainActor @preconcurrency init(); @MainActor @preconcurrency var body: Self.Body { get } }
+extension ControlWidget { @MainActor public static func main() { unready("a control by itself: there is no Control Center") } }
 @MainActor @preconcurrency public protocol ControlWidgetConfiguration {}
 public protocol ControlWidgetTemplate {}
 @resultBuilder public struct ControlWidgetTemplateBuilder { public static func buildBlock<T: ControlWidgetTemplate>(_ t: T) -> T { t } }

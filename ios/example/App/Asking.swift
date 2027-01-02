@@ -95,14 +95,22 @@ struct AuditedView: UIViewControllerRepresentable {
 }
 /// A page with a form, and another behind a link.
 struct PageView: UIViewRepresentable {
-    final class Pages: NSObject, WKURLSchemeHandler {
+    final class Pages: NSObject, WKURLSchemeHandler, WKUIDelegate {
         func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
             task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
             let isLast = task.request.url!.path == "/last"
-            task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p>").utf8))
+            task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p><p><button onclick=\"navigator.clipboard.writeText('from a script').then(() => said.textContent = 'written')\">Write</button></p><p id=said></p><p><input aria-label=Field></p>").utf8))
             task.didFinish()
         }
         func webView(_ web: WKWebView, stop task: any WKURLSchemeTask) {}
+        // The app's own menu of a link
+        private func say(_ t: String, _ web: WKWebView) { web.evaluateJavaScript("said.textContent += ' \(t)'") { _, _ in } }
+        func webView(_ web: WKWebView, contextMenuConfigurationForElement e: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) {
+            guard e.linkURL?.path == "/last" else { return completionHandler(nil) }
+            completionHandler(UIContextMenuConfiguration { usual in UIMenu(children: [UIAction(title: "Ours of \(usual.count > 0)") { [weak self] _ in self?.say("ours", web) }]) })
+        }
+        func webView(_ web: WKWebView, contextMenuWillPresentForElement e: WKContextMenuElementInfo) { say("comes", web) }
+        func webView(_ web: WKWebView, contextMenuDidEndForElement e: WKContextMenuElementInfo) { say("ends", web) }
     }
     func makeCoordinator() -> Pages { Pages() }
     func makeUIView(context: Context) -> WKWebView {
@@ -110,7 +118,8 @@ struct PageView: UIViewRepresentable {
         c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
         let web = WKWebView(frame: .zero, configuration: c)
         web.allowsBackForwardNavigationGestures = true
-        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
+        web.uiDelegate = context.coordinator
+        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
@@ -139,6 +148,19 @@ struct PageView: UIViewRepresentable {
         <script>
         for (const e of [fruit, many, day, file]) for (const k of ['input', 'change', 'blur'])
           e.addEventListener(k, () => said.textContent = (said.textContent == 'nothing' ? '' : said.textContent + ' ') + e.id + ' ' + k + (k == 'change' ? ' ' + [...(e.selectedOptions ?? [e])].map(o => o.value) : ''))
+        </script>
+        """
+    /// What a finger that stays finds
+    private static let holds = """
+        <title>Holds</title><meta name=viewport content="width=device-width">
+        <p id=said>said</p>
+        <p><a href="pages://app/other">Theirs</a></p><p><a href="pages://app/last">Ours</a></p>
+        <p style="-webkit-touch-callout: none; -webkit-user-select: none"><a href="pages://app/last" onclick="event.preventDefault(); tell('kept')">Kept</a></p>
+        <p id=words onclick="tell('words')" style="font-size: 30px">word</p>
+        <p><input aria-label=Field id=field></p>
+        <script>
+        const tell = t => said.textContent += ' ' + t
+        document.addEventListener('copy', () => tell('copy'))
         </script>
         """
     private static let form = """

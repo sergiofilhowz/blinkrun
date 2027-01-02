@@ -85,12 +85,17 @@ private struct RefKey: EnvironmentKey { static let defaultValue: MapRef? = nil }
 private struct StyleKey: EnvironmentKey { static let defaultValue = MapStyle.standard }
 private struct ControlsKey: EnvironmentKey { static let defaultValue: (() -> AnyView)? = nil }
 private struct ShownKey: EnvironmentKey { static let defaultValue = Visibility.automatic }
+extension CLLocationCoordinate2D: @retroactive Animatable { public var animatableData: AnimatablePair<Double, Double> { get { AnimatablePair(latitude, longitude) } set { (latitude, longitude) = (newValue.first, newValue.second) } } }
+/// A way that the camera goes once what triggers it has changed
+struct MapRide { let trigger: AnyHashable, way: (MapCamera) -> KeyframeTimeline<MapCamera> }
+private struct RideKey: EnvironmentKey { static let defaultValue: MapRide? = nil }
 private struct HearKey: EnvironmentKey { static let defaultValue: [(often: Bool, tell: (MapCameraUpdateContext) -> Void)] = [] }
 extension EnvironmentValues {
     fileprivate var mapRef: MapRef? { get { self[RefKey.self] } set { self[RefKey.self] = newValue } }
     fileprivate var mapLook: MapStyle { get { self[StyleKey.self] } set { self[StyleKey.self] = newValue } }
     fileprivate var mapTools: (() -> AnyView)? { get { self[ControlsKey.self] } set { self[ControlsKey.self] = newValue } }
     fileprivate var mapToolsShown: Visibility { get { self[ShownKey.self] } set { self[ShownKey.self] = newValue } }
+    fileprivate var mapRide: MapRide? { get { self[RideKey.self] } set { self[RideKey.self] = newValue } }
     fileprivate var mapEars: [(often: Bool, tell: (MapCameraUpdateContext) -> Void)] { get { self[HearKey.self] } set { self[HearKey.self] = newValue } }
 }
 extension View {
@@ -100,6 +105,9 @@ extension View {
     public nonisolated func mapScope(_ id: Namespace.ID) -> some View { self }
     public nonisolated func onMapCameraChange(frequency f: MapCameraUpdateFrequency = .onEnd, _ act: @escaping (MapCameraUpdateContext) -> Void) -> some View { transformEnvironment(\.mapEars) { $0.append((f.isOften, act)) } }
     public nonisolated func onMapCameraChange(frequency f: MapCameraUpdateFrequency = .onEnd, _ act: @escaping () -> Void) -> some View { onMapCameraChange(frequency: f) { (_: MapCameraUpdateContext) in act() } }
+    public nonisolated func mapCameraKeyframeAnimator<T: Equatable>(trigger t: T, @KeyframesBuilder<MapCamera> keyframes k: @escaping (MapCamera) -> some Keyframes<MapCamera>) -> some View { environment(\.mapRide, MapRide(trigger: AnyHashable(Same(t)), way: { c in KeyframeTimeline(initialValue: c) { k(c) } })) }
+    public nonisolated func lookAroundViewer(isPresented: Binding<Bool>, initialScene: MKLookAroundScene?, allowsNavigation: Bool = true, showsRoadLabels: Bool = true, pointsOfInterest: PointOfInterestCategories = .all, onDismiss: (() -> Void)? = nil) -> some View { onChange(of: isPresented.wrappedValue, initial: true) { _, now in if now { unready("pictures of a street: Look Around") } } }
+    public nonisolated func lookAroundViewer(isPresented: Binding<Bool>, scene: Binding<MKLookAroundScene?>, allowsNavigation: Bool = true, showsRoadLabels: Bool = true, pointsOfInterest: PointOfInterestCategories = .all, onDismiss: (() -> Void)? = nil) -> some View { onChange(of: isPresented.wrappedValue, initial: true) { _, now in if now { unready("pictures of a street: Look Around") } } }
     public nonisolated func mapFeatureSelectionDisabled(_ f: @escaping (MapFeature) -> Bool = { _ in true }) -> some View { self }
     public nonisolated func mapFeatureSelectionAccessory(_ s: MapItemDetailSelectionAccessoryStyle? = .automatic) -> some View { self }
     public nonisolated func mapItemDetailSheet(item: Binding<MKMapItem?>, displaysMap: Bool = false) -> some View { onChange(of: item.wrappedValue == nil) { _, none in if !none { unready("the sheet about a place of Apple's maps") } } }
@@ -144,6 +152,8 @@ private struct MapFace: UIViewRepresentable {
     }
 }
 /// Keeps an `MKMapView` as SwiftUI says that the map is, and says back what fingers did.
+/// What is only `Equatable` as something that can be kept beside others
+private struct Same<T: Equatable>: Hashable { let own: T; init(_ t: T) { own = t }; func hash(into h: inout Hasher) {} }
 @MainActor final class MapKeeper: NSObject, MKMapViewDelegate {
     final class Spot: NSObject, MKAnnotation {
         let id: AnyHashable; var part: MapParts.Place
@@ -174,12 +184,22 @@ private struct MapFace: UIViewRepresentable {
         place(parts, m)
         draw(parts, m)
         look(g, parts, m, animated)
+        if let r = e.mapRide { if let t = rode, t != r.trigger { rides(r.way(MapCamera(m.camera))) }; rode = r.trigger }
         if let c = g.chosen {
             let now = c.get(), was = (m.selectedAnnotations.first as? Spot)?.part.look.tag
             if now != was {
                 if let now, let s = order.compactMap({ spots[$0] }).first(where: { $0.part.look.tag == now }) { m.selectAnnotation(s, animated: last != nil) } else if let a = m.selectedAnnotations.first { m.deselectAnnotation(a, animated: true) }
             }
         }
+    }
+    private var rode: AnyHashable?, link: CADisplayLink?, begun: CFTimeInterval = 0, way: KeyframeTimeline<MapCamera>?
+    private func rides(_ w: KeyframeTimeline<MapCamera>) { link?.invalidate(); (way, begun) = (w, 0); link = CADisplayLink(target: self, selector: #selector(goesOn)); link?.add(to: .main, forMode: .common) }
+    @objc private func goesOn(_ l: CADisplayLink) {
+        guard let w = way, let m = map, !m.isHeld else { l.invalidate(); link = nil; way = nil; return }
+        if begun == 0 { begun = l.timestamp }
+        let t = l.timestamp - begun
+        m.setCamera(w.value(time: min(t, w.duration)).own, animated: false)
+        if t >= w.duration { l.invalidate(); link = nil; way = nil }
     }
     private func place(_ parts: MapParts, _ m: MKMapView) {
         var old = spots, new: [Spot] = []
@@ -273,13 +293,15 @@ final class HostedPlace: MKAnnotationView {
     private var inner: UIView?, name = MapLabel()
     func shows(_ v: AnyView, _ anchor: UnitPoint, _ title: String?, _ e: EnvironmentValues) {
         let h = _hosts(v, e, in: inner)
+        // Who wrote the view says what is heard of it.
+        isAccessibilityElement = false
         if h !== inner { inner?.removeFromSuperview(); inner = h; insertSubview(h, at: 0) }
         let s = h.sizeThatFits(CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
         bounds.size = s
         h.frame = bounds
         centerOffset = CGPoint(x: (0.5 - anchor.x) * s.width, y: (0.5 - anchor.y) * s.height)
         if name.superview == nil { name.isUserInteractionEnabled = false; addSubview(name) }
-        name.set(title, .systemFont(ofSize: 11, weight: .semibold))
+        name.set(title, .systemFont(ofSize: 10, weight: .semibold))
         name.center = CGPoint(x: s.width / 2, y: s.height + 2 + name.bounds.height / 2)
     }
 }

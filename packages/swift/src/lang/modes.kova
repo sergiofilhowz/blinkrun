@@ -31,10 +31,26 @@ const IN_SIX: [9]u32 = [
     0,
 ]
 
+// What `#if swift(…)` is told of a language: of one that isn't the last it is the last that was.
+pub fn told_as(language: [2]u32) [2]u32 {
+    match language[0] {
+        6 => return [6, 4]
+        5 => return [5, 10]
+        4 => {
+            if language[1] < 2 {
+                return [4, 1]
+            }
+            return language
+        }
+        _ => return language
+    }
+}
+
 // Says how a module is compiled.
 pub fn (w: mut Program)->set_ways(module: u32, language: u32, strict: u8, words: []String) {
     let m: usize = usize(module)
     w.modules[m].six = language >= 6
+    w.modules[m].four = language < 5
     w.modules[m].strict = strict
     for word in words {
         if word.starts_with("StrictConcurrency=") {

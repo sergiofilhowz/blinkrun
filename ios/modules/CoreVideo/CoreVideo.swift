@@ -6,7 +6,7 @@ public typealias CVReturn = Int32
 public typealias CVOptionFlags = UInt64
 public typealias OSType = UInt32
 public let kCVReturnSuccess: CVReturn = 0, kCVReturnError: CVReturn = -6660, kCVReturnInvalidArgument: CVReturn = -6661, kCVReturnInvalidPixelFormat: CVReturn = -6680, kCVReturnInvalidSize: CVReturn = -6681
-public let kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: OSType = 0x34323076, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange: OSType = 0x34323066, kCVPixelFormatType_32BGRA: OSType = 0x42475241, kCVPixelFormatType_32ARGB: OSType = 32
+public let kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: OSType = 0x34323076, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange: OSType = 0x34323066, kCVPixelFormatType_32BGRA: OSType = 0x42475241, kCVPixelFormatType_OneComponent8: OSType = 0x4c303038, kCVPixelFormatType_OneComponent16Half: OSType = 0x4c303068, kCVPixelFormatType_32ARGB: OSType = 32
 @_foreign public struct CVPixelBufferLockFlags: OptionSet, Sendable { public let rawValue: CVOptionFlags; public init(rawValue: CVOptionFlags) { self.rawValue = rawValue }; public static let readOnly = Self(rawValue: 1) }
 @_foreign public enum CVAttachmentMode: UInt32, Sendable { case shouldNotPropagate, shouldPropagate }
 
@@ -20,6 +20,8 @@ private final class Pixels: CVBuffer, @unchecked Sendable {
         switch f {
         case kCVPixelFormatType_32BGRA, kCVPixelFormatType_32ARGB: planes = [(0, w, h, row(w * 4))]
         case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange: let s = row(w), cs = row((w + 1) / 2 * 2); planes = [(0, w, h, s), (s * h, (w + 1) / 2, (h + 1) / 2, cs)]
+        case kCVPixelFormatType_OneComponent8: planes = [(0, w, h, row(w))]
+        case kCVPixelFormatType_OneComponent16Half: planes = [(0, w, h, row(w * 2))]
         default: return nil
         }
         (width, height, format) = (w, h, f)
