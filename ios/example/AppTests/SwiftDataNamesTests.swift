@@ -71,6 +71,9 @@ final class SwiftDataNamesTests: XCTestCase {
         XCTAssertEqual(found.last?.remarks.first?.track?.name, "Loud")
         XCTAssertEqual(found.last?.persistentModelID, a.persistentModelID)
         XCTAssertEqual(try other.fetchCount(FetchDescriptor<Track>()), 5)
+        other.insert(Track("Mild", "Sea", 9))
+        XCTAssertEqual(try other.fetchCount(FetchDescriptor<Track>()), 6, "what waits is counted too")
+        other.rollback()
         found[0].name = "Deeper"
         other.delete(found[2])
         try other.save()
