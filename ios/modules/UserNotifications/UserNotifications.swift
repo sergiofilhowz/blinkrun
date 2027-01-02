@@ -283,7 +283,7 @@ public final class UNUserNotificationCenter: NSObject, @unchecked Sendable {
     private var alarms: [String: DispatchWorkItem] = [:]
     private func drop(_ i: [String]) { pending.removeAll { i.contains($0.identifier) }; for one in i { alarms.removeValue(forKey: one)?.cancel() } }
     private func wait(for r: UNNotificationRequest, after d: Date) {
-        if let t = r.trigger as? any WatchingTrigger { return t.watch { [weak self] in guard let self, lock.withLock({ pending.contains { $0 === r } }) else { return }; if !t.repeats { lock.withLock { drop([r.identifier]) } }; deliver(r) } }
+        if let t = r.trigger as? any WatchingTrigger { return t.watch { [weak self] in guard let self, lock.withLock({ self.pending.contains { $0 === r } }) else { return }; if !t.repeats { lock.withLock { self.drop([r.identifier]) } }; deliver(r) } }
         let at: Date? = switch r.trigger { case let t as UNTimeIntervalNotificationTrigger: d.addingTimeInterval(t.timeInterval); case let t as UNCalendarNotificationTrigger: t.next(after: d); default: nil }
         // One whose time never comes waits forever.
         guard let at else { return }

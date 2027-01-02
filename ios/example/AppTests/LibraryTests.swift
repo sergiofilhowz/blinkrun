@@ -94,7 +94,10 @@ extension PhotoTests {
         let rome = PHFetchOptions(); rome.predicate = NSPredicate(format: "title = %@", "Rome")
         try await l.performChanges { PHCollectionListChangeRequest.deleteCollectionLists([travels] as NSArray); PHAssetCollectionChangeRequest.deleteAssetCollections(PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: rome)) }
         XCTAssertNil(folder(1))
-        XCTAssertEqual(PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil).count, 0)
+        // Other tests leave albums of their own.
+        var left: [String] = []
+        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil).enumerateObjects { a, _, _ in left.append(a.localizedTitle ?? "") }
+        XCTAssertFalse(left.contains("Oslo") || left.contains("Rome"), "\(left)")
     }
     /// A picture that is added with an edit is the edited one, and the one from before is still there for who can read what was said of the edit.
     func testAnEditKeepsWhatWasThere() async throws {
