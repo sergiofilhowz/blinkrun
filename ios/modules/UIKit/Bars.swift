@@ -4,16 +4,16 @@ import CoreGraphics
 // The bars of UIKit: buttons on pieces of glass over the screen, a title between them, and a large one under them.
 
 /// How high the bars are, and how much of the screen they keep for themselves. All of UIKit's ask here.
-@MainActor enum BarSize {
+@_spi(Modules) @MainActor public enum BarSize {
     /// The phone lies on its side: bars are as wide as it, and lower.
     private static var lies: Bool { Phone.current.isLying }
     /// At the top: the row of buttons, a large title under it, the field of a search and its scopes
     static let top: CGFloat = 54, large: CGFloat = 52, field: CGFloat = 54, scopes: CGFloat = 36
     /// How large words and signs are for who reads other sizes: a bar stays as high, so they grow a little only, and never get smaller.
-    static func words(_ t: UITraitCollection) -> CGFloat { min(21, max(17, UIFont.TextStyle.body.points(t.preferredContentSizeCategory))) }
+    public static func words(_ t: UITraitCollection) -> CGFloat { min(21, max(17, UIFont.TextStyle.body.points(t.preferredContentSizeCategory))) }
     /// The large title grows more, and its row with it.
-    static func title(_ t: UITraitCollection) -> CGFloat { min(52, UIFont.TextStyle.largeTitle.points(t.preferredContentSizeCategory)) }
-    static func large(_ t: UITraitCollection) -> CGFloat { max(large, title(t) + 41 / 3.0) }
+    public static func title(_ t: UITraitCollection) -> CGFloat { min(52, UIFont.TextStyle.largeTitle.points(t.preferredContentSizeCategory)) }
+    public static func large(_ t: UITraitCollection) -> CGFloat { max(large, title(t) + 41 / 3.0) }
     /// How far its buttons are from the sides, and how far the bar is from the upper end of the phone, if nothing is free there
     static var side: CGFloat { lies ? 38 : 16 }
     static var drop: CGFloat { lies ? 24 : 0 }
