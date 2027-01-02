@@ -120,6 +120,7 @@ fn (o: TabOptions).environment() css::Environment {
     it.more_contrast = o.media.contrast == Contrast.More
     it.less_contrast = o.media.contrast == Contrast.Less
     it.print = o.media.print
+    it.saves_ink = o.media.saves_ink
     it.scripting = o.scripts
     it.least_font = f32(o.least_font)
     it.in_app = o.in_app

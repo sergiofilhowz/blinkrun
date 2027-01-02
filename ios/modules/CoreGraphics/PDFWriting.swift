@@ -585,6 +585,7 @@ final class PDFTeller {
             return text(l, size, all, mode: 3)
         }
         switch ink {
+        case .color(_, _, _, 0): text(l, size, all, mode: 3)
         case .shading: fill(ink, opacity, blend, t, whole, "", by: "letters") { text(l, size, all, mode: 7) }
         case .round: fill(ink, opacity, blend, t, whole, "", by: "letters") {}; text(l, size, all, mode: 3)
         default: fill(ink, opacity, blend, t, whole, "", by: "letters") { text(l, size, all, mode: 0) }

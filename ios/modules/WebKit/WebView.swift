@@ -82,7 +82,7 @@ struct Stand {
 
     /// A page runs from the first thing that it is given on.
     private(set) var isOpen = false
-    private func opens() {
+    func opens() {
         guard !isOpen else { return }
         isOpen = true
         Pages.views[id] = Pages.Held(view: self)
@@ -748,8 +748,9 @@ struct Stand {
         return PagePiece.all(&r, in: content)
     }
 
-    // MARK: What isn't there yet
+    // MARK: On paper
 
+    open override func viewPrintFormatter() -> UIViewPrintFormatter { PageOnPaper(self) }
     open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { try await paper(configuration) }
     open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { Task { do { completionHandler(.success(try await paper(configuration))) } catch { completionHandler(.failure(error)) } } }
     public class func handlesURLScheme(_ s: String) -> Bool { ["http", "https", "file", "about", "data", "blob", "ftp"].contains(s.lowercased()) }

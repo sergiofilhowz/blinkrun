@@ -285,6 +285,7 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SEEKS => v->seek(mut r)
         APP_SHOWS_FOUND => v->show_sought(r->word())
         APP_TAKES_PICTURE => v->give_picture(mut r)
+        APP_PRINTS => v->print(mut r)
         APP_FILLS => v->take_room(r->flag())
         APP_FILM => v->take_film(mut r)
         APP_FILMS => v->take_films(mut r)
@@ -891,6 +892,42 @@ fn (v: mut View)->give_picture(r: mut Reader) {
         return
     }
     v->hand_over(own note, own picture)
+}
+
+// How the page goes on sheets of paper, and some of them: as pictures, with their words.
+fn (v: mut View)->print(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    var made: web::PaperSheets = v.tab->on_paper(
+        web::PaperAsk{
+            width: r->real(),
+            height: r->real(),
+            has_grounds: r->flag(),
+            first: r->word(),
+            count: r->word(),
+            sharpness: r->real(),
+        },
+    )
+    note->real(made.scale)
+    note->word(u32(made.cuts.len()))
+    for y in made.cuts {
+        note->real(y)
+    }
+    note->word(u32(made.words.len()))
+    for it in made.words {
+        note->box(it.box)
+        note->text(it.words)
+    }
+    note->word(u32(made.pictures.len()))
+    var pictures = List<Moved>.new()
+    for let picture = made.pictures->pop_first() {
+        v.tiling.next += 1
+        note->word(v.tiling.next)
+        note->word(picture.width)
+        note->word(picture.height)
+        pictures->push(Moved{ number: v.tiling.next, picture: own picture })
+    }
+    v.shown->push(Shown{ note: own note, pictures: own pictures })
 }
 
 fn (v: mut View)->hand_over(note: own Note, picture: own gfx::Surface) {

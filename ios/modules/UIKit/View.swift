@@ -18,6 +18,8 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
+    /// How it goes on paper
+    open func viewPrintFormatter() -> UIViewPrintFormatter { UIViewPrintFormatter(self) }
     @_foreign public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
     @_foreign public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
     @_foreign("UIViewAutoresizing") public nonisolated struct AutoresizingMask: OptionSet, Sendable {
