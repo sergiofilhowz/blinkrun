@@ -768,7 +768,8 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         } else if w.is_model(parent) && (flags & D_COMPUTED) == 0 {
             if (flags & D_LET) == 0 && w.is_persisted(n.b) {
                 w.entries->push(u32(w.decls.len()))
-                flags |= D_COMPUTED | D_SETTABLE
+                // What is written for who sets it is read and never called, as Apple's does.
+                flags = (flags & ~D_OBSERVED) | D_COMPUTED | D_SETTABLE
             }
         } else if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED

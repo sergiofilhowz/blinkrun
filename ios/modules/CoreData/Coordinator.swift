@@ -69,7 +69,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     open private(set) var persistentStores: [NSPersistentStore] = []
     open var name: String?
     private let queue = DispatchQueue(label: "NSPersistentStoreCoordinator")
-    final var _unopened = ""
+    final var _unopened = " (unknown)"
     public init(managedObjectModel m: NSManagedObjectModel) {
         managedObjectModel = m
         super.init()
@@ -108,6 +108,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
         guard type != NSInMemoryStoreType, let url, url.path != "/dev/null" else {
             if type != NSInMemoryStoreType, url == nil { throw _wrong(NSPersistentStoreOpenError, ["reason": "No URL was given for the store"]) }
             let s = _Shelf(file: nil, readOnly: false)
+            s.isMemory = type == NSInMemoryStoreType
             try s.begin(entities, about)
             return Self.kind(type).init(self, type, name, url, options, s, readOnly: false)
         }
