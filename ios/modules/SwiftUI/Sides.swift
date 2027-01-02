@@ -95,6 +95,7 @@ final class SidePan: UIPanGestureRecognizer {
         }
         guard !buttons.isEmpty else { nodes.forEach { $0.end() }; return nil }
         let side = RowSide(row.key, right: (edge == .trailing) != row.turned, full: full, buttons) { nodes.forEach { $0.end() } }
+        side.isTurned = row.turned
         side.isHard = hard
         let told = row.deeds.swipes.filter { $0.edge == edge }.compactMap(\.told)
         if !told.isEmpty { side.shows = { on in told.forEach { $0(on) } } }

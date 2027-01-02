@@ -110,7 +110,7 @@ final class RowPan: UIPanGestureRecognizer {
             })
         }
         let side = RowSide(ObjectIdentifier(cell), right: leading == flip, full: c.performsFirstActionWithFullSwipe, buttons) { mine = nil }
-        side.isOfTable = true
+        (side.isOfTable, side.isTurned) = (true, flip)
         side.isHard = c.actions.first?.style == .destructive
         let one = Aside(side, cell, i)
         one.all = self

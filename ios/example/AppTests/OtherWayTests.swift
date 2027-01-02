@@ -150,6 +150,36 @@ import XCTest
         try await pull(from: CGPoint(x: 340, y: next.midY), by: -320)
         XCTAssertEqual(said.all, ["send 0", "pin 1"])
     }
+    /// The picture of what a row can do stands at the right of its words. The rooms are an iPhone's.
+    func testAPictureOfWhatARowDoesIsAtTheRight() async throws {
+        final class Rows: UITableViewController {
+            override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 1 }
+            override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = UITableViewCell(style: .default, reuseIdentifier: nil); c.textLabel?.text = "Row"; return c }
+            override func tableView(_ t: UITableView, leadingSwipeActionsConfigurationForRowAt i: IndexPath) -> UISwipeActionsConfiguration? {
+                UISwipeActionsConfiguration(actions: [("Lead one", "star"), ("Lead two", "flag")].map { n, s in let a = UIContextualAction(style: .normal, title: n) { _, _, done in done(true) }; a.image = UIImage(systemName: s); a.backgroundColor = s == "star" ? UIColor(red: 1, green: 0, blue: 0, alpha: 1) : UIColor(red: 0, green: 0, blue: 1, alpha: 1); return a })
+            }
+        }
+        shows(Rows(style: .insetGrouped))
+        await arrives()
+        let row = try at("Row")
+        try await pull(from: CGPoint(x: 340, y: row.midY), by: -160)
+        await arrives()
+        // What is red, blue and white along the row, at three pixels a point
+        let r = window.bounds, i = UIGraphicsImageRenderer(bounds: CGRect(x: 0, y: row.midY - 8, width: r.width, height: 16)).image { _ in window.drawHierarchy(in: r, afterScreenUpdates: false) }.cgImage!
+        var px = [UInt8](repeating: 0, count: i.width * i.height * 4)
+        CGContext(data: &px, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+        func columns(_ f: (UInt8, UInt8, UInt8) -> Bool) -> [CGFloat] { (0..<i.width).filter { x in (0..<i.height).contains { y in let p = (y * i.width + x) * 4; return f(px[p], px[p + 1], px[p + 2]) } }.map { CGFloat($0) * r.width / CGFloat(i.width) } }
+        let red = columns { $0 > 200 && $1 < 60 && $2 < 60 }, blue = columns { $2 > 200 && $0 < 60 && $1 < 60 }, white = columns { min($0, $1, $2) > 200 }
+        for (n, all, x, wide, words) in [("one", red, 275, 302 / 3.0, 167 / 3.0), ("two", blue, 502 / 3.0, 293 / 3.0, 55)] {
+            let from = try XCTUnwrap(all.first, n)
+            XCTAssertEqual(from, x, accuracy: 0.7, n)
+            XCTAssertEqual(try XCTUnwrap(all.last) - from, wide, accuracy: 0.7, n)
+            // Nothing is between the words, which come first, and the picture.
+            let end = from + 37 / 3 + words
+            XCTAssertFalse(white.contains { $0 > end + 1 && $0 < end + 4 }, n)
+            XCTAssertTrue(white.contains { $0 > end + 6 && $0 < from + wide - 12 }, n)
+        }
+    }
     /// What a field asks for begins where the app's words do, whatever its letters are.
     func testWhatAFieldAsksFor() throws {
         let c = UIViewController(), f = UITextField(frame: CGRect(x: 0, y: 100, width: 200, height: 40))
