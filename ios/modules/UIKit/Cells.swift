@@ -547,14 +547,14 @@ extension Looks {
         if words == nil, content == nil {
             let l = UILabel()
             // They go with what the phone has for its text, and not with a view that has another.
-            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection), .secondaryLabel, table?.style == .plain ? 1 : 0)
+            (l.font, l.textColor, l.numberOfLines) = (isFoot ? Self.small : .preferredFont(forTextStyle: .headline, compatibleWith: UIScreen.main.traitCollection).evenLines, .secondaryLabel, table?.style == .plain ? 1 : 0)
             contentView.addSubview(l)
             words = l
         }
         return words
     }
     /// Small, in lines that are 16 points high
-    private static var small: UIFont { let f = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UIScreen.main.traitCollection).pointSize); return f.spread((f.lineHeight + 0.4).rounded(.up) - f.lineHeight) }
+    private static var small: UIFont { let f = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: UIScreen.main.traitCollection).pointSize); return f.spread((f.lineHeight + 0.4).rounded(.up) - f.lineHeight).evenLines }
     public var detailTextLabel: UILabel? { if more == nil, content == nil { let l = UILabel(); (l.font, l.textColor) = (.preferredFont(forTextStyle: .footnote), .secondaryLabel); contentView.addSubview(l); more = l }; return more }
     open var backgroundView: UIView? { didSet { oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     private var content: (any UIContentConfiguration)?, shown: (UIView & UIContentView)?

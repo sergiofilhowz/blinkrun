@@ -378,6 +378,12 @@ extension CTFont {
         let d = w.map { CTFontDescriptor.system($0.rawValue) } ?? f.descriptor
         return CTFont(near ? d.withSymbolicTraits(.traitTightLeading) ?? d : d, size: f.size).leaded(s, c).grown(s.rawValue, s.points())
     }
+    /// What UIKit's own pieces are written with: a style in a size that the piece says, with the lines that the language of the app needs.
+    @_spi(Modules) public nonisolated class func own(_ s: TextStyle, _ w: Weight = .regular, size: CGFloat? = nil) -> CTFont { systemFont(ofSize: size ?? s.points(), weight: w).leaded(s) }
+    /// How much higher the language of the app has the lines of a style: whole points.
+    @_spi(Modules) public nonisolated class func room(_ s: TextStyle, size: CGFloat? = nil) -> CGFloat { let f = own(s, size: size); return (f.lineHeight - systemFont(ofSize: f.size).lineHeight).rounded() }
+    /// The same letters in lines that no language has higher.
+    nonisolated var evenLines: CTFont { CTFont(descriptor.adding([CTFont.leadingKey: leadingOfFile / size, CTFont.styleKey: ""]), size: size) }
     /// With lines so much further from each other.
     @_spi(Modules) public nonisolated func spread(_ by: CGFloat) -> CTFont { CTFont(descriptor.adding([CTFont.leadingKey: (leadingOfFile - nearer + by) / size, CTFont.spreadKey: by / size]), size: size) }
     public nonisolated convenience init?(name: String, size: CGFloat) { guard name.hasPrefix(".") || FontShelf.named(name) != nil || Faces.named(name) != nil else { return nil }; self.init(CTFontDescriptor([kCTFontNameAttribute: name]), size: size) }

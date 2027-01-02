@@ -601,10 +601,10 @@ final class QuestionView: UIView {
         for l in [title, words] { l.numberOfLines = 0; addSubview(l) }
     }
     required init?(coder: NSCoder) { unready() }
-    private func set(_ l: UILabel, _ s: String?, _ f: UIFont, _ i: UIColor, _ a: NSTextAlignment, _ lead: CGFloat) {
+    private func set(_ l: UILabel, _ s: String?, _ f: UIFont, _ i: UIColor, _ a: NSTextAlignment) {
         l.isHidden = (s ?? "").isEmpty
         let p = NSMutableParagraphStyle()
-        (p.alignment, p.lineSpacing) = (a, lead)
+        p.alignment = a
         l.attributedText = NSAttributedString(string: s ?? "", attributes: [.font: f, .foregroundColor: i, .paragraphStyle: p])
     }
     /// Puts all in its place and says how high it is.
@@ -620,8 +620,8 @@ final class QuestionView: UIView {
         let start = effectiveUserInterfaceLayoutDirection == .rightToLeft ? NSTextAlignment.right : .left
         let said = !(c.message ?? "").isEmpty, room = CGSize(width: wide - 60, height: .greatestFiniteMagnitude), px: CGFloat = 3
         func up(_ x: CGFloat) -> CGFloat { (x * px).rounded(.up) / px }
-        set(title, c.title, .systemFont(ofSize: 17, weight: said ? .semibold : .regular), .label, said ? start : .center, 0)
-        set(words, c.message, .systemFont(ofSize: 15), .secondaryLabel, title.isHidden ? .center : start, 2)
+        set(title, c.title, .own(.headline, said ? .semibold : .regular), .label, said ? start : .center)
+        set(words, c.message, .own(.subheadline), .secondaryLabel, title.isHidden ? .center : start)
         var y: CGFloat = 65 / px - less * 0.4
         if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said || isBalloon ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY - (isBalloon && !said ? 2 : 0) }
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
@@ -662,7 +662,7 @@ final class QuestionView: UIView {
 }
 /// A button of a question.
 private final class Answer: UIControl {
-    static let font = UIFont.systemFont(ofSize: 17, weight: .medium)
+    static let font = UIFont.own(.body, .medium)
     /// The one that the app would have chosen has the tint.
     private let first: Bool
     let own: UIAlertAction
@@ -686,7 +686,7 @@ private final class Answer: UIControl {
         if first { list.fill(Looks.capsule(bounds), .color(Looks.ink(tintColor, traitCollection))) }
         else { list.backdrop(Looks.sunk(dark: traitCollection.userInterfaceStyle == .dark, share: isHighlighted ? traitCollection.userInterfaceStyle == .dark ? 0.7 : 0.4 : 1), in: Looks.capsule(bounds)) }
         let dark = traitCollection.userInterfaceStyle == .dark, red = CGColor(red: dark ? 1 : 235.0 / 255, green: dark ? 103.0 / 255 : 42.0 / 255, blue: dark ? 106.0 / 255 : 45.0 / 255, alpha: 1)
-        let font = first ? UIFont.systemFont(ofSize: 17, weight: .semibold) : Self.font, ink = first ? CGColor(gray: 1, alpha: 1) : isEnabled && own.style == .destructive ? red : Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection)
+        let font = first ? UIFont.own(.headline, .semibold) : Self.font, ink = first ? CGColor(gray: 1, alpha: 1) : isEnabled && own.style == .destructive ? red : Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection)
         let s = NSAttributedString(string: own.title ?? "", attributes: [.font: font]), l = s.lines(width: bounds.width - 24, atMost: 1, font: font)
         s.write(l, at: CGPoint(x: (bounds.width - l.size.width) / 2, y: 14), font: font, color: ink, into: list)
     }

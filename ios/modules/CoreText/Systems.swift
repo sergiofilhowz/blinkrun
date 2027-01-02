@@ -99,7 +99,7 @@ extension CTFont {
     private static let styles: [String: (size: CGFloat, line: CGFloat)] = ["Title0": (34, 41), "Title1": (28, 34), "Title2": (22, 28), "Title3": (20, 25), "Headline": (17, 22), "Body": (17, 22), "Callout": (16, 21), "Subhead": (15, 20), "Footnote": (13, 18), "Caption1": (12, 16), "Caption2": (11, 13), "ExtraLargeTitle": (36, 42), "ExtraLargeTitle2": (28, 34)]
     /// The room between two lines of a style of text, as a part of its size.
     @_spi(Modules) public static func room(ofStyle s: String) -> CGFloat { styles[String(s.dropFirst(17))].map { $0.line / $0.size - 2444 / 2048 + (hair[String(s.dropFirst(17))] ?? 0) / $0.size } ?? 0 }
-    /// The style of a font whose descriptor says none, and how much farther from each other its lines are than usual, as a part of its size.
+    /// The style of a font whose descriptor says none (empty: it has lines like one, and the same in each language), and how much farther from each other its lines are than usual, as a part of its size.
     @_spi(Modules) public static let styleKey: NSString = "NSCTFontLineStyle", spreadKey: NSString = "NSCTFontLineSpread"
     /// What the letters of a language need between the lines of a style besides the usual: points for the sizes of the styles.
     private static let needs: [(of: Set<String>, most: [(CGFloat, CGFloat)], over: CGFloat)] = [
@@ -122,7 +122,7 @@ extension CTFont {
     @_spi(Modules) public func room(instead language: String) -> (up: CGFloat, down: CGFloat) { let (a, b) = (room(for: language), roomOfApp()); return (a.up - b.up, a.down - b.down) }
     /// How much higher and lower than usual a text style's letters stand in a line in some language.
     @_spi(Modules) public func room(for language: String) -> (up: CGFloat, down: CGFloat) {
-        guard isOfStyle, let k = Self.needs.firstIndex(where: { $0.of.contains(language) }) else { return (0, 0) }
+        guard isOfStyle, descriptor.attributes[Self.styleKey] as? String != "", let k = Self.needs.firstIndex(where: { $0.of.contains(language) }) else { return (0, 0) }
         let n = Self.needs[k], (up, down) = bare, style = descriptor.style ?? descriptor.attributes[Self.styleKey] as? String, by = spread, usual = up + down + leadingOfFile - by
         var high = up + down
         if let style, style.hasPrefix("ExtraLarge") { high = size * 2730 / 2048 } else {
