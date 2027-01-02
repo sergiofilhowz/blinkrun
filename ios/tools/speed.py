@@ -332,8 +332,10 @@ def main():
             if len(got) > 1 and key in got[1]:
                 was = statistics.median(got[1][key])
                 line = f'  was {was:9.2f}  {100 * (now - was) / was if was else 0:+6.1f} %'
-                # Another program's work makes both the usual and the least run longer only if it is always there.
-                if key not in ('pictures', 'with files MB') and all(a > b * (1 + MOST) and a - b > LEAST[unit_of(key)] for a, b in ((now, was), (min(values), min(got[1][key])))):
+                # Who shows more pictures in the same time needs more for it: there a picture's time counts. Another
+                # program's work makes both the usual and the least run longer only if it is always there.
+                told = ('pictures', 'with files MB', *(['processor ms'] if 'ms a picture' in got[0] else []))
+                if key not in told and all(a > b * (1 + MOST) and a - b > LEAST[unit_of(key)] for a, b in ((now, was), (min(values), min(got[1][key])))):
                     grown.append(f'{name}, {key}: {was:.2f} is {now:.2f} now')
                     line += '  <- grown'
             print(f'  {key:16} {now:9.2f}{line}', flush=True)
