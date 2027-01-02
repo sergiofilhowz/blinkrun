@@ -2,6 +2,9 @@
 """Packs where the ink of the letters of an iPhone's own fonts is, for packages/ios/src/paint/places.kova:
 
     python3 packages/ios/tools/places.py ANSWER-FOLDER
+    python3 packages/ios/tools/places.py --none
+
+The second takes the file away, and the program built after that has letters where its own fonts have them. packages/ios/fonts/Places.md says what is in the file.
 
 The folder is an answer of Apple's simulator, with plain.txt, slanted.txt, rounded.txt, mono.txt and digits.txt: in all but the last a line for each letter, its code and then of each font left,
 bottom, width, height and how far the pen goes on, in 2048ths of the size. plain and slanted have the lightest weight, regular and the heaviest at 17 points and then
@@ -17,6 +20,7 @@ import sys
 import zlib
 
 NONE = -32768
+FILE = os.path.join(os.path.dirname(__file__), '../fonts/Places.bin')
 # Where the digits are that have the same room each
 EVEN = 0xE000
 
@@ -61,10 +65,13 @@ def main(folder):
     numbers = struct.pack(f'<{len(columns)}h', *columns)
     data += numbers[::2] + numbers[1::2]
     packed = zlib.compress(data, 9)
-    at = os.path.join(os.path.dirname(__file__), '../fonts/Places.bin')
-    with open(at, 'wb') as out:
+    with open(FILE, 'wb') as out:
         out.write(packed)
     print(len(letters), 'letters,', len(rows[0]), 'numbers each,', len(packed), 'bytes')
 
 
-main(sys.argv[1])
+if sys.argv[1:] == ['--none']:
+    if os.path.exists(FILE):
+        os.remove(FILE)
+else:
+    main(sys.argv[1])
