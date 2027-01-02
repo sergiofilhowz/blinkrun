@@ -445,7 +445,7 @@ public protocol AttributedStringAttributeMutation {
         get { ScopedAttributeContainer(held: runs.count == 1 ? runs.first!.attributes : AttributeContainer()) }
         set { let n = newValue.held; whole.look(range, n) { $0.merge(n) } }
     }
-    public subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == AttributedString.Index { AttributedSubstring(whole: whole, range: whole.bounds(r)) }
+    public subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == AttributedString.Index { let r = r.relative(to: characters); return AttributedSubstring(whole: whole, range: r.lowerBound.at..<r.upperBound.at) }
 }
 extension AttributedStringProtocol {
     public func settingAttributes(_ a: AttributeContainer) -> AttributedString { var s = AttributedString(String(characters)); s.setAttributes(a); return s }
