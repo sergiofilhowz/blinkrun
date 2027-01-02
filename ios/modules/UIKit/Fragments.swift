@@ -614,7 +614,7 @@ extension NSTextSelectionDataSource {
 @MainActor @preconcurrency open class NSTextSelectionNavigation: NSObject {
     @_foreign public nonisolated enum Direction: Int, Sendable { case forward, backward, right, left, up, down }
     @_foreign public nonisolated enum Destination: Int, Sendable { case character, word, line, sentence, paragraph, container, document }
-    @_foreign public nonisolated struct Modifier: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let extend = Self(rawValue: 2), visual = Self(rawValue: 4), multiple = Self(rawValue: 8) }
+    @_foreign public nonisolated struct Modifier: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let extend = Self(rawValue: 1), visual = Self(rawValue: 2), multiple = Self(rawValue: 4) }
     @_foreign public nonisolated enum WritingDirection: Int, Sendable { case leftToRight, rightToLeft }
     @_foreign public nonisolated enum LayoutOrientation: Int, Sendable { case horizontal, vertical }
     open private(set) weak var textSelectionDataSource: (any NSTextSelectionDataSource)?

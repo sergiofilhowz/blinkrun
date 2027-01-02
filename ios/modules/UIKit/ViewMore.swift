@@ -53,7 +53,7 @@ extension UIView {
     // MARK: The rooms that the system leaves in it
     public nonisolated struct LayoutRegion: Hashable, Sendable {
         /// Which way it gives way to the round corners, and to what the system has in them
-        public enum AdaptivityAxis: Int, Sendable { case horizontal, vertical }
+        public nonisolated enum AdaptivityAxis: Sendable { case horizontal, vertical }
         enum Kind: Hashable, Sendable { case safe, margins, readable, bar }
         let kind: Kind, corner: AdaptivityAxis?
         public static func safeArea(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(kind: .safe, corner: c) }

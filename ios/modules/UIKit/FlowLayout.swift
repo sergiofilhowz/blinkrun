@@ -43,11 +43,13 @@ extension UICollectionViewDelegateFlowLayout {
     /// each has its own, and its place in its line.
     private struct Part {
         var count = 0, top: CGFloat = 0, long: CGFloat = 0, head: CGFloat = 0, foot: CGFloat = 0, before: CGFloat = 0, after: CGFloat = 0, start: CGFloat = 0, room: CGFloat = 0, gap: CGFloat = 0, between: CGFloat = 0
+        /// As the app said it, without what its edges add
+        var inset = UIEdgeInsets.zero
         var size = CGSize.zero, columns = 1, step: CGFloat = 0
         var sizes: [CGSize] = [], at: [CGFloat] = [], lines: [(first: Int, y: CGFloat, high: CGFloat)] = []
         var isEven: Bool { sizes.isEmpty }
     }
-    private var parts: [Part] = [], all: CGFloat = 0, across: CGFloat = 0, mustRead = true
+    private var parts: [Part] = [], all: CGFloat = 0, across: CGFloat = 0, mustRead = true, mustLay = false
     private var measured: [IndexPath: CGSize] = [:], remeasured: Set<Int> = []
     private var isUp: Bool { scrollDirection == .vertical }
     private var guesses: Bool { estimatedItemSize.width > 0 }
@@ -58,7 +60,11 @@ extension UICollectionViewDelegateFlowLayout {
     override func moved(by way: Passage?) { var m: [IndexPath: CGSize] = [:]; if let way { for (i, s) in measured { if let t = way.to(i) { m[t] = s } } }; measured = m }
 
     open override func invalidateLayout(with c: UICollectionViewLayoutInvalidationContext) {
-        if c.wishes.isEmpty || c.invalidateEverything || c.invalidateDataSourceCounts { if !c.isScroll { mustRead = true } } else {
+        if c.wishes.isEmpty || c.invalidateEverything || c.invalidateDataSourceCounts {
+            // The delegate is only asked again by who says that both are out of date; another width goes by what it said.
+            let f = c as? UICollectionViewFlowLayoutInvalidationContext, metrics = f?.invalidateFlowLayoutDelegateMetrics ?? true, places = f?.invalidateFlowLayoutAttributes ?? true
+            if c.invalidateEverything || c.invalidateDataSourceCounts || metrics && places { mustRead = true } else if places { mustLay = true }
+        } else {
             for w in c.wishes where w.representedElementCategory == .cell { measured[w.indexPath] = w.size; remeasured.insert(w.indexPath.section) }
         }
         super.invalidateLayout(with: c)
@@ -68,20 +74,12 @@ extension UICollectionViewDelegateFlowLayout {
         var says = Says(told)
         func ask(_ n: String) -> Bool { told != nil && says.has("collectionView:layout:" + n) }
         let sized = ask("sizeForItemAt:"), inset = ask("insetForSectionAt:"), lined = ask("minimumLineSpacingForSectionAt:"), apart = ask("minimumInteritemSpacingForSectionAt:"), headed = ask("referenceSizeForHeaderInSection:"), footed = ask("referenceSizeForFooterInSection:")
-        let own = v.contentInset
-        isOver = !flipsHorizontallyInOppositeLayoutDirection && v.effectiveUserInterfaceLayoutDirection == .rightToLeft
-        across = isUp ? v.bounds.width - own.left - own.right : v.bounds.height - own.top - own.bottom
-        let more: UIEdgeInsets = switch sectionInsetReference {
-        case .fromContentInset: .zero
-        case .fromSafeArea: isUp ? UIEdgeInsets(top: 0, left: v.safeAreaInsets.left, bottom: 0, right: v.safeAreaInsets.right) : UIEdgeInsets(top: v.safeAreaInsets.top, left: 0, bottom: v.safeAreaInsets.bottom, right: 0)
-        case .fromLayoutMargins: { let m = v.layoutMargins, s = v.safeAreaInsets; return isUp ? UIEdgeInsets(top: m.top - s.top, left: m.left, bottom: m.bottom - s.bottom, right: m.right) : m }()
-        }
+        let more = stands(v)
         func along(_ s: CGSize) -> CGFloat { isUp ? s.height : s.width }
         parts = (0..<v.numberOfSections).map { s in
-            var p = Part(), i = inset ? told!.collectionView(v, layout: self, insetForSectionAt: s) : sectionInset
-            i = UIEdgeInsets(top: i.top + more.top, left: i.left + more.left, bottom: i.bottom + more.bottom, right: i.right + more.right)
+            var p = Part()
+            p.inset = inset ? told!.collectionView(v, layout: self, insetForSectionAt: s) : sectionInset
             p.count = v.numberOfItems(inSection: s)
-            (p.before, p.after, p.start, p.room) = isUp ? (i.top, i.bottom, i.left, across - i.left - i.right) : (i.left, i.right, i.top, across - i.top - i.bottom)
             p.head = along(headed ? told!.collectionView(v, layout: self, referenceSizeForHeaderInSection: s) : headerReferenceSize)
             p.foot = along(footed ? told!.collectionView(v, layout: self, referenceSizeForFooterInSection: s) : footerReferenceSize)
             p.between = lined ? told!.collectionView(v, layout: self, minimumLineSpacingForSectionAt: s) : minimumLineSpacing
@@ -90,11 +88,24 @@ extension UICollectionViewDelegateFlowLayout {
             if sized { p.sizes = (0..<p.count).map { told!.collectionView(v, layout: self, sizeForItemAt: IndexPath(row: $0, section: s)) } }
             // Where all are told to be alike they stand as if that were the size of all.
             if let f = p.sizes.first, !guesses, p.sizes.allSatisfy({ $0 == f }) { (p.size, p.sizes) = (f, []) }
-            lay(&p, s)
+            lay(&p, s, more)
             return p
         }
     }
-    private func lay(_ p: inout Part, _ s: Int) {
+    /// How much there is across the way that is scrolled, and what its edges add to what a section says.
+    private func stands(_ v: UICollectionView) -> UIEdgeInsets {
+        let own = v.contentInset
+        isOver = !flipsHorizontallyInOppositeLayoutDirection && v.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        across = isUp ? v.bounds.width - own.left - own.right : v.bounds.height - own.top - own.bottom
+        return switch sectionInsetReference {
+        case .fromContentInset: .zero
+        case .fromSafeArea: isUp ? UIEdgeInsets(top: 0, left: v.safeAreaInsets.left, bottom: 0, right: v.safeAreaInsets.right) : UIEdgeInsets(top: v.safeAreaInsets.top, left: 0, bottom: v.safeAreaInsets.bottom, right: 0)
+        case .fromLayoutMargins: { let m = v.layoutMargins, s = v.safeAreaInsets; return isUp ? UIEdgeInsets(top: m.top - s.top, left: m.left, bottom: m.bottom - s.bottom, right: m.right) : m }()
+        }
+    }
+    private func lay(_ p: inout Part, _ s: Int, _ more: UIEdgeInsets) {
+        let i = UIEdgeInsets(top: p.inset.top + more.top, left: p.inset.left + more.left, bottom: p.inset.bottom + more.bottom, right: p.inset.right + more.right)
+        (p.before, p.after, p.start, p.room) = isUp ? (i.top, i.bottom, i.left, across - i.left - i.right) : (i.left, i.right, i.top, across - i.top - i.bottom)
         if guesses {
             let e = estimatedItemSize == Self.automaticSize ? itemSize : estimatedItemSize
             if p.sizes.count != p.count { p.sizes = Array(repeating: e, count: p.count) }
@@ -137,7 +148,9 @@ extension UICollectionViewDelegateFlowLayout {
     open override func prepare() {
         super.prepare()
         guard let v = collectionView else { return }
-        if mustRead { mustRead = false; read(v) } else { for s in remeasured where s < parts.count { lay(&parts[s], s) } }
+        // Who had no room yet was asked too early.
+        if mustRead || across <= 0 { read(v) } else if mustLay || !remeasured.isEmpty { let more = stands(v); for s in mustLay ? Array(parts.indices) : remeasured.filter({ $0 < parts.count }) { lay(&parts[s], s, more) } }
+        (mustRead, mustLay) = (false, false)
         remeasured = []
         all = 0
         for s in parts.indices { parts[s].top = all; all += parts[s].long }
@@ -212,7 +225,10 @@ extension UICollectionViewDelegateFlowLayout {
     }
     open override func invalidationContext(forBoundsChange new: CGRect) -> UICollectionViewLayoutInvalidationContext {
         let c = super.invalidationContext(forBoundsChange: new)
-        if let v = collectionView, new.size == v.laidSize { c.isScroll = true }
+        if let v = collectionView {
+            c.isScroll = new.size == v.laidSize
+            if let f = c as? UICollectionViewFlowLayoutInvalidationContext { (f.invalidateFlowLayoutDelegateMetrics, f.invalidateFlowLayoutAttributes) = (false, isUp ? new.width != v.bounds.width : new.height != v.bounds.height) }
+        }
         return c
     }
     open override func shouldInvalidateLayout(forPreferredLayoutAttributes p: UICollectionViewLayoutAttributes, withOriginalAttributes o: UICollectionViewLayoutAttributes) -> Bool { guesses && p.representedElementCategory == .cell && (p.size != o.size || measured[p.indexPath] == nil) }

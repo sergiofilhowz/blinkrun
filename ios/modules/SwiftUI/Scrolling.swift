@@ -120,6 +120,8 @@ final class HostingScrollView: UIScrollView {
         return top?.under(p, self, event) ?? self
     }
     override var isMultipleTouchEnabled: Bool { get { true } set {} }
+    /// What is in it waits by itself.
+    override func holdsBack(_ v: UIView) -> Bool { false }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
     override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { let t = t.filter { !isSide($0) }; if let top, !t.isEmpty { node?.host?.finger(t, self, top) } }

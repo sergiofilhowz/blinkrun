@@ -97,7 +97,9 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     public var userInterfaceIdiom: UIUserInterfaceIdiom { Phone.current.idiom }
     public var identifierForVendor: UUID? { UUID(uuidString: "B1132C0E-0000-4000-8000-000000000001") }
     public var orientation: UIDeviceOrientation { Turning.held }
-    public var isProximityMonitoringEnabled = false, isBatteryMonitoringEnabled = false
+    /// A simulator has neither, and Apple's says so as well to whoever turns them on.
+    public var isProximityMonitoringEnabled: Bool { get { false } set {} }
+    public var isBatteryMonitoringEnabled: Bool { get { false } set {} }
     public var proximityState: Bool { false }
     public var batteryLevel: Float { -1 }
     public var batteryState: BatteryState { .unknown }
@@ -122,6 +124,9 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     func applicationDidEnterBackground(_ a: UIApplication)
     func applicationWillEnterForeground(_ a: UIApplication)
     func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool
+    // The two that it was before: each is asked where the next isn't there.
+    func application(_ a: UIApplication, open url: URL, sourceApplication: String?, annotation: Any) -> Bool
+    func application(_ a: UIApplication, handleOpen url: URL) -> Bool
     func application(_ a: UIApplication, configurationForConnecting: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration
     func application(_ a: UIApplication, didFailToRegisterForRemoteNotificationsWithError: any Error)
     // What the system tells of here only if it is asked of it from outside, which nobody can yet
@@ -159,7 +164,9 @@ extension UIApplicationDelegate {
     public func applicationWillResignActive(_ a: UIApplication) {}
     public func applicationDidEnterBackground(_ a: UIApplication) {}
     public func applicationWillEnterForeground(_ a: UIApplication) {}
-    public func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool { false }
+    public func application(_ a: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) -> Bool { application(a, open: url, sourceApplication: options[.sourceApplication] as? String, annotation: options[.annotation] ?? [String: Any]()) }
+    public func application(_ a: UIApplication, open url: URL, sourceApplication: String?, annotation: Any) -> Bool { application(a, handleOpen: url) }
+    public func application(_ a: UIApplication, handleOpen url: URL) -> Bool { false }
     public func application(_ a: UIApplication, configurationForConnecting s: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration { s.configuration }
     public func application(_ a: UIApplication, didFailToRegisterForRemoteNotificationsWithError: any Error) {}
     public func application(_ a: UIApplication, continue: NSUserActivity, restorationHandler: @escaping ([any UIUserActivityRestoring]?) -> Void) -> Bool { false }
@@ -215,7 +222,10 @@ extension UIApplicationDelegate {
     open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
     /// What waits for an app with scenes to be in front, while it opens
     var opens: [() -> Void]?
-    open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
+    open var applicationState = State.active, isIdleTimerDisabled = false
+    private var number = 0
+    /// It is there a moment after it was said.
+    open var applicationIconBadgeNumber: Int { get { number } set { DispatchQueue.main.async { MainActor.assumeIsolated { self.number = newValue } } } }
     open var windows: [UIWindow] { connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var supportsMultipleScenes: Bool { Phone.current.idiom == .pad }
@@ -236,6 +246,8 @@ extension UIApplicationDelegate {
     /// Only an app that has the link as its own takes one that is asked for so, and there is none here.
     private func goes(to url: URL, _ o: [OpenExternalURLOptionsKey: Any]) -> Bool { guard canOpenURL(url), o[.universalLinksOnly] as? Bool != true else { return false }; opened.append(url); OpenApp.tell("open", url.absoluteString); return true }
     private var tasks = 0
+    /// How often it was asked to hear no finger, and hasn't been told otherwise since
+    var deaf = 0
     open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
     open func beginBackgroundTask(expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
     open func endBackgroundTask(_ t: UIBackgroundTaskIdentifier) {}
@@ -308,7 +320,7 @@ extension UIWindowSceneDelegate {
 
 extension UIApplication {
     /// The app is asked to open a link: the views that wait for one get it, and who it belongs to.
-    func take(_ url: URL) {
+    @_spi(Fingers) public func take(_ url: URL) {
         go(away: false)
         func tell(_ v: UIView) -> Bool { v.takes(url) || v.subviews.contains(where: tell) }
         if UIWindow.seen.reversed().contains(where: tell) { return }
@@ -393,7 +405,10 @@ extension UIApplication {
     deinit { DispatchQueue.main.async { MainActor.assumeIsolated { Keyboard.update() } } }
     weak var first: UIResponder? { didSet { if oldValue !== first { if first != nil { Keyboard.at = self }; Keyboard.update() } } }
     @_spi(Modules) public var holder: UIResponder? { first }
-    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false); clearChanged() }; windowScene?.has(self, true) } }
+    open weak var windowScene: UIWindowScene? { didSet { if oldValue !== windowScene { oldValue?.has(self, false); clearChanged() }; windowScene?.has(self, true); screens() } }
+    /// One of the system's own, which shows without a scene
+    var isSystems: Bool { false }
+    private func screens() { let on = !isHidden && (windowScene != nil || isSystems); if layer.isScreen != on { layer.isScreen = on; setNeedsLayout() } }
     open var windowLevel = Level.normal
     open var screen: UIScreen { .main }
     open private(set) var isKeyWindow = false
@@ -444,6 +459,7 @@ extension UIApplication {
             if !isHidden, let there = stands() { tells(there) }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
             Frame.pass = { for one in Self.shown { one.window?.passes() } }
+            screens()
             setNeedsLayout()
             if first != nil { Keyboard.update(again: true) }
         }
@@ -451,8 +467,8 @@ extension UIApplication {
     private struct Shown { weak var window: UIWindow? }
     /// The windows that show, each laid out in the frame's turn. None is kept by being here.
     private static var shown: [Shown] = []
-    /// Those that can be seen, the lowest first.
-    static var seen: [UIWindow] { shown.compactMap(\.window).enumerated().sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }.map(\.element) }
+    /// Those that can be seen, the lowest first. One without a scene is laid out as the others are, and nobody sees it: measured.
+    static var seen: [UIWindow] { shown.compactMap(\.window).filter(\.layer.isScreen).enumerated().sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }.map(\.element) }
     /// The highest one that takes a finger at a place of the screen, and where that is in a window: it may begin anywhere.
     @_spi(Fingers) public static func under(_ p: CGPoint) -> UIWindow? { seen.last { $0.hitTest($0.inside(p), with: nil) != nil } }
     func inside(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - frame.minX, y: p.y - frame.minY) }

@@ -120,6 +120,7 @@ extension Choosable {
                 defer { long?.stays = false }
                 if !own.keeper.becomeFirstResponder() { return }
             }
+            if (own as? UITextView)?.clearsOnInsertion == true { own.chosen = NSRange(location: 0, length: own.whole.length); return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
             let to = stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }

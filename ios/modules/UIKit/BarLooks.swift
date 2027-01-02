@@ -148,20 +148,23 @@ final class TitleTap: UIControl {
     weak var bar: UINavigationBar?
     override init(frame: CGRect) { super.init(frame: frame); addAction(UIAction { [weak self] _ in self?.opens() }, for: .touchUpInside) }
     required init?(coder: NSCoder) { nil }
-    static let room: CGFloat = 7.333 + 17.333
+    /// Between both, and the chevron's round ground
+    static let room: CGFloat = 26 / 3 + 52 / 3
     override var opensMenu: Bool { true }
     var words = ""
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words + ", Actions Menu", nil, .button) }
     /// The words of it alone are found, by whole pixels.
-    override var part: AskedPart? { AskedPart(.button, [], frame: convert(CGRect(x: 0, y: (bounds.midY * 3 - 31).rounded(.down) / 3, width: bounds.width - Self.room, height: 62 / 3), to: nil)) }
+    override var part: AskedPart? { AskedPart(.button, [], frame: { let r = convert(CGRect(x: 0, y: bounds.midY - 61 / 6, width: bounds.width - Self.room, height: 61 / 3), to: nil); func down(_ v: CGFloat) -> CGFloat { (v * 3 + 0.01).rounded(.down) / 3 }; func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.01).rounded(.up) / 3 }; return CGRect(x: down(r.minX), y: down(r.minY), width: up(r.maxX) - down(r.minX), height: up(r.maxY) - down(r.minY)) }()) }
     override func accessibilityActivate() -> Bool { opens(); return true }
     override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { bar?.setNeedsDisplay(); setNeedsDisplay() } } }
     /// The system offers to give the screen another name, if an app hears of that.
     private func opens() {
         guard let bar, let i = bar.topItem else { return }
         let names: [UIMenuElement] = i.renameDelegate == nil ? [] : [UIAction(title: String(system: "Rename"), image: UIImage(systemName: "pencil")) { [weak bar] _ in bar?.renames() }]
-        guard let m = i.titleMenuProvider.map({ $0(names) }) ?? UIMenu(children: names) else { return }
-        Menus.open(m, at: bounds, of: self, by: i)
+        guard let own = i.titleMenuProvider.map({ $0(names) }) ?? UIMenu(children: names) else { return }
+        let m = own.replacingChildren(own.children)
+        m.head = i.documentProperties
+        Menus.open(m, at: CGRect(x: 0, y: bounds.midY - 31 / 3, width: bounds.width, height: 62 / 3), of: self, by: i)
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, r = CGRect(x: bounds.width - 17.333, y: bounds.midY - 17.333 / 2, width: 17.333, height: 17.333)
