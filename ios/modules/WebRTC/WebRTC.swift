@@ -111,7 +111,11 @@ public final class RTCPeerConnectionFactory: NSObject, @unchecked Sendable {
     public override init() { super.init() }
     public init(encoderFactory: (any RTCVideoEncoderFactory)?, decoderFactory: (any RTCVideoDecoderFactory)?, audioDevice: (any RTCAudioDevice)? = nil) {}
     public func setOptions(_ o: RTCPeerConnectionFactoryOptions) {}
-    public func peerConnection(with c: RTCConfiguration, constraints: RTCMediaConstraints, delegate d: (any RTCPeerConnectionDelegate)?) -> RTCPeerConnection? { RTCPeerConnection(c, d) }
+    public func peerConnection(with c: RTCConfiguration, constraints: RTCMediaConstraints, delegate d: (any RTCPeerConnectionDelegate)?) -> RTCPeerConnection? {
+        // The library says so too where it can't make one, and an app has an answer to that.
+        FileHandle.standardError.write(Data("blinkrun: WebRTC makes no connections yet; the app hears that none could be made\n".utf8))
+        return nil
+    }
     public func videoSource() -> RTCVideoSource { RTCVideoSource() }
     public func videoTrack(with: RTCVideoSource, trackId: String) -> RTCVideoTrack { RTCVideoTrack("video", trackId) }
     public func rtpSenderCapabilities(forKind k: String) -> RTCRtpCapabilities { RTCRtpCapabilities(k == "video" ? codecs.map { RTCRtpCodecCapability($0.name) } : []) }

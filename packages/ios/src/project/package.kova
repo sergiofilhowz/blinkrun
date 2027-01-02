@@ -6,6 +6,9 @@ import std::path
 // What packages have that is used: from a product to its targets, from each to what it needs, in
 // other packages too. A package is read when something of it is asked for.
 
+// What packages bring as a binary of Apple's, and a module of ours has the names of.
+const KNOWN_BINARIES: [1]String = ["WebRTC"]
+
 struct Graph {
     all: List<Manifest>,
     // By identity, and by name for older manifests
@@ -560,6 +563,9 @@ fn (g: mut Graph)->add_target(
     let kind: String = text_at(target, "type")
     let name: String = text_at(target, "name")
     if kind == "plugin" {
+        return
+    }
+    if kind == "binary" && KNOWN_BINARIES.contains(name) {
         return
     }
     if kind == "binary" {
