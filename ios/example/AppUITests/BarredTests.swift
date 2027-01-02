@@ -116,7 +116,7 @@ final class BarredTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Second"].waitForExistence(timeout: 2))
         app.tabBars.buttons["Search"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 2))
-        app.buttons["close"].tap()
+        app.buttons["Close"].tap()
         XCTAssertTrue(app.staticTexts["Second"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.tabBars.buttons["Two"].isSelected)
         XCTAssertFalse(app.keyboards.firstMatch.exists)

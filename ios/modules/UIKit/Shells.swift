@@ -65,10 +65,10 @@ extension Thing {
     private static func deep(_ n: Int, _ r: CGRect, _ box: Box) -> NSObject { deep(n, r, [], box) }
     /// A row of tabs over the whole screen, and its glass: one more with what an app has over the row, which makes it 56 points higher. A small row
     /// lies 7 points lower, with glass of the same height.
-    public static func row(_ bar: [NSObject], _ r: CGRect, _ whole: CGRect, over: Bool = false, isSmall: Bool = false, _ box: Box) -> NSObject {
+    public static func row(_ bar: [NSObject], _ r: CGRect, _ whole: CGRect, over: Bool = false, isSmall: Bool = false, high: CGFloat? = nil, _ box: Box) -> NSObject {
         let up: CGFloat = over ? 56 : 0, down: CGFloat = isSmall ? 7 : 0, r = CGRect(x: r.minX, y: r.minY - up + down, width: r.width, height: r.height + up - down)
         var full = r
-        full.size.height += down
+        full.size.height = (high ?? full.height) + down
         let glass = deep(2, r, [deep(2, r, [box(full, [])], box), box(r, [box(full, [])])], box)
         return box(whole, [box(r, [box(whole, bar), box(r, over ? [glass, glass] : [glass])])])
     }
