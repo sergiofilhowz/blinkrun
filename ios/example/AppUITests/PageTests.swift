@@ -287,7 +287,7 @@ final class PageKeyTests: PageCase {
         app.launch()
         XCTAssertTrue(page.staticTexts["Nobody else"].waitForExistence(timeout: 10))
         app.buttons["Find"].tap()
-        let field = app.textFields["Find"]
+        let field = app.searchFields["find.searchField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("fox")
         XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout: 5))

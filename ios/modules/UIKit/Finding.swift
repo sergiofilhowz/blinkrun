@@ -277,6 +277,8 @@ extension UIFindInteractionDelegate {
 }
 /// The field of the words that are looked for: what is at its left opens how to look, and at its right stands how many there are, before what empties it.
 private final class FindField: UISearchTextField {
+    override var isOfABar: Bool { true }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, text, .searchField) }
     override func leftViewRect(forBounds r: CGRect) -> CGRect { FindBar.left(r) }
     override func rightViewRect(forBounds r: CGRect) -> CGRect { FindBar.right(r, rightView) }
 }
