@@ -63,6 +63,7 @@ public func CFDataGetBytes(_ d: CFData!, _ r: CFRange, _ to: UnsafeMutablePointe
 public func CFDataAppendBytes(_ d: CFMutableData!, _ bytes: UnsafePointer<UInt8>!, _ length: CFIndex) { d.append(bytes, length: length) }
 public func CFStringGetLength(_ s: CFString) -> CFIndex { s.length }
 public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
+public func CFHash(_ of: CFTypeRef!) -> CFHashCode { CFHashCode(bitPattern: (of as? NSObject)?.hash ?? ObjectIdentifier(of).hashValue) }
 /// One that isn't bridged to `UUID`
 public final class CFUUID: Hashable, @unchecked Sendable {
     fileprivate let id: UUID
