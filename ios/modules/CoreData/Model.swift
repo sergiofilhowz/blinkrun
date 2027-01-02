@@ -25,7 +25,7 @@ open class NSPropertyDescription: NSObject, NSCopying, @unchecked Sendable {
     final var _at = 0
     public override init() { entity = .nobody; super.init() }
     open func setValidationPredicates(_ all: [NSPredicate]?, withValidationWarnings w: [String]?) {
-        if (all ?? []).count != (w ?? []).count { _raise(.invalidArgumentException, "There must be as many validation warnings as there are validation predicates.") }
+        if (all ?? []).count != (w ?? []).count { _raise(.invalidArgumentException, "Mismatch between length of validation predicates and warnings") }
         (validationPredicates, validationWarnings) = (all ?? [], w ?? [])
     }
     final var _codes: [Int] { get { validationWarnings.compactMap { ($0 as? NSNumber)?.intValue } } set { validationWarnings = newValue.map { NSNumber(value: $0) } } }
@@ -78,6 +78,8 @@ open class NSAttributeDescription: NSPropertyDescription, @unchecked Sendable {
     /// The same as it is kept
     final var _first = _Kept.none
     /// How SwiftData writes a value that has no plainer form, and reads it
+    /// Of which type the one value is that it keeps as a whole, if that has parts of its own
+    public final var _whole: Any.Type?
     public final var _code: (out: (Any) -> Data?, back: (Data) -> Any?)?
     open var valueTransformerName: String?, allowsExternalBinaryDataStorage = false, preservesValueInHistoryOnDeletion = false, allowsCloudEncryption = false
     open var elements: [NSAttributeDescription] = []
@@ -271,7 +273,7 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         return m.entitiesByName[n]
     }
     @discardableResult open class func insertNewObject(forEntityName n: String, into context: NSManagedObjectContext) -> NSManagedObject {
-        guard let e = entity(forEntityName: n, in: context) else { fatalError("+entityForName: could not locate an NSEntityDescription for entity name '\(n)'") }
+        guard let e = entity(forEntityName: n, in: context) else { _raise(.internalInconsistencyException, "+entityForName: could not locate an entity named '\(n)' in this model.") }
         return e._type.init(entity: e, insertInto: context)
     }
     open override var description: String {

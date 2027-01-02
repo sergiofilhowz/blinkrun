@@ -7,53 +7,129 @@ public struct AccessibilityChildBehavior: Hashable, Sendable { let own: Int; pub
 public struct AccessibilityActionKind: Equatable, Sendable { let own: String; public static let `default` = Self(own: "default"), escape = Self(own: "escape"), magicTap = Self(own: "magicTap"); public init(named: Text) { own = named.words }; init(own: String) { self.own = own } }
 public enum AccessibilityAdjustmentDirection: Sendable { case increment, decrement }
 public struct AccessibilityZoomGestureAction: Sendable { public enum Direction: Sendable { case zoomIn, zoomOut }; public let direction: Direction, location: UnitPoint, point: CGPoint }
-public struct AccessibilityCustomContentKey: Sendable { let own: String; public init(_ s: String) { own = s } }
+/// By its name one piece of content is known from another, whatever words it has.
+public struct AccessibilityCustomContentKey: Sendable {
+    let id: String, label: Text
+    public init(_ label: Text, id: String) { (self.label, self.id) = (label, id) }
+    public init(_ labelKey: LocalizedStringKey, id: String) { self.init(Text(labelKey), id: id) }
+    public init(_ labelKey: LocalizedStringKey) { let t = Text(labelKey); self.init(t, id: t.words) }
+    @_disfavoredOverload public init(_ label: LocalizedStringResource, id: String) { self.init(Text(label), id: id) }
+}
+/// What a modifier says of a view's elements. All those below that have no view of their own to show give one of these.
+nonisolated public struct AccessibilityAttachmentModifier: ViewModifier { public typealias Body = Never; let name: String, values: [Any] }
+/// A group of actions, as somebody who listens finds them: those of editing, the usual ones or an app's own.
+public struct AccessibilityActionCategory: Equatable, Sendable {
+    let own: String
+    public static let `default` = Self(own: ""), edit = Self(own: "Edit")
+    private init(own: String) { self.own = own }
+    public init(_ name: Text) { own = name.words }
+    public init(_ nameKey: LocalizedStringKey) { self.init(Text(nameKey)) }
+    @_disfavoredOverload public init<S: StringProtocol>(_ name: S) { own = String(name) }
+    @_disfavoredOverload public init(_ nameResource: LocalizedStringResource) { self.init(Text(nameResource)) }
+}
+@frozen public enum AccessibilityLabeledPairRole: Sendable { case label, content }
+public struct AccessibilityTechnologies: SetAlgebra, Sendable {
+    public typealias Element = Self
+    public typealias ArrayLiteralElement = Self
+    private var own: Int
+    private init(own: Int) { self.own = own }
+    public init() { own = 0 }
+    public static let voiceOver = Self(own: 1), switchControl = Self(own: 2)
+    public func contains(_ member: Self) -> Bool { own & member.own == member.own }
+    public func union(_ other: Self) -> Self { Self(own: own | other.own) }
+    public func intersection(_ other: Self) -> Self { Self(own: own & other.own) }
+    public func symmetricDifference(_ other: Self) -> Self { Self(own: own ^ other.own) }
+    @discardableResult public mutating func insert(_ n: Self) -> (inserted: Bool, memberAfterInsert: Self) { let had = contains(n); own |= n.own; return (!had, n) }
+    @discardableResult public mutating func remove(_ m: Self) -> Self? { let had = own & m.own; own &= ~m.own; return had == 0 ? nil : Self(own: had) }
+    @discardableResult public mutating func update(with n: Self) -> Self? { let had = own & n.own; own |= n.own; return had == 0 ? nil : Self(own: had) }
+    public mutating func formUnion(_ o: Self) { own |= o.own }
+    public mutating func formIntersection(_ o: Self) { own &= o.own }
+    public mutating func formSymmetricDifference(_ o: Self) { own ^= o.own }
+}
 public struct AccessibilityHeadingLevel: Sendable { let own: Int; public static let unspecified = Self(own: 0), h1 = Self(own: 1), h2 = Self(own: 2), h3 = Self(own: 3), h4 = Self(own: 4), h5 = Self(own: 5), h6 = Self(own: 6) }
 public struct AccessibilityDirectTouchOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let silentOnTouch = Self(rawValue: 1), requiresActivation = Self(rawValue: 2) }
 extension View {
+    /// What isn't to be said for now leaves all as it is.
+    fileprivate nonisolated func attached(_ name: String, _ values: Any..., on: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { modifier(AccessibilityAttachmentModifier(name: on ? name : "accessibilityOff", values: on ? values : [])) }
+    public nonisolated func accessibilityLabel(_ t: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityLabel", t) }
+    public nonisolated func accessibilityLabel(_ k: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityLabel", Text(k)) }
+    @_disfavoredOverload public nonisolated func accessibilityLabel<S: StringProtocol>(_ s: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityLabel", Text(s)) }
+    @_disfavoredOverload public nonisolated func accessibilityLabel(_ r: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityLabel", Text(r)) }
+    public nonisolated func accessibilityLabel(_ t: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityLabel", t, on: isEnabled) }
+    public nonisolated func accessibilityLabel(_ k: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityLabel", Text(k), on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityLabel<S: StringProtocol>(_ s: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityLabel", Text(s), on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityLabel(_ r: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityLabel", Text(r), on: isEnabled) }
+    public nonisolated func accessibilityHint(_ t: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHint", t) }
+    public nonisolated func accessibilityHint(_ k: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHint", Text(k)) }
+    @_disfavoredOverload public nonisolated func accessibilityHint<S: StringProtocol>(_ s: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHint", Text(s)) }
+    @_disfavoredOverload public nonisolated func accessibilityHint(_ r: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHint", Text(r)) }
+    public nonisolated func accessibilityHint(_ t: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHint", t, on: isEnabled) }
+    public nonisolated func accessibilityHint(_ k: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHint", Text(k), on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityHint<S: StringProtocol>(_ s: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHint", Text(s), on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityHint(_ r: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHint", Text(r), on: isEnabled) }
+    public nonisolated func accessibilityValue(_ t: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityValue", t) }
+    public nonisolated func accessibilityValue(_ k: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityValue", Text(k)) }
+    @_disfavoredOverload public nonisolated func accessibilityValue<S: StringProtocol>(_ s: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityValue", Text(s)) }
+    @_disfavoredOverload public nonisolated func accessibilityValue(_ r: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityValue", Text(r)) }
+    public nonisolated func accessibilityValue(_ t: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityValue", t, on: isEnabled) }
+    public nonisolated func accessibilityValue(_ k: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityValue", Text(k), on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityValue<S: StringProtocol>(_ s: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityValue", Text(s), on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityValue(_ r: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityValue", Text(r), on: isEnabled) }
+    public nonisolated func accessibilityIdentifier(_ s: String) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityIdentifier", s) }
+    public nonisolated func accessibilityIdentifier(_ s: String, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityIdentifier", s, on: isEnabled) }
+    public nonisolated func accessibilityInputLabels(_ t: [Text]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityInputLabels", t) }
+    public nonisolated func accessibilityInputLabels(_ k: [LocalizedStringKey]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityInputLabels", k.map { Text($0) }) }
+    @_disfavoredOverload public nonisolated func accessibilityInputLabels<S: StringProtocol>(_ s: [S]) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityInputLabels", s.map { Text($0) }) }
+    public nonisolated func accessibilityInputLabels(_ t: [Text], isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityInputLabels", t, on: isEnabled) }
+    public nonisolated func accessibilityInputLabels(_ k: [LocalizedStringKey], isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityInputLabels", k.map { Text($0) }, on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityInputLabels<S: StringProtocol>(_ s: [S], isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityInputLabels", s.map { Text($0) }, on: isEnabled) }
+    public nonisolated func accessibilityActivationPoint(_ p: UnitPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityActivationPoint", p) }
+    public nonisolated func accessibilityActivationPoint(_ p: CGPoint) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityActivationPoint", p) }
+    public nonisolated func accessibilityActivationPoint(_ p: UnitPoint, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityActivationPoint", p, on: isEnabled) }
+    public nonisolated func accessibilityActivationPoint(_ p: CGPoint, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityActivationPoint", p, on: isEnabled) }
+    public nonisolated func accessibilityRespondsToUserInteraction(_ on: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityRespondsToUserInteraction", on) }
+    public nonisolated func accessibilityRespondsToUserInteraction(_ on: Bool = true, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityRespondsToUserInteraction", on, on: isEnabled) }
+    /// More about it, for who asks for more: one piece by its key, which another by the same key takes the place of, and nothing takes away.
+    public nonisolated func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ value: Text?, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityCustomContent", key, value as Any, importance) }
+    public nonisolated func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ valueKey: LocalizedStringKey, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(key, Text(valueKey), importance: importance) }
+    @_disfavoredOverload public nonisolated func accessibilityCustomContent<V: StringProtocol>(_ key: AccessibilityCustomContentKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(key, Text(value), importance: importance) }
+    @_disfavoredOverload public nonisolated func accessibilityCustomContent(_ key: AccessibilityCustomContentKey, _ valueResource: LocalizedStringResource, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(key, Text(valueResource), importance: importance) }
+    public nonisolated func accessibilityCustomContent(_ label: Text, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(AccessibilityCustomContentKey(label, id: label.words), value, importance: importance) }
+    public nonisolated func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ value: Text, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(AccessibilityCustomContentKey(labelKey), value, importance: importance) }
+    public nonisolated func accessibilityCustomContent(_ labelKey: LocalizedStringKey, _ valueKey: LocalizedStringKey, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(labelKey, Text(valueKey), importance: importance) }
+    @_disfavoredOverload public nonisolated func accessibilityCustomContent<V: StringProtocol>(_ labelKey: LocalizedStringKey, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(labelKey, Text(value), importance: importance) }
+    @_disfavoredOverload public nonisolated func accessibilityCustomContent<L: StringProtocol, V: StringProtocol>(_ label: L, _ value: V, importance: AXCustomContent.Importance = .default) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { accessibilityCustomContent(Text(label), Text(value), importance: importance) }
+    public nonisolated func accessibilityActions<V: View>(category: AccessibilityActionCategory, @ViewBuilder _ content: () -> V) -> some View { kept("accessibilityActions", content(), category) }
+    public nonisolated func accessibilityLabeledPair<ID: Hashable>(role: AccessibilityLabeledPairRole, id: ID, in namespace: Namespace.ID) -> some View { kept("accessibilityLabeledPair", role, id, namespace) }
+    /// Who listens begins there; without somebody who does, it stays on none.
+    public nonisolated func accessibilityDefaultFocus<V: Hashable>(_ binding: AccessibilityFocusState<V>.Binding, _ value: V) -> some View { kept("accessibilityDefaultFocus", binding, value) }
     public nonisolated func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { kept("accessibilityElement", children) }
     public nonisolated func accessibilityChildren<V: View>(@ViewBuilder children: () -> V) -> some View { kept("accessibilityChildren", children()) }
     public nonisolated func accessibilityRepresentation<V: View>(@ViewBuilder representation: () -> V) -> some View { kept("accessibilityRepresentation", representation()) }
-    public nonisolated func accessibilityLabel(_ t: Text) -> some View { kept("accessibilityLabel", t) }
-    public nonisolated func accessibilityLabel(_ k: LocalizedStringKey) -> some View { kept("accessibilityLabel", Text(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityLabel<S: StringProtocol>(_ s: S) -> some View { kept("accessibilityLabel", Text(s)) }
     public nonisolated func accessibilityLabel<V: View>(@ViewBuilder content: (PlaceholderContentView<Self>) -> V) -> some View { kept("accessibilityLabel", content(PlaceholderContentView())) }
-    public nonisolated func accessibilityHint(_ t: Text) -> some View { kept("accessibilityHint", t) }
-    public nonisolated func accessibilityHint(_ k: LocalizedStringKey) -> some View { kept("accessibilityHint", Text(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityHint<S: StringProtocol>(_ s: S) -> some View { kept("accessibilityHint", Text(s)) }
-    public nonisolated func accessibilityValue(_ t: Text) -> some View { kept("accessibilityValue", t) }
-    public nonisolated func accessibilityValue(_ k: LocalizedStringKey) -> some View { kept("accessibilityValue", Text(k)) }
-    @_disfavoredOverload public nonisolated func accessibilityValue<S: StringProtocol>(_ s: S) -> some View { kept("accessibilityValue", Text(s)) }
-    public nonisolated func accessibilityIdentifier(_ s: String) -> some View { kept("accessibilityIdentifier", s) }
-    public nonisolated func accessibilityInputLabels(_ t: [Text]) -> some View { kept("accessibilityInputLabels", t) }
-    @_disfavoredOverload public nonisolated func accessibilityInputLabels<S: StringProtocol>(_ s: [S]) -> some View { kept("accessibilityInputLabels", s.map { Text($0) }) }
-    public nonisolated func accessibilityHidden(_ h: Bool) -> some View { kept("accessibilityHidden", h) }
-    public nonisolated func accessibilityHidden(_ h: Bool, isEnabled: Bool) -> some View { kept("accessibilityHidden", h, isEnabled) }
-    public nonisolated func accessibilityAddTraits(_ t: AccessibilityTraits) -> some View { kept("accessibilityAddTraits", t) }
-    public nonisolated func accessibilityRemoveTraits(_ t: AccessibilityTraits) -> some View { kept("accessibilityRemoveTraits", t) }
-    public nonisolated func accessibilitySortPriority(_ p: Double) -> some View { kept("accessibilitySortPriority", p) }
-    public nonisolated func accessibilityHeading(_ l: AccessibilityHeadingLevel) -> some View { kept("accessibilityHeading", l) }
-    public nonisolated func accessibilityAction(_ k: AccessibilityActionKind = .default, _ f: @escaping () -> Void) -> some View { kept("accessibilityAction", k, f) }
-    public nonisolated func accessibilityAction(named t: Text, _ f: @escaping () -> Void) -> some View { kept("accessibilityAction", t, f) }
-    public nonisolated func accessibilityAction(named k: LocalizedStringKey, _ f: @escaping () -> Void) -> some View { kept("accessibilityAction", Text(k), f) }
-    @_disfavoredOverload public nonisolated func accessibilityAction<S: StringProtocol>(named s: S, _ f: @escaping () -> Void) -> some View { kept("accessibilityAction", Text(s), f) }
+    public nonisolated func accessibilityHidden(_ h: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHidden", h) }
+    public nonisolated func accessibilityHidden(_ h: Bool, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHidden", h, isEnabled) }
+    public nonisolated func accessibilityAddTraits(_ t: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityAddTraits", t) }
+    public nonisolated func accessibilityRemoveTraits(_ t: AccessibilityTraits) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityRemoveTraits", t) }
+    public nonisolated func accessibilitySortPriority(_ p: Double) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilitySortPriority", p) }
+    public nonisolated func accessibilityHeading(_ l: AccessibilityHeadingLevel) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityHeading", l) }
+    public nonisolated func accessibilityAction(_ k: AccessibilityActionKind = .default, _ f: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityAction", k, f) }
+    public nonisolated func accessibilityAction(named t: Text, _ f: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityAction", t, f) }
+    public nonisolated func accessibilityAction(named k: LocalizedStringKey, _ f: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityAction", Text(k), f) }
+    @_disfavoredOverload public nonisolated func accessibilityAction<S: StringProtocol>(named s: S, _ f: @escaping () -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityAction", Text(s), f) }
     public nonisolated func accessibilityAction<V: View>(action: @escaping () -> Void, @ViewBuilder label: () -> V) -> some View { kept("accessibilityAction", label(), action) }
     public nonisolated func accessibilityActions<V: View>(@ViewBuilder _ v: () -> V) -> some View { kept("accessibilityActions", v()) }
-    public nonisolated func accessibilityAdjustableAction(_ f: @escaping (AccessibilityAdjustmentDirection) -> Void) -> some View { kept("accessibilityAdjustableAction", f) }
-    public nonisolated func accessibilityScrollAction(_ f: @escaping (Edge) -> Void) -> some View { kept("accessibilityScrollAction", f) }
-    public nonisolated func accessibilityZoomAction(_ f: @escaping (AccessibilityZoomGestureAction) -> Void) -> some View { kept("accessibilityZoomAction", f) }
-    public nonisolated func accessibilityActivationPoint(_ p: UnitPoint) -> some View { kept("accessibilityActivationPoint", p) }
-    public nonisolated func accessibilityActivationPoint(_ p: CGPoint) -> some View { kept("accessibilityActivationPoint", p) }
+    public nonisolated func accessibilityAdjustableAction(_ f: @escaping (AccessibilityAdjustmentDirection) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityAdjustableAction", f) }
+    public nonisolated func accessibilityScrollAction(_ f: @escaping (Edge) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityScrollAction", f) }
+    public nonisolated func accessibilityZoomAction(_ f: @escaping (AccessibilityZoomGestureAction) -> Void) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityZoomAction", f) }
     public nonisolated func accessibilityFocused(_ b: AccessibilityFocusState<Bool>.Binding) -> some View { kept("accessibilityFocused", b) }
     public nonisolated func accessibilityFocused<V: Hashable>(_ b: AccessibilityFocusState<V>.Binding, equals: V) -> some View { kept("accessibilityFocused", b, equals) }
-    public nonisolated func accessibilityRespondsToUserInteraction(_ on: Bool = true) -> some View { kept("accessibilityRespondsToUserInteraction", on) }
     public nonisolated func accessibilityShowsLargeContentViewer<V: View>(@ViewBuilder _ content: () -> V) -> some View { kept("accessibilityShowsLargeContentViewer", content()) }
     public nonisolated func accessibilityShowsLargeContentViewer() -> some View { kept("accessibilityShowsLargeContentViewer") }
     public nonisolated func accessibilityIgnoresInvertColors(_ on: Bool = true) -> some View { kept("accessibilityIgnoresInvertColors", on) }
-    public nonisolated func accessibilityTextContentType(_ t: AccessibilityTextContentType) -> some View { kept("accessibilityTextContentType", t) }
+    public nonisolated func accessibilityTextContentType(_ t: AccessibilityTextContentType) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityTextContentType", t) }
     public nonisolated func accessibilityLinkedGroup<ID: Hashable>(id: ID, in n: Namespace.ID) -> some View { kept("accessibilityLinkedGroup", id, n) }
-    public nonisolated func accessibilityDirectTouch(_ on: Bool = true, options: AccessibilityDirectTouchOptions = []) -> some View { kept("accessibilityDirectTouch", on, options) }
-    @_disfavoredOverload public nonisolated func accessibilityCustomContent<A: StringProtocol, B: StringProtocol>(_ a: A, _ b: B) -> some View { kept("accessibilityCustomContent", String(a), String(b)) }
+    public nonisolated func accessibilityDirectTouch(_ on: Bool = true, options: AccessibilityDirectTouchOptions = []) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDirectTouch", on, options) }
     public nonisolated func speechSpellsOutCharacters(_ on: Bool = true) -> some View { kept("speechSpellsOutCharacters", on) }
     public nonisolated func speechAlwaysIncludesPunctuation(_ on: Bool = true) -> some View { kept("speechAlwaysIncludesPunctuation", on) }
     public nonisolated func speechAnnouncementsQueued(_ on: Bool = true) -> some View { kept("speechAnnouncementsQueued", on) }
@@ -80,6 +156,9 @@ public struct AccessibilityRotorEntry<ID: Hashable>: BasicRotorContent {
     public nonisolated init(_ k: LocalizedStringKey, id: ID, in n: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, id: ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, id: ID, in n: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) {}
+}
+extension AccessibilityRotorEntry {
+    @_disfavoredOverload public nonisolated init<L: StringProtocol>(_ label: L, _ id: ID, in namespace: Namespace.ID, textRange: Range<String.Index>? = nil, prepare: @escaping () -> Void = {}) { self.init(label, id: id, in: namespace, textRange: textRange, prepare: prepare) }
 }
 extension AccessibilityRotorEntry where ID == Never { public nonisolated init(_ t: Text? = nil, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) {} }
 public struct TupleRotorContent<T>: BasicRotorContent { let value: T }
@@ -115,15 +194,29 @@ extension View {
     public nonisolated func accessibilityRotor(_ r: AccessibilitySystemRotor, textRanges: [Range<String.Index>]) -> some View { self }
     public nonisolated func accessibilityRotorEntry<ID: Hashable>(id: ID, in n: Namespace.ID) -> some View { self }
     /// Where who hears the screen takes a view up and lets it go, and what is said as it scrolls
-    public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: Text) -> some View { self }
-    public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: LocalizedStringKey) -> some View { self }
-    @_disfavoredOverload public nonisolated func accessibilityDragPoint<S: StringProtocol>(_ p: UnitPoint, description: S) -> some View { self }
-    public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: Text) -> some View { self }
-    public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: LocalizedStringKey) -> some View { self }
-    @_disfavoredOverload public nonisolated func accessibilityDropPoint<S: StringProtocol>(_ p: UnitPoint, description: S) -> some View { self }
-    public nonisolated func accessibilityScrollStatus(_ k: LocalizedStringKey, isEnabled: Bool = true) -> some View { self }
-    public nonisolated func accessibilityScrollStatus(_ t: Text, isEnabled: Bool = true) -> some View { self }
-    @_disfavoredOverload public nonisolated func accessibilityScrollStatus<S: StringProtocol>(_ s: S, isEnabled: Bool = true) -> some View { self }
+}
+
+extension View {
+    public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDragPoint", p) }
+    public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDragPoint", p, on: isEnabled) }
+    public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDragPoint", p) }
+    public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDragPoint", p, on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDragPoint", p) }
+    @_disfavoredOverload public nonisolated func accessibilityDragPoint(_ p: UnitPoint, description: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDragPoint", p, on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityDragPoint<S: StringProtocol>(_ p: UnitPoint, description: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDragPoint", p) }
+    @_disfavoredOverload public nonisolated func accessibilityDragPoint<S: StringProtocol>(_ p: UnitPoint, description: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDragPoint", p, on: isEnabled) }
+    public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: Text) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDropPoint", p) }
+    public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: Text, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDropPoint", p, on: isEnabled) }
+    public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: LocalizedStringKey) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDropPoint", p) }
+    public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: LocalizedStringKey, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDropPoint", p, on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: LocalizedStringResource) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDropPoint", p) }
+    @_disfavoredOverload public nonisolated func accessibilityDropPoint(_ p: UnitPoint, description: LocalizedStringResource, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDropPoint", p, on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityDropPoint<S: StringProtocol>(_ p: UnitPoint, description: S) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDropPoint", p) }
+    @_disfavoredOverload public nonisolated func accessibilityDropPoint<S: StringProtocol>(_ p: UnitPoint, description: S, isEnabled: Bool) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityDropPoint", p, on: isEnabled) }
+    public nonisolated func accessibilityScrollStatus(_ status: LocalizedStringKey, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityScrollStatus", on: isEnabled) }
+    public nonisolated func accessibilityScrollStatus(_ status: Text, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityScrollStatus", on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityScrollStatus(_ status: LocalizedStringResource, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityScrollStatus", on: isEnabled) }
+    @_disfavoredOverload public nonisolated func accessibilityScrollStatus<S: StringProtocol>(_ status: S, isEnabled: Bool = true) -> ModifiedContent<Self, AccessibilityAttachmentModifier> { attached("accessibilityScrollStatus", on: isEnabled) }
 }
 
 public protocol AXChartDescriptorRepresentable { func makeChartDescriptor() -> AXChartDescriptor; func updateChartDescriptor(_ d: AXChartDescriptor) }

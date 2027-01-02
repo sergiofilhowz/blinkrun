@@ -7,13 +7,15 @@ struct Choice {
     let many: Bool
     /// What a row stands for, if that is of the app's kind.
     let fits: (Any) -> AnyHashable?
+    /// Whether it is of that kind itself, where a tag says that what may be nothing is another.
+    let exact: (Any) -> Bool
     let now: () -> Set<AnyHashable>, set: (Set<AnyHashable>) -> Void
     init<V: Hashable>(_ b: Binding<Set<V>>) {
-        (many, fits) = (true, Self.fits(V.self))
+        (many, fits, exact) = (true, Self.fits(V.self), { type(of: $0) == V.self })
         (now, set) = ({ Set(b.wrappedValue.map { AnyHashable($0) }) }, { b.wrappedValue = Set($0.compactMap { $0.base as? V }) })
     }
     init<V: Hashable>(_ b: Binding<V?>) {
-        (many, fits) = (false, Self.fits(V.self))
+        (many, fits, exact) = (false, Self.fits(V.self), { type(of: $0) == V.self })
         (now, set) = ({ b.wrappedValue.map { [AnyHashable($0)] } ?? [] }, { b.wrappedValue = $0.first?.base as? V })
     }
     /// What may be nothing isn't of the kind of what can't.
@@ -49,11 +51,15 @@ final class Chooser: Node, Pressed {
     func fire() { list?.choose(key) }
 }
 extension RowBox {
+    /// What a `reorderable` put around what is in it
+    var carries: Marked? { sequence(first: of as Box, next: { ($0 as? Around)?.own }).lazy.compactMap { $0 as? Marked }.first { $0.name == "onDrag" && ($0.values[0] as? Offer)?.collection != nil } }
+    /// All that its list has chosen, from the top down
+    var chosenWithIt: [AnyHashable] { guard let l = node as? ListNode, let c = l.choice else { return [] }; let now = c.now(); return l.rows.compactMap { $0.value(c) }.filter(now.contains) }
     /// What it stands for: its tag, or what the `ForEach` knows it by.
     func value(_ c: Choice) -> AnyHashable? {
         for one in sequence(first: of as Box, next: { ($0 as? Around)?.own }) {
             guard let m = one as? Marked else { continue }
-            if m.name == "tag", let v = c.fits(m.values[0]) { return v }
+            if m.name == "tag", m.values.count == 1 || c.exact(m.values[0]), let v = c.fits(m.values[0]) { return v }
             // In a column a link chooses what it stands for. Elsewhere it leads there itself, as does one to a view of its own.
             if m.name == "leads" { return node?.split == nil ? nil : (m.values[0] as? AnyHashable).flatMap { c.fits($0) } }
         }

@@ -166,7 +166,7 @@ final class _Question {
 
     func path(_ words: [String], _ e: NSEntityDescription) -> _Path {
         var now = e, steps: [_Path.Step] = [], left = words[...]
-        func wrong(_ w: String) -> Never { fatalError("keypath \(words.joined(separator: ".")) not found in entity \(e.name ?? "")") }
+        func wrong(_ w: String) -> Never { _raise(.invalidArgumentException, "keypath \(words.joined(separator: ".")) not found in entity \(e.name ?? "")") }
         while let w = left.popFirst() {
             if w == "self" || w == "SELF" || w == "objectID" { if left.isEmpty { break }; continue }
             if w == "@count" { return _Path(steps: steps, end: .count, type: .integer64AttributeType, of: nil, q: self) }
@@ -254,6 +254,7 @@ final class _Question {
         case .either(let p, let a, let b):
             let t = test(p, e, bound), x = ask(a, e, bound, like), y = ask(b, e, bound, like)
             return Ask(read: { t($0) == 1 ? x.read($0) : y.read($0) }, type: x.type, fixed: nil)
+        case .word(let w) where !(store?._isMemory ?? true): _raise(.invalidArgumentException, "Unsupported expression type (11, \(w))")
         default: return loosely(x, x, e)
         }
     }
@@ -299,7 +300,7 @@ final class _Question {
     func test(_ p: NSPredicate, _ e: NSEntityDescription, _ bound: Bound = [:]) -> Test {
         if let v = p._value { return { _ in v ? 1 : 0 } }
         if let s = p._says {
-            do { let t = try _Inquiry(self).test(s, e); return { t($0) ? 1 : 0 } } catch { fatalError("Unsupported predicate \(p)") }
+            do { let t = try _Inquiry(self).test(s, e); return { t($0) ? 1 : 0 } } catch { _raise(.invalidArgumentException, "Unsupported predicate \(p)") }
         }
         if let c = p as? NSCompoundPredicate {
             let parts = c.subpredicates.map { test($0 as! NSPredicate, e, bound) }
@@ -311,7 +312,7 @@ final class _Question {
         }
         guard let c = p as? NSComparisonPredicate else {
             if store?._isMemory ?? true { return { [context] w in p.evaluate(with: context._object(w)) ? 1 : 0 } }
-            fatalError("Unsupported predicate \(p)")
+            _raise(.invalidArgumentException, "Unsupported predicate \(p)")
         }
         return compared(c, e, bound)
     }
@@ -322,6 +323,7 @@ final class _Question {
         func flat(_ g: _Got) -> [_Kept] { switch g { case .one(let k): [k]; case .many(let m): m; case .whos(let w): w.map(\.key) } }
         switch c.comparisonPredicateModifier {
         case .any: return { w in flat(l.read(w)).contains { holds(.one($0), r.read(w)) == 1 } ? 1 : 0 }
+        case .all where knows: _raise(.invalidArgumentException, "Unsupported predicate \(c)")
         case .all: return { w in flat(l.read(w)).allSatisfy { holds(.one($0), r.read(w)) == 1 } ? 1 : 0 }
         case .direct:
             return { w in let x = l.read(w), t = holds(x, r.read(w)); return t < 0 && !knows ? 0 : t }
@@ -422,7 +424,7 @@ final class _Question {
                 }
                 return known!.1.firstMatch(in: s, options: .anchored, range: NSRange(location: 0, length: s.utf16.count)) != nil ? 1 : 0
             }
-        case .customSelector: fatalError("Unsupported predicate \(c)")
+        case .customSelector: _raise(.invalidArgumentException, "Unsupported predicate \(c)")
         }
     }
 }

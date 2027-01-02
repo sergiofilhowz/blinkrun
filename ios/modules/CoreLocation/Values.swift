@@ -24,7 +24,7 @@ public func CLLocationCoordinate2DIsValid(_ c: CLLocationCoordinate2D) -> Bool {
 
 @_foreign public enum CLAuthorizationStatus: Int32, Sendable { case notDetermined, restricted, denied, authorizedAlways, authorizedWhenInUse; public static var authorized: Self { .authorizedAlways } }
 @_foreign public enum CLAccuracyAuthorization: Int, Sendable { case fullAccuracy, reducedAccuracy }
-@_foreign public enum CLActivityType: Int, Sendable { case other = 1, automotiveNavigation, fitness, otherNavigation, airborne }
+@_foreign public enum CLActivityType: Int, Sendable { case other = 1, automotiveNavigation, fitness, otherNavigation, airborne, maritime }
 @_foreign public enum CLRegionState: Int, Sendable { case unknown, inside, outside }
 @_foreign public enum CLProximity: Int, Sendable { case unknown, immediate, near, far }
 @_foreign public enum CLDeviceOrientation: Int32, Sendable { case unknown, portrait, portraitUpsideDown, landscapeLeft, landscapeRight, faceUp, faceDown }
@@ -38,9 +38,27 @@ public struct CLError: _BridgedStoredNSError, @unchecked Sendable {
         case deferredNotUpdatingLocation, deferredAccuracyTooLow, deferredDistanceFiltered, deferredCanceled, rangingUnavailable, rangingFailure, promptDeclined, historicalLocationError
     }
     public static var errorDomain: String { kCLErrorDomain }
+    public static let deferredFailed = Code.deferredFailed, deferredNotUpdatingLocation = Code.deferredNotUpdatingLocation, deferredAccuracyTooLow = Code.deferredAccuracyTooLow, deferredDistanceFiltered = Code.deferredDistanceFiltered, deferredCanceled = Code.deferredCanceled
+    public var alternateRegion: CLRegion? { _nsError.userInfo[kCLErrorUserInfoAlternateRegionKey] as? CLRegion }
     public static let locationUnknown = Code.locationUnknown, denied = Code.denied, network = Code.network, headingFailure = Code.headingFailure, regionMonitoringDenied = Code.regionMonitoringDenied, regionMonitoringFailure = Code.regionMonitoringFailure, regionMonitoringSetupDelayed = Code.regionMonitoringSetupDelayed, regionMonitoringResponseDelayed = Code.regionMonitoringResponseDelayed
     public static let geocodeFoundNoResult = Code.geocodeFoundNoResult, geocodeFoundPartialResult = Code.geocodeFoundPartialResult, geocodeCanceled = Code.geocodeCanceled, rangingUnavailable = Code.rangingUnavailable, rangingFailure = Code.rangingFailure, promptDeclined = Code.promptDeclined, historicalLocationError = Code.historicalLocationError
 }
+
+public let CLLocationPushServiceErrorDomain = "CLLocationPushServiceErrorDomain", CL_TARGET_SUPPORTS_CONDITIONS: Int32 = 1
+public struct CLLocationPushServiceError: _BridgedStoredNSError, @unchecked Sendable {
+    public let _nsError: NSError
+    public init(_nsError e: NSError) { _nsError = e }
+    @_foreign("CLLocationPushServiceError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = CLLocationPushServiceError; case unknown, missingPushExtension, missingPushServerEnvironment, missingEntitlement, unsupportedPlatform }
+    public static var errorDomain: String { CLLocationPushServiceErrorDomain }
+    public static let unknown = Code.unknown, missingPushExtension = Code.missingPushExtension, missingPushServerEnvironment = Code.missingPushServerEnvironment, missingEntitlement = Code.missingEntitlement, unsupportedPlatform = Code.unsupportedPlatform
+}
+/// An extension that a push from the app's server starts, to hear where the phone is.
+@objc public protocol CLLocationPushServiceExtension: NSObjectProtocol {
+    func didReceiveLocationPushPayload(_ payload: [String: Any], completion: @escaping @Sendable () -> Void)
+    @objc optional func serviceExtensionWillTerminate()
+}
+/// What a heading is turned by: a view or a window.
+public protocol CLBodyIdentifiable: NSObjectProtocol {}
 
 /// Tests make floors and visits of their own, as subclasses.
 open class CLFloor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
@@ -51,7 +69,10 @@ open class CLFloor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open class var supportsSecureCoding: Bool { true }
     public func copy(with: NSZone? = nil) -> Any { self }
 }
-public final class CLLocationSourceInformation: NSObject, NSCopying, @unchecked Sendable {
+public final class CLLocationSourceInformation: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(isSimulatedBySoftware, forKey: "simulated"); c.encode(isProducedByAccessory, forKey: "accessory") }
+    public convenience init?(coder c: NSCoder) { self.init(softwareSimulationState: c.decodeBool(forKey: "simulated"), andExternalAccessoryState: c.decodeBool(forKey: "accessory")) }
     public let isSimulatedBySoftware: Bool, isProducedByAccessory: Bool
     public init(softwareSimulationState s: Bool, andExternalAccessoryState a: Bool) { (isSimulatedBySoftware, isProducedByAccessory) = (s, a) }
     public func copy(with: NSZone? = nil) -> Any { self }
@@ -111,15 +132,39 @@ open class CLLocation: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable 
         return b * big * (arc - d)
     }
 }
-public final class CLVisit: NSObject, NSCopying, @unchecked Sendable { public let arrivalDate: Date, departureDate: Date, coordinate: CLLocationCoordinate2D, horizontalAccuracy: CLLocationAccuracy; init(_ c: CLLocationCoordinate2D, _ a: Date, _ d: Date) { (coordinate, arrivalDate, departureDate, horizontalAccuracy) = (c, a, d, 0) }; public override convenience init() { self.init(CLLocationCoordinate2D(), .distantPast, .distantFuture) }; public func copy(with: NSZone? = nil) -> Any { self } }
-public final class CLHeading: NSObject, NSCopying, @unchecked Sendable { public let magneticHeading: CLLocationDirection = -1, trueHeading: CLLocationDirection = -1, headingAccuracy: CLLocationDirection = -1, x: CLHeadingComponentValue = 0, y: CLHeadingComponentValue = 0, z: CLHeadingComponentValue = 0, timestamp = Date(); public func copy(with: NSZone? = nil) -> Any { self } }
+public final class CLVisit: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public let arrivalDate: Date, departureDate: Date, coordinate: CLLocationCoordinate2D, horizontalAccuracy: CLLocationAccuracy
+    private init(_ c: CLLocationCoordinate2D, _ a: Date, _ d: Date, _ h: CLLocationAccuracy) { (coordinate, arrivalDate, departureDate, horizontalAccuracy) = (c, a, d, h) }
+    public override convenience init() { self.init(CLLocationCoordinate2D(), .distantPast, .distantFuture, 0) }
+    public func copy(with: NSZone? = nil) -> Any { self }
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(coordinate); c.encode(arrivalDate, forKey: "arrival"); c.encode(departureDate, forKey: "departure"); c.encode(horizontalAccuracy, forKey: "accuracy") }
+    public convenience init?(coder c: NSCoder) { self.init(c.coordinate, c.date("arrival") ?? .distantPast, c.date("departure") ?? .distantFuture, c.decodeDouble(forKey: "accuracy")) }
+}
+public final class CLHeading: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public let magneticHeading: CLLocationDirection, trueHeading: CLLocationDirection, headingAccuracy: CLLocationDirection, x: CLHeadingComponentValue, y: CLHeadingComponentValue, z: CLHeadingComponentValue, timestamp: Date
+    public override init() { (magneticHeading, trueHeading, headingAccuracy, x, y, z, timestamp) = (-1, -1, -1, 0, 0, 0, Date()) }
+    public func copy(with: NSZone? = nil) -> Any { self }
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { for (k, n) in [("magnetic", magneticHeading), ("true", trueHeading), ("accuracy", headingAccuracy), ("x", x), ("y", y), ("z", z)] { c.encode(n, forKey: k) }; c.encode(timestamp, forKey: "time") }
+    public init?(coder c: NSCoder) { func n(_ k: String) -> Double { c.decodeDouble(forKey: k) }; (magneticHeading, trueHeading, headingAccuracy, x, y, z, timestamp) = (n("magnetic"), n("true"), n("accuracy"), n("x"), n("y"), n("z"), c.date("time") ?? Date()) }
+}
+extension NSCoder {
+    fileprivate func encode(_ c: CLLocationCoordinate2D) { encode(c.latitude, forKey: "latitude"); encode(c.longitude, forKey: "longitude") }
+    fileprivate var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: decodeDouble(forKey: "latitude"), longitude: decodeDouble(forKey: "longitude")) }
+    fileprivate func date(_ k: String) -> Date? { decodeObject(of: NSDate.self, forKey: k) as Date? }
+    fileprivate func words(_ k: String) -> String? { decodeObject(of: NSString.self, forKey: k) as String? }
+}
 
 // MARK: Regions
 
-open class CLRegion: NSObject, NSCopying, @unchecked Sendable {
+open class CLRegion: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let identifier: String
     open var notifyOnEntry = true, notifyOnExit = true
     init(_ id: String) { identifier = id }
+    public static var supportsSecureCoding: Bool { true }
+    open func encode(with c: NSCoder) { c.encode(identifier, forKey: "identifier"); c.encode(notifyOnEntry, forKey: "entry"); c.encode(notifyOnExit, forKey: "exit") }
+    public required init?(coder c: NSCoder) { guard let id = c.words("identifier") else { return nil }; identifier = id; super.init(); (notifyOnEntry, notifyOnExit) = (c.decodeBool(forKey: "entry"), c.decodeBool(forKey: "exit")) }
     public func copy(with: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? CLRegion).map { type(of: $0) == type(of: self) && $0.identifier == identifier } ?? false }
     open override var hash: Int { identifier.hashValue }
@@ -127,14 +172,19 @@ open class CLRegion: NSObject, NSCopying, @unchecked Sendable {
 open class CLCircularRegion: CLRegion, @unchecked Sendable {
     public let center: CLLocationCoordinate2D, radius: CLLocationDistance
     public init(center: CLLocationCoordinate2D, radius: CLLocationDistance, identifier: String) { (self.center, self.radius) = (center, radius); super.init(identifier) }
+    open override func encode(with c: NSCoder) { super.encode(with: c); c.encode(center); c.encode(radius, forKey: "radius") }
+    public required init?(coder c: NSCoder) { (center, radius) = (c.coordinate, c.decodeDouble(forKey: "radius")); super.init(coder: c) }
     open func contains(_ c: CLLocationCoordinate2D) -> Bool { CLLocation.geodesic(center, c) <= radius }
     open override var description: String { "CLCircularRegion (identifier:'\(identifier)', center:<\(String(format: "%+.8f,%+.8f", center.latitude, center.longitude))>, radius:\(String(format: "%.2f", radius))m)" }
 }
-open class CLBeaconIdentityConstraint: NSObject, NSCopying, @unchecked Sendable {
+open class CLBeaconIdentityConstraint: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let uuid: UUID, major: CLBeaconMajorValue?, minor: CLBeaconMinorValue?
     public init(uuid: UUID) { (self.uuid, major, minor) = (uuid, nil, nil) }
     public init(uuid: UUID, major: CLBeaconMajorValue) { (self.uuid, self.major, minor) = (uuid, major, nil) }
     public init(uuid: UUID, major: CLBeaconMajorValue, minor: CLBeaconMinorValue) { (self.uuid, self.major, self.minor) = (uuid, major, minor) }
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(uuid as NSUUID, forKey: "uuid"); c.encode(major.map { NSNumber(value: $0) }, forKey: "major"); c.encode(minor.map { NSNumber(value: $0) }, forKey: "minor") }
+    public required init?(coder c: NSCoder) { guard let id = c.decodeObject(of: NSUUID.self, forKey: "uuid") else { return nil }; (uuid, major, minor) = (id as UUID, c.decodeObject(of: NSNumber.self, forKey: "major")?.uint16Value, c.decodeObject(of: NSNumber.self, forKey: "minor")?.uint16Value) }
     public func copy(with: NSZone? = nil) -> Any { self }
 }
 open class CLBeaconRegion: CLRegion, @unchecked Sendable {
@@ -144,12 +194,30 @@ open class CLBeaconRegion: CLRegion, @unchecked Sendable {
     public convenience init(uuid: UUID, identifier: String) { self.init(beaconIdentityConstraint: CLBeaconIdentityConstraint(uuid: uuid), identifier: identifier) }
     public convenience init(uuid: UUID, major: CLBeaconMajorValue, identifier: String) { self.init(beaconIdentityConstraint: CLBeaconIdentityConstraint(uuid: uuid, major: major), identifier: identifier) }
     public convenience init(uuid: UUID, major: CLBeaconMajorValue, minor: CLBeaconMinorValue, identifier: String) { self.init(beaconIdentityConstraint: CLBeaconIdentityConstraint(uuid: uuid, major: major, minor: minor), identifier: identifier) }
+    open override func encode(with c: NSCoder) { super.encode(with: c); c.encode(beaconIdentityConstraint, forKey: "constraint"); c.encode(notifyEntryStateOnDisplay, forKey: "display") }
+    public required init?(coder c: NSCoder) {
+        guard let k = c.decodeObject(of: CLBeaconIdentityConstraint.self, forKey: "constraint") else { return nil }
+        (uuid, major, minor, beaconIdentityConstraint) = (k.uuid, k.major.map { NSNumber(value: $0) }, k.minor.map { NSNumber(value: $0) }, k)
+        super.init(coder: c)
+        notifyEntryStateOnDisplay = c.decodeBool(forKey: "display")
+    }
     public var proximityUUID: UUID { uuid }
     public convenience init(proximityUUID u: UUID, identifier: String) { self.init(uuid: u, identifier: identifier) }
     public convenience init(proximityUUID u: UUID, major: CLBeaconMajorValue, identifier: String) { self.init(uuid: u, major: major, identifier: identifier) }
     public convenience init(proximityUUID u: UUID, major: CLBeaconMajorValue, minor: CLBeaconMinorValue, identifier: String) { self.init(uuid: u, major: major, minor: minor, identifier: identifier) }
 }
-public final class CLBeacon: NSObject, @unchecked Sendable { public let uuid = UUID(), major: NSNumber = 0, minor: NSNumber = 0, proximity = CLProximity.unknown, accuracy: CLLocationAccuracy = -1, rssi = 0, timestamp = Date(); private override init() {} }
+public final class CLBeacon: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public let uuid: UUID, major: NSNumber, minor: NSNumber, proximity: CLProximity, accuracy: CLLocationAccuracy, rssi: Int, timestamp: Date
+    public var beaconIdentityConstraint: CLBeaconIdentityConstraint { CLBeaconIdentityConstraint(uuid: uuid, major: major.uint16Value, minor: minor.uint16Value) }
+    public func copy(with: NSZone? = nil) -> Any { self }
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(uuid as NSUUID, forKey: "uuid"); c.encode(major, forKey: "major"); c.encode(minor, forKey: "minor"); c.encode(proximity.rawValue, forKey: "proximity"); c.encode(accuracy, forKey: "accuracy"); c.encode(rssi, forKey: "rssi"); c.encode(timestamp, forKey: "time") }
+    public init?(coder c: NSCoder) {
+        guard let id = c.decodeObject(of: NSUUID.self, forKey: "uuid") else { return nil }
+        func n(_ k: String) -> NSNumber { c.decodeObject(of: NSNumber.self, forKey: k) ?? 0 }
+        (uuid, major, minor, proximity, accuracy, rssi, timestamp) = (id as UUID, n("major"), n("minor"), CLProximity(rawValue: c.decodeInteger(forKey: "proximity")) ?? .unknown, c.decodeDouble(forKey: "accuracy"), c.decodeInteger(forKey: "rssi"), c.date("time") ?? Date())
+    }
+}
 
 /// Names for a place. Nobody here knows any, so an app only has those that it makes itself.
 open class CLPlacemark: NSObject, NSCopying, @unchecked Sendable {
@@ -160,6 +228,7 @@ open class CLPlacemark: NSObject, NSCopying, @unchecked Sendable {
     @_spi(Modules) public init(_ l: CLLocation?, _ a: [String: String] = [:]) { (location, name, thoroughfare, subThoroughfare, locality, subLocality, administrativeArea, subAdministrativeArea, postalCode, isoCountryCode, country) = (l, a["Name"], a["Street"], nil, a["City"], a["SubLocality"], a["State"], a["SubAdministrativeArea"], a["ZIP"], a["CountryCode"], a["Country"]) }
     public func copy(with: NSZone? = nil) -> Any { self }
 }
+public typealias CLGeocodeCompletionHandler = CLGeocoder.CompletionHandler
 /// Asks Apple's map for names, which here is as out of reach as on a phone without a network.
 open class CLGeocoder: NSObject, @unchecked Sendable {
     public private(set) var isGeocoding = false

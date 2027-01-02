@@ -158,17 +158,32 @@ final class PitchButton: UIView, MapToolView {
     open weak var mapView: MKMapView?
 }
 
-@MainActor @preconcurrency open class MKMapConfiguration: NSObject {
+@MainActor @preconcurrency open class MKMapConfiguration: NSObject, NSCopying, NSSecureCoding {
     @_foreign public enum ElevationStyle: Int, Sendable { case flat, realistic }
     open var elevationStyle = ElevationStyle.flat
+    public required override init() {}
+    public nonisolated static var supportsSecureCoding: Bool { true }
+    open nonisolated func copy(with: NSZone? = nil) -> Any { MainActor.assumeIsolated { let c = type(of: self).init(); c.elevationStyle = elevationStyle; return c } }
+    open nonisolated func encode(with c: NSCoder) { MainActor.assumeIsolated { c.encode(elevationStyle.rawValue, forKey: "elevation") } }
+    public nonisolated required init?(coder c: NSCoder) { super.init(); MainActor.assumeIsolated { elevationStyle = ElevationStyle(rawValue: c.decodeInteger(forKey: "elevation")) ?? .flat } }
 }
 @MainActor @preconcurrency open class MKStandardMapConfiguration: MKMapConfiguration {
     @_foreign public enum EmphasisStyle: Int, Sendable { case `default`, muted }
     open var emphasisStyle = EmphasisStyle.default, pointOfInterestFilter: MKPointOfInterestFilter?, showsTraffic = false
-    public override init() {}
+    public required init() { super.init() }
+    open nonisolated override func copy(with z: NSZone? = nil) -> Any { MainActor.assumeIsolated { let c = super.copy(with: z) as! MKStandardMapConfiguration; (c.emphasisStyle, c.pointOfInterestFilter, c.showsTraffic) = (emphasisStyle, pointOfInterestFilter, showsTraffic); return c } }
+    open nonisolated override func encode(with c: NSCoder) { super.encode(with: c); MainActor.assumeIsolated { c.encode(emphasisStyle.rawValue, forKey: "emphasis"); c.encode(pointOfInterestFilter, forKey: "filter"); c.encode(showsTraffic, forKey: "traffic") } }
+    public nonisolated required init?(coder c: NSCoder) { super.init(coder: c); MainActor.assumeIsolated { (emphasisStyle, pointOfInterestFilter, showsTraffic) = (EmphasisStyle(rawValue: c.decodeInteger(forKey: "emphasis")) ?? .default, c.decodeObject(of: MKPointOfInterestFilter.self, forKey: "filter"), c.decodeBool(forKey: "traffic")) } }
     public convenience init(elevationStyle e: ElevationStyle) { self.init(); elevationStyle = e }
     public convenience init(emphasisStyle s: EmphasisStyle) { self.init(); emphasisStyle = s }
     public convenience init(elevationStyle e: ElevationStyle, emphasisStyle s: EmphasisStyle) { self.init(); (elevationStyle, emphasisStyle) = (e, s) }
 }
-@MainActor @preconcurrency open class MKHybridMapConfiguration: MKMapConfiguration { open var pointOfInterestFilter: MKPointOfInterestFilter?, showsTraffic = false; public override init() {}; public convenience init(elevationStyle e: ElevationStyle) { self.init(); elevationStyle = e } }
-@MainActor @preconcurrency open class MKImageryMapConfiguration: MKMapConfiguration { public override init() {}; public convenience init(elevationStyle e: ElevationStyle) { self.init(); elevationStyle = e } }
+@MainActor @preconcurrency open class MKHybridMapConfiguration: MKMapConfiguration {
+    open var pointOfInterestFilter: MKPointOfInterestFilter?, showsTraffic = false
+    public required init() { super.init() }
+    open nonisolated override func copy(with z: NSZone? = nil) -> Any { MainActor.assumeIsolated { let c = super.copy(with: z) as! MKHybridMapConfiguration; (c.pointOfInterestFilter, c.showsTraffic) = (pointOfInterestFilter, showsTraffic); return c } }
+    open nonisolated override func encode(with c: NSCoder) { super.encode(with: c); MainActor.assumeIsolated { c.encode(pointOfInterestFilter, forKey: "filter"); c.encode(showsTraffic, forKey: "traffic") } }
+    public nonisolated required init?(coder c: NSCoder) { super.init(coder: c); MainActor.assumeIsolated { (pointOfInterestFilter, showsTraffic) = (c.decodeObject(of: MKPointOfInterestFilter.self, forKey: "filter"), c.decodeBool(forKey: "traffic")) } }
+    public convenience init(elevationStyle e: ElevationStyle) { self.init(); elevationStyle = e }
+}
+@MainActor @preconcurrency open class MKImageryMapConfiguration: MKMapConfiguration { public required init() { super.init() }; public required nonisolated init?(coder c: NSCoder) { super.init(coder: c) }; public convenience init(elevationStyle e: ElevationStyle) { self.init(); elevationStyle = e } }
