@@ -8067,7 +8067,7 @@ enum As implements std::Equality {
 // Whether the types of `x` go where those of `y` do, its own type parameters being whatever they
 // are.
 fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
-    let p: u32 = w->type_of(x)
+    let written: u32 = w->type_of(x)
     let q: u32 = w->type_of(y)
     let holder_x: u32 = w.holder(x)
     let holder_y: u32 = w.holder(y)
@@ -8076,6 +8076,8 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
     w.s.place = saved.place
     let env: u32 = w.env
     w.env = w->generics_of(x)
+    // Where `T == Int`, its `T` goes where an `Int` does.
+    let p: u32 = w->reduce(written, w.env)
     // `y` with variables for its parameters, `Self` too
     let g: u32 = w->generics_of(y)
     var args = List<u32>.new()
@@ -8093,7 +8095,7 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
     // What an operator is a member of says nothing: `+` of a `Self` and another, and the other way.
     let by_self: bool = how != As.Whole || !w.is_operator(w.decl(x).name)
     if holder_x != 0 && holder_y != 0 && (how == As.Whole || how == As.Selves) && by_self {
-        let from: u32 = w->self_type(x)
+        let from: u32 = w->reduce(w->self_type(x), w.env)
         let to: u32 = w->clear(w->substitute(w->self_type(y), g, pack, w.env))
         fits = w->relate_heads(from, to, Ck.Convert, 0)
     }
@@ -8101,8 +8103,12 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
         // Not by conversion: a `T` would go into a `T?` too.
         fits = w->relate_heads(w.types.result(p), w.types.result(open_type), Ck.Equal, 0)
     }
-    for i in 0..<w.types.arity(p) {
-        if fits && (how == As.Whole || how == As.Taken) {
+    var count: usize = 0
+    if how == As.Whole || how == As.Taken {
+        count = w.types.arity(p)
+    }
+    for i in 0..<count {
+        if fits {
             let from: u32 = w.types.param(p, i)
             let to: u32 = w.types.param(open_type, i)
             let inner: u32 = w->head(w.unwrapped(to))
@@ -8197,6 +8203,11 @@ fn (w: mut Program)->is_nearer(x: u32, y: u32, a: u32, b: u32) bool {
     let p: u32 = w.subject(x)
     let q: u32 = w.subject(y)
     if p == q {
+        // `where T == Int` before `where T: P`
+        let goes: bool = w->types_go(a, b, As.Selves)
+        if goes != w->types_go(b, a, As.Selves) {
+            return goes
+        }
         return w.requirement_count(x) > w.requirement_count(y)
     }
     let first: bool = w.decl(p).kind == Dk.Protocol

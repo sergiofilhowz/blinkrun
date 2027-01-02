@@ -33,8 +33,11 @@ open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked S
     /// Whom the server believes, where it would like a certificate and says so
     var believes: [Data]?
     init(_ host: String, _ port: Int, _ name: String?, _ realm: String?, _ method: String, proxy: Bool = false, trust: SecTrust? = nil) { (self.host, self.port, named, self.realm, authenticationMethod, self.proxy, self.trust) = (host, port, name, realm, method, proxy, trust); super.init() }
-    public convenience init(host: String, port: Int, protocol p: String?, realm: String?, authenticationMethod m: String?) { self.init(host, port, p, realm, m ?? NSURLAuthenticationMethodDefault) }
-    public convenience init(proxyHost: String, port: Int, type: String?, realm: String?, authenticationMethod m: String?) { self.init(proxyHost, port, type, realm, m ?? NSURLAuthenticationMethodDefault, proxy: true) }
+    public convenience init(host: String, port: Int, protocol p: String?, realm: String?, authenticationMethod m: String?) { self.init(host, port, Self.known(p, ["https", "ftp", "ftps"]), realm, m ?? NSURLAuthenticationMethodDefault) }
+    /// What isn't known is http.
+    private static func known(_ p: String?, _ all: [String]) -> String { all.first { $0.lowercased() == p?.lowercased() } ?? "http" }
+    /// What realm it is isn't kept.
+    public convenience init(proxyHost: String, port: Int, type: String?, realm: String?, authenticationMethod m: String?) { self.init(proxyHost, port, Self.known(type, ["https", "ftp", "SOCKS"]), nil, m ?? NSURLAuthenticationMethodDefault, proxy: true) }
     public required init?(coder c: NSCoder) {
         (host, port, named, realm) = (c.decodeObject(forKey: "host") as? String ?? "", c.decodeInteger(forKey: "port"), c.decodeObject(forKey: "protocol") as? String, c.decodeObject(forKey: "realm") as? String)
         (authenticationMethod, proxy, trust) = (c.decodeObject(forKey: "method") as? String ?? NSURLAuthenticationMethodDefault, c.decodeBool(forKey: "proxy"), nil)
@@ -45,13 +48,13 @@ open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked S
     open var `protocol`: String? { named }
     open var proxyType: String? { proxy ? named : nil }
     open override func isProxy() -> Bool { proxy }
-    open var receivesCredentialSecurely: Bool { named == "https" || authenticationMethod == NSURLAuthenticationMethodHTTPDigest || authenticationMethod == NSURLAuthenticationMethodServerTrust }
+    open var receivesCredentialSecurely: Bool { named == "https" && !proxy || named == "ftps" || ![NSURLAuthenticationMethodDefault, NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTMLForm].contains(authenticationMethod) }
     open var distinguishedNames: [Data]? { believes }
     open var serverTrust: SecTrust? { trust }
     /// Basic is what is meant where none is said.
     private var way: String { authenticationMethod == NSURLAuthenticationMethodDefault ? NSURLAuthenticationMethodHTTPBasic : authenticationMethod }
     open override var description: String { "\(super.description): Host:\(host), Server:\(named ?? "(null)"), Auth-Scheme:\(authenticationMethod), Realm:\(realm ?? "(null)"), Port:\(port), Proxy:\(proxy ? "YES" : "NO"), Proxy-Type:\(proxyType ?? "(null)")" }
-    open override func isEqual(_ o: Any?) -> Bool { (o as? URLProtectionSpace).map { $0.host == host && $0.port == port && $0.named == named && $0.realm == realm && $0.way == way && $0.proxy == proxy } ?? false }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? URLProtectionSpace).map { $0.host == host && $0.port == port && $0.named == named && ($0.realm ?? "") == (realm ?? "") && $0.way == way && $0.proxy == proxy } ?? false }
     open override var hash: Int { host.hashValue ^ port }
 }
 
@@ -96,8 +99,8 @@ open class URLCredentialStorage: NSObject, @unchecked Sendable {
     open func credentials(for s: URLProtectionSpace) -> [String: URLCredential]? { all[s] }
     open func set(_ c: URLCredential, for s: URLProtectionSpace) {
         guard keeps, let u = c.user, c.persistence != .none else { return }
-        // The first is the one that is taken where none is named.
-        if all[s] == nil { defaults[s] = u }
+        // Where none is the one to take, the next one is.
+        if defaults[s] == nil { defaults[s] = u }
         all[s, default: [:]][u] = c
     }
     open func remove(_ c: URLCredential, for s: URLProtectionSpace) { remove(c, for: s, options: nil) }

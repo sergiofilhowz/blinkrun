@@ -278,7 +278,10 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             if !w.generics[usize(d.generics)].heads {
                 inside = found
             }
-            found = 0
+            // `struct A<Item> where Item: P { typealias Item = Item }`: what it is given.
+            for found != 0 && w.decl(found).kind != Dk.Generic {
+                found = w.decl(found).next
+            }
         }
         if found == 0 && !early && (d.kind.is_type() || d.kind == Dk.Extension) {
             let subject: u32 = w.subject(at)
