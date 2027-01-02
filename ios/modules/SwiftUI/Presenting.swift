@@ -10,6 +10,9 @@ final class Presents: Doing {
     typealias Now = (id: AnyHashable, view: any View)
     private let way: Way, now: () -> Now?, off: () -> Void, gone: (() -> Void)?
     private var over: Over?, asked = false
+    /// Which part of the view a balloon comes from, and which of its own edges has the arrow
+    private nonisolated(unsafe) var anchor = PopoverAttachmentAnchor.rect(.bounds), edge: Edge?
+    nonisolated func from(_ a: PopoverAttachmentAnchor, _ e: Edge?) -> Presents { (anchor, edge) = (a, e); return self }
     nonisolated init(_ way: Way, _ now: @escaping () -> Now?, off: @escaping () -> Void, gone: (() -> Void)?) { (self.way, self.now, self.off, self.gone) = (way, now, off, gone) }
 
     nonisolated convenience init<V: View>(_ way: Way, _ on: Binding<Bool>, _ gone: (() -> Void)?, _ content: @escaping () -> V) { self.init(way, { on.wrappedValue ? (0, content()) : nil }, off: { on.wrappedValue = false }, gone: gone) }
@@ -93,7 +96,12 @@ final class Presents: Doing {
         if way == .popover {
             // On a phone it is a sheet, unless it is to stay what it is.
             c.modalPresentationStyle = how?.own == 2 || how?.own == 1 ? .popover : how?.own == 4 ? .overFullScreen : .pageSheet
-            if let p = c.popoverPresentationController { (p.delegate, p.sourceView, p.sourceRect) = (Stays.own, h.view, node.reach(in: h.view)); p.follows = node.followed(in: h.view) }
+            if let p = c.popoverPresentationController {
+                let all = node.followed(in: h.view), part = { [anchor] in anchor.part(of: all()) }
+                (p.delegate, p.sourceView, p.sourceRect, p.follows) = (Stays.own, h.view, part(), part)
+                // Where the arrow is to be, it is, however little room is left there.
+                if let edge { let turned = env.layoutDirection == .rightToLeft; p.permittedArrowDirections = switch edge { case .top: .up; case .bottom: .down; case .leading: turned ? .right : .left; case .trailing: turned ? .left : .right } }
+            }
         }
         if way != .popover { c.zoom = ZoomMover(h.root); c.transitioningDelegate = c.zoom }
         from.present(c, animated: true)
@@ -190,3 +198,11 @@ final class Alerts: Doing {
 }
 @MainActor protocol Growing: Node { func growOther(_ old: Node?, _ v: any View, _ env: EnvironmentValues) -> Node }
 extension KeptNode: Growing { func growOther(_ old: Node?, _ v: any View, _ env: EnvironmentValues) -> Node { Self.growAny(old, v, env, self) } }
+extension PopoverAttachmentAnchor {
+    func part(of r: CGRect) -> CGRect {
+        switch self {
+        case .point(let p): return CGRect(x: r.minX + p.x * r.width, y: r.minY + p.y * r.height, width: 0, height: 0)
+        case .rect(let s): return (s.values.first as? CGRect)?.offsetBy(dx: r.minX, dy: r.minY) ?? r
+        }
+    }
+}
