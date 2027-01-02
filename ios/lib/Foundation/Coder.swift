@@ -118,7 +118,9 @@ open class NSKeyedArchiver: NSCoder {
         classes[all[0]] = objects.count
         // One that was given another name says nothing of those that it comes from.
         let named = names[ObjectIdentifier(own)] ?? NSKeyedArchiver.names[ObjectIdentifier(own)]
-        objects.append((named == nil ? ["$classname": all[0], "$classes": all] : ["$classname": all[0]]) as [String: Any])
+        var about = (named == nil ? ["$classname": all[0], "$classes": all] : ["$classname": all[0]]) as [String: Any]
+        if let others = (own as? NSObject.Type)?.classFallbacksForKeyedArchiver(), !others.isEmpty { about["$classhints"] = others }
+        objects.append(about)
         return ArchiveID(index: objects.count - 1)
     }
     private func add(_ v: Any?) -> ArchiveID {
@@ -223,7 +225,7 @@ open class NSKeyedUnarchiver: NSCoder {
         guard n < objects.count else { return nil }
         let v = objects[n]
         guard let d = v as? [String: Any], let id = (d["$class"] as? ArchiveID)?.index, id < objects.count, let of = objects[id] as? [String: Any], let name = of["$classname"] as? String else { let o = delegate == nil ? v : heard(boxed(v)).map(unboxed); made[n] = o; return o }
-        let all = of["$classes"] as? [String] ?? [name]
+        let all = [name] + (of["$classhints"] as? [String] ?? []) + (of["$classes"] as? [String] ?? []).dropFirst()
         guard let type = all.lazy.compactMap({ self.type($0) }).first ?? delegate?.unarchiver(self, cannotDecodeObjectOfClassName: name, originalClasses: all) else { fail("cannot decode object of class (\(name)) for key (\(NSKeyedArchiveRootObjectKey)); the class may be defined in source code or a library that is not linked"); return nil }
         if secure, let allowed = allowed.last, !allowed.contains(where: { NSKeyedUnarchiver.isKind(type, of: $0) }), !NSKeyedUnarchiver.plain.contains(where: { $0 == type }) {
             fail("value for key 'root' was of unexpected class '\(name)'. Allowed classes are '{(\n\(allowed.map { "    '\(className($0))'" }.joined(separator: ",\n"))\n)}'."); return nil
@@ -249,7 +251,8 @@ open class NSKeyedUnarchiver: NSCoder {
         if let c = named[name] ?? NSKeyedUnarchiver.named[name] { return c }
         if let c = NSKeyedUnarchiver.own.first(where: { className($0) == name }) { return c }
         if let c = allowed.last?.first(where: { NSStringFromClass($0) == name }) { return c }
-        return _classNamed(name)
+        let c: AnyClass? = _classNamed(name)
+        return (c as? NSObject.Type)?.classForKeyedUnarchiver() ?? c
     }
     private static let own: [AnyClass] = [NSString.self, NSMutableString.self, NSArray.self, NSMutableArray.self, NSDictionary.self, NSMutableDictionary.self, NSSet.self, NSMutableSet.self, NSData.self, NSMutableData.self, NSDate.self, NSNumber.self, NSDecimalNumber.self, NSURL.self, NSUUID.self, NSNull.self, NSValue.self, NSError.self]
     private func fail(_ s: String) { if failed == nil { failed = NSKeyedUnarchiver.bad(s) } }

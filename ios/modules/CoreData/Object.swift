@@ -460,7 +460,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
 
     // MARK: Whether it may be saved
 
-    open func validateValue(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>, forKey key: String) throws {
+    open override func validateValue(_ value: AutoreleasingUnsafeMutablePointer<AnyObject?>, forKey key: String) throws {
         guard let i = entity._place(key) else { return }
         let bad = _wrong(i, _taken(value.pointee, entity._all[i]), value.pointee)
         if !bad.isEmpty { throw _several(bad) }

@@ -111,7 +111,7 @@ private func keyed(_ x: Any, _ key: String) -> Any? { (x as AnyObject as? NSObje
 
 open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByArrayLiteral, @unchecked Sendable {
     private var own: [Any]
-    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSArray.self || t == NSMutableArray.self }
+    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSArray.self || t == NSMutableArray.self || t == _CFArray.self }
     /// What a class of somebody else's has is behind its `count` and its `object(at:)`, and changes by `insert` and the like.
     fileprivate(set) var held: [Any] {
         get { isOurs ? own : (0..<count).map { object(at: $0) } }
@@ -247,7 +247,7 @@ open class NSMutableArray: NSArray, @unchecked Sendable {
 open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequence, ExpressibleByDictionaryLiteral, @unchecked Sendable {
     /// All of it, or nothing while it is in `plain`: that is what is wanted of most that comes from a text of JSON.
     private var table: [AnyHashable: Any]
-    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSDictionary.self || t == NSMutableDictionary.self }
+    fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSDictionary.self || t == NSMutableDictionary.self || t == _CFDictionary.self }
     private(set) var plain: [String: Any]?
     fileprivate(set) var held: [AnyHashable: Any] {
         // What a class of somebody else's has is behind its `keyEnumerator` and its `object(forKey:)`.

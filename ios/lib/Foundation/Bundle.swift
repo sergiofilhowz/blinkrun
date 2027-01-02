@@ -58,7 +58,7 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var appStoreReceiptURL: URL? { bundleURL.appendingPathComponent("StoreKit/sandboxReceipt") }
     open var isLoaded: Bool { true }
     open func load() -> Bool { true }
-    open func classNamed(_ n: String) -> AnyClass? { _classNamed(n) }
+    open func classNamed(_ n: String) -> AnyClass? { NSClassFromString(n) }
 
     // MARK: What it says of itself
 
@@ -174,6 +174,11 @@ open class Bundle: NSObject, @unchecked Sendable {
         if let s = t[k] as? String { return s }
         // Words that change with a number carry their rules with them, for String(format:locale:) to read.
         if let d = t[k] as? [String: Any], let s = d["NSStringLocalizedFormatKey"] as? String { return Plurals.named(s, d) }
+        return value.map { $0.isEmpty ? k : $0 } ?? k
+    }
+    /// In the one of these languages that it has, whatever language the phone is in
+    open func localizedString(forKey k: String, value: String?, table name: String?, localizations wanted: [Locale.Language]) -> String {
+        for l in Bundle.matched(localizations, wanted.map(\.maximalIdentifier)) ?? [] { if let w = entry(k, name, l) { return w.forms.isEmpty ? w.format : Plurals.named(w.format, w.forms) } }
         return value.map { $0.isEmpty ? k : $0 } ?? k
     }
 }

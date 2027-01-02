@@ -1,7 +1,9 @@
 import Combine
+import CoreTransferable
 import Observation
 @_spi(Modules) import SwiftUI
 @_spi(Modules) import UIKit
+import UniformTypeIdentifiers
 import XCTest
 
 private struct CountKey: ContainerValueKey { static var defaultValue: Int { -1 } }
@@ -275,5 +277,63 @@ extension Transaction { fileprivate var note: String { get { self[NoteKey.self] 
         show(VStack { row("0", .caption2, .largeTitle); row("1", .caption, .title); row("2", .footnote, .title2); row("3", .title3, .subheadline); row("4", .callout, .headline) })
         let all = (0..<5).compactMap { heard.frames["\($0)"] }
         XCTAssertEqual(zip(all, all.dropFirst()).map { (($1.minY - $0.maxY) * 100).rounded() / 100 }, [0.67, 2, 1.33, 2])
+    }
+    final class Shared: ObservableObject { @Published var on = false; @Published var name = "a" }
+    /// What is published by an object of the environment can be bound to.
+    func testAnObjectOfTheEnvironmentThatIsBoundTo() throws {
+        struct Page: View {
+            @EnvironmentObject var shared: Shared
+            var body: some View {
+                Toggle("Switch", isOn: $shared.on)
+                let w: EnvironmentObject<Shared>.Wrapper = $shared
+                Button("Name") { w.name.wrappedValue += "b" }
+                Text(shared.on ? "It is on" : "It is off")
+            }
+        }
+        let m = Shared()
+        show(VStack { Page() }.environmentObject(m))
+        XCTAssertNotNil(find("It is off"))
+        let b = try XCTUnwrap(find("Switch")), c = try XCTUnwrap(find("Name"))
+        for p in [CGPoint(x: b.maxX - 30, y: b.midY), CGPoint(x: c.midX, y: c.midY)] { let f = Finger(p, in: window); f.down(); f.up(); settle(0.3) }
+        XCTAssertTrue(m.on)
+        XCTAssertEqual(m.name, "ab")
+        XCTAssertNotNil(find("It is on"))
+    }
+    /// An iPhone's: the edges of a picture that is askew show their steps if it is said so.
+    func testAPictureWithHardEdges() {
+        let red = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 40, height: 40)) }
+        func between(_ v: some View) -> Int {
+            let r = ImageRenderer(content: v.rotationEffect(.degrees(20)).frame(width: 80, height: 80).background(.white)); r.scale = 2
+            guard let i = r.uiImage else { return -1 }
+            let p = Pixels(i)
+            return (0..<80).reduce(0) { n, y in n + (0..<80).filter { x in (20..<235).contains(Int(p.at(CGFloat(x), CGFloat(y))[1])) }.count }
+        }
+        XCTAssertGreaterThan(between(Image(uiImage: red)), 30)
+        XCTAssertEqual(between(Image(uiImage: red).antialiased(false)), 0)
+        XCTAssertGreaterThan(between(Image(uiImage: red).antialiased(true)), 30)
+    }
+    func testWhatIsSaidOfThingsMade() async throws {
+        struct Jump: CustomAnimation { func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? { time < 1 ? .zero : nil } }
+        XCTAssertTrue(Animation(Jump()).base is Jump)
+        XCTAssertFalse(Animation.linear(duration: 2).base is Jump)
+        XCTAssertTrue(AnyScrollTargetBehavior(.paging).base is PagingScrollTargetBehavior)
+        XCTAssertEqual(Capsule(style: .circular).style, .circular)
+        var drag = DragGesture(minimumDistance: 3, coordinateSpace: .global), tap = SpatialTapGesture(count: 2, coordinateSpace: .named("a"))
+        XCTAssertEqual(drag.coordinateSpace, .global)
+        XCTAssertEqual(tap.coordinateSpace, .named("a"))
+        XCTAssertEqual(tap.count, 2)
+        (drag.coordinateSpace, tap.coordinateSpace) = (.named("b"), .local)
+        XCTAssertEqual(drag.coordinateSpace, .named("b"))
+        XCTAssertEqual(tap.coordinateSpace, .local)
+        XCTAssertEqual(Edge.Corner.Set.top.union(.bottom), .all)
+        XCTAssertEqual(Edge.Corner.Set.leading.intersection(.top), .topLeading)
+        XCTAssertTrue(Edge.Corner.Set.none.isEmpty)
+        XCTAssertEqual(ForEach([1, 2], id: \.self) { Text(verbatim: "\($0)") }.content(2), Text(verbatim: "2"))
+        let paint = ImagePaint(image: Image(systemName: "star"), scale: 0.5)
+        XCTAssertEqual(paint.sourceRect, CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertEqual(paint.scale, 0.5)
+        let d = try await Color(red: 1, green: 0.5, blue: 0).exported(as: UTType(importedAs: "com.apple.uikit.color"))
+        let back = try await Color(importing: d, contentType: nil)
+        XCTAssertEqual(back.resolve(in: EnvironmentValues()).green, 0.5, accuracy: 0.01)
     }
 }

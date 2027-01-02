@@ -206,10 +206,10 @@ public struct ScrollTargetBehaviorPropertiesContext { public let environment: En
 extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
 /// Any of them, for an app that now wants one and now another.
 public struct AnyScrollTargetBehavior: ScrollTargetBehavior {
-    let own: any ScrollTargetBehavior
-    public init(_ base: some ScrollTargetBehavior) { own = (base as? Self)?.own ?? base }
-    public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { own.updateTarget(&t, context: context) }
-    public func properties(context: PropertiesContext) -> Properties { own.properties(context: context) }
+    public let base: any ScrollTargetBehavior
+    public init(_ base: some ScrollTargetBehavior) { self.base = (base as? Self)?.base ?? base }
+    public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { base.updateTarget(&t, context: context) }
+    public func properties(context: PropertiesContext) -> Properties { base.properties(context: context) }
 }
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     public init() {}

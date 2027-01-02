@@ -357,6 +357,17 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
     }
     let info: String = project::info_xml(facts)
     try write_whole("${folder}/Info.plist", info.bytes(), io)
+    if plan.tags.len() > 0 {
+        // What has a tag is in the app from the start; the app is told which tags there are.
+        var tags = Map<String, plist::Value>.new()
+        for tag in plan.tags {
+            tags->put(tag.clone(), plist::Value.dict())
+        }
+        var all = Map<String, plist::Value>.new()
+        all->put("NSBundleResourceRequestTags", plist::Value.Dict{ members: own tags })
+        let text: String = project::info_xml(all)
+        try write_whole("${folder}/OnDemandResources.plist", text.bytes(), io)
+    }
     // An app finds the file of its code and asks when it was made. There is no code in this one.
     try write_whole("${folder}/PkgInfo", "APPL????".bytes(), io)
     try write_whole("${folder}/${name}", "blinkrun runs this app from its sources.\n".bytes(), io)
