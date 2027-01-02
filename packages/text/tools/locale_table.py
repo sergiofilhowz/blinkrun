@@ -131,6 +131,9 @@ def core(n, out):
     for w in 'wan':
         every = {k: v for k, v in clean(get(n, g + ['dayPeriod', 'format', WIDTHS[w]])).items() if k not in ('am', 'pm', 'midnight')}
         out.put('B' + w, [k + '~' + v for k, v in every.items()])
+    # Which names have a capital in a list (1) and alone (2). A place that has any such rule has none of its language's.
+    rules = next((t for t in (clean((data.own(x) or {}).get('contextTransforms')) for x in chain(n)) if t), {})
+    out.put('ct', [c + str(v[0] + 2 * v[1]) for c, k in (('E', 'day-format-except-narrow'), ('c', 'day-standalone-except-narrow'), ('M', 'month-format-except-narrow'), ('L', 'month-standalone-except-narrow'), ('G', 'era-abbr'), ('N', 'era-name')) if (v := rules.get(k))])
     if (get(n, ['contextTransforms', 'relative']) or [0])[0] == 1: out.put('cap', ['1'])
     for w, mark in ('w', ''), ('a', 'Abbr'), ('n', 'Narrow'): out.put('a' + w, get(n, g + ['AmPmMarkers' + mark]))
     out.put('A', append(n, 'gregorian'))

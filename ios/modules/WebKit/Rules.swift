@@ -204,6 +204,14 @@ private struct Steps {
     }
 }
 
+extension WKContentRuleList {
+    /// A page alone, without its pictures, styles, scripts and frames (`loadsSubresources`)
+    static let others = WKContentRuleList("", try! RuleSet("""
+        [{"trigger": {"url-filter": ".*", "resource-type": ["image", "style-sheet", "script", "font", "raw", "svg-document", "media", "ping", "fetch", "websocket", "other"]}, "action": {"type": "block"}},
+         {"trigger": {"url-filter": ".*", "resource-type": ["document"], "load-context": ["child-frame"]}, "action": {"type": "block"}}]
+        """))
+}
+
 /// Lists stay until they are removed, also for the next time that the app runs.
 @MainActor @preconcurrency public final class WKContentRuleListStore: NSObject {
     private static let one = WKContentRuleListStore(url: URL.libraryDirectory.appending(path: "WebKit/ContentRuleLists"))

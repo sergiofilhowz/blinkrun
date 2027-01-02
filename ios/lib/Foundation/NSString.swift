@@ -60,6 +60,14 @@ struct Places {
         return i.samePosition(in: text.unicodeScalars) == nil ? n + 1 : n
     }
     func range(_ r: NSRange, _ text: String) -> Range<String.Index> { let from = index(r.location, text); return from..<(r.length == 0 ? from : index(r.upperBound, text)) }
+    /// Half of a pair is a letter that nothing can write, as it is for who reads an `NSString` with one.
+    func cut(_ r: NSRange, _ text: String) -> String {
+        if crumbs.isEmpty || r.length == 0 { return String(text[range(r, text)]) }
+        let a = byte(r.location, text), b = byte(r.upperBound, text), u = text.utf8, from = u.index(u.startIndex, offsetBy: a.half ? a.at + 4 : a.at)
+        guard a.half || b.half else { return String(text[from..<u.index(from, offsetBy: b.at - a.at)]) }
+        let inside = b.at - (a.half ? a.at + 4 : a.at)
+        return (a.half ? "\u{FFFD}" : "") + (inside > 0 ? String(text[from..<u.index(from, offsetBy: inside)]) : "") + (b.half ? "\u{FFFD}" : "")
+    }
     func range(_ r: Range<String.Index>, _ text: String) -> NSRange { let from = unit(r.lowerBound, text); return NSRange(location: from, length: unit(r.upperBound, text) - from) }
 }
 
@@ -77,7 +85,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         public static let allowLossy = Self(rawValue: 1), externalRepresentation = Self(rawValue: 2)
     }
 
-    private var own: String { didSet { counted = nil } }
+    private var own: String { didSet { counted = nil; isWritten = false } }
     private var counted: Places?
     private var ownPlaces: Places { if let counted { return counted }; let p = Places(own); counted = p; return p }
     fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSString.self || t == NSMutableString.self || t == WordsOfText.self }
@@ -91,6 +99,7 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public override init() { own = "" }
     convenience init(holding s: String) { self.init(); own = s }
     public convenience init(string: String) { self.init(); own = string }
+    @nonobjc public convenience init(string: NSString) { self.init(); own = string as String }
     public required convenience init(stringLiteral value: StaticString) { self.init(string: value.description) }
     public convenience init(characters: UnsafePointer<unichar>, length: Int) { self.init(string: String(utf16CodeUnits: characters, count: length)) }
     public convenience init(format: String, _ args: any CVarArg...) { self.init(string: String(format: format, arguments: args)) }
@@ -126,15 +135,19 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         return own.utf16[p.index(i, own)]
     }
     open func getCharacters(_ to: UnsafeMutablePointer<unichar>, range r: NSRange) { var k = 0; for u in held.utf16[range(r)] { to[k] = u; k += 1 } }
-    open func substring(from i: Int) -> String { String(held[places.index(i, held)...]) }
-    open func substring(to i: Int) -> String { String(held[..<places.index(i, held)]) }
-    open func substring(with r: NSRange) -> String { String(held[range(r)]) }
+    open func substring(from i: Int) -> String { places.cut(NSRange(location: i, length: length - i), held) }
+    open func substring(to i: Int) -> String { places.cut(NSRange(location: 0, length: i), held) }
+    open func substring(with r: NSRange) -> String { places.cut(r, held) }
 
     open func hasPrefix(_ s: String) -> Bool { held.hasPrefix(s) }
     open func hasSuffix(_ s: String) -> Bool { held.hasSuffix(s) }
     open func contains(_ s: String) -> Bool { !s.isEmpty && held.contains(s) }
-    open func range(of s: String, options: CompareOptions = []) -> NSRange { said(held.range(of: s, options: options)) }
-    open func range(of s: String, options: CompareOptions = [], range r: NSRange, locale: Locale? = nil) -> NSRange { said(held.range(of: s, options: options, range: range(r))) }
+    open func range(of s: String, options: CompareOptions = []) -> NSRange { range(of: s, options: options, range: NSRange(location: 0, length: length)) }
+    open func range(of s: String, options: CompareOptions = [], range r: NSRange, locale: Locale? = nil) -> NSRange {
+        if options.contains(.regularExpression) { return said(held.range(of: s, options: options, range: range(r))) }
+        let text = held, part = range(r)
+        return said(text.find(s, options, from: part.lowerBound, to: part.upperBound, loose: true))
+    }
     open func rangeOfCharacter(from set: CharacterSet, options: CompareOptions = []) -> NSRange { said(held.rangeOfCharacter(from: set, options: options)) }
     open func rangeOfCharacter(from set: CharacterSet, options: CompareOptions = [], range r: NSRange) -> NSRange { said(held.rangeOfCharacter(from: set, options: options, range: range(r))) }
     open func rangeOfComposedCharacterSequence(at i: Int) -> NSRange { said(held.rangeOfComposedCharacterSequence(at: places.index(i, held))) }
@@ -230,20 +243,40 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     // MARK: Bytes
 
     open func data(using e: UInt, allowLossyConversion l: Bool = false) -> Data? { held.data(using: .init(rawValue: e), allowLossyConversion: l) }
+    /// As many whole letters as there is room for.
+    open func getBytes(_ to: UnsafeMutableRawPointer?, maxLength most: Int, usedLength used: UnsafeMutablePointer<Int>?, encoding e: UInt, options o: EncodingConversionOptions = [], range r: NSRange, remaining left: UnsafeMutablePointer<NSRange>?) -> Bool {
+        // Without a mark of which byte comes first
+        let way = String.Encoding(rawValue: e), code: String.Encoding = way == .utf16 || way == .unicode ? .utf16LittleEndian : way == .utf32 ? .utf32LittleEndian : way, lossy = o.contains(.allowLossy), words = substring(with: r)
+        var all = words.data(using: code, allowLossyConversion: lossy), units = r.length
+        if (all?.count ?? .max) > most {
+            (all, units) = (Data(), 0)
+            for c in words.unicodeScalars {
+                guard let one = String(c).data(using: code, allowLossyConversion: lossy), all!.count + one.count <= most else { break }
+                all!.append(one)
+                units += c.utf16.count
+            }
+        }
+        if let to { all!.copyBytes(to: to.assumingMemoryBound(to: UInt8.self), count: all!.count) }
+        used?.pointee = all!.count
+        left?.pointee = NSRange(location: r.location + units, length: r.length - units)
+        return units > 0
+    }
     open func canBeConverted(to e: UInt) -> Bool { held.canBeConverted(to: .init(rawValue: e)) }
     open func lengthOfBytes(using e: UInt) -> Int { held.lengthOfBytes(using: .init(rawValue: e)) }
     open func maximumLengthOfBytes(using e: UInt) -> Int { held.maximumLengthOfBytes(using: .init(rawValue: e)) }
     open var fastestEncoding: UInt { held.fastestEncoding.rawValue }
     open var smallestEncoding: UInt { held.smallestEncoding.rawValue }
-    private var bytes: UnsafeMutablePointer<Int8>?
+    /// What `utf8String` gave, and whether it is still what is in it.
+    private var bytes: UnsafeMutablePointer<Int8>?, isWritten = false
     /// Good for as long as the object is, and a while longer: `("a" as NSString).utf8String` is often the last that is seen of one.
     open var utf8String: UnsafePointer<Int8>? {
+        if isWritten, isOurs, let bytes { return UnsafePointer(bytes) }
         let all = Array(held.utf8)
         bytes?.deallocate()
         let p = UnsafeMutablePointer<Int8>.allocate(capacity: all.count + 1)
         for (i, b) in all.enumerated() { p[i] = Int8(bitPattern: b) }
         p[all.count] = 0
-        bytes = p
+        (bytes, isWritten) = (p, true)
         return UnsafePointer(p)
     }
     open var fileSystemRepresentation: UnsafePointer<Int8> { utf8String! }
@@ -286,7 +319,11 @@ open class NSMutableString: NSString, @unchecked Sendable {
     open func appendFormat(_ f: String, _ args: any CVarArg...) { append(String(format: f, arguments: args)) }
     open func insert(_ s: String, at i: Int) { replaceCharacters(in: NSRange(location: i, length: 0), with: s) }
     open func deleteCharacters(in r: NSRange) { replaceCharacters(in: r, with: "") }
-    open func replaceCharacters(in r: NSRange, with s: String) { held.replaceSubrange(places.range(r, held), with: s) }
+    open func replaceCharacters(in r: NSRange, with s: String) {
+        let p = places
+        guard !p.isPlain, p.byte(r.location, held).half || p.byte(r.upperBound, held).half else { return held.replaceSubrange(p.range(r, held), with: s) }
+        held = p.cut(NSRange(location: 0, length: r.location), held) + s + p.cut(NSRange(location: r.upperBound, length: length - r.upperBound), held)
+    }
     open func setString(_ s: String) { if writesOwn { held = s } else { replaceCharacters(in: NSRange(location: 0, length: length), with: s) } }
     /// False for a transform that isn't there, and nothing is changed then.
     @discardableResult open func applyTransform(_ t: StringTransform, reverse: Bool, range r: NSRange, updatedRange to: NSRangePointer?) -> Bool {

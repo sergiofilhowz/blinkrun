@@ -28,8 +28,10 @@ open class Bundle: NSObject, @unchecked Sendable {
     public convenience init?(identifier: String) { guard let b = Bundle.all.first(where: { $0.bundleIdentifier == identifier }) else { return nil }; self.init(folder: b.bundlePath) }
     private static var all: [Bundle] { [main] + (ofModule.values.sorted() + known).map { Bundle(folder: $0) } }
     private static func others(tests: Bool) -> [Bundle] { ofModule.values.filter { $0.hasSuffix(".xctest") == tests }.sorted().map { Bundle(folder: $0) } }
-    open class var allBundles: [Bundle] { [main] + others(tests: true) }
-    open class var allFrameworks: [Bundle] { others(tests: false) }
+    /// Those that the program made by their path are there too.
+    private static func made(frameworks: Bool, _ there: [Bundle]) -> [Bundle] { there + known.filter { k in k.hasSuffix(".framework") == frameworks && !there.contains { $0.bundlePath == k } }.map { Bundle(folder: $0) } }
+    open class var allBundles: [Bundle] { made(frameworks: false, [main] + others(tests: true)) }
+    open class var allFrameworks: [Bundle] { made(frameworks: true, others(tests: false)) }
 
     open override func isEqual(_ o: Any?) -> Bool { (o as? Bundle).map { $0.bundlePath == bundlePath } ?? false }
     open override var hash: Int { bundlePath.hashValue }

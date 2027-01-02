@@ -121,6 +121,9 @@ fn (p: mut Page)->after_activation(
     if p.loading.picture != null {
         p->click_picture(mut vm, behaviour.path[0], event)
     }
+    if p->press_film(behaviour.path[0], event) {
+        return
+    }
     // Chromium's order. What was clicked goes first if it is a link or a label; then come buttons
     // and summaries on the way up, and links and labels at last. What they are is asked now, for a
     // listener may have made a link or taken its address.

@@ -72,6 +72,9 @@ fn named_object(vm: mut jsvm::Vm, name: String) jsvm::Value {
 // For a new document, before any script.
 fn (p: mut Page)->greet_app(vm: mut jsvm::Vm) {
     p.outside.handlers = p.greet_world(mut vm, PAGE_WORLD, p.realm.global)
+    if p.options.in_app {
+        p.name_films(mut vm)
+    }
 }
 
 fn (p: Page).greet_world(vm: mut jsvm::Vm, world: u32, global: jsvm::Value) jsvm::Value {

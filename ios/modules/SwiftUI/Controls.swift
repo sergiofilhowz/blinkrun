@@ -158,6 +158,7 @@ struct FieldTold { var editing: (Bool) -> Void = { _ in }, commit: () -> Void = 
 /// What a field writes of a value that is no text: the value in words, and what the words that were typed make of it.
 struct FieldWorth { let words: () -> String, take: (String) -> Void; var atOnce = true }
 public struct TextField<Label: View>: Basic { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, axis: Axis, label: Label; var told: FieldTold?; public nonisolated init(text: Binding<String>, prompt: Text? = nil, axis: Axis = .horizontal, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, self.axis, self.label) = (text, nil, prompt, axis, label()) } }
+extension TextField { nonisolated init(text: Binding<String>, picks: Binding<TextSelection?>?, prompt: Text?, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, axis, self.label) = (text, picks, prompt, .horizontal, label()) } }
 extension TextField { public nonisolated init(text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil, @ViewBuilder label: () -> Label) { (self.text, self.selection, self.prompt, self.axis, self.label) = (text, selection, prompt, axis ?? .horizontal, label()) } }
 extension TextField where Label == Text {
     private nonisolated init(_ label: Text, _ text: Binding<String>, _ selection: Binding<TextSelection?>?, _ prompt: Text?, _ axis: Axis) { (self.text, self.selection, self.prompt, self.axis, self.label) = (text, selection, prompt, axis, label) }

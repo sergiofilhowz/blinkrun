@@ -1,59 +1,6 @@
 // A store that was made for another model becomes one of this model. What became of each entity and property is told by their names,
 // and by what they were called before.
 
-public enum NSEntityMappingType: UInt, Sendable { case undefinedEntityMappingType = 0, customEntityMappingType, addEntityMappingType, removeEntityMappingType, copyEntityMappingType, transformEntityMappingType }
-open class NSPropertyMapping: NSObject, @unchecked Sendable { open var name: String?, valueExpression: NSExpression?, userInfo: [AnyHashable: Any]? }
-open class NSEntityMapping: NSObject, @unchecked Sendable {
-    open var name: String! = "", mappingType = NSEntityMappingType.undefinedEntityMappingType, sourceEntityName: String?, sourceEntityVersionHash: Data?, destinationEntityName: String?, destinationEntityVersionHash: Data?
-    open var attributeMappings: [NSPropertyMapping]?, relationshipMappings: [NSPropertyMapping]?, sourceExpression: NSExpression?, userInfo: [AnyHashable: Any]?, entityMigrationPolicyClassName: String?
-}
-open class NSEntityMigrationPolicy: NSObject, @unchecked Sendable {
-    public override init() { super.init() }
-    open func begin(_ m: NSEntityMapping, with manager: NSMigrationManager) throws {}
-    open func createDestinationInstances(forSource s: NSManagedObject, in m: NSEntityMapping, manager: NSMigrationManager) throws {}
-    open func endInstanceCreation(forMapping m: NSEntityMapping, manager: NSMigrationManager) throws {}
-    open func createRelationships(forDestination d: NSManagedObject, in m: NSEntityMapping, manager: NSMigrationManager) throws {}
-    open func endRelationshipCreation(forMapping m: NSEntityMapping, manager: NSMigrationManager) throws {}
-    open func performCustomValidation(forMapping m: NSEntityMapping, manager: NSMigrationManager) throws {}
-    open func end(_ m: NSEntityMapping, manager: NSMigrationManager) throws {}
-}
-open class NSMappingModel: NSObject, @unchecked Sendable {
-    open var entityMappings: [NSEntityMapping]! = []
-    public final let _from: NSManagedObjectModel, _to: NSManagedObjectModel
-    init(_ a: NSManagedObjectModel, _ b: NSManagedObjectModel, _ plan: [_Migration.Was]) {
-        (_from, _to) = (a, b)
-        super.init()
-        entityMappings = plan.map { w in
-            let m = NSEntityMapping(), same = w.old?.versionHash == w.entity.versionHash
-            (m.sourceEntityName, m.sourceEntityVersionHash, m.destinationEntityName, m.destinationEntityVersionHash) = (w.old?.name, w.old?.versionHash, w.entity.name, w.entity.versionHash)
-            m.mappingType = w.old == nil ? .addEntityMappingType : same ? .copyEntityMappingType : .transformEntityMappingType
-            m.name = w.old.map { "IEM_\(same ? "Copy" : "Transform")_\($0.name ?? "")" } ?? "IEM_Add_\(w.entity.name ?? "")"
-            return m
-        } + a.entities.filter { e in !plan.contains { $0.old === e } }.map { e in
-            let m = NSEntityMapping()
-            (m.name, m.mappingType, m.sourceEntityName, m.sourceEntityVersionHash) = ("IEM_Remove_\(e.name ?? "")", .removeEntityMappingType, e.name, e.versionHash)
-            return m
-        }
-    }
-    public convenience init?(from bundles: [Bundle]?, forSourceModel a: NSManagedObjectModel?, destinationModel b: NSManagedObjectModel?) {
-        for bundle in bundles ?? [.main] where !(bundle.urls(forResourcesWithExtension: "xcmappingmodel", subdirectory: nil) ?? []).isEmpty || !(bundle.urls(forResourcesWithExtension: "cdm", subdirectory: nil) ?? []).isEmpty { unready("a mapping model made in Xcode") }
-        return nil
-    }
-    open class func inferredMappingModel(forSourceModel a: NSManagedObjectModel, destinationModel b: NSManagedObjectModel) throws -> NSMappingModel { NSMappingModel(a, b, try _Migration.plan(a, b.entities)) }
-}
-open class NSMigrationManager: NSObject, @unchecked Sendable {
-    public let sourceModel: NSManagedObjectModel, destinationModel: NSManagedObjectModel
-    open private(set) var migrationProgress: Float = 0
-    public init(sourceModel a: NSManagedObjectModel, destinationModel b: NSManagedObjectModel) { (sourceModel, destinationModel) = (a, b) }
-    public final func migrateStore(from a: URL, type: NSPersistentStore.StoreType, options: [AnyHashable: Any]? = nil, mapping m: NSMappingModel, to b: URL, type to: NSPersistentStore.StoreType, options o: [AnyHashable: Any]? = nil) throws { try migrateStore(from: a, sourceType: type.rawValue, options: options, with: m, toDestinationURL: b, destinationType: to.rawValue, destinationOptions: o) }
-    open func migrateStore(from a: URL, sourceType: String, options: [AnyHashable: Any]? = nil, with m: NSMappingModel?, toDestinationURL b: URL, destinationType: String, destinationOptions: [AnyHashable: Any]? = nil) throws {
-        guard let old = try _Shelf.at(a.standardizedFileURL.path, readOnly: true) else { throw _wrong(NSMigrationManagerSourceStoreError, [:]) }
-        _ = try _Migration.made(old, b.standardizedFileURL.path, destinationModel.entities, _Migration.about(destinationModel))
-        migrationProgress = 1
-    }
-    open func cancelMigrationWithError(_ e: any Error) {}
-    open func reset() {}
-}
 open class NSManagedObjectModelReference: NSObject, @unchecked Sendable {
     public let resolvedModel: NSManagedObjectModel, versionChecksum: String
     public init(model: NSManagedObjectModel, versionChecksum: String) { (resolvedModel, self.versionChecksum) = (model, versionChecksum) }
@@ -156,6 +103,21 @@ public enum _Migration {
         _Shelf.forget(path)
         return try _Shelf.at(path, readOnly: false)!
     }
+    /// By a mapping that the app has, into a file beside it, which takes its place in the end
+    static func mapped(_ old: _Shelf, _ path: String, _ m: NSManagedObjectModel, _ by: NSMappingModel) throws -> _Shelf {
+        let aside = path + ".new"
+        func clean() { _Shelf.forget(aside); for end in [""] + _Shelf.besides { try? FileManager.default.removeItem(atPath: aside + end) } }
+        clean()
+        defer { clean() }
+        try NSMigrationManager(sourceModel: Written.model(old.model), destinationModel: m).migrateStore(from: URL(fileURLWithPath: path), sourceType: NSSQLiteStoreType, with: by, toDestinationURL: URL(fileURLWithPath: aside), destinationType: NSSQLiteStoreType)
+        guard let new = try _Shelf.at(aside, readOnly: false) else { throw _wrong(NSMigrationManagerDestinationStoreError, [:]) }
+        new.identifier = old.identifier
+        new.metadata = old.metadata.merging(new.metadata) { $1 }
+        try new.writeMeta()
+        guard rename(aside, path) == 0 else { throw POSIXError(.EIO) }
+        _Shelf.forget(path)
+        return try _Shelf.at(path, readOnly: false)!
+    }
     static func run(_ old: _Shelf, _ path: String, _ m: NSManagedObjectModel, _ entities: [NSEntityDescription], _ about: [String: Any], _ options: [AnyHashable: Any]) throws -> _Shelf {
         var old = old
         if let staged = options[NSPersistentStoreStagedMigrationManagerOptionKey] as? NSStagedMigrationManager {
@@ -182,6 +144,8 @@ public enum _Migration {
                 old = try _Shelf.at(path, readOnly: false)!
             }
             if old.metadata[NSStoreModelVersionHashesKey] as? [String: Data] == about[NSStoreModelVersionHashesKey] as? [String: Data] { return old }
+        } else if let found = NSMappingModel(from: Bundle.allBundles + Bundle.allFrameworks, forSourceModel: Written.model(old.model), destinationModel: m) {
+            return try mapped(old, path, m, found)
         } else if !_isOn(options[NSInferMappingModelAutomaticallyOption]) {
             throw failed("Can't find mapping model for migration", Written.model(old.model), entities)
         }

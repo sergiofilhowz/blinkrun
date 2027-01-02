@@ -72,22 +72,43 @@ extension Box {
                 let all = b.own.spoken()
                 for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(whole(b.frame)) }
                 let out = cell(all, b.frame, chosen: b.isChosen)
-                if let c = b.circle, let v = out.first as? Voiced { v.more!.inside?.append(piece(.image, b.isChosen ? String(system: "selected") : String(system: "Circle"), name: b.isChosen ? "checkmark.circle.fill" : "circle", at: seen(CGRect(x: c.x - 12.833, y: c.y - 13, width: 25.667, height: 25.667)))) }
+                if let v = out.first as? Voiced {
+                    let beside = marks(b, named: all)
+                    // What is read of one that can be taken away says so first.
+                    if b.sign != nil, let one = v.more!.inside?.lazy.compactMap({ $0 as? Voiced }).first(where: { !$0.isMore }), one.more?.kind != .button, let l = one.accessibilityLabel, !l.isEmpty { one.accessibilityLabel = String(system: "Remove") + ", " + l }
+                    v.more!.inside? += beside
+                }
                 return out
             }
-            // It is where it was moved to, and the buttons at its side are in it.
+            // It is where it was moved to, and the buttons are beside it, in the order of the screen.
             let by = side.right ? -side.aside.to : side.aside.to, inside = b.own.spoken()
             func move(_ o: NSObject) { if let v = o as? Voiced { v.more = v.more ?? AskedPart(); v.more!.frame = (v.more!.frame ?? v.accessibilityFrame).offsetBy(dx: by, dy: 0); v.more!.inside?.forEach(move) } }
             inside.forEach(move)
-            let buttons = zip(side.buttons, side.places(b.frame)).map { one, r in
+            let buttons = zip(side.buttons, side.places(b.frame)).map { one, r -> Voiced in
                 let size = NSAttributedString(string: one.title, attributes: [.font: RowSide.font]).lines(font: RowSide.font).size, p = piece(.button, one.title, name: one.symbol, at: seen(r), in: one.title.isEmpty ? [] : [piece(.staticText, one.title, at: seen(CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height)))])
                 p.act = one.press
                 return p
             }
-            return cell(inside, b.frame.offsetBy(dx: by, dy: 0)).map { c in if let v = c as? Voiced { v.more!.inside! += buttons }; return c }
+            let own = cell(inside, b.frame.offsetBy(dx: by, dy: 0)), all = (side.right ? buttons.reversed() : buttons) as [NSObject]
+            let beside = Asked.isDeep ? [b.shelled(all, side)] : all
+            return side.right ? own + beside : beside + own
         case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.gap, width: b.frame.width - 2 * b.side, height: b.frame.height - b.gap))
         default: return nil
         }
+    }
+    /// What stands beside a row while the list is edited: the handle that it is carried by, a button, and the sign that takes it away or the circle that
+    /// says whether it is chosen, pictures.
+    private func marks(_ b: RowBox, named all: [NSObject]) -> [NSObject] {
+        var out: [NSObject] = []
+        let mid = b.frame.midY, name = all.lazy.compactMap(\.accessibilityLabel).first { !$0.isEmpty } ?? ""
+        func ring(_ label: String, _ name: String, _ x: CGFloat) -> NSObject { piece(.image, label, name: name, at: seen(CGRect(x: x - 12.833, y: mid - 13, width: 25.667, height: 25.667))) }
+        if let h = b.handle {
+            let r = CGRect(x: h.midX - 14.167, y: mid - 22, width: 27, height: 44)
+            out.append(piece(.button, String(system: "Reorder {0}", name), at: seen(r), in: [piece(.image, "drag", name: "line.horizontal.3", at: seen(CGRect(x: r.minX, y: mid - 7.5, width: 27, height: 15)))]))
+        }
+        if let s = b.sign { out.append(ring("remove", "minus.circle.fill", s.midX)) }
+        if let c = b.circle { out.append(ring(b.isChosen ? String(system: "selected") : String(system: "Circle"), b.isChosen ? "checkmark.circle.fill" : "circle", c.x)) }
+        return out
     }
     /// What is lazy is one thing for a test, around all that is told of its rows; a stack and a grid of the plain kind are nothing.
     func around(_ all: [NSObject]) -> [NSObject] {
@@ -190,11 +211,15 @@ extension Marked {
         }
         guard !pictures.isEmpty else { return others }
         for case let v as Voiced in all { v.isOfLabel = true; v.isMore = v.accessibilityTraits.contains(.image) }
-        if others.count == 1, let v = others[0] as? Voiced { v.more = AskedPart(frame: pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }) }
         // Who begins farther to the left comes first, or else higher up. What the words have went through a number of 32 bits, whose last digits decide where both begin at the same place.
+        if others.count == 1, let v = others[0] as? Voiced {
+            var r = pictures.reduce(v.accessibilityFrame) { r, p in r.union((p as? Voiced)?.more?.frame ?? p.accessibilityFrame) }
+            r.origin = CGPoint(x: CGFloat(Float(r.minX)), y: CGFloat(Float(r.minY)))
+            v.more = AskedPart(frame: r)
+        }
         if others.count == 1, pictures.count == 1, env.layoutDirection == .leftToRight, let words = (others[0] as? Voiced)?.more?.frame, let p = pictures[0] as? Voiced {
             let r = p.more?.frame ?? p.accessibilityFrame
-            if (CGFloat(Float(words.minX)), CGFloat(Float(words.minY))) < (r.minX, r.minY) { return others + pictures }
+            if (words.minX, words.minY) < (r.minX, r.minY) { return others + pictures }
         }
         return pictures + others
     }
@@ -296,6 +321,8 @@ extension Marked {
         case "sought":
             // The field with its glass and what empties it.
             let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, String(system: "Search"), name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 19.333))
+            // The field has the finger.
+            glass.more?.isCovered = true
             let isUp = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0)
             return [voice {
                 $0.accessibilityLabel = words(values[0]) ?? String(system: "Search")

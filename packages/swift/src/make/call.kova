@@ -550,6 +550,9 @@ fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u
         return m->finish_call(m->native(native, r, args, self, result), r.mark)
     }
     if (d.flags & lang::D_SYNTHETIC) != 0 && !m.is_class(r.self_type) {
+        if m.w.nominals[usize(m.w.decl(m.decl_of(r.self_type)).info)].starters.len() > 0 {
+            return m->join_started(r, args)
+        }
         return m->join_fields(r, args)
     }
     let how: u32 = m->how_of(r.decl, type)
@@ -657,6 +660,11 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
                 return v
             }
         }
+        for one in m.w.nominals[usize(m.w.decl(m.decl_of(r.self_type)).info)].starters.clone() {
+            if m.w.decl(one).name == p.name {
+                return m->first_value(one, type, r.self_type)
+            }
+        }
         return Val.nothing(type)
     }
     let n: lang::Node = m.w.node(p.value)
@@ -747,27 +755,20 @@ pub fn (m: mut Maker)->to_be_opened(decl: u32, pack: u32) u32 {
     let g: u32 = m.w->generics_of(decl)
     let all: List<u32> = m.w.generics[usize(g)].all.clone()
     for i, one in list {
-        if out == 0 && i < all.len() && m->has_to_open(all[i], g, one) {
-            out = u32(i) + 1
+        if out != 0 || i >= all.len() || m.kind_of(one) != lang::Kd.Any {
+            continue
+        }
+        let param: u32 = m.w.types->make(lang::Kd.Param, all[i], [])
+        let asked: u32 = m.w->bound(param, g)
+        for k in 0..<(usize(m.w.types.at(asked).count) / 2) {
+            let protocol: u32 = m.w.types.part(asked, 2 * k)
+            if m.w->conformance(one, protocol, lang::NO_GENERICS) == 0 {
+                out = u32(i) + 1
+            }
         }
     }
     m.to_open->put(key, out)
     return out
-}
-
-// Whether `type` is an `any` that isn't what the type parameter `param` of `g` asks for
-fn (m: mut Maker)->has_to_open(param: u32, g: u32, type: u32) bool {
-    if m.kind_of(type) != lang::Kd.Any {
-        return false
-    }
-    let asked: u32 = m.w->bound(m.w.types->make(lang::Kd.Param, param, []), g)
-    for k in 0..<(usize(m.w.types.at(asked).count) / 2) {
-        let protocol: u32 = m.w.types.part(asked, 2 * k)
-        if m.w->conformance(type, protocol, lang::NO_GENERICS) == 0 {
-            return true
-        }
-    }
-    return false
 }
 
 // The argument that says what is in the `any` of the type argument `at`.
@@ -797,7 +798,7 @@ pub fn (m: mut Maker)->call_open(r: Request, args: own List<Val>, self: Val) Val
         pack = r.pack
         at = m->to_be_opened(r.decl, pack)
     }
-    let type: u32 = m->type_by_any(r.decl, pack, r.self_type)
+    let type: u32 = m->type_by_open(r.decl, pack, at, r.self_type)
     let which: ?usize = m->opened_by(r.decl, at - 1)
     if which == null {
         m->unready("`${m.shown_name(r.decl)}` for an `any`")
@@ -835,34 +836,37 @@ pub fn (m: mut Maker)->call_open(r: Request, args: own List<Val>, self: Val) Val
 
 // The signature of a requirement where only an `any` type is known of its `Self`. What is of an
 // associated type comes as what is asked of that one: `value.id` of an `any Identifiable` is an
-// `any Hashable`. What is `some P` is one thing for each type that may be in there, so it comes as
-// an `any P`.
+// `any Hashable`.
 pub fn (m: mut Maker)->type_by_any(decl: u32, pack: u32, any: u32) u32 {
     let type: u32 = m.w->type_of(decl)
-    let hides: bool = m.w.types.has(type, lang::HAS_OPAQUE)
-    let is_any: bool = m.kind_of(any) == lang::Kd.Any
-    if !hides && (!is_any || !m.w.types.has(type, lang::HAS_MEMBER)) {
+    if !m.w.types.has(type, lang::HAS_MEMBER | lang::HAS_OPAQUE) || m.kind_of(any) != lang::Kd.Any {
         return m->type_of_decl(decl, pack, any)
     }
-    var opened: u32 = any
+    let opened: u32 = m.w.types->make(lang::Kd.Opened, any, [0])
     var parts: List<u32> = m.w.types.list_of(pack).clone()
-    if is_any {
-        opened = m.w.types->make(lang::Kd.Opened, any, [0])
-        if parts.len() > 0 && parts[0] == any {
-            parts[0] = opened
-        }
-    }
-    let g: u32 = m.w->generics_of(decl)
-    if hides {
-        let all: List<u32> = m.w.generics[usize(g)].all.clone()
-        for i in 0..<math::min(parts.len(), all.len()) {
-            if m->has_to_open(all[i], g, parts[i]) {
-                parts[i] = m.w.types->make(lang::Kd.Opened, parts[i], [0])
-            }
-        }
+    if parts.len() > 0 && parts[0] == any {
+        parts[0] = opened
     }
     let inside: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
+    let g: u32 = m.w->generics_of(decl)
     let out: u32 = m.w->substitute_self(type, g, inside, lang::NO_GENERICS, opened)
+    return m->plain_type(m.w->erase(out))
+}
+
+// The type of a function that is made for what is in the `any` of the type argument `at`, for who
+// calls it: `some P` is another one for each, so an `any P`.
+pub fn (m: mut Maker)->type_by_open(decl: u32, pack: u32, at: u32, self: u32) u32 {
+    let type: u32 = m.w->type_of(decl)
+    if !m.w.types.has(type, lang::HAS_OPAQUE) {
+        return m->type_of_decl(decl, pack, self)
+    }
+    var parts: List<u32> = m.w.types.list_of(pack).clone()
+    if m.kind_of(parts[usize(at - 1)]) != lang::Kd.Opened {
+        parts[usize(at - 1)] = m.w.types->make(lang::Kd.Opened, parts[usize(at - 1)], [0])
+    }
+    let inside: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
+    let g: u32 = m.w->generics_of(decl)
+    let out: u32 = m.w->substitute_self(type, g, inside, lang::NO_GENERICS, self)
     return m->plain_type(m.w->erase(out))
 }
 

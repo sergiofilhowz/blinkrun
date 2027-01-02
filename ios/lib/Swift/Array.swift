@@ -330,6 +330,8 @@ extension Array: Decodable where Element: Decodable {
     var startIndex: Int
     var endIndex: Int
     var _shift: Int
+    // What holds the elements is a list's too, which has the same bits.
+    var _owner: AnyObject? { return _bits(_buffer, AnyObject.self) }
     init() { self.init([]) }
     init(_buffer: _Buffer<Element>, startIndex: Int, endIndex: Int, _shift: Int) {
         self._buffer = _buffer

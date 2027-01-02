@@ -183,6 +183,14 @@ fn (p: mut Page)->media_can_play(node: u32) {
 }
 
 fn (p: mut Page)->begin_to_play(node: u32) {
+    if !p.may_play(node, p.has_activation()) {
+        // It has a sound, which nobody knew before.
+        p->pause_media(node)
+        return
+    }
+    if p.fills_screen(node) && !p->media_state(node).is_over {
+        p->film_goes_over(node)
+    }
     let now: f64 = p.clock.time()
     p->media_state(node).has_picture = true
     p->media_state(node).told = now
@@ -207,7 +215,8 @@ fn (p: mut Page)->autoplay(node: u32) {
     if it == null || !it.autoplays || !it.paused || it.ready < HAVE_ENOUGH_DATA {
         return
     }
-    if !p.dom.has_attribute(node, names::AUTOPLAY) {
+    let may: bool = p.may_play(node, false) && !p.graphics.media.is_suspended
+    if !may || !p.dom.has_attribute(node, names::AUTOPLAY) {
         return
     }
     if it.muted && p.dom.is_html(node, names::VIDEO) {
@@ -232,7 +241,14 @@ fn (p: mut Page)->watch_autoplay() {
     var nodes = List<u32>.new()
     for entry in p.graphics.media.elements.entries() {
         let it: MediaElement = entry.value
-        if it.muted && it.autoplays && it.ready >= HAVE_FUTURE_DATA && p.is_in_page(entry.key) {
+        let may: bool = p.may_play(entry.key, false) && !p.graphics.media.is_suspended
+        if (
+            it.muted
+            && it.autoplays
+            && may
+            && it.ready >= HAVE_FUTURE_DATA
+            && p.is_in_page(entry.key)
+        ) {
             nodes->push(entry.key)
         }
     }
@@ -286,6 +302,8 @@ fn (p: mut Page)->settle_plays(vm: mut jsvm::Vm, value: jsvm::Value, refusal: u3
     let name: String
     if refusal == REFUSED_BY_PAUSE || refusal == REFUSED_BY_LOAD {
         name = "AbortError"
+    } else if refusal == REFUSED_TO_SCRIPTS {
+        name = "NotAllowedError"
     } else {
         name = "NotSupportedError"
     }
@@ -297,11 +315,23 @@ fn (p: mut Page)->settle_plays(vm: mut jsvm::Vm, value: jsvm::Value, refusal: u3
 
 pub fn (p: mut Page)->html_media_element_play(vm: mut jsvm::Vm, this: u32) jsvm::Value {
     let promise: jsvm::Value = vm->promise()
+    let by_user: bool = p.has_activation()
+    if !p.may_play(this, by_user) {
+        p->settle_plays(mut vm, promise, REFUSED_TO_SCRIPTS)
+        return promise
+    }
     if p->media_state(this).failure != 0 {
         p->settle_plays(mut vm, promise, REFUSED_FOR_NONE)
         return promise
     }
+    if by_user {
+        p->media_state(this).is_free = true
+    }
     p->media_state(this).promises->push(promise)
+    if p.graphics.media.is_suspended {
+        p->media_state(this).resumes = true
+        return promise
+    }
     p->play_media(this)
     return promise
 }
