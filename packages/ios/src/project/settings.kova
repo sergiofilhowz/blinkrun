@@ -38,6 +38,11 @@ fn read_config(file: String, depth: usize, io: std::Io) Map<String, String>!Proj
     if depth > 20 {
         return wrong("${file}: includes itself")
     }
+    if file.contains("/Pods/") && !is_file(file, io) {
+        return wrong(
+            "${file} isn't there: this project is put together by CocoaPods, and who downloads it is to run `pod install`",
+        )
+    }
     let text: String = try read_text(file, io)
     for whole in text.lines() {
         var line: String = whole.clone()

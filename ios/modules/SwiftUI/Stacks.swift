@@ -5,7 +5,7 @@ public struct NavigationView<Content: View>: Basic { let content: Content; publi
 @MainActor @preconcurrency public protocol NavigationViewStyle {}
 public struct DefaultNavigationViewStyle: NavigationViewStyle { public nonisolated init() {} }
 public struct StackNavigationViewStyle: NavigationViewStyle { public nonisolated init() {} }
-public struct ColumnNavigationViewStyle: NavigationViewStyle {}
+public struct ColumnNavigationViewStyle: NavigationViewStyle { nonisolated init() {} }
 public struct DoubleColumnNavigationViewStyle: NavigationViewStyle { public nonisolated init() {} }
 extension NavigationViewStyle where Self == DefaultNavigationViewStyle { public nonisolated static var automatic: Self { Self() } }
 extension NavigationViewStyle where Self == StackNavigationViewStyle { public nonisolated static var stack: Self { Self() } }

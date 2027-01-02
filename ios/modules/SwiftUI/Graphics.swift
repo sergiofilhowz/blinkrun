@@ -28,8 +28,11 @@ public struct GraphicsContext: @unchecked Sendable {
     public struct ClipOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let inverse = Self(rawValue: 1) }
     public struct Filter: Sendable {
         let parts: @Sendable (EnvironmentValues) -> [ListFilter]
+        /// Not a filter of colours, but a place in space for all that is drawn so far.
+        var turn: ProjectionTransform?
+        init(turn: ProjectionTransform? = nil, _ p: @escaping @Sendable (EnvironmentValues) -> [ListFilter]) { (parts, self.turn) = (p, turn) }
         private static func colors(_ m: [CGFloat]) -> Self { Self { _ in [.colors(m)] } }
-        public static func projectionTransform(_ m: ProjectionTransform) -> Self { unready("a canvas whose marks are turned in space") }
+        public static func projectionTransform(_ m: ProjectionTransform) -> Self { Self(turn: m) { _ in [] } }
         public static func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0, blendMode: BlendMode = .normal, options: ShadowOptions = []) -> Self {
             Self { e in
                 let by = CGSize(width: x, height: y), c = color.resolve(in: e).cgColor

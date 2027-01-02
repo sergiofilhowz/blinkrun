@@ -40,14 +40,7 @@ final class Hairline: UIView {
         addSubview(room)
         isOpaque = false
     }
-    public override init(frame: CGRect) {
-        (style, reuseIdentifier) = (.default, nil)
-        super.init(frame: frame)
-        room.cell = self
-        room.frame = bounds
-        addSubview(room)
-        isOpaque = false
-    }
+    public override convenience init(frame: CGRect) { self.init(style: .default, reuseIdentifier: nil); self.frame = frame }
     public required init?(coder: NSCoder) {
         (style, reuseIdentifier) = (coder.nib?.cellStyle ?? .default, coder.nib?.at["reuseIdentifier"])
         super.init(coder: coder)
@@ -339,7 +332,7 @@ final class Hairline: UIView {
             if l == nil { l = Hairline(); addSubview(l!) }
             l!.frame = r()
         }
-        put(&over, top, CGRect(x: 0, y: 0, width: bounds.width, height: 1))
+        put(&over, top, table?.style == .plain ? CGRect(origin: CGPoint(x: line.minX, y: 0), size: line.size) : CGRect(x: 0, y: 0, width: bounds.width, height: 1))
         put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
     }
     private var line: CGRect { let i = separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
@@ -540,6 +533,7 @@ extension Looks {
         addSubview(contentView)
         isOpaque = false
     }
+    public convenience override init(frame: CGRect) { self.init(reuseIdentifier: nil); self.frame = frame }
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); sendSubviewToBack(contentView); isOpaque = false }
     open func prepareForReuse() {}
     weak var table: UITableView?
