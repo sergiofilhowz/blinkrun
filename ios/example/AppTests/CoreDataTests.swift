@@ -183,6 +183,10 @@ import XCTest
         try c.performFetch()
         try c.performFetch()
         XCTAssertEqual(c.fetchedObjects?.map(\.title), ["a", "b"])
+        // Another order isn't another question.
+        c.fetchRequest.sortDescriptors = [NSSortDescriptor(key: "title", ascending: false)]
+        try c.performFetch()
+        XCTAssertEqual(c.fetchedObjects?.map(\.title), ["b", "a"])
         NSFetchedResultsController<any NSFetchRequestResult>.deleteCache(withName: "works")
         c.fetchRequest.predicate = NSPredicate(format: "title == 'b'")
         try c.performFetch()
@@ -191,6 +195,18 @@ import XCTest
         c.fetchRequest.predicate = NSPredicate(format: "title == 'a'")
         try c.performFetch()
         XCTAssertEqual(c.fetchedObjects?.map(\.title), ["a"])
+    }
+    /// The way of before there were index descriptions
+    func testAnIndexIsAskedForTheOldWay() {
+        let e = NSEntityDescription(), all = ["name", "size"].map { let a = NSAttributeDescription(); (a.name, a.attributeType) = ($0, .stringAttributeType); return a }
+        e.properties = all
+        e.compoundIndexes = [["name", "size"]]
+        XCTAssertEqual(e.indexes.map(\.name), ["name_size"])
+        XCTAssertEqual((e.compoundIndexes as? [[NSAttributeDescription]])?.map { $0.map(\.name) }, [["name", "size"]])
+        e.compoundIndexes = []
+        all[0].isIndexed = true
+        XCTAssertEqual(e.indexes.map(\.name), ["name"])
+        XCTAssertEqual(e.compoundIndexes.count, 0)
     }
     func testAnIndexIsCopiedWhole() throws {
         let e = NSEntityDescription(), a = NSAttributeDescription()
@@ -263,6 +279,78 @@ import XCTest
         for end in ["", "-wal", "-shm"] { XCTAssertTrue(FileManager.default.fileExists(atPath: at + end), end) }
     }
 
+    /// What another coordinator has saved in the same file is seen when it is fetched: until then a coordinator gives what it has read before.
+    func testAnotherCoordinatorsSavesComeWithAFetch() throws {
+        func opened() throws -> NSPersistentContainer {
+            let c = NSPersistentContainer(name: "Shelf", managedObjectModel: Self.model)
+            _ = try c.persistentStoreCoordinator.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: folder.appendingPathComponent("Shelf.sqlite"))
+            return c
+        }
+        let here = try opened(), x = here.viewContext, y = try opened().viewContext, a = work("a", in: x)
+        try x.save()
+        let b = try y.fetch(Work.fetchRequest())[0]
+        b.title = "b"; try y.save()
+        XCTAssertEqual(a.title, "a")
+        x.refresh(a, mergeChanges: false)
+        XCTAssertEqual(a.title, "a")
+        x.refresh(a, mergeChanges: true)
+        XCTAssertEqual(a.title, "a")
+        let z = here.newBackgroundContext()
+        z.performAndWait { XCTAssertEqual((try? z.existingObject(with: a.objectID) as? Work)?.title, "a") }
+        XCTAssertEqual(try x.fetch(Work.fetchRequest()).map(\.title), ["a"])
+        x.refresh(a, mergeChanges: false)
+        XCTAssertEqual(a.title, "b")
+
+        b.title = "c"; try y.save()
+        x.stalenessInterval = 0
+        x.refreshAllObjects()
+        XCTAssertEqual(a.title, "c")
+        x.stalenessInterval = -1
+
+        // Who saves over it hears what the coordinator had and what is there.
+        b.pages = 5; try y.save(); a.pages = 9
+        XCTAssertThrowsError(try x.save()) { e in
+            let c = (e as NSError).userInfo["conflictList"] as? [NSMergeConflict]
+            XCTAssertEqual(c?.count, 1)
+            XCTAssertNil(c?.first?.objectSnapshot)
+            XCTAssertEqual(c?.first?.cachedSnapshot?["pages"] as? Int, 100)
+            XCTAssertEqual(c?.first?.persistedSnapshot?["pages"] as? Int, 5)
+        }
+        x.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump
+        try x.save()
+        y.reset()
+        XCTAssertEqual(try y.fetch(Work.fetchRequest()).map(\.pages), [9])
+    }
+    /// What an app writes beside the objects is in the file with the next save that writes something.
+    func testWhatAStoreSaysOfItselfWaitsForASave() throws {
+        let c = try container(), all = c.persistentStoreCoordinator, x = c.viewContext, s = try XCTUnwrap(all.persistentStores.first), u = try XCTUnwrap(s.url)
+        func inside() throws -> String? { try NSPersistentStoreCoordinator.metadataForPersistentStore(ofType: NSSQLiteStoreType, at: u)["mine"] as? String }
+        func say(_ v: String) { var m = all.metadata(for: s); m["mine"] = v; all.setMetadata(m, for: s) }
+        say("a")
+        XCTAssertEqual(s.metadata["mine"] as? String, "a")
+        try s.loadMetadata()
+        XCTAssertNil(s.metadata["mine"])
+        say("b"); work("One", in: x); try x.save()
+        XCTAssertEqual(try inside(), "b")
+        try s.loadMetadata()
+        XCTAssertEqual(s.metadata["mine"] as? String, "b")
+        let again = try container()
+        XCTAssertEqual(again.persistentStoreCoordinator.persistentStores.first?.metadata["mine"] as? String, "b")
+        XCTAssertEqual(try again.viewContext.count(for: Work.fetchRequest()), 1)
+    }
+    /// A store that is destroyed while it is open is the coordinator's no longer.
+    func testAStoreIsDestroyed() throws {
+        let c = try container(), all = c.persistentStoreCoordinator, x = c.viewContext, s = try XCTUnwrap(all.persistentStores.first), u = try XCTUnwrap(s.url), none = u.deletingLastPathComponent().appendingPathComponent("none.sqlite")
+        defer { for f in [u, none] { for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: f.path + end) } } }
+        _ = Work(context: x)
+        XCTAssertThrowsError(try all.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: none, options: [NSReadOnlyPersistentStoreOption: true])) { XCTAssertEqual(($0 as NSError).code, NSFileReadNoSuchFileError) }
+        try all.destroyPersistentStore(at: u, ofType: NSSQLiteStoreType)
+        XCTAssertEqual(all.persistentStores, [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: u.path))
+        XCTAssertThrowsError(try all.remove(s)) { XCTAssertEqual(($0 as NSError).code, NSCoreDataError) }
+        try all.destroyPersistentStore(at: none, ofType: NSSQLiteStoreType)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: none.path))
+    }
     /// A program may end at any byte of a save: then the store is as it was before, and takes the next one.
     func testASaveThatIsCutShortIsNone() throws {
         let c = try container(), x = c.viewContext, file = folder.appendingPathComponent("Shelf.sqlite")
@@ -422,6 +510,11 @@ extension CoreDataTests {
         XCTAssertEqual(ear.take(), [])
         try c.save()
         XCTAssertEqual(ear.take(), ["upper will", "upper B C"])
+
+        c.refreshAllObjects()
+        XCTAssertEqual(ear.take(), ["name will", "other will", "upper will", "upper C <null>", "other o <null>", "name c <null>"])
+        XCTAssertTrue(o.isFault)
+        _ = o.value(forKey: "name"); _ = ear.take()
 
         c.reset()
         XCTAssertEqual(ear.take(), ["name will", "other will", "upper will", "upper C <null>", "other o <null>", "name c <null>"])

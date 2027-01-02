@@ -22,14 +22,19 @@ import XCTest
         await arrives()
         return [places["a"], places["b"]]
     }
-    func testTheyStandAlongTheLongerSide() async {
+    /// On a phone that stands, whatever their shape; one that lies has only the first.
+    func testTheSecondIsUnderTheFirst() async {
         let v = ArrangementView { part("a") } secondary: { part("b") }
         var r = await shows(v)
         XCTAssertEqual(r, [CGRect(x: 0, y: 0, width: 400, height: 400), CGRect(x: 0, y: 400, width: 400, height: 400)])
-        XCTAssertEqual(said, ["a": "vertical 0", "b": "vertical 0"])
+        XCTAssertEqual(said, ["a": "none 0", "b": "none 0"])
         r = await shows(v, 400, 300)
+        XCTAssertEqual(r, [CGRect(x: 0, y: 0, width: 400, height: 150), CGRect(x: 0, y: 150, width: 400, height: 150)])
+        r = await shows(v.environment(\.verticalSizeClass, .compact), 400, 300)
+        XCTAssertEqual(r, [CGRect(x: 0, y: 0, width: 400, height: 300), nil])
+        XCTAssertEqual(said["a"], "horizontal 0")
+        r = await shows(v.environment(\.horizontalSizeClass, .regular), 400, 300)
         XCTAssertEqual(r, [CGRect(x: 0, y: 0, width: 200, height: 300), CGRect(x: 200, y: 0, width: 200, height: 300)])
-        XCTAssertEqual(said["b"], "horizontal 0")
         // Where they may not be split that way there is only the first.
         r = await shows(v.arrangementViewStyle(.split.axes(.horizontal)))
         XCTAssertEqual(r, [CGRect(x: 0, y: 0, width: 400, height: 800), nil])
@@ -49,12 +54,12 @@ import XCTest
         let all = CGRect(x: 0, y: 0, width: 400, height: 800)
         let r = await shows(ArrangementView { part("a") } secondary: { part("b") }.arrangementViewStyle(Dimmed()).arrangementViewStyle(.overlay))
         XCTAssertEqual(r, [all, all])
-        XCTAssertEqual(said, ["a": "none 1", "b": "none 0"])
+        XCTAssertEqual(said, ["a": "none 0", "b": "none 0"])
     }
     func testThisPhoneHasNoHinge() async {
         var all: [String] = []
         _ = await shows(Color.red.onHingeChange { was, now in all.append("\(was.hinge == nil) \(now.hinge == nil)") }.onHingeChange(isEnabled: false) { _, _ in all.append("off") })
-        XCTAssertEqual(all, ["true true"])
+        XCTAssertEqual(all, [])
     }
     /// A view keeps the room at its sides that the system's own do.
     func testTheMarginsOfTheContainer() {

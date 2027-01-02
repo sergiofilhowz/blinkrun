@@ -175,8 +175,9 @@ extension NavigationLink: Made {
         let go: @MainActor () -> Void = { [weak n] in
             if let kept { kept.wrappedValue = true; return }
             guard let n, let stack = stack() else { return }
-            if let to { stack.go(from: n, nil) { to } } else { stack.go(from: n, value, nil) }
+            if let to { stack.go(from: n, nil) { [weak n] in ((n as? any MadeOf)?.held as? Self)?.to ?? to } } else { stack.go(from: n, value, nil) }
         }
+        let _ = to != nil && kept == nil ? stack()?.looksAgain(n) : nil
         let open: @MainActor () -> CGFloat = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } ?? 0 }
         Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: n.env.told("linkSign") != Visibility.hidden ? 12 : 0); if n.env.told("linkSign") != Visibility.hidden { Chevron() } }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
             .modifier(Led(open: kept, to: to))
@@ -234,10 +235,11 @@ private struct Disclosing: View {
         Group {
             let arrow = Chevron(open: on.wrappedValue, black: true), open = { on.wrappedValue.toggle() }
             // A row that can be chosen is chosen by a finger on it, and only its arrow opens it.
-            if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()) }
+            if rows, chooses { Button(action: open) { HStack { label; Spacer(minLength: 0); arrow.contentShape(Rectangle()).onTapGesture(perform: open) }.contentShape(Rectangle()) }.buttonStyle(RowButtonStyle()).springLoadingBehavior(.disabled) }
             else {
                 let what = HStack { label; Spacer(minLength: 0); arrow }.contentShape(Rectangle())
-                if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } }
+                // Whatever the app says, nothing that is carried opens it.
+                Group { if rows { Button(action: open) { what }.buttonStyle(QuietButtonStyle()) } else { Button(action: open) { what.padding(.vertical, 4).kept("opens") } } }.springLoadingBehavior(.disabled)
             }
             if rows { Inside(open: on.wrappedValue) { AnyView(content().padding(.leading, 20)) } } else if on.wrappedValue { VStack { content() } }
         }

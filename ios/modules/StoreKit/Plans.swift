@@ -61,7 +61,9 @@ public struct SubscriptionStoreControlBackground: Sendable {
 
 public struct SubscriptionStoreControlStyleConfiguration {
     public struct Icon: View { let own: AnyView; public var body: some View { own } }
-    @dynamicMemberLookup public struct Option: Identifiable {
+    @dynamicMemberLookup public struct Option: Identifiable, Hashable {
+        public static func == (a: Self, b: Self) -> Bool { a.subscription == b.subscription && a.activeOffer == b.activeOffer && a.isHeld == b.isHeld }
+        public func hash(into h: inout Hasher) { h.combine(subscription) }
         public let subscription: Product, activeOffer: Product.SubscriptionOffer?, preferredPricingTerms: Product.SubscriptionInfo.PricingTerms?, icon: Icon?
         /// Whether somebody has it, and it goes on
         let isHeld: Bool, buys: @MainActor () -> Void
@@ -72,7 +74,9 @@ public struct SubscriptionStoreControlStyleConfiguration {
         public subscript<T>(dynamicMember k: KeyPath<Product.SubscriptionInfo, T?>) -> T? { subscription.subscription?[keyPath: k] }
     }
     /// A plan among those that one is chosen of
-    @dynamicMemberLookup public struct PickerOption: Identifiable {
+    @dynamicMemberLookup public struct PickerOption: Identifiable, Hashable {
+        public static func == (a: Self, b: Self) -> Bool { a.own == b.own && a.isSelected == b.isSelected }
+        public func hash(into h: inout Hasher) { h.combine(own); h.combine(isSelected) }
         let own: Option
         public let isSelected: Bool
         public var id: Product.ID { own.id }
@@ -528,7 +532,7 @@ struct Extras: View {
         }
     }
 }
-extension Product { public struct SubscriptionRelationship: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let current = Self(rawValue: 1), upgrade = Self(rawValue: 8), downgrade = Self(rawValue: 2), crossgrade = Self(rawValue: 4), all: Self = [.current, .upgrade, .downgrade, .crossgrade] } }
+extension Product { public struct SubscriptionRelationship: OptionSet, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let current = Self(rawValue: 1), upgrade = Self(rawValue: 8), downgrade = Self(rawValue: 2), crossgrade = Self(rawValue: 4), all: Self = [.current, .upgrade, .downgrade, .crossgrade] } }
 public struct StoreButtonKind: Hashable, Sendable { let name: String; public static let automatic = Self(name: "automatic"), cancellation = Self(name: "cancellation"), policies = Self(name: "policies"), redeemCode = Self(name: "redeemCode"), restorePurchases = Self(name: "restorePurchases"), signIn = Self(name: "signIn") }
 public struct SubscriptionStoreButtonLabel: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), action = Self(own: 1), displayName = Self(own: 2), multiline = Self(own: 3), price = Self(own: 4), singleLine = Self(own: 5) }
 public struct SubscriptionStorePolicyKind: Hashable, Sendable { let name: String; public static let privacyPolicy = Self(name: "privacy"), termsOfService = Self(name: "terms") }

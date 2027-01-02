@@ -3,6 +3,11 @@
 import CloudKit
 import UIKit
 
+// Nobody is asked to share something here, as the link that asks is opened with an account of iCloud's: none of these is ever told.
+extension UIScene.ConnectionOptions { public final var cloudKitShareMetadata: CKShare.Metadata? { nil } }
+extension UIWindowSceneDelegate { public func windowScene(_ s: UIWindowScene, userDidAcceptCloudKitShareWith m: CKShare.Metadata) {} }
+extension UIApplicationDelegate { public func application(_ a: UIApplication, userDidAcceptCloudKitShareWith m: CKShare.Metadata) {} }
+
 @MainActor @preconcurrency public protocol UICloudSharingControllerDelegate: NSObjectProtocol {
     func cloudSharingController(_ c: UICloudSharingController, failedToSaveShareWithError e: any Error)
     func itemTitle(for c: UICloudSharingController) -> String?

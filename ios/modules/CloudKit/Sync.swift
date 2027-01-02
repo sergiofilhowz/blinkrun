@@ -72,27 +72,27 @@ public final class CKSyncEngine: CustomStringConvertible, @unchecked Sendable {
         public func remove(pendingDatabaseChanges all: [PendingDatabaseChange]) { change { zones.removeAll { all.contains($0) } } }
     }
     public struct FetchChangesOptions: CustomStringConvertible, @unchecked Sendable {
-        public enum Scope: Hashable, @unchecked Sendable {
+        public enum Scope: Hashable, CustomStringConvertible, @unchecked Sendable {
             case all, allExcluding([CKRecordZone.ID]), zoneIDs([CKRecordZone.ID])
             public func contains(_ i: CKRecordZone.ID) -> Bool { switch self { case .all: true; case .allExcluding(let a): !a.contains(i); case .zoneIDs(let a): a.contains(i) } }
-            fileprivate var said: String { switch self { case .all: "all"; case .allExcluding(let a): "allExcluding(\(a.map(\._short).joined(separator: ", ")))"; case .zoneIDs(let a): "zoneIDs(\(a.map(\._short).joined(separator: ", ")))" } }
+            public var description: String { switch self { case .all: "all"; case .allExcluding(let a): "allExcluding(\(a.map(\._short).joined(separator: ", ")))"; case .zoneIDs(let a): "zoneIDs(\(a.map(\._short).joined(separator: ", ")))" } }
             fileprivate var some: String { if case .zoneIDs = self { "SpecificZones-" } else { "" } }
         }
         public var scope: Scope, operationGroup: CKOperationGroup, prioritizedZoneIDs: [CKRecordZone.ID] = []
         public init(scope s: Scope = .all, operationGroup g: CKOperationGroup? = nil) { (scope, operationGroup) = (s, g ?? CKOperationGroup("CKSyncEngine-FetchChanges-\(s.some)Manual")) }
-        public var description: String { "<FetchChangesOptions scope=\(scope.said) group=\(operationGroup.name ?? "(null)") groupID=\(operationGroup.operationGroupID)>" }
+        public var description: String { "<FetchChangesOptions scope=\(scope) group=\(operationGroup.name ?? "(null)") groupID=\(operationGroup.operationGroupID)>" }
     }
     public struct SendChangesOptions: CustomStringConvertible, @unchecked Sendable {
-        public enum Scope: Hashable, @unchecked Sendable {
+        public enum Scope: Hashable, CustomStringConvertible, @unchecked Sendable {
             case all, allExcluding([CKRecordZone.ID]), zoneIDs([CKRecordZone.ID]), recordIDs([CKRecord.ID])
             public func contains(_ i: CKRecord.ID) -> Bool { switch self { case .all: true; case .allExcluding(let a): !a.contains(i.zoneID); case .zoneIDs(let a): a.contains(i.zoneID); case .recordIDs(let a): a.contains(i) } }
             public func contains(_ c: PendingRecordZoneChange) -> Bool { contains(c.id) }
-            fileprivate var said: String { switch self { case .all: "all"; case .allExcluding(let a): "allExcluding(\(a.map(\._short).joined(separator: ", ")))"; case .zoneIDs(let a): "zoneIDs(\(a.map(\._short).joined(separator: ", ")))"; case .recordIDs(let a): "recordIDs(\(a.map(\._short).joined(separator: ", ")))" } }
+            public var description: String { switch self { case .all: "all"; case .allExcluding(let a): "allExcluding(\(a.map(\._short).joined(separator: ", ")))"; case .zoneIDs(let a): "zoneIDs(\(a.map(\._short).joined(separator: ", ")))"; case .recordIDs(let a): "recordIDs(\(a.map(\._short).joined(separator: ", ")))" } }
             fileprivate var some: String { switch self { case .zoneIDs: "SpecificZones-"; case .recordIDs: "SpecificRecords-"; default: "" } }
         }
         public var scope: Scope, operationGroup: CKOperationGroup
         public init(scope s: Scope = .all, operationGroup g: CKOperationGroup? = nil) { (scope, operationGroup) = (s, g ?? CKOperationGroup("CKSyncEngine-SendChanges-\(s.some)Manual")) }
-        public var description: String { "<SendChangesOptions scope=\(scope.said) group=\(operationGroup.name ?? "(null)") groupID=\(operationGroup.operationGroupID)>" }
+        public var description: String { "<SendChangesOptions scope=\(scope) group=\(operationGroup.name ?? "(null)") groupID=\(operationGroup.operationGroupID)>" }
     }
     public struct FetchChangesContext: _CKSays, @unchecked Sendable { public let reason: SyncReason, options: FetchChangesOptions }
     public struct SendChangesContext: _CKSays, @unchecked Sendable { public let reason: SyncReason, options: SendChangesOptions }
@@ -111,7 +111,7 @@ public final class CKSyncEngine: CustomStringConvertible, @unchecked Sendable {
         case stateUpdate(StateUpdate), accountChange(AccountChange), fetchedDatabaseChanges(FetchedDatabaseChanges), fetchedRecordZoneChanges(FetchedRecordZoneChanges), sentDatabaseChanges(SentDatabaseChanges), sentRecordZoneChanges(SentRecordZoneChanges)
         case willFetchChanges(WillFetchChanges), willFetchRecordZoneChanges(WillFetchRecordZoneChanges), didFetchRecordZoneChanges(DidFetchRecordZoneChanges), didFetchChanges(DidFetchChanges), willSendChanges(WillSendChanges), didSendChanges(DidSendChanges)
         public struct StateUpdate: _CKSays, @unchecked Sendable { public let stateSerialization: State.Serialization }
-        public struct AccountChange: _CKSays, @unchecked Sendable { public enum ChangeType: @unchecked Sendable { case signIn(currentUser: CKRecord.ID), signOut(previousUser: CKRecord.ID), switchAccounts(previousUser: CKRecord.ID, currentUser: CKRecord.ID) }; public let changeType: ChangeType }
+        public struct AccountChange: _CKSays, @unchecked Sendable { public enum ChangeType: Equatable, @unchecked Sendable { case signIn(currentUser: CKRecord.ID), signOut(previousUser: CKRecord.ID), switchAccounts(previousUser: CKRecord.ID, currentUser: CKRecord.ID) }; public let changeType: ChangeType }
         public struct WillFetchChanges: _CKSays, @unchecked Sendable { public let context: FetchChangesContext }
         public struct DidFetchChanges: _CKSays, @unchecked Sendable { public let context: FetchChangesContext }
         public struct FetchedDatabaseChanges: _CKSays, @unchecked Sendable { public let modifications: [CKDatabase.DatabaseChange.Modification], deletions: [CKDatabase.DatabaseChange.Deletion] }

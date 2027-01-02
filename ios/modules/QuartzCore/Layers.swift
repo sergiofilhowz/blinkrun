@@ -242,7 +242,8 @@ extension CALayerDelegate {
     }
     /// The same without telling who watches its frame, as a view does it.
     @_spi(Modules) public final func lies(at newValue: CGRect) {
-        position = CGPoint(x: newValue.minX + anchorPoint.x * newValue.width, y: newValue.minY + anchorPoint.y * newValue.height)
+        // What moves it from its place is in its frame already.
+        position = CGPoint(x: newValue.minX + anchorPoint.x * newValue.width - transform.m41, y: newValue.minY + anchorPoint.y * newValue.height - transform.m42)
         if transform.flat.isIdentity { bounds.size = newValue.size } else { bounds.size = CGRect(origin: .zero, size: newValue.size).applying(CGAffineTransform(a: transform.m11, b: transform.m12, c: transform.m21, d: transform.m22, tx: 0, ty: 0).inverted()).size }
     }
     /// Who watches what moves hears of it where it is another one, and of its frame when that is set.
@@ -352,7 +353,8 @@ extension CALayerDelegate {
     /// Something of an app's own hears that it is drawn: then it is in each turn. What our own views draw nobody can tell before a picture is wanted.
     private var isTold: Bool { Self.isApps(type(of: self)) || delegate.map { Self.isApps(type(of: $0)) } == true }
     nonisolated(unsafe) private static var apps: [ObjectIdentifier: Bool] = [:]
-    private static func isApps(_ c: AnyClass) -> Bool {
+    /// Whether a class is an app's own, and may do otherwise than one of the system's.
+    @_spi(Modules) public static func isApps(_ c: AnyClass) -> Bool {
         if let known = apps[ObjectIdentifier(c)] { return known }
         let own = !["UIKit", "SwiftUI", "QuartzCore"].contains(String(reflecting: c).prefix { $0 != "." })
         apps[ObjectIdentifier(c)] = own

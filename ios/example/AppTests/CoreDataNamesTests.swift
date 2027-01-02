@@ -125,4 +125,16 @@ final class CoreDataNamesTests: XCTestCase {
         XCTAssertTrue(b.description.hasSuffix("limit: 2; type: NSManagedObjectIDResultType; includesPropertyValues: NO; includesPendingChanges: NO; ) >"), b.description)
         XCTAssertEqual(f.resultType, .managedObjectResultType)
     }
+
+    func testWhatAModelAndAContextAreBesides() {
+        let m = NSManagedObjectModel()
+        m.entities = ["B", "A"].map { let e = NSEntityDescription(); e.name = $0; return e }
+        var names: [String] = [], all = NSFastEnumerationIterator(m)
+        while let e = all.next() { names.append((e as? NSEntityDescription)?.name ?? "") }
+        XCTAssertEqual(names.sorted(), ["A", "B"])
+        XCTAssertNotEqual(NSManagedObjectContext.ConcurrencyType.mainQueue, .privateQueue)
+        XCTAssertEqual(NSManagedObjectContext(.mainQueue).concurrencyType, .mainQueueConcurrencyType)
+        let e = NSFetchRequestExpression.expression(forFetch: NSExpression(forConstantValue: NSFetchRequest<NSManagedObject>(entityName: "A")), context: NSExpression(forConstantValue: nil), countOnly: true)
+        XCTAssertEqual((e.copy() as? NSFetchRequestExpression)?.isCountOnlyRequest, true)
+    }
 }

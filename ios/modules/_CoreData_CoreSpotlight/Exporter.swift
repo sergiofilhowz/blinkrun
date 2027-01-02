@@ -38,7 +38,8 @@ open class NSCoreDataCoreSpotlightDelegate: NSObject, @unchecked Sendable {
             if let s = v as? String { texts.append(s) }
             if let v = v as? any NSSecureCoding, let k = CSCustomAttributeKey(keyName: n) { a.setValue(v, forCustomKey: k) }
         }
-        a.displayName = o.entity.coreSpotlightDisplayNameExpression.expressionValue(with: o, context: nil) as? String ?? texts.first
+        let said = o.entity.coreSpotlightDisplayNameExpression
+        a.displayName = (said.expressionType == .keyPath && said.keyPath.isEmpty ? nil : said.expressionValue(with: o, context: nil) as? String) ?? texts.first
         a.textContent = texts.joined(separator: "\n")
         return a
     }

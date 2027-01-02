@@ -86,8 +86,15 @@ public func CTFontCreateForString(_ f: CTFont, _ s: CFString, _ r: CFRange) -> C
 public func CTFontCreatePathForGlyph(_ f: CTFont, _ glyph: CGGlyph, _ t: UnsafePointer<CGAffineTransform>?) -> CGPath? { let p = f.outlines([glyph])[0]; guard !p.isEmpty else { return nil }; guard let t else { return p }; return p.copy(using: t) }
 public func CTFontDrawGlyphs(_ f: CTFont, _ glyphs: UnsafePointer<CGGlyph>, _ at: UnsafePointer<CGPoint>, _ count: Int, _ ctx: CGContext) { ctx.add(.glyphs(Array(UnsafeBufferPointer(start: glyphs, count: count)), Array(UnsafeBufferPointer(start: at, count: count)), font: f)) }
 
+/// The things of Core Text are the same where they are one, or where all that they are made of is the same.
+public protocol _CTKind: _CFKind, Hashable { var _values: AnyHashable? { get } }
+extension _CTKind {
+    public var _values: AnyHashable? { nil }
+    public static func == (a: Self, b: Self) -> Bool { a === b || a._values.map { $0 == b._values } ?? false }
+    public func hash(into h: inout Hasher) { if let v = _values { h.combine(v) } else { h.combine(ObjectIdentifier(self)) } }
+}
 /// One line, whatever its text says of breaks. Its runs are letters written alike with one font.
-public final class CTLine: _CFKind, @unchecked Sendable {
+public final class CTLine: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 266 }
     public let text: NSAttributedString
     public internal(set) var runs: [CTRun] = []
@@ -257,7 +264,7 @@ extension CTLine {
         runs = out
     }
 }
-public final class CTRun: _CFKind, @unchecked Sendable {
+public final class CTRun: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 267 }
     let font: CTFont, source: CTFont, looks: [NSAttributedString.Key: Any], start: Int
     /// Which of an iPhone's fonts writes it, as `Writers` say, until its first letter nil.
@@ -333,7 +340,8 @@ public final class CTRun: _CFKind, @unchecked Sendable {
         rule("NSUnderline", ink(kCTUnderlineColorAttributeName, "NSUnderlineColor"), source.underline.position)
         let line = number(looks[.init(kCTStrokeWidthAttributeName as String)]).map { CGFloat($0) } ?? 0, edge = ink(kCTStrokeColorAttributeName, "NSStrokeColor")
         if let edge { ctx.setStrokeColor(edge) }
-        if line != 0 { ctx.setLineWidth(abs(line) * source.size / 100) }
+        // With a line along them letters are where the line is.
+        if line != 0 { ctx.setLineWidth(abs(line) * source.size / 100); ctx.setShouldSubpixelQuantizeFonts(false) }
         if font.file != nil {
             let glyphs = r.map { self.glyphs[$0] }, spots = r.map { CGPoint(x: places[$0], y: ups[$0]) }
             if line <= 0 { ctx.add(.glyphs(glyphs, spots, font: font)) }
@@ -344,7 +352,7 @@ public final class CTRun: _CFKind, @unchecked Sendable {
             if line <= 0 { ctx.add(.letters(font, font.size, letters, line: nil, up: true)) }
             if line != 0 { ctx.add(.letters(font, font.size, letters, line: abs(line) * source.size / 100, up: true)) }
         }
-        ctx.restoreGState()
+        ctx.restoreButClips()
         if looks[.init("NSStrikethrough")] != nil { ctx.saveGState(); if off != 0 { ctx.textPosition.y += off }; ctx.setFillColor(ink(kCTForegroundColorAttributeName, "NSColor") ?? .black); rule("NSStrikethrough", ink("NSStrikethroughColor" as CFString, "NSStrikethroughColor"), source.strike); ctx.restoreGState() }
         ctx.textPosition = at
     }
@@ -379,7 +387,7 @@ public typealias CTRunDelegateDeallocateCallback = @convention(c) (UnsafeMutable
 public typealias CTRunDelegateGetAscentCallback = CTRunDelegateCallbacks.Measure
 public typealias CTRunDelegateGetDescentCallback = CTRunDelegateCallbacks.Measure
 public typealias CTRunDelegateGetWidthCallback = CTRunDelegateCallbacks.Measure
-public final class CTRunDelegate: _CFKind, @unchecked Sendable {
+public final class CTRunDelegate: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 268 }
     let calls: CTRunDelegateCallbacks, ref: UnsafeMutableRawPointer
     private static let nothing = UnsafeMutableRawPointer.allocate(byteCount: 8, alignment: 8)
@@ -411,7 +419,7 @@ public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMut
 public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { for (i, k) in r.part(range).enumerated() { out[i] = CGPoint(x: r.places[k], y: r.ups[k]) } }
 public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { for (i, k) in r.part(range).enumerated() { out[i] = CGSize(width: r.advances[k], height: 0) } }
 public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { r.draw(ctx, r.part(range)) }
-public final class CTTypesetter: _CFKind, @unchecked Sendable {
+public final class CTTypesetter: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 302 }
     /// Which way all of it goes, if somebody says so
     let text: NSAttributedString, forced: Int?
@@ -459,7 +467,7 @@ public func CTTypesetterSuggestClusterBreakWithOffset(_ t: CTTypesetter, _ start
 @_foreign public enum CTWritingDirection: Int8, Sendable { case natural = -1, leftToRight, rightToLeft }
 @_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection }
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }
-public final class CTParagraphStyle: _CFKind, @unchecked Sendable { public var _cfType: CFTypeID { 301 }; public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
+public final class CTParagraphStyle: _CTKind, @unchecked Sendable { public var _cfType: CFTypeID { 301 }; public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; public var _values: AnyHashable? { [settings, stops] as [AnyHashable?] }; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
 public func CTParagraphStyleGetTypeID() -> CFTypeID { 301 }
 /// What it was made with, or how it is where nobody said; false where there is less room than it takes.
 public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ room: Int, _ value: UnsafeMutableRawPointer) -> Bool {

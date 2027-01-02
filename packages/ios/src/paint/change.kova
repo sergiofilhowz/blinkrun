@@ -295,7 +295,7 @@ fn (p: mut Plan)->walk() !ListError {
                 op.reach = v.widest() * gfx::mean_scale(m) * SIGMAS + 4.0
                 op.sight = box
             }
-            16, 20 => {}
+            16, 20, 21 => {}
             8, 9, 10, 11, 12, 13 => {
                 p.r.sees = null
                 let drawn: ?raster::Rect = p.r->drawn(code)
@@ -521,7 +521,7 @@ fn (p: Plan).own_words(i: usize) []u32 in p {
 fn (p: Plan).turns(from: usize, end: usize) bool {
     var i: usize = from
     for i < end {
-        if p.ops[i].code == 3 || p.ops[i].code == 4 {
+        if p.ops[i].code == 3 || p.ops[i].code == 4 || p.ops[i].code == 21 {
             return true
         }
         i = p.ops[i].last + 1
@@ -776,6 +776,7 @@ fn (e: mut Easel)->paint_rows(
     var hand = Hand{
         painter: gfx::Painter.over(own under),
         levels: List<?Turned>.new(),
+        stands: List<Stand>.from([Stand{ way: LetterWay.Near, px: null }]),
         over: 0,
         sees: false,
     }

@@ -138,4 +138,19 @@ import XCTest
         XCTAssertEqual([Product.SubscriptionPeriod.Unit.week, .year].map(\.localizedDescription), ["Week", "Year"])
         XCTAssertEqual(Transaction.OfferType.code.localizedDescription, "Offer code")
     }
+
+    private func name<T: Identifiable & Hashable>(_ t: T) -> String where T.ID == String { t.id }
+    func testWhatIsComparedAndWrittenDown() async throws {
+        let all = try await Product.products(for: ["shop.coins", "shop.monthly"])
+        XCTAssertEqual(all.count, 2)
+        for p in all { XCTAssertTrue(p.debugDescription.contains(p.id)) }
+        let here = await Storefront.current
+        XCTAssertEqual(here.map { name($0) }, here?.id)
+        XCTAssertEqual(Set([Product.SubscriptionRelationship.upgrade, .upgrade, .current]).count, 2)
+        let e: any LocalizedError = StoreKit.Transaction.RefundRequestError.failed
+        XCTAssertNotNil(e.errorDescription)
+        XCTAssertTrue(VerificationResult<String>.unverified("a", .invalidSignature).debugDescription.contains("a"))
+        let d = try JSONEncoder().encode([Product.PurchaseOption.SubscriptionRenewalBehavior.cancelImmediately])
+        XCTAssertEqual(try JSONDecoder().decode([Product.PurchaseOption.SubscriptionRenewalBehavior].self, from: d), [.cancelImmediately])
+    }
 }

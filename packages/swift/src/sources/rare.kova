@@ -27,13 +27,16 @@ fn (m: mut Module)->set_rare_aside() {
     if !some {
         return
     }
+    var room = List<u8>.new()
     var all: List<File> = mem::replace(mut m.files, List<File>.new())
     all->reverse()
     for all.len() > 0 {
         let one: ?File = all->pop()
         if one != null {
             if one.path.contains(FOLDER) {
-                m.rare->push(own one)
+                // Parts of it are asked for, one after the other.
+                let text: String = one.shown(mut room).clone()
+                m.rare->push(File{ path: one.path.clone(), text: own text, .. })
             } else {
                 m.files->push(own one)
             }

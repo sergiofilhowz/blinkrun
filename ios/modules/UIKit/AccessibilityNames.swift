@@ -52,6 +52,7 @@ extension UIAccessibilityContainerDataTable {
 @MainActor @preconcurrency public protocol UIAccessibilityContentSizeCategoryImageAdjusting: NSObjectProtocol { var adjustsImageSizeForAccessibilityContentSizeCategory: Bool { get set } }
 extension UIImageView: UIAccessibilityContentSizeCategoryImageAdjusting {}
 extension UIButton: UIAccessibilityContentSizeCategoryImageAdjusting {}
+extension NSTextAttachment: UIAccessibilityContentSizeCategoryImageAdjusting {}
 @MainActor @preconcurrency public protocol UIContentSizeCategoryAdjusting: NSObjectProtocol { var adjustsFontForContentSizeCategory: Bool { get set } }
 extension UILabel: UIContentSizeCategoryAdjusting {}
 extension UITextField: UIContentSizeCategoryAdjusting {}

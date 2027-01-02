@@ -33,8 +33,9 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         return ids.compactMap { id in Shop.here.goods.first { $0.id == id } }
     }
 
-    public struct PurchaseOption: Hashable, @unchecked Sendable {
+    public struct PurchaseOption: Hashable, CustomDebugStringConvertible, @unchecked Sendable {
         let name: String, value: AnyHashable
+        public var debugDescription: String { "PurchaseOption(\(name): \(value))" }
         public static func appAccountToken(_ t: UUID) -> Self { Self(name: "token", value: t) }
         public static func quantity(_ n: Int) -> Self { Self(name: "quantity", value: n) }
         public static func simulatesAskToBuyInSandbox(_ b: Bool) -> Self { Self(name: "asks", value: b) }
@@ -52,7 +53,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         public static func multiSeatInvitationSheetSuppressed(_ b: Bool) -> Self { Self(name: "seatsheet", value: b) }
         public static func billingPlanType(_ t: SubscriptionInfo.BillingPlanType) -> Self { Self(name: "plan", value: t) }
         // Those of a test's own hands
-        public enum SubscriptionRenewalBehavior: Hashable, Sendable { case cancelImmediately, renewUntilNow }
+        public enum SubscriptionRenewalBehavior: Hashable, Codable, Sendable { case cancelImmediately, renewUntilNow }
         public static func purchaseDate(_ d: Date, renewalBehavior: SubscriptionRenewalBehavior = .renewUntilNow) -> Self { Self(name: "date", value: [AnyHashable(d), AnyHashable(renewalBehavior)]) }
         public static func codeOffer(referenceName n: String) -> Self { Self(name: "code", value: n) }
         public static func promotionalOffer(id: String) -> Self { Self(name: "offer", value: id) }
@@ -116,8 +117,9 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
     public struct SubscriptionPeriod: Hashable, Sendable {
         public enum Unit: Hashable, Comparable, Sendable {
             case day, week, month, year
-            public var localizedDescription: String { "\(self)".capitalized }
-            public func formatted() -> String { "\(self)".capitalized }
+            var name: String { switch self { case .day: "day"; case .week: "week"; case .month: "month"; case .year: "year" } }
+            public var localizedDescription: String { name.capitalized }
+            public func formatted() -> String { name.capitalized }
             public func formatted(_ f: FormatStyle) -> String { f.format(self) }
             /// The name of the unit in the shop's language: that of a time of one, without its number.
             public struct FormatStyle: Foundation.FormatStyle {
@@ -141,7 +143,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
             default: formatted(Date.ComponentsFormatStyle(style: .wide, locale: l, fields: unit == .month ? [.month] : [.year]), referenceDate: Date(timeIntervalSinceReferenceDate: 0))
             }
         }
-        public func formatted() -> String { "\(value) \(unit)" + (value == 1 ? "" : "s") }
+        public func formatted() -> String { "\(value) \(unit.name)" + (value == 1 ? "" : "s") }
         public func formatted<S: FormatStyle>(_ f: S, referenceDate d: Date = .now) -> S.FormatOutput where S.FormatInput == Range<Date> { f.format(dateRange(referenceDate: d)) }
         public func formatted<S: FormatStyle>(_ f: S, referenceDate d: Date = .now) -> S.FormatOutput where S.FormatInput == Duration { let r = dateRange(referenceDate: d); return f.format(.seconds(r.upperBound.timeIntervalSince(r.lowerBound))) }
         /// One such time from then on
@@ -278,6 +280,15 @@ enum Paper {
     /// What an app compares with what it makes of the same two itself, to see that the paper is for this phone
     static func device(_ nonce: UUID) -> Data { Data(SHA384.hash(data: Data((nonce.uuidString.lowercased() + (AppStore.deviceVerificationID?.uuidString.lowercased() ?? "")).utf8))) }
 }
+extension VerificationResult: CustomDebugStringConvertible {
+    public var debugDescription: String { switch self { case .verified(let v): "verified(\(String(reflecting: v)))"; case .unverified(let v, let e): "unverified(\(String(reflecting: v)), \(e))" } }
+}
+// What they say is the paper that was signed.
+extension Product: CustomDebugStringConvertible { public var debugDescription: String { String(decoding: jsonRepresentation, as: UTF8.self) } }
+extension Transaction: CustomDebugStringConvertible { public var debugDescription: String { String(decoding: jsonRepresentation, as: UTF8.self) } }
+extension Product.SubscriptionInfo.RenewalInfo: CustomDebugStringConvertible { public var debugDescription: String { String(decoding: jsonRepresentation, as: UTF8.self) } }
+extension Product.SubscriptionPeriod: CustomDebugStringConvertible { public var debugDescription: String { formatted() } }
+extension Product.SubscriptionPeriod.Unit: CustomDebugStringConvertible { public var debugDescription: String { localizedDescription } }
 extension VerificationResult: Equatable where SignedType: Equatable {}
 extension VerificationResult: Hashable where SignedType: Hashable {}
 extension VerificationResult: Sendable where SignedType: Sendable {}
@@ -294,7 +305,10 @@ public struct Transaction: Identifiable, Hashable, @unchecked Sendable {
     }
     public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let purchase = Self(rawValue: "PURCHASE"), renewal = Self(rawValue: "RENEWAL") }
     public enum RefundRequestStatus: Hashable, Sendable { case userCancelled, success }
-    public enum RefundRequestError: Error, Hashable, Sendable { case duplicateRequest, failed, ineligible }
+    public enum RefundRequestError: LocalizedError, Hashable, Sendable {
+        case duplicateRequest, failed, ineligible
+        public var errorDescription: String? { "Unable to Request Refund" }
+    }
     private let own: Sale
     init(_ s: Sale) { own = s }
     public static func == (a: Self, b: Self) -> Bool { a.own.id == b.own.id && a.own.revoked == b.own.revoked }
@@ -350,7 +364,6 @@ public struct Transaction: Identifiable, Hashable, @unchecked Sendable {
     public var jsonRepresentation: Data {
         Paper.json(["transactionId": "\(id)", "originalTransactionId": "\(originalID)", "productId": productID, "bundleId": appBundleID, "type": own.type, "subscriptionGroupIdentifier": subscriptionGroupID, "purchaseDate": Paper.at(purchaseDate), "originalPurchaseDate": Paper.at(originalPurchaseDate), "expiresDate": expirationDate.map(Paper.at), "quantity": purchasedQuantity, "inAppOwnershipType": ownershipType.rawValue, "appAccountToken": appAccountToken?.uuidString.lowercased(), "environment": environment.rawValue, "storefront": storefront.countryCode, "storefrontId": storefront.id, "transactionReason": reason.rawValue, "price": price.map(Paper.milli), "currency": currency?.identifier, "offerType": offer?.type.rawValue, "offerIdentifier": offer?.id, "offerDiscountType": offer?.paymentMode?.rawValue, "offerPeriod": offer?.period?.code, "isUpgraded": isUpgraded ? true : nil, "revocationDate": revocationDate.map(Paper.at), "revocationReason": revocationReason?.rawValue, "appTransactionId": appTransactionID, "signedDate": Paper.at(signedDate), "deviceVerification": deviceVerification.base64EncodedString(), "deviceVerificationNonce": deviceVerificationNonce.uuidString.lowercased()])
     }
-    public var debugDescription: String { "Transaction \(own.id) of \(own.product)" }
     public var subscriptionStatus: Product.SubscriptionInfo.Status? { get async { guard let g = own.group else { return nil }; return try? await Product.SubscriptionInfo.status(for: g).first } }
     public func finish() async { Shop.here.change(own.id) { $0.finished = true } }
     @MainActor public func beginRefundRequest(in: UIWindowScene) async throws -> RefundRequestStatus { unready("the sheet that asks for money back") }
@@ -386,7 +399,7 @@ public enum StoreKitError: LocalizedError, Sendable {
     public var failureReason: String? { switch self { case .unknown: "Something went wrong."; case .userCancelled: "This request was canceled."; case .notAvailableInStorefront: "This item is unavailable in your country or region."; case .notEntitled: "The app is not entitled to complete this request."; default: nil } }
     public var recoverySuggestion: String? { switch self { case .unknown, .userCancelled: "Try again."; default: nil } }
 }
-public struct Storefront: Hashable, Sendable {
+public struct Storefront: Identifiable, Hashable, Sendable {
     public let id: String, countryCode: String
     public var currency: Locale.Currency? { Locale.Currency("USD") }
     static var here: Storefront { Storefront(id: "143441", countryCode: Shop.here.storefront) }
@@ -413,7 +426,7 @@ public enum AppStore {
     @MainActor public static func presentMerchandising(_ kind: AppStoreMerchandisingKind, from: UIViewController) async throws -> AppStoreMerchandisingKind.PresentationResult { unready("the App Store's sheet with bundles") }
 }
 /// Where the app itself comes from
-public struct AppTransaction: Hashable, Sendable {
+public struct AppTransaction: Hashable, CustomDebugStringConvertible, Sendable {
     public struct StoreType: RawRepresentable, Hashable, Codable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let consumer = Self(rawValue: "CONSUMER"), enterprise = Self(rawValue: "ENTERPRISE"), education = Self(rawValue: "EDUCATION") }
     public let appVersion: String, originalAppVersion: String, bundleID: String, originalPurchaseDate: Date, signedDate: Date
     public let deviceVerificationNonce = UUID()

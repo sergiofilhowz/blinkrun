@@ -827,7 +827,7 @@ fn (w: mut Program)->find_name(name: u32, module: u32, call: u32) u32 {
         if w.only_by_name(m, file) {
             continue
         }
-        var one: u32 = w.globals.get(pair(m, name)) ?? 0
+        var one: u32 = w->first_global(m, name)
         for one != 0 {
             if w.visible(one, file) {
                 w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
@@ -911,7 +911,7 @@ fn (w: mut Program)->add_namesakes(found: u32, name: u32, from: usize) {
         if m == w.core || w.only_by_name(m, file) {
             continue
         }
-        let other: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let other: u32 = w.visible_type(w.known_global(m, name), file)
         if other == 0 {
             continue
         }
@@ -938,7 +938,7 @@ fn (w: mut Program)->types_that_make(first: usize, name: u32, from: usize, call:
         if w.only_by_name(m, file) {
             continue
         }
-        let other: u32 = w.visible_type(w.globals.get(pair(m, name)) ?? 0, file)
+        let other: u32 = w.visible_type(w.known_global(m, name), file)
         if other == 0 {
             continue
         }
@@ -1598,7 +1598,7 @@ pub fn (w: mut Program)->error_class() u32 {
     if at == 0 {
         return 0
     }
-    let decl: u32 = w.global_named(at - 1, W_BIG_NSERROR)
+    let decl: u32 = w->global_named(at - 1, W_BIG_NSERROR)
     if decl == 0 {
         return 0
     }
@@ -1973,7 +1973,7 @@ fn (w: mut Program)->macro_of(node: u32, n: Node) u32 {
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         for name in [n.a, marked] {
-            var one: u32 = w.globals.get(pair(m, name)) ?? 0
+            var one: u32 = w->first_global(m, name)
             for one != 0 {
                 if w.decl(one).kind == Dk.Macro || name == marked {
                     w.s.choices->push(Choice{ decl: one, base: 0, how: HOW_PLAIN })
