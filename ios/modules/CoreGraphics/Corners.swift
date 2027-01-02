@@ -16,7 +16,7 @@ extension CGMutablePath {
         func at(_ i: Int, _ b: CGFloat, _ a: CGFloat) -> CGPoint { let c = corners[i]; return CGPoint(x: c.at.x + (c.back.x * b + c.ahead.x * a) * all[i], y: c.at.y + (c.back.y * b + c.ahead.y * a) * all[i]) }
         func reach(_ i: Int, _ side: CGFloat, _ other: Int) -> CGFloat { all[i] > 0 ? min(max(side / (all[i] + all[other % 4]), 1), 1.528665) : 0 }
         func ahead(_ i: Int) -> CGFloat { reach(i, i % 2 == 0 ? r.width : r.height, i + 1) }
-        move(to: middle ? CGPoint(x: r.maxX, y: r.midY) : at(0, 0, ahead(0)))
+        move(to: middle ? CGPoint(x: r.maxX, y: (r.minY + all[1] + r.maxY - all[2]) / 2) : at(0, 0, ahead(0)))
         for i in middle ? [2, 3, 0, 1] : [1, 2, 3, 0] {
             let f = reach(i, i % 2 == 0 ? r.height : r.width, i + 3), g = ahead(i)
             addLine(to: at(i, f, 0))

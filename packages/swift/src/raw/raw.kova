@@ -334,6 +334,18 @@ pub fn chance() u64 {
     return c::sw_chance()
 }
 
+// Calls what is at an address, as `at8` gives one.
+#c(never_blocks)
+pub fn call8(at: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64) u64 {
+    return c::sw_call8(at, a, b, c, d, e, f, g, h)
+}
+
+// Where `call8` was the last time: there is what `rbp` was before, and then where it goes back to.
+#c(never_blocks)
+pub fn called_from() u64 {
+    return c::sw_called_from()
+}
+
 // One of the kernel's own calls. What goes wrong is below zero. A call that waits has the program
 // wait: it has one thread.
 #c(never_blocks)

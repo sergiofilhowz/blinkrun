@@ -108,7 +108,7 @@ extension View {
     public nonisolated func hueRotation(_ a: Angle) -> some View { kept("hueRotation", a) }
     public nonisolated func blendMode(_ m: BlendMode) -> some View { kept("blendMode", m) }
     public nonisolated func compositingGroup() -> some View { kept("compositingGroup") }
-    public nonisolated func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { kept("drawingGroup") }
+    public nonisolated func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { kept("drawingGroup", opaque) }
     public nonisolated func scaleEffect(_ k: CGFloat, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", CGSize(width: k, height: k), anchor) }
     public nonisolated func scaleEffect(_ s: CGSize, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", s, anchor) }
     public nonisolated func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", CGSize(width: x, height: y), anchor) }
@@ -244,7 +244,8 @@ extension View {
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ i: EdgeInsets, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, i, p) }
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ n: CGFloat?, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, n as Any, p) }
     public nonisolated func contentMargins(_ n: CGFloat, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", Edge.Set.all, n, p) }
-    public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { { let f: (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect = { transition($0, $1) }; return kept("scrollTransition", c, axis as Any, f) }() }
+    public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { scrollTransition(topLeading: c, bottomTrailing: c, axis: axis, transition: transition) }
+    public nonisolated func scrollTransition(topLeading a: ScrollTransitionConfiguration, bottomTrailing b: ScrollTransitionConfiguration, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { kept("scrollTransition", Crossing(a, b, axis) { transition(EmptyVisualEffect(), $0) }) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }

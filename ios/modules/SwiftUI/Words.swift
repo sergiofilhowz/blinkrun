@@ -147,7 +147,8 @@ extension Text {
     }
     /// The ink of some of the words, when it isn't that of all.
     private static func ink(_ s: any ShapeStyle, _ e: EnvironmentValues, _ a: inout [NSAttributedString.Key: Any]) {
-        let d = e.dye(s)
+        // A level that is said to the words themselves is a paler first, also where several styles were said.
+        let d = Deeper.named(s).map { e.dye(e.named($0)) } ?? e.dye(s)
         if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) } else { a[.heldInk] = HeldInk { d.ink($0) } }
     }
     private func attributed(_ e: EnvironmentValues, _ over: Voice, _ given: [NSAttributedString.Key: Any]) -> NSAttributedString {
@@ -198,7 +199,8 @@ extension Text {
             for run in t.runs {
                 var b = a
                 let own = run[AttributeScopes.SwiftUIAttributes.FontAttribute.self], i = run.inlinePresentationIntent ?? []
-                if own != nil || !i.isEmpty { b[.font] = Voice(font: own, weight: i.contains(.stronglyEmphasized) ? .bold : nil, italic: i.contains(.emphasized) ? true : nil, mono: i.contains(.code) ? true : nil).around(voice).all.uiKit(e) }
+                if run[AttributeScopes.SwiftUIAttributes.EvenDigitsAttribute.self] == true { b[.font] = Voice(evenDigits: true).around(voice).all.uiKit(e) }
+                else if own != nil || !i.isEmpty { b[.font] = Voice(font: own, weight: i.contains(.stronglyEmphasized) ? .bold : nil, italic: i.contains(.emphasized) ? true : nil, mono: i.contains(.code) ? true : nil).around(voice).all.uiKit(e) }
                 else if let f = run[AttributeScopes.UIKitAttributes.FontAttribute.self] { b[.font] = f }
                 if let l = run.languageIdentifier { b[.language] = l }
                 if let k = run[AttributeScopes.UIKitAttributes.KernAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
@@ -225,6 +227,7 @@ extension Text {
             at.image = i.symbolName != nil ? sign?.image(e.symbolLook) : i.pixels(e).map { UIImage(cgImage: $0.0, scale: CGFloat($0.0.width) / $0.1.width, orientation: .up) }
             a[.attachment] = at
             return NSAttributedString(string: "\u{FFFC}", attributes: a)
+        case .live(let l): return Text(.attributed(l.say(Date(), e.whereabouts))).attributed(e, voice, a)
         case .date(let d, let style): return written(Text.say(d, style, e))
         case .span(let r, let pause, let down, _):
             let now = pause ?? Date(), left = down ? r.upperBound.timeIntervalSince(max(r.lowerBound, now)) : min(r.upperBound, now).timeIntervalSince(r.lowerBound), n = Int(max(0, left))

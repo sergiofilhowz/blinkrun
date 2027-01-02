@@ -51,9 +51,11 @@ enum Files {
     }
     /// Written aside and then given its name, so that who reads never finds a half.
     static func save(_ bytes: UnsafeRawBufferPointer, _ path: String, atomic: Bool, new: Bool = false, mode: Int32? = nil) throws {
+        if !there(path), isShut(path) || atomic && isShut(Paths.real(path)) { throw CocoaError.file(1, path, reading: false) }
         if atomic {
             let to = Paths.real(path), had = stat(to), aside = Paths.join(Paths.parent(to).isEmpty ? "." : Paths.parent(to), ".dat.nosync\(String(_native_pid(), radix: 16)).\(String(UInt32.random(in: 0 ... .max), radix: 36))")
             if let had, type(had) == folderBit { throw CocoaError.file(21, path, reading: false, folder: true) }
+            if had.map({ $0[16] & (locked | growing) != 0 }) ?? false || isShut(to) { throw CocoaError.file(1, path, reading: false) }
             let f = _native_open(aside, 0o2000301, mode ?? 0o666)
             guard f >= 0 else { throw CocoaError.file(-f, path, reading: false, how: -f == 2 ? "Folder" : nil) }
             var failed = put(f, bytes)
@@ -99,10 +101,14 @@ enum Files {
         }
         _ = _native_chmod(to, Int32(s[0] & 0o7777))
         _ = _native_utimes(to, s[8] * 1_000_000_000 + s[9], s[10] * 1_000_000_000 + s[11])
+        // When it was made goes along, and all that is marked on it: what is locked has a copy that is.
+        setMade(to, made(from, s))
+        for name in [finder, URL.backup, bsd] { if let m = _native_mark(from, name) { _ = _native_set_mark(to, name, m) } }
         return nil
     }
     static func remove(_ path: String) -> (Int32, String)? {
         guard let s = stat(path, follow: false) else { return (_native_error(), path) }
+        if s[16] & (locked | growing) != 0 || isShut(path) { return (1, path) }
         if type(s) == folderBit {
             for name in _native_list(path) { if let failed = remove(path + "/" + name) { return failed } }
             let e = _native_rmdir(path)
@@ -126,6 +132,41 @@ enum Files {
     }
     static func setMade(_ path: String, _ d: Date) { let n = nanoseconds(d); _ = _native_set_mark(path, birth, (0..<8).map { UInt8(truncatingIfNeeded: n >> ($0 * 8)) }) }
     private static let birth = "user.blinkrun.made"
+    /// When it was read and written. What was written before it was made was made then.
+    static func setTimes(_ path: String, _ s: [Int], read: Int? = nil, written: Date?) -> Int32 {
+        let e = _native_utimes(path, read ?? s[8] * 1_000_000_000 + s[9], written.map(nanoseconds) ?? s[10] * 1_000_000_000 + s[11])
+        if e >= 0, let written, written < made(path, s) { setMade(path, written) }
+        return e
+    }
+
+    // MARK: Marks
+
+    /// What BSD has for a file, in the bits and at the place that C's `chflags` has here: one answer for both. Locked, only to grow, unseen.
+    static let locked = 2, growing = 4, unseen = 0x8000
+    private static let bsd = "user.\u{1}flags"
+    /// What the Finder has besides: an ending that isn't shown, and a folder that is one thing.
+    enum Finder { static let ending: UInt8 = 1, package: UInt8 = 2 }
+    private static let finder = "user.blinkrun.finder"
+    static func finder(_ path: String) -> UInt8 { _native_mark(path, finder)?.first ?? 0 }
+    static func setFinder(_ path: String, _ bit: UInt8, _ on: Bool) {
+        let had = finder(path), now = on ? had | bit : had & ~bit
+        if now != had { put(path, finder, now == 0 ? nil : [now]) }
+    }
+    static func setFlag(_ path: String, _ bit: Int, _ on: Bool) {
+        let had = stat(path)?[16] ?? 0, now = on ? had | bit : had & ~bit
+        if now != had { put(path, bsd, now == 0 ? nil : (0..<4).map { UInt8(truncatingIfNeeded: now >> ($0 * 8)) }) }
+    }
+    private static func put(_ path: String, _ name: String, _ value: [UInt8]?) {
+        var e = _native_set_mark(path, name, value)
+        // Who may not write a file may still mark it, if it's his.
+        if e == -13, let s = stat(path), _native_chmod(path, Int32(s[0] & 0o7777 | 0o200)) >= 0 { e = _native_set_mark(path, name, value); _ = _native_chmod(path, Int32(s[0] & 0o7777)) }
+        if e == -95 { unready("marks on files, as hidden and locked, on a volume that keeps none") }
+    }
+    static func isHidden(_ path: String) -> Bool { Paths.last(path).utf8.first == 46 || stat(path, follow: false).map { $0[16] & unseen != 0 } ?? false }
+    /// Whether the folder that it is in is locked: nothing comes into it and nothing leaves.
+    static func isShut(_ path: String) -> Bool { let up = Paths.parent(path); return stat(up.isEmpty ? "." : up).map { $0[16] & locked != 0 } ?? false }
+    /// Its name as it is shown.
+    static func shown(_ path: String) -> String { let n = Paths.last(path); return finder(path) & Finder.ending != 0 && !Paths.ext(n).isEmpty ? String(n.dropLast(Paths.ext(n).count + 1)) : n }
     /// Whom a number stands for, as /etc/passwd and /etc/group have it.
     static func owner(_ id: Int, _ file: String) -> String? {
         for line in (read(file) ?? []).split(separator: 10) {
@@ -151,8 +192,7 @@ extension Data {
     }
     public init(contentsOf url: URL, options: ReadingOptions = []) throws {
         if url.scheme?.lowercased() == "data" { self = try Data.inside(url); return }
-        guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme, userInfo: [NSURLErrorKey: url]) }
-        self.init(try Files.load(url.path))
+        if url.isFileURL { self.init(try Files.load(url.path)) } else { self = try NSURLConnection.contents(url).0 }
     }
     /// `data:text/plain;base64,aGk=`
     static func inside(_ url: URL) throws -> Data {
@@ -187,7 +227,10 @@ open class FileHandle: NSObject, @unchecked Sendable {
         if handler(events) == nil { return }
         stack = _spawn { [weak self] in
             while let file = self?.fileDescriptor, file >= 0, self?.handler(events) != nil {
-                if _waitFiles([(file, events)])[0] != 0, let h = self, h.fileDescriptor == file { h.handler(events)?(h) }
+                let came = _waitFiles([(file, events)])[0]
+                // Somebody else has closed it.
+                if came & 32 != 0 { break }
+                if came != 0, let h = self, h.fileDescriptor == file { h.handler(events)?(h) }
             }
             if events == 1 { self?.reader = 0 } else { self?.writer = 0 }
         }
@@ -198,7 +241,7 @@ open class FileHandle: NSObject, @unchecked Sendable {
 
     public init(fileDescriptor f: Int32, closeOnDealloc: Bool) { (fileDescriptor, closes) = (f, closeOnDealloc) }
     public convenience init(fileDescriptor f: Int32) { self.init(fileDescriptor: f, closeOnDealloc: false) }
-    deinit { leave(); if closes, fileDescriptor >= 0 { _ = _native_close(fileDescriptor) } }
+    deinit { leave(); if closes, fileDescriptor >= 0 { leaveFile(fileDescriptor) } }
     private convenience init(_ url: URL, _ flags: Int32) throws {
         let f = _native_open(url.path, flags | 0o2000000, 0)
         guard f >= 0 else { var e = CocoaError.file(-f, url.path, reading: false).userInfo; e[NSURLErrorKey] = nil; throw CocoaError(-f == 2 ? .fileNoSuchFile : CocoaError.file(-f, url.path, reading: flags == 0).code, userInfo: e) }
@@ -249,7 +292,7 @@ open class FileHandle: NSObject, @unchecked Sendable {
     open func seek(toOffset n: UInt64) throws { _ = try move(Int(n), 0) }
     open func truncate(atOffset n: UInt64) throws { let e = _native_truncate(fileDescriptor, Int(n)); if e < 0 { throw failed(-e, reading: false) }; _ = try move(Int(n), 0) }
     open func synchronize() throws { let e = _native_sync(fileDescriptor); if e < 0 { throw failed(-e, reading: false) } }
-    open func close() throws { if fileDescriptor >= 0 { leave(); _ = _native_close(fileDescriptor); fileDescriptor = -1 } }
+    open func close() throws { if fileDescriptor >= 0 { leave(); leaveFile(fileDescriptor); fileDescriptor = -1 } }
 
     open var availableData: Data {
         let n = 1 << 16

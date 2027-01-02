@@ -192,7 +192,7 @@ extension UIApplicationDelegate {
     open var userInterfaceLayoutDirection: UIUserInterfaceLayoutDirection { Self.way }
     /// That of the language that the app speaks, or the one that Xcode's language "Right-to-Left" asks for.
     static let way: UIUserInterfaceLayoutDirection = UserDefaults.standard.bool(forKey: "NSForceRightToLeftWritingDirection") || Locale.Language(identifier: Bundle.main.preferredLocalizations.first ?? "en").characterDirection == .rightToLeft ? .rightToLeft : .leftToRight
-    open var statusBarOrientation: UIInterfaceOrientation { .portrait }
+    open var statusBarOrientation: UIInterfaceOrientation { Phone.way }
     /// What the app asked to open outside, in order.
     public private(set) var opened: [URL] = []
     /// What there is an app for, as on a simulator: Safari, Settings and the app itself. No Mail, and no Phone.
@@ -438,24 +438,32 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     public static let general = UIPasteboard(.general)
     public let name: Name
     private init(_ name: Name) { self.name = name }
-    public convenience init?(name: Name, create: Bool) { guard create || Self.named[name] != nil else { return nil }; self.init(name); items_ = Self.named[name]?.items_ ?? []; Self.named[name] = self }
-    public class func withUniqueName() -> UIPasteboard { let p = UIPasteboard(Name(UUID().uuidString)); named[p.name] = p; return p }
+    public convenience init?(name: Name, create: Bool) { guard create || Self.named[name] != nil else { return nil }; self.init(name); all = Self.named[name]?.all ?? []; changeCount = 2; Self.named[name] = self }
+    public class func withUniqueName() -> UIPasteboard { let p = UIPasteboard(Name(UUID().uuidString)); p.changeCount = 2; named[p.name] = p; return p }
     public class func remove(withName n: Name) { named[n]?.items = []; named[n] = nil }
-    private var items_: [[String: Any]] = []
+    /// Each thing with its types in the order in which they were given: the first says most of it.
+    private typealias Thing = [(type: String, value: Any)]
+    private var all: [Thing] = []
+    private func put(_ new: [Thing]) { all = new; changeCount += 1; NotificationCenter.default.post(name: Self.changedNotification, object: self) }
     public private(set) var changeCount = 0
-    public var items: [[String: Any]] { get { items_.map { $0.compactMapValues { ($0 as? Promise).map { p in p.value } ?? $0 } } } set { items_ = newValue; changeCount += 1; NotificationCenter.default.post(name: Self.changedNotification, object: self) } }
+    public var items: [[String: Any]] {
+        get { all.map { Dictionary($0.map { ($0.type, Self.read($0.value, $0.type)) }) { a, _ in a } } }
+        set { put(newValue.map { $0.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }) }
+    }
     public func setItems(_ all: [[String: Any]], options: [OptionsKey: Any] = [:]) { items = all }
-    public func addItems(_ all: [[String: Any]]) { items += all }
-    public var numberOfItems: Int { items_.count }
-    public var types: [String] { items_.first.map { $0.keys.sorted() } ?? [] }
-    public func types(forItemSet: IndexSet?) -> [[String]]? { items_.map { $0.keys.sorted() } }
-    public func contains(pasteboardTypes types: [String]) -> Bool { items_.contains { item in types.contains { item[$0] != nil } } }
-    public func data(forPasteboardType t: String) -> Data? { items_.first.flatMap { Self.data($0[t]) } }
-    public func value(forPasteboardType t: String) -> Any? { items.first?[t] }
-    public func values(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Any]? { let items = items; return (s ?? IndexSet(items.indices)).filter(items.indices.contains).map { items[$0][t] ?? NSNull() } }
-    public func data(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Data]? { (s ?? IndexSet(items_.indices)).filter(items_.indices.contains).compactMap { Self.data(items_[$0][t]) } }
-    public func setData(_ d: Data, forPasteboardType t: String) { items = [[t: d]] }
-    public func setValue(_ v: Any, forPasteboardType t: String) { items = [[t: v]] }
+    public func addItems(_ new: [[String: Any]]) { put(all + new.map { $0.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }) }
+    public var numberOfItems: Int { all.count }
+    public var types: [String] { all.first?.map(\.type) ?? [] }
+    public func types(forItemSet s: IndexSet?) -> [[String]]? { at(s).map { $0.map(\.type) } }
+    private func at(_ s: IndexSet?) -> [Thing] { (s ?? IndexSet(all.indices)).filter(all.indices.contains).map { all[$0] } }
+    private static func of(_ t: String, _ one: Thing?) -> Any? { one?.first { $0.type == t }?.value }
+    public func contains(pasteboardTypes types: [String]) -> Bool { all.contains { $0.contains { types.contains($0.type) } } }
+    public func data(forPasteboardType t: String) -> Data? { Self.data(Self.of(t, all.first)) }
+    public func value(forPasteboardType t: String) -> Any? { Self.of(t, all.first).map { Self.read($0, t) } }
+    public func values(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Any]? { at(s).map { one in Self.of(t, one).map { Self.read($0, t) } ?? NSNull() } }
+    public func data(forPasteboardType t: String, inItemSet s: IndexSet?) -> [Data]? { at(s).compactMap { Self.data(Self.of(t, $0)) } }
+    public func setData(_ d: Data, forPasteboardType t: String) { put([[(t, d)]]) }
+    public func setValue(_ v: Any, forPasteboardType t: String) { put([[(t, v)]]) }
     /// What a provider has said it has is made once somebody reads it.
     private final class Promise {
         let provider: NSItemProvider, type: String
@@ -467,34 +475,53 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
             _ = there.wait(timeout: .now() + 5)
             return got
         }()
-        /// As the types that the phone knows are read
-        var value: Any? {
-            guard let data, let t = UTType(type) else { return data }
-            if type == "com.apple.uikit.color" { return try? UIColor.object(withItemProviderData: data, typeIdentifier: type) }
-            return t.conforms(to: .url) ? URL(string: String(decoding: data, as: UTF8.self)) ?? data : t.conforms(to: .text) ? String(decoding: data, as: UTF8.self) : t.conforms(to: .image) ? UIImage(data: data) ?? data : data
-        }
+    }
+    /// Bytes as the types that the phone knows are read: words, a link, a picture, a colour
+    private static func read(_ v: Any, _ type: String) -> Any {
+        guard let data = (v as? Promise).map({ $0.data ?? Data() }) ?? v as? Data else { return v }
+        if type == "com.apple.uikit.color" { return (try? UIColor.object(withItemProviderData: data, typeIdentifier: type)) ?? data }
+        if type == "com.apple.uikit.image" { return (try? UIImage.object(withItemProviderData: data, typeIdentifier: type)) ?? data }
+        guard let t = UTType(type) else { return data }
+        if t.conforms(to: .url) { return URL(string: String(decoding: data, as: UTF8.self)) ?? data }
+        return t.conforms(to: .plainText) || t == .text ? String(decoding: data, as: UTF8.self) : t.conforms(to: .image) ? UIImage(data: data) ?? data : data
     }
     private static func data(_ v: Any?) -> Data? { (v as? Promise)?.data ?? v as? Data ?? (v as? UIImage)?.pngData() ?? (v as? String).map { Data($0.utf8) } ?? (v as? URL).map { Data($0.absoluteString.utf8) } }
-    private func all<T>(_ kind: UTType, _ read: (Any) -> T?) -> [T] { items_.compactMap { item in item.sorted { $0.key < $1.key }.first { UTType($0.key)?.conforms(to: kind) == true }.flatMap { ($0.value as? Promise).map { $0.value } ?? $0.value }.flatMap(read) } }
+    private static func isPicture(_ t: String) -> Bool { t == "com.apple.uikit.image" || UTType(t)?.conforms(to: .image) == true }
+    private func has(_ kind: UTType) -> Bool { all.contains { $0.contains { kind == .image ? Self.isPicture($0.type) : UTType($0.type)?.conforms(to: kind) == true } } }
+    private func every<T>(_ kind: UTType, _ make: (Any) -> T?) -> [T]? {
+        let got = all.compactMap { one in one.first { kind == .image ? Self.isPicture($0.type) : UTType($0.type)?.conforms(to: kind) == true }.flatMap { make(Self.read($0.value, $0.type)) } }
+        return got.isEmpty ? nil : got
+    }
+    /// Words that are a link are one too, and a link and a place are words.
+    private static func words(_ s: String) -> Thing {
+        let link = URL(string: s).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") && $0.host?.isEmpty == false ? $0 : nil }
+        return [(UTType.utf8PlainText.identifier, s)] + (link.map { [(UTType.url.identifier, $0)] } ?? [])
+    }
     public var strings: [String]? {
-        get { let s = all(.text) { $0 as? String ?? ($0 as? Data).map { String(decoding: $0, as: UTF8.self) } }; return s.isEmpty ? nil : s }
-        set { items = (newValue ?? []).map { [UTType.utf8PlainText.identifier: $0] } }
+        get { every(.text) { $0 as? String ?? ($0 as? Data).map { String(decoding: $0, as: UTF8.self) } } }
+        set { put((newValue ?? []).map(Self.words)) }
     }
     public var string: String? { get { strings?.first } set { strings = newValue.map { [$0] } } }
-    public var urls: [URL]? { get { let u = all(.url) { $0 as? URL ?? ($0 as? String).flatMap(URL.init(string:)) }; return u.isEmpty ? nil : u } set { items = (newValue ?? []).map { [($0.isFileURL ? UTType.fileURL : .url).identifier: $0] } } }
+    public var urls: [URL]? {
+        get { every(.url) { $0 as? URL ?? ($0 as? String).flatMap(URL.init(string:)) } }
+        set { put((newValue ?? []).map { u in var t: Thing = [(UTType.url.identifier, u), (UTType.utf8PlainText.identifier, u.absoluteString)]; if u.isFileURL { t.insert((UTType.fileURL.identifier, u), at: 0) }; return t }) }
+    }
     public var url: URL? { get { urls?.first } set { urls = newValue.map { [$0] } } }
-    public var images: [UIImage]? { get { let i = all(.image) { $0 as? UIImage ?? ($0 as? Data).flatMap { UIImage(data: $0) } }; return i.isEmpty ? nil : i } set { items = (newValue ?? []).map { [UTType.png.identifier: $0] } } }
+    public var images: [UIImage]? { get { every(.image) { $0 as? UIImage ?? ($0 as? Data).flatMap { UIImage(data: $0) } } } set { put((newValue ?? []).map { i in ["com.apple.uikit.image", "public.png", "public.jpeg"].map { ($0, i) } }) } }
     public var image: UIImage? { get { images?.first } set { images = newValue.map { [$0] } } }
-    public var hasStrings: Bool { !all(.text) { $0 }.isEmpty }
-    public var hasURLs: Bool { !all(.url) { $0 }.isEmpty }
-    public var hasImages: Bool { !all(.image) { $0 }.isEmpty }
+    public var hasStrings: Bool { has(.text) }
+    public var hasURLs: Bool { has(.url) }
+    public var hasImages: Bool { has(.image) }
     public var itemProviders: [NSItemProvider] {
-        get { items_.map { item in
+        get { all.map { item in
             let p = NSItemProvider()
-            for (type, value) in item.sorted(by: { $0.key < $1.key }) { p.registerDataRepresentation(forTypeIdentifier: type) { done in done(Self.data(value), nil); return nil } }
+            for (type, value) in item {
+                // One of its own writes itself as each of its types.
+                p.registerDataRepresentation(forTypeIdentifier: type) { done in if let i = value as? UIImage { return i.loadData(withTypeIdentifier: type, forItemProviderCompletionHandler: done) }; if let c = value as? UIColor { return c.loadData(withTypeIdentifier: type, forItemProviderCompletionHandler: done) }; done(Self.data(value), nil); return nil }
+            }
             return p
         } }
-        set { items = newValue.map { p in Dictionary(p.registeredTypeIdentifiers.map { ($0, Promise(p, $0) as Any) }) { a, _ in a } } }
+        set { put(newValue.map { p in p.registeredTypeIdentifiers.map { ($0, Promise(p, $0)) } }) }
     }
     public static let changedNotification = Notification.Name("UIPasteboardChangedNotification"), removedNotification = Notification.Name("UIPasteboardRemovedNotification")
 }

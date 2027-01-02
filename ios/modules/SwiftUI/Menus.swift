@@ -59,7 +59,7 @@ extension Node {
             return Menus.Shown(c, s)
         }
         Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed || env.menuOrder == .fixed, margin: low ? 28 : 8, lift: lift, looks: held.flatMap { $0() }.map { b in
-            Menus.Lifted(path: b.shape(for: .contextMenuPreview)) { [weak b, weak h] on in MenuReader.lifted = on && !(b is RowBox) ? b : nil; h?.redrawn() }
+            Menus.Lifted(path: b.shape(for: .contextMenuPreview), round: (b as? RowBox)?.kind == .cards ? 26 : 15) { [weak b, weak h] on in MenuReader.lifted = on ? b : nil; MenuReader.row = on ? (b as? RowBox)?.key : nil; h?.redrawn() }
         }, lifted: held.map { f in { f()?.spoken() ?? [] } }, shown: plate) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { open.end() } } }
     }
     fileprivate var envInMenu: EnvironmentValues {
@@ -100,6 +100,9 @@ extension Marked {
 @MainActor enum MenuReader {
     /// What is lifted over a menu isn't seen where it was, but for its picture over the menu.
     static weak var lifted: Box?
+    /// A row may be made anew while its menu is open.
+    static var row: AnyHashable?
+    static func hides(_ b: Box) -> Bool { !isLifting && (b === lifted || row != nil && (b as? RowBox).map { $0.key == row } == true) }
     static var isLifting = false
     static weak var away: Node? { didSet { oldValue?.host?.redrawn(); away?.host?.redrawn() } }
     /// What is in the menu that is open
@@ -125,6 +128,12 @@ extension Marked {
     private static func stays(_ n: Node) -> UIMenuElement.Attributes { n.env.told("menuStays") == MenuActionDismissBehavior.disabled ? .keepsMenuPresented : [] }
     /// A test finds one by the name of its picture too, unless it is one of several to choose from.
     private static func named(_ e: UIMenuElement) -> UIMenuElement { e.accessibilityIdentifier = e.image?.symbolName; return e }
+    /// What an app calls the label of a button is what its row is called, before the name of a picture.
+    private static func named(_ e: UIMenuElement, by n: Node) -> UIMenuElement {
+        func said(_ n: Node) -> String? { if let t = n as? any Told, t.toldName == "accessibilityIdentifier", let s = t.toldValues.first as? String { return s }; for k in n.kids { if let s = said(k) { return s } }; return nil }
+        e.accessibilityIdentifier = said(n) ?? e.image?.symbolName
+        return e
+    }
     private static func look(_ n: Node, _ all: inout [Found]) {
         if let t = n as? any Told, t.toldName == "menuPart", let part = t.toldValues.first as? MenuPart {
             func under(_ name: String) -> Node? { var found: Node?; func f(_ n: Node) { if found != nil { return }; if let t = n as? any Told, t.toldName == name { found = n } else { n.kids.forEach(f) } }; n.kids.forEach(f); return found }
@@ -147,7 +156,7 @@ extension Marked {
             let w = says(n), role = p.role
             var a: UIMenuElement.Attributes = stays(n).union(p.isOff ? .disabled : [])
             if role == .destructive { a.insert(.destructive) }
-            all.append(.one(named(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: a, handler: act(a, n) { p.fire() }))))
+            all.append(.one(named(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: a, handler: act(a, n) { p.fire() }), by: n)))
             return
         }
         if let s = n as? any Parted {
@@ -167,8 +176,7 @@ extension Marked {
                 switch t.toldName {
                 case "accessibilityIdentifier": e.accessibilityIdentifier = said as? String
                 case "accessibilityLabel": if let w = said as? Text { e.accessibilityLabel = w.words }
-                case "accessibilityValue": if let w = said as? Text { e.accessibilityValue = w.words }
-                default: break
+                default: break // A value isn't told of a row: measured.
                 }
             }
         }

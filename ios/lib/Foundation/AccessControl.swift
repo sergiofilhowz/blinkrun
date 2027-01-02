@@ -10,6 +10,8 @@ public final class SecAccessControl: NSObject, @unchecked Sendable {
     /// When the phone lets go of it, by the keychain's short names
     public let _when: String
     private let words: [String]
+    /// Whether somebody has to answer for a use: that of a key, or else of a thing of the keychain, which one for keys doesn't let at all.
+    public func _asks(key: Bool) -> Bool { !words.contains("dacl(true)") && !(key && words.contains("osgn(true)")) }
     public init(_when w: String) { (_when, words) = (w, ["dacl(true)"]) }
     fileprivate init(_ w: String, _ f: SecAccessControlCreateFlags) throws {
         func no(_ s: String) -> any Error { NSError(domain: NSOSStatusErrorDomain, code: Int(errSecParam), userInfo: ["NSDescription": s as CFString, "numberOfErrorsDeep": 0]) }
@@ -42,5 +44,7 @@ public func SecAccessControlGetTypeID() -> CFTypeID { 76 }
 public func SecAccessControlCreateWithFlags(_ allocator: CFAllocator?, _ protection: CFTypeRef, _ flags: SecAccessControlCreateFlags, _ error: SecKeyError?) -> SecAccessControl? {
     do { return try SecAccessControl("\(protection)", flags).made() } catch let e { error?.pointee = .passRetained(e as NSError); return nil }
 }
+/// An iPhone simulator has nobody who could say who holds the phone: what would ask for that fails.
+public func _nobodyToAsk() -> NSError { NSError(domain: "com.apple.LocalAuthentication", code: -1020, userInfo: [NSDebugDescriptionErrorKey: "This call is not supported on iOS Simulator.", NSLocalizedDescriptionKey: "Authentication failure."]) }
 /// What an app has asked its user with, which LocalAuthentication has: what stands below it takes one all the same.
 public protocol _AuthenticationContext: AnyObject {}

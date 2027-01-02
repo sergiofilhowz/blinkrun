@@ -175,7 +175,11 @@ import XCTest
         return all
     }
     /// Waits until nothing moves in it any more.
-    func settle(aloud: Bool = true) { if aloud { _step("Wait for \(name) to idle") }; _ = line?.ask("rest") }
+    func settle(aloud: Bool = true) {
+        if aloud { _step("Wait for \(name) to idle") }
+        // In short pieces, so that another thread of the test gets its pictures of what is on its way.
+        while let a = line?.ask("rest 0.03"), a == [48] { usleep(500) }
+    }
     /// Waits for so long, or until its screen has come to rest as another one.
     func stir(_ most: TimeInterval) { rest(line?.ask("stir \(most)") == nil ? most : 0) }
     /// What lies over one of its elements and waits for an answer: whose it is, what it is called, whether that is its identifier, and the answer that

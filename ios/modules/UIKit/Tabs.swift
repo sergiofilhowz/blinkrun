@@ -26,14 +26,15 @@ import CoreGraphics
 
 @MainActor @preconcurrency open class UITabBarItem: UIBarItem {
     private static let names = ["More", "Favorites", "Featured", "Top Rated", "Recents", "Contacts", "History", "Bookmarks", "Search", "Downloads", "Most Recent", "Most Viewed"]
+    private static let signs = ["ellipsis", "star.fill", "star.fill", "star.fill", "clock.fill", "person.crop.circle.fill", "clock.fill", "book.fill", "magnifyingglass", "square.and.arrow.down.fill", "clock.fill", "list.number"]
     @_foreign public nonisolated enum SystemItem: Int, Sendable { case more, favorites, featured, topRated, recents, contacts, history, bookmarks, search, downloads, mostRecent, mostViewed }
     /// What the system calls it
     let kind: SystemItem?
     public override init() { kind = nil; super.init() }
     public init(title: String?, image: UIImage?, tag: Int) { kind = nil; super.init(); (self.title, self.image, self.tag) = (title, image, tag) }
     public init(title: String?, image: UIImage?, selectedImage: UIImage?) { kind = nil; super.init(); (self.title, self.image, self.selectedImage) = (title, image, selectedImage) }
-    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = String(system: Self.names[k.rawValue], as: "tab") }
-    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = String(system: Self.names[k.rawValue], as: "tab") }; coder.nib?.read(self) }
+    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; (title, image) = (String(system: Self.names[k.rawValue], as: "tab"), UIImage(systemName: Self.signs[k.rawValue])) }
+    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { (title, image) = (String(system: Self.names[k.rawValue], as: "tab"), UIImage(systemName: Self.signs[k.rawValue])) }; coder.nib?.read(self) }
     open var selectedImage: UIImage? { didSet { changed() } }
     open var badgeValue: String? { didSet { changed() } }
     open var badgeColor: UIColor? { didSet { changed() } }
@@ -49,7 +50,7 @@ import CoreGraphics
     var fills = false
     /// The picture, a symbol as large as those of tabs are.
     func picture(_ on: Bool) -> UIImage? {
-        let own = (on ? selectedImage : nil) ?? image ?? kind.map { UIImage(systemName: ["ellipsis", "star.fill", "star.fill", "star.fill", "clock.fill", "person.crop.circle.fill", "clock.fill", "book.fill", "magnifyingglass", "square.and.arrow.down.fill", "clock.fill", "list.number"][$0.rawValue])! }
+        let own = (on ? selectedImage : nil) ?? image
         let it = own.flatMap { i in fills ? i.symbolName.flatMap { Symbol.isKnown($0 + ".fill") ? UIImage(systemName: $0 + ".fill")!.with(i.renderingMode, look: i.symbolLook) : nil } : nil } ?? own
         // Only the shape of a picture counts, unless it says otherwise.
         return it.map { $0.symbolName == nil ? $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 : $0.symbolLook == Symbol.Look() ? $0.with(look: Phone.current.isLying ? Looks.tabPictureLying : Looks.tabPicture) : $0 }
@@ -71,7 +72,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UITabBarAppearance: UIBarAppearance {
     open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITabBarAppearance, super.isEqual(o) else { return false }; return o === self || stackedLayoutAppearance === o.stackedLayoutAppearance || stackedLayoutAppearance.says(as: o.stackedLayoutAppearance) }
     open var stackedLayoutAppearance = UITabBarItemAppearance(), inlineLayoutAppearance = UITabBarItemAppearance(style: .inline), compactInlineLayoutAppearance = UITabBarItemAppearance(style: .compactInline)
-    open var selectionIndicatorTintColor: UIColor?, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
+    open var selectionIndicatorTintColor: UIColor?, selectionIndicatorImage: UIImage?, stackedItemPositioning = UITabBar.ItemPositioning.automatic, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
 }
 @MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol { func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) }
 extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) {} }
@@ -155,9 +156,10 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     private func goes() { if window != nil, UIView.areAnimationsEnabled { chase.go(at(selectedItem)) } else { chase.put(at(selectedItem)) } }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard !ones.isEmpty else { return }
-        let t = traitCollection, dark = t.userInterfaceStyle == .dark, look = scrollEdgeAppearance ?? standardAppearance
-        if look.ground == .solid || look.backgroundColor != nil || barTintColor != nil { list.fill(.rect(bounds), .color(Looks.ink(look.backgroundColor ?? barTintColor ?? .systemBackground, t))) }
-        Looks.glass(into: list, Looks.capsule((glass.layer.presentation() ?? glass.layer).frame), dark: dark)
+        // Measured: no ground and no line, whatever an appearance says.
+        let t = traitCollection, dark = t.userInterfaceStyle == .dark
+        // On a ground of the app's own there is no glass, only the plate of the tab that shows.
+        if backgroundColor == nil { Looks.glass(into: list, Looks.capsule((glass.layer.presentation() ?? glass.layer).frame), dark: dark) }
         guard !isSmall, let on = ones.first(where: { $0.item === selectedItem }) else { return }
         Looks.tabOn(into: list, CGRect(x: chase.now(), y: 4, width: on.bounds.width, height: on.bounds.height), dark: dark)
         if moves { Frame.moves = true }

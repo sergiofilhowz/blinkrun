@@ -17,7 +17,7 @@ import CoreGraphics
     /// Ends as round as they can be, with the system's softer curve.
     public static func capsule(_ r: CGRect) -> Outline { let n = min(r.width, r.height) / 2; return .rounded(r, [n, n, n, n], smooth: true) }
     /// Half of it is left where a control is off.
-    private static func dimmed(_ list: DisplayList, _ on: Bool, _ draw: () -> Void) { if on { draw() } else { list.layer(opacity: 0.5); draw(); list.restore() } }
+    static func dimmed(_ list: DisplayList, _ on: Bool, _ draw: () -> Void) { if on { draw() } else { list.layer(opacity: 0.5); draw(); list.restore() } }
 
     /// What each material does with what lies below it: 0 ultra thin, thin, regular, thick, ultra thick, 5 a bar's, and UIKit's old 6 extra light, 7 light, 8 dark.
     public static func material(_ level: Int, dark: Bool) -> [ListFilter] {
@@ -32,6 +32,23 @@ import CoreGraphics
         default: [.blur(43), .tone(ListTone(0.18, dark ? [0.122, 0.183, -0.218, 0.058] : [0.916, 0.006, 0.206, -0.169]))]
         }
     }
+    /// What is seen in the light of a material: words by their levels, and shapes, which are another thing by the same names.
+    public enum Lit: Int { case label, second, third, fourth, fill, secondFill, thirdFill, line }
+    /// What each makes of the material it lies on. On the two thin ones words of the middle levels are paler in colour. Measured on a blue and an orange ground in both looks;
+    /// by how light it is, each comes out within 3 levels of a line.
+    public static func lit(_ what: Lit, on level: Int, dark: Bool) -> [ListFilter] {
+        func tone(_ chroma: CGFloat, _ from: CGFloat, _ by: CGFloat) -> [ListFilter] { [.tone(ListTone(chroma, [from / 255, by, 0, 0]))] }
+        let thin = level < 2
+        return switch what {
+        case .label: dark ? tone(0.03, 246, 0.02) : tone(0.05, 0, 0.042)
+        case .second: dark ? tone(thin ? 1.03 : 1.5, 144.2, 0.345) : thin ? tone(1.1, 20, 0.51) : tone(2.1, 20.6, 0.46)
+        case .third: dark ? tone(thin ? 1.18 : 1.7, 74.2, 0.72) : tone(thin ? 1 : 1.75, 10.6, 0.697)
+        case .fourth, .secondFill: dark ? tone(1.41, 45.4, 0.818) : tone(1.4, 1.2, 0.844)
+        case .fill: dark ? tone(1.74, 127.5, 0.49) : tone(1.95, 19.2, 0.355)
+        case .thirdFill: dark ? tone(1.12, 28.5, 1) : tone(1.28, -20.3, 1)
+        case .line: dark ? tone(1.73, 78.5, 0.63) : tone(1.73, 0, 0.745)
+        }
+    }
     private static func mixed(_ grey: CGFloat, _ share: CGFloat) -> [CGFloat] { let k = 1 - share, g = grey * share; return [k, 0, 0, 0, g, 0, k, 0, 0, g, 0, 0, k, 0, g, 0, 0, 0, 1, 0] }
     /// What a piece of glass is there for: a bar or a button, or something that comes over a screen, which is brighter, mixes more of
     /// what is below and next to it, and has a wider shadow.
@@ -41,10 +58,11 @@ import CoreGraphics
     /// UIKit makes its own plain ones pale twice.
     static func offItemInk(loud: Bool, dark: Bool) -> CGColor { let c = offInk(loud: loud, dark: dark); return loud ? c : c.copy(alpha: c.alpha * c.alpha)! }
     /// The system's glass with its shadow. A tint takes the place of the glass's own tone. `open`: what lies next to it shows in it too.
-    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, open: Bool = false, small: CGFloat? = nil, dark: Bool) {
-        if let pool = list.follower as? GlassPool { return pool.add(s, GlassPool.Look(clear: clear, tint: tint, off: off, what: what, open: open, dark: dark), list) }
+    /// `melted`: a container draws its pieces, each look of them over the one before; only the first has a shadow.
+    public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, as what: Glazing = .bar, open: Bool = false, small: CGFloat? = nil, shade: Bool = true, melted: Int? = nil, dark: Bool) {
+        if melted == nil, let pool = list.follower as? GlassPool { return pool.add(s, GlassPool.Look(clear: clear, tint: tint, off: off, what: what, open: open, dark: dark), list) }
         // That of a notification stands on the app with hardly a shadow, and nothing in it is as strong as in a bar.
-        if what == .banner { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: 0.018), hollow: true) }
+        if !shade || melted ?? 0 > 0 {} else if what == .banner { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: 0.018), hollow: true) }
         else if what != .bar { list.shadow(s, CGSize(width: 0, height: 8), sigma: 16, CGColor(gray: 0, alpha: 0.12), hollow: true) }
         else if !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: 8, CGColor(gray: 0, alpha: dark ? 0.07 : 0.05), hollow: true) }
         var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, share: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), line: 0.31, glow: 0.133, side: 0.3, cap: 0)
@@ -157,7 +175,7 @@ import CoreGraphics
             if part > 0 { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: part == 1 ? r.width : x + 18.5, height: 6)), .color(tint)) }
             list.restore()
             guard let ink else { return }
-            let thumb = capsule(CGRect(x: r.minX + x.rounded(), y: r.minY + 4, width: 37, height: 24))
+            let thumb = capsule(CGRect(x: r.minX + x.rounded(), y: r.minY + (r.height / 2 - 12).rounded(), width: 37, height: 24))
             list.shadow(thumb, CGSize(width: 0, height: 1), sigma: 5, CGColor(gray: 0, alpha: 0.14))
             list.fill(thumb, .color(ink))
         }
@@ -340,14 +358,15 @@ import CoreGraphics
     /// What takes so much of every colour
     static func darker(_ k: CGFloat) -> [CGFloat] { [k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, 1, 0] }
     /// The round well of a colour picker, 28 points wide.
-    public static func well(into list: DisplayList, in r: CGRect, _ color: CGColor, _ t: UITraitCollection) {
-        let c = CGPoint(x: r.midX, y: r.midY)
-        func round(_ n: CGFloat) -> Outline { .ellipse(CGRect(x: c.x - n, y: c.y - n, width: 2 * n, height: 2 * n)) }
-        list.fill(round(14), .angular(ring.enumerated().map { ($1, CGFloat($0) / 24) } + [(ring[0], 1)], c, 0))
-        // Paler towards the middle.
-        list.fill(round(14), .radial([(CGColor(gray: 1, alpha: 0.17), 0), (CGColor(gray: 1, alpha: 0), 1)], c, 11, c, 13.8))
-        list.fill(round(11), .color(ink(.systemBackground, t)))
-        list.fill(round(9), .color(color))
+    /// The wheel of all colours, paler towards the middle. With a colour only its edge is left, and nothing is between the two.
+    public static func well(into list: DisplayList, in r: CGRect, _ color: CGColor?) {
+        let c = CGPoint(x: r.midX, y: r.midY), wheel = CGMutablePath()
+        func round(_ n: CGFloat) -> CGRect { CGRect(x: c.x - n, y: c.y - n, width: 2 * n, height: 2 * n) }
+        wheel.addEllipse(in: round(14))
+        if color != nil { wheel.addEllipse(in: round(11)) }
+        list.fill(.path(wheel), .angular(ring.enumerated().map { ($1, CGFloat($0) / 24) } + [(ring[0], 1)], c, 0), rule: .evenOdd)
+        list.fill(.path(wheel), .radial([(CGColor(gray: 0.91, alpha: 1), 0), (CGColor(gray: 0.91, alpha: 0), 1)], c, 0, c, 14), rule: .evenOdd)
+        if let color { list.fill(.ellipse(round(9)), .color(color)) }
     }
     private static let ring: [CGColor] = [0xE83632, 0xD93C6D, 0xC5389F, 0xB733D0, 0x9D38D8, 0x803ADF, 0x6339E8, 0x576CE8, 0x4498E8, 0x37C0E5, 0x37CFC6, 0x3ADAA2, 0x36E783, 0x54E867, 0x6BE849, 0x82E737, 0xA0E439, 0xC1E438, 0xE3E234, 0xE8CF3B, 0xE8B638, 0xE89F38, 0xE88338, 0xE8633A].map { CGColor(red: CGFloat($0 >> 16 & 255) / 255, green: CGFloat($0 >> 8 & 255) / 255, blue: CGFloat($0 & 255) / 255, alpha: 1) }
 }

@@ -1,0 +1,134 @@
+// Styles that go with the clock: a timer, a stopwatch, how far it is to a date, and the texts that show them.
+
+import Foundation
+@_spi(Modules) import Foundation
+
+public enum SystemFormatStyle: Sendable {
+    /// What is left of a stretch of time, or how much of it has gone by.
+    public struct Timer: DiscreteFormatStyle, Sendable {
+        var start: Date, end: Date, down: Bool, clock: Clock
+        public func locale(_ l: Locale) -> Self { var s = self; s.clock.locale = l; return s }
+        /// How much is shown at a moment, and how much of the stretch has gone by.
+        private func at(_ d: Date) -> (shown: Double, gone: Double, whole: Double) { let whole = end.timeIntervalSince(start), gone = min(whole, max(0, d.timeIntervalSince(start))); return (down ? whole - gone : gone, gone, whole) }
+        public func format(_ d: Date) -> AttributedString { clock.say(at(d).shown, roundsUp: down) }
+        public func discreteInput(after d: Date) -> Date? {
+            let (shown, gone, whole) = at(d), step = clock.step(shown)
+            if gone >= whole { return nil }
+            guard down else { let n = (shown / step + 1e-7).rounded(.down) + 1; return n * step > whole ? nil : start.moved(n * step, .up) }
+            // A clock goes on when the next second is reached, words when the minute that they tell is over.
+            if clock.isClock(shown) { return start.moved(max(0, whole - ((shown / step - 1e-7).rounded(.up) - 1) * step), .up) }
+            let left = (shown / step + 1e-7).rounded(.down) * step
+            return left <= 0 ? nil : start.moved(whole - left, .up, past: true)
+        }
+        public func discreteInput(before d: Date) -> Date? {
+            let (shown, gone, whole) = at(d), step = clock.step(shown)
+            let from: Double = !down ? (shown / step + 1e-7).rounded(.down) * step : clock.isClock(shown) ? whole - (shown / step - 1e-7).rounded(.up) * step : whole - ((shown / step + 1e-7).rounded(.down) + 1) * step
+            return gone <= 0 || from <= 0 ? nil : start.moved(from, .down, past: !down || clock.isClock(shown))
+        }
+    }
+    /// How much time has gone by since a moment, to the hundredth.
+    public struct Stopwatch: DiscreteFormatStyle, Sendable {
+        var start: Date, clock: Clock
+        public func locale(_ l: Locale) -> Self { var s = self; s.clock.locale = l; return s }
+        public func format(_ d: Date) -> AttributedString { clock.say(max(0, d.timeIntervalSince(start)), pads: true) }
+        public func discreteInput(after d: Date) -> Date? { let gone = max(0, d.timeIntervalSince(start)), step = clock.step(gone); return start.moved(((gone / step + 1e-7).rounded(.down) + 1) * step, .up) }
+        public func discreteInput(before d: Date) -> Date? { let gone = max(0, d.timeIntervalSince(start)), step = clock.step(gone), from = (gone / step + 1e-7).rounded(.down) * step; return from <= 0 ? nil : start.moved(from, .down, past: true) }
+    }
+    /// How far a moment is from a date, in the largest units that it has: `1 hour, 12 minutes`
+    public struct DateOffset: DiscreteFormatStyle, Sendable {
+        public typealias Field = Date.ComponentsFormatStyle.Field
+        private static let fields: [(Field, Calendar.Component)] = [(.year, .year), (.month, .month), (.week, .weekOfYear), (.day, .day), (.hour, .hour), (.minute, .minute), (.second, .second)]
+        var anchor: Date, allowed: Set<Field>, most: Int, sign: NumberFormatStyleConfiguration.SignDisplayStrategy, locale = Locale.autoupdatingCurrent, calendar = Calendar.autoupdatingCurrent
+        public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
+        public func calendar(_ c: Calendar) -> Self { var s = self; s.calendar = c; return s }
+        public func timeZone(_ z: TimeZone) -> Self { var s = self; s.calendar.timeZone = z; return s }
+        /// Each allowed unit from the largest, how many there are of it, and which of them are shown.
+        private func parts(_ d: Date) -> (all: [(at: Int, n: Int)], shown: Range<Int>) {
+            let at = Self.fields.indices.filter { allowed.contains(Self.fields[$0].0) }, c = calendar.dateComponents(Set(at.map { Self.fields[$0].1 }), from: anchor, to: d)
+            let all = at.map { ($0, abs(c.value(for: Self.fields[$0].1) ?? 0)) }, first = all.firstIndex { $0.1 != 0 } ?? max(0, all.count - 1)
+            return (all, first..<min(all.count, first + max(1, most)))
+        }
+        public func format(_ d: Date) -> AttributedString {
+            let (all, shown) = parts(d), minus = d < anchor
+            // A day without hours is a day; an hour without minutes says so.
+            let said = locale.spans(all[shown].enumerated().filter { $0.offset == 0 || $0.element.n != 0 || $0.element.at > 4 && all[shown.lowerBound].at > 3 }.map { ($0.element.at, $0.element.n) })
+            let mark = sign == .never ? "" : minus ? "\u{2212}" : sign == .automatic ? "" : "+"
+            if mark.isEmpty { return said }
+            return locale.language.characterDirection == .rightToLeft ? AttributedString(mark + "\u{2068}") + said + AttributedString("\u{2069}\u{200F}") : AttributedString(mark) + said
+        }
+        /// The same with one more of one of its units, and none of the smaller: the nearest of those is where the text changes.
+        private func more(_ p: (all: [(at: Int, n: Int)], shown: Range<Int>), _ minus: Bool) -> Date? {
+            let all = (0..<p.shown.upperBound).compactMap { i -> Date? in
+                var c = DateComponents()
+                for j in 0...i { c.setValue((p.all[j].n + (i == j ? 1 : 0)) * (minus ? -1 : 1), for: Self.fields[p.all[j].at].1) }
+                return calendar.date(byAdding: c, to: anchor)
+            }
+            return minus ? all.max() : all.min()
+        }
+        private func begun(_ p: (all: [(at: Int, n: Int)], shown: Range<Int>), _ minus: Bool) -> Date? {
+            var c = DateComponents()
+            for one in p.all[..<p.shown.upperBound] { c.setValue(minus ? -one.n : one.n, for: Self.fields[one.at].1) }
+            return calendar.date(byAdding: c, to: anchor)
+        }
+        public func discreteInput(after d: Date) -> Date? {
+            let p = parts(d)
+            if p.all.isEmpty { return nil }
+            guard d < anchor else { return more(p, false) }
+            return begun(p, true).map { $0 >= anchor ? anchor : p.all[p.shown.lowerBound].at > 3 ? $0.moved(0, .up, past: true) : $0.moved(0, .up, past: true).moved(0, .up, past: true) }
+        }
+        public func discreteInput(before d: Date) -> Date? {
+            let p = parts(d)
+            if p.all.isEmpty { return nil }
+            if d <= anchor { return more(p, true) }
+            return begun(p, false).map { p.all[p.shown.lowerBound].at > 3 ? $0 : $0.moved(0, .down, past: true).moved(0, .down, past: true) }
+        }
+    }
+
+    /// What a length of time looks like: as on a clock down to seconds, and in words where minutes are the least that is shown.
+    struct Clock: Codable, Hashable, Sendable {
+        var hours: Bool, most: Int, finest: Duration, locale = Locale.autoupdatingCurrent
+        /// The units from hours or minutes on, as many as may be shown, and how long the last of them is.
+        private func units(_ v: Double) -> (hours: Bool, count: Int, step: Double) {
+            let first = hours && v >= 3600 - 1e-7 ? 0 : 1, sizes = [3600, 60, 1, 0.001], least = Double(finest.components.seconds) + Double(finest.components.attoseconds) / 1e18
+            let last = min(3, first + max(1, most) - 1), step = last == 3 ? least : max(sizes[last], least)
+            return (first == 0, last - first + 1, step)
+        }
+        func step(_ v: Double) -> Double { units(v).step }
+        func isClock(_ v: Double) -> Bool { units(v).step < 60 }
+        func say(_ v: Double, roundsUp: Bool = false, pads: Bool = false) -> AttributedString {
+            let u = units(v), clock = u.step < 60, n = ((v / u.step) + (clock && roundsUp ? -1e-7 : 1e-7)).rounded(clock && roundsUp ? .up : .down), rest = Duration.seconds(n * u.step + 1e-7)
+            guard clock else {
+                let m = Int((n * u.step / 60).rounded(.down))
+                return locale.spans(u.hours ? [(4, m / 60)] + (u.count > 1 && u.step < 3600 ? [(5, m % 60)] : []) : [(5, m)])
+            }
+            var digits = 0, tenth = 1.0
+            while digits < 9, u.step < tenth - 1e-12 { tenth /= 10; digits += 1 }
+            let long = u.hours || hours && n * u.step >= 3600
+            var said = Duration.TimeFormatStyle(pattern: long ? .hourMinuteSecond(padHourToLength: pads ? 2 : 1, fractionalSecondsLength: digits, roundFractionalSeconds: .down) : .minuteSecond(padMinuteToLength: pads ? 2 : 1, fractionalSecondsLength: digits, roundFractionalSeconds: .down), locale: locale).grouping(.never).attributed.format(rest)
+            said[AttributeScopes.SwiftUIAttributes.EvenDigitsAttribute.self] = true
+            return said
+        }
+    }
+}
+extension AttributeScopes.SwiftUIAttributes {
+    /// The digits are as wide as each other, whatever the font.
+    enum EvenDigitsAttribute: AttributedStringKey { typealias Value = Bool; static let name = "SwiftUI.EvenDigits" }
+}
+extension Date {
+    /// The moment so many seconds later. A `Date` can't be any moment: this is the first that isn't before it, or the last that isn't after it; with `past` it isn't at it either.
+    func moved(_ s: Double, _ way: FloatingPointRoundingRule, past: Bool = false) -> Date {
+        let t = timeIntervalSinceReferenceDate, x = t + s, off = (x - t) - s
+        if way == .up { return Date(timeIntervalSinceReferenceDate: off < 0 || past && off == 0 ? x.nextUp : x) }
+        return Date(timeIntervalSinceReferenceDate: off > 0 || past && off == 0 ? x.nextDown : x)
+    }
+}
+extension DiscreteFormatStyle where Self == SystemFormatStyle.Timer {
+    public static func timer(countingUpIn r: Range<Date>, showsHours: Bool = true, maxFieldCount: Int = 3, maxPrecision: Duration = .seconds(1)) -> Self { Self(start: r.lowerBound, end: r.upperBound, down: false, clock: .init(hours: showsHours, most: maxFieldCount, finest: maxPrecision)) }
+    public static func timer(countingDownIn r: Range<Date>, showsHours: Bool = true, maxFieldCount: Int = 3, maxPrecision: Duration = .seconds(1)) -> Self { Self(start: r.lowerBound, end: r.upperBound, down: true, clock: .init(hours: showsHours, most: maxFieldCount, finest: maxPrecision)) }
+}
+extension DiscreteFormatStyle where Self == SystemFormatStyle.Stopwatch {
+    public static func stopwatch(startingAt d: Date, showsHours: Bool = true, maxFieldCount: Int = 4, maxPrecision: Duration = .milliseconds(10)) -> Self { Self(start: d, clock: .init(hours: showsHours, most: maxFieldCount, finest: maxPrecision)) }
+}
+extension DiscreteFormatStyle where Self == SystemFormatStyle.DateOffset {
+    public static func offset(to d: Date, allowedFields: Set<Date.ComponentsFormatStyle.Field> = [.year, .month, .day, .hour, .minute, .second], maxFieldCount: Int = 2, sign: NumberFormatStyleConfiguration.SignDisplayStrategy = .automatic) -> Self { Self(anchor: d, allowed: allowedFields, most: maxFieldCount, sign: sign) }
+}

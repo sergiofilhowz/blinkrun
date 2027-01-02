@@ -285,6 +285,16 @@ final class PageTests: XCTestCase {
     }
 
     /// A page makes room for the phone's keys: what is written into is over them, small letters are made larger, and the page hears how much of it is left.
+    func testAPageHearsHowThePhoneIsHeld() {
+        open("turned", "0; 402 x 874; high; true;")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(page.staticTexts["90; 402 x 874; wide; true; orientationchange, resize, visual"].waitForExistence(timeout: 5))
+        // No size is another one, half round.
+        XCUIDevice.shared.orientation = .landscapeRight
+        XCTAssertTrue(page.staticTexts["-90; 402 x 874; wide; true; orientationchange, resize, visual, orientationchange"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(page.staticTexts["0; 402 x 874; high; true; orientationchange, resize, visual, orientationchange, orientationchange, resize, visual"].waitForExistence(timeout: 5))
+    }
     func testFieldsAreOverTheKeys() {
         open("keys", "whole")
         func rests(_ e: XCUIElement, over keys: XCUIElement) {

@@ -276,7 +276,7 @@ struct PageView: UIViewRepresentable {
         web.allowsBackForwardNavigationGestures = true
         web.uiDelegate = context.coordinator
         context.coordinator.hears(web)
-        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds, "films": Self.films, "keys": Self.keys][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: URL(string: "pages://app/"))
+        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds, "films": Self.films, "keys": Self.keys, "turned": Self.turned][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: URL(string: "pages://app/"))
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
@@ -320,6 +320,16 @@ struct PageView: UIViewRepresentable {
         const tell = () => said.textContent = (visualViewport.height * visualViewport.scale < innerHeight - 200 ? 'less' : 'whole') + (visualViewport.scale > 1 ? ' and larger' : '')
         visualViewport.onresize = tell
         tell()
+        </script>
+        """
+    /// What a page knows of the phone: its screen is as high as ever, however it is held.
+    private static let turned = """
+        <title>Turned</title><meta name=viewport content="width=device-width"><p id=said>begins</p>
+        <script>
+        const tell = () => said.textContent = [window.orientation, screen.width + ' x ' + screen.height, innerWidth > innerHeight ? 'wide' : 'high', visualViewport.width == innerWidth, heard.join(', ')].join('; '), heard = []
+        for (const n of ['orientationchange', 'resize']) addEventListener(n, () => { heard.push(n); setTimeout(tell, 50) })
+        visualViewport.onresize = () => { heard.push('visual'); setTimeout(tell, 50) }
+        onload = () => setTimeout(tell, 200)
         </script>
         """
     /// What a finger that stays finds

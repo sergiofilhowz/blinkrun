@@ -188,7 +188,7 @@ extension UINavigationItem {
     private static func one(_ all: [UIBarButtonItem]?) -> [UIBarButtonItemGroup] { all.map { $0.isEmpty ? [] : [$0[0].buttonGroup ?? .fixedGroup(items: $0)] } ?? [] }
 
     public var titleMenuProvider: (([UIMenuElement]) -> UIMenu?)? { get { more?.titles } set { says(\.titles, newValue) } }
-    public var documentProperties: UIDocumentProperties? { get { more?.document } set { says(\.document, newValue) } }
+    public var documentProperties: UIDocumentProperties? { get { more?.document } set { if newValue != nil { unready("the document that a title menu begins with") as Void }; says(\.document, newValue) } }
     public var renameDelegate: (any UINavigationItemRenameDelegate)? { get { more?.renames } set { says(\.renames, newValue) } }
     /// In the place of going back
     public var backAction: UIAction? { get { more?.goesBack } set { says(\.goesBack, newValue) } }

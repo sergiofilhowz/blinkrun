@@ -36,10 +36,10 @@ client closes
 client preparing
 client ready
 client put nil nil
-client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
 client got nil WebSocket/false/["ws close protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.goingAway)"] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
 client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
 client put x POSIXErrorCode(rawValue: 57): Socket is not connected
+client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
 server got nil WebSocket/false/["ws close protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.goingAway)"] whole true nil
 server got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
 ws server preparing
@@ -53,8 +53,8 @@ with words
 client preparing
 client ready
 client put why nil
-client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
 client got why WebSocket/false/["ws close privateCode(4001)"] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
+client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
 server got why WebSocket/false/["ws close privateCode(4001)"] whole true nil
 server put why not POSIXErrorCode(rawValue: 57): Socket is not connected
 ws server preparing
@@ -68,8 +68,8 @@ server closes
 client preparing
 client ready
 client got nil WebSocket/false/["ws close protocolCode(Network.NWProtocolWebSocket.CloseCode.Defined.normalClosure)"] whole true nil
-client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
 client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 57): Socket is not connected
+client failed(POSIXErrorCode(rawValue: 57): Socket is not connected)
 server put nil nil
 ws server preparing
 ws server ready
@@ -104,8 +104,8 @@ no word
 client preparing
 client ready
 client put raw POSIXErrorCode(rawValue: 5): Input/output error
-client failed(POSIXErrorCode(rawValue: 5): Input/output error)
 client got nil Final Message/true/[] whole true POSIXErrorCode(rawValue: 5): Input/output error
+client failed(POSIXErrorCode(rawValue: 5): Input/output error)
 ws server preparing
 ws server ready
    nothing came
@@ -146,16 +146,16 @@ waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort) preparin
 asked ["a", "b"] ["Host", "X-One"]
 choosy preparing
 choosy ready
-client cancelled
 client preparing
 client ready
+client cancelled
 b [("X-Two", "2")]
 ready ready
 asked [] ["Host"]
 choosy preparing
 choosy ready
-client cancelled
 client preparing
 client waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort)
+client cancelled
 waiting(POSIXErrorCode(rawValue: 53): Software caused connection abort) ready
 exit 0

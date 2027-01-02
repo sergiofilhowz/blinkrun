@@ -1082,6 +1082,9 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
             return w->fail(node, why)
         }
     }
+    if (d.flags & D_MUTATING) != 0 && w.is_kept_dynamic(node) {
+        w->cost(SC_BARRED)
+    }
     let opened: [2]u32 = w->open_decl(c, node, call)
     var type: u32 = opened[0]
     if type == T_ERROR {
@@ -1268,6 +1271,22 @@ fn (w: mut Program)->why_unwritten(node: u32, decl: u32) String {
     return "cannot assign to property: '${name}' is a get-only property"
 }
 
+// Whether `store.name` in `store.name.append(x)` was found by a subscript that has no `set`. Where
+// there is another one that has it, that is meant.
+fn (w: Program).is_kept_dynamic(node: u32) bool {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Member || n.a == 0 {
+        return false
+    }
+    for i in 0..<w.s.notes.len() {
+        let one: Note = w.s.notes[w.s.notes.len() - 1 - i]
+        if one.what == Nt.Pick && one.node == n.a && one.how == HOW_DYNAMIC {
+            return (w.decl(one.a).flags & D_SETTABLE) == 0
+        }
+    }
+    return false
+}
+
 // `x.name` by `subscript(dynamicMember: KeyPath<T, U>)` or one that takes a text.
 fn (w: mut Program)->take_dynamic(
     c: Choice,
@@ -1280,6 +1299,10 @@ fn (w: mut Program)->take_dynamic(
     let wanted: u32 = w->head(w.types.param(type, 0))
     let result: u32 = w.types.result(type)
     w->note(Nt.Pick, node, c.decl, pack, c.base, HOW_DYNAMIC)
+    if (w.decl(c.decl).flags & D_SETTABLE) == 0 && w.s.places.contains(node) {
+        // `store.n = 1` is by the one that has a `set`, even if that is the disfavored one.
+        w->cost(SC_BARRED)
+    }
     if w.types.kind(wanted) == Kd.Nominal && w.types.at(wanted).count == 2 {
         let root: u32 = w.types.part(wanted, 0)
         let value: u32 = w.types.part(wanted, 1)
@@ -4193,6 +4216,22 @@ fn (w: mut Program)->is_given_to_open(v: u32) bool {
     return false
 }
 
+// Whether a key path begins there that doesn't say where itself
+fn (w: mut Program)->begins_path(v: u32) bool {
+    for n in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[w.s.cons_in.at(n)]
+        if (
+            c.kind == Ck.Member
+            && !c.done
+            && w.node(c.node).kind == Nk.PathMember
+            && w->head(c.a) == v
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
 // Whether `v` is what a key path leads to that isn't known yet
 fn (w: mut Program)->is_end_of_path(v: u32) bool {
     for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
@@ -4274,7 +4313,12 @@ fn (w: mut Program)->is_of_the_same(a: u32, b: u32) bool {
         let p: u32 = w->head(w.types.part(a, i))
         let q: u32 = w->head(w.types.part(b, i))
         let known: bool = !w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR)
-        if p != q && known && w.is_plain(p) && w.is_plain(q) {
+        if p == q || !known || !w.is_plain(p) || !w.is_plain(q) {
+            continue
+        }
+        // `KeyPath<Root, List<Value>>`, where the `Value` is for the call to say
+        let alike: bool = w.types.kind(p) == Kd.Nominal && w.types.at(p).a == w.types.at(q).a
+        if !alike || !w->is_of_the_same(p, q) {
             return false
         }
     }
@@ -4980,6 +5024,11 @@ fn (w: mut Program)->next_step() Step {
             // `let it: Sub? = all().first`, `f({ [n] in make(n) }())` of a `T: Base`: where what is
             // made of it goes says which, and `Base` is only for where nothing does.
             rank = 505
+        }
+        if rank == 25 && b.below == 0 && !b.taken && w->begins_path(v) {
+            // `(\.owner ~ \.pets).count() == 3` where `~` is for the paths of any `O: Model`: where
+            // all of it goes says of which.
+            rank = 399
         }
         if rank == 25 && b.below == 0 && b.only_asked && w->is_given_to_open(v) {
             // `find(id) ?? find(id)` of a `<T: View>`: what the operator is comes first.
