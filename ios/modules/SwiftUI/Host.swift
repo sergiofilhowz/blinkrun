@@ -210,11 +210,11 @@
         match(new)
         guard stirs || flowing else { return }
         flowing = flowing || stirs
-        let mixed = !overrides.isEmpty
         func visit(_ b: Box, _ by: Node?) {
             guard b.canvas != nil else { return }
+            let group = (b as? Marked)?.name == "geometryGroup" && b.isElsewhere(self) ? b.node : nil
             b.moved(self, by: by)
-            let by = mixed && b is Moved && (b.node as? any Told)?.toldIn == turn ? b.node : by
+            let by = by ?? group
             for one in b.inside { visit(one, by) }
         }
         visit(shown, nil)

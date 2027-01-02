@@ -61,14 +61,34 @@ Measured with `ios-pixels-melt` and `ios-pixels-half`:
 - **Curls**: the page goes around a cylinder of .568 of its diagonal, whose axis begins at 45 degrees and gets flatter; its back is paper that lets a little of the front through. Measured on one size only, and its shadows are near and no more.
 - A screen that comes by turning over (`.flipHorizontal`) takes .75 s and turns to the left, which isn't measured.
 
+## Who moves a view
+
+Of SwiftUI, by 28 views that stand at a part of their way for ever (`Box.moved`, `MovesEffect`):
+
+- Where a view is, and how large, goes by what is said for the view itself. So `v.animation(a, value:).offset(x:)` goes by `a`, as do a padding, a frame, a `position` and a stack around it, and `v.animation(nil, value:).offset(x:)` is there at once within any animation. Of two views in a stack that is moved each goes by its own, and a ground that is said after the animation goes without it.
+- `v.animation(a) { $0.offset(x:) }` doesn't move by `a`: the closure's animation is for what it makes of the looks (`opacity`, `scaleEffect`), and the view itself isn't in it.
+- `geometryGroup()` goes as one, by what is said around it. So do `scaleEffect`, `rotationEffect`, `opacity` and `visualEffect`, each by what is said where it stands.
+
+## Time and particles
+
+- A layer has a beginning and an end also where its `speed` is 0, but for the `duration`, which doesn't count then. It is still there at the very end, and a mask is always there.
+- A layer keeps the cells it is given as they are then. `setValue(_:forKeyPath:)` by a cell's name reaches them, a change of the cell itself doesn't, and an equal copy goes on as the same cell.
+- A cell's `timeOffset` shifts who is born, not how old: behind, each comes later and is as old then; ahead, none comes at all. A layer whose `birthRate` was 0 is, once it isn't, as if it never had been.
+
+## What is lifted over a menu
+
+- A view is lifted as it is, 26 points larger but at most by .15, with corners of 15 (of 26 for a row of a card, which leaves its place in the list). It has no ground unless a `UIPreviewParameters` of the app says one, whose own is white; its shadow (22 points, .3) is that of what is seen of it, or of `shadowPath`.
+- The menu is in the middle of it if that is less than 10 points from the middle of the screen, and else begins at its left or ends at its right edge, whichever is farther from the middle.
+
 ## Going back under a finger
 
 `PagePull`, `PageEdge` and `PagePan` (`modules/UIKit/Pulling.swift`) serve the stacks of UIKit and of SwiftUI. Measured on an iPhone 17:
 
-- There are two recognizers. One takes a finger that comes down within 5 points of the side and begins after 15; the other takes it anywhere and begins after 30, unless a slider or something that scrolls to the side lies under the finger. Turning `interactivePopGestureRecognizer` off leaves the second one on, which then takes the edge too. Without a button that leads back neither begins.
+- There are two recognizers. One takes a finger that comes down less than 5 points from the side and begins after 15; the other takes it anywhere and begins after 30, unless a slider or something that scrolls to the side lies under the finger. Turning `interactivePopGestureRecognizer` off leaves the second one on, which then takes the edge too. Without a button that leads back neither begins.
 - The screen follows a little late: each step begins 21 ms after the finger's and takes 42. Let go, it goes on by a spring (response .3, damping .85) that begins at rest, unless the finger was quick and hardly anything had moved.
 - The screen below hears that it appears with the layout after the gesture began. A `NavigationStack` changes its path as the finger lets go, and the screen above disappears at the end. One that comes back says nothing at all of its path; in UIKit both screens hear the whole way back, with a coordinator that says it was cancelled.
-- Not settled yet: how far (.455 of the width) or how fast (500 points a second) a finger has to go for the screen to leave, and where between 2 and 5 points the side ends.
+- The screen leaves from .455 of the width on, or where the finger is faster than 465 points a second as it lifts. Apple's asks for more, and for how much by no rule that could be seen (700 weren't enough, 590 were), where the finger lifts within a millisecond of its last step, as those of tests often do.
+- From the edge it begins up to 50 degrees askew (60 are too many), from elsewhere up to 30 (40 are too many).
 
 A `NavigationStack` has a `UINavigationController` that apps find from a controller of their own in it (`modules/SwiftUI/Stacked.swift`): its recognizers, how many screens it has, going back and hiding the bar work; a controller of UIKit's that is pushed on it is `unready`.
 
@@ -96,7 +116,7 @@ The program ends with code 86 and the name of what it was asked for. It never sh
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - Web pages, a second scene, a `CGImage` with 16 bits a part, and of PDF and SVG what `unready` names.
 
-Not measured yet: recognizers of UIKit's on views of SwiftUI's; layers whose y goes up, and what stands upright in them; pictures in menus that an app drew itself; the turns in space and the backdrop of a `Canvas`; how previews of menus and lifted things look on a dark ground, and where a field with a picture in it pushes its words; what a tint makes of glass over other grounds than a dark grey; glass that comes where none is near, that has no `glassEffectID`, or that lies in a stack which comes as one; glass under a finger that isn't a button's stays as it is; labels in UIKit's glass keep their colours.
+Not measured yet: recognizers of UIKit's on views of SwiftUI's; layers whose y goes up, and what stands upright in them; pictures in menus that an app drew itself; the turns in space and the backdrop of a `Canvas`; how previews of menus look on a dark ground, and where a field with a picture in it pushes its words; what a tint makes of glass over other grounds than a dark grey; glass that comes where none is near, that has no `glassEffectID`, or that lies in a stack which comes as one; glass under a finger that isn't a button's stays as it is; labels in UIKit's glass keep their colours.
 
 Known to differ, and drawn all the same: a submenu is there at once, without its motion; a month of a calendar changes without one; words that are dropped are drawn twice for most of a second on Apple's, in their text and on the plate that goes, and here the plate goes at once; the particles of a layer have a chance of their own, so each is elsewhere than on Apple's; `allowsEdgeAntialiasing` holds for all edges, whatever `edgeAntialiasingMask` says; `disablesGroup` and `opaque` do nothing to the filters of a canvas; the loupe has no coloured rim; the forms of emoji are the machine's; in a window without a scene a `NavigationStack`, a `UINavigationController` and a `TabView` lay out what they show, and Apple's never get to it.
 

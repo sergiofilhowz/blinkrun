@@ -23,6 +23,7 @@ class Moves {
         if let c = MovesInk.color(old, was) { w = MovesInk(c) }
         else if let g = MovesBlend.parts(old, was) { w = MovesBlend(g) }
         else if let m = MovesNet.net(old) { w = MovesNet(m, was) }
+        else if let f = old as? MovesEffect.Made { w = MovesEffect(f) }
         else if let v = old as? any Animatable { func open<T: Animatable>(_ v: T) -> Moves { MovesOf(v) }; w = open(v) }
         else { return nil }
         return w.go(to: new, e, a) && w.isMoving ? w : nil
@@ -34,6 +35,39 @@ final class MovesOf<T: Animatable>: Moves {
     override var isMoving: Bool { flow.isMoving }
     override func now() -> Any { var v = value; v.animatableData = flow.now(); return v }
     override func go(to new: Any, _ e: EnvironmentValues, _ a: Animation?) -> Bool { guard let new = new as? T else { return false }; value = new; flow.go(to: new.animatableData, a); return true }
+}
+/// What an effect makes of the place of a view, which is known only as it is drawn: both are made, and mixed by how far it is.
+final class MovesEffect: Moves {
+    typealias Made = (EmptyVisualEffect, GeometryProxy) -> any VisualEffect
+    private var from: Made, to: Made, part = Flow(1.0)
+    init(_ f: @escaping Made) { (from, to) = (f, f) }
+    override var isMoving: Bool { part.isMoving }
+    private static func mixed(_ a: @escaping Made, _ b: @escaping Made, _ p: Double) -> Made { { e, g in Mixed.of(a(e, g), b(e, g), CGFloat(p)) } }
+    override func now() -> Any { let p = part.now(); return part.isMoving ? Self.mixed(from, to, p) : to }
+    override func go(to new: Any, _ e: EnvironmentValues, _ a: Animation?) -> Bool {
+        guard let new = new as? Made else { return false }
+        if let a { let p = part.now(); if part.isMoving { from = Self.mixed(from, to, p) } else { from = to }; part = Flow(0); part.go(to: 1, a) }
+        to = new
+        return true
+    }
+}
+/// An effect between two of one kind; of two kinds it is the second.
+struct Mixed: VisualEffect, Affecting {
+    let inner: any VisualEffect, affects: (name: String, values: [any Sendable])
+    @MainActor static func of(_ a: any VisualEffect, _ b: any VisualEffect, _ p: CGFloat) -> any VisualEffect {
+        guard let x = a as? any Affecting, let y = b as? any Affecting, x.affects.name == y.affects.name, x.affects.values.count == y.affects.values.count else { return b }
+        return Mixed(inner: of(x.inner, y.inner, p), affects: (y.affects.name, zip(x.affects.values, y.affects.values).map { mix($0, $1, p) }))
+    }
+    private static func mix(_ a: any Sendable, _ b: any Sendable, _ p: CGFloat) -> any Sendable {
+        func m(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
+        if let a = a as? CGFloat, let b = b as? CGFloat { return m(a, b) }
+        if let a = a as? Double, let b = b as? Double { return a + (b - a) * Double(p) }
+        if let a = a as? CGSize, let b = b as? CGSize { return CGSize(width: m(a.width, b.width), height: m(a.height, b.height)) }
+        if let a = a as? Angle, let b = b as? Angle { return Angle(radians: a.radians + (b.radians - a.radians) * Double(p)) }
+        if let a = a as? UnitPoint, let b = b as? UnitPoint { return UnitPoint(x: m(a.x, b.x), y: m(a.y, b.y)) }
+        if let a = a as? Turn3, let b = b as? Turn3 { return Turn3(angle: Angle(radians: a.angle.radians + (b.angle.radians - a.angle.radians) * Double(p)), x: m(a.x, b.x), y: m(a.y, b.y), z: m(a.z, b.z), anchor: UnitPoint(x: m(a.anchor.x, b.anchor.x), y: m(a.anchor.y, b.anchor.y)), deep: m(a.deep, b.deep), perspective: m(a.perspective, b.perspective)) }
+        return b
+    }
 }
 /// One colour that becomes another.
 final class MovesInk: Moves {

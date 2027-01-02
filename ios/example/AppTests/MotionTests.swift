@@ -160,38 +160,67 @@ import XCTest
             @ObservedObject var say: Say
             let own: Bool
             var body: some View {
-                let bar = Color.black.frame(width: 20, height: 20).offset(x: own ? say.x : 0)
+                let bar = Color.black.frame(width: 20, height: 20).opacity(own ? say.x / 100 : 1), part = own ? 1 : say.x / 100
                 Group {
-                    if say.on { bar.animation(.linear(duration: 1)) { $0.offset(x: own ? 0 : say.x) } } else { bar.transaction { t in t.animation = .linear(duration: 2) } body: { view in view.animation(nil) { $0 }.offset(x: own ? 0 : say.x) } }
+                    if say.on { bar.animation(.linear(duration: 1)) { $0.opacity(part) } } else { bar.transaction { t in t.animation = .linear(duration: 2) } body: { view in view.animation(nil) { $0 }.opacity(part) } }
                 }.frame(width: 300, height: 20, alignment: .topLeading)
             }
         }
-        for (on, half) in [(true, 50), (false, 25)] {
+        for (on, half) in [(true, 128), (false, 191)] {
             for own in [false, true] {
                 let say = Say()
                 say.on = on
                 let w = window(Parts(say: say, own: own))
                 Frame.stands = 1000
-                _ = seen(w)
+                XCTAssertEqual(seen(w).at(10, 5)[0], 255)
                 say.x = 100
                 turn()
                 Frame.stands = 1000.5
-                XCTAssertEqual(left(w), own ? 100 : half, "\(on) \(own)")
+                XCTAssertEqual(Int(seen(w).at(10, 5)[0]), own ? 0 : half, accuracy: 2, "\(on) \(own)")
+                Frame.stands = 1003
+                XCTAssertEqual(seen(w).at(10, 5)[0], 0)
+                w.isHidden = true
+            }
+        }
+    }
+    /// Where a view is goes by what is said for the view itself, also where an offset around its animation moves it, and where a closure of that animation does.
+    /// What `visualEffect` makes of it goes by what is said around that. All as Apple's simulator has it.
+    func testAPlaceGoesAsIsSaidForWhatIsThere() {
+        enum Kind: CaseIterable { case under, still, closure, group, grouped, effect }
+        struct Row: View {
+            @ObservedObject var say: Say
+            let kind: Kind
+            var body: some View {
+                let bar = Color.black.frame(width: 20, height: 20), own = Animation.linear(duration: 1), x = say.x
+                Group {
+                    switch kind {
+                    case .under: bar.animation(own, value: x).offset(x: x)
+                    case .still: bar.animation(nil, value: x).offset(x: x)
+                    case .closure: bar.animation(own) { $0.offset(x: x) }
+                    case .group: bar.geometryGroup().animation(own, value: x).offset(x: x)
+                    case .grouped: bar.animation(own, value: x).geometryGroup().offset(x: x)
+                    case .effect: bar.animation(own, value: x).visualEffect { c, _ in c.offset(x: x) }
+                    }
+                }.frame(width: 300, height: 20, alignment: .topLeading)
+            }
+        }
+        // After half a second, alone and in an animation of two seconds.
+        for (kind, alone, around) in [(Kind.under, 50, 50), (.still, 100, 100), (.closure, 100, 25), (.group, 50, 50), (.grouped, 100, 25), (.effect, 100, 25)] {
+            for inside in [false, true] {
+                let say = Say(), w = window(Row(say: say, kind: kind))
+                Frame.stands = 1000
+                _ = seen(w)
+                if inside { withAnimation(.linear(duration: 2)) { say.x = 100 } } else { say.x = 100 }
+                turn()
+                Frame.stands = 1000.5
+                XCTAssertEqual(left(w), inside ? around : alone, "\(kind) \(inside)")
                 Frame.stands = 1003
                 XCTAssertEqual(left(w), 100)
                 w.isHidden = true
             }
         }
-        // An offset isn't moved by what is said under it.
-        struct Under: View { @ObservedObject var say: Say; var body: some View { Color.black.frame(width: 20, height: 20).animation(.linear(duration: 1), value: say.x).offset(x: say.x).frame(width: 300, height: 20, alignment: .topLeading) } }
-        let say = Say(), w = window(Under(say: say))
-        Frame.stands = 1000
-        _ = seen(w)
-        say.x = 100
-        turn()
-        Frame.stands = 1000.5
-        XCTAssertEqual(left(w), 100)
-        w.isHidden = true
+    }
+    func testWhatAClosureMakesOfAViewHasItsSize() {
         let size = UIHostingController(rootView: Color.black.frame(width: 10, height: 10).transaction { _ in } body: { $0.padding(20).animation(.default) { $0.padding(5) } }).sizeThatFits(in: CGSize(width: 300, height: 300))
         XCTAssertEqual(size, CGSize(width: 60, height: 60))
     }

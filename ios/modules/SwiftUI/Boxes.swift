@@ -69,7 +69,8 @@ struct Ground {
     final var asPast: Past? { canvas == nil ? past : Past(spot, canvas, coming, going) }
     /// The view that it is around, if it is around one.
     final var core: Box { var at = self; while let a = at as? Around { at = a.own }; return at }
-    /// It is in another place than before the turn: it goes there, if anything is to move it. `by` is the offset around it that is another one now, which goes as is said for it and not for what it moves.
+    /// It is in another place than before the turn: it goes there, if anything is to move it. As is said for it, whoever moved it: an offset, a padding or a place that is said around an animation goes by that too.
+    /// `by`: the group around it that is in another place, which moves all in it as one.
     final func moved(_ host: Host, by: Node? = nil) {
         guard turn == host.turn, let was = before else { return }
         let now = spot
@@ -80,6 +81,7 @@ struct Ground {
         going!.flow.go(to: now.animatableData, a)
         if !going!.flow.isMoving { going = nil }
     }
+    final func isElsewhere(_ host: Host) -> Bool { turn == host.turn && before.map { $0 != spot } == true }
     /// Who put it, and the canvas that `frame` is of.
     final private(set) weak var over: Box?
     final private(set) weak var canvas: Board?
