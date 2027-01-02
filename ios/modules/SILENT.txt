@@ -167,3 +167,13 @@ UIKit UIPrintInteractionController.showsPageRange: always shown since iOS 10
 # It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
 UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
 UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while another finger carries it
+
+# What only changes how fast a store answers, or is the store's own.
+CoreData NSPropertyDescription.isIndexed: an index changes how fast a store finds, and nothing that it finds
+CoreData NSEntityDescription.compoundIndexes: an index changes how fast a store finds, and nothing that it finds
+CoreData NSEntityDescription.coreSpotlightDisplayNameExpression: only NSCoreDataCoreSpotlightDelegate asks for it, which the compiler doesn't find here
+CoreData NSManagedObjectContext.stalenessInterval: how old a row may be that is used again; here it is the newest at any time
+CoreData NSPersistentStore.loadMetadata(): for a store of an app's own class, which says `unready`; that of ours is there from the start
+CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigration(): nothing is put off here, a store is migrated whole when it is added
+CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigrationTask(): nothing is put off here, a store is migrated whole when it is added
+CoreData NSManagedObject.didAccessValue(): the end of what `willAccessValue` began, which has made the object whole

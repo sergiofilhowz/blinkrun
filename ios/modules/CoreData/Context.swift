@@ -35,7 +35,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     open var undoManager: UndoManager?
     open var mergePolicy: Any = NSMergePolicy.error
     open var userInfo = NSMutableDictionary()
-    open var propagatesDeletesAtEndOfEvent = true, shouldDeleteInaccessibleFaults = true, shouldPerformSecureValueTransformation = true
+    open var propagatesDeletesAtEndOfEvent = true, shouldDeleteInaccessibleFaults = true
+    open var shouldPerformSecureValueTransformation: Bool { get { true } set { unready("shouldPerformSecureValueTransformation of a context") } }
     open var stalenessInterval: TimeInterval = -1
     open var retainsRegisteredObjects = false { didSet { kept = retainsRegisteredObjects ? known.values.map { $0.takeUnretainedValue() } : [] } }
     private final var kept: [NSManagedObject] = []
