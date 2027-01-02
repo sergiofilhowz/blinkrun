@@ -68,14 +68,23 @@ final class Stage: UIView {
             if Asked.isDeep {
                 // Under one that leaves the rest to be used it is there only with all else that is under it.
                 if all.isEmpty, hidesBelow || Asked.seesBelow { all = [box(wide, [])] }
-                let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
+                let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: stands?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
                 return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [!isBare ? Shells.glass(r, box) : box(r, [])] : []))])
             }
-            if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
+            if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: stands?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
             return AskedPart(.other, all + [view])
         }
     }
-    override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
+    override func keyboardMoved() {
+        super.keyboardMoved()
+        setNeedsLayout()
+        guard way == .sheet, !goes, let c = shown else { return }
+        let writes = Keyboard.isThere && Keyboard.at === hall && (Keyboard.at?.first as? UIView)?.isDescendant(of: c.view) == true, up = writes && panel == nil && !fills && heights.count > 1
+        if up != isLifted { isLifted = up; resized() }
+    }
+    /// While somebody writes in it, it stands as high as it gets, whatever was chosen.
+    private var isLifted = false
+    private var stands: UISheetPresentationController.Detent? { isLifted ? heights.last?.at : shown?.sheet.now }
     /// What shares is a sheet of its own kind: as high as its rows, off all edges, and nothing under it gets darker.
     private var panel: UIActivityViewController? { shown as? UIActivityViewController }
     private func placePanel(_ safe: UIEdgeInsets) {
@@ -117,7 +126,7 @@ final class Stage: UIView {
         switch way {
         case .sheet where panel != nil: placePanel(safe)
         case .sheet:
-            let s = c.sheet, most = bounds.height - safe.top - safe.bottom, own = fills ? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
+            let s = c.sheet, most = bounds.height - safe.top - safe.bottom, own = fills ? most : isLifted ? stands?.height(most, in: hall?.traitCollection) ?? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
             let high = reach.map { max($0, low) } ?? (own < most && low < full ? own + safe.bottom : full), down = reach.map { max(0, low - $0) } ?? 0
             isGlass = high < full
             if isGlass {
@@ -231,6 +240,7 @@ final class Stage: UIView {
     private func stand(_ d: UISheetPresentationController.Detent, _ speed: CGFloat = 0) {
         guard let how = shown?.sheet else { return }
         let was = how.now?.identifier
+        isLifted = false
         how.selectedDetentIdentifier = d.identifier
         finds(speed)
         guard was != d.identifier else { return }
@@ -245,7 +255,7 @@ final class Stage: UIView {
     }
     /// From where it is to where it is to stand.
     private func finds(_ speed: CGFloat) {
-        guard let how = shown?.sheet, let from = reach, let to = heights.first(where: { $0.at.identifier == how.now?.identifier })?.high else { return }
+        guard let from = reach, let at = stands, let to = heights.first(where: { $0.at.identifier == at.identifier })?.high else { return }
         guard goal != to else { return }
         moving?.invalidate()
         guard abs(from - to) > 0.1 || abs(speed) > 1 else { (reach, goal, moving) = (nil, nil, nil); return place() }
@@ -358,7 +368,7 @@ final class Stage: UIView {
     }
     /// The app says that what is below can be used while it is as high as it is.
     private var isOpen: Bool {
-        guard way == .sheet, let c = shown, case let s = c.sheet, panel == nil, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = s.now else { return false }
+        guard way == .sheet, let c = shown, case let s = c.sheet, panel == nil, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = stands else { return false }
         return now.height(1000) <= most.height(1000)
     }
     /// How dark it makes what is below.
