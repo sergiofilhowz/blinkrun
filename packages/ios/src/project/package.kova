@@ -449,6 +449,8 @@ fn (m: mut Module)->walk(folder: String, by: Walk, io: std::Io) {
             m.files->push(own at)
         } else if inside && ends_as(one.name, C_FILES) {
             m.c_files->push(own at)
+        } else if inside && ends_as(one.name, OBJC_FILES) {
+            m.has_objc = true
         }
     }
 }
@@ -554,6 +556,7 @@ fn (g: mut Graph)->add_target(
         }
     }
     m->walk(folder, by, io)
+    m.package = g.all[at].name()
     var headers: String = text_at(target, "headers")
     if headers == "" {
         headers = "include"

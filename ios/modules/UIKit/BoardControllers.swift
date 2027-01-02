@@ -48,7 +48,8 @@ extension BoardCoder {
         let to = controller(s["destination"] ?? "")
         switch (c, s["relationship"]) {
         case (let n as UINavigationController, _): n.viewControllers = [to]
-        case (let t as UITabBarController, _): t.viewControllers = (t.viewControllers ?? []) + [to]
+        // The first one's view is loaded at once, which has to find its outlets.
+        case (let t as UITabBarController, _): later.append { t.viewControllers = (t.viewControllers ?? []) + [to] }
         case (let p as UISplitViewController, let r):
             if p.style == .unspecified { p.viewControllers += [to] }
             else if let k = pick(r, ["masterViewController", "supplementaryViewController", "detailViewController", "compactViewController", "inspectorViewController"]) { p.setViewController(to, for: [.primary, .supplementary, .secondary, .compact, .inspector][k]) }

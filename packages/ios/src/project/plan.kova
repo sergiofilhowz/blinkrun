@@ -77,6 +77,10 @@ pub struct Module {
     pub bundle: String,
     // It is a package's.
     pub outside: bool,
+    // The name of that package
+    pub package: String,
+    // Files of it are in Objective-C.
+    pub has_objc: bool,
     // It is the program that makes macros.
     pub makes_macros: bool,
     // What its catalogues have gets names of Swift, and the types of colours and pictures have them
@@ -103,6 +107,8 @@ pub fn Module.of(name: String) Module {
         shown: List<String>.new(),
         bundle: "",
         outside: false,
+        package: "",
+        has_objc: false,
         makes_macros: false,
         names_assets: true,
         names_strings: false,
@@ -232,13 +238,16 @@ const WHOLE: [14]String = [
     ".mlpackage",
 ]
 
+pub const OBJC_FILES: [2]String = [".m", ".mm"]
+
 // What isn't for the app's folder
-const NOT_KEPT: [8]String = [
+const NOT_KEPT: [9]String = [
     ".swift",
     ".entitlements",
     ".h",
     ".c",
     ".m",
+    ".mm",
     ".modulemap",
     ".xcconfig",
     ".docc",
@@ -279,6 +288,8 @@ fn (m: mut Module)->take_folder(folder: String, below: String, left_out: Set<Str
 fn (m: mut Module)->take(at: String, name: String) {
     if name.ends_with(".swift") {
         m.files->push(at.clone())
+    } else if ends_as(name, OBJC_FILES) {
+        m.has_objc = true
     } else if !ends_as(name, NOT_KEPT) {
         m.resources->push(Resource{ from: at.clone(), to: name.clone() })
     }

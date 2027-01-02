@@ -184,7 +184,7 @@ fn build_tests(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     }
     if w.problems.len() > 0 {
         w->check_imports()
-        return Failure{ message: problems_of(w, 50) }
+        return Failure{ message: "${not_compiled(plan)}${problems_of(w, 50)}" }
     }
     let folder: String = try lay_app(plan, output, io)
     var executable: String = plan.product.clone()
@@ -223,6 +223,26 @@ fn own_modules(w: mut lang::Program, plan: project::Plan) List<u32> {
         }
     }
     return all
+}
+
+// What is said before the problems of a plan's program: which parts of it are in a language that
+// nobody here compiles, for most of the rest comes of that.
+fn not_compiled(plan: project::Plan) String {
+    var out = ""
+    for m in plan.modules {
+        if !m.has_objc {
+            continue
+        }
+        if m.package != "" && m.files.len() == 0 {
+            out->append("${m.name}, of the package ${m.package}, is in Objective-C")
+        } else if m.package != "" {
+            out->append("${m.name}, of the package ${m.package}, has files in Objective-C")
+        } else {
+            out->append("${m.name} has files in Objective-C")
+        }
+        out->append(", which isn't compiled: only Swift and C are\n")
+    }
+    return out
 }
 
 // What is wrong with a program, in lines, at most so many.
