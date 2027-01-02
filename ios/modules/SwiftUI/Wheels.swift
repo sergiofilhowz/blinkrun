@@ -99,12 +99,12 @@ struct DaysOfMonth: UIViewRepresentable {
 
 /// One wheel, with a row for each thing to pick.
 struct RowWheel<Selection: Hashable, C: View>: View {
-    let selection: Binding<Selection>, tags: [Selection], content: C
+    let selection: Binding<Selection>, tags: [Selection?], content: C
     @State private var rows = WheelRows()
     /// The rows are laid out beside the wheel, which draws them where it has turned to.
     var body: some View {
         Turning(selection: selection, tags: tags, rows: rows)
-            .background { ZStack { ForEach(tags, id: \.self) { t in Only(tag: t, content: content).font(.system(size: 21)).lineLimit(1).modifier(WheelRow(rows: rows, index: tags.firstIndex(of: t)!)) } }.accessibilityHidden(true) }
+            .background { ZStack { ForEach(tags.indices, id: \.self) { i in Only(tag: Selection?.none, content: content, at: i).font(.system(size: 21)).lineLimit(1).modifier(WheelRow(rows: rows, index: i)) } }.accessibilityHidden(true) }
     }
 }
 /// What each row of a wheel shows, for whoever draws it.
@@ -121,13 +121,13 @@ final class LentNode<V: View>: OneNode {
 }
 final class LentBox: Around {}
 struct Turning<Selection: Hashable>: UIViewRepresentable {
-    let selection: Binding<Selection>, tags: [Selection], rows: WheelRows
+    let selection: Binding<Selection>, tags: [Selection?], rows: WheelRows
     final class Link: NSObject, UIPickerViewDataSource, UIPickerViewDelegate {
-        var tags: [Selection] = [], picked: ((Selection) -> Void)?, rows: WheelRows?
+        var tags: [Selection?] = [], picked: ((Selection) -> Void)?, rows: WheelRows?
         func pickerView(_ v: UIPickerView, titleForRow r: Int, forComponent: Int) -> String? { rows?.boxes[r]?()?.spoken().compactMap(\.accessibilityLabel).joined(separator: String(system: ", ")) }
         func numberOfComponents(in v: UIPickerView) -> Int { 1 }
         func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int { tags.count }
-        func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent: Int) { if tags.indices.contains(r) { picked?(tags[r]) } }
+        func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent: Int) { if tags.indices.contains(r), let t = tags[r] { picked?(t) } }
     }
     func makeCoordinator() -> Link { Link() }
     func makeUIView(context: Context) -> UIPickerView { let v = UIPickerView(); (v.band, v.isOne) = (32, true); (v.dataSource, v.delegate) = (context.coordinator, context.coordinator); v.draws = { [rows] list, r, _, room, _, scale in if let b = rows.boxes[r]?() { let f = b.frame; list.save(); list.transform(CGAffineTransform(translationX: room.midX - f.midX, y: room.midY - f.midY)); b.write(Pen(list: list, scale: scale)); list.restore() } }; return v }
@@ -145,7 +145,7 @@ struct Turning<Selection: Hashable>: UIViewRepresentable {
 private final class WholeNode: Node { override func passes(_ from: Node) -> Bool { false } }
 /// What the views of a picker are for.
 enum Tags {
-    @MainActor static func of<S: Hashable>(_ content: some View, _ n: Node) -> [S] {
+    @MainActor static func of<S: Hashable>(_ content: some View, _ n: Node) -> [S?] {
         let whole = WholeNode(Self.self, n, n.host, n.env), top = grow(nil, content, n.env, whole)
         defer { top.end() }
         return withExtendedLifetime(whole) { Options<S>(under: top).all.map(\.tag) }

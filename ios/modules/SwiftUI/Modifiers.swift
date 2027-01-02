@@ -211,7 +211,7 @@ extension View {
     public nonisolated func badge(_ n: Int) -> some View { Badged(own: kept("badge", n), badge: n == 0 ? nil : Text("\(n)"), told: "\(n)") }
     public nonisolated func badge(_ t: Text?) -> some View { Badged(own: kept("badge", t as Any), badge: t) }
     public nonisolated func badge(_ k: LocalizedStringKey) -> some View { Badged(own: kept("badge", k), badge: Text(k)) }
-    public nonisolated func tag<V: Hashable>(_ v: V, includeOptional: Bool = true) -> some View { kept("tag", v) }
+    public nonisolated func tag<V: Hashable>(_ v: V, includeOptional: Bool = true) -> some View { includeOptional ? kept("tag", v) : kept("tag", v, true) }
     public nonisolated func tabItem<V: View>(@ViewBuilder _ v: () -> V) -> some View { kept("tabItem", v()) }
     public nonisolated func help(_ k: LocalizedStringKey) -> some View { kept("help", k) }
     public nonisolated func help(_ t: Text) -> some View { kept("help", t) }

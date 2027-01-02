@@ -153,17 +153,17 @@ struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevro
 
 /// Those to pick from, each with the views it is shown by.
 @MainActor struct Options<S: Hashable> {
-    var all: [(tag: S, nodes: [Node])] = []
-    /// By the `tag` that a view has, or by its name in the `ForEach` that made it.
+    var all: [(tag: S?, nodes: [Node])] = []
+    /// By the `tag` that a view has, or by its name in the `ForEach` that made it. One whose tag is of another kind is shown with the rest, and isn't ever picked.
     init(under n: Node) { look(n) }
     private mutating func look(_ n: Node) {
-        if let t = n as? any Told, t.toldName == "tag", let v = t.toldValues.first as? S { all.append((v, [n])); return }
+        if let t = n as? any Told, t.toldName == "tag" { all.append((t.tagged(S.self), [n])); return }
         if let e = n as? any Named {
             for i in e.ids.indices {
                 guard let own = e.node(at: i) else { continue }
                 let had = all.count
                 look(own)
-                if all.count == had, let v = e.picked(at: i).base as? S { all.append((v, [own])) }
+                if all.count == had { all.append((e.picked(at: i).base as? S, [own])) }
             }
             return
         }
@@ -173,15 +173,17 @@ struct UpDown: View { var body: some View { Image(systemName: "chevron.up.chevro
 /// Of all that there is to pick, the one with this tag.
 struct Only<S: Hashable, C: View>: Basic, Grown {
     let tag: S?, content: C
+    /// Or the one at this place
+    var at: Int?
     static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { OnlyNode<S, C>(Self.self, up, host, env) }
 }
 final class OnlyNode<S: Hashable, C: View>: OneNode {
-    private var tag: S?
+    private var tag: S?, at: Int?
     override func passes(_ from: Node) -> Bool { false }
-    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag { tag = v.tag; reshaped() }; kid = grow(kid, v.content, env, self) }
+    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag || at != v.at { (tag, at) = (v.tag, v.at); reshaped() }; kid = grow(kid, v.content, env, self) }
     override func makeBoxes() -> [Box] {
-        guard let kid, let tag else { return [] }
-        let own = Options<S>(under: kid).all.first { $0.tag == tag }?.nodes.flatMap(\.boxes) ?? []
+        guard let kid, tag != nil || at != nil else { return [] }
+        let all = Options<S>(under: kid).all, own = (at.map { all.indices.contains($0) ? all[$0] : nil } ?? all.first { $0.tag == tag })?.nodes.flatMap(\.boxes) ?? []
         return own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
     }
 }
@@ -197,7 +199,7 @@ struct EvenRow: Layout {
     static func part(_ r: CGRect, _ i: Int, _ n: Int, high: CGFloat, whole: Bool = true) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = whole ? (CGFloat(i) * w).rounded(.down) : CGFloat(i) * w, b = !whole ? a + w : i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: high) }
 }
 struct Segments<S: Hashable, C: View>: View {
-    let selection: Binding<S>, tags: [S], content: C
+    let selection: Binding<S>, tags: [S?], content: C
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
     @Environment(\.self) private var env
@@ -207,7 +209,7 @@ struct Segments<S: Hashable, C: View>: View {
         let now = tags.firstIndex(of: selection.wrappedValue), onGlass = scopes != nil, high: CGFloat = onGlass ? 35 : size == .large || size == .extraLarge ? 48 : 31
         EvenRow(high: high, least: 32).callAsFunction {
             ForEach(tags.indices, id: \.self) { i in
-                Button { selection.wrappedValue = tags[i] } label: { Only(tag: tags[i], content: content).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
+                Button { if let t = tags[i] { selection.wrappedValue = t } } label: { Only(tag: S?.none, content: content, at: i).lineLimit(1).padding(.horizontal, 4).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())
                     .transformEnvironment(\.self) { $0[told: "inSegment"] = [i == now] }
                     .accessibilityAddTraits(i == now ? .isSelected : [])

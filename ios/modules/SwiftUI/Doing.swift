@@ -477,14 +477,22 @@ final class Measures<T: Equatable>: Doing {
     private var was: T?
     override var measures: Bool { true }
     private weak var box: Box?
+    private var safe = EdgeInsets()
     nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box) = (old.was, old.box) } }
-    override func wrap(_ b: Box, _ n: Node) -> Box { let m = Said(b, n); box = m; return m }
+    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box, safe) = (old.was, old.box, old.safe) } }
+    override func wrap(_ b: Box, _ n: Node) -> Box {
+        let m = Said(b, n)
+        m.hears = { [weak self, unowned m] g in self?.safe = g.covered(m.frame, m.env.layoutDirection == .rightToLeft) }
+        box = m
+        return m
+    }
     override func settle(_ h: Host) {
         guard let box, box.canvas != nil else { return }
         // One of a lazy stack that was only measured, and never in sight, says nothing.
         if was == nil, let node, node.ups().contains(where: { ($0 as? any Lazy)?.hides(node) ?? false }) { return }
-        let now = of(GeometryProxy(box))
+        // Nor does one on a page that was never in sight.
+        if was == nil, let page = sequence(first: box as Box, next: \.over).lazy.compactMap({ $0 as? PageBox }).first, !page.isSeen { return }
+        let now = of(GeometryProxy(box, safe))
         if let was, was == now { return }
         let old = was ?? now
         was = now
