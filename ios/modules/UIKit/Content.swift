@@ -160,7 +160,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
 @MainActor @preconcurrency open class UIListContentView: UIView, UIContentView {
     private var own: UIListContentConfiguration
     private let words = UILabel(), more = UILabel(), picture = UIImageView()
-    public init(configuration c: UIListContentConfiguration) { own = c; super.init(frame: .zero); show() }
+    public init(configuration c: UIListContentConfiguration) { own = c; super.init(frame: .zero); preservesSuperviewLayoutMargins = true; show() }
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
     open var configuration: any UIContentConfiguration { get { own } set { guard let c = newValue as? UIListContentConfiguration else { return }; if c != own { own = c; show() } } }
     open func supports(_ c: any UIContentConfiguration) -> Bool { c is UIListContentConfiguration }

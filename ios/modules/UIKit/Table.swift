@@ -89,9 +89,10 @@ import CoreGraphics
     open var separatorStyle = SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
     open var separatorEffect: UIVisualEffect? { didSet { if separatorEffect != nil { unready("the effect of a table's lines") as Void } } }
-    open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout() } } }
+    open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout(); (Array(cells.values) as [UIView] + Array(heads.values) + Array(feet.values)).forEach { $0.setNeedsLayout() } } } }
     /// What its rows leave free at their sides for the corners and the camera of a phone that lies on its side: what is in them, that is. They themselves are as wide as it is, but for those with round corners.
-    var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return insetsContentViewsToSafeArea && style != .insetGrouped ? (e.left, e.right) : (0, 0) }
+    var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return style != .insetGrouped ? (e.left, e.right) : (0, 0) }
+    /// That, and what the letters at the side take
     private var wasFree: (left: CGFloat, right: CGFloat) = (0, 0)
     open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false
@@ -106,6 +107,8 @@ import CoreGraphics
     private var indexColours: (UIColor?, UIColor?, UIColor?) { (sectionIndexColor, sectionIndexBackgroundColor, sectionIndexTrackingBackgroundColor) }
     /// The letters at its side; whether its source was asked for them
     private var index: SideIndex?, askedIndex = false
+    /// How much the letters at its side take of its rows.
+    var sideRoom: CGFloat { style == .insetGrouped || index?.superview !== self ? 0 : index!.wide }
     private func redress() { for c in cells.values { c.setNeedsLayout() } }
 
     // MARK: Heights
@@ -342,13 +345,15 @@ import CoreGraphics
     /// Where a row comes from that is seen by a change, and how much of it is seen there
     var entering: ((IndexPath) -> (CGRect, CGFloat))?
     override var tilesItself: Bool { true }
+    override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16) }
     @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); keysCame() }
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard !isTiling else { return }
         backgroundView?.frame = bounds
         known()
-        let free = free
+        indexed()
+        let free = (left: free.left, right: free.right + sideRoom)
         if free != wasFree { for c in cells.values { c.setNeedsLayout() }; for h in Array(heads.values) + Array(feet.values) { h.setNeedsLayout() } }
         if bounds.width != laidWidth || free != wasFree { (laidWidth, wasFree) = (bounds.width, free); for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
         tile()
@@ -493,7 +498,9 @@ import CoreGraphics
         line()
         var p = parts![s]
         let more = room(s, head: false)
-        func at() -> CGFloat { p.top + p.high - p.foot + more }
+        // In a plain table it stays at the lower end as its header does at the upper, for as long as rows of its section are there.
+        let low = bounds.maxY - adjustedContentInset.bottom
+        func at() -> CGFloat { let y = p.top + p.high - p.foot + more; return isPlain ? min(y, max(low - p.foot, p.top + p.gap + p.head + room(s, head: true))) : y }
         guard at() < bounds.maxY, at() + p.foot > bounds.minY else { return false }
         let v = feet[s] ?? face(s, head: false)
         guard let v else { return false }

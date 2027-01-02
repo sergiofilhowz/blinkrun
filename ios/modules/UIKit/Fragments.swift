@@ -101,7 +101,8 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
     open weak var delegate: (any NSTextContentManagerDelegate)? { didSet { changed() } }
     open private(set) var textLayoutManagers: [NSTextLayoutManager] = []
     open var primaryTextLayoutManager: NSTextLayoutManager?
-    open var automaticallySynchronizesTextLayoutManagers = true, automaticallySynchronizesToBackingStore = true
+    open var automaticallySynchronizesTextLayoutManagers = true { didSet { if !automaticallySynchronizesTextLayoutManagers { unready("a text whose layout is told later that it changed") as Void } } }
+    open var automaticallySynchronizesToBackingStore = true { didSet { if !automaticallySynchronizesToBackingStore { unready("a text that is written back later") as Void } } }
     open private(set) var hasEditingTransaction = false
     @MainActor public override init() { super.init() }
     public required init?(coder: NSCoder) { unready("a text out of an archive") }
@@ -141,7 +142,7 @@ extension NSTextContentStorageDelegate { public func textContentStorage(_ s: NST
     var kept: NSTextStorage? = NSTextStorage() { didSet { if oldValue?.textStorageObserver === self { oldValue?.textStorageObserver = nil }; kept?.textStorageObserver = self; changed() } }
     private var hasOwn = true
     /// Whether the markers of lists are in the text itself.
-    open var includesTextListMarkers = false
+    open var includesTextListMarkers = false { didSet { if includesTextListMarkers { unready("the signs of a list as part of its text") as Void } } }
     @MainActor public override init() { super.init(); kept?.textStorageObserver = self }
     public required init?(coder: NSCoder) { unready("a text out of an archive") }
     open var attributedString: NSAttributedString? {
@@ -587,7 +588,8 @@ open nonisolated class NSTextSelection: NSObject {
     @_foreign public nonisolated enum WritingDirection: Int, Sendable { case leftToRight, rightToLeft }
     @_foreign public nonisolated enum LayoutOrientation: Int, Sendable { case horizontal, vertical }
     open private(set) weak var textSelectionDataSource: (any NSTextSelectionDataSource)?
-    open var allowsNonContiguousRanges = false, rotatesCoordinateSystemForLayoutOrientation = false
+    open var allowsNonContiguousRanges = false { didSet { if allowsNonContiguousRanges { unready("several pieces of a text chosen at once") as Void } } }
+    open var rotatesCoordinateSystemForLayoutOrientation = false { didSet { if rotatesCoordinateSystemForLayoutOrientation { unready("choosing in a text that runs downwards") as Void } } }
     public init(dataSource: any NSTextSelectionDataSource) { textSelectionDataSource = dataSource; super.init() }
     open func flushLayoutCache() {}
     private var source: NSTextLayoutManager { guard let m = textSelectionDataSource as? NSTextLayoutManager else { unready("a selection in a text that no NSTextLayoutManager lays out") }; return m }

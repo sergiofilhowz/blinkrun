@@ -14,7 +14,7 @@ private extension UIButton.ButtonType {
     private let plainLabel = UILabel(), plainImage = UIImageView()
     open var titleLabel: UILabel? { look?.words ?? plainLabel }
     open var imageView: UIImageView? { look?.picture ?? plainImage }
-    open var menu: UIMenu? { didSet { if menu != nil, let i = contextMenuInteraction, i.view == nil { addInteraction(i) } } }
+    open var menu: UIMenu? { didSet { if menu != nil { isContextMenuInteractionEnabled = true } } }
     open override var showsMenuAsPrimaryAction: Bool { didSet { if look != nil { changed() } } }
     open var buttonType = ButtonType.custom
     // Once a configuration says what it is like, that is all that counts.

@@ -172,8 +172,9 @@ extension UIEditMenuInteractionDelegate {
 }
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
     @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
-    public var preferredMenuElementOrder = ElementOrder.automatic, badgeCount = 0
-    public var secondaryItemIdentifiers: Set<AnyHashable> = []
+    public var preferredMenuElementOrder = ElementOrder.automatic
+    public var badgeCount = 0 { didSet { if badgeCount != 0 { unready("the number beside what a menu is for") as Void } } }
+    public var secondaryItemIdentifiers: Set<AnyHashable> = [] { didSet { if !secondaryItemIdentifiers.isEmpty { unready("a menu for several items at once") as Void } } }
     public let identifier: any NSCopying, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
     public init(identifier: (any NSCopying)? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? NSUUID(), previewProvider, actionProvider) }
 }
@@ -202,7 +203,7 @@ extension UIContextMenuInteractionDelegate {
     public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
     /// A button's own menu, that a long press opens too.
     private var own: (() -> UIMenu?)?
-    init(own: @escaping () -> UIMenu?) { self.own = own; super.init() }
+    init(own: @escaping () -> UIMenu?, _ d: (any UIContextMenuInteractionDelegate)? = nil) { (self.own, delegate) = (own, d); super.init() }
     private lazy var hold: UILongPressGestureRecognizer = { let g = UILongPressGestureRecognizer(target: nil, action: nil); g.ear = { [weak self] in guard let self else { return }; if let takes { takes(hold) } else { held() } }; return g }()
     /// Who asks somebody else first what there is under the finger has it for itself, and says by `open` what comes of it.
     @_spi(Modules) public var takes: ((UILongPressGestureRecognizer) -> Void)?

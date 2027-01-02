@@ -277,12 +277,16 @@ final class Hairline: UIView {
     }
     private var signPart = Chase(0)
     var hasHandle: Bool { edits && moves && (showsReorderControl || table?.isMovable == true) }
-    private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 44 : 0 }
+    /// Measured: on a phone that lies on its side all begins four points nearer to what is kept clear than to the edge of one that stands.
+    private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 44 - near : 0 }
+    /// What of that lies within the content: nothing, unless the table says that its content goes to the edge. What is in it is where it would be all the same.
+    private var within: (lead: CGFloat, end: CGFloat) { table?.insetsContentViewsToSafeArea == false ? clear : (0, 0) }
+    private var near: CGFloat { table?.style != .insetGrouped && clear.lead > 0 ? 4 : 0 }
     private var flips: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// What it leaves free where its content starts, and where it ends.
     private var clear: (lead: CGFloat, end: CGFloat) { let e = table?.free ?? (0, 0); return flips ? (e.right, e.left) : (e.left, e.right) }
     /// Where the sign and the handle are.
-    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead - 44.833 : clear.lead + 19.167, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
+    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead + near - 44.833 : clear.lead - near + 19.167, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
     var handlePlace: CGRect? { hasHandle ? CGRect(x: flips ? clear.end : bounds.width - clear.end - 52, y: 0, width: 52, height: bounds.height) : nil }
     private func signs(into list: DisplayList, _ scale: CGFloat) {
         let k = signPart.now(), t = traitCollection
@@ -313,7 +317,7 @@ final class Hairline: UIView {
     private var isGrouped: Bool { table.map { $0.style != .plain } ?? false }
     private var inset: UIEdgeInsets?
     open var separatorInset: UIEdgeInsets {
-        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : 16) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
+        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
         set { inset = newValue; setNeedsLayout() }
     }
     /// Where the words begin that come after a picture.
@@ -375,9 +379,11 @@ final class Hairline: UIView {
             (end, held) = (at - room, true)
             at -= room + 8
         }
-        let lead = start, m = side
-        put(contentView, CGRect(x: free.lead + lead, y: 0, width: max(0, end - free.lead - lead), height: h))
-        let margins = UIEdgeInsets(top: 15, left: flip ? held ? 8 : m : lead > 0 ? 16 : m, bottom: 15, right: flip ? lead > 0 ? 16 : m : held ? 8 : m)
+        if !held, let t = table, t.sideRoom > 0 { end -= t.sideRoom; held = true }
+        let lead = start, m = side, x = free.lead - within.lead + lead
+        if !held { end += within.end }
+        put(contentView, CGRect(x: x, y: 0, width: max(0, end - x), height: h))
+        let first = lead > 0 ? 16 : m, last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
         if contentView.layoutMargins != margins { contentView.layoutMargins = margins }
         if let shown { shown.frame = contentView.bounds; if (content as? UIListContentConfiguration)?.image != nil { shown.layoutIfNeeded() } } else { place(contentView.bounds.size, held) }
     }
@@ -389,7 +395,7 @@ final class Hairline: UIView {
         guard words != nil || more != nil || picture != nil else { return one }
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        let indent = CGFloat(indentationLevel) * indentationWidth, lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
+        let indent = CGFloat(indentationLevel) * indentationWidth + within.lead, lead = (start > 0 ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
         var x = lead
         let tall = one
         if let p = picture {
@@ -580,6 +586,7 @@ extension Looks {
     open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { table?.style == .plain ? .listPlainHeaderFooter() : .listGroupedHeaderFooter() }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { (automaticallyUpdatesBackgroundConfiguration ? backgroundConfiguration?.updated(for: configurationState) : backgroundConfiguration)?.write(into: list, bounds, self) }
     private var side: CGFloat { table?.style == .insetGrouped ? 20 : 16 }
+    override var usualMargins: NSDirectionalEdgeInsets { let own = table?.style == .insetGrouped ? 16 + side : side; return NSDirectionalEdgeInsets(top: 8, leading: own, bottom: 8, trailing: own) }
     open override func layoutSubviews() {
         super.layoutSubviews()
         if isStale { isStale = false; let s = configurationState; hears(.configuration, { ($0 as! UITableViewHeaderFooterView).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) } }
@@ -589,7 +596,7 @@ extension Looks {
     /// What it leaves free beside its content
     private var sides: (left: CGFloat, right: CGFloat) {
         guard let t = table else { return (0, 0) }
-        return t.style == .insetGrouped ? (16 + t.safeAreaInsets.left, 16 + t.safeAreaInsets.right) : t.free
+        return t.style == .insetGrouped ? (16 + t.safeAreaInsets.left, 16 + t.safeAreaInsets.right) : t.insetsContentViewsToSafeArea ? t.free : (0, 0)
     }
     private func contentWidth(_ w: CGFloat) -> CGFloat { max(0, w - sides.left - sides.right) }
     private func arrange() {
@@ -600,13 +607,14 @@ extension Looks {
         if let shown { shown.frame = contentView.bounds; return }
         let w = contentView.bounds.width
         guard let l = words, !(l.text ?? "").isEmpty else { return }
-        // The words stand over the rows, and under them.
+        // The words stand over the rows, and under them; at the very edge of what is kept clear on a phone that lies on its side.
+        let lies = table?.style != .insetGrouped && sides.left + sides.right > 0, side = lies ? 0 : side
         let room = w - side - 20
         var s = l.textRect(forBounds: CGRect(x: 0, y: 0, width: room, height: 1e4), limitedToNumberOfLines: l.numberOfLines).size
         let plain = table?.style == .plain, high = plain ? s.height.rounded(.up) : s.height, many = high > 1.8 * (l.font?.lineHeight ?? 0)
         if plain { s.width.round(.up) }
         let y: CGFloat = plain ? isFoot ? 6 : 4 : isFoot ? many ? 22 / 3.0 : 23 / 3.0 : h - (many ? 6 : 19 / 3.0) - high
-        l.frame = CGRect(x: flip ? w - side - min(s.width, room) : side, y: y, width: min(s.width, room), height: high)
+        l.frame = CGRect(x: flip && !lies ? w - side - min(s.width, room) : side, y: y, width: min(s.width, room), height: high)
         if let more { let b = more.sizeThatFits(CGSize(width: w, height: 0)); more.frame = CGRect(x: w - side - b.width, y: l.frame.maxY - b.height, width: b.width, height: b.height) }
     }
     /// As high as its content, where that says how high it is.

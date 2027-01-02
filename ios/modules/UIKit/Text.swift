@@ -430,7 +430,9 @@ open class NSLayoutManager: NSObject {
     open weak var delegate: (any NSLayoutManagerDelegate)?
     open private(set) var textContainers: [NSTextContainer] = []
     open var usesFontLeading = true { didSet { laid = nil } }
-    open var allowsNonContiguousLayout = false, showsInvisibleCharacters = false, showsControlCharacters = false, usesDefaultHyphenation = false, limitsLayoutForSuspiciousContents = false
+    open var showsInvisibleCharacters = false { didSet { if showsInvisibleCharacters { unready("signs for letters that nobody sees") as Void } } }
+    open var showsControlCharacters = false { didSet { if showsControlCharacters { unready("signs for letters that control a text") as Void } } }
+    open var allowsNonContiguousLayout = false, usesDefaultHyphenation = false, limitsLayoutForSuspiciousContents = false
     open var hasNonContiguousLayout: Bool { false }
     @MainActor public override init() { super.init() }
     /// Words go on into the next container where one is full.

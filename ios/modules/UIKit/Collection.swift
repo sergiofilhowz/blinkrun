@@ -42,7 +42,9 @@ import CoreGraphics
     open var dataSource: (any UICollectionViewDataSource)? { get { source } set { source = newValue; sourceSays = Says(newValue); if window != nil || counts != nil { reloadData() } } }
     open override var delegate: (any UICollectionViewDelegate)? { get { told } set { told = newValue; toldSays = Says(newValue); super.delegate = newValue; if hasMenu { _ = menus }; if plan is UICollectionViewFlowLayout { plan.invalidateLayout() } } }
     open weak var prefetchDataSource: (any UICollectionViewDataSourcePrefetching)?
-    open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, selfSizingInvalidation = SelfSizingInvalidation.enabled, reorderingCadence = ReorderingCadence.immediate
+    /// How fast items make room for the one that is carried
+    open var reorderingCadence = ReorderingCadence.immediate { didSet { if reorderingCadence != .immediate { unready("items that take their time to make room for one that is carried") as Void } } }
+    open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open weak var dragDelegate: (any UICollectionViewDragDelegate)? { didSet { docks() } }
     open weak var dropDelegate: (any UICollectionViewDropDelegate)? 
     open var dragInteractionEnabled = true { didSet { docks() } }
@@ -180,8 +182,10 @@ import CoreGraphics
             askedIndex = true
             index?.removeFromSuperview()
             let all = sourceSays.has("indexTitlesFor:") ? source?.indexTitles(for: self) ?? [] : []
-            index = all.isEmpty ? nil : SideIndex(all) { [weak self] t, i in
-                guard let self, let p = source?.collectionView(self, indexPathForIndexTitle: t, at: i), p.section < numberOfSections, p.item < numberOfItems(inSection: p.section) else { return }
+            // Where each leads to is asked at once, and not again.
+            let to = all.enumerated().map { source!.collectionView(self, indexPathForIndexTitle: $1, at: $0) }
+            index = all.isEmpty ? nil : SideIndex(all) { [weak self] _, i in
+                guard let self, case let p = to[i], p.section < numberOfSections, p.item < numberOfItems(inSection: p.section) else { return }
                 scrollToItem(at: p, at: .top, animated: false)
             }
         }

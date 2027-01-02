@@ -29,10 +29,12 @@ import CoreGraphics
 @_spi(Modules) @MainActor public final class RowSide {
     public struct Button {
         public let title: String, symbol: String?
+        /// What an app calls it, for a test
+        public let name: String?
         let picture: UIImage?, ground: CGColor
         public let press: () -> Void
         /// `picture`: one that is no symbol.
-        public init(title: String, symbol: String?, picture: UIImage? = nil, ground: CGColor, press: @escaping () -> Void) { (self.title, self.symbol, self.picture, self.ground, self.press) = (title, symbol, picture, ground, press) }
+        public init(title: String, symbol: String?, picture: UIImage? = nil, ground: CGColor, name: String? = nil, press: @escaping () -> Void) { (self.title, self.symbol, self.picture, self.ground, self.name, self.press) = (title, symbol, picture, ground, name, press) }
         var hasPicture: Bool { symbol != nil || picture != nil }
         func size(_ l: Symbol.Look) -> CGSize { symbol.map { Symbol($0).size(l) } ?? picture?.size ?? .zero }
         func write(into list: DisplayList, in r: CGRect, look: Symbol.Look, _ c: CGColor) { if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .color(c)) } else { picture?.withRenderingMode(.alwaysTemplate).write(into: list, in: r, tint: c) } }

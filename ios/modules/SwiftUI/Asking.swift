@@ -75,16 +75,17 @@ extension Box {
                 if let c = b.circle, let v = out.first as? Voiced { v.more!.inside?.append(piece(.image, b.isChosen ? String(system: "selected") : String(system: "Circle"), name: b.isChosen ? "checkmark.circle.fill" : "circle", at: seen(CGRect(x: c.x - 12.833, y: c.y - 13, width: 25.667, height: 25.667)))) }
                 return out
             }
-            // It is where it was moved to, and the buttons at its side are in it.
+            // It is where it was moved to. The buttons at its side are beside it, each in the room that it was given.
             let by = side.right ? -side.aside.to : side.aside.to, inside = b.own.spoken()
             func move(_ o: NSObject) { if let v = o as? Voiced { v.more = v.more ?? AskedPart(); v.more!.frame = (v.more!.frame ?? v.accessibilityFrame).offsetBy(dx: by, dy: 0); v.more!.inside?.forEach(move) } }
             inside.forEach(move)
-            let buttons = zip(side.buttons, side.places(b.frame)).map { one, r in
-                let size = NSAttributedString(string: one.title, attributes: [.font: RowSide.font]).lines(font: RowSide.font).size, p = piece(.button, one.title, name: one.symbol, at: seen(r), in: one.title.isEmpty ? [] : [piece(.staticText, one.title, at: seen(CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height)))])
+            let places = side.places(b.frame), line = b.frame, whole = places.reduce(places[0]) { $0.union($1) }, all = seen(CGRect(x: side.right ? whole.minX - 10 : line.minX, y: line.minY, width: side.right ? line.maxX - whole.minX + 10 : whole.maxX + 10 - line.minX, height: line.height))
+            let slots = zip(side.buttons, places).map { one, r in
+                let size = NSAttributedString(string: one.title, attributes: [.font: RowSide.font]).lines(font: RowSide.font).size, p = piece(.button, one.title, name: one.name ?? one.symbol, at: seen(r), in: one.title.isEmpty ? [] : [piece(.staticText, one.title, at: seen(CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height)))])
                 p.act = one.press
-                return p
+                return piece(.other, at: seen(CGRect(x: r.minX, y: line.minY, width: r.width, height: line.height)), in: [p])
             }
-            return cell(inside, b.frame.offsetBy(dx: by, dy: 0)).map { c in if let v = c as? Voiced { v.more!.inside! += buttons }; return c }
+            return cell(inside, line.offsetBy(dx: by, dy: 0)) + [piece(.other, at: seen(line), in: [piece(.other, at: all, in: [piece(.other, at: all, in: side.right ? slots.reversed() : slots)])])]
         case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.gap, width: b.frame.width - 2 * b.side, height: b.frame.height - b.gap))
         default: return nil
         }

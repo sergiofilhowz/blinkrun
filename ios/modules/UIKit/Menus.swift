@@ -278,7 +278,7 @@ final class MenuStage: UIView {
             if abs(off) <= 20 { x = ((r.midX - MenuPanel.wide / 2) * 3).rounded() / 3 }
             else if from.minX < 16 { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.minX + MenuPanel.wide <= bounds.width - 16 ? r.minX : max(16, r.maxX - MenuPanel.wide) }
             y = raised.maxY + 16
-            if isBare {} else if r.minY - all.minY > all.maxY - r.maxY, r.maxY + max(0, top - (r.minY - 16 - high)) <= end { y = max(top, r.minY - 16 - high); moved = y - (r.minY - 16 - high); up = true }
+            if isBare {} else if r.minY - all.minY > all.maxY - r.maxY + 0.5, r.maxY + max(0, top - (r.minY - 16 - high)) <= end { y = max(top, r.minY - 16 - high); moved = y - (r.minY - 16 - high); up = true }
             else if y + high > end { moved = end - high - y; y += moved }
             if let plate, let shown, let v = plate.subviews.first {
                 let page = shown.page(in: bounds.size), k = r.width / max(1, page.width)
@@ -297,7 +297,8 @@ final class MenuStage: UIView {
         first.turned = up && !fixed && lift == nil
         let last = panels.last!
         let part = (from.midX - x) / MenuPanel.wide, lean: CGFloat = part < 0.4 ? 0 : part > 0.6 ? 1 : 0.5
-        first.put(CGRect(x: x, y: y, width: MenuPanel.wide, height: high), under: panels.count > 1, lean: lean)
+        // One that has no room over what it came from, and so covers it, begins where it began.
+        first.put(CGRect(x: x, y: y, width: MenuPanel.wide, height: high), under: panels.count > 1, lean: lean, hangs: !first.turned || y + high > from.maxY + 1)
         // One inside another opens over the row that leads to it, and those below get smaller.
         for i in 1..<max(1, panels.count) {
             let p = panels[i], over = panels[i - 1], row = over.opened.map { over.place(of: $0) } ?? over.frame, h = min(p.high, all.height, MenuPanel.most)
@@ -532,10 +533,10 @@ final class MenuPanel: UIView {
         return all.sorted { a, b in abs(a.0.minY - b.0.minY) < 8 ? a.0.minX < b.0.minX : a.0.minY < b.0.minY }.map(\.1)
     }
     /// Puts it there; one that another covers is a little smaller, and pale. `lean`: which side of it stays where it is, that over what it came from
-    func put(_ r: CGRect, under: Bool, lean: CGFloat = 0.5) {
+    func put(_ r: CGRect, under: Bool, lean: CGFloat = 0.5, hangs: Bool? = nil) {
         over = r
         let k = under ? Self.under : 1
-        frame = CGRect(x: r.minX + r.width * (1 - k) * lean, y: turned ? ((r.maxY - r.height * k) * 3).rounded() / 3 : r.minY, width: r.width * k, height: r.height * k)
+        frame = CGRect(x: r.minX + r.width * (1 - k) * lean, y: hangs ?? !turned ? r.minY : ((r.maxY - r.height * k) * 3).rounded() / 3, width: r.width * k, height: r.height * k)
         isUnder = under
         room.transform = .identity
         room.frame = CGRect(origin: .zero, size: r.size)
@@ -544,6 +545,7 @@ final class MenuPanel: UIView {
         room.alpha = under ? 0.5 : 1
         (room.layer.cornerRadius, room.layer.cornerCurve) = (min(34, r.height / 2), .continuous)
         room.isScrollEnabled = high > r.height + 0.5
+        room.showsVerticalScrollIndicator = !under
         room.contentSize = CGSize(width: r.width, height: high)
         // It begins at the end that is near to what it came from.
         if turned, !isPut, room.isScrollEnabled { room.contentOffset.y = high - r.height }

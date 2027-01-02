@@ -356,7 +356,7 @@ import CoreGraphics
         default: unready("a screen that comes as a page that curls")
         }
     }
-    private var coverSwing: Swing { modalTransitionStyle == .flipHorizontal ? .turn : .sheet }
+    private var coverSwing: Swing { change == .flipHorizontal ? .turn : .sheet }
     /// Whether it is on a plate of glass, that its own ground would hide.
     @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}
     /// What a sheet has under this controller's view, in the place of the system's ground.
@@ -494,7 +494,7 @@ import CoreGraphics
     func places(_ on: Bool) { placed = on ? placed ?? preferredSearchBarPlacement : nil }
     open var searchBarPlacement: SearchBarPlacement { searchController == nil || isStacked && !isSqueezed ? .stacked : .integrated }
     open var searchBarPlacementAllowsToolbarIntegration = true { didSet { changed() } }
-    open var searchBarPlacementAllowsExternalIntegration = false
+    open var searchBarPlacementAllowsExternalIntegration = false { didSet { if searchBarPlacementAllowsExternalIntegration { unready("the field of a search in somebody else's bar") as Void } } }
     /// Where the field is to be among the buttons at the bottom
     open private(set) lazy var searchBarPlacementBarButtonItem: UIBarButtonItem = { let i = UIBarButtonItem(); i.isSeat = true; return i }()
     /// Tabs at the bottom leave it no room there.
