@@ -346,8 +346,11 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         guard !hasWheels, size.width > 0, size.width < 10_000 else { return intrinsicContentSize }
         // Plates are at the end of all there is.
         if !isInline { return CGSize(width: size.width, height: intrinsicContentSize.height) }
-        return CGSize(width: size.width, height: inlineHeight(size.width))
+        // A month has a width of its own, whatever it could have.
+        return fits(320)
     }
+    /// How large a month is, that is made as wide as this.
+    @_spi(Modules) public final func fits(_ wide: CGFloat) -> CGSize { CGSize(width: wide, height: inlineHeight(wide)) }
 
     // MARK: Its wheels
     private enum Part { case day, hour, minute, half, month, dayOfMonth, year, hours }
@@ -472,7 +475,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         if let month = subviews.first(where: { $0 is MonthView }) as? MonthView {
             guard datePickerMode == .dateAndTime, let time else { return AskedPart(.datePicker, month.shells) }
             // The button of the time is as long as its line, and what opens is at the end of it.
-            let r = CGRect(x: month.frame.minX + 29 / 3, y: time.frame.minY, width: month.frame.width - 19, height: time.frame.height), f = UIFont.own(.headline, .semibold)
+            let r = CGRect(x: month.frame.minX + 8, y: time.frame.minY, width: month.frame.width - 16, height: time.frame.height), f = UIFont.own(.headline, .semibold)
             let word = mirrored(CGRect(x: r.minX, y: r.minY + 8, width: NSAttributedString(string: String(system: "Time"), attributes: [.font: f]).lines(font: f).size.width, height: (f.lineHeight * 3).rounded(.up) / 3), in: r)
             let inside = [AskedPiece(self, .button, words(day: false), r, enabled: isEnabled, point: convert(CGPoint(x: time.frame.midX, y: time.frame.midY), to: nil)), AskedPiece(self, .staticText, String(system: "Time"), word)]
             return AskedPart(.datePicker, month.shells + [AskedPiece(self, .other, String(system: "Time Picker"), CGRect(x: r.minX - 8, y: r.minY, width: r.width + 16, height: r.height + 2), in: inside)])
@@ -561,11 +564,11 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private var stands: Bool { traitCollection.preferredContentSizeCategory.isAccessibilityCategory }
     private func placePlates() {
         if let month {
-            let h = month.high(min(394, bounds.width))
+            let h = month.high(min(391, bounds.width))
             // It never gets wider than on a phone that stands, and is in the middle of what it has.
-            let wide = min(394, bounds.width)
-            month.frame = CGRect(x: (bounds.width - wide) / 2, y: 0, width: wide, height: h)
-            if let time { time.frame = mirrored(CGRect(x: month.frame.maxX - 5 / 3 - 8 - time.fit + 1 / 3, y: h - 4, width: time.fit, height: time.high)) }
+            let wide = min(391, bounds.width)
+            month.frame = CGRect(x: ((bounds.width - wide) * 3 / 2).rounded() / 3, y: 0, width: wide, height: h)
+            if let time { time.frame = mirrored(CGRect(x: month.frame.maxX - 8 - time.fit, y: h - 4, width: time.fit, height: time.high)) }
             return
         }
         // They end where it ends, one over the other where words are very large.
@@ -573,7 +576,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         if stands { var y = pad; for p in [day, time] { if let p { p.frame = mirrored(CGRect(x: x - p.fit, y: y, width: p.fit, height: p.high)); y += p.high + 4 } }; return }
         for p in [time, day] { if let p { p.frame = mirrored(CGRect(x: x - p.fit, y: pad, width: p.fit, height: bounds.height - 2 * pad)); x -= p.fit + 4 } }
     }
-    private func inlineHeight(_ w: CGFloat) -> CGFloat { (month?.high(min(394, w)) ?? 0) + (time.map { $0.high + 6 } ?? 0) }
+    private func inlineHeight(_ w: CGFloat) -> CGFloat { (month?.high(min(391, w)) ?? 0) + (time.map { $0.high + 6 } ?? 0) }
     func pick(_ d: Date) {
         var d = d
         if let minimumDate { d = max(d, minimumDate) }
@@ -602,12 +605,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let month, datePickerMode == .dateAndTime, let time else { return }
         let f = UIFont.own(.headline, .semibold), s = NSAttributedString(string: String(system: "Time"), attributes: [.font: f]), l = s.lines(font: f)
-        s.write(l, at: mirrored(CGRect(x: month.frame.minX + 29 / 3, y: time.frame.minY + 8, width: l.size.width, height: 0), in: month.frame).origin, font: f, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+        s.write(l, at: mirrored(CGRect(x: month.frame.minX + 8, y: time.frame.minY + 8, width: l.size.width, height: 0), in: month.frame).origin, font: f, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
     }
     private var parts: DateComponents { datePickerMode == .countDownTimer ? DateComponents(hour: Int(countDownDuration) / 3600, minute: Int(countDownDuration) / 60 % 60) : own.dateComponents([.year, .month, .day, .hour, .minute], from: date) }
     /// Turns the wheels to the date.
     private func show(animated: Bool) {
-        month?.show()
+        month?.show(animated: animated)
         for p in [day, time] { if let p { p.setNeedsDisplay(); setNeedsLayout() } }
         guard let view else { return }
         let at = parts, minutes = max(1, min(30, minuteInterval))

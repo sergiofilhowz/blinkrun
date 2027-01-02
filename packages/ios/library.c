@@ -501,6 +501,9 @@ IN_A_ROW modules_UIKit_OldNames_swift[] = {
 IN_A_ROW modules_UIKit_OldAlerts_swift[] = {
 #embed "../../ios/modules/UIKit/OldAlerts.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Months_swift[] = {
+#embed "../../ios/modules/UIKit/Months.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_MessagesAccessibility_swift[] = {
 #embed "../../ios/modules/UIKit/MessagesAccessibility.swift" suffix(,)
 10};
@@ -5067,6 +5070,7 @@ static const struct {
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift - 1},
     {"modules/UIKit/Messages.swift", modules_UIKit_Messages_swift, sizeof modules_UIKit_Messages_swift - 1},
     {"modules/UIKit/MessagesAccessibility.swift", modules_UIKit_MessagesAccessibility_swift, sizeof modules_UIKit_MessagesAccessibility_swift - 1},
+    {"modules/UIKit/Months.swift", modules_UIKit_Months_swift, sizeof modules_UIKit_Months_swift - 1},
     {"modules/UIKit/OldAlerts.swift", modules_UIKit_OldAlerts_swift, sizeof modules_UIKit_OldAlerts_swift - 1},
     {"modules/UIKit/OldNames.swift", modules_UIKit_OldNames_swift, sizeof modules_UIKit_OldNames_swift - 1},
     {"modules/UIKit/OlderNames.swift", modules_UIKit_OlderNames_swift, sizeof modules_UIKit_OlderNames_swift - 1},
