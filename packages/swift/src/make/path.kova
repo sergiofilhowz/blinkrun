@@ -714,9 +714,8 @@ fn (m: mut Maker)->dynamic_aim(node: u32, name: u32, x: Names, place: Val) Aim {
 
 fn (m: mut Maker)->aim_dynamic(node: u32, n: lang::Node, x: Names) Aim {
     var place: Val = Val.nothing(lang::T_VOID)
-    let d: lang::Decl = m.w.decl(x.main.decl)
     let of: u32 = m->type_of_node(n.a)
-    if m.is_class(of) || (d.flags & lang::D_NONMUTATING) != 0 {
+    if m.is_class(of) || m->leaves_base(x.main.decl) {
         place = m->steady(m->link(n.a))
     } else {
         place = m->open_place(n.a)
