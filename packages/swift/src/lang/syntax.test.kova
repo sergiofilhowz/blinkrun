@@ -226,3 +226,89 @@ test "what is read later is what is there" {
         testing::expect("${late.left}" == one[1])
     }
 }
+
+// What a library's type has, and what of it isn't read before somebody asks for its name
+const MEMBERS: [22][2]String = [
+    ["struct A { var a = 1; let b: Int; func c() -> Int { 1 }; var d: Int { 2 } }", "c d "],
+    [
+        "struct A { static let a = 1\nstatic var b: Int = { 2 }()\n  .c\n/* d */\nfunc d() {} }",
+        "a b d ",
+    ],
+    [
+        "struct A { static let a = 1, b = 2; static let c: Int = 1, d = 2; static let e: F<G, H> = 1 }",
+        "e ",
+    ],
+    [
+        "class A { override func a() {}; class func b() {}; class var c: Int { 1 }; final func d() {} }",
+        "b c d ",
+    ],
+    [
+        "struct A { var a: Int { didSet {} }; var b: Int { willSet(c) {} }; var c: Int = 1 { didSet {} } }",
+        "",
+    ],
+    [
+        "struct A { var a: Int { get { 1 } set {} }; var b: Int { @C get { 1 } }; var c: D { .init() } }",
+        "a c ",
+    ],
+    [
+        "struct A { static func + (a: A, b: A) -> A { a }; static prefix func - (a: A) -> A { a } }",
+        "",
+    ],
+    [
+        "class A { @objc func a() {}; @objc(b:) func b(_ c: Int) {}; @objc(c) var d: Int { 1 } }",
+        "a ",
+    ],
+    [
+        "struct A { @B static var a = 1; @C var b: Int { 1 }; @available(*, d) static let c = 1 }",
+        "b c ",
+    ],
+    [
+        "struct A { func a<B: C<D>>(_ b: B = { 1 }(), c: [D] = [1]) async throws(E) -> B where B.F == D { b } }",
+        "a ",
+    ],
+    ["struct A { @_native(\"a\") func a() -> Int\nfunc b() {} }", "b "],
+    ["struct A { func a() -> Int\nfunc b() {}; var c: Int\nvar d: Int { 1 } }", "b d "],
+    [
+        "struct A { static let a = b /\n c\nstatic let d = #\"}\"\"#; static let e = f ? 1\n : 2 }",
+        "d e ",
+    ],
+    ["struct A { func `a`() {}; static let `b` = 1; static let _ = 1; func c() {} }", "c "],
+    [
+        "struct A { #if DEBUG\nfunc a() {}\n#else\nfunc b() {}\n#endif\nstatic let c = 1\n#if DEBUG\n#endif\n}",
+        "b c ",
+    ],
+    ["protocol A { func a(); var b: Int { get } }", ""],
+    [
+        "extension A where B == C { public static var a: Self { .init() }; func b() { func c() {} } }",
+        "a b ",
+    ],
+    [
+        "enum A { case a, b(Int); static let c: [A] = [.a]; init() { self = .a }; subscript(a: Int) -> Int { a } }",
+        "c ",
+    ],
+    [
+        "struct A { lazy var a: Int = { 1 }(); weak var b: C?; unowned let c: D; struct E { func f() {} } }",
+        "f ",
+    ],
+    [
+        "struct A { private(set) static var a = 1; public private(set) var b: Int { get { 1 } set {} } }",
+        "a b ",
+    ],
+    [
+        "struct A { static var a = b { didSet {} }\n static let c = d {\n 1 } e: { 2 }\n func f() {} }",
+        "a c f ",
+    ],
+    [
+        "struct A { static let a = 1 // }\n // static\n static let b = \"\\(c { \"}\" })\" /* } */ }",
+        "a b ",
+    ],
+]
+
+test "what is read by its name is what is there" {
+    for one in MEMBERS {
+        let whole: Outline = outline_of(one[0], false)
+        let late: Outline = outline_of(one[0], true)
+        testing::expect(late.text == whole.text)
+        testing::expect(late.waiting == one[1])
+    }
+}

@@ -1,5 +1,6 @@
 import std
 import std::math
+import std::mem
 import std::stack
 import swiftc::cc
 
@@ -184,6 +185,17 @@ pub struct Asked implements std::Equality, std::Hash {
     pub name: u32,
     pub protocol: u32,
 }
+
+// A member of a library's type that wasn't read yet: where it begins, in which type or extension,
+// and the member of that name that was there before it
+pub struct Left {
+    pub at: u32,
+    pub parent: u32,
+    pub next: u32,
+}
+
+// Of a member's number: it is one in `left`.
+pub const WAITS: u32 = 0x80000000
 
 pub struct Conformance {
     pub type: u32,
@@ -482,8 +494,10 @@ pub struct Program {
     globals: Map<u64, u32>,
     // declaration and name: the types inside of it
     nested: Map<u64, u32>,
-    // type and name: its members, those of its extensions too
+    // type and name: its members, those of its extensions too. Who wants one asks `first_member`:
+    // one that waits is a place in `left`.
     members: Map<u64, u32>,
+    left: List<Left>,
     // type and protocol: a conformance
     conforming: Map<u64, u32>,
     // generics and type: what it conforms to there, as an `any` type
@@ -720,6 +734,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         globals: Map<u64, u32>.new(),
         nested: Map<u64, u32>.new(),
         members: Map<u64, u32>.new(),
+        left: List<Left>.new(),
         conforming: Map<u64, u32>.new(),
         bounds: Map<u64, u32>.new(),
         reduced: Map<u64, u32>.new(),
@@ -1008,7 +1023,8 @@ pub fn (w: Program).field(record: u32, i: usize) u32 {
 }
 
 // The members of a type or an extension, a list. Those of a library are read once they are asked
-// for, so nobody takes them from `TY_MEMBERS` himself.
+// for, so nobody takes them from `TY_MEMBERS` himself. Most of its functions, and the variables
+// that an instance doesn't keep, aren't among them even then: see `first_member`.
 pub fn (w: mut Program)->members_in(node: u32) u32 {
     let n: Node = w.node(node)
     let list: u32 = w.field(n.c, TY_MEMBERS)
@@ -1016,7 +1032,9 @@ pub fn (w: mut Program)->members_in(node: u32) u32 {
         return list
     }
     let types: u32 = w.field(n.c, TY_TYPES)
-    let read: u32 = w.p->members_left(list & ~(UNREAD | OPERATED), n.end - 1, types)
+    // What a protocol asks for is looked through.
+    let leaves: bool = n.kind != Nk.Protocol
+    let read: u32 = w.p->members_left(list & ~(UNREAD | OPERATED), n.end - 1, types, leaves)
     w->say_failure()
     var seen: usize = 0
     for x in w.p.tree.items(read) {
@@ -1035,6 +1053,8 @@ pub fn (w: mut Program)->members_in(node: u32) u32 {
         panic("${w.place_of(n.at)}: a type was seen in it that isn't there")
     }
     w.p.tree.lists[usize(n.c) + 1 + TY_MEMBERS] = read
+    let left: List<u32> = mem::replace(mut w.p.left, List<u32>.new())
+    w.p.tree.lists[usize(n.c) + 1 + TY_TYPES] = w.p.tree->list(left)
     return read
 }
 

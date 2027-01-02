@@ -272,7 +272,7 @@ fn (w: mut Program)->home_above(type: u32, d: Decl) Home {
         }
         at = w.types.at(above).a
         w->open(at)
-        var one: u32 = w.members.get(pair(at, d.name)) ?? 0
+        var one: u32 = w->first_member(at, d.name)
         for one != 0 {
             let other: Decl = w.decl(one)
             if other.kind == d.kind {
@@ -297,7 +297,7 @@ fn (w: mut Program)->home_asked(holder: u32, d: Decl) Home {
             continue
         }
         w->open(c.protocol)
-        var one: u32 = w.members.get(pair(c.protocol, d.name)) ?? 0
+        var one: u32 = w->first_member(c.protocol, d.name)
         for one != 0 {
             let asked: Decl = w.decl(one)
             if (asked.flags & D_REQUIREMENT) != 0 && w->home_of(one) == Home.Main {

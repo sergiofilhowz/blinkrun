@@ -197,7 +197,7 @@ fn (w: mut Program)->check_parts(who: Debtor, protocol: u32) {
         var made = ""
         keys = w->keys_of(who.decl, mut made)
         for key in keys {
-            if w.field_named(who.decl, key) == 0 && !w->keeps_above(who, key) {
+            if w->field_named(who.decl, key) == 0 && !w->keeps_above(who, key) {
                 w->owes(who, protocol, "it keeps no `${w.name_of(key)}`, which is among its keys")
                 return
             }
@@ -233,7 +233,7 @@ fn (w: mut Program)->check_parts(who: Debtor, protocol: u32) {
 fn (w: mut Program)->keeps_above(who: Debtor, name: u32) bool {
     var at: u32 = w->superclass(who.type, who.env)
     for at != 0 {
-        if w.field_named(w.types.at(at).a, name) != 0 {
+        if w->field_named(w.types.at(at).a, name) != 0 {
             return true
         }
         at = w->superclass(at, who.env)

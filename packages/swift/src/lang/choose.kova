@@ -164,7 +164,7 @@ fn (w: mut Program)->look_at(
     concrete: bool,
 ) {
     w->open(decl)
-    var at: u32 = w.members.get(pair(decl, name)) ?? 0
+    var at: u32 = w->first_member(decl, name)
     for at != 0 {
         let d: Decl = w.decl(at)
         let by_it: bool = (d.flags & D_STATIC) != 0 || d.kind == Dk.Init
@@ -288,7 +288,7 @@ fn (w: mut Program)->look_in_nominal(type: u32, name: u32, by_type: bool, file: 
         if before > first && w.s.choices.len() > before {
             w->drop_overridden(first, before)
         }
-        if name == W_INIT && w.has_designated(decl) {
+        if name == W_INIT && w->has_designated(decl) {
             // With all of those above it, it has also what rests on them.
             if !w->has_all_above(decl, at) {
                 break
@@ -332,7 +332,7 @@ fn (w: mut Program)->has_all_above(decl: u32, type: u32) bool {
     var above: u32 = w->superclass(type, w.env)
     for above != 0 {
         w->open(w.types.at(above).a)
-        if w.has_designated(w.types.at(above).a) {
+        if w->has_designated(w.types.at(above).a) {
             break
         }
         above = w->superclass(above, w.env)
@@ -340,10 +340,10 @@ fn (w: mut Program)->has_all_above(decl: u32, type: u32) bool {
     if above == 0 {
         return false
     }
-    var one: u32 = w.members.get(pair(w.types.at(above).a, W_INIT)) ?? 0
+    var one: u32 = w->first_member(w.types.at(above).a, W_INIT)
     for one != 0 {
         var found: bool = (w.decl(one).flags & D_CONVENIENCE) != 0
-        var own_one: u32 = w.members.get(pair(decl, W_INIT)) ?? 0
+        var own_one: u32 = w->first_member(decl, W_INIT)
         for own_one != 0 && !found {
             found = w.same_labels(own_one, one)
             own_one = w.decl(own_one).next
@@ -356,8 +356,8 @@ fn (w: mut Program)->has_all_above(decl: u32, type: u32) bool {
     return true
 }
 
-fn (w: Program).has_designated(decl: u32) bool {
-    var at: u32 = w.members.get(pair(decl, W_INIT)) ?? 0
+fn (w: mut Program)->has_designated(decl: u32) bool {
+    var at: u32 = w->first_member(decl, W_INIT)
     for at != 0 {
         if (w.decl(at).flags & D_CONVENIENCE) == 0 {
             return true
@@ -6983,7 +6983,7 @@ fn (w: mut Program)->look_by_any(type: u32, name: u32) {
         from->push(protocol)
         for one in from {
             w->open(one)
-            var at: u32 = w.members.get(pair(one, name)) ?? 0
+            var at: u32 = w->first_member(one, name)
             for at != 0 {
                 let d: Decl = w.decl(at)
                 let g: u32 = w->generics_of(at)

@@ -113,6 +113,9 @@ pub struct Parser {
     pub overriding: Map<u32, List<u32>>,
     // The types that are in what is read and were read before it: a list of nodes
     known: u32,
+    // Most of what is right in it is only noted: the name of each and where it begins
+    leaves_most: bool,
+    left: List<u32>,
     // Of the type that is being read, where each block right in it begins and where it is over, as
     // far as that was seen before
     blocks: List<[2]u32>,
@@ -163,6 +166,8 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         leaves: false,
         overriding: Map<u32, List<u32>>.new(),
         known: 0,
+        leaves_most: false,
+        left: List<u32>.new(),
         blocks: List<[2]u32>.new(),
     }
 }
@@ -296,13 +301,23 @@ pub fn (p: mut Parser)->members_at(from: u32, to: u32) u32 {
 }
 
 // The members of a library's type that were left unread, all but its types, which are in a list.
-pub fn (p: mut Parser)->members_left(from: u32, to: u32, types: u32) u32 {
+// With `leaves` most functions and variables stay where they are, and are noted in `left`.
+pub fn (p: mut Parser)->members_left(from: u32, to: u32, types: u32, leaves: bool) u32 {
     p->begin(from, to)
     p.known = types
+    p.leaves_most = leaves
     p->next()
     let out: u32 = p->member_items()
     p.known = 0
+    p.leaves_most = false
     return out
+}
+
+// A member that was left unread among them
+pub fn (p: mut Parser)->member_left(from: u32, to: u32) u32 {
+    p->begin(from, to)
+    p->next()
+    return p->declaration(true)
 }
 
 // An expression that nobody wrote
