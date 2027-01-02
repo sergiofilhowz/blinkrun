@@ -142,7 +142,7 @@ extension NSAttributedString {
         func own(_ i: Ink) -> Ink { if case .below(let all, _) = i { return .below(all, CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)) }; return i }
         let main = held.map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         if let one = a[.attachment] as? NSTextAttachment {
-            let b = one.room(a, range.lowerBound, 1e7), at = CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height)
+            let b = one.room(a, range.lowerBound, 1e7), at = CGRect(x: x + from + b.minX + (one.lineLayoutPadding > 0 ? max(0, (stop - from - b.minX - b.width) / 2) : 0), y: y - b.maxY, width: b.width, height: b.height)
             let plain: CGColor? = ink(a[.foregroundColor]) ?? { if case .color(let c) = held == nil ? color : main { c } else { nil } }()
             // A sign among words has their ink, whatever it is made of.
             if plain == nil, let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil), i.symbolName != nil || i.renderingMode == .alwaysTemplate {

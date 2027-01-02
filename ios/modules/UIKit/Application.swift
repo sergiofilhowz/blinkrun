@@ -97,7 +97,9 @@ private final class ScreenSpace: NSObject, UICoordinateSpace {
     public var userInterfaceIdiom: UIUserInterfaceIdiom { Phone.current.idiom }
     public var identifierForVendor: UUID? { UUID(uuidString: "B1132C0E-0000-4000-8000-000000000001") }
     public var orientation: UIDeviceOrientation { Turning.held }
-    public var isProximityMonitoringEnabled = false, isBatteryMonitoringEnabled = false
+    /// A simulator has neither, and Apple's says so as well to whoever turns them on.
+    public var isProximityMonitoringEnabled: Bool { get { false } set {} }
+    public var isBatteryMonitoringEnabled: Bool { get { false } set {} }
     public var proximityState: Bool { false }
     public var batteryLevel: Float { -1 }
     public var batteryState: BatteryState { .unknown }
@@ -215,7 +217,10 @@ extension UIApplicationDelegate {
     open var openSessions: Set<UISceneSession> { Set(connectedScenes.map(\.session)) }
     /// What waits for an app with scenes to be in front, while it opens
     var opens: [() -> Void]?
-    open var applicationState = State.active, isIdleTimerDisabled = false, applicationIconBadgeNumber = 0
+    open var applicationState = State.active, isIdleTimerDisabled = false
+    private var number = 0
+    /// It is there a moment after it was said.
+    open var applicationIconBadgeNumber: Int { get { number } set { DispatchQueue.main.async { MainActor.assumeIsolated { self.number = newValue } } } }
     open var windows: [UIWindow] { connectedScenes.flatMap { ($0 as? UIWindowScene)?.windows ?? [] } }
     open var keyWindow: UIWindow? { windows.first(where: \.isKeyWindow) }
     open var supportsMultipleScenes: Bool { Phone.current.idiom == .pad }

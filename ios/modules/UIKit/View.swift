@@ -210,9 +210,23 @@ import CoreGraphics
     final var isDye = false { didSet { if isDye != oldValue { grounds() } } }
     private var ownTint: UIColor?
     final var givenTint: UIColor? { ownTint }
-    open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
-    open var tintAdjustmentMode = TintAdjustmentMode.automatic
-    open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
+    open var tintColor: UIColor! {
+        get { guard UIView.someGrey else { return ownTint ?? superview?.tintColor ?? .tintColor }; return tintAdjustmentMode == .dimmed ? saidTint.greyed : saidTint }
+        set { ownTint = newValue; tintColorDidChange() }
+    }
+    private var saidTint: UIColor { ownTint ?? superview?.saidTint ?? .tintColor }
+    /// Whether anything ever had a tint that is grey, or says that it has none
+    private static var someGrey = false, tellsAll = false
+    private var ownMode = TintAdjustmentMode.automatic
+    /// Asked, it says what comes of what is said of it and of what it is in.
+    open var tintAdjustmentMode: TintAdjustmentMode {
+        get { ownMode != .automatic ? ownMode : isGreyed ? .dimmed : superview?.tintAdjustmentMode ?? .normal }
+        set { ownMode = newValue; if newValue != .automatic { UIView.someGrey = true }; modeChanged() }
+    }
+    /// An alert or a sheet is over it.
+    final var isGreyed = false { didSet { if isGreyed != oldValue { UIView.someGrey = true; if ownMode == .automatic { modeChanged() } } } }
+    private func modeChanged() { let was = UIView.tellsAll; UIView.tellsAll = true; tintColorDidChange(); UIView.tellsAll = was }
+    open func tintColorDidChange() { for one in subviews where UIView.tellsAll ? one.ownMode == .automatic : one.ownTint == nil { one.tintColorDidChange() } }
     open var contentMode = ContentMode.scaleToFill { didSet { if contentMode != oldValue { layer.contentsGravity = contentMode.gravity } } }
     open var clearsContextBeforeDrawing = true, tag = 0
     open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { goesTheOtherWay() } } }
@@ -735,11 +749,13 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     /// Moves that are on, and the symbol that goes as another one comes: SymbolEffects.swift
     var moving: SymbolMoving?, swap: (old: UIImage, way: SymbolSwap)?
     open override func tintColorDidChange() { super.tintColorDidChange(); setNeedsDisplay() }
+    override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if adjustsImageSizeForAccessibilityContentSizeCategory { changed() } }
     public init(image: UIImage? = nil) { super.init(frame: CGRect(origin: .zero, size: image?.size ?? .zero)); self.image = image; isUserInteractionEnabled = false; if image?.images != nil { run() } }
     public convenience init(image: UIImage?, highlightedImage h: UIImage?) { self.init(image: image); highlightedImage = h }
-    open var adjustsImageSizeForAccessibilityContentSizeCategory = false
+    open var adjustsImageSizeForAccessibilityContentSizeCategory = false { didSet { if adjustsImageSizeForAccessibilityContentSizeCategory != oldValue { changed() } } }
     open var preferredImageDynamicRange = UIImage.DynamicRange.unspecified
-    open var imageDynamicRange: UIImage.DynamicRange { .standard }
+    /// What it is told, as Apple's simulator has it, whatever the picture is.
+    open var imageDynamicRange: UIImage.DynamicRange { preferredImageDynamicRange == .unspecified ? .standard : preferredImageDynamicRange }
 
     // MARK: One after the other
     open var animationImages: [UIImage]? { didSet { if runs != nil { stopAnimating() } } }
@@ -772,9 +788,10 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var now: UIImage? { runs.flatMap { r in frames.map { $0[min($0.count - 1, Int(((Frame.time - r.at) / lasts).truncatingRemainder(dividingBy: 1) * Double($0.count) + 1e-6))] } } }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? i }
+    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? (adjustsImageSizeForAccessibilityContentSizeCategory ? i?.grown(traitCollection) : i) }
     /// All of what it shows, with what of a symbol is over and under the letters
     var whole: CGSize { shown?.size ?? .zero }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { (shown ?? animationImages?.first)?.size ?? super.sizeThatFits(size) }
     /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
     open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
     open override var intrinsicContentSize: CGSize { (shown ?? animationImages?.first).map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }

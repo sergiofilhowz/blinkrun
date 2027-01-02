@@ -86,7 +86,7 @@ private extension UIButton.ButtonType {
     open var adjustsImageWhenHighlighted = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var adjustsImageWhenDisabled = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var showsTouchWhenHighlighted = false, reversesTitleShadowWhenHighlighted = false
-    open var adjustsImageSizeForAccessibilityContentSizeCategory = false
+    open var adjustsImageSizeForAccessibilityContentSizeCategory = false { didSet { if adjustsImageSizeForAccessibilityContentSizeCategory != oldValue { changed() } } }
     open var preferredMenuElementOrder = UIContextMenuConfiguration.ElementOrder.automatic
     // A phone has no pointer, and its buttons look as on a tablet.
     open var isPointerInteractionEnabled = false, pointerStyleProvider: PointerStyleProvider?
@@ -174,6 +174,7 @@ private extension UIButton.ButtonType {
         func large(_ i: UIImage) -> UIImage { let i = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i; return i.symbolName != nil && i.symbolLook == Symbol.Look() ? i.with(look: Symbol.Look(scale: .large)) : i }
         let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }
         imageView.image = system ? sized.map { $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 } ?? currentImage.map(large) : sized ?? currentImage
+        if adjustsImageSizeForAccessibilityContentSizeCategory { imageView.image = imageView.image?.grown(traitCollection) }
         imageView.tintColor = isPicked ? .systemBackground : system && !isEnabled ? .tertiaryLabel : tintColor
         imageView.alpha = isPicked ? 1 : fades ? 0.5 : pale
         imageView.shade = shade

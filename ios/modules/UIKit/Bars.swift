@@ -74,6 +74,11 @@ final class BarButton: UIControl {
     required init?(coder: NSCoder) { unready() }
     private var name: String? { item.accessibilityLabel }
     var isBack = false
+    /// What the button that leads back says beside its picture: only what a screen gives an item of its own for.
+    var place: String?
+    private var placed: (NSAttributedString, TextLines)? { place.map { let s = NSAttributedString(string: $0, attributes: [.font: font]); return (s, s.lines(font: font)) } }
+    /// Measured: 12 points to the picture, 6 between both and 17 at the end
+    private static let before: CGFloat = 8, between: CGFloat = 6.333
     override var opensMenu: Bool { item.menu != nil && item.primaryAction == nil && item.action == nil && !isBack }
     /// What its bar says of buttons as they are now, and the picture that leads back
     var looks: (() -> UIBarButtonItemAppearance?)?, sign: UIImage?
@@ -110,15 +115,30 @@ final class BarButton: UIControl {
             let px = max(1, traitCollection.displayScale)
             return CGSize(width: (t.1.size.width * px - 0.01).rounded(.up) / px, height: t.1.size.height)
         }
+        if let (_, l) = placed { let s = picture; return CGSize(width: Self.before + s.width + Self.between + (l.size.width * 3 - 0.01).rounded(.up) / 3 + 13, height: max(s.height, l.size.height)) }
+        return picture
+    }
+    private var picture: CGSize {
         if let sign, sign.symbolName == nil || sign.symbolLook != Symbol.Look() { return sign.size }
         return (sign?.symbolName ?? symbol).map { Symbol($0).size(look) } ?? item.image?.size ?? .zero
+    }
+    private var lined: UIEdgeInsets {
+        if let sign, sign.symbolName == nil || sign.symbolLook != Symbol.Look() { return sign.alignmentRectInsets }
+        return (sign?.symbolName ?? symbol).map { Symbol($0).insets(look) } ?? item.image?.alignmentRectInsets ?? .zero
     }
     override func layoutSubviews() { super.layoutSubviews(); if let v = item.customView { let s = own; v.frame = CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2, width: s.width, height: s.height) } }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard item.customView == nil else { return }
         // On a tint words are white, whatever is said; on one that is off a colour pales as the system's own does.
         let color = words == nil || isLoud ? nil : said(state_)[.foregroundColor] as? UIColor, ink = color.map { let c = Looks.ink($0, traitCollection); return isEnabled ? c : c.copy(alpha: c.alpha * 0.33)! } ?? (!isEnabled ? Looks.offItemInk(loud: isLoud, dark: traitCollection.userInterfaceStyle == .dark) : isLoud || item.isSelected ? CGColor(gray: 1, alpha: 1) : Looks.ink(item.tintColor ?? .label, traitCollection)), s = self.own, faint: CGFloat = !isHighlighted || isLoud ? 1 : traitCollection.userInterfaceStyle == .dark ? 0.4 : 0.2
-        let r = CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height)
+        var r = CGRect(x: ((bounds.width - s.width) / 2 * scale).rounded() / scale, y: ((bounds.height - s.height) / 2 * scale).rounded() / scale, width: s.width, height: s.height)
+        // What a picture is lined up by is in the middle, and not all of it. An app's own insets only count across, and the other way round: measured.
+        let beside = placed
+        if beside != nil { let p = picture; r = CGRect(x: Self.before, y: ((bounds.height - p.height) / 2 * scale).rounded() / scale, width: p.width, height: p.height) }
+        if text == nil, !isBack {
+            let e = lined, own = item.imageInsets
+            r.origin = CGPoint(x: ((bounds.width - s.width + e.left + e.right) / 2 * scale - 0.01).rounded() / scale - e.left + (own.right - own.left) / 2, y: ((bounds.height - s.height + e.top + e.bottom) / 2 * scale + 0.01).rounded() / scale - e.top)
+        }
         list.save()
         list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
         lift.paint(piece, dark: traitCollection.userInterfaceStyle == .dark, tinted: isLoud, bar: true, held: isHighlighted, into: list) {
@@ -131,6 +151,7 @@ final class BarButton: UIControl {
             else if let sign, sign.symbolName == nil || sign.symbolLook != Symbol.Look() { if turns(sign) { list.mirror(in: r) }; sign.write(into: list, in: r, tint: ink); if turns(sign) { list.mirror(in: r) } }
             else if let symbol = sign?.symbolName ?? symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, moving: item.moving) }
             else if let i = item.image { if turns(i) { list.mirror(in: r) }; i.write(into: list, in: r, tint: ink, moving: item.moving); if turns(i) { list.mirror(in: r) } }
+            if let (a, l) = beside { a.write(l, at: CGPoint(x: r.maxX + Self.between, y: ((bounds.height - l.size.height) / 2 * scale).rounded() / scale), font: font, color: ink, into: list) }
             if faint < 1 { list.restore() }
             if let b = item.badge { mark(b, into: list) }
             list.transform(CGAffineTransform(translationX: -frame.minX, y: -frame.minY))
@@ -365,6 +386,7 @@ final class BarButton: UIControl {
             b.sign = look(scrolled: false).back
             b.accessibilityLabel = backItem?.backBarButtonItem?.title ?? backItem?.backButtonTitle ?? backItem?.title ?? stack.flatMap { s in let all = s.line; return all.count > 1 ? all[all.count - 2].title : nil } ?? String(system: "Back")
             b.isBack = true
+            if let t = backItem?.backBarButtonItem?.title, !t.isEmpty, backItem?.backButtonDisplayMode != .minimal { b.place = t }
             lead.insert(BarPiece(cells: [b]), at: 0)
         }
         // The first is the one nearest to the edge.

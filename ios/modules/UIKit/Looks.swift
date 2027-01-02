@@ -326,7 +326,10 @@ import CoreGraphics
         let s = i.size, e = i.alignmentRectInsets
         return CGRect(x: px(c.x - (s.width + e.left - e.right) / 2), y: px(c.y - (s.height + e.top - e.bottom) / 2), width: s.width, height: s.height)
     }
-    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, flip: Bool = false, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
+    /// What a tab says at its corner. Without a font it is that of a bar whose app says nothing of looks.
+    struct Badge { var words: String?, font: UIFont?, ink = CGColor(gray: 1, alpha: 1), ground: CGColor, by = UIOffset.zero, wordsBy = UIOffset.zero
+        init(words: String?, ground: CGColor) { (self.words, self.ground) = (words, ground) } }
+    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, flip: Bool = false, _ name: String, badge: Badge, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, by: UIOffset = .zero, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || name.isEmpty ? r.midY : tabMiddle
         if let picture {
@@ -337,14 +340,15 @@ import CoreGraphics
         }
         func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint, _ room: CGFloat = r.width) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
         let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
-        line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))
-        if let badge {
+        line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: CGPoint(x: (lies ? (from + r.maxX - 12) / 2 : r.midX) + by.horizontal, y: (lies ? r.midY : 40.5) + by.vertical))
+        if let t = badge.words {
             // At the picture's corner where a line ends, and no further out of the tab than the glass goes
-            let f = UIFont.systemFont(ofSize: 12, weight: .medium), size = NSAttributedString(string: badge, attributes: [.font: f]).size(), high = (size.height * 3).rounded(.up) / 3 + 4, w = min(64, max(high, (size.width * 3).rounded(.up) / 3 + 8))
-            var b = CGRect(x: px(lies ? across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? -2 : 2, width: w, height: high)
+            let f = badge.font ?? .systemFont(ofSize: 12, weight: .medium), size = NSAttributedString(string: t, attributes: [.font: f]).size(), high = (size.height * 3).rounded(.up) / 3 + 4, w = min(64, max(high, (size.width * 3).rounded(.up) / 3 + 8))
+            // On its side that of a bar with an appearance stands at the end of the name.
+            var b = CGRect(x: px(lies ? badge.font != nil ? min(r.maxX - 12 - 5, r.maxX + 4 - w) : across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? badge.font != nil ? 0 : -2 : 2, width: w, height: high).offsetBy(dx: badge.by.horizontal, dy: badge.by.vertical)
             if flip { b.origin.x = r.minX + r.maxX - b.maxX }
-            list.fill(capsule(b), .color(ground))
-            line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY), w - 7.9)
+            list.fill(capsule(b), .color(badge.ground))
+            line(t, f, badge.ink, middle: CGPoint(x: b.midX + badge.wordsBy.horizontal, y: b.midY + badge.wordsBy.vertical), w - 7.9)
         }
     }
     /// The dots of pages: how far from one another, how large, and the room of each. `less`: how many at each end are smaller, for there are more of them than are seen.

@@ -273,7 +273,9 @@ extension UIScrollView {
     /// that lies, until they have been scrolled.
     /// `part` is the part of the screen that counts, where that isn't all of it.
     @_spi(Modules) public final func barRoom(_ part: CGRect? = nil) -> (beside: UIEdgeInsets, under: UIEdgeInsets) {
-        let i = roomOfBars, own = verticalScrollIndicatorInsets, across = horizontalScrollIndicatorInsets
+        let i = automaticallyAdjustsScrollIndicatorInsets ? roomOfBars : .zero, own = verticalScrollIndicatorInsets, across = horizontalScrollIndicatorInsets
+        /// What an app adds goes on from all that is kept free, the phone's own part too, and comes to nothing where a corner asks for more.
+        func adds(_ own: CGFloat, _ free: CGFloat, _ n: CGFloat) -> CGFloat { own > 0 ? max(n, free + own) : n + own }
         let sheet = sequence(first: self as UIView, next: \.superview).lazy.compactMap { $0 as? Panel }.first { $0.corners[0] > 0 }
         guard let box = sheet ?? window else { return (i, i) }
         let r = part.map { box.convert($0, from: nil) } ?? convert(bounds, to: box), whole = box.bounds, high: CGFloat = sheet?.corners[0] ?? 62, low: CGFloat = (sheet?.corners[2]).flatMap { $0 > 0 ? min(54, $0) : nil } ?? 62, safe = sheet?.safe ?? box.safeAreaInsets
@@ -284,8 +286,8 @@ extension UIScrollView {
         let bottom = isUnderTools ? 0 : max(past(i.bottom, safe.bottom), under < -0.5 && isOut ? safe.bottom : 0), side = part != nil ? 0 : max(past(i.right, safe.right), lies && !hasShownBars && !hasTools && abs(right) < 0.5 ? safe.right : 0) + own.right
         // The camera is in the middle of the upper edge, 126 points wide.
         let bar = r.maxX - side - 18, camera: CGFloat = sheet == nil && whole.height > whole.width && abs(bar - whole.midX) < 78 ? max(0, 50.667 - max(0, over)) : 0
-        return (UIEdgeInsets(top: max(past(i.top, safe.top), clear(high, over, back ? left : right), camera) + own.top, left: back ? past(i.left, safe.left) + own.left : 0, bottom: max(bottom, clear(low, under, back ? left : right)) + own.bottom, right: side),
-                UIEdgeInsets(top: 0, left: max(past(i.left, safe.left), clear(low, left, under)) + across.left, bottom: bottom + across.bottom, right: max(past(i.right, safe.right), clear(low, right, under)) + across.right))
+        return (UIEdgeInsets(top: adds(own.top, i.top, max(past(i.top, safe.top), clear(high, over, back ? left : right), camera)), left: back ? past(i.left, safe.left) + own.left : 0, bottom: adds(own.bottom, i.bottom, max(bottom, clear(low, under, back ? left : right))), right: side),
+                UIEdgeInsets(top: 0, left: adds(across.left, i.left, max(past(i.left, safe.left), clear(low, left, under))), bottom: adds(across.bottom, i.bottom, bottom), right: adds(across.right, i.right, max(past(i.right, safe.right), clear(low, right, under)))))
     }
     /// It is where a line ends. In a collection that is turned over as a whole that is turned over too, and so it is at the right there: measured.
     final var hasBarAtLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }

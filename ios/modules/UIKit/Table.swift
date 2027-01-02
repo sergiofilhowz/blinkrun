@@ -165,17 +165,18 @@ import CoreGraphics
         (p.headIsSure, p.footIsSure, p.gap) = (true, true, 0)
         if h >= 0 { p.head = p.title != nil || p.asksHead || !isPlain ? h : 0 }
         // How many lines a title has is seen when it is.
-        else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, isPlain) }
+        else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : line(.headline) + (s == 0 ? isUnderLarge ? 53 / 3.0 : 35 : p.under != nil ? 25 : 53 / 3.0), isPlain) }
         else if p.asksHead { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, false) }
         else if isPlain { p.head = 0 }
         // Under a large title there is room enough.
         else if s == 0 { (p.head, p.gap) = (0, isUnderLarge ? 0 : 35) } else { p.head = 53 / 3.0 }
         if isPlain, p.head > 0 { p.gap = pad }
         if f >= 0 { p.foot = p.under != nil || p.asksFoot || !isPlain ? f : 0 }
-        else if p.under != nil { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, isPlain) }
+        else if p.under != nil { (p.foot, p.footIsSure) = (isPlain ? 28 : line(.footnote) + 43 / 3.0, isPlain) }
         else if p.asksFoot { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, false) }
         else { p.foot = isPlain ? 0 : 52 / 3.0 }
     }
+    private func line(_ s: UIFont.TextStyle) -> CGFloat { (UIFont.preferredFont(forTextStyle: s, compatibleWith: traitCollection).lineHeight * 3).rounded(.up) / 3 }
     /// What an app says of a row; nil where the row itself knows.
     private func height(_ i: IndexPath) -> CGFloat? {
         let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : still?[i.section].highs[i.row] ?? rowHeight
@@ -215,8 +216,17 @@ import CoreGraphics
     var isBare: Bool { known(); return parts!.allSatisfy { $0.rows.count == 0 } }
     open func numberOfRows(inSection s: Int) -> Int { known(); return parts!.indices.contains(s) ? parts![s].rows.count : 0 }
     open func rect(forSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); let skip = isPlain ? 0 : parts![s].gap; return CGRect(x: 0, y: parts![s].top + skip, width: bounds.width, height: parts![s].high - skip) }
-    open func rectForHeader(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); return CGRect(x: 0, y: parts![s].top + parts![s].gap, width: bounds.width, height: parts![s].head) }
-    open func rectForFooter(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; line(); let p = parts![s]; return CGRect(x: 0, y: p.top + parts![s].high - p.foot, width: bounds.width, height: p.foot) }
+    /// A header or footer that was only guessed is made to be measured, once somebody asks where it is.
+    private func measure(_ s: Int, head: Bool) {
+        guard head ? !parts![s].headIsSure : !parts![s].footIsSure, bounds.width > 0 else { return }
+        let old = head ? heads[s] : feet[s]
+        guard let v = old ?? face(s, head: head) else { return }
+        if head { parts![s].headIsSure = true } else { parts![s].footIsSure = true }
+        if let h = fit(v, s), h != (head ? parts![s].head : parts![s].foot) { if head { parts![s].head = h } else { parts![s].foot = h }; moved(from: s); setNeedsLayout() }
+        if old == nil { put(away: v) }
+    }
+    open func rectForHeader(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; measure(s, head: true); line(); return CGRect(x: 0, y: parts![s].top + parts![s].gap, width: bounds.width, height: parts![s].head) }
+    open func rectForFooter(inSection s: Int) -> CGRect { known(); guard parts!.indices.contains(s) else { return .zero }; measure(s, head: false); line(); let p = parts![s]; return CGRect(x: 0, y: p.top + parts![s].high - p.foot, width: bounds.width, height: p.foot) }
     private func isThere(_ i: IndexPath) -> Bool { known(); return i.count == 2 && parts!.indices.contains(i.section) && i.row >= 0 && i.row < parts![i.section].rows.count }
     open func rectForRow(at i: IndexPath) -> CGRect { isThere(i) ? place(i) : .zero }
     open func indexPathForRow(at p: CGPoint) -> IndexPath? {
@@ -277,13 +287,16 @@ import CoreGraphics
         return c
     }
     open func dequeueReusableHeaderFooterView(withIdentifier id: String) -> UITableViewHeaderFooterView? {
-        if let h = headPools[id]?.popLast() { h.prepareForReuse(); return h }
+        if let h = headPools[id]?.popLast() { h.isFoot = isFacingDown; h.prepareForReuse(); return h }
         let h = headKinds[id].map { $0.init(reuseIdentifier: id) } ?? headNibs[id].map { $0.one(UITableViewHeaderFooterView.self, "UITableViewHeaderFooterView", id) }
         if let h, h.reuseIdentifier == nil { h.reuseIdentifier = id }
         h?.table = self
+        h?.isFoot = isFacingDown
         h?.settle()
         return h
     }
+    /// The delegate is asked for a footer now: what it gets for that has a footer's looks.
+    private var isFacingDown = false
     private func put(away c: UITableViewCell) { c.removeFromSuperview(); c.layer.removeAllAnimations(); if let id = c.reuseIdentifier { pools[id, default: []].append(c) } }
     private func put(away v: UIView) { v.removeFromSuperview(); v.layer.removeAllAnimations(); if let h = v as? UITableViewHeaderFooterView, let id = h.reuseIdentifier { headPools[id, default: []].append(h) } }
     /// Row by row, from the last to the first, as they go.
@@ -500,6 +513,8 @@ import CoreGraphics
     }
     private func face(_ s: Int, head: Bool) -> UIView? {
         var v: UIView?
+        isFacingDown = !head
+        defer { isFacingDown = false }
         UIView.performWithoutAnimation {
             v = head ? parts![s].asksHead ? told?.tableView(self, viewForHeaderInSection: s) : nil : parts![s].asksFoot ? told?.tableView(self, viewForFooterInSection: s) : nil
             if v == nil, let t = head ? parts![s].title : parts![s].under {
@@ -525,9 +540,9 @@ import CoreGraphics
         line()
         var p = parts![s]
         let top = bounds.minY + adjustedContentInset.top
-        // In a plain table it stays at the top for as long as its section is there.
+        // In a plain table it stays at the top for as long as its section is there, and its footer pushes it out.
         let more = room(s, head: true)
-        func at() -> CGFloat { let y = p.top + p.gap + more; return isPlain ? max(y, min(top, p.top + p.high + room(s, head: false) - p.head)) : y }
+        func at() -> CGFloat { let y = p.top + p.gap + more; return isPlain ? max(y, min(top, p.top + p.high - p.foot + room(s, head: false) - p.head)) : y }
         guard at() < bounds.maxY, at() + p.head > bounds.minY else { return false }
         let v = heads[s] ?? face(s, head: true)
         guard let v else { return false }

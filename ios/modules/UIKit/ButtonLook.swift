@@ -83,12 +83,13 @@ extension UIButton {
 
 extension UIButton.Configuration {
     /// The same with the colours that it has in this state.
-    public func updated(for b: UIButton) -> Self { b.automaticallyUpdatesConfiguration ? with(b.tintColor ?? .tintColor, off: !b.isEnabled, down: b.isHighlighted, on: b.isSelected && automaticallyUpdateForSelection) : self }
-    func with(_ tint: UIColor, off: Bool = false, down: Bool = false, on: Bool = false) -> Self {
+    public func updated(for b: UIButton) -> Self { b.automaticallyUpdatesConfiguration ? with(b.tintColor ?? .tintColor, off: !b.isEnabled, grey: b.tintAdjustmentMode == .dimmed, down: b.isHighlighted, on: b.isSelected && automaticallyUpdateForSelection) : self }
+    /// `grey`: an alert or the like is over it. What lies on the tint is then as if it were off.
+    func with(_ tint: UIColor, off: Bool = false, grey: Bool = false, down: Bool = false, on: Bool = false) -> Self {
         var c = self
         // One that is chosen is as the one that says more.
         let now: Look = on ? look == .plain || look == .gray ? .tinted : look == .tinted ? .filled : look == .glass ? .loudGlass : look == .clearGlass ? .loudClearGlass : look : look
-        let base = baseBackgroundColor ?? tint
+        let base = baseBackgroundColor ?? tint, off = off || grey && baseBackgroundColor == nil && (now == .filled || now == .tinted)
         var front: UIColor, ground: UIColor?
         // Pressed, both are clearer in the light, and in the dark most are nearer to white.
         typealias Press = (UIColor, Bool) -> UIColor
@@ -149,7 +150,7 @@ extension UIButton.Configuration {
     var said: UIButton.Configuration { didSet { now = nil } }
     /// With what this state makes of it
     private var now: UIButton.Configuration?
-    var seen: UIButton.Configuration { if let now { return now }; let c = button.automaticallyUpdatesConfiguration ? said.updated(for: button) : said.with(button.tintColor ?? .tintColor); now = c; return c }
+    var seen: UIButton.Configuration { if let now { return now }; let c = button.automaticallyUpdatesConfiguration ? said.updated(for: button) : said.with(button.tintColor ?? .tintColor, grey: button.tintAdjustmentMode == .dimmed); now = c; return c }
     let words = UILabel(), more = UILabel(), picture = UIImageView(), mark = UIImageView()
     private var spinner: UIActivityIndicatorView?
     init(_ b: UIButton, _ c: UIButton.Configuration) { (button, said) = (b, c); for v in [words, more, picture, mark] as [UIView] { v.isUserInteractionEnabled = false } }

@@ -921,6 +921,7 @@ final class ScreenBox: Box, Drawn {
     private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
     /// What lies over or under a picture doesn't matter.
     static func isPicture(_ b: Box) -> Bool { b is PictureBox || (b as? Layered).map { isPicture($0.own) } ?? ((b as? Marked)?.name != "labelled" && b.inside.count == 1 && isPicture(b.inside[0])) }
+    private static func picture(_ b: Box) -> PictureBox? { !isPicture(b) ? nil : b as? PictureBox ?? (b as? Layered).map { picture($0.own) } ?? picture(b.inside[0]) }
     /// Whether there are words in it.
     static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
     /// The field and its button where they are beside nothing else.
@@ -1043,7 +1044,9 @@ final class ScreenBox: Box, Drawn {
             for c in p.cells {
                 let s = c.size(.unspecified), w = wide(c, alone: p.cells.count == 1, high), r = CGRect(x: at, y: y, width: w, height: high)
                 p.rooms.append(r)
-                c.put(CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2), .unspecified, g, by: self)
+                // A sign becomes an item's picture: what it is lined up by is in the middle, and not all of it.
+                let out = c === back ? nil : Self.picture(c).flatMap { i in i.image.stretches ? nil : i.image.sign(i.env)?.insets(i.env.symbolLook) }
+                c.put(CGPoint(x: r.midX - s.width / 2, y: out.map { (((r.midY - s.height / 2 + ($0.bottom - $0.top) / 2) * 3) + 0.01).rounded() / 3 } ?? r.midY - s.height / 2), .unspecified, g, by: self)
                 at = r.maxX + (deep ? 16 : 14)
             }
             p.frame = CGRect(x: x, y: y, width: width(p, high), height: high)

@@ -285,7 +285,7 @@ final class Hairline: UIView {
     var hasHandle: Bool { edits && moves && (showsReorderControl || table?.isMovable == true) }
     private var indent: CGFloat { CGFloat(indentationLevel) * indentationWidth }
     /// Measured: on a phone that lies on its side all begins four points nearer to what is kept clear than to the edge of one that stands.
-    private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 20 + RowSizes(traitCollection).room - near : 0 }
+    private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 20 + (chooses || sign != .none ? RowSizes(traitCollection).room : RowSizes(traitCollection).empty) - near : 0 }
     /// What of that lies within the content: nothing, unless the table says that its content goes to the edge. What is in it is where it would be all the same.
     private var within: (lead: CGFloat, end: CGFloat) { table?.insetsContentViewsToSafeArea == false ? clear : (0, 0) }
     private var near: CGFloat { table?.style != .insetGrouped && clear.lead > 0 ? 4 : 0 }
@@ -338,7 +338,11 @@ final class Hairline: UIView {
     private var pictureEnd: CGFloat? {
         let off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
         if let p = picture, p.image != nil, let w = words { if isInLine { return 15 }; return off + (flips ? contentView.bounds.width - w.frame.maxX : w.frame.minX) }
-        if let c = shown as? UIListContentView, (content as? UIListContentConfiguration)?.image != nil, let x = c.textStart { return off + x }
+        if let c = shown as? UIListContentView, let l = content as? UIListContentConfiguration {
+            if l.image != nil, let x = c.textStart { return off + x }
+            // The words of a cell that is edited have moved, and with them the line of one that has a content.
+            if start > 0 { return off + 16 + indent }
+        }
         return nil
     }
     private(set) var over: Hairline?, under: Hairline?
@@ -433,14 +437,14 @@ final class Hairline: UIView {
                 r.origin.y = stacks ? ceil((h - r.height) / 2) : (r.minY * px - 0.01).rounded() / px
                 // Large words begin after it in their first line, if it isn't higher than that.
                 isInLine = stacks && has(words) && s.height <= words!.font.lineHeight
-                if isInLine { (inLine, words!.lead) = (r, s.width + 20) } else { put(p, r); if !only { words?.lead = 0 }; x = given.map { max($0 + indent, at + s.width + 15) } ?? max(left + column, at + s.width) + 15; if stacks { tall = max(tall, ceil(s.height + RowSizes.fold(words?.font.pointSize ?? 17) - 0.01)) } }
+                if isInLine { (inLine, words!.lead) = (r, s.width + (table?.style == .insetGrouped ? 20 : 15)) } else { put(p, r); if !only { words?.lead = 0 }; x = given.map { max($0 + indent, at + s.width + 15) } ?? max(left + column, at + s.width) + 15; if stacks { tall = max(tall, ceil(s.height + RowSizes.fold(words?.font.pointSize ?? 17) - 0.01)) } }
             } else { put(p, .zero); isInLine = false; words?.lead = 0 }
         } else if isInLine { isInLine = false; words?.lead = 0 }
         defer { if isInLine, !only, let p = picture { var r = inLine; r.origin.y = (words!.frame.minY + sizes.middle(words!.font.lineHeight) - r.height / 2).rounded(.down); put(p, r) } }
         let wide = max(0, w - x - right)
         func fit(_ l: UILabel?, _ w: CGFloat) -> CGSize { guard has(l) else { return .zero }; let s = l!.sizeThatFits(CGSize(width: w, height: 0)); return CGSize(width: min(s.width, w), height: s.height) }
-        /// Words of more than one line have less around them than one line has.
-        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > (stacks ? 0 : 1.4 * p) ? ceil(high + RowSizes.fold(p) - 0.01) + extra : 0 }
+        /// Words of more than one line, or of an app's own font, have less around them than one line of the usual ones has.
+        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > 0 ? ceil(high + RowSizes.fold(p) - (stacks || high > 1.4 * p ? 0.01 : 0.5)) + extra : 0 }
         let a = fit(words, style == .value2 && !stacks ? 91 : wide)
         if stacks, style == .value1 || style == .value2 {
             let b = fit(more, wide), all = a.height + b.height, y = ceil((h - all) / 2)
