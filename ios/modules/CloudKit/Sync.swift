@@ -8,6 +8,10 @@
 @_foreign public enum CKSyncEnginePendingDatabaseChangeType: Int, Sendable { case saveZone, deleteZone }
 @_foreign public enum CKSyncEngineEventType: Int, Sendable { case stateUpdate, accountChange, fetchedDatabaseChanges, fetchedRecordZoneChanges, sentDatabaseChanges, sentRecordZoneChanges, willFetchChanges, willFetchRecordZoneChanges, didFetchRecordZoneChanges, didFetchChanges, willSendChanges, didSendChanges }
 
+/// What says of itself what it has
+public protocol _CKSays: CustomStringConvertible {}
+extension _CKSays { public var description: String { "\(type(of: self))(\(Mirror(reflecting: self).children.map { "\($0.label ?? ""): \($0.value)" }.joined(separator: ", ")))" } }
+
 public protocol CKSyncEngineDelegate: AnyObject, Sendable {
     func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async
     func nextRecordZoneChangeBatch(_ context: CKSyncEngine.SendChangesContext, syncEngine: CKSyncEngine) async -> CKSyncEngine.RecordZoneChangeBatch?
@@ -16,7 +20,7 @@ public protocol CKSyncEngineDelegate: AnyObject, Sendable {
 extension CKSyncEngineDelegate { public func nextFetchChangesOptions(_ c: CKSyncEngine.FetchChangesContext, syncEngine: CKSyncEngine) async -> CKSyncEngine.FetchChangesOptions { c.options } }
 
 public final class CKSyncEngine: CustomStringConvertible, @unchecked Sendable {
-    public struct Configuration: @unchecked Sendable {
+    public struct Configuration: _CKSays, @unchecked Sendable {
         public var database: CKDatabase, stateSerialization: State.Serialization?, delegate: any CKSyncEngineDelegate, automaticallySync = true, subscriptionID: CKSubscription.ID?
         public init(database d: CKDatabase, stateSerialization s: State.Serialization?, delegate e: any CKSyncEngineDelegate) { (database, stateSerialization, delegate) = (d, s, e) }
     }
@@ -65,7 +69,7 @@ public final class CKSyncEngine: CustomStringConvertible, @unchecked Sendable {
         public func add(pendingDatabaseChanges all: [PendingDatabaseChange]) { change { for c in all where !zones.contains(c) { zones.removeAll { $0.id == c.id }; zones.append(c) } } }
         public func remove(pendingDatabaseChanges all: [PendingDatabaseChange]) { change { zones.removeAll { all.contains($0) } } }
     }
-    public struct FetchChangesOptions: @unchecked Sendable {
+    public struct FetchChangesOptions: _CKSays, @unchecked Sendable {
         public enum Scope: Hashable, @unchecked Sendable {
             case all, allExcluding([CKRecordZone.ID]), zoneIDs([CKRecordZone.ID])
             public func contains(_ i: CKRecordZone.ID) -> Bool { switch self { case .all: true; case .allExcluding(let a): !a.contains(i); case .zoneIDs(let a): a.contains(i) } }
@@ -73,7 +77,7 @@ public final class CKSyncEngine: CustomStringConvertible, @unchecked Sendable {
         public var scope: Scope, operationGroup: CKOperationGroup, prioritizedZoneIDs: [CKRecordZone.ID] = []
         public init(scope s: Scope = .all, operationGroup g: CKOperationGroup? = nil) { (scope, operationGroup) = (s, g ?? CKOperationGroup()) }
     }
-    public struct SendChangesOptions: @unchecked Sendable {
+    public struct SendChangesOptions: _CKSays, @unchecked Sendable {
         public enum Scope: Hashable, @unchecked Sendable {
             case all, allExcluding([CKRecordZone.ID]), zoneIDs([CKRecordZone.ID]), recordIDs([CKRecord.ID])
             public func contains(_ i: CKRecord.ID) -> Bool { switch self { case .all: true; case .allExcluding(let a): !a.contains(i.zoneID); case .zoneIDs(let a): a.contains(i.zoneID); case .recordIDs(let a): a.contains(i) } }
@@ -82,8 +86,8 @@ public final class CKSyncEngine: CustomStringConvertible, @unchecked Sendable {
         public var scope: Scope, operationGroup: CKOperationGroup
         public init(scope s: Scope = .all, operationGroup g: CKOperationGroup? = nil) { (scope, operationGroup) = (s, g ?? CKOperationGroup()) }
     }
-    public struct FetchChangesContext: @unchecked Sendable { public let reason: SyncReason, options: FetchChangesOptions }
-    public struct SendChangesContext: @unchecked Sendable { public let reason: SyncReason, options: SendChangesOptions }
+    public struct FetchChangesContext: _CKSays, @unchecked Sendable { public let reason: SyncReason, options: FetchChangesOptions }
+    public struct SendChangesContext: _CKSays, @unchecked Sendable { public let reason: SyncReason, options: SendChangesOptions }
     /// What goes at once. A server takes no more than 400 things in one.
     public struct RecordZoneChangeBatch: @unchecked Sendable, CustomStringConvertible {
         public var recordsToSave: [CKRecord], recordIDsToDelete: [CKRecord.ID], atomicByZone: Bool
@@ -98,18 +102,18 @@ public final class CKSyncEngine: CustomStringConvertible, @unchecked Sendable {
     public enum Event: @unchecked Sendable, CustomStringConvertible {
         case stateUpdate(StateUpdate), accountChange(AccountChange), fetchedDatabaseChanges(FetchedDatabaseChanges), fetchedRecordZoneChanges(FetchedRecordZoneChanges), sentDatabaseChanges(SentDatabaseChanges), sentRecordZoneChanges(SentRecordZoneChanges)
         case willFetchChanges(WillFetchChanges), willFetchRecordZoneChanges(WillFetchRecordZoneChanges), didFetchRecordZoneChanges(DidFetchRecordZoneChanges), didFetchChanges(DidFetchChanges), willSendChanges(WillSendChanges), didSendChanges(DidSendChanges)
-        public struct StateUpdate: @unchecked Sendable { public let stateSerialization: State.Serialization }
-        public struct AccountChange: @unchecked Sendable { public enum ChangeType: @unchecked Sendable { case signIn(currentUser: CKRecord.ID), signOut(previousUser: CKRecord.ID), switchAccounts(previousUser: CKRecord.ID, currentUser: CKRecord.ID) }; public let changeType: ChangeType }
-        public struct WillFetchChanges: @unchecked Sendable { public let context: FetchChangesContext }
-        public struct DidFetchChanges: @unchecked Sendable { public let context: FetchChangesContext }
-        public struct FetchedDatabaseChanges: @unchecked Sendable { public let modifications: [CKDatabase.DatabaseChange.Modification], deletions: [CKDatabase.DatabaseChange.Deletion] }
-        public struct WillFetchRecordZoneChanges: @unchecked Sendable { public let zoneID: CKRecordZone.ID }
-        public struct DidFetchRecordZoneChanges: @unchecked Sendable { public let zoneID: CKRecordZone.ID, error: CKError? }
-        public struct FetchedRecordZoneChanges: @unchecked Sendable { public let modifications: [CKDatabase.RecordZoneChange.Modification], deletions: [CKDatabase.RecordZoneChange.Deletion] }
-        public struct WillSendChanges: @unchecked Sendable { public let context: SendChangesContext }
-        public struct DidSendChanges: @unchecked Sendable { public let context: SendChangesContext }
-        public struct SentDatabaseChanges: @unchecked Sendable { public struct FailedZoneSave: @unchecked Sendable { public let zone: CKRecordZone, error: CKError }; public let savedZones: [CKRecordZone], failedZoneSaves: [FailedZoneSave], deletedZoneIDs: [CKRecordZone.ID], failedZoneDeletes: [CKRecordZone.ID: CKError] }
-        public struct SentRecordZoneChanges: @unchecked Sendable { public struct FailedRecordSave: @unchecked Sendable { public let record: CKRecord, error: CKError }; public let savedRecords: [CKRecord], failedRecordSaves: [FailedRecordSave], deletedRecordIDs: [CKRecord.ID], failedRecordDeletes: [CKRecord.ID: CKError] }
+        public struct StateUpdate: _CKSays, @unchecked Sendable { public let stateSerialization: State.Serialization }
+        public struct AccountChange: _CKSays, @unchecked Sendable { public enum ChangeType: @unchecked Sendable { case signIn(currentUser: CKRecord.ID), signOut(previousUser: CKRecord.ID), switchAccounts(previousUser: CKRecord.ID, currentUser: CKRecord.ID) }; public let changeType: ChangeType }
+        public struct WillFetchChanges: _CKSays, @unchecked Sendable { public let context: FetchChangesContext }
+        public struct DidFetchChanges: _CKSays, @unchecked Sendable { public let context: FetchChangesContext }
+        public struct FetchedDatabaseChanges: _CKSays, @unchecked Sendable { public let modifications: [CKDatabase.DatabaseChange.Modification], deletions: [CKDatabase.DatabaseChange.Deletion] }
+        public struct WillFetchRecordZoneChanges: _CKSays, @unchecked Sendable { public let zoneID: CKRecordZone.ID }
+        public struct DidFetchRecordZoneChanges: _CKSays, @unchecked Sendable { public let zoneID: CKRecordZone.ID, error: CKError? }
+        public struct FetchedRecordZoneChanges: _CKSays, @unchecked Sendable { public let modifications: [CKDatabase.RecordZoneChange.Modification], deletions: [CKDatabase.RecordZoneChange.Deletion] }
+        public struct WillSendChanges: _CKSays, @unchecked Sendable { public let context: SendChangesContext }
+        public struct DidSendChanges: _CKSays, @unchecked Sendable { public let context: SendChangesContext }
+        public struct SentDatabaseChanges: _CKSays, @unchecked Sendable { public struct FailedZoneSave: _CKSays, @unchecked Sendable { public let zone: CKRecordZone, error: CKError }; public let savedZones: [CKRecordZone], failedZoneSaves: [FailedZoneSave], deletedZoneIDs: [CKRecordZone.ID], failedZoneDeletes: [CKRecordZone.ID: CKError] }
+        public struct SentRecordZoneChanges: _CKSays, @unchecked Sendable { public struct FailedRecordSave: _CKSays, @unchecked Sendable { public let record: CKRecord, error: CKError }; public let savedRecords: [CKRecord], failedRecordSaves: [FailedRecordSave], deletedRecordIDs: [CKRecord.ID], failedRecordDeletes: [CKRecord.ID: CKError] }
         public var description: String { Mirror(reflecting: self).children.first?.label ?? "" }
     }
 

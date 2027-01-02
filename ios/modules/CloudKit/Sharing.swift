@@ -140,7 +140,8 @@ open class CKAllowedSharingOptions: NSObject, NSCopying, NSSecureCoding, @unchec
 }
 /// A thing that goes to others as a share of it. The share is made ready as anywhere, and then nobody is there to invite from.
 public struct CKShareTransferRepresentation<Item: Transferable>: TransferRepresentation {
-    public struct ExportedShare: Sendable {
+    public struct ExportedShare: Transferable, Sendable {
+        public static var transferRepresentation: some TransferRepresentation { DataRepresentation<Self>(exportedContentType: UTType(exportedAs: "com.apple.cloudkit.share")) { _ = try await $0.prepares(); throw CKError.signedOut } }
         fileprivate let prepares: @Sendable () async throws -> CKShare, container: CKContainer, options: CKAllowedSharingOptions
         public static func existing(_ s: CKShare, container: CKContainer, allowedSharingOptions o: CKAllowedSharingOptions = .standard) -> Self { Self(prepares: { s }, container: container, options: o) }
         public static func prepareShare(container: CKContainer, allowedSharingOptions o: CKAllowedSharingOptions = .standard, preparationHandler f: @escaping @Sendable () async throws -> CKShare) -> Self { Self(prepares: f, container: container, options: o) }

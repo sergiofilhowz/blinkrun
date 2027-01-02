@@ -40,7 +40,7 @@ extension EnvironmentValues {
 // MARK: One good
 
 /// The picture of a good comes from the App Store, and no `.storekit` file has one.
-public enum ProductIconPhase { case loading, success(Image), unavailable, failure(any Error); public var promotionalIcon: Image? { if case .success(let i) = self { i } else { nil } } }
+public enum ProductIconPhase { case loading, success(Image), unavailable, failure(any Error); public var promotionalIcon: Image? { if case .success(let i) = self { i } else { nil } }; public var error: (any Error)? { if case .failure(let e) = self { e } else { nil } } }
 public struct ProductViewStyleConfiguration {
     public enum State { case loading, unavailable, success(Product), failure(any Error) }
     public struct Icon: View { let own: AnyView; public var body: some View { own } }
@@ -128,6 +128,7 @@ public enum EntitlementTaskState<Value> { case loading, failure(any Error), succ
     public func flatMap<T>(_ f: (Value) async throws -> EntitlementTaskState<T>) async rethrows -> EntitlementTaskState<T> { switch self { case .loading: .loading; case .failure(let e): .failure(e); case .success(let v): try await f(v) } }
 }
 extension EntitlementTaskState: Sendable where Value: Sendable {}
+extension EntitlementTaskState where Value == VerificationResult<Transaction>? { public var transaction: VerificationResult<Transaction>? { value ?? nil } }
 extension Product { public enum TaskState: Sendable { case loading, unavailable, success(Product), failure(any Error); public var product: Product? { if case .success(let p) = self { p } else { nil } } }; public enum CollectionTaskState: Sendable { case loading, success([Product], unavailable: [Product.ID]), failure(any Error); public var products: [Product]? { if case .success(let p, _) = self { p } else { nil } } } }
 extension View {
     public nonisolated func productViewStyle(_ s: some ProductViewStyle) -> some View { environment(\.goodLook, s) }
@@ -153,7 +154,7 @@ extension View {
 }
 /// What the shop itself would say to somebody: that a price goes up, that a card was refused. It says nothing here.
 public struct Message: Hashable, Sendable {
-    public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let priceIncreaseConsent = Self(rawValue: 1), generic = Self(rawValue: 0), billingIssue = Self(rawValue: 2), winBackOffer = Self(rawValue: 3) }
+    public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let priceIncreaseConsent = Self(rawValue: 2), generic = Self(rawValue: 1), billingIssue = Self(rawValue: 4), winBackOffer = Self(rawValue: 5); public var localizedDescription: String { [1: "Generic", 2: "Price Increase Consent", 4: "Billing Issue", 5: "Win-back Offer"][rawValue] ?? "" } }
     public let reason: Reason
     public struct Messages: AsyncSequence, Sendable { public struct AsyncIterator: AsyncIteratorProtocol { public mutating func next() async -> Message? { try? await Task.sleep(for: .seconds(1_000_000_000)); return nil } }; public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() } }
     public static var messages: Messages { Messages() }
