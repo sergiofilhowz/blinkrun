@@ -25,15 +25,17 @@ import UIKit
     /// What is in it as a picture that goes through the filter, and where that then is
     private func filtered(_ alpha: CGFloat) -> (CGImage, CGRect)? {
         guard let filter, let r = childrenRoom, !r.isEmpty, r.width < 8192, r.height < 8192 else { return nil }
-        let k = UIScreen.main.scale, w = max(1, Int((r.width * k).rounded(.up))), h = max(1, Int((r.height * k).rounded(.up))), list = DisplayList()
+        // Two px to a point on every screen, which is what a radius counts in.
+        let k: CGFloat = 2, w = max(1, Int((r.width * k).rounded(.up))), h = max(1, Int((r.height * k).rounded(.up))), list = DisplayList()
         list.transform(CGAffineTransform(a: k, b: 0, c: 0, d: -k, tx: -r.minX * k, ty: r.maxY * k))
         Look.draw(children, into: list, 1)
         filter.setValue(CIImage(cgImage: list.image(width: w, height: h, scale: 1)), forKey: kCIInputImageKey)
         guard let out = filter.outputImage else { return nil }
         let room = out.extent.intersection(CGRect(x: -512, y: -512, width: w + 1024, height: h + 1024))
-        guard let done = CIContext().createCGImage(out, from: room) else { return nil }
+        guard let done = CIContext(options: [.workingColorSpace: NSNull()]).createCGImage(out, from: room) else { return nil }
         return (done, CGRect(x: r.minX + room.minX / k, y: r.minY + room.minY / k, width: room.width / k, height: room.height / k))
     }
+    override var about: String { "shouldEnableEffects:'\(shouldEnableEffects ? "YES" : "NO")' filter:'\(filter.map { "\($0)" } ?? "nil")' \(aboutPlace) \(aboutRoom)" }
     private var childrenRoom: CGRect? { children.reduce(nil) { r, c in guard let w = c.whole?.applying(c.matrix) else { return r }; return r?.union(w) ?? w } }
     override var shows: Bool { isApart }
     override func paint(_ list: DisplayList, _ alpha: CGFloat) {
@@ -52,11 +54,11 @@ import UIKit
     open var maskNode: SKNode?
     override var isApart: Bool { maskNode != nil }
     override var shows: Bool { isApart }
-    /// What the mask has at least a twentieth of is there, and nothing else is.
+    /// As much of it is there as of the mask.
     override func paint(_ list: DisplayList, _ alpha: CGFloat) {
         list.layer(.alpha, alpha) {
             Look.draw(children, into: list, 1)
-            list.layer(blend: .destinationIn, filters: [.threshold(0.05, 1)])
+            list.layer(blend: .destinationIn)
             if let maskNode { Look.draw([maskNode], into: list, 1) }
             list.restore()
         }
@@ -89,8 +91,8 @@ import UIKit
 }
 
 @MainActor @preconcurrency open class SKScene: SKEffectNode {
-    public override init() { super.init(); begins() }
-    public init(size: CGSize) { self.size = size; super.init(); begins() }
+    public override init() { super.init(); didChangeSize(size); begins() }
+    public init(size: CGSize) { self.size = size; super.init(); didChangeSize(size); begins() }
     public required init?(coder: NSCoder) { super.init(coder: coder); loads() }
     private func begins() { backgroundColor = UIColor(red: 0.15, green: 0.15, blue: 0.15, alpha: 1); loads() }
     private func loads() { isUserInteractionEnabled = true; shouldEnableEffects = false; physicsWorld.scene = self; sceneDidLoad() }
@@ -102,7 +104,8 @@ import UIKit
     open internal(set) weak var view: SKView?
     public let physicsWorld = SKPhysicsWorld()
     open override var next: UIResponder? { view }
-    override var room: CGRect? { CGRect(x: -anchorPoint.x * size.width, y: -anchorPoint.y * size.height, width: size.width, height: size.height) }
+    override var room: CGRect? { CGRect(x: -(anchorPoint.x * size.width), y: -(anchorPoint.y * size.height), width: size.width, height: size.height) }
+    override var about: String { "frame:\(NSCoder.string(for: frame)) anchor:\(NSCoder.string(for: anchorPoint))" }
 
     open func didMove(to view: SKView) {}
     open func willMove(from view: SKView) {}
@@ -141,6 +144,7 @@ import UIKit
         if let d = delegate?.didApplyConstraints { d(self) } else { didApplyConstraints() }
         if let d = delegate?.didFinishUpdate { d(self) } else { didFinishUpdate() }
     }
+    @_spi(Modules) public func _goes(_ t: Double) { goes(t) }
     /// The time that it wasn't seen isn't made up for.
     func rests() { last = nil }
     override func take(_ o: SKNode) {
@@ -149,6 +153,7 @@ import UIKit
         (size, anchorPoint, scaleMode, backgroundColor) = (o.size, o.anchorPoint, o.scaleMode, o.backgroundColor)
         (physicsWorld.gravity, physicsWorld.speed) = (o.physicsWorld.gravity, o.physicsWorld.speed)
     }
+    func covers(_ r: CGRect) -> Bool { camera == nil && room!.applying(toRoom(r.size)).insetBy(dx: -0.01, dy: -0.01).contains(CGRect(origin: .zero, size: r.size)) }
     func write(into list: DisplayList, room: CGRect, _ alpha: CGFloat = 1, clear: Bool = false) {
         list.save()
         list.clip(.rect(room))
@@ -180,8 +185,8 @@ import UIKit
     static var drawn = 0
 }
 extension SKBlendMode {
-    /// What the painter has for it. `subtract` takes away what the source isn't, and twice a product is the product with one of twice the light: see `layer`.
-    var own: CGBlendMode { switch self { case .alpha: .normal; case .add: .plusLighter; case .subtract: .plusDarker; case .multiply, .multiplyX2: .multiply; case .screen: .screen; case .replace: .copy; case .multiplyAlpha: .destinationIn } }
+    /// What the painter has for it. `subtract` takes away what the source isn't, and twice a product is the product with one of twice the light: see `layer`. What fills a room is drawn by `whole`.
+    var own: CGBlendMode { switch self { case .alpha: .normal; case .add: .plusLighter; case .subtract: .plusDarker; case .multiply, .multiplyX2, .multiplyAlpha: .multiply; case .screen: .screen; case .replace: .copy } }
     var filter: ListFilter? {
         switch self {
         case .subtract: .colors([-1, 0, 0, 0, 1, 0, -1, 0, 0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 1, 0])
@@ -193,15 +198,32 @@ extension SKBlendMode {
 extension DisplayList {
     /// What `draw` draws, as one and over what is there.
     @MainActor func layer(_ m: SKBlendMode, _ alpha: CGFloat, _ more: [ListFilter] = [], _ draw: () -> Void) { layer(opacity: alpha, blend: m.own, filters: more + (m.filter.map { [$0] } ?? [])); draw(); restore() }
+    /// What fills a room, all of which counts: where there is nothing of a product, all is gone, and what is taken away is so once more for how opaque it is.
+    func whole(_ r: CGRect, _ m: SKBlendMode, _ alpha: CGFloat, _ draw: (CGBlendMode, CGFloat) -> Void) {
+        switch m {
+        case .multiply, .multiplyX2:
+            save(); clip(.rect(r))
+            layer(blend: .multiply, bounds: r)
+            fill(.rect(r), .color(CGColor(gray: 0, alpha: 1)))
+            draw(.normal, alpha)
+            restore()
+            // What is there by what half the light leaves is twice as much.
+            if m == .multiplyX2 { fill(.rect(r), .color(CGColor(gray: 0.5, alpha: 1)), blend: .colorDodge) }
+            restore()
+        case .subtract: layer(opacity: alpha * alpha, blend: m.own, bounds: r.insetBy(dx: -1, dy: -1), filters: [m.filter!]); draw(.normal, 1); restore()
+        default: draw(m.own, alpha)
+        }
+    }
     /// A picture with its first row at the top of a room where y goes up
     func picture(_ i: CGImage, from: CGRect? = nil, in r: CGRect, by way: ListSampling = .linear, blend: SKBlendMode, _ alpha: CGFloat, filter: ListFilter? = nil) {
         save()
         transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: r.minY + r.maxY))
-        if let all = Optional([filter, blend.filter].compactMap { $0 }), !all.isEmpty {
-            layer(opacity: alpha, blend: blend.own, bounds: r.insetBy(dx: -1, dy: -1), filters: all)
+        whole(r, blend, alpha) { m, alpha in
+            guard let filter else { image(i, from: from, to: r, by: way, blend: m, opacity: alpha); return }
+            layer(opacity: alpha, blend: m, bounds: r.insetBy(dx: -1, dy: -1), filters: [filter])
             image(i, from: from, to: r, by: way)
             restore()
-        } else { image(i, from: from, to: r, by: way, blend: blend.own, opacity: alpha) }
+        }
         restore()
     }
 }
@@ -211,11 +233,11 @@ extension DisplayList {
 @MainActor @objc public protocol SKViewDelegate: NSObjectProtocol { @objc optional func view(_ view: SKView, shouldRenderAtTime time: TimeInterval) -> Bool }
 
 @MainActor @preconcurrency open class SKView: UIView {
+    open override class var layerClass: AnyClass { CAMetalLayer.self }
     public override init(frame: CGRect) { super.init(frame: frame); begins() }
     public required init?(coder: NSCoder) { super.init(coder: coder); begins() }
     private func begins() {
         isOpaque = true
-        backgroundColor = backgroundColor ?? .black
         let hears = NotificationCenter.default
         for (n, on) in [(UIApplication.willResignActiveNotification, true), (UIApplication.didBecomeActiveNotification, false)] {
             ears.append(hears.addObserver(forName: n, object: nil, queue: nil) { [weak self] _ in MainActor.assumeIsolated { self?.sleeps = on; self?.turns() } })
@@ -226,9 +248,12 @@ extension DisplayList {
 
     open weak var delegate: (any SKViewDelegate)?
     open var isPaused = false { didSet { if isPaused != oldValue { turns() } } }
-    open var showsFPS = false, showsNodeCount = false, showsDrawCount = false, showsQuadCount = false, showsPhysics = false, showsFields = false, showsLargeContentViewer_ = false
+    open var showsFPS = false, showsNodeCount = false, showsDrawCount = false, showsQuadCount = false, showsPhysics = false, showsFields = false
     open var ignoresSiblingOrder = false, shouldCullNonVisibleNodes = true, isAsynchronous = true, allowsTransparency = false, disableDepthStencilBuffer = false
-    open var preferredFramesPerSecond = 60, preferredFrameRate: Float = 60, frameInterval = 1
+    open var preferredFramesPerSecond = 60
+    /// Older ways to say so
+    open var preferredFrameRate: Float { get { Float(preferredFramesPerSecond) } set { preferredFramesPerSecond = Int(newValue) } }
+    open var frameInterval: Int { get { max(1, 60 / max(1, preferredFramesPerSecond)) } set { preferredFramesPerSecond = 60 / max(1, newValue) } }
     open private(set) var scene: SKScene?
 
     // MARK: Scenes
@@ -250,7 +275,7 @@ extension DisplayList {
     }
     private func leaves(_ s: SKScene) { s.willMove(from: self); if s !== scene || change == nil { s.view = nil }; s.rests() }
     private func ends() { guard let c = change else { return }; change = nil; leaves(c.from) }
-    private func fits() { if let s = scene, s.scaleMode == .resizeFill, !bounds.isEmpty, s.size != bounds.size { s.size = bounds.size } }
+    private func fits() { if let s = scene, s.scaleMode == .resizeFill, !bounds.isEmpty, s.size != bounds.size { let old = s.size; s.size = bounds.size; s.didChangeSize(old) } }
     open override func layoutSubviews() { super.layoutSubviews(); fits() }
 
     // MARK: Time
@@ -285,6 +310,8 @@ extension DisplayList {
 
     // MARK: Drawn
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        // Where no scene is, it is black.
+        if !allowsTransparency, backgroundColor == nil, scene.map({ change != nil || $0.backgroundColor.cgColor.alpha < 1 || !$0.covers(bounds) }) ?? true { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: 1))) }
         guard let s = scene else { return }
         if link != nil { Frame.plays = true }
         if let c = change { c.how.draw(c.from, s, in: bounds, c.since.map { CGFloat((CACurrentMediaTime() - $0) / c.how.duration) } ?? 0, into: list) } else { s.write(into: list, room: bounds, clear: allowsTransparency && s.backgroundColor.cgColor.alpha == 0) }
@@ -301,14 +328,16 @@ extension DisplayList {
         guard !all.isEmpty else { return }
         let l = CTLineCreateWithAttributedString(NSAttributedString(string: all.joined(separator: "  "), attributes: [.font: UIFont(name: "Menlo", size: 12) ?? .monospacedSystemFont(ofSize: 12, weight: .regular), .init(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1)]))
         let w = CGFloat(CTLineGetTypographicBounds(l, nil, nil, nil)), r = CGRect(x: bounds.maxX - w - 8, y: bounds.maxY - 20, width: w + 4, height: 16)
-        if let i = SKLabelNode.picture(r.size, { c in c.textPosition = CGPoint(x: 2, y: 4); CTLineDraw(l, c) }) { list.image(i, to: r) }
+        if let i = SKLabelNode.picture(r.size, UIScreen.main.scale, { c in c.textPosition = CGPoint(x: 2, y: 4); CTLineDraw(l, c) }) { list.image(i, to: r) }
     }
     /// A picture of a node with all in it, or of a part of the space that it is in
     open func texture(from n: SKNode) -> SKTexture? { texture(from: n, crop: (n as? SKScene)?.room ?? n.calculateAccumulatedFrame()) }
     open func texture(from n: SKNode, crop r: CGRect) -> SKTexture? {
-        let k = UIScreen.main.scale, w = Int((r.width * k).rounded(.up)), h = Int((r.height * k).rounded(.up)), list = DisplayList()
+        // Whole points, however little is in the last of them
+        let k = UIScreen.main.scale, w = Int(r.width.rounded(.up) * k), h = Int(r.height.rounded(.up) * k), list = DisplayList()
         guard w > 0, h > 0 else { return nil }
-        list.transform(CGAffineTransform(scaleX: k, y: k))
+        // What is asked for fills them.
+        list.transform(CGAffineTransform(scaleX: CGFloat(w) / max(r.width, 1e-9), y: CGFloat(h) / max(r.height, 1e-9)))
         if let s = n as? SKScene { s.write(into: list, room: CGRect(origin: .zero, size: r.size)) } else {
             list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: -r.minX, ty: r.maxY))
             Look.draw([n], into: list, 1)

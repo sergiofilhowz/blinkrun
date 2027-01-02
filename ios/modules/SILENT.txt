@@ -38,3 +38,10 @@ SwiftUI View.previewDisplayName: for Xcode's canvas
 SwiftUI View.sensoryFeedback: felt, not seen; a simulator does nothing
 SwiftUI View.userActivity: for Handoff and Spotlight on other devices
 SwiftUI View.writingToolsBehavior: a simulator has no Apple Intelligence
+
+# SpriteKit
+SpriteKit SKLightNode.lightColor: as soon as a sprite is to be lit, the console says that lights aren't drawn
+SpriteKit SKLightNode.ambientColor: as soon as a sprite is to be lit, the console says that lights aren't drawn
+SpriteKit SKView.disableDepthStencilBuffer: saves memory, and shows nothing
+SpriteKit SKTileSet.defaultTileGroup: what Xcode's editor fills a new map with
+SpriteKit SKTileSet.defaultTileSize: what Xcode's editor makes a new map of
