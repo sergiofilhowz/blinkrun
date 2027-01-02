@@ -154,8 +154,13 @@ open class URLSession: NSObject, @unchecked Sendable {
     }
     public func data(for r: URLRequest, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await dataOf(made(URLSessionDataTask(), r, d), d) }
     public func data(from u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await data(for: plain(u), delegate: d) }
+    // Who hands one of them on means the ones without a delegate.
+    public func data(for r: URLRequest) async throws -> (Data, URLResponse) { try await data(for: r, delegate: nil) }
+    public func data(from u: URL) async throws -> (Data, URLResponse) { try await data(from: u, delegate: nil) }
     public func upload(for r: URLRequest, from b: Data, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await dataOf(made(URLSessionUploadTask(), body(r, b), d), d) }
     public func upload(for r: URLRequest, fromFile u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { let t = made(URLSessionUploadTask(), body(r, nil), d); t.file = u; return try await dataOf(t, d) }
+    public func upload(for r: URLRequest, from b: Data) async throws -> (Data, URLResponse) { try await upload(for: r, from: b, delegate: nil) }
+    public func upload(for r: URLRequest, fromFile u: URL) async throws -> (Data, URLResponse) { try await upload(for: r, fromFile: u, delegate: nil) }
     private func file(_ t: URLSessionDownloadTask, _ d: (any URLSessionTaskDelegate)?) async throws -> (URL, URLResponse) {
         // The file is the caller's: it stays where it is.
         t.keeps = true
@@ -164,6 +169,9 @@ open class URLSession: NSObject, @unchecked Sendable {
     public func download(for r: URLRequest, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (URL, URLResponse) { try await file(made(URLSessionDownloadTask(), r, d), d) }
     public func download(from u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (URL, URLResponse) { try await download(for: plain(u), delegate: d) }
     public func download(resumeFrom b: Data, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (URL, URLResponse) { let p = Partial(b), t = made(URLSessionDownloadTask(), p?.request ?? URLRequest(url: URL(string: "about:resume")!), d); (t.partial, t.lost) = (p, p == nil); return try await file(t, d) }
+    public func download(for r: URLRequest) async throws -> (URL, URLResponse) { try await download(for: r, delegate: nil) }
+    public func download(from u: URL) async throws -> (URL, URLResponse) { try await download(from: u, delegate: nil) }
+    public func download(resumeFrom b: Data) async throws -> (URL, URLResponse) { try await download(resumeFrom: b, delegate: nil) }
     public func bytes(for r: URLRequest, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (AsyncBytes, URLResponse) {
         let t = made(URLSessionDataTask(), r, d), feed = Feed(t)
         t.feed = feed
