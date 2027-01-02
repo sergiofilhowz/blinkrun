@@ -16,7 +16,7 @@ import CoreGraphics
     let begins: NSLayoutAttribute, ends: NSLayoutAttribute
     fileprivate init(_ a: any Anchored, _ b: any Anchored) { (from, begins, to, ends) = (a.item, a.what, b.item, b.what) }
 }
-@MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject, Anchored {
+@objc @MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject, Anchored {
     let what: NSLayoutAttribute
     public private(set) weak var item: AnyObject?
     /// What it measures, if that is no view

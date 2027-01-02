@@ -17,7 +17,8 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     open var persistentStore: NSPersistentStore? { store }
     open var isTemporaryID: Bool { _key.table < 0 }
     open func uriRepresentation() -> URL { URL(string: _text)! }
-    public final var _text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : "x-coredata://\(of)/\(entity.name ?? "")/p\(_key.pk)" }
+    public final var _text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : "x-coredata://\(of)/\(entity.name ?? "")/p\(what.map { "\($0)" } ?? "\(_key.pk)")" }
+    private final var what: Any? { NSPersistentStore._hasOwn ? store?._said?.all[_key]?.what : nil }
     /// Temporary ones are told apart from those of another run.
     private static let run = UUID().uuidString
     public func copy(with zone: NSZone? = nil) -> Any { self }
@@ -25,8 +26,8 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     open override var hash: Int { Int(truncatingIfNeeded: _key.pk) ^ Int(_key.table) << 40 }
     open override var description: String { "0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) <\(_text)>" }
     /// Which one it is among those of its store, or of those that are in none; and the same of what `_text` said.
-    public final var _number: Int64 { _key.pk }
-    public static func _number(_ text: String) -> Int64 { let n = text[(text.lastIndex(of: "/") ?? text.startIndex)...].dropFirst(); return n.first == "p" ? Int64(n.dropFirst()) ?? 0 : 1 - (Int64(n.dropFirst(1 + run.count)) ?? 1) }
+    public final var _number: Int64 { what == nil ? _key.pk : NSManagedObjectID._number(_text) }
+    public static func _number(_ text: String) -> Int64 { let n = text[(text.lastIndex(of: "/") ?? text.startIndex)...].dropFirst(); return n.first == "p" ? Int64(n.dropFirst()) ?? Int64(n.hashValue) : 1 - (Int64(n.dropFirst(1 + run.count)) ?? 1) }
     public final func _is(_ o: NSManagedObjectID) -> Bool { _key == o._key }
 }
 public struct NSSnapshotEventType: OptionSet, Sendable {
@@ -94,6 +95,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     }
 
     private final class var _entity: NSEntityDescription? { NSPersistentStoreCoordinator._models.reversed().lazy.compactMap { $0()?._entity(of: self) }.first }
+    public final subscript(key: String) -> Any? { get { value(forKey: key) } set { setValue(newValue, forKey: key) } }
     open class func entity() -> NSEntityDescription {
         // Apple's gives nothing here, which Swift can't see: what it is asked for is nothing as well.
         guard let e = _entity else { NSLog("CoreData: error: +[%@ entity] Failed to find a unique match for an NSEntityDescription to a managed object subclass", NSStringFromClass(self)); return NSEntityDescription() }
@@ -159,7 +161,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         }
         guard let r = c._newest(self) else {
             _isLost(c)
-            guard c.shouldDeleteInaccessibleFaults else { fatalError("CoreData could not fulfill a fault for '\(_id)'") }
+            guard c.shouldHandleInaccessibleFault(self, for: _id, triggeredByProperty: nil) else { fatalError("CoreData could not fulfill a fault for '\(_id)'") }
             _state.remove(.fault)
             _state.insert(.gone)
             _values = entity._nothing

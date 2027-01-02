@@ -649,7 +649,7 @@ struct ObjectKey: Hashable {
     }
     func hash(into h: inout Hasher) { h.combine(hash) }
 }
-public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unchecked Sendable {
+@objc public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unchecked Sendable {
     public typealias Options = NSPointerFunctions.Options
     private struct Slot { weak var weakly: Value?; var held: Value? }
     private var slots: [ObjectKey: Slot] = [:]
@@ -682,7 +682,7 @@ public final class NSMapTable<Key: AnyObject, Value: AnyObject>: NSObject, @unch
     public func objectEnumerator() -> NSEnumerator? { Listing(alive.map { $0.1 }) }
     public func dictionaryRepresentation() -> [AnyHashable: Any] { Dictionary(alive.map { (plainKey($0.0), $0.1 as Any) }) { $1 } }
 }
-public final class NSHashTable<Object: AnyObject>: NSObject, @unchecked Sendable {
+@objc public final class NSHashTable<Object: AnyObject>: NSObject, @unchecked Sendable {
     private var slots: Set<ObjectKey> = [], sweepAt = 16
     private let options: NSPointerFunctions.Options
     public init(options: NSPointerFunctions.Options = [], capacity: Int = 0) { self.options = options }
@@ -713,7 +713,7 @@ public protocol NSDiscardableContent: AnyObject {
     func isContentDiscarded() -> Bool
 }
 /// What was used longest ago goes first when there is too much.
-open class NSCache<KeyType: AnyObject, ObjectType: AnyObject>: NSObject, @unchecked Sendable {
+@objc open class NSCache<KeyType: AnyObject, ObjectType: AnyObject>: NSObject, @unchecked Sendable {
     private struct Entry { var object: ObjectType, cost: Int, used: Int }
     private var entries: [ObjectKey: Entry] = [:], turn = 0, cost = 0
     open var name = ""

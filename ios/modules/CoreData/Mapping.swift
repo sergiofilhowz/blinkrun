@@ -45,6 +45,7 @@ open class NSMappingModel: NSObject, @unchecked Sendable {
     final var _isPlain = false
     open var entityMappings: [NSEntityMapping]! = [] { didSet { _isPlain = false } }
     public override init() { super.init() }
+    open var entityMappingsByName: [String: NSEntityMapping] { Dictionary(entityMappings.map { ($0.name ?? "", $0) }) { $1 } }
     public init?(contentsOf u: URL?) {
         super.init()
         guard let u, let data = try? Data(contentsOf: u) else { return nil }
@@ -242,6 +243,8 @@ open class NSMigrationManager: NSObject, @unchecked Sendable {
 }
 
 /// A fetch as an expression: `FETCH(request, context, countOnly)`
+/// The kind of the one below
+public var NSFetchRequestExpressionType: NSExpression.ExpressionType { NSExpression.ExpressionType(rawValue: 50) ?? .block }
 open class NSFetchRequestExpression: NSExpression, @unchecked Sendable {
     open class func expression(forFetch r: NSExpression, context c: NSExpression, countOnly: Bool) -> NSExpression { NSFetchRequestExpression(.called("FETCH", [r, c, NSExpression(forConstantValue: countOnly)])) }
     private var with: [NSExpression] { if case .called(_, let all) = _own { return all }; return [] }

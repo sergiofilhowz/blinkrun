@@ -5,7 +5,7 @@ import Dispatch
 public let NSSQLiteStoreType = "SQLite", NSBinaryStoreType = "Binary", NSInMemoryStoreType = "InMemory"
 public let NSReadOnlyPersistentStoreOption = "NSReadOnlyPersistentStoreOption", NSPersistentStoreTimeoutOption = "NSPersistentStoreTimeoutOption", NSSQLitePragmasOption = "NSSQLitePragmasOption", NSSQLiteAnalyzeOption = "NSSQLiteAnalyzeOption", NSSQLiteManualVacuumOption = "NSSQLiteManualVacuumOption"
 public let NSIgnorePersistentStoreVersioningOption = "NSIgnorePersistentStoreVersioningOption", NSMigratePersistentStoresAutomaticallyOption = "NSMigratePersistentStoresAutomaticallyOption", NSInferMappingModelAutomaticallyOption = "NSInferMappingModelAutomaticallyOption"
-public let NSPersistentStoreFileProtectionKey = "NSPersistentStoreFileProtectionKey", NSPersistentHistoryTrackingKey = "NSPersistentHistoryTrackingKey", NSPersistentStoreRemoteChangeNotificationPostOptionKey = "NSPersistentStoreRemoteChangeNotificationOptionKey", NSBinaryStoreSecureDecodingClasses = "NSBinaryStoreSecureDecodingClasses", NSBinaryStoreInsecureDecodingCompatibilityOption = "NSBinaryStoreInsecureDecodingCompatibilityOption", NSPersistentStoreForceDestroyOption = "NSPersistentStoreForceDestroyOption", NSPersistentStoreDeferredLightweightMigrationOptionKey = "NSPersistentStoreDeferredLightweightMigrationOptionKey", NSPersistentStoreStagedMigrationManagerOptionKey = "NSPersistentStoreStagedMigrationManagerOptionKey"
+public let NSPersistentStoreFileProtectionKey = "NSPersistentStoreFileProtectionKey", NSPersistentHistoryTrackingKey = "NSPersistentHistoryTrackingKey", NSPersistentStoreRemoteChangeNotificationPostOptionKey = "NSPersistentStoreRemoteChangeNotificationOptionKey", NSBinaryStoreSecureDecodingClasses = "NSBinaryStoreSecureDecodingClasses", NSBinaryStoreInsecureDecodingCompatibilityOption = "NSBinaryStoreInsecureDecodingCompatibilityOption", NSPersistentStoreForceDestroyOption = "NSPersistentStoreForceDestroyOption", NSPersistentStoreConnectionPoolMaxSizeKey = "NSPersistentStoreConnectionPoolMaxSize", NSPersistentStoreModelVersionChecksumKey = "NSPersistentStoreModelVersionChecksumKey", NSCoreDataCoreSpotlightExporter = "NSCoreDataCoreSpotlightExporter", NSPersistentStoreDeferredLightweightMigrationOptionKey = "NSPersistentStoreDeferredLightweightMigrationOptionKey", NSPersistentStoreStagedMigrationManagerOptionKey = "NSPersistentStoreStagedMigrationManagerOptionKey"
 public let NSPersistentStoreURLKey = "storeURL", NSPersistentHistoryTokenKey = "historyToken", NSAddedPersistentStoresKey = "added", NSRemovedPersistentStoresKey = "removed", NSUUIDChangedPersistentStoresKey = "changed"
 extension NSNotification.Name {
     public static let NSPersistentStoreCoordinatorStoresWillChange = Self("NSPersistentStoreCoordinatorStoresWillChange"), NSPersistentStoreCoordinatorStoresDidChange = Self("NSPersistentStoreCoordinatorStoresDidChangeNotification"), NSPersistentStoreCoordinatorWillRemoveStore = Self("_NSPersistentStoreCoordinatorWillRemoveStore"), NSPersistentStoreRemoteChange = Self("NSPersistentStoreRemoteChangeNotification")
@@ -22,19 +22,46 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
     public final let options: [AnyHashable: Any]?
     open var url: URL?
     open var identifier: String! { didSet { if let _shelf { _shelf.identifier = identifier; try? _shelf.writeMeta() } } }
-    public final let type: String
+    open var type: String { _type }
+    final var _type: String
     open var isReadOnly: Bool
     open var metadata: [String: Any]! { get { _shelf.map { _about($0) } ?? [:] } set { if let _shelf { _shelf.metadata = (newValue ?? [:]).filter { ![NSStoreTypeKey, NSStoreUUIDKey].contains($0.key) }; if let id = newValue?[NSStoreUUIDKey] as? String, id != identifier { identifier = id } else { try? _shelf.writeMeta() } } } }
     final var _shelf: _Shelf?
     final let _base: Int32
     /// The entities of the model by their numbers in the store
     final let _entities: [NSEntityDescription?]
-    final var _isMemory: Bool { type == NSInMemoryStoreType }
+    final var _isMemory: Bool { _type == NSInMemoryStoreType }
     final let _tells: Bool
+    /// What the objects are called in a store of an app's own class, and whether there is such a store at all
+    final var _said: _Said?
+    nonisolated(unsafe) static var _hasOwn = false, _coming: String?
 
-    public init(persistentStoreCoordinator root: NSPersistentStoreCoordinator?, configurationName name: String?, at url: URL, options: [AnyHashable: Any]? = nil) { unready("a persistent store of an app's own class") }
-    required init(_ c: NSPersistentStoreCoordinator, _ t: String, _ name: String?, _ u: URL?, _ o: [AnyHashable: Any]?, _ s: _Shelf, readOnly: Bool) {
-        (persistentStoreCoordinator, type, configurationName, url, options, _shelf, isReadOnly) = (c, t, name ?? "PF_DEFAULT_CONFIGURATION_NAME", u, o, s, readOnly)
+    public init(persistentStoreCoordinator root: NSPersistentStoreCoordinator?, configurationName name: String?, at url: URL, options: [AnyHashable: Any]? = nil) {
+        guard let c = root, let t = NSPersistentStore._coming else { unready("a persistent store of an app's own class that no coordinator makes") }
+        let s = _Shelf(file: nil, readOnly: false), all = c.managedObjectModel.entities(forConfigurationName: name) ?? []
+        s.isMemory = true
+        try! s.begin(all, c._marks(all))
+        (persistentStoreCoordinator, _type, configurationName, self.url, self.options, _shelf, isReadOnly, _said) = (c, t, name ?? "PF_DEFAULT_CONFIGURATION_NAME", url, options, s, _isOn(options?[NSReadOnlyPersistentStoreOption]), _Said())
+        _base = s.number << 12
+        _entities = s.sorts.map { c.managedObjectModel.entitiesByName[$0.name] }
+        _tells = false
+        super.init()
+        if let i = Swift.type(of: self) as? NSIncrementalStore.Type { s.identifier = "\(i.identifierForNewStore(at: url))" }
+        identifier = s.identifier
+    }
+    // What a store of an app's own class is asked for
+    func _begins() throws {}
+    func _ids(_ all: [NSManagedObject]) throws -> [NSManagedObjectID] { [] }
+    func _hands(_ c: NSManagedObjectContext, _ new: [NSManagedObject], _ changed: [NSManagedObject], _ gone: [NSManagedObject]) throws {}
+    /// Whether it is asked for each thing, and what for
+    var _asks: Bool { false }
+    func _find(_ r: NSFetchRequest<any NSFetchRequestResult>, _ c: NSManagedObjectContext) throws -> [Any] { [] }
+    func _rowNow(_ i: NSManagedObjectID, _ c: NSManagedObjectContext) -> _Row? { nil }
+    func _links(_ i: NSManagedObjectID, _ r: NSRelationshipDescription, _ c: NSManagedObjectContext) -> [NSManagedObjectID] { [] }
+    func _knows(_ i: NSManagedObjectID, _ now: Bool) {}
+
+    init(_ c: NSPersistentStoreCoordinator, _ t: String, _ name: String?, _ u: URL?, _ o: [AnyHashable: Any]?, _ s: _Shelf, readOnly: Bool) {
+        (persistentStoreCoordinator, _type, configurationName, url, options, _shelf, isReadOnly) = (c, t, name ?? "PF_DEFAULT_CONFIGURATION_NAME", u, o, s, readOnly)
         _base = s.number << 12
         _entities = s.sorts.map { c.managedObjectModel.entitiesByName[$0.name] }
         _tells = _isOn(o?[NSPersistentStoreRemoteChangeNotificationPostOptionKey])
@@ -52,6 +79,10 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
         return all
     }
     open func loadMetadata() throws {}
+    /// For one of an app's own class: where that keeps what it says of itself is its own affair.
+    open class func metadataForPersistentStore(with u: URL) throws -> [String: Any] { _raise(.invalidArgumentException, "*** +metadataForPersistentStoreWithURL:error: only defined for abstract class.  Define +[\(NSStringFromClass(self)) metadataForPersistentStoreWithURL:error:]!") }
+    open class func setMetadata(_ m: [String: Any]?, forPersistentStoreAt u: URL) throws { _raise(.invalidArgumentException, "*** +setMetadata:forPersistentStoreWithURL:error: only defined for abstract class.  Define +[\(NSStringFromClass(self)) setMetadata:forPersistentStoreWithURL:error:]!") }
+    open class func migrationManagerClass() -> AnyClass { NSMigrationManager.self }
     open func didAdd(to c: NSPersistentStoreCoordinator) {}
     open func willRemove(from c: NSPersistentStoreCoordinator?) {}
     open override var description: String { "<\(Swift.type(of: self)): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (URL: \(url.map { "\($0.absoluteString)" } ?? "(null)"))" }
@@ -68,6 +99,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     public final let managedObjectModel: NSManagedObjectModel
     open private(set) var persistentStores: [NSPersistentStore] = []
     open var name: String?
+    final lazy var _lock = NSRecursiveLock()
     private let queue = DispatchQueue(label: "NSPersistentStoreCoordinator")
     final var _unopened = " (unknown)"
     public init(managedObjectModel m: NSManagedObjectModel) {
@@ -90,27 +122,56 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     @discardableResult public final func addPersistentStore(type: NSPersistentStore.StoreType, configuration: String? = nil, at url: URL, options: [AnyHashable: Any]? = nil) throws -> NSPersistentStore { try addPersistentStore(ofType: type.rawValue, configurationName: configuration, at: url, options: options) }
     @discardableResult open func addPersistentStore(ofType type: String, configurationName: String?, at url: URL?, options: [AnyHashable: Any]? = nil) throws -> NSPersistentStore {
         guard [NSSQLiteStoreType, NSBinaryStoreType, NSInMemoryStoreType].contains(type) else {
-            if Self.registeredStoreTypes[type] != nil { unready("a persistent store of an app's own class: \(type)") }
-            throw _wrong(NSPersistentStoreInvalidTypeError, ["reason": "Unknown store type: \(type)"])
+            guard let c = Self.classes[type] else { throw _wrong(NSPersistentStoreInvalidTypeError, ["reason": "Unknown store type: \(type)"]) }
+            let s = try own(c, type, url, options, configurationName)
+            added(s)
+            return s
         }
         guard let entities = managedObjectModel.entities(forConfigurationName: configurationName) else { fatalError("Unsupported feature in this configuration: the model has no configuration named '\(configurationName ?? "")'") }
         let s = try open(type, url, options, entities, configurationName)
+        added(s)
+        return s
+    }
+    private func added(_ s: NSPersistentStore) {
         persistentStores.append(s)
         s.didAdd(to: self)
         NotificationCenter.default.post(name: .NSPersistentStoreCoordinatorStoresDidChange, object: self, userInfo: [NSAddedPersistentStoresKey: [s]])
+    }
+    private func store(_ type: String, _ name: String?, _ u: URL?, _ o: [AnyHashable: Any]?, _ s: _Shelf, readOnly r: Bool) -> NSPersistentStore {
+        switch type {
+        case NSInMemoryStoreType: NSMemoryObjectStore(self, type, name, u, o, s, readOnly: r)
+        case NSBinaryStoreType: NSBinaryObjectStore(self, type, name, u, o, s, readOnly: r)
+        default: NSSQLCore(self, type, name, u, o, s, readOnly: r)
+        }
+    }
+    /// One of an app's own class says itself what it is, and what its objects are after.
+    private func own(_ c: NSPersistentStore.Type, _ type: String, _ url: URL?, _ options: [AnyHashable: Any]?, _ name: String?) throws -> NSPersistentStore {
+        guard let url else { throw _wrong(NSPersistentStoreOpenError, ["reason": "No URL was given for the store"]) }
+        guard c is NSAtomicStore.Type || c is NSIncrementalStore.Type else { unready("a persistent store that is neither an NSAtomicStore nor an NSIncrementalStore: \(type)") }
+        (NSPersistentStore._hasOwn, NSPersistentStore._coming) = (true, type)
+        let s = c.init(persistentStoreCoordinator: self, configurationName: name, at: url, options: options)
+        try s._begins()
+        let about = s.metadata ?? [:]
+        if let id = about[NSStoreUUIDKey] as? String, id != s.identifier { s.identifier = id }
+        if let there = about[NSStoreModelVersionHashesKey] as? [String: Data], !_isOn(options?[NSIgnorePersistentStoreVersioningOption]), let all = managedObjectModel.entities(forConfigurationName: name), there != Dictionary(all.map { ($0.name ?? "", $0.versionHash) }) { $1 } {
+            if _isOn(options?[NSMigratePersistentStoresAutomaticallyOption]) { unready("taking a persistent store of an app's own class to another model") }
+            throw _wrong(NSPersistentStoreIncompatibleVersionHashError, ["reason": "The model used to open the store is incompatible with the one used to create the store", "metadata": about])
+        }
         return s
     }
-    private static func kind(_ type: String) -> NSPersistentStore.Type { type == NSInMemoryStoreType ? NSMemoryObjectStore.self : type == NSBinaryStoreType ? NSBinaryObjectStore.self : NSSQLCore.self }
-    private func open(_ type: String, _ url: URL?, _ options: [AnyHashable: Any]?, _ entities: [NSEntityDescription], _ name: String?) throws -> NSPersistentStore {
+    final func _marks(_ entities: [NSEntityDescription]) -> [String: Any] {
         let hashes = Dictionary(entities.map { ($0.name ?? "", $0.versionHash) }) { $1 }
-        let about: [String: Any] = [NSStoreModelVersionHashesKey: hashes, NSStoreModelVersionIdentifiersKey: managedObjectModel.versionIdentifiers.compactMap { $0.base as? String }].merging(_Migration.marks(managedObjectModel, hashes)) { $1 }
+        return [NSStoreModelVersionHashesKey: hashes, NSStoreModelVersionIdentifiersKey: managedObjectModel.versionIdentifiers.compactMap { $0.base as? String }].merging(_Migration.marks(managedObjectModel, hashes)) { $1 }
+    }
+    private func open(_ type: String, _ url: URL?, _ options: [AnyHashable: Any]?, _ entities: [NSEntityDescription], _ name: String?) throws -> NSPersistentStore {
+        let about = _marks(entities), hashes = about[NSStoreModelVersionHashesKey] as! [String: Data]
         // Apple's too keeps nothing at /dev/null.
         guard type != NSInMemoryStoreType, let url, url.path != "/dev/null" else {
             if type != NSInMemoryStoreType, url == nil { throw _wrong(NSPersistentStoreOpenError, ["reason": "No URL was given for the store"]) }
             let s = _Shelf(file: nil, readOnly: false)
             s.isMemory = type == NSInMemoryStoreType
             try s.begin(entities, about)
-            return Self.kind(type).init(self, type, name, url, options, s, readOnly: false)
+            return store(type, name, url, options, s, readOnly: false)
         }
         guard url.isFileURL else { throw _wrong(NSPersistentStoreOpenError, ["reason": "CoreData can only open file URLs"]) }
         let readOnly = _isOn(options?[NSReadOnlyPersistentStoreOption]), path = url.standardizedFileURL.path
@@ -140,10 +201,10 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
                     throw _wrong(NSPersistentStoreIncompatibleVersionHashError, ["reason": "The model used to open the store is incompatible with the one used to create the store", "metadata": NSPersistentStore._about(shelf, type)])
                 }
                 let new = try _Migration.run(shelf, path, managedObjectModel, entities, about, options ?? [:])
-                return Self.kind(type).init(self, type, name, url, options, new, readOnly: readOnly)
+                return store(type, name, url, options, new, readOnly: readOnly)
             }
         }
-        return Self.kind(type).init(self, type, name, url, options, shelf, readOnly: readOnly)
+        return store(type, name, url, options, shelf, readOnly: readOnly)
     }
     open func addPersistentStore(with d: NSPersistentStoreDescription, completionHandler: @escaping (NSPersistentStoreDescription, (any Error)?) -> Void) {
         func run() -> (any Error)? { do { try addPersistentStore(ofType: d.type, configurationName: d.configuration, at: d.url, options: d.options); return nil } catch { return error } }
@@ -162,23 +223,33 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     open func setURL(_ u: URL, for s: NSPersistentStore) -> Bool { s.url = u; return true }
     open func metadata(for s: NSPersistentStore) -> [String: Any] { s.metadata }
     open func setMetadata(_ m: [String: Any]?, for s: NSPersistentStore) { s.metadata = m ?? [:] }
-    nonisolated(unsafe) public private(set) static var registeredStoreTypes: [String: NSValue] = [:]
-    open class func registerStoreClass(_ c: AnyClass?, forStoreType t: String) { unready("a persistent store of an app's own class: \(t)") }
+    nonisolated(unsafe) private static var classes: [String: NSPersistentStore.Type] = [:]
+    open class var registeredStoreTypes: [String: NSValue] { classes.merging([NSSQLiteStoreType: NSSQLCore.self, NSBinaryStoreType: NSBinaryObjectStore.self, NSInMemoryStoreType: NSMemoryObjectStore.self] as [String: NSPersistentStore.Type]) { $1 }.mapValues { NSValue(nonretainedObject: $0) } }
+    public final class func registerStoreClass(_ c: AnyClass?, type: NSPersistentStore.StoreType) { registerStoreClass(c, forStoreType: type.rawValue) }
+    open class func registerStoreClass(_ c: AnyClass?, forStoreType t: String) {
+        guard let c else { classes[t] = nil; return }
+        guard let kind = c as? NSPersistentStore.Type else { _raise(.invalidArgumentException, "\(NSStringFromClass(c)) isn't a class of persistent stores") }
+        classes[t] = kind
+    }
     public final class func metadataForPersistentStore(type: NSPersistentStore.StoreType, at url: URL, options: [AnyHashable: Any]? = nil) throws -> [String: Any] { try metadataForPersistentStore(ofType: type.rawValue, at: url, options: options) }
     open class func metadataForPersistentStore(ofType type: String, at url: URL, options: [AnyHashable: Any]? = nil) throws -> [String: Any] {
+        if let c = classes[type] { return try c.metadataForPersistentStore(with: url) }
         let path = url.standardizedFileURL.path
         guard FileManager.default.fileExists(atPath: path) else { throw _wrong(NSFileReadNoSuchFileError, [NSFilePathErrorKey: path]) }
         guard let s = try? _Shelf.at(path, readOnly: true) else { throw _wrong(NSFileReadCorruptFileError, [NSFilePathErrorKey: path, NSSQLiteErrorDomain: 26]) }
         return NSPersistentStore._about(s, type)
     }
     open class func setMetadata(_ m: [String: Any]?, forPersistentStoreOfType type: String, at url: URL, options: [AnyHashable: Any]? = nil) throws {
+        if let c = classes[type] { return try c.setMetadata(m, forPersistentStoreAt: url) }
         guard let s = try _Shelf.at(url.standardizedFileURL.path, readOnly: false) else { throw _wrong(NSFileReadCorruptFileError, [NSFilePathErrorKey: url.path]) }
         s.metadata = (m ?? [:]).filter { ![NSStoreTypeKey, NSStoreUUIDKey].contains($0.key) }
         try s.writeMeta()
     }
+    public final class func setMetadata(_ m: [String: Any]?, type: NSPersistentStore.StoreType, at url: URL, options: [AnyHashable: Any]? = nil) throws { try setMetadata(m, forPersistentStoreOfType: type.rawValue, at: url, options: options) }
     @discardableResult public final func migratePersistentStore(_ s: NSPersistentStore, to url: URL, options: [AnyHashable: Any]? = nil, type: NSPersistentStore.StoreType) throws -> NSPersistentStore { try migratePersistentStore(s, to: url, options: options, withType: type.rawValue) }
     @discardableResult open func migratePersistentStore(_ s: NSPersistentStore, to url: URL, options: [AnyHashable: Any]? = nil, withType type: String) throws -> NSPersistentStore {
         guard let old = s._shelf else { throw _wrong(NSPersistentStoreOperationError, [:]) }
+        if s._asks || Self.classes[type] != nil { unready("moving what there is out of or into a persistent store of an app's own class") }
         if type != NSInMemoryStoreType { try old.written(to: url.standardizedFileURL.path) }
         let name = s.configurationName == "PF_DEFAULT_CONFIGURATION_NAME" ? nil : s.configurationName
         try remove(s)
@@ -203,11 +274,16 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     // MARK: Names of objects
 
     open func managedObjectID(forURIRepresentation u: URL) -> NSManagedObjectID? {
-        guard u.scheme == "x-coredata", let host = u.host, let s = persistentStores.first(where: { $0.identifier == host }), let shelf = s._shelf, u.pathComponents.count == 3, let pk = Int64(u.pathComponents[2].dropFirst()), let n = shelf.entity(u.pathComponents[1]), let e = s._entities[Int(n)] else { return nil }
+        guard u.scheme == "x-coredata", let host = u.host, let s = persistentStores.first(where: { $0.identifier == host }), let shelf = s._shelf, u.pathComponents.count == 3 else { return nil }
+        if s._said != nil { let t = String(u.pathComponents[2].dropFirst()); return shelf.entity(u.pathComponents[1]).flatMap { s._entities[Int($0)] }.map { s._id($0, Int64(t).map { NSNumber(value: $0) } ?? t) } }
+        guard let pk = Int64(u.pathComponents[2].dropFirst()), let n = shelf.entity(u.pathComponents[1]), let e = s._entities[Int(n)] else { return nil }
         return NSManagedObjectID(e, s, _Key(table: s._base + shelf.sorts[Int(n)].root, pk: pk))
     }
+    open func managedObjectID(for s: String) -> NSManagedObjectID? { URL(string: s).flatMap { managedObjectID(forURIRepresentation: $0) } }
     final func _identify(_ k: _Key) -> NSManagedObjectID? {
-        guard let s = persistentStores.first(where: { $0._base == k.table & ~4095 }), let r = s._shelf?.row(k.table & 4095, k.pk), let e = s._entities[Int(r.entity)] else { return nil }
+        guard let s = persistentStores.first(where: { $0._base == k.table & ~4095 }) else { return nil }
+        if let x = s._said?.all[k], let e = s._entities[Int(x.entity)] { return NSManagedObjectID(e, s, k) }
+        guard let r = s._shelf?.row(k.table & 4095, k.pk), let e = s._entities[Int(r.entity)] else { return nil }
         return NSManagedObjectID(e, s, k)
     }
     /// Where a new object goes: the first store that may be written and has its entity
@@ -224,6 +300,18 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     open func currentPersistentHistoryToken(fromStores all: [Any]?) -> NSPersistentHistoryToken? {
         let of = (all as? [NSPersistentStore] ?? persistentStores).filter { $0._shelf?.tracks ?? false }
         return of.isEmpty ? nil : NSPersistentHistoryToken(Dictionary(of.map { ($0.identifier, $0._shelf!.lastDeed) }) { $1 })
+    }
+    /// Hands a request to each store: what they find is together in one list, and what an app's own stores make of a request of its own is a list each.
+    open func execute(_ r: NSPersistentStoreRequest, with c: NSManagedObjectContext) throws -> Any {
+        if let f = r as? NSFetchRequest<any NSFetchRequestResult> { return try c._fetch(f) }
+        if r is NSSaveChangesRequest { try c.save(); return [Any]() }
+        let own = persistentStores.compactMap { $0 as? NSIncrementalStore }
+        return own.isEmpty ? try c.execute(r) : try own.map { try $0.execute(r, with: c) }
+    }
+    /// The model that a store was made with, which lies in it
+    open class func cachedModelForPersistentStore(at u: URL, options: [AnyHashable: Any]? = nil) throws -> NSManagedObjectModel {
+        guard let s = try? _Shelf.at(u.standardizedFileURL.path, readOnly: true) else { throw _wrong(NSFileReadCorruptFileError, [NSFilePathErrorKey: u.path, NSSQLiteErrorDomain: 26]) }
+        return Written.model(s.model)
     }
     open func finishDeferredLightweightMigration() throws {}
     open func finishDeferredLightweightMigrationTask() throws {}
@@ -298,7 +386,7 @@ open class NSPersistentContainer: NSObject, @unchecked Sendable {
 open class NSPersistentCloudKitContainer: NSPersistentContainer, @unchecked Sendable {
     public static let eventChangedNotification = Notification.Name("NSPersistentCloudKitContainerEventChangedNotification"), eventNotificationUserInfoKey = "event"
     public enum EventType: Int, Sendable { case setup, `import`, export }
-    public struct SchemaInitializationOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let dryRun = Self(rawValue: 2), printSchema = Self(rawValue: 4) }
+    public typealias SchemaInitializationOptions = NSPersistentCloudKitContainerSchemaInitializationOptions
     open class Event: NSObject, @unchecked Sendable { public let identifier = UUID(), storeIdentifier = "", type = EventType.setup, startDate = Date(), endDate: Date? = nil, succeeded = false, error: (any Error)? = nil }
     override func _ready(_ d: NSPersistentStoreDescription) { d.setOption(NSNumber(value: true), forKey: NSPersistentHistoryTrackingKey) }
     open func initializeCloudKitSchema(options: SchemaInitializationOptions = []) throws { unready("CloudKit: initializeCloudKitSchema") }
@@ -308,5 +396,23 @@ open class NSPersistentCloudKitContainer: NSPersistentContainer, @unchecked Send
 }
 open class NSPersistentCloudKitContainerOptions: NSObject, @unchecked Sendable {
     public let containerIdentifier: String
+    /// A `CKDatabase.Scope`, which who imports CloudKit sees
+    public final var _scope = 2
     public init(containerIdentifier s: String) { containerIdentifier = s }
+}
+public struct NSPersistentCloudKitContainerSchemaInitializationOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let dryRun = Self(rawValue: 2), printSchema = Self(rawValue: 4) }
+/// What was set up, brought in and sent out. Without an account nothing ever is.
+open class NSPersistentCloudKitContainerEventRequest: NSPersistentStoreRequest, @unchecked Sendable {
+    open var resultType = NSPersistentCloudKitContainerEventResult.ResultType.events
+    private static let entity: NSEntityDescription = { let e = NSEntityDescription(); e.name = "Event"; e.properties = [("identifier", .UUIDAttributeType), ("storeIdentifier", .stringAttributeType), ("type", .integer64AttributeType), ("startDate", .dateAttributeType), ("endDate", .dateAttributeType), ("succeeded", .booleanAttributeType)].map { n, t in let a = NSAttributeDescription(); (a.name, a.attributeType) = (n, t as NSAttributeType); return a }; return e }()
+    public required override init() { super.init() }
+    open class func fetchEvents(after d: Date) -> Self { self.init() }
+    open class func fetchEvents(after e: NSPersistentCloudKitContainer.Event?) -> Self { self.init() }
+    open class func fetchEvents(matchingFetch r: NSFetchRequest<any NSFetchRequestResult>) -> Self { self.init() }
+    open class func fetchForEvents() -> NSFetchRequest<any NSFetchRequestResult> { let r = NSFetchRequest<any NSFetchRequestResult>(entityName: "Event"); r.entity = entity; return r }
+}
+open class NSPersistentCloudKitContainerEventResult: NSPersistentStoreResult, @unchecked Sendable {
+    public enum ResultType: Int, Sendable { case events = 0, countEvents }
+    public let result: Any?, resultType: ResultType
+    init(_ t: ResultType) { (result, resultType) = (t == .countEvents ? NSNumber(value: 0) : [NSPersistentCloudKitContainer.Event](), t) }
 }
