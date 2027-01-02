@@ -261,6 +261,8 @@ final class LiveArray: NSMutableArray, @unchecked Sendable {
     override func removeObjects(at places: IndexSet) { if !places.isEmpty { change(.removal, places) { $0.removeObjects(at: places) } } }
     override func replaceObject(at i: Int, with x: Any) { change(.replacement, [i]) { $0.replaceObject(at: i, with: x) } }
     override func replaceObjects(at places: IndexSet, with all: [Any]) { change(.replacement, places) { $0.replaceObjects(at: places, with: all) } }
+    /// All that was there goes first, and then the new ones come. A list of one's own has each in the place of another.
+    override func setArray(_ all: [Any]) { let new = all.map { $0 }; removeAllObjects(); addObjects(from: new) }
 }
 final class LiveSet: NSMutableSet, @unchecked Sendable {
     private let of: NSObject, path: String

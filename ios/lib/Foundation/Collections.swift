@@ -211,8 +211,7 @@ open class NSMutableArray: NSArray, @unchecked Sendable {
         if all.count < r.length { removeObjects(in: NSRange(location: r.location + all.count, length: r.length - all.count)) }
     }
     open func exchangeObject(at i: Int, withObjectAt j: Int) { let x = object(at: i); replaceObject(at: i, with: object(at: j)); replaceObject(at: j, with: x) }
-    /// One by one, as who watches it is told: first all that was there goes, from the end.
-    open func setArray(_ all: [Any]) { let new = all.map { $0 }; removeAllObjects(); addObjects(from: new) }
+    open func setArray(_ all: [Any]) { replaceObjects(in: NSRange(location: 0, length: count), withObjectsFrom: all) }
     private func put(_ all: [Any]) { if isOurs { held = all } else { for (i, x) in all.enumerated() { replaceObject(at: i, with: x) } } }
     open func sort(comparator c: Comparator) { put(held.sorted { c($0, $1) == .orderedAscending }) }
     open func sort(options: NSSortOptions = [], usingComparator c: Comparator) { sort(comparator: c) }
