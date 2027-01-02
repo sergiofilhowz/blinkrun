@@ -24,8 +24,8 @@ void asked_go_on(id test) {
 /// waits 3 seconds from there on, which is longer than anything takes that does end.
 static IMP waits;
 static char endless;
-static uintptr_t patience(id app, SEL s, BOOL animations, id activity, BOOL before) {
-    uintptr_t (*wait)(id, SEL, BOOL, id, BOOL) = (void *)waits;
+static uintptr_t patience(id app, SEL s, BOOL animations, BOOL activity, BOOL before) {
+    uintptr_t (*wait)(id, SEL, BOOL, BOOL, BOOL) = (void *)waits;
     if (animations && objc_getAssociatedObject(app, &endless)) {
         uintptr_t r = wait(app, s, NO, activity, before);
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:3]];
@@ -45,7 +45,7 @@ void asked_patience(void) {
     Method m = class_getInstanceMethod(NSClassFromString(@"XCUIApplicationProcess"), NSSelectorFromString(@"waitForQuiescenceIncludingAnimationsIdle:usingActivity:isPreEvent:"));
     char a[3][8] = {};
     for (unsigned i = 0; m && i < 3; i++) method_getArgumentType(m, i + 2, a[i], sizeof a[i]);
-    if (!m || method_getNumberOfArguments(m) != 5 || a[0][0] != 'B' || a[1][0] != '@' || a[2][0] != 'B') {
+    if (!m || method_getNumberOfArguments(m) != 5 || a[0][0] != 'B' || a[1][0] != 'B' || a[2][0] != 'B') {
         puts("asked: XCTest waits in another way than it did: its 60 s stay as they are");
         return;
     }

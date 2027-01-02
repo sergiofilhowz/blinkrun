@@ -52,7 +52,9 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     w->link()
     w->check_repeats(own_modules(mut w, plan))
     if !w->add_opening(w->module_named(plan.app)) {
-        return Failure{ message: "${plan.app} has no `@main`, so there is no app to open" }
+        return Failure{
+            message: "${plan.app} has no `@main` and no `main.swift` that begins something, so there is no app to open",
+        }
     }
     if w.problems.len() > 0 {
         w->check_imports()

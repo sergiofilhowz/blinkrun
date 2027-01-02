@@ -10,11 +10,12 @@ public let ASAuthorizationErrorDomain = "com.apple.AuthenticationServices.Author
 public struct ASAuthorizationError: _BridgedStoredNSError, @unchecked Sendable {
     public let _nsError: NSError
     public init(_nsError e: NSError) { _nsError = e }
-    @_foreign("ASAuthorizationError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = ASAuthorizationError; case unknown = 1000, canceled, invalidResponse, notHandled, failed, notInteractive, matchedExcludedCredential, credentialImport, credentialExport }
+    @_foreign("ASAuthorizationError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = ASAuthorizationError; case unknown = 1000, canceled, invalidResponse, notHandled, failed, notInteractive, matchedExcludedCredential, credentialImport, credentialExport, preferSignInWithApple, deviceNotConfiguredForPasskeyCreation }
     public init(_ c: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(c.rawValue), userInfo: Self.info(c).merging(userInfo) { $1 })) }
     public static var errorDomain: String { ASAuthorizationErrorDomain }
     private static func info(_ code: Code) -> [String: Any] { [:] }
     public static let unknown = Code.unknown, canceled = Code.canceled, invalidResponse = Code.invalidResponse, notHandled = Code.notHandled, failed = Code.failed, notInteractive = Code.notInteractive, matchedExcludedCredential = Code.matchedExcludedCredential
+    public static let credentialImport = Code.credentialImport, credentialExport = Code.credentialExport, preferSignInWithApple = Code.preferSignInWithApple, deviceNotConfiguredForPasskeyCreation = Code.deviceNotConfiguredForPasskeyCreation
 }
 public struct ASWebAuthenticationSessionError: _BridgedStoredNSError, @unchecked Sendable {
     public let _nsError: NSError
@@ -31,9 +32,24 @@ open class ASAuthorization: NSObject, @unchecked Sendable {
     public let provider: any ASAuthorizationProvider, credential: any ASAuthorizationCredential
     init(_ p: any ASAuthorizationProvider, _ c: any ASAuthorizationCredential) { (provider, credential) = (p, c) }
 }
-open class ASAuthorizationRequest: NSObject, @unchecked Sendable { public let provider: any ASAuthorizationProvider; init(_ p: any ASAuthorizationProvider) { provider = p } }
-open class ASAuthorizationOpenIDRequest: ASAuthorizationRequest, @unchecked Sendable { open var requestedScopes: [ASAuthorization.Scope]?, state: String?, nonce: String?, requestedOperation = ASAuthorization.OpenIDOperation("") }
-public final class ASAuthorizationAppleIDRequest: ASAuthorizationOpenIDRequest, @unchecked Sendable { public var user: String? }
+open class ASAuthorizationRequest: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
+    public let provider: any ASAuthorizationProvider
+    required init(_ p: any ASAuthorizationProvider) { provider = p }
+    open class var supportsSecureCoding: Bool { true }
+    public required init?(coder: NSCoder) { unready("a request to sign in out of an archive") }
+    open func encode(with: NSCoder) { unready("a request to sign in in an archive") }
+    open func copy(with zone: NSZone? = nil) -> Any { let n = type(of: self).init(provider); n.takes(self); return n }
+    /// What was said in another of the same class
+    func takes(_ o: ASAuthorizationRequest) {}
+}
+open class ASAuthorizationOpenIDRequest: ASAuthorizationRequest, @unchecked Sendable {
+    open var requestedScopes: [ASAuthorization.Scope]?, state: String?, nonce: String?, requestedOperation = ASAuthorization.OpenIDOperation("")
+    override func takes(_ o: ASAuthorizationRequest) { let o = o as! ASAuthorizationOpenIDRequest; (requestedScopes, state, nonce, requestedOperation) = (o.requestedScopes, o.state, o.nonce, o.requestedOperation) }
+}
+public final class ASAuthorizationAppleIDRequest: ASAuthorizationOpenIDRequest, @unchecked Sendable {
+    public var user: String?
+    override func takes(_ o: ASAuthorizationRequest) { super.takes(o); user = (o as! ASAuthorizationAppleIDRequest).user }
+}
 public final class ASAuthorizationPasswordRequest: ASAuthorizationRequest, @unchecked Sendable {}
 public final class ASAuthorizationAppleIDProvider: NSObject, ASAuthorizationProvider, @unchecked Sendable {
     @_foreign public enum CredentialState: Int, Sendable { case revoked, authorized, notFound, transferred }
@@ -45,8 +61,32 @@ public final class ASAuthorizationAppleIDProvider: NSObject, ASAuthorizationProv
 public final class ASAuthorizationPasswordProvider: NSObject, ASAuthorizationProvider, @unchecked Sendable { public func createRequest() -> ASAuthorizationPasswordRequest { ASAuthorizationPasswordRequest(self) } }
 @_foreign public enum ASUserDetectionStatus: Int, Sendable { case unsupported, unknown, likelyReal }
 @_foreign public enum ASUserAgeRange: Int, Sendable { case unknown, child, notChild }
-public final class ASAuthorizationAppleIDCredential: NSObject, ASAuthorizationCredential, @unchecked Sendable { public let user = "", state: String? = nil, authorizedScopes: [ASAuthorization.Scope] = [], authorizationCode: Data? = nil, identityToken: Data? = nil, email: String? = nil, fullName: PersonNameComponents? = nil, realUserStatus = ASUserDetectionStatus.unknown, userAgeRange = ASUserAgeRange.unknown; override init() {} }
-public final class ASPasswordCredential: NSObject, ASAuthorizationCredential, @unchecked Sendable { public let user: String, password: String; public init(user: String, password: String) { (self.user, self.password) = (user, password) } }
+/// Only ever out of an archive: nobody signs in here.
+public final class ASAuthorizationAppleIDCredential: NSObject, ASAuthorizationCredential, NSSecureCoding, NSCopying, @unchecked Sendable {
+    public let user: String, state: String?, authorizedScopes: [ASAuthorization.Scope], authorizationCode: Data?, identityToken: Data?, email: String?, fullName: PersonNameComponents?, realUserStatus: ASUserDetectionStatus, userAgeRange: ASUserAgeRange
+    public class var supportsSecureCoding: Bool { true }
+    public init?(coder c: NSCoder) {
+        guard let who = _word(c, "user") else { return nil }
+        (user, state, email, authorizationCode, identityToken) = (who, _word(c, "state"), _word(c, "email"), _data(c, "authorizationCode"), _data(c, "identityToken"))
+        authorizedScopes = (c.decodeObject(of: [NSArray.self, NSString.self], forKey: "authorizedScopes") as? [String] ?? []).map { ASAuthorization.Scope($0) }
+        fullName = c.decodeObject(of: NSPersonNameComponents.self, forKey: "fullName") as PersonNameComponents?
+        (realUserStatus, userAgeRange) = (ASUserDetectionStatus(rawValue: c.decodeInteger(forKey: "realUserStatus")) ?? .unsupported, ASUserAgeRange(rawValue: c.decodeInteger(forKey: "userAgeRange")) ?? .unknown)
+    }
+    public func encode(with c: NSCoder) {
+        for (k, v) in ["user": user, "state": state, "email": email] { c.encode(v, forKey: k) }
+        c.encode(authorizationCode, forKey: "authorizationCode"); c.encode(identityToken, forKey: "identityToken"); c.encode(authorizedScopes.map { $0.rawValue }, forKey: "authorizedScopes")
+        c.encode(fullName.map { $0 as NSPersonNameComponents }, forKey: "fullName"); c.encode(realUserStatus.rawValue, forKey: "realUserStatus"); c.encode(userAgeRange.rawValue, forKey: "userAgeRange")
+    }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+}
+open class ASPasswordCredential: NSObject, ASAuthorizationCredential, NSSecureCoding, NSCopying, @unchecked Sendable {
+    public let user: String, password: String
+    public init(user: String, password: String) { (self.user, self.password) = (user, password) }
+    open class var supportsSecureCoding: Bool { true }
+    public required init?(coder c: NSCoder) { guard let u = _word(c, "user"), let p = _word(c, "password") else { return nil }; (user, password) = (u, p) }
+    open func encode(with c: NSCoder) { c.encode(user, forKey: "user"); c.encode(password, forKey: "password") }
+    open func copy(with zone: NSZone? = nil) -> Any { self }
+}
 @objc public protocol ASAuthorizationControllerDelegate: NSObjectProtocol {
     @objc optional func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization: ASAuthorization)
     @objc optional func authorizationController(controller: ASAuthorizationController, didCompleteWithError: any Error)
@@ -70,29 +110,20 @@ open class ASAuthorizationController: NSObject, @unchecked Sendable {
     open func performAutoFillAssistedRequests() {}
     open func cancel() { guard isGoing else { return }; isGoing = false; DispatchQueue.main.async { self.delegate?.authorizationController?(controller: self, didCompleteWithError: ASAuthorizationError(.canceled)) } }
 }
-public struct ASAuthorizationCustomMethod: Hashable, Sendable { let name: String; public static let videoSubscriberAccount = Self(name: "videoSubscriberAccount"), restorePurchase = Self(name: "restorePurchase"), other = Self(name: "other") }
-
-// MARK: Keys
-
-open class ASAuthorizationPlatformPublicKeyCredentialAssertionRequest: ASAuthorizationRequest, @unchecked Sendable { public let challenge: Data, relyingPartyIdentifier: String; open var allowedCredentials: [ASAuthorizationPlatformPublicKeyCredentialDescriptor] = [], userVerificationPreference = "preferred", shouldShowHybridTransport = true; init(_ p: any ASAuthorizationProvider, _ c: Data, _ r: String) { (challenge, relyingPartyIdentifier) = (c, r); super.init(p) } }
-open class ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest: ASAuthorizationRequest, @unchecked Sendable { public let challenge: Data, relyingPartyIdentifier: String, name: String, userID: Data; open var displayName: String?, userVerificationPreference = "preferred", attestationPreference = "none", excludedCredentials: [ASAuthorizationPlatformPublicKeyCredentialDescriptor]?; init(_ p: any ASAuthorizationProvider, _ c: Data, _ r: String, _ n: String, _ u: Data) { (challenge, relyingPartyIdentifier, name, userID) = (c, r, n, u); super.init(p) } }
-public final class ASAuthorizationPlatformPublicKeyCredentialDescriptor: NSObject, @unchecked Sendable { public var credentialID: Data; public init(credentialID: Data) { self.credentialID = credentialID } }
-public final class ASAuthorizationPlatformPublicKeyCredentialProvider: NSObject, ASAuthorizationProvider, @unchecked Sendable {
-    public let relyingPartyIdentifier: String
-    public init(relyingPartyIdentifier r: String) { relyingPartyIdentifier = r }
-    public func createCredentialAssertionRequest(challenge: Data) -> ASAuthorizationPlatformPublicKeyCredentialAssertionRequest { .init(self, challenge, relyingPartyIdentifier) }
-    public func createCredentialRegistrationRequest(challenge: Data, name: String, userID: Data) -> ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest { .init(self, challenge, relyingPartyIdentifier, name, userID) }
-}
-public protocol ASPublicKeyCredential: ASAuthorizationCredential { var rawClientDataJSON: Data { get }; var credentialID: Data { get } }
-public final class ASAuthorizationPlatformPublicKeyCredentialAssertion: NSObject, ASPublicKeyCredential, @unchecked Sendable { public let rawClientDataJSON = Data(), credentialID = Data(), rawAuthenticatorData: Data! = Data(), signature: Data! = Data(), userID: Data! = Data(); override init() {} }
-public final class ASAuthorizationPlatformPublicKeyCredentialRegistration: NSObject, ASPublicKeyCredential, @unchecked Sendable { public let rawClientDataJSON = Data(), credentialID = Data(), rawAttestationObject: Data? = nil; override init() {} }
+public struct ASAuthorizationCustomMethod: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(_ s: String) { rawValue = s }; public init(rawValue: String) { self.rawValue = rawValue }; public static let videoSubscriberAccount = Self("videoSubscriberAccount"), restorePurchase = Self("restorePurchase"), other = Self("other") }
 
 // MARK: By a page of the web
 
 public protocol ASWebAuthenticationPresentationContextProviding: NSObjectProtocol { @MainActor func presentationAnchor(for: ASWebAuthenticationSession) -> ASPresentationAnchor }
 open class ASWebAuthenticationSession: NSObject, @unchecked Sendable {
     public typealias CompletionHandler = (URL?, (any Error)?) -> Void
-    public struct Callback: Sendable { let scheme: String?, host: String?, path: String?; public static func customScheme(_ s: String) -> Self { Self(scheme: s, host: nil, path: nil) }; public static func https(host: String, path: String) -> Self { Self(scheme: nil, host: host, path: path) }; public func matchesURL(_ u: URL) -> Bool { scheme.map { u.scheme?.lowercased() == $0.lowercased() } ?? (u.scheme == "https" && u.host() == host && u.path() == path) } }
+    open class Callback: NSObject, @unchecked Sendable {
+        let scheme: String?, host: String?, path: String?
+        required init(_ s: String?, _ h: String?, _ p: String?) { (scheme, host, path) = (s, h, p) }
+        open class func customScheme(_ s: String) -> Self { Self(s, nil, nil) }
+        open class func https(host: String, path: String) -> Self { Self(nil, host, path) }
+        open func matchesURL(_ u: URL) -> Bool { scheme.map { u.scheme?.lowercased() == $0.lowercased() } ?? (u.scheme == "https" && u.host() == host && u.path() == path) }
+    }
     private let end: CompletionHandler, url: URL, callback: Callback?
     open weak var presentationContextProvider: (any ASWebAuthenticationPresentationContextProviding)?
     open var prefersEphemeralWebBrowserSession = false, additionalHeaderFields: [String: String]?

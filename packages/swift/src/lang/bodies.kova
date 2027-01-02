@@ -2122,7 +2122,6 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                 } else if n.b == 0 {
                     // `if let x`
                     type = w->solve_name(node, pattern.a, at)
-                    w->keep_name(node)
                 } else if wanted == 0 && w.is_implied(n.b) {
                     type = w->solve_tested(n.b, at, false)
                 } else if wanted == 0 {
@@ -2183,17 +2182,6 @@ fn (w: Program).optionals_in(pattern: u32) u32 {
         _ => {}
     }
     return 0
-}
-
-// The name that `if let x` reads was given a node of its own: what was found of it is told of
-// `node`.
-fn (w: mut Program)->keep_name(node: u32) {
-    let last: u32 = u32(w.p.tree.len()) - 1
-    for i in 0..<w.log.len() {
-        if w.log[i].node == last {
-            w.log[i].node = node
-        }
-    }
 }
 
 // A node like another, of another kind
@@ -2875,7 +2863,7 @@ fn (w: mut Program)->all_matchers() List<u32> {
         if w.modules[usize(w.module_of(u32(i)))].library {
             continue
         }
-        let list: u32 = w.field(w.node(d.node).c, TY_MEMBERS)
+        let list: u32 = w->members_in(d.node)
         var some = false
         for k in 0..<w.p.tree.count(list) {
             let n: Node = w.node(w.p.tree.item(list, k))

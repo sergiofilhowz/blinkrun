@@ -3925,7 +3925,7 @@ fn (w: mut Program)->look_beside_nameless(nameless: u32, operator: u32, file: u3
     let count: u32 = u32(w.decls.len())
     for one in u32(1)..<count {
         let d: Decl = w.decl(one)
-        if !d.kind.is_type() || d.kind == Dk.Protocol || !w.writes_operator(one, operator) {
+        if !d.kind.is_type() || d.kind == Dk.Protocol || !w->writes_operator(one, operator) {
             continue
         }
         w->open(one)
@@ -3971,14 +3971,14 @@ fn (w: mut Program)->look_by_asked(call: CallInfo, operator: u32, file: u32) {
 }
 
 // Whether a type or one of its extensions has such an operator.
-fn (w: Program).writes_operator(type: u32, operator: u32) bool {
-    let n: Nominal = w.nominal(type)
-    for i in 0..<(n.extensions.len() + 1) {
-        var place: u32 = type
-        if i > 0 {
-            place = n.extensions[i - 1]
+fn (w: mut Program)->writes_operator(type: u32, operator: u32) bool {
+    var parts = List<u32>.from([type])
+    parts->append(w.nominal(type).extensions)
+    for place in parts {
+        if !w.may_have_operators(w.decl(place).node) {
+            continue
         }
-        let list: u32 = w.field(w.node(w.decl(place).node).c, TY_MEMBERS)
+        let list: u32 = w->members_in(w.decl(place).node)
         for k in 0..<w.p.tree.count(list) {
             let item: Node = w.node(w.p.tree.item(list, k))
             if item.kind == Nk.Function && item.a == operator {
@@ -7559,7 +7559,12 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         return w->search()
     }
     w.whole_first(mut ways, c.b)
+    if c.b == 0 {
+        w.values_first(mut ways)
+    }
     var found = false
+    // One of the names that isn't a function's
+    var has_value = false
     var won = List<u32>.new()
     var near = List<u32>.new()
     var whole = List<u32>.new()
@@ -7571,6 +7576,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         let choice: Choice = w.s.choices[usize(k)]
         // One that is at least as particular, and that cost nothing, has it.
         var beaten: bool = plain && w->is_loose_operator(choice)
+        // `print(list.last ?? 0)`: what stands there without a call is the last one, and not the
+        // function `last(where:)`, though that would do for an `Any`.
+        beaten = beaten || (has_value && w.decl(choice.decl).kind == Dk.Function)
         for x in won {
             let other: Choice = w.s.choices[usize(x)]
             if (
@@ -7619,6 +7627,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
                 whole->push(k)
             }
             let best: ?Solution = w.s.best
+            if best != null && c.b == 0 && chosen.kind == Dk.Var {
+                has_value = has_value || best.score < before + (1 << u64(SC_DISFAVORED))
+            }
             if best != null && best.score == before {
                 won->push(k)
             }
@@ -7674,6 +7685,18 @@ fn (w: mut Program)->leaves_closer(x: Choice, y: Choice) bool {
         }
     }
     return false
+}
+
+// Variables before functions of the same name, each in their order
+fn (w: Program).values_first(ways: mut List<u32>) {
+    var at: usize = 0
+    for i in 0..<ways.len() {
+        if w.decl(w.s.choices[usize(ways[i])].decl).kind == Dk.Var {
+            let moved: u32 = ways->remove_at(i)
+            ways->insert_at(at, moved)
+            at += 1
+        }
+    }
 }
 
 // The more particular ones first: once one of them costs nothing, the others aren't tried. The

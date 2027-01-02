@@ -64,7 +64,7 @@ pub fn (w: Program).has_statements(file: usize) bool {
 }
 
 // What something at the top of a file is where it declares nothing, or "".
-fn (w: Program).said_loose(item: u32) String {
+pub fn (w: Program).said_loose(item: u32) String {
     match w.node(item).kind {
         Nk.Import, Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.Extension => return ""
         Nk.TypeAlias, Nk.Function, Nk.Macro, Nk.Var, Nk.Operator, Nk.PrecedenceGroup => return ""

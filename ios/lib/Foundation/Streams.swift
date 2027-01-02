@@ -23,6 +23,8 @@ open class Stream: NSObject, @unchecked Sendable {
     var queue: DispatchQueue? { didSet { if queue != nil, state != .notOpen, !isBound { tell([]) } } }
     fileprivate var isHeard: Bool { queue != nil || !loops.isEmpty }
     open weak var delegate: (any StreamDelegate)?
+    /// What hears of it in the place of a delegate where a function of C's does (CFStreams.swift)
+    var client: AnyObject?
     public override init() {}
     deinit { shut() }
     /// A socket that was there before, which both of a pair stand on. It is closed only if somebody says so, when both are.
@@ -191,6 +193,15 @@ open class InputStream: Stream, @unchecked Sendable {
         if got == 0, n > 0 { if isBound, isHeard { hasEnded = true; tell(.endEncountered) } else { state = .atEnd } }
         return got
     }
+    /// Where the next bytes stand, if they stand in memory (which stays as it is as long as the stream does), and how many
+    func _shows(_ most: Int) -> (UnsafePointer<UInt8>?, Int) {
+        guard [.open, .reading].contains(streamStatus) else { return (nil, streamStatus == .atEnd ? 0 : -1) }
+        if pair != nil || path != nil || socket != nil || wire != nil { return (nil, 0) }
+        let got = min(max(0, most), bytes.count - at), p = bytes.withUnsafeBufferPointer { $0.baseAddress! + at }
+        at += got
+        if at == bytes.count { state = .atEnd }
+        return (p, got)
+    }
     open func getBuffer(_ b: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>, length: UnsafeMutablePointer<Int>) -> Bool { false }
     open var hasBytesAvailable: Bool {
         guard state == .open else { return false }
@@ -217,8 +228,8 @@ open class InputStream: Stream, @unchecked Sendable {
 
 open class OutputStream: Stream, @unchecked Sendable {
     private enum Goal { case memory, buffer(UnsafeMutablePointer<UInt8>, Int), path(String, Bool), pair(Pair), socket }
-    private let goal: Goal, wire: Wire?
-    private var held: [UInt8] = [], count = 0
+    private var goal: Goal, held: [UInt8] = [], count = 0
+    private let wire: Wire?
     fileprivate override var isBound: Bool { if case .pair = goal { wire == nil } else { false } }
     public init(toMemory: ()) { (goal, wire) = (.memory, nil); super.init() }
     public init(toBuffer b: UnsafeMutablePointer<UInt8>, capacity: Int) { (goal, wire) = (.buffer(b, capacity), nil); super.init() }
@@ -227,6 +238,11 @@ open class OutputStream: Stream, @unchecked Sendable {
     fileprivate init(_ p: Pair, _ w: Wire? = nil) { (goal, wire) = (.pair(p), w); super.init(); p.output = self }
     fileprivate init(_ s: Socket) { (goal, wire) = (.socket, nil); super.init(); socket = s }
     open class func toMemory() -> Self { self.init(toMemory: ()) }
+    open override func setProperty(_ v: Any?, forKey k: PropertyKey) -> Bool {
+        guard k.rawValue == "kCFStreamPropertyAppendToFile", case .path(let p, _) = goal, state == .notOpen else { return wire?.set(v, k) ?? super.setProperty(v, forKey: k) }
+        goal = .path(p, (v as? NSNumber)?.boolValue ?? false)
+        return true
+    }
     fileprivate override func begin() {
         if let wire { state = .opening; return wire.open(self) }
         if let socket { socket.users += 1; (file, waits) = (socket.file, true); return }
@@ -282,7 +298,6 @@ open class OutputStream: Stream, @unchecked Sendable {
         if case .memory = goal, k == .dataWrittenToMemoryStreamKey { return Data(held) }
         return wire?.property(k) ?? super.property(forKey: k)
     }
-    open override func setProperty(_ v: Any?, forKey k: PropertyKey) -> Bool { wire?.set(v, k) ?? super.setProperty(v, forKey: k) }
     fileprivate override var next: Event? { hasSpaceAvailable ? .hasSpaceAvailable : nil }
     open override func close() {
         super.close()

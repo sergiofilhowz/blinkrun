@@ -1,0 +1,37 @@
+true false 10 -72003
+--
+browser found domain local. 0 0
+--
+browser found nothing 10 -72005
+false -72004
+true 0
+true level=3,raw=x
+true
+true false -72003
+--
+browser found Table _game._tcp. local. 0 0
+service Table _game._tcp  0 0
+true
+--
+service Table _game._tcp local. 10 -72001
+0 true true true
+true 0 4242 1 level=3,raw=x
+false 10 -72007
+true
+--
+service Nobody _game._tcp local. 10 -72007
+true
+--
+monitor true level=3,raw=x 0
+--
+monitor true level=4 0
+--
+monitor true nil 7
+--
+browser lost Table _game._tcp. local. 0 0
+--
+false -1 9
+--
+true CFNetServiceBrowser
+-1001 true -72007
+exit 0

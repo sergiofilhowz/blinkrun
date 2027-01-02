@@ -103,6 +103,7 @@ import CoreGraphics
     }
 }
 @MainActor @preconcurrency open class UILayoutGuide: NSObject {
+    public init?(coder: NSCoder) { unready("a guide of a layout out of an archive") }
     public internal(set) weak var owningView: UIView?
     /// What the system says of its own; where the constraints put one of an app.
     let edges: ((UIView) -> UIEdgeInsets)?, scrolls: Scrolls?
@@ -170,7 +171,7 @@ extension UIView {
     func guide(_ name: String, _ s: UILayoutGuide.Scrolls? = nil, of kind: UILayoutGuide.Type = UILayoutGuide.self, _ f: @escaping (UIView) -> UIEdgeInsets = { _ in .zero }) -> UILayoutGuide {
         let t = needTied()
         if let g = t.own.first(where: { $0.name == name })?.guide { return g }
-        let g = kind == UIKeyboardLayoutGuide.self ? UIKeyboardLayoutGuide(self, s, f) : UILayoutGuide(self, s, f)
+        let g = kind == UIKeyboardLayoutGuide.self ? UIKeyboardLayoutGuide(self, s, f) : kind == ShapedGuide.self ? ShapedGuide(self, s, f) : UILayoutGuide(self, s, f)
         g.identifier = name
         t.own.append((name, g))
         return g
@@ -197,7 +198,7 @@ extension UIView {
     public func removeConstraints(_ c: [NSLayoutConstraint]) { NSLayoutConstraint.deactivate(c) }
     /// More than one place would do for it. Nobody is told here which.
     public var hasAmbiguousLayout: Bool { translatesAutoresizingMaskIntoConstraints ? false : ground.solved()?.isOpen(self) ?? false }
-    public func exerciseAmbiguityInLayout() {}
+    public func exerciseAmbiguityInLayout() { if hasAmbiguousLayout { unready("the other places that a view may have whose constraints leave them open") } }
     public func constraintsAffectingLayout(for axis: NSLayoutConstraint.Axis) -> [NSLayoutConstraint] { sequence(first: self, next: \.superview).flatMap(\.constraints).filter { c in c.ends.contains { $0 === self } && Side(c.firstAttribute).axis == axis.rawValue } }
 
     func needTied() -> Tied { if let tied { return tied }; let t = Tied(); tied = t; return t }
