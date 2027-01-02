@@ -11,7 +11,10 @@ final class HostedBox: Box {
     var edge: (view: UIView, by: CGSize)?
     /// Told how large the view is before it goes in
     var fits: ((CGSize) -> Void)?
+    /// Whether the view is where the box is, and not where the app has put it since
+    var isHere: Bool { canvas?.isAway(view) != true }
     override func place(_ g: Ground) {
+        if g.canvas.isAway(view) { return g.canvas.add(view, frame, g) }
         surround(view, g)
         if let bare = g.bare {
             let clear = bare.intersection(g.safe)
@@ -174,9 +177,16 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, (given.label as? Text)?.words ?? given.prompt?.words, text)
         field.textAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
         telling = true
-        if field.text != text { field.text = text }
+        let other = field.text != text
+        if other { field.text = text }
         if let r = picked?.range(in: text), let a = field.position(from: field.beginningOfDocument, offset: r.location), let b = field.position(from: a, offset: r.length), field.offset(from: field.beginningOfDocument, to: field.selectedTextRange?.start ?? field.beginningOfDocument) != r.location || field.selectedTextRange.map({ field.offset(from: $0.start, to: $0.end) }) != r.length { field.selectedTextRange = field.textRange(from: a, to: b) }
         telling = false
+        moved(other, picked)
+    }
+    /// The app wrote other words into it: where the caret is in those is heard after them.
+    private func moved(_ other: Bool, _ was: TextSelection?) {
+        guard other, field.isFirstResponder, let s = given.selection else { return }
+        host?.settled { [weak self] in if let self, s.wrappedValue == was { picked() } }
     }
     private var telling = false
     /// What was typed for a value, until the editing ends. Then the value says itself again what it is called.
@@ -191,7 +201,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     private func settled() { guard let w = given.told?.worth, let d = draft else { return }; if !w.atOnce { w.take(d) }; draft = nil; changed() }
     func picked() { guard !telling, let s = given.selection, let r = field.selectedTextRange else { return }; typed(); s.wrappedValue = TextSelection(NSRange(location: field.offset(from: field.beginningOfDocument, to: r.start), length: field.offset(from: r.start, to: r.end)), in: field.text ?? "") }
     func focus() { host?.view.setNeedsLayout() }
-    func edits(_ now: Bool) { if !now { settled() }; given.told?.editing(now) }
+    func edits(_ now: Bool) { if !now { settled() } else if given.selection != nil { picked() }; given.told?.editing(now) }
     func entered() { settled(); given.told?.commit(); submit(env) }
     override func makeBoxes() -> [Box] {
         [HostedBox(field, self) { [weak self] p in
@@ -272,19 +282,10 @@ final class AreaNode: Node {
         telling = false
         if !given.grows { finds() }
     }
-    /// The bar that finds words comes and goes as the app says, which hears it when somebody puts it away.
     private func finds() {
-        area.isFindInteractionEnabled = env[told: "findDisabled"] == nil
+        area.isFindInteractionEnabled = env.canFind
         area.keepsWords = env[told: "replaceDisabled"] != nil
-        guard let shown: Binding<Bool> = env.told("findNavigator") else { return }
-        var wants = false
-        reading { wants = shown.wrappedValue }
-        area.findInteraction?.turned = { now in if shown.wrappedValue != now { shown.wrappedValue = now } }
-        guard let i = area.findInteraction, wants != i.isFindNavigatorVisible else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard self?.gone == false, shown.wrappedValue == wants else { return }
-            if wants { i.presentFindNavigator(showingReplace: false) } else { i.dismissFindNavigator() }
-        }
+        reading { env.finds(with: area.findInteraction) { [weak self] in self?.gone == false } }
     }
     /// What is chosen in the editor, as a selection in an attributed text
     private func here(_ t: AttributedString) -> AttributedTextSelection { Range(area.selectedRange, in: t).map { AttributedTextSelection(range: $0) } ?? AttributedTextSelection() }
@@ -374,8 +375,19 @@ final class Focuses<V: Hashable>: Doing {
     private var had = false
     nonisolated init(_ b: FocusState<V>.Binding, _ v: V) { (to, name) = (b.own, v) }
     override func began(after old: Doing?) { had = (old as? Focuses<V>)?.had ?? false }
+    /// What lies over a screen knows nothing of the focus that a view under it keeps, and that view hears nothing of who has it there.
+    private func reaches(_ h: Host) -> Bool {
+        guard let home = to.home?.host, home !== h else { return true }
+        func stage(_ h: Host) -> UIViewController? {
+            guard var c = sequence(first: h.view as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) else { return nil }
+            while let up = c.parent { c = up }
+            return c
+        }
+        guard let a = stage(h), let b = stage(home) else { return true }
+        return a === b
+    }
     override func settle(_ h: Host) {
-        guard let node, h.view.window != nil else { return }
+        guard let node, h.view.window != nil, reaches(h) else { return }
         if let asked = reading({ to.asked.value }) {
             let at = node.focus(h), none = FocusCell<V>.none
             if asked == name {
@@ -394,7 +406,7 @@ final class Focuses<V: Hashable>: Doing {
         look(h)
     }
     override func look(_ h: Host) {
-        guard let node, h.view.window != nil else { return }
+        guard let node, h.view.window != nil, reaches(h) else { return }
         let now = node.focus(h).has
         defer { had = now }
         if now { if !had { (to.owner, to.now.value) = (node, name) } } else if to.now.quiet == name, to.owner == nil || to.owner === node, to.asked.quiet != name, let none = FocusCell<V>.none { to.now.value = none }

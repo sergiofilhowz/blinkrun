@@ -1,0 +1,105 @@
+// Variables with an `init` among their accessors:
+//
+//     var x: Int {
+//         @storageRestrictions(initializes: _x) init(new) { _x = new }
+//         get { _x }
+//         set { _x = newValue }
+//     }
+//
+// Such a one keeps nothing itself. It is given a value where a type is made, as a field is, and
+// gives others theirs with it. The macros of somebody's package write most of them.
+
+// The `init` among the accessors of a variable, or 0
+pub fn (w: Program).init_accessor(decl: u32) u32 {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Var || (d.flags & (D_COMPUTED | D_SYNTHETIC)) != D_COMPUTED || d.node == 0 {
+        return 0
+    }
+    return w.init_among(d.node)
+}
+
+// The same of a `Bind`
+fn (w: Program).init_among(bind: u32) u32 {
+    let n: Node = w.node(bind)
+    if n.kind != Nk.Bind {
+        return 0
+    }
+    for x in w.p.tree.items(n.c) {
+        if w.node(x).kind == Nk.Accessor && w.node(x).a == W_INIT {
+            return x
+        }
+    }
+    return 0
+}
+
+// The fields that such a variable gives their first value: `initializes: a, b`
+pub fn (w: Program).started_by(decl: u32) List<u32> {
+    var out = List<u32>.new()
+    let at: u32 = w.init_accessor(decl)
+    if at == 0 || w.node(at).b == 0 {
+        return out
+    }
+    var names = ""
+    for x in w.p.tree.items(w.node(w.node(at).b).b) {
+        if w.name_of(w.node(x).a) == "storageRestrictions" {
+            names = w.text_of(x).clone()
+        }
+    }
+    let from: ?usize = names.index_of("initializes:")
+    if from == null {
+        return out
+    }
+    names = names[(from + 12)..].clone()
+    let until: usize = names.index_of("accesses:") ?? names.len()
+    for part in names[0..<until].split(",") {
+        let name: String = part.trim().trim_suffix(")").trim().replace_all("`", "").clone()
+        for field in w.nominals[usize(w.decl(w.subject(w.holder(decl))).info)].fields {
+            if w.name_of(w.decl(field).name) == name {
+                out->push(field)
+            }
+        }
+    }
+    return out
+}
+
+// What a type is given where it is made, in the order that it stands: its fields, and instead of
+// those that another variable gives their value, that variable.
+fn (w: Program).given_in(info: usize) List<u32> {
+    let starters: List<u32> = w.nominals[info].starters
+    if starters.len() == 0 {
+        return w.nominals[info].fields.clone()
+    }
+    var given = Set<u32>.new()
+    for one in starters {
+        for field in w.started_by(one) {
+            given->add(field)
+        }
+    }
+    var out = List<u32>.new()
+    var next: usize = 0
+    for field in w.nominals[info].fields {
+        for next < starters.len() && starters[next] < field {
+            out->push(starters[next])
+            next += 1
+        }
+        if !given.contains(field) {
+            out->push(field)
+        }
+    }
+    out->append(starters[next..])
+    return out
+}
+
+// Whether a field has its value from a variable that has one of its own.
+pub fn (w: Program).is_started(field: u32) bool {
+    let holder: u32 = w.holder(field)
+    if holder == 0 {
+        return false
+    }
+    for one in w.nominals[usize(w.decl(w.subject(holder)).info)].starters {
+        if w.has_value(one) && w.started_by(one).contains(field) {
+            return true
+        }
+    }
+    return false
+}

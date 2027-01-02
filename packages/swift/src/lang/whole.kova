@@ -73,6 +73,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     w->check_attributes(modules)
     w->check_beginnings(modules)
     w->check_sights(modules)
+    w->check_selves(modules)
     w->drop_followers()
     w->tell_late()
     return count

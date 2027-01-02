@@ -78,20 +78,20 @@ extension Binding where Value: MutableCollection {
     public var projectedValue: Bindable<Value> { self }
     public subscript<T>(dynamicMember path: ReferenceWritableKeyPath<Value, T>) -> Binding<T> where Value: AnyObject { let on = wrappedValue; return Binding(of: on, [path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) }
 }
-@propertyWrapper public struct StateObject<T: ObservableObject>: DynamicProperty {
-    let make: () -> T
-    var own = Box_<T?>(nil)
-    public init(wrappedValue: @autoclosure @escaping () -> T) { make = wrappedValue }
-    public var wrappedValue: T { if let v = own.value { return v }; let v = make(); own.value = v; return v }
-    public var projectedValue: ObservedObject<T>.Wrapper { ObservedObject.Wrapper(on: wrappedValue) }
+@propertyWrapper public struct StateObject<ObjectType: ObservableObject>: DynamicProperty {
+    let make: () -> ObjectType
+    var own = Box_<ObjectType?>(nil)
+    public init(wrappedValue: @autoclosure @escaping () -> ObjectType) { make = wrappedValue }
+    public var wrappedValue: ObjectType { if let v = own.value { return v }; let v = make(); own.value = v; return v }
+    public var projectedValue: ObservedObject<ObjectType>.Wrapper { ObservedObject.Wrapper(on: wrappedValue) }
 }
-@propertyWrapper public struct ObservedObject<T: ObservableObject>: DynamicProperty {
-    @dynamicMemberLookup public struct Wrapper { let on: T; public subscript<V>(dynamicMember path: ReferenceWritableKeyPath<T, V>) -> Binding<V> { let on = on; return Binding(of: on, [path], seen: on[keyPath: path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) } }
-    public var wrappedValue: T
-    public init(wrappedValue: T) { self.wrappedValue = wrappedValue }
+@propertyWrapper public struct ObservedObject<ObjectType: ObservableObject>: DynamicProperty {
+    @dynamicMemberLookup public struct Wrapper { let on: ObjectType; public subscript<V>(dynamicMember path: ReferenceWritableKeyPath<ObjectType, V>) -> Binding<V> { let on = on; return Binding(of: on, [path], seen: on[keyPath: path], get: { on[keyPath: path] }, set: { on[keyPath: path] = $0 }) } }
+    public var wrappedValue: ObjectType
+    public init(wrappedValue: ObjectType) { self.wrappedValue = wrappedValue }
     public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
 }
-@propertyWrapper public struct EnvironmentObject<T: ObservableObject>: DynamicProperty { var given: T?; public init() {}; public var wrappedValue: T { given ?? { fatalError("No ObservableObject of type \(T.self) found. A View.environmentObject(_:) for \(T.self) may be missing as an ancestor of this view.") }() } }
+@propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty { var given: ObjectType?; public init() {}; public var wrappedValue: ObjectType { given ?? { fatalError("No ObservableObject of type \(ObjectType.self) found. A View.environmentObject(_:) for \(ObjectType.self) may be missing as an ancestor of this view.") }() } }
 
 // MARK: The environment
 
@@ -296,6 +296,8 @@ final class FocusCell<V: Hashable> {
     let now: Cell<V>, asked = Cell<V?>(nil)
     /// The view that has the focus by it.
     weak var owner: Node?
+    /// The view that it is a state of.
+    weak var home: Node?
     init(_ v: V) { now = Cell(v) }
     /// What it says while nobody has the focus, where there is such a value.
     static var none: V? { (V.self as? any Emptiable.Type)?.empty as? V }

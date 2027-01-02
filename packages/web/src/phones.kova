@@ -30,6 +30,8 @@ struct ViewportAsk implements std::Equality {
     least: ?f64 = null,
     most: ?f64 = null,
     is_fixed: bool = false,
+    // The page goes on under bars and corners: `viewport-fit=cover`.
+    covers: bool = false,
 }
 
 const DEVICE_WIDTH: f64 = -1.0
@@ -87,7 +89,7 @@ fn (p: mut Page)->turn_phone(window: Size) {
 // takes anything back.
 fn (p: mut Page)->viewport_said(content: String) {
     let before: ?Phone = p.phone
-    if before == null {
+    if before == null || p.options.is_wide {
         return
     }
     var phone: Phone = before
@@ -230,6 +232,7 @@ fn ViewportAsk.of(content: String) ViewportAsk {
             "minimum-scale" => out.least = scale_said(value)
             "maximum-scale" => out.most = scale_said(value)
             "user-scalable" => out.is_fixed = !is_scalable(value)
+            "viewport-fit" => out.covers = value == "cover"
             _ => {}
         }
     }

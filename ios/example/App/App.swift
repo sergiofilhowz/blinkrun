@@ -58,6 +58,9 @@ struct ExampleApp: App {
             case "items": ItemsView().ignoresSafeArea()
             case "asking": AskingView()
             case "tree": TreeView()
+            case "swiped": SwipedView()
+            case "signs": SignsView()
+            case "reach": ReachView()
             case "later": LaterView()
             case "made", "maderows": MadeView(rows: screen == "maderows")
             case "rows": RowsView()
@@ -67,6 +70,7 @@ struct ExampleApp: App {
             case "rolling": RollingView()
             case "audited": AuditedView().ignoresSafeArea()
             case "page": PageView().ignoresSafeArea()
+            case "finding": FindingView()
             case "browsing": BrowsingView()
             case "worded": WordedView()
             default: NavigationStack { BasketView(basket: basket) }

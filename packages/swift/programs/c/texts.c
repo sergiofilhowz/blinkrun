@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wctype.h>
 #include <strings.h>
 
 static int sign(int x) { return (x > 0) - (x < 0); }
@@ -35,5 +36,6 @@ int main(void) {
     for (int i = 0; i < 6; i++) printf("%d ", kinds[i]);
     printf("%c%c%c\n", toupper('a'), tolower('Q'), toupper('1'));
     printf("%s %s\n", strerror(2), strerror(22));
+    printf("%d %d %d %d %d\n", !!iswalnum(L'7'), !!iswalnum(L'-'), !!iswpunct(L'-'), !!iswctype(L'a', wctype("upper")), !!iswctype(L'a', wctype("xdigit")));
     return 0;
 }

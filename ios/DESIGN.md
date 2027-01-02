@@ -168,6 +168,20 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
 - **Servers that ask.** A 401 waits while the navigation delegate is asked for a name. Certificates are looked at only for a delegate that has `didReceive challenge`: the library shakes hands with the server once by itself to see them, the
   delegate says what it thinks of them, and the page's requests to that server go by that.
 - **Where WebKit isn't Chromium**, a page in an app sees WebKit: `packages/web` has one option for it, which no Playwright test sets.
+- **Films.** One that is heard waits for a finger, or for what the configuration says, and its `play()` is refused until then; a script that the app runs counts as a finger. On a phone it plays in the page only if the app and the page both
+  say so. Otherwise it is in the app's own player over the whole screen: the page has its clock, the player has one, and each hears what somebody does with the other. The controls in a page are drawn by the page, over it.
+- **The whole screen.** An element that wants it waits until the app has made room: the web view goes into a window of its own, an empty view keeps its place, and the page hears `fullscreenchange` when its window has the new size. One in a frame takes
+  the frame along.
+- **How large a page's window is.** What the phone's bars and corners leave, or the app's own once it has said `obscuredContentInsets`. A page with `viewport-fit=cover` goes on under them, and hears how much they take
+  (`env(safe-area-inset-top)`), unless the app has said itself how the scroll view adjusts. A page as on a Mac is 980 points wide on a phone, whatever it says of its viewport, and is told of a Mac (`navigator.userAgent`, `platform`).
+- **The phone's keys** lie over a page, whose window stays as large as it was: the scroll view makes room for them, the field is brought to the middle of what is left, larger if its letters are smaller than 16 points,
+  and `visualViewport` tells the page how much that is. As somebody writes on, the caret stays above them.
+- **Finding words.** The phone's own bar (`findInteraction`, `findNavigator` in SwiftUI) asks the page where all of them stand, in its frames too, and hears of it again whenever that has changed. They are marked over the page's picture,
+  not in it: what a script sees of the page stays as it was.
+- **Safely.** With `preferredHTTPSNavigationPolicy` a page is asked for over HTTPS once the app has let it go, and without it after that where the policy allows it. What the Info.plist says of plain HTTP (`NSAppTransportSecurity`) holds for
+  pages, what they load and their sockets, and `NSAllowsArbitraryLoadsInWebContent` goes before `NSAllowsArbitraryLoads`. A view that stays with the app's own domains (`WKAppBoundDomains`) fails elsewhere; one that doesn't say so goes
+  there, but the app has no scripts and no ears there.
+- **All or nothing.** With `suppressesIncrementalRendering` the pictures of a page wait until it is whole. One that is loaded without what it asks for (`loadsSubresources`) has a list of rules of ours that blocks the rest.
 - **Order.** What an app hears of a navigation comes in the order that Apple's answers show (`ios-web-order`): the action, the start, the response, the commit, the end, and between them the observers. A script's result comes before what the
   script led to. The title comes by itself, mostly after the end.
 - **Safari and signing in.** `SFSafariViewController` and `ASWebAuthenticationSession` are a `WKWebView` of the library with Safari's bars around it. A PDF is drawn by the library's own reader, page under page.
@@ -181,9 +195,15 @@ What differs from an iPhone's, and is known:
 - A navigation that waits for the app's answer takes the place of the one before it at once; WebKit keeps that one until the answer is there.
 - A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
 - A PDF has no text to find and no links.
-- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. A desktop page, the camera, proxies, an element over the whole screen, links for what is
-  found in plain text (`dataDetectorTypes`), HTTPS before HTTP and `obscuredContentInsets` are missing by name, each where a page needs it.
-- A video plays where it is, also if the app doesn't allow that (`allowsInlineMediaPlayback`), and by itself, whatever `mediaTypesRequiringUserActionForPlayback` says.
+- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. The camera, proxies, links for what is
+  found in plain text (`dataDetectorTypes`), Lockdown Mode, the reading list and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+- A page that is in no window goes on as it was, whatever `inactiveSchedulingPolicy` says.
+- Some settings have nothing to change here, as on a simulator: there is no other device to play on (AirPlay), no list of dangerous pages (`isFraudulentWebsiteWarningEnabled`) nor of sites that need a hand (`isSiteSpecificQuirksModeEnabled`), no Screen
+  Time and no Writing Tools; the keyboard guesses no words (`allowsInlinePredictions`) and has no stickers (`supportsAdaptiveImageGlyph`).
+- Where a field goes that gets the keys, and how much larger the page becomes, is from what is known of WebKit.
+- How the words that the bar has found are marked, and that another page puts the bar away, is from what is known of WebKit. `find(_:configuration:)` looks only in the page itself, not in its frames. Neither looks in what stands in a field.
+- `upgradeKnownHostsToHTTPS` changes nothing: WebKit has a list of such hosts, we have none. Who a page as on a Mac says that it is, and what fails for want of HTTPS, is from what is known of WebKit too.
+- Nothing of a film is decoded, in a page as little as in a player: it is black, and goes by the clock. What it looks like with its controls, and in which order its events come, is from what is known of WebKit, not yet from Apple's answers.
 
 ## Whose file it is
 

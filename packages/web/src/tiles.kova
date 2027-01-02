@@ -32,6 +32,8 @@ pub struct Tiling {
     version: u64,
     marks: u64,
     scroll: Point,
+    // What was seen of it then.
+    seen: Rect,
     base: gfx::Color,
     opaque: bool,
     // A piece that was wanted isn't painted yet.
@@ -63,6 +65,7 @@ pub fn Tiling.new(first: u32) Tiling {
         version: 0,
         marks: 0,
         scroll: Point{ x: 0.0, y: 0.0 },
+        seen: Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
         base: gfx::WHITE,
         opaque: true,
         owes: false,
@@ -80,10 +83,12 @@ pub fn (t: mut Tab)->picture_of(part: Rect, scale: f64, opaque: bool) gfx::Surfa
     return made
 }
 
-// Whether the page looks as it did.
-pub fn (k: Tiling).is_of(t: Tab, scale: f64, opaque: bool) bool {
+// Whether the page looks as it did, and the same part of it is seen: who shows it may come to where
+// a script went only after that.
+pub fn (k: Tiling).is_of(t: Tab, seen: Rect, scale: f64, opaque: bool) bool {
     return (
         !k.owes
+        && k.seen == seen
         && k.scale == scale
         && k.opaque == opaque
         && k.version == t.page.version()
@@ -277,6 +282,7 @@ fn (p: mut Page)->painted_tiles(
     tiling.version = p.version()
     tiling.marks = p.marks_now()
     tiling.scroll = scroll
+    tiling.seen = seen
     news.base = under
     return news
 }
