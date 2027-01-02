@@ -1,5 +1,5 @@
 // ways: --language=6
-// A function inside of a closure belongs to nobody, whatever the closure does
+// A function inside of a closure belongs to nobody, whatever the closure does, unless it uses its actor
 @MainActor func onMain() {}
 func take(_ f: () -> Void) { f() }
 func mains(_ f: @escaping @MainActor () -> Void) {}
@@ -23,5 +23,5 @@ actor Own {
     var x = 0
     func a() { func k() { x += 1 }; k() }
     func b() { take { x += 1 } }
-    func c() { take { func k() { x += 1 }; k() } } // refused: actor-isolated property 'x' can not be mutated from a nonisolated context
+    func c() { take { func k() { x += 1 }; k() } }
 }

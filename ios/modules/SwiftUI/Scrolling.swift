@@ -55,6 +55,8 @@ final class HostingScrollView: UIScrollView {
     /// As the screen says that it is under.
     var isUnderFree = false
     override var isBarFree: Bool { isUnderFree }
+    var isFieldFree = false
+    override var highOfFree: CGFloat { isFieldFree ? 2 * ScreenBox.high : ScreenBox.high }
     override func fading(at e: UIRectEdge) -> Bool? { switch node?.env.edges[e == .top ? .top : .bottom] { case .hard: true; case .hidden: false; default: nil } }
     override var contentTop: CGFloat { -contentOffset.y - aside.top }
     override var isAcross: Bool { (node as? any Scrolls)?.axes_ == .horizontal }
@@ -243,7 +245,7 @@ class ScrollNode: OneNode, Scrolls {
         box.surround(view, g)
         g.canvas.add(view, room, g)
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
-        let had = tall, went = view.contentOffset.y + view.contentInset.top - view.drawer
+        let had = (tall: tall, drawer: view.drawer), went = view.contentOffset.y + view.contentInset.top - view.drawer
         view.drawer = drawer
         let title: CGFloat = env.told("largeTitle") == true ? env.told("largeTitle", 1) ?? ScreenBox.tall(env) : 0
         tall = axes.contains(.vertical) && frame.minY - room.minY > title ? title : 0
@@ -306,7 +308,11 @@ class ScrollNode: OneNode, Scrolls {
             else {
                 var to = CGPoint(x: view.contentOffset.x + was.inset.left - under.left, y: view.contentOffset.y + was.inset.top + slid - under.top - g.slid)
                 // How much of a title that is no more had gone counts no more, and one that comes is gone unless all is at its start.
-                if tall != had, went > 0 { to.y += tall > had ? tall - had : -min(had - tall, went) }
+                if tall != had.tall, went > 0 { to.y += tall > had.tall ? tall - had.tall : -min(had.tall - tall, went) }
+                // A drawer that nobody has seen yet begins closed, also where it is known of only now.
+                if isNew, drawer > had.drawer { to.y += drawer - had.drawer }
+                // One that goes takes with it what of it was closed.
+                if drawer < had.drawer { to.y -= min(had.drawer - drawer, max(0, went + had.drawer)) }
                 let most = end(size, room.size, under, .bottomTrailing)
                 // Past all that a lazy stack has left it stays, and shows nothing, as on an iPhone.
                 let past = (to.y > most.y && to.y + under.top >= s.height && axes.contains(.vertical) || to.x > most.x && to.x + under.left >= s.width && axes.contains(.horizontal)) && isLazy
@@ -403,7 +409,7 @@ extension Node {
     var firstScroll: (any Scrolls)? { if let s = self as? any Scrolls { return s }; for k in kids { if let s = k.firstScroll { return s } }; return nil }
     /// What has this name: said by `id(_:)`, or by the `ForEach` that made it, which may not have a view for it yet.
     func named(_ id: AnyHashable) -> (node: Node, late: (box: LateBox, at: Int)?)? {
-        if let k = self as? any Told, k.toldName == "id", let v = k.toldValues.first as? AnyHashable, v == id { return (self, nil) }
+        if let k = self as? any Told, k.toldName == "id", let v = k.toldValues.first as? AnyHashable, v == (id.base as? Untyped)?.id ?? id { return (self, nil) }
         if let e = self as? any Named, let i = (e.isNamed ? e.place(of: id) : nil) ?? e.sleeper(called: id) {
             // What is in the sections before it comes first.
             if let lazy = e.lazyAbove { for (k, n) in zip(e.awake, e.all) where k < i { for s in n.sleepersBelow where s.lazyAbove === lazy { if let n = s.named(id) { return n } } } }
@@ -421,9 +427,9 @@ extension Node {
         }
         return nil
     }
-    /// Makes what nobody has seen of elements that have others in them, as sections do, until there is one of this name.
+    /// Makes what nobody has seen of elements that have others in their body, as a view with a section in it does, until there is one of this name.
     private func uncovers(_ id: AnyHashable) -> Bool {
-        for s in kids.flatMap(\.allSleepers) where s.all.count + s.rested.count < s.ids.count && s.all.contains(where: { $0.sleepersBelow.contains { $0.lazyAbove === s.lazyAbove } }) {
+        for s in kids.flatMap(\.allSleepers) where !s.isOpen && s.all.count + s.rested.count < s.ids.count && s.all.contains(where: { $0.sleepersBelow.contains { $0.lazyAbove === s.lazyAbove } }) {
             for i in s.ids.indices where s.node(at: i) == nil && !s.rested.contains(where: { $0.at == i }) {
                 s.wake([i])
                 if s.node(at: i)?.named(id) != nil { return true }
@@ -437,9 +443,14 @@ extension Node {
         guard let (it, late) = named(id), let own = it.ups().dropFirst(late == nil ? 1 : 0).lazy.compactMap({ $0 as? any Scrolls }).first(where: { _ in true }), let v = own.scroll else { return nil }
         var r = CGRect.null
         func add(_ at: CGRect, _ b: Box) { if let c = b.canvas?.view { r = r.union(c === v ? at : c.convert(at, to: v)) } }
-        // In a list it is all of the row.
-        if let late { if let by = late.box.by { add(by.spot(late.at, of: late.box), late.box) } } else { for b in it.boxes { let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is ScrollNode.ScrollBox } as? RowBox ?? b; add(b.ofLine, b) } }
-        return r.isNull ? nil : (own, v, r, it.lazyAbove != nil || late != nil, late != nil)
+        // In a list it is all of the row, or of what is over and under a section.
+        if let late { if let by = late.box.by { add(by.spot(late.at, of: late.box), late.box) } } else {
+            for b in it.boxes {
+                let b = sequence(first: b, next: \.over).first { $0 is RowBox || $0 is HeadBox || $0 is ScrollNode.ScrollBox }.flatMap { $0 is ScrollNode.ScrollBox ? nil : $0 } ?? b, r = b.ofLine, gap = (b as? HeadBox)?.gap ?? 0
+                add(CGRect(x: r.minX, y: r.minY + gap, width: r.width, height: r.height - gap), b)
+            }
+        }
+        return r.isNull ? nil : (own, v, r, late != nil || it.ups().prefix { $0 === it || $0 === own || !($0 is any Scrolls) }.contains { $0 is any Lazy }, late != nil)
     }
     func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {
         if again > 0, named(id) == nil, uncovers(id) {
@@ -459,8 +470,11 @@ extension Node {
             // How long those on the way are is known as they come: where it goes is looked up at each step.
             return p.view.glide(a.rests, along: a.value) { [weak self] in self?.place(of: id).flatMap { $0.own.spot($0.at, anchor) } } done: { [weak self] in self?.scrollTo(id, anchor) }
         }
+        // Nothing in sight has to stay there, and where it goes is what those before it say.
+        var at = p.at
+        if p.lazy, let h = host, let n = named(id), let stack = (n.late?.box.node ?? n.node).ups().lazy.compactMap({ $0 as? any Averaging }).first, stack.lazyBox?.canvas?.view === p.view { at.origin[stack.lazyAxis] -= stack.stands(h) }
         let was = p.view.contentOffset
-        p.own.show(p.at, anchor)
+        p.own.show(at, anchor)
         // Those that come into sight on the way are as long as they are, which moves it: it goes there again.
         if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) } }
     }

@@ -53,6 +53,11 @@ extension Gesture {
     public nonisolated func exclusively<G: Gesture>(before g: G) -> ExclusiveGesture<Self, G> { ExclusiveGesture(self, g) }
     public nonisolated func modifiers(_ m: EventModifiers) -> Heard<Self> { Heard(own: self, name: "modifiers", call: m) }
 }
+/// A gesture that is one only if something is where the finger lands, e.g. an entity of RealityKit's: `aim` looks for it at a place of the window.
+@_spi(Modules) public struct AimedGesture<G: Gesture, Value>: BasicGesture {
+    let own: G, aim: @MainActor (CGPoint) -> Any?, join: @MainActor (G.Value, Any, _ inWindow: @escaping @MainActor (CGPoint, CoordinateSpace) -> CGPoint) -> Value
+    public nonisolated init(_ g: G, aim: @escaping @MainActor (CGPoint) -> Any?, join: @escaping @MainActor (G.Value, Any, @escaping @MainActor (CGPoint, CoordinateSpace) -> CGPoint) -> Value) { (own, self.aim, self.join) = (g, aim, join) }
+}
 public struct AnyGesture<Value>: BasicGesture { let own: Any; public nonisolated init<G: Gesture>(_ g: G) where G.Value == Value { own = g } }
 
 public struct EventModifiers: OptionSet, Sendable, Hashable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let capsLock = Self(rawValue: 1), shift = Self(rawValue: 2), control = Self(rawValue: 4), option = Self(rawValue: 8), command = Self(rawValue: 16), numericPad = Self(rawValue: 32), all = Self(rawValue: 63) }

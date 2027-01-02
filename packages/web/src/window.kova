@@ -305,35 +305,87 @@ pub fn (p: mut Page)->window_visual_viewport(vm: mut jsvm::Vm) jsvm::Value {
     return p->single(mut vm, CLASS_VISUAL_VIEWPORT)
 }
 
+// That of a frame is its window.
+fn (p: Page).seen_part() ?SeenPart {
+    if p.frame != MAIN_FRAME {
+        return null
+    }
+    return p.options.part
+}
+
 pub fn (p: mut Page)->visual_viewport_width() f64 {
     p->fit_window()
+    let part: ?SeenPart = p.seen_part()
+    if part != null {
+        return part.size.width
+    }
     return p.seen_size().width
 }
 
 pub fn (p: mut Page)->visual_viewport_height() f64 {
     p->fit_window()
+    let part: ?SeenPart = p.seen_part()
+    if part != null {
+        return part.size.height
+    }
     return p.seen_size().height
 }
 
 pub fn (p: mut Page)->visual_viewport_scale() f64 {
     p->fit_window()
+    let part: ?SeenPart = p.seen_part()
+    if part != null {
+        return part.scale
+    }
     return p.page_scale()
 }
 
-pub fn (_: Page).visual_viewport_offset_left() f64 {
-    return 0.0
+pub fn (p: Page).visual_viewport_offset_left() f64 {
+    let part: ?SeenPart = p.seen_part()
+    if part == null {
+        return 0.0
+    }
+    return part.past.x
 }
 
-pub fn (_: Page).visual_viewport_offset_top() f64 {
-    return 0.0
+pub fn (p: Page).visual_viewport_offset_top() f64 {
+    let part: ?SeenPart = p.seen_part()
+    if part == null {
+        return 0.0
+    }
+    return part.past.y
 }
 
 pub fn (p: mut Page)->visual_viewport_page_left() f64 {
-    return p->window_scroll_x()
+    return p->window_scroll_x() + p.visual_viewport_offset_left()
 }
 
 pub fn (p: mut Page)->visual_viewport_page_top() f64 {
-    return p->window_scroll_y()
+    return p->window_scroll_y() + p.visual_viewport_offset_top()
+}
+
+// The app shows another part of the window. The page hears of it in the next frame, like a browser.
+pub fn (t: mut Tab)->shows_part(part: SeenPart) {
+    let p: mut Page = mut t.page
+    let was: ?SeenPart = p.options.part
+    if was == null || was == part {
+        p.options.part = part
+        return
+    }
+    p.options.part = part
+    if was.size != part.size || was.scale != part.scale {
+        p.view.part_resized = true
+    }
+    if was.past != part.past {
+        p.view.part_moved = true
+    }
+    p.frames.wanted = true
+}
+
+fn (p: mut Page)->fire_at_part(vm: mut jsvm::Vm, kind: String) {
+    let target = Target{ class: CLASS_VISUAL_VIEWPORT, handle: 1 }
+    p->fire_named(mut vm, target, kind, EVENT_PLAIN)
+    p->checkpoint(mut vm)
 }
 
 // ---- bars ----------------------------------------------------------------------------------------------------------------------------

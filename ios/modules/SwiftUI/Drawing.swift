@@ -389,7 +389,7 @@ extension Box {
             b.own.write(pen)
             pen.live { [weak b] in b?.veil($0) }
             for one in b.bar { one.write(pen) }
-        case let b as HostedBox: b.lent(pen) { $0.live { [weak b] in b?.edge?.view.layer.write(into: $0.list, scale: $0.scale); b?.view.layer.write(into: $0.list, scale: $0.scale) } }
+        case let b as HostedBox: b.lent(pen) { $0.live { [weak b] in guard let b, b.view.layer.isWrittenAbove else { return }; b.edge?.view.layer.write(into: $0.list, scale: $0.scale); b.view.layer.write(into: $0.list, scale: $0.scale) } }
         case let b as ScrollNode.ScrollBox:
             // Its ground goes on under the edges of the screen, on its way too.
             pen.one { $0.live { [weak b] in

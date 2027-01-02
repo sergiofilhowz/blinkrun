@@ -20,6 +20,13 @@ import XCTest
     }
     private func plane(_ c: UIColor, _ r: CGRect) -> CALayer { let l = CALayer(); (l.frame, l.backgroundColor) = (r, c.cgColor); return l }
 
+    /// Where a view is doesn't depend on where it is scrolled to, not even by a rounding.
+    func testWhereAScrolledOneIs() {
+        let v = UIView(frame: CGRect(x: 0, y: 62, width: 402, height: 874))
+        v.bounds.origin.y = -119.08457272925746
+        XCTAssertEqual(v.frame, CGRect(x: 0, y: 62, width: 402, height: 874))
+    }
+
     func testAReplicatorShowsWhatItHasManyTimes() {
         let l = CAReplicatorLayer()
         l.frame = CGRect(x: 0, y: 0, width: 100, height: 20)

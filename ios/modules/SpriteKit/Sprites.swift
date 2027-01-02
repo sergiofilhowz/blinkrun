@@ -6,9 +6,9 @@ import AVFoundation
 
 @MainActor @preconcurrency open class SKSpriteNode: SKNode, SKWarpable {
     public init(texture: SKTexture?, color: UIColor, size: CGSize) { (self.texture, self.color, base) = (texture, color, size); super.init() }
-    public convenience override init() { self.init(texture: nil, color: UIColor(red: 1, green: 1, blue: 1, alpha: 0), size: .zero) }
+    public convenience override init() { self.init(texture: nil, color: .unseen, size: .zero) }
     public convenience init(texture: SKTexture?) { self.init(texture: texture, size: texture?.size() ?? .zero) }
-    public convenience init(texture: SKTexture?, size: CGSize) { self.init(texture: texture, color: .white, size: size) }
+    public convenience init(texture: SKTexture?, size: CGSize) { self.init(texture: texture, color: .unseen, size: size) }
     public convenience init(imageNamed n: String) { self.init(texture: SKTexture(imageNamed: n)) }
     public convenience init(imageNamed n: String, normalMapped: Bool) { if normalMapped { unready("light on a sprite (normalMapped)") as Void }; self.init(imageNamed: n) }
     public convenience init(texture: SKTexture?, normalMap: SKTexture?) { self.init(texture: texture); normalTexture = normalMap }
@@ -17,15 +17,12 @@ import AVFoundation
 
     /// The size before its scale
     var base = CGSize.zero
-    /// As large as it is with its scale
-    open var size: CGSize {
-        get { CGSize(width: base.width * abs(xScale), height: base.height * abs(yScale)) }
-        set { base = CGSize(width: xScale == 0 ? 0 : newValue.width / abs(xScale), height: yScale == 0 ? 0 : newValue.height / abs(yScale)) }
-    }
+    /// Read, it is as large as with its scale. Set, it is the one before it, so that what is read next is another one: so it is with Apple's.
+    open var size: CGSize { get { CGSize(width: base.width * abs(xScale), height: base.height * abs(yScale)) } set { base = newValue } }
     open func scale(to s: CGSize) { (xScale, yScale) = (base.width == 0 ? 1 : s.width / base.width, base.height == 0 ? 1 : s.height / base.height) }
     open var texture: SKTexture? { didSet { if let texture, base == .zero { base = texture.size() } } }
     func shows(_ t: SKTexture, resize: Bool) { texture = t; if resize { base = t.size() } }
-    open var color = UIColor.white, colorBlendFactor: CGFloat = 0, blendMode = SKBlendMode.alpha
+    open var color = UIColor.paper, colorBlendFactor: CGFloat = 0, blendMode = SKBlendMode.alpha
     open var anchorPoint = CGPoint(x: 0.5, y: 0.5), centerRect = CGRect(x: 0, y: 0, width: 1, height: 1)
     open var normalTexture: SKTexture?
     open var lightingBitMask: UInt32 = 0 { didSet { if lightingBitMask != 0 { _noted("SpriteKit's lights aren't drawn: what they light looks as without them") } } }
@@ -61,8 +58,7 @@ import AVFoundation
         (texture, color, base, colorBlendFactor, blendMode, anchorPoint, centerRect, normalTexture) = (o.texture, o.color, o.base, o.colorBlendFactor, o.blendMode, o.anchorPoint, o.centerRect, o.normalTexture)
         (lightingBitMask, shadowCastBitMask, shadowedBitMask) = (o.lightingBitMask, o.shadowCastBitMask, o.shadowedBitMask)
     }
-    override var about: String { "texture:[\(texture.map { "\($0)" } ?? "nil")] " }
-    override var aboutSize: String { "size:\(NSCoder.string(for: size)) anchor:\(NSCoder.string(for: anchorPoint)) rotation:\(two(zRotation)) " }
+    override var about: String { "texture:[\(texture.map { "\($0)" } ?? "'nil'")] \(aboutPlace) scale:{\(two(xScale)), \(two(yScale))} size:\(NSCoder.string(for: size)) anchor:\(NSCoder.string(for: anchorPoint)) rotation:\(two(zRotation))" }
 }
 extension ListFilter {
     /// Times a colour, as far as it is said
@@ -76,7 +72,7 @@ extension ListFilter {
 }
 extension DisplayList {
     @MainActor func room(_ r: CGRect, _ c: UIColor, _ m: SKBlendMode, _ alpha: CGFloat) {
-        if m.filter == nil { fill(.rect(r), .color(c.cgColor), blend: m.own, opacity: alpha) } else { layer(m, alpha) { fill(.rect(r), .color(c.cgColor)) } }
+        whole(r, m, alpha) { m, alpha in fill(.rect(r), .color(c.cgColor), blend: m, opacity: alpha) }
     }
 }
 
@@ -96,8 +92,8 @@ extension DisplayList {
     private func changedAs(_ old: NSAttributedString?) { changed() }
     open var fontName: String? = "HelveticaNeue-UltraLight" { didSet { changed() } }
     open var fontSize: CGFloat = 32 { didSet { changed() } }
-    open var fontColor: UIColor? = .white { didSet { changed() } }
-    open var color: UIColor?, colorBlendFactor: CGFloat = 0, blendMode = SKBlendMode.alpha
+    open var fontColor: UIColor? = .paper { didSet { changed() } }
+    open var color: UIColor? = .paper, colorBlendFactor: CGFloat = 0, blendMode = SKBlendMode.alpha
     open var horizontalAlignmentMode = SKLabelHorizontalAlignmentMode.center { didSet { changed() } }
     open var verticalAlignmentMode = SKLabelVerticalAlignmentMode.baseline { didSet { changed() } }
     open var numberOfLines = 1 { didSet { changed() } }
@@ -105,50 +101,52 @@ extension DisplayList {
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { changed() } }
     private func changed() { (set, drawn) = (nil, nil) }
 
-    private var set: (lines: [(CTLine, CGPoint)], ink: CGRect)?, drawn: CGImage?
+    private var set: (lines: [(CTLine, CGPoint)], all: CGRect)?, drawn: CGImage?
     private var words: NSAttributedString {
         if let attributedText { let s = NSMutableAttributedString(attributedString: attributedText); s.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: s.length)) { c, r, _ in s.addAttribute(Self.ink, value: (c as? UIColor ?? .black).cgColor, range: r) }; return s }
         let f = UIFont(name: fontName ?? "", size: fontSize) ?? UIFont(name: "HelveticaNeue-UltraLight", size: fontSize) ?? .systemFont(ofSize: fontSize, weight: .ultraLight)
         return NSAttributedString(string: text ?? "", attributes: [.font: f, Self.ink: (fontColor ?? .white).cgColor])
     }
     private static let ink = NSAttributedString.Key(kCTForegroundColorAttributeName as String)
-    /// Its lines, each with where it begins, and the room of their ink, which is what it is aligned by.
-    private var placed: (lines: [(CTLine, CGPoint)], ink: CGRect) {
+    /// Its lines, each with where it begins, and the room of them all. That is whole points: one of free room lies around the ink of a single line, and around what the font says of several.
+    private var placed: (lines: [(CTLine, CGPoint)], all: CGRect) {
         if let set { return set }
         let words = words, t = CTTypesetterCreateWithAttributedString(words), long = (words.string as NSString).length, wide = preferredMaxLayoutWidth > 0 ? Double(preferredMaxLayoutWidth) : Double.greatestFiniteMagnitude
-        var lines: [(CTLine, CGPoint)] = [], i = 0, y: CGFloat = 0, ink = CGRect.null
-        while i < long, numberOfLines == 0 || lines.count < numberOfLines {
-            let isLast = numberOfLines > 0 && lines.count == numberOfLines - 1, n = numberOfLines == 1 ? long : max(1, CTTypesetterSuggestLineBreak(t, i, wide))
+        var own: [(line: CTLine, w: CGFloat, y: CGFloat)] = [], i = 0, y: CGFloat = 0, ink = CGRect.null
+        while i < long, numberOfLines == 0 || own.count < numberOfLines {
+            let isLast = numberOfLines > 0 && own.count == numberOfLines - 1, n = numberOfLines == 1 ? long : max(1, CTTypesetterSuggestLineBreak(t, i, wide))
             var l = CTTypesetterCreateLine(t, CFRange(location: i, length: isLast && numberOfLines != 1 ? long - i : n))
             if isLast, preferredMaxLayoutWidth > 0, let cut = CTLineCreateTruncatedLine(l, wide, .end, nil) { l = cut }
             var (up, down, lead): (CGFloat, CGFloat, CGFloat) = (0, 0, 0)
             let w = CGFloat(CTLineGetTypographicBounds(l, &up, &down, &lead))
-            if !lines.isEmpty { y -= up + down + lead }
-            let x: CGFloat = switch horizontalAlignmentMode { case .center: -w / 2; case .left: 0; case .right: -w }
-            lines.append((l, CGPoint(x: x, y: y)))
-            let r = CTLineGetImageBounds(l, nil)
-            if !r.isNull, !r.isEmpty { ink = ink.union(r.offsetBy(dx: x, dy: y)) }
+            if !own.isEmpty { y -= up + down + lead }
+            own.append((l, w, y))
+            if numberOfLines == 1 { let r = CTLineGetImageBounds(l, nil); if !r.isNull, !r.isEmpty { ink = r } } else { ink = ink.union(CGRect(x: 0, y: y - down, width: w - CGFloat(CTLineGetTrailingWhitespaceWidth(l)), height: up + down)) }
             i += n
         }
+        if own.isEmpty { set = ([], .zero); return ([], .zero) }
         if ink.isNull { ink = .zero }
+        let (x, low) = (ink.minX.rounded(.down), ink.minY.rounded(.down)), w = ink.maxX.rounded(.up) - x + 2, h = (numberOfLines == 1 ? ink.maxY.rounded(.up) - low : ink.height.rounded(.up)) + 2
+        let left: CGFloat = switch horizontalAlignmentMode { case .center: -(w / 2).rounded(.down); case .left: 0; case .right: -w }
         // What is set over several lines stands on the last of them.
-        let up: CGFloat = switch verticalAlignmentMode { case .baseline: -y; case .center: -ink.midY; case .top: -ink.maxY; case .bottom: -ink.minY }
-        let all = (lines: lines.map { ($0.0, CGPoint(x: $0.1.x, y: $0.1.y + up)) }, ink: ink.offsetBy(dx: 0, dy: up))
+        let bottom: CGFloat = switch verticalAlignmentMode { case .baseline: numberOfLines == 1 ? low : 0; case .center: -(h / 2).rounded(.down); case .top: -h; case .bottom: 0 }
+        let lift = bottom + 1 - (numberOfLines == 1 ? low : ink.minY)
+        let all = (lines: own.map { o in (o.line, CGPoint(x: left + 1 - x, y: o.y + lift)) }, all: CGRect(x: left, y: bottom, width: w, height: h))
         set = all
         return all
     }
-    override var room: CGRect? { placed.ink }
-    override var shows: Bool { !placed.ink.isEmpty }
-    /// What is drawn in a context whose first point is at the bottom left
-    static func picture(_ s: CGSize, _ f: (CGContext) -> Void) -> CGImage? {
+    override var room: CGRect? { placed.all }
+    override var shows: Bool { !placed.lines.isEmpty }
+    /// What is drawn in a context whose first point is at the bottom left. Words are drawn with two px to a point on every screen, and so are a little soft.
+    static func picture(_ s: CGSize, _ k: CGFloat = UIScreen.main.scale, _ f: (CGContext) -> Void) -> CGImage? {
         guard s.width > 0, s.height > 0 else { return nil }
         let form = UIGraphicsImageRendererFormat()
-        form.scale = UIScreen.main.scale
+        form.scale = k
         return UIGraphicsImageRenderer(size: s, format: form).image { c in c.cgContext.translateBy(x: 0, y: s.height); c.cgContext.scaleBy(x: 1, y: -1); c.cgContext.textMatrix = .identity; f(c.cgContext) }.cgImage
     }
     override func paint(_ list: DisplayList, _ alpha: CGFloat) {
-        let p = placed, r = CGRect(x: p.ink.minX.rounded(.down) - 1, y: p.ink.minY.rounded(.down) - 1, width: p.ink.width.rounded(.up) + 3, height: p.ink.height.rounded(.up) + 3)
-        if drawn == nil { drawn = Self.picture(r.size) { c in for (l, at) in p.lines { c.textPosition = CGPoint(x: at.x - r.minX, y: at.y - r.minY); CTLineDraw(l, c) } } }
+        let p = placed, r = p.all
+        if drawn == nil { drawn = Self.picture(r.size, 2) { c in for (l, at) in p.lines { c.textPosition = CGPoint(x: at.x - r.minX, y: at.y - r.minY); CTLineDraw(l, c) } } }
         if let drawn { list.picture(drawn, in: r, blend: blendMode, alpha, filter: color.flatMap { ListFilter.dye($0, colorBlendFactor) }) }
     }
     override func take(_ o: SKNode) {
@@ -158,7 +156,11 @@ extension DisplayList {
         (horizontalAlignmentMode, verticalAlignmentMode, numberOfLines, preferredMaxLayoutWidth, lineBreakMode) = (o.horizontalAlignmentMode, o.verticalAlignmentMode, o.numberOfLines, o.preferredMaxLayoutWidth, o.lineBreakMode)
         if let a = o.attributedText { attributedText = a }
     }
-    override var about: String { "text:'\(text ?? "(null)")' fontName:'\(fontName ?? "(null)")' " }
+    override var about: String { "text:'\(text ?? "(null)")' fontName:'\(fontName ?? "(null)")' \(aboutPlace)" }
+    private var isHeard: Bool?, said: String?
+    /// One with words is heard, and says them.
+    open override var isAccessibilityElement: Bool { get { isHeard ?? !(text ?? "").isEmpty } set { isHeard = newValue } }
+    open override var accessibilityLabel: String? { get { said ?? text } set { said = newValue } }
 }
 
 // MARK: Shapes
@@ -183,24 +185,43 @@ extension DisplayList {
     /// A soft line through all of them, each point's direction that from the one before to the one after
     public convenience init(splinePoints points: UnsafeMutablePointer<CGPoint>, count n: Int) {
         let all = Array(UnsafeBufferPointer(start: points, count: n)), p = CGMutablePath()
+        // Apple's goes to the first of them twice.
+        if n > 1 { p.move(to: all[0]); p.addCurve(to: all[0], control1: all[0], control2: CGPoint(x: all[0].x - (all[1].x - all[0].x) / 6, y: all[0].y - (all[1].y - all[0].y) / 6)) }
         func way(_ i: Int) -> CGVector { let a = all[max(0, i - 1)], b = all[min(n - 1, i + 1)]; return CGVector(dx: (b.x - a.x) / 6, dy: (b.y - a.y) / 6) }
         for i in all.indices {
-            if i == 0 { p.move(to: all[0]); continue }
+            if i == 0 { if n == 1 { p.move(to: all[0]) }; continue }
             let (u, v) = (way(i - 1), way(i))
             p.addCurve(to: all[i], control1: CGPoint(x: all[i - 1].x + u.dx, y: all[i - 1].y + u.dy), control2: CGPoint(x: all[i].x - v.dx, y: all[i].y - v.dy))
         }
         self.init(path: p)
     }
-    open var path: CGPath?, strokeColor = UIColor.white, fillColor = UIColor.clear, blendMode = SKBlendMode.alpha, isAntialiased = true
-    open var lineWidth: CGFloat = 1, glowWidth: CGFloat = 0, lineCap = CGLineCap.butt, lineJoin = CGLineJoin.miter, miterLimit: CGFloat = 10
+    open var path: CGPath? { didSet { seen = nil } }
+    open var strokeColor = UIColor.paper, fillColor = UIColor.bare, blendMode = SKBlendMode.alpha, isAntialiased = true
+    open var lineWidth: CGFloat = 1, glowWidth: CGFloat = 0, lineCap = CGLineCap.butt, lineJoin = CGLineJoin.bevel, miterLimit: CGFloat = 0.5
+    /// Around its line at a width that it had
+    private var seen: (CGFloat, CGRect)?, isDrawn = false
     open var strokeTexture: SKTexture?, fillTexture: SKTexture?
     open var strokeShader: SKShader? { didSet { strokeShader?.isUsed() } }
     open var fillShader: SKShader? { didSet { fillShader?.isUsed() } }
-    open var lineLength: CGFloat { path.map { Trail($0).long } ?? 0 }
-    override var room: CGRect? { path.map { p in let k = -(lineWidth / 2 + glowWidth); return p.boundingBoxOfPath.insetBy(dx: k, dy: k) } }
+    /// Known once it was drawn
+    open var lineLength: CGFloat { isDrawn ? path.map { Trail($0).long } ?? 0 : 0 }
+    /// Its line is soft at its edges, for which there is room too.
+    override var room: CGRect? {
+        guard let path else { return nil }
+        guard lineWidth > 0, strokeColor.cgColor.alpha > 0 else { return path.boundingBoxOfPath }
+        let w = lineWidth + 2 * glowWidth + 1.7
+        if let seen, seen.0 == w { return seen.1 }
+        var r = path.copy(strokingWithWidth: w, lineCap: lineCap, lineJoin: lineJoin, miterLimit: miterLimit).boundingBoxOfPath
+        // Around a curve the outline is short lines, which cut off a hair.
+        let most = path.boundingBoxOfPath.insetBy(dx: -w / 2, dy: -w / 2)
+        if abs(r.minX - most.minX) < 0.02, abs(r.minY - most.minY) < 0.02, abs(r.maxX - most.maxX) < 0.02, abs(r.maxY - most.maxY) < 0.02 { r = most }
+        seen = (w, r)
+        return r
+    }
     override var shows: Bool { path != nil }
     override func paint(_ list: DisplayList, _ alpha: CGFloat) {
         guard let path else { return }
+        isDrawn = true
         func draw(_ alpha: CGFloat, _ m: CGBlendMode) {
             if fillColor.cgColor.alpha > 0 {
                 if let t = fillTexture {
@@ -208,13 +229,15 @@ extension DisplayList {
                     list.save(); list.clip(.path(path)); list.picture(t.image, from: t.piece, in: b, blend: blendMode, alpha, filter: .dye(fillColor, 1)); list.restore()
                 } else { list.fill(.path(path), .color(fillColor.cgColor), blend: m, opacity: alpha, smooth: isAntialiased) }
             }
-            guard strokeColor.cgColor.alpha > 0, lineWidth > 0 || glowWidth > 0 else { return }
-            if glowWidth > 0 {
-                list.layer(opacity: alpha, blend: m, filters: [.blur(glowWidth / 2)])
-                list.stroke(.path(path), .color(strokeColor.cgColor), ListLine(lineWidth + glowWidth, cap: lineCap, join: lineJoin, miter: miterLimit))
-                list.restore()
-            }
-            if lineWidth > 0 { list.stroke(.path(path), .color(strokeColor.cgColor), ListLine(lineWidth, cap: lineCap, join: lineJoin, miter: miterLimit), blend: m, opacity: alpha, smooth: isAntialiased) }
+            let ink = strokeColor.cgColor
+            guard ink.alpha > 0, lineWidth > 0 else { return }
+            func line(_ w: CGFloat) -> ListLine { ListLine(w, cap: lineCap, join: lineJoin, miter: miterLimit) }
+            guard glowWidth > 0 else { list.stroke(.path(path), .color(ink), line(isAntialiased ? max(lineWidth - 0.17, lineWidth * 0.6) : lineWidth), blend: m, opacity: alpha, smooth: isAntialiased); return }
+            // From full to nothing in a straight line over the width of the glow: as many lines over one another as divide 255.
+            let n = 15, full = lineWidth / 2 - 0.4, way = glowWidth + 0.6
+            list.layer(opacity: alpha * ink.alpha, blend: m)
+            for i in 0..<n { list.stroke(.path(path), .color(ink.copy(alpha: 1) ?? ink), line(2 * max(0.05, full + (CGFloat(i) + 0.5) / CGFloat(n) * way)), blend: .plusLighter, opacity: 1 / CGFloat(n)) }
+            list.restore()
         }
         if blendMode.filter == nil { draw(alpha, blendMode.own) } else { list.layer(blendMode, alpha) { draw(1, .normal) } }
     }
@@ -224,6 +247,7 @@ extension DisplayList {
         (path, strokeColor, fillColor, blendMode, isAntialiased, strokeTexture, fillTexture) = (o.path, o.strokeColor, o.fillColor, o.blendMode, o.isAntialiased, o.strokeTexture, o.fillTexture)
         (lineWidth, glowWidth, lineCap, lineJoin, miterLimit) = (o.lineWidth, o.glowWidth, o.lineCap, o.lineJoin, o.miterLimit)
     }
+    override var about: String { aboutRoom }
 }
 
 // MARK: Turned in space

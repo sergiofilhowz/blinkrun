@@ -142,7 +142,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             }, at: t)
         case "type":
             guard UIWindow.seen.contains(where: { $0.holder is any UIKeyInput }) else { return answer("0") }
-            for c in rest { write(c) }
+            for c in rest { write(c); for w in UIWindow.seen { w.layoutIfNeeded() } }
             return answer("1")
         case "key":
             let held = Int(n.first ?? 0), letters = String(rest.drop { $0 != " " }.dropFirst())

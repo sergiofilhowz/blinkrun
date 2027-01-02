@@ -529,6 +529,10 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     let bind: Node = w.node(d.node)
     let attribute: Node = w.node(w.wrapper_of(of.mods))
     let pattern: Node = w.node(bind.a)
+    if pattern.kind == Nk.PatternTuple {
+        // That a wrapper is for one variable is told.
+        return T_ERROR
+    }
     var wanted: u32 = 0
     // A type that is written without all that it takes
     var partly: u32 = 0
@@ -556,7 +560,8 @@ fn (w: mut Program)->solve_wrapper(decl: u32) u32 {
     var call: u32 = w.wrappers.get(decl) ?? 0
     if call == 0 {
         var list = List<u32>.new()
-        if bind.b != 0 {
+        // (`@Query var all: [Note] = []`: a macro of Apple's, which takes no notice of it.)
+        if bind.b != 0 && w.name_of(attribute.a) != "Query" {
             var label: u32 = W_WRAPPED_VALUE
             if attribute.b == 0 && w->made_later(attribute.a, d.parent, d.file) {
                 label = W_X_LATER
@@ -760,7 +765,7 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
         if w.nominals[info].superclass != 0 {
             return
         }
-        for one in w.nominals[info].fields.clone() {
+        for one in w.given_in(info) {
             if !w->starts_alone(one) {
                 return
             }
@@ -775,8 +780,7 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
     // `init` without it then, for who doesn't see it.
     var apart = true
     var more = false
-    let fields: List<u32> = w.nominals[info].fields.clone()
-    for one in fields {
+    for one in w.given_in(info) {
         let f: Decl = w.decl(one)
         if (f.flags & D_LAZY) != 0 {
             continue
@@ -835,6 +839,9 @@ fn (w: mut Program)->starts_alone(field: u32) bool {
     if (f.flags & D_LAZY) != 0 || w.has_value(field) || w->wraps_nothing(field) {
         return true
     }
+    if w.is_started(field) {
+        return true
+    }
     if (f.flags & D_WRAPPED) == 0 {
         return false
     }
@@ -868,8 +875,7 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
     }
     var read = List<ParamInfo>.new()
     let info: usize = usize(w.decl(d.parent).info)
-    for i in 0..<w.nominals[info].fields.len() {
-        let one: u32 = w.nominals[info].fields[i]
+    for one in w.given_in(info) {
         let f: Decl = w.decl(one)
         let bind: Node = w.node(f.node)
         if (f.flags & D_LAZY) != 0 || ((f.flags & D_LET) != 0 && bind.b != 0) {

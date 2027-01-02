@@ -8,44 +8,65 @@ let metre = 150.0
 
 @MainActor @preconcurrency open class SKPhysicsBody: NSObject, NSCopying, NSSecureCoding {
     /// One thing without a dent: a point with a radius, some corners with the inside to the left of each side, or an edge of two points.
-    struct Piece { var corners: [Vec], radius = 0.0 }
+    struct Piece {
+        var corners: [Vec], radius = 0.0
+        /// How far it reaches beyond its corners: what has sides keeps a little room around them, edges more.
+        var skin: Double { switch corners.count { case 1: radius; case 2: 0.009 * metre; default: 0.001 * metre } }
+    }
+    /// The same from its middle
+    private(set) var own: [Piece] = []
+    /// Nothing moves it.
+    var isStill: Bool { light == 0 && loose == 0 }
     /// As it was made, and as it is now that its node has another scale
     private var made: [Piece], from = CGSize(width: 1, height: 1)
     private(set) var pieces: [Piece], reach = 0.0, middle = Vec(0, 0)
-    let isEdge: Bool
-    private init(_ p: [Piece], edge: Bool = false) {
-        (made, pieces, isEdge) = (p, p, edge)
+    /// As Apple's files count them
+    enum Form: Int {
+        case circle = 1, rectangle, polygon, edge, chain, loop, compound
+        var name: String { ["Circle", "Rectangle", "Polygon", "Edge", "EdgeChain", "EdgeLoop", "Compound"][rawValue - 1] }
+    }
+    let isEdge: Bool, form: Form
+    private init(_ p: [Piece], _ f: Form, edge: Bool = false) {
+        (made, pieces, isEdge, form) = (p, p, edge, f)
         super.init()
-        isDynamic = !edge
         weighs()
     }
 
     // MARK: Made of
     public convenience init(circleOfRadius r: CGFloat) { self.init(circleOfRadius: r, center: .zero) }
-    public convenience init(circleOfRadius r: CGFloat, center: CGPoint) { self.init([Piece(corners: [Vec(center)], radius: Double(r))]) }
+    public convenience init(circleOfRadius r: CGFloat, center: CGPoint) { self.init([Piece(corners: [Vec(center)], radius: Double(r))], .circle) }
     public convenience init(rectangleOf s: CGSize) { self.init(rectangleOf: s, center: .zero) }
-    public convenience init(rectangleOf s: CGSize, center c: CGPoint) {
+    public convenience init(rectangleOf s: CGSize, center c: CGPoint) { self.init([Self.box(s, c)], .rectangle) }
+    static func box(_ s: CGSize, _ c: CGPoint) -> Piece {
         let (w, h) = (s.width / 2, s.height / 2)
-        self.init([Piece(corners: [CGPoint(x: c.x - w, y: c.y - h), CGPoint(x: c.x + w, y: c.y - h), CGPoint(x: c.x + w, y: c.y + h), CGPoint(x: c.x - w, y: c.y + h)].map { Vec($0) })])
+        return Piece(corners: [CGPoint(x: c.x - w, y: c.y - h), CGPoint(x: c.x + w, y: c.y - h), CGPoint(x: c.x + w, y: c.y + h), CGPoint(x: c.x - w, y: c.y + h)].map { Vec($0) })
     }
-    public convenience init(polygonFrom p: CGPath) { self.init(Outlines.convex(Outlines.clean(p.stops.map { Vec($0) })).map { Piece(corners: $0) }) }
-    public convenience init(edgeFrom a: CGPoint, to b: CGPoint) { self.init([Piece(corners: [Vec(a), Vec(b)])], edge: true) }
-    public convenience init(edgeChainFrom p: CGPath) { self.init(Self.chain(p.stops, closed: false), edge: true) }
-    public convenience init(edgeLoopFrom p: CGPath) { self.init(Self.chain(p.stops, closed: true), edge: true) }
+    public convenience init(polygonFrom p: CGPath) { self.init(Outlines.convex(Outlines.clean(p.stops().map { Vec($0) })).map { Piece(corners: $0) }, .polygon) }
+    public convenience init(edgeFrom a: CGPoint, to b: CGPoint) { self.init([Piece(corners: [Vec(a), Vec(b)])], .edge, edge: true) }
+    public convenience init(edgeChainFrom p: CGPath) { self.init(Self.chain(p.stops(), closed: false), .chain, edge: true) }
+    public convenience init(edgeLoopFrom p: CGPath) { self.init(Self.chain(p.stops(), closed: true), .loop, edge: true) }
     public convenience init(edgeLoopFrom r: CGRect) { self.init(edgeLoopFrom: CGPath(rect: r, transform: nil)) }
-    public convenience init(bodies all: [SKPhysicsBody]) { self.init(all.flatMap(\.pieces), edge: !all.isEmpty && all.allSatisfy(\.isEdge)) }
-    public convenience init(texture t: SKTexture, size: CGSize) { self.init(texture: t, alphaThreshold: 0.05, size: size) }
-    public convenience init(texture t: SKTexture, alphaThreshold a: Float, size: CGSize) { self.init(Outlines.of(t, over: a, size).map { Piece(corners: $0) }) }
-    private static func chain(_ p: [CGPoint], closed: Bool) -> [Piece] {
+    public convenience init(bodies all: [SKPhysicsBody]) { self.init(all.flatMap(\.pieces), .compound, edge: !all.isEmpty && all.allSatisfy(\.isEdge)) }
+    public convenience init(texture t: SKTexture, size: CGSize) { self.init(texture: t, alphaThreshold: 0.5, size: size) }
+    public convenience init(texture t: SKTexture, alphaThreshold a: Float, size: CGSize) { self.init(Outlines.of(t, over: a, size).map { Piece(corners: $0) }, .compound) }
+    static func chain(_ p: [CGPoint], closed: Bool) -> [Piece] {
         var all = p
         if closed, let f = p.first, let l = p.last, hypot(f.x - l.x, f.y - l.y) > 1e-6 { all.append(f) }
         return zip(all, all.dropFirst()).filter { $0 != $1 }.map { Piece(corners: [Vec($0), Vec($1)]) }
     }
-    public required init?(coder c: NSCoder) { unready("a body of SpriteKit's physics out of an archive") }
-    open func encode(with c: NSCoder) { unready("a body of SpriteKit's physics in an archive") }
+    public required init?(coder c: NSCoder) {
+        let (p, f) = Self.pieces(c)
+        (made, pieces, form, isEdge) = (p, p, f, [.edge, .chain, .loop].contains(f))
+        super.init()
+        weighs()
+        read(c)
+    }
+    open func encode(with c: NSCoder) { write(c) }
+    open override var classForKeyedArchiver: AnyClass? { PKPhysicsBody.self }
+    open override var description: String { "<SKPhysicsBody> type:<\(form.name)> representedObject:[\(holder.map { "\($0)" } ?? "(null)")]" }
     nonisolated open class var supportsSecureCoding: Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any {
-        let b = SKPhysicsBody(made, edge: isEdge)
+        let b = SKPhysicsBody(made, form, edge: isEdge)
         (b.density, b.friction, b.restitution, b.linearDamping, b.angularDamping, b.charge) = (density, friction, restitution, linearDamping, angularDamping, charge)
         (b.isDynamic, b.allowsRotation, b.affectedByGravity, b.pinned, b.usesPreciseCollisionDetection) = (isDynamic, allowsRotation, affectedByGravity, pinned, usesPreciseCollisionDetection)
         (b.categoryBitMask, b.collisionBitMask, b.contactTestBitMask, b.fieldBitMask) = (categoryBitMask, collisionBitMask, contactTestBitMask, fieldBitMask)
@@ -54,17 +75,23 @@ let metre = 150.0
     }
 
     // MARK: What it is like
-    open var friction: CGFloat = 0.2, restitution: CGFloat = 0.2, linearDamping: CGFloat = 0.1, angularDamping: CGFloat = 0.1, charge: CGFloat = 0
+    private var slows = (friction: 0.2 as Float, restitution: 0.2 as Float, linear: 0.1 as Float, angular: 0.1 as Float, charge: 0 as Float)
+    open var friction: CGFloat { get { CGFloat(slows.friction) } set { slows.friction = Float(newValue) } }
+    open var restitution: CGFloat { get { CGFloat(slows.restitution) } set { slows.restitution = Float(newValue) } }
+    open var linearDamping: CGFloat { get { CGFloat(slows.linear) } set { slows.linear = Float(newValue) } }
+    open var angularDamping: CGFloat { get { CGFloat(slows.angular) } set { slows.angular = Float(newValue) } }
+    open var charge: CGFloat { get { CGFloat(slows.charge) } set { slows.charge = Float(newValue) } }
     open var categoryBitMask: UInt32 = .max, collisionBitMask: UInt32 = .max, contactTestBitMask: UInt32 = 0, fieldBitMask: UInt32 = .max
     open var isDynamic = true { didSet { weighs(); wakes() } }
     open var allowsRotation = true { didSet { weighs() } }
     open var pinned = false { didSet { weighs() } }
     open var affectedByGravity = true { didSet { wakes() } }
     open var usesPreciseCollisionDetection = false
-    open var density: CGFloat = 1 { didSet { weighs() } }
-    open var mass: CGFloat { get { area * density } set { if area > 0 { density = newValue / area } } }
-    /// In square metres
-    open private(set) var area: CGFloat = 0
+    /// Square metres, how dense it is and what it weighs, in four bytes each, of which the first is said as what follows from the other two.
+    private var room: Float = 0, dense: Float = 1, heavy: Float = 0
+    open var density: CGFloat { get { CGFloat(dense) } set { dense = Float(newValue); weighs() } }
+    open var mass: CGFloat { get { CGFloat(heavy) } set { if room > 0 { dense = Float(newValue) / room; weighs(); heavy = Float(newValue) } } }
+    open var area: CGFloat { dense > 0 ? mass / density : CGFloat(room) }
     /// How hard it is to turn when it is as dense as 1, in kilograms and points
     private var turning = 0.0
     /// The reciprocals of how heavy it is and of how hard to turn
@@ -73,7 +100,7 @@ let metre = 150.0
         var (sum, x, y, round) = (0.0, 0.0, 0.0, 0.0)
         for p in pieces where !isEdge {
             if p.corners.count == 1 {
-                let c = p.corners[0], a = .pi * p.radius * p.radius
+                let c = p.corners[0], r = Double(Float(p.radius / metre)) * metre, a = .pi * r * r
                 sum += a; x += a * c.x; y += a * c.y; round += a * (p.radius * p.radius / 2 + c.dot(c))
             } else {
                 for i in p.corners.indices {
@@ -86,9 +113,14 @@ let metre = 150.0
         let origin = at - middle.turned(cos(angle), sin(angle))
         middle = sum > 0 ? Vec(x / sum, y / sum) : Vec(0, 0)
         at = origin + middle.turned(cos(angle), sin(angle))
-        area = CGFloat(sum / (metre * metre))
+        room = switch (form, pieces.first) {
+        case (.rectangle, let p?): Float((p.corners[1].x - p.corners[0].x) / metre) * Float((p.corners[2].y - p.corners[1].y) / metre)
+        default: Float(sum / (metre * metre))
+        }
+        heavy = room * dense
         turning = (round - sum * middle.dot(middle)) / (metre * metre)
-        reach = pieces.flatMap { p in p.corners.map { ($0 - middle).long + p.radius } }.max() ?? 0
+        own = pieces.map { p in Piece(corners: p.corners.map { $0 - middle }, radius: p.radius) }
+        reach = own.flatMap { p in p.corners.map { $0.long + p.skin } }.max() ?? 0
         let moves = isDynamic && !isEdge && sum > 0 && density > 0
         light = moves && !pinned ? 1 / Double(mass) : 0
         loose = moves && allowsRotation ? 1 / max(1e-12, turning * Double(density)) : 0
@@ -102,7 +134,7 @@ let metre = 150.0
     weak var world: SKPhysicsWorld?
     open var node: SKNode? { holder }
     open var joints: [SKPhysicsJoint] { world?.joints.filter { $0.bodyA === self || $0.bodyB === self } ?? [] }
-    open var isResting: Bool { get { sleeps || light == 0 && loose == 0 } set { if newValue { (sleeps, v, w) = (true, Vec(0, 0), 0) } else { wakes() } } }
+    open var isResting: Bool { get { sleeps } set { if newValue { (sleeps, v, w) = (true, Vec(0, 0), 0) } else { wakes() } } }
     open var velocity: CGVector { get { CGVector(dx: v.x, dy: v.y) } set { v = Vec(Double(newValue.dx), Double(newValue.dy)); wakes() } }
     open var angularVelocity: CGFloat { get { CGFloat(w) } set { w = Double(newValue); wakes() } }
     func isLeft() { holder = nil }
@@ -110,6 +142,13 @@ let metre = 150.0
     func belongs(to n: SKNode) { holder = n; from = CGSize(width: n.xScale, height: n.yScale); placed() }
     func enters(_ to: SKPhysicsWorld) { guard world !== to else { return }; leaves(); world = to; to.bodies.append(self); placed() }
     func leaves() { world?.forget(self); world = nil }
+    /// On its way, of which a step has at most two metres and a quarter of a turn
+    func goes(_ h: Double) {
+        let d = v.long * h, a = abs(w) * h
+        if d > 2 * metre { v = v * (2 * metre / d) }
+        if a > .pi / 2 { w *= .pi / 2 / a }
+        (at, angle) = (at + v * h, angle + w * h)
+    }
     /// Its node was put somewhere.
     func placed() {
         guard let holder else { return }
@@ -133,7 +172,7 @@ let metre = 150.0
         defer { n.isLed = false }
         let p = CGPoint(x: o.x, y: o.y)
         n.position = up.isIdentity ? p : p.applying(up.inverted())
-        if loose > 0 { n.zRotation = CGFloat(angle) - (up.isIdentity ? 0 : atan2(up.b, up.a)) }
+        if loose > 0 { n.zRotation = CGFloat((angle - (up.isIdentity ? 0 : Double(atan2(up.b, up.a)))).remainder(dividingBy: 2 * .pi)) }
     }
     func speed(at r: Vec) -> Vec { v + r.spun(w) }
 
@@ -150,10 +189,6 @@ let metre = 150.0
     /// Its pieces where they are in the scene
     func places() -> [Piece] { let c = cos(angle), s = sin(angle); return pieces.map { p in Piece(corners: p.corners.map { at + ($0 - middle).turned(c, s) }, radius: p.radius) } }
     func has(_ p: Vec) -> Bool { !isEdge && places().contains { o in o.corners.count == 1 ? (p - o.corners[0]).long <= o.radius : o.corners.indices.allSatisfy { (o.corners[($0 + 1) % o.corners.count] - o.corners[$0]).cross(p - o.corners[$0]) >= 0 } } }
-    open override var description: String {
-        let kind = isEdge ? made.count == 1 ? "Edge" : "EdgeChain" : made.count > 1 ? "Compound" : made.first?.corners.count == 1 ? "Circle" : made.first?.corners.count == 4 ? "Rectangle" : "Polygon"
-        return "<SKPhysicsBody> type:<\(kind)> representedObject:[\(holder.map { "\($0)" } ?? "(null)")]"
-    }
 }
 
 /// Of closed lines, pieces without a dent
@@ -202,31 +237,42 @@ enum Outlines {
         }
         return all
     }
-    /// What of a picture is more opaque than that, as large as `size` with its middle at zero
+    /// What of a picture is more opaque than that, as large as `size` with its middle at zero. The outline runs from the middle of one px to the middle of the next, and lies where between two of them it is just so opaque.
     static func of(_ t: SKTexture, over limit: Float, _ size: CGSize) -> [[Vec]] {
-        let (w, h, alpha) = t.cover(), least = UInt8(max(0, min(255, limit * 255)))
+        let (w, h, alpha) = t.cover(), least = Double(max(0.004, min(0.999, limit))) * 255
+        guard w > 1, h > 1 else { return alpha.contains { Double($0) > least } ? [SKPhysicsBody.box(size, .zero).corners] : [] }
         // So many px to a step that there are no more than 96 on a side
-        let s = max(1, (max(w, h) + 95) / 96), (cols, rows) = ((w + s - 1) / s, (h + s - 1) / s)
-        func on(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < cols && y < rows && alpha[min(h - 1, y * s + s / 2) * w + min(w - 1, x * s + s / 2)] > least }
-        // All sides between what is and what isn't there, each from a corner to the next with the inside to the left
-        var next: [Int: [Int]] = [:]
-        func key(_ x: Int, _ y: Int) -> Int { y * (cols + 1) + x }
-        for y in 0..<rows { for x in 0..<cols where on(x, y) {
-            if !on(x, y + 1) { next[key(x, y + 1), default: []].append(key(x + 1, y + 1)) }
-            if !on(x + 1, y) { next[key(x + 1, y + 1), default: []].append(key(x + 1, y)) }
-            if !on(x, y - 1) { next[key(x + 1, y), default: []].append(key(x, y)) }
-            if !on(x - 1, y) { next[key(x, y), default: []].append(key(x, y + 1)) }
+        let s = max(1, (max(w, h) + 95) / 96), cols = (w - 1) / s + 1, rows = (h - 1) / s + 1, wide = cols + 2
+        func px(_ x: Int) -> Int { min(w - 1, x * s) }
+        func row(_ y: Int) -> Int { max(0, h - 1 - y * s) }
+        func at(_ x: Int, _ y: Int) -> Double { x < 0 || y < 0 || x >= cols || y >= rows ? 0 : Double(alpha[row(y) * w + px(x)]) }
+        func place(_ x: Int, _ y: Int) -> Vec {
+            let (x, y) = (max(0, min(cols - 1, x)), max(0, min(rows - 1, y)))
+            return Vec((Double(px(x)) + 0.5) / Double(w) * Double(size.width) - Double(size.width) / 2, (Double(h - 1 - row(y)) + 0.5) / Double(h) * Double(size.height) - Double(size.height) / 2)
+        }
+        // Around each four of them: where the line leaves what is there it comes back to where that began, with the inside to the left.
+        var next: [Int: Int] = [:], points: [Int: Vec] = [:]
+        for y in -1..<rows { for x in -1..<cols {
+            let c = [(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)], v = c.map { at($0.0, $0.1) }, on = v.map { $0 > least }
+            if on[0] == on[1], on[1] == on[2], on[2] == on[3] { continue }
+            func side(_ i: Int) -> Int {
+                let (p, q) = (c[i], c[(i + 1) % 4]), id = ((min(p.1, q.1) + 1) * wide + min(p.0, q.0) + 1) * 2 + (p.0 == q.0 ? 1 : 0)
+                if points[id] == nil { let (a, b) = (v[i], v[(i + 1) % 4]), (f, g) = (place(p.0, p.1), place(q.0, q.1)); points[id] = f + (g - f) * ((least - a) / (b - a)) }
+                return id
+            }
+            let first = (0..<4).first { !on[$0] && on[($0 + 1) % 4] }!
+            var began = 0
+            for k in 0..<4 { let i = (first + k) % 4, (a, b) = (on[i], on[(i + 1) % 4]); if !a, b { began = side(i) } else if a, !b { next[side(i)] = began } }
         } }
         var all: [[Vec]] = []
+        let k = max(Double(size.width) / Double(cols), Double(size.height) / Double(rows))
         for start in next.keys.sorted() {
-            while let one = next[start]?.popLast() {
-                var line = [start], at = one
-                while at != start, let to = next[at]?.popLast() { line.append(at); at = to }
-                let k = (Double(size.width) / Double(cols), Double(size.height) / Double(rows))
-                let p = simple(line.map { Vec((Double($0 % (cols + 1)) - Double(cols) / 2) * k.0, (Double(rows) / 2 - Double($0 / (cols + 1))) * k.1) }, max(k.0, k.1) * 1.2)
-                // Holes go the other way around, and aren't seen.
-                if p.count > 2, area(p) > 0.002 * Double(size.width * size.height) { all += convex(clean(p)) }
-            }
+            var line: [Vec] = [], id = start
+            while let to = next.removeValue(forKey: id) { line.append(points[id]!); id = to }
+            guard line.count > 2 else { continue }
+            let p = simple(line, k * 0.15)
+            // Holes go the other way around, and aren't seen.
+            if p.count > 2, area(p) > 0.002 * Double(size.width * size.height) { all += convex(clean(p)) }
         }
         return all
     }
@@ -259,6 +305,8 @@ enum Outlines {
 
 // MARK: Joined
 
+// The joints follow Box2D's too, altered: see the top of Solver.swift.
+
 @MainActor @preconcurrency open class SKPhysicsJoint: NSObject, NSSecureCoding {
     open var bodyA: SKPhysicsBody, bodyB: SKPhysicsBody
     /// What holds it together now, as Apple's has it: in newtons
@@ -267,7 +315,7 @@ enum Outlines {
     fileprivate let places: (CGPoint, CGPoint)
     fileprivate var ra = Vec(0, 0), rb = Vec(0, 0), turn = 0.0, long = 0.0
     /// What each of its rows had to do in the last step
-    var had: [Double] = []
+    var had: [Double] = [], pull = Vec(0, 0)
     fileprivate init(_ a: SKPhysicsBody, _ b: SKPhysicsBody, _ p: CGPoint, _ q: CGPoint) { (bodyA, bodyB, places) = (a, b, (p, q)) }
     public required init?(coder: NSCoder) { unready("a joint of SpriteKit's physics out of an archive") }
     open func encode(with coder: NSCoder) { unready("a joint of SpriteKit's physics in an archive") }
@@ -284,7 +332,11 @@ enum Outlines {
     fileprivate func row(_ u: Vec?, _ a: (Vec, Vec), _ off: Double, springs: (Double, Double)? = nil, _ h: Double) -> Row { Row(bodyA, bodyB, u, a.0, a.1, off, springs, h) }
     /// What the two have to keep to now
     func rows(_ h: Double) -> [Row] { [] }
-    fileprivate func held(_ a: (Vec, Vec), _ h: Double) -> [Row] { let d = apart(a); return [row(Vec(1, 0), a, d.x, h), row(Vec(0, 1), a, d.y, h)] }
+    fileprivate func held(_ a: (Vec, Vec), _ h: Double) -> [Row] {
+        // Two ways along which neither changes what the other has done, so that one after the other is as good as both at once.
+        let d = apart(a), k = -bodyA.loose * a.0.x * a.0.y - bodyB.loose * a.1.x * a.1.y, half = (bodyA.loose * (a.0.y * a.0.y - a.0.x * a.0.x) + bodyB.loose * (a.1.y * a.1.y - a.1.x * a.1.x)) / 2, t = atan2(k, half) / 2, u = Vec(cos(t), sin(t)), n = Vec(-u.y, u.x)
+        return [u, n].map { u in var r = row(u, a, u.dot(d), h); r.isPair = true; return r }
+    }
     /// Between two bounds: one that is not yet reached only slows what would get past it with this step.
     fileprivate func bound(_ u: Vec?, _ a: (Vec, Vec), _ at: Double, _ low: Double, _ high: Double, _ h: Double) -> [Row] {
         if high - low < 1e-9 { return [row(u, a, at - low, h)] }

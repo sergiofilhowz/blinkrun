@@ -70,7 +70,7 @@ import CoreGraphics
     open var view: UIView? { on }
     open var window: UIWindow? { on?.window }
     open var gestureRecognizers: [UIGestureRecognizer]? { hears }
-    open var majorRadius: CGFloat { 20 }
+    open var majorRadius: CGFloat { 23.598 }
     open var force: CGFloat { 0 }
     open var maximumPossibleForce: CGFloat { 0 }
     open func location(in view: UIView?) -> CGPoint { view.map { $0.convert(now, from: nil) } ?? now }

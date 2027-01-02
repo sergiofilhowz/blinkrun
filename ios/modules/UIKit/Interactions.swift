@@ -134,7 +134,13 @@ extension UITextPasteDelegate {
 }
 
 // MARK: Menus on a hold
-@MainActor @preconcurrency public final class UIEditMenuConfiguration: NSObject { public let identifier: AnyHashable, sourcePoint: CGPoint; public init(identifier: AnyHashable?, sourcePoint: CGPoint) { (self.identifier, self.sourcePoint) = (identifier ?? AnyHashable(UUID()), sourcePoint) } }
+@_foreign public nonisolated enum UIEditMenuArrowDirection: Int, Sendable { case automatic, up, down, left, right }
+@MainActor @preconcurrency public final class UIEditMenuConfiguration: NSObject {
+    public let identifier: AnyHashable, sourcePoint: CGPoint
+    /// Where an arrow would be if it had one: with one that points down the menu is over what it is for.
+    public var preferredArrowDirection = UIEditMenuArrowDirection.automatic
+    public init(identifier: AnyHashable?, sourcePoint: CGPoint) { (self.identifier, self.sourcePoint) = (identifier ?? AnyHashable(UUID()), sourcePoint) }
+}
 @MainActor @preconcurrency public protocol UIEditMenuInteractionAnimating: NSObjectProtocol { func addCompletion(_ c: @escaping () -> Void); func addAnimations(_ a: @escaping () -> Void) }
 @MainActor @preconcurrency public protocol UIEditMenuInteractionDelegate: NSObjectProtocol {
     func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu?
@@ -156,7 +162,7 @@ extension UIEditMenuInteractionDelegate {
         open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: [])
         guard let open, let view, !open.children.isEmpty else { return }
         let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null
-        Menus.words(open, at: r.isNull ? CGRect(origin: c.sourcePoint, size: .zero) : r, of: view, by: view) { [weak self] in
+        Menus.words(open, at: r.isNull ? CGRect(origin: c.sourcePoint, size: .zero) : r, of: view, by: view, over: c.preferredArrowDirection == .down ? true : c.preferredArrowDirection == .up ? false : nil) { [weak self] in
             guard let self else { return }
             self.open = nil
             let a = After()

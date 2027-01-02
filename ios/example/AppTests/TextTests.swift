@@ -1,3 +1,5 @@
+import Combine
+import CoreText
 import SwiftUI
 import UIKit
 import XCTest
@@ -333,5 +335,52 @@ import XCTest
         XCTAssertFalse(s.scanInt(&whole))
         XCTAssertTrue(s.scanCharacters(from: .letters, into: &name) && s.isAtEnd)
         XCTAssertEqual(name, "end")
+    }
+    /// Places go by units, and one may be in the middle of a letter or of a line's end.
+    func testPlacesInTheMiddleOfALetter() {
+        let s = "a👍b\r\nc" as NSString
+        XCTAssertEqual((0..<s.length).map { s.substring(with: NSRange(location: $0, length: 1)).utf16.count }, Array(repeating: 1, count: 7))
+        XCTAssertEqual([s.substring(to: 2), s.substring(from: 2), s.substring(with: NSRange(location: 1, length: 2))], ["a\u{FFFD}", "\u{FFFD}b\r\nc", "👍"])
+        XCTAssertEqual(NSAttributedString(string: s as String).attributedSubstring(from: NSRange(location: 2, length: 1)).length, 1)
+        let m = NSMutableString(string: s)
+        m.deleteCharacters(in: NSRange(location: 1, length: 1))
+        XCTAssertEqual(m, "a\u{FFFD}b\r\nc")
+        XCTAssertEqual([s.range(of: "\n").location, s.range(of: "b\r").length, s.range(of: "\r\n").length], [5, 2, 2])
+    }
+    /// A line that was cut out of a text says where its letters are in all of it.
+    func testRunsOfALineInTheMiddle() {
+        let text = NSMutableAttributedString(string: "😀 mispelled", attributes: [.font: UIFont.systemFont(ofSize: 20)]), t = CTTypesetterCreateWithAttributedString(text)
+        func ranges(_ a: Int, _ n: Int) -> [[Int]] { (CTLineGetGlyphRuns(CTTypesetterCreateLine(t, CFRange(location: a, length: n))) as! [CTRun]).map { let r = CTRunGetStringRange($0); return [r.location, r.length] } }
+        XCTAssertEqual(ranges(0, 7), [[0, 2], [2, 5]])
+        XCTAssertEqual(ranges(7, 5), [[7, 5]])
+    }
+    /// Letters that are still being put together are marked, and all of that is undone at once.
+    func testMarkedTextIsOneStep() {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        (v.text, v.textColor) = ("a ", .red)
+        v.selectedRange = NSRange(location: 2, length: 0)
+        v.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0))
+        v.setAttributedMarkedText(NSAttributedString(string: "日本", attributes: [.foregroundColor: UIColor.gray]), selectedRange: NSRange(location: 1, length: 0))
+        XCTAssertEqual(v.text, "a 日本")
+        XCTAssertEqual(v.selectedRange, NSRange(location: 3, length: 0))
+        XCTAssertEqual(v.offset(from: v.markedTextRange!.start, to: v.markedTextRange!.end), 2)
+        XCTAssertEqual(v.textStorage.attribute(.foregroundColor, at: 2, effectiveRange: nil) as? UIColor, .gray)
+        XCTAssertFalse(v.undoManager!.canUndo)
+        v.insertText("日本語")
+        XCTAssertNil(v.markedTextRange)
+        XCTAssertEqual(v.textStorage.attribute(.foregroundColor, at: 3, effectiveRange: nil) as? UIColor, .red)
+        v.undoManager!.undo()
+        XCTAssertEqual(v.text, "a ")
+        v.undoManager!.redo()
+        XCTAssertEqual(v.text, "a 日本語")
+    }
+    func testPublishedInAClassThatIsNoModel() {
+        final class Plain { @Published private(set) var n = 1; func up() { n += 1 } }
+        let p = Plain()
+        var seen: [Int] = []
+        let c = p.$n.sink { seen.append($0) }
+        p.up()
+        XCTAssertEqual(seen, [1, 2])
+        withExtendedLifetime(c) {}
     }
 }

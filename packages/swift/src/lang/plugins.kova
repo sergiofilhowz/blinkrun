@@ -200,19 +200,23 @@ fn (w: mut Program)->expand_list(
             }
             let wish: Wish = w.wish(plugin, "declaration", item, item, around, module, path)
             let made: List<u32> = w->declared_by_macro(wish, item, around)
-            let inner = Around{
-                node: around.node,
-                name: around.name.clone(),
-                heads: around.heads.clone(),
-                deep: around.deep + 1,
-            }
-            out->append(w->expand_list(w.p.tree->list(made), inner, mut late, module, path))
+            let within: Around = around.deeper()
+            out->append(w->expand_list(w.p.tree->list(made), within, mut late, module, path))
             continue
         }
         out->push(item)
-        out->append(w->expand_at(item, around, mut late, module, path))
+        // What it writes beside it may have macros at it too.
+        let beside: List<u32> = w->expand_at(item, around, mut late, module, path)
+        if beside.len() > 0 && around.deep <= MOST_DEEP {
+            let within: Around = around.deeper()
+            out->append(w->expand_list(w.p.tree->list(beside), within, mut late, module, path))
+        }
     }
     return out
+}
+
+fn (a: Around).deeper() Around {
+    return Around{ node: a.node, name: a.name.clone(), heads: a.heads.clone(), deep: a.deep + 1 }
 }
 
 // Whether a list is as it was: one macro may have written one declaration.
@@ -633,7 +637,8 @@ fn (w: mut Program)->add_members(item: u32, more: List<u32>) {
     w.p.tree.lists[usize(record) + 1 + TY_MEMBERS] = list
 }
 
-// What it has at first is the macro's to keep, once it has a getter.
+// What it has at first is the macro's to keep, once it has a getter: only an `init` among what the
+// macro writes is given it. Nor does anybody watch it any more.
 fn (w: mut Program)->add_accessors(wish: Wish, use: u32, item: u32) {
     if w.node(item).kind != Nk.Var || w.p.tree.count(w.node(item).a) != 1 {
         w->problem(use, "accessor macro can only be applied to a single variable")
@@ -652,15 +657,23 @@ fn (w: mut Program)->add_accessors(wish: Wish, use: u32, item: u32) {
     let range: [2]u32 = w.p->graft(block, use)
     let list: u32 = w.p->accessors_at(range[0], range[1])
     w->say_failure()
-    var all: List<u32> = List<u32>.from(w.p.tree.items(w.node(bind).c))
+    var all = List<u32>.new()
     var computed = false
     for x in w.p.tree.items(list) {
         computed = computed || (w.node(x).a != W_WILL_SET && w.node(x).a != W_DID_SET)
         all->push(x)
     }
-    let listed: u32 = w.p.tree->list(all)
+    var before = List<u32>.new()
+    for x in w.p.tree.items(w.node(bind).c) {
+        if !computed || (w.node(x).a != W_WILL_SET && w.node(x).a != W_DID_SET) {
+            before->push(x)
+        }
+    }
+    before->append(own all)
+    let listed: u32 = w.p.tree->list(before)
     w.p.tree->set_c(bind, listed)
-    if computed {
+    let typed: bool = w.node(w.node(bind).a).kind == Nk.PatternTyped
+    if computed && typed && w.init_among(bind) == 0 {
         w.p.tree->set_b(bind, 0)
     }
 }
