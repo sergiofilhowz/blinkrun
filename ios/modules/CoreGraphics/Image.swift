@@ -44,8 +44,6 @@ public final class CGDataProvider: @unchecked Sendable {
 /// and so does what was drawn once: this has its number there.
 @_foreign public enum CGImagePixelFormatInfo: UInt32, Sendable { case mask = 0xF0000, packed = 0, RGB555 = 0x10000, RGB565 = 0x20000, RGB101010 = 0x30000, RGBCIF10 = 0x40000 }
 /// Whether what is brighter than white has a place in it
-public func CGColorSpaceUsesITUR_2100TF(_ s: CGColorSpace) -> Bool { let n = (s.name as String?) ?? ""; return n.contains("2100") || n.hasSuffix("_PQ") || n.hasSuffix("_HLG") }
-public func CGColorSpaceUsesExtendedRange(_ s: CGColorSpace) -> Bool { ((s.name as String?) ?? "").contains("Extended") }
 public final class CGImage: Hashable, @unchecked Sendable {
     public let width: Int, height: Int
     private var known: PixelKind?, row: Int
