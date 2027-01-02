@@ -21,6 +21,9 @@ import CoreText
 //   %k/n          what follows is the k-th of n steps of a variable value
 //   ~             what follows goes past the box and doesn't count for it
 //   $ x y w h     where another symbol goes, if the name begins with one: `plus.folder`
+//   & k l d       what it is in something else, as in `star.circle`: k hundredths as large as by itself, with lines l hundredths as thick as those
+//                 around it, and d hundredths of the letters' size below the middle; with a fourth number, so many hundredths as high. Where k is
+//                 negative it is in there as it is by itself, and not the full one that there is too
 
 /// One thing that is painted, or taken out of what is there, where it is on the screen.
 nonisolated struct SymbolPiece {
@@ -45,6 +48,8 @@ nonisolated struct SymbolSketch {
     var marks: [Mark] = []
     /// Where something else may be, in parts of the whole.
     var inside: CGRect?
+    /// What it is in something else: how large beside what it is by itself, how thick its lines are beside those around it, and how far it is below the middle.
+    var sign: (size: CGSize, line: CGFloat, down: CGFloat, isOpen: Bool)?
 
     /// A line that starts with = is another one, turned by a quarter for each >, seen in a mirror with |.
     static func read(_ name: some StringProtocol, weight: CGFloat, zero: UInt32 = 0, depth: Int = 0) -> SymbolSketch? {
@@ -55,9 +60,12 @@ nonisolated struct SymbolSketch {
         for c in words.dropFirst().joined() { s.turn(c == UInt8(ascii: "|") ? CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0) : CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)) }
         return s
     }
+    /// Narrower, and as high.
+    mutating func squeeze(_ k: CGFloat) { turn(CGAffineTransform(scaleX: k, y: 1)) }
     private mutating func turn(_ t: CGAffineTransform) {
         for i in marks.indices { let p = CGMutablePath(); p.addPath(marks[i].path, transform: t); marks[i].path = p; if let o = marks[i].other { marks[i].other = (o.name, o.box.applying(t)) } }
         inside = inside?.applying(t)
+        sign?.down = 0
     }
     /// Where its digits start, if it writes them as another language does.
     init(_ text: [UInt8], weight: CGFloat, zero: UInt32 = 0) {
@@ -121,6 +129,7 @@ nonisolated struct SymbolSketch {
             case UInt8(ascii: "#"): rank = Int(n()) - 1; colour = 0; if i < text.count, text[i] != 32 { colour = text[i]; i += 1 }
             case UInt8(ascii: "%"): let k = Int(n()); i += 1; step = (k, Int(n()))
             case UInt8(ascii: "~"): counts = false
+            case UInt8(ascii: "&"): let k = at(), down = n(); sign = (CGSize(width: abs(k.x) / 100, height: (isNumber() ? n() : abs(k.x)) / 100), k.y / 100, down / 100, k.x < 0)
             case UInt8(ascii: "$"): let o = at(), s = at(); inside = CGRect(x: o.x, y: o.y, width: s.x, height: s.y)
             default: unready("a drawing of a symbol with \(Character(Unicode.Scalar(c)))")
             }

@@ -11,3 +11,4 @@ the program of the line above, both over the same tests at the same moment. Seco
 | 2027-01-01 15:07 | pixels, actors, store, uikit, apps, speed, text, stage-1 | 354 | 41.8s | 137 MB | 34.4 MB | -56.1 % processor, +4.3 % memory, +6.8 % size GROWN |
 | 2027-01-01 15:27 | symbols, text, net, boards, speed, actors, ask, graphics | 371 | 41.3s | 125 MB | 34.3 MB | +8.9 % processor, -2.6 % memory, -0.2 % size GROWN |
 | 2027-01-01 16:24 | suites, apps, boards, charts, store, graphics, net, xctest, uikit, data, symbols, speed, ask, stage-1 | 486 | 24.5s | 141 MB | 37.1 MB | +12.8 % processor, -2.0 % memory, +8.1 % size GROWN |
+| 2027-01-01 20:08 | stage-1 and all branches, up to net 3038dc9e, text 9ce15625, speed 190b5e7b | 964 | 46.1s | 322 MB | 67.0 MB | +9.3 % processor, -9.8 % memory, +80.5 % size GROWN |

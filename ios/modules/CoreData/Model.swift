@@ -259,6 +259,8 @@ extension NSEntityDescription: NSFastEnumeration {}
 open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
     /// Whether its classes are SwiftData's
     public final var _isSwiftData = false
+    /// Only a model that was read from a file has words for its properties: errors of others say `%{PROPERTY}@`.
+    final var _hasWords = false
     final var _byClass: [ObjectIdentifier: NSEntityDescription] = [:]
     open var entities: [NSEntityDescription] = [] { didSet { (_byName, _byClass) = (nil, [:]); for e in entities { e.managedObjectModel = self } } }
     private var _byName: [String: NSEntityDescription]?
@@ -294,6 +296,7 @@ open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
     public init?(contentsOf url: URL) {
         super.init()
         guard _read(url) else { return nil }
+        _hasWords = true
     }
     open class func mergedModel(from bundles: [Bundle]?) -> NSManagedObjectModel? { NSManagedObjectModel(merging: _models(in: bundles)) }
     open class func mergedModel(from bundles: [Bundle]?, forStoreMetadata m: [String: Any]) -> NSManagedObjectModel? { _models(in: bundles, versions: true).first { $0.isConfiguration(withName: nil, compatibleWithStoreMetadata: m) } }
@@ -307,13 +310,14 @@ open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
             let c = m._copied()
             for e in c.entities { if !seen.insert(e.name ?? "").inserted { fatalError("Can't merge models with two different entities named '\(e.name ?? "")'") } }
             entities += c.entities
+            _hasWords = _hasWords || m._hasWords
             versionIdentifiers.formUnion(m.versionIdentifiers)
             for (n, r) in m.requests { requests[n] = r }
             for (n, s) in c.sets { sets[n, default: []] += s }
         }
     }
     /// Becomes what another is, which is given up.
-    final func _take(_ m: NSManagedObjectModel) { (sets, requests, versionIdentifiers, localizationDictionary) = (m.sets, m.requests, m.versionIdentifiers, m.localizationDictionary); entities = m.entities }
+    final func _take(_ m: NSManagedObjectModel) { _hasWords = m._hasWords; (sets, requests, versionIdentifiers, localizationDictionary) = (m.sets, m.requests, m.versionIdentifiers, m.localizationDictionary); entities = m.entities }
 
     public func copy(with zone: NSZone? = nil) -> Any { _copied() }
     final func _copied() -> NSManagedObjectModel {
@@ -321,7 +325,7 @@ open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
         m.entities = entities.map { $0._copied() }
         for e in entities { m.entitiesByName[e.name ?? ""]?.subentities = e.subentities.compactMap { m.entitiesByName[$0.name ?? ""] } }
         m._join()
-        (m.versionIdentifiers, m.requests, m.localizationDictionary) = (versionIdentifiers, requests, localizationDictionary)
+        (m.versionIdentifiers, m.requests, m.localizationDictionary, m._hasWords) = (versionIdentifiers, requests, localizationDictionary, _hasWords)
         m.sets = sets.mapValues { $0.compactMap { m.entitiesByName[$0.name ?? ""] } }
         return m
     }

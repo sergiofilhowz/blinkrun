@@ -245,6 +245,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     /// It isn't of this context any more.
     private final func out(_ o: NSManagedObject) { _forget(o); (o._context, o._held) = (nil, nil); o._state.subtract([.inserted, .updated, .deleted]); o._state.insert(.gone) }
 
+    /// Under this name each notice has whose it is.
+    private static var whose: String { "managedObjectContext" }
     open func processPendingChanges() {
         if processing { return }
         processing = true
@@ -259,7 +261,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
             for o in d.list where w.place(o) == nil && f.place(o) == nil { if let b = o._before { list.append((o, b)) } }
             if !list.isEmpty { undoManager.registerUndo(withTarget: self) { $0.back(list) } }
         }
-        var about: [AnyHashable: Any] = [:]
+        var about: [AnyHashable: Any] = [Self.whose: _PFWeakReference(self)]
         func say(_ k: String, _ m: [NSManagedObject]) { if !m.isEmpty { about[k] = Set(m) } }
         say(NSInsertedObjectsKey, f.list)
         say(NSUpdatedObjectsKey, w.list.filter { f.place($0) == nil && d.place($0) == nil && $0._context === self })
@@ -306,6 +308,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     open func rollback() {
         processPendingChanges()
         undoManager?.removeAllActions()
+        // Apple's tells twice of what was deleted and comes back: while it still is, and then.
+        if _deleted.count > 0 { NotificationCenter.default.post(name: .NSManagedObjectContextObjectsDidChange, object: self, userInfo: [NSInsertedObjectsKey: Set(_deleted.list), Self.whose: _PFWeakReference(self)]) }
         for o in _inserted.list { _inserted.remove(o, ordered: true); _updated.remove(o, ordered: true); out(o); removed.add(o) }
         var all = _updated.list
         for o in _deleted.list where _updated.place(o) == nil { all.append(o) }
@@ -329,7 +333,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         (_inserted, _updated, _deleted, waiting, fresh, removed, refreshed, invalid, unspread) = (_Many(), _Many(), _Many(), _Many(), _Many(), _Many(), _Many(), _Many(), [])
         (known, moved, kept, _pins) = ([:], [:], [], [:])
         for o in all { (o._context, o._held) = (nil, nil); (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks()); o._state = [.fault, .gone] }
-        NotificationCenter.default.post(name: .NSManagedObjectContextObjectsDidChange, object: self, userInfo: [NSInvalidatedAllObjectsKey: all.map(\._id)])
+        NotificationCenter.default.post(name: .NSManagedObjectContextObjectsDidChange, object: self, userInfo: [NSInvalidatedAllObjectsKey: NSMutableArray(array: all.map(\._id)), Self.whose: _PFWeakReference(self)])
     }
     /// With `mergeChanges`, what was set here stays as it was set and the rest becomes what the store has.
     open func refresh(_ o: NSManagedObject, mergeChanges: Bool) {
@@ -414,26 +418,30 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
             if own.persistentStores.isEmpty, hasChanges { fatalError("This NSPersistentStoreCoordinator has no persistent stores\(own._unopened).  It cannot perform a save operation.") }
         }
         spread()
-        guard hasChanges || waiting.count > 0 else { processPendingChanges(); return }
+        processPendingChanges()
         NotificationCenter.default.post(name: .NSManagedObjectContextWillSave, object: self)
+        // Each is asked whether it may be saved and then told that it will be; who is changed by that, or by who listens, once more.
         var told = Set<ObjectIdentifier>()
         for round in 0...1000 {
+            let w = waiting
             processPendingChanges()
-            var more = false
-            for o in _inserted.list + _updated.list + _deleted.list where (waiting.place(o) != nil || told.insert(ObjectIdentifier(o)).inserted) && o._context === self { told.insert(ObjectIdentifier(o)); more = true; o.willSave() }
-            if !more { break }
+            let (gone, new, changed) = (_deleted.list, _inserted.list, _updated.list)
+            func isNext(_ o: NSManagedObject) -> Bool { o._context === self && (told.insert(ObjectIdentifier(o)).inserted || w.place(o) != nil) }
+            let next = (gone: gone.filter(isNext), new: new.filter { !$0.isDeleted && isNext($0) }, changed: changed.filter { $0.isUpdated && isNext($0) })
+            if next.gone.isEmpty, next.new.isEmpty, next.changed.isEmpty { break }
+            try validate(next.gone, next.new, next.changed)
+            for o in next.new + next.changed + next.gone where o._context === self { o.willSave() }
             if round == 1000 { fatalError("Failed to process pending changes before save.  The context is still dirty after 1000 attempts.  Typically this recursive dirtying is caused by a bad validation method, -willSave, or notification handler.") }
         }
-        try validate()
-        if let parent { try parent.performAndWait { try up(parent) } } else { try store() }
+        if hasChanges { if let parent { try parent.performAndWait { try up(parent) } } else { try store() } }
         finish()
     }
-    private final func validate() throws {
+    private final func validate(_ gone: [NSManagedObject], _ new: [NSManagedObject], _ changed: [NSManagedObject]) throws {
         var bad: [NSError] = []
         func look(_ f: () throws -> Void) { do { try f() } catch { let e = error as NSError; if e.code == NSValidationMultipleErrorsError, let all = e.userInfo[NSDetailedErrorsKey] as? [NSError] { bad += all } else { bad.append(e) } } }
-        for o in _deleted.list { look { try o.validateForDelete() } }
-        for o in _inserted.list where !o.isDeleted { look { try o.validateForInsert() } }
-        for o in _updated.list where o.isUpdated { look { try o.validateForUpdate() } }
+        for o in gone { look { try o.validateForDelete() } }
+        for o in new { look { try o.validateForInsert() } }
+        for o in changed { look { try o.validateForUpdate() } }
         if !bad.isEmpty { throw _several(bad) }
     }
     /// What the store will have of an object
@@ -529,9 +537,11 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         for o in gone { _forget(o); o._context = nil; o._state.subtract(.deleted); o._state.insert(.gone) }
         waiting = _Many()
         for o in new + changed + gone { o.didSave() }
-        func about(_ f: ([NSManagedObject]) -> Any, _ keys: [String]) -> [AnyHashable: Any] { var d: [AnyHashable: Any] = [:]; for (k, l) in zip(keys, [new, changed, gone]) { d[k] = f(l) }; return d }
+        func about(_ f: ([NSManagedObject]) -> Any, _ keys: [String]) -> [AnyHashable: Any] { var d: [AnyHashable: Any] = [Self.whose: _PFWeakReference(self)]; for (k, l) in zip(keys, [new, changed, gone]) where !l.isEmpty { d[k] = f(l) }; return d }
+        let ids = about({ Set($0.map(\._id)) }, [NSInsertedObjectIDsKey, NSUpdatedObjectIDsKey, NSDeletedObjectIDsKey])
+        if let own { NotificationCenter.default.post(name: .NSManagedObjectContextDidSaveObjectIDs, object: own, userInfo: ids) }
+        NotificationCenter.default.post(name: .NSManagedObjectContextDidSaveObjectIDs, object: self, userInfo: ids)
         NotificationCenter.default.post(name: .NSManagedObjectContextDidSave, object: self, userInfo: about({ Set($0) }, [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey]))
-        NotificationCenter.default.post(name: .NSManagedObjectContextDidSaveObjectIDs, object: self, userInfo: about({ Set($0.map(\._id)) }, [NSInsertedObjectIDsKey, NSUpdatedObjectIDsKey, NSDeletedObjectIDsKey]))
         if let own, !(new.isEmpty && changed.isEmpty && gone.isEmpty) { own._saved(by: self) }
     }
 
@@ -595,6 +605,10 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     open override var description: String { name.map { "<NSManagedObjectContext: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> \($0)" } ?? super.description }
 }
 
+private final class _PFWeakReference: NSObject {
+    weak var object: NSManagedObjectContext?
+    init(_ c: NSManagedObjectContext) { object = c }
+}
 public final class NSQueryGenerationToken: NSObject, NSCopying, @unchecked Sendable {
     let shelves: [ObjectIdentifier: _Shelf]
     init(_ all: [ObjectIdentifier: _Shelf]) { shelves = all }

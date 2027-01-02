@@ -11,7 +11,7 @@ open class RunLoop: NSObject, @unchecked Sendable {
     private static let one = RunLoop(isMain: true)
     private static var others: [(thread: Thread, loop: RunLoop)] = []
     open class var main: RunLoop { one }
-    open class var current: RunLoop {
+    @available(*, noasync, message: "currentRunLoop cannot be used from async contexts.") open class var current: RunLoop {
         if Thread.isMainThread { return one }
         let t = Thread.current
         if let there = others.first(where: { $0.thread === t }) { return there.loop }
@@ -58,14 +58,14 @@ open class RunLoop: NSObject, @unchecked Sendable {
 
     // MARK: Turning
 
-    public func run() { while run(mode: .default, before: .distantFuture) {} }
-    public func run(until limit: Date) { repeat { guard run(mode: .default, before: limit) else { if isMain { continue }; return } } while limit.timeIntervalSinceNow > 0 }
-    @discardableResult open func run(mode: Mode, before limit: Date) -> Bool {
+    @available(*, noasync, message: "run cannot be used from async contexts.") public func run() { while run(mode: .default, before: .distantFuture) {} }
+    @available(*, noasync, message: "run(until:) cannot be used from async contexts.") public func run(until limit: Date) { repeat { guard run(mode: .default, before: limit) else { if isMain { continue }; return } } while limit.timeIntervalSinceNow > 0 }
+    @available(*, noasync, message: "run(_:before:) cannot be used from async contexts.") @discardableResult open func run(mode: Mode, before limit: Date) -> Bool {
         if hasNothing(mode) { return false }
         _ = turn(mode, _uptime(after: limit.timeIntervalSinceNow), oneSource: true)
         return true
     }
-    open func acceptInput(forMode mode: Mode, before limit: Date) { run(mode: mode, before: limit) }
+    @available(*, noasync, message: "acceptInput(for:before:) cannot be used from async contexts.") open func acceptInput(forMode mode: Mode, before limit: Date) { run(mode: mode, before: limit) }
     open func limitDate(forMode mode: Mode) -> Date? {
         ring(mode)
         if let next = nextTime(mode) { return Date(timeIntervalSinceNow: next == .max ? 1e9 : (Double(next) - Double(_now(0))) / 1e9) }
@@ -293,7 +293,7 @@ public func CFRunLoopSourceInvalidate(_ source: CFRunLoopSource!) {
 }
 @_foreign public enum CFRunLoopRunResult: Int32, Sendable { case finished = 1, stopped = 2, timedOut = 3, handledSource = 4 }
 public func CFRunLoopGetMain() -> CFRunLoop! { .of(.main) }
-public func CFRunLoopGetCurrent() -> CFRunLoop! { .of(.current) }
+@available(*, noasync, message: "CFRunLoopGetCurrent cannot be used from async contexts.") public func CFRunLoopGetCurrent() -> CFRunLoop! { .of(.current) }
 public func CFRunLoopObserverCreateWithHandler(_ allocator: CFAllocator?, _ activities: CFOptionFlags, _ repeats: Bool, _ order: CFIndex, _ told: ((CFRunLoopObserver?, CFRunLoopActivity) -> Void)!) -> CFRunLoopObserver! {
     CFRunLoopObserver(CFRunLoopActivity(rawValue: activities), repeats, order, told)
 }
@@ -314,8 +314,8 @@ func _serveMain(_ body: @escaping () async throws -> Void) {
     _startMain(body)
     while true { CFRunLoopRun() }
 }
-public func CFRunLoopRun() { _ = RunLoop.current.turn(.default, .max, oneSource: false) }
-public func CFRunLoopRunInMode(_ mode: CFRunLoopMode!, _ seconds: CFTimeInterval, _ oneSource: Bool) -> CFRunLoopRunResult {
+@available(*, noasync, message: "CFRunLoopRun cannot be used from async contexts.") public func CFRunLoopRun() { _ = RunLoop.current.turn(.default, .max, oneSource: false) }
+@available(*, noasync, message: "CFRunLoopRunInMode cannot be used from async contexts.") public func CFRunLoopRunInMode(_ mode: CFRunLoopMode!, _ seconds: CFTimeInterval, _ oneSource: Bool) -> CFRunLoopRunResult {
     switch RunLoop.current.turn(mode.own, _uptime(after: seconds), oneSource: oneSource) {
     case .finished: .finished
     case .stopped: .stopped

@@ -737,9 +737,6 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
                 let why = "a property wrapper is for a variable of a type or of a function"
                 w->problem(w.wrapper_of(n.b), "${why}, not for one of a file")
             }
-            if i == 1 {
-                w->problem(bind, "a property wrapper is for one variable, not for several")
-            }
         }
         if w.is_watched(n.b) && (flags & D_COMPUTED) == 0 {
             // Who watches it by its name is told.
@@ -944,11 +941,11 @@ pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
         }
     }
     let first: Node = w.node(w.p.tree.item(n.a, 0))
-    var pattern: Node = w.node(first.a)
-    if pattern.kind == Nk.PatternTyped {
-        pattern = w.node(pattern.a)
+    var pattern: u32 = first.a
+    if w.node(pattern).kind == Nk.PatternTyped {
+        pattern = w.node(pattern).a
     }
-    let named: bool = pattern.kind == Nk.PatternName
+    let named: bool = w.node(pattern).kind == Nk.PatternName
     if count == 1 && named && !observable {
         return
     }
@@ -962,18 +959,88 @@ pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
             kept = false
         }
     }
-    var wrong = ""
-    if !kept && (count > 1 || !named) {
-        wrong = "a variable with a getter, a setter or an observer is declared by itself"
-    } else if lazy && (count > 1 || !named) {
-        wrong = "a `lazy` variable is declared by itself"
-    } else if observable && n.c == 0 && !fixed && (count > 1 || (!named && ignored)) {
-        wrong = "each variable of an `@Observable` class is declared by itself"
-    } else if observable && lazy && !ignored {
-        wrong = "a `lazy` variable of an `@Observable` class is `@ObservationIgnored`"
+    if !kept && count > 1 {
+        w->problem(
+            node,
+            "'var' declarations with multiple variables cannot have explicit getters/setters",
+        )
+        return
     }
-    if wrong != "" {
-        w->problem(node, wrong)
+    if !kept && !named {
+        w->problem(pattern, "getter/setter can only be defined for a single variable")
+        return
+    }
+    if observable && lazy && !ignored {
+        w->problem(node, "a `lazy` variable of an `@Observable` class is `@ObservationIgnored`")
+    }
+    if count == 1 && named {
+        return
+    }
+    var names = List<u32>.new()
+    for bind in w.p.tree.items(n.a) {
+        w.names_in(w.node(bind).a, mut names)
+    }
+    if lazy {
+        for _ in names {
+            w->problem(mods, "'lazy' cannot destructure an initializer")
+        }
+    }
+    if observable && n.c == 0 && !fixed && !ignored && named {
+        w->refuse_several("ObservationTracked", names)
+    }
+    if mods == 0 || w.has_attribute(mods, W_BIG_ENTRY) {
+        return
+    }
+    for x in w.p.tree.items(w.node(mods).b).clone() {
+        let said: String = w.name_of(w.node(x).a).clone()
+        match said {
+            // Macros of Apple's: what they write is for one variable, and `State` looks by itself
+            // as well (measured).
+            "State" => {
+                w->problem(
+                    x,
+                    "'@State' can only be applied to a 'var' declaration with a simple name (from macro 'State ')",
+                )
+                w->refuse_several(said, names)
+            }
+            "AnimatableIgnored",
+            "ComputedProperty",
+            "DeferredProperty",
+            "ObservationIgnored",
+            "Query",
+            "TaskLocal" => w->refuse_several(said, names)
+            // These only look at what they stand beside.
+            "Attribute", "Guide", "NSManaged", "Previewable", "Relationship", "Transient" => {}
+            _ => {
+                if w.wraps(x) {
+                    for _ in names {
+                        w->problem(x, "property wrapper can only apply to a single variable")
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn (w: mut Program)->refuse_several(macro: String, names: List<u32>) {
+    for name in names {
+        w->problem(name, "accessor macro '${macro}()' can only apply to a single variable")
+    }
+}
+
+// The names that a pattern has
+fn (w: Program).names_in(pattern: u32, out: mut List<u32>) {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternName => out->push(pattern)
+        Nk.PatternTyped => w.names_in(n.a, mut out)
+        Nk.PatternItem => w.names_in(n.b, mut out)
+        Nk.PatternTuple => {
+            for item in w.p.tree.items(n.a) {
+                w.names_in(item, mut out)
+            }
+        }
+        _ => {}
     }
 }
 

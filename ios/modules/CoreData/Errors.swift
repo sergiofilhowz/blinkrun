@@ -113,9 +113,10 @@ private func make(_ code: Int, _ info: [String: Any]) -> NSError { _wrong(code, 
 extension NSManagedObject {
     final func _fails(_ code: Int, _ p: NSPropertyDescription, _ v: Any?, _ rule: NSPredicate? = nil) -> NSError {
         var info: [String: Any] = [NSValidationObjectErrorKey: self, NSValidationKeyErrorKey: p.name]
-        if let v { info[NSValidationValueErrorKey] = v }
+        info[NSValidationValueErrorKey] = v ?? NSNull()
         if let rule { info[NSValidationPredicateErrorKey] = rule }
-        let name = p.name
+        if code == NSValidationRelationshipDeniedDeleteError { info["NSValidationErrorShouldAttemptRecoveryKey"] = 1 }
+        let m = entity.managedObjectModel, name = m == nil || m!._hasWords || m!._isSwiftData ? p.name : "%{PROPERTY}@"
         let says: String? = switch code {
         case NSValidationMissingMandatoryPropertyError: "\(name) is a required value."
         case NSValidationRelationshipLacksMinimumCountError: "Too few items in \(name)."
@@ -128,7 +129,7 @@ extension NSManagedObject {
         case NSValidationInvalidDateError: "\(name) is not a valid date."
         case NSValidationStringTooLongError: "\(name) is too long."
         case NSValidationStringTooShortError: "\(name) is too short."
-        case NSValidationStringPatternMatchingError: "\(name) is not valid."
+        case NSValidationStringPatternMatchingError: "\(name) is invalid."
         case NSValidationInvalidURIError: "\(name) is not a valid URI."
         case NSManagedObjectValidationError: "\(name) is not valid."
         default: nil
@@ -136,27 +137,28 @@ extension NSManagedObject {
         if let says { info[NSLocalizedDescriptionKey] = says }
         return make(code, info)
     }
-    /// What is wrong with a value for this property
-    final func _wrong(_ i: Int, _ v: _Kept, _ given: Any?) -> NSError? {
+    /// What is wrong with a value for this property: all of it
+    final func _wrong(_ i: Int, _ v: _Kept, _ given: Any?) -> [NSError] {
         let p = entity._all[i]
         if let r = p as? NSRelationshipDescription {
             if r.isToMany {
                 var n = 0
-                if case .many(let m) = v { n = m?.count ?? 0 } else { return nil }
-                if n == 0, r.isOptional { return nil }
-                if n < max(r.minCount, r.isOptional ? 0 : 1) { return _fails(NSValidationRelationshipLacksMinimumCountError, p, _plain(i)) }
-                if r.maxCount > 1, n > r.maxCount { return _fails(NSValidationRelationshipExceedsMaximumCountError, p, _plain(i)) }
-            } else if v.isNone, !r.isOptional { return _fails(NSValidationMissingMandatoryPropertyError, p, nil) }
-            return nil
+                if case .many(let m) = v { n = m?.count ?? 0 } else { return [] }
+                if n == 0, r.isOptional { return [] }
+                if n < max(r.minCount, r.isOptional ? 0 : 1) { return [_fails(NSValidationRelationshipLacksMinimumCountError, p, _plain(i))] }
+                if r.maxCount > 1, n > r.maxCount { return [_fails(NSValidationRelationshipExceedsMaximumCountError, p, _plain(i))] }
+            } else if v.isNone, !r.isOptional { return [_fails(NSValidationMissingMandatoryPropertyError, p, nil)] }
+            return []
         }
-        if v.isNone { return p.isOptional ? nil : _fails(NSValidationMissingMandatoryPropertyError, p, nil) }
-        for (n, rule) in p.validationPredicates.enumerated() where !rule.evaluate(with: given) {
-            let codes = p._codes
-            let e = _fails(n < codes.count ? codes[n] : NSManagedObjectValidationError, p, given, rule)
+        if v.isNone { return p.isOptional ? [] : [_fails(NSValidationMissingMandatoryPropertyError, p, nil)] }
+        return p.validationPredicates.enumerated().compactMap { n, rule in
+            if rule.evaluate(with: given) { return nil }
+            // A length and the least and the most are no predicates in the file of a model.
+            let code = n < p._codes.count ? p._codes[n] : NSManagedObjectValidationError
+            let e = _fails(code, p, given, n < p._codes.count && code != NSValidationStringPatternMatchingError ? nil : rule)
             if let own = p.validationWarnings.indices.contains(n) ? p.validationWarnings[n] as? String : nil { var info = e.userInfo; info[NSLocalizedDescriptionKey] = own; return make(e.code, info) }
             return e
         }
-        return nil
     }
     /// What the model says is asked of each property, and then the class's own `validateName(_:)`.
     final func _validate() throws {
@@ -164,7 +166,8 @@ extension NSManagedObject {
         for i in entity._checked {
             if entity._all[i] is NSRelationshipDescription, isUpdated, !isInserted, !_marks[i] { continue }
             let v = _get(i), p = entity._all[i]
-            if let e = _wrong(i, v, p.validationPredicates.isEmpty ? nil : _plain(i)) { bad.append(e); denied.insert(i) }
+            let all = _wrong(i, v, p.validationPredicates.isEmpty ? nil : _plain(i))
+            if !all.isEmpty { bad += all; denied.insert(i) }
         }
         for (i, ask) in entity._asked(of: self) where !denied.contains(i) {
             let given = _plain(i)
