@@ -218,6 +218,13 @@ pub fn (w: mut Program)->link() {
         }
     }
     w.extensions->clear()
+    var theirs = List<u32>.new()
+    for m in 0..<w.modules.len() {
+        if !w.modules[m].library {
+            theirs->push(u32(m))
+        }
+    }
+    w->check_all_standing(theirs)
     w->surface()
     w.rules.wrong = w.problems.len() > 0
 }
@@ -250,6 +257,9 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
     var subject: u32 = w->extended(w.field(record, TY_SUBJECT), d.file)
     if subject == 0 && last {
         subject = w->extended_by_use(w.node(w.field(record, TY_SUBJECT)), d.file)
+        if subject != 0 {
+            w->check_named_by_use(d.node, w.node(w.field(record, TY_SUBJECT)), d.file)
+        }
     }
     if subject == 0 {
         if last {
@@ -840,7 +850,11 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
     } else if gets == 0 && (sets != 0 || of_index) {
         w->problem(bind, "what has a setter has a getter too")
     } else if asked && gets == 0 {
-        w->problem(bind, "a protocol says `{ get }` or `{ get set }` of a variable")
+        var text = "property in protocol must have explicit { get } or { get set } specifier"
+        if fixed {
+            text = "protocols cannot require properties to be immutable; declare read-only properties by using 'var' with a '{ get }' specifier"
+        }
+        w->problem(bind, text)
     }
     if of_index || asked {
         return
@@ -904,6 +918,9 @@ fn (w: mut Program)->check_optional(node: u32, mods: u32, parent: u32) {
 fn (w: mut Program)->check_body_there(node: u32, asked: bool) {
     let n: Node = w.node(node)
     let body: u32 = w.field(n.c, FN_BODY)
+    if n.kind == Nk.Deinit {
+        return
+    }
     if asked && body != 0 {
         var what = "methods"
         if n.kind == Nk.Init {

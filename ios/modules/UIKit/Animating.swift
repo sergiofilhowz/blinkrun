@@ -281,7 +281,7 @@ extension UIView {
     public class func animate(withDuration d: TimeInterval, delay: TimeInterval, usingSpringWithDamping z: CGFloat, initialSpringVelocity v: CGFloat, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
         Motion(d, delay, options, d > 0 ? Motion.spring(d, z, v) : nil).run(animations, completion)
     }
-    public class func animate(springDuration d: TimeInterval = 0.5, bounce: CGFloat = 0, initialSpringVelocity v: CGFloat = 0, delay: TimeInterval = 0, options: AnimationOptions = [], animations: @escaping () -> Void, completion: ((Bool) -> Void)? = nil) {
+    public class func animate(springDuration d: TimeInterval = 0.5, bounce: CGFloat = 0, initialSpringVelocity v: CGFloat = 0, delay: TimeInterval = 0, options: AnimationOptions = [], animations: () -> Void, completion: ((Bool) -> Void)? = nil) {
         let w = 2 * .pi / max(d, 1e-4), z = bounce >= 0 ? 1 - bounce : 1 / (1 + bounce), s = (w * w, 2 * z * w, Double(v)), a = CASpringAnimation()
         (a.stiffness, a.damping, a.initialVelocity) = (s.0, s.1, s.2)
         Motion(a.settlingDuration, delay, options, s).run(animations, completion)

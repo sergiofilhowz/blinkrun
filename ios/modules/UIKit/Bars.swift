@@ -889,7 +889,7 @@ extension UINavigationControllerDelegate {
                 // Who is there now, or gone, can still ask what it was.
                 pass?.arrives()
                 if away { done() } else { comesBack() }
-                if let pass, own.going === pass { own.going = nil }
+                if let pass, self.own.going === pass { self.own.going = nil }
                 pass?.ends()
             }
             // Who let the stack go as a finger had it hears nothing more; otherwise it is there until the end.
@@ -932,7 +932,7 @@ extension UINavigationControllerDelegate {
                     was.view.frame = place(was)
                     own.comesBack(all: before)
                     isDue = false
-                    was.coming(true) { if was.view.superview !== room { room.addSubview(was.view) } }()
+                    was.coming(true) { if was.view.superview !== self.room { self.room.addSubview(was.view) } }()
                     own.delegate?.navigationController(own, willShow: was, animated: true)
                 }
                 own.delegate?.navigationController(own, didShow: stays, animated: true)

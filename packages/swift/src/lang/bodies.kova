@@ -1497,7 +1497,13 @@ fn (w: mut Program)->main_statements(node: u32) {
     for i in 0..<w.p.tree.count(list) {
         let one: u32 = w.p.tree.item(list, i)
         match w.node(one).kind {
-            Nk.Function, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Macro => {}
+            Nk.Function,
+            Nk.Extension,
+            Nk.Operator,
+            Nk.PrecedenceGroup,
+            Nk.Macro,
+            Nk.Associated,
+            Nk.Deinit => {}
             Nk.Var => {
                 if w.names_nothing(one) {
                     at = w->statement(one, at, mut f)
@@ -1514,6 +1520,7 @@ fn (w: mut Program)->hoist(list: u32, scope: u32) u32 {
     var functions = false
     for i in 0..<w.p.tree.count(list) {
         let node: u32 = w.p.tree.item(list, i)
+        w->check_local(node)
         match w.node(node).kind {
             Nk.Function => functions = true
             Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias => {
@@ -1736,7 +1743,9 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
             let decl: u32 = w->declare_local(node)
             w.outside->put(decl, scope)
         }
-        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias, Nk.Import => {}
+        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias => {}
+        // `check_local` refuses these.
+        Nk.Import, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Associated, Nk.Deinit => {}
         _ => w->solve(node, 0, scope)
     }
     return scope
