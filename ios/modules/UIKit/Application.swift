@@ -174,7 +174,7 @@ extension UIApplicationDelegate {
         public static let url = Self(own: "URL"), sourceApplication = Self(own: "SourceApplication"), remoteNotification = Self(own: "RemoteNotification"), annotation = Self(own: "Annotation"), location = Self(own: "Location"), userActivityDictionary = Self(own: "UserActivityDictionary"), userActivityType = Self(own: "UserActivityType"), shortcutItem = Self(own: "ShortcutItem"), bluetoothCentrals = Self(own: "BluetoothCentrals"), bluetoothPeripherals = Self(own: "BluetoothPeripherals"), cloudKitShareMetadata = Self(own: "CloudKitShareMetadata")
     }
     @_foreign public nonisolated struct OpenURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
-    @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
+    @_foreign public nonisolated struct OpenExternalURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     @objc(sharedApplication) public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
     /// What may also run beside an app asks for it by name. Without an app, as in tests that have none, it is nil.
     @discardableResult open nonisolated override class func perform(_ s: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
@@ -421,15 +421,18 @@ extension UIApplication {
     var ownHolds: [Any] = [], ownLate: [Any] = []
     open func sendEvent(_ event: UIEvent) { deliver(event) }
     /// As much of what the screen keeps clear at its edges as the window goes under. Without a scene it knows of none.
-    open override var safeAreaInsets: UIEdgeInsets {
+    open override var safeAreaInsets: UIEdgeInsets { keepsClear }
+    private var keepsClear: UIEdgeInsets {
         guard windowScene != nil else { return .zero }
         let all = Phone.current.safeArea, screen = UIScreen.main.bounds
         func part(_ n: CGFloat, _ off: CGFloat) -> CGFloat { max(0, min(n, n - off)) }
         return UIEdgeInsets(top: part(all.top, frame.minY), left: part(all.left, frame.minX), bottom: part(all.bottom, screen.maxY - frame.maxY), right: part(all.right, screen.maxX - frame.maxX))
     }
-    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene.
+    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene. What an app's
+    /// own kind of window says instead goes for it too.
     var rootInsets: UIEdgeInsets {
         var s = safeAreaInsets
+        guard s == keepsClear else { return s }
         s.top = windowScene == nil ? Phone.current.statusBar : Phone.current.safeArea.top
         return s
     }
@@ -443,8 +446,8 @@ extension UIResponder {
 // MARK: The clipboard
 
 public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
-    @_foreign public struct Name: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
-    @_foreign("UIPasteboardOption") public struct OptionsKey: Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
+    @_foreign public struct Name: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue: String) { self.rawValue = rawValue }; public static let general = Self("com.apple.UIKit.pboard.general") }
+    @_foreign("UIPasteboardOption") public struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public static let expirationDate = Self(rawValue: "expirationDate"), localOnly = Self(rawValue: "localOnly") }
     nonisolated(unsafe) private static var named: [Name: UIPasteboard] = [:]
     public static let general = UIPasteboard(.general)
     public let name: Name
