@@ -157,8 +157,8 @@ extension Stepper where Label == Text {
 struct FieldTold { var editing: (Bool) -> Void = { _ in }, commit: () -> Void = {}, worth: FieldWorth? }
 /// What a field writes of a value that is no text: the value in words, and what the words that were typed make of it.
 struct FieldWorth { let words: () -> String, take: (String) -> Void; var atOnce = true }
-public struct TextField<Label: View>: Basic { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, axis: Axis, label: Label; var told: FieldTold?; public nonisolated init(text: Binding<String>, prompt: Text? = nil, axis: Axis = .horizontal, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, self.axis, self.label) = (text, nil, prompt, axis, label()) } }
-extension TextField { nonisolated init(text: Binding<String>, picks: Binding<TextSelection?>?, prompt: Text?, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, axis, self.label) = (text, picks, prompt, .horizontal, label()) } }
+public struct TextField<Label: View>: Basic { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, axis: Axis, label: Label; var told: FieldTold?, isSecret = false; public nonisolated init(text: Binding<String>, prompt: Text? = nil, axis: Axis = .horizontal, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, self.axis, self.label) = (text, nil, prompt, axis, label()) } }
+extension TextField { nonisolated init(text: Binding<String>, picks: Binding<TextSelection?>?, prompt: Text?, axis: Axis = .horizontal, @ViewBuilder label: () -> Label) { (self.text, selection, self.prompt, self.axis, self.label) = (text, picks, prompt, axis, label()) } }
 extension TextField { public nonisolated init(text: Binding<String>, selection: Binding<TextSelection?>, prompt: Text? = nil, axis: Axis? = nil, @ViewBuilder label: () -> Label) { (self.text, self.selection, self.prompt, self.axis, self.label) = (text, selection, prompt, axis ?? .horizontal, label()) } }
 extension TextField where Label == Text {
     private nonisolated init(_ label: Text, _ text: Binding<String>, _ selection: Binding<TextSelection?>?, _ prompt: Text?, _ axis: Axis) { (self.text, self.selection, self.prompt, self.axis, self.label) = (text, selection, prompt, axis, label) }
@@ -175,19 +175,9 @@ public struct TextEditor: Basic {
     public nonisolated init(text: Binding<String>, selection: Binding<TextSelection?>) { (self.text, self.selection, rich) = (text, selection, nil) }
     nonisolated init(rich r: RichWords) { let t = r.text; (text, selection, rich) = (Binding(get: { String(t.wrappedValue.characters) }, set: { _ in }), nil, r) }
 }
-@MainActor @preconcurrency public protocol TextFieldStyle {}
-public struct DefaultTextFieldStyle: TextFieldStyle { public nonisolated init() {} }; public struct PlainTextFieldStyle: TextFieldStyle { public nonisolated init() {} }; public struct RoundedBorderTextFieldStyle: TextFieldStyle { public nonisolated init() {} }
-extension TextFieldStyle where Self == DefaultTextFieldStyle { public nonisolated static var automatic: Self { Self() } }
-extension TextFieldStyle where Self == PlainTextFieldStyle { public nonisolated static var plain: Self { Self() } }
-extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { public nonisolated static var roundedBorder: Self { Self() } }
-@MainActor @preconcurrency public protocol TextEditorStyle {}
-public struct PlainTextEditorStyle: TextEditorStyle { public nonisolated init() {} }
-public struct AutomaticTextEditorStyle: TextEditorStyle { public nonisolated init() {} }
-extension TextEditorStyle where Self == AutomaticTextEditorStyle { public nonisolated static var automatic: Self { Self() } }
-extension TextEditorStyle where Self == PlainTextEditorStyle { public nonisolated static var plain: Self { Self() } }
 public struct SubmitLabel: Sendable { let own: UIReturnKeyType; public static let done = Self(own: .done), go = Self(own: .go), send = Self(own: .send), join = Self(own: .join), route = Self(own: .route), search = Self(own: .search), `return` = Self(own: .default), next = Self(own: .next), `continue` = Self(own: .continue) }
 public struct SubmitTriggers: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let text = Self(rawValue: 1), search = Self(rawValue: 2) }
-public struct TextInputAutocapitalization: Sendable { let own: UITextAutocapitalizationType; public static var never: Self { Self(own: .none) }; public static var words: Self { Self(own: .words) }; public static var sentences: Self { Self(own: .sentences) }; public static var characters: Self { Self(own: .allCharacters) } }
+public struct TextInputAutocapitalization: Sendable { let own: UITextAutocapitalizationType; init(own t: UITextAutocapitalizationType) { own = t }; public init?(_ t: UITextAutocapitalizationType) { own = t }; public static var never: Self { Self(own: .none) }; public static var words: Self { Self(own: .words) }; public static var sentences: Self { Self(own: .sentences) }; public static var characters: Self { Self(own: .allCharacters) } }
 public struct WritingToolsBehavior: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), complete = Self(own: 1), limited = Self(own: 2), disabled = Self(own: 3) }
 
 public struct Menu<Label: View, Content: View>: Basic { let content: Content, label: Label, primary: (() -> Void)?; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.content, self.label, primary) = (content(), label(), nil) }; public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label, primaryAction: @escaping () -> Void) { (self.content, self.label, primary) = (content(), label(), primaryAction) } }

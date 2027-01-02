@@ -10,12 +10,13 @@ public struct Font: Hashable, Sendable {
     public enum Design: Hashable, Sendable { case `default`, serif, rounded, monospaced }
     public enum Leading: Hashable, Sendable { case standard, tight, loose }
     enum Own: Hashable, @unchecked Sendable { case style(TextStyle, Design?, Weight?), system(CGFloat, Weight?, Design?), named(String, CGFloat, TextStyle?), fixed(String, CGFloat), core(CTFont) }
-    enum Change: Hashable, Sendable { case weight(Weight), bold, design(Design), italic, mono, digits, caps, lowerCaps, upperCaps, leading(Leading), width(Width) }
+    enum Change: Hashable, Sendable { case weight(Weight), bold, design(Design), italic, mono, digits, caps, lowerCaps, upperCaps, leading(Leading), width(Width), size(CGFloat), times(CGFloat) }
     let own: Own
     var changes: [Change] = []
     init(_ o: Own) { own = o }
     public init(_ f: CTFont) { own = .core(f) }
-    private func with(_ c: Change) -> Font { var f = self; f.changes.append(c); return f }
+    private func with(_ c: Change, _ on: Bool = true) -> Font { var f = self; if on { f.changes.append(c) } else { f.changes.removeAll { $0 == c } }; return f }
+    public static let `default` = body
     public static let largeTitle = Font(.style(.largeTitle, nil, nil)), title = Font(.style(.title, nil, nil)), title2 = Font(.style(.title2, nil, nil)), title3 = Font(.style(.title3, nil, nil)), headline = Font(.style(.headline, nil, nil)), subheadline = Font(.style(.subheadline, nil, nil)), body = Font(.style(.body, nil, nil)), callout = Font(.style(.callout, nil, nil)), footnote = Font(.style(.footnote, nil, nil)), caption = Font(.style(.caption, nil, nil)), caption2 = Font(.style(.caption2, nil, nil))
     public static func system(_ s: TextStyle, design: Design? = nil, weight: Weight? = nil) -> Font { Font(.style(s, design, weight)) }
     public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font { Font(.system(size, weight, design)) }
@@ -31,6 +32,14 @@ public struct Font: Hashable, Sendable {
     public func smallCaps() -> Font { with(.caps) }
     public func lowercaseSmallCaps() -> Font { with(.lowerCaps) }
     public func uppercaseSmallCaps() -> Font { with(.upperCaps) }
+    public func bold(_ on: Bool) -> Font { with(.bold, on) }
+    public func italic(_ on: Bool) -> Font { with(.italic, on) }
+    public func monospaced(_ on: Bool) -> Font { with(.mono, on) }
+    public func smallCaps(_ on: Bool) -> Font { with(.caps, on) }
+    public func lowercaseSmallCaps(_ on: Bool) -> Font { with(.lowerCaps, on) }
+    public func uppercaseSmallCaps(_ on: Bool) -> Font { with(.upperCaps, on) }
+    public func pointSize(_ s: CGFloat) -> Font { with(.size(s)) }
+    public func scaled(by k: CGFloat) -> Font { with(.times(k)) }
     public func leading(_ l: Leading) -> Font { with(.leading(l)) }
     public func width(_ w: Width) -> Font { with(.width(w)) }
 }
@@ -61,6 +70,7 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendLiteral(_ s: String) { if !s.isEmpty { pieces.append(.own(s)) } }
         public mutating func appendInterpolation(_ s: String) { say(s) }
         public mutating func appendInterpolation(_ t: Text) { pieces.append(.text(t)) }
+        public mutating func appendInterpolation(accessibilityName c: Color) { say(UIColor(c).accessibilityName) }
         public mutating func appendInterpolation(_ i: Image) { pieces.append(.text(Text(i))) }
         public mutating func appendInterpolation(_ a: AttributedString) { pieces.append(.text(Text(a))) }
         public mutating func appendInterpolation(_ r: LocalizedStringResource) { pieces.append(.text(Text(r))) }
@@ -194,7 +204,15 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public enum TruncationMode: Sendable { case head, tail, middle }
     public enum Case: Sendable { case uppercase, lowercase }
     public struct DateStyle: Hashable, Sendable { let own: Int; public static let time = Self(own: 0), date = Self(own: 1), relative = Self(own: 2), offset = Self(own: 3), timer = Self(own: 4) }
-    public struct LineStyle: Hashable, Sendable { public struct Pattern: Hashable, Sendable { let own: Int; public static let solid = Self(own: 0), dot = Self(own: 1), dash = Self(own: 2), dashDot = Self(own: 3), dashDotDot = Self(own: 4) }; let pattern: Pattern, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { (self.pattern, self.color) = (pattern, color) }; public static let single = Self() }
+    public struct LineStyle: Hashable, Sendable { public struct Pattern: Hashable, Sendable { let own: Int; public static let solid = Self(own: 0), dot = Self(own: 1), dash = Self(own: 2), dashDot = Self(own: 3), dashDotDot = Self(own: 4) }; let pattern: Pattern, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { (self.pattern, self.color) = (pattern, color) }; public static let single = Self()
+        /// Only one line, as it is or dotted
+        public init?(nsUnderlineStyle s: NSUnderlineStyle) { self.init(nsUnderlineStyle: s, color: nil) }
+        init?(nsUnderlineStyle s: NSUnderlineStyle, color: UIColor?) { guard s.rawValue & 0xFF == 1, let own = [0, 0x100, 0x200, 0x300, 0x400].firstIndex(of: s.rawValue & ~0xFF) else { return nil }; self.init(pattern: Pattern(own: own), color: color.map { Color($0) }) }
+    }
+    /// How large letters are beside others.
+    public struct Scale: Hashable, Sendable { let isSecond: Bool; public static let `default` = Self(isSecond: false), secondary = Self(isSecond: true) }
+    public struct AlignmentStrategy: Hashable, Sendable { let own: Int; public static let `default` = Self(own: 0), layoutBased = Self(own: 1), writingDirectionBased = Self(own: 2) }
+    public struct WritingDirectionStrategy: Hashable, Sendable { let own: Int; public static let `default` = contentBased, contentBased = Self(own: 1), layoutBased = Self(own: 2) }
     indirect enum Own { case verbatim(String), key(LocalizedStringKey), formed(Formed), between(Date, Date), attributed(AttributedString), image(Image), live(Live), date(Date, DateStyle), span(ClosedRange<Date>, Date?, Bool, Bool), both(Text, Text) }
     let own: Own
     private(set) var looks: [(name: String, value: Any)] = []
@@ -209,6 +227,7 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated init(_ r: ClosedRange<Date>) { own = .between(r.lowerBound, r.upperBound) }
     public nonisolated init(_ i: DateInterval) { own = .between(i.start, i.end) }
     public nonisolated init(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { own = .span(r, pauseTime, countsDown, showsHours) }
+    public nonisolated init<S: NSObject>(_ v: S, formatter f: Formatter) { own = .key(LocalizedStringKey(stringInterpolation: { var i = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: 1); i.appendInterpolation(v, formatter: f); return i }())) }
     public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .formed(Formed(v, format)) }
     nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(Whereabouts()); case .formed(let f): f.said; case .between(let a, let b): Self.say(a, b, Whereabouts()); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .live(let l): String(l.say(Date(), Whereabouts()).characters); case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
     /// The words that somebody wrote, which aren't those of a date.
@@ -247,6 +266,8 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated func kerning(_ k: CGFloat) -> Text { look("kerning", k) }
     public nonisolated func typesettingLanguage(_ l: Locale.Language, isEnabled: Bool = true) -> Text { typesettingLanguage(.explicit(l), isEnabled: isEnabled) }
     public nonisolated func typesettingLanguage(_ l: TypesettingLanguage, isEnabled: Bool = true) -> Text { isEnabled ? look("typesettingLanguage", l) : self }
+    public nonisolated func textScale(_ s: Scale, isEnabled: Bool = true) -> Text { isEnabled ? look("textScale", s) : self }
+    public nonisolated func textVariant<V: TextVariantPreference>(_ v: V) -> some View { kept("textVariant", v) }
     public nonisolated func tracking(_ k: CGFloat) -> Text { look("tracking", k) }
     public nonisolated func baselineOffset(_ k: CGFloat) -> Text { look("baselineOffset", k) }
     public nonisolated func customAttribute<T: TextAttribute>(_ a: T) -> Text { look("customAttribute", a) }
@@ -302,6 +323,8 @@ public struct Image: Equatable, Basic, @unchecked Sendable {
 public struct TextSelection: Equatable, Hashable, Sendable {
     public enum Indices: Equatable, Hashable, Sendable { case selection(Range<String.Index>), multiSelection(RangeSet<String.Index>); public func hash(into h: inout Hasher) { switch self { case .selection(let r): h.combine(r); case .multiSelection(let s): for r in s.ranges { h.combine(r) } } } }
     public var indices: Indices
+    /// Which of two places the caret is at where one stands for both. Nobody chose one.
+    public var affinity: TextSelectionAffinity { .automatic }
     public init(range: Range<String.Index>) { indices = .selection(range) }
     public init(insertionPoint i: String.Index) { indices = .selection(i..<i) }
     public init(ranges: RangeSet<String.Index>) { indices = .multiSelection(ranges) }

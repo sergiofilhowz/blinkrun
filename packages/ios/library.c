@@ -846,6 +846,9 @@ IN_A_ROW modules_SwiftUI_Gestures_swift[] = {
 IN_A_ROW modules_SwiftUI_Gauges_swift[] = {
 #embed "../../ios/modules/SwiftUI/Gauges.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Formatting_swift[] = {
+#embed "../../ios/modules/SwiftUI/Formatting.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Focusing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Focusing.swift" suffix(,)
 10};
@@ -854,6 +857,9 @@ IN_A_ROW modules_SwiftUI_Finer_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Filing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Filing.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Fields_swift[] = {
+#embed "../../ios/modules/SwiftUI/Fields.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Edges_swift[] = {
 #embed "../../ios/modules/SwiftUI/Edges.swift" suffix(,)
@@ -4237,9 +4243,11 @@ static const struct {
     {"modules/SwiftUI/Dragging.swift", modules_SwiftUI_Dragging_swift, sizeof modules_SwiftUI_Dragging_swift - 1},
     {"modules/SwiftUI/Drawing.swift", modules_SwiftUI_Drawing_swift, sizeof modules_SwiftUI_Drawing_swift - 1},
     {"modules/SwiftUI/Edges.swift", modules_SwiftUI_Edges_swift, sizeof modules_SwiftUI_Edges_swift - 1},
+    {"modules/SwiftUI/Fields.swift", modules_SwiftUI_Fields_swift, sizeof modules_SwiftUI_Fields_swift - 1},
     {"modules/SwiftUI/Filing.swift", modules_SwiftUI_Filing_swift, sizeof modules_SwiftUI_Filing_swift - 1},
     {"modules/SwiftUI/Finer.swift", modules_SwiftUI_Finer_swift, sizeof modules_SwiftUI_Finer_swift - 1},
     {"modules/SwiftUI/Focusing.swift", modules_SwiftUI_Focusing_swift, sizeof modules_SwiftUI_Focusing_swift - 1},
+    {"modules/SwiftUI/Formatting.swift", modules_SwiftUI_Formatting_swift, sizeof modules_SwiftUI_Formatting_swift - 1},
     {"modules/SwiftUI/Gauges.swift", modules_SwiftUI_Gauges_swift, sizeof modules_SwiftUI_Gauges_swift - 1},
     {"modules/SwiftUI/Gestures.swift", modules_SwiftUI_Gestures_swift, sizeof modules_SwiftUI_Gestures_swift - 1},
     {"modules/SwiftUI/Glass.swift", modules_SwiftUI_Glass_swift, sizeof modules_SwiftUI_Glass_swift - 1},

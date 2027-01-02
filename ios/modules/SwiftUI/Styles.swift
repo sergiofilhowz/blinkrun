@@ -19,7 +19,7 @@ final class StyledNode<S>: OneNode {
 }
 extension EnvironmentValues {
     /// Those of a kind of control that are said one in the other: the nearest is first.
-    static let nested: Set<String> = ["buttonStyle", "labelStyle", "toggleStyle", "progressViewStyle", "disclosureGroupStyle", "labeledContentStyle", "menuStyle", "datePickerStyle"]
+    static let nested: Set<String> = ["buttonStyle", "labelStyle", "toggleStyle", "progressViewStyle", "disclosureGroupStyle", "labeledContentStyle", "menuStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle"]
     /// What a style makes doesn't know of it.
     mutating func step(out kind: String) { let rest = (told[kind] ?? []).dropFirst(); self[told: kind] = rest.isEmpty ? nil : Array(rest) }
 }

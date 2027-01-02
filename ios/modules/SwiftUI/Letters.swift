@@ -173,7 +173,7 @@ extension TextBox {
     /// Its lines, where they are in it.
     func layout() -> Text.Layout {
         let e = env, (text, all) = drawn(proposal), width = spot.width
-        let lines = all.aligned(width, e.multilineTextAlignment == .center ? 0.5 : (e.multilineTextAlignment == .trailing) != turned ? 1 : 0, room: proposal.width)
+        let lines = all.aligned(width, e, turned, room: proposal.width)
         return Text.Layout(lines: lines.lines.enumerated().map { n, line in
             let k = max(1, e.displayScale), at = CGPoint(x: line.x, y: (lines.lines[0].baseline * k).rounded() / k + line.baseline - lines.lines[0].baseline)
             if n == lines.lines.count - 1, line.gone != nil {

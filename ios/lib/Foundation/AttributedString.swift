@@ -14,8 +14,12 @@ extension EncodableAttributedStringKey where Value: Encodable { public static fu
 extension DecodableAttributedStringKey where Value: Decodable { public static func decode(from d: any Decoder) throws -> Value { try Value(from: d) } }
 
 public protocol AttributeScope { static func _has(_ name: String) -> Bool }
-/// What an app puts in a scope of its own only its type says, of which there is never a value to look into.
-extension AttributeScope { public static func _has(_ name: String) -> Bool { unready("which attributes are in the scope \(Self.self)") } }
+/// What an app puts in a scope of its own the types of its fields say; there is never a value to look into.
+extension AttributeScope {
+    public static func _has(_ name: String) -> Bool {
+        _Shape.of(Self.self).fields.contains { f in (f.type as? any AttributedStringKey.Type)?.name == name || (f.type as? any AttributeScope.Type)?._has(name) == true }
+    }
+}
 /// Only its type is ever used: a path through it names a key.
 @dynamicMemberLookup public enum AttributeDynamicLookup { public subscript<T: AttributedStringKey>(_: T.Type) -> T { get { unready("a value of AttributeDynamicLookup") } } }
 public enum AttributeScopes {}
@@ -139,6 +143,8 @@ public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugString
             if let h = AttributeContainer.value(v) { all[k.rawValue] = h }
         } }
     fileprivate static func value(_ v: Any) -> AnyHashable? { ((v as? NSObject).map(unboxed) as? AnyHashable) ?? (v as? AnyHashable) ?? (v as? NSObject).map { AnyHashable($0) } }
+    /// Those of its attributes that a scope has.
+    @_spi(Modules) public func within<S: AttributeScope>(_: S.Type) -> Self { var c = self; c.all = all.filter { S._has($0.key) }; return c }
     public var description: String { "{\n" + all.sorted { $0.key < $1.key }.map { "\t\($0.key) = \($0.value.base)\n" }.joined() + "}" }
 }
 @dynamicMemberLookup public struct ScopedAttributeContainer<S: AttributeScope>: @unchecked Sendable {
