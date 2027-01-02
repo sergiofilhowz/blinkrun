@@ -3,6 +3,8 @@
 /// One of them. It is where the app puts it, and keeps what it has.
 public struct Subview: View, Basic, Identifiable {
     public struct ID: Hashable, @unchecked Sendable { let own: ObjectIdentifier }
+    /// Whether all of a container are of one size
+    public enum ContainerSizingOptions: Sendable { case uniform(axis: Axis.Set), variable }
     public let id: ID
     public let containerValues: ContainerValues
     let owner: WeakNode

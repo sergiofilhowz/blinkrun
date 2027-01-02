@@ -257,3 +257,77 @@ import XCTest
         XCTAssertFalse(things().contains { $0.label == "Two" || $0.label == "Name" })
     }
 }
+
+/// Names that an app may say and that change nothing, or little, on a phone
+@MainActor final class SaidTests: XCTestCase {
+    private var window: UIWindow!
+    override func setUp() async throws { window = .ofThePhone(); window.isHidden = false; window.makeKeyAndVisible() }
+    override func tearDown() async throws { window.isHidden = true; window = nil; Asked.isOn = false }
+    private func show(_ v: some View) { window.rootViewController = UIHostingController(rootView: v); window.layoutIfNeeded() }
+    private func labels(_ k: Kind) -> [String] { Asked.isOn = true; defer { Asked.isOn = false }; return Asked.tree().filter { $0.kind == k }.map(\.label) }
+    private struct Items: ToolbarContent {
+        let off: Bool
+        var body: some ToolbarContent {
+            ToolbarItem(id: "one") { Button("One") {} }.hidden(off)
+            ToolbarItem(id: "two") { Button("Two") {} }.hidden(false).axisBehavior(.horizontalOnly)
+        }
+    }
+    private struct Own: CustomizableToolbarContent { var body: some CustomizableToolbarContent { ToolbarItem(id: "a") { Button("Three") {} }.contentMarginsRemoved().sharedBackgroundVisibility(.hidden).defaultCustomization().customizationBehavior(.disabled) } }
+    func testItemsOfABar() {
+        for off in [true, false] {
+            show(NavigationStack { Color.white.toolbar { Items(off: off); Own() }.toolbarVerticalBehavior(.disabled).toolbarVerticalCompressionBehavior(.prefersTabBar).contentToolbar(for: .tabViewSidebar) { Button("Side") {} } })
+            XCTAssertEqual(labels(.button), off ? ["Two", "Three"] : ["One", "Two", "Three"])
+        }
+        show(NavigationStack { Color.white.toolbarOverflowMenu { Button("Later") {} } })
+        XCTAssertEqual(labels(.button), ["More"])
+    }
+    func testCornersOfAProxy() {
+        var all: [RectangleCornerRadii?] = []
+        show(GeometryReader { g in let _ = all = [g.concentricCornerRadii, g.concentricCornerRadii(in: CGRect(x: 0, y: 10, width: 50, height: 50))]; Color.red }.padding(8).frame(width: 200, height: 200).containerShape(.rect(cornerRadius: 30)))
+        XCTAssertEqual(all.first??.topLeading, 22)
+        XCTAssertEqual(all.last??.topLeading, 12)
+        XCTAssertEqual(all.last??.bottomTrailing, 0)
+        show(GeometryReader { g in let _ = all = [g.concentricCornerRadii]; Color.red }.containerShape(Ellipse()))
+        XCTAssertEqual(all, [nil])
+    }
+    func testInsetsAtSomeEdges() {
+        let c = RectangleCornerInsets(topLeading: CGSize(width: 1, height: 2), topTrailing: CGSize(width: 3, height: 4), bottomLeading: CGSize(width: 5, height: 6), bottomTrailing: CGSize(width: 7, height: 8))
+        XCTAssertEqual(EdgeInsets().inset(by: c), EdgeInsets(top: 4, leading: 5, bottom: 8, trailing: 7))
+        XCTAssertEqual(EdgeInsets(top: 1, leading: 1, bottom: 1, trailing: 1).inset(by: c, edges: [.top, .trailing]), EdgeInsets(top: 5, leading: 1, bottom: 1, trailing: 8))
+    }
+    private struct File: Identifiable { let id: String; var files: [File]? }
+    func testRowsOfATableThatNobodyMakes() {
+        let all = [File(id: "A", files: [File(id: "B")]), File(id: "C")]
+        show(Table(of: File.self) { TableColumn("Name") { Text($0.id) } } rows: { Section("All") { ForEach(all) }; OutlineGroup(all, children: \.files) })
+        XCTAssertEqual(labels(.staticText).filter { $0 != "0 to buy" }, ["All", "A", "C", "A", "C"])
+    }
+    private final class Few: UITableViewController {
+        let all: [(UITableViewCell) -> Void] = [
+            { $0.contentConfiguration = UIHostingConfiguration { Color.red.frame(width: 10, height: 5) } },
+            { $0.contentConfiguration = UIHostingConfiguration { Text("Words") } },
+            { $0.contentConfiguration = UIHostingConfiguration { Text("Words") }.minSize(height: 0) },
+            { $0.contentConfiguration = UIHostingConfiguration { Color.red.frame(width: 10, height: 5) }.margins(.all, 0).minSize(height: 20) }]
+        override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { all.count }
+        override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = UITableViewCell(); all[i.row](c); return c }
+    }
+    /// The numbers are those of an iPhone: a row is 52 high and a line at least, unless it is said how high, and its line begins where its words do.
+    func testWhatACellHostsKeepsItsMargins() {
+        let few = Few()
+        window.rootViewController = few
+        window.layoutIfNeeded()
+        XCTAssertEqual(few.tableView.visibleCells.map { ($0.frame.height * 100).rounded() / 100 }, [53, 53, 51.33, 21])
+        XCTAssertEqual(UIHostingConfiguration { Color.red.frame(width: 10, height: 5) }.makeContentView().sizeThatFits(CGSize(width: 200, height: 200)), CGSize(width: 26, height: 21))
+    }
+    func testAPinnedTabStaysInTheRow() {
+        show(TabView { ForEach(1..<7) { i in Tab("Tab \(i)", systemImage: "star") { Text("Page \(i)") }.tabPlacement(i == 1 ? .pinned : .automatic) } })
+        XCTAssertEqual(labels(.button), ["Tab 2", "Tab 3", "Tab 4", "Tab 1", "More"])
+        show(TabView { ForEach(1..<7) { i in Tab("Tab \(i)", systemImage: "star") { Text("Page \(i)") }.tabPlacement(i > 4 ? .pinned : .sidebarOnly) } })
+        XCTAssertEqual(labels(.button), ["Tab 1", "Tab 2", "Tab 5", "Tab 6", "More"])
+    }
+    func testWhatAPhoneDoesntFeel() {
+        XCTAssertEqual(SensoryFeedback.selection(.default), .selection)
+        XCTAssertNotEqual(SensoryFeedback.selection(.on), .selection)
+        XCTAssertNotEqual(SensoryFeedback.press(.slider), .release(.slider))
+        XCTAssertEqual(TupleContent(("a", 1)).content.1, 1)
+    }
+}

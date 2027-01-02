@@ -334,6 +334,15 @@ public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(Un
 public struct PresentationDetent: Hashable, Sendable { let own: Int, value: CGFloat; var kind: Kind? = nil; public static let medium = Self(own: 0, value: 0), large = Self(own: 1, value: 0); public static func fraction(_ f: CGFloat) -> Self { Self(own: 2, value: f) }; public static func height(_ h: CGFloat) -> Self { Self(own: 3, value: h) } }
 public struct PresentationAdaptation: Sendable { let own: Int; public static let automatic = Self(own: 0), none = Self(own: 1), popover = Self(own: 2), sheet = Self(own: 3), fullScreenCover = Self(own: 4) }
 public struct SensoryFeedback: Equatable, Sendable { let name: String, strength: Double; init(_ n: String, _ s: Double = 1) { (name, strength) = (n, s) }; public enum Flexibility: Sendable { case rigid, solid, soft }; public enum Weight: Sendable { case light, medium, heavy }; public static let success = Self("success"), warning = Self("warning"), error = Self("error"), selection = Self("selection"), increase = Self("increase"), decrease = Self("decrease"), start = Self("start"), stop = Self("stop"), alignment = Self("alignment"), levelChange = Self("levelChange"), impact = Self("impact"), pathComplete = Self("pathComplete"); public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self("impact \(weight)", intensity) }; public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { Self("impact \(flexibility)", intensity) } }
+/// What only Vision Pro answers a finger with. A phone keeps still.
+extension SensoryFeedback {
+    public struct PressFeedback: Hashable, Sendable { let name: String; public static let button = Self(name: "button"), buttonIconOnly = Self(name: "buttonIconOnly"), slider = Self(name: "slider"), tab = Self(name: "tab"), toggle = Self(name: "toggle") }
+    public struct ReleaseFeedback: Hashable, Sendable { let name: String; public static let slider = Self(name: "slider") }
+    public struct SelectionFeedback: Hashable, Sendable { let name: String; public static let `default` = Self(name: ""), minimum = Self(name: "minimum"), maximum = Self(name: "maximum"), on = Self(name: "on"), off = Self(name: "off") }
+    public static func press(_ feedback: PressFeedback) -> SensoryFeedback { SensoryFeedback("press \(feedback.name)") }
+    public static func release(_ feedback: ReleaseFeedback) -> SensoryFeedback { SensoryFeedback("release \(feedback.name)") }
+    public static func selection(_ feedback: SelectionFeedback) -> SensoryFeedback { feedback == .default ? .selection : SensoryFeedback("selection \(feedback.name)") }
+}
 
 /// A view that hears a publisher.
 public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {

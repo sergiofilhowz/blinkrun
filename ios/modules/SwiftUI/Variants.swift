@@ -144,3 +144,35 @@ extension View {
     /// Turned over where one reads the other way, as a whole: what is in it was made for one of the two.
     public nonisolated func layoutDirectionBehavior(_ b: LayoutDirectionBehavior) -> some View { kept("layoutDirectionBehavior", b) }
 }
+
+// MARK: Names that say nothing to a phone, or to an app that runs
+
+/// How much care a question asks for. Only a Mac looks different for it.
+public struct DialogSeverity: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), standard = Self(own: 1), critical = Self(own: 2) }
+/// What a style of a table, or of columns beside each other, is asked to style
+public struct TableStyleConfiguration {}
+public struct NavigationSplitViewStyleConfiguration {}
+/// What Xcode's library offers of an app: the app itself never asks.
+public struct LibraryItem {
+    public struct Category: Hashable, Sendable { let own: Int; public static let effects = Self(own: 0), layout = Self(own: 1), controls = Self(own: 2), other = Self(own: 3) }
+    public init<V: View>(_ snippet: @autoclosure @escaping () -> V, visible: Bool = true, title: String? = nil, category: Category = .other, matchingSignature: String? = nil) {}
+}
+@resultBuilder public struct LibraryContentBuilder {
+    public static func buildExpression(_ expression: LibraryItem) -> [LibraryItem] { [expression] }
+    public static func buildExpression<V: View>(_ expression: V) -> [LibraryItem] { [LibraryItem(expression)] }
+    public static func buildBlock(_ items: [LibraryItem]...) -> [LibraryItem] { items.flatMap { $0 } }
+}
+public protocol LibraryContentProvider {
+    associatedtype ModifierBase = Any
+    @LibraryContentBuilder var views: [LibraryItem] { get }
+    @LibraryContentBuilder func modifiers(base: ModifierBase) -> [LibraryItem]
+}
+extension LibraryContentProvider {
+    public var views: [LibraryItem] { [] }
+    public func modifiers(base: ModifierBase) -> [LibraryItem] { [] }
+}
+/// Several things, one after the other, of whatever kind a builder builds
+@frozen public struct TupleContent<each Content> {
+    public var content: (repeat each Content)
+    public init(_ content: (repeat each Content)) { self.content = content }
+}
