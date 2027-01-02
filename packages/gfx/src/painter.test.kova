@@ -402,3 +402,27 @@ test "what is around a soft shape is all that the shape isn't" {
         }
     }
 }
+
+test "a stamp seen through a matrix is a mix of the px around each" {
+    var box = raster::Path.new()
+    box->add_rect(raster::Rect{ left: 2.0, top: 2.0, right: 5.0, bottom: 4.0 })
+    var filler: raster::Filler = raster::Filler.new()
+    let stamp: ?Stamp = Stamp.of(box, raster::IDENTITY, mut filler)
+    if stamp == null {
+        panic("no stamp")
+    }
+    let moved: ?Stamp = stamp.through(raster::Matrix.translation(0.25, 0.0))
+    if moved == null {
+        panic("none of it moved")
+    }
+    testing::expect(moved.runs.len() == 2)
+    testing::expect(moved.coverage[0..<4] == [191, 255, 255, 64])
+    let upright: ?Stamp = stamp.through(
+        raster::Matrix{ a: 0.0, b: 1.0, c: -1.0, d: 0.0, e: 10.0, f: 0.0 },
+    )
+    if upright == null {
+        panic("none of it upright")
+    }
+    testing::expect(upright.runs.len() == 3)
+    testing::expect(upright.runs[0].left == 6 && upright.runs[0].count == 2)
+}

@@ -175,8 +175,9 @@ extension NavigationLink: Made {
         let go: @MainActor () -> Void = { [weak n] in
             if let kept { kept.wrappedValue = true; return }
             guard let n, let stack = stack() else { return }
-            if let to { stack.go(from: n, nil) { to } } else { stack.go(from: n, value, nil) }
+            if let to { stack.go(from: n, nil) { [weak n] in ((n as? any MadeOf)?.held as? Self)?.to ?? to } } else { stack.go(from: n, value, nil) }
         }
+        let _ = to != nil && kept == nil ? stack()?.looksAgain(n) : nil
         let open: @MainActor () -> Bool = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } == true }
         Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: n.env.told("linkSign") != Visibility.hidden ? 12 : 0); if n.env.told("linkSign") != Visibility.hidden { Chevron() } }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
             .modifier(Led(open: kept, to: to))

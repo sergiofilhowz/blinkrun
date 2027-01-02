@@ -8,13 +8,14 @@ public enum AsyncImagePhase: Sendable {
 }
 /// A picture that is fetched once the view shows, with `URLSession.shared` if the app says no other, and again when its address is another.
 public struct AsyncImage<Content: View>: View {
+    private var isUsual = false
     private let request: URLRequest?, scale: CGFloat, transaction: Transaction, content: (AsyncImagePhase) -> Content
     @State private var phase = AsyncImagePhase.empty
     @Environment(\.asyncImageSession) private var session
     public nonisolated init(url: URL?, scale: CGFloat = 1, transaction: Transaction = Transaction(), @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) { self.init(request: url.map { URLRequest(url: $0) }, scale: scale, transaction: transaction, content: content) }
     public nonisolated init(request: URLRequest?, scale: CGFloat = 1, transaction: Transaction = Transaction(), @ViewBuilder content: @escaping (AsyncImagePhase) -> Content) { (self.request, self.scale, self.transaction, self.content) = (request, scale, transaction, content) }
     public var body: some View {
-        content(phase).task(id: request) {
+        Group { if isUsual { Usual(phase: phase) } else { content(phase) } }.task(id: request) {
             if case .empty = phase {} else { phase = .empty }
             guard let request else { return }
             let new: AsyncImagePhase
@@ -42,6 +43,8 @@ extension AsyncImage {
     }
 }
 /// A grey field until the picture is there, and where it can't be had.
-public struct DefaultAsyncImageContent: View { let phase: AsyncImagePhase; public var body: some View { if let image = phase.image { image } else { Color(uiColor: .secondarySystemFill) } } }
-extension AsyncImage where Content == DefaultAsyncImageContent { public nonisolated init(url: URL?, scale: CGFloat = 1) { self.init(url: url, scale: scale) { DefaultAsyncImageContent(phase: $0) } } }
-extension AsyncImage where Content == DefaultAsyncImageContent { public nonisolated init(request: URLRequest?, scale: CGFloat = 1) { self.init(request: request, scale: scale) { DefaultAsyncImageContent(phase: $0) } } }
+private struct Usual: View { let phase: AsyncImagePhase; var body: some View { if let image = phase.image { image } else { Color(uiColor: .secondarySystemFill) } } }
+extension AsyncImage where Content == Image {
+    public nonisolated init(url: URL?, scale: CGFloat = 1) { self.init(request: url.map { URLRequest(url: $0) }, scale: scale) }
+    public nonisolated init(request: URLRequest?, scale: CGFloat = 1) { self.init(request: request, scale: scale) { $0.image ?? Image(uiImage: UIImage()) }; isUsual = true }
+}

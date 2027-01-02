@@ -588,4 +588,13 @@ import XCTest
         // One, two and three of them over the white.
         for (a, b) in zip(colour(false), [127, 64, 32]) { XCTAssertEqual(Int(a), b, accuracy: 2) }
     }
+    /// What moves a view from its place is in its frame, which it has again when it is set.
+    func testAMovedViewKeepsItsFrame() {
+        let v = UIView(frame: CGRect(x: 10, y: 20, width: 30, height: 40))
+        v.transform = CGAffineTransform(translationX: 5, y: -6)
+        XCTAssertEqual(v.frame, CGRect(x: 15, y: 14, width: 30, height: 40))
+        v.frame.origin.y += 100
+        XCTAssertEqual(v.frame, CGRect(x: 15, y: 114, width: 30, height: 40))
+        XCTAssertEqual(v.center, CGPoint(x: 25, y: 140))
+    }
 }

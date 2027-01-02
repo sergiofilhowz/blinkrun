@@ -1,4 +1,5 @@
 import CloudKit
+import UIKit
 import XCTest
 
 /// iCloud on a phone where nobody is signed in: records are made and filled, and nothing of a person's own can be had.
@@ -65,5 +66,35 @@ final class CloudTests: XCTestCase {
         XCTAssertEqual(CKSyncEngine.FetchChangesOptions(scope: .zoneIDs([z])).operationGroup.name, "CKSyncEngine-FetchChanges-SpecificZones-Manual")
         XCTAssertTrue(CKSyncEngine.SendChangesOptions().description.hasPrefix("<SendChangesOptions scope=all group=CKSyncEngine-SendChanges-Manual groupID="))
         XCTAssertTrue(said(CKShare(recordZoneID: z)).hasPrefix("<CKShare: 0x-; recordType=cloudkit.share, recordID=cloudkit.zoneshare:(z:o), rootRecordID=<null>, publicPermission=none,"))
+    }
+
+    private func name<T: Hashable>(_: T.Type) -> String { "\(T.self)" }
+    func testWhatIsCopiedAndCompared() throws {
+        XCTAssertEqual([name(CKDatabase.DatabaseChange.Modification.self), name(CKDatabase.RecordZoneChange.Modification.self)], ["Modification", "Modification"])
+        XCTAssertEqual([name(CKDatabase.DatabaseChange.Deletion.self), name(CKDatabase.RecordZoneChange.Deletion.self)], ["Deletion", "Deletion"])
+        let me = CKRecord.ID(recordName: "me"), you = CKRecord.ID(recordName: "you")
+        XCTAssertTrue(CKSyncEngine.Event.AccountChange.ChangeType.signIn(currentUser: me) == .signIn(currentUser: me))
+        XCTAssertFalse(CKSyncEngine.Event.AccountChange.ChangeType.signIn(currentUser: me) == .signOut(previousUser: you))
+
+        let g = CKOperationGroup()
+        (g.name, g.quantity) = ("g", 3)
+        let c = try XCTUnwrap(g.copy() as? CKOperationGroup)
+        XCTAssertEqual([c.name, c.operationGroupID], ["g", g.operationGroupID])
+        XCTAssertEqual(c.quantity, 3)
+
+        let z = CKFetchRecordZoneChangesOperation.ZoneConfiguration(previousServerChangeToken: nil, resultsLimit: 5, desiredKeys: ["a", "b"])
+        let d = try NSKeyedArchiver.archivedData(withRootObject: z, requiringSecureCoding: true)
+        let back = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: CKFetchRecordZoneChangesOperation.ZoneConfiguration.self, from: d))
+        XCTAssertEqual(back.resultsLimit, 5)
+        XCTAssertEqual(back.desiredKeys, ["a", "b"])
+    }
+    /// A window's delegate that is told of an invitation compiles as it stands; nobody is invited without an account.
+    @MainActor func testAWindowIsToldOfAnInvitation() {
+        final class Scene: NSObject, UIWindowSceneDelegate {
+            var told: [String] = []
+            func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions) { told.append(options.cloudKitShareMetadata == nil ? "nobody" : "somebody") }
+            func windowScene(_ s: UIWindowScene, userDidAcceptCloudKitShareWith m: CKShare.Metadata) { told.append("accepted") }
+        }
+        XCTAssertEqual(Scene().told, [])
     }
 }

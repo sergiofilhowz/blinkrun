@@ -70,7 +70,7 @@ extension View {
 public struct SearchSuggestionsPlacement: Equatable, Sendable {
     let own: Int
     public static let automatic = Self(own: 0), menu = Self(own: 1), content = Self(own: 2)
-    public struct Set: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let menu = Self(rawValue: 1), content = Self(rawValue: 2) }
+    public struct Set: OptionSet, Sendable { public var rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let menu = Self(rawValue: 1), content = Self(rawValue: 2) }
 }
 extension View {
     /// Said around the view that is searched. They are in its place while somebody searches, if there are any.

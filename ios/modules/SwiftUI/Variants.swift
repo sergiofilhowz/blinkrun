@@ -72,6 +72,8 @@ extension ControlGroup {
     public nonisolated init<C: View>(_ k: LocalizedStringKey, image: ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Label<Text, Image>> { self.init(content: content) { Label(k, image: image) } }
     @_disfavoredOverload public nonisolated init<C: View>(_ k: LocalizedStringResource, image: ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Label<Text, Image>> { self.init(content: content) { Label(LocalizedStringKey(k), image: image) } }
     @_disfavoredOverload public nonisolated init<C: View, S: StringProtocol>(_ k: S, image: ImageResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Label<Text, Image>> { self.init(content: content) { Label(k, image: image) } }
+    @_disfavoredOverload public nonisolated init<C: View>(_ r: LocalizedStringResource, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Text> { self.init(content: content) { Text(r) } }
+    @_disfavoredOverload public nonisolated init<C: View>(_ r: LocalizedStringResource, systemImage: String, @ViewBuilder content: () -> C) where Content == LabeledControlGroupContent<C, Label<Text, Image>> { self.init(content: content) { Label(r, systemImage: systemImage) } }
     /// The one that a style was given, as the styles outside of it have it.
     public nonisolated init(_ c: ControlGroupStyleConfiguration) where Content == ControlGroupStyleConfiguration.Content { self.init { c.content } }
 }
@@ -138,7 +140,6 @@ public struct _PlatformViewRepresentableLayoutOptions: OptionSet, Sendable { pub
 extension UIViewRepresentable { public typealias LayoutOptions = _PlatformViewRepresentableLayoutOptions }
 extension UIViewControllerRepresentable { public typealias LayoutOptions = _PlatformViewRepresentableLayoutOptions }
 extension TabViewCustomization { public mutating func resetSectionOrder() {} }
-extension KeyframesBuilder { public static func buildFinalResult<K: Keyframes>(_ one: K) -> K where K.Value == Value { one } }
 extension RoundedRectangularShapeCorners { public init(all: Edge.Corner.Style) { self.init(topLeading: all, topTrailing: all, bottomLeading: all, bottomTrailing: all) } }
 extension View {
     /// Turned over where one reads the other way, as a whole: what is in it was made for one of the two.

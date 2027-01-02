@@ -223,8 +223,15 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         }
     }
     /// The words' own colours aren't UIKit's: a level below one is UIKit's next, where one below any other colour is that colour paler.
-    indirect enum Own: Hashable, Sendable { case primary, secondary, ui(UIColor), fixed(Resolved), faded(Color, Double), lit(Color, Light), mixed(Color, Color, Double, device: Bool), named(NamedColor), accent }
+    indirect enum Own: Hashable, Sendable { case primary, secondary, ui(UIColor), fixed(Resolved), faded(Color, Double), lit(Color, Light), mixed(Color, Color, Double, device: Bool), named(NamedColor), accent, asked(Asks) }
     struct NamedColor: Hashable, Sendable, CustomStringConvertible { let name: String, bundle: Bundle?; var description: String { "NamedColor(name: \"\(name)\", bundle: \(bundle.map { "Optional(\($0))" } ?? "nil"))" } }
+    /// A style that is always one colour
+    struct Asks: Hashable, @unchecked Sendable {
+        let it: AnyHashable, color: (EnvironmentValues) -> Color
+        init(_ it: some Hashable, _ color: @escaping (EnvironmentValues) -> Color) { (self.it, self.color) = (AnyHashable(it), color) }
+        static func == (a: Self, b: Self) -> Bool { a.it == b.it }
+        func hash(into h: inout Hasher) { h.combine(it) }
+    }
     /// One of SwiftUI's own, which no other is the same as, however it looks.
     enum Name: String, Sendable { case clear, black, white, red, orange, yellow, green, mint, teal, cyan, blue, indigo, purple, pink, brown, gray }
     let own: Own
@@ -257,6 +264,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         case .mixed(let a, let b, let t, let isPlain): return isPlain ? .plain(a.resolve(in: e), b.resolve(in: e), Float(t)) : .between(a.resolve(in: e), b.resolve(in: e), Float(t))
         case .named(let n): return Color(Catalogue.of(n.bundle).colour(n.name) ?? .clear).resolve(in: e)
         case .accent: return Color(Catalogue.accent ?? .systemBlue).resolve(in: e)
+        case .asked(let a): return a.color(e).resolve(in: e)
         }
     }
     public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }
@@ -264,6 +272,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         if let name { return name.rawValue }
         return switch own {
         case .named(let n): "\(n)"
+        case .asked(let a): "\(a.it)"
         case .lit(let c, let l): "\(c)\(l)"
         case .fixed(let r): "\(r)"
         case .ui(let c): "\(c)"

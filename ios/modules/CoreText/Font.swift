@@ -180,7 +180,7 @@ public enum FontShelf {
     public static var widths: [UInt16] { Letters.system }
     /// At every quarter of a point, where what comes to a letter is known.
     public static var sizes: [(size: CGFloat, large: CGFloat, more: CGFloat)] { (stride(from: 6, to: 40, by: 0.25) + [40, 44, 48, 60, 72, 80, 96, 120]).map { let p = Letters.placed($0, Letters.systemSizes); return ($0, p.large, p.more) } }
-    public static var pairs: [UInt32: [Int16]] { Pairs.system.latin }
+    public static var pairs: [UInt32: [Int16]] { Pairs.system.latin.merging([0x2C_0020, 0x2E_0020].map { ($0, [0, -100, 0, -120]) }) { a, _ in a } }
 }
 
 /// A font at a size. UIKit's `UIFont` is this same class: on an iPhone each is taken for the other.
@@ -371,6 +371,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
             // Large letters that lean are as far from each other as small ones, and the large pairs with serifs are those at 34 points.
             let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = system == .serif ? p.large / 1.5172 : slant != matrix.c ? 0 : p.large
             if (0x5BE..<0x5F5).contains(a) || (0x5BE..<0x5F5).contains(b) { return (system == .rounded ? Pairs.hebrewRounded(a, b) { _ in 1 } : system == .serif ? 0 : Pairs.hebrew(a, b) { ($0 & 1 == 0 ? 1 - l : l) * ($0 < 2 ? 1 - w : w) }) * size / 2048 }
+            // A blank is nearer to the point or the comma before it, which the tables have no room for.
+            if b == 0x20, a == 0x2C || a == 0x2E { return system == .serif ? 0 : -(system == .rounded ? 100 : l * (100 + 20 * w)) * size / 2048 }
             if system == .rounded { return Pairs.rounded(a, b) { $0 == 0 ? 1 - w : w } * size / 2048 }
             return (system == .serif ? Pairs.serif : Pairs.system)(a, b) { ($0 & 1 == 0 ? 1 - l : l) * ($0 < 2 ? 1 - w : w) } * size / 2048
         }
