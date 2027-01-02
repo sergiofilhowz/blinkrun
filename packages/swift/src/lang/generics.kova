@@ -687,7 +687,7 @@ fn (w: mut Program)->constrain(g: u32, subject: u32, node: u32, at: Where) {
     var found = List<u32>.new()
     var above: u32 = 0
     w->join_any(mut found, mut above, node, at)
-    if above != 0 {
+    if above != 0 && !w->refuse_bound(subject, above, node) {
         w.generics[usize(g)].requirements->push(
             Requirement{ kind: Rk.Inherits, a: subject, b: above },
         )

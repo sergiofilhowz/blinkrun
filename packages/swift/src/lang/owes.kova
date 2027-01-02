@@ -125,6 +125,9 @@ fn (w: mut Program)->check_debt(who: Debtor, protocol: u32) {
         let a: u32 = w->reduce(w->substitute(r.a, g, pack, who.env), who.env)
         let name: String = w->show_type(r.a)
         let type: String = w->show_type(a)
+        if w->is_no_promise(a) {
+            return
+        }
         if r.kind == Rk.Conforms {
             let other: String = w.name_of(w.decl(r.b).name).clone()
             w->owes(who, protocol, "its `${name}`, `${type}`, doesn't conform to `${other}`")

@@ -66,6 +66,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
             break
         }
     }
+    w->check_promises(modules)
     w->check_endless(modules)
     w->check_crossings()
     w->check_vows(modules)

@@ -1,0 +1,127 @@
+// What `some`, `any` and the `:` of a type parameter take: protocols, and for `some` and the `:` a
+// class too. Anything else is refused.
+
+// Whether a type may stand there, as far as it is known.
+fn (w: Program).is_promise(type: u32) bool {
+    match w.types.kind(type) {
+        Kd.Any => {
+            // `S & P`
+            let above: u32 = w.types.at(type).a
+            return above == 0 || w.is_promise(above)
+        }
+        Kd.Nominal => return w.decl(w.types.at(type).a).kind.is_class()
+        Kd.Tuple, Kd.Function, Kd.Param, Kd.Member => return false
+        _ => return true
+    }
+}
+
+// Whether it is a `some Scene` of a `struct Scene`, of which that is said where it stands.
+fn (w: mut Program)->is_no_promise(type: u32) bool {
+    if w.types.kind(type) != Kd.Opaque {
+        return false
+    }
+    let says: u32 = w->promise(type)
+    return !w.is_promise(says)
+}
+
+// `<T: Int>`. Whether it is one.
+fn (w: mut Program)->refuse_bound(subject: u32, above: u32, node: u32) bool {
+    if w.is_promise(above) {
+        return false
+    }
+    var of: String = w->told_type(subject)
+    if w.types.kind(subject) == Kd.Param && w.decl(w.types.at(subject).a).name == W_WILD {
+        // `_ x: some Int`
+        of = "some ${w->told_type(above)}"
+    }
+    w->problem(
+        node,
+        "type '${of}' constrained to non-protocol, non-class type '${w->told_type(above)}'",
+    )
+    return true
+}
+
+// `any S` of a struct. With a `&`, and behind an alias, it may be what a class and protocols make.
+fn (w: mut Program)->refuse_any(node: u32, made: u32) {
+    var type: u32 = made
+    let t: Ty = w.types.at(made)
+    if t.kind == Kd.Any && t.a != 0 && t.count == 0 {
+        type = t.a
+    }
+    var inner: Node = w.node(w.node(node).a)
+    for inner.kind == Nk.TypeTuple && w.p.tree.count(inner.a) == 1 {
+        inner = w.node(w.node(w.p.tree.item(inner.a, 0)).b)
+    }
+    var what = "concrete type"
+    match w.types.kind(type) {
+        Kd.Nominal => {
+            if inner.kind != Nk.TypeName || w.decl(w.types.at(type).a).name != inner.a {
+                return
+            }
+        }
+        Kd.Tuple, Kd.Function => {}
+        Kd.Param, Kd.Member => {
+            if inner.kind != Nk.TypeName {
+                return
+            }
+            what = "type parameter"
+        }
+        _ => return
+    }
+    w->problem(node, "'any' has no effect on ${what} '${w->told_type(type)}'")
+}
+
+// Looks at each `some` that a declaration of these modules gives.
+fn (w: mut Program)->check_promises(modules: []u32) {
+    for id in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        let gives: bool = d.kind == Dk.Function || d.kind == Dk.Var || d.kind == Dk.Subscript
+        if (
+            gives
+            && modules.contains(w.files[usize(d.file)].module)
+            && w.types.has(d.type, HAS_OPAQUE)
+        ) {
+            w->check_promised(d.type, id)
+        }
+    }
+}
+
+fn (w: mut Program)->check_promised(type: u32, whose: u32) {
+    let t: Ty = w.types.at(type)
+    if !w.types.has(type, HAS_OPAQUE) {
+        return
+    }
+    let list: List<u32> = w.types.list_of(type).clone()
+    match t.kind {
+        Kd.Opaque => {
+            if t.a != whose {
+                return
+            }
+            let holder: u32 = w.holder(whose)
+            let says: u32 = w->promise(type)
+            if holder != 0 && w.decl(w.decl(whose).parent).kind == Dk.Protocol {
+                w->problem(
+                    list[0],
+                    "'some' type cannot be the return type of a protocol requirement; did you mean to add an associated type?",
+                )
+            } else if !w.is_promise(says) {
+                w->problem(
+                    list[0],
+                    "a 'some' type must specify only 'Any', 'AnyObject', protocols, and/or a base class",
+                )
+            }
+        }
+        Kd.Nominal => {
+            for one in list {
+                w->check_promised(one, whose)
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(list.len() / 2) {
+                w->check_promised(list[2 * i + 1], whose)
+            }
+        }
+        Kd.Function => w->check_promised(w.types.result(type), whose)
+        _ => {}
+    }
+}
