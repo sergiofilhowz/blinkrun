@@ -46,7 +46,8 @@ extension Phone {
     /// The ways that the app may stand: what it says of itself, its delegate for the window, and the controller that covers the window.
     private static func ways(_ w: UIWindow?) -> UIInterfaceOrientationMask {
         let app = UIApplication.shared
-        var all = app.delegate?.application(app, supportedInterfaceOrientationsFor: w) ?? said
+        let scene = w?.windowScene, own = scene.flatMap { s in (s.delegate as? any UIWindowSceneDelegate)?.supportedInterfaceOrientations(for: s) }
+        var all = own ?? app.delegate?.application(app, supportedInterfaceOrientationsFor: w) ?? said
         // A phone without a button under its screen never stands on its head.
         all.remove(.portraitUpsideDown)
         guard let top = w?.topmost, !all.intersection(top.supportedInterfaceOrientations).isEmpty else { return all }
@@ -57,6 +58,8 @@ extension Phone {
     @discardableResult static func settle(wanted: UIInterfaceOrientationMask? = nil, animated: Bool = true) -> UIInterfaceOrientationMask? {
         let w = UIApplication.shared.keyWindow ?? UIWindow.seen.first, all = ways(w), may = wanted.map { all.intersection($0) } ?? all
         guard !may.isEmpty else { return all }
+        // Who wants the phone as it is keeps it so, where it may be.
+        if wanted == nil, w?.topmost?.staysTurned == true, may.contains(Phone.way.mask) { return nil }
         if let new = order(Phone.way).first(where: { may.contains($0.mask) }) { turn(to: new, animated) }
         return nil
     }
@@ -92,6 +95,7 @@ extension Phone {
             }
             if animated { UIView.animate(withDuration: moves.transitionDuration, delay: 0, options: .curveEaseInOut, animations: changes); Frame.after(moves.transitionDuration) { moves.ends() } } else { UIView.performWithoutAnimation(changes); moves.ends() }
         }
+        for s in Set(windows.compactMap(\.windowScene)) { (s.delegate as? any UIWindowSceneDelegate)?.windowScene(s, didUpdateEffectiveGeometry: UIWindowScene.Geometry(old)) }
         Keyboard.update(again: true)
     }
 }

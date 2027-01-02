@@ -12,6 +12,8 @@ import UniformTypeIdentifiers
         public static let normal = Self([]), closed = Self(rawValue: 1), inConflict = Self(rawValue: 2), savingError = Self(rawValue: 4), editingDisabled = Self(rawValue: 8), progressAvailable = Self(rawValue: 16)
     }
     public nonisolated static let stateChangedNotification = Notification.Name("UIDocumentStateChangedNotification"), userActivityURLKey = "NSUserActivityDocumentURL"
+    /// A file that can't be written is copied before it is changed. All that an app gets here can be.
+    public nonisolated static let didMoveToWritableLocationNotification = Notification.Name("UIDocumentDidMoveToWritableLocationNotification"), didMoveToWritableLocationOldURLKey = "UIDocumentDidMoveToWritableLocationOldURLKey"
     /// What is asked for off the main thread is behind a lock.
     private nonisolated let kept: Kept
     private final class Kept: @unchecked Sendable {

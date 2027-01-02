@@ -120,28 +120,40 @@ public protocol ProgressReporting: NSObjectProtocol { var progress: Progress { g
 extension NSNotification.Name {
     public static let NSUndoManagerCheckpoint = Self("NSUndoManagerCheckpointNotification"), NSUndoManagerDidOpenUndoGroup = Self("NSUndoManagerDidOpenUndoGroupNotification"), NSUndoManagerDidCloseUndoGroup = Self("NSUndoManagerDidCloseUndoGroupNotification"), NSUndoManagerWillCloseUndoGroup = Self("NSUndoManagerWillCloseUndoGroupNotification"), NSUndoManagerDidUndoChange = Self("NSUndoManagerDidUndoChangeNotification"), NSUndoManagerDidRedoChange = Self("NSUndoManagerDidRedoChangeNotification"), NSUndoManagerWillUndoChange = Self("NSUndoManagerWillUndoChangeNotification"), NSUndoManagerWillRedoChange = Self("NSUndoManagerWillRedoChangeNotification")
 }
+public let NSUndoManagerGroupIsDiscardableKey = "NSUndoManagerGroupIsDiscardableKey", NSUndoCloseGroupingRunLoopOrdering = 350000
+extension UndoManager {
+    /// What an app says of an action besides its name
+    public struct UserInfoKey: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ s: String) { rawValue = s }
+        public init(stringLiteral s: String) { rawValue = s }
+    }
+}
 @MainActor open class UndoManager: NSObject {
-    private final class Group { var name = "", acts: [(AnyObject, () -> Void)] = [], inner: [Group] = [] }
+    private final class Group { var name = "", acts: [(AnyObject, () -> Void)] = [], said: [UserInfoKey: Any] = [:], discardable = false }
     private var undos: [Group] = [], redos: [Group] = [], open_: [Group] = [], off = 0, late = false
     public override init() {}
     open var groupsByEvent = true
+    /// In which modes an event is over
+    open var runLoopModes: [RunLoop.Mode] = [.default]
     open var levelsOfUndo = 0 { didSet { trim() } }
     open private(set) var isUndoing = false, isRedoing = false
     open var groupingLevel: Int { open_.count }
     open var isUndoRegistrationEnabled: Bool { off == 0 }
     open func disableUndoRegistration() { off += 1 }
     open func enableUndoRegistration() { precondition(off > 0, "NSInternalInconsistencyException: enableUndoRegistration may only be invoked with matching call to disableUndoRegistration"); off -= 1 }
-    private func say(_ n: NSNotification.Name) { NotificationCenter.default.post(name: n, object: self) }
+    private func say(_ n: NSNotification.Name, of g: Group? = nil) { NotificationCenter.default.post(name: n, object: self, userInfo: g?.discardable == true ? [NSUndoManagerGroupIsDiscardableKey: true] : nil) }
     private func trim() { if levelsOfUndo > 0, undos.count > levelsOfUndo { undos.removeFirst(undos.count - levelsOfUndo) } }
 
     open func beginUndoGrouping() { say(.NSUndoManagerCheckpoint); open_.append(Group()); say(.NSUndoManagerDidOpenUndoGroup) }
     open func endUndoGrouping() {
         precondition(!open_.isEmpty, "NSInternalInconsistencyException: endUndoGrouping called with no matching begin")
-        say(.NSUndoManagerCheckpoint); say(.NSUndoManagerWillCloseUndoGroup)
+        say(.NSUndoManagerCheckpoint); say(.NSUndoManagerWillCloseUndoGroup, of: open_.last)
         let g = open_.removeLast()
-        if let up = open_.last { up.acts += g.acts; if up.name.isEmpty { up.name = g.name } }
+        if let up = open_.last { up.acts += g.acts; if up.name.isEmpty { up.name = g.name }; up.said.merge(g.said) { own, _ in own } }
         else if !g.acts.isEmpty { undos.append(g); trim() }
-        say(.NSUndoManagerDidCloseUndoGroup)
+        say(.NSUndoManagerDidCloseUndoGroup, of: g)
     }
     private func add(_ target: AnyObject, _ f: @escaping () -> Void) {
         guard off == 0 else { return }
@@ -150,12 +162,13 @@ extension NSNotification.Name {
             beginUndoGrouping()
             late = true
             // The event that is being dealt with is over once its thread turns to the next one.
-            RunLoop.current.perform { [weak self] in self?.close() }
+            RunLoop.current.perform(inModes: runLoopModes) { [weak self] in self?.close() }
         }
         open_.last!.acts.append((target, f))
         if !isUndoing, !isRedoing { redos = [] }
     }
     private func close() { if late, !open_.isEmpty { late = false; while !open_.isEmpty { endUndoGrouping() } } }
+    open func registerUndo(withTarget t: Any, selector: Selector, object: Any?) { let t = t as AnyObject; add(t) { [unowned t] in selector.send(to: t, object) } }
     open func registerUndo<T: AnyObject>(withTarget t: T, handler: @escaping (T) -> Void) { add(t) { [unowned t] in handler(t) } }
     open var canUndo: Bool { !undos.isEmpty || open_.contains { !$0.acts.isEmpty } }
     open var canRedo: Bool { say(.NSUndoManagerCheckpoint); return !redos.isEmpty }
@@ -167,7 +180,7 @@ extension NSNotification.Name {
         isUndoing = true
         run(g)
         isUndoing = false
-        say(.NSUndoManagerDidUndoChange)
+        say(.NSUndoManagerDidUndoChange, of: g)
     }
     open func redo() {
         guard open_.isEmpty, let g = redos.popLast() else { return }
@@ -175,12 +188,12 @@ extension NSNotification.Name {
         isRedoing = true
         run(g)
         isRedoing = false
-        say(.NSUndoManagerDidRedoChange)
+        say(.NSUndoManagerDidRedoChange, of: g)
     }
     /// What is registered meanwhile makes a group of its own, of which nobody is told.
     private func run(_ g: Group) {
         let new = Group()
-        new.name = g.name; open_.append(new)
+        (new.name, new.said, new.discardable) = (g.name, g.said, g.discardable); open_.append(new)
         for a in g.acts.reversed() { a.1() }
         open_.removeAll()
         if !new.acts.isEmpty { if isUndoing { redos.append(new) } else { undos.append(new); trim() } }
@@ -190,6 +203,21 @@ extension NSNotification.Name {
     open func setActionName(_ s: String) { if let g = open_.last ?? undos.last { g.name = s } }
     open var undoActionName: String { (open_.first { !$0.name.isEmpty } ?? undos.last)?.name ?? "" }
     open var redoActionName: String { redos.last?.name ?? "" }
+    /// How many times it can go back and forth. What an open group has isn't among them until it is closed.
+    open var undoCount: Int { undos.count }
+    open var redoCount: Int { redos.count }
+    /// The group that what is said of an action is said of
+    private var current: Group? { open_.last ?? undos.last }
+    private var next: Group? { open_.last { !$0.acts.isEmpty } ?? undos.last }
+    open func setActionUserInfoValue(_ v: Any?, forKey k: UserInfoKey) { current?.said[k] = v }
+    open func undoActionUserInfoValue(forKey k: UserInfoKey) -> Any? { next?.said[k] }
+    open func redoActionUserInfoValue(forKey k: UserInfoKey) -> Any? { redos.last?.said[k] }
+    /// One that says so may be thrown away when a document can't be kept.
+    open func setActionIsDiscardable(_ b: Bool) { current?.discardable = b }
+    open var undoActionIsDiscardable: Bool { next?.discardable ?? false }
+    open var redoActionIsDiscardable: Bool { redos.last?.discardable ?? false }
+    /// Something that takes a message and keeps it for later: only Objective-C has those.
+    open func prepare(withInvocationTarget t: Any) -> Any { unready("UndoManager.prepare(withInvocationTarget:)") }
     open func undoMenuTitle(forUndoActionName s: String) -> String { "Undo " + s }
     open func redoMenuTitle(forUndoActionName s: String) -> String { "Redo " + s }
     open var undoMenuItemTitle: String { undoActionName.isEmpty ? "Undo" : undoMenuTitle(forUndoActionName: undoActionName) }

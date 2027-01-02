@@ -42,3 +42,39 @@ extension Box {
         return own.contains { has($0) }
     }
 }
+
+/// Goes on past_ its edges where that isn't safe: as in a mirror, and less and less sharp.
+final class EchoBox: Around, Drawn {
+    private var past_ = (top: CGFloat(0), left: CGFloat(0), bottom: CGFloat(0), right: CGFloat(0))
+    override func place(_ g: Ground) {
+        let r = g.covered(frame, false)
+        past_ = (r.top, r.leading, r.bottom, r.trailing)
+        super.place(g)
+    }
+    func look(_ pen: Pen) {
+        let r = frame
+        func echo(_ to: CGRect, _ t: CGAffineTransform, _ a: CGPoint, _ b: CGPoint) {
+            func own() { pen.list.save(); pen.list.transform(t); self.own.write(pen); pen.list.restore() }
+            pen.list.save()
+            pen.list.clip(.rect(to))
+            own()
+            pen.list.layer(bounds: to)
+            pen.list.layer(bounds: to, filters: [.firmBlur(7)])
+            own()
+            pen.list.restore()
+            pen.list.fill(.rect(to), .linear([(CGColor(gray: 0, alpha: 0), 0), (CGColor(gray: 0, alpha: 1), 1)], a, b), blend: .destinationIn)
+            pen.list.restore()
+            pen.list.restore()
+        }
+        if past_.top > 0 { echo(CGRect(x: r.minX, y: r.minY - past_.top, width: r.width, height: past_.top), CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 2 * r.minY), CGPoint(x: 0, y: r.minY), CGPoint(x: 0, y: r.minY - past_.top)) }
+        if past_.bottom > 0 { echo(CGRect(x: r.minX, y: r.maxY, width: r.width, height: past_.bottom), CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 2 * r.maxY), CGPoint(x: 0, y: r.maxY), CGPoint(x: 0, y: r.maxY + past_.bottom)) }
+        if past_.left > 0 { echo(CGRect(x: r.minX - past_.left, y: r.minY, width: past_.left, height: r.height), CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * r.minX, ty: 0), CGPoint(x: r.minX, y: 0), CGPoint(x: r.minX - past_.left, y: 0)) }
+        if past_.right > 0 { echo(CGRect(x: r.maxX, y: r.minY, width: past_.right, height: r.height), CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * r.maxX, ty: 0), CGPoint(x: r.maxX, y: 0), CGPoint(x: r.maxX + past_.right, y: 0)) }
+        own.write(pen)
+    }
+}
+final class Echoes: Doing { nonisolated override init() {}; override func wrap(_ b: Box, _ n: Node) -> Box { EchoBox(b, n) } }
+extension View {
+    public nonisolated func backgroundExtensionEffect() -> some View { kept("backgroundExtensionEffect", Echoes()) }
+    @ViewBuilder public nonisolated func backgroundExtensionEffect(isEnabled: Bool) -> some View { if isEnabled { backgroundExtensionEffect() } else { self } }
+}

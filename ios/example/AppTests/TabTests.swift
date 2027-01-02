@@ -52,6 +52,32 @@ private final class Telling: UIViewController {
         window.layoutIfNeeded()
         XCTAssertEqual(said(c.view.safeAreaInsets), "116 34")
     }
+    /// A screen that doesn't want the bar hides it as soon as it is pushed, also where nothing was ever shown.
+    func testTheBarIsHiddenWhileAPushedScreenDoesntWantIt() {
+        func pair() -> (UITabBarController, UINavigationController, UIViewController) {
+            let t = UITabBarController(), n = UINavigationController(rootViewController: UIViewController()), c = UIViewController()
+            t.viewControllers = [n]
+            c.hidesBottomBarWhenPushed = true
+            return (t, n, c)
+        }
+        let (t, n, c) = pair()
+        XCTAssertFalse(t.tabBar.isHidden)
+        n.pushViewController(c, animated: false)
+        XCTAssertTrue(t.tabBar.isHidden)
+        // A window without a scene knows of nothing that is kept clear; its bar is as high as the phone's.
+        let (t2, n2, c2) = pair(), w = UIWindow(frame: UIScreen.main.bounds)
+        w.rootViewController = t2
+        w.isHidden = false
+        defer { w.isHidden = true }
+        w.layoutIfNeeded()
+        XCTAssertEqual(t2.tabBar.frame, CGRect(x: 0, y: 791, width: 402, height: 83))
+        n2.pushViewController(c2, animated: false)
+        XCTAssertTrue(t2.tabBar.isHidden)
+        w.layoutIfNeeded()
+        XCTAssertTrue(t2.tabBar.isHidden)
+        n2.popViewController(animated: false)
+        XCTAssertFalse(t2.tabBar.isHidden)
+    }
     func testAScreenIsMadeWhenItsTabIsChosen() async {
         let t = tabs(3), all = t.viewControllers!
         await arrives()

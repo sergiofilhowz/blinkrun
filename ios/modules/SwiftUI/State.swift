@@ -160,7 +160,7 @@ final class OwnKey<T>: @unchecked Sendable { let usual: T; init(_ u: T) { usual 
 public enum ScenePhase: Int, Comparable, Sendable { case background, inactive, active; public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue } }
 public enum ColorScheme: CaseIterable, Sendable { case light, dark; public init?(_ s: UIUserInterfaceStyle) { switch s { case .light: self = .light; case .dark: self = .dark; default: return nil } } }
 public enum ColorSchemeContrast: CaseIterable, Sendable { case standard, increased; public init?(_ c: UIAccessibilityContrast) { switch c { case .normal: self = .standard; case .high: self = .increased; default: return nil } } }
-public enum LayoutDirection: CaseIterable, Sendable { case leftToRight, rightToLeft }
+public enum LayoutDirection: CaseIterable, Sendable { case leftToRight, rightToLeft; public init?(_ d: UITraitEnvironmentLayoutDirection) { switch d { case .leftToRight: self = .leftToRight; case .rightToLeft: self = .rightToLeft; default: return nil } } }
 public enum UserInterfaceSizeClass: Sendable { case compact, regular; public init?(_ c: UIUserInterfaceSizeClass) { switch c { case .compact: self = .compact; case .regular: self = .regular; default: return nil } } }
 public enum LegibilityWeight: Sendable { case regular, bold; public init?(_ w: UILegibilityWeight) { switch w { case .regular: self = .regular; case .bold: self = .bold; default: return nil } } }
 public enum DynamicTypeSize: Int, CaseIterable, Comparable, Hashable, Sendable {

@@ -395,6 +395,7 @@
         canvas.settle()
     }
     func size(_ p: ProposedViewSize) -> CGSize { while renew() {}; return root.box.size(p) }
+    var rims: ViewSpacing { while renew() {}; return root.box.rims }
     /// What the bar at the top wants the hour and the battery to be written in, once something is under it.
     var hour: UIStatusBarStyle?
     func paint(into list: DisplayList, scale: CGFloat) {

@@ -382,9 +382,9 @@ extension UICollisionBehaviorDelegate {
     public convenience init(size s: CGSize) { self.init { abs($0.x) <= s.width / 2 && abs($0.y) <= s.height / 2 } }
     public class var infinite: UIRegion { UIRegion { _ in true } }
     open func inverse() -> UIRegion { let h = has; return UIRegion { !h($0) } }
-    open func union(_ o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) || b($0) } }
-    open func difference(_ o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) && !b($0) } }
-    open func intersection(_ o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) && b($0) } }
+    open func byUnion(with o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) || b($0) } }
+    open func byDifference(from o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) && !b($0) } }
+    open func byIntersection(with o: UIRegion) -> UIRegion { let (a, b) = (has, o.has); return UIRegion { a($0) && b($0) } }
     open func contains(_ p: CGPoint) -> Bool { has(p) }
     public nonisolated func copy(with zone: NSZone?) -> Any { self }
 }

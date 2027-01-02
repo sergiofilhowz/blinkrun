@@ -20,7 +20,10 @@ extension Node {
 }
 
 /// A view whose place another one takes, whatever kind it is.
-final class PassNode<V: View>: OneNode {
+/// Still has the view that it was made of.
+@MainActor protocol MadeOf: Node { var held: (any View)? { get } }
+final class PassNode<V: View>: OneNode, MadeOf {
+    var held: (any View)? { view }
     let of: (V, Node) -> (any View)?
     init(_ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (V, Node) -> (any View)?) { self.of = of; super.init(V.self, up, host, env) }
     private var view: V?
