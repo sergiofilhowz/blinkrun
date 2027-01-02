@@ -357,8 +357,8 @@ extension AttributeScopes {
     }
     /// What lines and paragraphs are, in names that all of Apple's texts share.
     public enum CoreTextAttributes {
-        public enum LineHeightAttribute: AttributedStringKey { public typealias Value = AttributedString.LineHeight; public static let name = "CoreText.LineHeight" }
-        public enum TextAlignmentAttribute: AttributedStringKey { public typealias Value = AttributedString.TextAlignment; public static let name = "CoreText.TextAlignment" }
+        public enum LineHeightAttribute: AttributedStringKey { public typealias Value = AttributedString.LineHeight; public static let name = "CoreText.LineHeight", runBoundaries: AttributedString.AttributeRunBoundaries? = .paragraph }
+        public enum TextAlignmentAttribute: AttributedStringKey { public typealias Value = AttributedString.TextAlignment; public static let name = "CoreText.TextAlignment", runBoundaries: AttributedString.AttributeRunBoundaries? = .paragraph }
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
 }

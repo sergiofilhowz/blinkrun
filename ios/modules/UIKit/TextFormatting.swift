@@ -7,8 +7,9 @@ import Foundation
     public nonisolated struct ComponentKey: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let fontAttributes = Self(rawValue: "fontAttributes"), fontPicker = Self(rawValue: "fontPicker"), fontSize = Self(rawValue: "fontSize"), fontPointSize = Self(rawValue: "fontPointSize"), textAlignment = Self(rawValue: "textAlignment"), textAlignmentAndJustification = Self(rawValue: "textAlignmentAndJustification")
-        public static let textIndentation = Self(rawValue: "textIndentation"), lineHeight = Self(rawValue: "lineHeight"), listStyles = Self(rawValue: "listStyles"), textColor = Self(rawValue: "textColor"), formattingStyles = Self(rawValue: "formattingStyles"), highlight = Self(rawValue: "highlight"), highlightPicker = Self(rawValue: "highlightPicker")
+        private static func of(_ s: String) -> Self { Self(rawValue: "UITextFormattingViewController\(s)Component") }
+        public static let fontAttributes = of("FontAttributes"), fontPicker = of("FontPicker"), fontSize = of("FontSize"), fontPointSize = of("FontPointSize"), textAlignment = of("TextAlignment"), textAlignmentAndJustification = of("TextAlignmentAndJustification")
+        public static let textIndentation = of("TextIndentation"), lineHeight = of("LineHeight"), listStyles = of("ListStyles"), textColor = of("TextColor"), formattingStyles = of("FormattingStyles"), highlight = of("Highlight"), highlightPicker = of("HighlightPicker")
     }
     @_foreign("UITextFormattingViewControllerComponentSize") public nonisolated enum ComponentSize: Int, Sendable { case automatic, mini, small, regular, large, extraLarge }
     public nonisolated struct Highlight: RawRepresentable, Hashable, Sendable {
@@ -61,9 +62,8 @@ import Foundation
         /// What most texts need.
         @MainActor public override convenience init() {
             self.init(groups: [
-                .group([.component(.formattingStyles, .automatic)]),
-                .group([.component(.fontAttributes, .small), .component(.fontPicker, .regular), .component(.fontSize, .small), .component(.textColor, .mini)]),
-                .group([.component(.textAlignment, .mini), .component(.listStyles, .regular), .component(.textIndentation, .mini), .component(.highlight, .mini)]),
+                .group([.component(.formattingStyles, .extraLarge)]),
+                .group([.component(.fontAttributes, .extraLarge), .component(.textColor, .mini), .component(.fontPicker, .regular), .component(.fontSize, .small), .component(.highlight, .mini), .component(.textAlignment, .regular), .component(.listStyles, .regular)]),
             ])
         }
         public init(groups: [ComponentGroup]) { self.groups = groups; super.init() }
@@ -106,7 +106,7 @@ import Foundation
     open private(set) var configuration: Configuration
     open weak var delegate: (any Delegate)?
     open var formattingDescriptor: FormattingDescriptor?
-    public init(configuration: Configuration) { self.configuration = configuration.copy() as! Configuration; super.init(nibName: nil, bundle: nil) }
+    public init(configuration: Configuration) { self.configuration = configuration.copy() as! Configuration; super.init(nibName: nil, bundle: nil); preferredContentSize = CGSize(width: 375, height: 196) }
     public convenience init() { self.init(configuration: Configuration()) }
     public required init?(coder: NSCoder) { configuration = Configuration(); super.init(coder: coder) }
     open override func loadView() { unready("the panel that changes how words look (UITextFormattingViewController)") }

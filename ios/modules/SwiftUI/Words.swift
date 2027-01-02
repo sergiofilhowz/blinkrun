@@ -19,6 +19,7 @@ extension EnvironmentValues {
 extension TextLines {
     /// Where a line stands in its room: 0 at the left, 1 at the right.
     func side(_ l: Line, _ e: EnvironmentValues, _ turned: Bool) -> CGFloat {
+        if let own = side(of: l) { return own }
         if e.multilineTextAlignment == .center { return 0.5 }
         return (e.multilineTextAlignment == .trailing) != (e.aligning == .writingDirectionBased ? isLeftward(l) : turned) ? 1 : 0
     }
@@ -266,6 +267,8 @@ extension Text {
                 if let l = run[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .underlineStyle, e, &b) }
                 if let l = run[AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .strikethroughStyle, e, &b) }
                 if run.inlinePresentationIntent?.contains(.strikethrough) == true { b[.strikethroughStyle] = NSNumber(value: 1) }
+                let high = run[AttributeScopes.CoreTextAttributes.LineHeightAttribute.self], side = run[AttributeScopes.CoreTextAttributes.TextAlignmentAttribute.self], way = run.writingDirection
+                if high != nil || side != nil || way != nil { b[.paragraph] = HeldParagraph(high?.pitch, isPitched: high != nil, side: side.map { $0 == .left ? 0 : $0 == .right ? 1 : 0.5 }, way: way.map { $0 == .rightToLeft ? .rightToLeft : .leftToRight }) }
                 if let to = run.link {
                     b[.link] = to
                     if let c = run[AttributeScopes.UIKitAttributes.ForegroundColorAttribute.self], run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] == nil { b[.foregroundColor] = c }
@@ -330,7 +333,12 @@ final class TextBox: Box {
         if k != 1 || env.lineSpacing > 0 || high?.pitch != nil || way != nil, t.length > 0 {
             let m = NSMutableAttributedString(attributedString: t), all = NSRange(location: 0, length: m.length)
             if k != 1 { t.enumerateAttribute(.font, in: all) { f, r, _ in if let f = f as? UIFont { m.addAttribute(.font, value: f.withSize(env.renderer == nil ? (f.pointSize * k * 4 + 0.001).rounded(.down) / 4 : f.pointSize * k), range: r) } } }
-            if let pitch = high?.pitch { m.addAttribute(.pitch, value: HeldPitch(pitch), range: all) }
+            if let pitch = high?.pitch {
+                t.enumerateAttribute(.paragraph, in: all) { own, r, _ in
+                    let own = own as? HeldParagraph
+                    if own?.isPitched != true { m.addAttribute(.paragraph, value: HeldParagraph(pitch, side: own?.side, way: own?.way), range: r) }
+                }
+            }
             if k == 1, env.lineSpacing > 0 || way != nil { let p = NSMutableParagraphStyle(); (p.lineSpacing, p.lineBreakStrategy, p.baseWritingDirection) = (env.lineSpacing, .standard, way ?? .natural); m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
@@ -447,7 +455,7 @@ final class TextBox: Box {
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
         // Lines that don't begin at the edge are as wide as from the first letter to the last, the blanks that hang out at their ends included, and no wider than the room.
-        if env.multilineTextAlignment != .leading || env.aligning == .writingDirectionBased, l.lines.count > 1, let w = p.width, w.isFinite {
+        if env.multilineTextAlignment != .leading || env.aligning == .writingDirectionBased || !l.sides.isEmpty, l.lines.count > 1, let w = p.width, w.isFinite {
             let all = l.lines.indices.map { i in let one = l.lines[i], x = max(0, (w - one.width) * l.side(one, env, false)); return (x, x + (isFull(i, l) ? one.full : one.width)) }
             s.width = max(s.width, min(w, all.map(\.1).max()! - all.map(\.0).min()!))
         }
