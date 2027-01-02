@@ -1371,6 +1371,7 @@ pub fn (w: mut Program)->open(decl: u32) {
         return
     }
     w.nominals[info].opened = S_BUSY
+    w.nominals[info].first = u32(w.decls.len())
     let d: Decl = w.decl(decl)
     w->open_part(decl, decl, w.field(w.node(d.node).c, TY_MEMBERS))
     for i in 0..<w.nominals[info].extensions.len() {
@@ -1379,6 +1380,7 @@ pub fn (w: mut Program)->open(decl: u32) {
     }
     w.nominals[info].opened = S_KNOWN
     w->synthesize(decl)
+    w.nominals[info].last = u32(w.decls.len())
 }
 
 fn (w: mut Program)->open_part(parent: u32, subject: u32, list: u32) {

@@ -32,6 +32,8 @@ struct Frame {
     only: u32,
     // See `Checked.wraps`
     wraps: bool = false,
+    // What it gives of its own `some`: `Program.give_hidden`
+    hides: Hides = Hides{ .. },
 }
 
 // How many levels of `?` a type has
@@ -676,14 +678,16 @@ fn (w: mut Program)->open_hidden(type: u32) u32 {
                 return type
             }
             let key: u64 = pair(t.a, w.types.part(type, 0))
-            let known: ?u32 = w.hidden.get(key)
-            if known != null {
+            let known: u32 = w.hidden.get(key) ?? 0
+            if known != 0 {
                 return known
             }
             let made: u32 = w->new_var(0)
             let all: u32 = w->promised(type)
             for i in 0..<(usize(w.types.at(all).count) / 2) {
-                w->add(Program.plain(Ck.Conforms, made, w.types.part(all, 2 * i), 0, 0, 0))
+                w->add(
+                    Program.plain(Ck.Conforms, made, w.types.part(all, 2 * i), OF_A_PROMISE, 0, 0),
+                )
                 let args: u32 = w.types.part(all, 2 * i + 1)
                 if args == 0 {
                     continue
@@ -907,7 +911,12 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
     }
     for i in 0..<w.s.hidden.len() {
         let one: [2]u32 = w.s.hidden[i]
-        w.hidden->put(pair(w.s.ctx, one[1]), w->solved(one[0]))
+        let gives: u32 = w->solved(one[0])
+        w.hidden->put(pair(w.s.ctx, one[1]), gives)
+        let wrong: String = w->misses_class(one[1], gives)
+        if wrong != "" {
+            w->tell(node, wrong, node)
+        }
     }
     // Names that got their types by this
     for n in best.notes {
@@ -1680,7 +1689,12 @@ fn (w: mut Program)->declare_local(node: u32) u32 {
         }
     }
     w.declared->put(node, id)
-    w.inner->push(id)
+    for one in id..<u32(w.decls.len()) {
+        // The types in it too
+        if one == id || w.decl(one).kind.is_type() {
+            w.inner->push(one)
+        }
+    }
     return id
 }
 
@@ -1711,6 +1725,10 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
                 if f.result == 0 && f.found == 0 {
                     f.found = T_VOID
                 }
+                return scope
+            }
+            if f.hides.nodes.len() > 0 {
+                w->give_hidden(node, scope, mut f)
                 return scope
             }
             if (
@@ -3348,7 +3366,13 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
             }
         }
     }
+    if result > T_VOID && w.types.has(result, HAS_OPAQUE) {
+        w.find_hides(result, list, mut f)
+    }
     w->block(block, scope, mut f)
+    if f.hides.nodes.len() > 0 {
+        w->end_hides(f.hides)
+    }
     w->keep_way(ENDS, block, result)
 }
 

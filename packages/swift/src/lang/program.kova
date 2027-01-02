@@ -163,6 +163,9 @@ pub struct Nominal {
     pub lineage: u8,
     // How far its members are declared
     pub opened: u8,
+    // Where they begin among the declarations, and what comes after them
+    pub first: u32 = 0,
+    pub last: u32 = 0,
     pub extensions: List<u32>,
     pub conforms: List<u32>,
     // Stored variables and cases, in order
@@ -547,6 +550,9 @@ pub struct Program {
     pub picks: List<Pick>,
     // declaration and number: what a `some` type of its is
     pub hidden: Map<u64, u32>,
+    // The `return`s that never run, as they are for another version of the system, and give another
+    // type for a `some P` than those that do
+    pub never: Set<u32>,
     // The storage of a wrapped variable: the call that makes it
     pub wrappers: Map<u32, u32>,
     // The wrapped variables of classes whose wrappers go by the object that they are in: what reads
@@ -759,6 +765,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         slow: List<Slow>.new(),
         picks: List<Pick>.new(),
         hidden: Map<u64, u32>.new(),
+        never: Set<u32>.new(),
         wrappers: Map<u32, u32>.new(),
         through: Map<u32, u32>.new(),
         through_of: Map<u32, u32>.new(),
@@ -882,6 +889,7 @@ fn empty_nominal(decl: u32) Nominal {
         asks: List<u32>.new(),
         refines: List<u32>.new(),
         primary: 0,
+        ..
     }
 }
 

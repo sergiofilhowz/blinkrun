@@ -365,7 +365,9 @@ fn (w: mut Program)->tell_type(out: mut String, type: u32) {
             if inner != 0 {
                 let under: Ty = w.types.at(inner)
                 let wide: bool = (
-                    under.kind == Kd.Function || (under.kind == Kd.Any && inner != T_ANY)
+                    under.kind == Kd.Function
+                    || under.kind == Kd.Opaque
+                    || (under.kind == Kd.Any && inner != T_ANY)
                 )
                 if wide {
                     out->append("(")
@@ -431,6 +433,7 @@ fn (w: mut Program)->tell_type(out: mut String, type: u32) {
             w->tell_type(mut out, t.a)
         }
         Kd.Opened => w->tell_type(mut out, t.a)
+        Kd.Opaque => out->append(w.told_opaque(type))
         Kd.Var => out->append(w->told_open(type))
         _ => w->show_into(mut out, type, AS_WRITTEN)
     }

@@ -1838,11 +1838,14 @@ fn (w: mut Program)->read_some(node: u32, of: u32, at: Where) u32 {
     }
 }
 
-// The protocols that `some P` promises, as an `any` type, or a class.
+// The protocols that `some P` promises, and the class, as an `any` type.
 fn (w: mut Program)->promised(opaque: u32) u32 {
     let all: u32 = w->promise(opaque)
     if !w.is_promise(all) {
         return T_ANY
+    }
+    if w.types.kind(all) == Kd.Nominal {
+        return w.types->make(Kd.Any, all, [])
     }
     return all
 }
