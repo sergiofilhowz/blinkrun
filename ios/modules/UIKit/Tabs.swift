@@ -61,6 +61,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UITabBarItemStateAppearance: NSObject {
     func says(as o: UITabBarItemStateAppearance) -> Bool { titlePositionAdjustment == o.titlePositionAdjustment && iconColor == o.iconColor && badgeBackgroundColor == o.badgeBackgroundColor && Stamps.same(titleTextAttributes, o.titleTextAttributes) && Stamps.same(badgeTextAttributes, o.badgeTextAttributes) }
     open var titleTextAttributes: [NSAttributedString.Key: Any] = [:], titlePositionAdjustment = UIOffset.zero, iconColor: UIColor?, badgePositionAdjustment = UIOffset.zero, badgeBackgroundColor: UIColor?, badgeTextAttributes: [NSAttributedString.Key: Any] = [:], badgeTitlePositionAdjustment = UIOffset.zero
+    func take(_ o: UITabBarItemStateAppearance) { (titleTextAttributes, titlePositionAdjustment, iconColor, badgePositionAdjustment, badgeBackgroundColor, badgeTextAttributes, badgeTitlePositionAdjustment) = (o.titleTextAttributes, o.titlePositionAdjustment, o.iconColor, o.badgePositionAdjustment, o.badgeBackgroundColor, o.badgeTextAttributes, o.badgeTitlePositionAdjustment) }
 }
 @MainActor @preconcurrency open class UITabBarItemAppearance: NSObject {
     public required init(coder: NSCoder) { unready("how the tabs of a bar look out of an archive") }
@@ -70,11 +71,20 @@ import CoreGraphics
     public convenience override init() { self.init(style: .stacked) }
     open func configureWithDefault(for s: Style) {}
     public let normal = UITabBarItemStateAppearance(), selected = UITabBarItemStateAppearance(), disabled = UITabBarItemStateAppearance(), focused = UITabBarItemStateAppearance()
+    func take(_ o: UITabBarItemAppearance) { normal.take(o.normal); selected.take(o.selected); disabled.take(o.disabled); focused.take(o.focused) }
+    var copied: UITabBarItemAppearance { copy(with: nil) as! UITabBarItemAppearance }
 }
 @MainActor @preconcurrency open class UITabBarAppearance: UIBarAppearance {
-    open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITabBarAppearance, super.isEqual(o) else { return false }; return o === self || stackedLayoutAppearance === o.stackedLayoutAppearance || stackedLayoutAppearance.says(as: o.stackedLayoutAppearance) }
+    open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITabBarAppearance, super.isEqual(o) else { return false }; return o === self || zip(all, o.all).allSatisfy { $0 === $1 || $0.says(as: $1) } && selectionIndicatorTintColor == o.selectionIndicatorTintColor && selectionIndicatorImage == o.selectionIndicatorImage && stackedItemPositioning == o.stackedItemPositioning && stackedItemWidth == o.stackedItemWidth && stackedItemSpacing == o.stackedItemSpacing }
+    private var all: [UITabBarItemAppearance] { [stackedLayoutAppearance, inlineLayoutAppearance, compactInlineLayoutAppearance] }
     open var stackedLayoutAppearance = UITabBarItemAppearance(), inlineLayoutAppearance = UITabBarItemAppearance(style: .inline), compactInlineLayoutAppearance = UITabBarItemAppearance(style: .compactInline)
     open var selectionIndicatorTintColor: UIColor?, selectionIndicatorImage: UIImage?, stackedItemPositioning = UITabBar.ItemPositioning.automatic, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
+    override func take(_ o: UIBarAppearance) {
+        super.take(o)
+        guard let o = o as? UITabBarAppearance else { return }
+        (stackedLayoutAppearance, inlineLayoutAppearance, compactInlineLayoutAppearance) = (o.stackedLayoutAppearance.copied, o.inlineLayoutAppearance.copied, o.compactInlineLayoutAppearance.copied)
+        (selectionIndicatorTintColor, selectionIndicatorImage, stackedItemPositioning, stackedItemWidth, stackedItemSpacing) = (o.selectionIndicatorTintColor, o.selectionIndicatorImage, o.stackedItemPositioning, o.stackedItemWidth, o.stackedItemSpacing)
+    }
 }
 @MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol {
     func tabBar(_ b: UITabBar, didSelect i: UITabBarItem)
@@ -153,9 +163,32 @@ extension UITabBarDelegate {
     /// Small there is only the tab that shows, without its name; full the row is as wide as what an app has over it.
     var isSmall = false { didSet { if isSmall != oldValue { setNeedsLayout(); setNeedsDisplay(); ones.forEach { $0.setNeedsDisplay() } } } }
     var isFull = false { didSet { if isFull != oldValue { setNeedsLayout() } } }
+    /// It says that it is hidden as soon as it goes, and for a moment its glass is still seen, without what is on it.
+    private var leaves = false { didSet { if leaves != oldValue { setNeedsLayout() } } }
+    open override var isHidden: Bool { get { leaves || super.isHidden } set { leaves = false; super.isHidden = newValue } }
+    /// Goes or comes back, with a screen that is pushed or popped or because the app says so, which then makes it see-through too: measured.
+    fileprivate func goes(_ away: Bool, by screen: Bool, moves: Bool) {
+        let moves = moves && window != nil && UIView.areAnimationsEnabled
+        if away {
+            guard moves, !isHidden else { isHidden = true; alpha = screen ? 1 : 0; return }
+            leaves = true
+            layoutIfNeeded()
+            UIView.animate(springDuration: Self.fades, animations: { self.alpha = 0 }) { [weak self] _ in
+                guard let self, leaves else { return }
+                isHidden = true
+                if screen { alpha = 1 }
+            }
+        } else {
+            isHidden = false
+            layoutIfNeeded()
+            if moves, screen { UIView.performWithoutAnimation { alpha = 1; glass.alpha = 0 } }
+            if moves { UIView.animate(springDuration: Self.fades) { self.alpha = 1; self.glass.alpha = 1 } } else { alpha = 1 }
+        }
+    }
+    private static let fades = 0.207
     open override func layoutSubviews() {
         super.layoutSubviews()
-        for o in ones { o.alpha = !isSmall || o.item === selectedItem ? 1 : 0 }
+        for o in ones { o.alpha = !leaves && (!isSmall || o.item === selectedItem) ? 1 : 0 }
         if isSmall {
             glass.frame = CGRect(x: effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.width - 76 : 28, y: 7, width: 48, height: 48)
             for o in ones { o.frame = glass.frame }
@@ -180,8 +213,13 @@ extension UITabBarDelegate {
         // Measured: no ground and no line, whatever an appearance says.
         let t = traitCollection, dark = t.userInterfaceStyle == .dark
         // On a ground of the app's own there is no glass, only the plate of the tab that shows.
-        if backgroundColor == nil { Looks.glass(into: list, Looks.capsule((glass.layer.presentation() ?? glass.layer).frame), dark: dark) }
-        guard !isSmall, let on = ones.first(where: { $0.item === selectedItem }) else { return }
+        if backgroundColor == nil {
+            let g = glass.layer.presentation() ?? glass.layer, comes = g.opacity < 1
+            if comes { list.layer(opacity: CGFloat(g.opacity)); Frame.moves = true }
+            Looks.glass(into: list, Looks.capsule(g.frame), dark: dark)
+            if comes { list.restore() }
+        }
+        guard !isSmall, !leaves, let on = ones.first(where: { $0.item === selectedItem }) else { return }
         Looks.tabOn(into: list, CGRect(x: chase.now(), y: 4, width: on.bounds.width, height: on.bounds.height), dark: dark)
         if moves { Frame.moves = true }
     }
@@ -289,6 +327,7 @@ extension UITabBarControllerDelegate {
     func dressed() -> UITabBarItem { item.fills = true; dress(); return item }
 }
 @MainActor @preconcurrency open class UISearchTab: UITab {
+    public class var identifier: String { "com.apple.UIKit.Search" }
     /// Its field has the keys as soon as somebody chooses it, and who cancels is back at the tab before.
     open var automaticallyActivatesSearch = false
     public init(title: String = String(system: "Search", as: "tab"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
@@ -379,16 +418,29 @@ extension UITabBarControllerDelegate {
     open var customizationIdentifier: String?, customizableViewControllers: [UIViewController]?
     open var isTabBarHidden: Bool { get { hides } set { setTabBarHidden(newValue, animated: false) } }
     private var hides = false
-    /// A screen that was pushed doesn't want the bar, which is hidden as soon as that is said, and back as soon as it is gone.
-    /// What the app says of the bar in between stays.
-    fileprivate var isPushedAway = false { didSet { if oldValue != isPushedAway { tabBar.isHidden = isPushedAway } } }
-    func clears() { isPushedAway = ((inMore ? more : controller(now)) as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
+    /// A screen that was pushed doesn't want the bar: that leaves the room when the screen has heard that it appears, and hides at once if it moves,
+    /// otherwise when the screen is there. It is back as soon as that is gone. What the app says of the bar in between stays.
+    fileprivate private(set) var isPushedAway = false
+    fileprivate private(set) var isGone = false
+    fileprivate var wantsAway: Bool { ((inMore ? more : controller(now)) as? UINavigationController)?.viewControllers.contains(where: \.wantsNoBar) == true }
+    /// Whether the screens on top now want another room than is there
+    var turnsBar: Bool { isPushedAway != wantsAway }
+    /// Whether it changed anything
+    func clears() -> Bool { guard turnsBar else { return false }; isPushedAway.toggle(); seat?.clears(); return true }
+    func hidesBar(_ moves: Bool) { guard isGone != isPushedAway else { return }; isGone = isPushedAway; if hides { tabBar.alpha = 1 } else { tabBar.goes(isGone, by: true, moves: moves) } }
     private func seeks(_ t: UITab, from was: UITab?) {
         guard let s = t as? UISearchTab, s.automaticallyActivatesSearch, let c = s.viewController, let seeker = ((c as? UINavigationController)?.topViewController ?? c).navigationItem.searchController else { return }
         seeker.whenOver = { [weak self, weak was, weak t] c in c.whenOver = nil; if let self, let was, selectedTab === t { selectedTab = was } }
         DispatchQueue.main.async { seeker.isActive = true; seeker.searchBar.searchTextField.becomeFirstResponder() }
     }
-    open func setTabBarHidden(_ h: Bool, animated: Bool) { hides = h; viewIfLoaded?.setNeedsLayout() }
+    /// The screens have their new room at once.
+    open func setTabBarHidden(_ h: Bool, animated: Bool) {
+        guard h != hides else { return }
+        hides = h
+        if !isPushedAway { tabBar.goes(h, by: false, moves: animated) }
+        seat?.clears()
+        viewIfLoaded?.layoutIfNeeded()
+    }
 
     // MARK: Which one shows
     private var count: Int { own.isEmpty ? all.count : shown.count - left }
@@ -428,12 +480,13 @@ extension UITabBarControllerDelegate {
     private var seat: Seat? { viewIfLoaded as? Seat }
     var hasBar: Bool { seat?.hasBar ?? false }
     private func shows() {
-        clears()
         tabBar.selectedItem = inMore ? moreItem : now < most ? item(now) : nil
         let told = said
         said = nil
         // Without any tab the last one stays.
         if count + left > 0, let seat { seat.show(inMore ? more : controller(now), first: !inMore, told) } else { told?() }
+        _ = clears()
+        hidesBar(false)
     }
     private func may(_ i: UITabBarItem) -> Bool {
         guard let at = tabBar.items?.firstIndex(where: { $0 === i }) else { return false }
@@ -457,7 +510,7 @@ extension UITabBarControllerDelegate {
         func first(_ v: UIView) -> UIScrollView? { if let s = v as? UIScrollView, s.scrollsToTop { return s }; return v.subviews.lazy.compactMap(first).first }
         c.viewIfLoaded.flatMap(first)?.goesToTop()
     }
-    open override func loadView() { view = Seat(self) }
+    open override func loadView() { view = Seat(self).follows() }
     open override func viewDidLoad() { super.viewDidLoad(); shows() }
     open override var childForStatusBarStyle: UIViewController? { selectedViewController }
     open override var childForStatusBarHidden: UIViewController? { selectedViewController }
@@ -554,7 +607,7 @@ extension UITabBarControllerDelegate {
         private var clear: UIEdgeInsets { var i = safeAreaInsets; if hasBar, own.tabBar.isTranslucent || shown?.goesUnder(.bottom, clear: false) != true { i.bottom = high }; if plate != nil, !(hasBar && own.tabBar.isSmall) { i.bottom = hasBar ? i.bottom + 56 : 62 }; return i }
         /// As high where it ends above the screen's edge as it is there, and whatever a window of the app's own says is clear: measured.
         private var high: CGFloat { BarSize.tabs + Phone.current.safeArea.bottom }
-        var hasBar: Bool { !away && !own.tabBar.isHidden }
+        var hasBar: Bool { !away && (own.isGone || !own.tabBar.isHidden) }
         /// Where the view of a screen goes: up to the bar, if it doesn't go on under it
         private func place(_ c: UIViewController) -> CGRect {
             var r = room.bounds
@@ -563,8 +616,9 @@ extension UITabBarControllerDelegate {
             return r
         }
         override func layoutSubviews() { super.layoutSubviews(); lay() }
+        func clears() { setNeedsLayout(); if window != nil { lay() } }
         private func lay() {
-            own.tabBar.frame = CGRect(x: 0, y: away ? bounds.height : bounds.height - high, width: bounds.width, height: high)
+            own.tabBar.frame = CGRect(x: 0, y: bounds.height - high, width: bounds.width, height: high)
             if let plate { plate.frame = over; plate.stands = hasBar && own.tabBar.isSmall ? .inline : .regular }
             room.frame = bounds
             room.safe = clear

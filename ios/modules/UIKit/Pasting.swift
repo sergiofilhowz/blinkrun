@@ -69,40 +69,70 @@ extension UITextField {
 /// A button that pastes without the phone asking first. It is on while there is something that its target takes.
 @MainActor @preconcurrency public final class UIPasteControl: UIControl {
     @_foreign public nonisolated enum DisplayMode: UInt, Sendable { case iconAndLabel, iconOnly, labelOnly, arrowAndLabel }
-    public final class Configuration: NSObject, NSCopying {
+    public final class Configuration: NSObject, NSCopying, NSCoding {
+        public init?(coder: NSCoder) { unready("a button that pastes out of an archive") }
+        public func encode(with c: NSCoder) { unready("a button that pastes in an archive") }
         public var displayMode = DisplayMode.iconAndLabel, cornerStyle = UIButton.Configuration.CornerStyle.dynamic, cornerRadius: CGFloat = -1
-        public var baseForegroundColor: UIColor?, baseBackgroundColor: UIColor?
+        public var baseForegroundColor: UIColor?, baseBackgroundColor: UIColor?, imagePlacement = NSDirectionalRectEdge.leading
         public override init() { super.init() }
-        public func copy(with zone: NSZone? = nil) -> Any { let c = Configuration(); (c.displayMode, c.cornerStyle, c.cornerRadius, c.baseForegroundColor, c.baseBackgroundColor) = (displayMode, cornerStyle, cornerRadius, baseForegroundColor, baseBackgroundColor); return c }
+        public func copy(with zone: NSZone? = nil) -> Any { let c = Configuration(); (c.displayMode, c.cornerStyle, c.cornerRadius, c.baseForegroundColor, c.baseBackgroundColor, c.imagePlacement) = (displayMode, cornerStyle, cornerRadius, baseForegroundColor, baseBackgroundColor, imagePlacement); return c }
     }
     public let configuration: Configuration
     public weak var target: (any UIPasteConfigurationSupporting)? { didSet { looks() } }
-    private let button = UIButton()
+    /// The system draws it, outside of the app: to a test it is one button, whatever is on it and whether it may be pressed.
+    private let plate = UIView(), face = UIButton(configuration: .plain())
     private nonisolated(unsafe) var ears: (any NSObjectProtocol)?
     public init(configuration c: Configuration) { configuration = c; super.init(frame: .zero); starts() }
     public override init(frame: CGRect) { configuration = Configuration(); super.init(frame: frame); starts() }
     public required init?(coder: NSCoder) { configuration = Configuration(); super.init(coder: coder); starts() }
     public convenience init() { self.init(configuration: Configuration()) }
     private func starts() {
-        var c = UIButton.Configuration.filled()
-        if configuration.displayMode != .iconOnly { c.title = String(system: "Paste") }
-        if configuration.displayMode != .labelOnly { c.image = UIImage(systemName: "doc.on.clipboard") }
-        (c.imagePadding, c.cornerStyle, c.baseForegroundColor, c.baseBackgroundColor) = (5 / 3, configuration.cornerStyle, configuration.baseForegroundColor, configuration.baseBackgroundColor)
-        if configuration.cornerRadius >= 0 { c.background.cornerRadius = configuration.cornerRadius }
-        // As high in each language, and as wide as SwiftUI's.
-        c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 8, bottom: 7, trailing: 8)
-        c.titleTextAttributesTransformer = .init { var a = $0; a.font = UIFont.systemFont(ofSize: 17); return a }
-        button.configuration = c
-        button.addAction(UIAction { [unowned self] _ in (target as? UIResponder)?.paste(itemProviders: UIPasteboard.general.itemProviders) }, for: .touchUpInside)
-        addSubview(button)
+        addAction(UIAction { [unowned self] _ in if takes { (target as? UIResponder)?.paste(itemProviders: UIPasteboard.general.itemProviders) } }, for: .touchUpInside)
+        plate.isUserInteractionEnabled = false
+        plate.addSubview(face)
+        addSubview(plate)
         ears = NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.looks() } }
-        looks()
+        shapes()
     }
     deinit { if let ears { NotificationCenter.default.removeObserver(ears) } }
-    private func looks() { let on = (target as? UIResponder)?.canPaste(UIPasteboard.general.itemProviders) ?? false; super.isEnabled = on; button.isEnabled = on }
-    public override func layoutSubviews() { super.layoutSubviews(); button.frame = bounds }
-    public override var intrinsicContentSize: CGSize { CGSize(width: button.intrinsicContentSize.width, height: 103 / 3) }
+    private var takes: Bool { (target as? UIResponder)?.canPaste(UIPasteboard.general.itemProviders) ?? false }
+    public override var isEnabled: Bool { didSet { looks() } }
+    /// Pale all over while there is nothing for it
+    private func looks() { let on = isEnabled && takes; plate.alpha = on ? 1 : 0.25; plate.backgroundColor = configuration.baseBackgroundColor ?? tintColor }
+    public override func point(inside p: CGPoint, with e: UIEvent?) -> Bool { super.point(inside: p, with: e) && takes }
+    private func shapes() {
+        let t = traitCollection, size = t.preferredContentSizeCategory, side: CGFloat = size.isAccessibilityCategory ? 16 : 12
+        var c = UIButton.Configuration.plain()
+        if configuration.displayMode != .iconOnly { c.title = String(system: "Paste") }
+        if configuration.displayMode != .labelOnly { c.image = UIImage(systemName: "doc.on.clipboard") }
+        let f = UIFont.preferredFont(forTextStyle: .body, compatibleWith: t)
+        (c.imagePadding, c.imagePlacement, c.baseForegroundColor) = (4, configuration.imagePlacement, configuration.baseForegroundColor ?? .white)
+        c.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: f.pointSize, weight: .regular, scale: .small)
+        c.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: side, bottom: 7, trailing: side)
+        c.titleTextAttributesTransformer = .init { var a = $0; a.font = f; return a }
+        face.configuration = c
+        invalidateIntrinsicContentSize()
+        looks()
+    }
+    public override func traitCollectionDidChange(_ was: UITraitCollection?) { super.traitCollectionDidChange(was); if was?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory { shapes() } }
+    public override func tintColorDidChange() { super.tintColorDidChange(); looks() }
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        (plate.frame, face.frame) = (bounds, bounds)
+        let h = bounds.height
+        plate.layer.cornerRadius = switch configuration.cornerStyle {
+        case .fixed: configuration.cornerRadius >= 0 ? configuration.cornerRadius : 0.175 * h
+        case .small: h / 8
+        case .large: h / 4
+        case .capsule: min(h, bounds.width) / 2
+        default: 0.175 * h
+        }
+    }
+    /// The line of the words as high as in every language, in whole pixels
+    public override var intrinsicContentSize: CGSize { let s = face.intrinsicContentSize, line = (UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection).pointSize).lineHeight * 3 - 0.01).rounded(.up) / 3 + 14; return CGSize(width: s.width, height: [.top, .bottom].contains(configuration.imagePlacement) ? s.height : line) }
     public override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
+    @_spi(Modules) public override var part: AskedPart? { AskedPart(.button, []) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Paste"), nil, .button) }
 }
 
 // MARK: What goes by itself

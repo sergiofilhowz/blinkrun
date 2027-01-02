@@ -325,7 +325,8 @@ final class BarButton: UIControl {
     func follows(_ s: UIScrollView?) {
         // After a search all of it is there.
         if isAway || inPlace { topItem?.folded = 0 }
-        s?.isUnderLarge = isLarge
+        // What began under a large title goes on as it was until the bar is away.
+        if isLarge || isHidden || s?.bar !== self { s?.isUnderLarge = isLarge && !isHidden }
         guard page !== s else { return }
         if page?.bar === self { page?.bar = nil }
         (page, over) = (s, 0)
@@ -454,7 +455,14 @@ final class BarButton: UIControl {
     /// What a bar without a title is called: by the class of its screen, as far as "Controller".
     private static func name(_ c: UIViewController) -> String { let n = NSStringFromClass(type(of: c)); return n.range(of: "Controller").map { String(n[..<$0.lowerBound]) } ?? n }
     /// Something is under it.
-    private var isOver: Bool { gone > (isLarge ? isStacked && folds.field == 0 ? tall : 36 : 0) }
+    private var isOver: Bool { isLarge ? up > tall - 0.01 : gone > 0 }
+    /// How the titles of the screen that is there change places.
+    private var titles: (of: ObjectIdentifier, hand: Handover)?
+    private func handover() -> Handover.Shares {
+        guard isLarge, let topItem else { titles = nil; return (1, 0) }
+        if titles?.of != ObjectIdentifier(topItem) { titles = (ObjectIdentifier(topItem), Handover()) }
+        return titles!.hand.at(isOver, moves: layer.isShown && UIView.areAnimationsEnabled)
+    }
     /// What opens the menu of its title, and the field that the title is written in
     private var hint: TitleTap?, naming: TitleField?
     func renames() {
@@ -486,7 +494,7 @@ final class BarButton: UIControl {
             b.open_ = BarSize.field - min(away, BarSize.field)
             b.isHidden = h < 0.5
             // On the page itself it lies flat, and on glass once that is under it.
-            if b.searchTextField.bed != .none { b.searchTextField.bed = !inPlace && (folds.field > 0 || isLarge && up < 36) ? .flat : .glass }
+            if b.searchTextField.bed != .none { b.searchTextField.bed = !inPlace && (folds.field > 0 || isLarge && !isOver) ? .flat : .glass }
             b.frame = CGRect(x: 0, y: stands + over - h, width: bounds.width, height: h)
         }
         lowScopes?.frame = CGRect(x: 16, y: 0, width: bounds.width - 32, height: BarSize.scopes)
@@ -497,7 +505,7 @@ final class BarButton: UIControl {
             // Where there is a line under it they stand as one, and a chevron stands after them.
             let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(hint == nil ? l.1.size.width : (l.1.size.width * 3 - 0.01).rounded(.up) / 3, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: l.1.size.height + (u?.height ?? 0)))
             at = mirrored(CGRect(origin: CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y), size: l.1.size)).origin
-            if let hint { hint.words = title ?? ""; hint.frame = mirrored(CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height)); hint.isHidden = isLarge && up < tall - 10 }
+            if let hint { hint.words = title ?? ""; hint.frame = mirrored(CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height)); hint.isHidden = isLarge && !isOver }
         } else { at = nil }
         for i in lead.indices { lead[i].settle(in: self) }
         for i in trail.indices { trail[i].settle(in: self) }
@@ -535,8 +543,8 @@ final class BarButton: UIControl {
         }
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool) {
-        let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + head)
-        let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? tall : 36 : 0)) / 16)), look = look(scrolled: share > 0)
+        let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, hand = handover(), over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + head)
+        let share = isLarge ? hand.small : max(0, min(1, gone / 16)), look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
         if look.isDressed || look.shadowImage != nil || look.shadowColor != nil { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(head, stands + max(0, self.over))), traitCollection) }
         if look.isDressed {} else if share > 0, look.ground != .solid {
@@ -547,23 +555,21 @@ final class BarButton: UIControl {
         if let c = ownGround { list.fill(.rect(bounds), .color(Looks.ink(c, traitCollection))) }
         let ink = Looks.ink(.label, traitCollection)
         if let (s, l, r) = asks { s.write(l, at: r.origin, font: .own(.footnote), color: ink, into: list) }
-        if large, up < tall, let title = topItem?.largeTitle ?? title {
+        if hand.large > 0, let title = topItem?.largeTitle ?? title {
             let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .own(.largeTitle, .bold, size: BarSize.title(traitCollection)), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
-            list.save()
-            if up > 0 { list.clip(.rect(CGRect(x: 0, y: head, width: bounds.width, height: tall))) }
-            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > big ? 6.67 : BarSize.lead(traitCollection)) - up), size: l.size)).origin, font: f, color: ink, into: list)
-            if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + big - 7 - up), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+            if hand.large < 1 { list.layer(opacity: hand.large) } else { list.save() }
+            // Under a ground of its own it is nowhere else. Without one it goes on under the buttons.
+            if gone > 0, look.isDressed || ownGround != nil { list.clip(.rect(CGRect(x: 0, y: head, width: bounds.width, height: tall))) }
+            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > big ? 6.67 : BarSize.lead(traitCollection)) - gone), size: l.size)).origin, font: f, color: ink, into: list)
+            if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + big - 7 - gone), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
             list.restore()
         }
         if !buttons, let v = topItem?.titleView { list.save(); list.transform(CGAffineTransform(translationX: v.frame.minX, y: v.frame.minY)); v.layer.writeOwn(into: list, scale: scale); list.restore() }
         if buttons { for p in lead + trail { p.paint(self, into: list) } }
         if let at, let (s, l, f) = words(bounds.width - 32) {
-            let share = large ? max(0, min(1, (up - 36) / 16)) : 1
-            if share > 0 {
-                list.layer(opacity: share)
+            Handover.small(hand.small, into: list) {
                 s.write(l, at: CGPoint(x: (at.x * scale).rounded() / scale, y: (at.y * scale).rounded() / scale), font: f, color: ink, into: list)
                 if let (a, u, f) = under(bounds.width - 32) { a.write(u, at: CGPoint(x: ((at.x + (l.size.width - u.size.width) / 2) * scale).rounded() / scale, y: ((at.y + l.size.height) * scale).rounded() / scale), font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
-                list.restore()
             }
         }
     }
@@ -717,11 +723,12 @@ extension UINavigationControllerDelegate {
                 // One that goes at once has no stack any more when it hears that; one that moves away has it until it is away.
                 if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } else if v?.host.kept == nil { v?.last = c; c.quits() }
             }
-            for c in all where c.parent !== self { takesIn(c); c.moving = true; if c !== all.last { c.moved() } }
+            for c in all where c.parent !== self { c.wantsNoBar = c.hidesBottomBarWhenPushed && c !== all.first; takesIn(c); c.moving = true; if c !== all.last { c.moved() } }
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
             if let outer { outer.names() }
-            tabBarController?.clears()
+            // Where nobody sees it there is no screen that hears of it first.
+            if v?.window == nil, let t = tabBarController { _ = t.clears(); t.hidesBar(false) }
         }
     }
     /// One stack within another, as the columns of a UISplitViewController are on a phone: there is only the bar of the outer one, which has
@@ -774,7 +781,7 @@ extension UINavigationControllerDelegate {
     public init(rootViewController c: UIViewController) { super.init(nibName: nil, bundle: nil); pushViewController(c, animated: false) }
     public override init(nibName: String?, bundle: Bundle?) { super.init(nibName: nibName, bundle: bundle) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    open override func loadView() { navigationBar.stack = self; view = Screens(self) }
+    open override func loadView() { navigationBar.stack = self; view = Screens(self).follows() }
     open func pushViewController(_ c: UIViewController, animated: Bool) { turn(animated, back: false, to: c) { all.append(c) } }
     /// Keeps how it looks before another controller comes.
     private func turn(_ animated: Bool, back: Bool, to next: UIViewController? = nil, _ change: () -> Void) {
@@ -790,6 +797,8 @@ extension UINavigationControllerDelegate {
             else { going = Coordinator(v.host, lasts: 0.35, from: from, to: to, pull: pull, after: going) }
         }
         columns?.turned(back: back)
+        // A bar of tabs that goes or comes without a motion does so before the app goes on, and the screens hear all of it: measured.
+        if !animated, viewIfLoaded?.window != nil, let t = tabBarController, t.turnsBar { viewIfLoaded?.layoutIfNeeded() }
     }
     @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
     @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); turn(animated, back: true) { all = [all[0]] }; return gone }
@@ -895,7 +904,8 @@ extension UINavigationControllerDelegate {
             defer { last = nil }
             guard shown !== c else { return }
             // A bar of tabs may make room, or come back.
-            own.tabBarController?.viewIfLoaded?.setNeedsLayout()
+            let tabs = own.tabBarController
+            tabs?.viewIfLoaded?.setNeedsLayout()
             // It is made before the other one is told.
             c?.loadViewIfNeeded()
             let was = shown, k = traitCollection.displayScale
@@ -911,26 +921,31 @@ extension UINavigationControllerDelegate {
             if let c {
                 c.view.frame = place(c)
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                if told { there = c.coming(moves) { own.delegate?.navigationController(own, willShow: c, animated: moves); room.addSubview(c.view); was?.leavesItsPlace() }; c.givesFocusBack() } else { room.addSubview(c.view) }
+                if told { there = c.coming(moves) { own.delegate?.navigationController(own, willShow: c, animated: moves); if moves { was?.isLeaving = true; if tabs?.clears() == true { lay() }; tabs?.hidesBar(true) }; room.addSubview(c.view); was?.leavesItsPlace() }; c.givesFocusBack() } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.isBack()
                 // A stack offers the focus to who is on top, when nobody has it.
                 if let t = there { there = { t(); if c.canBecomeFirstResponder, let w = c.viewIfLoaded?.window, w.first == nil { c.becomeFirstResponder() } } }
             }
             if was?.viewIfLoaded?.superview === room { was?.leavesItsPlace() }
+            if tabs?.clears() == true { lay() }
             func done() {
+                was?.isLeaving = false
                 // Who is away has no stack any more, and hears of that last.
                 if was?.moving == false { was?.quits() }
                 left?()
                 if was?.moving == false { was?.moved() }
                 // The first one is there when the stack itself is.
                 if was == nil, let there, own.arriving != nil { own.arriving!.append(there) } else { there?() }
+                tabs?.hidesBar(false)
                 if let c, told { own.delegate?.navigationController(own, didShow: c, animated: moves) }
             }
             /// The finger let it come back: all is as it was.
             func comesBack() {
                 guard let was, let c else { return }
-                was.moving = true
+                (was.moving, was.isLeaving) = (true, false)
                 own.comesBack(was)
+                _ = tabs?.clears()
+                tabs?.hidesBar(true)
                 let left = c.parts(true)
                 c.leavesItsPlace()
                 shown = was

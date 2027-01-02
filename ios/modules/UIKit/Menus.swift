@@ -41,6 +41,7 @@ import CoreGraphics
     public static func open(_ m: UIMenu, at r: CGRect, of v: UIView, by who: AnyObject? = nil, fixed: Bool = false, margin: CGFloat = 8, under: Bool = false, lift: ((DisplayList, CGFloat) -> Void)? = nil, looks: Lifted? = nil, lifted: (() -> [NSObject])? = nil, shown: Shown? = nil, gone: (() -> Void)? = nil) {
         guard let w = v.window else { gone?(); return }
         close()
+        let m = (who as? UIResponder).map { MenuMaker.kept(m, of: $0) } ?? m
         let s = MenuStage(m, v.convert(r, to: w), in: w)
         s.lifted = shown.map { one in { [one.controller.view] } } ?? lifted
         if let lift { let zero = v.convert(CGPoint.zero, to: w); s.looks = looks.map { ($0, zero) }; looks?.hides(true); s.lift = { list, scale in list.save(); list.transform(CGAffineTransform(translationX: zero.x, y: zero.y)); lift(list, scale); list.restore() } }
@@ -391,7 +392,9 @@ final class MenuStage: UIView {
         if let all = panels.last.flatMap({ $0.menu.only(e) }) { for o in all { o.mark = o === e ? .on : .off } }
         if !stays { Menus.close() } else if panels.last?.late.isEmpty == true { renew { $0 === panels.last } }
         if let a = e as? UIAction { a.from = who; a.handler(a) }
-        if let c = e as? UICommand, let action = c.action { UIApplication.shared.sendAction(action, to: nil, from: c, for: nil) }
+        if let c = e as? SystemCommand { c.goes() }
+        // From who the menu is of, if nobody that has the focus does it.
+        if let c = e as? UICommand, let action = c.action { UIApplication.shared.sendAction(action, to: window?.first?.target(forAction: action, withSender: c) ?? (who as? UIResponder)?.target(forAction: action, withSender: c), from: c, for: nil) }
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let lift else { return }
@@ -1022,16 +1025,16 @@ final class MenuCells: UIView {
     private func edge(_ c: MenuCell) -> CGFloat { isBack ? c.frame.maxX - 1 : c.frame.minX }
     func place(_ from: CGRect, in room: CGRect, wished: Bool?) {
         let most = room.width - 32, high = MenuCell.font.lineHeight.rounded() + 26, size: CGFloat = 36
-        func wide(_ n: Int) -> CGFloat { all[0..<n].reduce(8 + (n < all.count ? size - 1 / 3 : 0)) { $0 + $1.wide } }
+        func wide(_ n: Int) -> CGFloat { let w = all[0..<n].reduce(8) { $0 + $1.wide }; return n < all.count ? (w + size - 2.01).rounded(.up) : w }
         let n = (1...max(1, all.count)).last { $0 <= all.count && wide($0) <= most } ?? min(1, all.count), w = wide(n)
         shown = Array(all[0..<n])
         // Under what is in the upper half of the screen, and over the rest.
         let over = min(from.minY - 16, room.maxY) - high, under = from.maxY + 15, up = under + high > room.maxY || (wished ?? (from.midY > (superview?.bounds.midY ?? 0))) && over >= room.minY
-        let x = max(room.minX + 47 / 3, min(room.maxX - 16 - w, from.midX - w / 2 + 4))
+        let x = max(room.minX + 16, min(room.maxX - 16 - w, from.midX - w / 2 + 4))
         frame = CGRect(x: (x * 3).rounded() / 3, y: ((up ? over : under) * 3).rounded() / 3, width: w, height: high)
         var at: CGFloat = 4
         for (i, c) in all.enumerated() { c.isHidden = i >= n; if i < n { let end = at + c.wide; c.frame = mirrored(CGRect(x: at, y: 0, width: end - at, height: high)); at = end } }
-        round = mirrored(CGRect(x: w - 4 - size, y: (high - size) / 2, width: size, height: size))
+        round = mirrored(CGRect(x: w - 13 / 3 - size, y: (high - size) / 2, width: size, height: size))
         arrow.frame = round
         if n < all.count { addSubview(arrow) } else { arrow.removeFromSuperview() }
         setNeedsDisplay()
@@ -1042,7 +1045,7 @@ final class MenuCells: UIView {
         for c in shown.dropFirst() { list.fill(.rect(CGRect(x: edge(c), y: 13, width: 1, height: bounds.height - 26)), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.13 : 0.1))) }
         guard arrow.superview != nil else { return }
         list.fill(.ellipse(round), .color(CGColor(gray: dark ? 1 : 0, alpha: dark ? 0.052 : 0.041)))
-        Looks.menu(nil, traitCollection, into: list) { Looks.symbol(isBack ? "chevron.left" : "chevron.right", 17, .semibold, at: CGPoint(x: round.midX + (isBack ? -1 : 1), y: round.midY), $0, into: list, scale: scale) }
+        Looks.menu(nil, traitCollection, into: list) { Looks.symbol(isBack ? "chevron.left" : "chevron.right", MenuCell.font.pointSize, .semibold, at: CGPoint(x: round.midX + (isBack ? -1 : 1), y: round.midY), $0, into: list, scale: scale) }
     }
 }
 private final class MenuCell: UIControl {

@@ -67,16 +67,18 @@ extension UIScrollViewDelegate {
         if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
     /// Where what is smaller than it stands in it: from 0, its start, to 1, its end, in both directions
-    open var contentAlignmentPoint = CGPoint.zero { didSet { if contentAlignmentPoint != oldValue { setNeedsLayout() } } }
+    open var contentAlignmentPoint = CGPoint.zero { didSet { if contentAlignmentPoint != oldValue { aligns() } } }
+    private var alignedFor = (size: CGSize.zero, inset: UIEdgeInsets.zero)
     /// Puts it there, as long as nobody moves it.
     private func aligns() {
         guard contentAlignmentPoint != .zero, going == .stands else { return }
+        alignedFor = (bounds.size, restingInset)
         let e = ends
         let to = CGPoint(x: min(max(contentOffset.x, e.x.lowerBound), e.x.upperBound), y: min(max(contentOffset.y, e.y.lowerBound), e.y.upperBound))
         if contentOffset != to { contentOffset = to }
     }
-    open var contentSize = CGSize.zero { didSet { if contentSize != oldValue { stays(contentOffset) }; bars?.place(); if contentAlignmentPoint != .zero { setNeedsLayout() } } }
-    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { let at = contentOffset; if Keyboard.place != nil { wasTouched = true }; insetsChanged(); stays(at) } } }
+    open var contentSize = CGSize.zero { didSet { if contentSize != oldValue { stays(contentOffset) }; bars?.place(); aligns() } }
+    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { let at = contentOffset; if Keyboard.place != nil { wasTouched = true }; insetsChanged(); stays(at); aligns() } } }
     /// Apple's sets where it is anew then, and who watches that hears of it.
     private func stays(_ at: CGPoint) { if contentOffset == at, _isWatched(self) { changed(\UIScrollView.contentOffset, from: at, to: at) } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic { didSet { if contentInsetAdjustmentBehavior != oldValue { setNeedsLayout() } } }
@@ -152,7 +154,8 @@ extension UIScrollViewDelegate {
     open override func layoutSubviews() {
         super.layoutSubviews()
         handsOn()
-        defer { aligns() }
+        // Its room is another one: what the app has scrolled meanwhile stays.
+        defer { if contentAlignmentPoint != .zero, alignedFor.size != bounds.size || alignedFor.inset != restingInset { aligns() } }
         if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
@@ -432,7 +435,9 @@ extension UIScrollViewDelegate {
         for (a, e) in actions { look(a, nil, e, &stop); if stop { return } }
     }
     open func sendAction(_ a: UIAction) { a.from = self; a.handler(a) }
-    @objc(sendAction:to:forEvent:) open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
+    @objc(sendAction:to:forEvent:) open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) {
+        if target == nil, let on = self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } else { UIApplication.shared.sendAction(action, to: target, from: self, for: event) }
+    }
     open func sendActions(for events: Event) { tell(events, nil) }
     func tell(_ events: Event, _ event: UIEvent?) {
         for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }

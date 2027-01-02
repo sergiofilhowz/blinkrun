@@ -1399,8 +1399,8 @@ extension UITextFieldDelegate {
         follows()
         choosing.comes()
         setNeedsLayout()
-        delegate?.textFieldDidBeginEditing(self)
         sendActions(for: .editingDidBegin)
+        delegate?.textFieldDidBeginEditing(self)
         NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: self)
         return true
     }
@@ -1410,8 +1410,8 @@ extension UITextFieldDelegate {
         follows()
         choosing.goes()
         setNeedsLayout()
-        delegate?.textFieldDidEndEditing(self, reason: .committed)
         sendActions(for: .editingDidEnd)
+        delegate?.textFieldDidEndEditing(self, reason: .committed)
         NotificationCenter.default.post(name: UITextField.textDidEndEditingNotification, object: self, userInfo: [UITextField.didEndEditingReasonUserInfoKey: DidEndEditingReason.committed.rawValue])
         Keyboard.gives()
         return true
@@ -1420,9 +1420,17 @@ extension UITextFieldDelegate {
     /// Other words are in it, and the app has to hear of them.
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
     private func put(_ s: String, in r: NSRange, asking: Bool = true) {
+        // Letters stand after all tokens, wherever the caret is among them.
+        if !s.isEmpty, r.location < heads.count {
+            let last = max(NSMaxRange(r), heads.count)
+            for i in (r.location..<min(heads.count, NSMaxRange(r))).reversed() { heads.remove(at: i); words = (words as NSString).replacingCharacters(in: NSRange(location: i, length: 1), with: "") }
+            looks = nil
+            let end = last - r.length, n = heads.count
+            return put(s, in: NSRange(location: n, length: max(0, end - n)), asking: asking)
+        }
         let n = heads.count, gone = r.location < n ? r.location..<min(n, NSMaxRange(r)) : n..<n
         // An app counts from its first letter.
-        if asking, !may(s, in: NSRange(location: max(0, r.location - n), length: r.length - gone.count)) { return }
+        if asking, Writer.isPerson, !may(s, in: NSRange(location: max(0, r.location - n), length: r.length - gone.count)) { return }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
         inputDelegate?.textWillChange(self)
@@ -1447,9 +1455,11 @@ extension UITextFieldDelegate {
         inputDelegate?.textDidChange(self)
         moves(to: NSRange(location: at + r.length, length: 0))
     }
+    /// Who listens for its end by the return key has it end with that.
+    private func returns() { let ends = allControlEvents.contains(.editingDidEndOnExit); sendActions(for: .editingDidEndOnExit); sendActions(for: .primaryActionTriggered); if ends { resignFirstResponder() } }
     open var hasText: Bool { !words.isEmpty }
     open func insertText(_ s: String) {
-        if s == "\n" { if delegate?.textFieldShouldReturn(self) != false { sendActions(for: [.editingDidEndOnExit, .primaryActionTriggered]) }; return }
+        if s == "\n" { if delegate?.textFieldShouldReturn(self) != false { returns() }; return }
         let r = marked ?? picked
         marked = nil
         put(s, in: r)
@@ -1543,7 +1553,7 @@ extension UITextFieldDelegate {
         }
     }
     /// The parts of what is chosen, which are more than one where some of it is read from the right.
-    fileprivate func spans(_ a: Int, _ b: Int) -> [CGRect] {
+    final func spans(_ a: Int, _ b: Int) -> [CGRect] {
         let all = isSecureTextEntry ? [] : lines().parts(a..<b), own = rect(a, b)
         guard !all.isEmpty else { return [own] }
         let l = lines(), from = box.minX - push + max(0, box.width - l.size.width) * side(l)
@@ -1624,7 +1634,7 @@ extension UITextFieldDelegate {
         changedByHand()
         if !isFirstResponder { becomeFirstResponder() }
     }
-    func empties() { heads = []; text = "" }
+    func empties() { (heads, looks) = ([], nil); holds("") }
     /// Pictures of the app's own in place of the border, which the round one doesn't let through
     open var background: UIImage? { didSet { setNeedsDisplay(); invalidateIntrinsicContentSize() } }
     open var disabledBackground: UIImage? { didSet { setNeedsDisplay() } }
@@ -1782,7 +1792,12 @@ extension UITextField: Choosable {
     var takesCaret: Bool { true }
     var takesChoice: Bool { isEnabled }
     func edge(_ i: Int) -> CGRect { rect(i, i).offsetBy(dx: 1, dy: 0) }
-    func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? spans(r.location, NSMaxRange(r)).map { $0.offsetBy(dx: 1, dy: 0) } : [] }
+    func parts(_ r: NSRange) -> [CGRect] {
+        let end = NSMaxRange(r), all = r.length > 0 ? spans(r.location, end) : []
+        // Tokens are chosen by their plates.
+        if r.length > 0, end <= heads.count, let last = heads[end - 1] as? TokenMark { return all.map { CGRect(x: $0.minX + TokenMark.before, y: px($0.midY - TokenMark.high / 2, .down), width: $0.width - TokenMark.before - last.after(end - 1), height: TokenMark.high) } }
+        return all.map { $0.offsetBy(dx: 1, dy: 0) }
+    }
     func menuComes(_ a: any UIEditMenuInteractionAnimating) { willPresentEditMenu(animator: a) }
     func menuGoes(_ a: any UIEditMenuInteractionAnimating) { willDismissEditMenu(animator: a) }
     func menu(_ usual: [UIMenuElement]) -> UIMenu? { delegate?.textField(self, editMenuForCharactersInRanges: [NSValue(range: picked)], suggestedActions: usual) ?? UIMenu(children: usual) }
