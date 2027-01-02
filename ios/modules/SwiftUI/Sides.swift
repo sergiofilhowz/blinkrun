@@ -188,7 +188,7 @@ nonisolated public struct EditButton: View {
 private struct EditSwitch: Made {
     func made(_ n: Node) -> some View {
         let mode = n.env.editMode, on = mode?.wrappedValue.isEditing == true, sign = on && n.env.told["inBar"] != nil
-        Button(role: sign ? .confirm : nil, action: { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }) { if sign { Image(systemName: "checkmark").accessibilityLabel(String(system: "Done")).accessibilityRemoveTraits(.isSelected) } else { Text(on ? String(system: "Done") : String(system: "Edit")) } }.kept("edits")
+        Button(role: sign ? .confirm : nil, action: { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }) { if sign { Image(systemName: "checkmark").accessibilityLabel(String(system: "Done")).accessibilityRemoveTraits(.isSelected) } else { Text(on ? String(system: "Done") : String(system: "Edit", as: "button")) } }.kept("edits")
     }
 }
 // What `onDelete` and `onMove` are answered with.

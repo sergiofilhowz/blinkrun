@@ -135,7 +135,7 @@ extension NSManagedObjectContext {
         }
     }
     final func _sorted(_ all: [_Who], _ e: NSEntityDescription, _ by: [NSSortDescriptor]) -> [_Who] {
-        let q = _Question(self, nil, nil)
+        let q = _Question(self, nil, nil), isTable = !(persistentStoreCoordinator?.persistentStores.contains { $0._isMemory } ?? true)
         var keys = by.map { d -> [_Kept] in
             if let k = d.key { let read = q.path(k.split(separator: ".").map(String.init), e); return all.map { read.one($0) } }
             return all.map { w in d.keyPath.flatMap { $0._readAny(_object(w)) }.map { _Kept(loose: _bare($0)) } ?? .none }
@@ -143,6 +143,8 @@ extension NSManagedObjectContext {
         typealias Way = (up: Bool, text: ((String, String) -> ComparisonResult)?)
         let ways = by.map { d -> Way in
             switch d.selector?.name {
+            // A database goes by the numbers of the letters.
+            case "caseInsensitiveCompare:" where isTable: (d.ascending, { a, b in let x = a.lowercased(), y = b.lowercased(); return x == y ? .orderedSame : x < y ? .orderedAscending : .orderedDescending })
             case "caseInsensitiveCompare:": (d.ascending, { $0.caseInsensitiveCompare($1) })
             case "localizedCompare:": (d.ascending, { $0.localizedCompare($1) })
             case "localizedCaseInsensitiveCompare:": (d.ascending, { $0.localizedCaseInsensitiveCompare($1) })
@@ -151,7 +153,7 @@ extension NSManagedObjectContext {
             default: (d.ascending, nil)
             }
         }
-        if all.count > 50 { for (i, d) in by.enumerated() { if let n = d.selector?.name, let text = ways[i].text { keys[i] = _Order.of(n).places(keys[i], text) } } }
+        if all.count > 50 { for (i, d) in by.enumerated() { if let n = d.selector?.name, let text = ways[i].text { keys[i] = _Order.of(isTable ? n : n + "memory").places(keys[i], text) } } }
         return all.indices.sorted { a, b in
             for (i, w) in ways.enumerated() {
                 let x = keys[i][a], y = keys[i][b], r: Int
@@ -164,6 +166,7 @@ extension NSManagedObjectContext {
     final func _fetch<T: NSFetchRequestResult>(_ r: NSFetchRequest<T>) throws -> [Any] {
         guard persistentStoreCoordinator != nil else { fatalError("executeFetchRequest:error: the context has no persistent store coordinator") }
         let e = _entity(r.entity, r.entityName), isTable = r.resultType.contains(.dictionaryResultType)
+        _stays()
         var all = try _found(e, r.includesSubentities, r.predicate, pending: r.includesPendingChanges && !isTable, r.affectedStores)
         if isTable, r.propertiesToGroupBy != nil || r.returnsDistinctResults || _Table2.isWhole(r.propertiesToFetch) { return _cut(_Table2(self, e, r.propertiesToFetch, r.propertiesToGroupBy, r.havingPredicate, r.returnsDistinctResults).rows(all, r.sortDescriptors ?? []), r.fetchOffset, r.fetchLimit) }
         if let by = r.sortDescriptors, !by.isEmpty { all = _sorted(all, e, by) }
@@ -176,12 +179,16 @@ extension NSManagedObjectContext {
                 return _object(w)._id
             }
         }
+        let ahead: [[String]] = r.returnsObjectsAsFaults ? [] : (r.relationshipKeyPathsForPrefetching ?? []).map { $0.split(separator: ".").map(String.init) }
         return all.map { w in
             let o = _object(w)
+            defer { for p in ahead { o._fetchAhead(p[...]) } }
             if o._state.contains(.fault) { if !r.returnsObjectsAsFaults { o._fire() } } else if r.shouldRefreshRefetchedObjects, let x = _newest(o) { renew(o, x) }
             return o
         }
     }
+    /// Apple's context lives on until the event is over in which it fetched something: of one that nobody keeps the objects can still be read.
+    private final func _stays() { if !_Lent.has(self, at: lent) { lent = _Lent.count; _Lent.add(self) } }
     private final func _cut<X>(_ all: [X], _ from: Int, _ most: Int) -> [X] {
         if from == 0, most == 0 || all.count <= most { return all }
         let rest = all.dropFirst(from)

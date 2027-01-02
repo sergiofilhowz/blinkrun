@@ -1,0 +1,85 @@
+== sides
+client version 772 suite 1302 alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+server version 772 suite 1302 alpn one name near.test early false key nil | names false [] algorithms false [] shared false 0 ocsp false 0 chain false 0
+rsa client version 772 suite 1302 alpn one name near.test early false key 270 3082010a0282010100de00442ad425e432d7e282317e644fbbda85fc80ea85e238e199f9ab268c8e | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+key 3082010a0282010100de00442ad425e432d7e282317e644fbbda85fc80ea85e238e199f9ab268c8e56e0fa2af6fe185eff76f5d86288bde490fa66e879c7eeb0e8ce5e0115c030c7551bad4f437800d3831a94cb165f18ae850807e499cb248494eed631b2ee6c7e4744af17a2a688b700b6c29240f7523b4d996ebe85358f8f0f8cecda9649c254cd25b472afb114e3cd12e87f241282e37425e0078ae8589e47047d429f3879c21815281f332c14add7eed12819831d4fff9ae609f072eb111a82e572f484f308eb27a4a4cc0901138316c864e1fd6caccf19dc80a1b62a57fbbaa9c4d673a2652344ef43c519a278ca389a799949ffdc5109b2ec86fd4f5153e36e7d4339f115e10203010001
+server judges version 772 suite 1302 alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+client that was asked version 772 suite 1302 alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms true ["403", "503", "804", "805", "806", "401", "501", "601"] shared false 0 ocsp false 0 chain true 1
+server that asked version 772 suite 1302 alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+== sides12
+client version 771 suite c02c alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+server version 771 suite c02c alpn one name near.test early false key nil | names false [] algorithms false [] shared false 0 ocsp false 0 chain false 0
+rsa client version 771 suite c030 alpn one name near.test early false key 270 3082010a0282010100de00442ad425e432d7e282317e644fbbda85fc80ea85e238e199f9ab268c8e | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+key 3082010a0282010100de00442ad425e432d7e282317e644fbbda85fc80ea85e238e199f9ab268c8e56e0fa2af6fe185eff76f5d86288bde490fa66e879c7eeb0e8ce5e0115c030c7551bad4f437800d3831a94cb165f18ae850807e499cb248494eed631b2ee6c7e4744af17a2a688b700b6c29240f7523b4d996ebe85358f8f0f8cecda9649c254cd25b472afb114e3cd12e87f241282e37425e0078ae8589e47047d429f3879c21815281f332c14add7eed12819831d4fff9ae609f072eb111a82e572f484f308eb27a4a4cc0901138316c864e1fd6caccf19dc80a1b62a57fbbaa9c4d673a2652344ef43c519a278ca389a799949ffdc5109b2ec86fd4f5153e36e7d4339f115e10203010001
+server judges version 771 suite c02c alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+client that was asked version 771 suite c02c alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms true ["403", "503", "804", "805", "806", "401", "501", "601"] shared false 0 ocsp false 0 chain true 1
+server that asked version 771 suite c02c alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+== judge
+judging 1.3 version 772 suite 1302 alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1 secret -1
+judging 1.2 version 771 suite c02c alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1 secret -1
+== secrets
+772 EXPORTER-test 32 without: 32 32 equal true
+772 EXPORTER-test 32 []: 32 32 equal true
+772 EXPORTER-test 32 [1, 2]: 32 32 equal true
+772 any words 16 without: 16 16 equal true
+772  16 without: 16 16 equal true
+772 EXPORTER-test 0 without: -1 -1 equal true
+772 EXPORTER-test 1 without: 1 1 equal true
+772 EXPORTER-test 300 without: 300 300 equal true
+772 EXPORTER-test 20000 without: -1 -1 equal true
+772 aaaaaaaaaaaaaaaaaaaa 32 without: -1 -1 equal true
+the same twice true other words false shorter is its beginning false no context is an empty one true
+after the end 16
+771 EXPORTER-test 32 without: 32 32 equal true
+771 EXPORTER-test 32 []: 32 32 equal true
+771 EXPORTER-test 32 [1, 2]: 32 32 equal true
+771 any words 16 without: 16 16 equal true
+771  16 without: 16 16 equal true
+771 EXPORTER-test 0 without: -1 -1 equal true
+771 EXPORTER-test 1 without: 1 1 equal true
+771 EXPORTER-test 300 without: 300 300 equal true
+771 EXPORTER-test 20000 without: 20000 20000 equal true
+771 aaaaaaaaaaaaaaaaaaaa 32 without: 32 32 equal true
+the same twice true other words false shorter is its beginning true no context is an empty one false
+after the end 16
+== keys
+ec 65 65 the same true ends so true
+04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b416985b4fdf1d21e283d07780e3192a47dd54c5799ff20404fab5b
+rsa 270 270 the same true ends so true
+3082010a0282010100de00442ad425e432d7e282317e644fbbda85fc80ea85e238e199f9ab268c8e56e0fa2af6fe185eff76f5d86288bde490fa66e879c7eeb0e8ce5e0115c030c7551bad4f437800d3831a94cb165f18ae850807e499cb248494eed631b2ee6c7e4744af17a2a688b700b6c29240f7523b4d996ebe85358f8f0f8cecda9649c254cd25b472afb114e3cd12e87f241282e37425e0078ae8589e47047d429f3879c21815281f332c14add7eed12819831d4fff9ae609f072eb111a82e572f484f308eb27a4a4cc0901138316c864e1fd6caccf19dc80a1b62a57fbbaa9c4d673a2652344ef43c519a278ca389a799949ffdc5109b2ec86fd4f5153e36e7d4339f115e10203010001
+== equal
+itself: peers true asked true object true
+asked twice: peers true asked true object true
+its other end: peers false asked true object false
+another connection: peers true asked true object false
+another certificate: peers false asked true object false
+two servers' ends: peers true asked true object false
+options true itself true
+one named false
+both named true
+one judges true
+== asked
+asked version 772 suite 1302 alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms true ["403", "503", "804", "805", "806", "401", "501", "601"] shared false 0 ocsp false 0 chain true 1
+asked version 772 suite 1302 alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms true ["403", "503", "804", "805", "806", "401", "501", "601"] shared false 0 ocsp false 0 chain true 1
+server version 772 suite 1302 alpn one name near.test early false key 270 3082010a0282010100de00442ad425e432d7e282317e644fbbda85fc80ea85e238e199f9ab268c8e | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+asked version 771 suite c02c alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms true ["403", "503", "804", "805", "806", "401", "501", "601"] shared false 0 ocsp false 0 chain true 1
+asked version 771 suite c02c alpn one name near.test early false key 65 04eb16d3e3635f7c7dca1842c5430ce4b823641b1662783cb76c9deced020d88816bb1e1eb9b4169 | names false [] algorithms true ["403", "503", "804", "805", "806", "401", "501", "601"] shared false 0 ocsp false 0 chain true 1
+server version 771 suite c02c alpn one name near.test early false key 270 3082010a0282010100de00442ad425e432d7e282317e644fbbda85fc80ea85e238e199f9ab268c8e | names false [] algorithms false [] shared false 0 ocsp false 0 chain true 1
+== session
+server -9863: certificate required
+-1200
+== shared
+client true ["a key of thirty-two bytes, or so. one"] secret 8 key false
+server true ["a key of thirty-two bytes, or so. one"] secret 8 key false
+client true ["a key of thirty-two bytes, or so. one"] secret 8 key false
+server true ["a key of thirty-two bytes, or so. one"] secret 8 key false
+client true ["a key of thirty-two bytes, or so. one"] secret 8 key false
+== numbers
+771 772 65277 65277
+[0, 1, 2, 3, 4] [0, 1, 2, 3, 4]
+[0, 4, 7, 8, 9, 10, 11, 999, 1, 2, 3, 5, 6]
+8 10 771 772
+772
+7
+["a", "2f", "35", "9c", "9d", "3c", "3d", "c008", "c009", "c00a", "c012", "c013", "c014", "c023", "c024", "c027", "c028"]
+exit 0

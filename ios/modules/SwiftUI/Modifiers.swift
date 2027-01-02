@@ -244,7 +244,8 @@ extension View {
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ i: EdgeInsets, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, i, p) }
     public nonisolated func contentMargins(_ e: Edge.Set = .all, _ n: CGFloat?, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", e, n as Any, p) }
     public nonisolated func contentMargins(_ n: CGFloat, for p: ContentMarginPlacement = .automatic) -> some View { kept("contentMargins", Edge.Set.all, n, p) }
-    public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { { let f: (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect = { transition($0, $1) }; return kept("scrollTransition", c, axis as Any, f) }() }
+    public nonisolated func scrollTransition(_ c: ScrollTransitionConfiguration = .interactive, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { scrollTransition(topLeading: c, bottomTrailing: c, axis: axis, transition: transition) }
+    public nonisolated func scrollTransition(topLeading a: ScrollTransitionConfiguration, bottomTrailing b: ScrollTransitionConfiguration, axis: Axis? = nil, transition: @escaping @Sendable (EmptyVisualEffect, ScrollTransitionPhase) -> some VisualEffect) -> some View { kept("scrollTransition", Crossing(a, b, axis) { transition(EmptyVisualEffect(), $0) }) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollPhaseChange(_ f: @escaping (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void) -> some View { kept("onScrollPhaseChange", f) }
     public nonisolated func onScrollGeometryChange<T: Equatable>(for: T.Type, of: @escaping (ScrollGeometry) -> T, action: @escaping (T, T) -> Void) -> some View { kept("onScrollGeometryChange", ScrollWatch(of, action)) }
@@ -266,8 +267,6 @@ extension View {
     public nonisolated func onContinueUserActivity(_ t: String, perform: @escaping (NSUserActivity) -> Void) -> some View { kept("onContinueUserActivity", t, perform) }
     public nonisolated func userActivity(_ t: String, isActive: Bool = true, _ f: @escaping (NSUserActivity) -> Void) -> some View { kept("userActivity", t, isActive, f) }
     public nonisolated func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View { kept("handlesExternalEvents", preferring, allowing) }
-    /// The hinge of a phone that folds: told of when it moves.
-    public nonisolated func onHingeChange(_ f: @escaping (HingeContext, HingeContext) -> Void) -> some View { kept("onHingeChange", f) }
 
     // MARK: What comes over it
     public nonisolated func sheet<V: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> V) -> some View { kept("sheet", Presents(.sheet, isPresented, onDismiss, content)) }
@@ -311,7 +310,6 @@ extension View {
     public nonisolated func toolbarColorScheme(_ s: ColorScheme?, for all: ToolbarPlacement...) -> some View { kept("toolbarColorScheme", s as Any, all) }
     public nonisolated func toolbarTitleDisplayMode(_ m: ToolbarTitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m.own) }
 }
-public struct HingeContext: Equatable, Sendable { public struct Hinge: Equatable, Sendable { public enum Status: Sendable { case closed, partiallyOpen, open }; public let status: Status, angle: Angle }; public let hinge: Hinge? }
 public struct NavigationBarItem: Sendable { public enum TitleDisplayMode: Sendable { case automatic, inline, large } }
 public struct ToolbarTitleDisplayMode: Sendable { let own: NavigationBarItem.TitleDisplayMode; public static let automatic = Self(own: .automatic), inline = Self(own: .inline), large = Self(own: .large), inlineLarge = Self(own: .large) }
 public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3) }

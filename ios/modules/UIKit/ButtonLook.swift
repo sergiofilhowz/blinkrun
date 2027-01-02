@@ -243,6 +243,9 @@ extension UIButton.Configuration {
     }
     func lay() {
         let p = places(button.bounds.size)
+        var g = seen.background
+        g.cornerRadius = seen.corner(button.bounds.size)
+        UIBackgroundConfiguration.stand(g, in: button)
         for (v, r) in [(words, p.words), (more, p.more), (picture, p.picture), (spinner, p.picture), (mark, p.mark)] as [(UIView?, CGRect)] { if let v, v.superview != nil, v.frame != r { v.frame = r } }
     }
     /// Its ground, under the words

@@ -161,6 +161,11 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         static func between(_ a: Self, _ b: Self, _ t: Float) -> Self {
             mixed(a, b, t, 3)
         }
+        /// Between two by their numbers
+        static func plain(_ a: Self, _ b: Self, _ t: Float) -> Self {
+            let (o, k) = part(a, b, t)
+            return Self(red: a.red + (b.red - a.red) * k, green: a.green + (b.green - a.green) * k, blue: a.blue + (b.blue - a.blue) * k, opacity: o)
+        }
         /// On the way between two stops of a gradient: half of it is where the eye has it, and the way there and on goes by roots of 2.2 of three
         /// cells that are a little other ones, measured on Apple's pictures: to half a level between the pure colours.
         static func shaded(_ a: Self, _ b: Self, _ t: Float) -> Self {
@@ -184,7 +189,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         }
     }
     /// The words' own colours aren't UIKit's: a level below one is UIKit's next, where one below any other colour is that colour paler.
-    indirect enum Own: Hashable, Sendable { case primary, secondary, ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double), named(NamedColor), accent }
+    indirect enum Own: Hashable, Sendable { case primary, secondary, ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double, device: Bool), named(NamedColor), accent }
     struct NamedColor: Hashable, Sendable, CustomStringConvertible { let name: String, bundle: Bundle?; var description: String { "NamedColor(name: \"\(name)\", bundle: \(bundle.map { "Optional(\($0))" } ?? "nil"))" } }
     let own: Own
     init(_ own: Own) { self.own = own }
@@ -199,7 +204,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
     public init(_ space: RGBColorSpace = .sRGB, white: Double, opacity: Double = 1) { self.init(space, red: white, green: white, blue: white, opacity: opacity) }
     public init(hue: Double, saturation: Double, brightness: Double, opacity: Double = 1) { own = .ui(UIColor(hue: hue, saturation: saturation, brightness: brightness, alpha: opacity)) }
     public func opacity(_ o: Double) -> Color { Color(.faded(self, o)) }
-    public func mix(with c: Color, by t: Double, in space: Gradient.ColorSpace = .perceptual) -> Color { Color(.mixed(self, c, t)) }
+    public func mix(with c: Color, by t: Double, in space: Gradient.ColorSpace = .perceptual) -> Color { Color(.mixed(self, c, t, device: space == .device)) }
     public func resolve(in e: EnvironmentValues) -> Resolved {
         switch own {
         case .fixed(let r): return r
@@ -209,7 +214,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         case .primary: return Color(UIColor.label).resolve(in: e)
         case .secondary: return Color(UIColor.secondaryLabel).resolve(in: e)
         case .faded(let c, let o): var r = c.resolve(in: e); r.opacity *= Float(o); return r
-        case .mixed(let a, let b, let t): return Resolved.between(a.resolve(in: e), b.resolve(in: e), Float(t))
+        case .mixed(let a, let b, let t, let isPlain): return isPlain ? .plain(a.resolve(in: e), b.resolve(in: e), Float(t)) : .between(a.resolve(in: e), b.resolve(in: e), Float(t))
         case .named(let n): return Color(Catalogue.of(n.bundle).colour(n.name) ?? .clear).resolve(in: e)
         case .accent: return Color(Catalogue.accent ?? .systemBlue).resolve(in: e)
         }
@@ -228,10 +233,10 @@ extension UIColor {
     public convenience init(_ c: Color) {
         switch c.own {
         case .fixed(let r): self.init(cgColor: r.cgColor)
-        case .ui(let u): self.init(dynamicProvider: { u.resolvedColor(with: $0) })
-        case .primary: self.init(dynamicProvider: { UIColor.label.resolvedColor(with: $0) })
-        case .secondary: self.init(dynamicProvider: { UIColor.secondaryLabel.resolvedColor(with: $0) })
-        default: self.init(dynamicProvider: { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.resolve(in: e).cgColor) })
+        case .ui(let u): self.init(of: u) { u.resolvedColor(with: $0) }
+        case .primary: self.init(of: c) { UIColor.label.resolvedColor(with: $0) }
+        case .secondary: self.init(of: c) { UIColor.secondaryLabel.resolvedColor(with: $0) }
+        default: self.init(of: c) { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.resolve(in: e).cgColor) }
         }
     }
 }

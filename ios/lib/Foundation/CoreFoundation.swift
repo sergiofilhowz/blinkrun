@@ -76,6 +76,7 @@ public func CFStringGetCStringPtr(_ s: CFString!, _ encoding: CFStringEncoding) 
 }
 public func CFStringGetCharactersPtr(_ s: CFString!) -> UnsafePointer<UniChar>? { nil }
 public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
+public func CFHash(_ of: CFTypeRef!) -> CFHashCode { CFHashCode(bitPattern: (of as? NSObject)?.hash ?? ObjectIdentifier(of).hashValue) }
 /// One that isn't bridged to `UUID`
 public final class CFUUID: Hashable, @unchecked Sendable {
     fileprivate let id: UUID

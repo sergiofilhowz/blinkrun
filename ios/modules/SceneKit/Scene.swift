@@ -45,8 +45,14 @@ open class SCNScene: NSObject, NSSecureCoding {
     open func attribute(forKey k: String) -> Any? { says[k] }
     open func setAttribute(_ v: Any?, forKey k: String) { says[k] = v }
     open func write(to url: URL, options: [String: Any]? = nil, delegate: (any SCNSceneExportDelegate)? = nil, progressHandler: SCNSceneExportProgressHandler? = nil) -> Bool {
-        // A small one is as good without being made smaller.
-        guard ["scn", "scnz"].contains(url.pathExtension) else { unready("a scene written to a file .\(url.pathExtension) (only .scn is)") }
+        switch url.pathExtension.lowercased() {
+        // A small one is as good without being made smaller. A phone writes the same where a Mac writes Collada.
+        case "scn", "scnz", "dae": break
+        case let e:
+            guard ["obj", "stl", "ply"].contains(e) else { unready("a scene written to a file .\(e)") }
+            guard let p = Self.porter else { unready("a scene written to a file .\(e) by an app that doesn't import ModelIO") }
+            return (try? p.write(self, url)) ?? false
+        }
         let a = NSKeyedArchiver(requiringSecureCoding: false)
         a.encode(self, forKey: "root")
         return (try? a.encodedData.write(to: url)) != nil

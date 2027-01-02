@@ -145,6 +145,7 @@ final class TitleTap: UIControl {
     override init(frame: CGRect) { super.init(frame: frame); addAction(UIAction { [weak self] _ in self?.opens() }, for: .touchUpInside) }
     required init?(coder: NSCoder) { nil }
     static let room: CGFloat = 7.333 + 17.333
+    override var opensMenu: Bool { true }
     var words = ""
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words + ", Actions Menu", nil, .button) }
     /// The words of it alone are found, by whole pixels.

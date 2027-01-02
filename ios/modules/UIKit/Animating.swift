@@ -84,7 +84,7 @@ import os
     /// What the upper screen grows out of: where that is, how round, and its picture from a corner of its own
     public struct Zoom { let room: CGRect, radius: CGFloat, source: DisplayList
         /// What of the large one is where the source is, if that isn't its upper part; and what lies over the other
-        var part: CGRect?, dims: CGColor?
+        var part: CGRect?, dims: CGColor?, veil: (UIVisualEffect, UITraitCollection)?
         public init(room: CGRect, radius: CGFloat, source: DisplayList) { (self.room, self.radius, self.source) = (room, radius, source) } }
     public var page: DisplayList, buttons: Buttons, back: Bool, zoom: Zoom?
     private let swing = Swing.page
@@ -131,7 +131,8 @@ import os
         func way(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * on }
         let r = CGRect(x: way(z.room.minX, whole.minX), y: way(z.room.minY, whole.minY), width: max(1, way(z.room.width, whole.width)), height: max(1, way(z.room.height, whole.height))), k = r.width / max(whole.width, 1), edge = Outline.rounded(r, way(z.radius, 62))
         if back { page() } else { list.append(self.page) }
-        list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * max(0, min(1, on)))! } ?? CGColor(gray: 0, alpha: 0.1 * on)))
+        if let (e, t) = z.veil { list.layer(opacity: max(0, min(1, on))); e.draw(into: list, .rect(whole), t); list.restore() }
+        if z.veil == nil || z.dims != nil { list.fill(.rect(whole), .color(z.dims.map { $0.copy(alpha: $0.alpha * max(0, min(1, on)))! } ?? CGColor(gray: 0, alpha: 0.1 * on))) }
         list.save()
         list.clip(edge)
         list.fill(.rect(r), .color(ground))

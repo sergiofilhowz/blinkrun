@@ -69,8 +69,8 @@ public struct PinnedScrollableViews: OptionSet, Sendable { public let rawValue: 
 public struct LazyVStack<Content: View>: Basic { let alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content; public nonisolated init(alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.alignment, self.spacing, pinned, self.content) = (alignment, spacing, pinnedViews, content()) } }
 public struct LazyHStack<Content: View>: Basic { let alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content; public nonisolated init(alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.alignment, self.spacing, pinned, self.content) = (alignment, spacing, pinnedViews, content()) } }
 public struct GridItem: Sendable { public enum Size: Sendable { case fixed(CGFloat), flexible(minimum: CGFloat = 10, maximum: CGFloat = .infinity), adaptive(minimum: CGFloat, maximum: CGFloat = .infinity) }; public var size: Size, spacing: CGFloat?, alignment: Alignment?; public init(_ size: Size = .flexible(), spacing: CGFloat? = nil, alignment: Alignment? = nil) { (self.size, self.spacing, self.alignment) = (size, spacing, alignment) } }
-public struct LazyVGrid<Content: View>: Basic { let columns: [GridItem], alignment: HorizontalAlignment, spacing: CGFloat?, content: Content; public nonisolated init(columns: [GridItem], alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.columns, self.alignment, self.spacing, self.content) = (columns, alignment, spacing, content()) } }
-public struct LazyHGrid<Content: View>: Basic { let rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, content: Content; public nonisolated init(rows: [GridItem], alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.rows, self.alignment, self.spacing, self.content) = (rows, alignment, spacing, content()) } }
+public struct LazyVGrid<Content: View>: Basic { let columns: [GridItem], alignment: HorizontalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content; public nonisolated init(columns: [GridItem], alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.columns, self.alignment, self.spacing, pinned, self.content) = (columns, alignment, spacing, pinnedViews, content()) } }
+public struct LazyHGrid<Content: View>: Basic { let rows: [GridItem], alignment: VerticalAlignment, spacing: CGFloat?, pinned: PinnedScrollableViews, content: Content; public nonisolated init(rows: [GridItem], alignment: VerticalAlignment = .center, spacing: CGFloat? = nil, pinnedViews: PinnedScrollableViews = [], @ViewBuilder content: () -> Content) { (self.rows, self.alignment, self.spacing, pinned, self.content) = (rows, alignment, spacing, pinnedViews, content()) } }
 public struct Grid<Content: View>: Basic { let layout: GridLayout, content: Content; public nonisolated init(alignment: Alignment = .center, horizontalSpacing: CGFloat? = nil, verticalSpacing: CGFloat? = nil, @ViewBuilder content: () -> Content) { (layout, self.content) = (GridLayout(alignment: alignment, horizontalSpacing: horizontalSpacing, verticalSpacing: verticalSpacing), content()) } }
 public struct GridRow<Content: View>: Basic { let alignment: VerticalAlignment?, content: Content; public nonisolated init(alignment: VerticalAlignment? = nil, @ViewBuilder content: () -> Content) { (self.alignment, self.content) = (alignment, content()) } }
 public struct Spacer: Basic { public var minLength: CGFloat?; public nonisolated init(minLength: CGFloat? = nil) { self.minLength = minLength } }
@@ -119,30 +119,42 @@ public struct ScrollView<Content: View>: Basic { public var content: Content, ax
 struct Untyped: Hashable { let id: AnyHashable }
 public struct ScrollViewProxy { let node: WeakNode; public func scrollTo<ID: Hashable>(_ id: ID, anchor: UnitPoint? = nil) { let node = node, id = (id as? AnyHashable).flatMap { ID.self == AnyHashable.self ? AnyHashable(Untyped(id: $0)) : $0 } ?? AnyHashable(id), a = Moving.now?.animation; Moving.now?.touched = true; if let n = node.node, let h = n.host, let there = n.named(id)?.node, h.isFresh(there), there.ups().contains(where: { $0 is any Lazy && !($0 is any Listing) }), /* with a bar of the app's own it has a size by then */ !there.ups().contains(where: { ($0 as? any Told)?.toldName == "safeAreaBar" }) { return }; node.node?.host?.settled { node.node?.scrollTo(id, anchor, with: a) } } }
 public struct ScrollViewReader<Content: View>: Basic { public var content: (ScrollViewProxy) -> Content; public nonisolated init(@ViewBuilder content: @escaping (ScrollViewProxy) -> Content) { self.content = content } }
+/// Where a scroll view is: at an element, an edge or a point. A finger that scrolls makes it the user's: then it is at no edge and no point any more,
+/// and names the element that is in sight, if its names are of the type it was made for.
 public struct ScrollPosition: Equatable, Sendable {
-    var name: AnyHashable? { id?.v }
-    private var id: UncheckedHashable?, spot: CGPoint?, side: Edge?
-    struct UncheckedHashable: Equatable, @unchecked Sendable { let v: AnyHashable }
-    public init(idType: (some Hashable & Sendable).Type = Never.self) {}
-    public init(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { self.id = UncheckedHashable(v: AnyHashable(id)) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { side = edge }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { spot = point }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { spot = CGPoint(x: x, y: y) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { spot = CGPoint(x: x, y: 0) }
-    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { spot = CGPoint(x: 0, y: y) }
-    public var viewID: (any Hashable & Sendable)? { nil }
-    public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { id?.v.base as? T }
+    private var id: UncheckedHashable?, spot: CGPoint?, side: Edge?, kind: ObjectIdentifier, byUser = false
+    private(set) var anchor: UnitPoint?
+    struct UncheckedHashable: Equatable, @unchecked Sendable { let v: any Hashable & Sendable; static func == (a: Self, b: Self) -> Bool { AnyHashable(a.v) == AnyHashable(b.v) } }
+    var name: AnyHashable? { id.map { AnyHashable($0.v) } }
+    public init(idType: (some Hashable & Sendable).Type = Never.self) { kind = ObjectIdentifier(idType) }
+    public init<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { (self.id, self.anchor, kind) = (UncheckedHashable(v: id), anchor, ObjectIdentifier(ID.self)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, edge: Edge) { (side, kind) = (edge, ObjectIdentifier(idType)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, point: CGPoint) { (spot, kind) = (point, ObjectIdentifier(idType)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat, y: CGFloat) { self.init(idType: idType, point: CGPoint(x: x, y: y)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, x: CGFloat) { self.init(idType: idType, point: CGPoint(x: x, y: 0)) }
+    public init(idType: (some Hashable & Sendable).Type = Never.self, y: CGFloat) { self.init(idType: idType, point: CGPoint(x: 0, y: y)) }
+    public var viewID: (any Hashable & Sendable)? { id?.v }
+    public func viewID<T: Hashable & Sendable>(type: T.Type) -> T? { id?.v as? T }
     public var edge: Edge? { side }
     public var point: CGPoint? { spot }
     public var x: CGFloat? { spot?.x }
     public var y: CGFloat? { spot?.y }
-    public var isPositionedByUser: Bool { false }
-    public mutating func scrollTo(id: some Hashable & Sendable, anchor: UnitPoint? = nil) { self = ScrollPosition(id: id, anchor: anchor) }
-    public mutating func scrollTo(edge: Edge) { self = ScrollPosition(edge: edge) }
-    public mutating func scrollTo(point: CGPoint) { self = ScrollPosition(point: point) }
-    public mutating func scrollTo(x: CGFloat, y: CGFloat) { self = ScrollPosition(point: CGPoint(x: x, y: y)) }
+    public var isPositionedByUser: Bool { get { byUser } set { byUser = newValue; if newValue { (spot, side) = (nil, nil) } } }
+    private mutating func go(_ i: UncheckedHashable?, _ a: UnitPoint?, _ p: CGPoint?, _ e: Edge?) { (id, anchor, spot, side, byUser) = (i, a, p, e, false) }
+    public mutating func scrollTo<ID: Hashable & Sendable>(id: ID, anchor: UnitPoint? = nil) { go(UncheckedHashable(v: id), anchor, nil, nil); kind = ObjectIdentifier(ID.self) }
+    public mutating func scrollTo(edge: Edge) { go(nil, nil, nil, edge) }
+    public mutating func scrollTo(point: CGPoint) { go(nil, nil, point, nil) }
+    public mutating func scrollTo(x: CGFloat, y: CGFloat) { scrollTo(point: CGPoint(x: x, y: y)) }
     public mutating func scrollTo(x: CGFloat) { scrollTo(x: x, y: spot?.y ?? 0) }
     public mutating func scrollTo(y: CGFloat) { scrollTo(x: spot?.x ?? 0, y: y) }
+    /// Whether the names of elements are of no interest to it
+    var namesNone: Bool { kind == ObjectIdentifier(Never.self) }
+    /// A finger went on to where this element is.
+    mutating func went(to top: Any?) {
+        isPositionedByUser = true
+        guard !namesNone else { return }
+        if let v = top as? any Hashable & Sendable, ObjectIdentifier(type(of: v)) == kind { id = UncheckedHashable(v: v) } else { id = nil }
+    }
 }
 public enum ScrollPhase: Hashable, Sendable { case idle, tracking, interacting, decelerating, animating; public var isScrolling: Bool { self != .idle } }
 public struct ScrollGeometry: Equatable, Sendable {
@@ -155,7 +167,24 @@ public struct ScrollGeometry: Equatable, Sendable {
 public struct ScrollPhaseChangeContext { public let geometry: ScrollGeometry; public var velocity: CGVector? }
 public struct ScrollTarget: Hashable, Sendable { public var rect: CGRect, anchor: UnitPoint?; public init(rect: CGRect, anchor: UnitPoint? = nil) { (self.rect, self.anchor) = (rect, anchor) }; public func hash(into h: inout Hasher) { h.combine(rect.minX); h.combine(rect.minY); h.combine(anchor) } }
 @dynamicMemberLookup public struct ScrollTargetBehaviorContext { public let originalTarget: ScrollTarget, velocity: CGVector, contentSize: CGSize, containerSize: CGSize, axes: Axis.Set; let env: EnvironmentValues; public subscript<T>(dynamicMember p: KeyPath<EnvironmentValues, T>) -> T { env[keyPath: p] } }
-public protocol ScrollTargetBehavior { typealias TargetContext = ScrollTargetBehaviorContext; func updateTarget(_ t: inout ScrollTarget, context: TargetContext) }
+public protocol ScrollTargetBehavior {
+    typealias TargetContext = ScrollTargetBehaviorContext
+    typealias Properties = ScrollTargetBehaviorProperties
+    typealias PropertiesContext = ScrollTargetBehaviorPropertiesContext
+    func updateTarget(_ t: inout ScrollTarget, context: TargetContext)
+    func properties(context: PropertiesContext) -> Properties
+}
+/// Whether a swipe goes less far than it does elsewhere.
+public struct ScrollTargetBehaviorProperties: Equatable, Sendable { public var limitsScrolls = false; public init() {} }
+public struct ScrollTargetBehaviorPropertiesContext { public let environment: EnvironmentValues, axes: Axis.Set }
+extension ScrollTargetBehavior { public func properties(context: PropertiesContext) -> Properties { Properties() } }
+/// Any of them, for an app that now wants one and now another.
+public struct AnyScrollTargetBehavior: ScrollTargetBehavior {
+    let own: any ScrollTargetBehavior
+    public init(_ base: some ScrollTargetBehavior) { own = (base as? Self)?.own ?? base }
+    public func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { own.updateTarget(&t, context: context) }
+    public func properties(context: PropertiesContext) -> Properties { own.properties(context: context) }
+}
 public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     public init() {}
     /// The page that it goes towards, which is at most the next one.
@@ -166,6 +195,7 @@ public struct PagingScrollTargetBehavior: ScrollTargetBehavior {
     }
 }
 public struct ViewAlignedScrollTargetBehavior: ScrollTargetBehavior { public struct LimitBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), always = Self(own: 1), alwaysByOne = Self(own: 2), alwaysByFew = Self(own: 3), never = Self(own: 4) }; let limit: LimitBehavior; public init(limitBehavior: LimitBehavior = .automatic) { limit = limitBehavior }; public init(limitBehavior: LimitBehavior = .automatic, anchor: UnitPoint?) { limit = limitBehavior }
+    public func properties(context: PropertiesContext) -> Properties { var p = Properties(); p.limitsScrolls = true; return p }
     /// The scroll view that asks knows where its targets are.
     @MainActor static var aligns: (() -> [CGPoint])?
     /// To the start of the target that starts nearest to where it would go; if there is a limit, no more targets away than that.
@@ -187,7 +217,37 @@ public struct ScrollBounceBehavior: Equatable, Sendable { let own: Int; public s
 public struct ScrollIndicatorVisibility: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), visible = Self(own: 1), hidden = Self(own: 2), never = Self(own: 3) }
 public struct ScrollDismissesKeyboardMode: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), immediately = Self(own: 1), interactively = Self(own: 2), never = Self(own: 3) }
 public struct ScrollAnchorRole: Hashable, Sendable { let own: Int; public static let initialOffset = Self(own: 0), sizeChanges = Self(own: 1), alignment = Self(own: 2) }
-public struct ScrollTransitionConfiguration: Sendable { public struct Threshold: Sendable { public static let visible = Self(), hidden = Self(), centered = Self(); public static func visible(_ a: Double) -> Self { Self() } }; public static let animated = Self(), interactive = Self(), identity = Self() }
+/// How what a view does at the ends of a scroll view goes with the scrolling.
+public struct ScrollTransitionConfiguration: Sendable {
+    /// How much of a view has to be in sight for it to look like itself.
+    public struct Threshold: Sendable {
+        indirect enum Own: Sendable { case part(Double), centred, between(Own, Own, Double), inset(Own, Double) }
+        let own: Own
+        public static let visible = Self(own: .part(1)), hidden = Self(own: .part(0)), centered = Self(own: .centred)
+        public static func visible(_ amount: Double) -> Self { Self(own: .part(amount)) }
+        public func interpolated(towards other: Self, amount: Double) -> Self { Self(own: .between(own, other.own, amount)) }
+        public func inset(by distance: Double) -> Self { Self(own: .inset(own, distance)) }
+        /// How far it is in by then, past the edge of a room of that length.
+        func depth(_ size: CGFloat, _ room: CGFloat) -> CGFloat {
+            func of(_ o: Own) -> CGFloat {
+                switch o {
+                case .part(let a): return CGFloat(a) * size
+                case .centred: return (room + size) / 2
+                case .between(let a, let b, let t): let a = of(a); return a + (of(b) - a) * CGFloat(t)
+                case .inset(let a, let d): return of(a) + CGFloat(d)
+                }
+            }
+            return of(own)
+        }
+    }
+    enum Way: Sendable { case moved(Animation), along(UnitCurve), none }
+    var way: Way, from = Threshold.visible
+    public static let animated = animated(), interactive = interactive(), identity = Self(way: .none)
+    public static func animated(_ a: Animation = .default) -> Self { Self(way: .moved(a)) }
+    public static func interactive(timingCurve: UnitCurve = .easeInOut) -> Self { Self(way: .along(timingCurve)) }
+    public func animation(_ a: Animation) -> Self { var c = self; c.way = .moved(a); return c }
+    public func threshold(_ t: Threshold) -> Self { var c = self; c.from = t; return c }
+}
 public enum ScrollTransitionPhase: Sendable { case topLeading, identity, bottomTrailing; public var isIdentity: Bool { self == .identity }; public var value: Double { self == .identity ? 0 : self == .topLeading ? -1 : 1 } }
 public struct ContentMarginPlacement: Sendable { let own: Int; public static let automatic = Self(own: 0), scrollContent = Self(own: 1), scrollIndicators = Self(own: 2) }
 public struct SafeAreaRegions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let container = Self(rawValue: 1), keyboard = Self(rawValue: 2), all = Self(rawValue: .max) }

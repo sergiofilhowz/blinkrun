@@ -1,0 +1,30 @@
+allowed.test the proxy was asked let through
+x.allowed.test the proxy wasn't asked refused
+with.test the proxy was asked let through
+x.with.test the proxy was asked let through
+x.y.with.test the proxy was asked let through
+ALLOWED.TEST the proxy was asked let through
+allowed.test. the proxy wasn't asked refused
+temp.test the proxy was asked let through
+strict.test the proxy wasn't asked refused
+open.test the proxy wasn't asked refused
+big.test the proxy wasn't asked refused
+BIG.test the proxy wasn't asked refused
+other.test the proxy wasn't asked refused
+nowith.test the proxy wasn't asked refused
+a the proxy was asked let through
+a.local the proxy wasn't asked refused
+b.a.local the proxy wasn't asked refused
+b.local the proxy was asked let through
+localhost the proxy wasn't asked refused
+x.localhost the proxy wasn't asked refused
+a. the proxy wasn't asked refused
+1.2.3.4 the proxy was asked let through
+5.6.7.8 the proxy wasn't asked refused
+10.0.0.1 the proxy was asked let through
+127.0.0.1 the proxy was asked let through
+169.254.1.1 the proxy was asked let through
+172.20.1.1 the proxy was asked let through
+[fe80::1] the proxy was asked let through
+[2001:db8::1] the proxy wasn't asked refused
+exit 0

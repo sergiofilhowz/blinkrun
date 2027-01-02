@@ -83,7 +83,7 @@ public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unc
     }
     deinit { main?.end() }
     static func open(_ c: NSPersistentStoreCoordinator, _ u: URL, memory: Bool = false, readOnly: Bool = false, name: String? = nil) throws {
-        try c.addPersistentStore(ofType: memory ? NSInMemoryStoreType : NSSQLiteStoreType, configurationName: name, at: memory ? nil : u, options: [NSMigratePersistentStoresAutomaticallyOption: true, NSInferMappingModelAutomaticallyOption: true, NSPersistentHistoryTrackingKey: true, NSPersistentStoreRemoteChangeNotificationPostOptionKey: true].merging(readOnly ? [NSReadOnlyPersistentStoreOption: true] : [:]) { $1 })
+        try c.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: name, at: memory ? URL(fileURLWithPath: "/dev/null") : u, options: [NSMigratePersistentStoresAutomaticallyOption: true, NSInferMappingModelAutomaticallyOption: true, NSPersistentHistoryTrackingKey: true, NSPersistentStoreRemoteChangeNotificationPostOptionKey: true].merging(readOnly ? [NSReadOnlyPersistentStoreOption: true] : [:]) { $1 })
     }
     /// The one that views work with. What is done in it is saved by itself.
     @MainActor public var mainContext: ModelContext {
@@ -97,7 +97,7 @@ public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unc
         for s in coordinator.persistentStores {
             let u = s.url
             try coordinator.remove(s)
-            if let u, s.type != NSInMemoryStoreType { try coordinator.destroyPersistentStore(at: u, ofType: NSSQLiteStoreType) }
+            if let u { try coordinator.destroyPersistentStore(at: u, ofType: NSSQLiteStoreType) }
         }
     }
     public static func == (a: ModelContainer, b: ModelContainer) -> Bool { a === b }

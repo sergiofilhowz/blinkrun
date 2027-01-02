@@ -102,10 +102,32 @@ struct Parts {
     }
     /// What an NSValue holds, and all else as it is
     static func open(_ v: Any) -> Any { v is NSNumber ? v : (v as? NSValue)?.held ?? v }
+    /// Two paths of as many steps, where a line in one is a curve in the other: each such line becomes a curve whose control points lie on its ends.
+    private static func alike(_ a: CGPath, _ b: CGPath) -> (CGPath, CGPath)? {
+        func kind(_ s: PathStep) -> Int { switch s { case .move: return 0; case .line: return 1; case .quad: return 2; case .curve: return 3; case .close: return 4 } }
+        guard a.steps.count == b.steps.count, a.steps.map(kind) != b.steps.map(kind) else { return nil }
+        func curved(_ p: CGPath, _ other: [PathStep]) -> CGPath? {
+            var at = CGPoint.zero, start = CGPoint.zero, out: [PathStep] = []
+            for (s, o) in zip(p.steps, other) {
+                let from = at, same = kind(s) == kind(o)
+                switch s {
+                case .move(let p): (at, start) = (p, p); guard same else { return nil }; out.append(s)
+                case .close: at = start; guard same else { return nil }; out.append(s)
+                case .line(let p): at = p; out.append(same ? s : .curve(from, p, p))
+                case .quad(let p, let c): at = p; out.append(same ? s : .curve(CGPoint(x: (from.x + 2 * c.x) / 3, y: (from.y + 2 * c.y) / 3), CGPoint(x: (p.x + 2 * c.x) / 3, y: (p.y + 2 * c.y) / 3), p))
+                case .curve(_, _, let p): at = p; out.append(s)
+                }
+            }
+            return CGPath(steps: out)
+        }
+        guard let p = curved(a, b.steps), let q = curved(b, a.steps), p.steps.map(kind) == q.steps.map(kind) else { return nil }
+        return (p, q)
+    }
     static func mix(_ a: Any, _ b: Any, _ t: Double) -> Any {
         let a = open(a), b = open(b)
         if let a = a as? CGImage, let b = b as? CGImage { return Fade(from: a, to: b, at: t) }
         if let a = a as? Mixable { return a.mixed(b, t) }
+        if let p = a as? CGPath, let q = b as? CGPath, let (p, q) = alike(p, q) { return Parts(q)!.back(Parts(p)!.turned(to: Parts(q)!, t, isTurn: false)) }
         // Two that aren't made alike have nothing between them.
         guard let p = Parts(a), let q = Parts(b), p.all.count == q.all.count else { return t < 1 && t <= 0 ? a : b }
         return q.back(p.turned(to: q, t, isTurn: a is CATransform3D))
@@ -156,11 +178,15 @@ extension CATransform3D {
         if dot(r[0], cross) < 0 { for i in 0..<3 { s[i] = -s[i]; r[i] = r[i].map { -$0 } } }
         func part(_ x: Double, _ y: Double, _ z: Double) -> Double { let all = 1 + x * r[0][0] + y * r[1][1] + z * r[2][2]; return 0.5 * max(all, 0).squareRoot() }
         let q: [Double] = [part(1, -1, -1), part(-1, 1, -1), part(-1, -1, 1), part(1, 1, 1)]
-        let qx = r[2][1] > r[1][2] ? -q[0] : q[0], qy = r[0][2] > r[2][0] ? -q[1] : q[1], qz = r[1][0] > r[0][1] ? -q[2] : q[2]
+        // Half a turn has no w, and only the largest of them says which way the others go.
+        let most = (0..<4).max { q[$0] < q[$1] }!, xy = r[0][1] + r[1][0], xz = r[0][2] + r[2][0], yz = r[1][2] + r[2][1], wx = r[1][2] - r[2][1], wy = r[2][0] - r[0][2], wz = r[0][1] - r[1][0]
+        let pairs = [[0, xy, xz, wx], [xy, 0, yz, wy], [xz, yz, 0, wz], [wx, wy, wz, 0]][most]
+        var turn = (0..<4).map { $0 == most || pairs[$0] >= 0 ? q[$0] : -q[$0] }
+        if turn[3] < 0 { turn = turn.map { -$0 } }
         var all: [Double] = [Double(m41), Double(m42), Double(m43)]
         all += s
         all += slant
-        all += [qx, qy, qz, q[3]]
+        all += turn
         all += [Double(m14), Double(m24), Double(m34), Double(m44)]
         return all
     }

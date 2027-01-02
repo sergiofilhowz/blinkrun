@@ -443,11 +443,15 @@ public final class CTParagraphStyle: _CFKind, @unchecked Sendable { public var _
 public func CTParagraphStyleGetTypeID() -> CFTypeID { 301 }
 /// What it was made with, or how it is where nobody said; false where there is less room than it takes.
 public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ room: Int, _ value: UnsafeMutableRawPointer) -> Bool {
+    if s == .tabStops {
+        guard room >= MemoryLayout<CFArray>.size else { return false }
+        value.storeBytes(of: Unmanaged.passRetained((p.stops ?? []) as NSArray).toOpaque(), as: UnsafeMutableRawPointer.self)
+        return true
+    }
     let plain: Data = switch s {
     case .alignment: Data([CTTextAlignment.natural.rawValue])
     case .lineBreakMode: Data([CTLineBreakMode.byWordWrapping.rawValue])
     case .baseWritingDirection: Data([0xFF])
-    case .tabStops: unready("the stops of a paragraph's tabs, asked of Core Text")
     default: Data(count: 8)
     }
     let d = p.settings[s] ?? plain

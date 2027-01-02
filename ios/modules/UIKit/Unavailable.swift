@@ -52,16 +52,16 @@ import CoreGraphics
     }
     public static func search() -> Self {
         var c = Self()
-        (c.seeks, c.image, c.text, c.secondaryText) = (true, UIImage(systemName: "magnifyingglass"), String(system: "No Results"), String(system: "Check the spelling or try a new search."))
+        (c.seeks, c.image, c.text, c.secondaryText) = (true, UIImage(systemName: "magnifyingglass"), String(system: "No Results", as: "configuration"), String(system: "Check the spelling or try a new search."))
         return c
     }
     public func makeContentView() -> UIView & UIContentView { UIContentUnavailableView(configuration: self) }
     public func updated(for state: any UIConfigurationState) -> Self {
-        guard seeks, let s = state as? UIContentUnavailableConfigurationState, text == String(system: "No Results") || sought != nil && text == sought else { return self }
+        guard seeks, let s = state as? UIContentUnavailableConfigurationState, text == String(system: "No Results", as: "configuration") || sought != nil && text == sought else { return self }
         var c = self
         let t = s.searchText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         c.sought = t.isEmpty ? nil : String(system: "No Results for “{0}”", t)
-        c.text = c.sought ?? String(system: "No Results")
+        c.text = c.sought ?? String(system: "No Results", as: "configuration")
         return c
     }
     private func same(_ b: Self) -> Bool { button == b.button && buttonProperties == b.buttonProperties && secondaryButton == b.secondaryButton && secondaryButtonProperties == b.secondaryButtonProperties && loads == b.loads && seeks == b.seeks && background == b.background }

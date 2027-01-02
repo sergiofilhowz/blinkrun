@@ -197,7 +197,8 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
     public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
     public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
-@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
+/// A phone has one window, and asking for another does nothing there.
+@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D>(value: D) {}; public func callAsFunction<D>(id: String, value: D) {} }
 @MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
@@ -207,7 +208,7 @@ private nonisolated(unsafe) let keys = (
     phase: OwnKey(ScenePhase.active), scheme: OwnKey(ColorScheme.light), contrast: OwnKey(ColorSchemeContrast.standard), way: OwnKey(LayoutDirection.leftToRight), across: OwnKey(UserInterfaceSizeClass?.some(.compact)), down: OwnKey(UserInterfaceSizeClass?.some(.regular)),
     type: OwnKey(DynamicTypeSize.large), scale: OwnKey(CGFloat(3)), locale: OwnKey(Locale.current), calendar: OwnKey(Calendar.current), zone: OwnKey(TimeZone.current), weight: OwnKey(LegibilityWeight?.none),
     enabled: OwnKey(true), focused: OwnKey(false), font: OwnKey(Font?.none), limit: OwnKey(Int?.none), spacing: OwnKey(CGFloat(0)), least: OwnKey(CGFloat(1)), align: OwnKey(TextAlignment.leading), truncation: OwnKey(Text.TruncationMode.tail), scrolls: OwnKey(true), dismiss: OwnKey(DismissAction()), refresh: OwnKey(RefreshAction?.none), presented: OwnKey(false),
-    url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(CGFloat(52)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
+    url: OwnKey(OpenURLAction { _ in .systemAction }), window: OwnKey(OpenWindowAction()), close: OwnKey(DismissWindowAction()), focus: OwnKey(ResetFocusAction()), undo: OwnKey(UndoManager?.none), redacted: OwnKey(RedactionReasons()), size: OwnKey(ControlSize.regular), several: OwnKey(false), header: OwnKey(CGFloat?.none), row: OwnKey(52 + UIFont.room(.body)), bottom: OwnKey(EdgeInsets()), show: OwnKey(PresentationMode()))
 private struct Settings: Equatable { var motion: Bool?, transparency: Bool?, voice: Bool?, differentiate: Bool?, switcher: Bool?, invert: Bool?, animated: Bool? }
 extension EnvironmentValues {
     /// What a view can do, and nothing that it looks like.

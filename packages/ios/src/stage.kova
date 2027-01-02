@@ -47,6 +47,7 @@ fn build_app(plan: project::Plan, output: String, io: std::Io) Built!Failure {
     for one in plan.modules {
         names->push(one.name.clone())
     }
+    names->append(brought_along(plan, all, io))
     var w: lang::Program = all->program(names)
     w->link()
     w->check_repeats(own_modules(mut w, plan))

@@ -7,12 +7,12 @@
 // MARK: What an app says
 
 public struct SearchFieldPlacement: Sendable {
-    enum Own: Sendable, Equatable { case automatic, toolbar, drawer(always: Bool), middle, other(String) }
+    enum Own: Sendable, Equatable { case automatic, toolbar, drawer(always: Bool), middle, sidebar }
     let own: Own
     var isUp: Bool { if case .drawer = own { true } else { false } }
     public struct NavigationBarDrawerDisplayMode: Sendable { let always: Bool; public static let automatic = Self(always: false), always = Self(always: true) }
     public static let automatic = Self(own: .automatic), toolbar = Self(own: .toolbar), navigationBarDrawer = Self(own: .drawer(always: false))
-    public static let sidebar = Self(own: .other("a sidebar")), toolbarPrincipal = Self(own: .middle)
+    public static let sidebar = Self(own: .sidebar), toolbarPrincipal = Self(own: .middle)
     public static func navigationBarDrawer(displayMode: NavigationBarDrawerDisplayMode) -> Self { Self(own: .drawer(always: displayMode.always)) }
 }
 @MainActor @preconcurrency public struct DismissSearchAction { var run: (@MainActor () -> Void)?; public func callAsFunction() { nonisolated(unsafe) let run = run; MainActor.assumeIsolated { run?() } } }
@@ -224,7 +224,7 @@ struct SearchField: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
             ForEach(all) { one in TokenView(own: one.view, isPicked: picked && one.id == all.last?.id) }
-            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, picks: env.told("searchSelection"), prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search"))) { prompt ?? Text(verbatim: String(system: "Search")) }.focused($typing)).kept("wipes", wipes)
+            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, picks: env.told("searchSelection"), prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search", as: "tab"))) { prompt ?? Text(verbatim: String(system: "Search", as: "tab")) }.focused($typing)).kept("wipes", wipes)
             if hasAny {
                 Button { text.wrappedValue = ""; if !all.isEmpty { picked = false; tokens?.drop(nil) } } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, isUp ? 14.333 : 13.333).frame(maxHeight: .infinity) }
                     .buttonStyle(QuietButtonStyle()).accessibilityLabel(String(system: "Clear text")).accessibilityIdentifier("")

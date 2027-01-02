@@ -215,6 +215,73 @@ final class AroundTests: XCTestCase {
         let inside = app.navigationBars["Second"].children(matching: .any).allElementsBoundByIndex.map(\.label)
         XCTAssertEqual(inside, ["First", "What is asked", "Second", "Save"])
     }
+    /// A menu with no delegate has what the system knows and the view says to be able to do, and what is chosen is done by the view.
+    func testTheSystemSuggestsWhatAViewCanDo() {
+        barred("suggested")
+        app.buttons["Open"].tap()
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.menuItems.allElementsBoundByIndex.map(\.label), ["Copy", "Delete", "Format"])
+        // To ask what is next to it does nothing to it; a finger there sends it away.
+        XCTAssertTrue(app.buttons["Increment"].isHittable)
+        XCTAssertTrue(app.menuItems["Copy"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertFalse(app.menuItems["Copy"].exists)
+        app.buttons["Open"].tap()
+        app.menuItems["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Deleted"].waitForExistence(timeout: 2))
+    }
+    /// The words of a label are as large as the button that they are in, and come before its picture; a button that pastes is one thing.
+    func testALabelsWordsAreAsLargeAsTheirButton() {
+        barred("labelled")
+        for name in ["Rename", "Ready", "Share…"] {
+            let b = app.buttons[name], words = b.staticTexts.firstMatch
+            XCTAssertEqual(words.frame, b.frame, name)
+            XCTAssertEqual(b.children(matching: .any).allElementsBoundByIndex.map(\.elementType), [.staticText, .image], name)
+        }
+        XCTAssertEqual(app.buttons["Paste"].frame.height, 34.3, accuracy: 0.1)
+        XCTAssertEqual(app.buttons["Paste"].children(matching: .any).count, 0)
+    }
+    /// An alert in the way of a test that says nothing of it is answered by its last usual button, whichever the app prefers; one without buttons stays.
+    func testAnAlertInTheWay() {
+        barred("answered")
+        let told = app.staticTexts["told"]
+        for (name, answer) in [("Two", "Last"), ("Destroys", "Keep")] {
+            app.buttons[name].tap()
+            XCTAssertTrue(app.alerts[name].waitForExistence(timeout: 2))
+            told.tap()
+            XCTAssertEqual(told.label, "Told \(answer)")
+            XCTAssertEqual(app.alerts.count, 0)
+        }
+        app.buttons["None"].tap()
+        XCTAssertTrue(app.alerts["None"].waitForExistence(timeout: 2))
+        told.tap()
+        XCTAssertEqual(app.alerts.count, 1)
+    }
+    /// What has no place on the screen, and can't be brought there, can't be touched.
+    func testATapOnWhatIsNowhere() {
+        barred("answered")
+        continueAfterFailure = true
+        for name in ["Nowhere", "Outside"] {
+            let one = app.buttons[name], o = XCTExpectedFailure.Options()
+            XCTAssertTrue(one.exists)
+            XCTAssertFalse(one.isHittable)
+            o.issueMatcher = { $0.compactDescription.contains("scroll to visible (by AX action) Button") }
+            XCTExpectFailure("as nobody can", options: o) { one.tap() }
+        }
+        XCTAssertEqual(app.staticTexts["told"].label, "Told nothing")
+    }
+    /// Each of a stepper's buttons has half of it, however wide it is.
+    func testAWideStepperIsHalfAndHalf() {
+        barred("suggested")
+        let one = app.steppers.firstMatch
+        XCTAssertEqual(one.frame.width, 402)
+        XCTAssertEqual(one.buttons.allElementsBoundByIndex.map { [$0.frame.minX, $0.frame.width] }, [[0, 201], [201, 201]])
+        one.buttons["Increment"].tap()
+        one.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Steps 2"].exists)
+        one.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Steps 1"].exists)
+    }
     /// Words of a configuration are the cell's own; those of a row that can be moved end eight points before its handle; what an app has over the
     /// tabs is with them.
     func testRowsOfUIKitAndWhatIsOverItsTabs() {

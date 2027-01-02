@@ -52,7 +52,18 @@ extension BasicScene { public var body: Never { unready("the body of \(Self.self
 /// A scene with something said about it, as what that does to its view. A phone has no menu to put commands in.
 public struct KeptScene<S: Scene>: BasicScene { let own: S, over: @MainActor (AnyView) -> any View; public nonisolated init(own: S, _ over: @escaping @MainActor (AnyView) -> any View) { (self.own, self.over) = (own, over) } }
 public struct WindowGroup<Content: View>: BasicScene { let content: () -> Content; public nonisolated init(@ViewBuilder content: @escaping () -> Content) { self.content = content }; public nonisolated init(id: String, @ViewBuilder content: @escaping () -> Content) { self.content = content } }
+/// Work that the phone has an app do while nobody looks. It never does in a simulator, nor here; but who asks for such work must have said who does it.
+public struct BackgroundTask<Request, Response>: Sendable { let name: String? }
+extension BackgroundTask where Request == Void, Response == Void {
+    public static func appRefresh(_ matching: String) -> Self { .init(name: matching) }
+    public static func urlSession(_ matching: String) -> Self { .init(name: nil) }
+}
+extension BackgroundTask where Request == String, Response == Void {
+    public static var urlSession: Self { .init(name: nil) }
+    public static func urlSession(matching: @escaping @Sendable (String) -> Bool) -> Self { .init(name: nil) }
+}
 extension Scene {
+    public nonisolated func backgroundTask<D: Sendable, R: Sendable>(_ t: BackgroundTask<D, R>, action: @escaping @Sendable (D) async -> R) -> some Scene { if let n = t.name { _BackgroundWork.named.insert(n) }; return KeptScene(own: self) { $0 } }
     public nonisolated func commands<C: Commands>(@CommandsBuilder content: () -> C) -> some Scene { KeptScene(own: self) { $0 } }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping (V, V) -> Void) -> some Scene { KeptScene(own: self) { $0.onChange(of: v, initial: initial, f) } }
     public nonisolated func onChange<V: Equatable>(of v: V, initial: Bool = false, _ f: @escaping () -> Void) -> some Scene { KeptScene(own: self) { $0.onChange(of: v, initial: initial, f) } }

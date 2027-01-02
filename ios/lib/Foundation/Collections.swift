@@ -374,6 +374,8 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
         _modify { yield &own }
     }
     public override init() { own = [] }
+    /// For a set that gets its objects when somebody wants them: `_isOurs` is asked before.
+    public final func _fill(_ all: [Any]) { own = Set(all.map(plainKey)) }
     public init(set: Set<AnyHashable>) { own = set.contains { $0.base is NSObject } ? Set(set.map { plainKey($0.base) }) : set }
     public init(array: [Any]) { own = Set(array.map(plainKey)) }
     public convenience init(set: NSSet) { self.init(set: set.held) }
@@ -571,7 +573,7 @@ open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
     }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSSortDescriptor).map { $0.key == key && $0.ascending == ascending && $0.selector == selector && $0.keyPath == keyPath } ?? false }
     open override var hash: Int { (key ?? "").hashValue }
-    open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), \(selector?.name ?? "compare:"))" }
+    open override var description: String { "(\(key ?? keyPath.map { "\($0)" } ?? "(null)"), \(ascending ? "ascending" : "descending"), NO, \(selector?.name ?? "compare:"))" }
 }
 /// What is in an optional that is known only as anything
 func _plainOptional(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return x is NSNull ? nil : x }; return nil }
@@ -608,7 +610,12 @@ enum OldStyle {
         let t = text(v, indent)
         return v is NSArray || v is NSDictionary || v is [Any] || v is [AnyHashable: Any] ? String(repeating: "    ", count: indent) + t : t
     }
-    static func set(_ all: [Any], _ indent: Int) -> String { list(all, String(repeating: "    ", count: indent), indent, "{(", ")}") }
+    /// A set has its objects as they say themselves, where a list puts them between quotes.
+    static func set(_ all: [Any], _ indent: Int) -> String {
+        let pad = String(repeating: "    ", count: indent)
+        func one(_ v: Any) -> String { v is NSObject && !(v is String || v is NSNumber || v is NSDate || v is NSData || v is NSArray || v is NSDictionary || v is NSSet) ? Formatted.shown(v, nil) : whole(v, indent + 1) }
+        return "{(\n" + all.map { "\(pad)    \(one($0))" }.joined(separator: ",\n") + (all.isEmpty ? "" : "\n") + pad + ")}"
+    }
     static func quoted(_ s: String) -> String {
         if !s.isEmpty, s.utf8.allSatisfy({ $0 >= 48 && $0 <= 57 || $0 >= 65 && $0 <= 90 || $0 >= 97 && $0 <= 122 }) { return s }
         var out = "\""

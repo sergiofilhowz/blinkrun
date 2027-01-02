@@ -192,7 +192,8 @@ enum Change { case added, changed, leaves }
             guard b.mode != .static else { continue }
             var m = e.part(PhysicsMotionComponent.self) ?? PhysicsMotionComponent()
             if b.mode == .dynamic {
-                if b.isAffectedByGravity { m.linearVelocity.y -= 9.81 * t }
+                if b.isAffectedByGravity { m.linearVelocity += e.gravity * t }
+                e.pushed = nil
                 m.linearVelocity *= max(0, 1 - b.linearDamping * t)
                 m.angularVelocity *= max(0, 1 - b.angularDamping * t)
                 let (l, r) = (b.isTranslationLocked, b.isRotationLocked)

@@ -57,6 +57,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     var isHollow = false
     /// Which process, of an app; the window that is the app's own.
     var pid: pid_t = 0, isMain = false
+    /// The same as one before it, which a picture of the tree has twice and a query once
+    var isTwin = false
     weak var up: Seen?
     var horizontalSizeClass = XCUIElement.SizeClass.unspecified, verticalSizeClass = XCUIElement.SizeClass.unspecified
     var children: [any XCUIElementSnapshot] { kids }
@@ -160,7 +162,7 @@ indirect enum Way {
         case .below(_, let t):
             var out: [Seen] = [], known = Set<Int>(), level = all
             while !level.isEmpty {
-                level = level.flatMap(\.kids).filter { known.insert($0.at).inserted }
+                level = level.flatMap(\.kids).filter { !$0.isTwin && known.insert($0.at).inserted }
                 out += level.filter { isIt($0, t) }
             }
             return out
@@ -531,25 +533,29 @@ struct Trouble: Error {
         app.settle()
     }
     /// Where a finger goes. What lies outside of what is seen of a list is brought there.
-    private func point(_ s: Seen) -> CGPoint {
+    private func point(_ s: Seen) throws -> CGPoint {
         if let p = app.hit(s) { return p }
         if app.reveal(s) {
             app.settle(aloud: false)
             if let again = now, let p = app.hit(again) { return p }
+        } else if s.frame.isEmpty || !s.frame.intersects(app.room) {
+            // No list has it: no finger gets there.
+            let why = "Error kAXErrorFailure performing AXAction kAXScrollToVisibleAction on element AX element pid: \(app.process), elementOrHash.elementID: \(s.at)"
+            throw Trouble(.event, "Failed to scroll to visible (by AX action) \(s.line()), error: \(why). (Underlying Error: \(why))")
         }
         return CGPoint(x: s.frame.midX, y: s.frame.midY)
     }
     public func coordinate(withNormalizedOffset o: CGVector) -> XCUICoordinate { XCUICoordinate(self, o, .zero) }
-    open func tap() { act("Tap \(words)") { app.tap(point($0)) } }
-    open func doubleTap() { act("Double tap \(words)") { app.tap(point($0), times: 2) } }
-    open func twoFingerTap() { act("Two finger tap \(words)") { app.tap(point($0), fingers: 2, in: $0.frame.intersection(app.room)) } }
-    open func tap(withNumberOfTaps n: Int, numberOfTouches: Int) { act("Tap \(words) \(n) time\(n == 1 ? "" : "s") with \(numberOfTouches) finger\(numberOfTouches == 1 ? "" : "s")") { app.tap(point($0), times: n, fingers: numberOfTouches, in: $0.frame.intersection(app.room)) } }
-    open func press(forDuration d: TimeInterval) { act("Press \(words) for \(d) seconds") { app.press(point($0), for: d) } }
+    open func tap() { act("Tap \(words)") { app.tap(try point($0)) } }
+    open func doubleTap() { act("Double tap \(words)") { app.tap(try point($0), times: 2) } }
+    open func twoFingerTap() { act("Two finger tap \(words)") { app.tap(try point($0), fingers: 2, in: $0.frame.intersection(app.room)) } }
+    open func tap(withNumberOfTaps n: Int, numberOfTouches: Int) { act("Tap \(words) \(n) time\(n == 1 ? "" : "s") with \(numberOfTouches) finger\(numberOfTouches == 1 ? "" : "s")") { app.tap(try point($0), times: n, fingers: numberOfTouches, in: $0.frame.intersection(app.room)) } }
+    open func press(forDuration d: TimeInterval) { act("Press \(words) for \(d) seconds") { app.press(try point($0), for: d) } }
     open func press(forDuration d: TimeInterval, thenDragTo to: XCUIElement) { press(forDuration: d, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0) }
     open func press(forDuration d: TimeInterval, thenDragTo to: XCUIElement, withVelocity v: XCUIGestureVelocity, thenHoldForDuration hold: TimeInterval) {
         act(v.dragging(words, d, to.words, hold), reads: true) {
             let r = to.frame
-            app.drag(point($0), to: CGPoint(x: r.midX, y: r.midY), after: d, speed: v.drags, then: hold)
+            app.drag(try point($0), to: CGPoint(x: r.midX, y: r.midY), after: d, speed: v.drags, then: hold)
         }
     }
     private func swipe(_ where_: String, _ x: CGFloat, _ y: CGFloat, _ v: XCUIGestureVelocity) {

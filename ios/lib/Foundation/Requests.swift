@@ -54,7 +54,7 @@ open class NSURLRequest: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
         held = r
         super.init()
     }
-    private static let flags: [WritableKeyPath<URLRequest, Bool>] = [
+    static let flags: [WritableKeyPath<URLRequest, Bool>] = [
         \.allowsCellularAccess, \.allowsExpensiveNetworkAccess, \.allowsConstrainedNetworkAccess, \.assumesHTTP3Capable, \.requiresDNSSECValidation, \.allowsPersistentDNS, \.httpShouldHandleCookies, \.httpShouldUsePipelining,
     ]
 }
@@ -116,12 +116,13 @@ public struct URLRequest: Hashable, Sendable, CustomStringConvertible, CustomDeb
     public func value(forHTTPHeaderField f: String) -> String? { fields?[key(f)] }
     public mutating func setValue(_ v: String?, forHTTPHeaderField f: String) { if v == nil, fields == nil { return }; if fields == nil { fields = [:] }; fields![key(f)] = nil; if let v { fields![HeaderName.plain(f)] = v } }
     public mutating func addValue(_ v: String, forHTTPHeaderField f: String) { setValue(value(forHTTPHeaderField: f).map { $0 + "," + v } ?? v, forHTTPHeaderField: f) }
-    /// Neither the body nor the time that it may take is looked at.
+    /// Neither a body that is known whole nor the time that it may take is looked at, nor the kind of service, nor whose the cookies are.
     public static func == (a: Self, b: Self) -> Bool {
         func names(_ r: Self) -> [String: String] { Dictionary((r.fields ?? [:]).map { ($0.key.lowercased(), $0.value) }) { $1 } }
-        return a.url == b.url && a.method == b.method && a.cachePolicy == b.cachePolicy && a.mainDocumentURL == b.mainDocumentURL && a.httpShouldHandleCookies == b.httpShouldHandleCookies && a.allowsCellularAccess == b.allowsCellularAccess && a.allowsPersistentDNS == b.allowsPersistentDNS && a.cookiePartitionIdentifier == b.cookiePartitionIdentifier && (a.fields == b.fields || names(a) == names(b))
+        for f in NSURLRequest.flags where f != \.httpShouldUsePipelining && a[keyPath: f] != b[keyPath: f] { return false }
+        return a.url == b.url && a.method == b.method && a.cachePolicy == b.cachePolicy && a.mainDocumentURL == b.mainDocumentURL && a.attribution == b.attribution && a.httpBodyStream === b.httpBodyStream && (a.fields == b.fields || names(a) == names(b))
     }
-    public func hash(into h: inout Hasher) { h.combine(url); h.combine(method) }
+    public func hash(into h: inout Hasher) { h.combine(url); h.combine(cachePolicy) }
     public var description: String { url?.description ?? "url: nil" }
     public var debugDescription: String { description }
 }
@@ -294,6 +295,14 @@ open class HTTPCookie: NSObject, @unchecked Sendable {
 /// An app's own, `shared`, is there again the next time that it runs; any other lives in memory.
 open class HTTPCookieStorage: NSObject, @unchecked Sendable {
     public static let shared = HTTPCookieStorage(Bundle.main.bundleIdentifier.flatMap { id in FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first.map { $0.appendingPathComponent("Cookies/\(id).cookies").path } })
+    private nonisolated(unsafe) static var groups: [String: HTTPCookieStorage] = [:]
+    /// What the apps of a group share
+    open class func sharedCookieStorage(forGroupContainerIdentifier id: String) -> HTTPCookieStorage {
+        if let s = groups[id] { return s }
+        let s = HTTPCookieStorage(FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)?.appendingPathComponent("Library/Cookies/\(id).cookies").path)
+        groups[id] = s
+        return s
+    }
     private var all: [HTTPCookie] = [], writes: _Due?
     private let file: String?
     public override convenience init() { self.init(nil) }

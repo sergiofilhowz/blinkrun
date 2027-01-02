@@ -408,7 +408,8 @@ extension Box {
             for (_, one) in (b.left + b.all).enumerated().sorted(by: { ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset) }) { one.write(pen) }
         case let b as LazyStack:
             for one in b.own.left { one.write(pen) }
-            for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; one.write(pen) }
+            for one in b.own.all { if let seen = pen.seen, !one.frame.insetBy(dx: -80, dy: -80).intersects(seen) { continue }; if one.depth == 0 { one.write(pen) } }
+            for (_, one) in b.own.all.enumerated().filter({ $0.element.depth != 0 }).sorted(by: { ($0.element.depth, $0.offset) < ($1.element.depth, $1.offset) }) { one.write(pen) }
         case let b as Filling_: b.all.first?.write(pen)
         case let b as Inset where b.isBar:
             b.own.write(pen)
@@ -627,14 +628,8 @@ extension Marked {
     private var effect: (any VisualEffect)? {
         let v = node?.ways == nil ? values : node!.now(values)
         if name == "visualEffect" { return (v[0] as! (EmptyVisualEffect, GeometryProxy) -> any VisualEffect)(EmptyVisualEffect(), GeometryProxy(self)) }
-        if name == "scrollTransition" { return (v[2] as! (EmptyVisualEffect, ScrollTransitionPhase) -> any VisualEffect)(EmptyVisualEffect(), phase(v[1] as? Axis)) }
+        if name == "scrollTransition" { return (v[0] as! Crossing).effect(self) }
         return nil
-    }
-    /// Where it is on its way through the scroll view: wholly in sight, or partly gone at one of the ends.
-    private func phase(_ a: Axis?) -> ScrollTransitionPhase {
-        guard let room = scrolledRoom else { return .identity }
-        let a = a ?? .vertical, from = a == .vertical ? room.minY : room.minX, to = a == .vertical ? room.maxY : room.maxX, size = frame.size[a]
-        return from > 0.5 && from > size - to ? .topLeading : to < size - 0.5 ? .bottomTrailing : .identity
     }
     /// The changes of an effect, the last one said around the others.
     /// A change around a place of the frame. Where the leading end is the right one all of it is seen in a mirror.
