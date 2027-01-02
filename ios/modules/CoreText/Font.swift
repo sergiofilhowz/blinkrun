@@ -282,6 +282,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if file == nil {
             if width != 0 { return widerKern(a, b) * size }
             guard system != .mono, a < 0x1_0000, b < 0x1_0000 else { return 0 }
+            // Digits of one width are in no pairs, so that they stay in their columns.
+            if hasEvenDigits, (0x30...0x39).contains(a) || (0x30...0x39).contains(b) { return 0 }
             // How much of it is large and how much bold; the looks of a table are regular and bold, and of each the small one comes first.
             // Large letters that lean are as far from each other as small ones, and the large pairs with serifs are those at 34 points.
             let p = place, w = max(0, min(1, (p.light == 1 ? p.between : p.between - 1) / 0.5)), l = system == .serif ? p.large / 1.5172 : slant != matrix.c ? 0 : p.large
@@ -385,7 +387,10 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         if let face, let w = face.advance(c) ?? Self.plain(c).flatMap({ face.advance($0) }) { return w * size }
         if file == nil, let w = blank(c) { return w * size }
         if let one = instead(c) { return one.advance(c) }
-        if file == nil, (0x30...0x39).contains(c), c != 0x30, hasEvenDigits { return freshAdvance(0x30) }
+        if file == nil, (0x30...0x39).contains(c), hasEvenDigits { return system == .usual && !isForeign ? blank(0x2007)! * size : c == 0x30 ? usualAdvance(c) : freshAdvance(0x30) }
+        return usualAdvance(c)
+    }
+    private func usualAdvance(_ c: UInt32) -> CGFloat {
         if hasEvenDigits, !isMono, (0x660...0x669).contains(c) || (0x6F0...0x6F9).contains(c) { return size * 1211 / 2048 }
         // What joins the letter before it, or says how to show it, has no width of its own.
         if (0x300..<0x370).contains(c) || (0x20D0..<0x2100).contains(c) || (0x591..<0x5C8).contains(c) && c != 0x5BE && c != 0x5C0 && c != 0x5C3 && c != 0x5C6 || c < 0x700 && Arabic.join(UInt16(c)) == .through || (0x1F3FB...0x1F3FF).contains(c) || c < 0x20 || Self.isMark(c) { return 0 }
@@ -453,8 +458,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         // The tables have in them what comes to small letters at 17 points and to large ones at 28.
         let large = lent.large, more = (lent.more - 52 * (1 - large) + 28 * large) / 2048, heavy = place.light == 1 ? place.between : 0
         guard let i else { return c == 0xFFFC ? 0 : (system == .rounded ? 2117 : 2117 + 124 * heavy) / 2048 + more }
-        // A digit that is as wide as the others, which are wider the heavier they are.
-        if i == 7 { return (place.light == 1 ? (1290 + 170 * place.between) * (1 - large) + (1238 + 174 * place.between) * large : 1290 - 52 * large + (place.between - 1) * 36) / 2048 + more }
+        // A digit that is as wide as the others, which are wider the heavier they are. Those of the system's font are as wide themselves where somebody wants them all to be.
+        if i == 7 { return (place.light == 1 ? (1290 + 170 * place.between) * (1 - large) + (1238 + 174 * place.between) * large : 1290 - 52 * large + (place.between - 1) * (37 - 1.9 * large)) / 2048 + more }
         if system == .rounded { return Blanks.part(i, Blanks.rounded) + more }
         func like(_ c: UInt32) -> CGFloat { freshAdvance(c) / size }
         return i == 8 ? like(0x2E) : i == 9 || i == 11 ? (like(0x20) - more) / 2 + more : i == 10 ? (like(0x20) - more) / 4 + more : Blanks.part(i, Blanks.usual) + more

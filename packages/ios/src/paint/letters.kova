@@ -186,10 +186,11 @@ fn (f: mut Fonts)->set_of(
     return found
 }
 
-// A 1 that has the room of any other digit is no wider for it. So much of what it leaves is before
-// it.
+// A digit that has the room of any other one is no wider for it, and stands in the middle: the 1
+// most of all, and 2 and 7 a little.
 const EVEN_ONE: f32 = 1.2
-const BEFORE_ONE: f32 = 0.37
+const EVEN_DIGIT: f32 = 1.04
+const BEFORE_DIGIT: f32 = 0.49
 
 // Where a letter goes at a place, and how wide: as wide as `advance`, unless that is 0.
 fn (l: Letter).fit(
@@ -205,9 +206,9 @@ fn (l: Letter).fit(
     var shift: f32 = 0.0
     if now > 0.0 && advance > 0.0 {
         wide = advance / now
-        if wide > EVEN_ONE && word == "1" {
+        if (wide > EVEN_ONE && word == "1") || (wide > EVEN_DIGIT && (word == "2" || word == "7")) {
             wide = 1.0
-            shift = (advance - now) * BEFORE_ONE
+            shift = (advance - now) * BEFORE_DIGIT
         } else if wide < NARROWEST || wide > WIDEST {
             wide = math::clamp(wide, NARROWEST, WIDEST)
             shift = (advance - now * wide) / 2.0

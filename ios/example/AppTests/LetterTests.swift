@@ -195,6 +195,18 @@ import XCTest
         }
         for c in ["\u{115F}", "\u{1160}", "\u{3164}", "\u{FFF9}"] { XCTAssertEqual(wide("a\(c)b"), wide("ab"), accuracy: 0.01) }
     }
+    /// Digits of one width have their own, bold ones less than a plain 0, and stand by no pairs.
+    func testDigitsOfOneWidthAreInNoPairs() {
+        for (size, w, zero, pair) in [(17, UIFont.Weight.regular, 1238.0, 1794.0), (17, .bold, 1323, 1983), (34, .regular, 1261, 1724), (34, .bold, 1348, 1864), (17, .black, 1408, 2172)] as [(CGFloat, UIFont.Weight, CGFloat, CGFloat)] {
+            let f = UIFont.monospacedDigitSystemFont(ofSize: size, weight: w)
+            for d in ["0", "1", "7"] {
+                XCTAssertEqual(wide(d, f), zero * size / 2048, accuracy: 0.01, d)
+                XCTAssertEqual(wide(d + ".", f), pair * size / 2048, accuracy: 0.01, d)
+                XCTAssertEqual(wide("." + d, f), pair * size / 2048, accuracy: 0.01, d)
+            }
+            XCTAssertEqual(wide("1071", f), 4 * zero * size / 2048, accuracy: 0.01)
+        }
+    }
     /// A 1 that has the room of any other digit is drawn as narrow as ever.
     func testAnEvenOneIsNoWiderThanAnother() {
         func ink(_ s: String, _ f: UIFont) -> (from: Int, to: Int) {
