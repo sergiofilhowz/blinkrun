@@ -22,7 +22,7 @@ final class DetectorTests: XCTestCase {
         ] { XCTAssertEqual(try found(.link, s), want, s) }
     }
     func testTelephones() throws {
-        for s in ["555-1234", "(555) 123-4567", "+1 555 123 4567", "5551234567", "555.123.4567", "1-800-MY-APPLE", "+55 11 91234-5678", "(11) 91234-5678", "020 7946 0958", "1234567", "0011 1 555 123 4567"] { XCTAssertEqual(try found(.phoneNumber, s), ["\(s) > \(s)"]) }
+        for s in ["555-1234", "(555) 123-4567", "(555)123-4567", "+1 555 123 4567", "5551234567", "555.123.4567", "1-800-MY-APPLE", "+55 11 91234-5678", "(11) 91234-5678", "020 7946 0958", "1234567", "0011 1 555 123 4567"] { XCTAssertEqual(try found(.phoneNumber, s), ["\(s) > \(s)"]) }
         for s in ["911", "123456", "123456789012", "*123#", "1,234,567", "2027-01-01", "12/31/2027", "1.2.3.4", "$555.12", "tel:5551234"] { XCTAssertEqual(try found(.phoneNumber, s), [], s) }
         XCTAssertEqual(try found(.phoneNumber, "555-1234 ext. 12"), ["555-1234 ext. 12 > 555-1234;12"])
         XCTAssertEqual(try found(.phoneNumber, "555-123-4567 or 555-765-4321"), ["555-123-4567 > 555-123-4567", "555-765-4321 > 555-765-4321"])
