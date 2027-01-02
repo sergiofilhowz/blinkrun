@@ -185,6 +185,8 @@ fn (x: Xcode).target(id: String, io: std::Io) Target!ProjectError {
         ["CURRENT_ARCH", ARCH],
         ["ARCHS", ARCH],
         ["PRODUCT_NAME", "$(TARGET_NAME)"],
+        // A project that doesn't say is for the newest system alone, which is the SDK's.
+        ["IPHONEOS_DEPLOYMENT_TARGET", "27.2"],
         ["PRODUCT_MODULE_NAME", "$(PRODUCT_NAME:c99extidentifier)"],
         ["EXECUTABLE_NAME", "$(PRODUCT_NAME)"],
         ["DEVELOPMENT_LANGUAGE", x.root.text_at("developmentRegion")],
