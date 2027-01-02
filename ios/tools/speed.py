@@ -19,7 +19,7 @@ IOS = os.path.dirname(HERE)
 SUITES = os.path.expanduser(os.environ.get('SUITES', '~/.cache/blinkrun/ios/suites'))
 TICK = os.sysconf('SC_CLK_TCK')
 # By how much a number may grow, and by how little it may whatever it was: a clock of milliseconds says no more.
-MOST, LEAST = 0.10, {'s': 0.02, 'MB': 1.0, 'ms': 20, '': 5}
+MOST, LEAST = 0.10, {'s': 0.02, 'MB': 1.0, 'ms': 20, 'ms a picture': 0.5, '': 5}
 
 
 def suite(name):
@@ -335,7 +335,7 @@ def main():
                 # Who shows more pictures in the same time needs more for it: there a picture's time counts. Another
                 # program's work makes both the usual and the least run longer only if it is always there.
                 told = ('pictures', 'with files MB', *(['processor ms'] if 'ms a picture' in got[0] else []))
-                if key not in told and all(a > b * (1 + MOST) and a - b > LEAST[unit_of(key)] for a, b in ((now, was), (min(values), min(got[1][key])))):
+                if key not in told and all(a > b * (1 + MOST) and a - b > LEAST.get(key, LEAST[unit_of(key)]) for a, b in ((now, was), (min(values), min(got[1][key])))):
                     grown.append(f'{name}, {key}: {was:.2f} is {now:.2f} now')
                     line += '  <- grown'
             print(f'  {key:16} {now:9.2f}{line}', flush=True)
