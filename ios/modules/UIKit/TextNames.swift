@@ -76,6 +76,5 @@ private final class Written: NSObject, UITextDocumentProxy {
     open var isPencilInputExpected = false, isDictationInputExpected = false, isHardwareKeyboardInputExpected = false
 }
 
-@_foreign public nonisolated struct UIWritingToolsResultOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let plainText = Self(rawValue: 1), richText = Self(rawValue: 2), list = Self(rawValue: 4), table = Self(rawValue: 8), presentationIntent = Self(rawValue: 16) }
 /// What a field gives away of itself, to be as it was later
 struct TextState { let at: [Int]?, holds: Bool }

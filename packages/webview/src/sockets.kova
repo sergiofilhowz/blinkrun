@@ -29,6 +29,10 @@ fn (e: mut Engine)->open_socket(
         e->deliver(view, web::IoEvent.SocketFailed{ id: id })
         return
     }
+    if !e.guards.lets(target) {
+        e->deliver(view, web::IoEvent.Failed{ id: id, text: INSECURE })
+        return
+    }
     if e.is_cut_off(target) {
         e->deliver(view, web::IoEvent.Failed{ id: id, text: "net::ERR_INTERNET_DISCONNECTED" })
         return

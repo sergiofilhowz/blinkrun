@@ -39,6 +39,9 @@ fn fitted_picture(t: css::StyleTables, s: css::Style, box: raster::Rect, w: f32,
 
 fn (r: mut Recorder)->replaced(page: Page, source: layout::StyleSource, b: layout::BoxId) {
     r->content_of(page, source, b)
+    if page.state.over.len() > 0 {
+        r->lay_over(page, b)
+    }
     // `CanBeSelectionLeaf`: a canvas or a drawing in the page is never selected as a whole.
     let node: dom::NodeId = page.layout.tree.boxes[usize(b)].node
     let is_svg: bool = page.dom.node(node).namespace == dom::Namespace.Svg
@@ -93,6 +96,22 @@ fn (r: mut Recorder)->content_of(page: Page, source: layout::StyleSource, b: lay
         let part: ShownPart = shown_part(source, s, inner, size, size, is_cut)
         r->picture(found, part.from, part.to, s.image_pixelated)
     }
+}
+
+// A drawing over what an element shows, as large as its content.
+fn (r: mut Recorder)->lay_over(page: Page, b: layout::BoxId) {
+    let l: layout::Layout = page.layout
+    let drawn: ?u32 = page.state.over.get(l.tree.boxes[usize(b)].node)
+    if drawn == null {
+        return
+    }
+    let g: layout::Geometry = l.work.geo[usize(b)]
+    let at: Place = r.places[usize(b)]
+    let inner: layout::Rect = contracted(page.place_box(at, b), sum_of(g.border, g.padding))
+    r->under(at.inner_transform, at.inner_clip, at.effect)
+    let d: Drawing = page.state.drawings[usize(drawn)]
+    let whole = raster::Rect{ left: 0.0, top: 0.0, right: d.width, bottom: d.height }
+    r->inner_page(drawn, whole, rect_of(inner), true)
 }
 
 // An SVG image, laid out in the size that it is seen in.

@@ -28,9 +28,32 @@ pub fn (p: mut Parser)->type_whole() u32 {
         inner = p->type_function(inner, at)
     }
     if mods != 0 {
-        return p->node(Nk.TypeMarked, at, inner, mods, 0)
+        let marked: u32 = p->node(Nk.TypeMarked, at, inner, mods, 0)
+        if (p.tree.at(mods).a & MOD_INOUT) != 0 {
+            p.strays->push([marked, STRAY])
+        }
+        return marked
     }
     return inner
+}
+
+// Of no parameter; and of one, but of a subscript or of a case
+const STRAY: u32 = 0
+const STRAY_GIVEN: u32 = 1
+
+// What this type is of is given to a function, so it may say `inout`. Not so a subscript's.
+fn (p: mut Parser)->is_given(type: u32, may: bool) bool {
+    for i in 0..<p.strays.len() {
+        if p.strays[i][0] == type {
+            if may {
+                p.strays->remove_at(i)
+            } else {
+                p.strays[i] = [type, STRAY_GIVEN]
+            }
+            return true
+        }
+    }
+    return false
 }
 
 // `any P`, `some P & Q`. What is left open is the `P` of `any P?`, and the optional is around it.
@@ -323,6 +346,9 @@ fn (p: mut Parser)->type_function(from: u32, at: u32) u32 {
     if p.tree.at(from).kind != Nk.TypeTuple {
         let one: u32 = p->node(Nk.TypeItem, at, 0, from, 0)
         items = p.tree->list([one])
+    }
+    for i in 0..<p.tree.count(items) {
+        p->is_given(p.tree.at(p.tree.item(items, i)).b, true)
     }
     let record: u32 = p.tree->list([e.bits, e.throws])
     return p->node(Nk.TypeFunction, at, items, result, record)

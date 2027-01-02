@@ -121,11 +121,12 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     }
     /// Rows that aren't in a section are one by themselves.
     override func content(_ all: [Box]) -> Box {
-        var parts: [(header: [Box], rows: [Box], footer: [Box], env: EnvironmentValues?, said: [Box])] = []
+        var parts: [(header: [Box], rows: [Box], footer: [Box], env: EnvironmentValues?, said: [Box], late: LateBox?)] = []
         for b in all {
             // What is said of a section is said of each of its rows.
-            if let s = b.section { parts.append((s.header, s.rows, s.footer, s.env, inwards(b))) }
-            else if let last = parts.last, last.env == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [])) }
+            if let s = b.section { parts.append((s.header, s.rows, s.footer, s.env, inwards(b), nil)) }
+            else if let l = b.core as? LateBox, l.isOfSections { parts.append(([], [b], [], nil, [], l)) }
+            else if let last = parts.last, last.env == nil, last.late == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [], nil)) }
         }
         let rooms = parts.map { SectionRoom($0.env ?? env, look) }
         /// Half of the room to the section before, or to the one after. One that says nothing takes what the other says.
@@ -139,6 +140,13 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             var begins: Box?
             let from = out.count
             defer { if let t = part.env?.told("sectionIndexLabel") as Text?, let begins { marks.append((t.words, begins)) } }
+            // Of those that never showed a row is taken to be 52 points high, and what is over and under them 50, whatever the others are.
+            if let late = part.late {
+                func around(_ m: Int, _ tied: Bool) -> CGFloat { kind == .plain ? 0 : half(n, to: max(0, min(parts.count - 1, m)), tied: tied) }
+                out.append(RunBox(late, late, .vertical, 0, self) { around(n - 1, $0.heads > 0) + 50 * ($0.heads + $0.feet) + 52 * $0.rows + around(n + 1, $0.feet > 0) })
+                before = nil
+                continue
+            }
             let room = rooms[n], start = room.leading, end = room.trailing, l = start + kind.inset, t = end + kind.inset
             let isPlain = kind == .plain, above = isPlain ? 0 : room.top ?? (n == 0 ? tight || !part.header.isEmpty ? 0 : 35 : half(n, to: n - 1, tied: !part.header.isEmpty))
             let below = isPlain ? 0 : room.bottom ?? (n == parts.count - 1 ? part.footer.isEmpty ? 20 : 0 : half(n, to: n + 1, tied: !part.footer.isEmpty))
@@ -160,7 +168,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             for (i, b) in part.rows.enumerated() {
                 let row = RowBox(b, kind, first: i == 0 || gap ?? 0 > 0, last: i == part.rows.count - 1 || gap ?? 0 > 0, foot: !part.footer.isEmpty, said: part.said, self)
                 // Those asleep are rows like the first of them.
-                let late = b.core as? LateBox, all: Box = late.map { RunBox(row, $0, .vertical, gap ?? 0, self) } ?? row
+                let late = b.core as? LateBox, all: Box = late.map { RunBox(row, $0, .vertical, gap ?? 0, self) { 52 * $0.all + ($0.all - 1) * (gap ?? 0) } } ?? row
                 begins = begins ?? all
                 if late == nil { rows.append(row) }
                 many += late?.count ?? 1

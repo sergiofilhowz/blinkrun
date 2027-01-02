@@ -259,7 +259,7 @@
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             let heard = !fresh.isEmpty
-            tell(all.compactMap { $0.acts && !$0.node.gone && !$0.node.isTold ? $0.node : nil })
+            if !tell(all.compactMap { $0.acts && !$0.node.gone && !$0.node.isTold ? $0.node : nil }, mayWait: round < 20) { continue }
             for one in all.reversed() where one.node.isTold && !one.node.gone { one.node.settle(self) }
             rouses = false
             if heard { advance() }
@@ -275,17 +275,28 @@
     /// A lazy container scrolled, or its rows got their views, since anybody was told.
     var rouses = false
     /// Of what was made together, the last is told first; what is in a tree of its own was made after all that is around it.
-    private func tell(_ all: [any Settling]) {
-        if all.isEmpty { return }
+    private func tell(_ all: [any Settling], mayWait: Bool) -> Bool {
+        if all.isEmpty { return true }
+        var waits = false
         func each(_ all: [any Settling]) {
+            // Each tab is told by itself: what changed in all of them, the one made last first, before what came or went in any.
+            if Trees.made > 0, case let trees = Set(all.map(\.tree)), trees.count > 1 {
+                let own = trees.sorted { $1 != 0 && ($0 == 0 || $0 > $1) }.map { t in all.filter { $0.tree == t } }
+                for some in own { inWaves(some) { $0.hears() } }
+                // What the app makes of that is there before those who came hear it.
+                if !late.isEmpty, mayWait { waits = true; return }
+                for some in own { inWaves(some) { $0.settle(self) } }
+            } else { inWaves(all) { $0.settle(self) } }
+        }
+        func inWaves(_ all: [any Settling], _ f: (any Settling) -> Void) {
             var waves: [[any Settling]] = [[]]
             for n in all { let w = Int(n.tells ? n.turns : n.wave); while waves.count <= w { waves.append([]) }; waves[w].append(n) }
-            for wave in waves { for n in wave.reversed() where !n.gone { n.settle(self) } }
+            for wave in waves { for n in wave.reversed() where !n.gone { f(n) } }
         }
         // The first screen of a stack was there before what lies over it from the beginning.
         func inOrder(_ all: [any Settling]) { if fresh.count > 1 { each(all.filter { isFresh($0) }); each(all.filter { !isFresh($0) }) } else { each(all) } }
         if view.window != nil {
-            guard rouses else { return inOrder(all) }
+            guard rouses else { inOrder(all); return !waits }
             // Rows that go out of sight hear it before new ones that come. Rows of a stack that come back hear it before those that go.
             func lazy(_ n: Node) -> Node? { n.ups().dropFirst().first { $0 is any Lazy } }
             var new: Set<ObjectIdentifier> = [], back: [any Settling] = [], gone: [any Settling] = [], others: [any Settling] = []
@@ -297,7 +308,7 @@
                 else { back.append(n) }
             }
             each(back); each(gone); inOrder(others)
-            return
+            return true
         }
         // All goes: screens of their own before what is around them, and the rows of a list from the first on.
         var deep: [[any Settling]] = [[]]
@@ -307,6 +318,7 @@
             for n in some { let r = (n.ups().dropFirst().first { $0.hosts } as? ListNode)?.row(of: n)?.key; if let last = rows.last, last.row == r { rows[rows.count - 1].all.append(n) } else { rows.append((r, [n])) } }
             for one in rows { each(one.all) }
         }
+        return true
     }
     /// The canvases that are to be drawn, once all is in its place.
     private var blank: [InkBox] = []
@@ -555,7 +567,7 @@ extension SceneStorage: Installed {
     }
 }
 extension FocusState: Kept__ {}
-extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? FocusCell<Value> { own = c } else { own = FocusCell(own.now.quiet); slot = own } } }
+extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? FocusCell<Value> { own = c } else { own = FocusCell(own.now.quiet); slot = own }; own.home = node } }
 extension AccessibilityFocusState: Kept__ {}
 extension AccessibilityFocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
 extension GestureState: Kept__ {}
@@ -565,12 +577,12 @@ extension Namespace: Installed { mutating func install(_ node: Node, _ slot: ino
 private final class Followed { let object: AnyObject, link: AnyCancellable; init(_ o: AnyObject, _ l: AnyCancellable) { (object, link) = (o, l) } }
 @MainActor func follow<T: ObservableObject>(_ o: T, _ node: Node, _ slot: inout AnyObject?) { if (slot as? Followed)?.object !== o { slot = Followed(o, o.objectWillChange.sink { [weak node] _ in node?.changedFromAnywhere() }) } }
 extension StateObject: Kept__ {}
-extension StateObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let f = slot as? Followed { own = Box_(f.object as? T) } else { follow(wrappedValue, node, &slot) } } }
+extension StateObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let f = slot as? Followed { own = Box_(f.object as? ObjectType) } else { follow(wrappedValue, node, &slot) } } }
 extension ObservedObject: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { follow(wrappedValue, node, &slot) } }
 extension EnvironmentObject: Kept__ {}
 extension EnvironmentObject: Installed, Asking {
-    mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env[objectOf: T.self]; if let given { follow(given, node, &slot) } }
-    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old[objectOf: T.self] !== new[objectOf: T.self] }
+    mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env[objectOf: ObjectType.self]; if let given { follow(given, node, &slot) } }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old[objectOf: ObjectType.self] !== new[objectOf: ObjectType.self] }
 }
 extension Environment: Kept__ {}
 extension Environment: Installed, Asking {

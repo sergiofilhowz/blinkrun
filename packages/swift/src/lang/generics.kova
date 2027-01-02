@@ -75,12 +75,6 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
         w.generics[usize(g)].all->push(decl)
         w->require_protocol(g, decl, at)
     }
-    if more && d.kind != Dk.Protocol {
-        w->declare_somes(
-            w.field(n.c, FN_PARAMETERS),
-            Where{ ctx: decl, file: d.file, some: Some.Parameter, whose: 0 },
-        )
-    }
     w.generics[usize(g)].heads = d.kind.is_type()
     for i in 0..<w.p.tree.count(params) {
         let one: Node = w.node(w.p.tree.item(params, i))
@@ -123,6 +117,13 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
         }
     }
     w->require(g, requirements, at)
+    if more && d.kind != Dk.Protocol {
+        // After what is asked of the others: `KeyPath<E.Paths, some Path<E>>`, with an `E: Cases`
+        w->declare_somes(
+            w.field(n.c, FN_PARAMETERS),
+            Where{ ctx: decl, file: d.file, some: Some.Parameter, whose: 0 },
+        )
+    }
     w.generics[usize(g)].ready = true
     return g
 }
@@ -438,7 +439,8 @@ fn (w: Program).has_some(node: u32) bool {
                     return true
                 }
             }
-            return false
+            // `(some P).Alias`
+            return n.c != 0 && w.has_some(n.c)
         }
         Nk.TypeTuple => {
             for x in w.p.tree.items(n.a) {
@@ -532,6 +534,23 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
                 r.a,
                 "same-type requirements between packs and concrete types are not yet supported",
             )
+            return
+        }
+        if (
+            (w.types.kind(right) == Kd.Dynamic || w.types.kind(left) == Kd.Dynamic)
+            && !w.modules[usize(w.module_of(at.ctx))].library
+        ) {
+            // `Self` of a class is another one with each call: no one type is it.
+            var one: u32 = left
+            var self: u32 = right
+            if w.types.kind(left) == Kd.Dynamic {
+                one = right
+                self = left
+            }
+            let name: String = w->show_type(one)
+            let class: String = w->show_type(w.types.at(self).a)
+            let both = "both '${name} : ${class}' and '${name} == Self'"
+            w->problem(r.a, "no type for '${name}' can satisfy ${both}")
             return
         }
         w->require_same(g, left, w.repeated_in(right))

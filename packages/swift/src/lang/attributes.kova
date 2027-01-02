@@ -115,12 +115,28 @@ fn (w: mut Program)->check_wrapped(decl: u32) {
         }
         if w.node(d.node).kind == Nk.Bind {
             if (w.accessor_flags(w.node(d.node).c) & D_COMPUTED) != 0 {
-                w->problem(x, "property wrapper cannot be applied to a computed property")
+                // `@State` is a macro of Apple's, and does nothing there (measured).
+                if w.name_of(n.a) != "State" {
+                    w->problem(x, "property wrapper cannot be applied to a computed property")
+                }
                 continue
             }
         }
         if (d.flags & D_LET) != 0 {
-            w->problem(x, "property wrapper can only be applied to a 'var'")
+            let pattern: u32 = w.node(w.decl(decl).node).a
+            match w.name_of(n.a).clone() {
+                "State" => {
+                    w->problem(
+                        x,
+                        "'@State' can only be applied to a 'var' declaration (from macro 'State ')",
+                    )
+                }
+                "Query" => {
+                    let text = "cannot expand accessor macro on variable declared with 'let'"
+                    w->refuse_at(d.node, w.node(pattern).at, text, How.Six)
+                }
+                _ => w->problem(x, "property wrapper can only be applied to a 'var'")
+            }
         }
     }
 }
@@ -238,6 +254,9 @@ fn (w: mut Program)->is_lost_type(node: u32, ctx: u32, file: u32) bool {
         Nk.TypeName => {
             if n.c != 0 {
                 return w->is_lost_type(n.c, ctx, file)
+            }
+            if n.a == W_BIG_SELF || n.a == W_BIG_ANY {
+                return false
             }
             return w.module_seen(n.a, file) == NO_FILE && w->type_named(n.a, ctx, file) == 0
         }

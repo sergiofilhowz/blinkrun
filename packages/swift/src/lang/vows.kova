@@ -120,6 +120,9 @@ fn (w: mut Program)->check_global(decl: u32, d: Decl) {
     if domain.kind == Dm.Shared || domain.kind == Dm.Unsafe || w->is_made_by_macro(d) {
         return
     }
+    if w->type_of(decl) == T_ERROR {
+        return
+    }
     let place: u32 = w.place_of_decl(decl)
     if (d.flags & D_LET) == 0 || (d.flags & D_WRAPPED) != 0 {
         let text = "${w->words_for(decl)} is not concurrency-safe because it is nonisolated global shared mutable state"
@@ -154,7 +157,14 @@ fn (w: mut Program)->check_global(decl: u32, d: Decl) {
 // `@TaskLocal static var x`, `@Tag static var x: Self`: a wrapper here, and a macro of Apple's that
 // leaves nothing that anyone could change.
 fn (w: mut Program)->is_made_by_macro(d: Decl) bool {
-    if (d.flags & D_WRAPPED) == 0 || d.info == 0 {
+    if (d.flags & D_WRAPPED) == 0 {
+        return false
+    }
+    if w.name_of(w.node(w.wrapper_of(d.mods)).a) == "State" {
+        // Measured: nothing is said of a `@State static var`.
+        return true
+    }
+    if d.info == 0 {
         return false
     }
     let type: u32 = w->type_of(d.info)

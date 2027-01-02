@@ -513,21 +513,21 @@ fn (p: mut Parser)->closure_fits() bool {
     }
 }
 
-// `var x = f() { didSet { … } }`
+// `var x = f() { didSet { … } }`,
+// `var x = f() { @storageRestrictions(initializes: _x) init { … } }`
 fn (p: Parser).opens_observers() bool {
-    var i: usize = usize(p.tok.end)
-    for {
-        let b: u8 = p.byte(i)
-        if b == ' ' || b == '\n' || b == '\t' || b == '\r' {
-            i += 1
-        } else if b == '/' && p.past_comment(i) > i {
-            i = p.past_comment(i)
-        } else {
-            break
+    var i: usize = p.past_space(usize(p.tok.end))
+    var marked = false
+    for p.byte(i) == '@' {
+        marked = true
+        i = p.word_end(i + 1)
+        if p.byte(i) == '(' {
+            i = p.past_group(i)
         }
+        i = p.past_space(i)
     }
     let word: String = p.src[i..<p.word_end(i)]
-    return word == "didSet" || word == "willSet"
+    return word == "didSet" || word == "willSet" || (marked && word == "init")
 }
 
 // The closures after a call, the first without a label, and the call itself.
@@ -1118,9 +1118,6 @@ fn (p: mut Parser)->reads_signature() bool {
         p->skip_group()
         if p.word(W_IN) {
             return true
-        }
-        if p.tok.fresh {
-            return false
         }
     }
     if p.is(Tk.LeftParen) {

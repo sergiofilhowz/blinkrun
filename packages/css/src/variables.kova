@@ -304,7 +304,7 @@ fn (t: StyleTables).replace_functions(
                             s->next()
                         }
                         KW_ENV => {
-                            found = environment_value(s.name())
+                            found = t.environment_value(s.name())
                             s->next()
                             for s.kind == Token.Number {
                                 s->next()
@@ -454,13 +454,12 @@ fn without_last_comments(text: String) String in text {
     return text[0..<end]
 }
 
-fn environment_value(name: String) ?String {
+fn (t: StyleTables).environment_value(name: String) ?String {
     match name {
-        "safe-area-inset-top",
-        "safe-area-inset-right",
-        "safe-area-inset-bottom",
-        "safe-area-inset-left",
-        "safe-area-max-inset-bottom",
+        "safe-area-inset-top" => return "${t.edges[0]}px"
+        "safe-area-inset-right" => return "${t.edges[1]}px"
+        "safe-area-inset-bottom", "safe-area-max-inset-bottom" => return "${t.edges[2]}px"
+        "safe-area-inset-left" => return "${t.edges[3]}px"
         "keyboard-inset-top",
         "keyboard-inset-right",
         "keyboard-inset-bottom",

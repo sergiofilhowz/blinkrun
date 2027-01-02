@@ -1,0 +1,176 @@
+import net::headers
+import net::url
+import std
+import web
+
+// What may go without HTTPS. An app's Info.plist says to whom it may speak so that anybody can read
+// it (`NSAppTransportSecurity`), and the app itself says of a document whether HTTPS is tried
+// first.
+
+// What the app has said of a document when it let the page go there.
+struct Manner {
+    leave: web::Leave = web::Leave{ .. },
+    upgrade: Upgrade = Upgrade.Never,
+}
+
+enum Upgrade implements std::Equality {
+    Never,
+    // Without HTTPS when it doesn't work.
+    FallsBack,
+    // The same after the user has agreed.
+    Asks,
+    Always,
+}
+
+const WITHOUT_SCRIPTS: u8 = 1
+const AS_DESKTOP: u8 = 2
+const AS_WIDE: u8 = 4
+// From here on the number of `Upgrade`.
+const UPGRADES: u8 = 8
+
+fn Manner.of(marks: u8) Manner {
+    let upgrade: Upgrade
+    match marks / UPGRADES {
+        1 => upgrade = Upgrade.FallsBack
+        2 => upgrade = Upgrade.Asks
+        3 => upgrade = Upgrade.Always
+        _ => upgrade = Upgrade.Never
+    }
+    return Manner{
+        leave: web::Leave{
+            scripts: (marks & WITHOUT_SCRIPTS) == 0,
+            as_desktop: (marks & AS_DESKTOP) != 0,
+            as_wide: (marks & AS_WIDE) != 0,
+        },
+        upgrade: upgrade,
+    }
+}
+
+// Names for the app's side.
+const INSECURE: String = "insecure"
+const ONLY_SECURE: String = "only secure"
+const ASKS_FOR_PLAIN: String = "asks for plain"
+
+// A machine that is named by its number, or this one: nobody gives them certificates.
+fn is_near(address: url::Url) bool {
+    let host: String = address.hostname()
+    if host == "localhost" || host.ends_with(".localhost") || host.starts_with("[") {
+        return true
+    }
+    for c in host.bytes() {
+        if c != '.' && !(c >= '0' && c <= '9') {
+            return false
+        }
+    }
+    return true
+}
+
+fn secured(address: url::Url) ?url::Url {
+    if address.scheme() != "http" || is_near(address) {
+        return null
+    }
+    return url::Url.parse("https${address.href()["http".len()..]}", null)
+}
+
+// A document that is to be tried with HTTPS has an address for it from here on.
+fn (f: mut Flight)->secure() {
+    if f.manner.upgrade == Upgrade.Never || f.is_plain || !f.request.navigation {
+        return
+    }
+    let better: ?url::Url = secured(f.request.ask.url)
+    if better != null {
+        f.plain = f.request.ask.url.clone()
+        f.request.ask.url = own better
+    }
+}
+
+// The same for where an answer leads on to. Gives whether that is where it came from.
+fn (f: mut Flight)->secures_redirect(said: mut headers::Headers) bool {
+    if f.manner.upgrade == Upgrade.Never || f.is_plain || !f.request.navigation || f.fetch == null {
+        return false
+    }
+    let here: url::Url = f.fetch.hop.url.clone()
+    let to: ?url::Url = url::Url.parse(said.get("Location") ?? "", here)
+    if to == null {
+        return false
+    }
+    let better: ?url::Url = secured(to)
+    if better == null {
+        return false
+    }
+    if better.href() == here.href() {
+        return true
+    }
+    f.plain = to.clone()
+    said->set("Location", better.href())
+    return false
+}
+
+// It didn't work with HTTPS.
+fn (e: mut Engine)->fail_securely(store: u32, id: u32) {
+    let flight: ?mut Flight = mut e->flight_mut(store, id)
+    if flight == null || flight.plain == null {
+        return
+    }
+    let plain: url::Url = flight.plain.clone()
+    flight.plain = null
+    flight.is_plain = true
+    match flight.manner.upgrade {
+        Upgrade.Always => e->fail(store, id, ONLY_SECURE)
+        Upgrade.Asks => e->fail(store, id, ASKS_FOR_PLAIN)
+        _ => {
+            flight.request.ask.url = own plain
+            e->go(store, id)
+        }
+    }
+}
+
+// Who a request says that it is from: a document that comes may be as on a computer, and the page
+// that is there not.
+fn (v: View).agent_for(f: Flight) String {
+    if f.request.navigation && f.frame == web::MAIN_FRAME {
+        return v.tab.page.agent_of(f.manner.leave.as_desktop).clone()
+    }
+    return v.tab.page.user_agent().clone()
+}
+
+// ---- what the app may reach at all --------------------------------------------------------------
+
+struct Guards {
+    // Everybody may be spoken to but those that are named otherwise.
+    is_open: bool = true,
+    named: List<Guard> = List<Guard>.new(),
+}
+
+struct Guard {
+    name: String,
+    // Those below it too.
+    is_wide: bool,
+    is_open: bool,
+}
+
+fn (r: mut Reader)->guards() Guards {
+    var out = Guards{ is_open: r->flag(), .. }
+    for _ in 0..<r->word() {
+        out.named->push(Guard{ name: r->text(), is_wide: r->flag(), is_open: r->flag() })
+    }
+    return out
+}
+
+fn (g: Guards).lets(address: url::Url) bool {
+    let scheme: String = address.scheme()
+    if scheme != "http" && scheme != "ws" {
+        return true
+    }
+    let host: String = address.hostname()
+    // Names without a dot are of the own network.
+    if is_near(address) || !host.contains(".") || host.ends_with(".local") {
+        return true
+    }
+    for one in g.named {
+        if host == one.name || (one.is_wide && host.ends_with(".${one.name}")) {
+            return one.is_open
+        }
+    }
+    return g.is_open
+}

@@ -54,10 +54,10 @@ open class SKKeyframeSequence: NSObject, NSCopying, NSSecureCoding {
     open var particleTexture: SKTexture?, particleBlendMode = SKBlendMode.alpha, particleSize = CGSize.zero, particleZPosition: CGFloat = 0, particleZPositionRange: CGFloat = 0, particleZPositionSpeed: CGFloat = 0
     open var particleBirthRate: CGFloat = 0, numParticlesToEmit = 0, particleLifetime: CGFloat = 0, particleLifetimeRange: CGFloat = 0
     open var particlePosition = CGPoint.zero, particlePositionRange = CGVector.zero, particleSpeed: CGFloat = 0, particleSpeedRange: CGFloat = 0
-    open var emissionAngle: CGFloat = 0, emissionAngleRange: CGFloat = 0, xAcceleration: CGFloat = 0, yAcceleration: CGFloat = 0
+    open var emissionAngle = CGFloat(Float(Double.pi / 2)), emissionAngleRange: CGFloat = 0, xAcceleration: CGFloat = 0, yAcceleration: CGFloat = 0
     open var particleAlpha: CGFloat = 1, particleAlphaRange: CGFloat = 0, particleAlphaSpeed: CGFloat = 0, particleScale: CGFloat = 1, particleScaleRange: CGFloat = 0, particleScaleSpeed: CGFloat = 0
     open var particleRotation: CGFloat = 0, particleRotationRange: CGFloat = 0, particleRotationSpeed: CGFloat = 0
-    open var particleColor = UIColor.white, particleColorBlendFactor: CGFloat = 0, particleColorBlendFactorRange: CGFloat = 0, particleColorBlendFactorSpeed: CGFloat = 0
+    open var particleColor = UIColor.unseen, particleColorBlendFactor: CGFloat = 0, particleColorBlendFactorRange: CGFloat = 0, particleColorBlendFactorSpeed: CGFloat = 0
     open var particleColorRedRange: CGFloat = 0, particleColorGreenRange: CGFloat = 0, particleColorBlueRange: CGFloat = 0, particleColorAlphaRange: CGFloat = 0
     open var particleColorRedSpeed: CGFloat = 0, particleColorGreenSpeed: CGFloat = 0, particleColorBlueSpeed: CGFloat = 0, particleColorAlphaSpeed: CGFloat = 0
     open var particleAlphaSequence: SKKeyframeSequence?, particleScaleSequence: SKKeyframeSequence?, particleColorSequence: SKKeyframeSequence?, particleColorBlendFactorSequence: SKKeyframeSequence?
@@ -67,17 +67,21 @@ open class SKKeyframeSequence: NSObject, NSCopying, NSSecureCoding {
     open var shader: SKShader? { didSet { shader?.isUsed() } }
 
     private struct Particle { let born: Double, life: Double, from: CGPoint, way: CGVector, size: CGFloat, turn: CGFloat, alpha: CGFloat, mix: CGFloat, ink: [CGFloat], z: CGFloat, at: CGAffineTransform }
-    private var all: [Particle] = [], now = 0.0, due = 0.0, made = 0
-    open func resetSimulation() { (all, now, due, made) = ([], 0, 0, 0) }
+    private var all: [Particle] = [], now = 0.0, due: Double?, made = 0
+    override var about: String { "particleTexture:\(particleTexture.map { "\($0)" } ?? "(null)") \(aboutPlace) \(aboutRoom)" }
+    open func resetSimulation() { (all, now, due, made) = ([], 0, nil, 0) }
     open func advanceSimulationTime(_ s: TimeInterval) { live(s) }
     override func live(_ seconds: Double) {
+        let each = particleBirthRate > 0 ? 1 / Double(particleBirthRate) : 0, most = Double(particleLifetime + abs(particleLifetimeRange) / 2)
+        // The first comes when the time of one is over.
+        var due = due ?? now + each
         now += seconds
         all.removeAll { now - $0.born >= $0.life }
-        guard particleBirthRate > 0 else { due = now; return }
-        let each = 1 / Double(particleBirthRate), most = Double(particleLifetime + abs(particleLifetimeRange) / 2)
+        guard each > 0 else { self.due = nil; return }
+        defer { self.due = due }
         // Those that would be gone by now needn't be made.
         if now - due > most { let skip = ((now - due - most) / each).rounded(.down); if numParticlesToEmit == 0 || made + Int(skip) < numParticlesToEmit { made += Int(skip); due += skip * each } }
-        while due <= now, numParticlesToEmit == 0 || made < numParticlesToEmit { let p = make(due); if now - p.born < p.life { all.append(p) }; made += 1; due += each }
+        while due < now, numParticlesToEmit == 0 || made < numParticlesToEmit { let p = make(due); if now - p.born < p.life { all.append(p) }; made += 1; due += each }
     }
     private func make(_ t: Double) -> Particle {
         func some(_ v: CGFloat, _ r: CGFloat) -> CGFloat { r == 0 ? v : v + CGFloat.random(in: -0.5...0.5) * r }
