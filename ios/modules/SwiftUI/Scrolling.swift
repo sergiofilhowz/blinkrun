@@ -23,7 +23,7 @@ final class HostingScrollView: UIScrollView {
         if let n = node as? ScrollNode, n.env.told("drawer") == Seek.At.under, n.env.told("largeTitle") == true { n.host?.unplaced() }
         node?.host?.scrolled()
         (node as? ListNode)?.index?.stands(in: self)
-        if let t: WeakNode = node?.env.told("shrinks") { (t.node as? any Shrinking)?.scrolled(self) }
+        for name in ["shrinks", "barSlides"] { if let t: WeakNode = node?.env.told(name) { (t.node as? any Shrinking)?.scrolled(self) } }
     }
     /// What is in it, as it was last put in its place.
     weak var last: Box?
@@ -66,7 +66,12 @@ final class HostingScrollView: UIScrollView {
     override func setNeedsDisplay() { super.setNeedsDisplay(); kept.drop() }
     override var isRows: Bool { node is ListNode }
     override func isOthers(_ d: CGPoint) -> Bool { node?.host?.drags(hypot(d.x, d.y)) == true }
-    override func went(from: Going, to: Going) { (node as? ScrollNode)?.went(from, to) }
+    override func went(from: Going, to: Going) {
+        (node as? ScrollNode)?.went(from, to)
+        if let t: WeakNode = node?.env.told("barSlides") { (t.node as? any Shrinking)?.goes(self, to) }
+    }
+    /// How much of the bar over it is gone: what is in it stays where it is as that changes.
+    var slid: CGFloat = 0
     override func landing(_ to: CGPoint, from: CGPoint, _ speed: CGPoint) -> CGPoint { (node as? ScrollNode)?.lands(to, from, speed) ?? to }
     private func isSide(_ f: UITouch) -> Bool { (node as? ListNode)?.sides.takes(f, self) == true }
     var top: Box? { last ?? (node?.boxes.first as? ScrollNode.ScrollBox)?.own }
@@ -167,7 +172,9 @@ class ScrollNode: OneNode, Scrolls {
     func lands(_ to: CGPoint, _ from: CGPoint, _ speed: CGPoint) -> CGPoint {
         // A drawer over all else is open or closed, and so is a large title.
         let open = -view.contentInset.top, closed = open + view.drawer
-        for (a, b) in [(open, closed), (closed, closed + tall)] where to.y > a && to.y < b { return CGPoint(x: to.x, y: to.y < (a + b) / 2 ? a : b) }
+        // The bar that a field climbs into the place of goes after the large title.
+        let bar = env.told("largeTitle", 3) == true ? ScreenBox.high : 0
+        for (a, b) in [(open, closed), (closed, closed + tall - bar), (closed + tall - bar, closed + tall)] where to.y > a && to.y < b { return CGPoint(x: to.x, y: to.y < (a + b) / 2 ? a : b) }
         guard let behavior, !(behavior is PagingScrollTargetBehavior) else { return to }
         var i = view.shown
         let open = view.drawer - view.contentInset.top, closes = isNew && tall > 0
@@ -233,10 +240,12 @@ class ScrollNode: OneNode, Scrolls {
         let drawer: CGFloat = env.told("drawer") == Seek.At.pulled && axes.contains(.vertical) && room.minY < frame.minY ? ScreenBox.high : 0
         let had = tall, went = view.contentOffset.y + view.contentInset.top - view.drawer
         view.drawer = drawer
-        let title: CGFloat = env.told("largeTitle") == true ? env.told("largeTitle", 1) ?? ScreenBox.tall : 0
+        let title: CGFloat = env.told("largeTitle") == true ? env.told("largeTitle", 1) ?? ScreenBox.tall(env) : 0
         tall = axes.contains(.vertical) && frame.minY - room.minY > title ? title : 0
         let inside = keeps(frame.minX - room.minX, room.maxX - frame.maxX)
         let under = UIEdgeInsets(top: frame.minY - room.minY + margins.top + drawer, left: (inside ? 0 : frame.minX - room.minX) + margins.leading, bottom: room.maxY - frame.maxY + margins.bottom, right: (inside ? 0 : room.maxX - frame.maxX) + margins.trailing)
+        let slid = view.slid
+        view.slid = g.slid
         let was = (offset: view.contentOffset, inset: view.contentInset, size: view.contentSize, bounds: lastRoom), seen = CGSize(width: room.width - under.left - under.right, height: room.height - under.top + drawer - under.bottom)
         let q = inner(ProposedViewSize(seen)), s = own.size(q)
         let size = CGSize(width: max(s.width, axes.contains(.horizontal) ? 0 : seen.width), height: max(s.height, axes.contains(.vertical) ? 0 : seen.height))
@@ -274,7 +283,7 @@ class ScrollNode: OneNode, Scrolls {
             let free = view.isTracking || view.isDecelerating || view.refreshControl?.isRefreshing == true
             if let hold, let b = was.bounds, close(was.offset, end(was.size, b, was.inset, hold)) { view.contentOffset = end(size, room.size, under, hold) }
             else {
-                var to = CGPoint(x: view.contentOffset.x + was.inset.left - under.left, y: view.contentOffset.y + was.inset.top - under.top)
+                var to = CGPoint(x: view.contentOffset.x + was.inset.left - under.left, y: view.contentOffset.y + was.inset.top + slid - under.top - g.slid)
                 // How much of a title that is no more had gone counts no more, and one that comes is gone unless all is at its start.
                 if tall != had, went > 0 { to.y += tall > had ? tall - had : -min(had - tall, went) }
                 let most = end(size, room.size, under, .bottomTrailing)

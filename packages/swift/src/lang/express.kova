@@ -110,23 +110,28 @@ pub fn (w: Program).has_chain(node: u32) bool {
 }
 
 // `a?.n = 1` does nothing where there is no `a`; in parentheses or in a tuple it is an optional, and
-// no place.
+// no place. Each such part is told.
 fn (w: mut Program)->may_be_put(node: u32, inside: bool) bool {
     let n: Node = w.node(node)
     match n.kind {
         Nk.Paren => return w->may_be_put(n.a, true)
         Nk.Tuple => {
+            var all = true
             for i in 0..<w.p.tree.count(n.a) {
-                if !w->may_be_put(w.node(w.p.tree.item(n.a, i)).b, true) {
-                    return false
-                }
+                all = w->may_be_put(w.node(w.p.tree.item(n.a, i)).b, true) && all
             }
-            return true
+            return all
         }
         _ => {}
     }
     if inside && w.has_chain(node) {
-        return w->fail(node, "what `?` leads to can't be set from within parentheses")
+        let told: usize = w.problems.len()
+        let type: u32 = w->solve(node, 0, w.s.scope)
+        if type != T_ERROR && w.problems.len() == told {
+            let text = "cannot assign to immutable expression of type '${w->told_type(type)}'"
+            w->problem(node, text)
+        }
+        return false
     }
     return true
 }
@@ -1393,6 +1398,10 @@ fn (w: mut Program)->operate(node: u32, op: u32, types: []u32, nodes: []u32) u32
 }
 
 fn (w: mut Program)->infix(node: u32, n: Node) u32 {
+    if w.operators.get(n.c) == null {
+        w->no_operator(n.c, node, "cannot find operator '${w.name_of(n.c)}' in scope")
+        return T_ERROR
+    }
     let g: usize = w.group(w.operators.get(n.c) ?? 0)
     if g < w.groups.len() && w.groups[g].assigns {
         let to: u32 = w->visit_place(n.a)
@@ -1763,7 +1772,7 @@ fn (w: mut Program)->check_order(list: []u32) {
 // Where its group is, or too far if that isn't sure
 fn (w: Program).group_of(op: u32) usize {
     let n: Node = w.node(op)
-    if n.kind == Nk.Op && w.of_two_groups.get(n.a) != null {
+    if n.kind == Nk.Op && (w.of_two_groups.get(n.a) != null || w.operators.get(n.a) == null) {
         return w.groups.len()
     }
     return w.group(w.group_name(n))
@@ -2409,6 +2418,11 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
                 shape.throws = true
             }
         }
+        Nk.Defer => {
+            // Nothing that is thrown gets out of it.
+            w.scan(mut shape, n.a, false)
+            return
+        }
         Nk.Await => shape.awaits = true
         Nk.Return => {
             shape.returns = true
@@ -2452,7 +2466,7 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
 }
 
 // Whether a pattern of a `catch` takes every error, by how it is written: `let e`,
-// `let e as NSError`
+// `let e as NSError`, `_`
 fn (w: Program).takes_errors(pattern: u32) bool {
     let n: Node = w.node(pattern)
     if n.kind == Nk.Discard {
@@ -2466,7 +2480,11 @@ fn (w: Program).takes_errors(pattern: u32) bool {
     }
     let first: Node = w.node(w.p.tree.item(n.a, 0))
     let op: Node = w.node(w.p.tree.item(n.a, 1))
-    if op.kind != Nk.OpAs || op.a != 0 || (first.kind != Nk.Binding && first.kind != Nk.Name) {
+    if (
+        op.kind != Nk.OpAs
+        || op.a != 0
+        || (first.kind != Nk.Binding && first.kind != Nk.Name && first.kind != Nk.Discard)
+    ) {
         return false
     }
     let to: Node = w.node(op.b)
@@ -3082,6 +3100,11 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         return true
     }
     w->note(Nt.Body, c.node, done, 0, 0, 0)
+    if made.wraps {
+        // As in a closure of one expression: where `few.flatMap { …; return one($0) } ?? .zero`
+        // goes to an `S?`, an `S??` in there would be a way like any other.
+        w->cost(SC_OPTIONAL)
+    }
     if made.wrong.len() > 0 {
         w.s.spoilt = w.s.spoilt || made.follows
         if made.wrong_sure {

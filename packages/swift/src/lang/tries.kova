@@ -49,17 +49,12 @@ struct Tries {
     passes_on: bool,
     // `async let` whose value may throw
     lets: Set<u32>,
-    // Something that is thrown where it looks now isn't taken there.
-    comes: bool = false,
-    // Closures with a `try` in them that take all that is thrown: `{ log(try f()) }` of a `log`
-    // that has it for later
-    calm: Set<u32> = Set<u32>.new(),
 }
 
 fn (w: mut Program)->check_tries() {
     for i in 0..<w.ways.len() {
         let way: Way = w.ways[i]
-        var f = Tries{ fate: NO_FATE, ours: false, passes_on: false, lets: Set<u32>.new(), .. }
+        var f = Tries{ fate: NO_FATE, ours: false, passes_on: false, lets: Set<u32>.new() }
         f.fate.waits = (way.effects & EFFECT_ASYNC) != 0
         if (way.effects & EFFECT_RETHROWS) != 0 {
             f.fate.throws = PASSED_ON
@@ -154,17 +149,16 @@ fn (w: mut Program)->said_error(type: u32) u32 {
 // given.
 fn (w: mut Program)->thrown_at(node: u32, called: u32, error: u32, ours: bool, f: mut Tries) {
     f.ours = f.ours || ours
-    f.comes = true
     let who: String = w.told_throwing(node, called)
     if f.fate.throws == NOBODY {
-        w->problem(node, w.said_unhandled(who, f.fate))
+        w->problem_at_start(node, w.said_unhandled(who, f.fate))
     } else if !f.fate.tried {
         if w.node(node).kind == Nk.For {
-            w->problem(node, "for-in loop can throw, but is not marked with 'try'")
+            w->problem_at_start(node, "for-in loop can throw, but is not marked with 'try'")
         } else if who == "operator" {
-            w->problem(node, "operator can throw but expression is not marked with 'try'")
+            w->problem_at_start(node, "operator can throw but expression is not marked with 'try'")
         } else {
-            w->problem(node, "${who} can throw but is not marked with 'try'")
+            w->problem_at_start(node, "${who} can throw but is not marked with 'try'")
         }
     } else {
         w->taken_at(node, error, ours, f)
@@ -241,7 +235,7 @@ fn (w: mut Program)->taken_at(node: u32, error: u32, ours: bool, f: Tries) {
     if f.fate.throws == PASSED_ON {
         if ours {
             let text = "a function that `rethrows` throws only what comes from those that it is given"
-            w->problem(node, text)
+            w->problem_at_start(node, text)
         }
         return
     }
@@ -261,7 +255,7 @@ fn (w: mut Program)->taken_at(node: u32, error: u32, ours: bool, f: Tries) {
     }
     let given: String = w->show_type(if_none(from, w->any_error()))
     let wanted: String = w->show_type(into)
-    w->problem(node, "`${given}` may be thrown here, and only `${wanted}` is taken")
+    w->problem_at_start(node, "`${given}` may be thrown here, and only `${wanted}` is taken")
 }
 
 fn if_none(type: u32, other: u32) u32 {
@@ -275,13 +269,13 @@ fn (w: mut Program)->waits_at(node: u32, called: u32, f: Tries) {
     let who: String = w.told_throwing(node, called)
     if !f.fate.waits {
         if who == "reading 'async let'" {
-            w->problem(node, w.said_no_wait("'async let'", f.fate))
+            w->problem_at_start(node, w.said_no_wait("'async let'", f.fate))
         } else {
-            w->problem(node, w.said_no_wait("'async' ${who}", f.fate))
+            w->problem_at_start(node, w.said_no_wait("'async' ${who}", f.fate))
         }
     } else if !f.fate.awaited && !w.whole {
         // Where all is checked, that is told with what an actor makes wait: `cross`.
-        w->problem(node, "expression is 'async' but is not marked with 'await'")
+        w->problem_at_start(node, "expression is 'async' but is not marked with 'await'")
     }
 }
 
@@ -489,18 +483,16 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
         Nk.MacroUse => {
             // `#expect(try f())`: what it is made into takes what is thrown.
             let before: Fate = f.fate
-            let comes: bool = f.comes
             f.fate.throws = TAKEN
             f.fate.kind = 0
             let given: bool = w->look_all(n.b, mut f)
             f.fate = before
-            f.comes = comes
             return w->called_at(node, w.picked_at(node).decl, given, mut f)
         }
         Nk.Infix => {
             if n.b != 0 && w.stands_wrong(n) {
                 let word: String = w.name_of(n.c)
-                w->problem(
+                w->problem_at_start(
                     n.b,
                     "`try` and `await` don't stand to the right of `${word}`: they go before the whole",
                 )
@@ -519,7 +511,7 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
         Nk.Await => {
             let before: Fate = f.fate
             if !f.fate.waits {
-                w->problem(node, w.said_no_wait("'await'", f.fate))
+                w->problem_at_start(node, w.said_no_wait("'await'", f.fate))
             }
             f.fate.waits = true
             f.fate.awaited = true
@@ -535,9 +527,8 @@ fn (w: mut Program)->look(node: u32, f: mut Tries) bool {
         Nk.Throw => {
             w->look(n.a, mut f)
             f.ours = true
-            f.comes = true
             if f.fate.throws == NOBODY {
-                w->problem(node, w.said_thrown(f.fate))
+                w->problem_at_start(node, w.said_thrown(f.fate))
             } else {
                 let error: u32 = w.facts.at(n.a).type
                 w->taken_at(node, error, true, f)
@@ -609,15 +600,6 @@ fn (w: mut Program)->look_given(list: u32, f: mut Tries) bool {
     return out
 }
 
-// What is in `((x))`
-fn (w: Program).unwrapped_node(node: u32) u32 {
-    var at: u32 = node
-    for w.node(at).kind == Nk.Paren {
-        at = w.node(at).a
-    }
-    return at
-}
-
 fn (w: Program).is_later(node: u32) bool {
     return (w.facts.at(node).flags & FACT_LATER) != 0
 }
@@ -636,9 +618,7 @@ fn (w: mut Program)->look_value(node: u32, f: mut Tries) bool {
         f.fate.throws = TAKEN
     }
     f.fate.waits = (flags & FACT_LATER_WAITS) != 0
-    let comes: bool = f.comes
     let out: bool = w->look(node, mut f)
-    f.comes = comes
     f.fate = before
     return out
 }
@@ -654,9 +634,7 @@ fn (w: mut Program)->look_call(node: u32, n: Node, f: mut Tries) bool {
     if (w.decl(called).flags & D_RETHROWS) != 0 {
         for i in 0..<w.p.tree.count(n.b) {
             let value: u32 = w.node(w.p.tree.item(n.b, i)).b
-            if !f.calm.contains(w.unwrapped_node(value)) {
-                throwing = throwing || (given && w.is_later(value)) || w->gives_throwing(value)
-            }
+            throwing = throwing || (given && w.is_later(value)) || w->gives_throwing(value)
         }
     }
     return w->called_at(node, called, throwing, mut f) || inner || given
@@ -671,13 +649,11 @@ fn (w: mut Program)->look_try(n: Node, f: mut Tries) bool {
         return out
     }
     let ours: bool = f.ours
-    let comes: bool = f.comes
     f.fate.throws = TAKEN
     f.fate.kind = 0
     w->look(n.b, mut f)
     f.fate = before
     f.ours = ours
-    f.comes = comes
     return false
 }
 
@@ -696,13 +672,7 @@ fn (w: mut Program)->look_closure(node: u32, n: Node, f: mut Tries) {
         f.fate.throws = TAKEN
         f.fate.kind = w->said_error(w.types.thrown(type))
     }
-    let comes: bool = f.comes
-    f.comes = false
     w->look(w.field(n.a, CL_BLOCK), mut f)
-    if !f.comes {
-        f.calm->add(node)
-    }
-    f.comes = comes
     f.fate = before
     f.ours = ours
 }
@@ -724,11 +694,7 @@ fn (w: mut Program)->look_do(node: u32, n: Node, f: mut Tries) {
     if f.fate.throws == NOBODY && w.p.tree.count(n.b) > 0 {
         f.fate.within = IN_CATCH
     }
-    let comes: bool = f.comes
     w->look(n.a, mut f)
-    if w->catches_any(n.b, error) {
-        f.comes = comes
-    }
     f.fate = before
     if f.fate.throws == PASSED_ON && !f.ours {
         // It only comes here if one of the functions that were given has thrown something.
@@ -785,7 +751,7 @@ fn (w: mut Program)->look_for(node: u32, n: Node, f: mut Tries) {
     w->look(w.field(n.a, FOR_OVER), mut f)
     let flags: u32 = w.field(n.a, FOR_FLAGS)
     if (flags & 2) != 0 && !f.fate.waits {
-        w->problem(node, w.said_no_wait("'async'", f.fate))
+        w->problem_at_start(node, w.said_no_wait("'async'", f.fate))
     }
     if (w.facts.at(node).flags & FACT_THROWS) != 0 {
         let tried: bool = f.fate.tried
@@ -808,7 +774,7 @@ fn (w: mut Program)->look_var(n: Node, f: mut Tries) {
         let before: Fate = f.fate
         if (mods & MOD_ASYNC) != 0 {
             if !f.fate.waits {
-                w->problem(b.a, w.said_no_wait("'async let'", f.fate))
+                w->problem_at_start(b.a, w.said_no_wait("'async let'", f.fate))
             }
             // What it does is done beside this, and told to who asks for it.
             f.fate = Fate{
@@ -819,11 +785,9 @@ fn (w: mut Program)->look_var(n: Node, f: mut Tries) {
                 awaited: true,
                 within: 0,
             }
-            let comes: bool = f.comes
             if w->look(b.b, mut f) {
                 w->keep_lets(b.a, mut f)
             }
-            f.comes = comes
             f.fate = before
             continue
         }

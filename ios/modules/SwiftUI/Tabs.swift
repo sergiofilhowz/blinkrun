@@ -76,7 +76,8 @@ struct TabFace: Equatable {
     var told: String { badge.map { n in Int(n).map { String(system: "{0} items", one: "{0} item", $0) } ?? n } ?? "" }
 }
 /// Has a row of tabs that gets small, or large again, as somebody scrolls.
-@MainActor protocol Shrinking: Node { func scrolled(_ v: UIScrollView) }
+@MainActor protocol Shrinking: Node { func scrolled(_ v: UIScrollView); func goes(_ v: UIScrollView, _ now: UIScrollView.Going) }
+extension Shrinking { func goes(_ v: UIScrollView, _ now: UIScrollView.Going) {} }
 
 final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shrinking {
     private var view: TabView<S, C>?, kid: Node?, row: Node?, at = 0, faces: [TabFace] = [], scheme: ColorScheme?, count = 0
@@ -118,7 +119,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     }
     override var opens: Bool { true }
     override var hosts: Bool { true }
-    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? TabView<S, C>, env, false); host?.watch(self); again() }
+    override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = (v as? TabView<S, C>, env, false); _ = came; host?.watch(self); again() }
 
     private var tabs: [Box] { kid?.boxes ?? [] }
     /// What is said of a tab, by the modifiers right around it.
@@ -136,8 +137,10 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     private func tag(_ i: Int) -> S? { tag(tabs[i], i) }
     /// Whether one of them is for a search
     var seeks: Bool { faces.contains { $0.isSearch } }
-    /// A tab that nobody gave a value goes by its picture, among others, where none has a picture of the app's own.
-    func isNamed(_ i: Int) -> Bool { i < tabs.count && tabs.count > 1 && !(faces.count > 5 && i == most) && !faces.contains { $0.own != nil } && Self.said(tabs[i], "tag") == nil && tabs[i].node?.ups().prefix { $0 !== self }.contains { $0 is any Sleeper } != true }
+    /// Tabs that came to a screen that was there already go by their pictures, where none has a picture of the app's own. Those that a screen has from
+    /// its beginning don't, as 24 of 26 apps had it at Apple's; the other two are written as others that hadn't.
+    private lazy var came = host?.isNew == false
+    func isNamed(_ i: Int) -> Bool { came && !(faces.count > 5 && i == most) && !faces.contains { $0.own != nil } }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }
@@ -149,7 +152,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     override func again() {
         guard let view else { return }
         var inner = env
-        for name in ["tabViewStyle", "largeTitle", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "searchLink", "shrinks"] { inner[told: name] = nil }
+        for name in ["tabViewStyle", "largeTitle", "barSlides", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "searchLink", "shrinks"] { inner[told: name] = nil }
         if shrinks != nil { inner[told: "shrinks"] = [WeakNode(node: self)] }
         if env.told["tabViewSearchActivation"] != nil { inner[told: "searchLink"] = [SearchLink(own: link, turn: link.now)] }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }

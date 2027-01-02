@@ -4,7 +4,9 @@ import Foundation
 
 public final class CGPDFDocument: Hashable, @unchecked Sendable {
     @_spi(Modules) public let file: PDFFile
-    private var made: [Int: CGPDFPage] = [:]
+    /// A page keeps its file, which somebody may have let go of; so the file doesn't keep its pages.
+    private struct Made { weak var page: CGPDFPage? }
+    private var made: [Int: Made] = [:]
     private let lock = NSLock()
     public init?(_ p: CGDataProvider) { guard let d = p.data, let f = PDFFile(d as Data) else { return nil }; file = f }
     public init?(_ url: CFURL) { guard let d = try? Data(contentsOf: url as URL, options: .mappedIfSafe), let f = PDFFile(d) else { return nil }; file = f }
@@ -13,7 +15,7 @@ public final class CGPDFDocument: Hashable, @unchecked Sendable {
     /// They count from 1.
     public func page(at n: Int) -> CGPDFPage? {
         guard n >= 1, n <= numberOfPages else { return nil }
-        return lock.withLock { if let p = made[n] { return p }; let p = CGPDFPage(self, n, file.pages[n - 1]); made[n] = p; return p }
+        return lock.withLock { if let p = made[n]?.page { return p }; let p = CGPDFPage(self, n, file.pages[n - 1]); made[n] = Made(page: p); return p }
     }
     public var isEncrypted: Bool { file.isEncrypted }
     public var isUnlocked: Bool { !file.isLocked }
@@ -52,7 +54,7 @@ public final class CGPDFDocument: Hashable, @unchecked Sendable {
     var key: String { ["MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox"][Int(rawValue)] }
 }
 public final class CGPDFPage: Hashable, @unchecked Sendable {
-    public private(set) weak var document: CGPDFDocument?
+    public let document: CGPDFDocument?
     public let pageNumber: Int
     @_spi(Modules) public let page: PDFDict
     private let file: PDFFile
@@ -73,7 +75,8 @@ public final class CGPDFPage: Hashable, @unchecked Sendable {
         var (x, y) = (rect.width / size.width, rect.height / size.height)
         if keeps { let k = min(x, y); (x, y) = (k, k) }
         (x, y) = (min(1, x), min(1, y))
-        return CGAffineTransform(translationX: -box.midX, y: -box.midY).concatenating(CGAffineTransform(rotationAngle: -CGFloat(turn) * .pi / 180)).concatenating(CGAffineTransform(scaleX: x, y: y)).concatenating(CGAffineTransform(translationX: rect.midX, y: rect.midY))
+        let way = turn == 90 ? CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0) : turn == 180 ? CGAffineTransform(scaleX: -1, y: -1) : turn == 270 ? CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0) : CGAffineTransform(rotationAngle: -CGFloat(turn) * .pi / 180)
+        return CGAffineTransform(translationX: -box.midX, y: -box.midY).concatenating(way).concatenating(CGAffineTransform(scaleX: x, y: y)).concatenating(CGAffineTransform(translationX: rect.midX, y: rect.midY))
     }
     public var dictionary: CGPDFDictionaryRef? { Held.pointer(page) }
     public static func == (a: CGPDFPage, b: CGPDFPage) -> Bool { a === b }
@@ -208,14 +211,14 @@ public func CGPDFStreamCopyData(_ s: CGPDFStreamRef, _ format: UnsafeMutablePoin
     return Data(c.bytes) as CFData
 }
 extension PDFFile {
-    /// `D:20270101120000+01'00'`, of which the end may be missing.
+    /// `D:20270101120000+01'00'`, of which the end may be missing; how far from Greenwich it is only counts with its last stroke (measured).
     public static func date(_ s: String) -> Date? {
         let all = Array((s.hasPrefix("D:") ? String(s.dropFirst(2)) : s).utf8)
         func number(_ from: Int, _ n: Int, _ usual: Int) -> Int { guard from + n <= all.count, all[from..<(from + n)].allSatisfy({ $0 >= 48 && $0 < 58 }) else { return usual }; return all[from..<(from + n)].reduce(0) { $0 * 10 + Int($1 - 48) } }
         guard all.count >= 4, number(0, 4, -1) >= 0 else { return nil }
         var c = DateComponents()
         (c.year, c.month, c.day, c.hour, c.minute, c.second) = (number(0, 4, 0), number(4, 2, 1), number(6, 2, 1), number(8, 2, 0), number(10, 2, 0), number(12, 2, 0))
-        let minutes = all.count > 14 && (all[14] == 43 || all[14] == 45) ? (number(15, 2, 0) * 60 + number(all.count > 17 && all[17] == 39 ? 18 : 17, 2, 0)) * (all[14] == 45 ? -1 : 1) : 0
+        let minutes = all.count > 14 && all.last == 39 && (all[14] == 43 || all[14] == 45) ? (number(15, 2, 0) * 60 + number(all.count > 17 && all[17] == 39 ? 18 : 17, 2, 0)) * (all[14] == 45 ? -1 : 1) : 0
         var k = Calendar(identifier: .gregorian)
         k.timeZone = TimeZone(secondsFromGMT: minutes * 60) ?? .gmt
         return k.date(from: c)
@@ -263,7 +266,8 @@ public func CGPDFScannerScan(_ s: CGPDFScannerRef) -> Bool {
     }
     return true
 }
-private func pop(_ s: CGPDFScannerRef, _ fits: (PDFThing) -> Bool) -> (PDFThing, PDFFile?)? { let me = seen(s, Scanner.self); guard let t = me.held.last, fits(t) else { return nil }; me.held.removeLast(); return (t, me.content.file) }
+/// What is asked for as something that it isn't is gone all the same.
+private func pop(_ s: CGPDFScannerRef, _ fits: (PDFThing) -> Bool) -> (PDFThing, PDFFile?)? { let me = seen(s, Scanner.self); guard let t = me.held.popLast(), fits(t) else { return nil }; return (t, me.content.file) }
 public func CGPDFScannerPopObject(_ s: CGPDFScannerRef, _ to: UnsafeMutablePointer<CGPDFObjectRef?>) -> Bool { pop(s) { _ in true }.map { give($0.0, $0.1, nil, to: to) } ?? false }
 public func CGPDFScannerPopBoolean(_ s: CGPDFScannerRef, _ to: UnsafeMutablePointer<CGPDFBoolean>) -> Bool { pop(s) { type($0) == .boolean }.map { give($0.0, $0.1, yes: to) } ?? false }
 public func CGPDFScannerPopInteger(_ s: CGPDFScannerRef, _ to: UnsafeMutablePointer<CGPDFInteger>) -> Bool { pop(s) { type($0) == .integer }.map { give($0.0, $0.1, whole: to) } ?? false }

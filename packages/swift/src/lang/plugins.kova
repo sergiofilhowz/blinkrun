@@ -743,8 +743,7 @@ fn (w: mut Program)->expand_use(node: u32, n: Node) bool {
     }
     let range: [2]u32 = w.p->graft(whole, node)
     let made: u32 = w.p->expression_at(range[0], range[1])
-    if w.p.failure != null {
-        w->say_failure()
+    if w->say_failure() {
         return false
     }
     w.p.tree->put(node, Node{ kind: Nk.Paren, at: n.at, end: n.end, a: made, b: 0, c: 0 })

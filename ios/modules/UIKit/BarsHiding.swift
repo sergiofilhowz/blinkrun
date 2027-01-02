@@ -1,3 +1,5 @@
+@_spi(Modules) import QuartzCore
+
 // The bars of a stack go and come: by the app's word, and by themselves as somebody swipes, taps or writes. And where the view of a screen lies under them.
 
 extension UIViewController {
@@ -38,7 +40,42 @@ final class BarHands: NSObject, UIGestureRecognizerDelegate {
     }
     /// A phone that lies has little room.
     func turned() { if low, let v = own.viewIfLoaded { let l = v.traitCollection.verticalSizeClass == .compact; if l != own.isNavigationBarHidden { own.isNavigationBarHidden = l } } }
-    @objc private func panned() { if pan.state == .changed || pan.state == .ended, abs(pan.translation(in: nil).y) > 20 { let up = pan.velocity(in: nil).y; if up != 0 { hides(up < 0) } } }
+    /// What the finger that is down has done: where it was when the bar began to go, whether that goes with it, and where the page was.
+    private var took: (from: CGFloat, slow: Bool, page: CGFloat?)?
+    private var page: UIScrollView? { own.navigationBar.page }
+    /// Up it goes as soon as the finger has moved: with it if that is slow, and by itself if it isn't (by 236 points a second, and not by
+    /// 220). Let go slowly it comes back from less than half of its way, and the page is where it was. Down it comes only by a quick swipe,
+    /// when the finger lifts (by 384 points a second, and not by 308). All measured.
+    @objc private func panned() {
+        let y = pan.translation(in: nil).y, v = pan.velocity(in: nil).y
+        switch pan.state {
+        case .began: took = nil
+        case .changed:
+            if let t = took { if t.slow { own.lifts(by: y - t.from) }; return }
+            guard y < -10, !own.isNavigationBarHidden else { return }
+            took = (y, abs(v) < 228, page?.contentOffset.y)
+            if took!.slow { own.lifts(by: 0) } else { hides(true) }
+            // What was at the top goes on from under the bar.
+            own.view.layoutIfNeeded()
+            if let p = page { p.contentOffset.y = max(p.contentOffset.y, -p.adjustedContentInset.top); if p.going == .held { p.rehold() } }
+        case .ended, .cancelled:
+            let t = took
+            took = nil
+            if v > 350 {
+                hides(false)
+                guard let p = page else { return }
+                DispatchQueue.main.async { let top = -p.adjustedContentInset.top; if p.contentOffset.y < top { p.setContentOffset(CGPoint(x: p.contentOffset.x, y: top), animated: false) } }
+            } else if let t, t.slow {
+                let back = v > -350 && t.from - y < 31
+                UIScrollView.isByHand = true
+                defer { UIScrollView.isByHand = false }
+                own.drops(back: back)
+                own.view.layoutIfNeeded()
+                if back, let was = t.page, let p = page, was < p.contentOffset.y, p.contentOffset.y < 0 { Frame.after(0.1) { if p.going != .held { p.setContentOffset(CGPoint(x: p.contentOffset.x, y: was), animated: false) } } }
+            }
+        default: break
+        }
+    }
     @objc private func tapped() { if tap.state == .ended, taps || low && own.view.traitCollection.verticalSizeClass == .compact { hides(!own.isNavigationBarHidden) } }
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
     /// A button is pressed, and so is a bar.

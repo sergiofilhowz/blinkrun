@@ -109,7 +109,7 @@ open nonisolated class PDFOutline: NSObject, @unchecked Sendable {
     open var label: String?
     open var isOpen = false
     public override init() { from = nil; super.init(); kids = [] }
-    init(_ d: PDFDict, _ o: PDFDocument, _ up: PDFOutline? = nil) { (from, document, parent) = (d, o, up); super.init(); label = d.text("Title"); isOpen = (d.whole("Count") ?? 0) > 0 || up == nil }
+    init(_ d: PDFDict, _ o: PDFDocument, _ up: PDFOutline? = nil) { (from, document, parent) = (d, o, up); super.init(); label = d.text("Title") ?? (up == nil ? "" : nil); isOpen = (d.whole("Count") ?? 0) > 0 || up == nil }
     /// Each of them leads to the next, which a broken file may do in a ring.
     private var all: [PDFOutline] {
         if let kids { return kids }
