@@ -814,6 +814,7 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
                     sets = a.a
                 }
             }
+            W_INIT => {}
             W_WILL_SET, W_DID_SET => {
                 twice = watches == a.a
                 watches = a.a

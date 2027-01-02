@@ -21,7 +21,12 @@ fn (w: mut Program)->synthesize(decl: u32) {
         w->declare_storage(decl, one)
     }
     if (d.kind == Dk.Struct || d.kind.is_class()) && !w.has_own_init(decl) && !keeps {
-        w->declare_member_inits(decl, own_file)
+        let through: List<u32> = w.set_by_init(decl)
+        if through.len() != 0 && d.kind == Dk.Struct {
+            w->declare_init_through(decl, through)
+        } else {
+            w->declare_member_inits(decl, own_file)
+        }
     }
     if w.is_observable(decl) {
         let fields: List<u32> = w.nominals[info].fields.clone()
@@ -732,6 +737,113 @@ fn (w: Program).has_own_init(decl: u32) bool {
         }
     }
     return false
+}
+
+// `init(new) { … }` among the accessors of a variable, or 0
+pub fn (w: Program).init_accessor(decl: u32) u32 {
+    let bind: Node = w.node(w.decl(decl).node)
+    if bind.kind == Nk.Bind {
+        for x in w.p.tree.items(bind.c) {
+            if w.node(x).kind == Nk.Accessor && w.node(x).a == W_INIT {
+                return x
+            }
+        }
+    }
+    return 0
+}
+
+// The variables of a type that have such an `init`
+fn (w: Program).set_by_init(decl: u32) List<u32> {
+    var out = List<u32>.new()
+    for x in w.p.tree.items(w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)) {
+        if w.node(x).kind == Nk.Var && w.p.tree.count(w.node(x).a) == 1 {
+            let bind: Node = w.node(w.p.tree.item(w.node(x).a, 0))
+            let pattern: Node = w.node(bind.a)
+            if bind.c == 0 || pattern.kind != Nk.PatternTyped {
+                continue
+            }
+            let it: u32 = w.members.get(pair(decl, w.node(pattern.a).a)) ?? 0
+            if it != 0 && w.init_accessor(it) != 0 {
+                out->push(it)
+            }
+        }
+    }
+    return out
+}
+
+// The variables that it gives a value to: `@storageRestrictions(initializes: a, b, accesses: c)`
+fn (w: Program).given_through(decl: u32) List<u32> {
+    var out = List<u32>.new()
+    let accessor: u32 = w.init_accessor(decl)
+    if accessor == 0 || w.node(accessor).b == 0 {
+        return out
+    }
+    for x in w.p.tree.items(w.node(w.node(accessor).b).b) {
+        if w.name_of(w.node(x).a) != "storageRestrictions" {
+            continue
+        }
+        var gives = false
+        for one in w.p.tree.items(w.node(x).b) {
+            let label: u32 = w.node(one).a
+            if label != 0 {
+                gives = w.name_of(label) == "initializes"
+            }
+            let named: Node = w.node(w.node(one).b)
+            if gives && named.kind == Nk.Name {
+                let holder: u32 = w.subject(w.holder(decl))
+                out->push(w.members.get(pair(holder, named.a)) ?? 0)
+            }
+        }
+    }
+    return out
+}
+
+// The `init` of a struct whose variables are given by the `init` among their accessors:
+// `init(x: Int) { self.x = x }`. Where no type is written, there is none.
+fn (w: mut Program)->declare_init_through(decl: u32, accessors: List<u32>) {
+    var within = List<u32>.new()
+    for one in accessors {
+        within->append(w.given_through(one))
+    }
+    var params = List<String>.new()
+    var body = ""
+    for x in w.p.tree.items(w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)).clone() {
+        if w.node(x).kind != Nk.Var {
+            continue
+        }
+        for bind in w.p.tree.items(w.node(x).a).clone() {
+            let b: Node = w.node(bind)
+            let typed: Node = w.node(b.a)
+            var name: u32 = typed.a
+            if typed.kind == Nk.PatternTyped {
+                name = w.node(typed.a).a
+            }
+            let it: u32 = w->member_named(decl, name)
+            let f: Decl = w.decl(it)
+            let plain: bool = (f.flags & (D_COMPUTED | D_LAZY | D_STATIC)) == 0
+            if within.contains(it) || (!plain && !accessors.contains(it)) {
+                continue
+            }
+            if (f.flags & D_LET) != 0 && b.b != 0 {
+                continue
+            }
+            if typed.kind != Nk.PatternTyped {
+                return
+            }
+            let shown: String = w.name_of(name).clone()
+            var param = "${shown}: ${w.text_of(typed.b)}"
+            if b.b != 0 {
+                param = "${param} = ${w.text_of(b.b)}"
+            } else if w.has_value(it) {
+                param = "${param} = nil"
+            } else if w.node(typed.b).kind == Nk.TypeFunction {
+                param = "${shown}: @escaping ${w.text_of(typed.b)}"
+            }
+            params->push(own param)
+            body->append(" self.${shown} = ${shown};")
+        }
+    }
+    w->add_text(decl, decl, "init(${params.join(", ")}) {${body} }")
 }
 
 fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {

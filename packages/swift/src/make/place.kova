@@ -832,6 +832,7 @@ fn (m: mut Maker)->run_address(r: Request, args: []Val, self: Val, word: u32) Va
 fn (m: mut Maker)->aim(node: u32) Aim {
     let n: lang::Node = m.w.node(node)
     let x: Names = m.names_of(node)
+    m.begins = m.w.begins.contains(node)
     match n.kind {
         lang::Nk.Name, lang::Nk.Dollar => {
             if x.found {
@@ -989,6 +990,11 @@ fn (m: Maker).making(decl: u32) ?usize {
             return i
         }
     }
+    for one in m.beginning {
+        if one[0] == usize(decl) {
+            return one[1]
+        }
+    }
     return null
 }
 
@@ -1059,6 +1065,11 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         return m->aim_property(of, lang::W_WRAPPED_VALUE)
     }
     let own_self: ?usize = m.making(name)
+    if m.begins && own_self != null {
+        m.begins = false
+        out.r.begins = own_self + 1
+        return out
+    }
     // What only watches the variable of a class above has no place of its own.
     let plain: bool = (
         (d.flags & (lang::D_COMPUTED | lang::D_LAZY)) == 0
@@ -1292,6 +1303,17 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
     let d: lang::Decl = m.w.decl(r.decl)
     let mark: u32 = m.mark()
     let value: Val = m->solid(v)
+    if r.begins != 0 {
+        var one: Request = r
+        one.mark = mark
+        m.beginning->push([usize(m.w->self_decl(r.decl)), r.begins - 1])
+        m.setting = value
+        m.expanding = lang::W_INIT
+        m->expand(one, args, self, lang::T_VOID, Ik.Setter)
+        m.beginning->pop()
+        m->close(mark)
+        return
+    }
     if m.is_open_self(r.decl, r.self_type) {
         var list = List<u32>.new()
         for a in args {

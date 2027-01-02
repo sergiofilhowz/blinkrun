@@ -190,6 +190,8 @@ pub struct Request {
     pub mark: u32,
     // `pack` with those marked that the function is to be made for what is in them, or 0
     pub open: u32,
+    // The frame of the `init` that this is set in by the `init` among its accessors, + 1
+    pub begins: usize,
 }
 
 fn Request.of(decl: u32, pack: u32, self_type: u32, mark: u32) Request {
@@ -200,6 +202,7 @@ fn Request.of(decl: u32, pack: u32, self_type: u32, mark: u32) Request {
         above: false,
         mark: mark,
         open: 0,
+        begins: 0,
     }
 }
 

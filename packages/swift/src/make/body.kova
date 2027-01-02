@@ -471,7 +471,11 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     let f: Frame = m.frames[m.at]
     let new: Val = m.setting
     let none: Val = Val.nothing(lang::T_VOID)
-    let own_set: u32 = m.accessor(decl, lang::W_SET)
+    var own_set: u32 = m.accessor(decl, lang::W_SET)
+    if m.expanding == lang::W_INIT {
+        m.expanding = 0
+        own_set = m.accessor(decl, lang::W_INIT)
+    }
     if own_set != 0 {
         let name: u32 = m.local_at(own_set)
         if name != 0 {

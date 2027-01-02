@@ -2992,6 +2992,7 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     var nameless: u32 = 0
     var literals = false
     var implicit = false
+    var lists = false
     var texts: u32 = 0
     // An operator is chosen when all that it stands between is known: `a == b` with a text for `b`
     // may still be one of an optional.
@@ -3038,6 +3039,7 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
                 } else if kind == V_LITERAL && lit == LIT_ARRAY {
                     // `[0] + all[1...]` is an `Array`.
                     texts = w->default_type(type)
+                    lists = c.c == W_OP_PLUS
                 }
                 continue
             }
@@ -3150,7 +3152,11 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
         if result == 0 && implicit {
             result = w->kind_beside(c.b, 0)
         }
-        if result == 0 && implicit {
+        // `all + [1] + others` may be something else than an `Array`, where an `ArraySlice` is
+        // wanted.
+        w.s.sums = w.s.sums || lists
+        w.s.numbers = w.s.numbers || lists
+        if result == 0 && (implicit || (lists && w.s.loose)) {
             // Where it goes may come to be known: `f(at: .now() + x)` with more than one `f`.
             w.s.choices->keep_first(usize(first))
             w.s.cons[usize(con)].done = false
@@ -4430,7 +4436,7 @@ fn (w: mut Program)->next_step() Step {
             Ck.Operator => {
                 if best.rank > 39 && w->makes_range(c) {
                     best = Step{ kind: Sk.Operator, at: u32(i), rank: 39 }
-                } else if best.rank > 190 {
+                } else if best.rank > 190 || (best.rank == 190 && c.c == W_OP_PLUS) {
                     let rank: u32 = w->operator_rank(c, best.rank)
                     if best.rank > rank {
                         best = Step{ kind: Sk.Operator, at: u32(i), rank: rank }
@@ -5230,6 +5236,15 @@ fn (w: mut Program)->operator_rank(c: Con, best: u32) u32 {
     for i in 0..<usize(call.count) {
         let type: u32 = w->head(w.s.args[usize(call.first) + i].type)
         if w.types.kind(type) != Kd.Var && type != T_ERROR {
+            if c.c == W_OP_PLUS && w.is_core(type, W_BIG_ARRAY) {
+                // `[1] + [2] + list` that is to be an `ArraySlice`: what the last makes says what
+                // the one in it does.
+                let goal: u32 = w->result_goal(c.b, 0)
+                let other: bool = goal != 0 && w.types.kind(goal) == Kd.Nominal
+                if other && !w.is_core(goal, W_BIG_ARRAY) && w.unwrapped(goal) == 0 {
+                    return 189
+                }
+            }
             return 190
         }
     }
@@ -7824,7 +7839,10 @@ fn (w: mut Program)->types_go(x: u32, y: u32, how: As) bool {
     // What an operator is a member of says nothing: `+` of a `Self` and another, and the other way.
     let by_self: bool = how != As.Whole || !w.is_operator(w.decl(x).name)
     if holder_x != 0 && holder_y != 0 && (how == As.Whole || how == As.Selves) && by_self {
-        let from: u32 = w->self_type(x)
+        // In `extension Array where Element == Int` it is an `[Int]`, which is what has to conform
+        // to what `y` asks for.
+        let given: u32 = w->self_type(x)
+        let from: u32 = w->reduce(given, w.env)
         let to: u32 = w->clear(w->substitute(w->self_type(y), g, pack, w.env))
         fits = w->relate_heads(from, to, Ck.Convert, 0)
     }

@@ -7,8 +7,8 @@ func eachUntilStopped<S: Sequence>(_ all: S, _ body: (S.Element, UnsafeMutablePo
 }
 func same(_ a: Any, _ b: Any) -> Bool {
     if let a = a as? AnyHashable, let b = b as? AnyHashable, a == b { return true }
-    guard let a = boxed(a), let b = boxed(b) else { return false }
-    return a.isEqual(b)
+    guard let one = boxed(a), let other = boxed(b) else { return isOne(a, b) }
+    return one.isEqual(other)
 }
 /// As Swift has it, for a key: "a" is the same one whether it comes as a String or as an NSString.
 func plainKey(_ key: Any) -> AnyHashable {
@@ -16,6 +16,11 @@ func plainKey(_ key: Any) -> AnyHashable {
     if let o = key as? NSObject { return unboxed(o) as? AnyHashable ?? AnyHashable(o) }
     let key = solid(key)
     return key as? AnyHashable ?? AnyHashable(boxed(key) ?? SwiftValue(key))
+}
+
+private extension AnyHashable {
+    /// What was given: `plainKey` puts what has no `==` into something that has one.
+    var given: Any { (base as? SwiftValue)?.held ?? base }
 }
 
 /// What Objective-C's `for … in` goes through
@@ -352,25 +357,25 @@ open class NSSet: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Sequenc
     public func mutableCopy(with zone: NSZone? = nil) -> Any { NSMutableSet(set: held) }
 
     open var count: Int { own.count }
-    open var allObjects: [Any] { _isOurs ? own.map { $0.base } : Array(objectEnumerator()) }
+    open var allObjects: [Any] { _isOurs ? own.map { $0.given } : Array(objectEnumerator()) }
     open override func value(forKey key: String) -> Any { key.hasPrefix("@") ? value(forKeyPath: key)! : NSSet(array: held.compactMap { keyed($0.base, key) }) }
     open override func value(forKeyPath path: String) -> Any? { many(allObjects, path) { super.value(forKeyPath: $0) } }
     open override func setValue(_ x: Any?, forKey key: String) { for one in held { (one.base as AnyObject as? NSObject)?.setValue(x, forKey: key) } }
-    open func anyObject() -> Any? { held.first?.base }
+    open func anyObject() -> Any? { held.first?.given }
     open func contains(_ x: Any) -> Bool { member(x) != nil }
-    open func member(_ x: Any) -> Any? { own.firstIndex(of: plainKey(x)).map { own[$0].base } }
+    open func member(_ x: Any) -> Any? { own.firstIndex(of: plainKey(x)).map { own[$0].given } }
     public func makeIterator() -> IndexingIterator<[Any]> { allObjects.makeIterator() }
-    open func objectEnumerator() -> NSEnumerator { Listing(own.map { $0.base }) }
+    open func objectEnumerator() -> NSEnumerator { Listing(own.map { $0.given }) }
     open func adding(_ x: Any) -> Set<AnyHashable> { held.union([plainKey(x)]) }
     open func addingObjects(from other: Set<AnyHashable>) -> Set<AnyHashable> { held.union(NSSet(set: other).held) }
     open func addingObjects(from other: [Any]) -> Set<AnyHashable> { held.union(other.map(plainKey)) }
     open func intersects(_ other: Set<AnyHashable>) -> Bool { !held.isDisjoint(with: NSSet(set: other).held) }
     open func isSubset(of other: Set<AnyHashable>) -> Bool { held.isSubset(of: NSSet(set: other).held) }
-    open func enumerateObjects(options: NSEnumerationOptions = [], using f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.base, $1) } }
+    open func enumerateObjects(options: NSEnumerationOptions = [], using f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(held) { f($0.given, $1) } }
     open func enumerateObjects(_ f: (Any, UnsafeMutablePointer<ObjCBool>) -> Void) { enumerateObjects(options: [], using: f) }
     open func objects(options: NSEnumerationOptions = [], passingTest f: (Any, UnsafeMutablePointer<ObjCBool>) -> Bool) -> Set<AnyHashable> {
         var out = Set<AnyHashable>()
-        eachUntilStopped(held) { if f($0.base, $1) { out.insert($0) } }
+        eachUntilStopped(held) { if f($0.given, $1) { out.insert($0) } }
         return out
     }
     open func sortedArray(using all: [NSSortDescriptor]) -> [Any] { NSArray(array: allObjects).sortedArray(using: all) }
@@ -389,8 +394,8 @@ open class NSMutableSet: NSSet, @unchecked Sendable {
     private func become(_ all: Set<AnyHashable>) {
         if _isOurs { held = all; _changed(); return }
         let before = held
-        for x in before.subtracting(all) { remove(x.base) }
-        for x in all.subtracting(before) { add(x.base) }
+        for x in before.subtracting(all) { remove(x.given) }
+        for x in all.subtracting(before) { add(x.given) }
     }
     open func addObjects(from all: [Any]) { if _isOurs { for x in all { held.insert(plainKey(x)) }; _changed() } else { for x in all { add(x) } } }
     open func remove(_ x: Any) { held.remove(plainKey(x)); _changed() }
@@ -399,7 +404,7 @@ open class NSMutableSet: NSSet, @unchecked Sendable {
     open func intersect(_ o: Set<AnyHashable>) { become(held.intersection(NSSet(set: o).held)) }
     open func minus(_ o: Set<AnyHashable>) { become(held.subtracting(NSSet(set: o).held)) }
     open func setSet(_ o: Set<AnyHashable>) { become(NSSet(set: o).held) }
-    open func filter(using p: NSPredicate) { become(held.filter { p.evaluate(with: $0.base) }) }
+    open func filter(using p: NSPredicate) { become(held.filter { p.evaluate(with: $0.given) }) }
 }
 open class NSCountedSet: NSMutableSet, @unchecked Sendable {
     private var times: [AnyHashable: Int] = [:]

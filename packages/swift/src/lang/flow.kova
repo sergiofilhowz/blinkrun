@@ -665,7 +665,9 @@ fn (w: mut Program)->give(node: u32, f: mut Walk) {
         w->give_run(run, node, mut f)
         return
     }
-    w->pass(node, mut f)
+    if !w->give_through(node, mut f) {
+        w->pass(node, mut f)
+    }
 }
 
 fn (f: Walk).is_field(run: Run) bool {
@@ -729,11 +731,6 @@ fn (w: mut Program)->begin_init(block: u32, f: mut Walk) {
             if (field.flags & D_LAZY) != 0 {
                 continue
             }
-            if w.has_init_accessor(field) {
-                // What gives its value to what isn't looked at.
-                f.how = NO_INIT
-                return
-            }
             w->type_of(one)
             let from: usize = w->leaves_of(one, mut f)
             let empty: bool = (field.flags & D_LET) == 0 && w.starts_empty(w.node(field.node))
@@ -750,18 +747,35 @@ fn (w: mut Program)->begin_init(block: u32, f: mut Walk) {
     put_bit(mut f.now.missing, f.made, f.how != MAKES)
 }
 
-// `@storageRestrictions(…) init(new) { … }` among the accessors
-fn (w: Program).has_init_accessor(field: Decl) bool {
-    let bind: Node = w.node(field.node)
-    if bind.kind != Nk.Bind {
+// `self.x = …` where `x` has an `init` among its accessors: while what that one is for has no value
+// yet, it is called, and not the setter.
+fn (w: mut Program)->give_through(node: u32, f: mut Walk) bool {
+    let n: Node = w.node(node)
+    let decl: u32 = w.picked_at(node).decl
+    if f.how == NO_INIT || f.depth > 0 || decl == 0 || w.decl(decl).kind != Dk.Var {
         return false
     }
-    for x in w.p.tree.items(bind.c) {
-        if w.node(x).kind == Nk.Accessor && w.node(x).a == W_INIT {
-            return true
-        }
+    let bare: bool = n.kind == Nk.Name && w.self_at(node) == f.self && f.self != 0
+    if !bare && !(n.kind == Nk.Member && n.a != 0 && w.is_own_self(n.a, f)) {
+        return false
     }
-    return false
+    var all = List<Run>.new()
+    var waits = false
+    for one in w.given_through(decl) {
+        let run: Run = w->run_at(one, f)
+        for i in run.from..<(run.from + run.count) {
+            waits = waits || has_bit(f.now.missing, i)
+        }
+        all->push(run)
+    }
+    if !waits {
+        return false
+    }
+    for run in all {
+        w->give_run(run, node, mut f)
+    }
+    w.begins->put(node, true)
+    return true
 }
 
 // Whether `self.init` or `super.init` is called somewhere in it

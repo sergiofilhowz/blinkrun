@@ -317,6 +317,8 @@ pub struct Solver {
     vars_in: Reach,
     // Nothing was found with literals as what they are by themselves: other types are tried too.
     loose: bool,
+    // Whether there is a `+` with a list that is written
+    sums: bool,
     // The nodes of what is written to
     places: List<u32>,
     // A way that leaves some parameter of a generic open isn't taken.
@@ -408,6 +410,7 @@ pub fn Solver.new(base: u32) Solver {
         cons_in: EVERYWHERE,
         vars_in: EVERYWHERE,
         loose: false,
+        sums: false,
         places: List<u32>.new(),
         firm: false,
         ways: List<u32>.new(),

@@ -192,6 +192,9 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         return "'${name}' is a 'let' constant"
     }
     if (d.flags & D_SETTABLE) == 0 {
+        if first && w.init_accessor(main.decl) != 0 && w.decl(w.s.ctx).kind == Dk.Init {
+            return ""
+        }
         if d.kind == Dk.Subscript {
             return "subscript is get-only"
         }

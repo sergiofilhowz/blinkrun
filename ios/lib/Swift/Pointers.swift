@@ -9,6 +9,8 @@ extension _Pointer {
     init?(bitPattern: UInt) { if bitPattern == 0 { return nil }; self.init(_address: Int(bitPattern: bitPattern)) }
     init(_ other: OpaquePointer) { self.init(_address: other._address) }
     init?(_ other: OpaquePointer?) { guard let one = other else { return nil }; self.init(_address: one._address) }
+    func successor() -> Self { return advanced(by: 1) }
+    func predecessor() -> Self { return advanced(by: 0 - 1) }
     static func == (a: Self, b: Self) -> Bool { return a._address == b._address }
     static func < (a: Self, b: Self) -> Bool { return UInt(bitPattern: a._address) < UInt(bitPattern: b._address) }
     // Where two of different types point to (SE-0334)

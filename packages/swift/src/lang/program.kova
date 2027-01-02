@@ -528,6 +528,8 @@ pub struct Program {
     pub hidden: Map<u64, u32>,
     // The storage of a wrapped variable: the call that makes it
     pub wrappers: Map<u32, u32>,
+    // What is set where the `init` among its accessors is called for it, by node
+    pub begins: Map<u32, bool>,
     // The wrapped variables of classes whose wrappers go by the object that they are in: what reads
     // and writes them so, or 0
     through: Map<u32, u32>,
@@ -737,6 +739,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         picks: List<Pick>.new(),
         hidden: Map<u64, u32>.new(),
         wrappers: Map<u32, u32>.new(),
+        begins: Map<u32, bool>.new(),
         through: Map<u32, u32>.new(),
         through_of: Map<u32, u32>.new(),
         unwatched: Map<u32, u32>.new(),

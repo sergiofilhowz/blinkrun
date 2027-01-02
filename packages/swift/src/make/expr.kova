@@ -951,9 +951,15 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
         let no: u32 = m.c->label()
         m->nest()
         let mark: u32 = m.mark()
-        m->when_of(one, self, yes, no)
+        let object: Val = m->when_of(one, self, yes, no)
         m.c->put(yes)
-        m->unready("`${m.w.name_of(m.w.decl(one).name)}` of an object that has it as another type")
+        if !m->read_inside(one, type, object, home) {
+            m->unready(
+                "`${m.w.name_of(m.w.decl(one).name)}` of an object that has it as another type",
+            )
+        }
+        m->leave_to(mark)
+        m.c->jump(done)
         m.c->put(no)
         m->close(mark)
     }
@@ -961,6 +967,24 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
     m.c->jump(done)
     m.c->put(done)
     return m->owed(home)
+}
+
+// A `UILayoutPriority` that is asked for as a `Float`: what is given is what is in it.
+fn (m: mut Maker)->read_inside(member: u32, type: u32, object: Val, home: Val) bool {
+    let had: u32 = m->plain_type(m.w->type_of(member))
+    if m.w.decl(member).kind != lang::Dk.Var || m.kind_of(had) != lang::Kd.Nominal {
+        return false
+    }
+    let l: Layout = m->layout(had)
+    if l.fields != 1 || m.is_class(had) || m.field_at(l, 0).type != m.w.unwrapped(type) {
+        return false
+    }
+    let inner: u32 = m.mark()
+    let none: u32 = m->empty_pack()
+    let v: Val = m->read_member(member, none, m->inside(object), m->self_of(member, none), false)
+    m->settle(m->convert(m->part(v, m.field_at(l, 0)), type), home)
+    m->close(inner)
+    return true
 }
 
 // What a class may have or not, as an optional.

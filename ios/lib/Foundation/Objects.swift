@@ -122,6 +122,9 @@ open class NSNull: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
 private let null = NSNull(only: ())
 func _nullObject() -> AnyObject { null }
 
+/// Whether the two are one and the same object, of whatever class.
+func isOne(_ a: Any, _ b: Any) -> Bool { type(of: a) is AnyClass && type(of: b) is AnyClass && a as AnyObject === b as AnyObject }
+
 /// A Swift value that no class of Apple's stands for, where only an object will do.
 final class SwiftValue: NSObject, NSCopying {
     let held: Any
@@ -129,10 +132,10 @@ final class SwiftValue: NSObject, NSCopying {
     func copy(with zone: NSZone?) -> Any { self }
     override func isEqual(_ object: Any?) -> Bool {
         let other = (object as? SwiftValue)?.held ?? object
-        guard let a = held as? AnyHashable, let b = other as? AnyHashable else { return self === object as AnyObject? }
+        guard let a = held as? AnyHashable, let b = other as? AnyHashable else { return self === object as AnyObject? || other.map { isOne(held, $0) } ?? false }
         return a == b
     }
-    override var hash: Int { (held as? AnyHashable)?.hashValue ?? super.hash }
+    override var hash: Int { (held as? AnyHashable)?.hashValue ?? (type(of: held) is AnyClass ? ObjectIdentifier(held as AnyObject).hashValue : super.hash) }
     override var description: String { String(reflecting: held) }
 }
 
