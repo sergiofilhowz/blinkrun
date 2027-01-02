@@ -202,6 +202,13 @@ final class AroundTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(app.otherElements.allElementsBoundByIndex.map(\.frame).filter { $0 == CGRect(x: 0, y: 586, width: 402, height: 155) }.count, 2)
     }
+    func testWhatFadesUnderWhatFloats() {
+        barred("floats")
+        let all = app.otherElements.allElementsBoundByIndex.map(\.frame)
+        XCTAssertEqual(all.filter { $0 == CGRect(x: 0, y: 0, width: 402, height: 152) }.count, 2)
+        XCTAssertEqual(all.filter { $0 == CGRect(x: 0, y: 720, width: 402, height: 154) }.count, 2)
+        XCTAssertFalse(all.contains(CGRect(x: 0, y: 760, width: 402, height: 114)))
+    }
     /// Words of a configuration are the cell's own; those of a row that can be moved end eight points before its handle; what an app has over the
     /// tabs is with them.
     func testRowsOfUIKitAndWhatIsOverItsTabs() {

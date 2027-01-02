@@ -39,6 +39,9 @@ IN_A_ROW modules_XCUIAutomation_Location_swift[] = {
 IN_A_ROW modules_XCUIAutomation_Interruptions_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Interruptions.swift" suffix(,)
 10};
+IN_A_ROW modules_XCUIAutomation_Home_swift[] = {
+#embed "../../ios/modules/XCUIAutomation/Home.swift" suffix(,)
+10};
 IN_A_ROW modules_XCUIAutomation_Elements_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Elements.swift" suffix(,)
 10};
@@ -4497,6 +4500,7 @@ static const struct {
     {"modules/XCUIAutomation/Application.swift", modules_XCUIAutomation_Application_swift, sizeof modules_XCUIAutomation_Application_swift - 1},
     {"modules/XCUIAutomation/Audits.swift", modules_XCUIAutomation_Audits_swift, sizeof modules_XCUIAutomation_Audits_swift - 1},
     {"modules/XCUIAutomation/Elements.swift", modules_XCUIAutomation_Elements_swift, sizeof modules_XCUIAutomation_Elements_swift - 1},
+    {"modules/XCUIAutomation/Home.swift", modules_XCUIAutomation_Home_swift, sizeof modules_XCUIAutomation_Home_swift - 1},
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift - 1},
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
