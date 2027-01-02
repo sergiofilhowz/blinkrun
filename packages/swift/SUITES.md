@@ -9,18 +9,21 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [Codextended](https://github.com/JohnSundell/Codextended) | 0.3.0 | 10 | 10 | 0 | |
 | [combine-schedulers](https://github.com/pointfreeco/combine-schedulers) | 1.2.2 | 24 | 24 | 0 | |
 | [CombineExt](https://github.com/CombineCommunity/CombineExt) | 1.9.0 | 196 | 196 | 0 | |
+| [CoreStore](https://github.com/JohnEstropia/CoreStore) | 9.3.0 | 126 | 122 | 4 | One asks an `AnyObject` for its `superclass()` and goes on to make classes at run time, one has a key path without a root whose class comes from the rest of the line, and two want `Self` in a method of a class to be the class it was called on |
 | [CryptoSwift](https://github.com/krzyzanowskim/CryptoSwift) | 1.10.0 | 212 | 212 | 0 | |
 | [DeepDiff](https://github.com/onmyway133/DeepDiff) | 2.3.3 | 52 | 52 | 0 | |
 | [Difference](https://github.com/krzysztofzablocki/Difference) | 1.1.0 | 26 | 26 | 0 | |
 | [DifferenceKit](https://github.com/ra1028/DifferenceKit) | 1.3.0 | 40 | 40 | 0 | |
 | [Expression](https://github.com/nicklockwood/Expression) | 1.13.11 | 664 | 664 | 0 | |
 | [Files](https://github.com/JohnSundell/Files) | 4.3.0 | 65 | 64 | 1 | It writes in the folder that the program runs in, which is `/` for an app, in Apple's simulator too |
+| [GRDB.swift](https://github.com/groue/GRDB.swift) | v7.12.1 | 2902 | 2870 | 1 | `testTrackingExplicitRegion` passes in some runs: it wants a value to reach the main queue between two lines of SQL that run on another. 31 skip themselves, nearly all since they want the package built with an SQLite of its own |
 | [Ink](https://github.com/JohnSundell/Ink) | 0.6.0 | 116 | 116 | 0 | |
 | [PathKit](https://github.com/kylef/PathKit) | 1.0.1 | 1 | 1 | 0 | |
 | [Plot](https://github.com/JohnSundell/Plot) | 0.14.0 | 198 | 198 | 0 | |
 | [PromiseKit](https://github.com/mxcl/PromiseKit) | 8.2.0 | 169 | 169 | 0 | |
 | [ReSwift](https://github.com/ReSwift/ReSwift) | 6.1.1 | 59 | 59 | 0 | |
 | [Splash](https://github.com/JohnSundell/Splash) | 0.16.0 | 169 | 169 | 0 | |
+| [SQLite.swift](https://github.com/stephencelis/SQLite.swift) | 0.18.0 | 499 | 496 | 0 | Two classes make more tests as they start, so 501 are run. 5 of them skip themselves: they want FTS5 and the R-tree to be switched on |
 | [Stencil](https://github.com/stencilproject/Stencil) | 0.15.1 | 124 | 124 | 0 | |
 | [swift-algorithms](https://github.com/apple/swift-algorithms) | 1.2.1 | 212 | 212 | 0 | |
 | [swift-argument-parser](https://github.com/apple/swift-argument-parser) | 1.8.2 | 558 | 513 | 45 | They run the examples as processes of a Mac: for iOS the helper that does it isn't whole, with Apple's compiler either |
