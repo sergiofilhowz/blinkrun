@@ -179,7 +179,10 @@ extension NSAttributedString {
         let under = Int(number(.underlineStyle)), through = Int(number(.strikethroughStyle))
         rule(under, ink(a[.underlineColor]).map { .color($0) } ?? main, y - CTFontGetUnderlinePosition(font), CTFontGetUnderlineThickness(font))
         let width = number(.strokeWidth)
+        // With a line along them letters are where the line is.
+        if width < 0 { list.save(); list.stand(.exact) }
         if width <= 0 { font.write(letters, pens: pens, x: x, y: y, ink: main, spaced: number(.kern) != 0 || number(.tracking) != 0, into: list) }
+        if width < 0 { list.restore() }
         if width != 0 { font.write(letters, pens: pens, x: x, y: y, ink: ink(a[.strokeColor]).map { .color($0) } ?? main, line: abs(width) * font.pointSize / 100, into: list) }
         rule(through, ink(a[.strikethroughColor]).map { .color($0) } ?? main, y - font.strike, CTFontGetUnderlineThickness(font))
     }

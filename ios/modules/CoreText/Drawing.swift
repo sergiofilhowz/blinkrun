@@ -9,7 +9,7 @@ extension CTFont: SizedFont {
         if let file { return "\(file.postScript) \(ObjectIdentifier(file).hashValue) \(cut?.key ?? []) \(slant)" }
         if let face { return "\(face.postScript) \(slant)" }
         // Small letters with serifs are higher in small sizes.
-        return "\(system) \(cssWeight.rounded()) \(slant)" + (width == 0 ? "" : " \(width)") + (system == .serif ? " \((smallOnes * 1000).rounded())" : "")
+        return "\(system) \(cssWeight.rounded()) \(slant)" + (width == 0 ? "" : " \(width)") + (isPlaced && evenDigits ? " even" : "") + (system == .serif ? " \((smallOnes * 1000).rounded())" : "")
     }
     public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
@@ -18,9 +18,12 @@ extension CTFont: SizedFont {
     }
     public var listKind: UInt32 { file != nil ? 0 : face != nil ? System.serif.rawValue : system.rawValue }
     public var listWeight: CGFloat { file == nil ? cssWeight.rounded() : 400 }
-    public var listSlant: CGFloat { matrix.c + (leans && !leansByItself ? Self.lean : 0) }
+    /// Those of the system's font lean in the painter, where an iPhone's do.
+    public var listSlant: CGFloat { matrix.c + (leans && !leansByItself && !isPlaced ? Self.lean : 0) }
+    private var isPlaced: Bool { file == nil && face == nil && system != .serif }
     public var listAxes: [(tag: UInt32, value: CGFloat)] {
         if let file { return zip(file.axes, cut?.key ?? []).map { ($0.tag, CGFloat($1)) } }
+        if isPlaced { return (leans ? [(0x6974_616C, 1)] : []) + (width != 0 ? [(0x7764_7468, width)] : []) + (evenDigits ? [(0x746E_756D, 1)] : []) }
         // How high its capitals are, "capH", that its letters lean by themselves, "ital", that they have serifs, "serf", and how many times
         // as high an x is as in ours, "smal", and a d where it is another, "tall". How much of a width is only space, "trak".
         return listKind == System.serif.rawValue ? [(0x6361_7048, capHeightOfFile / max(size, 0.001)), (0x6974_616C, leansByItself ? 1 : 0), (0x7365_7266, face?.hasSerifs != false ? 1 : 0), (0x736D_616C, smallOnes)] + (face?.family == "Georgia" ? [(0x7461_6C6C, 1.059)] : face?.postScript == "TimesNewRomanPS-BoldMT" ? [(0x7461_6C6C, 0.944)] : []) + (face == nil ? [(0x7472_616B, Letters.tracked(size, Letters.serifSizes))] : []) : []

@@ -428,7 +428,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             func all(_ u: Calendar.Component, _ n: Int, from: Date) -> [Date] { (0..<n).map { own.date(byAdding: u, value: $0, to: from) ?? from } }
             func long(_ d: Date) -> CGFloat { most([say(d, "MMMd")]) }
             let day = all(.day, 31, from: from).max { long($0) < long($1) } ?? from
-            return most(all(.day, 7, from: from).map { say($0, "'EEE", alone: true) + " " }) + (all(.month, 12, from: day).map(long).max() ?? 0) + 5.65
+            return most(all(.day, 7, from: from).map { let w = say($0, "'EEE", alone: true); return w.prefix(1).uppercased() + w.dropFirst() + ", " }) + (all(.month, 12, from: day).map(long).max() ?? 0) + 1.1
         }.rounded(.up)
         // Both have room for the longer of the words that stand beside them, or for a longer one that they don't say.
         case .hours, .minute where timer: once { most(Self.counted.map { [$0] } ?? [beside(true, 19), beside(false, 19)], Self.label) + 34.29 }

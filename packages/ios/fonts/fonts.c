@@ -27,12 +27,18 @@ static const uint8_t roman_bold_italic[] = {
 #embed "RomanBoldItalic.woff"
 };
 
+// Where the ink of an iPhone's own letters is: packed by tools/places.py.
+static const uint8_t places[] = {
+#embed "Places.bin"
+};
+
 const uint8_t *ios_font(uint32_t which, size_t *length) {
   static const struct { const uint8_t *at; size_t length; } files[] = {
       {sans, sizeof sans},   {mono, sizeof mono},
       {serif, sizeof serif}, {serif_italic, sizeof serif_italic},
       {roman, sizeof roman}, {roman_italic, sizeof roman_italic},
-      {roman_bold, sizeof roman_bold}, {roman_bold_italic, sizeof roman_bold_italic}};
+      {roman_bold, sizeof roman_bold}, {roman_bold_italic, sizeof roman_bold_italic},
+      {places, sizeof places}};
   if (which >= sizeof files / sizeof *files) return NULL;
   *length = files[which].length;
   return files[which].at;

@@ -209,6 +209,7 @@ extension CALayer {
         var y = bounds.minY
         if !contentsAreFlipped() { ctx.concatenate(over) }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        ctx.setShouldSubpixelQuantizeFonts(allowsFontSubpixelQuantization)
         for l in lines(in: bounds.height) {
             let (up, down, lead) = l.room, wide = l.width - CGFloat(CTLineGetTrailingWhitespaceWidth(l))
             let at: CGFloat = alignmentMode == .center ? 0.5 : alignmentMode == .right || alignmentMode == .natural && Self.goesLeft(l) ? 1 : 0

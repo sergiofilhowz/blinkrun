@@ -432,6 +432,10 @@ extension UITextViewDelegate {
     @_spi(Modules) public var prompt: NSAttributedString? { didSet { if prompt != oldValue { setNeedsDisplay() } } }
     public let textStorage: NSTextStorage, textContainer: NSTextContainer
     let laying: NSLayoutManager
+    /// What the system's help with writing goes through; an app's own kind of text view may say which class that is. Nobody helps here.
+    open private(set) lazy var writingToolsCoordinator: UIWritingToolsCoordinator = { let c = (subclassForWritingToolsCoordinator as! UIWritingToolsCoordinator.Type).init(delegate: nil); addInteraction(c); return c }()
+    open var subclassForWritingToolsCoordinator: AnyClass { UIWritingToolsCoordinator.self }
+    open var isWritingToolsActive: Bool { false }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
     open var dataDetectorTypes: UIDataDetectorTypes = [] { didSet { if oldValue != dataDetectorTypes { setNeedsDisplay() } } }
     /// What was found last, and in which text
@@ -471,7 +475,7 @@ extension UITextViewDelegate {
     private func begins() {
         backgroundColor = .systemBackground
         textContainer.widthTracksTextView = true
-        if let own = textContainer.textLayoutManager, let text = own.textContentManager { newer = (own, text); own.textViewportLayoutController.surface = self }
+        if let own = textContainer.textLayoutManager, let text = own.textContentManager { newer = (own, text); seenBy(own.textViewportLayoutController) }
         else if textContainer.layoutManager == nil { laying.startsParagraphsApart = true; laying.addTextContainer(textContainer) }
         laying.writes = true
         textContainer.reshaped = { [weak self] in
@@ -489,7 +493,7 @@ extension UITextViewDelegate {
         choosing = Choosing(self)
     }
     var choosing: Choosing!
-    private var newer: (layout: NSTextLayoutManager, text: NSTextContentManager)?
+    private(set) var newer: (layout: NSTextLayoutManager, text: NSTextContentManager)?
     /// The newer text layout, unless the older one was wanted or asked for.
     open var textLayoutManager: NSTextLayoutManager? {
         guard laying.startsParagraphsApart else { return nil }
@@ -497,7 +501,7 @@ extension UITextViewDelegate {
         let m = NSTextLayoutManager(around: laying, textContainer), t = NSTextContentStorage()
         t.textStorage = textStorage
         t.addTextLayoutManager(m)
-        m.textViewportLayoutController.surface = self
+        seenBy(m.textViewportLayoutController)
         newer = (m, t)
         return m
     }
@@ -653,6 +657,7 @@ extension UITextViewDelegate {
         fit()
         measured()
         placeViews()
+        laysViewport()
         // The caret stays in sight when there is less room, as when the keyboard comes.
         let now = (size: bounds.size, inset: adjustedContentInset)
         defer { shownIn = now }
