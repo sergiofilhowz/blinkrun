@@ -521,7 +521,10 @@ extension Lazy {
         /// All the room that an element has: from its first box to its last, with what is around them.
         func room(_ boxes: [Box]) -> (at: CGFloat, to: CGFloat, across: CGFloat?)? {
             guard let a = boxes.first.flatMap({ outer($0, laid.by, canvas) }), let z = boxes.last.flatMap({ outer($0, laid.by, canvas) }) else { return nil }
-            if let c = laid.by as? Cells { return c.line(a).map { ($0.at, $0.at + $0.length, a.proposal[axis.other]) } }
+            if let c = laid.by as? Cells {
+                let end = boxes.contains { outer($0, laid.by, canvas).map { c.isWide($0) } == true } ? c.line(z) : nil
+                return c.line(a).map { ($0.at, (end ?? $0).at + (end ?? $0).length, a.proposal[axis.other]) }
+            }
             let (r, q) = (row(a).frame, row(z).frame)
             return (min(r.origin[axis], q.origin[axis]), max(r.origin[axis] + r.size[axis], q.origin[axis] + q.size[axis]), row(a).proposal[axis.other])
         }

@@ -635,7 +635,7 @@ fn (p: mut Parser)->function_name() u32 {
     }
 }
 
-const OF_SUBSCRIPT: String = "expected '(' for subscript parameters"
+const SUBSCRIPT_OPENS: String = "expected '(' for subscript parameters"
 
 fn (p: mut Parser)->function_rest(kind: Nk, at: u32, name: u32, mods: u32, made: u32) u32 {
     let generics: u32 = p->generics()
@@ -643,13 +643,14 @@ fn (p: mut Parser)->function_rest(kind: Nk, at: u32, name: u32, mods: u32, made:
     if kind == Nk.Init {
         opens = "expected '(' for initializer parameters"
     } else if kind == Nk.Subscript {
-        opens = OF_SUBSCRIPT
+        opens = SUBSCRIPT_OPENS
     }
     let parameters: u32 = p->parameters(opens)
     let e: Effects = p->effects()
     var result: u32 = 0
     if p->take(Tk.Arrow) {
         result = p->type_whole()
+        p->has_place(result, OF_RESULT)
     }
     let requirements: u32 = p->requirements()
     var body: u32 = 0
@@ -684,6 +685,7 @@ fn (p: mut Parser)->macro_rest(at: u32, name: u32, mods: u32) u32 {
     var result: u32 = 0
     if p->take(Tk.Arrow) {
         result = p->type_whole()
+        p->has_place(result, OF_RESULT)
     }
     var body: u32 = 0
     if p->take(Tk.Assign) {
@@ -730,14 +732,21 @@ pub fn (p: mut Parser)->parameters(text: String) u32 {
         var value: u32 = 0
         if p->take(Tk.Colon) {
             type = p->type_whole()
-            let changes: bool = p->is_given(type, text != OF_SUBSCRIPT)
             if p.operator(W_OP_ELLIPSIS) {
                 p->next()
                 more = 1
-                if changes {
-                    p->mind(at, "'inout' must not be used on variadic parameters", false)
-                }
             }
+            var of: u32 = OF_CALL
+            if more != 0 {
+                of = OF_MANY
+            } else if text == SUBSCRIPT_OPENS {
+                of = OF_SUBSCRIPT
+            }
+            p->has_place(type, of)
+            let marked: Node = p.tree.at(type)
+            let changes: bool = (
+                marked.kind == Nk.TypeMarked && (p.tree.at(marked.b).a & MOD_INOUT) != 0
+            )
             if changes && p.is(Tk.Assign) {
                 var name: u32 = second
                 if name == 0 {
@@ -914,7 +923,7 @@ fn (p: mut Parser)->enum_parameters() u32 {
             p->next()
         }
         let type: u32 = p->type_whole()
-        p->is_given(type, false)
+        p->has_place(type, OF_CASE)
         var value: u32 = 0
         if p->take(Tk.Assign) {
             value = p->expression_after("expected initial value after '='")

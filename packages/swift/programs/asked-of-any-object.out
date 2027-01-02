@@ -1,0 +1,19 @@
+Optional("novels") nil Optional(3) Optional(7) nil
+3 4 false true
+Optional(5) Optional(23) nil 6
+1 to b 1 from a by hand Optional(6)
+0 Optional(()) nil
+each 0
+each 1
+nil nil Optional(nil) 2.0
+box of 7
+no label
+5 10 Optional(10)
+Optional(1.5) carried Optional(7)
+Optional(6) true Optional("TWELVE") Optional(0)
+Optional(2.5) Optional(3) 42
+Optional("novels") Optional(13)
+true false true Optional(true)
+117 [Optional(10), Optional(7)]
+Optional<String> Optional<Int> Optional<Optional<String>>
+exit 0

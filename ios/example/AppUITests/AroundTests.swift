@@ -169,4 +169,59 @@ final class AroundTests: XCTestCase {
         XCTAssertTrue(bar.buttons["Left"].isHittable)
         XCTAssertEqual(around.allElementsBoundByIndex.map(\.isHittable), [true, false])
     }
+    private func barred(_ name: String) { app.terminate(); app.launchArguments = ["-screen", "barred", "-barred", name]; app.launch() }
+    /// What is typed goes to a field that has the keys; the focus is another thing, which a field has in a question of the system's only.
+    func testWhoHasTheKeysAndWhoTheFocus() {
+        barred("editor")
+        let text = app.textViews.firstMatch
+        XCTAssertEqual(part(bones(text), "Other 0 62 0 0 _UIText"), "no Other 0 62 0 0 _UIText")
+        text.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(text.hasFocus)
+        XCTAssertEqual(text.value(forKey: "hasKeyboardFocus") as? Bool, true)
+        XCTAssertFalse(text.debugDescription.contains("Keyboard Focused, Focused"))
+        XCTAssertEqual(part(bones(text), "Other 0 62 0 0 _UIText"), """
+            Other 0 62 0 0 _UITextSelectionRangeAdjustmentContainerView
+             Other 0 62 0 0 com.apple.text.grabber.leading
+              Other -7 49 17 17
+              Other 0 62 2 0
+             Other 0 62 0 0 com.apple.text.grabber.leading
+              Other -7 49 17 17
+              Other 0 62 2 0
+            """)
+        barred("asks")
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.debugDescription.contains("Keyboard Focused, Focused"))
+        XCTAssertTrue(field.hasFocus)
+    }
+    /// Under the keys lie the tabs, and what fades over them is there as before.
+    func testWhatFadesUnderTheKeys() {
+        barred("tabbed")
+        app.searchFields.firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.otherElements.allElementsBoundByIndex.map(\.frame).filter { $0 == CGRect(x: 0, y: 586, width: 402, height: 155) }.count, 2)
+    }
+    func testWhatFadesUnderWhatFloats() {
+        barred("floats")
+        let all = app.otherElements.allElementsBoundByIndex.map(\.frame)
+        XCTAssertEqual(all.filter { $0 == CGRect(x: 0, y: 0, width: 402, height: 152) }.count, 2)
+        XCTAssertEqual(all.filter { $0 == CGRect(x: 0, y: 720, width: 402, height: 154) }.count, 2)
+        XCTAssertFalse(all.contains(CGRect(x: 0, y: 760, width: 402, height: 114)))
+    }
+    /// Words of a configuration are the cell's own; those of a row that can be moved end eight points before its handle; what an app has over the
+    /// tabs is with them.
+    func testRowsOfUIKitAndWhatIsOverItsTabs() {
+        barred("kit")
+        let all = bones(app)
+        XCTAssertEqual(part(all, "StaticText 60 62"), "StaticText 60 62 287 52 Row 0")
+        XCTAssertTrue(part(all, "Cell 0 166").contains("\n StaticText 60 182 40 20 Set 2"), part(all, "Cell 0 166"))
+        XCTAssertTrue(part(all, "Other 0 735").hasPrefix("""
+            Other 0 735 402 139
+             Other 0 0 402 874
+              Other 21 735 360 48
+               StaticText 21 735 360 48 Accessory
+              TabBar 0 791 402 83 Tab Bar
+            """), part(all, "Other 0 735"))
+    }
 }

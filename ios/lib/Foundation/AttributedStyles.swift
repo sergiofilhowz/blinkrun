@@ -27,7 +27,7 @@ extension AttributeScopes.FoundationAttributes {
     }
     public enum DurationFieldAttribute: CodableAttributedStringKey {
         public enum Field: Int, Codable, Sendable { case weeks, days, hours, minutes, seconds, milliseconds, microseconds, nanoseconds }
-        public typealias Value = Field; public static let name = "Foundation.DurationFormatField"
+        public typealias Value = Field; public static let name = "Foundation.DurationFieldAttribute"
     }
     public enum MeasurementAttribute: CodableAttributedStringKey {
         public enum Component: Int, Codable, Sendable { case value, unit }

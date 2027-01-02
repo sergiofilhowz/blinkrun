@@ -252,6 +252,7 @@ func forget(_ file: Int32) {
     for one in queues.values { one.forget(file) }
 }
 
+func isQueue(_ file: Int32) -> Bool { return !queues.isEmpty && queues[file] != nil }
 public func kqueue() -> Int32 {
     let n = Int32(done(_native_call(291, 0o2000000)))
     if n >= 0 { queues[n] = Events(n) }

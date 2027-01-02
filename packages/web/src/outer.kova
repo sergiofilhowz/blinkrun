@@ -50,6 +50,9 @@ pub struct Media implements std::Equality {
     pub forced_colors: bool = false,
     pub contrast: Contrast = Contrast.NoPreference,
     pub print: bool = false,
+    // On paper: what is behind letters stays white, as WebKit does unless its app or the page
+    // (`print-color-adjust`) wants it otherwise.
+    pub saves_ink: bool = false,
 }
 
 // Runs before the scripts of every new document.
@@ -122,6 +125,8 @@ pub struct TabOptions {
     pub is_desktop: bool = false,
     pub is_wide: bool = false,
     pub desktop_agent: String = "",
+    // How a phone in an app is turned, in degrees: 90 or -90 when it lies.
+    pub held: i32 = 0,
     // What bars and corners take of a page that goes on under them: see `css::Environment`.
     pub edges: [4]f32 = [0.0, 0.0, 0.0, 0.0],
     // What the app shows of its window, null while that is all of it.

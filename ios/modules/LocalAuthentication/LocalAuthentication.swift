@@ -1,39 +1,83 @@
 @_exported import Foundation
+import CryptoKit
 
-// Who holds the phone. As in a simulator on which nobody has said that there is a face: it can't be known, by face or by code.
+// Who holds the phone. As in Apple's simulator on which nobody has said that there is a face: biometry has nobody enrolled, the phone's
+// owner may be asked for, and what asks for the owner before a key or a right is used fails, as there is nobody to ask.
 
 public let LAErrorDomain = "com.apple.LocalAuthentication"
 public struct LAError: _BridgedStoredNSError, @unchecked Sendable {
     public let _nsError: NSError
     public init(_nsError e: NSError) { _nsError = e }
     @_foreign("LAError") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = LAError; case authenticationFailed = -1, userCancel = -2, userFallback = -3, systemCancel = -4, passcodeNotSet = -5, biometryNotAvailable = -6, biometryNotEnrolled = -7, biometryLockout = -8, appCancel = -9, invalidContext = -10, companionNotAvailable = -11, notInteractive = -1004; public static var touchIDNotAvailable: Self { .biometryNotAvailable }; public static var touchIDNotEnrolled: Self { .biometryNotEnrolled }; public static var touchIDLockout: Self { .biometryLockout } }
-    public init(_ c: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(c.rawValue), userInfo: Self.info(c).merging(userInfo) { $1 })) }
+    public init(_ c: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(c.rawValue), userInfo: userInfo)) }
     public static var errorDomain: String { LAErrorDomain }
-    private static func info(_ code: Code) -> [String: Any] { [NSLocalizedDescriptionKey: words(code), NSDebugDescriptionErrorKey: words(code)] }
-    private static func words(_ code: Code) -> String { switch code { case .biometryNotEnrolled: "Biometry is not enrolled."; case .passcodeNotSet: "Passcode not set."; case .biometryNotAvailable: "Biometry is not available on this device."; case .biometryLockout: "Biometry is locked out."; case .userCancel: "Canceled by user."; case .userFallback: "Fallback authentication mechanism selected."; case .appCancel: "Canceled by another authentication."; case .invalidContext: "The context is invalid."; case .notInteractive: "User interaction required."; default: "Authentication failed." } }
     public static let authenticationFailed = Code.authenticationFailed, userCancel = Code.userCancel, userFallback = Code.userFallback, systemCancel = Code.systemCancel, passcodeNotSet = Code.passcodeNotSet, biometryNotAvailable = Code.biometryNotAvailable, biometryNotEnrolled = Code.biometryNotEnrolled, biometryLockout = Code.biometryLockout, appCancel = Code.appCancel, invalidContext = Code.invalidContext, notInteractive = Code.notInteractive
 }
-@_foreign public enum LAPolicy: Int, Sendable { case deviceOwnerAuthenticationWithBiometrics = 1, deviceOwnerAuthentication = 2 }
+@_foreign public enum LAPolicy: Int, Sendable { case deviceOwnerAuthenticationWithBiometrics = 1, deviceOwnerAuthentication = 2, deviceOwnerAuthenticationWithCompanion = 3, deviceOwnerAuthenticationWithBiometricsOrCompanion = 4, deviceOwnerAuthenticationWithWristDetection = 5 }
 @_foreign public enum LABiometryType: Int, Sendable { case none = 0, touchID = 1, faceID = 2, opticID = 4 }
-@_foreign public enum LACredentialType: Int, Sendable { case applicationPassword = 0 }
+@_foreign public enum LACredentialType: Int, Sendable { case applicationPassword = 0, smartCardPIN = -3 }
 @_foreign public enum LAAccessControlOperation: Int, Sendable { case createItem, useItem, createKey, useKeySign, useKeyDecrypt, useKeyKeyExchange }
+@_foreign public enum LACompanionType: Int, Sendable { case watch = 1, mac = 2, vision = 3 }
 public let LATouchIDAuthenticationMaximumAllowableReuseDuration: TimeInterval = 300
+private func problem(_ code: Int, _ said: String, _ why: String) -> NSError { NSError(domain: LAErrorDomain, code: code, userInfo: [NSLocalizedDescriptionKey: said, NSDebugDescriptionErrorKey: why]) }
+/// What an app compares to hear that somebody else may open the phone by now; here nobody ever does.
+private let owners = Data(SHA256.hash(data: Data("Blinkrun's owners".utf8)))
+
 open class LAContext: NSObject, _AuthenticationContext, @unchecked Sendable {
     open var localizedFallbackTitle: String?, localizedCancelTitle: String?, localizedReason = "", interactionNotAllowed = false, touchIDAuthenticationAllowableReuseDuration: TimeInterval = 0
     open private(set) var evaluatedPolicyDomainState: Data?
-    /// What kind the phone has, known only once it was asked whether it can.
-    open private(set) var biometryType = LABiometryType.none
+    open var biometryType: LABiometryType { .faceID }
+    open var domainState: LADomainState { LADomainState() }
     private var isGone = false
-    private func problem(_ p: LAPolicy) -> LAError { isGone ? LAError(.invalidContext) : LAError(p == .deviceOwnerAuthentication ? .passcodeNotSet : .biometryNotEnrolled) }
-    open func canEvaluatePolicy(_ p: LAPolicy, error: UnsafeMutablePointer<NSError?>?) -> Bool { if !isGone { biometryType = .faceID }; error?.pointee = problem(p) as NSError; return false }
+    private func wrong(_ p: LAPolicy) -> NSError? {
+        if isGone { return problem(-10, "Authentication failure.", "Invalid context.") }
+        switch p {
+        case .deviceOwnerAuthentication: return nil
+        case .deviceOwnerAuthenticationWithBiometrics: return problem(-7, "Biometry is not enrolled.", "No identities are enrolled.")
+        default: unready("LAPolicy \(p.rawValue)")
+        }
+    }
+    open func canEvaluatePolicy(_ p: LAPolicy, error: UnsafeMutablePointer<NSError?>?) -> Bool {
+        if let e = wrong(p) { error?.pointee = e; return false }
+        evaluatedPolicyDomainState = owners
+        return true
+    }
     open func evaluatePolicy(_ p: LAPolicy, localizedReason r: String, reply f: @escaping (Bool, (any Error)?) -> Void) {
         precondition(!r.isEmpty, "Non-empty localizedReason must be provided.")
-        biometryType = .faceID
-        let e = problem(p)
+        guard let e = wrong(p) else { unready("LAContext.evaluatePolicy(.deviceOwnerAuthentication), which asks for the code") }
         DispatchQueue.global().async { f(false, e) }
     }
-    open func evaluatePolicy(_ p: LAPolicy, localizedReason r: String) async throws -> Bool { precondition(!r.isEmpty, "Non-empty localizedReason must be provided."); biometryType = .faceID; throw problem(p) }
+    open func evaluatePolicy(_ p: LAPolicy, localizedReason r: String) async throws -> Bool {
+        try await withCheckedThrowingContinuation { k in evaluatePolicy(p, localizedReason: r) { if let e = $1 { k.resume(throwing: e) } else { k.resume(returning: $0) } } }
+    }
+    open func evaluateAccessControl(_ a: SecAccessControl, operation o: LAAccessControlOperation, localizedReason r: String, reply f: @escaping @Sendable (Bool, (any Error)?) -> Void) {
+        precondition(!r.isEmpty, "Non-empty localizedReason must be provided.")
+        let e = isGone ? wrong(.deviceOwnerAuthentication) : a._asks(key: o.rawValue > 1) ? _nobodyToAsk() : nil
+        DispatchQueue.global().async { f(e == nil, e) }
+    }
+    open func evaluateAccessControl(_ a: SecAccessControl, operation o: LAAccessControlOperation, localizedReason r: String) async throws -> Bool {
+        try await withCheckedThrowingContinuation { k in evaluateAccessControl(a, operation: o, localizedReason: r) { if let e = $1 { k.resume(throwing: e) } else { k.resume(returning: $0) } } }
+    }
     open func invalidate() { isGone = true }
-    open func setCredential(_ c: Data?, type: LACredentialType) -> Bool { !isGone }
+    /// A simulator keeps none.
+    open func setCredential(_ c: Data?, type: LACredentialType) -> Bool { false }
     open func isCredentialSet(_ t: LACredentialType) -> Bool { false }
+}
+public final class LADomainState: NSObject, @unchecked Sendable {
+    fileprivate override init() {}
+    public var biometry: LADomainStateBiometry { LADomainStateBiometry() }
+    public var companion: LADomainStateCompanion { LADomainStateCompanion() }
+    public var stateHash: Data? { owners }
+}
+public final class LADomainStateBiometry: NSObject, @unchecked Sendable {
+    fileprivate override init() {}
+    public var biometryType: LABiometryType { .faceID }
+    public var stateHash: Data? { owners }
+}
+/// Nothing that goes with the phone: no watch, no computer
+public final class LADomainStateCompanion: NSObject, @unchecked Sendable {
+    fileprivate override init() {}
+    public var availableCompanionTypes: Set<LACompanionType> { [] }
+    public var stateHash: Data? { nil }
+    public func stateHash(for t: LACompanionType) -> Data? { nil }
 }

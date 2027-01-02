@@ -38,7 +38,14 @@ import XCTest
     // MARK: Its life
 
     public func launch() { _step("Open \(name)") { _step("Launch \(name)") { start() } } }
-    private func start(opens url: URL? = nil) {
+    /// The home button was pressed while it was in front, or the phone's own was asked for. What it says of itself is a little behind.
+    fileprivate static var isLeft = false
+    static func leaves() { isLeft = true; _askAll("home") }
+    /// Its icon on the home screen was touched.
+    func comes() { Self.isLeft = false; if talk == nil { start(byIcon: true) } else { _ = talk?.ask("back"); settle(aloud: false) } }
+    /// It isn't in front, and so the home screen is.
+    private static var isHome: Bool { open[own].map { $0.isOver || isLeft } ?? true }
+    private func start(opens url: URL? = nil, byIcon: Bool = false) {
         guard isOwn else {
             // Apple's own are on every phone. Another one is only there where somebody has put it, and here nobody has.
             if bundle.hasPrefix("com.apple.") { unready("another app than the one under test: \(bundle)") }
@@ -46,9 +53,11 @@ import XCTest
         }
         if url == nil { terminate() } else { end() }
         Self.listen()
+        if isOwn { Self.isLeft = false }
         let from = DispatchTime.now().uptimeNanoseconds
         do { talk = try Talk(launchArguments, launchEnvironment.merging(XCUIDevice.shared.told) { own, _ in own }) } catch { _fail("Failed to launch \(name): \(error)") }
         let seen = DispatchTime.now().uptimeNanoseconds
+        if byIcon { return settle(aloud: false) }
         _step("Setting up automation session")
         settle()
         if let url { _ = talk?.ask("open \(url.absoluteString)"); settle(aloud: false) }
@@ -57,10 +66,10 @@ import XCTest
     func end() { talk?.end(); talk = nil }
     public func terminate() { if let talk { _step("Terminate \(name):\(talk.pid)") { end() } } }
     public func activate() {
-        // The phone's own is always there.
-        if isBoard { return }
+        // The phone's own is always there, and in front once the app isn't.
+        if isBoard { return _step("Open \(name)") { _step("Activate \(name)") { Self.leaves(); settle() } } }
         _step("Open \(name)") {
-            if talk == nil { _step("Launch \(name)") { start() } } else { _step("Activate \(name)") { _ = talk?.ask("back"); settle() } }
+            if talk == nil { _step("Launch \(name)") { start() } } else { _step("Activate \(name)") { if isOwn { Self.isLeft = false }; _ = talk?.ask("back"); settle() } }
         }
     }
     /// It is open.
@@ -82,7 +91,7 @@ import XCTest
     }
     /// The app is opened with it, anew where it is open already.
     public func open(_ url: URL) { _step("Open \(name) with URL \(url.absoluteString)") { _step("Launch \(name)") { start(opens: url) } } }
-    fileprivate func take(_ url: URL) { if talk == nil { start(opens: url) } else { _ = talk?.ask("open \(url.absoluteString)"); settle() } }
+    fileprivate func take(_ url: URL) { if talk == nil { start(opens: url) } else { if isOwn { Self.isLeft = false }; _ = talk?.ask("open \(url.absoluteString)"); settle() } }
     /// What this process has used, for a metric
     fileprivate var used: _Used { talk.map { _Used.now(of: $0.pid) } ?? _Used() }
     /// Notifications for all of the phone go from a test to the apps that are open and back, and what they say of how long things took.
@@ -118,6 +127,7 @@ import XCTest
     /// All that it says of itself now.
     /// `front`: without what lies under a menu or a sheet
     func look(front: Bool = false) -> Seen? {
+        if isBoard, Self.isHome { let h = Home.look(); (room, h.pid) = (h.frame, ProcessInfo.processInfo.processIdentifier); return h }
         guard let told = line?.ask(isBoard ? "see board" : front ? "see front" : "see") else {
             guard isBoard else { return nil }
             let alone = Seen(0, 0)
@@ -146,7 +156,7 @@ import XCTest
             guard w.count == 13, let depth = Int(w[0]), let type = UInt(w[1]), let marks = Int(w[2]) else { continue }
             let s = Seen(Self.looks, all.count)
             s.elementType = ElementType(rawValue: type) ?? .other
-            (s.isEnabled, s.isSelected, s.hasFocus, s.isTwin) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0, marks & 8 != 0)
+            (s.isEnabled, s.isSelected, s.hasKeys, s.hasFocus, s.isTwin) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0, marks & 8 != 0, marks & 16 != 0)
             do { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
             func n(_ i: Int) -> CGFloat { CGFloat(Double(w[i]) ?? 0) }
             s.frame = CGRect(x: n(3), y: n(4), width: n(5), height: n(6))
@@ -164,7 +174,11 @@ import XCTest
         return all
     }
     /// Waits until nothing moves in it any more.
-    func settle(aloud: Bool = true) { if aloud { _step("Wait for \(name) to idle") }; _ = line?.ask("rest") }
+    func settle(aloud: Bool = true) {
+        if aloud { _step("Wait for \(name) to idle") }
+        // In short pieces, so that another thread of the test gets its pictures of what is on its way.
+        while let a = line?.ask("rest 0.03"), a == [48] { usleep(500) }
+    }
     /// Waits for so long, or until its screen has come to rest as another one.
     func stir(_ most: TimeInterval) { rest(line?.ask("stir \(most)") == nil ? most : 0) }
     /// What lies over one of its elements and waits for an answer: whose it is, what it is called, whether that is its identifier, and the answer that
@@ -176,8 +190,8 @@ import XCTest
     }
     private func words(_ s: String) -> [Double]? { line?.ask(s).map { String(decoding: $0, as: UTF8.self).split(separator: " ").compactMap { Double($0) } } }
     /// Where a finger gets hold of it, or nil where something else is over it.
-    func hit(_ s: Seen) -> CGPoint? { words("hit \(s.at)").flatMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } }
-    func reveal(_ s: Seen) -> Bool { words("show \(s.at)") == [1] }
+    func hit(_ s: Seen) -> CGPoint? { isBoard && Self.isHome ? Home.hit(s) : words("hit \(s.at)").flatMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } }
+    func reveal(_ s: Seen) -> Bool { !(isBoard && Self.isHome) && words("show \(s.at)") == [1] }
     func part(of s: Seen) -> CGFloat? { words("part \(s.at)")?.first.map { CGFloat($0) } }
     func slide(_ s: Seen, to: CGFloat) {
         guard let from = part(of: s) else { return }
@@ -200,6 +214,7 @@ import XCTest
         var all = all.map { ($0.0, CGPoint(x: ($0.1.x * k).rounded() / k, y: ($0.1.y * k).rounded() / k)) }
         if what == "move" { all.removeAll { Self.places[$0.0] == $0.1 } }
         for (id, p) in all { Self.places[id] = what == "up" ? nil : p }
+        if isBoard, Self.isHome { return all.forEach { Home.touched(what, $0.0, $0.1, at: t) } }
         if !all.isEmpty { _ = line?.ask("\(what) \(t)" + all.map { " \($0.0) \(Double($0.1.x)) \(Double($0.1.y))" }.joined()) }
     }
     private static var places: [Int: CGPoint] = [:]
@@ -497,7 +512,7 @@ import XCTest
     }
     public func press(_ b: Button) {
         guard b == .home else { unready("the \(b) button of the phone") }
-        _step("Pressing Home button") { XCUIApplication._askAll("home"); XCUIApplication._askAll("rest") }
+        _step("Pressing Home button") { XCUIApplication.leaves(); XCUIApplication._askAll("rest") }
     }
     public func hasHardwareButton(_ b: Button) -> Bool { b != .camera }
     public var supportsPointerInteraction: Bool { false }
@@ -556,12 +571,29 @@ public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
     let name: String
     init(_ d: Data, _ n: String) { (pngRepresentation, name) = (d, n) }
     public var image: UIImage { UIImage(data: pngRepresentation, scale: UIScreen.main.scale) ?? UIImage() }
-    /// Its px as the app stands
-    private var whole: CGImage? { let i = image; return i.cgImage.map { $0.redrawn(width: $0.width, height: $0.height, orientation: i.imageOrientation == .left ? 8 : i.imageOrientation == .right ? 6 : i.imageOrientation == .down ? 3 : 1) } }
+    /// What of it is there, for somebody in an app that stands as it does: its px lie as those of the whole phone
     func part(_ r: CGRect) -> XCUIScreenshot {
-        let k = UIScreen.main.scale
-        guard let all = whole, let cut = all.cropping(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral) else { return self }
-        return XCUIScreenshot(UIImage(cgImage: cut, scale: k, orientation: .up).pngData() ?? Data(), name)
+        let i = image, whole = i.size
+        return cut(i, switch i.imageOrientation {
+        case .left: CGRect(x: whole.height - r.maxY, y: r.minX, width: r.height, height: r.width)
+        case .right: CGRect(x: r.minY, y: whole.width - r.maxX, width: r.height, height: r.width)
+        case .down: CGRect(x: whole.width - r.maxX, y: whole.height - r.maxY, width: r.width, height: r.height)
+        default: r
+        })
+    }
+    /// That of an app. Of one that lies, Apple's takes its frame for a place of the phone that stands: what is beside that is black, and something is missing.
+    func app() -> XCUIScreenshot { let i = image; return i.imageOrientation == .left || i.imageOrientation == .right ? cut(i, CGRect(origin: .zero, size: i.size)) : self }
+    private func cut(_ i: UIImage, _ r: CGRect) -> XCUIScreenshot {
+        let k = UIScreen.main.scale, r = CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k).integral
+        guard let all = i.cgImage, r.width >= 1, r.height >= 1 else { return self }
+        var part = all.cropping(to: r)
+        if part?.width != Int(r.width) || part?.height != Int(r.height), let c = CGContext(data: nil, width: Int(r.width), height: Int(r.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) {
+            c.setFillColor(CGColor(gray: 0, alpha: 1))
+            c.fill(CGRect(origin: .zero, size: r.size))
+            c.draw(all, in: CGRect(x: -r.minX, y: r.height + r.minY - CGFloat(all.height), width: CGFloat(all.width), height: CGFloat(all.height)))
+            part = c.makeImage()
+        }
+        return part.map { XCUIScreenshot(UIImage(cgImage: $0, scale: k, orientation: i.imageOrientation).pngData() ?? Data(), name) } ?? self
     }
 }
 extension XCTCPUMetric { @MainActor public convenience init(application a: XCUIApplication) { self.init(_of: a.name) { a.used } } }

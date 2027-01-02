@@ -140,4 +140,19 @@ import Testing
         #expect(px(CIImage(image: drawn)!, 3, 3)[0] > 240)
         #expect(CIColor(color: .red) == CIColor(red: 1, green: 0, blue: 0) && UIColor(ciColor: CIColor(red: 0, green: 1, blue: 0)).cgColor.components?[1] == 1)
     }
+
+    @Test func theSpaceToWorkInIsTheOneAskedFor() {
+        let grey = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: CGRect(x: 0, y: 0, width: 1, height: 1)), srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        func first(_ o: [CIContextOption: Any], _ s: CGColorSpace?) -> Int {
+            var p = [UInt8](repeating: 0, count: 4)
+            CIContext(options: o).render(grey, toBitmap: &p, rowBytes: 4, bounds: grey.extent, format: .RGBA8, colorSpace: s)
+            return Int(p[0])
+        }
+        // Without a space to write in, the numbers are those that were worked with: light, unless another space was asked for.
+        #expect(abs(first([:], nil) - 55) <= 1)
+        #expect(abs(first([.workingColorSpace: srgb], nil) - 128) <= 1)
+        #expect(abs(first([.workingColorSpace: NSNull()], nil) - 128) <= 1)
+        #expect(abs(first([.workingColorSpace: srgb], srgb) - 128) <= 1)
+        #expect(CIContext(options: [.workingColorSpace: srgb]).workingColorSpace?.name == CGColorSpace.sRGB)
+    }
 }

@@ -3,8 +3,8 @@ import Native
 
 // The protocols that a NetworkConnection is made of, one within the other, and what each of them is told to be: `TLS { TCP { IP() } }`.
 //
-// From Apple's public pages. UNMEASURED: how TLV and Coder write the head of a message (here: the high byte first, four bytes for the kind
-// and four for the length; Coder has no kind, and none at all over datagrams); what the metadata have besides the `type` of TLV.
+// From Apple's public pages, and the bytes and metadata beside Apple's: TLV and Coder write the head of a message with the high byte
+// first, four bytes for the kind (0 for Coder) and four for the length, and Coder none over datagrams.
 
 public protocol NetworkMetadataProtocol {}
 public protocol ConnectionStorage { init() }
@@ -24,7 +24,10 @@ public protocol MessageProtocol: OneToOneProtocol {
     associatedtype ContentType
     associatedtype LegacyMessage
     static func _content(_ d: Data) throws -> ContentType
+    /// Whether who goes through its messages comes to an end with the last, and not to an error
+    static var _endsQuietly: Bool { get }
 }
+extension MessageProtocol { public static var _endsQuietly: Bool { self is any DatagramProtocol.Type } }
 extension MessageProtocol where ContentType == Data { public static func _content(_ d: Data) throws -> Data { d } }
 public protocol DatagramProtocol: MessageProtocol {}
 
@@ -62,6 +65,9 @@ public struct _Stack: @unchecked Sendable {
 /// What is known of a piece that came
 public struct _Came {
     let context: NWConnection.ContentContext?, whole: Bool
+    /// How long it is, known only to who goes through all of them
+    var size = 0
+    var last: Bool { context?.isFinal ?? false }
     var protocols: [NWProtocolMetadata] { context?.protocolMetadata ?? [] }
     var message: NWProtocolFramer.Message? { context?.protocolMetadata.lazy.compactMap { $0 as? NWProtocolFramer.Message }.first }
 }
@@ -149,8 +155,8 @@ public struct UDP: DatagramProtocol {
     public typealias BelowProtocol = IP
     public typealias ContentType = Data
     public typealias LegacyMessage = NWConnection.ContentContext
-    public struct Metadata: NetworkMetadataProtocol, Sendable {}
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata() }
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(other: m.protocols) }
     public var _stack: _Stack { var s = below; (s.transport, s.tells) = (made.fresh, true); return s }
     private var made = Made { NWProtocolUDP.Options() }, below = IP()._stack
     public init() {}
@@ -189,8 +195,11 @@ public struct WebSocket: MessageProtocol {
     public typealias BelowProtocol = any NetworkProtocolOptions
     public typealias ContentType = Data
     public typealias LegacyMessage = NWProtocolWebSocket.Metadata
-    public struct Metadata: NetworkMetadataProtocol, Sendable {}
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata() }
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let opcode: NWProtocolWebSocket.Opcode, closeCode: NWProtocolWebSocket.CloseCode?, isComplete: Bool, lastMessage: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata {
+        let w = m.protocols.lazy.compactMap { $0 as? NWProtocolWebSocket.Metadata }.first
+        return Metadata(opcode: w?.opcode ?? .cont, closeCode: w?.closeCode, isComplete: m.whole, lastMessage: m.last, other: m.protocols)
+    }
     public var _stack: _Stack { below.with(tells: true, made.fresh) }
     private var made = Made { NWProtocolWebSocket.Options() }, below: _Stack
     public init<Below: StreamProtocol>(@ProtocolStackBuilder<Below> _ b: () -> Below) { below = b()._stack }
@@ -206,8 +215,8 @@ public struct TLV: MessageProtocol {
     public typealias BelowProtocol = any NetworkProtocolOptions
     public typealias ContentType = Data
     public typealias LegacyMessage = NWConnection.ContentContext
-    public struct Metadata: NetworkMetadataProtocol, Sendable { public let type: Int }
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata(type: m.message?["type"] as? Int ?? 0) }
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let type: Int, length: Int, isComplete: Bool, lastMessage: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(type: m.message?["type"] as? Int ?? 0, length: m.size, isComplete: m.whole, lastMessage: m.last, other: m.protocols) }
     public let _stack: _Stack
     public init<Below: StreamProtocol>(@ProtocolStackBuilder<Below> _ b: () -> Below) { _stack = b()._stack.heads(type: 4, length: 4) }
     public init<Below: MessageProtocol>(@ProtocolStackBuilder<Below> _ b: () -> Below) { _stack = b()._stack.heads(type: 4, length: 4) }
@@ -237,12 +246,13 @@ public struct Coder<Sending: Encodable, Receiving: Decodable, CoderType: Network
     public typealias BelowProtocol = any NetworkProtocolOptions
     public typealias ContentType = Receiving
     public typealias LegacyMessage = NWConnection.ContentContext
-    public struct Metadata: NetworkMetadataProtocol, Sendable {}
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata() }
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let isComplete: Bool, lastMessage: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(isComplete: m.whole, lastMessage: m.last, other: m.protocols) }
+    public static var _endsQuietly: Bool { true }
     public static func _content(_ d: Data) throws -> Receiving { try CoderType().makeDecoder().decode(Receiving.self, from: d) }
     public let _stack: _Stack
-    /// Messages keep theirs; of a stream each thing has its length before it.
-    private init(_ s: _Stack) { _stack = s.tells ? s : s.heads(type: 0, length: 4) }
+    /// Messages keep theirs; of a stream each thing has a kind, which is 0, and its length before it.
+    private init(_ s: _Stack) { _stack = s.tells ? s : s.heads(type: 4, length: 4) }
     public init<Below: DatagramProtocol>(_ type: Sending.Type, using: CoderType, @ProtocolStackBuilder<Below> _ b: () -> Below) where Sending == Receiving { self.init(b()._stack) }
     public init<Below: StreamProtocol>(_ type: Sending.Type, using: CoderType, @ProtocolStackBuilder<Below> _ b: () -> Below) where Sending == Receiving { self.init(b()._stack) }
     public init<Below: DatagramProtocol>(sending: Sending.Type, receiving: Receiving.Type, using: CoderType, @ProtocolStackBuilder<Below> _ b: () -> Below) { self.init(b()._stack) }
@@ -256,8 +266,8 @@ public struct Framer<T: FramerProtocol>: MessageProtocol {
     public typealias BelowProtocol = any NetworkProtocolOptions
     public typealias ContentType = Data
     public typealias LegacyMessage = NWProtocolFramer.Message
-    public struct Metadata: NetworkMetadataProtocol, Sendable {}
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata() }
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let framer: NWProtocolFramer.Message, isComplete: Bool, lastMessage: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(framer: m.message ?? NWProtocolFramer.Message(definition: T.definition), isComplete: m.whole, lastMessage: m.last, other: m.protocols) }
     public var _stack: _Stack { let o = options; return below.with(tells: true) { o } }
     public var options = NWProtocolFramer.Options(definition: T.definition)
     private let below: _Stack

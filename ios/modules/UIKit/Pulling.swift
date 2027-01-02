@@ -86,8 +86,8 @@ import CoreGraphics
         let d = g.whole, at = g.location(in: g.view)
         return may(CGPoint(x: at.x - d.x, y: at.y - d.y))
     }
-    /// What is further than that goes away, and what goes as fast as that.
-    private static let far: CGFloat = 0.455, fast: CGFloat = 500
+    /// What is further than that goes away, and what goes as fast as that. (A finger that lifts within a millisecond of its last step counts as slower at Apple's, up to 700.)
+    private static let far: CGFloat = 0.455, fast: CGFloat = 465
     private static weak var now: PagePull?
     static func stop() { now?.comesBack() }
     private func goes(_ g: UIPanGestureRecognizer) {
@@ -112,8 +112,8 @@ import CoreGraphics
     override public var holdsBack: Bool { false }
     override var least: CGFloat { 30 }
     override var countsFromStep: Bool { true }
-    /// What scrolls to the side under the finger has it, though it says so a picture later.
-    override func fits(_ d: CGPoint) -> Bool { d.x * (view?.toPagesBefore ?? 1) > abs(d.y) && fingers.first?.hears.prefix { $0 !== self }.contains { ($0 as? UIPanGestureRecognizer)?.isHeld == true } != true }
+    /// What scrolls to the side under the finger has it, though it says so a picture later. One that goes 30 degrees askew is taken, and one at 40 isn't.
+    override func fits(_ d: CGPoint) -> Bool { d.x * 0.7 * (view?.toPagesBefore ?? 1) > abs(d.y) && fingers.first?.hears.prefix { $0 !== self }.contains { ($0 as? UIPanGestureRecognizer)?.isHeld == true } != true }
 }
 extension UIView {
     /// The side that the screens before lie on

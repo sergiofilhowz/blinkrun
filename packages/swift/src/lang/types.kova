@@ -29,7 +29,7 @@ pub fn (p: mut Parser)->type_whole() u32 {
     }
     if mods != 0 {
         let marked: u32 = p->node(Nk.TypeMarked, at, inner, mods, 0)
-        if (p.tree.at(mods).a & MOD_INOUT) != 0 {
+        if (p.tree.at(mods).a & MOD_WAYS) != 0 {
             p.strays->push([marked, STRAY])
         }
         return marked
@@ -37,23 +37,55 @@ pub fn (p: mut Parser)->type_whole() u32 {
     return inner
 }
 
-// Of no parameter; and of one, but of a subscript or of a case
+// How something is given: `MOD_…` that are said before a type
+const MOD_KEPT: u32 = MOD_INOUT | MOD_BORROWING | MOD_CONSUMING
+const MOD_WAYS: u32 = MOD_KEPT | MOD_ISOLATED | MOD_SENDING
+
+// Of no parameter; of one, but of a subscript or of a case; and of one with `...`
 const STRAY: u32 = 0
 const STRAY_GIVEN: u32 = 1
+const STRAY_MANY: u32 = 2
 
-// What this type is of is given to a function, so it may say `inout`. Not so a subscript's.
-fn (p: mut Parser)->is_given(type: u32, may: bool) bool {
+// Whose parameter a type is of, or that it is what comes of a call
+const OF_CALL: u32 = 0
+const OF_SUBSCRIPT: u32 = 1
+const OF_CASE: u32 = 2
+const OF_MANY: u32 = 3
+const OF_RESULT: u32 = 4
+
+// What this type is of has a place for some of those: `inout` only where something is given to a
+// function, `isolated` to a subscript too, and `sending` also where something is given back.
+fn (p: mut Parser)->has_place(whole: u32, of: u32) {
+    let type: u32 = p.tree.out_of_brackets(whole)
     for i in 0..<p.strays.len() {
-        if p.strays[i][0] == type {
-            if may {
-                p.strays->remove_at(i)
-            } else {
-                p.strays[i] = [type, STRAY_GIVEN]
-            }
-            return true
+        if p.strays[i][0] != type {
+            continue
         }
+        let ways: u32 = p.tree.at(p.tree.at(type).b).a & MOD_WAYS
+        var may: bool = of == OF_CALL || (of == OF_SUBSCRIPT && (ways & MOD_KEPT) == 0)
+        may = may || (of == OF_RESULT && ways == MOD_SENDING)
+        if may {
+            p.strays->remove_at(i)
+        } else if of == OF_MANY {
+            p.strays[i] = [type, STRAY_MANY]
+        } else if of != OF_RESULT {
+            p.strays[i] = [type, STRAY_GIVEN]
+        }
+        return
     }
-    return false
+}
+
+// The type in `(T)`, or what it is itself
+fn (t: Tree).out_of_brackets(type: u32) u32 {
+    var out: u32 = type
+    for t.at(out).kind == Nk.TypeTuple && t.count(t.at(out).a) == 1 {
+        let item: Node = t.at(t.item(t.at(out).a, 0))
+        if item.a != 0 || item.c != 0 {
+            break
+        }
+        out = item.b
+    }
+    return out
 }
 
 // `any P`, `some P & Q`. What is left open is the `P` of `any P?`, and the optional is around it.
@@ -111,6 +143,10 @@ fn (p: mut Parser)->type_mods() u32 {
             W_SENDING => bit = MOD_SENDING
             W_NONISOLATED => bit = MOD_NONISOLATED
             _ => break
+        }
+        if (bit & MOD_KEPT) != 0 && (bits & MOD_KEPT) != 0 {
+            let of = "the 'inout', 'borrowing', or 'consuming' specifiers"
+            p->mind(p.tok.at, "parameter may have at most one of ${of}", false)
         }
         p->next()
         if bit == MOD_NONISOLATED && p.is(Tk.LeftParen) {
@@ -348,8 +384,14 @@ fn (p: mut Parser)->type_function(from: u32, at: u32) u32 {
         items = p.tree->list([one])
     }
     for i in 0..<p.tree.count(items) {
-        p->is_given(p.tree.at(p.tree.item(items, i)).b, true)
+        let item: Node = p.tree.at(p.tree.item(items, i))
+        var of: u32 = OF_CALL
+        if item.c != 0 {
+            of = OF_MANY
+        }
+        p->has_place(item.b, of)
     }
+    p->has_place(result, OF_RESULT)
     let record: u32 = p.tree->list([e.bits, e.throws])
     return p->node(Nk.TypeFunction, at, items, result, record)
 }
