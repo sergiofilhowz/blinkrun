@@ -120,9 +120,9 @@ extension View {
     public nonisolated func toolbarRole(_ r: ToolbarRole) -> some View { kept("toolbarRole", r) }
 }
 /// The field is small, a button, until somebody touches it.
-public struct SearchToolbarBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), minimize = Self(own: 1) }
+public struct SearchToolbarBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), minimize = Self(own: 1) }
 /// Whether choosing the tab to search in begins the search.
-public struct TabSearchActivation: Sendable { let own: Int; public static let automatic = Self(own: 0), searchTabSelection = Self(own: 1) }
+public struct TabSearchActivation: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), searchTabSelection = Self(own: 1) }
 public struct TextInputDictationActivation: Hashable, Sendable { let own: Int; public static let onSelect = Self(own: 0), onLook = Self(own: 1) }
 public struct TextInputDictationBehavior: Hashable, Sendable {
     let own: TextInputDictationActivation?

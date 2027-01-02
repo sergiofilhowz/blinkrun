@@ -87,6 +87,7 @@ extension Binding: BidirectionalCollection where Value: BidirectionalCollection,
 }
 extension Binding: RandomAccessCollection where Value: MutableCollection, Value: RandomAccessCollection {}
 
+extension Bindable: Identifiable where Value: Identifiable { public var id: Value.ID { wrappedValue.id } }
 @propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
     public var wrappedValue: Value
     public init(wrappedValue: Value) where Value: AnyObject & Observable { self.wrappedValue = wrappedValue }
@@ -437,6 +438,7 @@ extension View {
 }
 public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] }; let source: Source, spot: GeometryProxy.Spot, at: CGRect }
 extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { a.at == b.at && a.spot.same(b.spot) } }
+extension Anchor: Hashable where Value: Hashable { public func hash(into h: inout Hasher) { h.combine(at) } }
 extension Anchor.Source where Value == CGRect { public static var bounds: Self { Self(name: "bounds", values: []) }; public static func rect(_ r: CGRect) -> Self { Self(name: "rect", values: [r]) } }
 extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) }
     public static var top: Self { unitPoint(.top) }; public static var topTrailing: Self { unitPoint(.topTrailing) }; public static var leading: Self { unitPoint(.leading) }; public static var trailing: Self { unitPoint(.trailing) }

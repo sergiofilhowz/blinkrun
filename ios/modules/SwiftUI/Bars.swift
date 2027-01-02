@@ -24,15 +24,26 @@ extension CustomizableToolbarContent { public nonisolated func customizationBeha
 public typealias ToolbarContentBuilder = ViewBuilder
 extension TupleView: ToolbarContent {}
 extension _ConditionalContent: ToolbarContent {}
-extension Optional: ToolbarContent where Wrapped: View {}
-extension EmptyView: ToolbarContent {}
-extension Group: ToolbarContent where Content: View {}
+extension Optional: ToolbarContent where Wrapped: ToolbarContent {}
+extension Optional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}
+extension EmptyView: CustomizableToolbarContent {}
+extension Group: ToolbarContent where Content: ToolbarContent {}
+extension Group: CustomizableToolbarContent where Content: CustomizableToolbarContent {}
+extension ForEach: ToolbarContent where Content: ToolbarContent {}
+extension ForEach: CustomizableToolbarContent where Content: CustomizableToolbarContent {}
+extension Never: CustomizableToolbarContent {}
 
-public struct ToolbarItem<Content: View>: CustomizableToolbarContent, Basic {
+/// `ID` is a name for one that somebody may put elsewhere, and nothing for all others.
+public struct ToolbarItem<ID, Content: View>: ToolbarContent, Basic {
+    public let id: ID
     let at: ToolbarItemPlacement, content: Content
-    public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
-    public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
 }
+extension ToolbarItem where ID == () { public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (id, at, self.content) = ((), placement, content()) } }
+extension ToolbarItem where ID == String {
+    public nonisolated init(id: String, placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (self.id, at, self.content) = (id, placement, content()) }
+}
+extension ToolbarItem: CustomizableToolbarContent where ID == String {}
+extension ToolbarItem: Identifiable where ID: Hashable {}
 public struct ToolbarItemGroup<Content: View>: CustomizableToolbarContent, Basic {
     let at: ToolbarItemPlacement, content: Content
     public nonisolated init(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> Content) { (at, self.content) = (placement, content()) }
@@ -50,7 +61,7 @@ extension ToolbarItemGroup {
     public nonisolated init<C: View, L: View>(placement: ToolbarItemPlacement = .automatic, @ViewBuilder content: () -> C, @ViewBuilder label: () -> L) where Content == LabeledToolbarItemGroupContent<C, L> { (at, self.content) = (placement, LabeledToolbarItemGroupContent(content: content(), label: label())) }
 }
 /// What is in the menu at the end of the bar at the top, whether there is room for it or not.
-public struct ToolbarOverflowMenu<Content: View>: ToolbarContent, Basic {
+public struct ToolbarOverflowMenu<Content: View>: CustomizableToolbarContent, Basic {
     let content: Content
     public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() }
 }
@@ -931,6 +942,7 @@ final class ScreenBox: Box, Drawn {
     private static func button(_ b: Box) -> Box? { b is PressBox ? b : b.inside.lazy.compactMap(button).first }
     /// What lies over or under a picture doesn't matter.
     static func isPicture(_ b: Box) -> Bool { b is PictureBox || (b as? Layered).map { isPicture($0.own) } ?? ((b as? Marked)?.name != "labelled" && b.inside.count == 1 && isPicture(b.inside[0])) }
+    private static func picture(_ b: Box) -> PictureBox? { !isPicture(b) ? nil : b as? PictureBox ?? (b as? Layered).map { picture($0.own) } ?? picture(b.inside[0]) }
     /// Whether there are words in it.
     static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
     /// The field and its button where they are beside nothing else.
@@ -1053,7 +1065,9 @@ final class ScreenBox: Box, Drawn {
             for c in p.cells {
                 let s = c.size(.unspecified), w = wide(c, alone: p.cells.count == 1, high), r = CGRect(x: at, y: y, width: w, height: high)
                 p.rooms.append(r)
-                c.put(CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2), .unspecified, g, by: self)
+                let top = r.midY - s.height / 2
+                if c !== back, let i = Self.picture(c), !i.image.stretches, let out = i.image.sign(i.env)?.insets(i.env.symbolLook) { i.nudge = ((top + (out.bottom - out.top) / 2) * 3 + 0.01).rounded() / 3 - top }
+                c.put(CGPoint(x: r.midX - s.width / 2, y: top), .unspecified, g, by: self)
                 at = r.maxX + (deep ? 16 : 14)
             }
             p.frame = CGRect(x: x, y: y, width: width(p, high), height: high)

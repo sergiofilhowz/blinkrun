@@ -336,4 +336,60 @@ extension Transaction { fileprivate var note: String { get { self[NoteKey.self] 
         let back = try await Color(importing: d, contentType: nil)
         XCTAssertEqual(back.resolve(in: EnvironmentValues()).green, 0.5, accuracy: 0.01)
     }
+    /// One that isn't there keeps nobody else from a tap, neither beside another nor before it.
+    func testAGestureThatIsntThere() {
+        var heard: [String] = []
+        func tap(_ on: Bool, _ n: String) -> (some Gesture)? { on ? TapGesture().onEnded { heard.append(n) } : nil }
+        show(VStack {
+            Color.red.frame(width: 100, height: 100).contentShape(Rectangle()).gesture(tap(false, "none")).onTapGesture { heard.append("below") }.accessibilityIdentifier("a")
+            Color.green.frame(width: 100, height: 100).gesture(tap(true, "there"))
+            Color.blue.frame(width: 100, height: 100).gesture(ExclusiveGesture(tap(false, "first"), TapGesture().onEnded { heard.append("second") }))
+            Color.black.frame(width: 100, height: 100).gesture(SimultaneousGesture(tap(false, "first"), TapGesture().onEnded { heard.append("beside") }))
+        })
+        let mid = window.bounds.midX, top = window.safeAreaInsets.top, all = (window.bounds.height + top - window.safeAreaInsets.bottom) / 2
+        for k in 0 ..< 4 { let f = Finger(CGPoint(x: mid, y: all + (CGFloat(k) - 1.5) * 108), in: window); f.down(); f.up(); settle() }
+        XCTAssertEqual(heard, ["below", "there", "second", "beside"])
+    }
+    /// Groups of what isn't a view, and items of a bar that come from a list
+    func testGroupsOfOtherThings() {
+        struct Commanding: Commands { let on: Bool; var body: some Commands { Group { if on { CommandMenu("One") { Text("1") } }; EmptyCommands() } } }
+        struct Bar: ToolbarContent { let n: Int; var body: some ToolbarContent { ForEach(0 ..< n, id: \.self) { i in ToolbarItem(placement: .topBarTrailing) { Button("B\(i)") {} } } } }
+        struct Named: CustomizableToolbarContent { var body: some CustomizableToolbarContent { ToolbarItem(id: "one", placement: .topBarLeading) { Button("One") {} } } }
+        XCTAssertEqual(ToolbarItem(id: "one") { Text("1") }.id, "one")
+        show(NavigationStack { Text("In").toolbar { Bar(n: 2); Named() } })
+        for n in ["B0", "B1", "One"] { XCTAssertNotNil(find(n), n) }
+    }
+}
+
+/// What a small value of SwiftUI's can be used as: in a dictionary, in a file, in order. What is written is a guess until Apple's has answered (`ios-stage-1-coded`).
+@MainActor final class ConformingTests: XCTestCase {
+    private func back<T: Codable & Equatable>(_ v: T, line: UInt = #line) throws { XCTAssertEqual(try JSONDecoder().decode([T].self, from: JSONEncoder().encode([v])), [v], line: line) }
+    func testWhatCanBeWritten() throws {
+        try back(Angle(degrees: 30)); try back(UnitPoint(x: 0.25, y: 2)); try back(HorizontalEdge.trailing); try back(VerticalEdge.bottom); try back(HorizontalDirection.trailing); try back(VerticalDirection.down)
+        for s in Font.TextStyle.allCases { try back(s) }
+        for s in [Text.DateStyle.time, .date, .relative, .offset, .timer] { try back(s) }
+        try back(Color.ResolvedHDR(Color.Resolved(red: 1, green: 0.5, blue: 0.25), headroom: 2))
+    }
+    func testWhatComesBefore() {
+        XCTAssertEqual([ControlSize.large, .mini, .regular].sorted(), [.mini, .regular, .large])
+        XCTAssertEqual([ToolbarItemVisibilityPriority.high, .low, .automatic].sorted(), [.low, .automatic, .high])
+        XCTAssertLessThan(SliderTick(1.0), SliderTick(2.0))
+        XCTAssertEqual(AccessibilityHeadingLevel.h2.rawValue, 2)
+        XCTAssertEqual(GraphicsContext.BlendMode(rawValue: GraphicsContext.BlendMode.multiply.rawValue), .multiply)
+    }
+    func testWhatIsTheSame() {
+        XCTAssertEqual(GridItem(.fixed(3)), GridItem(.fixed(3))); XCTAssertNotEqual(GridItem(.fixed(3)), GridItem(.adaptive(minimum: 3)))
+        typealias Both = SimultaneousGesture<TapGesture, SpatialTapGesture>
+        XCTAssertEqual(ReorderDifference<Int, Int>.Destination(position: .before(3), collectionID: 1), .init(position: .before(3), collectionID: 1))
+        XCTAssertEqual(Swift.Set([RectangleCornerInsets(), RectangleCornerInsets()]).count, 1)
+        XCTAssertEqual("\(Axis.vertical) \(Edge.Corner.topLeading) \(ScrollPhase.idle) \(DragSession.Phase.ended(.copy))", "vertical topLeading idle ended(copy)")
+    }
+    func testWhatMoves() {
+        var i = EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4); i.animatableData = (i.animatableData + EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10).animatableData)
+        XCTAssertEqual(i, EdgeInsets(top: 11, leading: 12, bottom: 13, trailing: 14))
+        var c = RoundedRectangularShapeCorners.fixed(10); c.animatableData.scale(by: 0.5)
+        XCTAssertEqual(c, .fixed(5))
+        var m = ModifiedContent(content: Angle(degrees: 1), modifier: UnitPoint(x: 1, y: 2)); m.animatableData = .zero
+        XCTAssertEqual(m, ModifiedContent(content: .zero, modifier: .zero))
+    }
 }

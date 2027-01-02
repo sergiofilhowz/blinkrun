@@ -324,7 +324,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         set { (lasts, isDated) = (newValue, false); if !still { show(animated: false) } }
     }
     private var lasts: TimeInterval = 0, isDated = false
-    open var roundsToMinuteInterval = true { didSet { if roundsToMinuteInterval != oldValue { keepsEven() } } }
+    /// Once it is to round, what it has loses its seconds as well.
+    open var roundsToMinuteInterval = true { didSet { if roundsToMinuteInterval, !oldValue { let s = own.component(.second, from: date), d = even(date).addingTimeInterval(-Double(s)); if d != date { (still, date) = (true, d); still = false } } } }
     /// The minutes that its steps have, the last of them before; the month in place has no seconds either.
     private func even(_ d: Date) -> Date {
         let at = own.dateComponents([.minute, .second, .nanosecond], from: d), over = roundsToMinuteInterval && datePickerMode != .countDownTimer ? (at.minute ?? 0) % max(1, min(30, minuteInterval)) : 0
@@ -668,7 +669,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     /// How high a month is goes by how wide it is, as with words.
     override var wrapsWords: Bool { isInline }
-    public override init(frame: CGRect) { super.init(frame: frame); build() }
+    /// One that is made without a frame is as large as the plates of a day and an hour, and stays it in another mode.
+    public override init(frame: CGRect) { super.init(frame: frame); build(); if frame == .zero { self.frame.size = intrinsicContentSize } }
     public required init?(coder: NSCoder) { super.init(coder: coder); build(); coder.nib?.read(self) }
 }
 @_foreign public nonisolated enum UIDatePickerStyle: Int, Sendable { case automatic, wheels, compact, inline }

@@ -8,7 +8,7 @@ public struct AccessibilityActionKind: Equatable, Sendable { let own: String; pu
 public enum AccessibilityAdjustmentDirection: Sendable { case increment, decrement }
 public struct AccessibilityZoomGestureAction: Sendable { public enum Direction: Sendable { case zoomIn, zoomOut }; public let direction: Direction, location: UnitPoint, point: CGPoint }
 /// By its name one piece of content is known from another, whatever words it has.
-public struct AccessibilityCustomContentKey: Sendable {
+public struct AccessibilityCustomContentKey: Equatable, Sendable {
     let id: String, label: Text
     public init(_ label: Text, id: String) { (self.label, self.id) = (label, id) }
     public init(_ labelKey: LocalizedStringKey, id: String) { self.init(Text(labelKey), id: id) }
@@ -46,7 +46,7 @@ public struct AccessibilityTechnologies: SetAlgebra, Sendable {
     public mutating func formIntersection(_ o: Self) { own &= o.own }
     public mutating func formSymmetricDifference(_ o: Self) { own ^= o.own }
 }
-public struct AccessibilityHeadingLevel: Sendable { let own: Int; public static let unspecified = Self(own: 0), h1 = Self(own: 1), h2 = Self(own: 2), h3 = Self(own: 3), h4 = Self(own: 4), h5 = Self(own: 5), h6 = Self(own: 6) }
+public enum AccessibilityHeadingLevel: UInt, Sendable { case unspecified, h1, h2, h3, h4, h5, h6 }
 public struct AccessibilityDirectTouchOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let silentOnTouch = Self(rawValue: 1), requiresActivation = Self(rawValue: 2) }
 extension View {
     /// What isn't to be said for now leaves all as it is.
@@ -141,7 +141,7 @@ extension View {
 public struct AccessibilitySystemRotor: Sendable {
     let own: String
     public static func links(visited: Bool) -> Self { Self(own: visited ? "visited" : "links") }
-    public static func headings(level: AccessibilityHeadingLevel) -> Self { Self(own: "headings \(level.own)") }
+    public static func headings(level: AccessibilityHeadingLevel) -> Self { Self(own: "headings \(level.rawValue)") }
     public static let links = Self(own: "links"), headings = Self(own: "headings"), boldText = Self(own: "boldText"), italicText = Self(own: "italicText"), underlineText = Self(own: "underlineText"), misspelledWords = Self(own: "misspelledWords"), images = Self(own: "images"), textFields = Self(own: "textFields"), tables = Self(own: "tables"), lists = Self(own: "lists"), landmarks = Self(own: "landmarks")
 }
 @MainActor @preconcurrency public protocol AccessibilityRotorContent { associatedtype Body: AccessibilityRotorContent; @AccessibilityRotorContentBuilder @MainActor @preconcurrency var body: Body { get } }
@@ -162,7 +162,12 @@ extension AccessibilityRotorEntry {
 }
 extension AccessibilityRotorEntry where ID == Never { public nonisolated init(_ t: Text? = nil, textRange: Range<String.Index>, prepare: @escaping () -> Void = {}) {} }
 public struct TupleRotorContent<T>: BasicRotorContent { let value: T }
-public struct MaybeRotorContent<C: AccessibilityRotorContent>: BasicRotorContent { let own: C? }
+extension Optional: AccessibilityRotorContent where Wrapped: AccessibilityRotorContent { public typealias Body = Never; public var body: Never { unready("the body of \(Self.self)") } }
+extension Group: AccessibilityRotorContent where Content: AccessibilityRotorContent {
+    public typealias Body = Never
+    public var body: Never { unready("the body of \(Self.self)") }
+    public nonisolated init(@AccessibilityRotorContentBuilder content: () -> Content) { self.init(own: content()) }
+}
 extension ForEach: AccessibilityRotorContent where Content: AccessibilityRotorContent {
     public typealias Body = Never
     public var body: Never { unready("the body of a ForEach") }
@@ -173,7 +178,7 @@ extension ForEach: AccessibilityRotorContent where Content: AccessibilityRotorCo
     public static func buildExpression<C: AccessibilityRotorContent>(_ c: C) -> C { c }
     public static func buildBlock<C: AccessibilityRotorContent>(_ c: C) -> C { c }
     public static func buildBlock<each C: AccessibilityRotorContent>(_ c: repeat each C) -> TupleRotorContent<(repeat each C)> { TupleRotorContent(value: (repeat each c)) }
-    public static func buildIf<C: AccessibilityRotorContent>(_ c: C?) -> MaybeRotorContent<C> { MaybeRotorContent(own: c) }
+    public static func buildIf<C: AccessibilityRotorContent>(_ c: C?) -> C? { c }
 }
 extension View {
     public nonisolated func accessibilityRotor<C: AccessibilityRotorContent>(_ t: Text, @AccessibilityRotorContentBuilder entries: @escaping () -> C) -> some View { self }
