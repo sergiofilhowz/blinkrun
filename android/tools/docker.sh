@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/.."; . tools/env.sh; O=$(ls -td "$H"/parts/* | head -1); B=$(<"$H/classes"); [ -f "$APP/tests/base.apk" ] || { sed -n '2,3s/^# //p' "$0"; exit 2; }
 E=(); read -ra W <<< "$ENVX"; for ((i = 0; i + 2 < ${#W[@]}; i += 3)); do E+=(-e "${W[i+1]}=${W[i+2]}"); done      # --setenv NAME VALUE
 exec timeout -k 5 ${T:-60} docker run --rm --init --network none --memory ${MEM:-512m} --memory-swap ${MEM:-512m} --cpus ${CPUS:-2} --user 0:0 --cap-drop ALL --security-opt no-new-privileges --security-opt seccomp="$PWD/tools/seccomp.json" \
- -v $H/root/system:/system:ro -v $H/root/apex:/apex:ro -v $H/linkerconfig:/linkerconfig:ro -v $H/properties:/props:ro --tmpfs /data:exec --tmpfs /storage/emulated/0 \
+ -v $H/root/system:/system:ro -v $H/root/apex:/apex:ro -v $H/root/product:/product:ro -v $O/libkovanatives.so:/vendor/lib64/egl/libGLES.so:ro -v $O/libkovanatives.so:/system/lib64/libaaudio.so:ro -v $H/linkerconfig:/linkerconfig:ro -v $H/properties:/props:ro --tmpfs /data:exec --tmpfs /storage/emulated/0 \
  -v "$(realpath "$APP")":/data/app:ro -v $O:/data/kova:ro -v $O:/kova:ro --tmpfs /data/user/0 --tmpfs /data/user_de/0 --tmpfs /data/dalvik-cache --tmpfs /data/local/tmp \
  -e PATH=/apex/com.android.art/bin:/system/bin -e ANDROID_ROOT=/system -e ANDROID_DATA=/data -e ANDROID_ART_ROOT=/apex/com.android.art -e ANDROID_I18N_ROOT=/apex/com.android.i18n \
  -e ANDROID_TZDATA_ROOT=/apex/com.android.tzdata -e ANDROID_STORAGE=/storage -e ANDROID_ASSETS=/system/app -e EXTERNAL_STORAGE=/storage/emulated/0 -e BOOTCLASSPATH=$B \

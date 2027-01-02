@@ -1,4 +1,5 @@
 import std
+import std::base64
 import std::testing
 
 test "a module's name" {
@@ -15,6 +16,16 @@ test "the jars a class path names" {
         jars.join(":")
         == "/apex/com.android.art/javalib/core-oj.jar:/system/framework/framework.jar",
     )
+}
+
+test "a gzip file" {
+    // "hello web view", packed with its file's name.
+    let named_one: List<u8> = try base64::decode(
+        "H4sICDEHOWsAA3cudHh0AMtIzcnJVyhPTVIoy0wt5wIA/rI9jg8AAAA=",
+    )
+    testing::expect(String.from(try unzipped(named_one)) == "hello web view\n")
+    testing::expect(unzipped(named_one[..<(named_one.len() - 9)]).error != null)
+    testing::expect(unzipped("PK, and no gzip file at all".bytes()).error != null)
 }
 
 test "ranges of processors" {

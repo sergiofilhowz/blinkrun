@@ -2,7 +2,7 @@
 
 ## `blinkrun android setup [--check]`
 
-Takes the system out of the SDK's image into `BLINKRUN_ANDROID_HOME` and tries it with a small app. Some seconds; 1.4 GB, 4 GB while it works. The new system takes the old one's place only when all of it is
+Takes the system out of the SDK's image into `BLINKRUN_ANDROID_HOME` and tries it with a small app. Some seconds; 1.8 GB, 4 GB while it works. The new system takes the old one's place only when all of it is
 there; devices that run at that moment lose theirs. `--check` only says what is missing. Exit 1: something is missing, or the small app failed; 2: a step failed.
 
 ## `blinkrun android test APP TESTS [CLASS[#TEST]…]`

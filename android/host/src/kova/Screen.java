@@ -68,6 +68,9 @@ final class Screen {
         catch (ReflectiveOperationException e) { return null; }
     }
 
+    private static final Field SCHEDULED; static { try { SCHEDULED = ViewRootImpl.class.getDeclaredField("mTraversalScheduled"); SCHEDULED.setAccessible(true); } catch (NoSuchFieldException e) { throw new Error(e); } }
+    /** Whether a window waits for its turn to be drawn. */
+    static boolean drawing() { for (Window w : shown()) { ViewRootImpl r = root(w.client); try { if (r != null && SCHEDULED.getBoolean(r)) return true; } catch (IllegalAccessException e) { throw new RuntimeException(e); } } return false; }
     static List<Window> shown() { List<Window> l = new ArrayList<>(); synchronized (windows) { for (Window w : windows.values()) if (w.shown) l.add(w); } return l; }
     static Rect frame(ViewRootImpl r) { try { Field f = ViewRootImpl.class.getDeclaredField("mWinFrame"); f.setAccessible(true); return new Rect((Rect) f.get(r)); } catch (ReflectiveOperationException e) { throw new Error(e); } }
     /** The window a finger at x, y touches: the top one there, or a modal one above it. */
@@ -98,6 +101,7 @@ final class Screen {
                 if (w.shown && (w.at.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0) best = r;
             }
         }
+        if (Activities.away()) best = null;
         for (ViewRootImpl r : rest) if (r != best && r == focused) r.windowFocusChanged(false);
         if (best != null && best != focused) best.windowFocusChanged(true);
         focused = best; Window now = null; if (best != null) for (Window w : shown()) if (root(w.client) == best) now = w;
@@ -132,7 +136,8 @@ final class Screen {
             .on("relayout", relayout)
             .on("remove", a -> { synchronized (windows) { windows.remove(a[0]); } android.os.Handler.createAsync(android.os.Looper.getMainLooper()).post(Screen::focus); return null; })
             .on("updateRequestedVisibleTypes", a -> { Window w; synchronized (windows) { w = windows.get(((IWindow) a[0]).asBinder()); } if (w != null) Edges.wants(w, (Integer) a[1]); return null; })
-            .on("cancelDraw", a -> false);
+            .on("cancelDraw", a -> false)
+            .on("performDrag", Clips::start).on("reportDropResult", a -> { Clips.answered((Boolean) a[1]); return null; }).on("cancelDragAndDrop", a -> { Clips.cancel(a[0]); return null; });
     }
 
     static SurfaceControl surface() { return new SurfaceControl.Builder().setName("kova").setCallsite("kova").build(); }

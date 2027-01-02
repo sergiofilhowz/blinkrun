@@ -13,7 +13,7 @@ import java.util.ArrayList;
 
 /** Stands in for the screen: surfaces that hold nothing, a renderer that is asked for no picture, and a vsync of our own. */
 final class Natives {
-    static final int ZERO = 0, ONE = 1, HANDLE = 2, FINALIZER = 3, DISPLAY = 4, VSYNC = 5, LATEST = 6, ROOT = 7, SURFACE = 8, LISTENER = 9, PICTURE = 10, USAGE = 11, WORK = 12, DRAW = 13, COPY = 14, TRANSACTION = 15;
+    static final int ZERO = 0, ONE = 1, HANDLE = 2, FINALIZER = 3, DISPLAY = 4, VSYNC = 5, LATEST = 6, ROOT = 7, SURFACE = 8, LISTENER = 9, PICTURE = 10, USAGE = 11, WORK = 12, DRAW = 13, COPY = 14, TRANSACTION = 15, PAGE = 16, LAYER = 17;
     static native void bind(Class<?> target, String name, String signature, int kind);
 
     static final long FRAME = 16_666_667L;
@@ -26,14 +26,20 @@ final class Natives {
 
     static void install() throws Exception {
         System.load("/data/kova/libkovanatives.so");
+        // These load a library of their own as they start, which would put its methods in the place of ours: first that, then ours
+        Class.forName("android.media.audiofx.AudioEffect"); Class.forName("android.media.audiofx.Visualizer"); Class.forName("android.media.MediaCodecList"); Class.forName("android.media.MediaCodec");
         for (String c : new String[] {"android.view.SurfaceControl", "android.view.SurfaceSession", "android.graphics.BLASTBufferQueue",
-                "android.view.Surface", "android.graphics.HardwareRenderer", "android.view.DisplayEventReceiver",
-                "android.window.ScreenCapture", "android.hardware.HardwareBuffer", "android.media.AudioSystem", "android.media.AudioPortEventHandler", "android.media.AudioRecord", "android.media.AudioTrack", "android.hardware.SystemSensorManager", "android.hardware.SystemSensorManager$BaseEventQueue"}) all(Class.forName(c, false, Natives.class.getClassLoader()));
-        ours(android.media.AudioRecord.class, Sound.Record.class); ours(android.media.AudioTrack.class, Sound.Track.class); ours(android.media.AudioSystem.class, Sound.System_.class);
+                "android.view.Surface", "android.graphics.HardwareRenderer", "android.graphics.TextureLayer", "android.view.DisplayEventReceiver",
+                "android.window.ScreenCapture", "android.hardware.HardwareBuffer", "android.media.MediaCodecList", "android.media.AudioSystem", "android.media.AudioPortEventHandler", "android.media.AudioRecord", "android.media.AudioTrack", "android.media.audiofx.AudioEffect", "android.media.audiofx.Visualizer", "android.hardware.SystemSensorManager", "android.hardware.SystemSensorManager$BaseEventQueue"}) all(Class.forName(c, false, Natives.class.getClassLoader()));
+        ours(android.media.AudioRecord.class, Sound.Record.class); ours(android.media.AudioTrack.class, Sound.Track.class); ours(android.media.AudioSystem.class, Sound.System_.class); ours(android.media.audiofx.AudioEffect.class, Sound.Effect.class); ours(android.media.audiofx.Visualizer.class, Sound.Look.class);
+        streams(Sound.class);
+        ours(android.media.MediaCodecList.class, Codecs.All.class); ours(android.media.MediaCodec.class, Codecs.One.class);
+        ours(android.graphics.animation.RenderNodeAnimator.class, Render.Animator.class);
         bind(android.graphics.Bitmap.class, "nativeWrapHardwareBufferBitmap", "(Landroid/hardware/HardwareBuffer;J)Landroid/graphics/Bitmap;", PICTURE);
         for (Method m : android.graphics.ImageDecoder.class.getDeclaredMethods()) if (m.getName().equals("nDecodeBitmap")) decoder(android.graphics.ImageDecoder.class, signature(m));
         // A bitmap "in the GPU" is an ordinary one here
         Field kind = android.graphics.Bitmap.Config.class.getDeclaredField("nativeInt"); kind.setAccessible(true); kind.setInt(android.graphics.Bitmap.Config.HARDWARE, 5);
+        bind(android.graphics.RecordingCanvas.class, "nDrawWebViewFunctor", "(JI)V", PAGE); bind(android.graphics.RecordingCanvas.class, "nDrawTextureLayer", "(JJ)V", ZERO);
         bind(Natives.class, "nothing", "()J", FINALIZER);
         for (String c : new String[] {"android.view.SurfaceControl", "android.view.SurfaceControl$Transaction", "android.view.DisplayEventReceiver", "android.graphics.HardwareRenderer", "android.window.ScreenCapture$ScreenCaptureListener"}) disarm(Class.forName(c));
     }
@@ -58,6 +64,10 @@ final class Natives {
         });
     }
     static native boolean stopped();
+    /** [to] hears of the sound of native code. */
+    static native void streams(Class<?> to);
+    /** The pages of web views that are in the frame, [w] by [h]. */
+    private static native void drawPages(int w, int h);
 
     /** The system starts some of these classes before us: what they would free are numbers here, not objects. */
     private static void disarm(Class<?> c) throws Exception {
@@ -80,6 +90,9 @@ final class Natives {
         }
     }
 
+    /** From now on [target] does what [with] does, another method of the system's with the same arguments. */
+    static native void as(Method target, Method with);
+
     private static int kind(Class<?> c, Method m) {
         String n = m.getName();
         if (c == DisplayEventReceiver.class) {
@@ -90,6 +103,7 @@ final class Natives {
         if (n.equals("nCreateRootRenderNode")) return ROOT;
         if (n.equals("nativeCreateScreenCaptureListener")) return LISTENER;
         if (n.equals("nSetFrameCallback") || n.equals("nSetFrameCommitCallback") || n.equals("nSetFrameCompleteCallback")) return WORK;
+        if (n.equals("nCreateTextureLayer")) return LAYER;
         if (n.equals("nSyncAndDrawFrame")) return DRAW;
         if (n.equals("nCopySurfaceInto")) return COPY;
         if (m.getReturnType() == android.view.SurfaceControl.Transaction.class) return TRANSACTION;
@@ -134,20 +148,22 @@ final class Natives {
 
     /** The app's thread is always a beat late, as on the emulator, where a frame outlasts its own: a frame runs at the end of its beat, and the beat that comes
         then is for the next one, whoever asks for it meanwhile. So what the app posts within a frame comes after the next one, always, and not only when this
-        machine is slow. */
+        machine is slow. Only what draws takes that long, which matters to a web view: it asks for frames without end, and one after a frame that drew nothing is there on its beat, the app
+        being idle until then. Without a web view it stays as said: a test that turns in a circle until the next frame would do so for an eighth of the machine's pace. */
     static void scheduleVsync(long id) {
         Screen s; synchronized (screens) { s = screens.get((int) id - 1); if (s.asked) return; s.asked = true; }
         // The next beat, and its own time: a thread that was busy then finds the frame ahead of what it posted since, as Choreographer orders them
         long now = SystemClock.uptimeNanos(); boolean app = s.handler.getLooper() == Looper.getMainLooper();
-        boolean here = app && s.here > 0 && (now - s.here < FRAME || inFrame());
+        boolean next = app && s.here > 0 && (now - s.here < FRAME || inFrame()), light = next && Web.loaded && !drew && !kova.Screen.drawing(), here = next && !light;
         long at = here ? s.here : (now / FRAME + 1) * FRAME;
         s.handler.postAtTime(() -> {
-            if (app) {
+            if (light) s.here = at;
+            else if (app) {
                 long start = SystemClock.uptimeNanos(), end = at + FRAME, left = (end + 999_999) / 1_000_000 * 1_000_000 - start;
                 s.here = Math.max(end, start / FRAME * FRAME);
                 if (left > 0) try { java.lang.Thread.sleep(left / 1_000_000, (int) (left % 1_000_000)); } catch (InterruptedException e) { java.lang.Thread.currentThread().interrupt(); }
             }
-            synchronized (screens) { s.asked = false; }
+            synchronized (screens) { s.asked = false; } if (app) drew = false;
             DisplayEventReceiver r = (DisplayEventReceiver) s.receiver.get();
             if (r == null) return;
             s.frame++; frames++;
@@ -165,7 +181,9 @@ final class Natives {
     // Who waits for a renderer's next frame. No buffer goes anywhere, and they are told so.
     private static final java.util.Map<Long, ArrayList<Object>> waiting = new java.util.HashMap<>();
     static void frameWork(long renderer, Object callback) { if (callback != null) synchronized (waiting) { waiting.computeIfAbsent(renderer, k -> new ArrayList<>()).add(callback); } }
+    private static volatile boolean drew;
     static void drawFrame(long renderer) {
+        drew = true; android.graphics.Rect all = kova.Screen.bounds(); drawPages(all.width(), all.height());
         ArrayList<Object> now; synchronized (waiting) { now = waiting.remove(renderer); }
         if (now != null) for (Object o : now) tell(o);
     }

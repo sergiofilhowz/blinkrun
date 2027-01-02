@@ -104,3 +104,36 @@ pub fn (a: Archive).file(name: String) List<u8>!Failure {
     }
     return Failure{ message: "no ${name} in the archive" }
 }
+
+// In a gzip file's head: its name stands there as well.
+const NAMED: u64 = 8
+
+// What a gzip file holds.
+pub fn unzipped(bytes: []u8) List<u8>!Failure {
+    if little(bytes, 0, 3) != 0x08_8B1F || bytes.len() < 18 {
+        return Failure{ message: "not a gzip file" }
+    }
+    let marks: u64 = little(bytes, 3, 1)
+    if (marks & ~NAMED) != 0 {
+        return Failure{ message: "a gzip file of a kind unknown here (${marks})" }
+    }
+    var from: usize = 10
+    if (marks & NAMED) != 0 {
+        for from < bytes.len() && bytes[from] != 0 {
+            from += 1
+        }
+        from += 1
+    }
+    if from + 8 > bytes.len() {
+        return Failure{ message: "a gzip file that is cut off" }
+    }
+    let size: usize = usize(little(bytes, bytes.len() - 4, 4))
+    let whole: List<u8>!std::DecompressError = raw_deflate::decompress(
+        bytes[from..<(bytes.len() - 8)],
+        size,
+    )
+    if whole.error != null {
+        return Failure{ message: "a gzip file that can't be unpacked: ${whole.error}" }
+    }
+    return whole
+}

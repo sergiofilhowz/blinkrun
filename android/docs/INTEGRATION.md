@@ -9,12 +9,12 @@ From an app with instrumented tests to a command that runs them, on a workstatio
 | Linux on x86_64 | Tried on Ubuntu 26.04 with kernel 7.0, and nowhere else yet. No KVM, no root for running. |
 | `bwrap`, `debugfs` | `sudo apt install bubblewrap e2fsprogs` |
 | Android's system image | `sdkmanager 'system-images;android-36;google_apis;x86_64'`, in `ANDROID_HOME` or `~/Android/Sdk` |
-| Disk | 1.4 GB for the system, 4 GB while `setup` works; 6 to 8 times the size of the two APKs for each app |
+| Disk | 1.8 GB for the system, 4 GB while `setup` works; 6 to 8 times the size of the two APKs for each app |
 | Memory | 260 to 460 MB for each device at once; a heavy class can take 800 MB |
 
 ```
 blinkrun android setup --check     # says what is missing, with the command that brings it
-blinkrun android setup             # some seconds; ends with 4 passed
+blinkrun android setup             # some seconds; ends with 5 passed
 ```
 
 Ubuntu 24.04 and later let only some programs make user namespaces. If `--check` names that, `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` allows it until the next start.
@@ -56,9 +56,9 @@ Go through the groups, biggest first. One reason often holds dozens.
 
 | You see | It is | Do |
 | --- | --- | --- |
-| `No web view on this device`, `UnsupportedOperationException` at `WebView` | a limit | known: `no WebView` |
-| Exit 139 in the middle of a class, with MediaPlayer, MediaRecorder or MediaCodec in the test | a limit | known: the whole class, `com.example.VideoTest  media`. The tests after the crash never ran: run them by name to learn how they stand |
-| `Unknown URL content://media/…`, or `content://com.android.contacts/…` | a limit | known: `no MediaStore` |
+| `kova: a page in a web view crashed`, exit 139 | a limit, if the test crashes or hangs its page on purpose: the page has no process of its own | known, `a page's own process`. The tests after the crash never ran: run them by name to learn how they stand |
+| `kova: … there are no codecs here`, `NAME_NOT_FOUND`, `Failed to instantiate extractor`, a video that never shows its length | a limit | known: `no codecs` |
+| `Unknown URL content://com.android.contacts/…` | a limit | known: `no contacts` |
 | Something about landscape, or rotation | a limit | known, or `--screen` with the sides exchanged for a class that only wants landscape |
 | Google Play services, Firebase, sign-in with Google | a limit, unless the test puts a fake in their place | known |
 | A connection refused, `UnknownHostException`, a wait for a server's answer | the test wants a server | [The network](#the-network) |
@@ -85,8 +85,8 @@ Write what stays into a file in the app's repository, a line each, with the reas
 
 ```
 # Class.test, then why
-com.example.HelpScreenTest.showsThePage  no WebView
-com.example.VideoTest  media: the process ends
+com.example.HelpScreenTest.aPageThatCrashesIsLoadedAgain  a page's own process
+com.example.VideoTest  no codecs
 com.example.CartTest.keepsItsPlace  fails on the emulator too
 com.example.MapTest.zooms  not explained
 ```

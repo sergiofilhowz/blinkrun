@@ -32,8 +32,30 @@ static jobject transaction(JNIEnv *env, jclass c, jlong queue, jlong frame) { re
 static long usage(void) { return 0x103; } // read by the CPU, drawn by the GPU
 static jobject latest(JNIEnv *env, jclass c, jlong id) { return (*env)->CallStaticObjectMethod(env, natives, latest_vsync, id); }
 
+// A web view puts itself into a frame, and the frame is drawn (pages.c)
+extern void kova_page(int) __attribute__((weak)), kova_pages(int, int) __attribute__((weak));
+static void page(JNIEnv *env, jclass c, jlong canvas, jint functor) { if (kova_page) kova_page(functor); }
+JNIEXPORT void JNICALL Java_kova_Natives_drawPages(JNIEnv *env, jclass c, jint w, jint h) { if (kova_pages) kova_pages(w, h); }
+
+// What a TextureView shows lies in one of these: the framework counts who holds it, so it is an object of libutils like the real one, and holds no picture
+extern void *kova_symbol(const char *library, const char *name);
+static jlong layer(JNIEnv *env, jclass c, jlong renderer) {
+    void *o = ((void *(*)(size_t))kova_symbol("libc++.so", "_Znwm"))(64); memset(o, 0, 64); ((void (*)(void *))kova_symbol("libutils.so", "_ZN7android7RefBaseC2Ev"))(o); return (jlong)o;
+}
+
+// A stream of native code starts, stops or goes (aaudio.c), on any thread
+extern int (*kova_sound)(int, int, int, int) __attribute__((weak));
+static JavaVM *vm; static jclass sound; static jmethodID stream;
+static int sounds(int player, int event, int usage, int content) {
+    JNIEnv *env; int ours = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK; if (ours && (*vm)->AttachCurrentThread(vm, &env, 0) != JNI_OK) return 0;
+    int is = (*env)->CallStaticIntMethod(env, sound, stream, player, event, usage, content); if (ours) (*vm)->DetachCurrentThread(vm); return is;
+}
+JNIEXPORT void JNICALL Java_kova_Natives_streams(JNIEnv *env, jclass c, jclass to) {
+    (*env)->GetJavaVM(env, &vm); sound = (*env)->NewGlobalRef(env, to); stream = (*env)->GetStaticMethodID(env, to, "stream", "(IIII)I"); if (&kova_sound) kova_sound = sounds;
+}
+
 JNIEXPORT void JNICALL Java_kova_Natives_bind(JNIEnv *env, jclass c, jclass target, jstring name, jstring signature, jint kind) {
-    static void *const kinds[] = {(void *)zero, (void *)one, (void *)handle, (void *)finalizer, (void *)display, (void *)vsync, (void *)latest, (void *)root, (void *)surface, (void *)listener, (void *)picture, (void *)usage, (void *)work, (void *)draw, (void *)copy, (void *)transaction};
+    static void *const kinds[] = {(void *)zero, (void *)one, (void *)handle, (void *)finalizer, (void *)display, (void *)vsync, (void *)latest, (void *)root, (void *)surface, (void *)listener, (void *)picture, (void *)usage, (void *)work, (void *)draw, (void *)copy, (void *)transaction, (void *)page, (void *)layer};
     if (!natives) {
         natives = (*env)->NewGlobalRef(env, c);
         display_init = (*env)->GetStaticMethodID(env, c, "displayInit", "(Ljava/lang/ref/WeakReference;Ljava/lang/ref/WeakReference;)J");
@@ -82,6 +104,11 @@ JNIEXPORT void JNICALL Java_kova_Natives_replace(JNIEnv *env, jclass c, jclass t
     int a = 0; const char *p = s + 1; for (; *p != ')'; p++) { char x = *p; while (*p == '[') p++; if (*p == 'L') while (*p != ';') p++; hooks[i].args[a++] = x == '[' ? 'L' : x; }
     hooks[i].ret = p[1] == '[' ? 'L' : p[1];
     JNINativeMethod m = {n, s, entries[k]}; (*env)->RegisterNatives(env, target, &m, 1);
+}
+
+// ART's method ends with its code and the way into it. Both methods are of the system, whose code nobody moves
+JNIEXPORT void JNICALL Java_kova_Natives_as(JNIEnv *env, jclass c, jobject target, jobject with) {
+    void **to = (void **)(*env)->FromReflectedMethod(env, target), **from = (void **)(*env)->FromReflectedMethod(env, with); to[2] = from[2]; to[3] = from[3];
 }
 
 extern void kova_clock_report(void) __attribute__((weak));

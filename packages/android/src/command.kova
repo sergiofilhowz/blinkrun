@@ -10,7 +10,7 @@ const HELP: String = """
     Runs an Android app's instrumented tests in ordinary Linux processes: no emulator, no KVM, no root.
 
     Commands:
-      setup                          take Android 16 out of the SDK's system image, once per machine (1.4 GB)
+      setup                          take Android 16 out of the SDK's system image, once per machine (1.8 GB)
       setup --check                  only say what is missing
       test <app.apk> <tests.apk> [class[#test]…]
                                      install the two and run the tests, each class in a device of its own
@@ -174,8 +174,10 @@ fn try_machine(io: std::Io) u8!Failure {
     var order: Order = w.order.clone()
     order.app = "${parts}/hello-app.apk"
     order.tests = "${parts}/hello-tests.apk"
-    // The other class wants `--keyboard`.
+    // Of the other classes one wants `--keyboard`, and one asks the system for more than a machine
+    // can lack.
     order.wanted->push("HelloTest")
+    order.wanted->push("PageTest")
     return try order.run_tests(io)
 }
 

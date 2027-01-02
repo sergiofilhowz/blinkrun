@@ -71,6 +71,13 @@ final class Sound {
         static int native_getPortId(Object self) { Mic m = mics.get(self); return m == null ? 0 : m.port; }
         static boolean native_setInputDevice(Object self, int device) { return true; }
     }
+    /** Effects: none, and who asks hears so. The emulator has an equalizer and its like, but no echo canceller either. */
+    static final class Effect {
+        static Object[] native_query_effects(Object self) { return new android.media.audiofx.AudioEffect.Descriptor[0]; }
+        static Object[] native_query_pre_processing(Object self, int session) { return new android.media.audiofx.AudioEffect.Descriptor[0]; }
+        static int native_setup(Object self, Object owner, String type, String uuid, int priority, int session, int deviceType, String address, int[] id, Object[] descriptor, android.os.Parcel from, boolean probe) { return android.media.audiofx.AudioEffect.ERROR_BAD_VALUE; }
+    }
+    static final class Look { static int native_setup(Object self, Object owner, int session, int[] id, android.os.Parcel from) { return android.media.audiofx.Visualizer.ERROR_INVALID_OPERATION; } }
     private static int least(int rate) { return Math.max(rate * 64 / 1000 / 2, 1); }      // 32 ms, as an emulator's
 
     // The loudspeaker
@@ -177,6 +184,15 @@ final class Sound {
     private static final Map<Integer, AudioPlaybackConfiguration> players = new TreeMap<>(); private static final List<IPlaybackConfigDispatcher> playerWatchers = new ArrayList<>(); private static int player = 1;
     private static List<AudioPlaybackConfiguration> playing() { synchronized (players) { List<AudioPlaybackConfiguration> l = new ArrayList<>(); for (AudioPlaybackConfiguration p : players.values()) if (p.isActive()) l.add(p); return l; } }
     private static void playersChanged() { List<AudioPlaybackConfiguration> l = playing(); List<IPlaybackConfigDispatcher> w; synchronized (playerWatchers) { w = new ArrayList<>(playerWatchers); } timer().post(() -> { for (IPlaybackConfigDispatcher d : w) try { d.dispatchPlaybackConfigChange(l, false); } catch (Exception e) { } }); }
+    private static int track(PlayerBase.PlayerIdCard card) { synchronized (players) { int n = player++; players.put(n, new AudioPlaybackConfiguration(card, n, android.os.Process.myUid(), android.os.Process.myPid())); return n; } }
+    private static void event(int n, int state, int[] devices) { AudioPlaybackConfiguration p; synchronized (players) { p = players.get(n); } if (p != null && p.handleStateEvent(state, devices)) playersChanged(); }
+    private static void release(int n) { AudioPlaybackConfiguration p; synchronized (players) { p = players.remove(n); } if (p != null && p.isActive()) playersChanged(); }
+    /** A stream of native code (shim/aaudio.c), [event] being 0 for a new one, 1 for one that goes, else its state. */
+    static int stream(int n, int event, int usage, int content) throws ReflectiveOperationException {
+        if (event == 1) release(n); else if (event > 1) event(n, event, new int[] {SPEAKER}); if (event != 0) return n;
+        Constructor<?> c = PlayerBase.PlayerIdCard.class.getDeclaredConstructor(int.class, AudioAttributes.class, IPlayer.class, int.class); c.setAccessible(true);
+        return track((PlayerBase.PlayerIdCard) c.newInstance(AudioPlaybackConfiguration.PLAYER_TYPE_AAUDIO, new AudioAttributes.Builder().setUsage(usage).setContentType(content).build(), new IPlayer.Default(), 0));
+    }
     private static final Map<Integer, Integer> volumes = new HashMap<>();
     private static int most(int stream) { return stream == AudioManager.STREAM_MUSIC ? 15 : stream == AudioManager.STREAM_VOICE_CALL ? 5 : 7; }
     private static int volume(int stream) { synchronized (volumes) { return volumes.getOrDefault(stream, stream == AudioManager.STREAM_MUSIC ? 5 : 4); } }
@@ -203,10 +219,10 @@ final class Sound {
             .on("registerRecordingCallback", a -> { synchronized (recordingWatchers) { recordingWatchers.add((IRecordingConfigDispatcher) a[0]); } return null; })
             .on("unregisterRecordingCallback", a -> { synchronized (recordingWatchers) { recordingWatchers.removeIf(d -> d.asBinder() == ((IRecordingConfigDispatcher) a[0]).asBinder()); } return null; })
             .on("getActiveRecordingConfigurations", a -> recordings())
-            .on("trackPlayer", a -> { synchronized (players) { int n = player++; players.put(n, new AudioPlaybackConfiguration((PlayerBase.PlayerIdCard) a[0], n, android.os.Process.myUid(), android.os.Process.myPid())); return n; } })
-            .on("playerEvent", a -> { AudioPlaybackConfiguration p; synchronized (players) { p = players.get((Integer) a[0]); } if (p != null && p.handleStateEvent((Integer) a[1], a[2] instanceof int[] ? (int[]) a[2] : new int[] {SPEAKER})) playersChanged(); return null; })
+            .on("trackPlayer", a -> track((PlayerBase.PlayerIdCard) a[0]))
+            .on("playerEvent", a -> { event((Integer) a[0], (Integer) a[1], a[2] instanceof int[] ? (int[]) a[2] : new int[] {SPEAKER}); return null; })
             .on("playerAttributes", a -> { AudioPlaybackConfiguration p; synchronized (players) { p = players.get((Integer) a[0]); } if (p != null && p.handleAudioAttributesEvent((AudioAttributes) a[1])) playersChanged(); return null; })
-            .on("releasePlayer", a -> { AudioPlaybackConfiguration p; synchronized (players) { p = players.remove((Integer) a[0]); } if (p != null && p.isActive()) playersChanged(); return null; })
+            .on("releasePlayer", a -> { release((Integer) a[0]); return null; })
             .on("registerPlaybackCallback", a -> { synchronized (playerWatchers) { playerWatchers.add((IPlaybackConfigDispatcher) a[0]); } return null; })
             .on("unregisterPlaybackCallback", a -> { synchronized (playerWatchers) { playerWatchers.removeIf(d -> d.asBinder() == ((IPlaybackConfigDispatcher) a[0]).asBinder()); } return null; })
             .on("getActivePlaybackConfigurations", a -> playing())

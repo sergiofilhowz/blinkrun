@@ -17,6 +17,7 @@ static void crashed(int s, siginfo_t *i, void *c) {
     static volatile int once; if (__sync_lock_test_and_set(&once, 1)) { for (;;) pause(); }
     mcontext_t *m = &((ucontext_t *)c)->uc_mcontext; char name[17] = ""; prctl(PR_GET_NAME, name);
     dprintf(2, "crash: signal %d code %d at %p, thread %ld %s, rsp 0x%llx\n", s, i->si_code, i->si_addr, (long)syscall(SYS_gettid), name, (long long)m->gregs[REG_RSP]);
+    if (!strncmp(name, "Chrome_InProcRe", 15)) dprintf(2, "kova: a page in a web view crashed. On a device its own process ends, and the app hears of it (onRenderProcessGone); here it lives in the app's\n");
     where("in", m->gregs[REG_RIP]);
     uintptr_t *sp = (uintptr_t *)m->gregs[REG_RSP]; int n = 0;
     // The words of the stack that point into code: read through a pipe, so a bad stack can't crash us again
