@@ -883,7 +883,7 @@ extension GraphicsContext {
             // How it is mixed with what is there is for what the layers leave of it.
             if !layers.isEmpty { list.layer(blend: one.blend.own) }
             // One shape alone needs no layer to be faint or to be mixed with what is there.
-            let alone: Bool = switch one.mark { case .fill, .stroke, .image: one.filters.isEmpty; default: false }
+            let alone: Bool = switch one.mark { case .fill, .stroke, .image, .symbol: one.filters.isEmpty; default: false }
             let blend = layers.isEmpty ? one.blend.own : .normal, layer = !alone && (!one.filters.isEmpty || one.opacity < 1 || blend != .normal) || { if case .layer = one.mark { true } else { false } }()
             // With what is behind it, and the filters are for that.
             if case .fill(let p, let s, let style) = one.mark, case .backdrop = s.own, layers.isEmpty, one.transform.isIdentity || one.clips.isEmpty {
@@ -914,10 +914,11 @@ extension GraphicsContext {
                 else { list.shaded(d, e) { list.fill(p.outline, d.ink(r), rule: style.isEOFilled ? .evenOdd : .winding, blend: mix, opacity: share * d.share, smooth: style.isAntialiased) } }
             case .stroke(let p, let s, let style): let d = dye(s, e); list.shaded(d, e) { list.stroke(p.outline, d.ink(p.boundingRect), ListLine(style), blend: mix, opacity: share * d.share) }
             case .text(let t, let r, let at, let anchor):
-                let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
-                let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
-                let (text, laid) = t.drawn(in: size), lines = laid.aligned(measured.width, t.env, false), ink = d.ink(d.isSpread ? text.inked(lines, at: from, font: t.env.words, apart: true, scale: pen.scale) : room)
-                list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                let d = dye(t.shading, t.env)
+                t.place(r, at, anchor) { text, lines, from, room in
+                    let ink = d.ink(d.isSpread ? text.inked(lines, at: from, font: t.env.words, apart: true, scale: pen.scale) : room)
+                    list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                }
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env
@@ -929,7 +930,8 @@ extension GraphicsContext {
             case .symbol(let s, let r):
                 guard s.size.width > 0, s.size.height > 0 else { break }
                 list.transform(CGAffineTransform(a: r.width / s.size.width, b: 0, c: 0, d: r.height / s.size.height, tx: r.minX, ty: r.minY))
-                list.append(s.list)
+                // It is drawn as it is, whatever the mode, and each part of it is as faint as the canvas.
+                list.append(s.list, each: share)
             case .letters(let l, let units, let moved): l.write(units, moved, pen)
             case .core(let c): c.write(into: list)
             }

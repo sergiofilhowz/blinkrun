@@ -329,6 +329,40 @@ public final class DisplayList: @unchecked Sendable {
         restore()
     }
 
+    /// Another whose parts are faint each by itself, where they lie over each other too. Something that sees through what is behind it can't be: then all of it is faint as one.
+    public func append(_ other: DisplayList, each share: CGFloat) {
+        guard share < 1 else { return append(other) }
+        let first = words.count, had = open
+        append(other)
+        // After the `save` that is around it
+        var i = first + 2, inside = [false]
+        func faint(_ at: Int) { words[i + 2 + at] = (Float(bitPattern: words[i + 2 + at]) * Float(share)).bitPattern }
+        while i < words.count {
+            let code = words[i], n = Int(words[i + 1]), isIn = inside.last!
+            switch code {
+            case 1: inside.append(isIn)
+            case 2: if inside.count > 1 { inside.removeLast() }
+            case 5: if !isIn { faint(1) }; inside.append(true)
+            case 6: inside.append(isIn)
+            case 7, 14:
+                guard !isIn else { break }
+                words.removeSubrange(first...)
+                open = had
+                layer(opacity: share)
+                append(other)
+                return restore()
+            case 8: if !isIn { faint(2) }
+            case 9: if !isIn { faint(7 + Int(words[i + 7])) }
+            case 10: if !isIn { faint(6) }
+            case 11: if !isIn { faint(11) }
+            case 12: if !isIn { faint(words[i + 4] & 2 == 0 ? 4 : 5) }
+            case 13: if !isIn { faint(3) }
+            default: break
+            }
+            i += 2 + n
+        }
+    }
+
     /// A part of another, as it is there: who takes it in parts takes all of it in the end.
     public func append(_ other: DisplayList, from: Int, to: Int) {
         if from == 0 {

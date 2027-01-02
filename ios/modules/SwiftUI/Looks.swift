@@ -175,16 +175,18 @@ struct Only<S: Hashable, C: View>: Basic, Grown {
     let tag: S?, content: C
     /// Or the one at this place
     var at: Int?
+    /// Only its first view, where it is several
+    var isOne = false
     static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { OnlyNode<S, C>(Self.self, up, host, env) }
 }
 final class OnlyNode<S: Hashable, C: View>: OneNode {
-    private var tag: S?, at: Int?
+    private var tag: S?, at: Int?, isOne = false
     override func passes(_ from: Node) -> Bool { false }
-    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag || at != v.at { (tag, at) = (v.tag, v.at); reshaped() }; kid = grow(kid, v.content, env, self) }
+    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; (self.env, isOne) = (env, v.isOne); if tag != v.tag || at != v.at { (tag, at) = (v.tag, v.at); reshaped() }; kid = grow(kid, v.content, env, self) }
     override func makeBoxes() -> [Box] {
         guard let kid, tag != nil || at != nil else { return [] }
         let all = Options<S>(under: kid).all, own = (at.map { all.indices.contains($0) ? all[$0] : nil } ?? all.first { $0.tag == tag })?.nodes.flatMap(\.boxes) ?? []
-        return own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
+        return isOne ? Array(own.prefix(1)) : own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
     }
 }
 /// Parts as wide as each other, from whole points to whole points.
@@ -230,7 +232,7 @@ struct Segments<S: Hashable, C: View>: View {
                 Looks.segments(into: pen.list, in: r, on: at.map { EvenRow.part(r, between: $0, tags.count, high: high + 1) }, ink: Stamps.ink(\UISegmentedControl.selectedSegmentTintColor, e.traits), ground: Stamps.ink(\UISegmentedControl.backgroundColor, e.traits), e.traits)
             }
         }
-        .simultaneousGesture(Passing(plate: plate, count: tags.count, now: now, turned: env.isTurned) { if let t = tags[$0] { selection.wrappedValue = t } }, including: enabled ? .all : .subviews)
+        .gesture(Passing(plate: plate, count: tags.count, now: now, turned: env.isTurned) { if let t = tags[$0] { selection.wrappedValue = t } }, including: enabled ? .all : .subviews)
         .frame(height: onGlass ? 36 : nil, alignment: .top)
         .opacity(enabled ? 1 : 0.5)
     }
@@ -252,7 +254,7 @@ struct Segments<S: Hashable, C: View>: View {
         typealias Value = Void
         let plate: Plate, count: Int, now: Int?, turned: Bool, choose: (Int) -> Void
         func feel() -> Feel<Void> {
-            var along = false, first: Int?
+            var along = false, leaves = false, first: Int?
             return Following(drags: { _ in along }) { p in
                 let w = max(1, p.box.frame.width), x = p.place(p.at, .local).x, i = max(0, min(count - 1, Int((turned ? w - x : x) / w * CGFloat(count))))
                 switch p.phase {
@@ -260,10 +262,12 @@ struct Segments<S: Hashable, C: View>: View {
                 case .moved:
                     along = along || abs(p.at.x - p.start.x) > abs(p.at.y - p.start.y)
                     if along, first == now { plate.took = i; p.box.node?.host?.view.setNeedsDisplay() }
-                    return .waiting
+                    // From the next one on it isn't the button's any more that it began on.
+                    leaves = leaves || along && i != first
+                    return leaves ? .changed(()) : .waiting
                 case .up:
                     plate.took = nil
-                    guard along, i != first, p.box.frame.insetBy(dx: -70, dy: -70).contains(p.box.frame.origin.applying(CGAffineTransform(translationX: x, y: p.place(p.at, .local).y))) else { return .failed }
+                    guard leaves, p.box.frame.insetBy(dx: -70, dy: -70).contains(p.at) else { return .failed }
                     if i != now { choose(i) }
                     return .ended(())
                 case .waited: return .waiting

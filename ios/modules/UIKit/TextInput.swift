@@ -753,6 +753,7 @@ extension UITextViewDelegate {
     // MARK: As the keyboard sees it
     open weak var inputDelegate: (any UITextInputDelegate)?
     open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
+    open var textInputView: UIView { self }
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { (text as NSString).substring(with: range(r)) }
@@ -988,7 +989,17 @@ extension UITextFieldDelegate {
     open var placeholder: String? { get { holder?.string } set { holder = newValue.map { NSAttributedString(string: $0) } } }
     open var attributedPlaceholder: NSAttributedString? { get { holder } set { holder = newValue } }
     private var holder: NSAttributedString?
-    open var textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    /// Of words that look by themselves it is the side of the first of them.
+    open var textAlignment: NSTextAlignment {
+        get { (first(.paragraphStyle) as? NSParagraphStyle)?.alignment ?? ownSide }
+        set {
+            ownSide = newValue
+            if let looks { looks.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: looks.length)) { p, r, _ in if let p = (p as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle { p.alignment = newValue; looks.addAttribute(.paragraphStyle, value: p, range: r) } } }
+            redo()
+        }
+    }
+    private var ownSide = NSTextAlignment.natural
+    open var clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
     open var borderStyle = BorderStyle.none { didSet { if borderStyle != oldValue { grounds(); setNeedsDisplay() } } }
     /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
     private func dressed(_ shown: String, _ room: CGFloat? = nil) -> NSAttributedString {
@@ -1011,7 +1022,10 @@ extension UITextFieldDelegate {
     }
     /// How far words that are longer than their room are pushed to the left while somebody writes, so that the caret is seen.
     private var push: CGFloat = 0
+    /// While a finger on it is what begins the writing
+    final var stays = false
     private func follows() {
+        if stays { return }
         let was = push, room = box.width
         defer { if push != was { setNeedsDisplay(); choosing.shows() } }
         guard isEditing, room > 0, !words.isEmpty else { return push = 0 }
@@ -1042,6 +1056,8 @@ extension UITextFieldDelegate {
     @discardableResult open override func becomeFirstResponder() -> Bool {
         if isFirstResponder { return true }
         guard delegate?.textFieldShouldBeginEditing(self) != false, super.becomeFirstResponder() else { return false }
+        // A finger finds the caret at the end and takes it from there, which is told of before anything begins.
+        if stays { moves(to: NSRange(location: words.utf16.count, length: 0)); tells(change: false) }
         follows()
         choosing.comes()
         setNeedsLayout()
@@ -1122,6 +1138,7 @@ extension UITextFieldDelegate {
 
     open weak var inputDelegate: (any UITextInputDelegate)?
     open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
+    open var textInputView: UIView { self }
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { let r = range(r), a = max(r.location, heads.count); return (words as NSString).substring(with: NSRange(location: a, length: max(0, NSMaxRange(r) - a))) }

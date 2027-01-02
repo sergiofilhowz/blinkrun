@@ -61,6 +61,11 @@ public struct GraphicsContext: @unchecked Sendable {
         public var shading = Shading.foreground
         private func lines(_ s: CGSize) -> TextLines { drawn(in: s).1 }
         func drawn(in s: CGSize) -> (NSAttributedString, TextLines) { MainActor.assumeIsolated { let t = own.attributed(env); return (t, t.lines(width: s.width.isFinite ? s.width : .infinity, atMost: env.lineLimit ?? 0, font: env.words)) } }
+        /// Where its words are, for whoever draws them: the words, their lines, where these begin, and the room of it all
+        @MainActor func place<R>(_ r: CGRect?, _ at: CGPoint, _ anchor: UnitPoint, _ f: (NSAttributedString, TextLines, CGPoint, CGRect) -> R) -> R {
+            let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), all = measure(in: size), from = r?.origin ?? CGPoint(x: at.x - all.width * anchor.x, y: at.y - all.height * anchor.y), (text, laid) = drawn(in: size)
+            return f(text, laid.aligned(all.width, env, false), from, CGRect(origin: from, size: all))
+        }
         public func measure(in s: CGSize) -> CGSize { let l = lines(s).size, k = env.displayScale; return CGSize(width: (l.width * k - 0.001).rounded(.up) / k, height: (l.height * k - 0.001).rounded(.up) / k) }
         public func firstBaseline(in s: CGSize) -> CGFloat { lines(s).lines.first?.baseline ?? 0 }
         public func lastBaseline(in s: CGSize) -> CGFloat { lines(s).lines.last?.baseline ?? 0 }
@@ -69,17 +74,18 @@ public struct GraphicsContext: @unchecked Sendable {
     /// A view among the canvas's symbols, as it is drawn by itself.
     public struct ResolvedSymbol { let list: DisplayList; public let size: CGSize }
     @MainActor final class Book {
-        private let all: any View, env: EnvironmentValues
+        private let all: any View, env: EnvironmentValues, room: CGSize
         private var found: [AnyHashable: ResolvedSymbol?] = [:]
-        init(_ v: any View, _ e: EnvironmentValues) { (all, env) = (v, e) }
+        init(_ v: any View, _ e: EnvironmentValues, _ room: CGSize) { (all, env, self.room) = (v, e, room) }
+        /// It is the first view with this name, and could be as large as the canvas.
         func find<ID: Hashable>(_ id: ID) -> ResolvedSymbol? {
             if let had = found[id] { return had }
-            func only<C: View>(_ c: C) -> any View { Only(tag: id, content: c) }
+            func only<C: View>(_ c: C) -> any View { Only(tag: id, content: c, isOne: true) }
             let v = HostView(frame: .zero), e = env, size: CGSize
             v.host.still = true
             v.host.more = { $0 = e }
             v.host.show(only(all))
-            size = v.host.size(.unspecified)
+            size = v.host.size(ProposedViewSize(room))
             v.frame = CGRect(origin: .zero, size: size)
             v.layoutIfNeeded()
             let list = DisplayList(), none = !Options<ID>(under: v.host.root).all.contains { $0.tag == id }
@@ -103,7 +109,35 @@ public struct GraphicsContext: @unchecked Sendable {
     public var opacity = 1.0, blendMode = BlendMode.normal, transform = CGAffineTransform.identity
     public internal(set) var environment = EnvironmentValues()
     var clips: [Clip] = [], filters: [Filter] = []
-    public var clipBoundingRect: CGRect { clips.reduce(.infinite) { if case .path(let p, _, false) = $1 { $0.intersection(p.boundingRect) } else { $0 } } }
+    /// What is left of the canvas, in its own space: all of it where only something is left out.
+    public var clipBoundingRect: CGRect {
+        clips.reduce(clips.isEmpty ? .infinite : CGRect(origin: .zero, size: room)) {
+            switch $1 {
+            case .path(let p, _, false): $0.intersection(p.boundingRect)
+            case .layer(let all, let t, _, false): $0.intersection(MainActor.assumeIsolated { Self.bounds(all) }.applying(t))
+            default: $0
+            }
+        }
+    }
+    /// How large the canvas is
+    var room = CGSize.zero
+    /// What some marks cover
+    @MainActor private static func bounds(_ all: [Drawn]) -> CGRect {
+        all.reduce(.null) { r, d in
+            let own: CGRect = switch d.mark {
+            case .fill(let p, _, _): p.boundingRect
+            case .stroke(let p, _, let s): p.strokedPath(s).boundingRect
+            case .text(let t, let r, let at, let anchor): t.place(r, at, anchor) { s, l, p, _ in s.inked(l, at: p, font: t.env.words, apart: true, scale: t.env.displayScale) }
+            case .image(let i, let r, let at, let anchor): r ?? CGRect(x: at.x - i.size.width * anchor.x, y: at.y - i.size.height * anchor.y, width: i.size.width, height: i.size.height)
+            case .symbol(_, let r): r
+            case .layer(let all): bounds(all)
+            default: .infinite
+            }
+            var all = own == .infinite ? own : own.applying(d.transform)
+            for c in d.clips { if case .path(let p, _, false) = c { all = all.intersection(p.boundingRect) } }
+            return r.union(all)
+        }
+    }
     public mutating func scaleBy(x: CGFloat, y: CGFloat) { transform = transform.scaledBy(x: x, y: y) }
     public mutating func translateBy(x: CGFloat, y: CGFloat) { transform = transform.translatedBy(x: x, y: y) }
     public mutating func rotate(by a: Angle) { transform = transform.rotated(by: a.radians) }
@@ -132,7 +166,7 @@ public struct GraphicsContext: @unchecked Sendable {
     public func draw(_ l: Text.Layout.Line, options: Text.Layout.DrawingOptions = []) { add(.letters(l.of, l.of.all, l.moved)) }
     public func draw(_ l: Text.Layout.Run, options: Text.Layout.DrawingOptions = []) { add(.letters(l.line.of, l.units, l.line.moved)) }
     public func draw(_ l: Text.Layout.RunSlice, options: Text.Layout.DrawingOptions = []) { add(.letters(l.run.line.of, l.units, l.run.line.moved)) }
-    private func inner(_ content: (inout GraphicsContext) throws -> Void) rethrows -> [Drawn] { var c = GraphicsContext(); (c.environment, c.book) = (environment, book); try content(&c); return c.marks.all }
+    private func inner(_ content: (inout GraphicsContext) throws -> Void) rethrows -> [Drawn] { var c = GraphicsContext(); (c.environment, c.book, c.room) = (environment, book, room); try content(&c); return c.marks.all }
     public func drawLayer(content: (inout GraphicsContext) throws -> Void) rethrows { add(.layer(try inner(content))) }
     public func withCGContext(content: (CGContext) throws -> Void) rethrows { let c = CGContext(marksIn: .zero); try content(c); add(.core(c)) }
 }
@@ -171,8 +205,8 @@ final class InkBox: Box {
         drawn = frame.size
         guard frame.width > 0, frame.height > 0 else { return true }
         var c = GraphicsContext()
-        c.environment = env
-        if let symbols { c.book = GraphicsContext.Book(symbols, env) }
+        (c.environment, c.room) = (env, frame.size)
+        if let symbols { c.book = GraphicsContext.Book(symbols, env, frame.size) }
         withObservationTracking { ink(&c, frame.size) } onChange: { [weak self] in
             DispatchQueue.main.async { if let self, self.drawn != nil { self.drawn = nil; self.waits() } }
         }

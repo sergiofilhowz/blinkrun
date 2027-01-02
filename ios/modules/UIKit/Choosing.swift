@@ -107,7 +107,13 @@ extension Choosable {
         case 1:
             if let t = own as? UITextView, let i = t.item(at: p) { return t.takes(i) }
             guard own.takesCaret else { return own.chosen.length > 0 && inside(p) ? turn() : clear() }
-            if !own.keeper.isFirstResponder, !own.keeper.becomeFirstResponder() { return }
+            if !own.keeper.isFirstResponder {
+                // Words that are longer than their field stay where the finger saw them, and don't go to their end first.
+                let long = own as? UITextField
+                long?.stays = true
+                defer { long?.stays = false }
+                if !own.keeper.becomeFirstResponder() { return }
+            }
             if had, own.chosen.length > 0, inside(p) { return turn() }
             let to = stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }
@@ -236,14 +242,21 @@ final class ChoiceEnds: UIView {
     /// The end that stays, and how far the finger is from the one that it took.
     private struct Grip { let stays: Int, by: CGPoint, was: NSRange; var moves = false }
     var isHeld: Bool { grip != nil }
-    private func near(_ p: CGPoint, _ most: CGFloat = 22) -> Grip? {
-        let (a, b) = lines, all = [(true, a.map { CGPoint(x: $0.midX, y: $0.minY - Looks.handleOff) }, a), (false, b.map { CGPoint(x: $0.midX, y: $0.maxY + Looks.handleOff) }, b)]
-        let best = all.compactMap { one in one.1.map { (first: one.0, far: hypot($0.x - p.x, $0.y - p.y), line: one.2!) } }.filter { $0.far <= most }.min { $0.far < $1.far }
+    /// A finger that lands has to be near a dot, and one that holds on near a line. Of the two it is the one that is nearer along the words.
+    private func near(_ p: CGPoint, holds: Bool = false) -> Grip? {
+        let (a, b) = lines, off = Looks.handleOff
+        var best: (first: Bool, far: CGFloat, line: CGRect)?
+        for (first, line) in [(true, a), (false, b)] {
+            guard let line else { continue }
+            let far = hypot(line.midX - p.x, max(0, line.minY - off - p.y, p.y - line.maxY - off))
+            guard holds ? far <= 30 : hypot(line.midX - p.x, (first ? line.minY - off : line.maxY + off) - p.y) <= 22 else { continue }
+            if best == nil || far < best!.far { best = (first, far, line) }
+        }
         return best.map { Grip(stays: $0.first ? NSMaxRange(own.chosen) : own.chosen.location, by: CGPoint(x: $0.line.midX - p.x, y: $0.line.midY - p.y), was: own.chosen) }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { near(p) == nil ? nil : self }
     /// A finger that holds on to what is chosen has an end that is near it.
-    func takes(_ p: CGPoint) -> Bool { grip = near(p, 30); return isHeld }
+    func takes(_ p: CGPoint) -> Bool { grip = near(p, holds: true); return isHeld }
     func goes(_ p: CGPoint) {
         guard let grip else { return }
         // The menu goes once the finger does.
