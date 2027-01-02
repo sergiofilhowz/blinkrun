@@ -423,6 +423,9 @@ const POLL: u64 = 271
 // How many files can be waited for
 const MOST_FILES: u64 = 8192
 
+// What `poll` says of a number that no file has
+const NO_FILE: u16 = 32
+
 // While there is work, the files are asked about every millisecond.
 fn (r: mut Runner)->look_soon() {
     if r.watches.len() == 0 {
@@ -474,7 +477,7 @@ fn (r: mut Runner)->look_at_files(wait: u64, bell: i32) {
     }
     for i in 0..<r.watches.len() {
         let came: u16 = raw::get16(r.told + 16 + u64(i) * 8 + 6)
-        if came != 0 {
+        if came != 0 && r.watches[i].file >= 0 {
             r.watches[i].came = came
             r->wake(r.watches[i].stack)
         }
@@ -487,6 +490,21 @@ fn (r: mut Runner)->watch_file(file: i32, events: u16) {
         panic("the program waits for too many files")
     }
     r.watches->push(Watch{ file: file, events: events, came: 0, stack: u32(kept(CURRENT)) })
+    set_kept(WATCHING, u64(r.watches.len()))
+}
+
+// A file is closed: who waits for it hears that there is none, and nothing of who gets its number.
+fn (r: mut Runner)->file_closes(file: i32) {
+    var all: u64 = 0
+    for i in 0..<r.watches.len() {
+        if r.watches[i].file == file {
+            r.watches[i].file = -1
+            r.watches[i].came = NO_FILE
+            r->wake(r.watches[i].stack)
+            all += 1
+        }
+    }
+    set_kept(LEFT, all)
 }
 
 // What came to the stack that asks, which waits for no file any more. With more than one, each
@@ -507,6 +525,7 @@ fn (r: mut Runner)->watched() u64 {
         by += 16
         r.watches->remove_at(i)
     }
+    set_kept(WATCHING, u64(r.watches.len()))
     return out
 }
 

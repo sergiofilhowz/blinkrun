@@ -60,9 +60,8 @@ public final class CFHost: _CFKind, @unchecked Sendable {
             names = [String(cString: n)]
             return CFStreamError()
         case .reachability:
-            // Reachable; or an address of this phone's own
-            guard let n = names?.first, case .success(let all) = _addresses(of: n, stopped: stopped) else { reach = Data([0, 0, 0, 0]); return CFStreamError() }
-            reach = Data([2, 0, all.allSatisfy(\.isLoopback) ? 3 : 0, 0])
+            guard let n = names?.first, case .success = _addresses(of: n, stopped: stopped) else { reach = Data([0, 0, 0, 0]); return CFStreamError() }
+            reach = Data([2, 0, 0, 0])
             return CFStreamError()
         }
     }

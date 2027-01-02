@@ -127,7 +127,8 @@ public struct URLResourceValues: @unchecked Sendable {
 extension URL {
     static let backup = "user.com.apple.metadata.com_apple_backup_excludeItem"
     public func checkResourceIsReachable() throws -> Bool {
-        guard isFileURL, Files.stat(path) != nil else { throw missing() }
+        guard isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+        guard Files.stat(path) != nil else { throw missing() }
         return true
     }
     /// Nothing is promised here: what isn't there yet, iCloud's, is none of ours.

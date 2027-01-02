@@ -181,7 +181,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             for f in part.footer { out.append(spaced(HeadBox(RowRoom(insets(f, EdgeInsets(top: 8, leading: l, bottom: 6, trailing: t)), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: start, self), 0, below)) }
         }
         lay(out.isEmpty)
-        return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, self)
+        return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, [], self)
     }
 }
 

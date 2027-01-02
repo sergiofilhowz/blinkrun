@@ -229,12 +229,18 @@ extension String {
         return text
     }
     public init(contentsOf url: URL, usedEncoding: inout Encoding) throws {
-        let data = try Data(contentsOf: url)
+        // Another address than a file's is taken for one.
+        guard url.isFileURL else { throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: url.path, NSURLErrorKey: url, NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: 2)]) }
+        self = try String.guessed(try Data(contentsOf: url), &usedEncoding, [NSFilePathErrorKey: url.path, NSURLErrorKey: url])
+    }
+    /// The text that bytes are, by what stands before them
+    static func guessed(_ data: Data, _ usedEncoding: inout Encoding, _ info: [String: Any]) throws -> String {
         let marked = data.withUnsafeBytes { markOf($0.assumingMemoryBound(to: UInt8.self)) }
         let encoding = marked?.0 ?? .utf8
-        guard let text = String(data: data.dropFirst(marked?.1 ?? 0), encoding: encoding) else { throw CocoaError(.fileReadUnknownStringEncoding, userInfo: [NSFilePathErrorKey: url.path, NSURLErrorKey: url]) }
+        guard let text = String(data: data.dropFirst(marked?.1 ?? 0), encoding: encoding) else { throw CocoaError(.fileReadUnknownStringEncoding, userInfo: info) }
         // The order of the bytes isn't said, only that it is of 16 or of 32 bits.
-        (self, usedEncoding) = (text, [.utf16LittleEndian, .utf16BigEndian].contains(encoding) ? .utf16 : [.utf32LittleEndian, .utf32BigEndian].contains(encoding) ? .utf32 : encoding)
+        usedEncoding = [.utf16LittleEndian, .utf16BigEndian].contains(encoding) ? .utf16 : [.utf32LittleEndian, .utf32BigEndian].contains(encoding) ? .utf32 : encoding
+        return text
     }
     public init(contentsOfFile path: String, usedEncoding: inout Encoding) throws { try self.init(contentsOf: URL(fileURLWithPath: path), usedEncoding: &usedEncoding) }
     public init(contentsOf url: URL) throws { var e = Encoding.utf8; try self.init(contentsOf: url, usedEncoding: &e) }

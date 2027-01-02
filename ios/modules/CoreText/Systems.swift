@@ -88,8 +88,8 @@ extension CTFont {
             let one = all[CTFontDescriptor.near(w)], k = wide == 0 ? "" : wide < -0.25 ? "Compressed" : wide < -0.15 ? "Condensed" : wide < 0 ? "SemiCondensed" : wide < 0.15 ? "SemiExpanded" : wide < 0.25 ? "Expanded" : "ExtraExpanded", i = leans ? " Italic" : ""
             return (".SFUI-" + k + one.name + (leans ? "Italic" : ""), ".AppleSystemUIFont", "System Font " + (leans ? "Regular Italic " : "") + (k.isEmpty ? "" : k + " ") + one.name + i, one.style + i)
         case .serif:
-            let one = all[CTFontDescriptor.near(max(0, w))]
-            return (".NewYork-" + one.name, ".AppleSystemUIFontSerif", ".New York " + one.name, one.style)
+            let one = all[CTFontDescriptor.near(max(0, weight))], i = leans ? " Italic" : ""
+            return (".NewYork-" + one.name + (leans ? "Italic" : ""), ".AppleSystemUIFontSerif", ".New York " + one.name + i, one.style + i)
         case .rounded, .mono:
             let one = all[CTFontDescriptor.near(system == .mono ? max(-0.4, min(0.56, w)) : w)], family = ".AppleSystemUIFont" + (system == .mono ? "Monospaced" : "Rounded")
             return (family + "-" + one.name, family, family + "-" + one.name, one.style)

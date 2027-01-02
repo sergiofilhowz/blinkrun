@@ -359,6 +359,13 @@ fn (w: Program).is_constrained(node: u32, subject: u32) bool {
     )
 }
 
+// Whether a stored property is in an extension, which can't have any. That was said where it
+// stands.
+fn (w: Program).is_misplaced(field: u32) bool {
+    let place: Decl = w.decl(w.decl(field).parent)
+    return place.kind == Dk.Extension && !w.is_for_header(w.node(place.node).b)
+}
+
 // `@implementation extension`: the body of what a header declares
 fn (w: Program).is_for_header(mods: u32) bool {
     return (

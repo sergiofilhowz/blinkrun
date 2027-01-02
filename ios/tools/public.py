@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Which of Apple's public names for iOS are missing here, by the index of its documentation.
+
+    ios/tools/public.py SwiftUI            what an iPhone has and we haven't, by the type it belongs to
+    ios/tools/public.py SwiftUI --strict   also what we have only on another type that isn't above its own
+
+It reads the index and, for what seems to be missing, the page of each name: that says for which systems it is and how it is
+declared. Both are public, are asked for once, four at a time, and are kept in ~/.cache/blinkrun/docs (BLINKRUN_DOCS). Nothing of
+them goes into the repository.
+
+Functions are compared with the labels of their arguments; ours may have more, if those have a value of their own. A name that
+stands on any type of ours counts, unless it is an `init`: so without --strict this is a lower bound, and with it there is now and
+then one that is there after all. What is deprecated on iOS, or isn't for it, or came after the system that is imitated here, is left out.
+"""
+import collections, concurrent.futures, glob, hashlib, json, os, re, sys, time, urllib.parse, urllib.request
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+KEPT = os.environ.get("BLINKRUN_DOCS") or os.path.expanduser("~/.cache/blinkrun/docs")
+# What is newer than the system that is imitated here isn't missing.
+SDK = [27, 2]
+DATA = "https://developer.apple.com/tutorials/data"
+
+def fetch(url, to):
+    if os.path.exists(to): return True
+    os.makedirs(os.path.dirname(to), exist_ok=True)
+    try:
+        r = urllib.request.Request(DATA + urllib.parse.quote(url, safe="/():_-.,'!&=+*<>~|^%@"), headers={"User-Agent": "curl"})
+        with urllib.request.urlopen(r, timeout=40) as f: body = f.read()
+        part = f"{to}.{os.getpid()}"
+        with open(part, "wb") as f: f.write(body)
+        os.rename(part, to)
+        time.sleep(0.1)
+        return True
+    except Exception as e:
+        print(f"  {url}: {e}", file=sys.stderr)
+        return False
+def page(path): return os.path.join(KEPT, "pages", hashlib.sha1(path.encode()).hexdigest() + ".json")
+
+# ---- ours
+
+def strip(s):
+    out=[];i=0;n=len(s)
+    while i<n:
+        c=s[i]
+        if s.startswith('//',i):
+            j=s.find('\n',i); i=n if j<0 else j; continue
+        if s.startswith('/*',i):
+            j=s.find('*/',i); i=n if j<0 else j+2; continue
+        if s.startswith('"""',i):
+            j=s.find('"""',i+3); i=n if j<0 else j+3; out.append('""'); continue
+        if c=='"':
+            i+=1; depth=0
+            while i<n:
+                if s[i]=='\\' and i+1<n and s[i+1]=='(':
+                    depth=1; i+=2
+                    while i<n and depth:
+                        if s[i]=='(':depth+=1
+                        elif s[i]==')':depth-=1
+                        elif s[i]=='"':
+                            i+=1
+                            while i<n and s[i]!='"':
+                                i+=2 if s[i]=='\\' else 1
+                        i+=1
+                    continue
+                if s[i]=='\\': i+=2; continue
+                if s[i]=='"': break
+                i+=1
+            i+=1; out.append('""'); continue
+        out.append(c); i+=1
+    return ''.join(out)
+def match(s,i,a,b):
+    d=0
+    while i<len(s):
+        if s[i]==a: d+=1
+        elif s[i]==b and not(b=='>' and s[i-1]=='-'):
+            d-=1
+            if d==0: return i
+        i+=1
+    return len(s)
+def split(p):
+    out=[];d=0;cur=''
+    for k,c in enumerate(p):
+        if c in '([{<': d+=1
+        elif c in ')]}' or (c=='>' and p[k-1]!='-'): d-=1
+        if c==',' and d==0: out.append(cur);cur=''
+        else: cur+=c
+    if cur.strip(): out.append(cur)
+    return out
+funcs=collections.defaultdict(list); props=collections.defaultdict(set); types=set(); conf=collections.defaultdict(set)
+kw=re.compile(r'\b(func|init|subscript|struct|class|enum|protocol|extension|actor|typealias|associatedtype|var|let|case|macro)\b|[{}]')
+def scan(s):
+    i=0; stack=[]; depth=0; pend=None
+    while True:
+        m=kw.search(s,i)
+        if not m: break
+        t=m.group(0); i=m.end()
+        if t=='{': stack.append(pend); pend=None; continue
+        if t=='}':
+            if stack: stack.pop()
+            continue
+        owner=next((x for x in reversed(stack) if x),None)
+        if t in('struct','class','enum','protocol','extension','actor'):
+            k=re.match(r'\s*`?([\w.]+)`?',s[i:])
+            if not k or s[max(0,m.start()-1)]=='.' : continue
+            if t=='class' and k.group(1) in('func','var','let','subscript'): continue
+            name=k.group(1).split('.')[-1]; types.add(name); pend=name
+            j=s.find('{',i); head=s[i:j if j>0 else i+200]
+            if ':' in head: conf[name]|=set(re.findall(r'\w+',head.split(':',1)[1]))
+            continue
+        if t in('typealias','associatedtype'):
+            k=re.match(r'\s*(\w+)',s[i:]); 
+            if k: types.add(k.group(1)); props[k.group(1)].add(owner)
+            continue
+        if t in('var','let','case'):
+            line=s[i:i+4000].split('\n')[0]
+            for part in split(line.split('{')[0] if t=='var' and '=' not in line.split('{')[0] else line):
+                k=re.match(r'\s*`?(\w+)`?',part)
+                if k: props[k.group(1)].add(owner)
+            for a in re.findall(r'\((\w[\w, ]*)\)',line[:300]):
+                for k in a.split(','): props[k.strip()].add(owner)
+            continue
+        if t in('func','init','subscript','macro'):
+            if t in('func','macro'):
+                k=re.match(r'\s*(`?\w+`?|[^\s\w(<]+)',s[i:])
+                if not k: continue
+                name=k.group(1).strip('`'); i+=k.end()
+            else:
+                if s[m.start()-1]=='.': continue
+                name=t
+                if i<len(s) and s[i] in '?!': i+=1
+            while i<len(s) and s[i].isspace(): i+=1
+            if i<len(s) and s[i]=='<': i=match(s,i,'<','>')+1
+            if i>=len(s) or s[i]!='(': continue
+            j=match(s,i,'(',')'); ps=[]
+            for p in split(s[i+1:j]):
+                q=re.sub(r'^\s*(@[\w.]+(<[^>]*>)?(\([^)]*\))?\s*)*','',p)
+                k=re.match(r'`?(\w+)`?(\s+`?\w+`?)?\s*:',q)
+                if not k: continue
+                d=0;has=False
+                for a,c in enumerate(q):
+                    if c in '([{<': d+=1
+                    elif c in ')]}' or(c=='>' and q[a-1]!='-'): d-=1
+                    elif c=='=' and d==0 and q[a-1]!='=' : has=True
+                ps.append((k.group(1),has))
+            funcs[name].append((owner,ps)); i=j+1
+
+def ours():
+    for d in ("modules", "lib"):
+        for f in glob.glob(f"{ROOT}/{d}/**/*.swift", recursive=True):
+            if "/cases/" not in f and "/programs/" not in f: scan(strip(open(f).read()))
+def fits(labels, ps):
+    k = 0
+    for l, has in ps:
+        if k < len(labels) and labels[k] == l: k += 1
+        elif not has: return False
+    return k == len(labels)
+def above(name, known={}):
+    """All that a type gets its members from, by what stands after its name"""
+    if name not in known:
+        known[name] = {name}
+        for up in conf.get(name, ()): known[name] |= above(up)
+    return known[name]
+
+# ---- Apple's
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    if len(args) != 1: sys.exit(__doc__)
+    strict, module = "--strict" in sys.argv, args[0].lower()
+    index = os.path.join(KEPT, "index", module + ".json")
+    if not fetch(f"/index/{module}", index): sys.exit(f"no index of {module}")
+    ours()
+    low = {t.lower(): t for t in types}
+    seen, out = set(), []
+    def there(owner, all_):
+        """One of ours that is on this type or above it"""
+        if not strict: return bool(all_)
+        up = above(low.get(owner.lower(), owner))
+        return any(w is None or w in up for w in all_)
+    def look(n, own):
+        kind, path, title = n.get("type"), n.get("path") or "", n.get("title", "")
+        if kind in ("struct", "class", "enum", "protocol"): own = title.split(".")[-1].split("<")[0]
+        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated"):
+            seen.add(path)
+            owner = own or "?"
+            name = re.sub(r"^((static|class|nonisolated|mutating)\s+)+", "", title)
+            if kind in ("struct", "class", "enum", "protocol"): ok = own in types
+            elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
+            elif kind in ("property", "case", "var"):
+                m = re.match(r"(?:(?:var|let|case) )?`?(\w+)", name)
+                ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
+            else:
+                m = re.match(r"(?:(?:func|macro) )?(init|subscript|[^\s(<]+)", name)
+                labels = re.search(r"\(([^()]*)\)(-[\w.]+)?$", path)
+                labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
+                mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
+                ok = any((w or "").lower() == owner.lower() for w in mine) if m and m.group(1) == "init" else there(owner, mine)
+            if not ok: out.append(path)
+        for k in n.get("children", []): look(k, own)
+    for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)
+    with concurrent.futures.ThreadPoolExecutor(4) as x: list(x.map(lambda p: fetch(p + ".json", page(p)), out))
+    by, count, blind = collections.defaultdict(list), 0, 0
+    for p in out:
+        if not os.path.exists(page(p)): blind += 1; continue
+        d = json.load(open(page(p)))
+        systems = d["metadata"].get("platforms")
+        phone = next((s for s in systems or [] if s["name"] == "iOS"), None)
+        if systems and (phone is None or phone.get("deprecatedAt") or phone.get("deprecated") or phone.get("unavailable")): continue
+        if phone and [int(n) for n in re.findall(r"\d+", phone.get("introducedAt", "0"))] > SDK: continue
+        said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), d["metadata"].get("title", ""))
+        since = (phone or {}).get("introducedAt", "?")
+        by["/".join(p.split("/")[3:-1]) or "(types)"].append(f"{since:>6}  {' '.join(said.split())}")
+        count += 1
+    for o in sorted(by): print("##", o); print("\n".join(by[o]))
+    print(f"{module}: {len(seen)} names, {count} of iOS missing" + (f", {blind} whose page didn't come" if blind else ""))
+main()

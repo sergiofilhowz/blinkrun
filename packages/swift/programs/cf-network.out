@@ -1,0 +1,277 @@
+HTTP/1.0 HTTP/1.1 HTTP/2.0 Basic Digest NTLM Negotiate kCFHTTPAuthenticationUsername kCFHTTPAuthenticationPassword kCFHTTPAuthenticationAccountDomain
+of http://a.test request true complete false version HTTP/1.1 method GET url http://a.test status 200 nil
+of http://a.test fields [] body nil
+of http://a.test whole "GET / HTTP/1.1\r\n\r\n"
+of http://a.test/ request true complete false version HTTP/1.1 method GET url http://a.test/ status 200 nil
+of http://a.test/ fields [] body nil
+of http://a.test/ whole "GET / HTTP/1.1\r\n\r\n"
+of http://a.test:8080/x/y?q=1#f request true complete false version HTTP/1.1 method GET url http://a.test:8080/x/y?q=1#f status 200 nil
+of http://a.test:8080/x/y?q=1#f fields [] body nil
+of http://a.test:8080/x/y?q=1#f whole "GET /x/y?q=1 HTTP/1.1\r\n\r\n"
+of https://u:p@a.test/%20b request true complete false version HTTP/1.1 method GET url https://u:p@a.test/%20b status 200 nil
+of https://u:p@a.test/%20b fields [] body nil
+of https://u:p@a.test/%20b whole "GET /%20b HTTP/1.1\r\n\r\n"
+of http://a.test?q request true complete false version HTTP/1.1 method GET url http://a.test?q status 200 nil
+of http://a.test?q fields [] body nil
+of http://a.test?q whole "GET /?q HTTP/1.1\r\n\r\n"
+of ws://a.test/chat request true complete false version HTTP/1.1 method GET url ws://a.test/chat status 200 nil
+of ws://a.test/chat fields [] body nil
+of ws://a.test/chat whole "GET /chat HTTP/1.1\r\n\r\n"
+of /only/path request true complete false version HTTP/1.1 method GET url /only/path status 200 nil
+of /only/path fields [] body nil
+of /only/path whole "GET /only/path HTTP/1.1\r\n\r\n"
+of http://[::1]:80/ request true complete false version HTTP/1.1 method GET url http://[::1]:80/ status 200 nil
+of http://[::1]:80/ fields [] body nil
+of http://[::1]:80/ whole "GET / HTTP/1.1\r\n\r\n"
+fields request true complete false version HTTP/1.1 method POST url http://a.test/p status 200 nil
+fields fields [A-one: 1, B-TWO: two, Content-Type: a/b, Empty: , Ümlaut: é €] body nil
+fields whole "POST /p HTTP/1.1\r\nB-TWO: two\r\nA-one: 1\r\nContent-Type: a/b\r\nEmpty: \r\n�mlaut: � \r\n\r\n"
+one 1 nil
+with a body request true complete true version HTTP/1.1 method POST url http://a.test/p status 200 nil
+with a body fields [A-one: 1, B-TWO: two, Content-Type: a/b, Empty: , Ümlaut: é €] body "body"
+with a body whole "POST /p HTTP/1.1\r\nB-TWO: two\r\nA-one: 1\r\nContent-Type: a/b\r\nEmpty: \r\n�mlaut: � \r\n\r\nbody"
+without one request true complete true version HTTP/1.1 method POST url http://a.test/p status 200 nil
+without one fields [B-TWO: two, Content-Type: a/b, Empty: , Host: b.test, Ümlaut: é €] body "body"
+without one whole "POST /p HTTP/1.1\r\nHost: b.test\r\nB-TWO: two\r\nContent-Type: a/b\r\nEmpty: \r\n�mlaut: � \r\n\r\nbody"
+copy true "POST /p HTTP/1.1\r\nHost: b.test\r\nB-TWO: two\r\nContent-Type: a/b\r\nEmpty: \r\n�mlaut: � \r\nCopy: yes\r\n\r\nbody"
+appended true
+appended request true complete true version HTTP/1.1 method POST url http://a.test/p status 200 nil
+appended fields [B-TWO: two, Content-Type: a/b, Empty: , Host: b.test, Ümlaut: é €] body "bodymore"
+appended whole "POST /p HTTP/1.1\r\nHost: b.test\r\nB-TWO: two\r\nContent-Type: a/b\r\nEmpty: \r\n�mlaut: � \r\n\r\nbodymore"
+answer 200 request false complete false version HTTP/1.1 method nil url nil status 200 HTTP/1.1 200 Fine
+answer 200 fields [] body nil
+answer 200 whole "HTTP/1.1 200 Fine\r\n\r\n"
+answer 200 request false complete false version HTTP/1.1 method nil url nil status 200 HTTP/1.1 200 OK
+answer 200 fields [] body nil
+answer 200 whole "HTTP/1.1 200 OK\r\n\r\n"
+answer 404 request false complete false version HTTP/1.0 method nil url nil status 404 HTTP/1.0 404 Not Found
+answer 404 fields [] body nil
+answer 404 whole "HTTP/1.0 404 Not Found\r\n\r\n"
+answer 299 request false complete false version HTTP/1.1 method nil url nil status 299 HTTP/1.1 299 OK
+answer 299 fields [] body nil
+answer 299 whole "HTTP/1.1 299 OK\r\n\r\n"
+answer 101 request false complete false version HTTP/1.1 method nil url nil status 101 HTTP/1.1 101 Switching Protocols
+answer 101 fields [] body nil
+answer 101 whole "HTTP/1.1 101 Switching Protocols\r\n\r\n"
+answer 999 request false complete false version HTTP/2.0 method nil url nil status 999 HTTP/2.0 999 Internal Server Error
+answer 999 fields [] body nil
+answer 999 whole "HTTP/2.0 999 Internal Server Error\r\n\r\n"
+answer 0 request false complete false version HTTP/1.1 method nil url nil status 0 HTTP/1.1 000 
+answer 0 fields [] body nil
+answer 0 whole "HTTP/1.1 000 \r\n\r\n"
+100 HTTP/1.1 100 Continue
+102 HTTP/1.1 102 Continue
+103 HTTP/1.1 103 Continue
+201 HTTP/1.1 201 Created
+202 HTTP/1.1 202 Accepted
+203 HTTP/1.1 203 Non-Authoritative Information
+204 HTTP/1.1 204 No Content
+205 HTTP/1.1 205 Reset Content
+206 HTTP/1.1 206 Partial Content
+207 HTTP/1.1 207 Multi-Status
+208 HTTP/1.1 208 OK
+226 HTTP/1.1 226 OK
+300 HTTP/1.1 300 Multiple Choices
+301 HTTP/1.1 301 Moved Permanently
+302 HTTP/1.1 302 Found
+303 HTTP/1.1 303 See Other
+304 HTTP/1.1 304 Not Modified
+305 HTTP/1.1 305 Use Proxy
+306 HTTP/1.1 306 Multiple Choices
+307 HTTP/1.1 307 Temporary Redirect
+308 HTTP/1.1 308 Permanent Redirect
+400 HTTP/1.1 400 Bad Request
+401 HTTP/1.1 401 Unauthorized
+402 HTTP/1.1 402 Payment Required
+403 HTTP/1.1 403 Forbidden
+405 HTTP/1.1 405 Method Not Allowed
+406 HTTP/1.1 406 Not Acceptable
+407 HTTP/1.1 407 Proxy Authentication Required
+408 HTTP/1.1 408 Request Time-out
+409 HTTP/1.1 409 Conflict
+410 HTTP/1.1 410 Gone
+411 HTTP/1.1 411 Length Required
+412 HTTP/1.1 412 Precondition Failed
+413 HTTP/1.1 413 Request Entity Too Large
+414 HTTP/1.1 414 Request-URI Too Large
+415 HTTP/1.1 415 Unsupported Media Type
+416 HTTP/1.1 416 Requested range not satisfiable
+417 HTTP/1.1 417 Expectation Failed
+418 HTTP/1.1 418 Bad Request
+421 HTTP/1.1 421 Bad Request
+422 HTTP/1.1 422 Bad Request
+423 HTTP/1.1 423 Bad Request
+424 HTTP/1.1 424 Bad Request
+425 HTTP/1.1 425 Bad Request
+426 HTTP/1.1 426 Bad Request
+428 HTTP/1.1 428 Bad Request
+429 HTTP/1.1 429 Bad Request
+431 HTTP/1.1 431 Bad Request
+451 HTTP/1.1 451 Bad Request
+500 HTTP/1.1 500 Internal Server Error
+501 HTTP/1.1 501 Not Implemented
+502 HTTP/1.1 502 Bad Gateway
+503 HTTP/1.1 503 Service Unavailable
+504 HTTP/1.1 504 Gateway Time-out
+505 HTTP/1.1 505 HTTP Version not supported
+506 HTTP/1.1 506 Internal Server Error
+507 HTTP/1.1 507 Internal Server Error
+508 HTTP/1.1 508 Internal Server Error
+510 HTTP/1.1 510 Internal Server Error
+511 HTTP/1.1 511 Internal Server Error
+600 HTTP/1.1 600 Internal Server Error
+get with a body request true complete true version HTTP/1.1 method GET url http://a.test/ status 200 nil
+get with a body fields [] body "x"
+get with a body whole "GET / HTTP/1.1\r\n\r\nx"
+type true same true false
+plain me Basic false true [Authorization: Basic bWU6cHc=]
+plain me Basic true true [Proxy-Authorization: Basic bWU6cHc=]
+plain mé Basic false true [Authorization: Basic bcOpOnA6dw==]
+plain me nil false false []
+plain me Digest false false []
+401 Basic realm="The \"r" valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+407 Basic realm="The \"r" valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+401 basic valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+407 basic valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+401 Digest realm="r", nonce="abc", qop="auth", opaque="o" valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+407 Digest realm="r", nonce="abc", qop="auth", opaque="o" valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+401 Digest realm="r", nonce="abc" valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+407 Digest realm="r", nonce="abc" valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+401 Digest realm="r", nonce="abc", algorithm=SHA-256, qop="auth,auth-int", domain="/a /b" valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+407 Digest realm="r", nonce="abc", algorithm=SHA-256, qop="auth,auth-int", domain="/a /b" valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+401 NTLM valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+407 NTLM valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+401 Negotiate valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+407 Negotiate valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+401 Bearer realm="x" valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+407 Bearer realm="x" valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+401 Basic realm="b", Digest realm="d", nonce="n" valid false 4 -1000 method - realm - ordered false user true domain false applies false domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+407 Basic realm="b", Digest realm="d", nonce="n" valid false 4 -1000 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1000 nil nil
+   added false nil nil
+401 nil valid false 4 -1 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1 nil nil
+   added false nil nil
+407 nil valid false 4 -1 method - realm - ordered false user true domain false applies true domains []
+   applied false 4 -1 nil nil
+   added false nil nil
+kCFProxyTypeKey kCFProxyHostNameKey kCFProxyPortNumberKey kCFProxyAutoConfigurationURLKey kCFProxyUsernameKey kCFProxyPasswordKey kCFProxyTypeNone kCFProxyTypeHTTP kCFProxyTypeHTTPS kCFProxyTypeSOCKS kCFProxyTypeAutoConfigurationURL kCFProxyTypeAutoConfigurationJavaScript HTTPEnable HTTPPort HTTPProxy ProxyAutoConfigEnable ProxyAutoConfigURLString
+none http://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+none https://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+none ftp://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+none http://127.0.0.1/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+none http://localhost/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+http http://a.test/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+http https://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+http ftp://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+http http://127.0.0.1/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+http http://localhost/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+off http://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+off https://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+off ftp://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+off http://127.0.0.1/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+off http://localhost/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+no port http://a.test/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 80, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+no port https://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+no port ftp://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+no port http://127.0.0.1/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 80, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+no port http://localhost/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 80, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+https http://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+https https://a.test/ ["[kCFProxyHostNameKey: s.test, kCFProxyPortNumberKey: 8443, kCFProxyTypeKey: kCFProxyTypeHTTPS]"]
+https ftp://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+https http://127.0.0.1/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+https http://localhost/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+both http://a.test/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+both https://a.test/ ["[kCFProxyHostNameKey: s.test, kCFProxyPortNumberKey: 8443, kCFProxyTypeKey: kCFProxyTypeHTTPS]"]
+both ftp://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+both http://127.0.0.1/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+both http://localhost/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+socks http://a.test/ ["[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+socks https://a.test/ ["[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+socks ftp://a.test/ ["[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+socks http://127.0.0.1/ ["[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+socks http://localhost/ ["[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+all http://a.test/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]", "[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+all https://a.test/ ["[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+all ftp://a.test/ ["[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+all http://127.0.0.1/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]", "[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+all http://localhost/ ["[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]", "[kCFProxyHostNameKey: k.test, kCFProxyPortNumberKey: 1080, kCFProxyTypeKey: kCFProxyTypeSOCKS]"]
+but some http://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+but some https://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+but some http://b.in.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+but some http://10.0.3.4/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+but some http://plain/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+but some ftp://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+but some http://127.0.0.1/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+but some http://localhost/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+script http://a.test/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyTypeKey: kCFProxyTypeNone]"]
+script https://a.test/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyTypeKey: kCFProxyTypeNone]"]
+script ftp://a.test/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyTypeKey: kCFProxyTypeNone]"]
+script http://127.0.0.1/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyTypeKey: kCFProxyTypeNone]"]
+script http://localhost/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyTypeKey: kCFProxyTypeNone]"]
+script and http http://a.test/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+script and http https://a.test/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyTypeKey: kCFProxyTypeNone]"]
+script and http ftp://a.test/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyTypeKey: kCFProxyTypeNone]"]
+script and http http://127.0.0.1/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+script and http http://localhost/ ["[kCFProxyAutoConfigurationURLKey: http://w.test/p.pac, kCFProxyTypeKey: kCFProxyTypeAutoConfigurationURL]", "[kCFProxyHostNameKey: p.test, kCFProxyPortNumberKey: 8080, kCFProxyTypeKey: kCFProxyTypeHTTP]"]
+finds http://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+finds https://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+finds ftp://a.test/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+finds http://127.0.0.1/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+finds http://localhost/ ["[kCFProxyTypeKey: kCFProxyTypeNone]"]
+system true
+0
+native true true 131 true true
+sent 0
+came 4
+["data \"one\" 16", "data \"two\" 16", "data \"\" 16"] false
+valid false false -1
+bound 0
+address 16 127.0.0.1 true
+connects 0
+["accepted true 16", "connected 0", "other 8"] true
+refused 0
+["connected 61"]
+refused at once -1
+status 0 0 open true true 2 2
+wrote 5
+came 5
+read 5 there
+handle true
+end 0 5
+still open true
+closes true true
+status 0 0 open true true 2 2
+wrote 5
+came 5
+read 5 there
+handle true
+end 0 5
+still open false
+exit 0
