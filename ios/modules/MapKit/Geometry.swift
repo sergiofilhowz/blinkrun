@@ -115,6 +115,8 @@ public func MKCoordinateRegionMakeWithDistance(_ c: CLLocationCoordinate2D, _ a:
 public func MKCoordinateRegionMake(_ c: CLLocationCoordinate2D, _ s: MKCoordinateSpan) -> MKCoordinateRegion { MKCoordinateRegion(center: c, span: s) }
 public func MKCoordinateSpanMake(_ a: CLLocationDegrees, _ b: CLLocationDegrees) -> MKCoordinateSpan { MKCoordinateSpan(latitudeDelta: a, longitudeDelta: b) }
 public func MKCoordinateRegionForMapRect(_ r: MKMapRect) -> MKCoordinateRegion { MKCoordinateRegion(r) }
+extension CLLocationCoordinate2D: _Structure {}
+extension MKCoordinateSpan: _Structure {}
 extension NSValue {
     public convenience init(mkCoordinate c: CLLocationCoordinate2D) { self.init(holding: c) }
     public convenience init(mkCoordinateSpan s: MKCoordinateSpan) { self.init(holding: s) }

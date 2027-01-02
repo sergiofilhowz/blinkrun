@@ -58,7 +58,11 @@ open class NSMergePolicy: NSObject, @unchecked Sendable {
         for c in all {
             let o = c.sourceObject
             guard let context = o._context else { continue }
-            guard let now = c._now else { context._wasDeleted(o, comesBack: mergeType == .overwriteMergePolicyType); continue }
+            guard let now = c._now else {
+                // SwiftData's stays where it is, and nothing of it is written.
+                if mergeType != .overwriteMergePolicyType || context._owner == nil { context._wasDeleted(o, comesBack: mergeType == .overwriteMergePolicyType) }
+                continue
+            }
             if o._isGoing { if mergeType == .rollbackMergePolicyType { context._stays(o, now) } else { o._row = now }; continue }
             switch mergeType {
             case .rollbackMergePolicyType: o._marks = _Marks(); context.renew(o, now)

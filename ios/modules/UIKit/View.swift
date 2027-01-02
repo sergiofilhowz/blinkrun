@@ -65,9 +65,9 @@ import CoreGraphics
     }
 
     // MARK: Place
-    open var frame: CGRect { get { layer.frame } set { let was = frame, old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.frame = newValue; sized(from: old); changed(\UIView.frame, from: was, to: newValue) } }
-    open var bounds: CGRect { get { layer.bounds } set { let was = bounds; layer.bounds = newValue; sized(from: was.size); changed(\UIView.bounds, from: was, to: newValue) } }
-    open var center: CGPoint { get { layer.position } set { let was = center; layer.position = newValue; pulls(); changed(\UIView.center, from: was, to: newValue) } }
+    open var frame: CGRect { get { layer.frame } set { let old = bounds.size; if CATransform3DIsIdentity(layer.transform), newValue.size != old { resizes(newValue.size) }; layer.lies(at: newValue); sized(from: old) } }
+    open var bounds: CGRect { get { layer.bounds } set { let was = bounds.size; layer.bounds = newValue; sized(from: was) } }
+    open var center: CGPoint { get { layer.position } set { layer.position = newValue; pulls() } }
     open var transform: CGAffineTransform { get { layer.affineTransform() } set { layer.setAffineTransform(newValue) } }
     open var transform3D: CATransform3D { get { layer.transform } set { layer.transform = newValue } }
     open var contentScaleFactor: CGFloat { get { layer.contentsScale } set { layer.contentsScale = newValue } }
@@ -197,8 +197,8 @@ import CoreGraphics
     open func didMoveToWindow() {}
 
     // MARK: Look
-    open var alpha: CGFloat { get { CGFloat(layer.opacity) } set { let old = alpha; layer.opacity = Float(newValue); changed(\UIView.alpha, from: old, to: newValue) } }
-    open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() }; changed(\UIView.isHidden, from: old, to: newValue) } }
+    open var alpha: CGFloat { get { CGFloat(layer.opacity) } set { layer.opacity = Float(newValue) } }
+    open var isHidden: Bool { get { layer.isHidden } set { let old = isHidden; layer.isHidden = newValue; if newValue != old, let s = superview as? UIStackView { s.tiesChanged() } } }
     open var isOpaque: Bool { get { layer.isOpaque } set { layer.isOpaque = newValue } }
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
     open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; grounds() } }

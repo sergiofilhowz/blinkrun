@@ -13,7 +13,7 @@ open class MKShape: NSObject, MKAnnotation, @unchecked Sendable {
 open class MKPointAnnotation: MKShape, @unchecked Sendable {
     /// A map that shows it follows it.
     private var at = CLLocationCoordinate2D()
-    open override var coordinate: CLLocationCoordinate2D { get { at } set { willChangeValue(forKey: "coordinate"); at = newValue; didChangeValue(forKey: "coordinate") } }
+    open override var coordinate: CLLocationCoordinate2D { get { at } set { at = newValue } }
     public override init() { super.init() }
     public convenience init(coordinate c: CLLocationCoordinate2D) { self.init(); at = c }
     public convenience init(coordinate c: CLLocationCoordinate2D, title: String?, subtitle: String?) { self.init(coordinate: c); (self.title, self.subtitle) = (title, subtitle) }
