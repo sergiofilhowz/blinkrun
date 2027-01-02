@@ -513,6 +513,31 @@ extension UITextViewDelegate {
         fit()
         measured()
         placeViews()
+        // The caret stays in sight when there is less room, as when the keyboard comes.
+        let now = (size: bounds.size, inset: adjustedContentInset)
+        defer { shownIn = now }
+        if isFirstResponder, isEditable, isScrollEnabled, let was = shownIn, zip([was.size.width, was.size.height, was.inset.top, was.inset.bottom], [now.size.width, now.size.height, now.inset.top, now.inset.bottom]).contains(where: { abs($0 - $1) > 0.01 }) {
+            // What was scrolled for want of room goes back once there is room for it.
+            let most = max(-now.inset.top, contentSize.height + now.inset.bottom - bounds.height)
+            if contentOffset.y > most { contentOffset.y = most }
+            showCaret()
+        }
+    }
+    private var shownIn: (size: CGSize, inset: UIEdgeInsets)?
+    /// Scrolls as little as it takes to have all of the caret in sight; a view that doesn't scroll is brought there by those around it.
+    private func showCaret() {
+        guard window != nil, bounds.height > 0 else { return }
+        let c = caretRect(for: Place(NSMaxRange(picked)))
+        guard !isScrollEnabled else { return follow(c, in: self) }
+        if isField { return }
+        for v in sequence(first: self as UIView, next: \.superview).dropFirst() { if let s = v as? UIScrollView, s.isScrollEnabled { follow(convert(c.insetBy(dx: 0, dy: -4), to: s), in: s) } }
+    }
+    private func follow(_ c: CGRect, in s: UIScrollView) {
+        let i = s.adjustedContentInset, high = s.bounds.height, now = s.contentOffset.y
+        var y = now
+        if c.maxY > y + high - i.bottom { y = c.maxY + i.bottom - high }
+        if c.minY < y + i.top { y = c.minY - i.top }
+        if y != now { s.contentOffset.y = min(max(y, -i.top), max(-i.top, s.contentSize.height + i.bottom - high)) }
     }
     private var measuring = false
     /// Whoever asks how large the content is has it with the words that there are now, laid out again or not.
@@ -618,6 +643,7 @@ extension UITextViewDelegate {
         if marked == nil, old.length + new.length > 0 { changes.registerUndo(withTarget: self) { $0.restore(old, in: new) } }
         move(to: NSRange(location: NSMaxRange(new), length: 0))
         said()
+        if isFirstResponder { showCaret() }
     }
     private func restore(_ t: NSAttributedString, in r: NSRange) {
         let old = textStorage.attributedSubstring(from: r), new = NSRange(location: r.location, length: t.length)
@@ -753,7 +779,7 @@ extension UITextViewDelegate {
     /// A place that isn't laid out, because the view is too low for it.
     private func isHidden(_ i: Int) -> Bool { !laying.isWhole && i >= NSMaxRange(laying.glyphRange(for: laying.textContainers.last ?? textContainer)) }
     /// The caret is as thick as two points, in the middle of where the letter goes, and a point higher than its line at both ends.
-    open func caretRect(for p: UITextPosition) -> CGRect { if isLent { return .zero }; let r = spot(at(p)); return isHidden(at(p)) ? CGRect(x: 0, y: -1, width: laying.startsParagraphsApart ? 0 : 2, height: px(5.0 / 3)) : CGRect(x: px(r.minX - 1), y: px(r.minY - 1), width: 2, height: px(r.height + 2, .down)) }
+    open func caretRect(for p: UITextPosition) -> CGRect { if isLent { return .zero }; let r = spot(at(p)); return isHidden(at(p)) ? CGRect(x: 0, y: -1, width: laying.startsParagraphsApart ? 0 : 2, height: px(5.0 / 3)) : CGRect(x: px(r.minX - 1), y: px(r.minY - 1), width: 2, height: px(r.height + 1.99, .down)) }
     /// What is chosen, as an app is told of it: on whole px, and a little over the first of its lines and under the last.
     private func shown(_ all: [CGRect]) -> [CGRect] {
         guard let first = all.first?.minY, let last = all.last?.minY else { return [] }

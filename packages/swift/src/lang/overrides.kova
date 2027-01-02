@@ -457,7 +457,7 @@ fn (w: mut Program)->check_class(class: u32) {
         let info: usize = usize(d.info)
         for i in 0..<w.nominals[info].fields.len() {
             let f: u32 = w.nominals[info].fields[i]
-            if w->starts_alone(f) {
+            if w->starts_alone(f) || w.is_misplaced(f) {
                 continue
             }
             w->problem_at_name(class, "class '${name}' has no initializers")

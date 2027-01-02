@@ -177,3 +177,9 @@ CoreData NSPersistentStore.loadMetadata(): for a store of an app's own class, wh
 CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigration(): nothing is put off here, a store is migrated whole when it is added
 CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigrationTask(): nothing is put off here, a store is migrated whole when it is added
 CoreData NSManagedObject.didAccessValue(): the end of what `willAccessValue` began, which has made the object whole
+
+# What is kept to be quicker the next time: a picture is the same with it and without.
+CoreImage CIContext.clearCaches(): it gives memory back
+CoreImage CIContext.reclaimResources(): it gives memory back
+CoreImage CIImage.insertingIntermediate(): where a step is kept for the next time
+ImageIO CGImageSource.CGImageSourceRemoveCacheAtIndex(): it gives memory back

@@ -44,6 +44,7 @@ fn (m: mut Maker)->start_by(decl: u32, type: u32, self: Val, v: Val) {
     let frame: usize = m->push_frame(decl, m.w->generics_of(decl), m->pack_of(type), type)
     m.frames[frame].inst = m.frames[at].inst
     m.frames[frame].spot = m.frames[at].spot
+    m.frames[frame].called = m.frames[at].called
     m.frames[frame].base = m.mark()
     m.frames[frame].exit = m.c->label()
     m.frames[frame].result = lang::T_VOID

@@ -198,8 +198,9 @@ What differs from an iPhone's, and is known:
 - A navigation that waits for the app's answer takes the place of the one before it at once; WebKit keeps that one until the answer is there.
 - A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
 - A PDF has no text to find and no links.
-- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. The camera, proxies, links for what is
-  found in plain text (`dataDetectorTypes`), Lockdown Mode, the reading list and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. The camera, proxies, Lockdown Mode, the reading list and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+- With `dataDetectorTypes` addresses of the web and of mail and telephone numbers become links once, when the page is there; dates, postal addresses, parcels and flights stay text, as does what is in a frame of another site, and a
+  note says so. What the links are like is from what is known of WebKit, not yet from Apple's answers.
 - On paper what is fixed is there once, not on each sheet, and a margin that a sheet ends in goes on at the top of the next one. How large a page is printed, where it is cut and what is left out is from what is known of WebKit, not yet from
   Apple's answers. HTML without a web view (`UIMarkupTextPrintFormatter`) is missing by name.
 - A page that is in no window goes on as it was, whatever `inactiveSchedulingPolicy` says.

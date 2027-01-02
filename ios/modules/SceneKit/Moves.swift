@@ -270,10 +270,6 @@ extension SCNMatrix4: Mixable {
     }
     @_spi(Modules) public func added(_ o: Any) -> Any { guard let o = unpacked(o) as? SCNMatrix4 else { return self }; return SCNMatrix4Mult(o, self) }
 }
-extension NSValue: Mixable {
-    @_spi(Modules) public func mixed(_ o: Any, _ t: Double) -> Any { if self is NSNumber { return number(self)! + ((number(o) ?? number(self)!) - number(self)!) * t }; return (held as? any Mixable)?.mixed(unpacked(o), t) ?? o }
-    @_spi(Modules) public func added(_ o: Any) -> Any { if self is NSNumber { return number(self)! + (number(o) ?? 0) }; return (held as? any Mixable)?.added(unpacked(o)) ?? o }
-}
 /// A turn goes along the shorter way around.
 struct Turned: Mixable {
     let q: simd_quatf

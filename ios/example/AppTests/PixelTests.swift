@@ -67,6 +67,22 @@ import XCTest
         for q in [CGInterpolationQuality.default, .high] { for (a, b) in zip(try row(16..<17, of: 64, to: 16, q)[2..<7], [0, 10, 56, 0, 0]) { XCTAssertEqual(Double(a), Double(b), accuracy: 1) } }
     }
 
+    /// Edges are smooth where they are both allowed and asked for.
+    func testEdgesAreSmoothIfBothWantIt() throws {
+        func edge(_ set: (CGContext) -> Void) throws -> UInt8 {
+            let c = try XCTUnwrap(CGContext(data: nil, width: 4, height: 1, bitsPerComponent: 8, bytesPerRow: 16, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            set(c)
+            c.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            c.fill(CGRect(x: 0, y: 0, width: 1.5, height: 1))
+            return try XCTUnwrap(c.data).assumingMemoryBound(to: UInt8.self)[7]
+        }
+        func isHard(_ v: UInt8) -> Bool { v == 0 || v == 255 }
+        XCTAssertEqual(Double(try edge { _ in }), 128, accuracy: 1)
+        XCTAssertTrue(isHard(try edge { $0.setShouldAntialias(false) }))
+        XCTAssertTrue(isHard(try edge { $0.setAllowsAntialiasing(false); $0.setShouldAntialias(true) }))
+        XCTAssertEqual(Double(try edge { $0.setAllowsAntialiasing(true); $0.setShouldAntialias(true) }), 128, accuracy: 1)
+    }
+
     /// And as tiles.
     func testTilesOfAPictureAreDrawnLarger() throws {
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), last = CGImageAlphaInfo.premultipliedLast.rawValue
@@ -78,12 +94,22 @@ import XCTest
         for x in [1, 2, 3, 4, 5, 6, 9, 10] { XCTAssertEqual(Double(p[to.bytesPerRow + 4 * x]), [56, 56, 199, 199][x % 4], accuracy: 1) }
     }
 
+    /// A layer as a screen has it, which isn't always what it draws into a context.
+    private func shown(_ l: CALayer) -> Pixels {
+        let w = UIWindow(frame: l.bounds)
+        w.backgroundColor = .white
+        w.layer.addSublayer(l)
+        w.isHidden = false
+        defer { w.isHidden = true }
+        return Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+    }
+
     /// From one colour of a layer to the next goes each number by itself, and so does the opacity: half way to clear black, red is darker.
     func testALayerGoesFromColourToColour() {
         func row(_ a: UIColor, _ b: UIColor) -> [[UInt8]] {
             let l = CAGradientLayer()
             (l.frame, l.startPoint, l.endPoint, l.colors) = (CGRect(x: 0, y: 0, width: 101, height: 4), CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5), [a.cgColor, b.cgColor])
-            let p = Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { UIColor.white.setFill(); $0.fill(l.bounds); l.render(in: $0.cgContext) })
+            let p = shown(l)
             return [0, 20, 50, 80, 100].map { p.at($0, 2) }
         }
         func near(_ a: [[UInt8]], _ b: [[Int]], line: UInt = #line) { for (x, y) in zip(a, b) { for (v, w) in zip(x, y) { XCTAssertEqual(Double(v), Double(w), accuracy: 3, line: line) } } }
@@ -95,7 +121,7 @@ import XCTest
     func testALayersGradientIsDrawnOutWithIt() {
         let l = CAGradientLayer()
         (l.frame, l.startPoint, l.endPoint, l.colors) = (CGRect(x: 0, y: 0, width: 200, height: 50), .zero, CGPoint(x: 1, y: 1), [UIColor.red.cgColor, UIColor.blue.cgColor])
-        let p = Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { l.render(in: $0.cgContext) })
+        let p = shown(l)
         for (x, y, red) in [(0.0, 0.0, 255), (199, 0, 128), (0, 49, 128), (100, 25, 128), (199, 49, 0), (100, 0, 191)] { XCTAssertEqual(Double(p.at(x, y)[0]), Double(red), accuracy: 3, "\(x), \(y)") }
     }
 
@@ -105,7 +131,7 @@ import XCTest
         func row(_ colors: [CGColor], _ at: [NSNumber]?, _ type: CAGradientLayerType = .axial, _ from: CGPoint = .zero, _ to: CGPoint = CGPoint(x: 1, y: 0)) -> Pixels {
             let l = CAGradientLayer()
             (l.frame, l.type, l.startPoint, l.endPoint, l.colors, l.locations) = (CGRect(x: 0, y: 0, width: 100, height: 50), type, from, to, colors, at)
-            return Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { l.render(in: $0.cgContext) })
+            return shown(l)
         }
         func same(_ p: Pixels, _ all: [(Double, Double, [Int])], line: UInt = #line) {
             for (x, y, c) in all { for i in 0..<3 { XCTAssertEqual(Double(p.at(x, y)[i]), Double(c[i]), accuracy: 3, "\(x), \(y)", line: line) } }
@@ -113,7 +139,7 @@ import XCTest
         same(row([red, green, blue], [0.8, 0.2, 1]), [(10, 5, [255, 0, 0]), (78, 5, [255, 0, 0]), (82, 5, [0, 56, 199]), (99, 5, [0, 1, 254])])
         same(row([red, green, blue], [-0.5, 0.5, 1.5]), [(0, 5, [127, 128, 0]), (25, 5, [63, 192, 0]), (50, 5, [0, 254, 1]), (99, 5, [0, 128, 127])])
         same(row([red, green, blue], [0.25, 0.5]), [(20, 5, [255, 0, 0]), (50, 5, [0, 254, 1]), (75, 5, [0, 126, 129])])
-        XCTAssertEqual(row([red], nil).at(50, 25)[3], 0)
+        same(row([red], nil), [(50, 25, [255, 255, 255])])
         let p = CGPoint(x: 0.3, y: 0.3)
         same(row([red, blue], nil, .axial, p, p), [(20, 5, [0, 0, 255]), (45, 5, [0, 0, 255]), (55, 5, [255, 0, 0]), (20, 25, [255, 0, 0]), (5, 25, [0, 0, 255])])
         same(row([red, blue], nil, .radial, p, p), [(30, 15, [255, 0, 0]), (90, 45, [255, 0, 0])])

@@ -656,14 +656,6 @@ struct Stand {
 
     // MARK: Scripts
 
-    /// What an app wants to be a link though the page has it as text only: nobody finds and makes them yet, so a page that has some says so.
-    private func detects() {
-        let t = configuration.dataDetectorTypes, all = (t.contains(.link) ? [#"(https?://|www\.)\w|\w@\w+\.\w"#] : []) + (t.contains(.phoneNumber) ? [#"(^|[^\d.])(\+\d{1,3}[ .-]?)?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}(?!\d)"#] : [])
-        guard !all.isEmpty, let way = String(data: try! JSONEncoder().encode(all.joined(separator: "|")), encoding: .utf8) else { return }
-        runs("(() => { const all = document.createTreeWalker(document, 4), way = new RegExp(\(way)); while (all.nextNode()) { const t = all.currentNode; if (way.test(t.data) && !t.parentElement?.closest('a, script, style, textarea, noscript')) return t.data.trim() } return null })()", nil, nil, .defaultClient) { r in
-            if case .success(let s as String) = r { unready("a link of its own for \"\(s)\" in a web page (`dataDetectorTypes`)") as Void }
-        }
-    }
     private var calls: [UInt32: (Result<Any?, any Error>) -> Void] = [:]
     private func runs(_ s: String, _ arguments: [String: Any]?, _ f: WKFrameInfo?, _ w: WKContentWorld, _ done: @escaping (Result<Any?, any Error>) -> Void) {
         if isBarred { return done(.failure(WKError(.javaScriptAppBoundDomain))) }
