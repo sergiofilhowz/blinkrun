@@ -43,6 +43,10 @@ fn phase_code(phase: tls::Phase) u64 {
 // 13 puts what is to be signed at `at`, and says how long it is
 // 14 takes its signature, or nothing where there is none, and gives the phase
 // 15 puts the name that the client asked for at `at`, and says how long it is; 32.. the certificates
+// 16 puts whom the server believes at `at`, each name after its length in two bytes; 17 the schemes that
+//   the other side verifies, two bytes each
+// 18 makes a secret of `count` bytes, and puts it where the name for it is: its length in two bytes, it,
+//   whether there is a context, a byte, its length in two bytes, and it
 fn (r: mut Runner)->secure(what: u64, one: u64, at: u64, count: u64, io: std::Io) u64 {
     let i: usize = usize(one)
     if what == 0 {
@@ -151,9 +155,33 @@ fn talk(e: mut tls::Engine, what: u64, at: u64, count: u64, io: std::Io) u64 {
             return phase_code(e.phase)
         }
         15 => return put_all(e.asked_name, at, count)
+        16 => return put_all(e.authorities, at, count)
+        17 => {
+            var bytes = List<u8>.new()
+            for one in e.verifies {
+                bytes->append(u16.to_big_endian(one))
+            }
+            return put_all(bytes, at, count)
+        }
+        18 => return put_all(secret_of(e, at, usize(count)), at, count)
         _ => return put_all(e.chain[usize(what - 32)].raw(), at, count)
     }
     return 0
+}
+
+fn secret_of(e: tls::Engine, at: u64, n: usize) List<u8> {
+    var head = List<u8>.new()
+    raw::take(at, 2, mut head)
+    let named: u64 = u64(u16.from_big_endian(head[0..]))
+    var bytes = List<u8>.new()
+    raw::take(at + 2, named + 3, mut bytes)
+    let label: String = String.from(bytes[..<usize(named)].clone())
+    if bytes[usize(named)] == 0 {
+        return e.secret_for(label, null, n)
+    }
+    var context = List<u8>.new()
+    raw::take(at + named + 5, u64(u16.from_big_endian(bytes[usize(named + 1)..])), mut context)
+    return e.secret_for(label, context[0..], n)
 }
 
 fn identity_of(bytes: []u8) tls::Identity {

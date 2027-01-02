@@ -31,6 +31,8 @@ open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked S
     convenience init(met w: _Between, _ method: String) { self.init(w.host, w.port, NSURLProtectionSpaceHTTPSProxy, nil, method, proxy: true); isMet = true }
     /// The server's certificates, for a space of `NSURLAuthenticationMethodServerTrust`
     let trust: SecTrust?
+    /// Whom the server believes, where it would like a certificate and says so
+    var believes: [Data]?
     init(_ host: String, _ port: Int, _ name: String?, _ realm: String?, _ method: String, proxy: Bool = false, trust: SecTrust? = nil) { (self.host, self.port, named, self.realm, authenticationMethod, self.proxy, self.trust) = (host, port, name, realm, method, proxy, trust); super.init() }
     public convenience init(host: String, port: Int, protocol p: String?, realm: String?, authenticationMethod m: String?) { self.init(host, port, p, realm, m ?? NSURLAuthenticationMethodDefault) }
     public convenience init(proxyHost: String, port: Int, type: String?, realm: String?, authenticationMethod m: String?) { self.init(proxyHost, port, type, realm, m ?? NSURLAuthenticationMethodDefault, proxy: true) }
@@ -45,7 +47,7 @@ open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked S
     open var proxyType: String? { proxy ? named : nil }
     open override func isProxy() -> Bool { proxy }
     open var receivesCredentialSecurely: Bool { named == "https" || authenticationMethod == NSURLAuthenticationMethodHTTPDigest || authenticationMethod == NSURLAuthenticationMethodServerTrust }
-    open var distinguishedNames: [Data]? { nil }
+    open var distinguishedNames: [Data]? { believes }
     open var serverTrust: SecTrust? { trust }
     open override func isEqual(_ o: Any?) -> Bool { (o as? URLProtectionSpace).map { $0.host == host && $0.port == port && $0.named == named && $0.realm == realm && $0.authenticationMethod == authenticationMethod && $0.proxy == proxy } ?? false }
     open override var hash: Int { host.hashValue ^ port }

@@ -1019,7 +1019,9 @@ final class Load {
     }
     /// The server would like to know who is there. Who has nothing to show goes on without.
     private func introduce(_ s: _Secure, _ host: String) throws {
-        let (what, with) = try asked(URLAuthenticationChallenge(URLProtectionSpace(host, port(request.url!), "https", nil, NSURLAuthenticationMethodClientCertificate), nil, 0, nil))
+        let space = URLProtectionSpace(host, port(request.url!), "https", nil, NSURLAuthenticationMethodClientCertificate)
+        space.believes = s.authorities.map { Data($0) }
+        let (what, with) = try asked(URLAuthenticationChallenge(space, nil, 0, nil))
         if what == .cancelAuthenticationChallenge { throw failure(-999) }
         if what == .useCredential, let i = with?.identity { i._show(s, (with!.certificates as? [SecCertificate] ?? []).filter { $0 != i._certificate }) }
     }

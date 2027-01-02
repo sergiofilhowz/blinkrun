@@ -310,7 +310,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         /// What was agreed on, as far as it is known
         func agreed() -> [SecCertificate] {
             let chain = s.certificates.compactMap { SecCertificateCreateWithData(nil, Data($0) as CFData) }, name = listened ? s.host : name
-            tls = NWProtocolTLS.Metadata(.init(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite)!, chain, s.protocol, name.isEmpty ? nil : name))
+            tls = NWProtocolTLS.Metadata(.init(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite)!, chain, s.protocol, name.isEmpty ? nil : name, s, shares ? o.known : []))
             return chain
         }
         /// Waits for the app's word.
