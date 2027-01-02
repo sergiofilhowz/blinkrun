@@ -98,11 +98,12 @@ public enum FontShelf {
     nonisolated(unsafe) private static var files: [String: FontFile] = [:], whole: [String: FontFile] = [:], kin: [String: [FontFile]] = [:]
     /// Where each was registered from, and whether apps may have it.
     nonisolated(unsafe) private static var places: [URL: (files: [FontFile], on: Bool)] = [:]
-    /// Those that the app says it has (UIAppFonts) are there before its first line runs.
+    /// Those that the app says it has (UIAppFonts) are there before its first line runs. They aren't counted as registered, and stay.
     private static let own: Void = {
         let b = Bundle.main
-        for one in b.object(forInfoDictionaryKey: "UIAppFonts") as? [String] ?? [] { _ = put(b.bundleURL.appendingPathComponent(one), enabled: true) }
+        for one in b.object(forInfoDictionaryKey: "UIAppFonts") as? [String] ?? [] { let u = b.bundleURL.appendingPathComponent(one); if put(u, enabled: true) == nil { listed.insert(u.standardizedFileURL) } }
     }()
+    nonisolated(unsafe) private static var listed: Set<URL> = []
     static func add(_ url: URL, enabled: Bool = true) -> CTFontManagerError? { _ = own; return put(url, enabled: enabled) }
     private static func put(_ url: URL, enabled: Bool) -> CTFontManagerError? {
         guard let data = try? Data(contentsOf: url) else { return .fileNotFound }
@@ -115,10 +116,10 @@ public enum FontShelf {
             return nil
         }
     }
-    /// By its names, in large letters or small ones. Of two with one name the first has it.
+    /// By its names: the whole one as it is written, the others in large letters or small ones. Of two with one name the first has it.
     private static func name(_ f: FontFile) {
         if files[f.postScript.lowercased()] == nil { files[f.postScript.lowercased()] = f }
-        if whole[f.full.lowercased()] == nil { whole[f.full.lowercased()] = f }
+        if whole[f.full] == nil { whole[f.full] = f }
         kin[f.family.lowercased(), default: []].append(f)
     }
     private static func forget(_ f: FontFile) -> Bool {
@@ -128,7 +129,7 @@ public enum FontShelf {
         for (k, v) in kin where v.contains(where: { $0 === f }) { let rest = v.filter { $0 !== f }; kin[k] = rest.isEmpty ? nil : rest }
         return files.count != was
     }
-    static func registered(_ on: Bool) -> [(URL, FontFile)] { _ = own; return lock.withLock { places.filter { $0.value.on == on }.flatMap { p in p.value.files.map { (p.key, $0) } }.sorted { $0.0.path < $1.0.path } } }
+    static func registered(_ on: Bool) -> [(URL, FontFile)] { _ = own; return lock.withLock { places.filter { $0.value.on == on && !listed.contains($0.key) }.flatMap { p in p.value.files.map { (p.key, $0) } }.sorted { $0.0.path < $1.0.path } } }
     static func place(_ f: FontFile) -> URL? { lock.withLock { places.first { $0.value.files.contains { $0 === f } }?.key } }
     /// One that an app opened by itself: it answers to its names like the others.
     static func add(_ f: FontFile) -> CTFontManagerError? {
@@ -147,7 +148,7 @@ public enum FontShelf {
     static func remove(_ url: URL) -> Bool {
         _ = own
         return lock.withLock {
-            guard let was = places.removeValue(forKey: url.standardizedFileURL)?.files else { return false }
+            guard !listed.contains(url.standardizedFileURL), let was = places.removeValue(forKey: url.standardizedFileURL)?.files else { return false }
             for f in was { _ = forget(f) }
             return true
         }
@@ -155,7 +156,7 @@ public enum FontShelf {
     public static func named(_ name: String) -> FontFile? {
         _ = own
         let n = name.lowercased()
-        return lock.withLock { files[n] ?? whole[n] } ?? like(name, weight: 0, signs: 0)
+        return lock.withLock { files[n] ?? whole[name] } ?? like(name, weight: 0, signs: 0)
     }
     /// The one of a family that is nearest to a weight, upright or leaning.
     static func like(_ family: String, weight: CGFloat, signs: UInt32) -> FontFile? {
@@ -164,7 +165,13 @@ public enum FontShelf {
         return lock.withLock { kin[family.lowercased()]?.min { far($0) < far($1) } }
     }
     public static var families: [String] { _ = own; return lock.withLock { kin.values.compactMap { $0.first?.family }.sorted() } }
-    public static func members(of family: String) -> [String] { _ = own; return lock.withLock { Set((kin[family.lowercased()] ?? []).map(\.postScript)).sorted() } }
+    /// The light ones first, and of one weight the upright one.
+    public static func members(of family: String) -> [String] {
+        _ = own
+        var seen: Set<String> = []
+        func place(_ f: FontFile) -> CGFloat { f.weight + (f.signs & 1 == 1 ? 0.01 : 0) }
+        return lock.withLock { kin[family.lowercased()] ?? [] }.sorted { (place($0), $0.postScript) < (place($1), $1.postScript) }.map(\.postScript).filter { seen.insert($0).inserted }
+    }
 }
 
 /// How wide the letters of the system's font are, for the pages of WebKit
