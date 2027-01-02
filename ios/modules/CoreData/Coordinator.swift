@@ -191,7 +191,8 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
             }
             shelf = found
         } catch let e as POSIXError {
-            throw failed(e.code == .ENOENT && !readOnly || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)")
+            if e.code == .ENOENT, readOnly { throw failed(NSFileReadNoSuchFileError, "the store doesn't exist") }
+            throw failed(e.code == .ENOENT || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)")
         }
         // Ours is one file, but apps copy, count and delete the three that Apple's stores have: the other two lie there with nothing in them.
         if type == NSSQLiteStoreType, !readOnly, ((options?[NSSQLitePragmasOption] as? [String: Any])?["journal_mode"] as? String)?.uppercased() ?? "WAL" == "WAL" {
@@ -215,7 +216,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
         if d.shouldAddStoreAsynchronously { DispatchQueue.global().async { completionHandler(d, run()) } } else { completionHandler(d, run()) }
     }
     open func remove(_ s: NSPersistentStore) throws {
-        guard let i = persistentStores.firstIndex(where: { $0 === s }) else { fatalError("The store isn't one of this coordinator: \(s)") }
+        guard let i = persistentStores.firstIndex(where: { $0 === s }) else { throw _wrong(NSCoreDataError, ["reason": "The store isn't one of this coordinator: \(s)"]) }
         NotificationCenter.default.post(name: .NSPersistentStoreCoordinatorWillRemoveStore, object: s)
         s.willRemove(from: self)
         persistentStores.remove(at: i)
@@ -264,9 +265,10 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     public final func destroyPersistentStore(at url: URL, type: NSPersistentStore.StoreType, options: [AnyHashable: Any]? = nil) throws { try destroyPersistentStore(at: url, ofType: type.rawValue, options: options) }
     open func destroyPersistentStore(at url: URL, ofType type: String, options: [AnyHashable: Any]? = nil) throws {
         let path = url.standardizedFileURL.path
+        for s in persistentStores where s.url?.standardizedFileURL.path == path && path != "/dev/null" { try remove(s) }
         _Shelf.forget(path)
-        // The files stay where they are, with nothing in them.
-        if type != NSInMemoryStoreType, path != "/dev/null" { for end in [""] + _Shelf.besides where FileManager.default.fileExists(atPath: path + end) { try Data().write(to: URL(fileURLWithPath: path + end)) } }
+        // The files stay where they are, with nothing in them, and there is one even if there was none.
+        if type != NSInMemoryStoreType, path != "/dev/null" { for end in [""] + _Shelf.besides where end.isEmpty || FileManager.default.fileExists(atPath: path + end) { try Data().write(to: URL(fileURLWithPath: path + end)) } }
     }
     public final func replacePersistentStore(at to: URL, destinationOptions: [AnyHashable: Any]? = nil, withPersistentStoreFrom from: URL, sourceOptions: [AnyHashable: Any]? = nil, type: NSPersistentStore.StoreType) throws { try replacePersistentStore(at: to, destinationOptions: destinationOptions, withPersistentStoreFrom: from, sourceOptions: sourceOptions, ofType: type.rawValue) }
     open func replacePersistentStore(at to: URL, destinationOptions: [AnyHashable: Any]? = nil, withPersistentStoreFrom from: URL, sourceOptions: [AnyHashable: Any]? = nil, ofType type: String) throws {

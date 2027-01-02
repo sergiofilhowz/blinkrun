@@ -264,6 +264,19 @@ import XCTest
     }
 
     /// A program may end at any byte of a save: then the store is as it was before, and takes the next one.
+    /// A store that is destroyed while it is open is the coordinator's no longer.
+    func testAStoreIsDestroyed() throws {
+        let c = try container(), all = c.persistentStoreCoordinator, x = c.viewContext, s = try XCTUnwrap(all.persistentStores.first), u = try XCTUnwrap(s.url), none = u.deletingLastPathComponent().appendingPathComponent("none.sqlite")
+        defer { for f in [u, none] { for end in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: f.path + end) } } }
+        _ = Work(context: x)
+        XCTAssertThrowsError(try all.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil, at: none, options: [NSReadOnlyPersistentStoreOption: true])) { XCTAssertEqual(($0 as NSError).code, NSFileReadNoSuchFileError) }
+        try all.destroyPersistentStore(at: u, ofType: NSSQLiteStoreType)
+        XCTAssertEqual(all.persistentStores, [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: u.path))
+        XCTAssertThrowsError(try all.remove(s)) { XCTAssertEqual(($0 as NSError).code, NSCoreDataError) }
+        try all.destroyPersistentStore(at: none, ofType: NSSQLiteStoreType)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: none.path))
+    }
     func testASaveThatIsCutShortIsNone() throws {
         let c = try container(), x = c.viewContext, file = folder.appendingPathComponent("Shelf.sqlite")
         work("First", in: x)
