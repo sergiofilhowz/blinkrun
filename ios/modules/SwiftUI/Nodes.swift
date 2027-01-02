@@ -141,7 +141,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         if let here = carried.here { all.insert(contentsOf: here.compactMap { $0 as? Data.Element }, at: carried.before.flatMap { b in all.firstIndex { AnyHashable(view.id($0)) == b } } ?? all.count) }
         return .copied(all)
     }
-    private var count: Int { held?.count ?? 0 }
+    var count: Int { held?.count ?? 0 }
     /// Which elements those in `all` are of, and those that have a view and no boxes: both in order.
     private(set) var awake: [Int] = [], rested: [Resting] = []
     /// In a lazy container: an element has a node once it has been in sight.
@@ -256,6 +256,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         (awake, all) = (now.map(\.at), now.map(\.node))
         reshaped()
     }
+    func begins(_ some: Range<Int>) { let there = Set(awake), new = some.clamped(to: 0..<count).filter { !there.contains($0) }; if !new.isEmpty { wake(new) } }
     func wake(from i: Int, while more: (Node) -> Bool) {
         host?.isWaking = true
         defer { host?.isWaking = false }

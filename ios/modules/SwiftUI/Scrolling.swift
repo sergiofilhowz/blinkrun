@@ -325,7 +325,9 @@ class ScrollNode: OneNode, Scrolls {
         view.spared = (room.minY < frame.minY ? g.kept.top : 0, room.maxY > frame.maxY ? g.kept.bottom : 0)
         view.loose = UIEdgeInsets(top: margins.top + tall + drawer, left: margins.leading, bottom: margins.bottom, right: margins.trailing)
         if view.contentInset != under { view.contentInset = under }
-        if view.contentSize != size {
+        // What is in it has its place already, and the scroll view goes along once those have been told who asked for the change.
+        let isAhead = host?.isAhead == true && was.inset == under && was.bounds == room.size
+        if view.contentSize != size, !isAhead {
             if let host { view.later = { [weak host] f in host?.grown.append(f) } }
             view.contentSize = size
             view.later = nil
@@ -368,7 +370,7 @@ class ScrollNode: OneNode, Scrolls {
             // A drawer is closed, and so is a large title over a field that stays, if the app says when one searches.
             let least = drawer - under.top + (env.told("drawer") == Seek.At.under && env.told("drawer", 1) == true ? tall : 0)
             if view.contentOffset.y < least { view.contentOffset.y = least }
-        } else if was.size != size || was.inset != under || was.bounds != room.size {
+        } else if !isAhead, was.size != size || was.inset != under || was.bounds != room.size {
             // Where it was, unless that was an end that it holds on to. Whoever heard of the new size or place meanwhile, and went elsewhere, stays there.
             let hold = view.contentOffset == was.offset && host?.scrolls.staysPut != true ? anchor(.sizeChanges).map(facing) : nil
             // Past an end, it is under way back by itself, or a finger holds it there.
@@ -531,6 +533,7 @@ extension Node {
         return r.isNull ? nil : (own, v, r, late != nil || it.ups().prefix { $0 === it || $0 === own || !($0 is any Scrolls) }.contains { $0 is any Lazy }, late != nil)
     }
     func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4, far was: Bool? = nil) {
+        if a == nil, let host, host.tellsAhead { return host.settled { [weak self] in self?.scrollTo(id, anchor, again: again, far: was) } }
         if again > 0, named(id) == nil, uncovers(id) {
             host?.unplaced()
             host?.settled { [weak self] in self?.scrollTo(id, anchor, with: a, again: again - 1) }

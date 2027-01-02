@@ -64,11 +64,17 @@ struct Looked {
     var there: [(node: WeakNode, at: CGFloat)] = [], places = 0..<0, scrolled: CGFloat = 0
     /// And how long all was.
     var long: CGFloat = 0
+    /// Which elements are in sight as long as it isn't scrolled, as many as there is room for: what comes there is made before anybody is told
+    var due = 0..<0
 }
 /// A node that has elements without boxes.
 @MainActor protocol Sleeper: Named {
     var sleeping: [LateBox] { get }
     func wake(_ i: [Int])
+    /// How many elements it has
+    var count: Int { get }
+    /// Gives a view to those of these that have none.
+    func begins(_ all: Range<Int>)
     /// From this one on, as long as it's asked for more: each time for what has just got its view
     func wake(from i: Int, while more: (Node) -> Bool)
     /// These, the first and the last of those with boxes, have none from now on.
@@ -500,11 +506,15 @@ extension Lazy {
     /// Elements are about to come, go or change places: where all stands that is in sight or less than a page from it. Where all begins is in sight nobody stays.
     func keeps(_ h: Host) {
         let turn = h.isBusy ? h.turn : h.turn + 1
-        // Who asked for that hears of it before they are laid out, wherever it is scrolled to.
+        // Who asked for that hears of it before the scroll view goes along, wherever it stands: once they have their places, and those of a list before.
         h.follows = true
+        if !(self is ListNode) { h.laysAhead = true }
         h.others = turn
-        guard looked != nil, looked!.along != turn, !(self is ListNode), let own = stood?.first, let laid = laid(own), let canvas = own.canvas, let scroll = canvas.view as? UIScrollView, scroll.contentOffset[lazyAxis] > 0.01 else { return }
-        let axis = lazyAxis, seen = Host.reads ? far(scroll) : scroll.bounds, zero = zero(laid.all)
+        guard looked != nil, looked!.along != turn, !(self is ListNode), let own = stood?.first, let laid = laid(own), let canvas = own.canvas, let scroll = canvas.view as? UIScrollView else { return }
+        let axis = lazyAxis, seen = Host.reads ? far(scroll) : scroll.bounds
+        looked!.due = due(laid.all, canvas, scroll.bounds)
+        guard scroll.contentOffset[lazyAxis] > 0.01 else { return }
+        let zero = zero(laid.all)
         var i = 0, some: [Int] = []
         (looked!.along, looked!.there, looked!.scrolled, looked!.long) = (turn, [], scroll.contentOffset[axis], scroll.contentSize[axis])
         for b in laid.all where b.canvas === canvas {
@@ -517,6 +527,24 @@ extension Lazy {
             }
         }
         looked!.places = some.min().map { $0..<some.max()! + 1 } ?? 0..<0
+    }
+    private func due(_ all: [Box], _ canvas: Board, _ seen: CGRect) -> Range<Int> {
+        var i = 0, from: Int?, to = 0, long: CGFloat = 0, end = seen.origin[lazyAxis]
+        func takes(_ r: CGRect, _ i: Int) { if shows(r, in: seen) { from = from ?? i; (to, long, end) = (i + 1, long + r.size[lazyAxis], max(end, r.maxOn(lazyAxis))) } }
+        for b in all where b.canvas === canvas {
+            if let late = late(b) { if let by = late.by { for k in by.between(seen.origin[lazyAxis], seen.maxOn(lazyAxis), of: late) { takes(by.spot(k, of: late), i + k) } }; i += late.count } else { takes(b.frame, i); i += 1 }
+        }
+        guard let from, long > 0, let s = only, s.count == i else { return 0..<0 }
+        let left = seen.maxOn(lazyAxis) - end
+        return from..<to + (to == i && left > 0.01 ? Int((left * CGFloat(to - from) / long).rounded(.up)) : 0)
+    }
+    /// The one that all its elements are of
+    private var only: (any Sleeper)? { var all: [any Sleeper] = []; for k in kids { k.sleepers(into: &all) }; return all.count == 1 && all[0].lazyAbove === self ? all[0] : nil }
+    /// Those that came where it is in sight get their views, and have no place yet.
+    func begins() {
+        guard let due = looked?.due, !due.isEmpty else { return }
+        looked!.due = 0..<0
+        only?.begins(due)
     }
     /// Where the scroll view stands at the beginning
     private func least(_ v: UIScrollView) -> CGFloat { lazyAxis == .horizontal ? -v.adjustedContentInset.left : -v.adjustedContentInset.top }

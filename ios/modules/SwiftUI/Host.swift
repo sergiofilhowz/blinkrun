@@ -311,7 +311,16 @@
             if parted { (parted, changed) = (false, true) } else if renew() { changed = true }
             // Who asked for a change hears of other elements before they are laid out: the scroll view still stands where it did.
             if follows, round < 20, view.window != nil {
-                inWaves(watching.compactMap { ($0.node as? any Settling).flatMap { $0.acts && !$0.isTold && !$0.gone ? $0 : nil } }) { n in acts { _ = n.hears() } }
+                // By then all is where it will be, as far as nothing is scrolled and no scroll view knows yet how long all has become.
+                if laysAhead {
+                    laysAhead = false
+                    for one in watching { if let n = one.node as? any Lazy, !n.gone { n.begins() } }
+                    isAhead = true
+                    lays()
+                    isAhead = false
+                    unplaced_ = true
+                }
+                inWaves(watching.compactMap { ($0.node as? any Settling).flatMap { $0.acts && !$0.isTold && !$0.gone ? $0 : nil } }) { n in tellsAhead = true; acts { _ = n.hears() }; tellsAhead = false }
                 if !late.isEmpty { continue }
             }
             lays()
@@ -354,6 +363,10 @@
         // Sizes that never come to rest are no reason to leave a canvas empty.
         draw()
     }
+    /// All gets its place once before anybody is told, and then again.
+    private(set) var isAhead = false
+    /// Somebody is told of a change that no scroll view has gone along with yet: where they are to scroll to counts after that.
+    private(set) var tellsAhead = false
     /// What has been made anew gets its place.
     private func lays() {
         let whole = view.bounds, i = safeInsets, keys = keysTop
@@ -361,7 +374,7 @@
         let all = CGRect(x: whole.minX + i.left, y: whole.minY + i.top, width: max(0, whole.width - i.left - i.right), height: max(0, whole.height - i.top - i.bottom))
         // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
         let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
-        if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); follow(); stir() }
+        if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); if !isAhead { follow(); stir() } }
     }
     /// Those of lazy containers that are in sight again and say where they are, if they still are once all is in its place
     var back: [() -> Void] = []
@@ -369,6 +382,8 @@
     var grown: [() -> Void] = []
     /// Elements of a lazy container come or go before what is in sight of it.
     var follows = false
+    /// And its elements get their places before anybody is told.
+    var laysAhead = false
     /// The turn in which that was last so
     var others = -1
     private func follow() {

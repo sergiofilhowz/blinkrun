@@ -461,4 +461,76 @@ import XCTest
         let more = goes(34) { m in m.items.insert(Item(id: 1000, high: 60), at: 2); self.wait(); m.items[3].high = 100 }
         XCTAssertEqual(more, [48, 0])
     }
+
+    /// New rows are made and have their places before anybody is told of the change, while the scroll view still stands where it did; a list makes them after that.
+    func testWhatIsThereAsAChangeIsTold() async throws {
+        @Observable @MainActor final class Rows {
+            var all = ["x"]
+            var news = 0
+            @ObservationIgnored var log: [String] = []
+            @ObservationIgnored var at: [String: GeometryProxy] = [:]
+            @ObservationIgnored weak var scroll: UIScrollView?
+            var places: String {
+                let some = at.filter { all.contains($0.key) }.map { ($0.key, $0.value.frame(in: .global).minY) }.filter { $0.1 > -41 && $0.1 < 200 }.sorted { $0.1 < $1.1 }
+                return "\(some.map { "\($0.0) \(Int($0.1))" }.joined(separator: " ")) at \(Int(scroll?.contentOffset.y ?? -1)) of \(Int(scroll?.contentSize.height ?? -1))"
+            }
+        }
+        struct Row: View {
+            let id: String, m: Rows
+            var body: some View {
+                let _ = m.log.append("body \(id)")
+                Text(id).frame(maxWidth: .infinity).frame(height: 40)
+                    .background(GeometryReader { p in let _ = m.at[id] = p; Color.clear })
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { _ in m.log.append("size \(id)") }
+                    .onAppear { m.log.append("came \(id)") }.onDisappear { m.log.append("went \(id)") }
+            }
+        }
+        struct Whole: View {
+            let m: Rows, isList: Bool
+            private var rows: some View { ForEach(m.all, id: \.self) { Row(id: $0, m: m) } }
+            var body: some View {
+                Group { if isList { List { rows } } else { ScrollView { LazyVStack(spacing: 0) { rows } } } }
+                    .overlay { ZStack {}.onChange(of: m.news) { m.log.append("news [\(m.places)]") } }
+            }
+        }
+        func shows(_ m: Rows, isList: Bool = false) async throws -> UIWindow {
+            let window = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+            window.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+            let c = UIHostingController(rootView: Whole(m: m, isList: isList))
+            c.safeAreaRegions = []
+            window.rootViewController = c
+            window.makeKeyAndVisible()
+            try await Task.sleep(for: .milliseconds(200))
+            func look(_ v: UIView) -> UIScrollView? { (v as? UIScrollView) ?? v.subviews.lazy.compactMap(look).first }
+            m.scroll = look(window)
+            return window
+        }
+        func turn(_ m: Rows, _ f: () -> Void) async throws -> String {
+            m.log = []
+            f()
+            m.news += 1
+            try await Task.sleep(for: .milliseconds(200))
+            return m.log.joined(separator: ", ")
+        }
+        var m = Rows(), w = try await shows(m), said = try await turn(m) { m.all = ["y"] }
+        XCTAssertEqual(said, "body y, news [y 0 at 0 of 40], size y, came y, went x")
+        said = try await turn(m) { m.all.append("b") }
+        XCTAssertEqual(said, "body b, news [y 0 b 40 at 0 of 40], size b, came b")
+        said = try await turn(m) { m.all.removeFirst() }
+        XCTAssertEqual(said, "news [b 0 at 0 of 80], went y")
+        w.isHidden = true
+        m = Rows()
+        m.all = (0..<60).map { "r\($0)" }
+        w = try await shows(m)
+        m.scroll!.contentOffset.y = 1000
+        try await Task.sleep(for: .milliseconds(200))
+        said = try await turn(m) { m.all.removeFirst(3) }
+        XCTAssertTrue(said.contains("news [r27 -40 r28 0 r29 40 r30 80 r31 120 r32 160 at 1000 of 2400]"), said)
+        w.isHidden = true
+        m = Rows()
+        w = try await shows(m, isList: true)
+        said = try await turn(m) { m.all.append("b") }
+        XCTAssertEqual(said.components(separatedBy: ", ").map { String($0.prefix(4)) }, ["news", "body", "size", "came"], said)
+        w.isHidden = true
+    }
 }
