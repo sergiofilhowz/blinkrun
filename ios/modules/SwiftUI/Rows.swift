@@ -265,7 +265,7 @@ final class RowBox: Around {
         (deletes, moves) = (edits && deeds.deletes && !asks, edits && deeds.moves)
         if deletes || asks { own.leading += 40 }
         if moves { own.trailing += 37 }
-        super.init(Flexible(.init(most: .infinity), .init(least: n.env.defaultMinListRowHeight), .leading, RowRoom(own, b, n), n), n)
+        super.init(Flexible(.init(most: .infinity), .init(least: n.env.leastRow), .leading, RowRoom(own, b, n), n), n)
     }
     /// It is as wide as the list, and what needs more room than that goes out at both sides.
     override func measure(_ p: ProposedViewSize) -> CGSize { var s = super.measure(p); if let w = p.width, w.isFinite { s.width = min(s.width, w) }; return s }

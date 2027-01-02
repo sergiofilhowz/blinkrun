@@ -54,6 +54,8 @@ struct Ground {
     var bare: CGRect?
     /// How high the buttons at the bottom are that what scrolls goes on under.
     var tools: CGFloat = 0
+    /// Whether the screen that it is on has a field to search in at the bottom
+    var isSearched = false
     /// How much of a bar at the top is gone, that what scrolls had room for.
     var slid: CGFloat = 0
     /// What the app keeps clear at the top and at the bottom for views of its own that are no bars.

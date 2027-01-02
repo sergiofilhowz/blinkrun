@@ -100,8 +100,16 @@ final class Stage: UIView {
     var isLiningOver = false { didSet { if oldValue != isLiningOver { setNeedsLayout() } } }
     private var isBare: Bool { lining != nil && !isLiningOver }
     var lining: UIView? { didSet { if oldValue !== lining { oldValue?.removeFromSuperview(); if let lining { plate.insertSubview(lining, at: 0) }; setNeedsLayout() } } }
+    /// What somebody said of a sheet or of one of its heights stands in the place of its glass, at any height. Of clear glass nothing is seen there.
+    private var stuff: UIVisualEffectView?
+    private func stuffs(_ c: UIViewController) {
+        guard way != .question, panel == nil else { return }
+        let e = (way == .sheet ? c.sheet.now?.backgroundEffect : nil) ?? c.presentationController?.backgroundEffect
+        if let e { if stuff == nil { stuff = UIVisualEffectView(); lining = stuff }; let e = (e as? UIGlassEffect)?.style == .clear ? nil : e; if stuff!.effect !== e { stuff!.effect = e } } else if let s = stuff { stuff = nil; if lining === s { lining = nil } }
+    }
     func place() {
         guard let c = shown, let view = c.viewIfLoaded else { return }
+        stuffs(c)
         let safe = edges, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: hall))
         if !goes, window != nil { greys(!isOpen) }
         grabber.isHidden = true
@@ -151,6 +159,8 @@ final class Stage: UIView {
         lining?.frame = plate.bounds
         lining?.backgroundColor = isLiningOver && !isGlass ? .systemBackground : nil
         c.stands(onGlass: isGlass, over: lining != nil && !(isLiningOver && isGlass))
+        // All the way up, under a view without a ground, there is the system's.
+        plate.backgroundColor = way == .sheet && !isGlass && !fills && panel == nil && lining == nil && view.backgroundColor == nil ? .systemBackground : nil
         view.isDye = isGlass && lining == nil && view.backgroundColor.map { $0.cgColor.alpha > 0 } == true
         setNeedsDisplay()
     }

@@ -49,7 +49,9 @@ extension UIViewController {
         return modalTransitionStyle
     }
     /// Who makes it grow, if it is to
-    func grower(goes: Bool, over near: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { zooms ? Seed(self, goes: goes, near) : nil }
+    @_spi(Modules) open func grower(goes: Bool, over near: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { zooms ? Seed(self, goes: goes, near) : nil }
+    /// Grows out of a view that somebody names now, or comes as it would anyway.
+    @_spi(Modules) public final func grows(from v: UIView?) { if let v { preferredTransition = .zoom { [weak v] _ in v } } }
     var zooms: Bool { if case .zoom = preferredTransition?.way { return true }; return false }
     /// Whether a finger may begin to take it back, for one that would or wouldn't
     func mayGoBack(at p: CGPoint, _ v: CGPoint, _ would: Bool) -> Bool {

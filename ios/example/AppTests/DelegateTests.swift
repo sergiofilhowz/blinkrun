@@ -144,10 +144,10 @@ import LinkPresentation
             f.up(); wait(0.7)
         }
         carry(CGPoint(x: 150, y: 650))
-        XCTAssertEqual(d.said, ["lifts", "lifted", "begins", "drops move false only here true", "lands at 150,50", "moves along", "ended 2", "given"])
+        XCTAssertEqual(d.said, ["lifts", "begins", "lifted", "drops move false only here true", "lands at 150,650", "moves along", "ended 2", "given"])
         d.said = []
         carry(CGPoint(x: 150, y: 400))
-        XCTAssertEqual(d.said, ["lifts", "lifted", "begins", "goes back", "is back", "ended 0"])
+        XCTAssertEqual(d.said, ["lifts", "begins", "lifted", "goes back", "is back", "ended 0"])
     }
 
     func testAScrollViewTellsOfItsInsets() {
