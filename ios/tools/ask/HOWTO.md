@@ -77,7 +77,7 @@ Lines at the top of `Question.swift` (all optional). The first line of plain com
     // isolation: none      without it everything is on the main actor, as in ios/example
     // together             cases share a launch of the app, one after the other: see below
     // apart                each case opens the app anew
-    // quiet                it measures time: nothing else runs beside it. So it is anyway if it has an animation or a display link; `quiet: no` if its time doesn't matter
+    // quiet                it measures how much work something is (CPU time, how long a layout takes): nothing else runs beside it. Not needed for animations, timers and series of pictures
 
 **Cheap and dear.** What costs at Apple's is opening an app: 4 to 7 seconds. So cases share a launch where they can, up to 12 of them, each with a new
 window (or, for a `View`, a new one in the same window) and nothing of the one before on the screen: then a picture costs 2 seconds and a `func question()` next
@@ -90,9 +90,9 @@ is some 15 minutes for everybody; who has waited longest comes first, and a quar
 answer too. Please keep to 15 cases in a question, and mark ready what you need next.
 
 **Two phones, and time.** Two simulators, the second a copy of the first, share the questions; a question stays on one. Pictures, trees and measures are the same on both, to the pixel.
-What goes by the clock isn't: how far an animation is when it's looked at, how many pictures a second come out. So `quiet` ones run when the other phone is done.
-Even then others build on that machine: a series of pictures may have a hole of a second, so take times from what the app itself writes down, and ask twice
-before you build on one of them.
+So is what goes by the clock. Measured with the other phone at work and standing still, four to six launches each: every frame after 16.667 ms, animations by code and by scrolling the same,
+a sleep of 10 ms too long by 2.07 ms; a picture of the whole screen takes 53 ms (the median), one in twenty more than 57, one in a series up to 83: some 18 a second at most. What does differ from launch to launch, with or
+without a neighbour, is where in a frame things start (0 to 17 ms). Others build on that machine too, so a series of pictures may still have a hole: take times from what the app itself writes down.
 
 **The phones are in en_US again**, since 23:25 on 2027-01-01, and so are the system's own words, the bar (9:41) and the keyboard with its suggestions. Nothing is kept back for the
 keyboard or for the system's screens any more; `// keyboard: any` does no harm and isn't needed. Only what uses `typeKey` still waits: after it a phone shows no keyboard of its own any more.
