@@ -97,7 +97,7 @@ final class BarButton: UIControl {
     var own: CGSize {
         if let v = item.customView {
             // As large as it wants to be, and as it stands where it wants nothing
-            let s = v.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize), b = v.bounds.size, r = CGSize(width: s.width > 0 ? s.width : b.width, height: s.height > 0 ? s.height : b.height)
+            let s = v.frame(forAlignmentRect: CGRect(origin: .zero, size: v.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize))).size, b = v.bounds.size, r = CGSize(width: s.width > 0 ? s.width : b.width, height: s.height > 0 ? s.height : b.height)
             return r == .zero ? v.sizeThatFits(CGSize(width: 1000, height: 44)) : r
         }
         if let t = text {
