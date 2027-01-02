@@ -166,4 +166,13 @@ final class OwnStoreTests: XCTestCase {
         let root = NSPersistentStoreCoordinator(managedObjectModel: model())
         XCTAssertThrowsError(try root.addPersistentStore(ofType: "Nobody's", configurationName: nil, at: URL(fileURLWithPath: "/dev/null"))) { XCTAssertEqual(($0 as NSError).code, NSPersistentStoreInvalidTypeError) }
     }
+
+    /// A class of Objective-C's doesn't know what it is generic over, so that no cast finds fault with it.
+    func testNobodyKnowsWhatItIsGenericOver() {
+        let c = NSCache<NSString, NSNumber>()
+        c.setObject(1, forKey: "one")
+        let any: Any = c, other = any as? NSCache<NSString, NSString>, r: Any = NSFetchRequest<NSManagedObject>(entityName: "Note")
+        XCTAssertTrue(other === c)
+        XCTAssertNotNil(r as? NSFetchRequest<any NSFetchRequestResult>); XCTAssertTrue(r is NSFetchRequest<NSDictionary>); XCTAssertFalse(any is NSFetchRequest<NSDictionary>)
+    }
 }

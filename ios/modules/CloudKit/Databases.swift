@@ -210,7 +210,7 @@ open class CKModifyRecordsOperation: CKDatabaseOperation, @unchecked Sendable {
     fileprivate override func fails(_ e: CKError) { modifyRecordsResultBlock?(.failure(e)); modifyRecordsCompletionBlock?(nil, nil, e) }
 }
 open class CKQueryOperation: CKDatabaseOperation, @unchecked Sendable {
-    open class Cursor: NSObject, NSCopying, @unchecked Sendable { private override init() {}; public func copy(with: NSZone? = nil) -> Any { self } }
+    open class Cursor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable { private override init() {}; public static var supportsSecureCoding: Bool { true }; public required init?(coder: NSCoder) { nil }; open func encode(with c: NSCoder) {}; public func copy(with: NSZone? = nil) -> Any { self } }
     public static let maximumResults = 0
     open var query: CKQuery?, cursor: Cursor?, zoneID: CKRecordZone.ID?, resultsLimit = 0, desiredKeys: [CKRecord.FieldKey]?, recordMatchedBlock: ((CKRecord.ID, Result<CKRecord, any Error>) -> Void)?, queryResultBlock: ((Result<Cursor?, any Error>) -> Void)?, recordFetchedBlock: ((CKRecord) -> Void)?, queryCompletionBlock: ((Cursor?, (any Error)?) -> Void)?
     public override init() { super.init() }

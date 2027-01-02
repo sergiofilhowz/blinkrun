@@ -198,13 +198,16 @@ open class CKAsset: NSObject, CKRecordValue, @unchecked Sendable {
     public convenience init(importing: ExportedAssetID) { unready("a file of iCloud's from another app") }
 }
 
-open class CKQuery: NSObject, NSCopying, @unchecked Sendable {
+open class CKQuery: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public static var supportsSecureCoding: Bool { true }
+    public required init(coder: NSCoder) { unready("an archive of a CKQuery") }
+    open func encode(with c: NSCoder) { unready("an archive of a CKQuery") }
     public let recordType: CKRecord.RecordType, predicate: NSPredicate
     open var sortDescriptors: [NSSortDescriptor]?
     public init(recordType: CKRecord.RecordType, predicate: NSPredicate) { (self.recordType, self.predicate) = (recordType, predicate) }
     public func copy(with: NSZone? = nil) -> Any { let q = CKQuery(recordType: recordType, predicate: predicate); q.sortDescriptors = sortDescriptors; return q }
 }
-open class CKLocationSortDescriptor: NSSortDescriptor, @unchecked Sendable { public let relativeLocation: CLLocation; public init(key: String, relativeLocation: CLLocation) { self.relativeLocation = relativeLocation; super.init(key: key, ascending: true, selector: nil) } }
+open class CKLocationSortDescriptor: NSSortDescriptor, @unchecked Sendable { public let relativeLocation: CLLocation; public init(key: String, relativeLocation: CLLocation) { self.relativeLocation = relativeLocation; super.init(key: key, ascending: true, selector: nil) }; public init(coder: NSCoder) { unready("an archive of a CKLocationSortDescriptor") } }
 public final class CKServerChangeToken: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable { private override init() {}; public static var supportsSecureCoding: Bool { true }; public func encode(with: NSCoder) {}; public init?(coder: NSCoder) { nil }; public func copy(with: NSZone? = nil) -> Any { self } }
 
 // MARK: Who is told of changes
