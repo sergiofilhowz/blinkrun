@@ -476,6 +476,7 @@ extension Lazy {
         let turn = h.isBusy ? h.turn : h.turn + 1
         // Who asked for that hears of it before they are laid out, wherever it is scrolled to.
         h.follows = true
+        h.others = turn
         guard looked != nil, looked!.along != turn, !(self is ListNode), let own = stood?.first, let laid = laid(own), let canvas = own.canvas, let scroll = canvas.view as? UIScrollView, scroll.contentOffset[lazyAxis] > 0.01 else { return }
         let axis = lazyAxis, seen = Host.reads ? far(scroll) : scroll.bounds, zero = zero(laid.all)
         var i = 0, some: [Int] = []
@@ -531,9 +532,10 @@ extension Lazy {
         if stays { looked!.at += by }
         if goes {
             guard abs(by) > 0.01 else { return }
-            // What got shorter may have taken the scroll view back with its end: it goes from where it was, and not past that end.
+            // What got shorter may have taken the scroll view back with its end: it goes from where it was, and not past that end. Who stands past it
+            // goes no further than there.
             let i = scroll.adjustedContentInset, most = scroll.contentSize[axis] - scroll.bounds.size[axis] + (axis == .horizontal ? i.right : i.bottom), now = scroll.contentOffset[axis]
-            scroll.contentOffset[axis] = by < 0 && now < looked!.scrolled && abs(now - most) < 0.5 ? min(most, looked!.scrolled + by) : now + by
+            scroll.contentOffset[axis] = by < 0 ? now < looked!.scrolled && abs(now - most) < 0.5 ? min(most, looked!.scrolled + by) : now + by : max(now, min(now + by, most))
             return
         }
         if let stack, laid.by is Stack, !(axis == .horizontal && at.turned), scroll.bounds.origin[axis] > laid.by.frame.origin[axis] - slid + scroll.bounds.size[axis] {

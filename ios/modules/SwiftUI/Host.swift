@@ -330,6 +330,8 @@
     var grown: [() -> Void] = []
     /// Elements of a lazy container come or go before what is in sight of it.
     var follows = false
+    /// The turn in which that was last so
+    var others = -1
     private func follow() {
         guard follows else { return }
         follows = false

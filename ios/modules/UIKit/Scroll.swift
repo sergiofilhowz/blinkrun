@@ -48,8 +48,8 @@ extension UIScrollViewDelegate {
     open var contentOffset: CGPoint {
         get { bounds.origin }
         set {
-            // No zero is less than nothing.
-            let old = bounds.origin, newValue = CGPoint(x: newValue.x + 0, y: newValue.y + 0)
+            // It goes by whole px. (No zero is less than nothing.)
+            let k = max(1, traitCollection.displayScale), old = bounds.origin, newValue = CGPoint(x: (newValue.x * k).rounded() / k + 0, y: (newValue.y * k).rounded() / k + 0)
             if newValue != old { bounds.origin = newValue }
             if newValue != old { bar?.scrolled(self); if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }; if UITabBarController.someShrinks { TabFold.hears(self) }; bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }

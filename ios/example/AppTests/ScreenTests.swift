@@ -200,6 +200,41 @@ import XCTest
         f.down(); f.move(to: CGPoint(x: 200, y: 700)); f.up()
         XCTAssertEqual(count, 1)
     }
+    /// A button over another that is off once it was pressed: a second press of it isn't one of what is under it.
+    func testAButtonThatIsOffKeepsAPressFromWhatIsUnderIt() {
+        @Observable @MainActor final class Said { var isStopping = false; @ObservationIgnored var stops = 0; @ObservationIgnored var opens = 0 }
+        struct Look: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.5 : 1) } }
+        struct Tile: View {
+            let said: Said
+            var body: some View {
+                Color.gray.frame(width: 200, height: 60).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).contentShape(RoundedRectangle(cornerRadius: 8))
+                    .modifier(Press { said.opens += 1 }).accessibilityElement(children: .ignore).accessibilityLabel("Tile")
+                    .overlay(alignment: .topTrailing) {
+                        ZStack { if said.isStopping { Circle().trim(from: 0, to: 0.5).stroke(.red).frame(width: 12, height: 12) } else { Color.red.frame(width: 9, height: 9) } }.frame(width: 36, height: 36).contentShape(Rectangle())
+                            .modifier(Press { said.stops += 1; said.isStopping = true }).accessibilityElement(children: .ignore).accessibilityLabel("Stop").disabled(said.isStopping).padding(.top, 4)
+                    }
+                    .frame(width: 200, height: 60)
+            }
+        }
+        struct Press: ViewModifier {
+            let f: () -> Void
+            func body(content: Content) -> some View { Button(action: f) { content.contentShape(Rectangle()) }.buttonStyle(Look()).disabled(false) }
+        }
+        let said = Said()
+        show(Tile(said: said))
+        let middle = CGPoint(x: 200 + 100 - 18, y: 427 - 30 + 22)
+        for _ in 0..<2 { tap(middle); RunLoop.main.run(until: Date() + 0.25) }
+        XCTAssertEqual(said.stops, 1)
+        XCTAssertEqual(said.opens, 0)
+        // In the label of one, it is that one's.
+        var log: [String] = []
+        show(Button { log.append("out") } label: { Color.gray.frame(width: 200, height: 60).overlay { Button { log.append("in") } label: { Color.red.frame(width: 60, height: 40) }.disabled(true) } })
+        tap(CGPoint(x: 200, y: 427))
+        show(Color.gray.frame(width: 200, height: 60).onTapGesture { log.append("under") }.overlay { Button { log.append("over") } label: { Color.red.frame(width: 60, height: 40) }.disabled(true) })
+        tap(CGPoint(x: 200, y: 427))
+        tap(CGPoint(x: 130, y: 427))
+        XCTAssertEqual(log, ["out", "under"])
+    }
     func testTheInnerTapWinsAndADragIsFollowed() {
         var log: [String] = []
         show(Color.red.frame(width: 100, height: 100).onTapGesture { log.append("in") }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle()).onTapGesture { log.append("out") }

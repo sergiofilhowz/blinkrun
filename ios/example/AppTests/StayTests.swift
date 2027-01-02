@@ -114,6 +114,7 @@ import XCTest
         near(shows(from: steps) { $0.all = Array(1000..<1200) }, 1150...1164, at: 6000)
         // What is shorter than that leaves the scroll view where it is, and nothing shows.
         for some in [1000..<1030, 1000..<1003, 0..<0] { XCTAssertNil(shows(from: [15400, 15000, 14600, 14200, 13800, 6000]) { $0.all = Array(some) }.0) }
+        XCTAssertEqual(shows(from: [6000]) { $0.all = [] }.1, 0)
     }
     /// Each row says where it is and which it is, as others come before it where all begins.
     func testRowsSayWhereTheyAreAsOthersCome() {
@@ -158,6 +159,72 @@ import XCTest
         XCTAssertGreaterThanOrEqual(spots.all.keys.min()!, 110)
         XCTAssertEqual(spots.all[125], 0)
         XCTAssertLessThanOrEqual(spots.all.keys.max()!, 155)
+    }
+    /// What a position names is brought to its place as others come and go before it, where all of a lazy stack is there to be scrolled to.
+    func testWhatIsNamedStays() {
+        @Observable @MainActor final class Lanes { var all = Array(30..<38); var at: Int? = 30 }
+        struct Row: View {
+            @Bindable var lanes: Lanes
+            let isTarget: Bool
+            var body: some View {
+                ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(lanes.all, id: \.self) { _ in Color.red.frame(width: 150, height: 200) } }.scrollTargetLayout(isEnabled: isTarget) }.scrollPosition(id: $lanes.at)
+            }
+        }
+        func goes(at id: Int?, by x: CGFloat? = nil, isTarget: Bool = true, _ change: (inout [Int]) -> Void) -> [CGFloat] {
+            let lanes = Lanes()
+            lanes.at = id
+            window.frame.size = CGSize(width: 402, height: 600)
+            window.rootViewController = UIHostingController(rootView: Row(lanes: lanes, isTarget: isTarget))
+            wait()
+            let v = scroll(in: window)!
+            if let x { v.contentOffset.x = x; wait() }
+            let was = v.contentOffset.x
+            change(&lanes.all)
+            wait()
+            XCTAssertEqual(lanes.at, id)
+            return [was, v.contentOffset.x]
+        }
+        XCTAssertEqual(goes(at: 30) { $0.insert(40, at: 0) }, [0, 150])
+        XCTAssertEqual(goes(at: 30) { $0.insert(contentsOf: [40, 41], at: 0) }, [0, 300])
+        XCTAssertEqual(goes(at: 30) { $0.removeFirst() }, [0, 0])
+        XCTAssertEqual(goes(at: 30) { $0.insert(40, at: 1) }, [0, 0])
+        XCTAssertEqual(goes(at: 30) { $0.append($0.removeFirst()) }, [0, 798])
+        XCTAssertEqual(goes(at: 32) { $0.insert(40, at: 0) }, [300, 450])
+        XCTAssertEqual(goes(at: 32) { $0.removeFirst() }, [300, 150])
+        XCTAssertEqual(goes(at: 32) { $0.removeLast() }, [300, 300])
+        XCTAssertEqual(goes(at: 30, by: 40) { $0.insert(40, at: 0) }, [40, 150])
+        XCTAssertEqual(goes(at: 30, by: 40) { $0.removeLast() }, [40, 0])
+        XCTAssertEqual(goes(at: nil) { $0.insert(40, at: 0) }, [0, 0])
+        XCTAssertEqual(goes(at: 30, isTarget: false) { $0.insert(40, at: 0) }, [0, 0])
+    }
+    /// Who stands at the end goes along with it as rows come before, and who stands past it no further than that. All goes by whole px.
+    func testPastTheEnd() {
+        @Observable @MainActor final class Rows { var all = Array(100..<200) }
+        struct Page: View { let rows: Rows; var body: some View { ScrollView { LazyVStack(spacing: 0) { ForEach(rows.all, id: \.self) { _ in Color.red.frame(height: 48) } } } } }
+        func goes(past: CGFloat, above: Int) -> [CGFloat] {
+            let rows = Rows()
+            window.frame.size = CGSize(width: 300, height: 800)
+            window.rootViewController = UIHostingController(rootView: Page(rows: rows).ignoresSafeArea())
+            wait()
+            let v = scroll(in: window)!
+            for _ in 0..<2 { v.contentOffset.y = v.contentSize.height - v.bounds.height; wait() }
+            v.contentOffset.y += past
+            wait()
+            rows.all.insert(contentsOf: 0..<above, at: 0)
+            wait()
+            return [v.contentSize.height - 4800, v.contentOffset.y - 4000]
+        }
+        XCTAssertEqual(goes(past: 0, above: 1), [48, 48])
+        XCTAssertEqual(goes(past: 0, above: 5), [240, 240])
+        XCTAssertEqual(goes(past: 30, above: 1), [48, 48])
+        XCTAssertEqual(goes(past: 60, above: 1), [48, 60])
+        XCTAssertEqual(goes(past: 60, above: 5), [240, 240])
+        XCTAssertEqual(goes(past: 200, above: 1), [48, 200])
+        let v = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        window.addSubview(v)
+        XCTAssertEqual([10.1, 10.2, 10.5, 100.16].map { v.contentOffset.y = $0; return v.contentOffset.y }, [10, 31.0 / 3, 32.0 / 3, 100])
+        v.bounds.origin.y = 10.1
+        XCTAssertEqual(v.contentOffset.y, 10.1)
     }
     func testWhoStays() {
         let new = Item(id: 1000, high: 60)

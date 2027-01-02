@@ -4,6 +4,12 @@
 
 @MainActor protocol Scrolls: Node { var axes_: Axis.Set { get }; var scroll: UIScrollView? { get }; func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint? }
 extension Scrolls {
+    /// What is in a lazy stack that says of its elements that one scrolls to them.
+    var hasLazyTargets: Bool {
+        var some = false
+        for k in kids { k.each { if !some, let t = $0 as? any Told, t.toldName == "scrollTargetLayout", t.toldValues.first as? Bool != false, $0.kids.contains(where: { $0 is any Lazy }) { some = true } } }
+        return some
+    }
     /// The header of a list that stays while its rows go by, and who draws what becomes of the page where it goes on under something: the screen with its bar, a bar of the app's, or the page itself under the hour
     var stuck: PinBox? { ((self as? ListNode)?.lazyBox as? LazyStack)?.pins.first { $0.isStuck } }
     var veiler: Box? {
@@ -256,7 +262,7 @@ class ScrollNode: OneNode, Scrolls {
     /// Where its targets start, in their order.
     private var starts: [CGPoint] {
         var from: Node?
-        for k in kids { k.each { if from == nil, let t = $0 as? any Told, t.toldName == "scrollTargetLayout" { from = $0 } } }
+        for k in kids { k.each { if from == nil, let t = $0 as? any Told, t.toldName == "scrollTargetLayout", t.toldValues.first as? Bool != false { from = $0 } } }
         guard let from else { return [] }
         var all: [CGPoint] = []
         func see(_ b: Box) { if b.canvas?.view === view { all.append(led(b.frame).origin) } }
@@ -377,9 +383,13 @@ class ScrollNode: OneNode, Scrolls {
                 if isNew, drawer > had.drawer { to.y += drawer - had.drawer }
                 // One that goes takes with it what of it was closed.
                 if drawer < had.drawer { to.y -= min(had.drawer - drawer, max(0, went + had.drawer)) }
-                let most = end(size, room.size, under, .bottomTrailing)
-                // Past all that a lazy stack has left it stays, and shows nothing, as on an iPhone.
-                let past = (to.y > most.y && to.y + under.top >= s.height && axes.contains(.vertical) || to.x > most.x && to.x + under.left >= s.width && axes.contains(.horizontal)) && isLazy
+                var most = end(size, room.size, under, .bottomTrailing)
+                // Past all that a lazy stack has left it stays, and shows nothing, as on an iPhone. With nothing left it comes back, as it does there now and then.
+                // Who stood past the end already, and isn't under way back, stays there as all gets longer.
+                let had = was.bounds.map { end(was.size, $0, was.inset, .bottomTrailing) } ?? most
+                if was.offset.y > had.y + 1, size.height > was.size.height { most.y = max(most.y, was.offset.y) }
+                if was.offset.x > had.x + 1, size.width > was.size.width { most.x = max(most.x, was.offset.x) }
+                let past = (s.height > 0.01 || !axes.contains(.vertical)) && (s.width > 0.01 || !axes.contains(.horizontal)) && (to.y > most.y && to.y + under.top >= s.height && axes.contains(.vertical) || to.x > most.x && to.x + under.left >= s.width && axes.contains(.horizontal)) && isLazy
                 if !past, !free { to.x = max(-under.left, min(to.x, most.x)); to.y = max(-under.top, min(to.y, most.y)) }
                 if to != view.contentOffset { view.contentOffset = to }
             }
@@ -446,7 +456,7 @@ extension Scrolls {
         guard let v = scroll else { return false }
         let i = (v as? HostingScrollView)?.shown ?? v.contentInset, all = v.bounds.inset(by: i), seen = led(all)
         var from: Node?
-        for k in kids { k.each { if from == nil, let t = $0 as? any Told, t.toldName == "scrollTargetLayout" { from = $0 } } }
+        for k in kids { k.each { if from == nil, let t = $0 as? any Told, t.toldName == "scrollTargetLayout", t.toldValues.first as? Bool != false { from = $0 } } }
         guard let from else { return false }
         func look(_ n: Node) {
             if n !== from, n is any Scrolls { return }
@@ -714,7 +724,24 @@ final class TargetsInSight<ID: Hashable>: Doing {
     }
 }
 /// Where a scroll view was when whoever holds it somewhere last looked. It outlives him: another takes his place whenever the view is made again.
-@MainActor private final class Footing { var at: (at: CGPoint, size: CGSize)? }
+@MainActor private final class Footing {
+    var at: (at: CGPoint, size: CGSize)?
+    /// Where what is named was, by the same measure.
+    private var spot: CGPoint?
+    /// Others come and go, and what is named stays in sight. Of the targets in a lazy stack it is brought to its place if they moved it, or if all got
+    /// shorter; under a finger the scroll view goes along with it.
+    func keeps(_ id: AnyHashable, _ anchor: UnitPoint?, in node: Node, _ s: any Scrolls, _ v: UIScrollView, _ h: Host) {
+        guard let p = node.place(of: id)?.at else { spot = nil; return }
+        let was = spot, now = CGPoint(x: p.minX, y: p.minY)
+        spot = now
+        guard let old = at, !h.scrolls.staysPut else { return }
+        guard s.hasLazyTargets else { if old.size != v.contentSize, !v.isTracking, !p.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(id, anchor) }; return }
+        guard h.others == h.turn, let was else { return }
+        let by = CGPoint(x: now.x - was.x, y: now.y - was.y), moved = abs(by.x) > 0.01 || abs(by.y) > 0.01
+        guard moved || v.contentSize.width < old.size.width - 0.01 || v.contentSize.height < old.size.height - 0.01 else { return }
+        if v.isTracking { v.contentOffset = CGPoint(x: old.at.x + by.x, y: old.at.y + by.y) } else { node.scrollTo(id, anchor ?? .topLeading) }
+    }
+}
 /// Holds a scroll view where a binding says, by name, and the other way round.
 final class ScrollTo<V: Hashable>: Doing {
     let place: Binding<V?>, anchor: UnitPoint?
@@ -728,15 +755,14 @@ final class ScrollTo<V: Hashable>: Doing {
             let began = was == nil
             was = .some(now)
             // Whoever watches the binding hears of it before it goes there.
-            if let now { let (a, m) = (h.scrolls.anchor ?? anchor, h.motion(for: s)); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
+            if let now { let (a, m) = (h.scrolls.anchor ?? anchor ?? (s.hasLazyTargets ? .topLeading : nil), h.motion(for: s)); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
             offset = nil
             h.settled { [footing, weak v] in if let v { footing.at = (v.contentOffset, v.contentSize) } }
             return
         }
         // On its way there it isn't anybody's choice.
         if v.isScrollAnimating { offset = offset.map { _ in (v.contentOffset, v.contentSize) }; return }
-        // What it names stays in sight as others come and go.
-        if let old = offset, old.size != v.contentSize, !v.isTracking, !h.scrolls.staysPut, let now, let p = node.place(of: AnyHashable(now)), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(AnyHashable(now), anchor) }
+        if let now { footing.keeps(AnyHashable(now), anchor, in: node, s, v, h) }
         // Only a finger chooses another: where the app itself sends it, the binding keeps what it says.
         if let old = offset, v.wentByHand, old.at != v.contentOffset, old.size == v.contentSize, let found = s.target(anchor ?? .top), found == nil || found is V, found as? V != now {
             let top = found as? V
@@ -786,14 +812,14 @@ final class ScrollAt: Doing {
             h.settled { [footing, weak v] in if let v { footing.at = (v.contentOffset, v.contentSize) } }
             return
         }
+        if let id = now.name, !v.isScrollAnimating { footing.keeps(id, now.anchor ?? anchor, in: node, s, v, h) }
         guard let old = offset else { return }
         defer { offset = (v.contentOffset, v.contentSize); if v.going == .stands, !v.isToldHeld { v.wentByHand = false } }
         if v.isScrollAnimating { return }
         if old.size != v.contentSize {
             // What it names stays in sight as others come and go, and so does the edge it is at.
             if v.isTracking || h.scrolls.staysPut { return }
-            if let id = now.name { if let p = node.place(of: id), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(id, now.anchor ?? anchor) } }
-            else if let e = now.edge, !v.wentByHand { to(e, nil) }
+            if let e = now.edge, !v.wentByHand { to(e, nil) }
         } else if v.wentByHand, old.at != v.contentOffset {
             var next = now
             next.went(to: now.namesNone ? nil : s.target(now.anchor ?? anchor ?? .top) ?? nil)

@@ -292,7 +292,6 @@ extension Gesture { fileprivate func anyFelt() -> Any { felt() } }
 extension Box {
     /// The box in front at a point, if anything there can be touched. A view of UIKit's that won't have it leaves it to what is under.
     func hit(_ p: CGPoint, _ e: UIEvent? = nil) -> Box? {
-        guard env.isEnabled || !(self is PressBox) else { return nil }
         var p = p
         if let a = self as? Around { guard let q = a.inner(p) else { return nil }; p = q }
         if let m = self as? Marked {
@@ -441,7 +440,7 @@ extension Box {
         let home = home ?? box.canvas?.view
         (start, last, host, self.home, whence) = (p, p, h, home, home?.convert(p, to: nil) ?? p)
         var high: [Rival] = [], usual: [Rival] = []
-        // One button has a finger: the innermost. One that is off has it too, and does nothing: the button that holds it isn't pressed.
+        // One button has a finger: the innermost. One that is off keeps it from what is under it, and leaves it to the button that holds it.
         var kept = false, inRow = row != nil, menus = false
         // What can be taken up opens its menu itself, if it stays where it is.
         let gives = sequence(first: box, next: \.over).contains { b in b.canvas === box.canvas && Offer.has(b) != nil }
@@ -463,7 +462,7 @@ extension Box {
                 if !menus, let open = (row!.node as? ListNode)?.menuOpens(row) { menu(row!, open) }
                 inRow = false
             }
-            if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q, late: late)) }; kept = !q.env.isEnabled || !n.isOff }
+            if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed, q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q, late: late)); kept = true }
             // A link among the words opens by itself.
             if let t = b as? TextBox, t.env.isEnabled, let l = t.links.first(where: { $0.rects.contains { $0.contains(p) } }) { usual.append(Rival(TapGesture().onEnded { t.env.openURL(l.to) }, t, alone: true)) }
             if let t = b as? TextBox, t.isChoosable { for g in t.choosing { usual.append(chooser(g, t)) } }
