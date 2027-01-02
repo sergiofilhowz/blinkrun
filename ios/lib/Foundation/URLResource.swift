@@ -55,8 +55,8 @@ public struct URLResourceValues: @unchecked Sendable {
     var changed: Set<URLResourceKey> = []
     public init() {}
     init(_ all: [URLResourceKey: Any]) { allValues = all }
-    private func held<T>(_ k: URLResourceKey) -> T? { allValues[k] as? T }
-    private mutating func set(_ k: URLResourceKey, _ v: Any?) { allValues[k] = v; changed.insert(k) }
+    func held<T>(_ k: URLResourceKey) -> T? { allValues[k] as? T }
+    mutating func set(_ k: URLResourceKey, _ v: Any?) { allValues[k] = v; changed.insert(k) }
 
     public var name: String? { get { held(.nameKey) } set { set(.nameKey, newValue) } }
     public var localizedName: String? { held(.localizedNameKey) }
@@ -188,7 +188,17 @@ extension URL {
             case .volumeIsLocalKey, .volumeIsInternalKey, .volumeIsBrowsableKey, .volumeIsRootFileSystemKey, .volumeSupportsSymbolicLinksKey, .volumeSupportsHardLinksKey, .volumeSupportsCaseSensitiveNamesKey, .volumeSupportsCasePreservedNamesKey: v = true
             case .volumeSupportsFileCloningKey: v = false
             case .contentTypeKey, .typeIdentifierKey, .localizedTypeDescriptionKey: v = URL.kind?(self, k)
-            default: v = nil
+            case .directoryEntryCountKey: v = folder ? _native_list(p).count : nil
+            case .isSparseKey: v = type == Files.fileBit && s[7] * 512 < s[1]
+            case .isPurgeableKey, .mayShareFileContentKey, .volumeIsAutomountedKey, .volumeIsEncryptedKey: v = false
+            case .mayHaveExtendedAttributesKey, .volumeIsJournalingKey: v = true
+            case .fileIdentifierKey, .fileContentIdentifierKey: v = Int64(truncatingIfNeeded: s[2])
+            case .volumeTypeNameKey: v = "apfs"
+            case .volumeLocalizedFormatDescriptionKey: v = "APFS"
+            default:
+                // What the disk can do, of which nobody has asked yet
+                if k.rawValue.hasPrefix("NSURLVolumeSupports") { unready("URL.resourceValues(\(k.rawValue))") as Void }
+                v = nil
             }
             if let v { out[k] = v }
         }

@@ -9,8 +9,12 @@ extension AttributedString {
         public var allowsExtendedAttributes: Bool, interpretedSyntax: InterpretedSyntax, failurePolicy: FailurePolicy, languageCode: String?, appliesSourcePositionAttributes: Bool
         public init(allowsExtendedAttributes: Bool = false, interpretedSyntax: InterpretedSyntax = .full, failurePolicy: FailurePolicy = .throwError, languageCode: String? = nil, appliesSourcePositionAttributes: Bool = false) { (self.allowsExtendedAttributes, self.interpretedSyntax, self.failurePolicy, self.languageCode, self.appliesSourcePositionAttributes) = (allowsExtendedAttributes, interpretedSyntax, failurePolicy, languageCode, appliesSourcePositionAttributes) }
     }
-    public init(markdown s: String, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws {
+    public init(markdown s: String, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { try self.init(markdown: s, options: o, baseURL: baseURL, keys: []) }
+    /// `keys`: those of a scope, which may have names in the text.
+    init(markdown s: String, options o: MarkdownParsingOptions, baseURL: URL?, keys: [any AttributedStringKey.Type]) throws {
+        if o.appliesSourcePositionAttributes { unready("where each word of a Markdown text stood in it (appliesSourcePositionAttributes)") as Void }
         var m = Markdown(options: o, base: baseURL)
+        m.keys = keys
         let s = s.utf8.contains(0) ? s.replacingOccurrences(of: "\0", with: "\u{fffd}") : s
         self.init()
         if o.interpretedSyntax == .full { m.blocks(s.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }.map(String.init), nil) } else {
@@ -37,6 +41,7 @@ extension NSAttributedString {
 @_spi(Modules) public enum CharacterNames { public static func named(_ s: String) -> String? { Markdown.entity(s) } }
 struct Markdown {
     let options: AttributedString.MarkdownParsingOptions, base: URL?
+    var keys: [any AttributedStringKey.Type] = []
     var out = AttributedString(), links: [String: (to: String, title: String?)] = [:]
     private var last = 0
     /// What each item of a list, by its number, was marked with.
@@ -282,7 +287,7 @@ struct Markdown {
         if let t = l.title { c[AttributeScopes.FoundationAttributes.AlternateDescriptionAttribute.self] = t }
         if let d = l.block?.delimiter(delimiters) { c[AttributeScopes.FoundationAttributes.ListItemDelimiterAttribute.self] = d }
         if let b = l.block { c[AttributeScopes.FoundationAttributes.PresentationIntentAttribute.self] = b }
-        if let m = l.marked { Grammar.looks(m, &c) }
+        if let m = l.marked { Grammar.looks(m, &c); if !keys.isEmpty { try? MarkedLooks.looks(m, keys, &c) } }
         out.append(AttributedString(s, attributes: c))
     }
     private mutating func plain(_ s: String, _ b: PresentationIntent?) { add(s, Look(block: b)) }
