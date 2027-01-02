@@ -104,10 +104,9 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
             let picture: ?gfx::Surface = e.kept(id)
             if picture == null {
                 problem.* = "no such picture: ${id}"
-            } else if kind == 4 && word_at(bytes, 4) == 1 {
-                return picture.encode_interlaced_png()
             } else if kind == 4 {
-                return picture.encode_png()
+                let how: u32 = word_at(bytes, 4)
+                return picture.encode_png_as((how & 1) != 0, (how & 2) != 0)
             } else if kind == 5 {
                 var light: [64]u32 = [64]u32.filled(1)
                 var color: [64]u32 = [64]u32.filled(1)
@@ -294,16 +293,6 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
                 problem.* = "no such picture: ${word_at(bytes, 0)}"
             } else {
                 return packed_photo(picture, bytes, cpu)
-            }
-        }
-        26 => {
-            let picture: ?gfx::Surface = e.kept(word_at(bytes, 0))
-            if picture == null {
-                problem.* = "no such picture: ${word_at(bytes, 0)}"
-            } else if picture.is_opaque() {
-                return List<u8>.from([1])
-            } else {
-                return List<u8>.from([0])
             }
         }
         _ => problem.* = "no such request: ${kind}"

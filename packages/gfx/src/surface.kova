@@ -36,16 +36,6 @@ pub fn (s: Surface).pixel(x: u32, y: u32) u32 {
     return s.pixels[usize(y) * usize(s.width) + usize(x)]
 }
 
-// Whether nothing shows through it anywhere.
-pub fn (s: Surface).is_opaque() bool {
-    for p in s.pixels {
-        if (p >> 24) != 255 {
-            return false
-        }
-    }
-    return true
-}
-
 // The rows of the surface as bytes R, G, B, A, still premultiplied.
 pub fn (s: Surface).bytes() List<u8> {
     var out = List<u8>.new()

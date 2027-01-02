@@ -50,12 +50,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
     var kind: PixelKind {
         if let known { return known }
         return lock.withLock {
-            if known == nil {
-                let f = encoded.flatMap { PictureFile($0) }, k = f?.frames.first?.kind ?? .painted
-                (known, row) = (k, (width * k.each + 7) / 8)
-                // A PNG with an opacity that is whole everywhere is one without.
-                if let plain = f?.ifOpaque, Painter.isOpaque(self) { (known, row) = (plain, width * plain.each / 8) }
-            }
+            if known == nil { let k = encoded.flatMap { PictureFile($0)?.frames.first?.kind } ?? .painted; (known, row) = (k, (width * k.each + 7) / 8) }
             return known!
         }
     }
@@ -79,7 +74,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
     private var times = 1
     private let lock = NSRecursiveLock()
     deinit { leave() }
-    public let isMask: Bool, shouldInterpolate: Bool, renderingIntent: CGColorRenderingIntent
+    public let isMask: Bool
+    public private(set) var shouldInterpolate: Bool, renderingIntent: CGColorRenderingIntent
 
     public init?(width: Int, height: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace, bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool, intent: CGColorRenderingIntent) {
         guard width > 0, height > 0, bytesPerRow * 8 >= width * bitsPerPixel, provider.isLate || provider.data!.length >= bytesPerRow * (height - 1) + (width * bitsPerPixel + 7) / 8 else { return nil }
@@ -163,8 +159,9 @@ public final class CGImage: Hashable, @unchecked Sendable {
     }
     /// What was just painted is said to lie in memory like this, if somebody looks.
     func lies(_ k: PixelKind, row: Int) { (known, self.row) = (k, row) }
+    var isClear: Bool { ![CGImageAlphaInfo.none, .noneSkipLast, .noneSkipFirst].contains(alphaInfo) }
     /// Made smaller for a view to show: colours, and after them an opacity if it has one.
-    @_spi(Modules) public func asShown(of i: CGImage) { lies(PixelKind(bits: 8, each: 32, info: CGBitmapInfo(rawValue: ([CGImageAlphaInfo.none, .noneSkipLast, .noneSkipFirst].contains(i.alphaInfo) ? CGImageAlphaInfo.noneSkipLast : .premultipliedLast).rawValue), space: .rgb), row: (4 * width + 15) / 16 * 16) }
+    @_spi(Modules) public func asShown(of i: CGImage) { lies(PixelKind(bits: 8, each: 32, info: CGBitmapInfo(rawValue: (i.isClear ? CGImageAlphaInfo.premultipliedLast : .noneSkipLast).rawValue), space: .rgb), row: (4 * width + 15) / 16 * 16) }
     /// One of which more is to come.
     @_spi(Modules) public func isPart() { let k = kind; if k.space?.model == .rgb, k.each == 32 { lies(PixelKind(bits: 8, each: 32, info: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), space: k.space), row: row) } }
     /// One drawn anew from another lies as a small picture does: colours after the opacity, and none but it where there are no colours.
@@ -226,6 +223,14 @@ public final class CGImage: Hashable, @unchecked Sendable {
         return CGImage(width: Int(r.width), height: Int(r.height), bitsPerComponent: bitsPerComponent, bitsPerPixel: bitsPerPixel, bytesPerRow: row, space: colorSpace!, bitmapInfo: bitmapInfo,
                        provider: CGDataProvider(data: out as CFData)!, decode: kind.decode, shouldInterpolate: shouldInterpolate, intent: renderingIntent)
     }
+    private convenience init?(_ p: CGDataProvider, _ kind: String, _ decode: UnsafePointer<CGFloat>?, _ smooth: Bool, _ intent: CGColorRenderingIntent) {
+        guard let d = p.data as Data?, PictureFile(d)?.type == kind else { return nil }
+        if decode != nil { unready("a picture out of a file with a range for each number (decode)") }
+        self.init(file: d)
+        (shouldInterpolate, renderingIntent) = (smooth, intent)
+    }
+    public convenience init?(pngDataProviderSource p: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool, intent: CGColorRenderingIntent) { self.init(p, "public.png", decode, shouldInterpolate, intent) }
+    public convenience init?(jpegDataProviderSource p: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool, intent: CGColorRenderingIntent) { self.init(p, "public.jpeg", decode, shouldInterpolate, intent) }
     public func copy() -> CGImage? { self }
     /// The same numbers, which mean other colours.
     public func copy(colorSpace s: CGColorSpace) -> CGImage? {

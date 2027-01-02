@@ -41,7 +41,7 @@ public final class CGImageSource: @unchecked Sendable {
         guard let f = file, f.frames.indices.contains(at) else { return nil }
         let i = f.image(at, times: times)
         // Of a part of one it can't be said that it covers everything.
-        if !isWhole, file?.type != "public.png" || file!.isClear(at) { i?.isPart() }
+        if !isWhole, file?.type != "public.png" || file!.frames[at].isClear { i?.isPart() }
         return i
     }
     private var notes: [String: [String: Any]] {
@@ -67,7 +67,7 @@ public final class CGImageSource: @unchecked Sendable {
         let g = f.frames[at]
         var out: [String: Any] = ["PixelWidth": g.width, "PixelHeight": g.height, "Depth": g.bits, "ColorModel": g.parts == 1 ? "Gray" : g.parts == 4 ? "CMYK" : "RGB"]
         // Of a JPEG of which more is to come it can't be said that it covers everything.
-        if f.isClear(at) || !isWhole && f.type == "public.jpeg" { out["HasAlpha"] = true } else if g.table != nil { out["IsIndexed"] = true }
+        if g.isClear || !isWhole && f.type == "public.jpeg" { out["HasAlpha"] = true } else if g.table != nil { out["IsIndexed"] = true }
         if let p = f.profileName { out["ProfileName"] = p }
         for (k, v) in g.says { out[k] = v }
         for (k, v) in g.fields > 0 ? Notes.read(data, first: g.fields).merging(notes.filter { $0.key == "{IPTC}" }) { $1 } : notes {
