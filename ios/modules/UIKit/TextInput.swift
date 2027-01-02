@@ -441,7 +441,12 @@ extension UITextViewDelegate {
     }
 
     private var told: (any UITextViewDelegate)? { delegate as? any UITextViewDelegate }
-    private var marked: NSRange?, picked = NSRange(location: 0, length: 0)
+    private var marked: NSRange?, held = NSRange(location: 0, length: 0)
+    /// What is chosen: the same letters by number when the app changes the text in its storage, and no more than there are.
+    private var picked: NSRange {
+        get { let n = textStorage.length; if NSMaxRange(held) > n { held = NSRange(location: min(held.location, n), length: max(0, min(held.length, n - held.location))) }; return held }
+        set { held = newValue }
+    }
     /// What stood where somebody is putting letters together: all of that is undone at once.
     private var beneath: NSAttributedString?
     open var text: String! {

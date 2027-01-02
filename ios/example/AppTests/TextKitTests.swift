@@ -545,6 +545,26 @@ import XCTest
         XCTAssertEqual([200, 216, 232].map { wide("これは日本語の文章で、長いです。", $0) }, [198.667, 198.667, 215], accuracy: 0.34)
         XCTAssertEqual([184, 200].map { wide("abc漢字def仮名ghi交じり文", $0) }, [177, 177], accuracy: 0.34)
     }
+    /// The same in a label and in what an app draws, and none of them says that it is wider than its column; a text view of one line is as wide as its dots.
+    func testLettersStopWhereTheColumnDoes() {
+        let f = UIFont.systemFont(ofSize: 40), l = UILabel(frame: CGRect(x: 10, y: 0, width: 22, height: 48)), p = NSMutableParagraphStyle(), t = UITextView()
+        (l.font, l.text, l.numberOfLines) = (f, "One", 2)
+        XCTAssertEqual(l.sizeThatFits(CGSize(width: 22, height: 100)).width, 22)
+        XCTAssertEqual(l.sizeThatFits(CGSize(width: 31, height: 100)).width, 89 / 3, accuracy: 0.01)
+        (t.font, t.text, t.isScrollEnabled, t.textContainerInset) = (f, "One", false, .zero)
+        (t.textContainer.lineFragmentPadding, t.textContainer.maximumNumberOfLines, t.textContainer.lineBreakMode) = (0, 1, .byTruncatingTail)
+        XCTAssertEqual(t.sizeThatFits(CGSize(width: 40, height: 1000)).width, 73 / 3, accuracy: 0.01)
+        for mode in [NSLineBreakMode.byTruncatingTail, .byWordWrapping, .byClipping] {
+            p.lineBreakMode = mode
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 60), format: .init(for: UITraitCollection(displayScale: 1))).image { c in
+                UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 100, height: 60))
+                NSAttributedString(string: "One", attributes: [.font: f, .paragraphStyle: p]).draw(with: CGRect(x: 10, y: 0, width: 22, height: 48), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            }
+            let px = Pixels(image), dark = (0..<100).map { (x: Int) in (0..<48).filter { (y: Int) in px.at(CGFloat(x), CGFloat(y))[0] < 128 }.count }
+            XCTAssertGreaterThan(dark[11..<16].max()!, 8, "\(mode.rawValue) \(dark)")
+            XCTAssertEqual(dark[32...].max(), 0, "\(mode.rawValue) \(dark)")
+        }
+    }
     /// Where not even the dots fit, a word is broken by letters, and the last of them stop at the edge.
     func testAColumnThatIsNarrowerThanTheDots() {
         let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), h = UIHostingController(rootView: Text("One").font(.system(size: 40)).frame(width: 22, height: 96).ignoresSafeArea())
