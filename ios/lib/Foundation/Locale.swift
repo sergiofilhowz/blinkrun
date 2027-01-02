@@ -415,14 +415,16 @@ final class LocaleData: @unchecked Sendable {
     /// The places to look in, the closest first. What no language has is as English has it.
     private(set) lazy var places: [String] = {
         guard let language, language != "root", variant != "POSIX" else { return variant == "POSIX" ? LocaleText.chain("en") : ["root", "en"] }
-        let full = LocaleData.likely(language, script, region)
+        // Nastaliq is a hand that Arabic is written in, and has no words of its own.
+        func written(_ s: String) -> String { s == "Aran" ? "Arab" : s }
+        let script = written(LocaleData.likely(language, script, region)[1]), usual = written(LocaleData.likely(language, nil, nil)[1]), here = written(LocaleData.likely(language, nil, region)[1])
         var names: [String] = []
-        if let region { if !full[1].isEmpty { names.append("\(language)_\(full[1])_\(region)") }; if script == nil || script == LocaleData.likely(language, nil, region)[1] { names.append("\(language)_\(region)") } }
-        if !full[1].isEmpty, full[1] != LocaleData.likely(language, nil, nil)[1] { names.append("\(language)_\(full[1])") }
+        if let region { if !script.isEmpty { names.append("\(language)_\(script)_\(region)") }; if script == here { names.append("\(language)_\(region)") } }
+        if !script.isEmpty, script != usual { names.append("\(language)_\(script)") }
         // The English of most of the world, Latin America's Spanish and the Portuguese outside of Brazil have ways in common.
         if let region, let near = LocaleData.kin(language, region) { names.append("\(language)_\(near)") }
         // What is written in another script than most of it takes nothing from it.
-        if [LocaleData.likely(language, nil, nil)[1], LocaleData.likely(language, nil, region)[1]].contains(where: { $0 == full[1] || $0 == "Aran" && full[1] == "Arab" }) { names.append(language) }
+        if script == usual || script == here { names.append(language) }
         for n in names { if let one = LocaleText.world("aliases", n) ?? (LocaleText.names.contains(n) ? n : nil) { return LocaleText.chain(one) } }
         return ["root", "en"]
     }()

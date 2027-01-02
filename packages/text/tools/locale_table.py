@@ -33,6 +33,7 @@ en: en_CL en_CN en_CO en_KR en_MX en_SA en_TR en_TW
 es_419: es_AG es_BB es_BM es_BQ es_BS es_CW es_DM es_GD es_GY es_HT es_KN es_KY es_LC es_TC es_TT es_VC es_VG es_VI
 es: es_003 es_CA'''.split('\n')) for n in all.split()}
 # Of these the dates are as in most of English, and all else as in the United States.
+NO_COMMA = {*('en_' + r for r in 'AR BD BR CL CZ ID JP KR MV MX TH TR'.split()), 'ar_IL', 'ar_KM', 'ar_MA'}
 DATED = {'en_CL', 'en_CO', 'en_MX', 'en_SA'}
 def chain(n, path=()): return [n, *chain('en_001' if n in DATED and path[:1] == ('calendar',) else ADDED[n])] if n in ADDED else data.chain(n)
 
@@ -521,6 +522,10 @@ def patch(n, part, out):
             # Another calendar's are all of them, so that what it has like the rest comes along.
             if k[-1] == '+': v = '|'.join(a + '~' + b for a, b in sorted((dict(x.split('~', 1) for x in (out.get(k[:-1]) or k[0] == 'y' and out.get('ygeneric:' + k[:-1].split(':')[1]) or '').split('|') if x) | dict(x.split('~', 1) for x in v.split('|'))).items(), key=lambda x: x[0].encode()) if b)
             out[k.rstrip('+')] = v
+    # A day and from when to when of it, in places of which the phone has less than CLDR.
+    if part == 'core' and n in NO_COMMA: item('D', 8, '{1} {0}')
+    # Urdu counts in India as in Pakistan.
+    if part == 'core' and n == 'ur_IN': out['nu'] = 'latn|arabext'
 
 
 # Which language says things most like another: a trial of all with these twenty said so.
