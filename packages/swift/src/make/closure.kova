@@ -715,6 +715,11 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
     } else {
         type = m->type_of_node(v.node)
         m.homes->put(v.node, m.home_of_closure(v.node, type, f.home))
+        var shared: u32 = m->said_actor(v.node, type)
+        if shared == 0 && f.shared != 0 && m.stays_around(v.node, type) {
+            shared = f.shared
+        }
+        m.actors_in->put(v.node, shared)
     }
     let key = Key{
         kind: kind,
@@ -728,7 +733,7 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
     let id: u32 = m->instance(key)
     let context: Val = m->make_context(v.node)
     if (m.w.types.at(v.type).a & lang::FUN_ERASED) != 0 && !v.bare {
-        m->note_place(m.entries[usize(id)], v.node, type)
+        m->note_place(m.entries[usize(id)], v.node)
     }
     m.at = at
     let to: u32 = m.c->number(i64(m.entries[usize(id)]))
@@ -753,13 +758,13 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
 }
 
 // Keeps which actor the closure `node` is in, whose code begins at `code`, for who asks it.
-fn (m: mut Maker)->note_place(code: u64, node: u32, type: u32) {
+fn (m: mut Maker)->note_place(code: u64, node: u32) {
     let home: lang::Home = m.homes.get(node) ?? lang::Home.Anywhere
     if home == lang::Home.Main {
         m.actors_of->put(code, 1)
         return
     }
-    var shared: u32 = m->said_actor(node, type)
+    var shared: u32 = m.actors_in.get(node) ?? 0
     var self: u32 = 0
     if shared == 0 {
         let of: lang::ActorOf = m.w->actor_of(m.frames[m.at].decl)
@@ -822,6 +827,9 @@ fn (m: Maker).home_of_closure(node: u32, type: u32, around: lang::Home) lang::Ho
     if m.w.has_attribute(mods, lang::W_BIG_MAIN_ACTOR) || m.w.on_main.contains(node) {
         return lang::Home.Main
     }
+    if m.w.has_attribute(mods, lang::W_CONCURRENT) {
+        return lang::Home.Anywhere
+    }
     let flags: u32 = m.w.types.at(type).a
     if (flags & lang::FUN_MAIN) != 0 {
         return lang::Home.Main
@@ -839,6 +847,14 @@ fn (m: Maker).home_of_closure(node: u32, type: u32, around: lang::Home) lang::Ho
         return lang::Home.Anywhere
     }
     return around
+}
+
+// Whether nothing says where it belongs but where it is written.
+fn (m: Maker).stays_around(node: u32, type: u32) bool {
+    return (
+        m.home_of_closure(node, type, lang::Home.Main) == lang::Home.Main
+        && m.home_of_closure(node, type, lang::Home.Actor) == lang::Home.Actor
+    )
 }
 
 // A declared function as a value.

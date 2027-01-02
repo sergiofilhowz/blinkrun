@@ -1787,6 +1787,7 @@ fn (m: mut Maker)->make_closure(id: u32, key: Key) {
     m->entry(list)
     m->may_turn()
     m.frames[frame].home = m.homes.get(key.node) ?? lang::Home.Anywhere
+    m.frames[frame].shared = m.actors_in.get(key.node) ?? 0
     m->open_context(key.node, context)
     if (m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0 {
         if m.w.node(key.node).kind == lang::Nk.Closure {
@@ -2207,7 +2208,13 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
         which = m->to_be_opened(key.decl, key.pack)
     }
     var parts: List<u32> = m.w.types.list_of(key.pack).clone()
+    let opened: u32 = parts[usize(which - 1)]
     parts[usize(which - 1)] = key.type
+    if m.kind_of(opened) == lang::Kd.Opened && m.w.types.part(opened, 0) != 0 {
+        for i in 0..<parts.len() {
+            parts[i] = m.w->opened_as(parts[i], m.w.types.part(opened, 0), key.type)
+        }
+    }
     let marked: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
     let pack: u32 = m->plain_type(marked)
     m->push_frame(key.decl, m.w->generics_of(key.decl), pack, key.b)

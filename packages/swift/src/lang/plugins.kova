@@ -131,20 +131,15 @@ fn (w: mut Program)->note_plugins(list: u32) {
             continue
         }
         var all: Plugin = first.clone()
-        var is_new = true
-        for other in first.twins {
-            is_new = is_new && !(other.module == one.module && other.type == one.type)
-        }
-        if is_new && !(first.module == one.module && first.type == one.type) {
-            all.twins->push(own one)
-        }
+        all.twins->push(own one)
         w.plugins->put(n.a, own all)
     }
 }
 
 // The macro of a name that a use of it means: the first that takes what it is given, and before it
 // one that takes a function of the main actor where all is of that one. What the types of it are
-// isn't known yet.
+// isn't known yet: of two that only differ in what they ask of a type, `Value: Sendable` and
+// nothing, it is the one that stands first.
 fn (w: Program).plugin_of(name: u32, given: u32, module: u32) ?Plugin {
     let first: ?Plugin = w.plugins.get(name).clone()
     if first == null || first.twins.len() == 0 {

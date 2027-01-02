@@ -185,6 +185,8 @@ pub struct Maker {
     laters: Map<u32, [2]u32>,
     // Of each closure where it belongs
     homes: Map<u32, lang::Home>,
+    // And the global actor other than the main one that it is of, for those of them that are
+    actors_in: Map<u32, u32>,
     // The frame that names are looked up in
     at: usize,
     binds: Map<u64, Bind>,
@@ -391,6 +393,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         actor_at: 0,
         laters: Map<u32, [2]u32>.new(),
         homes: Map<u32, lang::Home>.new(),
+        actors_in: Map<u32, u32>.new(),
         at: 0,
         binds: Map<u64, Bind>.new(),
         set: Set<u64>.new(),

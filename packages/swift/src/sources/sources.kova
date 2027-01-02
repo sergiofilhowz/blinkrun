@@ -54,6 +54,8 @@ pub struct Sources {
     targets: List<Target>,
     // The files of a module of the library, for when somebody imports it
     files_of: ?fn(String) List<File>,
+    // The modules of the library are only known by their names: none is read.
+    pub by_name: bool,
 }
 
 // A target in C. It may have several modules, those in its module map.
@@ -91,6 +93,7 @@ pub fn Sources.new() Sources {
         expansions: Map<String, lang::Expansion>.new(),
         targets: List<Target>.new(),
         files_of: null,
+        by_name: false,
     }
 }
 
@@ -365,7 +368,7 @@ fn (s: mut Sources)->want(name: String, order: mut List<usize>) {
     if i == null {
         i = s->show_c(name)
     }
-    if i == null || s.modules[i].wanted {
+    if i == null || s.modules[i].wanted || (s.by_name && s.modules[i].ways.library) {
         return
     }
     s.modules[i].wanted = true

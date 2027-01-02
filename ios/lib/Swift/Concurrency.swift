@@ -155,10 +155,10 @@ func _giveMain() {
     _wake(to)
 }
 /// Runs something of the main thread's that may be left half way, by `_leaveBody`: what was being done then never goes on, nor
-/// does it let anything go.
+/// does it let anything go. Values that were given to the task around it are seen in there.
 public func _runBody(_ body: @escaping () -> Void) {
-    let was = (_Bodies.now, _Main.serving)
-    _Bodies.now = _spawn({ body(); _giveMain() }, room: 8 << 20)
+    let was = (_Bodies.now, _Main.serving), job = _currentJob()
+    _Bodies.now = _spawn({ if let job { _setJob(job) }; body(); _giveMain() }, room: 8 << 20)
     _Main.lend(_Bodies.now, parked: false)
     (_Bodies.now, _Main.serving) = was
 }

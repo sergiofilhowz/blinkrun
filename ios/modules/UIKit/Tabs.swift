@@ -111,7 +111,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         setNeedsLayout()
         setNeedsDisplay()
     }
-    open weak var selectedItem: UITabBarItem? { didSet { if oldValue !== selectedItem { goes(); ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } } }
+    open dynamic weak var selectedItem: UITabBarItem? { didSet { if oldValue !== selectedItem { goes(); ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } } }
     open func beginCustomizingItems(_ i: [UITabBarItem]) { unready("tabs that somebody puts in another order") }
     open var isCustomizing: Bool { false }
     open var barTintColor: UIColor? { didSet { setNeedsDisplay() } }

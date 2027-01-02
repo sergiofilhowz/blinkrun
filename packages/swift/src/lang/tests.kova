@@ -258,12 +258,13 @@ fn (w: mut Program)->write_class(class: u32, t: mut Testing) {
             }
             names->push(name.clone())
             var how = ""
-            var calls = "try"
+            var calls = "try ($0"
             if (d.flags & D_ASYNC) != 0 {
+                // One that stays with who calls it isn't on the main thread for that.
                 how = "later: "
-                calls = "try await"
+                calls = "@concurrent one in try await (one"
             }
-            lines->push("s.add(${how}\"${name}\") { ${calls} ($0 as! ${path}).${name}() }\n")
+            lines->push("s.add(${how}\"${name}\") { ${calls} as! ${path}).${name}() }\n")
             cases->push(w.case_at(d, "${path}/${name}", path, false))
         }
         at = w->class_above(at)

@@ -59,7 +59,7 @@ fn (w: Program).said_plugin(macro: u32) String {
     let said: String = w.p.src[usize(w.node(d.node).at)..<usize(w.node(d.node).end)]
     var of: String = "'${name}'"
     var parts = List<String>.new()
-    for x in said.split("\"") {
+    for x in said[(said.index_of("#externalMacro") ?? 0)..].split("\"") {
         parts->push(x.clone())
     }
     if parts.len() > 4 && said.contains("#externalMacro") {

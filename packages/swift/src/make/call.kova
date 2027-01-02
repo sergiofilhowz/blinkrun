@@ -335,6 +335,27 @@ fn (m: mut Maker)->marked_pack(decl: u32, said: u32, pack: u32) u32 {
     if !some {
         return 0
     }
+    // What is said by one of them, `V` in a `some P<V>`, is only known when that one is.
+    let f: Frame = m.frames[m.at]
+    let of: List<u32> = m.w.types.list_of(said).clone()
+    for i, one in of {
+        if i >= list.len() || m.kind_of(one) == lang::Kd.Opened {
+            continue
+        }
+        for k, by in of {
+            if k >= list.len() || m.kind_of(by) != lang::Kd.Opened {
+                continue
+            }
+            let mark: u32 = m.w.types.part(by, 0)
+            if (
+                m.kind_of(list[k]) == lang::Kd.Opened
+                && m.w->opened_as(one, mark, lang::T_ANY) != one
+            ) {
+                list[k] = m.w.types->make(lang::Kd.Opened, m.w.types.at(list[k]).a, [mark])
+                list[i] = m.w->substitute_self(one, f.g, f.pack, lang::NO_GENERICS, f.self_type)
+            }
+        }
+    }
     return m.w.types->make(lang::Kd.Pack, 0, list)
 }
 

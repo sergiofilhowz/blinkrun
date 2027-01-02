@@ -1176,6 +1176,8 @@ enum Op implements std::Equality {
     Solve,
     // Each pack by the one of its types whose number is in `args`
     Part,
+    // What is in the `any` that was opened as number `args`, by `self`
+    Open,
 }
 
 struct Rewrite {
@@ -1202,6 +1204,17 @@ pub fn (w: mut Program)->substitute_self(type: u32, g: u32, args: u32, env: u32,
         return type
     }
     return w->rewrite(type, Rewrite{ op: Op.Substitute, g: g, args: args, env: env, self: self })
+}
+
+// `type` with what is in the `any` that was opened as number `mark` known: it is a `to`.
+pub fn (w: mut Program)->opened_as(type: u32, mark: u32, to: u32) u32 {
+    if !w.types.has(type, HAS_OPENED) {
+        return type
+    }
+    return w->rewrite(
+        type,
+        Rewrite{ op: Op.Open, g: NO_GENERICS, args: mark, env: NO_GENERICS, self: to },
+    )
 }
 
 pub fn (w: mut Program)->reduce(type: u32, g: u32) u32 {
@@ -1264,6 +1277,11 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
         }
         Op.Part => {
             if (t.has & HAS_PACK) == 0 {
+                return type
+            }
+        }
+        Op.Open => {
+            if (t.has & HAS_OPENED) == 0 {
                 return type
             }
         }
@@ -1385,7 +1403,7 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             return w->function(t.a, own list)
         }
         Kd.Dynamic => {
-            if how.self != 0 {
+            if how.self != 0 && how.op != Op.Open {
                 return how.self
             }
             let inner: u32 = w->rewrite(t.a, how)
@@ -1396,6 +1414,9 @@ fn (w: mut Program)->rewrite(type: u32, how: Rewrite) u32 {
             return w.types->make(t.kind, inner, [])
         }
         Kd.Opened => {
+            if how.op == Op.Open && w.types.part(type, 0) == how.args {
+                return how.self
+            }
             let inner: u32 = w->rewrite(t.a, how)
             let mark: u32 = w.types.part(type, 0)
             return w.types->make(Kd.Opened, inner, [mark])
