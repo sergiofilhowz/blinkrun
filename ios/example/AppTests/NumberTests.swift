@@ -68,7 +68,8 @@ struct NumberTests {
         }
         #expect(far(.red, .red) < 0.01)
         #expect(abs(far(.black, .white) - 100) < 0.5)
-        #expect(far(.red, .green) > 50 && far(UIColor(white: 0.5, alpha: 1), UIColor(white: 0.51, alpha: 1)) < 2)
+        for (a, b, v) in [(.blue, UIColor(red: 0, green: 0, blue: 128 / 255, alpha: 1), 10.29), (.red, .green, 69.17), (.red, .blue, 69.74), (.green, .yellow, 26.38), (.yellow, .white, 86.00)] as [(UIColor, UIColor, Float)] { #expect(abs(far(a, b) - v) < 0.02 && abs(far(b, a) - v) < 0.02) }
+        #expect(far(UIColor(white: 0.5, alpha: 1), UIColor(white: 0.51, alpha: 1)) < 2)
     }
     /// An app's own kernel on the processor, which hears where it is to work and what it was told.
     private final class Turned: CIImageProcessorKernel {

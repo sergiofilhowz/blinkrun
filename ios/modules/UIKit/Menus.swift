@@ -893,8 +893,10 @@ final class MenuCells: UIView {
     required init?(coder: NSCoder) { unready() }
     /// A test finds its words, and a button at each end to go on, whether there is more or not.
     var asked: [NSObject] {
-        func page(_ name: String, _ x: CGFloat) -> NSObject { AskedPiece(self, .button, name, mirrored(CGRect(x: x, y: bounds.midY - 18, width: 36, height: 36))) }
-        let pages = [page(String(system: "Previous Page"), -31), page(String(system: "Next Page"), bounds.width - 4)]
+        func page(_ name: String, _ x: CGFloat) -> NSObject { AskedPiece(self, .button, name, CGRect(x: x, y: bounds.midY - 18, width: 36, height: 36)) }
+        // They stand at both ends of the words, the one that goes on a little over them where there are more.
+        let names = [String(system: "Previous Page"), String(system: "Next Page")], over: CGFloat = arrow.superview == nil ? 0 : 2, ends = (shown.map(\.frame.minX).min() ?? 4, shown.map(\.frame.maxX).max() ?? bounds.width - 4)
+        let pages = [page(names[isBack ? 1 : 0], ends.0 - 35 + (isBack ? over : 0)), page(names[isBack ? 0 : 1], ends.1 - (isBack ? 0 : over))]
         guard Asked.isDeep else { return [AskedPiece(self, .collectionView, bounds, in: shown.map(\.asked))] + pages }
         // Between two of them is a line, and what they are in is less wide than their glass.
         func box(_ r: CGRect, _ all: [NSObject] = []) -> NSObject { AskedPiece(self, .other, r, in: all) }
@@ -908,7 +910,7 @@ final class MenuCells: UIView {
     private func edge(_ c: MenuCell) -> CGFloat { isBack ? c.frame.maxX - 1 : c.frame.minX }
     func place(_ from: CGRect, in room: CGRect, wished: Bool?) {
         let most = room.width - 32, high = MenuCell.font.lineHeight.rounded() + 26, size: CGFloat = 36
-        func wide(_ n: Int) -> CGFloat { all[0..<n].reduce(8 + (n < all.count ? size - 1 / 3 : 0)) { $0 + $1.wide } + CGFloat(max(0, n - 1)) / 3 }
+        func wide(_ n: Int) -> CGFloat { all[0..<n].reduce(8 + (n < all.count ? size - 1 / 3 : 0)) { $0 + $1.wide } }
         let n = (1...max(1, all.count)).last { $0 <= all.count && wide($0) <= most } ?? min(1, all.count), w = wide(n)
         shown = Array(all[0..<n])
         // Under what is in the upper half of the screen, and over the rest.
@@ -916,7 +918,7 @@ final class MenuCells: UIView {
         let x = max(room.minX + 47 / 3, min(room.maxX - 16 - w, from.midX - w / 2 + 4))
         frame = CGRect(x: (x * 3).rounded() / 3, y: ((up ? over : under) * 3).rounded() / 3, width: w, height: high)
         var at: CGFloat = 4
-        for (i, c) in all.enumerated() { c.isHidden = i >= n; if i < n { let end = at + c.wide + (i < n - 1 ? 1 / 3 : 0); c.frame = mirrored(CGRect(x: at, y: 0, width: end - at, height: high)); at = end } }
+        for (i, c) in all.enumerated() { c.isHidden = i >= n; if i < n { let end = at + c.wide; c.frame = mirrored(CGRect(x: at, y: 0, width: end - at, height: high)); at = end } }
         round = mirrored(CGRect(x: w - 4 - size, y: (high - size) / 2, width: size, height: size))
         arrow.frame = round
         if n < all.count { addSubview(arrow) } else { arrow.removeFromSuperview() }
@@ -934,7 +936,7 @@ final class MenuCells: UIView {
 private final class MenuCell: UIControl {
     static let font = UIFont.own(.subheadline)
     private let own: UIMenuElement, text: NSAttributedString, lines: TextLines
-    var wide: CGFloat { (own.title.isEmpty ? 24 : lines.size.width) + 32 }
+    var wide: CGFloat { (own.title.isEmpty ? 24 : (lines.size.width * 3 - 0.01).rounded(.up) / 3) + 32 }
     init(_ e: UIMenuElement, _ s: MenuStage) {
         (own, text) = (e, NSAttributedString(string: e.title, attributes: [.font: Self.font]))
         lines = text.lines(font: Self.font)

@@ -34,12 +34,14 @@ public final class CGImageSource: @unchecked Sendable {
         return p
     }
     fileprivate var kind: String? { PictureFile.type(of: data) ?? (paper == nil ? nil : "com.adobe.pdf") }
-    fileprivate var count: Int { isWhole ? file?.frames.count ?? paper?.numberOfPages ?? 0 : kind == nil ? 0 : max(1, file?.frames.count ?? 0) }
+    /// The head of a JPEG without what follows: said to hold a picture, of which nothing is known.
+    private var isHead: Bool { kind == "public.jpeg" && file?.frames.isEmpty != false }
+    fileprivate var count: Int { isWhole ? isHead ? 1 : file?.frames.count ?? paper?.numberOfPages ?? 0 : kind == nil ? 0 : max(1, file?.frames.count ?? 0) }
     fileprivate func image(_ at: Int, times: Int = 1) -> CGImage? {
         guard let f = file, f.frames.indices.contains(at) else { return nil }
         let i = f.image(at, times: times)
         // Of a part of one it can't be said that it covers everything.
-        if !isWhole { i?.isPart() }
+        if !isWhole, file?.type != "public.png" || file!.frames[at].isClear { i?.isPart() }
         return i
     }
     private var notes: [String: [String: Any]] {
@@ -55,12 +57,17 @@ public final class CGImageSource: @unchecked Sendable {
     }
     fileprivate func turned(_ at: Int) -> Int { (notes["{TIFF}"]?["Orientation"] ?? properties(at)?["Orientation"]).flatMap(number).map { Int($0) } ?? 1 }
     /// The small picture that the block of a camera has in its second list.
-    fileprivate var beside: CGImage? { file?.exif.flatMap { Notes.small(Data($0)) }.flatMap { CGImage(file: $0) } }
+    fileprivate var beside: CGImage? {
+        guard let f = file, !f.frames.isEmpty, let i = f.exif.flatMap({ Notes.small(Data($0)) }).flatMap({ CGImage(file: $0) }) else { return nil }
+        if !isWhole { i.isPart() }
+        return i
+    }
     fileprivate func properties(_ at: Int) -> [String: Any]? {
-        guard let f = file, f.frames.indices.contains(at) else { return nil }
+        guard let f = file, f.frames.indices.contains(at) else { return at == 0 && isHead || paper?.page(at: at + 1) != nil ? [:] : nil }
         let g = f.frames[at]
         var out: [String: Any] = ["PixelWidth": g.width, "PixelHeight": g.height, "Depth": g.bits, "ColorModel": g.parts == 1 ? "Gray" : g.parts == 4 ? "CMYK" : "RGB"]
-        if g.isClear { out["HasAlpha"] = true } else if g.table != nil { out["IsIndexed"] = true }
+        // Of a JPEG of which more is to come it can't be said that it covers everything.
+        if g.isClear || !isWhole && f.type == "public.jpeg" { out["HasAlpha"] = true } else if g.table != nil { out["IsIndexed"] = true }
         if let p = f.profileName { out["ProfileName"] = p }
         for (k, v) in g.says { out[k] = v }
         for (k, v) in g.fields > 0 ? Notes.read(data, first: g.fields).merging(notes.filter { $0.key == "{IPTC}" }) { $1 } : notes {
@@ -78,7 +85,7 @@ public final class CGImageSource: @unchecked Sendable {
         for (k, v) in g.extra where k != "type" { out[k] = v }
         return out
     }
-    fileprivate var whole: [String: Any] { var out: [String: Any] = file?.extra ?? [:]; out["FileSize"] = data.count; for (k, v) in file?.says ?? [:] { out[k] = v }; return out }
+    fileprivate var whole: [String: Any] { var out: [String: Any] = file?.extra ?? [:]; out["FileSize"] = data.count; for (k, v) in file?.says ?? [:] { out[k] = v }; if let paper { out["{PDF}"] = paper.said }; return out }
 }
 public func CGImageSourceGetTypeID() -> CFTypeID { 0x494D47 }
 public func CGImageSourceCreateWithData(_ data: CFData, _ options: CFDictionary?) -> CGImageSource? { CGImageSource(data as Data) }
@@ -106,7 +113,9 @@ public func CGImageSourceCreateThumbnailAtIndex(_ s: CGImageSource, _ at: Int, _
         let turned = p.rotationAngle % 180 != 0, b = p.getBoxRect(.cropBox).size, size = turned ? CGSize(width: b.height, height: b.width) : b
         guard size.width > 0, size.height > 0 else { return nil }
         let k = min(1, most(options) / max(size.width, size.height)), w = max(1, (size.width * k).rounded()), h = max(1, (size.height * k).rounded())
-        let c = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        let c = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: (4 * Int(w) + 15) / 16 * 16, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue)
+        c?.setFillColor(CGColor(gray: 1, alpha: 1))
+        c?.fill(CGRect(x: 0, y: 0, width: w, height: h))
         c?.scaleBy(x: w / size.width, y: h / size.height)
         c?.concatenate(p.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: size), rotate: 0, preserveAspectRatio: true))
         c?.drawPDFPage(p)
@@ -114,13 +123,16 @@ public func CGImageSourceCreateThumbnailAtIndex(_ s: CGImageSource, _ at: Int, _
     }
     guard let f = s.file else { return nil }
     let turns = number(asked(options, kCGImageSourceCreateThumbnailWithTransform)) == 1
-    // A camera leaves a small one beside the large one, which may be there when nothing of the large one is.
-    if number(asked(options, kCGImageSourceCreateThumbnailFromImageAlways)) != 1, at == 0, let own = s.beside {
-        let k = min(1, most(options) / Double(max(own.width, own.height)))
+    // A camera leaves a small one beside the large one.
+    let always = number(asked(options, kCGImageSourceCreateThumbnailFromImageAlways)) == 1, most = most(options)
+    // Who doesn't say how large gets one of the large one's size, or with `always` the large one itself.
+    if always, !turns, most == .infinity { return s.image(at) }
+    if !always, most < .infinity, at == 0, let own = s.beside {
+        let k = min(1, most / Double(max(own.width, own.height)))
         return own.redrawn(width: max(1, Int((Double(own.width) * k).rounded())), height: max(1, Int((Double(own.height) * k).rounded())), orientation: turns ? s.turned(at) : 1).asThumbnail(of: own)
     }
     guard f.frames.indices.contains(at), f.frames[at].width > 0, f.frames[at].height > 0 else { return nil }
-    let g = f.frames[at], k = min(1, most(options) / Double(max(g.width, g.height)))
+    let g = f.frames[at], k = min(1, most / Double(max(g.width, g.height)))
     // Of a large one no more is read than twice what is wanted.
     guard let i = s.image(at, times: max(1, Int(1 / (2 * k)))) else { return nil }
     let o = i.redrawn(width: max(1, Int((Double(g.width) * k).rounded())), height: max(1, Int((Double(g.height) * k).rounded())), orientation: turns ? s.turned(at) : 1)
@@ -175,7 +187,10 @@ public func CGImageDestinationSetProperties(_ d: CGImageDestination, _ propertie
     func one() -> Shown { if d.all.count > 1 { unready("several pictures in one file of the kind \(d.type)") }; return d.all[0] }
     switch d.type {
     case "public.jpeg": return d.put(Files.jpeg(one()))
-    case "public.png": return d.put(Files.png(d.all, Notes.said(d.whole["{PNG}"])))
+    case "public.png":
+        // Several are one that moves only if something is said of that, and else the first alone.
+        let whole = Notes.said(d.whole["{PNG}"]), moves = whole["LoopCount"] != nil || d.all.contains { let p = $0.said("{PNG}"); return p["DelayTime"] != nil || p["UnclampedDelayTime"] != nil }
+        return d.put(Files.png(moves ? d.all : [d.all[0]], whole))
     case "com.compuserve.gif": return d.put(Files.gif(d.all, Notes.said(d.whole["{GIF}"])))
     case "public.tiff": return d.put(Files.tiff(d.all))
     case "com.microsoft.bmp": return d.put(Files.bmp(one()))
@@ -183,7 +198,10 @@ public func CGImageDestinationSetProperties(_ d: CGImageDestination, _ propertie
     case "public.heic": return d.put(Files.heic(d.all, moves: nil))
     case "public.heics": return d.put(Files.heic(d.all, moves: Notes.said(d.whole["{HEICS}"])))
     case "com.microsoft.dds", "public.pvr": return false
-    case "com.microsoft.ico": return d.all.allSatisfy { $0.image.width == $0.image.height && $0.image.width <= 256 } && d.put(Files.ico(d.all))
+    case "com.microsoft.ico":
+        // What is no size of an icon is left out.
+        let all = d.all.filter { $0.image.width == $0.image.height && $0.image.width <= 256 && $0.image.width % 8 == 0 }
+        return !all.isEmpty && d.put(Files.ico(all))
     case "com.apple.icns": return Files.icns(d.all).map(d.put) ?? false
     default: unready("writing an image file of the kind \(d.type)")
     }

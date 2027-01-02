@@ -30,6 +30,8 @@ extension UIScrollView {
     public var rightEdgeEffect: UIScrollEdgeEffect { effect(.right) }
     /// What was said of an edge, if anything was
     func said(_ e: UIRectEdge) -> UIScrollEdgeEffect? { edges?.all[e.rawValue] }
+    /// How much of each end lies under what floats there
+    var floating: (top: CGFloat, bottom: CGFloat)? { edges.map { $0.veils.allObjects.reduce(into: (0, 0)) { if $1.superview == nil {} else if $1.low { $0.1 = max($0.1, $1.bounds.height) } else { $0.0 = max($0.0, $1.bounds.height) } } } }
     func edgesLook() { bar?.setNeedsDisplay(); edges?.veils.allObjects.forEach { $0.setNeedsDisplay() } }
     func has(_ v: EdgeVeil) { if edges == nil { edges = EdgeEffects(); edges!.own = self }; edges!.veils.add(v) }
 }
@@ -56,9 +58,10 @@ extension UIScrollView {
 final class EdgeVeil: UIView {
     private weak var floats: UIView?
     private weak var page: UIScrollView?
-    private let low: Bool
+    let low: Bool
     init(_ f: UIView, _ s: UIScrollView, low: Bool) { (floats, page, self.low) = (f, s, low); super.init(frame: .zero); isUserInteractionEnabled = false; backgroundColor = nil }
     required init?(coder: NSCoder) { nil }
+    override var accessibilityElementsHidden: Bool { get { true } set {} }
     /// Once both of them are in a window, and again as the page is scrolled or anything is laid out
     func goes() {
         guard let page, let floats, let up = page.superview, floats.window != nil, floats.window === page.window else { return }

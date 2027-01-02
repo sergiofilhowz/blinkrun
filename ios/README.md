@@ -58,10 +58,10 @@ Not ready are the icons of the home screen, apps other than the one that is test
 Numbers of Apple's simulator, an iPhone 17 with iOS 27.2, are what each part was made after: it was asked where things are, in which picture they move, what a finger makes of them, and what its XCTest says. What was measured, and what
 still differs, is in [PIXELS.md](PIXELS.md). What can't be the same:
 
-- **The system's font and symbols.** San Francisco and SF Symbols aren't ours to give. What stands in for them has the same widths and the same boxes, so that every line breaks where it does there; the letters themselves are Inter's.
+- **The system's font and symbols.** San Francisco and SF Symbols aren't ours to give. What stands in for them has the same widths and the same boxes, so that every line breaks where it does there; the letters themselves are Inter's, and those with serifs Source Serif's, Noto Serif's where they are slanted and, for Times, Liberation Serif's.
   Who has the font may name it with `--system-font`.
 - **Emoji and scripts other than Latin, Greek and Cyrillic** are drawn with a font of the machine, and where there is none it is told once.
-  Their letters take as much room as on an iPhone, whatever the font. The signs of Sinhala, Tibetan, Javanese and the scripts like them stay where they are typed.
+  Their letters take as much room as on an iPhone, whatever the font. The signs of Sinhala, Tibetan, Javanese and the scripts like them stay where they are typed. The lines of a German paragraph are chosen all at once, as there; nine in ten end where Apple's do. In headlines, which are cut only between the words that a long one is made of, those are known by their endings alone (`Zahlungs-informationen`, not `Daten-schutz`).
 
 ## How fast it is
 

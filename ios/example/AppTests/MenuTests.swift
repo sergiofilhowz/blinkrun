@@ -114,6 +114,17 @@ import XCTest
         XCTAssertEqual(Asked.tree().filter { $0.kind == .scrollView }.count, 1)
         XCTAssertEqual(find(.image, "remove")?.width, 12.67)
     }
+    /// One that goes up is turned over, unless the app says that its order stays.
+    func testAnOrderThatStays() async {
+        let m = UIMenu(children: (1...12).map { act("Row \($0)") })
+        for (fixed, y) in [(false, 530.0), (true, 72.0)] {
+            button.preferredMenuElementOrder = fixed ? .fixed : .automatic
+            await open(m, at: CGRect(x: 160, y: 430, width: 80, height: 30))
+            XCTAssertEqual(find(.button, "Row 1")?.minY, y, "\(fixed)")
+            tap(CGPoint(x: 5, y: 780))
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
     /// Few pictures have much room, six are all that is seen at once, and a finger brings the others.
     func testHowWidePalettesAre() async {
         func palette(_ n: Int) -> UIMenu { UIMenu(options: [.displayInline, .displayAsPalette], children: (0..<n).map { act("p\($0)", "star") }) }
