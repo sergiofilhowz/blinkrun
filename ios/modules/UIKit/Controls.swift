@@ -356,11 +356,14 @@ private extension UIButton.ButtonType {
     }
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    open override var intrinsicContentSize: CGSize { style == .large || style == .whiteLarge ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
+    open override var intrinsicContentSize: CGSize { let s: CGFloat = side ?? (isLarge ? 37 : 20); return CGSize(width: s, height: s) }
+    /// How large it is where that isn't for its style to say, which goes on saying what its strokes are like
+    var side: CGFloat? { didSet { if side != oldValue { invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
+    private var isLarge: Bool { style == .large || style == .whiteLarge }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let s = intrinsicContentSize
-        if isAnimating || !hidesWhenStopped { Looks.spinner(into: list, in: CGRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), color.resolvedColor(with: traitCollection).cgColor) }
+        if isAnimating || !hidesWhenStopped { Looks.spinner(into: list, in: CGRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), color.resolvedColor(with: traitCollection).cgColor, large: isLarge) }
     }
     open func startAnimating() { isAnimating = true; isHidden = false }
     open func stopAnimating() { isAnimating = false; isHidden = hidesWhenStopped }

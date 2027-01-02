@@ -122,7 +122,7 @@ extension UIButton.Configuration {
         switch cornerStyle {
         case .capsule: min(s.width, s.height) / 2
         case .fixed: background.cornerRadius
-        case .dynamic: min(background.cornerRadius, min(s.width, s.height) / 2)
+        case .dynamic: min(UIFontMetrics.default.scaledValue(for: background.cornerRadius), min(s.width, s.height) / 2)
         case .small: 10
         case .medium: 14
         case .large: 20

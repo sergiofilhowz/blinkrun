@@ -361,8 +361,8 @@ import CoreGraphics
         if w > 0 { list.fill(bar(min(w, r.width)), .color(tint)) }
     }
     /// Eight strokes, one brighter than the next. It is seen at one moment of its turn, always the same.
-    public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {
-        let k = min(r.width, r.height), large = k > 28, out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
+    public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor, large: Bool? = nil) {
+        let k = min(r.width, r.height), large = large ?? (k > 28), out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
         // Round once a second, from one of the eight to the next.
         let step = Frame.spinsNot ? 0 : Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
         if !Frame.spinsNot { Frame.moves = true }
