@@ -87,10 +87,11 @@ public struct RedeemOption: Hashable, Sendable {
 // MARK: Goods that a server names
 
 /// One of the names that stand for whatever the app's server sells. Only an app with Apple's leave has such, which no `.storekit` file tells of.
-public struct AdvancedCommerceProduct: Identifiable, Hashable, Sendable {
+public struct AdvancedCommerceProduct: Identifiable, Hashable, CustomDebugStringConvertible, Sendable {
+    public var debugDescription: String { "AdvancedCommerceProduct(id: \(id), type: \(type.rawValue))" }
     public typealias ProductType = Product.ProductType
     public typealias PurchaseResult = Product.PurchaseResult
-    public struct PurchaseOption: Hashable, @unchecked Sendable { let name: String; public static func onStorefrontChange(shouldContinuePurchase: @escaping (Storefront) -> Bool) -> Self { Self(name: "storefront") } }
+    public struct PurchaseOption: Hashable, CustomDebugStringConvertible, @unchecked Sendable { let name: String; public var debugDescription: String { "PurchaseOption(\(name))" }; public static func onStorefrontChange(shouldContinuePurchase: @escaping (Storefront) -> Bool) -> Self { Self(name: "storefront") } }
     public let id: String, type: ProductType
     public init(id: String) async throws { throw StoreKitError.unsupported }
     @MainActor @discardableResult public func purchase(compactJWS: String, options: Set<PurchaseOption> = []) async throws -> PurchaseResult { throw StoreKitError.unsupported }

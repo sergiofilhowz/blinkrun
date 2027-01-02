@@ -18,7 +18,11 @@ public var NSRollbackMergePolicy: AnyObject { NSMergePolicy.rollback }
 
 open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
     open func encode(with c: NSCoder) { unready("an archive of an NSManagedObjectContext") }
-    public enum ConcurrencyType: Sendable { case privateQueue, mainQueue; public static let main = Self.mainQueue, `private` = Self.privateQueue }
+    public struct ConcurrencyType: RawRepresentable, Hashable, Sendable {
+        public let rawValue: NSManagedObjectContextConcurrencyType
+        public init(rawValue: NSManagedObjectContextConcurrencyType) { self.rawValue = rawValue }
+        public static let privateQueue = Self(rawValue: .privateQueueConcurrencyType), mainQueue = Self(rawValue: .mainQueueConcurrencyType), main = Self.mainQueue, `private` = Self.privateQueue
+    }
     public enum ScheduledTaskType: Sendable { case immediate, enqueued }
     public enum NotificationKey: String, Sendable {
         case insertedObjects = "inserted", updatedObjects = "updated", deletedObjects = "deleted", refreshedObjects = "refreshed", invalidatedObjects = "invalidated", invalidatedAllObjects = "invalidatedAll", queryGeneration = "newQueryGeneration"
@@ -55,7 +59,7 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
         if t == .mainQueueConcurrencyType { Self.main = self } else { queue.setSpecific(key: Self.here, value: ObjectIdentifier(self)) }
     }
     public required init?(coder: NSCoder) { unready("an archive of an NSManagedObjectContext") }
-    public convenience init(_ t: ConcurrencyType) { self.init(concurrencyType: t == .mainQueue ? .mainQueueConcurrencyType : .privateQueueConcurrencyType) }
+    public convenience init(_ t: ConcurrencyType) { self.init(concurrencyType: t.rawValue) }
     public convenience override init() { self.init(concurrencyType: .confinementConcurrencyType) }
     // (All of them are held first: the values of one may be all that another lives by.)
     deinit { for o in known.values.map({ $0.takeUnretainedValue() }) { (o._context, o._held) = (nil, nil); o._values = []; o._state = [.fault, .gone] }; listener.map { NotificationCenter.default.removeObserver($0) } }

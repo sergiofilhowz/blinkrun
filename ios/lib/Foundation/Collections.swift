@@ -23,7 +23,6 @@ private extension AnyHashable {
     var given: Any { (base as? SwiftValue)?.held ?? base }
 }
 
-/// What Objective-C's `for … in` goes through
 /// What a loop of Objective-C goes over
 public protocol NSFastEnumeration { func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int }
 extension NSFastEnumeration { public func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int { unready("a loop of Objective-C's over a collection (countByEnumerating)") } }
@@ -32,6 +31,8 @@ extension NSSet: NSFastEnumeration {}
 extension NSDictionary: NSFastEnumeration {}
 extension NSOrderedSet: NSFastEnumeration {}
 extension NSEnumerator: NSFastEnumeration {}
+/// One of a module's own that has things in an order
+@_spi(Modules) public protocol _Listed: NSFastEnumeration { var _all: [Any] { get } }
 /// One after the other of whatever can be gone through: the things of a list, the keys of a dictionary.
 public struct NSFastEnumerationIterator: IteratorProtocol {
     private let next_: () -> Any?
@@ -42,6 +43,7 @@ public struct NSFastEnumerationIterator: IteratorProtocol {
         case let s as NSSet: let e = s.objectEnumerator(); next_ = { e.nextObject() }
         case let o as NSOrderedSet: let e = o.objectEnumerator(); next_ = { e.nextObject() }
         case let d as NSDictionary: let e = d.keyEnumerator(); next_ = { e.nextObject() }
+        case let o as any _Listed: let e = Listing(o._all); next_ = { e.nextObject() }
         default: unready("NSFastEnumerationIterator of \(type(of: all))")
         }
     }

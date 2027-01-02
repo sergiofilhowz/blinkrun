@@ -11,7 +11,7 @@ open class BGTask: NSObject, @unchecked Sendable { public let identifier: String
 open class BGAppRefreshTask: BGTask, @unchecked Sendable {}
 open class BGProcessingTask: BGTask, @unchecked Sendable {}
 open class BGHealthResearchTask: BGProcessingTask, @unchecked Sendable {}
-open class BGContinuedProcessingTask: BGTask, @unchecked Sendable { public let progress = Progress(totalUnitCount: 0); open private(set) var title = "", subtitle = ""; open func updateTitle(_ t: String, subtitle s: String) { (title, subtitle) = (t, s) } }
+open class BGContinuedProcessingTask: BGTask, ProgressReporting, @unchecked Sendable { public let progress = Progress(totalUnitCount: 0); open private(set) var title = "", subtitle = ""; open func updateTitle(_ t: String, subtitle s: String) { (title, subtitle) = (t, s) } }
 open class BGTaskScheduler: NSObject, @unchecked Sendable {
     public struct Error: _BridgedStoredNSError, @unchecked Sendable {
         public let _nsError: NSError
