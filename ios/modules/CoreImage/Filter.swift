@@ -111,6 +111,7 @@ open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     public class func localizedName(forFilterName n: String) -> String? { filterTable[n.dropFirst(2)]?.split(separator: "|").first.map(String.init) }
     public class func localizedName(forCategory c: String) -> String { c.replacingOccurrences(of: "CICategory", with: "").reduce("") { $0 + ($1.isUppercase && !$0.isEmpty ? " " : "") + String($1) } }
     public class func localizedDescription(forFilterName n: String) -> String? { nil }
+    public class func localizedReferenceDocumentation(forFilterName n: String) -> URL? { nil }
     fileprivate nonisolated(unsafe) static var makers: [String: CIFilterConstructor] = [:]
     public class func registerName(_ n: String, constructor: CIFilterConstructor, classAttributes: [String: Any] = [:]) { makers[n] = constructor }
     public static func == (a: CIFilter, b: CIFilter) -> Bool { a === b }
@@ -127,9 +128,65 @@ open class CIKernel: NSObject, @unchecked Sendable {
     public var name: String { "" }
     open func apply(extent: CGRect, roiCallback: @escaping (Int32, CGRect) -> CGRect, arguments: [Any]?) -> CIImage? { nil }
 }
-public final class CIColorKernel: CIKernel, @unchecked Sendable { public func apply(extent: CGRect, arguments: [Any]?) -> CIImage? { nil } }
-public final class CIBlendKernel: CIKernel, @unchecked Sendable { public func apply(foreground: CIImage, background: CIImage) -> CIImage? { nil } }
-public final class CIWarpKernel: CIKernel, @unchecked Sendable { public func apply(extent: CGRect, roiCallback: @escaping (Int32, CGRect) -> CGRect, image: CIImage, arguments: [Any]?) -> CIImage? { nil } }
+public class CIColorKernel: CIKernel, @unchecked Sendable { public func apply(extent: CGRect, arguments: [Any]?) -> CIImage? { nil } }
+/// Those that are there already mix as the filters of their names do.
+public final class CIBlendKernel: CIColorKernel, @unchecked Sendable {
+    private var filter = "", mixing: ((Four, Four) -> Four)?
+    private convenience init(_ f: String) { self.init(); filter = f }
+    private convenience init(_ f: @escaping (Four, Four) -> Four) { self.init(); mixing = f }
+    public override var name: String { filter }
+    public func apply(foreground s: CIImage, background b: CIImage) -> CIImage? { mixing.map { s.joined(b, $0) } ?? s.applyingFilter("CI" + filter, parameters: [kCIInputBackgroundImageKey: b]) }
+    public func apply(foreground s: CIImage, background b: CIImage, colorSpace: CGColorSpace) -> CIImage? {
+        guard let s = s.matchedFromWorkingSpace(to: colorSpace), let b = b.matchedFromWorkingSpace(to: colorSpace) else { return nil }
+        return apply(foreground: s, background: b)?.matchedToWorkingSpace(from: colorSpace)
+    }
+    public class var componentAdd: CIBlendKernel { .init("AdditionCompositing") }
+    public class var componentMin: CIBlendKernel { .init("MinimumCompositing") }
+    public class var componentMax: CIBlendKernel { .init("MaximumCompositing") }
+    public class var componentMultiply: CIBlendKernel { .init("MultiplyCompositing") }
+    public class var clear: CIBlendKernel { .init { _, _ in Four() } }
+    public class var source: CIBlendKernel { .init { s, _ in s } }
+    public class var destination: CIBlendKernel { .init { _, b in b } }
+    public class var sourceOver: CIBlendKernel { .init("SourceOverCompositing") }
+    public class var destinationOver: CIBlendKernel { .init { s, b in b + s * (1 - b.w) } }
+    public class var sourceIn: CIBlendKernel { .init("SourceInCompositing") }
+    public class var destinationIn: CIBlendKernel { .init { s, b in b * s.w } }
+    public class var sourceOut: CIBlendKernel { .init("SourceOutCompositing") }
+    public class var destinationOut: CIBlendKernel { .init { s, b in b * (1 - s.w) } }
+    public class var sourceAtop: CIBlendKernel { .init("SourceAtopCompositing") }
+    public class var destinationAtop: CIBlendKernel { .init { s, b in b * s.w + s * (1 - b.w) } }
+    public class var exclusiveOr: CIBlendKernel { .init { s, b in s * (1 - b.w) + b * (1 - s.w) } }
+    public class var multiply: CIBlendKernel { .init("MultiplyBlendMode") }
+    public class var screen: CIBlendKernel { .init("ScreenBlendMode") }
+    public class var overlay: CIBlendKernel { .init("OverlayBlendMode") }
+    public class var darken: CIBlendKernel { .init("DarkenBlendMode") }
+    public class var lighten: CIBlendKernel { .init("LightenBlendMode") }
+    public class var colorDodge: CIBlendKernel { .init("ColorDodgeBlendMode") }
+    public class var colorBurn: CIBlendKernel { .init("ColorBurnBlendMode") }
+    public class var hardLight: CIBlendKernel { .init("HardLightBlendMode") }
+    public class var softLight: CIBlendKernel { .init("SoftLightBlendMode") }
+    public class var difference: CIBlendKernel { .init("DifferenceBlendMode") }
+    public class var exclusion: CIBlendKernel { .init("ExclusionBlendMode") }
+    public class var hue: CIBlendKernel { .init("HueBlendMode") }
+    public class var saturation: CIBlendKernel { .init("SaturationBlendMode") }
+    public class var color: CIBlendKernel { .init("ColorBlendMode") }
+    public class var luminosity: CIBlendKernel { .init("LuminosityBlendMode") }
+    public class var subtract: CIBlendKernel { .init("SubtractBlendMode") }
+    public class var divide: CIBlendKernel { .init("DivideBlendMode") }
+    public class var linearBurn: CIBlendKernel { .init("LinearBurnBlendMode") }
+    public class var linearDodge: CIBlendKernel { .init("LinearDodgeBlendMode") }
+    public class var vividLight: CIBlendKernel { .init("VividLightBlendMode") }
+    public class var linearLight: CIBlendKernel { .init("LinearLightBlendMode") }
+    public class var pinLight: CIBlendKernel { .init("PinLightBlendMode") }
+    /// All or nothing of each of the three, by which side of 1 both of them come to together.
+    public class var hardMix: CIBlendKernel { .init(mixed { s, b in Four(s.x + b.x < 1 ? 0 : 1, s.y + b.y < 1 ? 0 : 1, s.z + b.z < 1 ? 0 : 1, 1) }) }
+    /// One of the two as a whole.
+    public class var darkerColor: CIBlendKernel { .init(mixed { lightness($0) < lightness($1) ? $0 : $1 }) }
+    public class var lighterColor: CIBlendKernel { .init(mixed { lightness($0) > lightness($1) ? $0 : $1 }) }
+    /// Where both cover, what `f` makes of their colours; elsewhere each by itself.
+    private static func mixed(_ f: @escaping (Four, Four) -> Four) -> (Four, Four) -> Four { { s, b in var m = f(straight(s), straight(b)) * (s.w * b.w); m.w = s.w * b.w; return m + s * (1 - b.w) + b * (1 - s.w) } }
+}
+public class CIWarpKernel: CIKernel, @unchecked Sendable { public func apply(extent: CGRect, roiCallback: @escaping (Int32, CGRect) -> CGRect, image: CIImage, arguments: [Any]?) -> CIImage? { nil } }
 
 /// What a step that an app makes by itself is given, and where it puts what it makes.
 public protocol CIImageProcessorInput: AnyObject {
@@ -214,6 +271,8 @@ public class CIFaceFeature: CIFeature, @unchecked Sendable {
     public var mouthPosition: CGPoint { .zero }
     public var hasTrackingID: Bool { false }
     public var trackingID: Int32 { 0 }
+    public var hasTrackingFrameCount: Bool { false }
+    public var trackingFrameCount: Int32 { 0 }
     public var hasFaceAngle: Bool { false }
     public var faceAngle: Float { 0 }
     public var hasSmile: Bool { false }
@@ -222,6 +281,7 @@ public class CIFaceFeature: CIFeature, @unchecked Sendable {
 }
 public class CIQRCodeFeature: CIFeature, @unchecked Sendable {
     public var messageString: String? { nil }
+    public var symbolDescriptor: CIQRCodeDescriptor? { nil }
     public var topLeft: CGPoint { .zero }
     public var topRight: CGPoint { .zero }
     public var bottomLeft: CGPoint { .zero }
@@ -233,7 +293,13 @@ public class CIRectangleFeature: CIFeature, @unchecked Sendable {
     public var bottomLeft: CGPoint { .zero }
     public var bottomRight: CGPoint { .zero }
 }
-public class CITextFeature: CIFeature, @unchecked Sendable { public var subFeatures: [Any]? { nil } }
+public class CITextFeature: CIFeature, @unchecked Sendable {
+    public var subFeatures: [Any]? { nil }
+    public var topLeft: CGPoint { .zero }
+    public var topRight: CGPoint { .zero }
+    public var bottomLeft: CGPoint { .zero }
+    public var bottomRight: CGPoint { .zero }
+}
 open class CIDetector: NSObject, @unchecked Sendable {
     let kind: String
     public init?(ofType t: String, context: CIContext?, options: [String: Any]? = nil) { guard [CIDetectorTypeFace, CIDetectorTypeRectangle, CIDetectorTypeQRCode, CIDetectorTypeText].contains(t) else { return nil }; kind = t }
