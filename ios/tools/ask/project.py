@@ -37,8 +37,8 @@ def finish(q, out, more=False):
     """Takes away what only was there to get along with each other, but for how each case went if there's `more` to come. Gives the cases that have no answer, and writes down how each went."""
     went = {}
     notes = os.path.join(out, "asked.cases")
-    if os.path.exists(notes):
-        for l in read(notes).splitlines():
+    if os.path.exists(notes) or q.launches() and not more:
+        for l in read(notes).splitlines() if os.path.exists(notes) else ():
             went[l.split(":")[0]] = l
         seen = {}
         for f in os.listdir(out):
@@ -70,7 +70,7 @@ def join(old, new, again):
         whose = owner(f, all + again)
         if f in ("tests.txt", "log.txt", "crash.txt") and os.path.exists(to):
             write(to, read(at) + "\n--- asked again: %s\n\n" % ", ".join(again) + read(to))
-        elif whose not in again and f not in ("cases.txt", "failed.txt") and not os.path.exists(to):
+        elif whose not in again and (f != "cases.txt" or not got) and f != "failed.txt" and not os.path.exists(to):
             shutil.move(at, to)
     if all and not (os.path.exists(os.path.join(new, "failed.txt")) and not got):  # it didn't even compile
         now = dict(had, **got)
