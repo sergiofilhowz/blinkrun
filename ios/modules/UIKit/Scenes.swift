@@ -1,4 +1,9 @@
 @_spi(Modules) import UserNotifications
+
+extension UNNotificationResponse {
+    /// The scene that an app answers in: an iPhone has one.
+    @MainActor public var targetScene: UIScene? { UIApplication.shared.connectedScenes.first }
+}
 import Foundation
 
 // How an app opens: what its Info.plist says of its scenes, who the delegates of those are, and in which order all of them hear of it.

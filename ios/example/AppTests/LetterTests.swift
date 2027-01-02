@@ -248,3 +248,26 @@ import XCTest
     }
 }
 private extension UIFont { var serifs: UIFont { UIFont(descriptor: fontDescriptor.withDesign(.serif)!, size: 0) } }
+
+// Packages add to these by the names that their type parameters have.
+private extension AnimatablePair where First == CGFloat, Second == CGFloat { var sum: CGFloat { first + second } }
+private extension List where SelectionValue == Never { var chooses: Bool { false } }
+private extension Picker where SelectionValue == Int, Label == Text { var what: String { "numbers" } }
+private extension TabView where SelectionValue == Int { var what: String { "tabs" } }
+private extension ProgressView where CurrentValueLabel == EmptyView { var what: String { "bar" } }
+private extension Slider where ValueLabel == EmptyView { var what: String { "slider" } }
+private extension ContentUnavailableView where Description == EmptyView, Actions == EmptyView { var what: String { "nothing" } }
+private extension SequenceGesture where First == LongPressGesture, Second == DragGesture { var what: String { "after" } }
+private extension UIViewRepresentableContext { typealias It = Representable }
+final class TypeNameTests: XCTestCase {
+    @MainActor func testTypeParametersHaveTheirNames() {
+        XCTAssertEqual(AnimatablePair<CGFloat, CGFloat>(1, 2).sum, 3)
+        XCTAssertFalse(List { Text("a") }.chooses)
+        XCTAssertEqual(Picker("a", selection: .constant(1)) { Text("b").tag(1) }.what, "numbers")
+        XCTAssertEqual(TabView(selection: .constant(1)) { Text("b").tag(1) }.what, "tabs")
+        XCTAssertEqual(ProgressView(value: 0.5).what, "bar")
+        XCTAssertEqual(Slider(value: .constant(0.5)) { Text("a") }.what, "slider")
+        XCTAssertEqual(ContentUnavailableView { Text("a") }.what, "nothing")
+        XCTAssertEqual(LongPressGesture().sequenced(before: DragGesture()).what, "after")
+    }
+}

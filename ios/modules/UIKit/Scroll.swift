@@ -398,7 +398,7 @@ extension UIScrollViewDelegate {
         for (a, e) in actions { look(a, nil, e, &stop); if stop { return } }
     }
     open func sendAction(_ a: UIAction) { a.from = self; a.handler(a) }
-    open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
+    @objc(sendAction:to:forEvent:) open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
     open func sendActions(for events: Event) { tell(events, nil) }
     func tell(_ events: Event, _ event: UIEvent?) {
         for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }

@@ -441,9 +441,18 @@ public func CTTypesetterSuggestClusterBreakWithOffset(_ t: CTTypesetter, _ start
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }
 public final class CTParagraphStyle: _CFKind, @unchecked Sendable { public var _cfType: CFTypeID { 301 }; public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
 public func CTParagraphStyleGetTypeID() -> CFTypeID { 301 }
-public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ size: Int, _ to: UnsafeMutableRawPointer) -> Bool {
-    guard let d = p.settings[s], d.count <= size, s != .tabStops else { unready("what a CTParagraphStyle says of \(s) when nobody set it") }
-    d.withUnsafeBytes { to.copyMemory(from: $0.baseAddress!, byteCount: d.count) }
+/// What it was made with, or how it is where nobody said; false where there is less room than it takes.
+public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTParagraphStyleSpecifier, _ room: Int, _ value: UnsafeMutableRawPointer) -> Bool {
+    let plain: Data = switch s {
+    case .alignment: Data([CTTextAlignment.natural.rawValue])
+    case .lineBreakMode: Data([CTLineBreakMode.byWordWrapping.rawValue])
+    case .baseWritingDirection: Data([0xFF])
+    case .tabStops: unready("the stops of a paragraph's tabs, asked of Core Text")
+    default: Data(count: 8)
+    }
+    let d = p.settings[s] ?? plain
+    guard room >= d.count else { return false }
+    d.withUnsafeBytes { value.copyMemory(from: $0.baseAddress!, byteCount: d.count) }
     return true
 }
 public func CTParagraphStyleCreate(_ s: UnsafePointer<CTParagraphStyleSetting>?, _ n: Int) -> CTParagraphStyle {

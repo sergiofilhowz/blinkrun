@@ -108,7 +108,7 @@ fn (w: Program).only_for_ours(decl: u32, file: u32, here: u32, there: u32) bool 
 }
 
 // Whether other modules see a declaration. All of the standard library says nothing of it.
-fn (w: Program).is_public(decl: u32) bool {
+pub fn (w: Program).is_public(decl: u32) bool {
     let d: Decl = w.decl(decl)
     let module: u32 = w.files[usize(d.file)].module
     if module == w.core || w.modules[usize(module)].c != 0 {

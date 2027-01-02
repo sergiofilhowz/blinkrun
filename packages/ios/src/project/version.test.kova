@@ -209,7 +209,14 @@ fn project_that_wants(folder: String, wants: []String, io: std::Io) String!Proje
     for one in items_at(says_of("App", wants), "dependencies") {
         let address: String = text_at(one, "url")
         plan.products->push(identity_of(address))
-        plan.packages->push(Package{ folder: "", address: address.clone(), need: need_of(one) })
+        plan.packages->push(
+            Package{
+                folder: "",
+                address: address.clone(),
+                need: need_of(one),
+                traits: g.asks(null, one),
+            },
+        )
     }
     try g->build_all(plan, io)
     var out = List<String>.new()
@@ -243,6 +250,89 @@ test "what several want of one package" (io: std::Io) {
     testing::expect(
         none.error != null && none.error.message.contains("end 1.0.0, which wants 9.0.0"),
     )
+    try fs::remove_tree(folder, io)
+}
+
+// A package with traits, as its manifest says them, and what it asks of another
+fn with_traits(name: String, traits: String, asks: String) json::Value {
+    var all = ""
+    var uses = ""
+    if asks != "" {
+        all = "{\"url\":\"https://example.com/base\",\"from\":\"1.0.0\",\"to\":\"2.0.0\",\"traits\":[${asks}]}"
+        uses = "{\"product\":\"base\",\"package\":\"base\"}"
+    }
+    return json_of("""
+        {"name":"${name}","products":[{"name":"${name}","targets":["${name}"]}],"dependencies":[${all}],
+         "traits":[${traits}],
+         "targets":[{"name":"${name}","type":"regular","path":".","dependencies":[${uses}]}]}
+        """)
+}
+
+// The words that `base` is made with, when a project asks nothing of it and these of `one`, which
+// asks for more where it is loud itself.
+fn words_of_base(folder: String, one: List<String>, io: std::Io) String!ProjectError {
+    var g: Graph = Graph.new(try Choice.new("/x/App.xcodeproj", "/x/none", io))
+    g.choice.cache = folder.clone()
+    g.choice.store = ""
+    let base = """
+        {"name":"default","on":["plain"]},{"name":"plain","on":[]},
+        {"name":"more","on":["much"]},{"name":"much","on":[]}
+        """
+    let names: [2]String = ["base", "one"]
+    let traits: [2]String = [base.clone(), "{\"name\":\"loud\",\"on\":[]}"]
+    let asks: [2]String = [
+        "",
+        "{\"name\":\"default\",\"when\":null},{\"name\":\"more\",\"when\":[\"loud\"]}",
+    ]
+    for i, name in names {
+        if g->publish(name, "1.0.0", List<String>.new(), io).error != null {
+            return wrong("no folder")
+        }
+        let at: String = "${folder}/${name}-${revision_of(name, "1.0.0")}"
+        g.read->put(
+            at.clone(),
+            Manifest{
+                folder: at.clone(),
+                identity: name.clone(),
+                says: with_traits(name, traits[i], asks[i]),
+                tools: [6, 1],
+            },
+        )
+    }
+    var plan: Plan = Plan.new()
+    for name in ["base", "one"] {
+        plan.products->push(name.clone())
+        var asked: ?List<String> = List<String>.new()
+        if name == "one" {
+            asked = one.clone()
+        }
+        plan.packages->push(
+            Package{
+                folder: "",
+                address: "https://example.com/${name}",
+                need: Need.Any,
+                traits: own asked,
+            },
+        )
+    }
+    try g->build_all(plan, io)
+    for m in g.modules {
+        if m.name == "base" {
+            return m.words.join(" ")
+        }
+    }
+    return "nothing"
+}
+
+test "the traits that all ask for are on" (io: std::Io) {
+    let folder: String = try fs::mkdtemp(io)
+    let quiet: String = try words_of_base("${folder}/a", List<String>.new(), io)
+    testing::expect(quiet == "SWIFT_PACKAGE DEBUG plain")
+    let loud: String = try words_of_base("${folder}/b", List<String>.from(["loud"]), io)
+    for one in ["plain", "more", "much"] {
+        testing::expect(loud.contains(" ${one}"))
+    }
+    testing::expect(!loud.contains("default"))
     try fs::remove_tree(folder, io)
 }
 

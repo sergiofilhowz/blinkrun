@@ -292,6 +292,8 @@ pub struct Request {
     pub self_type: u32,
     // No one overrides it: `super.f()`
     pub above: bool,
+    // Just this one, whatever was put in its place
+    pub itself: bool,
     // Ends before this one stay
     pub mark: u32,
     // `pack` with those marked that the function is to be made for what is in them, or 0
@@ -304,6 +306,7 @@ fn Request.of(decl: u32, pack: u32, self_type: u32, mark: u32) Request {
         pack: pack,
         self_type: self_type,
         above: false,
+        itself: false,
         mark: mark,
         open: 0,
     }
@@ -458,7 +461,7 @@ fn (m: mut Maker)->call_body(
     if d.kind == lang::Dk.Subscript {
         kind = Ik.Getter
     }
-    if !r.above && m->may_be_overridden(r.decl) {
+    if m->is_looked_up(r) {
         return m->call_overridden(r, own args, self, result, how, kind)
     }
     if m->is_inlined(r.decl) {
@@ -717,6 +720,9 @@ pub fn (m: mut Maker)->cell(question: u32) u64 {
     raw::set64(at, 1)
     raw::set64(at + 8, 0)
     raw::set64(at + 16, u64(question))
+    if m.exchange.on {
+        m.exchange.cells->push(at)
+    }
     return at
 }
 
@@ -980,7 +986,14 @@ fn (m: mut Maker)->call_overridden(
     let one: Val = m->loaded(self)
     list->push(one.v[0])
     var word: u32 = one.v[0]
-    if m.kind_of(self.type) != lang::Kd.Meta {
+    if r.above {
+        // Of the class above, as far as anybody put something there
+        var above: u32 = r.self_type
+        if above == 0 {
+            above = m->self_of(r.decl, r.pack)
+        }
+        word = m.c->number(i64.wrap(m->info(m->plain_type(above))))
+    } else if m.kind_of(self.type) != lang::Kd.Meta {
         word = m->class_word(one.v[0])
     }
     let q: u32 = m->question(Question{ kind: ask, decl: r.decl, pack: r.pack, type: r.self_type })
@@ -992,7 +1005,13 @@ fn (m: mut Maker)->call_overridden(
 fn (m: mut Maker)->may_be_overridden(decl: u32) bool {
     let d: lang::Decl = m.w.decl(decl)
     let holder: u32 = m.w.holder(decl)
-    if holder == 0 || (d.flags & lang::D_FINAL) != 0 || d.kind == lang::Dk.Init {
+    if holder == 0 || d.kind == lang::Dk.Init {
+        return false
+    }
+    if m->goes_by_name(decl) {
+        return true
+    }
+    if (d.flags & lang::D_FINAL) != 0 {
         return false
     }
     let subject: u32 = m.w.subject(holder)
@@ -1419,12 +1438,24 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
         args->append(m.w.types.list_of(holder))
     }
     let place: u32 = d.parent
+    // What `Self` is in it
+    var stands: u32 = type
     if m.w.decl(place).kind == lang::Dk.Extension {
         let of: u32 = m.w->generics_of(place)
         if m.w.generics[usize(of)].owner == place {
-            let around: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
+            var around: u32 = m.w.types->make(lang::Kd.Pack, 0, args)
             if !m.w->requirements_hold(of, around, lang::NO_GENERICS) {
-                return none
+                // `where Iterator == IndexingIterator<Self>` holds for the class that conforms, and
+                // one under it has just that.
+                if !shared || holder == type {
+                    return none
+                }
+                args[0] = holder
+                around = m.w.types->make(lang::Kd.Pack, 0, args)
+                if !m.w->requirements_hold(of, around, lang::NO_GENERICS) {
+                    return none
+                }
+                stands = holder
             }
         }
     }
@@ -1456,7 +1487,7 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
             return none
         }
         if shared {
-            args[0] = type
+            args[0] = stands
         }
     }
     for i in first..<count {

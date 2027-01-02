@@ -177,6 +177,8 @@ extension UIEditMenuInteractionDelegate {
     public func updateVisibleMenuPosition(animated: Bool) { reloadVisibleMenu() }
     public func location(in v: UIView?) -> CGPoint { .zero }
 }
+public typealias UIContextMenuContentPreviewProvider = () -> UIViewController?
+public typealias UIContextMenuActionProvider = ([UIMenuElement]) -> UIMenu?
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
     @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
     public var preferredMenuElementOrder = ElementOrder.automatic

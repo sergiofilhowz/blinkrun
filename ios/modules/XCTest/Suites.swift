@@ -210,6 +210,7 @@ final class Going: @unchecked Sendable {
         print("Test Case '\(words)' \(how) (\(String(format: "%.3f", run.totalDuration)) seconds).")
         for one in kept { if one.always || how == "failed" { _TestReport.tell("kept", one.file.path) } else { try? FileManager.default.removeItem(at: one.file) } }
         guard isOutermost else { return }
+        _Looks.here.end(how, test.name, run.totalDuration)
         if let why = why, how == "skipped" { _TestReport.tell("why", why) }
         _TestReport.mark()
         _TestReport.tell(how)
@@ -444,6 +445,27 @@ public enum _TestReport {
         print("\u{1E}\(marks)")
         fflush(stdout)
         tell("mark", "\(marks)")
+    }
+}
+/// How often a test looked at anything: one that passes without is no proof. BLINKRUN_IOS_CHECKS names a file that gets a line for each test,
+/// with that number, its seconds and its name, which ios/tools/hollow.py reads.
+public final class _Looks: @unchecked Sendable {
+    nonisolated(unsafe) private static let to = ProcessInfo.processInfo.environment["BLINKRUN_IOS_CHECKS"].map { open($0, O_WRONLY | O_CREAT | O_APPEND, 0o644) }
+    public static var areCounted: Bool { to != nil }
+    /// Of the test of XCTest that is on
+    public static let here = _Looks()
+    /// Where what a test of Swift Testing's asks of XCTest goes
+    nonisolated(unsafe) public static var beside: (() -> _Looks?)?
+    private let lock = NSLock()
+    private var n = 0
+    public init() {}
+    public func add() { lock.withLock { n += 1 } }
+    static func add() { if to != nil { (beside?() ?? here).add() } }
+    /// The test is over.
+    public func end(_ how: String, _ name: String, _ seconds: Double) {
+        guard let to = Self.to else { return }
+        let n = lock.withLock { let was = self.n; self.n = 0; return was }, line = Array("\(n)\t\(String(format: "%.4f", seconds))\t\(how)\t\(Tests.module)\t\(name)\n".utf8)
+        _ = line.withUnsafeBytes { write(to, $0.baseAddress!, $0.count) }
     }
 }
 extension _TestReport {

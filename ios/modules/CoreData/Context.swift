@@ -55,7 +55,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     }
     public convenience init(_ t: ConcurrencyType) { self.init(concurrencyType: t == .mainQueue ? .mainQueueConcurrencyType : .privateQueueConcurrencyType) }
     public convenience override init() { self.init(concurrencyType: .confinementConcurrencyType) }
-    deinit { for o in known.values { let o = o.takeUnretainedValue(); (o._context, o._held) = (nil, nil); o._values = []; o._state = [.fault, .gone] }; listener.map { NotificationCenter.default.removeObserver($0) } }
+    // (All of them are held first: the values of one may be all that another lives by.)
+    deinit { for o in known.values.map({ $0.takeUnretainedValue() }) { (o._context, o._held) = (nil, nil); o._values = []; o._state = [.fault, .gone] }; listener.map { NotificationCenter.default.removeObserver($0) } }
 
     // MARK: Its turn
 

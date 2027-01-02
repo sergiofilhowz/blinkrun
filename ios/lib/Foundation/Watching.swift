@@ -211,8 +211,10 @@ extension NSObject {
             if c.prior { change[.notificationIsPriorKey] = NSNumber(value: true) }
             observer.observeValue(forKeyPath: path, of: self, change: change, context: context)
         }
-        Named.all.removeAll { $0.on == ObjectIdentifier(self) && $0.watch.root == nil }
-        Named.all.append(Named(who: ObjectIdentifier(observer), on: ObjectIdentifier(self), path: path, context: context, watch: watch))
+        let of = ObjectIdentifier(self)
+        // One that lay here before and is gone
+        Named.all.removeAll { $0.of == of && $0.watch.root == nil }
+        Named.all.append(Named(who: ObjectIdentifier(observer), of: of, path: path, context: context, watch: watch))
         watch.begin()
     }
     public func removeObserver(_ observer: NSObject, forKeyPath path: String) { Named.remove(observer, path, self) { _ in true } }
@@ -220,16 +222,16 @@ extension NSObject {
 }
 private struct Named {
     static var all: [Named] = []
-    let who: ObjectIdentifier, on: ObjectIdentifier, path: String, context: UnsafeMutableRawPointer?, watch: KeyWatch
+    let who: ObjectIdentifier, of: ObjectIdentifier, path: String, context: UnsafeMutableRawPointer?, watch: KeyWatch
     static func remove(_ observer: NSObject, _ path: String, _ object: NSObject, _ fits: (UnsafeMutableRawPointer?) -> Bool) {
-        // (An object that ends takes who watches it away in its `deinit`, where nobody finds it any more but by its address.)
-        let on = ObjectIdentifier(object)
-        guard let i = all.lastIndex(where: { $0.on == on && $0.who == ObjectIdentifier(observer) && $0.path == path && fits($0.context) }) else {
+        // An object that is on its way out still has them, though nobody can reach it weakly any more: many a `deinit` takes them back.
+        let of = ObjectIdentifier(object)
+        guard let i = all.lastIndex(where: { $0.of == of && ($0.watch.root == nil || $0.watch.root === object) && $0.who == ObjectIdentifier(observer) && $0.path == path && fits($0.context) }) else {
             func name(_ o: NSObject) -> String { "<\(className(type(of: o))) 0x\(String(UInt(bitPattern: ObjectIdentifier(o)), radix: 16))>" }
             _raise(.rangeException, "Cannot remove an observer \(name(observer)) for the key path \"\(path)\" from \(name(object)) because it is not registered as an observer.")
         }
         all.remove(at: i).watch.end()
-        all.removeAll { $0.on != on && $0.watch.root == nil }
+        all.removeAll { $0.watch.root == nil && $0.of != of }
     }
 }
 
@@ -259,6 +261,8 @@ final class LiveArray: NSMutableArray, @unchecked Sendable {
     override func removeObjects(at places: IndexSet) { if !places.isEmpty { change(.removal, places) { $0.removeObjects(at: places) } } }
     override func replaceObject(at i: Int, with x: Any) { change(.replacement, [i]) { $0.replaceObject(at: i, with: x) } }
     override func replaceObjects(at places: IndexSet, with all: [Any]) { change(.replacement, places) { $0.replaceObjects(at: places, with: all) } }
+    /// All that was there goes first, and then the new ones come. A list of one's own has each in the place of another.
+    override func setArray(_ all: [Any]) { let new = all.map { $0 }; removeAllObjects(); addObjects(from: new) }
 }
 final class LiveSet: NSMutableSet, @unchecked Sendable {
     private let of: NSObject, path: String

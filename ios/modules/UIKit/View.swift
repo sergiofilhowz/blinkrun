@@ -140,7 +140,7 @@ import CoreGraphics
         if let above { layer.insertSublayer(view.layer, below: above) } else { layer.addSublayer(view.layer) }
         if !view.translatesAutoresizingMaskIntoConstraints { tiesChanged() }
         if view.wantsRules { needRules() }
-        if !Ties.inUse, type(of: view).requiresConstraintBasedLayout { Ties.inUse = true }
+        if view.usesRules || type(of: view).requiresConstraintBasedLayout { useRules() }
         if new, view.hadRules { view.setNeedsUpdateConstraints(); if hadRules { setNeedsUpdateConstraints() } }
         if new {
             let comes = window != nil && view.inWindow == nil, again = view.wasSeen
@@ -262,7 +262,11 @@ import CoreGraphics
     open func layoutIfNeeded() {
         bringRules()
         // What ties it may be another by now, and then the views around it are to be laid out first.
-        if tied != nil || !translatesAutoresizingMaskIntoConstraints { _ = ground.solved() }
+        if tied != nil || !translatesAutoresizingMaskIntoConstraints {
+            _ = ground.solved()
+            // Alone, what it says of itself is all there is: it gets that size around its middle.
+            if superview == nil, !translatesAutoresizingMaskIntoConstraints, tied?.held.isEmpty == false { let s = systemLayoutSizeFitting(Self.layoutFittingCompressedSize); if bounds.size != s { bounds.size = CGSize(width: max(0, s.width) + 0, height: max(0, s.height) + 0) } }
+        }
         layer.layoutIfNeeded()
         // An edge of the system's that only a place gave asks for places again.
         for _ in 0..<4 where Ties.again { Ties.again = false; layer.layoutIfNeeded() }
@@ -335,8 +339,9 @@ import CoreGraphics
     private var saysRules = true, wantsRules = true
     /// Somebody asked it, or one in it, to do so; whoever isn't asked does it only where there are constraints at all.
     private var asked = false, asksRules = false, hadRules = false
-    /// Whether anybody says any in the tree that this one is at the top of
+    /// Whether anybody says any in it: who is at the top of them all is asked, so another window's are of no matter.
     private var usesRules = false
+    func useRules() { var v: UIView? = self; while let one = v, !one.usesRules { one.usesRules = true; v = one.superview } }
     open func updateConstraints() { saysRules = false }
     /// What lies in it may need another size: for a row of a list, which is as high as its content.
     func grew() {}
@@ -346,7 +351,7 @@ import CoreGraphics
         var top: UIView = self
         while let up = top.superview, !(up is UIWindow) { up.asksRules = true; top = up }
         // It is done as the one around all of them is laid out, and all of them say theirs for a first time.
-        top.usesRules = true
+        top.useRules()
         top.setNeedsLayout()
         needRules()
     }
@@ -355,7 +360,7 @@ import CoreGraphics
     /// Those in it say theirs first.
     func bringRules() {
         guard asksRules || wantsRules else { return }
-        bringRules(Ties.inUse || sequence(first: self, next: { $0.superview }).contains { $0.usesRules })
+        bringRules(sequence(first: self, next: { $0.superview }).contains { $0.usesRules })
     }
     private func bringRules(_ uses: Bool) {
         guard asksRules || wantsRules && uses else { return }
@@ -512,8 +517,8 @@ import CoreGraphics
 
     // MARK: Fingers
     open var isUserInteractionEnabled = true, isMultipleTouchEnabled = false, isExclusiveTouch = false
-    open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
-    open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
+    @objc(pointInside:withEvent:) open func point(inside p: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(p) }
+    @objc(hitTest:withEvent:) open func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
         let reach = layer.reach
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
         if reach == .alone { return self }

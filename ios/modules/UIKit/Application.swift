@@ -223,7 +223,7 @@ extension UIApplicationDelegate {
         DispatchQueue.main.async { [self] in delegate?.application(self, didFailToRegisterForRemoteNotificationsWithError: NSError(domain: NSCocoaErrorDomain, code: 3000, userInfo: [NSLocalizedDescriptionKey: "no valid “aps-environment” entitlement string found for application"])) }
     }
     open func sendEvent(_ event: UIEvent) { for one in windows { one.sendEvent(event) } }
-    @discardableResult open func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
+    @discardableResult @objc(sendAction:to:from:forEvent:) open func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
         guard let on = target ?? keyWindow?.first?.target(forAction: action, withSender: sender) else { return false }
         action.send(to: on as AnyObject, sender)
         return true
@@ -304,7 +304,7 @@ extension UIApplication {
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
     @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
-    @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem? }
+    @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem?, notificationResponse: UNNotificationResponse? }
     @MainActor @preconcurrency public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
     public let session: UISceneSession
     open var activationState = ActivationState.foregroundActive, title: String! = "", delegate: (any UISceneDelegate)?
@@ -379,9 +379,14 @@ extension UIApplication {
         return root.coming(false) {
             let v = root.view!
             guard v.superview !== self else { return }
-            v.frame = bounds
-            v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            guard !v.translatesAutoresizingMaskIntoConstraints else {
+                v.frame = bounds
+                v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                return insertSubview(v, at: 0)
+            }
+            // One that goes by constraints alone is held at the window's edges by four of them, and lies as it did until they count.
             insertSubview(v, at: 0)
+            NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: topAnchor), v.bottomAnchor.constraint(equalTo: bottomAnchor), v.leadingAnchor.constraint(equalTo: leadingAnchor), v.trailingAnchor.constraint(equalTo: trailingAnchor)])
         }
     }
     /// That its controller is there: once the app is in front while that opens, and after the frame at any other time.
@@ -429,12 +434,11 @@ extension UIApplication {
         return UIEdgeInsets(top: part(all.top, frame.minY), left: part(all.left, frame.minX), bottom: part(all.bottom, screen.maxY - frame.maxY), right: part(all.right, screen.maxX - frame.maxX))
     }
     override func handed(to v: UIView) -> UIEdgeInsets? { v.controller == nil ? safeAreaInsets : rootInsets }
-    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene. What an app's
-    /// own kind of window says instead goes for it too.
+    /// The view of a controller keeps clear of the top wherever the window lies, and of the hour's height even without a scene, also where
+    /// an app's own window says that less is to be kept clear, as those do that make pictures of screens for tests: measured.
     var rootInsets: UIEdgeInsets {
         var s = safeAreaInsets
-        guard s == keepsClear else { return s }
-        s.top = windowScene == nil ? Phone.current.statusBar : Phone.current.safeArea.top
+        s.top = max(s.top, windowScene == nil ? Phone.current.statusBar : Phone.current.safeArea.top)
         return s
     }
     public nonisolated static let didBecomeKeyNotification = Notification.Name("UIWindowDidBecomeKeyNotification"), didResignKeyNotification = Notification.Name("UIWindowDidResignKeyNotification"), didBecomeVisibleNotification = Notification.Name("UIWindowDidBecomeVisibleNotification"), didBecomeHiddenNotification = Notification.Name("UIWindowDidBecomeHiddenNotification")

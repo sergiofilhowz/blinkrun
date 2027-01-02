@@ -60,6 +60,12 @@ pub enum Ik implements std::Equality, std::Hash {
     // A method of a class, found by its name: type: the class, b: the type of the function that
     // this is, node: 0 calls, 1 reads a variable, 2 writes it
     Message,
+    // A member as a function in C, and what was put in its place: see `exchange.kova`
+    Imp,
+    Put,
+    Recast,
+    Block,
+    Sent,
     // The program itself: the statements of its main file
     Main,
 }
@@ -237,6 +243,7 @@ pub struct Maker {
     // Another process makes the same, in which nothing of the program has run: what was set already
     // is of no account.
     pub tells: bool,
+    pub exchange: Exchange,
 }
 
 // A number that is another one once anything was made: see `lang::Program.standing`.
@@ -252,6 +259,8 @@ pub fn (m: Maker).standing() u64 {
         u64(m.problems.len()),
         m.data.at,
         m.doors.at,
+        m.exchange.times,
+        u64(m.exchange.codes.len()),
     ]) {
         n = (n ^ one) *% 0x9E3779B97F4A7C15
     }
@@ -419,6 +428,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         doors: doors,
         make_stub: 0,
         tells: false,
+        exchange: Exchange.new(),
     }
     m.insts->reserve(1 << 18)
     m.entries->reserve(1 << 18)

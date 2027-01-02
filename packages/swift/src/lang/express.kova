@@ -2178,6 +2178,9 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
         if w.types.arity(into) != 1 {
             return false
         }
+        // Where another of the name takes a key path, that one is meant: `map(\\.name)` of
+        // Combine's `Just`, which has a `map` of its own for functions alone.
+        w->cost(SC_FUNCTION)
         w->close(source)
         w->bind(v, into)
         let thrown: u32 = w->head(w.types.thrown(into))
