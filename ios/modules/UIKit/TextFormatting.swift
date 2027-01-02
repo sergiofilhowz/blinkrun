@@ -15,17 +15,17 @@ import Foundation
     public nonisolated struct Highlight: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let `default` = Self(rawValue: "default"), purple = Self(rawValue: "purple"), pink = Self(rawValue: "pink"), orange = Self(rawValue: "orange"), mint = Self(rawValue: "mint"), blue = Self(rawValue: "blue")
+        public static let `default` = Self(rawValue: "UITextFormattingViewControllerHighlightDefault"), purple = Self(rawValue: "UITextFormattingViewControllerHighlightPurple"), pink = Self(rawValue: "UITextFormattingViewControllerHighlightPink"), orange = Self(rawValue: "UITextFormattingViewControllerHighlightOrange"), mint = Self(rawValue: "UITextFormattingViewControllerHighlightMint"), blue = Self(rawValue: "UITextFormattingViewControllerHighlightBlue")
     }
     public nonisolated struct TextList: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let disc = Self(rawValue: "disc"), hyphen = Self(rawValue: "hyphen"), decimal = Self(rawValue: "decimal"), other = Self(rawValue: "other")
+        public static let disc = Self(rawValue: "UITextFormattingViewControllerTextListDisc"), hyphen = Self(rawValue: "UITextFormattingViewControllerTextListHyphen"), decimal = Self(rawValue: "UITextFormattingViewControllerTextListDecimal"), other = Self(rawValue: "UITextFormattingViewControllerTextListOther")
     }
     public nonisolated struct TextAlignment: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let left = Self(rawValue: "left"), center = Self(rawValue: "center"), right = Self(rawValue: "right"), justified = Self(rawValue: "justified"), natural = Self(rawValue: "natural")
+        public static let left = Self(rawValue: "UITextFormattingViewControllerTextAlignmentLeft"), center = Self(rawValue: "UITextFormattingViewControllerTextAlignmentCenter"), right = Self(rawValue: "UITextFormattingViewControllerTextAlignmentRight"), justified = Self(rawValue: "UITextFormattingViewControllerTextAlignmentJustified"), natural = Self(rawValue: "UITextFormattingViewControllerTextAlignmentNatural")
         private static let all = [(NSTextAlignment.left, left), (.center, center), (.right, right), (.justified, justified), (.natural, natural)]
         public init(nsTextAlignment a: NSTextAlignment) { self = Self.all.first { $0.0 == a }?.1 ?? .natural }
         public var nsTextAlignment: NSTextAlignment { Self.all.first { $0.1 == self }?.0 ?? .natural }

@@ -102,6 +102,7 @@ extension UITimingCurveProvider {
         init(_ a: UIViewPropertyAnimator, since: Double, _ x: PushAxis = .whole) { (animator, self.since, axis) = (a, since, x) }
         override var part: Double { MainActor.assumeIsolated { animator?.part(since, axis) ?? 1 } }
         override var isMoving: Bool { MainActor.assumeIsolated { animator?.isRunning ?? false } }
+        override func lost() { MainActor.assumeIsolated { animator?.loses() } }
     }
     public let timingParameters: (any UITimingCurveProvider)?, delay: TimeInterval = 0
     private let given: Double
@@ -203,6 +204,7 @@ extension UITimingCurveProvider {
         (stands, isEven) = (isReversed ? 0 : 1, true)
         if !pausesOnCompletion { ends(at: isReversed ? .start : .end, goes: true) }
     }
+    private func loses() { if isRunning, paces.allSatisfy(\.isAway) { arrives() } }
     private func ends(at p: UIViewAnimatingPosition, goes: Bool) {
         let all = ends, paces = paces
         if p == .current { for one in paces { one.stops() } }

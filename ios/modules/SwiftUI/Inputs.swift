@@ -31,7 +31,7 @@ extension View {
 
 /// Where each finger on a view is.
 public struct SpatialEventCollection: Collection, Equatable {
-    public struct Event: Identifiable, Equatable {
+    public struct Event: Identifiable, Hashable {
         public struct ID: Hashable { let own: Int }
         public enum Kind: Hashable { case touch, pencil, pointer }
         public enum Phase: Hashable { case active, ended, cancelled }
@@ -78,6 +78,7 @@ extension View {
 /// How a view looks with a pointer over it: made of one of these, or of several.
 @MainActor @preconcurrency public protocol CustomHoverEffect { associatedtype Body: CustomHoverEffect; typealias Content = EmptyHoverEffect; func body(content: Content) -> Body }
 extension Never: CustomHoverEffect {}
+extension ModifiedContent: CustomHoverEffect where Content: CustomHoverEffect, Modifier: CustomHoverEffect { public typealias Body = Never }
 extension CustomHoverEffect where Body == Never { public func body(content: Content) -> Never { unready("the body of \(Self.self)") } }
 public struct AutomaticHoverEffect: CustomHoverEffect { public typealias Body = Never; public nonisolated init() {} }
 public struct EmptyHoverEffect: CustomHoverEffect { public typealias Body = Never; public nonisolated init() {} }

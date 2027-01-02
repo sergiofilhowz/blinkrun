@@ -33,11 +33,11 @@ extension ToolbarTitleMenu: Made {
     }
 }
 /// How a bar gets out of the way while somebody scrolls.
-public struct ToolbarMinimizationBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), never = Self(own: 1), onScrollDown = Self(own: 2), onScrollUp = Self(own: 3) }
+public struct ToolbarMinimizationBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), never = Self(own: 1), onScrollDown = Self(own: 2), onScrollUp = Self(own: 3) }
 /// When it is back.
-public struct ToolbarMinimizationRestoration: Sendable { let own: Int; public static let automatic = Self(own: 0), atScrollEdge = Self(own: 1) }
+public struct ToolbarMinimizationRestoration: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), atScrollEdge = Self(own: 1) }
 /// Whether what it had is free as it goes.
-public struct ToolbarMinimizationSafeAreaAdjustment: Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
+public struct ToolbarMinimizationSafeAreaAdjustment: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
 extension View {
     /// Only the bar at the top can be told so.
     @ViewBuilder public nonisolated func toolbarMinimizationBehavior(_ b: ToolbarMinimizationBehavior, for bars: ToolbarPlacement...) -> some View {
@@ -67,7 +67,8 @@ struct PartLook: Hashable, Sendable {
     var glass: Visibility?, rank: Double?, isFlush: Bool?
     func within(_ o: Self) -> Self { Self(glass: glass ?? o.glass, rank: rank ?? o.rank, isFlush: isFlush ?? o.isFlush) }
 }
-public struct ToolbarItemVisibilityPriority: Hashable, Sendable {
+public struct ToolbarItemVisibilityPriority: Hashable, Comparable, Sendable {
+    public static func < (a: Self, b: Self) -> Bool { a.rank < b.rank }
     let rank: Double
     private init(rank: Double) { self.rank = rank }
     public init(lowerThan other: Self) { rank = other.rank - 1 }

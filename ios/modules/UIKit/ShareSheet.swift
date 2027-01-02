@@ -318,20 +318,12 @@ private final class ShareHead: UIView {
         // Of a picture there is nothing to read.
         switch what {
         case let u as URL where u.isFileURL:
-            let size = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-            (name.text, kind.text) = (u.deletingPathExtension().lastPathComponent, [Self.kind(u.pathExtension), size.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }].compactMap { $0 }.joined(separator: " \u{b7} "))
-            picture.face = UTType(filenameExtension: u.pathExtension)?.conforms(to: .image) == true ? UIImage(contentsOfFile: u.path).map { .picture($0) } ?? .page : .page
+            (name.text, kind.text) = FileWords.of(u)
+            picture.face = FileWords.picture(u).map { .picture($0) } ?? .page
         case let u as URL: (name.text, kind.text, picture.face) = (nil, u.host ?? u.absoluteString, .sign("safari", 28))
         case let s as String: (name.text, kind.text, picture.face) = (nil, s, .sign("character.cursor.ibeam", 28))
         case let s as NSAttributedString: (name.text, kind.text, picture.face) = (nil, s.string, .sign("character.cursor.ibeam", 28))
         default: (name.text, kind.text, picture.face) = (nil, nil, .grid)
-        }
-    }
-    private static func kind(_ ending: String) -> String {
-        switch ending.lowercased() {
-        case "txt", "text": return String(system: "Text Document")
-        case "pdf": return String(system: "PDF Document")
-        case let e: return UTType(filenameExtension: e)?.localizedDescription?.capitalized ?? e.uppercased()
         }
     }
     func show(_ face: UIImage) { picture.face = .picture(face); setNeedsLayout() }
@@ -339,7 +331,7 @@ private final class ShareHead: UIView {
     func show(_ said: any Introduces) {
         let all = said.introduced
         if let t = all.title { name.text = t }
-        if let u = all.from { kind.text = u.isFileURL ? Self.kind(u.pathExtension) : u.host; if !u.isFileURL { picture.face = .sign("safari", 28) } }
+        if let u = all.from { kind.text = u.isFileURL ? FileWords.kind(u.pathExtension) : u.host; if !u.isFileURL { picture.face = .sign("safari", 28) } }
         for one in [all.icon, all.picture].compactMap({ $0 }).prefix(1) { one.loadObject(ofClass: UIImage.self) { i, _ in DispatchQueue.main.async { if let i = i as? UIImage { self.picture.face = .picture(i); self.setNeedsLayout() } } } }
         setNeedsLayout()
     }

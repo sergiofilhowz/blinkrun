@@ -28,7 +28,7 @@ import XCTest
     }
 
     func testTheColourOfAWellIsChosen() async throws {
-        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), well = UIColorWell(frame: CGRect(x: 100, y: 100, width: 28, height: 28))
+        let w = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), well = UIColorWell(frame: CGRect(x: 100, y: 100, width: 28, height: 28))
         w.rootViewController = c
         w.isHidden = false
         c.view.addSubview(well)
@@ -53,7 +53,7 @@ import XCTest
     }
     /// Its parts are where Apple's are, and a test reads how light each colour is too.
     func testTheScreenForAColour() async throws {
-        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), p = UIColorPickerViewController()
+        let w = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), p = UIColorPickerViewController()
         w.rootViewController = c
         w.isHidden = false
         XCTAssertEqual(p.modalPresentationStyle, .formSheet)
@@ -69,7 +69,7 @@ import XCTest
     func testAFontIsChosen() throws {
         let p = UIFontPickerViewController(), ears = Ears()
         p.delegate = ears
-        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        let w = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 402, height: 874))
         w.rootViewController = p
         w.isHidden = false
         w.layoutIfNeeded()
@@ -99,7 +99,7 @@ import XCTest
         made.add(ada, toContainerWithIdentifier: nil)
         try store.execute(made)
         defer { let r = CNSaveRequest(); r.delete(ada); try? store.execute(r); _Permissions.set("contacts", .undetermined) }
-        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), root = UIViewController()
+        let w = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 402, height: 874)), root = UIViewController()
         w.rootViewController = root
         w.isHidden = false
         func all(_ v: NSObject) -> [NSObject] { v.isAccessibilityElement ? [v] : ((v.accessibilityElements as? [NSObject]) ?? (v as? UIView)?.subviews ?? []).flatMap(all) }
@@ -138,7 +138,7 @@ import XCTest
         d.roundsToMinuteInterval = false
         d.date = at
         XCTAssertEqual(d.date, at)
-        XCTAssertEqual(d.frame.width, 0)
+        XCTAssertEqual(d.frame.width, 204.333, accuracy: 0.01, "as large as it wants to be from the beginning")
         d.preferredDatePickerStyle = .compact
         XCTAssertEqual(d.frame.height, 36)
         XCTAssertGreaterThan(d.frame.width, 100)

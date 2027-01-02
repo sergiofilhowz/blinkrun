@@ -519,18 +519,17 @@ struct Cluster {
 
 // MARK: Lists
 
-@_foreign public nonisolated enum UIListSeparatorVisibility: Int, Sendable { case automatic, visible, hidden }
 public struct UIListSeparatorConfiguration: @unchecked Sendable {
-    public typealias Visibility = UIListSeparatorVisibility
+    public nonisolated enum Visibility: Sendable { case automatic, visible, hidden }
     public static let automaticInsets = NSDirectionalEdgeInsets(top: .greatestFiniteMagnitude, leading: .greatestFiniteMagnitude, bottom: .greatestFiniteMagnitude, trailing: .greatestFiniteMagnitude)
     public var topSeparatorVisibility = Visibility.automatic, bottomSeparatorVisibility = Visibility.automatic, topSeparatorInsets = Self.automaticInsets, bottomSeparatorInsets = Self.automaticInsets, color = UIColor.separator, multipleSelectionColor = UIColor.separator
     public init(listAppearance: UICollectionLayoutListConfiguration.Appearance) {}
     public var visualEffect: UIVisualEffect?
 }
 @MainActor @preconcurrency public struct UICollectionLayoutListConfiguration {
-    @_foreign("UICollectionLayoutListAppearance") public nonisolated enum Appearance: Int, Sendable { case plain, grouped, insetGrouped, sidebar, sidebarPlain; var kind: UIListEnvironment { switch self { case .plain: .plain; case .grouped: .grouped; case .insetGrouped: .insetGrouped; case .sidebar: .sidebar; case .sidebarPlain: .sidebarPlain } } }
-    @_foreign("UICollectionLayoutListHeaderMode") public nonisolated enum HeaderMode: Int, Sendable { case none, supplementary, firstItemInSection }
-    @_foreign("UICollectionLayoutListFooterMode") public nonisolated enum FooterMode: Int, Sendable { case none, supplementary }
+    public nonisolated enum Appearance: Sendable { case plain, grouped, insetGrouped, sidebar, sidebarPlain; var kind: UIListEnvironment { switch self { case .plain: .plain; case .grouped: .grouped; case .insetGrouped: .insetGrouped; case .sidebar: .sidebar; case .sidebarPlain: .sidebarPlain } } }
+    public nonisolated enum HeaderMode: Sendable { case none, supplementary, firstItemInSection }
+    public nonisolated enum FooterMode: Sendable { case none, supplementary }
     public typealias SwipeActionsConfigurationProvider = (IndexPath) -> UISwipeActionsConfiguration?
     public typealias ItemSeparatorHandler = (IndexPath, UIListSeparatorConfiguration) -> UIListSeparatorConfiguration
     public let appearance: Appearance

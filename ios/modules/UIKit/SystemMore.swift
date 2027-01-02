@@ -90,7 +90,7 @@ extension UIDevice {
     public private(set) weak var windowScene: UIWindowScene?
     init(_ s: UIWindowScene) { windowScene = s }
 }
-@MainActor @preconcurrency public final class UIPointerLockState: NSObject { public var isLocked: Bool { false }; public nonisolated static let didChangeNotification = Notification.Name("UIPointerLockStateDidChangeNotification"), sceneUserInfoKey = "UIPointerLockStateSceneUserInfoKey" }
+@MainActor @preconcurrency public final class UIPointerLockState: NSObject { public var isLocked: Bool { false }; public nonisolated static let didChangeNotification = Notification.Name("UIPointerLockStateDidChangeNotification"), sceneUserInfoKey = "scene" }
 @MainActor @preconcurrency public final class UISceneWindowingBehaviors: NSObject { public var isClosable = true, isMiniaturizable = true }
 /// What few apps ask of a scene
 @MainActor final class SceneMore {

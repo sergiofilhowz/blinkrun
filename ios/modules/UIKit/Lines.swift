@@ -765,7 +765,12 @@ extension NSAttributedString {
         (way.width, way.lines) = (width, atMost)
         way.pitch = held.first?.one?.pitch
         more(&way)
-        for s in stands { runs[s.run].room = s.one.room(s.looks, s.at, width.isFinite ? width : 1e7, in: way.container) }
+        for s in stands {
+            var r = s.one.room(s.looks, s.at, width.isFinite ? width : 1e7, in: way.container)
+            // The room that it asks for at both sides it has where there is a container, and not in a label.
+            if way.container != nil { r.size.width += 2 * s.one.lineLayoutPadding }
+            runs[s.run].room = r
+        }
         if way.isLabel || way.usualHyphens > 0 { way = way.of(styles.first?.style) } else { way.indent(styles.first?.style) }
         if !way.isNewer, styles.contains(where: { $0.style?.cells.isEmpty == false }) {
             let ways = Ways(units, ways: { i in way.of(styles.first { $0.end > i }?.style).start }, turned: styles.contains { $0.style?.baseWritingDirection == .rightToLeft })

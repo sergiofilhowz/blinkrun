@@ -474,6 +474,9 @@ IN_A_ROW modules_UIKit_OwnDocuments_swift[] = {
 IN_A_ROW modules_UIKit_OpenApp_swift[] = {
 #embed "../../ios/modules/UIKit/OpenApp.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_OlderNames_swift[] = {
+#embed "../../ios/modules/UIKit/OlderNames.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_OldNames_swift[] = {
 #embed "../../ios/modules/UIKit/OldNames.swift" suffix(,)
 10};
@@ -600,6 +603,9 @@ IN_A_ROW modules_UIKit_DocumentScreens_swift[] = {
 IN_A_ROW modules_UIKit_DocumentPicker_swift[] = {
 #embed "../../ios/modules/UIKit/DocumentPicker.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_DocumentHead_swift[] = {
+#embed "../../ios/modules/UIKit/DocumentHead.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Diffable_swift[] = {
 #embed "../../ios/modules/UIKit/Diffable.swift" suffix(,)
 10};
@@ -722,6 +728,9 @@ IN_A_ROW modules_UIKit_AskedApp_swift[] = {
 10};
 IN_A_ROW modules_UIKit_Around_swift[] = {
 #embed "../../ios/modules/UIKit/Around.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Archives_swift[] = {
+#embed "../../ios/modules/UIKit/Archives.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Application_swift[] = {
 #embed "../../ios/modules/UIKit/Application.swift" suffix(,)
@@ -4897,6 +4906,7 @@ static const struct {
     {"modules/UIKit/Animators.swift", modules_UIKit_Animators_swift, sizeof modules_UIKit_Animators_swift - 1},
     {"modules/UIKit/Appearing.swift", modules_UIKit_Appearing_swift, sizeof modules_UIKit_Appearing_swift - 1},
     {"modules/UIKit/Application.swift", modules_UIKit_Application_swift, sizeof modules_UIKit_Application_swift - 1},
+    {"modules/UIKit/Archives.swift", modules_UIKit_Archives_swift, sizeof modules_UIKit_Archives_swift - 1},
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift - 1},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift - 1},
     {"modules/UIKit/Audits.swift", modules_UIKit_Audits_swift, sizeof modules_UIKit_Audits_swift - 1},
@@ -4938,6 +4948,7 @@ static const struct {
     {"modules/UIKit/Controllers.swift", modules_UIKit_Controllers_swift, sizeof modules_UIKit_Controllers_swift - 1},
     {"modules/UIKit/Controls.swift", modules_UIKit_Controls_swift, sizeof modules_UIKit_Controls_swift - 1},
     {"modules/UIKit/Diffable.swift", modules_UIKit_Diffable_swift, sizeof modules_UIKit_Diffable_swift - 1},
+    {"modules/UIKit/DocumentHead.swift", modules_UIKit_DocumentHead_swift, sizeof modules_UIKit_DocumentHead_swift - 1},
     {"modules/UIKit/DocumentPicker.swift", modules_UIKit_DocumentPicker_swift, sizeof modules_UIKit_DocumentPicker_swift - 1},
     {"modules/UIKit/DocumentScreens.swift", modules_UIKit_DocumentScreens_swift, sizeof modules_UIKit_DocumentScreens_swift - 1},
     {"modules/UIKit/Documents.swift", modules_UIKit_Documents_swift, sizeof modules_UIKit_Documents_swift - 1},
@@ -4980,6 +4991,7 @@ static const struct {
     {"modules/UIKit/Messages.swift", modules_UIKit_Messages_swift, sizeof modules_UIKit_Messages_swift - 1},
     {"modules/UIKit/MessagesAccessibility.swift", modules_UIKit_MessagesAccessibility_swift, sizeof modules_UIKit_MessagesAccessibility_swift - 1},
     {"modules/UIKit/OldNames.swift", modules_UIKit_OldNames_swift, sizeof modules_UIKit_OldNames_swift - 1},
+    {"modules/UIKit/OlderNames.swift", modules_UIKit_OlderNames_swift, sizeof modules_UIKit_OlderNames_swift - 1},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift - 1},
     {"modules/UIKit/OwnDocuments.swift", modules_UIKit_OwnDocuments_swift, sizeof modules_UIKit_OwnDocuments_swift - 1},
     {"modules/UIKit/PageProgress.swift", modules_UIKit_PageProgress_swift, sizeof modules_UIKit_PageProgress_swift - 1},

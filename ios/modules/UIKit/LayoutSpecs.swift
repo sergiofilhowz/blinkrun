@@ -120,7 +120,7 @@ public typealias NSCollectionLayoutGroupCustomItemProvider = (any NSCollectionLa
 @_foreign public nonisolated enum UICollectionLayoutSectionOrthogonalScrollingBehavior: Int, Sendable { case none, continuous, continuousGroupLeadingBoundary, paging, groupPaging, groupPagingCentered }
 @_foreign public nonisolated enum UIContentInsetsReference: Int, Sendable { case automatic, none, safeArea, layoutMargins, readableContent }
 @MainActor @preconcurrency public final class UICollectionLayoutSectionOrthogonalScrollingProperties: NSObject {
-    @_foreign public nonisolated struct DecelerationRate: Hashable, Sendable { let raw: CGFloat; public static let automatic = Self(raw: 0), normal = Self(raw: 0.998), fast = Self(raw: 0.99) }
+    @_foreign public nonisolated struct DecelerationRate: RawRepresentable, Hashable, Sendable { public let rawValue: CGFloat; public init(rawValue: CGFloat) { self.rawValue = rawValue }; public static let automatic = Self(rawValue: -1), normal = Self(rawValue: 0.998), fast = Self(rawValue: 0.99) }
     @_foreign public nonisolated enum Bounce: Int, Sendable { case automatic, always, never }
     public var decelerationRate = DecelerationRate.automatic, bounce = Bounce.automatic
 }
