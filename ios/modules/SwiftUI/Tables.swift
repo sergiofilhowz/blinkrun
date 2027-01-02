@@ -127,8 +127,7 @@ public struct TableColumnForEach<Data: RandomAccessCollection, ID: Hashable, Row
     public typealias TableRowValue = RowValue
     public typealias TableColumnSortComparator = Sort
     public typealias TableColumnBody = Never
-    public var data: Data
-    let content: (Data.Element) -> Content
+    public var data: Data, content: (Data.Element) -> Content
     public nonisolated init(_ data: Data, @TableColumnBuilder<RowValue, Sort> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { (self.data, self.content) = (data, content) }
     public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @TableColumnBuilder<RowValue, Sort> content: @escaping (Data.Element) -> Content) { (self.data, self.content) = (data, content) }
     var columns: [ColumnOf] { data.flatMap { SwiftUI.columns(content($0)) } }
@@ -144,6 +143,7 @@ struct ToldColumn<Of: TableColumnContent>: OwnColumns {
 extension TableColumnContent {
     public nonisolated func defaultVisibility(_ v: Visibility) -> some TableColumnContent<TableRowValue, TableColumnSortComparator> { ToldColumn(of: self) { $0.shows = v } }
     public nonisolated func customizationID(_ s: String) -> some TableColumnContent<TableRowValue, TableColumnSortComparator> { ToldColumn(of: self) { $0.id = s } }
+    public nonisolated func alignment(_ a: TableColumnAlignment) -> some TableColumnContent<TableRowValue, TableColumnSortComparator> { ToldColumn(of: self) { $0.aligns = a } }
     /// On a phone nobody can change them.
     public nonisolated func disabledCustomizationBehavior(_ b: TableColumnCustomizationBehavior) -> some TableColumnContent<TableRowValue, TableColumnSortComparator> { self }
 }
