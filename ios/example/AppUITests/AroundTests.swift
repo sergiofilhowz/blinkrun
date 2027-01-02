@@ -131,4 +131,16 @@ final class AroundTests: XCTestCase {
         app.buttons["Go"].tap()
         XCTAssertEqual(app.staticTexts["told"].label, "first 1")
     }
+    /// While a list is edited a row has its signs beside what is in it, and says what the sign does. Under a field in the bar the first row begins at once.
+    func testSignsOfRows() {
+        open("signs")
+        func row(_ i: Int) -> XCUIElement { app.cells.element(boundBy: i) }
+        XCTAssertEqual(app.cells.allElementsBoundByIndex.map { $0.staticTexts.firstMatch.label }, ["Remove, A", "Remove, B", "Remove, C", "D", "E"])
+        XCTAssertEqual((0..<5).map { row($0).images.allElementsBoundByIndex.map(\.identifier) },
+                       [["line.horizontal.3", "minus.circle.fill", "minus.circle.fill"], ["line.horizontal.3", "minus.circle.fill", "minus.circle.fill"], ["minus.circle.fill", "minus.circle.fill"], ["line.horizontal.3"], []])
+        XCTAssertEqual(row(0).buttons.firstMatch.label, "Reorder A")
+        XCTAssertEqual(row(0).buttons.firstMatch.frame.minX, 340.5, accuracy: 0.2)
+        XCTAssertEqual((0..<5).map { row($0).children(matching: .other).element(boundBy: 1).frame.size.width }, [282, 282, 326, 326, 370])
+        XCTAssertEqual(row(0).frame.minY, 170, accuracy: 0.1)
+    }
 }

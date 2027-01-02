@@ -100,6 +100,27 @@ struct SwipedView: View {
     }
 }
 
+/// Rows while a list is edited, which can be taken away, carried elsewhere, both or neither
+struct SignsView: View {
+    @State private var all = ["A", "B"]
+    @State private var text = ""
+    var body: some View {
+        TabView {
+            Tab("List", systemImage: "star") {
+                NavigationStack {
+                    List {
+                        ForEach(all, id: \.self) { Text($0) }.onDelete { all.remove(atOffsets: $0) }.onMove { all.move(fromOffsets: $0, toOffset: $1) }
+                        ForEach(["C"], id: \.self) { Text($0) }.onDelete { _ in }
+                        ForEach(["D"], id: \.self) { Text($0) }.onMove { _, _ in }
+                        Text("E")
+                    }.searchable(text: $text).environment(\.editMode, .constant(.active))
+                }
+            }
+            Tab("Other", systemImage: "heart") { Text("Nothing") }
+        }
+    }
+}
+
 /// The same, after something else
 struct LaterView: View {
     @State private var on = false

@@ -77,14 +77,17 @@ extension ListNode {
             guard let v = one as? Voiced, let box = v.box, box is RowBox || box is HeadBox, var more = v.more, more.kind == .cell, let r = more.frame else { add(one); continue }
             if let n = grounds.firstIndex(where: { $0.minY <= box.frame.midY && box.frame.midY < $0.maxY }), n != now { begin(n) }
             let row = box as? RowBox
-            var inside = more.inside ?? [], room = r, circle: [NSObject] = []
-            // The circle that says whether it is chosen has a place beside what is in it.
-            if row?.circle != nil, let c = inside.popLast() {
-                circle = [box.shell(c.asked, [c])]
-                room = CGRect(x: r.minX + (env.layoutDirection == .rightToLeft ? 0 : 44), y: r.minY, width: r.width - 44, height: r.height)
+            var inside = more.inside ?? [], room = r, marks: [NSObject] = []
+            // The circle that says whether it is chosen has a place beside what is in it; the sign that takes it away has two, and the handle none.
+            if let row, row.side.map({ $0.aside.to > 0 }) != true {
+                let n = (row.handle == nil ? 0 : 1) + (row.sign == nil && row.circle == nil ? 0 : 1), turned = env.layoutDirection == .rightToLeft
+                marks = inside.suffix(n).enumerated().flatMap { i, m in row.handle != nil && i == 0 ? [m] : (0..<(row.sign == nil ? 1 : 2)).map { _ in box.shell(m.asked, [m]) } }
+                inside.removeLast(min(n, inside.count))
+                let before: CGFloat = row.sign == nil && row.circle == nil ? 0 : 44, after: CGFloat = row.handle == nil ? 0 : 44
+                room = CGRect(x: r.minX + (turned ? after : before), y: r.minY, width: r.width - before - after, height: r.height)
             }
             let moved = row?.side.map { $0.aside.to > 0 } == true ? [box.shell(r)] : []
-            more.inside = moved + [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)] + circle
+            more.inside = moved + [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)] + marks
             more.byPlace = false
             v.more = more
             add(v)

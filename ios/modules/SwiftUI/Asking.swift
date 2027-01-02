@@ -72,7 +72,12 @@ extension Box {
                 let all = b.own.spoken()
                 for case let v as Voiced in all where v.more?.fillsRow == true { v.more!.frame = seen(whole(b.frame)) }
                 let out = cell(all, b.frame, chosen: b.isChosen)
-                if let c = b.circle, let v = out.first as? Voiced { v.more!.inside?.append(piece(.image, b.isChosen ? String(system: "selected") : String(system: "Circle"), name: b.isChosen ? "checkmark.circle.fill" : "circle", at: seen(CGRect(x: c.x - 12.833, y: c.y - 13, width: 25.667, height: 25.667)))) }
+                if let v = out.first as? Voiced {
+                    let beside = marks(b, named: all)
+                    // What is read of one that can be taken away says so first.
+                    if b.sign != nil, let one = v.more!.inside?.lazy.compactMap({ $0 as? Voiced }).first(where: { !$0.isMore }), one.more?.kind != .button, let l = one.accessibilityLabel, !l.isEmpty { one.accessibilityLabel = String(system: "Remove") + ", " + l }
+                    v.more!.inside? += beside
+                }
                 return out
             }
             // It is where it was moved to, and the buttons are beside it, in the order of the screen.
@@ -90,6 +95,20 @@ extension Box {
         case let b as HeadBox: return cell(b.own.spoken(), CGRect(x: b.frame.minX + b.side, y: b.frame.minY + b.gap, width: b.frame.width - 2 * b.side, height: b.frame.height - b.gap))
         default: return nil
         }
+    }
+    /// What stands beside a row while the list is edited: the handle that it is carried by, a button, and the sign that takes it away or the circle that
+    /// says whether it is chosen, pictures.
+    private func marks(_ b: RowBox, named all: [NSObject]) -> [NSObject] {
+        var out: [NSObject] = []
+        let mid = b.frame.midY, name = all.lazy.compactMap(\.accessibilityLabel).first { !$0.isEmpty } ?? ""
+        func ring(_ label: String, _ name: String, _ x: CGFloat) -> NSObject { piece(.image, label, name: name, at: seen(CGRect(x: x - 12.833, y: mid - 13, width: 25.667, height: 25.667))) }
+        if let h = b.handle {
+            let r = CGRect(x: h.midX - 14.167, y: mid - 22, width: 27, height: 44)
+            out.append(piece(.button, String(system: "Reorder {0}", name), at: seen(r), in: [piece(.image, "drag", name: "line.horizontal.3", at: seen(CGRect(x: r.minX, y: mid - 7.5, width: 27, height: 15)))]))
+        }
+        if let s = b.sign { out.append(ring("remove", "minus.circle.fill", s.midX)) }
+        if let c = b.circle { out.append(ring(b.isChosen ? String(system: "selected") : String(system: "Circle"), b.isChosen ? "checkmark.circle.fill" : "circle", c.x)) }
+        return out
     }
     /// What is lazy is one thing for a test, around all that is told of its rows; a stack and a grid of the plain kind are nothing.
     func around(_ all: [NSObject]) -> [NSObject] {

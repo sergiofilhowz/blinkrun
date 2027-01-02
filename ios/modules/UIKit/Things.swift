@@ -182,6 +182,12 @@ final class AskedPiece: UIAccessibilityElement {
         t.kids = inside.flatMap { of($0, t.isEnabled || enabled && (o is UIButton || (o as? UIResponder)?.standsFor is UIMenuElement)) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : view is UITableViewCell ? .infinity : 8); if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
+        // What comes over others has its colour in a view of its own, if it is UIKit's.
+        if Asked.isDeep, let v = view, v.backgroundColor != nil, isPlain(v), (v.superview?.superview as? Stage)?.shown?.viewIfLoaded === v {
+            let back = Thing(v)
+            back.frame = t.frame
+            t.kids.insert(back, at: 0)
+        }
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
         if let s = view as? UIScrollView, t.kind != .pickerWheel {
             if Asked.isDeep, !(s is UITableView || s is UITextView || s.delegate is UIPageViewController) { t.fades(s) }
