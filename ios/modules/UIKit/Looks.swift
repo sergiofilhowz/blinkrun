@@ -64,10 +64,10 @@ import CoreGraphics
         // What is large is another glass than a bar's: what is sharp under it is hardly seen in it, and its shadow is wide.
         let small = small ?? min(s.bounds.width, s.bounds.height), large = what == .bar ? !clear && small > 100 : what != .banner, isFirst = melted ?? 0 == 0
         if shade, isFirst, !clear { list.shadow(s, CGSize(width: 0, height: 8), sigma: large ? 16 : 2.75, CGColor(gray: 0, alpha: large ? 0.12 : 0.0125), hollow: true) }
-        var g = clear ? ListGlass(wide: 0.8, narrow: 0.8, up: 1, down: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), dark: true)
+        var g = clear ? ListGlass(wide: 1.3, narrow: 1.3, up: 1, down: 1, tone: ListTone(1.061, [0.125, 0.953, 0.002, 0.002]), dark: true)
             : dark ? ListGlass(wide: 16, narrow: 0.45, up: 0.08, down: 0.5, tone: ListTone(1.3, [0.1255, 0.979, -0.3455, -0.0335]), dark: true)
             : ListGlass(wide: 16, narrow: 0.45, up: 0.5, down: 0.1, tone: ListTone(0.945, [0.5216, 0.4739, 0.0483, -0.0517]), dark: false)
-        if clear { (g.line, g.glow) = (0.52, 0.219) } else if dark { g.soft = 0.42 }
+        if clear { (g.line, g.glow, g.more) = (0.264, 0.111, 1.54) } else if dark { g.soft = 0.42 }
         if what == .sheet {
             g.narrow = 7
             g.tone = dark ? ListTone(1.29, [0.1256, 0.9809, -0.5868, -0.0485]) : ListTone(0.95, [0.5215, 0.4972, -0.021, 0])
@@ -81,9 +81,8 @@ import CoreGraphics
         if let c = tint?.rgba, c.3 > 0 { g.soft = 0; g.hue = nil; g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]); g.tint = tint }
         // What would have a tint, and can't be pressed.
         if off { g.soft = 0; g.hue = nil; g.tint = nil; g.tone = dark ? ListTone(0, [0.231, 0.75, 0, 0]) : ListTone(0, [0.53, 0.31, 0, 0]); if !dark { (g.side, g.cap) = ((0.36, 0), (0.21, 0)) } }
-        // The lens is strong in large pieces, and small ones have none.
-        if large, !dark { (g.reach, g.bend) = (what == .sheet ? 18 : 24, 45) }
-        g.bend *= max(0, min(1, (small - 52) / 68))
+        // The lens at its edge, which shows what lies farther in: a small one goes by how high it is.
+        (g.reach, g.bend) = clear ? (16, 28.4) : !large ? (small / 4, small / 2) : what == .sheet ? (18, 45) : (24, 45)
         list.glass(g, in: s)
         // Its rim throws a pale shadow into it, farther from above.
         if !clear, isFirst, case .rounded(let r, let corners, _) = body ?? s, r.width > 16, r.height > 16 {

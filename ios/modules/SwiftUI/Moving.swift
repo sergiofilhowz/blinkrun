@@ -390,7 +390,7 @@ final class Coming {
     var bends: Bool { parts.contains { if case .scale = $0.how { true } else { false } } && isMoving }
     /// How it lies on the plane now.
     @MainActor func way(_ b: Box) -> CGAffineTransform { var p = Pen?.none; return lies(b, &p) }
-    var glass: GlassWay? { for p in parts { if case .glass(let g) = p.how { return g } }; return nil }
+    var glass: GlassWay? { if case .glass(let g)? = parts.first?.how { g } else { nil } }
     @MainActor func look(_ b: Box, _ pen: Pen, _ body: (Pen) -> Void) {
         var own = Optional(pen)
         let t = lies(b, &own), pen = own!
@@ -417,12 +417,7 @@ final class Coming {
             case .slide: move(goes ? .trailing : .leading, left)
             case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen?.fade *= max(0, min(1, p))
             case .offset(let s): t = t.concatenating(CGAffineTransform(translationX: s.width * left, y: s.height * left))
-            case .glass(let g):
-                // Out of another it comes from a fifth of its size, and only what lies on it is pale. Out of nothing all of it is, and a little larger.
-                let k = g.isNear ? 0.2 + 0.8 * p : 1 + 0.2 * left
-                t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX * (1 - k) + g.way.width * left, ty: r.midY * (1 - k) + g.way.height * left))
-                if !g.isNear { pen?.fade *= max(0, min(1, p * p * p)) }
-                pen?.onGlass = (g.isNear ? max(0, min(1, p)) : 1, max(0, 9 * left))
+            case .glass(let g): pen?.onGlass = (g, p, goes)
             default: break
             }
         }
@@ -432,11 +427,14 @@ final class Coming {
 /// A view that isn't in the tree any more, and is seen until it is away.
 @MainActor final class Leaving {
     let node: Node, boxes: [Box], slot: AnyHashable?
+    /// The glasses of containers that go with it, until it is known how.
+    var glasses: [Pouring.One]
     /// Who it was one of: the node above it, and the box that had put it.
     weak var up: Node?
     private weak var over: Node?
     private let kind: ObjectIdentifier?
-    init(_ n: Node, _ b: [Box], _ slot: AnyHashable?, from up: Node) {
+    init(_ n: Node, _ b: [Box], _ slot: AnyHashable?, from up: Node, by a: Animation?) {
+        glasses = b.flatMap { Pouring.glasses($0, a) }
         var put = b.first?.over
         // One with another id is another view: it was where all of it is.
         if let m = put as? Marked, m.name == "id", m.node === up { put = m.over }
@@ -484,14 +482,14 @@ extension Node {
         }
         guard some else { return kid.end() }
         for b in boxes { b.phase(.didDisappear) }
-        host.leave(Leaving(kid, boxes, slot, from: self), wait)
+        host.leave(Leaving(kid, boxes, slot, from: self, by: a), wait)
     }
     /// The view that is just going from this place and is wanted there again.
     final func back(_ slot: AnyHashable?, _ kind: Any.Type) -> Node? {
         guard let host, !host.leaving.isEmpty, let i = host.leaving.firstIndex(where: { $0.up === self && $0.slot == slot && $0.node.kind == ObjectIdentifier(kind) }) else { return nil }
         let l = host.leaving.remove(at: i), a = host.motion(for: self)
         for b in l.boxes { b.coming = b.coming.flatMap { let c = Coming(back: $0, a); return c.isMoving ? c : nil } }
-        for b in l.boxes { b.phase(.identity) }
+        for b in l.boxes { b.phase(.identity); b.glasses { m in m.coming = m.coming.flatMap { let c = Coming(back: $0, a); return c.isMoving ? c : nil } } }
         return l.node
     }
 }

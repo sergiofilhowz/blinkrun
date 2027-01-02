@@ -138,6 +138,47 @@ import XCTest
 
     // MARK: Views on their way
 
+    /// Glasses flow without names too, and each by itself when several come as one view; one that comes as another goes takes its place and its size. What fades them in their container does nothing.
+    private struct Pours: View {
+        @ObservedObject var say: Say
+        let kind: Int
+        func glass(_ w: CGFloat, _ h: CGFloat = 60) -> some View { Color.clear.frame(width: w, height: h).glassEffect() }
+        var body: some View {
+            ZStack {
+                Color(white: 0.25)
+                GlassEffectContainer(spacing: 30) {
+                    switch kind {
+                    case 0: HStack(spacing: 10) { glass(60); if !say.on { HStack(spacing: 10) { glass(60); glass(60) } } }
+                    case 1: ZStack { if say.on { glass(60) } else { glass(200) } }
+                    default: glass(60).opacity(say.on ? 1 : 0)
+                    }
+                }
+            }
+        }
+    }
+    func testGlassesFlowByThemselves() {
+        func edges(_ w: UIWindow) -> (CGFloat, CGFloat) {
+            let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+            let all = (0..<300).filter { p.at(CGFloat($0), 50)[0] > 114 }
+            return (CGFloat(all.first ?? 0) - 150, CGFloat(all.last ?? 0) + 1 - 150)
+        }
+        for (kind, left, right) in [(0, -65.0, 35 + 18.0), (1, -65, 65), (2, -30, 30)] {
+            let say = Say(), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), c = UIHostingController(rootView: Pours(say: say, kind: kind))
+            c.safeAreaRegions = []
+            w.rootViewController = c
+            w.isHidden = false
+            Frame.stands = 1000
+            w.layoutIfNeeded()
+            XCTAssertEqual(edges(w).1, 30, accuracy: 1)
+            withAnimation(.linear(duration: 1)) { say.on = false }
+            turn()
+            Frame.stands = 1000.5
+            // Half way the last of three has three fifths of its size; one in the place of another is half way between both.
+            XCTAssertEqual(edges(w).0, left, accuracy: 1, "\(kind)")
+            XCTAssertEqual(edges(w).1, right, accuracy: 1, "\(kind)")
+            Frame.stands = nil
+        }
+    }
     /// A glass with a name comes out of the nearest one, and into it goes one that was near. One that is far away is pale and a little larger.
     private struct Drops: View {
         @ObservedObject var say: Say

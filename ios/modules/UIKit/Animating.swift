@@ -94,6 +94,8 @@ import os
     public var zoom: Zoom? { didSet { if zoom != nil { isZoom = true } } }
     /// It grows out of something, or goes back into that, which may be looked for only as it is drawn.
     public var isZoom = false
+    /// The page had a large title.
+    var wasLarge = false
     let swing = Swing.page
     /// Where a finger does it
     public let pull: PagePull?

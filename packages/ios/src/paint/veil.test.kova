@@ -1,0 +1,63 @@
+import gfx
+import std
+import std::testing
+
+// A page of one grey whose right half is black if it is `split`, with a veil from 20 to 100 that
+// gets denser on its way up.
+fn veiled(grey: f32, split: bool, tone: f32, io: std::Io) gfx::Surface {
+    var m = Maker.new(120, 160, 1.0)
+    m->grey_box(grey, 0.0, 0.0, 120.0, 160.0)
+    if split {
+        m->grey_box(0.0, 60.0, 0.0, 60.0, 160.0)
+    }
+    m->begin(17)
+    m->words([0, n(20.0), n(120.0), n(80.0)])
+    // The tone: all becomes half as bright and half a white more.
+    m->words([n(10.0), n(0.5), n(0.5), n(0.5), n(0.5), n(0.5), 0, 0, 0, 0, 0, n(1.0)])
+    m->words([2, n(0.8), n(4.0)])
+    m->words([3, n(20.0), n(3.0), n(4.0), n(1.0), n(tone)])
+    m->words([n(60.0), n(2.0), n(4.0), n(0.5), n(tone / 2.0)])
+    m->words([n(100.0), 0, 0, 0, 0])
+    m->end()
+    return m.painted(io)
+}
+
+test "a veil gets denser without a step" (sim: testing::World) {
+    let s: gfx::Surface = veiled(0.0, false, 1.0, sim.io())
+    var last: u32 = 128
+    for y in u32(20)..<160 {
+        let now: u32 = s.pixel(60, y) & 0xFF
+        // 128 levels on 80 rows
+        testing::expect(now <= last && now + 2 >= last)
+        last = now
+    }
+    testing::expect((s.pixel(60, 21) & 0xFF) >= 125)
+    testing::expect(s.pixel(60, 19) == 0xFF000000 && s.pixel(60, 101) == 0xFF000000)
+    // What lies beyond its edges doesn't make it darker there.
+    testing::expect(s.pixel(0, 40) == s.pixel(60, 40))
+}
+
+test "what is under a veil is the less sharp the denser it is" (sim: testing::World) {
+    let s: gfx::Surface = veiled(1.0, true, 0.0, sim.io())
+    // How many px are neither white nor black
+    var last: u32 = 120
+    for y in [_]u32([22, 45, 70, 96, 120]) {
+        var soft: u32 = 0
+        for x in u32(0)..<120 {
+            let p: u32 = s.pixel(x, y) & 0xFF
+            if p > 12 && p < 243 {
+                soft += 1
+            }
+        }
+        testing::expect(soft <= last)
+        last = soft
+    }
+    testing::expect(last == 0)
+    // The two halves mirror each other, all the way to the sides.
+    for x in u32(0)..<60 {
+        for y in [_]u32([22, 50, 90]) {
+            let sum: u32 = (s.pixel(x, y) & 0xFF) + (s.pixel(119 - x, y) & 0xFF)
+            testing::expect(sum >= 253 && sum <= 257)
+        }
+    }
+}
