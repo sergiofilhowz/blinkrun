@@ -112,6 +112,16 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open func _willChange(_ i: Int) { _told?.send() }
     /// It gets other values at once, and not by being set. What those hear then who watch a key of it isn't known yet.
     final func _changes(by what: String) { if _isWatched(self) { unready("what those are told who watch a key of a managed object that \(what) changes") } }
+    /// Tells who watches keys of it, all of them or those in these places, around a change that comes at once. The first key hears first
+    /// that something will be different, and last that it is.
+    final func _tells(_ places: [Int]? = nil, _ change: () -> Void) {
+        guard let told = _dynamicTold, _isWatched(self) else { change(); return }
+        let all = entity._all, names = places.map { $0.map { all[$0].name } } ?? all.map(\.name)
+        for n in names { told(self, n, true) }
+        change()
+        // Whoever heard of it may have been the last to watch.
+        for n in names.reversed() { _dynamicTold?(self, n, false) }
+    }
     public final var objectWillChange: ObservableObjectPublisher { if let _told { return _told }; let p = ObservableObjectPublisher(); _told = p; return p }
 
     // MARK: What happens to it
@@ -131,13 +141,19 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open func _isLost(_ c: NSManagedObjectContext?) {}
     /// Becomes what the store has of it.
     final func _fire() {
-        guard let c = _context else { if _state.contains(.gone) { _isLost(nil) }; _state.remove(.fault); _values = entity._beginning; return }
+        guard let c = _context else {
+            // One whose context is gone stays a fault, and has nothing.
+            if _state.contains(.gone) { _isLost(nil); if _values.isEmpty { _values = entity._nothing }; return }
+            _state.remove(.fault)
+            _values = entity._beginning
+            return
+        }
         guard let r = c._newest(self) else {
             _isLost(c)
             guard c.shouldDeleteInaccessibleFaults else { fatalError("CoreData could not fulfill a fault for '\(_id)'") }
             _state.remove(.fault)
             _state.insert(.gone)
-            _values = entity._all.map { $0 is NSRelationshipDescription && ($0 as! NSRelationshipDescription).isToMany ? .many(nil) : .none }
+            _values = entity._nothing
             c._lost(self)
             return
         }
@@ -324,14 +340,14 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
         for x in all { guard let o = x as? NSManagedObject else { wrong() }; m.add(o) }
         return .many(m)
     }
-    open override func value(forKey key: String) -> Any? { if let i = entity._place(key) { return _plain(i) }; return super.value(forKey: key) }
+    open override func value(forKey key: String) -> Any? { if let i = entity._place(key) { return _plain(i).map { $0 as AnyObject } }; return super.value(forKey: key) }
     open override func setValue(_ v: Any?, forKey key: String) {
         guard let i = entity._place(key) else { return super.setValue(v, forKey: key) }
         _set(i, _taken(v, entity._all[i]))
     }
     open override func value(forUndefinedKey key: String) -> Any? { fatalError("[<\(NSStringFromClass(type(of: self))) 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> valueForUndefinedKey:]: the entity \(entity.name ?? "") is not key value coding-compliant for the key \"\(key)\".") }
     open override func setValue(_ value: Any?, forUndefinedKey key: String) { fatalError("[<\(NSStringFromClass(type(of: self))) 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> setValue:forUndefinedKey:]: the entity \(entity.name ?? "") is not key value coding-compliant for the key \"\(key)\".") }
-    open func primitiveValue(forKey key: String) -> Any? { guard let i = entity._place(key) else { return value(forUndefinedKey: key) }; return _plain(i) }
+    open func primitiveValue(forKey key: String) -> Any? { guard let i = entity._place(key) else { return value(forUndefinedKey: key) }; return _plain(i).map { $0 as AnyObject } }
     open func setPrimitiveValue(_ v: Any?, forKey key: String) {
         guard let i = entity._place(key) else { return setValue(v, forUndefinedKey: key) }
         if _state.contains(.fault) { _fire() }

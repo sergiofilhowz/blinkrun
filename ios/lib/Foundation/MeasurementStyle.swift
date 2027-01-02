@@ -132,7 +132,7 @@ extension LocaleData {
     var hotInFahrenheit: Bool { UnitChoice.all("temperature", "default", measuredIn).first?.units.first == "fahrenheit" }
     /// The place whose way to measure is asked for, which may be said beside the language.
     var measuredIn: String? {
-        switch keywords["measure"] { case "ussystem"?: return "US"; case "uksystem"?: return "GB"; case "metric"?: return "001"; default: return keywords["rg"].map { String($0.prefix(2)).uppercased() } ?? region }
+        switch keywords["measure"] { case "ussystem"?: return "US"; case "uksystem"?: return "GB"; case "metric"?: return "001"; default: return place }
     }
 }
 

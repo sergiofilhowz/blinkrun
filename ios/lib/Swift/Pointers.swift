@@ -170,6 +170,10 @@ final class _Words {
     static func -= (a: inout UnsafeMutablePointer<Pointee>, n: Int) { a = a.advanced(by: 0 - n) }
 }
 typealias AutoreleasingUnsafeMutablePointer = UnsafeMutablePointer
+extension UnsafeMutablePointer {
+    /// As `AutoreleasingUnsafeMutablePointer` has it, for a place that was made for something else
+    @_disfavoredOverload init<U>(_ other: UnsafeMutablePointer<U>) { self.init(_address: other._address) }
+}
 
 @frozen @_native("ptr") struct UnsafeRawPointer: _Pointer {
     typealias Stride = Int

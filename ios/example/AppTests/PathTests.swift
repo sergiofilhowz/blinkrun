@@ -65,4 +65,11 @@ final class PathTests: XCTestCase {
         XCTAssertEqual(half.currentPoint?.x ?? -9, 0, accuracy: 0.05)
         XCTAssertEqual(half.currentPoint?.y ?? -9, 10, accuracy: 0.05)
     }
+    func testAPathIsWordsAndBack() {
+        let p = Path { $0.move(to: CGPoint(x: 1, y: 2.5)); $0.addQuadCurve(to: CGPoint(x: 10, y: 0), control: CGPoint(x: 5, y: -5)); $0.addLine(to: .zero); $0.closeSubpath() }
+        XCTAssertEqual(p.description, "1 2.5 m 5 -5 10 0 q 0 0 l h")
+        XCTAssertEqual(Path(p.description), p)
+        XCTAssertEqual(Path("0 0 10 20 re")?.boundingRect, CGRect(x: 0, y: 0, width: 10, height: 20))
+        for s in ["1 2 l", "1 m", "1 2 m 3", "1 2 z"] { XCTAssertNil(Path(s), s) }
+    }
 }

@@ -111,26 +111,18 @@ enum _ClosedIndex<Bound: Comparable>: Comparable {
     }
 }
 extension _ClosedIndex: Hashable where Bound: Hashable {}
-struct _ClosedRangeIterator<Bound: Strideable>: IteratorProtocol where Bound.Stride: SignedInteger {
-    typealias Element = Bound
-    var _next: Bound
-    let _last: Bound
-    var _done: Bool
-    @inline(__always) mutating func next() -> Bound? {
-        if _done { return nil }
-        let one = _next
-        if one == _last { _done = true } else { _next = one.advanced(by: 1) }
-        return one
-    }
-}
 extension ClosedRange: Sequence, Collection, BidirectionalCollection, RandomAccessCollection where Bound: Strideable, Bound.Stride: SignedInteger {
     typealias Element = Bound
     typealias Index = _ClosedIndex<Bound>
     typealias SubSequence = Slice<ClosedRange<Bound>>
-    typealias Iterator = _ClosedRangeIterator<Bound>
+    typealias Iterator = IndexingIterator<ClosedRange<Bound>>
     typealias Indices = DefaultIndices<ClosedRange<Bound>>
     init(_ other: Range<Bound>) { self.init(uncheckedBounds: (lower: other.lowerBound, upper: other.upperBound.advanced(by: -1))) }
-    @inline(__always) func makeIterator() -> _ClosedRangeIterator<Bound> { return _ClosedRangeIterator(_next: lowerBound, _last: upperBound, _done: false) }
+    @inline(__always) func _step(_ at: inout _ClosedIndex<Bound>) -> Bound? {
+        guard case .inside(let x) = at else { return nil }
+        if x == upperBound { at = .past } else { at = .inside(x.advanced(by: 1)) }
+        return x
+    }
     var startIndex: _ClosedIndex<Bound> { return .inside(lowerBound) }
     var endIndex: _ClosedIndex<Bound> { return .past }
     func index(after i: _ClosedIndex<Bound>) -> _ClosedIndex<Bound> {

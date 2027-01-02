@@ -156,6 +156,9 @@ IN_A_ROW modules_UIKit_WritingTools_swift[] = {
 IN_A_ROW modules_UIKit_Wheels_swift[] = {
 #embed "../../ios/modules/UIKit/Wheels.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_VisualFormat_swift[] = {
+#embed "../../ios/modules/UIKit/VisualFormat.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_ViewMore_swift[] = {
 #embed "../../ios/modules/UIKit/ViewMore.swift" suffix(,)
 10};
@@ -300,6 +303,9 @@ IN_A_ROW modules_UIKit_SideIndex_swift[] = {
 IN_A_ROW modules_UIKit_Shortcuts_swift[] = {
 #embed "../../ios/modules/UIKit/Shortcuts.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Shells_swift[] = {
+#embed "../../ios/modules/UIKit/Shells.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Sheets_swift[] = {
 #embed "../../ios/modules/UIKit/Sheets.swift" suffix(,)
 10};
@@ -422,6 +428,9 @@ IN_A_ROW modules_UIKit_Html_swift[] = {
 10};
 IN_A_ROW modules_UIKit_Heights_swift[] = {
 #embed "../../ios/modules/UIKit/Heights.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Glass_swift[] = {
+#embed "../../ios/modules/UIKit/Glass.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Gestures_swift[] = {
 #embed "../../ios/modules/UIKit/Gestures.swift" suffix(,)
@@ -699,6 +708,9 @@ IN_A_ROW modules_SwiftUI_Spacing_swift[] = {
 IN_A_ROW modules_SwiftUI_Sides_swift[] = {
 #embed "../../ios/modules/SwiftUI/Sides.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Shells_swift[] = {
+#embed "../../ios/modules/SwiftUI/Shells.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Shapes_swift[] = {
 #embed "../../ios/modules/SwiftUI/Shapes.swift" suffix(,)
 10};
@@ -716,6 +728,9 @@ IN_A_ROW modules_SwiftUI_Resources_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Reshaped_swift[] = {
 #embed "../../ios/modules/SwiftUI/Reshaped.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Recognizers_swift[] = {
+#embed "../../ios/modules/SwiftUI/Recognizers.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Pressing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Pressing.swift" suffix(,)
@@ -1262,6 +1277,9 @@ IN_A_ROW modules_ImageIO_Keys_swift[] = {
 10};
 IN_A_ROW modules_ImageIO_ImageIO_swift[] = {
 #embed "../../ios/modules/ImageIO/ImageIO.swift" suffix(,)
+10};
+IN_A_ROW modules_ImageIO_HeicWriting_swift[] = {
+#embed "../../ios/modules/ImageIO/HeicWriting.swift" suffix(,)
 10};
 IN_A_ROW modules_ImageIO_Files_swift[] = {
 #embed "../../ios/modules/ImageIO/Files.swift" suffix(,)
@@ -3917,6 +3935,7 @@ static const struct {
     {"modules/HomeKit/HomeKit.swift", modules_HomeKit_HomeKit_swift, sizeof modules_HomeKit_HomeKit_swift - 1},
     {"modules/IOSurface/IOSurface.swift", modules_IOSurface_IOSurface_swift, sizeof modules_IOSurface_IOSurface_swift - 1},
     {"modules/ImageIO/Files.swift", modules_ImageIO_Files_swift, sizeof modules_ImageIO_Files_swift - 1},
+    {"modules/ImageIO/HeicWriting.swift", modules_ImageIO_HeicWriting_swift, sizeof modules_ImageIO_HeicWriting_swift - 1},
     {"modules/ImageIO/ImageIO.swift", modules_ImageIO_ImageIO_swift, sizeof modules_ImageIO_ImageIO_swift - 1},
     {"modules/ImageIO/Keys.swift", modules_ImageIO_Keys_swift, sizeof modules_ImageIO_Keys_swift - 1},
     {"modules/ImageIO/Notes.swift", modules_ImageIO_Notes_swift, sizeof modules_ImageIO_Notes_swift - 1},
@@ -4099,12 +4118,14 @@ static const struct {
     {"modules/SwiftUI/Picked.swift", modules_SwiftUI_Picked_swift, sizeof modules_SwiftUI_Picked_swift - 1},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift - 1},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift - 1},
+    {"modules/SwiftUI/Recognizers.swift", modules_SwiftUI_Recognizers_swift, sizeof modules_SwiftUI_Recognizers_swift - 1},
     {"modules/SwiftUI/Reshaped.swift", modules_SwiftUI_Reshaped_swift, sizeof modules_SwiftUI_Reshaped_swift - 1},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift - 1},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift - 1},
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift - 1},
     {"modules/SwiftUI/Searching.swift", modules_SwiftUI_Searching_swift, sizeof modules_SwiftUI_Searching_swift - 1},
     {"modules/SwiftUI/Shapes.swift", modules_SwiftUI_Shapes_swift, sizeof modules_SwiftUI_Shapes_swift - 1},
+    {"modules/SwiftUI/Shells.swift", modules_SwiftUI_Shells_swift, sizeof modules_SwiftUI_Shells_swift - 1},
     {"modules/SwiftUI/Sides.swift", modules_SwiftUI_Sides_swift, sizeof modules_SwiftUI_Sides_swift - 1},
     {"modules/SwiftUI/Spacing.swift", modules_SwiftUI_Spacing_swift, sizeof modules_SwiftUI_Spacing_swift - 1},
     {"modules/SwiftUI/Speaking.swift", modules_SwiftUI_Speaking_swift, sizeof modules_SwiftUI_Speaking_swift - 1},
@@ -4197,6 +4218,7 @@ static const struct {
     {"modules/UIKit/FontPicker.swift", modules_UIKit_FontPicker_swift, sizeof modules_UIKit_FontPicker_swift - 1},
     {"modules/UIKit/Fragments.swift", modules_UIKit_Fragments_swift, sizeof modules_UIKit_Fragments_swift - 1},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift - 1},
+    {"modules/UIKit/Glass.swift", modules_UIKit_Glass_swift, sizeof modules_UIKit_Glass_swift - 1},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift - 1},
     {"modules/UIKit/Html.swift", modules_UIKit_Html_swift, sizeof modules_UIKit_Html_swift - 1},
     {"modules/UIKit/HtmlStyles.swift", modules_UIKit_HtmlStyles_swift, sizeof modules_UIKit_HtmlStyles_swift - 1},
@@ -4238,6 +4260,7 @@ static const struct {
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift - 1},
     {"modules/UIKit/ShareSheet.swift", modules_UIKit_ShareSheet_swift, sizeof modules_UIKit_ShareSheet_swift - 1},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift - 1},
+    {"modules/UIKit/Shells.swift", modules_UIKit_Shells_swift, sizeof modules_UIKit_Shells_swift - 1},
     {"modules/UIKit/Shortcuts.swift", modules_UIKit_Shortcuts_swift, sizeof modules_UIKit_Shortcuts_swift - 1},
     {"modules/UIKit/SideIndex.swift", modules_UIKit_SideIndex_swift, sizeof modules_UIKit_SideIndex_swift - 1},
     {"modules/UIKit/Slider.swift", modules_UIKit_Slider_swift, sizeof modules_UIKit_Slider_swift - 1},
@@ -4286,6 +4309,7 @@ static const struct {
     {"modules/UIKit/Vectors.swift", modules_UIKit_Vectors_swift, sizeof modules_UIKit_Vectors_swift - 1},
     {"modules/UIKit/View.swift", modules_UIKit_View_swift, sizeof modules_UIKit_View_swift - 1},
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
+    {"modules/UIKit/VisualFormat.swift", modules_UIKit_VisualFormat_swift, sizeof modules_UIKit_VisualFormat_swift - 1},
     {"modules/UIKit/Wheels.swift", modules_UIKit_Wheels_swift, sizeof modules_UIKit_Wheels_swift - 1},
     {"modules/UIKit/WritingTools.swift", modules_UIKit_WritingTools_swift, sizeof modules_UIKit_WritingTools_swift - 1},
     {"modules/UIKit/ZoomTurn.swift", modules_UIKit_ZoomTurn_swift, sizeof modules_UIKit_ZoomTurn_swift - 1},

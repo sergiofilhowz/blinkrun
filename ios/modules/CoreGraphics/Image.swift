@@ -8,7 +8,6 @@ import Foundation
     }
 }
 @_foreign public enum CGImageByteOrderInfo: UInt32, Sendable { case orderDefault = 0, order16Little = 0x1000, order32Little = 0x2000, order16Big = 0x3000, order32Big = 0x4000, orderMask = 0x7000 }
-@_foreign public enum CGImagePixelFormatInfo: UInt32, Sendable { case packed = 0, RGB555 = 0x10000, RGB565 = 0x20000, RGB101010 = 0x30000, RGBCIF10 = 0x40000, mask = 0xF0000 }
 @_foreign public struct CGBitmapInfo: OptionSet, Sendable, CustomStringConvertible {
     public let rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
@@ -43,6 +42,8 @@ public final class CGDataProvider: @unchecked Sendable {
 
 /// A picture: pixels that somebody gave, 8 bits a part, or the file they are in, or what was painted. What is painted stays with the painter,
 /// and so does what was drawn once: this has its number there.
+@_foreign public enum CGImagePixelFormatInfo: UInt32, Sendable { case mask = 0xF0000, packed = 0, RGB555 = 0x10000, RGB565 = 0x20000, RGB101010 = 0x30000, RGBCIF10 = 0x40000 }
+/// Whether what is brighter than white has a place in it
 public final class CGImage: Hashable, @unchecked Sendable {
     public let width: Int, height: Int
     private var known: PixelKind?, row: Int
@@ -59,6 +60,9 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var bitsPerPixel: Int { kind.each }
     public var colorSpace: CGColorSpace? { kind.space }
     public var bitmapInfo: CGBitmapInfo { kind.info }
+    public var pixelFormatInfo: CGImagePixelFormatInfo { CGImagePixelFormatInfo(rawValue: kind.info.rawValue & 0xF0000) ?? .packed }
+    /// 0 where it isn't known, as in a space that goes on above white.
+    public var contentHeadroom: Float { colorSpace.map { $0.isHDR ? kCGDefaultHDRImageContentHeadroom : $0.isExtended ? 0 : 1 } ?? 1 }
     public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     /// Has the painter keep it under a number, in the colours of a screen or, if that is wanted, as its numbers are; false when it can't be read.

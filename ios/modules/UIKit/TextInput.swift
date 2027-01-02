@@ -1096,15 +1096,17 @@ extension UITextFieldDelegate {
     open func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return mirrored(CGRect(x: r.maxX - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height), in: r) }
     func shows(_ m: ViewMode) -> Bool { m == .always || m == (isEditing ? .whileEditing : .unlessEditing) }
     @_spi(Modules) public var vibrance: CGFloat?
-    var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled }
+    /// A view of the app at the same end stands in its place.
+    var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled && !(rightView != nil && shows(rightViewMode)) }
     override open var part: AskedPart? { clears ? AskedPart(nil, [AskedPiece(self, .button, String(system: "Clear text"), clearButtonRect(forBounds: bounds))]) : super.part }
     private var side: CGFloat { switch borderStyle { case .none: 0; case .line: 2; case .bezel, .roundedRect: 7 } }
     /// The room of the words, between what stands beside them.
     func inner(_ r: CGRect) -> CGRect {
         var (left, right) = (r.minX + side, r.maxX - side)
         if leftView != nil, shows(leftViewMode) { left = mirrored(leftViewRect(forBounds: r), in: r).maxX + (borderStyle == .none ? 0 : 7) }
-        if rightView != nil, shows(rightViewMode) { right = mirrored(rightViewRect(forBounds: r), in: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = mirrored(clearButtonRect(forBounds: r), in: r).minX - 3 }
-        return mirrored(CGRect(x: left, y: r.minY, width: max(0, right - left), height: r.height), in: r)
+        if rightView != nil, shows(rightViewMode) { right = mirrored(rightViewRect(forBounds: r), in: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = mirrored(clearButtonRect(forBounds: r), in: r).minX - 3 - (effectiveUserInterfaceLayoutDirection == .rightToLeft ? side : 0) }
+        // The bezel's upper edge is a point thicker than its lower one.
+        return mirrored(CGRect(x: left, y: r.minY + (borderStyle == .bezel ? 1 : 0), width: max(0, right - left), height: r.height), in: r)
     }
     open override func layoutSubviews() {
         super.layoutSubviews()

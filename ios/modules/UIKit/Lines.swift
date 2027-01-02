@@ -46,6 +46,8 @@ import CoreGraphics
         mutating func turn(to n: Int) { guard pages.indices.contains(n) else { return }; let p = pages[n]; (width, around, pad, lines, cutting) = (p.width, p.around, p.pad, n == pages.count - 1 ? p.lines : 0, p.cutting) }
         /// Whether a paragraph that is read from the right stands there, as where one writes. Words that are only shown stand where others do.
         public var sides = false
+        /// Whether all of them stand at the right, as in a label that one reads from there.
+        public var ends = false
         /// Where letters after a tab stand: at the next of these places, or after the last of them at so many times a width.
         public var stops: [(at: CGFloat, alignment: NSTextAlignment, ends: CharacterSet?)] = Self.usual, interval: CGFloat = 0
         /// How much of a line has words when the next one isn't cut in two, for paragraphs that don't say it themselves and for this one.
@@ -95,7 +97,7 @@ import CoreGraphics
         func of(_ p: NSParagraphStyle?) -> Way {
             var w = Way(p)
             w.pages = pages
-            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder, w.keepsWords) = (width, lines, pitch, around, pad, sharesRows, sides, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder, keepsWords)
+            (w.width, w.lines, w.pitch, w.around, w.pad, w.sharesRows, w.sides, w.ends, w.isLabel, w.isNewer, w.usualHyphens, w.mayEnd, w.gaps, w.asLettersAre, w.leading, w.cutting, w.isOlder, w.keepsWords) = (width, lines, pitch, around, pad, sharesRows, sides, ends, isLabel, isNewer, usualHyphens, mayEnd, gaps, asLettersAre, leading, cutting, isOlder, keepsWords)
             if w.hyphens == 0 { w.hyphens = usualHyphens }
             if isLabel { w.ending = nil; if p == nil { w.strategy = .standard } }
             w.indent(p)
@@ -427,7 +429,7 @@ import CoreGraphics
         size = CGSize(width: widest, height: bottom)
         if free.isFinite { bare -= free }
         for (i, one) in lying.enumerated() {
-            let rest = one.alignment == .center ? 0.5 : one.alignment == .right || one.leftward && one.right && (one.alignment == .natural || one.alignment == .justified && one.last) ? 1 : CGFloat(0)
+            let rest = one.alignment == .center ? 0.5 : one.alignment == .right || (one.leftward && one.right || way.ends) && (one.alignment == .natural || one.alignment == .justified && one.last) ? 1 : CGFloat(0)
             if rest > 0 { lines[i].x += ((way.width.isFinite ? one.edge : widest) - lines[i].x - lines[i].width) * rest; if way.width.isFinite { lines[i].full = max(lines[i].width, min(lines[i].full, one.edge - lines[i].x)) } }
             if lines[i].hang > 0 { lines[i].hang = one.alignment == .justified && !one.last ? 0 : max(0, min(lines[i].hang, lines[i].x - (way.isOlder ? one.from : lines[i].space?.from ?? 0))) }
         }

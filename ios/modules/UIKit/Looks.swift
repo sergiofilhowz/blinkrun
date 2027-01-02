@@ -271,7 +271,7 @@ import CoreGraphics
         let s = i.size, e = i.alignmentRectInsets
         return CGRect(x: px(c.x - (s.width + e.left - e.right) / 2), y: px(c.y - (s.height + e.top - e.bottom) / 2), width: s.width, height: s.height)
     }
-    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
+    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, flip: Bool = false, _ name: String, badge: String?, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, badge ground: CGColor, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || name.isEmpty ? r.midY : tabMiddle
         if let picture {
@@ -284,8 +284,10 @@ import CoreGraphics
         let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
         line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: lies ? CGPoint(x: (from + r.maxX - 12) / 2, y: r.midY) : CGPoint(x: r.midX, y: 40.5))
         if let badge {
-            // At the picture's corner, and no further out of the tab than the glass goes
-            let f = UIFont.systemFont(ofSize: 12, weight: .medium), w = min(64, max(18.333, (NSAttributedString(string: badge, attributes: [.font: f]).size().width * 3).rounded(.up) / 3 + 8)), b = CGRect(x: px(lies ? across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? -2 : 2, width: w, height: 18.333)
+            // At the picture's corner where a line ends, and no further out of the tab than the glass goes
+            let f = UIFont.systemFont(ofSize: 12, weight: .medium), size = NSAttributedString(string: badge, attributes: [.font: f]).size(), high = (size.height * 3).rounded(.up) / 3 + 4, w = min(64, max(high, (size.width * 3).rounded(.up) / 3 + 8))
+            var b = CGRect(x: px(lies ? across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? -2 : 2, width: w, height: high)
+            if flip { b.origin.x = r.minX + r.maxX - b.maxX }
             list.fill(capsule(b), .color(ground))
             line(badge, f, CGColor(gray: 1, alpha: 1), middle: CGPoint(x: b.midX, y: b.midY), w - 7.9)
         }

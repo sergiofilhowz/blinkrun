@@ -51,9 +51,9 @@ extension DatePicker where Label == Text {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(LocalizedStringKey(k), selection: selection, in: r, displayedComponents: displayedComponents) }
 }
 extension Stepper where Label == Text {
-    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?) { self.init(LocalizedStringKey(k), onIncrement: onIncrement, onDecrement: onDecrement) }
-    @_disfavoredOverload public nonisolated init<V: Strideable>(_ k: LocalizedStringResource, value: Binding<V>, step: V.Stride = 1) { self.init(LocalizedStringKey(k), value: value, step: step) }
-    @_disfavoredOverload public nonisolated init<V: Strideable>(_ k: LocalizedStringResource, value: Binding<V>, in r: ClosedRange<V>, step: V.Stride = 1) { self.init(LocalizedStringKey(k), value: value, in: r, step: step) }
+    @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, onIncrement: (() -> Void)?, onDecrement: (() -> Void)?, onEditingChanged: @escaping (Bool) -> Void = { _ in }) { self.init(LocalizedStringKey(k), onIncrement: onIncrement, onDecrement: onDecrement, onEditingChanged: onEditingChanged) }
+    @_disfavoredOverload public nonisolated init<V: Strideable>(_ k: LocalizedStringResource, value: Binding<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }) { self.init(LocalizedStringKey(k), value: value, step: step, onEditingChanged: onEditingChanged) }
+    @_disfavoredOverload public nonisolated init<V: Strideable>(_ k: LocalizedStringResource, value: Binding<V>, in r: ClosedRange<V>, step: V.Stride = 1, onEditingChanged: @escaping (Bool) -> Void = { _ in }) { self.init(LocalizedStringKey(k), value: value, in: r, step: step, onEditingChanged: onEditingChanged) }
 }
 extension TextField where Label == Text {
     @_disfavoredOverload public nonisolated init(_ k: LocalizedStringResource, text: Binding<String>, prompt: Text? = nil, axis: Axis = .horizontal) { self.init(LocalizedStringKey(k), text: text, prompt: prompt, axis: axis) }

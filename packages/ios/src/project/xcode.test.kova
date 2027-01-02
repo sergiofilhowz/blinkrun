@@ -35,3 +35,22 @@ test "a file that a target has twice" {
     let files: List<String> = each_once(["/a/Lock.swift", "/a/Map.swift", "/a/Lock.swift"])
     testing::expect(files.join(" ") == "/a/Lock.swift /a/Map.swift")
 }
+
+test "what the header of a framework imports" {
+    let header = """
+        // #import <Old/Old.h>
+        #import <UIKit/UIKit.h>
+        #import<Foundation/Foundation.h>
+        @import CoreData;
+        #include <Own/Part.h>
+        #import "Part.h"
+        """
+    var all = List<String>.new()
+    for line in header.lines() {
+        let one: String = module_in(line.trim())
+        if one != "" {
+            all->push(own one)
+        }
+    }
+    testing::expect(all.join(" ") == "UIKit Foundation CoreData Own")
+}

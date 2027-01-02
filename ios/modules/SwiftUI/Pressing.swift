@@ -214,8 +214,29 @@ final class Filling_: Box {
     override func place(_ g: Ground) { all.first?.put(frame.origin, ProposedViewSize(frame.size), g, by: self) }
 }
 /// Controls that are drawings, and the values that fingers and a voice move.
+/// Goes by a `Progress`, and is drawn again as that goes on, on whatever thread it does.
+private struct GoesOn: View {
+    let of: Progress
+    @State private var times = 0
+    @State private var eyes: [NSKeyValueObservation] = []
+    var body: some View {
+        _ = times
+        let words = (of.localizedDescription ?? "", of.localizedAdditionalDescription ?? "")
+        return ProgressView(value: of.isIndeterminate ? nil : of.fractionCompleted) { if !words.0.isEmpty { Text(verbatim: words.0) } } currentValueLabel: { if !words.1.isEmpty { Text(verbatim: words.1) } }
+            .onAppear {
+                let again: @Sendable () -> Void = { DispatchQueue.main.async { times += 1 } }
+                eyes = [of.observe(\.fractionCompleted) { _, _ in again() }, of.observe(\.localizedDescription) { _, _ in again() }, of.observe(\.localizedAdditionalDescription) { _, _ in again() }]
+                times += 1
+            }
+            .onDisappear { eyes = [] }
+    }
+}
 extension ProgressView: Made {
     func made(_ n: Node) -> some View {
+        if let own { return AnyView(GoesOn(of: own)) }
+        return AnyView(drawn(n))
+    }
+    @ViewBuilder private func drawn(_ n: Node) -> some View {
         let size = n.env.controlSize, style = n.env.told["progressViewStyle"]?.first, circle = value == nil || style is CircularProgressViewStyle
         let tint = ((style as? CircularProgressViewStyle)?.tint ?? (style as? LinearProgressViewStyle)?.tint).map { AnyShapeStyle($0) }
         if let s = style as? any ProgressViewStyle, !(s is DefaultProgressViewStyle || s is LinearProgressViewStyle || s is CircularProgressViewStyle) {
@@ -310,8 +331,8 @@ extension Stepper: Made {
         return AnyView(HStack {
             if !hidden { label; Spacer() }
             HStack(spacing: 0) {
-                Button(action: { down?() }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel(String(system: "Decrement")).disabled(!less)
-                Button(action: { up?() }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel(String(system: "Increment")).disabled(!more)
+                Button(action: { editing(true); down?(); editing(false) }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel(String(system: "Decrement")).disabled(!less)
+                Button(action: { editing(true); up?(); editing(false) }) { Color.clear.frame(width: 47, height: 32).contentShape(Rectangle()) }.accessibilityLabel(String(system: "Increment")).disabled(!more)
             }
             .buttonStyle(QuietButtonStyle())
             .background { Sketch(mirrors: true) { r, e, pen in Looks.stepper(into: pen.list, at: pen.snap(r).origin, less: less, more: more, e.traits) } }

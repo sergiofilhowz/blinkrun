@@ -20,3 +20,8 @@ func closuresThatCatchAll() throws {
     print((Coded.first("x") as NSError).code, Coded.second(1).errorCode, (Coded.third as NSError).code, Coded.third.localizedDescription, (Bad() as NSError).code)
 }
 try closuresThatCatchAll()
+// A name that isn't wanted takes all errors too.
+let silent: () -> Void = { do { try fails(3) } catch _ { print("any") } }
+silent()
+let typed: () -> Void = { do { try fails(4) } catch _ as any Error { print("any of them") } }
+typed()

@@ -1,0 +1,112 @@
+import std
+import std::testing
+import gfx::codec
+
+// A slope with some edges in it, and noise at the lower right.
+fn drawn(width: u32, height: u32) List<u32> {
+    var out = List<u32>.new()
+    var state: u32 = 7
+    for y in 0..<height {
+        for x in 0..<width {
+            var r: u32 = x * 255 / width
+            var g: u32 = y * 255 / height
+            var b: u32 = 128
+            if (x / 9 + y / 7) % 5 == 0 {
+                r = 250
+                b = 20
+            }
+            if x * 2 > width && y * 2 > height {
+                state = state *% 1103515245 +% 12345
+                g = (state >> 16) & 255
+            }
+            out->push(r | (g << 8) | (b << 16) | 0xFF000000)
+        }
+    }
+    return out
+}
+
+// How far two pictures are, by parts of colours, as a mean.
+fn mean_far(a: []u32, b: []u32) f64 {
+    var sum: u64 = 0
+    for i, p in a {
+        for k in [_]u32([0, 8, 16]) {
+            let one: u32 = (p >> k) & 255
+            let other: u32 = (b[i] >> k) & 255
+            if one > other {
+                sum += u64(one - other)
+            } else {
+                sum += u64(other - one)
+            }
+        }
+    }
+    return f64(sum) / f64(a.len() * 3)
+}
+
+fn photo_of(width: u32, height: u32, tile: u32, pack: Pack) Photo {
+    return Photo{
+        width: width,
+        height: height,
+        columns: (width + tile - 1) / tile,
+        times: 1,
+        mix: Mix{ matrix: null, full: null },
+        multiplied: false,
+        colors: pack.clone(),
+        alpha: null,
+        profile: List<u8>.new(),
+    }
+}
+
+test "what is packed is read again, whole and in tiles" (io: std::Io) {
+    let cpu: std::Cpu = io.cpu()
+    for size in [_][2]u32([[1, 1], [7, 5], [33, 66], [90, 41]]) {
+        let px: List<u32> = drawn(size[0], size[1])
+        for tile in [_]u32([512, 32]) {
+            var before: f64 = 0.0
+            var longest: usize = 1 << 30
+            for step in [_]i32([0, 18, 34, 51]) {
+                let pack: Pack = pack_photo(size[0], size[1], px, true, tile, step, cpu)
+                let back: ?codec::Picture = photo_of(size[0], size[1], tile, pack).read(cpu)
+                testing::expect(back != null)
+                if back == null {
+                    continue
+                }
+                testing::expect(back.width == size[0] && back.height == size[1])
+                // Coarser ones are farther and take less.
+                let far: f64 = mean_far(px, back.pixels)
+                testing::expect(far < [_]f64([26.0, 27.0, 32.0, 64.0])[usize(step) / 17])
+                testing::expect(far >= before - 0.5)
+                before = far
+                var long: usize = 0
+                for p in pack.pictures {
+                    long += p.len()
+                }
+                testing::expect(long <= longest)
+                longest = long
+            }
+        }
+    }
+}
+
+test "light alone is nearly as it was where it is as fine as it gets" (io: std::Io) {
+    let cpu: std::Cpu = io.cpu()
+    let px: List<u32> = drawn(70, 50)
+    let pack: Pack = pack_photo(70, 50, px, false, 512, 0, cpu)
+    let back: ?codec::Picture = photo_of(70, 50, 512, pack).read(cpu)
+    testing::expect(back != null)
+    if back != null {
+        for i, p in back.pixels {
+            let a: i32 = i32(p & 255)
+            let b: i32 = i32(px[i] & 255)
+            testing::expect(a - b < 4 && b - a < 4)
+        }
+    }
+}
+
+test "a flat picture takes next to nothing" (io: std::Io) {
+    let cpu: std::Cpu = io.cpu()
+    let px = List<u32>.filled(300 * 200, 0xFF336699)
+    let pack: Pack = pack_photo(300, 200, px, true, 512, 18, cpu)
+    testing::expect(pack.pictures[0].len() < 60)
+    let back: ?codec::Picture = photo_of(300, 200, 512, pack).read(cpu)
+    testing::expect(back != null && mean_far(px, back.pixels) < 1.5)
+}

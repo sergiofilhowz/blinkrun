@@ -74,6 +74,11 @@ public func logb(_ x: CGFloat) -> CGFloat { CGFloat(logb(x.native)) }
     public func encode(to encoder: any Encoder) throws { var all = encoder.unkeyedContainer(); try all.encode(width); try all.encode(height) }
     public var debugDescription: String { "(\(width), \(height))" }
 }
+// As C makes them
+public func CGPointMake(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+public func CGSizeMake(_ width: CGFloat, _ height: CGFloat) -> CGSize { CGSize(width: width, height: height) }
+public func CGRectMake(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x, y: y, width: width, height: height) }
+public func CGVectorMake(_ dx: CGFloat, _ dy: CGFloat) -> CGVector { CGVector(dx: dx, dy: dy) }
 @_foreign public struct CGVector: Hashable, Codable, Sendable {
     public var dx: CGFloat, dy: CGFloat
     public init() { (dx, dy) = (0, 0) }

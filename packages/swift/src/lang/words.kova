@@ -1629,79 +1629,91 @@ pub const W_BIG_NSNULL: u32 = 542
 // `_nonoverride`
 pub const W_X_NONOVERRIDE: u32 = 543
 
+// `_forwardedTo`
+pub const W_X_FORWARDED_TO: u32 = 544
+
+// `_respondsTo`
+pub const W_X_RESPONDS_TO: u32 = 545
+
+// `forwardingTarget`
+pub const W_FORWARDING_TARGET: u32 = 546
+
+// `responds`
+pub const W_RESPONDS: u32 = 547
+
 // `=`
-pub const W_OP_ASSIGN: u32 = 544
+pub const W_OP_ASSIGN: u32 = 548
 
 // `->`
-pub const W_OP_ARROW: u32 = 545
+pub const W_OP_ARROW: u32 = 549
 
 // `<`
-pub const W_OP_LESS: u32 = 546
+pub const W_OP_LESS: u32 = 550
 
 // `>`
-pub const W_OP_GREATER: u32 = 547
+pub const W_OP_GREATER: u32 = 551
 
 // `&`
-pub const W_OP_AMP: u32 = 548
+pub const W_OP_AMP: u32 = 552
 
 // `?`
-pub const W_OP_QUESTION: u32 = 549
+pub const W_OP_QUESTION: u32 = 553
 
 // `!`
-pub const W_OP_BANG: u32 = 550
+pub const W_OP_BANG: u32 = 554
 
 // `.`
-pub const W_OP_DOT: u32 = 551
+pub const W_OP_DOT: u32 = 555
 
 // `*`
-pub const W_OP_STAR: u32 = 552
+pub const W_OP_STAR: u32 = 556
 
 // `-`
-pub const W_OP_MINUS: u32 = 553
+pub const W_OP_MINUS: u32 = 557
 
 // `+`
-pub const W_OP_PLUS: u32 = 554
+pub const W_OP_PLUS: u32 = 558
 
 // `~`
-pub const W_OP_TILDE: u32 = 555
+pub const W_OP_TILDE: u32 = 559
 
 // `...`
-pub const W_OP_ELLIPSIS: u32 = 556
+pub const W_OP_ELLIPSIS: u32 = 560
 
 // `..<`
-pub const W_OP_HALF_OPEN: u32 = 557
+pub const W_OP_HALF_OPEN: u32 = 561
 
 // `&&`
-pub const W_OP_AND: u32 = 558
+pub const W_OP_AND: u32 = 562
 
 // `||`
-pub const W_OP_OR: u32 = 559
+pub const W_OP_OR: u32 = 563
 
 // `??`
-pub const W_OP_COALESCE: u32 = 560
+pub const W_OP_COALESCE: u32 = 564
 
 // `==`
-pub const W_OP_EQUAL: u32 = 561
+pub const W_OP_EQUAL: u32 = 565
 
 // `~=`
-pub const W_OP_MATCH: u32 = 562
+pub const W_OP_MATCH: u32 = 566
 
 // `/`
-pub const W_OP_SLASH: u32 = 563
+pub const W_OP_SLASH: u32 = 567
 
 // `<<`
-pub const W_OP_SHIFT_LEFT: u32 = 564
+pub const W_OP_SHIFT_LEFT: u32 = 568
 
 // `>>`
-pub const W_OP_SHIFT_RIGHT: u32 = 565
+pub const W_OP_SHIFT_RIGHT: u32 = 569
 
 // `&<<`
-pub const W_OP_MASK_LEFT: u32 = 566
+pub const W_OP_MASK_LEFT: u32 = 570
 
 // `&>>`
-pub const W_OP_MASK_RIGHT: u32 = 567
+pub const W_OP_MASK_RIGHT: u32 = 571
 
-pub const WORD_COUNT: usize = 567
+pub const WORD_COUNT: usize = 571
 
 // Up to this one a word is reserved: it is a name only between backticks.
 pub const LAST_RESERVED: u32 = 55
@@ -2250,6 +2262,10 @@ const WORDS: [WORD_COUNT]String = [
     "_nullObject",
     "NSNull",
     "_nonoverride",
+    "_forwardedTo",
+    "_respondsTo",
+    "forwardingTarget",
+    "responds",
     "=",
     "->",
     "<",

@@ -4,7 +4,9 @@ import CoreGraphics
     public let rawValue: Float
     public init(_ v: Float) { rawValue = v }
     public init(rawValue: Float) { self.rawValue = rawValue }
-    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50)
+    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50), dragThatCanResizeScene = Self(510), sceneSizeStayPut = Self(500), dragThatCannotResizeScene = Self(490)
+    public static func + (a: Self, b: Float) -> Self { Self(a.rawValue + b) }
+    public static func - (a: Self, b: Float) -> Self { Self(a.rawValue - b) }
 }
 @_foreign("UILayoutConstraintAxis") public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
 @MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {
@@ -203,13 +205,13 @@ import CoreGraphics
     /// Where a room in it is, that was counted from where words begin: what has to do with the way one reads is laid out from the left, and turned over here.
     final func mirrored(_ r: CGRect, in all: CGRect? = nil) -> CGRect { effectiveUserInterfaceLayoutDirection == .rightToLeft ? { CGRect(x: $0.minX + $0.maxX - r.maxX, y: r.minY, width: r.width, height: r.height) }(all ?? bounds) : r }
     /// A picture looks the other way where one reads from the other side, if it means to.
-    final func turns(_ i: UIImage?) -> Bool { i.map { ($0.flipsForRightToLeftLayoutDirection || $0.symbolName.map { Symbol($0).turns } == true) && effectiveUserInterfaceLayoutDirection == .rightToLeft } ?? false }
+    final func turns(_ i: UIImage?) -> Bool { i?.turns == true && effectiveUserInterfaceLayoutDirection == .rightToLeft }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIScreen.main.traitCollection.layoutDirection) }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute, relativeTo d: UIUserInterfaceLayoutDirection) -> UIUserInterfaceLayoutDirection { switch a { case .unspecified: d; case .forceRightToLeft: .rightToLeft; default: .leftToRight } }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
-    open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; hears(.drawing, { $0.setNeedsDisplay() }) { draw(bounds) } }
+    open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; hears(.drawing, { $0.setNeedsDisplay() }) { traitCollection.performAsCurrent { draw(bounds) } } }
     open func display(_ layer: CALayer) {}
     /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
     open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
@@ -615,7 +617,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 
 @MainActor @preconcurrency open class UIImageView: UIView {
-    open var image: UIImage? { didSet { if image !== oldValue { changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
+    open var image: UIImage? { didSet { if image !== oldValue, !CALayer.isQuiet { layer.changes { [self, old = oldValue] in let new = image; image = old; return { self.image = new } }; changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
     open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
     open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
@@ -689,10 +691,18 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
-    open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; (plain, rich) = (newValue, nil); resized() } }
-    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { (plain, rich) = (nil, newValue); resized() } }
-    open var font: UIFont! = .systemFont(ofSize: 17) { didSet { resized() } }
-    open var textColor: UIColor! = .label { didSet { setNeedsDisplay() } }
+    open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; remembers(); (plain, rich) = (newValue, nil); resized() } }
+    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); resized() } }
+    /// How it was, for a transition that is added once it is another.
+    private func remembers() {
+        layer.changes { [self, old = (plain, rich, font, textColor)] in
+            let new = (plain, rich, font, textColor)
+            (plain, rich, font, textColor) = old
+            return { (self.plain, self.rich, self.font, self.textColor) = new }
+        }
+    }
+    open var font: UIFont! = .systemFont(ofSize: 17) { willSet { remembers() } didSet { resized() } }
+    open var textColor: UIColor! = .label { willSet { remembers() } didSet { if !CALayer.isQuiet { setNeedsDisplay() } } }
     open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
     open var numberOfLines = 1 { didSet { resized() } }
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
@@ -748,8 +758,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var vibrance: CGFloat?
     /// The lines that there is room for, smaller or closer together where that is allowed.
     private func fitted(_ m: NSMutableAttributedString, _ r: CGSize) -> (TextLines, UIFont) {
-        let all = NSRange(location: 0, length: m.length), least = r.height + 0.1
-        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.cutting = lineBreakMode; $0.keepsWords = numberOfLines != 1 } }
+        let all = NSRange(location: 0, length: m.length), least = r.height + 0.1, ends = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.ends = ends; $0.cutting = lineBreakMode; $0.keepsWords = numberOfLines != 1 } }
         func fits(_ t: TextLines) -> Bool { !t.truncated && !t.breaksWords && (t.lines.count < 2 || t.size.height <= least) }
         var font = font!, t = laid(numberOfLines, font)
         if adjustsFontSizeToFitWidth, !fits(t) {
@@ -815,7 +825,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let low = (end.baseline * px).rounded() / px
         return last ? (1, low - (l.size.height * px - 0.001).rounded(.up) / px) : (0, l.lines.count == 1 ? low : ((low - end.baseline + one.baseline) * px).rounded() / px)
     }
-    private func resized() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+    private func resized() { guard !CALayer.isQuiet else { return }; setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
 }
 /// Where the words of one line stand in a control that has them in its middle.
 extension UIFont {
@@ -857,8 +867,8 @@ extension UIFont {
         }
     }
     public let contentView = UIView()
-    public convenience init() { self.init(effect: nil) }
     override open var part: AskedPart? { AskedPart(nil, contentView.subviews, byPlace: true) }
+    public convenience init() { self.init(effect: nil) }
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView); tell() }
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); coder.nib?.read(self) }
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }

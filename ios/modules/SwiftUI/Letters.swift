@@ -192,7 +192,7 @@ extension TextBox {
         pen.list.save()
         pen.list.clip(.rect(CGRect(x: origin.x - (turned ? more.trailing : more.leading), y: origin.y - more.top, width: spot.width + more.leading + more.trailing, height: spot.height + more.top + more.bottom)))
         pen.list.transform(CGAffineTransform(translationX: origin.x, y: origin.y))
-        GraphicsContext.write(c.marks.all, pen, env)
+        GraphicsContext.write(c.marks.all, pen, env, in: CGRect(origin: .zero, size: spot.size))
         pen.list.restore()
     }
 }
