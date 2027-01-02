@@ -8,10 +8,12 @@
 #include <time.h>
 #include <unistd.h>
 
+static double blinkrun_clock_ahead;
+static inline void blinkrun_set_clock_ahead(double by) { blinkrun_clock_ahead = by; }
 static inline double blinkrun_clock_ms(void) {
     struct timespec now;
     clock_gettime(CLOCK_REALTIME, &now);
-    return (double)now.tv_sec * 1000.0 + (double)(now.tv_nsec / 1000) / 1000.0;
+    return (double)now.tv_sec * 1000.0 + (double)(now.tv_nsec / 1000) / 1000.0 + blinkrun_clock_ahead;
 }
 
 // For the programs in `cmd/`, which play the server: a script that waits for a file waits in the middle of a turn, where no `std::Io`

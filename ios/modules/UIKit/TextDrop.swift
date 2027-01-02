@@ -70,9 +70,9 @@ import CoreGraphics
             defer { Keyboard.moves -= 1 }
             if !wrote { own.becomeFirstResponder() }
             own.chosen = to
-            let all = all.map { $0 as! String }, words = all.joined(separator: " "), set = own.apart(all, at: to)
-            Writer.person { own.insertText(set) }
-            let here = NSRange(location: to.location + (set as NSString).range(of: words).location, length: words.utf16.count)
+            let set = own.apart(all.map { $0 as! String }, at: to)
+            Writer.person { own.insertText(set.all) }
+            let here = NSRange(location: to.location + set.own.location, length: set.own.length)
             if NSMaxRange(here) <= own.whole.length { own.chosen = NSRange(location: NSMaxRange(here), length: 0); self.rests(here, d) }
             if !wrote { own.resignFirstResponder() }
             shuts()
@@ -89,12 +89,25 @@ import CoreGraphics
     private func rests(_ r: NSRange, _ d: Dragging) { if let one = own.parts(r).first { d.figure?.rests(in: inWindow(one)) } }
 }
 extension Choosable {
-    /// What comes from elsewhere in the place of some of its words: several things have a space between them, and none runs into the words beside it.
-    func apart(_ all: [String], at r: NSRange) -> String {
+    /// In an address nothing stands apart.
+    private var setsApart: Bool { smartInsertDeleteType != .no && !isSecret && keyboardType != .emailAddress && keyboardType != .URL }
+    /// What comes from elsewhere in the place of some of its words, and where it is in that: several things have a space between them, and there is one
+    /// before and behind all of it, but for where a blank is already, or a sign that leans on what comes, or letters of a language that writes without.
+    func apart(_ all: [String], at r: NSRange) -> (all: String, own: NSRange) {
+        func needs(_ there: Character?, _ here: Character?, _ leans: String) -> Bool {
+            guard let there, !there.isWhitespace, here?.isWhitespace != true, !leans.contains(there), let u = there.unicodeScalars.first?.value else { return false }
+            return !(0x2E80...0x9FFF).contains(u) && !(0xF900...0xFAFF).contains(u) && !(0xFF00...0xFFEF).contains(u) && !(0x20000...0x3FFFF).contains(u)
+        }
+        let s = all.joined(separator: smartInsertDeleteType == .no ? "" : " "), before = whole.substring(to: r.location).last, after = whole.substring(from: NSMaxRange(r)).first
+        let a = setsApart && needs(before, s.first, "([{\"'`#$/-") ? " " : "", z = setsApart && needs(after, s.last, ")]}\"'.,;:?!%*/-") ? " " : ""
+        return (a + s + z, NSRange(location: a.utf16.count, length: s.utf16.count))
+    }
+    /// Words that are taken away take the blank before them along where another would be left beside it, and the first of all the one behind them.
+    func alone(_ r: NSRange) -> NSRange {
+        let end = NSMaxRange(r), words = whole.substring(with: r), after = end < whole.length ? whole.substring(from: end).first : nil
         func isWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber } ?? false }
-        let s = all.joined(separator: " ")
-        guard smartInsertDeleteType != .no, !isSecret else { return s }
-        let before = whole.substring(to: r.location).last, after = whole.substring(from: NSMaxRange(r)).first
-        return (isWord(before) && isWord(s.first) ? " " : "") + s + (isWord(after) && isWord(s.last) ? " " : "")
+        guard setsApart, isWord(words.first), isWord(words.last) else { return r }
+        if r.location == 0 { return after == " " ? NSRange(location: 0, length: r.length + 1) : r }
+        return whole.character(at: r.location - 1) == 0x20 && after.map { $0.isWhitespace || $0.isPunctuation } ?? true ? NSRange(location: r.location - 1, length: r.length + 1) : r
     }
 }

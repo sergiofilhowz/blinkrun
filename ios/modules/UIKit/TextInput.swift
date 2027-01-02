@@ -849,8 +849,9 @@ extension UIView {
     }
 
     // MARK: Typing
-    private func put(_ s: String, in r: NSRange, asking: Bool = true, looks: NSAttributedString? = nil, bare: Bool = false, marks: Bool = false, typed: Bool = false) {
-        if asking, !typed || Writer.isPerson, told?.textView(self, shouldChangeTextInRanges: [NSValue(range: r)], replacementText: s) == false { return }
+    /// The app is asked of what was `chosen`, also where a blank goes with it.
+    private func put(_ s: String, in r: NSRange, chosen: NSRange? = nil, asking: Bool = true, looks: NSAttributedString? = nil, bare: Bool = false, marks: Bool = false, typed: Bool = false) {
+        if asking, !typed || Writer.isPerson, told?.textView(self, shouldChangeTextInRanges: [NSValue(range: chosen ?? r)], replacementText: s) == false { return }
         if let marked, marked != r { unmarkText() }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
@@ -921,18 +922,10 @@ extension UIView {
         if looks.holds == 0, looks.again { looks.again = false; findsAnew() }
     }
     open var hasText: Bool { textStorage.length > 0 }
-    /// Words that are taken away take the blank before them along, where another would be left beside it.
-    private func alone(_ r: NSRange) -> NSRange {
-        let all = textStorage.string as NSString, end = NSMaxRange(r)
-        guard smartInsertDeleteType != .no, r.location > 0, r.length > 0, all.character(at: r.location - 1) == 0x20 else { return r }
-        let words = all.substring(with: r), after = all.substring(from: end).first
-        func isWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber } ?? false }
-        return isWord(words.first) && isWord(words.last) && (after.map { $0.isWhitespace || $0.isPunctuation } ?? true) ? NSRange(location: r.location - 1, length: r.length + 1) : r
-    }
     open func insertText(_ s: String) { put(s, in: marked ?? picked, typed: true) }
     open func deleteBackward() {
         if let marked { return put("", in: marked, typed: true) }
-        guard picked.length == 0 else { return put("", in: alone(picked), typed: true) }
+        guard picked.length == 0 else { return put("", in: alone(picked), chosen: picked, typed: true) }
         guard picked.location > 0 else { return }
         put("", in: (textStorage.string as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1), typed: true)
     }
@@ -985,15 +978,15 @@ extension UIView {
     open override func makeTextWritingDirectionLeftToRight(_ sender: Any?) { turn(.leftToRight) }
     open override func makeTextWritingDirectionRightToLeft(_ sender: Any?) { turn(.rightToLeft) }
     /// The words alone, as one writes here.
-    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { pastes(apart(all, at: picked)) } }
+    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { pastes(apart(all, at: picked).all) } }
     open override func find(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: false) }
     open override func findAndReplace(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: true) }
     open override func findNext(_ sender: Any?) { findInteraction?.findNext() }
     open override func findPrevious(_ sender: Any?) { findInteraction?.findPrevious() }
     open override func useSelectionForFind(_ sender: Any?) { if picked.length > 0 { findInteraction?.searchText = (text as NSString).substring(with: picked) } }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
-    open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: alone(picked)) } }
-    open override func paste(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { pastes(apart(all, at: picked)) } }
+    open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: alone(picked), chosen: picked) } }
+    open override func paste(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { pastes(apart(all, at: picked).all) } }
     /// Words that come from elsewhere: the delegate is asked, and they go back by themselves.
     func pastes(_ s: String) { put(s, in: marked ?? picked) }
     // Chosen in the menu, that one comes back.
@@ -1441,7 +1434,7 @@ extension UITextFieldDelegate {
     func may(_ s: String, in r: NSRange) -> Bool { delegate?.textField(self, shouldChangeCharactersInRanges: [NSValue(range: r)], replacementString: s) != false }
     /// Other words are in it, and the app has to hear of them.
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
-    private func put(_ s: String, in r: NSRange, asking: Bool = true) {
+    private func put(_ s: String, in r: NSRange, chosen: NSRange? = nil, asking: Bool = true) {
         // Letters stand after all tokens, wherever the caret is among them.
         if !s.isEmpty, r.location < heads.count {
             let last = max(NSMaxRange(r), heads.count)
@@ -1450,9 +1443,9 @@ extension UITextFieldDelegate {
             let end = last - r.length, n = heads.count
             return put(s, in: NSRange(location: n, length: max(0, end - n)), asking: asking)
         }
-        let n = heads.count, gone = r.location < n ? r.location..<min(n, NSMaxRange(r)) : n..<n
+        let n = heads.count, gone = r.location < n ? r.location..<min(n, NSMaxRange(r)) : n..<n, told = chosen ?? r
         // An app counts from its first letter.
-        if asking, Writer.isPerson, !may(s, in: NSRange(location: max(0, r.location - n), length: r.length - gone.count)) { return }
+        if asking, Writer.isPerson, !may(s, in: NSRange(location: max(0, told.location - n), length: told.length - gone.count)) { return }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
         inputDelegate?.textWillChange(self)
@@ -1506,8 +1499,8 @@ extension UITextFieldDelegate {
         }
     }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = text(in: Span(picked)) } }
-    open override func cut(_ sender: Any?) { copy(sender); put("", in: picked) }
-    open override func paste(_ sender: Any?) { if let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked).replacingOccurrences(of: "\n", with: " ")) } }
+    open override func cut(_ sender: Any?) { copy(sender); put("", in: alone(picked), chosen: picked) }
+    open override func paste(_ sender: Any?) { if let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked).all.replacingOccurrences(of: "\n", with: " ")) } }
     /// The words of a field look alike, so that new looks are for what is written next, which its app hears of.
     private func alter(_ tells: Bool = true, _ f: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) { typing = f(typingAttributes ?? [:]); if tells { changedByHand() } }
     open override func pasteAndMatchStyle(_ sender: Any?) { paste(sender) }

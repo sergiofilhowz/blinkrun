@@ -4,12 +4,31 @@
 // of the program itself.
 extern __attribute__((weak)) void blinkrun_web_pages(void *line);
 
+const struct kv_hour *kv_hour;
+
+void kv_pages_share(uint64_t hour) { kv_hour = (const struct kv_hour *)(uintptr_t)hour; }
+
+static void kv_sends(bool there) {
+  if (kv_hour && kv_hour->sends) kv_hour->sends(there);
+}
+
+static void kv_took(bool there, uint32_t many) {
+  if (kv_hour && kv_hour->took) kv_hour->took(there, many);
+}
+
+bool kv_pages_rest(double ms) {
+  if (!kv_hour || !kv_hour->rests) return false;
+  kv_hour->rests(ms < 1e12 ? (uint64_t)(ms * 1e6) + 1000 : UINT64_MAX);
+  return true;
+}
+
 struct kv_pages {
   pthread_mutex_t lock;
   pthread_cond_t moved;
   int bell;
   bool begun, over, silent, has_answer;
-  uint32_t pictures, turn;
+  // How often they have said something, and how often of that is about to be taken
+  uint32_t pictures, turn, said_times, taken_times;
   atomic_int under_way;
   uint8_t *said, *answer;
   size_t n_said, room, n_answer;
@@ -80,9 +99,15 @@ void kv_pages_turns(uint64_t pages, uint32_t view) { ((kv_pages *)(uintptr_t)pag
 
 uint32_t kv_pages_turn(uint64_t pages) { return ((kv_pages *)(uintptr_t)pages)->turn; }
 
-void kv_pages_sends(uint64_t pages) { atomic_fetch_add(&((kv_pages *)(uintptr_t)pages)->under_way, 1); }
+void kv_pages_sends(uint64_t pages) {
+  atomic_fetch_add(&((kv_pages *)(uintptr_t)pages)->under_way, 1);
+  kv_sends(true);
+}
 
-void kv_pages_took(uint64_t pages) { atomic_fetch_sub(&((kv_pages *)(uintptr_t)pages)->under_way, 1); }
+void kv_pages_took(uint64_t pages) {
+  atomic_fetch_sub(&((kv_pages *)(uintptr_t)pages)->under_way, 1);
+  kv_took(true, 1);
+}
 
 bool kv_pages_awaits(uint64_t pages) { return atomic_load(&((kv_pages *)(uintptr_t)pages)->under_way) > 0; }
 
@@ -108,6 +133,8 @@ void kv_pages_say(uint64_t pages, const uint8_t *bytes, size_t n, uint32_t pictu
   if (n) memcpy(p->said + p->n_said, bytes, n);
   p->n_said += n;
   p->pictures += pictures;
+  p->said_times++;
+  kv_sends(false);
   pthread_mutex_unlock(&p->lock);
   uint64_t one = 1;
   // It can't be full: the app takes all at once.
@@ -122,6 +149,8 @@ size_t kv_pages_waiting(uint64_t pages, uint32_t *pictures) {
   size_t n = p->n_said;
   *pictures = p->pictures;
   p->pictures = 0;
+  p->taken_times = p->said_times;
+  p->said_times = 0;
   pthread_mutex_unlock(&p->lock);
   return n;
 }
@@ -138,6 +167,8 @@ void kv_pages_take(uint64_t pages, uint8_t *to, size_t n) {
     p->said = NULL;
     p->room = 0;
   }
+  kv_took(false, p->taken_times);
+  p->taken_times = 0;
   pthread_mutex_unlock(&p->lock);
 }
 
@@ -149,6 +180,7 @@ void kv_pages_answer(uint64_t pages, const uint8_t *bytes, size_t n) {
   if (n) memcpy(p->answer, bytes, n);
   p->n_answer = n;
   p->has_answer = true;
+  kv_sends(true);
   pthread_cond_broadcast(&p->moved);
   pthread_mutex_unlock(&p->lock);
 }
@@ -156,7 +188,14 @@ void kv_pages_answer(uint64_t pages, const uint8_t *bytes, size_t n) {
 size_t kv_pages_answered(uint64_t pages) {
   kv_pages *p = (kv_pages *)(uintptr_t)pages;
   pthread_mutex_lock(&p->lock);
-  while (!p->has_answer && !p->silent) pthread_cond_wait(&p->moved, &p->lock);
+  while (!p->has_answer && !p->silent) {
+    // Somebody may take long to tap a button: that is waiting too.
+    pthread_mutex_unlock(&p->lock);
+    bool rested = kv_pages_rest(INFINITY);
+    pthread_mutex_lock(&p->lock);
+    if (!rested && !p->has_answer && !p->silent) pthread_cond_wait(&p->moved, &p->lock);
+  }
+  if (p->has_answer) kv_took(true, 1);
   size_t n = p->has_answer ? p->n_answer : 0;
   pthread_mutex_unlock(&p->lock);
   return n;
@@ -174,6 +213,7 @@ void kv_pages_silence(uint64_t pages) {
   kv_pages *p = (kv_pages *)(uintptr_t)pages;
   pthread_mutex_lock(&p->lock);
   p->silent = true;
+  kv_sends(true);
   pthread_cond_broadcast(&p->moved);
   pthread_mutex_unlock(&p->lock);
 }
