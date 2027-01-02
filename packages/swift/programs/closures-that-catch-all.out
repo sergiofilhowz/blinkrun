@@ -5,4 +5,6 @@ coded coded
 1
 () -> () () throws -> ()
 0 1 2 Error: coded. 1
+any
+any of them
 exit 0

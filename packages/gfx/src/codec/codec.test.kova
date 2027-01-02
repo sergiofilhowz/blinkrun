@@ -217,6 +217,22 @@ test "a JPEG looks like what it was made of" {
     }
 }
 
+test "a JPEG that comes in steps ends as the one that comes at once, and is there at any step" {
+    let px: List<u32> = sample_px(3, 167, 93)
+    let coarse: [64]u32 = [64]u32.filled(9)
+    for how in [ColorSize.Whole, ColorSize.Halved, ColorSize.Gray] {
+        let steps: List<u8> = write_jpeg_in_steps(167, 93, px, coarse, coarse, how)
+        let back: ?Picture = decode(steps)
+        let other: ?Picture = decode(write_jpeg(167, 93, px, coarse, coarse, how, [], false))
+        testing::expect(back != null && other != null)
+        if back == null || other == null {
+            continue
+        }
+        testing::expect(back.pixels == other.pixels)
+        testing::expect(decode(steps[0..<(steps.len() / 3)]) != null)
+    }
+}
+
 test "a JPEG whose parts don't fit each other isn't one" {
     var file: List<u8> = encode_jpeg(40, 30, sample_px(3, 40, 30), 80)
     var at: usize = 0

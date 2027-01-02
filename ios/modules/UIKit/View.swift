@@ -205,13 +205,13 @@ import CoreGraphics
     /// Where a room in it is, that was counted from where words begin: what has to do with the way one reads is laid out from the left, and turned over here.
     final func mirrored(_ r: CGRect, in all: CGRect? = nil) -> CGRect { effectiveUserInterfaceLayoutDirection == .rightToLeft ? { CGRect(x: $0.minX + $0.maxX - r.maxX, y: r.minY, width: r.width, height: r.height) }(all ?? bounds) : r }
     /// A picture looks the other way where one reads from the other side, if it means to.
-    final func turns(_ i: UIImage?) -> Bool { i.map { ($0.flipsForRightToLeftLayoutDirection || $0.symbolName.map { Symbol($0).turns } == true) && effectiveUserInterfaceLayoutDirection == .rightToLeft } ?? false }
+    final func turns(_ i: UIImage?) -> Bool { i?.turns == true && effectiveUserInterfaceLayoutDirection == .rightToLeft }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIScreen.main.traitCollection.layoutDirection) }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute, relativeTo d: UIUserInterfaceLayoutDirection) -> UIUserInterfaceLayoutDirection { switch a { case .unspecified: d; case .forceRightToLeft: .rightToLeft; default: .leftToRight } }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
-    open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; hears(.drawing, { $0.setNeedsDisplay() }) { draw(bounds) } }
+    open func draw(_ layer: CALayer, in ctx: CGContext) { UIGraphicsPushContext(ctx); defer { UIGraphicsPopContext() }; hears(.drawing, { $0.setNeedsDisplay() }) { traitCollection.performAsCurrent { draw(bounds) } } }
     open func display(_ layer: CALayer) {}
     /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
     open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
@@ -758,8 +758,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var vibrance: CGFloat?
     /// The lines that there is room for, smaller or closer together where that is allowed.
     private func fitted(_ m: NSMutableAttributedString, _ r: CGSize) -> (TextLines, UIFont) {
-        let all = NSRange(location: 0, length: m.length), least = r.height + 0.1
-        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.cutting = lineBreakMode; $0.keepsWords = numberOfLines != 1 } }
+        let all = NSRange(location: 0, length: m.length), least = r.height + 0.1, ends = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        func laid(_ most: Int, _ f: UIFont) -> TextLines { m.lines(width: r.width + 0.002, atMost: most, font: f) { $0.isLabel = true; $0.ends = ends; $0.cutting = lineBreakMode; $0.keepsWords = numberOfLines != 1 } }
         func fits(_ t: TextLines) -> Bool { !t.truncated && !t.breaksWords && (t.lines.count < 2 || t.size.height <= least) }
         var font = font!, t = laid(numberOfLines, font)
         if adjustsFontSizeToFitWidth, !fits(t) {

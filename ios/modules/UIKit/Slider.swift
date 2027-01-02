@@ -155,11 +155,11 @@ import CoreGraphics
     private func beside(_ v: UIImageView, _ i: UIImage?) { v.image = i; i == nil ? v.removeFromSuperview() : addSubview(v); setNeedsLayout(); changes() }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 34) }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { CGSize(width: size.width, height: 34) }
-    open func minimumValueImageRect(forBounds b: CGRect) -> CGRect { minimumValueImage.map { CGRect(x: b.minX, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
-    open func maximumValueImageRect(forBounds b: CGRect) -> CGRect { maximumValueImage.map { CGRect(x: b.maxX - $0.size.width, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height) } ?? .zero }
+    open func minimumValueImageRect(forBounds b: CGRect) -> CGRect { minimumValueImage.map { mirrored(CGRect(x: b.minX, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height), in: b) } ?? .zero }
+    open func maximumValueImageRect(forBounds b: CGRect) -> CGRect { maximumValueImage.map { mirrored(CGRect(x: b.maxX - $0.size.width, y: b.midY - $0.size.height / 2, width: $0.size.width, height: $0.size.height), in: b) } ?? .zero }
     open func trackRect(forBounds b: CGRect) -> CGRect {
-        let left = minimumValueImage == nil ? b.minX : minimumValueImageRect(forBounds: b).maxX + 10, right = maximumValueImage == nil ? b.maxX : maximumValueImageRect(forBounds: b).minX - 10
-        return CGRect(x: left, y: b.midY - 3, width: max(0, right - left), height: 6)
+        let low = mirrored(minimumValueImageRect(forBounds: b), in: b), high = mirrored(maximumValueImageRect(forBounds: b), in: b), left = minimumValueImage == nil ? b.minX : low.maxX + 10, right = maximumValueImage == nil ? b.maxX : high.minX - 10
+        return mirrored(CGRect(x: left, y: b.midY - 3, width: max(0, right - left), height: 6), in: b)
     }
     open func thumbRect(forBounds b: CGRect, trackRect r: CGRect, value v: Float) -> CGRect {
         let size = currentThumbImage?.size ?? CGSize(width: 37, height: 24), p = long > 0 ? CGFloat((v - minimumValue) / long) : 0

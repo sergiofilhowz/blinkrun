@@ -93,25 +93,30 @@ public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace("kCGCol
 public func CGColorSpaceCreateDeviceGray() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceGray", 1) }
 public func CGColorSpaceCreateDeviceCMYK() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceCMYK", 4) }
 
+public func CGColorSpaceUsesExtendedRange(_ s: CGColorSpace) -> Bool { s.isExtended }
+public func CGColorSpaceUsesITUR_2100TF(_ s: CGColorSpace) -> Bool { s.isHDR }
+public func CGColorSpaceIsPQBased(_ s: CGColorSpace) -> Bool { s.isHDR && (s.name as String?)?.hasSuffix("PQ") == true }
+public func CGColorSpaceIsHLGBased(_ s: CGColorSpace) -> Bool { s.isHDR && (s.name as String?)?.hasSuffix("HLG") == true }
+/// How much brighter than white the brightest of a picture may be: 1000 candelas beside the 203 of paper.
+nonisolated(unsafe) public var kCGDefaultHDRImageContentHeadroom: Float = 1000 / 203
+
 /// The three lights that a space mixes its colours of, and how a number becomes the strength of one.
 struct Lights {
     enum Curve { case screen, straight, power(CGFloat) }
     /// To the lights of sRGB and back.
     let curve: Curve, to: [CGFloat], back: [CGFloat]
-    /// As far apart as the generic space of old has them, by what they look like in sRGB.
-    private static let generic: [CGFloat] = [1.01068, -0.18027, 0.03649, 0.15379, 0.97722, 0.19161, -0.026, -0.02362, 1.00169].map(CGColor.light)
-    /// The generic space of old, in which gradients go that name none.
-    static let old = Lights(.power(1.8), generic)
-    private init(_ c: Curve, _ m: [CGFloat]) { (curve, to, back) = (c, m, Self.back(m)) }
+    /// The generic space of old, in which gradients go that name none: that of a tube's three lights.
+    static let old = Lights(tube, d65, .power(1.8))
+    private static let tube: Six = [0.63, 0.34, 0.295, 0.605, 0.155, 0.077], d65: (CGFloat, CGFloat) = (0.3127, 0.329), ours: Six = [0.64, 0.33, 0.3, 0.6, 0.15, 0.06]
+    private typealias Six = [CGFloat]
     init?(_ name: String) {
-        typealias Six = [CGFloat]
-        let d65: (CGFloat, CGFloat) = (0.3127, 0.329), srgb: Six = [0.64, 0.33, 0.3, 0.6, 0.15, 0.06], p3: Six = [0.68, 0.32, 0.265, 0.69, 0.15, 0.06], wide: Six = [0.708, 0.292, 0.17, 0.797, 0.131, 0.046]
+        let d65 = Self.d65, srgb = Self.ours, p3: Six = [0.68, 0.32, 0.265, 0.69, 0.15, 0.06], wide: Six = [0.708, 0.292, 0.17, 0.797, 0.131, 0.046]
         guard !name.contains("PQ"), !name.contains("HLG") else { return nil }
-        if name.hasSuffix("GenericRGBLinear") { (curve, to, back) = (.straight, Self.generic, Self.back(Self.generic)); return }
         let (six, white, curve): (Six, (CGFloat, CGFloat), Curve)
         switch name.replacingOccurrences(of: "kCGColorSpace", with: "").replacingOccurrences(of: "Extended", with: "") {
         case "SRGB", "DeviceRGB", "GenericRGB": (six, white, curve) = (srgb, d65, .screen)
         case "LinearSRGB": (six, white, curve) = (srgb, d65, .straight)
+        case "GenericRGBLinear": (six, white, curve) = (Self.tube, d65, .straight)
         case "DisplayP3": (six, white, curve) = (p3, d65, .screen)
         case "LinearDisplayP3": (six, white, curve) = (p3, d65, .straight)
         case "DCIP3": (six, white, curve) = (p3, (0.314, 0.351), .power(2.6))
@@ -125,7 +130,10 @@ struct Lights {
         case "ACESCGLinear": (six, white, curve) = ([0.713, 0.293, 0.165, 0.83, 0.128, 0.044], (0.32168, 0.33767), .straight)
         default: return nil
         }
-        self.curve = curve
+        self.init(six, white, curve)
+    }
+    private init(_ six: Six, _ white: (CGFloat, CGFloat), _ c: Curve) {
+        curve = c
         func light(_ x: CGFloat, _ y: CGFloat) -> [CGFloat] { [x / y, 1, (1 - x - y) / y] }
         /// What the strengths 1 of the lights make, which is the white.
         func whole(_ s: Six, _ w: (CGFloat, CGFloat)) -> [CGFloat] {
@@ -133,9 +141,9 @@ struct Lights {
             return (0..<9).map { m[$0] * k[$0 % 3] }
         }
         // White stays white: what the eye's three kinds of cells get of it is made the same.
-        let cells: [CGFloat] = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296], a = Self.times(cells, light(white.0, white.1)), b = Self.times(cells, light(d65.0, d65.1))
+        let cells: [CGFloat] = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296], a = Self.times(cells, light(white.0, white.1)), b = Self.times(cells, light(Self.d65.0, Self.d65.1))
         let turned = Self.by(Self.back(cells), (0..<9).map { cells[$0] * b[$0 / 3] / a[$0 / 3] })
-        to = Self.by(Self.back(whole(srgb, d65)), Self.by(turned, whole(six, white)))
+        to = Self.by(Self.back(whole(Self.ours, Self.d65)), Self.by(turned, whole(six, white)))
         back = Self.back(to)
     }
     /// Numbers that stay as they are on the way to sRGB.
@@ -215,8 +223,11 @@ public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendab
         if space == colorSpace { return self }
         let a = alpha, name = space.name as String? ?? "", most: CGFloat = space.isExtended ? .infinity : 1
         func held(_ x: CGFloat, _ low: CGFloat = 0, _ high: CGFloat = 1) -> CGFloat { most == .infinity ? x : max(low, min(high, x)) }
-        if case .icc? = space.own, space.plain.count != 1 { unready("CGColor.converted(to:) a profile of its own") }
         let l = lights
+        if case .icc(let p, _)? = space.own {
+            guard let n = p.numbers(Lights.times(Self.eye, l)) else { unready("CGColor.converted(to:) a profile that is a table") }
+            return CGColor(space, n + [a])
+        }
         switch space.model {
         case .monochrome:
             let y = held(l[0] == l[1] && l[1] == l[2] ? l[0] : PixelKind.grays.0 * l[0] + PixelKind.grays.1 * l[1] + PixelKind.grays.2 * l[2])
