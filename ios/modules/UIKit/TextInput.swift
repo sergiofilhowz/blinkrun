@@ -462,9 +462,9 @@ extension UIView {
     open var subclassForWritingToolsCoordinator: AnyClass { UIWritingToolsCoordinator.self }
     open var isWritingToolsActive: Bool { false }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
-    open var dataDetectorTypes: UIDataDetectorTypes = [] { didSet { if oldValue != dataDetectorTypes { setNeedsDisplay() } } }
+    open var dataDetectorTypes: UIDataDetectorTypes = [] { didSet { if oldValue != dataDetectorTypes { looksForData() } } }
     /// What was found last, and in which text
-    var finds: (text: String, types: UIDataDetectorTypes, all: [Detected])?
+    var finds: (text: String, types: UIDataDetectorTypes, all: [(range: NSRange, url: URL, what: NSTextCheckingResult)])?, isFinding = false
     /// Where it is only read, each paragraph is found by itself.
     override open var part: AskedPart? {
         guard Asked.isOn, !isField, textStorage.length > 0 else { return super.part }
@@ -509,6 +509,7 @@ extension UIView {
             if laying.startsParagraphsApart, textStorage.editedRange.location != NSNotFound, textStorage.hasTable(in: textStorage.editedRange) { _ = layoutManager }
             // Who gives what somebody writes after another look writes on in it, if nothing else was said.
             if !isOwn, textStorage.editedMask == .editedAttributes, NSLocationInRange(picked.length > 0 ? picked.location : max(0, picked.location - 1), textStorage.editedRange) { learn() }
+            looksForData()
             setNeedsLayout()
             setNeedsDisplay()
             // One that doesn't scroll is as high as its words, if nothing else says how high it is.
@@ -668,7 +669,8 @@ extension UIView {
     }
     /// Whether each paragraph begins at the side that its own words do, as the surroundings say.
     private var sides = true
-    open var isEditable = true, isSelectable = true
+    open var isEditable = true { didSet { if isEditable != oldValue { looksForData() } } }
+    open var isSelectable = true { didSet { if isSelectable != oldValue { looksForData() } } }
     private var ownInput: UIView?, ownBar: UIView?
     open override var inputView: UIView? { get { ownInput } set { ownInput = newValue } }
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
@@ -738,7 +740,6 @@ extension UIView {
             list.fill(.path(p), .color(Looks.choice(self)))
         }
         (laying.links, laying.marks) = (linkTextAttributes, markedLetters())
-        laying.finds = detected.map(\.range)
         if textStorage.length == 0, let prompt, prompt.length > 0 {
             let f = font ?? .systemFont(ofSize: 17)
             // However long it is, it has one line.

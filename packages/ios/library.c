@@ -363,6 +363,9 @@ IN_A_ROW modules_UIKit_SymbolLaw_swift[] = {
 IN_A_ROW modules_UIKit_SymbolEffects_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolEffects.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Sums_swift[] = {
+#embed "../../ios/modules/UIKit/Sums.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Status_swift[] = {
 #embed "../../ios/modules/UIKit/Status.swift" suffix(,)
 10};
@@ -5105,6 +5108,7 @@ static const struct {
     {"modules/UIKit/Springs.swift", modules_UIKit_Springs_swift, sizeof modules_UIKit_Springs_swift - 1},
     {"modules/UIKit/Stack.swift", modules_UIKit_Stack_swift, sizeof modules_UIKit_Stack_swift - 1},
     {"modules/UIKit/Status.swift", modules_UIKit_Status_swift, sizeof modules_UIKit_Status_swift - 1},
+    {"modules/UIKit/Sums.swift", modules_UIKit_Sums_swift, sizeof modules_UIKit_Sums_swift - 1},
     {"modules/UIKit/SymbolEffects.swift", modules_UIKit_SymbolEffects_swift, sizeof modules_UIKit_SymbolEffects_swift - 1},
     {"modules/UIKit/SymbolLaw.swift", modules_UIKit_SymbolLaw_swift, sizeof modules_UIKit_SymbolLaw_swift - 1},
     {"modules/UIKit/SymbolMoves.swift", modules_UIKit_SymbolMoves_swift, sizeof modules_UIKit_SymbolMoves_swift - 1},

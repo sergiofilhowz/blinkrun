@@ -228,7 +228,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
             // No lower than a line of its style, and than UIKit's field
             let h = field.text?.isEmpty ?? true ? field.empty : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
-            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + 8 * more))
+            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + (words == 0 || given.secret ? 8 : 25 / 3) * more))
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }

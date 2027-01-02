@@ -33,6 +33,8 @@ import CoreGraphics
     func ends()
     /// A finger beside what is chosen, where there is no caret
     func unchoose()
+    /// Whether a finger there is on what is chosen
+    func covers(_ p: CGPoint) -> Bool
     /// Whether the handles are drawn by somebody else.
     var drawsEnds: Bool { get }
 }
@@ -40,6 +42,7 @@ extension Choice {
     func unit(_ i: Int, _ g: UITextGranularity) -> NSRange? { nil }
     func begins(at p: CGPoint, held: Bool) -> Bool { true }
     func unchoose() { chosen = NSRange(location: 0, length: 0) }
+    func covers(_ p: CGPoint) -> Bool { parts(chosen).contains { $0.contains(p) } }
     func ends() {}
     func menuComes(_ a: any UIEditMenuInteractionAnimating) {}
     func menuGoes(_ a: any UIEditMenuInteractionAnimating) {}
@@ -112,6 +115,8 @@ extension Choosable {
         guard own.begins(at: f.location(in: own.field), held: false) else { return }
         defer { own.ends() }
         let p = f.location(in: own.field), had = own.keeper.isFirstResponder && CACurrentMediaTime() - came > 0.05
+        // In a text of SwiftUI's the menu goes for a finger on what is chosen, and doesn't come again.
+        if own is ChosenWords, own.chosen.length > 0, inside(p) { return }
         switch f.tapCount {
         case 1:
             if let t = own as? UITextView, let i = t.item(at: p) { return t.takes(i) }
@@ -134,15 +139,9 @@ extension Choosable {
         default: choose(own.unit(index(p), .paragraph) ?? own.whole.paragraphRange(for: NSRange(location: min(index(p), own.whole.length), length: 0)))
         }
     }
-    private func inside(_ p: CGPoint) -> Bool { own.parts(own.chosen).contains { $0.contains(p) } }
+    private func inside(_ p: CGPoint) -> Bool { own.covers(p) }
     private func clear() { close(); own.unchoose() }
-    /// Chooses a word without the menu.
-    func takes(wordAt p: CGPoint) {
-        let w = word(index(p))
-        guard w.length > 0, own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
-        close()
-        own.chosen = w
-    }
+    func takes(wordAt p: CGPoint) { if case let w = word(index(p)), w.length > 0 { choose(w) } }
     private func choose(_ r: NSRange) {
         guard own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
         if r.length > 0 { own.chosen = r }
@@ -166,6 +165,7 @@ extension Choosable {
                 return
             }
         }
+        if hold.state == .began, own is ChosenWords, own.chosen.length > 0, inside(p) { isItems = true; return }
         if let d = drag {
             let at = f.location(in: nil)
             switch hold.state {
