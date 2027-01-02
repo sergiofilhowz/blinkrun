@@ -77,6 +77,8 @@ public struct Animation: Equatable, Hashable, Sendable {
 public protocol TransactionKey { associatedtype Value; static var defaultValue: Value { get } }
 public struct Transaction {
     public var animation: Animation?, disablesAnimations = false, isContinuous = false, tracksVelocity = false, scrollTargetAnchor: UnitPoint?
+    /// Whether who scrolls on goes on from where the app puts it, and whether an end that is held on to is, as what scrolls gets longer.
+    public var scrollPositionUpdatePreservesVelocity = false, scrollContentOffsetAdjustmentBehavior = ScrollContentOffsetAdjustmentBehavior.automatic
     private var own: [ObjectIdentifier: Any] = [:]
     var ends: [(isAway: Bool, done: () -> Void)] = []
     public init() {}
@@ -84,6 +86,7 @@ public struct Transaction {
     public subscript<K: TransactionKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } }
     public mutating func addAnimationCompletion(criteria: AnimationCompletionCriteria = .logicallyComplete, _ done: @escaping () -> Void) { ends.append((criteria == .removed, done)) }
 }
+public struct ScrollContentOffsetAdjustmentBehavior: Equatable, Sendable { let own: Int; public static let automatic = Self(own: 0), disabled = Self(own: 1) }
 public struct AnimationCompletionCriteria: Hashable, Sendable { let own: Int; public static let logicallyComplete = Self(own: 0), removed = Self(own: 1) }
 /// How what changes now is to change, while it does.
 final class Moving {
@@ -93,13 +96,15 @@ final class Moving {
     var touched = false
     /// Nothing under it is to move either, whatever it says.
     let isStill: Bool
-    init(_ a: Animation?, still: Bool = false) { (animation, isStill) = (a, still) }
+    /// What it says of scrolling
+    let keepsPace: Bool, staysPut: Bool
+    init(_ a: Animation?, still: Bool = false, keepsPace: Bool = false, staysPut: Bool = false) { (animation, isStill, self.keepsPace, self.staysPut) = (a, still, keepsPace, staysPut) }
     /// Whether changes of both can go together.
-    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) }
+    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) && (a?.keepsPace ?? false) == (b?.keepsPace ?? false) && (a?.staysPut ?? false) == (b?.staysPut ?? false) }
 }
 public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R {
     guard Thread.isMainThread else { let r = try body(); for (_, end) in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
-    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations)
+    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, keepsPace: t.scrollPositionUpdatePreservesVelocity, staysPut: t.scrollContentOffsetAdjustmentBehavior == .disabled)
     Moving.now = m
     defer { Moving.now = was }
     let r = try body()
