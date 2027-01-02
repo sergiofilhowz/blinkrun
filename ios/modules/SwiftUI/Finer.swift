@@ -16,6 +16,23 @@ extension EnvironmentValues {
     public var labelIconToTitleSpacing: CGFloat? { get { told("labelSpacing") } set { self[told: "labelSpacing"] = newValue.map { [$0] } } }
     public var labelReservedIconWidth: CGFloat? { get { told("labelRoom") } set { self[told: "labelRoom"] = newValue.map { [$0] } } }
 }
+
+// MARK: What was said around
+
+private nonisolated(unsafe) let appearance = OwnKey(MaterialActiveAppearance.automatic)
+extension EnvironmentValues {
+    public var imageScale: Image.Scale { get { told("imageScale") ?? .medium } set { self[told: "imageScale"] = [newValue] } }
+    public var allowsTightening: Bool { get { told("allowsTightening") ?? false } set { self[told: "allowsTightening"] = [newValue] } }
+    public var autocorrectionDisabled: Bool { get { told("autocorrectionDisabled") ?? false } set { self[told: "autocorrectionDisabled"] = [newValue] } }
+    public var lineHeight: AttributedString.LineHeight? { get { told("lineHeight") } set { self[told: "lineHeight"] = newValue.map { [$0] } } }
+    public var backgroundStyle: AnyShapeStyle? { get { (told["backgroundStyle"]?.first as? any ShapeStyle).map { $0 as? AnyShapeStyle ?? AnyShapeStyle($0) } } set { self[told: "backgroundStyle"] = newValue.map { [$0] } } }
+    public var contentTransition: ContentTransition { get { told("contentTransition") ?? .identity } set { self[told: "contentTransition"] = [newValue] } }
+    public var materialActiveAppearance: MaterialActiveAppearance { get { self[own: appearance] } set { self[own: appearance] = newValue } }
+    public var buttonRepeatBehavior: ButtonRepeatBehavior { told("buttonRepeatBehavior") ?? .automatic }
+    public var navigationLinkIndicatorVisibility: Visibility { told("linkSign") ?? .automatic }
+    /// The keys that the button around it has
+    public var keyboardShortcut: KeyboardShortcut? { told("shortcut") }
+}
 /// A picture and the words beside it, whose lines start together in a button too.
 struct Pair: Made {
     let icon: LabelStyleConfiguration.Icon, title: LabelStyleConfiguration.Title

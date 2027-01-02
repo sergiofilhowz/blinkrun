@@ -185,7 +185,44 @@ import XCTest
         }
     }
 
-    private final class Told { var top: CGFloat = 0, path: [Int] = [], seen: [String] = [], set: (([Int]) -> Void)? }
+    /// Segments keep a finger that goes along them, and the one it lifts from is chosen. A switch doesn't keep one: the screen goes back, and it isn't thrown.
+    func testSegmentsKeepAFingerAndASwitchDoesNot() async throws {
+        let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one), s = UISegmentedControl(items: ["One", "Two", "Three"]), w = UISwitch(frame: CGRect(x: 180, y: 300, width: 64, height: 28))
+        n.pushViewController(two, animated: false)
+        s.frame = CGRect(x: 20, y: 400, width: 360, height: 40)
+        s.selectedSegmentIndex = 0
+        two.view.addSubview(s); two.view.addSubview(w)
+        show(n)
+        await arrives()
+        try await pull(from: CGPoint(x: 80, y: 420), by: CGPoint(x: 150, y: 0)) { XCTAssertEqual(n.viewControllers, [one, two]) }
+        XCTAssertEqual(s.selectedSegmentIndex, 1)
+        try await pull(from: CGPoint(x: 210, y: 314), by: CGPoint(x: 150, y: 0)) { XCTAssertEqual(n.viewControllers, [one]) }
+        XCTAssertFalse(w.isOn)
+        let told = Told()
+        show(UIHostingController(rootView: Choosing(told: told)))
+        try await Task.sleep(for: .milliseconds(50))
+        try await pull(from: CGPoint(x: 80, y: 136), by: CGPoint(x: 250, y: 0))
+        XCTAssertEqual(told.path, [1])
+        XCTAssertEqual(told.chosen, 2)
+        try await pull(from: CGPoint(x: 80, y: 136), by: CGPoint(x: 0, y: -60))
+        XCTAssertEqual(told.top, 60, accuracy: 12)
+        XCTAssertEqual(told.chosen, 2)
+    }
+    private struct Choosing: View {
+        let told: Told
+        @State private var path = [1]
+        @State private var chosen = 0
+        var body: some View {
+            NavigationStack(path: $path) {
+                Text("First").navigationDestination(for: Int.self) { _ in
+                    ScrollView { VStack { Picker("", selection: $chosen) { ForEach(0..<3) { Text("\($0)").tag($0) } }.pickerStyle(.segmented).frame(width: 360, height: 40); Color.red.frame(height: 2000) } }
+                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in told.top = y }
+                }
+            }.onChange(of: path, initial: true) { told.path = path }.onChange(of: chosen) { told.chosen = chosen }
+        }
+    }
+
+    private final class Told { var chosen = 0, top: CGFloat = 0, path: [Int] = [], seen: [String] = [], set: (([Int]) -> Void)? }
     private struct Pages: View {
         let told: Told
         @State private var path = [1, 2]

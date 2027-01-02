@@ -131,6 +131,24 @@ import XCTest
         f.up()
         XCTAssertTrue(chosen(t).hasPrefix("quick brown f"), chosen(t))
     }
+    /// A finger that holds on to a short word has the end that is nearer along the line, and not the nearer dot.
+    func testWhichHandleAFingerTakes() {
+        let t = area()
+        touch(75, 98); touch(75, 98, taps: 2)
+        XCTAssertEqual(chosen(t), "quick")
+        let a = t.convert(t.caretRect(for: t.selectedTextRange!.start), to: window), b = t.convert(t.caretRect(for: t.selectedTextRange!.end), to: window)
+        func holds(_ x: CGFloat, by: CGFloat) -> String {
+            t.selectedRange = NSRange(location: 4, length: 5)
+            let f = Finger(CGPoint(x: x, y: a.midY + 1), in: window)
+            f.down()
+            RunLoop.main.run(until: Date() + 0.6)
+            for i in 1...4 { f.move(to: CGPoint(x: x + by * CGFloat(i) / 4, y: a.midY + 1)) }
+            f.up()
+            return chosen(t)
+        }
+        XCTAssertEqual(holds((a.midX + b.midX) / 2 + 2, by: 48), "quick brown")
+        XCTAssertEqual(holds((a.midX + b.midX) / 2 - 2, by: -36), "The quick")
+    }
     func testTextThatIsOnlyReadAsksForNoKeys() {
         let t = area(editable: false)
         touch(75, 98)

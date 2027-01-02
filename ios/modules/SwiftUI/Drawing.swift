@@ -182,7 +182,7 @@ extension EnvironmentValues {
             let stops = around(g.gradient, g.from, g.to)
             return Dye(own: .room { r in stretched(r) { s, t in .angular(stops, s.at(g.center, self), g.from.radians, t) } }, apart: { r, isCut in .angular(isCut ? stops : around(g.gradient, g.from, g.to, apart: true), r.at(g.center, self), g.from.radians) })
         case let g as MeshGradient: return Dye(own: .room { r in g.ink(r, self) }, ends: true)
-        case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.rect, p.scale) })
+        case let p as ImagePaint: return Dye(own: .room { r in tiles(p.image, at: r.origin, p.sourceRect, p.scale) })
         default:
             let own = s.resolve(in: self) as any ShapeStyle
             return dye(own)
@@ -553,7 +553,7 @@ extension Marked {
         case "contrast": let c = number(0), t = (1 - c) / 2; change(.colors([c, 0, 0, 0, t, 0, c, 0, 0, t, 0, 0, c, 0, t, 0, 0, 0, 1, 0]))
         case "saturation": change(.saturation(number(0)))
         case "grayscale": change(.saturation(1 - max(0, min(1, number(0)))))
-        case "luminanceToAlpha": change(.luminance)
+        case "luminanceToAlpha": change(.lightness)
         case "colorInvert": change(.colors([-1, 0, 0, 0, 1, 0, -1, 0, 0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 1, 0]))
         case "colorMultiply": let c = (v[0] as! Color).resolve(in: e); change(.colors([CGFloat(c.red), 0, 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, 0, 0, CGFloat(c.opacity), 0]))
         case "hueRotation": change(.hue((v[0] as! Angle).radians))
@@ -646,6 +646,8 @@ extension Marked {
         switch c.affects.name {
         case "offset": let s = v[0] as! CGSize; turn(CGAffineTransform(translationX: s.width, y: s.height), .zero)
         case "opacity": let o = max(0, min(1, number(0))); if o > 0 { var p = pen; p.fade *= o; seen(c.inner, p) }
+        case "transformEffect": turn(v[0] as! CGAffineTransform, frame.origin)
+        case "blendMode": pen.layer(blend: (v[0] as! BlendMode).core) { seen(c.inner, $0) }
         case "scaleEffect": let two = v.count == 3, x = number(0), y = two ? number(1) : x; if x != 0, y != 0 { turn(CGAffineTransform(scaleX: x, y: y), frame.at(v[two ? 2 : 1] as! UnitPoint)) }
         case "rotationEffect": turn(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
         case "rotation3DEffect": if let t = space(v[0] as! Turn3) { turn3(t, pen) { seen(c.inner, pen) } } else { seen(c.inner, pen) }
@@ -824,15 +826,17 @@ extension Image {
     /// With an ink only where the picture is opaque counts.
     @MainActor private func picture(_ u: UIImage, _ r: CGRect, _ ink: Dye?, _ way: ListSampling, _ e: EnvironmentValues, _ pen: Pen) {
         var u = u
+        // Of one that is askew, that is: its edges show their steps.
+        let smooth = look("antialiased") ?? true
         if let (caps, way): (EdgeInsets, ResizingMode) = look("resizable"), caps != EdgeInsets() || way == .tile || u.isStretched { u = u.resizableImage(withCapInsets: UIEdgeInsets(top: caps.top, left: caps.leading, bottom: caps.bottom, right: caps.trailing), resizingMode: way == .tile ? .tile : .stretch) }
-        guard let ink else { return u.write(into: pen.list, in: r, by: way) }
+        guard let ink else { return u.write(into: pen.list, in: r, by: way, smooth: smooth) }
         if !ink.shadows.isEmpty { pen.list.layer(filters: ink.shadows.filters(e)) }
         defer { if !ink.shadows.isEmpty { pen.list.restore() } }
-        if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, by: way) }
+        if let c = ink.color { return u.withRenderingMode(.alwaysTemplate).write(into: pen.list, in: r, tint: c, blend: ink.blend.core, by: way, smooth: smooth) }
         pen.list.layer(opacity: ink.share, blend: ink.blend.core)
         pen.list.fill(.rect(r), ink.ink(r))
         pen.list.layer(blend: .destinationIn)
-        u.write(into: pen.list, in: r, by: way)
+        u.write(into: pen.list, in: r, by: way, smooth: smooth)
         pen.list.restore()
         pen.list.restore()
     }
@@ -880,11 +884,26 @@ extension GraphicsContext {
                 case .layer(let marks, let t, let share, let inverse): layers.append((marks, t, share, inverse))
                 }
             }
+            /// What the layers leave of it
+            func finish() {
+                if !layers.isEmpty {
+                    for (marks, t, share, inverse) in layers {
+                        list.layer(opacity: share, blend: inverse ? .destinationOut : .destinationIn)
+                        list.transform(t)
+                        write(marks, pen, e, in: room.applying(t.inverted()))
+                        list.restore()
+                    }
+                    list.restore()
+                }
+                list.restore()
+            }
             // How it is mixed with what is there is for what the layers leave of it.
-            if !layers.isEmpty { list.layer(blend: one.blend.own) }
+            // A symbol is drawn as it is, whatever the mode.
+            let isSymbol = if case .symbol = one.mark { true } else { false }, mode: CGBlendMode = isSymbol ? .normal : one.blend.own
+            if !layers.isEmpty { list.layer(blend: mode) }
             // One shape alone needs no layer to be faint or to be mixed with what is there.
-            let alone: Bool = switch one.mark { case .fill, .stroke, .image: one.filters.isEmpty; default: false }
-            let blend = layers.isEmpty ? one.blend.own : .normal, layer = !alone && (!one.filters.isEmpty || one.opacity < 1 || blend != .normal) || { if case .layer = one.mark { true } else { false } }()
+            let alone: Bool = switch one.mark { case .fill, .stroke, .image: one.filters.isEmpty; case .symbol: one.filters.allSatisfy { $0.turn == nil }; default: false }
+            let blend = layers.isEmpty ? mode : .normal, layer = !alone && (!one.filters.isEmpty || one.opacity < 1 || blend != .normal) || { if case .layer = one.mark { true } else { false } }()
             // With what is behind it, and the filters are for that.
             if case .fill(let p, let s, let style) = one.mark, case .backdrop = s.own, layers.isEmpty, one.transform.isIdentity || one.clips.isEmpty {
                 if one.opacity < 1 || blend != .normal { list.layer(opacity: one.opacity, blend: blend) }
@@ -895,6 +914,15 @@ extension GraphicsContext {
             }
             // What is turned on the way is a picture of its own, and the filters before that are for what is in it.
             var turns = 0
+            // Other colours are made of each mark of a layer, before they are mixed.
+            if layer, case .layer(let marks) = one.mark, !one.filters.isEmpty, one.filters.allSatisfy({ $0.turn == nil && $0.parts(e).allSatisfy(\.isTint) }), marks.allSatisfy({ $0.blend == .normal }) {
+                list.layer(opacity: one.opacity, blend: blend)
+                list.transform(one.transform)
+                write(marks.map { Drawn(mark: $0.mark, opacity: $0.opacity, blend: $0.blend, transform: $0.transform, clips: $0.clips, filters: $0.filters + one.filters) }, pen, e, in: room.applying(one.transform.inverted()))
+                list.restore()
+                finish()
+                continue
+            }
             if layer {
                 let steps = one.filters.split(omittingEmptySubsequences: false) { $0.turn != nil }.map(Array.init), ways = one.filters.compactMap(\.turn)
                 list.layer(opacity: one.opacity, blend: blend, filters: steps.last!.flatMap { $0.parts(e) })
@@ -914,10 +942,11 @@ extension GraphicsContext {
                 else { list.shaded(d, e) { list.fill(p.outline, d.ink(r), rule: style.isEOFilled ? .evenOdd : .winding, blend: mix, opacity: share * d.share, smooth: style.isAntialiased) } }
             case .stroke(let p, let s, let style): let d = dye(s, e); list.shaded(d, e) { list.stroke(p.outline, d.ink(p.boundingRect), ListLine(style), blend: mix, opacity: share * d.share) }
             case .text(let t, let r, let at, let anchor):
-                let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), measured = t.measure(in: size)
-                let from = r?.origin ?? CGPoint(x: at.x - measured.width * anchor.x, y: at.y - measured.height * anchor.y), d = dye(t.shading, t.env), room = CGRect(origin: from, size: measured)
-                let (text, laid) = t.drawn(in: size), lines = laid.aligned(measured.width, t.env, false), ink = d.ink(d.isSpread ? text.inked(lines, at: from, font: t.env.words, apart: true, scale: pen.scale) : room)
-                list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                let d = dye(t.shading, t.env)
+                t.place(r, at, anchor) { text, lines, from, room in
+                    let ink = d.ink(d.isSpread ? text.inked(lines, at: from, font: t.env.words, apart: true, scale: pen.scale) : room)
+                    list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                }
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
                 var e = i.env
@@ -928,23 +957,17 @@ extension GraphicsContext {
             case .layer(let marks): write(marks, pen, e, in: room.applying(one.transform.inverted()))
             case .symbol(let s, let r):
                 guard s.size.width > 0, s.size.height > 0 else { break }
-                list.transform(CGAffineTransform(a: r.width / s.size.width, b: 0, c: 0, d: r.height / s.size.height, tx: r.minX, ty: r.minY))
-                list.append(s.list)
+                // Each part of it is as faint as the canvas, and goes through its filters.
+                let whole = DisplayList()
+                whole.transform(CGAffineTransform(a: r.width / s.size.width, b: 0, c: 0, d: r.height / s.size.height, tx: r.minX, ty: r.minY))
+                whole.append(s.list)
+                list.append(whole, each: share, layer ? [] : one.filters.flatMap { $0.parts(e) })
             case .letters(let l, let units, let moved): l.write(units, moved, pen)
             case .core(let c): c.write(into: list)
             }
             for _ in 0..<turns { list.restore() }
             if layer || !layers.isEmpty { list.restore() }
-            if !layers.isEmpty {
-                for (marks, t, share, inverse) in layers {
-                    list.layer(opacity: share, blend: inverse ? .destinationOut : .destinationIn)
-                    list.transform(t)
-                    write(marks, pen, e, in: room.applying(t.inverted()))
-                    list.restore()
-                }
-                list.restore()
-            }
-            list.restore()
+            finish()
         }
     }
     /// A shading as a style, for what asks for one.
@@ -992,6 +1015,8 @@ extension GraphicsContext {
                 let (all, from, to) = again(stops, at.min()!, at.max()!, how)
                 return .linear(all, CGPoint(x: a.x + d.x * from, y: a.y + d.y * from), CGPoint(x: a.x + d.x * to, y: a.y + d.y * to))
             }) }()
+        case .circles(let g, let c, let a, let d, let b, let how):
+            { let stops = how.isEmpty ? e.stops(g) : stops(g.shown(e), how, e); return how.again ? unready("a gradient between two circles that goes on beyond them") : Dye(own: .room { _ in .radial(stops, c, a, d, b) }) }()
         case .radial(let g, let c, let a, let b, let how):
             { let stops = stops(g, how, e); return Dye(own: .room { r in
                 guard how.again, b > a else { return .radial(stops, c, a, c, b) }
@@ -1024,10 +1049,23 @@ extension ListFilter {
 
 /// A picture of a view.
 @MainActor public final class ImageRenderer<Content: View>: ObservableObject {
-    public var content: Content, proposedSize = ProposedViewSize.unspecified, scale: CGFloat = 1, isOpaque = false, colorMode = ColorRenderingMode.nonLinear
+    public let objectWillChange = PassthroughSubject<Void, Never>()
+    public var content: Content { willSet { objectWillChange.send() } }
+    public var proposedSize = ProposedViewSize.unspecified { willSet { objectWillChange.send() } }
+    public var scale: CGFloat = 1 { willSet { objectWillChange.send() } }
+    public var isOpaque = false { willSet { objectWillChange.send() } }
+    public var colorMode = ColorRenderingMode.nonLinear { willSet { objectWillChange.send() } }
+    /// Nothing that is drawn here is brighter than white.
+    public var allowedDynamicRange: Image.DynamicRange? = .standard { willSet { objectWillChange.send() } }
+    /// Whether who listens hears too that something which the last picture read is another.
+    public var isObservationEnabled = false
     public init(content: Content) { self.content = content }
-    /// The view by itself, in no window: it is as if it had just appeared.
     private func drawn() -> (list: DisplayList, size: CGSize) {
+        guard isObservationEnabled else { return taken() }
+        return withObservationTracking(taken) { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.objectWillChange.send() } } }
+    }
+    /// The view by itself, in no window: it is as if it had just appeared.
+    private func taken() -> (list: DisplayList, size: CGSize) {
         let v = HostView(frame: .zero), k = scale
         v.host.still = true
         v.host.more = { e in e.displayScale = k; e.colorScheme = .light }

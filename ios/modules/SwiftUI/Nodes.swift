@@ -498,15 +498,19 @@ extension Section: Grown where Parent: View, Content: View, Footer: View { stati
 final class SectionNode<P: View, C: View, F: View>: Node, Sectioned {
     /// In another section of a list its header and its footer are rows like any other.
     private var isInner: Bool { for n in ups().dropFirst() { if n is any Sectioned { return true }; if n is any Listing { return false } }; return false }
-    private var header: Node?, rows: Node?, footer: Node?
-    override var kids: [Node] { [header, rows, footer].compactMap { $0 } }
+    private var header: Node?, rows: Node?, acts: Node?, footer: Node?
+    override var kids: [Node] { [header, rows, acts, footer].compactMap { $0 } }
     func isHead(_ n: Node) -> Bool { n === header }
     func isFoot(_ n: Node) -> Bool { n === footer }
     /// Its rows, also while they are being made
-    override func joins(_ kid: Node) -> Bool { kid === rows || header != nil && rows == nil }
+    override func joins(_ kid: Node) -> Bool { kid === rows || kid === acts || header != nil && rows == nil }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Section<P, C, F>
         self.env = env
+        // What can be done with the section is a row each after the others.
+        var env = env
+        let more = listed ? env.told["sectionActions"]?.first as? AnyView : nil
+        env[told: "sectionActions"] = nil
         // In a list what stands over the rows and under them is written in letters of its own.
         var over = env, under = env
         if inList, !isInner {
@@ -518,14 +522,15 @@ final class SectionNode<P: View, C: View, F: View>: Node, Sectioned {
         if let open = v.open {
             header = grow(header, FoldingHead(open: open, head: v.header), over, self); rows = grow(rows, Folded(open: open, content: v.content), env, self)
         } else { header = grow(header, v.header, over, self); rows = grow(rows, v.content, env, self) }
+        if let more { acts = grow(acts, more, env, self) } else { acts?.end(); acts = nil }
         footer = grow(footer, v.footer, under, self)
     }
-    override func makeBoxes() -> [Box] {
-        // In a list the parts look different; anywhere else they are views one after the other.
-        var listed = false
-        for n in ups().dropFirst() { if n is any Sectioned { break }; if n is any Listing || (n as? PartsNode)?.sections == true { listed = true; break }; if n is any Lazy { break } }
-        return listed ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
+    /// In a list the parts look different; anywhere else they are views one after the other.
+    private var listed: Bool {
+        for n in ups().dropFirst() { if n is any Sectioned { return false }; if n is any Listing || (n as? PartsNode)?.sections == true { return true }; if n is any Lazy { return false } }
+        return false
     }
+    override func makeBoxes() -> [Box] { listed ? [SectionBox(header!.boxes, rows!.boxes, acts?.boxes ?? [], footer!.boxes, self)] : kids.flatMap(\.boxes) }
 }
 @MainActor protocol Listing: Node {}
 

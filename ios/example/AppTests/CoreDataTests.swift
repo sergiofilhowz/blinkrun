@@ -62,7 +62,7 @@ import XCTest
         w.pages = 0
         XCTAssertThrowsError(try x.save()) { e in
             XCTAssertEqual((e as? CocoaError)?.code, .validationMultipleErrors)
-            XCTAssertEqual(((e as NSError).userInfo[NSDetailedErrorsKey] as? [NSError])?.map(\.code).sorted(), [NSValidationMissingMandatoryPropertyError, NSValidationNumberTooSmallError])
+            XCTAssertEqual(((e as NSError).userInfo["NSDetailedErrors"] as? [NSError])?.map(\.code).sorted(), [NSValidationMissingMandatoryPropertyError, NSValidationNumberTooSmallError])
         }
         x.rollback()
         XCTAssertFalse(x.hasChanges)

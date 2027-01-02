@@ -149,9 +149,6 @@ extension View {
 
 /// How much care a question asks for. Only a Mac looks different for it.
 public struct DialogSeverity: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), standard = Self(own: 1), critical = Self(own: 2) }
-/// What a style of a table, or of columns beside each other, is asked to style
-public struct TableStyleConfiguration {}
-public struct NavigationSplitViewStyleConfiguration {}
 /// What Xcode's library offers of an app: the app itself never asks.
 public struct LibraryItem {
     public struct Category: Hashable, Sendable { let own: Int; public static let effects = Self(own: 0), layout = Self(own: 1), controls = Self(own: 2), other = Self(own: 3) }

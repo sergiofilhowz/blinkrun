@@ -179,16 +179,18 @@ struct Only<S: Hashable, C: View>: Basic, Grown {
     let tag: S?, content: C
     /// Or the one at this place
     var at: Int?
+    /// Only its first view, where it is several
+    var isOne = false
     static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { OnlyNode<S, C>(Self.self, up, host, env) }
 }
 final class OnlyNode<S: Hashable, C: View>: OneNode {
-    private var tag: S?, at: Int?
+    private var tag: S?, at: Int?, isOne = false
     override func passes(_ from: Node) -> Bool { false }
-    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag || at != v.at { (tag, at) = (v.tag, v.at); reshaped() }; kid = grow(kid, v.content, env, self) }
+    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; (self.env, isOne) = (env, v.isOne); if tag != v.tag || at != v.at { (tag, at) = (v.tag, v.at); reshaped() }; kid = grow(kid, v.content, env, self) }
     override func makeBoxes() -> [Box] {
         guard let kid, tag != nil || at != nil else { return [] }
         let all = Options<S>(under: kid).all, own = (at.map { all.indices.contains($0) ? all[$0] : nil } ?? all.first { $0.tag == tag })?.nodes.flatMap(\.boxes) ?? []
-        return own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
+        return isOne ? Array(own.prefix(1)) : own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
     }
 }
 /// Parts as wide as each other, from whole points to whole points.
@@ -200,6 +202,11 @@ struct EvenRow: Layout {
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count, high: high + 1, whole: whole); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
     }
+    /// The same between two of them
+    static func part(_ r: CGRect, between i: CGFloat, _ n: Int, high: CGFloat) -> CGRect {
+        let i = max(0, min(CGFloat(n - 1), i)), a = part(r, Int(i), n, high: high), b = part(r, min(n - 1, Int(i) + 1), n, high: high), k = i - CGFloat(Int(i))
+        return CGRect(x: a.minX + (b.minX - a.minX) * k, y: a.minY, width: a.width + (b.width - a.width) * k, height: a.height)
+    }
     static func part(_ r: CGRect, _ i: Int, _ n: Int, high: CGFloat, whole: Bool = true) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = whole ? (CGFloat(i) * w).rounded(.down) : CGFloat(i) * w, b = !whole ? a + w : i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: high) }
 }
 struct Segments<S: Hashable, C: View>: View {
@@ -207,6 +214,7 @@ struct Segments<S: Hashable, C: View>: View {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
     @Environment(\.self) private var env
+    @State private var plate = Plate()
     /// They are what is searched in: on glass, and with larger words.
     private var scopes: [Any]? { env[told: "scopes"] }
     var body: some View {
@@ -223,12 +231,54 @@ struct Segments<S: Hashable, C: View>: View {
         .background {
             Sketch(mirrors: true) { r, e, pen in
                 let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: high + 1))
-                if onGlass { return Looks.scopes(into: pen.list, in: r, on: now.map { CGRect(x: r.minX + r.width / CGFloat(tags.count) * CGFloat($0), y: r.minY, width: r.width / CGFloat(tags.count), height: r.height) }, dark: e.colorScheme == .dark) }
-                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, ink: Stamps.ink(\UISegmentedControl.selectedSegmentTintColor, e.traits), ground: Stamps.ink(\UISegmentedControl.backgroundColor, e.traits), e.traits)
+                let at = plate.place(now)
+                if onGlass { return Looks.scopes(into: pen.list, in: r, on: at.map { CGRect(x: r.minX + r.width / CGFloat(tags.count) * $0, y: r.minY, width: r.width / CGFloat(tags.count), height: r.height) }, dark: e.colorScheme == .dark) }
+                Looks.segments(into: pen.list, in: r, on: at.map { EvenRow.part(r, between: $0, tags.count, high: high + 1) }, ink: Stamps.ink(\UISegmentedControl.selectedSegmentTintColor, e.traits), ground: Stamps.ink(\UISegmentedControl.backgroundColor, e.traits), e.traits)
             }
         }
+        .gesture(Passing(plate: plate, count: tags.count, now: now, turned: env.isTurned) { if let t = tags[$0] { selection.wrappedValue = t } }, including: enabled ? .all : .subviews)
         .frame(height: onGlass ? 36 : nil, alignment: .top)
         .opacity(enabled ? 1 : 0.5)
+    }
+    /// Where the plate under the chosen one is, and the finger that has it.
+    @MainActor fileprivate final class Plate {
+        private var at = Chase(0, 16), was: Int?
+        /// The one that the finger is on, while it has the plate
+        var took: Int?
+        func place(_ now: Int?) -> CGFloat? {
+            guard let now else { was = nil; return nil }
+            let to = took ?? now
+            if was == nil || !UIView.areAnimationsEnabled { at.put(CGFloat(to)) } else if was != to { at.go(CGFloat(to)) }
+            was = to
+            return at.now()
+        }
+    }
+    /// A finger that goes along them chooses the one it lifts from. One that stays is for the button it is on, and one that goes up or down for who scrolls.
+    fileprivate struct Passing: BasicGesture, Felt {
+        typealias Value = Void
+        let plate: Plate, count: Int, now: Int?, turned: Bool, choose: (Int) -> Void
+        func feel() -> Feel<Void> {
+            var along = false, leaves = false, first: Int?
+            return Following(drags: { _ in along }) { p in
+                let w = max(1, p.box.frame.width), x = p.place(p.at, .local).x, i = max(0, min(count - 1, Int((turned ? w - x : x) / w * CGFloat(count))))
+                switch p.phase {
+                case .down: first = i; return .waiting
+                case .moved:
+                    along = along || abs(p.at.x - p.start.x) > abs(p.at.y - p.start.y)
+                    if along, first == now { plate.took = i; p.box.node?.host?.view.setNeedsDisplay() }
+                    // From the next one on it isn't the button's any more that it began on.
+                    leaves = leaves || along && i != first
+                    return leaves ? .changed(()) : .waiting
+                case .up:
+                    plate.took = nil
+                    guard leaves, p.box.frame.insetBy(dx: -70, dy: -70).contains(p.at) else { return .failed }
+                    if i != now { choose(i) }
+                    return .ended(())
+                case .waited: return .waiting
+                case .cancelled: plate.took = nil; return .failed
+                }
+            }
+        }
     }
 }
 /// A button that shows nothing of its own.

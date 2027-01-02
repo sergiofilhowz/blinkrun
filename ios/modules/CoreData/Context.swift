@@ -525,7 +525,7 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
         var bad: [NSError] = []
         func look(_ o: NSManagedObject, _ f: () throws -> Void) {
             if o._context !== self { return }
-            do { try f(); if o._context === self { o.willSave() } } catch { let e = error as NSError; if e.code == NSValidationMultipleErrorsError, let all = e.userInfo[NSDetailedErrorsKey] as? [NSError] { bad += all } else { bad.append(e) } }
+            do { try f(); if o._context === self { o.willSave() } } catch { let e = error as NSError; if e.code == NSValidationMultipleErrorsError, let all = e.userInfo["NSDetailedErrors"] as? [NSError] { bad += all } else { bad.append(e) } }
         }
         for o in gone { look(o) { try o.validateForDelete() } }
         for o in new { look(o) { try o.validateForInsert() } }
@@ -735,7 +735,7 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
         if told { o._state.insert(.deleted); leaving.append(Leaving(object: o)) } else { out(o) }
     }
     private final func left() { let all = leaving; leaving = []; for l in all { if let o = l.object, o._context === self { out(o) } } }
-    open override var description: String { name.map { "<NSManagedObjectContext: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> \($0)" } ?? super.description }
+    open override var description: String { name.map { "<NSManagedObjectContext: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))>: \($0)" } ?? super.description }
 }
 
 private final class _PFWeakReference: NSObject {

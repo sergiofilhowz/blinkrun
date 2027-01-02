@@ -66,7 +66,10 @@ came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more`, `-rest` (
 - `@Query(sectionBy:)`: sections are in the order of their titles if an app says no other, and who has no title is in one called "" [sections]
 - `NSCoreDataCoreSpotlightDelegate`: what an object is found by, when it says so, and how it refuses a store without history [spotlight]
 - Core Data and iCloud without an account: no event is ever told, `share` says `CKError.notAuthenticated` [cloud]
-- Values of constants that the documentation doesn't tell [`ios-store-values`]: the last three errors of migration by stages, version numbers
+- ~~Values of constants that the documentation doesn't tell~~ They are Apple's now [`ios-store-values`], also
+  `NSDetailedErrorsKey`, which is another word than the one the errors are kept under; ~~what CloudKit's and Core Data's objects and StoreKit's states
+  say of themselves~~ [`ios-store-words`]. Still ours: the words for what came after iOS 18 (bundles, suites, offers that keep somebody), and a fetch
+  request that says more than its limit, size of a batch and kind
 - Migration by a mapping: what comes after the objects are made [whole, removed, inferred of `ios-store-mapping`]; ~~its progress goes on when an entity is
   done~~ once it has begun; ~~what is removed is passed over~~ it is made like any other if somebody fetches it, which fails; ~~the new store is another
   one~~ it is the same, with all that an app wrote beside its objects

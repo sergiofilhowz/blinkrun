@@ -37,7 +37,7 @@ import XCTest
         }
         let text = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), ears = Ears()
         (text.text, text.delegate) = ("The quick brown fox", ears)
-        func does(_ at: NSRange, _ f: () -> Void) async throws -> [String] {
+        func does(_ at: NSRange, _ f: @escaping () -> Void) async throws -> [String] {
             text.selectedRange = at; _ = ears.all()
             var out: [String] = []
             for g in [f, { text.undoManager?.undo() }, { text.undoManager?.redo() }, { text.undoManager?.undo() }] { g(); out.append(ears.all()); await Task.yield(); try await Task.sleep(for: .milliseconds(5)) }

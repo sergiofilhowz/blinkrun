@@ -45,7 +45,7 @@ nonisolated public protocol DynamicViewContent: View { associatedtype Data: Coll
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
     public var data: Data
     @_spi(Modules) public let id: (Data.Element) -> ID
-    @_spi(Modules) public let content: (Data.Element) -> Content
+    public var content: (Data.Element) -> Content
     let unnamed: Bool
     /// Of whatever a module makes of each: views here, marks in a chart.
     @_spi(Modules) public nonisolated init(data: Data, id: @escaping (Data.Element) -> ID, content: @escaping (Data.Element) -> Content, unnamed: Bool = false) { (self.data, self.id, self.content, self.unnamed) = (data, id, content, unnamed) }

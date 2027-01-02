@@ -10,10 +10,17 @@ public struct NavigationSplitViewVisibility: Equatable, Hashable, Codable, Senda
     let own: Int
     public static let detailOnly = Self(own: 1), doubleColumn = Self(own: 2), all = Self(own: 3), automatic = Self(own: 0)
 }
-@MainActor @preconcurrency public protocol NavigationSplitViewStyle {}
-public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle { public nonisolated init() {} }
-public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle { public nonisolated init() {} }
-public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle { public nonisolated init() {} }
+@MainActor @preconcurrency public protocol NavigationSplitViewStyle {
+    associatedtype Body: View
+    typealias Configuration = NavigationSplitViewStyleConfiguration
+    @ViewBuilder func makeBody(configuration: Configuration) -> Body
+}
+/// The view itself, for a style of an app to put something around what a style of the system makes of it
+public struct NavigationSplitViewStyleConfiguration { let own: AnyView }
+private protocol SystemSplits {}
+public struct AutomaticNavigationSplitViewStyle: NavigationSplitViewStyle, SystemSplits { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.own } }
+public struct BalancedNavigationSplitViewStyle: NavigationSplitViewStyle, SystemSplits { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.own } }
+public struct ProminentDetailNavigationSplitViewStyle: NavigationSplitViewStyle, SystemSplits { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { c.own } }
 extension NavigationSplitViewStyle where Self == AutomaticNavigationSplitViewStyle { public nonisolated static var automatic: Self { Self() } }
 extension NavigationSplitViewStyle where Self == BalancedNavigationSplitViewStyle { public nonisolated static var balanced: Self { Self() } }
 extension NavigationSplitViewStyle where Self == ProminentDetailNavigationSplitViewStyle { public nonisolated static var prominentDetail: Self { Self() } }
@@ -47,8 +54,10 @@ extension NavigationSplitView where Content == EmptyView {
 }
 extension NavigationSplitView: Grown {
     static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node {
-        StackNode<Sidebar>(Self.self, up, host, env) { let v = $0 as! Self; return NavigationStack<NavigationPath, Sidebar>(content: v.sidebar, way: nil, columns: v.columns) }
+        if let s = env.told["navigationSplitViewStyle"]?.first as? any NavigationSplitViewStyle, !(s is any SystemSplits) { return PassNode<Self>(up, host, env) { v, _ in made(s, AnyView(v)) } }
+        return StackNode<Sidebar>(Self.self, up, host, env) { let v = $0 as! Self; return NavigationStack<NavigationPath, Sidebar>(content: v.sidebar, way: nil, columns: v.columns) }
     }
+    private static func made<S: NavigationSplitViewStyle>(_ s: S, _ own: AnyView) -> any View { Styled(kind: "navigationSplitViewStyle", style: s) { $0.makeBody(configuration: NavigationSplitViewStyleConfiguration(own: own)) } }
 }
 
 /// What a stack has over its first screen: a stack in a column puts that into the one of the columns.
