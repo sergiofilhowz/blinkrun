@@ -151,7 +151,7 @@ final class PDFMap {
         marks = looks?.whole("Flags") ?? 0
         let low = name.lowercased(), bold = low.contains("bold") || low.contains("black") || low.contains("heavy") || (looks?.number("StemV") ?? 0) > 140, italic = low.contains("italic") || low.contains("oblique") || marks & 64 != 0
         let fixed = low.contains("courier") || low.contains("mono") || marks & 1 != 0, sans = ["helvetica", "arial", "sans", "verdana", "tahoma", "calibri", "myriad"].contains { low.contains($0) }, serif = !sans && (marks & 2 != 0 || ["times", "serif", "georgia", "garamond", "palatino", "roman"].contains { low.contains($0) })
-        face = PDFFace(fixed: fixed, serif: serif, bold: bold, italic: italic)
+        face = PDFFace(fixed: fixed, serif: serif || low.hasPrefix("symbol"), bold: bold, italic: italic)
         // Those of Helvetica, Times New Roman, Courier, Symbol and Zapf Dingbats
         let (up, down): (CGFloat, CGFloat) = low.hasPrefix("symbol") ? (701.17, 298.83) : low.contains("dingbats") ? (813.96, 176.76) : fixed ? (753.91, 246.09) : serif ? (891.11, 216.31) : (770.02, 229.98)
         (ascent, descent) = (looks?.number("Ascent").flatMap { $0 == 0 ? nil : $0 } ?? up, looks?.number("Descent").flatMap { $0 == 0 ? nil : -abs($0) } ?? -down)
