@@ -24,8 +24,6 @@ UIKit UIButton.pointerStyleProvider: for a pointer
 UIKit UIFocusGuide.*: a remote control's or a keyboard's focus goes by it
 UIKit UIGestureRecognizer.allowedPressTypes: presses of buttons and keys; fingers are touches
 UIKit UIGestureRecognizer.requiresExclusiveTouchType: a finger and a pencil in one gesture; there are fingers only
-UIKit UIKeyCommand.allowsAutomaticLocalization: for keyboards with other letters
-UIKit UIKeyCommand.allowsAutomaticMirroring: for the arrows of a keyboard that is plugged in
 UIKit UILabel.enablesMarqueeWhenAncestorFocused: for a TV's focus
 UIKit UIPanGestureRecognizer.allowedScrollTypesMask: for a trackpad or a wheel
 UIKit UIScrollView.allowsKeyboardScrolling: for a keyboard that is plugged in
@@ -195,7 +193,6 @@ UIKit UIViewController.interactionActivityTrackingBaseName: a name in Instrument
 UIKit UIPickerView.showsSelectionIndicator: always shown since iOS 7
 UIKit UISwitch.offImage: without effect since iOS 7
 UIKit UISwitch.onImage: without effect since iOS 7
-UIKit UIPrintInteractionController.showsPageRange: always shown since iOS 10
 
 # It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
 UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
@@ -286,7 +283,6 @@ SceneKit SCNLight.areaPolygonVertices: a light of that kind does
 SceneKit SCNLight.drawsArea: a light of that kind does
 SceneKit SCNCamera.bloomIterationCount: a camera with a bloom does
 SceneKit SCNCamera.bloomIterationSpread: a camera with a bloom does
-SceneKit SCNCamera.apertureBladeCount: a camera with a depth of field does
 SceneKit SCNCamera.focalBlurSampleCount: a camera with a depth of field does
 SceneKit SCNCamera.screenSpaceAmbientOcclusionRadius: a camera with ambient occlusion does
 SceneKit SCNCamera.screenSpaceAmbientOcclusionBias: a camera with ambient occlusion does
