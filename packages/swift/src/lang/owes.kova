@@ -407,6 +407,9 @@ fn (w: mut Program)->answers(who: Debtor, one: u32, ask: u32, holder: u32) u32 {
             q = w.types.result(q)
         }
         let self: u32 = w.types->make(Kd.Param, w.subject(w.holder(ask)), [])
+        if d.kind == Dk.Function && w->hands_self_on(ask, self) {
+            return MISS_SELF
+        }
         if (
             (d.kind == Dk.Function || has_value)
             && w.gives_self(q, self)
@@ -431,6 +434,24 @@ fn (w: mut Program)->answers(who: Debtor, one: u32, ask: u32, holder: u32) u32 {
     return ANSWERS
 }
 
+// Whether what is asked for is given a function that is called with a `Self`: who calls it has only
+// one of the class that answers, and not of the one below it.
+fn (w: mut Program)->hands_self_on(ask: u32, self: u32) bool {
+    w->type_of(ask)
+    let a: Decl = w.decl(ask)
+    for i in 0..<a.count {
+        let type: u32 = w.params[usize(a.info + i)].type
+        if w.types.kind(type) == Kd.Function {
+            for k in 0..<w.types.arity(type) {
+                if w.gives_self(w.types.param(type, k), self) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
+}
+
 // What a class that isn't `final` gives where `Self` is asked for: a class below it would give
 // another one than itself. Within something else, `[Self]`, no such class can give it.
 fn (w: mut Program)->told_self_owed(class: u32, one: u32, ask: u32, whose: String) String {
@@ -444,17 +465,22 @@ fn (w: mut Program)->told_self_owed(class: u32, one: u32, ask: u32, whose: Strin
         asked = inner
     }
     let of: String = w.name_of(w.decl(class).name).clone()
-    if w.types.kind(asked) != Kd.Param {
+    let self: u32 = w.types->make(Kd.Param, w.subject(w.holder(ask)), [])
+    if asked != self {
         let what = "protocol '${whose}' requirement '${w->told_name(ask)}'"
         let why = "because it uses 'Self' in a non-parameter, non-result type position"
         return "${what} cannot be satisfied by a non-final class ('${of}') ${why}"
     }
+    var what = "method"
     var must = "return 'Self'"
     if kind == Dk.Var {
+        what = "property"
         must = "specify type 'Self'"
+    } else if kind == Dk.Subscript {
+        what = "subscript"
     }
-    let what = "${w.told_kind(one)} '${w->told_name(one)}' in non-final class '${of}'"
-    return "${what} must ${must} to conform to protocol '${whose}'"
+    let whose_it_is = "'${w->told_name(one)}' in non-final class '${of}'"
+    return "${what} ${whose_it_is} must ${must} to conform to protocol '${whose}'"
 }
 
 // Whether `Self` is in a type, other than for what belongs to it: `Self.Element`.

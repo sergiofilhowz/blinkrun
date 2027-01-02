@@ -900,7 +900,12 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
     }
     for i in 0..<w.s.hidden.len() {
         let one: [2]u32 = w.s.hidden[i]
-        w.hidden->put(pair(w.s.ctx, one[1]), w->solved(one[0]))
+        let under: u32 = w->solved(one[0])
+        w.hidden->put(pair(w.s.ctx, one[1]), under)
+        if w.types.has(under, HAS_DYNAMIC) && !w.learning {
+            let what = "function with opaque return type cannot return"
+            w->problem_at_start(node, "${what} the covariant 'Self' type of a class")
+        }
     }
     // Names that got their types by this
     for n in best.notes {
