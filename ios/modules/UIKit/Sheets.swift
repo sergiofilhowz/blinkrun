@@ -26,6 +26,14 @@ final class Stage: UIView {
     }
     required init?(coder: NSCoder) { unready() }
     override func layoutSubviews() { super.layoutSubviews(); if mover == nil { place() } }
+    private var wide: CGRect { CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3) }
+    /// What dims all that a sheet lies over is there once more, beside what it dims.
+    var dims: NSObject? {
+        guard way == .sheet, shown?.sheetPresentationController != nil, Asked.seesBelow || !hidesBelow else { return nil }
+        return isGlass && !isOpen ? AskedPiece(self, .other, "dismiss popup", name: "PopoverDismissRegion", wide) : AskedPiece(self, .other, wide, in: [])
+    }
+    /// Something with an arrow is shown.
+    var isArrowed: Bool { way == .popover || isBalloon }
     /// A snapshot has nothing of what is under it, but for what can be used under a sheet.
     var hidesBelow: Bool { !goes && !isOpen }
     override var part: AskedPart? {
@@ -43,20 +51,21 @@ final class Stage: UIView {
             let low = Shells.deep(2, body, [box(CGRect(origin: r.origin, size: .zero), [Shells.deep(2, body, [Shells.deep(2, p, all, box)], box)])], box)
             return [Shells.deep(3, r, [low], box)]
         }
+        // The arrow of a balloon is a part of it.
+        let all = tip.map { plate.frame.union(CGRect(origin: $0, size: .zero)) } ?? plate.frame
         switch way {
         case .question:
             let q = (view as! QuestionView).asked
-            return AskedPart(.other, isBalloon ? [region(bounds), AskedPiece(self, .popover, plate.frame, in: balloon(plate.frame, [q]))] : [q])
+            if isBalloon { return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: balloon(all, [q]))]) }
+            return AskedPart(.other, (Asked.isDeep && Asked.seesBelow ? [box(bounds, []), box(bounds, [])] : []) + [q])
         case .popover:
-            // Its arrow is a part of it.
-            let all = tip.map { plate.frame.union(CGRect(origin: $0, size: .zero)) } ?? plate.frame
             return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: balloon(all, [view]))])
         case .sheet:
             guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
-            let wide = CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3)
             var all: [NSObject] = isGlass && !isOpen ? [region(wide)] : []
             if Asked.isDeep {
-                if all.isEmpty { all = [box(wide, [])] }
+                // Under one that leaves the rest to be used it is there only with all else that is under it.
+                if all.isEmpty, hidesBelow || Asked.seesBelow { all = [box(wide, [])] }
                 let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, "Sheet Grabber", value: s.now?.identifier == .large ? "Expanded" : "Half screen", $0) }
                 return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [lining == nil ? Shells.glass(r, box) : box(r, [])] : []))])
             }
@@ -534,7 +543,7 @@ final class QuestionView: UIView {
         let clear: CGFloat = isBalloon ? 34 : 0
         func part(_ r: CGRect, _ inside: [NSObject], isFirst: Bool) -> AskedPiece {
             let x = turned ? r.minX - (isFirst ? 33 : 24) : r.maxX - 33, high = min(30, r.height / 2), side = isFirst ? 0 : clear, at: CGFloat = isFirst ? -39 : 90, long: CGFloat = isFirst ? 36 : 7
-            func up() -> AskedPiece { bar("Vertical", CGRect(x: x, y: r.minY + (isFirst ? clear : 0), width: 30, height: r.height - clear), CGRect(x: x + 27, y: r.minY + at, width: 3, height: long)) }
+            func up() -> AskedPiece { bar("Vertical", CGRect(x: x, y: r.minY + (isFirst ? min(clear, r.height / 2) : 0), width: 30, height: r.height - min(clear, r.height / 2)), CGRect(x: x + 27, y: r.minY + at, width: 3, height: long)) }
             func along() -> AskedPiece { bar("Horizontal", CGRect(x: r.minX + side, y: r.maxY - 3 - high, width: r.width - 2 * side, height: high), CGRect(x: r.minX + at, y: r.maxY - 6, width: long, height: 3)) }
             let line = isFirst && !isBalloon && !isTight ? [box(CGRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2))] : []
             return AskedPiece(self, .scrollView, r, in: [box(r, inside)] + line + (isFirst && isBalloon ? [along(), up(), up(), along()] : [up(), along(), up(), along()]))
@@ -583,7 +592,7 @@ final class QuestionView: UIView {
         set(title, c.title, .systemFont(ofSize: 17, weight: said ? .semibold : .regular), .label, said ? start : .center, 0)
         set(words, c.message, .systemFont(ofSize: 15), .secondaryLabel, title.isHidden ? .center : start, 2)
         var y: CGFloat = 65 / px - less * 0.4
-        if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY }
+        if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said || isBalloon ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY - (isBalloon && !said ? 2 : 0) }
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
         plates = []
         let fields = c.textFields ?? []

@@ -188,7 +188,7 @@ final class RowBox: Around {
         return EdgeInsets(top: own_.top, leading: own_.leading + e.leading, bottom: own_.bottom, trailing: own_.trailing + e.trailing)
     }
     /// What `listRowBackground` gave.
-    private var under: [Box]?
+    private(set) var under: [Box]?
     /// The edges without a line, and lines of a colour of their own.
     private var bare: VerticalEdge.Set = [], dyed: (top: Color?, bottom: Color?) = (nil, nil)
     /// What a finger can do to it, and which of the rows it is, however often its box is made.

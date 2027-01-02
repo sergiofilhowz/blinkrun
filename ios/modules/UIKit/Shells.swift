@@ -15,11 +15,15 @@ extension Thing {
         for w in kids where w.kind == .window {
             guard let fills = (w.who as? UIWindow)?.rootViewController?.viewIfLoaded else { continue }
             // Something of a row of tabs is beside all else.
-            let hasTabs = w.find(.tabBar), isTabs = (w.who as? UIWindow)?.rootViewController is UITabBarController
-            defer { if hasTabs { let o = Thing(fills); o.frame = w.frame; w.kids.insert(o, at: 0) } }
+            let hasTabs = w.find(.tabBar), isTabs = (w.who as? UIWindow)?.rootViewController is UITabBarController, stages = (w.who as? UIWindow)?.subviews.compactMap { $0 as? Stage } ?? []
+            let dims = stages.first?.dims.map { Thing.of($0, true) } ?? []
+            // So is something for the fingers beside a balloon.
+            defer { if hasTabs || Asked.seesBelow && stages.contains(where: \.isArrowed) { let o = Thing(fills); o.frame = w.frame; w.kids.insert(o, at: 0) } }
             w.kids = w.kids.map { k in
+                // What covers all of it is in one view.
+                if k.kind == .other, ((k.who as? UIView)?.next as? UIViewController)?.hidesAll == true { let o = Thing(fills); (o.frame, o.kids) = (w.frame, [k]); return o }
                 guard k.who === fills, k.kind == .other else { return k }
-                return (0..<(isTabs ? 3 : 2)).reduce(k) { t, _ in let o = Thing(fills); (o.frame, o.kids) = (w.frame, [t]); return o }
+                return (0..<(isTabs ? 3 : 2)).reduce(k) { t, n in let o = Thing(fills); (o.frame, o.kids) = (w.frame, (n == 0 ? dims : []) + [t]); return o }
             }
         }
         return self

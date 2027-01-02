@@ -625,6 +625,8 @@ final class ScreenBox: Box, Drawn {
     /// What is searched in has a row of its own under the field.
     private var scoped: CGFloat { seek?.scopes == nil ? 0 : 36 }
     var isSought: Bool { seek?.on == true }
+    /// Somebody searches, though the bar stays as it was.
+    private(set) var holdsSearch = false
     /// It has its own button to go back, so a finger may do it too.
     var hasBack: Bool { back != nil }
     /// Of a view with columns, where there is room for one only.
@@ -638,6 +640,7 @@ final class ScreenBox: Box, Drawn {
         let items = notes.items.map { (bare: $0.isBare, at: $0.at, boxes: $0.isSeek ? [] : $0.node.boxes, parts: !$0.isSeek && ($0.node as? any Told)?.toldValues.count == 2) }
         if !keys, let at = notes.seeks(in: n), let b = notes.seek?.node.boxes, let first = b.first {
             if b.count > 2, at == .bottom { unready("the scopes of a search at the bottom of the screen") }
+            holdsSearch = notes.seek?.ask.on == true
             seek = (at, notes.isSought, Piece([first]), b.count > 1 ? Piece([b[1]]) : nil, b.count > 2 ? Piece([b[2]]) : nil)
             seek?.field.isField = true
             seek?.scopes?.glass = false
@@ -700,8 +703,10 @@ final class ScreenBox: Box, Drawn {
     static func says(_ b: Box) -> Bool { b is TextBox || b.inside.contains(where: says) }
     /// The field and its button where they are beside nothing else.
     private var lone: [Piece] = []
+    /// The button that has the rows of a list edited
+    private static func edits(_ b: Box) -> Bool { (b as? Marked)?.name == "edits" || b.inside.count == 1 && edits(b.inside[0]) }
     /// The button that leads back, or the one that ends a search
-    func isEnd(_ p: Piece, _ c: Box) -> Bool { c === back || p.cells.count == 1 && lone.contains { $0 === p } }
+    func isEnd(_ p: Piece, _ c: Box) -> Bool { c === back || Self.edits(c) || p.cells.count == 1 && lone.contains { $0 === p } }
     private var pieces: [Piece] { lead + trail + low.compactMap { $0 } + lone + [seek?.scopes].compactMap { $0 } }
     override var inside: [Box] { own + [big, bigLine, title, called, line].compactMap { $0 } + middle + pieces.flatMap(\.cells) }
     /// For a test: what is on the screen, the bar at the top with what it has, and what is in the one at the bottom.
@@ -732,7 +737,7 @@ final class ScreenBox: Box, Drawn {
         var named = (isBig ? big : title ?? called)?.spoken() ?? []
         if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: inOne(all))] }
         else if !isBig, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
-        if Asked.isDeep { (own.first?.node?.firstScroll?.scroll as? HostingScrollView)?.isUnderFree = shows && lead.isEmpty && trail.isEmpty && middle.isEmpty && seek?.on != true && (big == nil ? title == nil && called == nil : gone < tall - 10) }
+        if Asked.isDeep { (own.first?.node?.firstScroll?.scroll as? HostingScrollView)?.isUnderFree = holdsSearch && !isSought || shows && lead.isEmpty && trail.isEmpty && middle.isEmpty && seek?.on != true && (big == nil ? title == nil && called == nil : gone < tall - 10) }
         let all = own.flatMap { $0.spoken() }.dotsLast
         guard has else { return (all, nil, said(low + under, low: true)) }
         let isUntold = shows && title == nil, isOwn = bare || isUntold && (lies || isNext || seek.map { $0.at != .bottom } == true)

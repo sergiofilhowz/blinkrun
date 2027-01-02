@@ -16,7 +16,7 @@ extension Box {
         return CGRect(x: x, y: y, width: (r.maxX * k - 0.01).rounded(.up) / k - x, height: (r.maxY * k - 0.01).rounded(.up) / k - y)
     }
     /// Some of them, one in the other
-    func shells(_ n: Int, _ r: CGRect, _ inside: [NSObject]) -> Voiced { (1..<n).reduce(shell(r, inside)) { one, _ in shell(r, [one]) } }
+    func shells(_ n: Int, _ r: CGRect, _ inside: [NSObject], byPlace: Bool = false) -> Voiced { (1..<n).reduce(shell(r, inside, byPlace: byPlace)) { one, _ in shell(r, [one]) } }
 }
 extension ScreenBox {
     /// A view of the app's own for a title is in one of the bar's.
@@ -68,8 +68,14 @@ extension ListNode {
         for one in cells {
             guard let v = one as? Voiced, let box = v.box, box is RowBox || box is HeadBox, var more = v.more, let r = more.frame else { add(one); continue }
             if let n = grounds.firstIndex(where: { $0.minY <= box.frame.midY && box.frame.midY < $0.maxY }), n != now { begin(n) }
-            let inner = box.shell(r, [box.shell(r, [box.shell(r, more.inside ?? [], byPlace: true)])])
-            more.inside = [box.shell(r, box is RowBox ? [onGlass ? box.shells(2, r, []) : box.shell(r)] : []), inner]
+            let row = box as? RowBox
+            var inside = more.inside ?? [], room = r, circle: [NSObject] = []
+            // The circle that says whether it is chosen has a place beside what is in it.
+            if row?.circle != nil, let c = inside.popLast() {
+                circle = [box.shell(c.asked, [c])]
+                room = CGRect(x: r.minX + (env.layoutDirection == .rightToLeft ? 0 : 44), y: r.minY, width: r.width - 44, height: r.height)
+            }
+            more.inside = [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(3, room, inside, byPlace: true)] + circle
             more.byPlace = false
             v.more = more
             add(v)
@@ -89,8 +95,8 @@ extension Box {
     /// A page of a tab, in views as large as the screen. A controller of UIKit's is in two of them less.
     func page(_ whole: CGRect) -> Voiced {
         let isKit = only { $0 is HostedBox }, all = spoken()
-        // But for what scrolls and fills it, what is on a page is in one more, which is as large as all that.
-        let fills = all.count == 1 && (all[0] as? HostingScrollView).map { $0.convert($0.bounds, to: nil).maxY > whole.maxY - 1 } == true
+        // But for one thing that scrolls, what is on a page is in one more, which is as large as all that.
+        let fills = all.count == 1 && all[0] is HostingScrollView
         let on = isKit || fills || all.isEmpty ? all : [shell(only { $0 is ScreenBox } ? whole : all.reduce(.null) { $0.union($1.asked) }, all, byPlace: true)]
         return shells(isKit ? 1 : 3, whole, [shell(whole, on, byPlace: true)])
     }
