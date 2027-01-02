@@ -1138,9 +1138,11 @@ extension UIView {
         let high = textStorage.length == 0 ? font.map { $0.lineHeight + (laying.usesFontLeading ? max(0, $0.leading) : 0) } ?? used.height : laying.startsParagraphsApart ? used.maxY : used.height
         return CGSize(width: textStorage.length == 0 ? 0 : ((min(used.width, textContainer.size.width) + i.left + i.right) * px - 0.001).rounded(.up) / px + 0, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
     }
-    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : fits(CGSize(width: room ?? 0, height: 0)) }
+    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : fits(CGSize(width: room ?? laid ?? 0, height: 0)) }
     private var room: CGFloat?
-    override var roomGiven: CGFloat? { get { room } set { room = newValue } }
+    /// The width that it was given last by what ties it, for which it says its size from then on.
+    private var laid: CGFloat?
+    override var roomGiven: CGFloat? { get { room } set { if let newValue { laid = newValue }; room = newValue } }
     override var wrapsWords: Bool { !isScrollEnabled }
 
     open var conversationContext: UIConversationContext?, allowsNumberPadPopover = true, grammarCheckingType = UITextGrammarCheckingType.default
@@ -1620,18 +1622,18 @@ extension UITextFieldDelegate {
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         // Apple's at the twelve sizes of text: a line in whole pixels and a little more, whatever room its style wants between lines. With nothing in it, it isn't lower than 22, nor than what it asks for.
         let tall = ((font?.lineHeight ?? 0) * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0), high = words.isEmpty ? empty : tall
-        return around(borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, high + 8)) : CGSize(width: w.rounded(.up) + (background == nil ? 2 : 4) * side, height: high + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0)))
-    }
-    /// What an app's own `textRect` leaves free around the words counts too: measured in the pictures of an editor's tests.
-    private func around(_ s: CGSize) -> CGSize {
-        guard CALayer.isApps(type(of: self)) else { return s }
-        func less(_ r: CGRect) -> CGSize? { let own = isEditing ? editingRect(forBounds: r) : textRect(forBounds: r), usual = inner(r); return own.isNull ? nil : CGSize(width: s.width + usual.width - own.width, height: s.height + usual.height - own.height) }
-        return less(CGRect(origin: .zero, size: s)) ?? less(CGRect(x: 0, y: 0, width: s.width + 1000, height: s.height + 1000)) ?? s
+        // What the border takes, and once more what the room of the words leaves free around them in a field of a hundred points: beside what stands at their ends, and in what an app says of its own.
+        let all = CGRect(x: 0, y: 0, width: 100, height: 100), left = leftView != nil && shows(leftViewMode) ? mirrored(leftViewRect(forBounds: all), in: all).maxX : 0
+        let right = rightView != nil && shows(rightViewMode) ? 100 - mirrored(rightViewRect(forBounds: all), in: all).minX : clears ? side + 27 : side
+        let (w0, h0): (CGFloat, CGFloat) = switch borderStyle { case .none: (0, 0); case .line: (4, 4); case .bezel: (14, 5); case .roundedRect: (14, 4) }
+        var s = CGSize(width: (words.isEmpty && !held.isEmpty ? (w * px - 0.002).rounded(.up) / px : w.rounded(.up)) + left + side + right + w0, height: high + h0 * 2)
+        if CALayer.isApps(type(of: self)) { let own = textRect(forBounds: all), usual = inner(all); s.width += usual.width - own.width; if own.height != usual.height { s.height = high + h0 + 100 - own.height } }
+        return borderStyle == .roundedRect ? CGSize(width: s.width, height: max(34, s.height)) : s
     }
     /// How high it is with nothing in it.
     @_spi(Modules) public var empty: CGFloat {
         let own = (font?.lineHeight ?? 0).rounded(.up), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
-        guard let p = attributedPlaceholder, p.length > 0 else { return max(22, own) }
+        guard let p = attributedPlaceholder, p.length > 0 else { return isSecureTextEntry ? own : max(22, own) }
         return max(isSecureTextEntry ? own : max(22, own), ((p.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? font ?? .systemFont(ofSize: 17)).lineHeight * px - 0.002).rounded(.up) / px)
     }
     open override var intrinsicContentSize: CGSize { sizeThatFits(.zero) }

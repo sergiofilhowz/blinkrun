@@ -1351,6 +1351,47 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
         XCTAssertEqual([rows([]), rows([(.lineSpacingAdjustment, 5)]), rows([(.minimumLineSpacing, 6)]), rows([(.minimumLineSpacing, 6), (.maximumLineSpacing, 4)]), rows([(.maximumLineSpacing, 1), (.lineSpacingAdjustment, 2)])], [20, 25, 26, 24, 22])
     }
     /// What an editor of somebody else's goes by, whose pictures of an iPhone tell how it is there.
+    /// How large a field says that it is: its words, its border, what stands at its ends and what an app's own room of the words leaves free, in Apple's numbers.
+    func testHowLargeAFieldIs() {
+        final class Own: UITextField {
+            var room: UIEdgeInsets?
+            override func textRect(forBounds b: CGRect) -> CGRect { room.map { b.inset(by: $0) } ?? super.textRect(forBounds: b) }
+        }
+        func side(_ w: CGFloat, _ h: CGFloat) -> UIView { UIView(frame: CGRect(x: 0, y: 0, width: w, height: h)) }
+        for (border, plain, four, view, both, clear) in [(.none, 105, 113, 129, 169, 132), (.line, 113, 117, 137, 175, 140), (.bezel, 133, 127, 157, 190, 160), (.roundedRect, 133, 127, 157, 190, 160)] as [(UITextField.BorderStyle, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] {
+            func wide(_ change: (Own) -> Void) -> CGFloat { let f = Own(); f.borderStyle = border; f.font = .systemFont(ofSize: 17); f.text = "in attachment"; change(f); return f.intrinsicContentSize.width }
+            XCTAssertEqual(wide { _ in }, plain)
+            XCTAssertEqual(wide { $0.room = UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4) }, four)
+            XCTAssertEqual(wide { $0.leftView = side(24, 24); $0.leftViewMode = .always }, view)
+            XCTAssertEqual(wide { $0.leftView = side(24, 60); $0.leftViewMode = .always; $0.rightView = side(40, 10); $0.rightViewMode = .always }, both)
+            XCTAssertEqual(wide { $0.leftView = side(24, 24); $0.leftViewMode = .whileEditing }, plain)
+            XCTAssertEqual(wide { $0.clearButtonMode = .always }, clear)
+        }
+        // A text view that was laid out between its edges says from then on how high it is at that width.
+        let t = UITextView(), v = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        t.isScrollEnabled = false; t.font = .systemFont(ofSize: 17); t.text = "Sample with several lines of words that go on and on for a while and then some more of it"
+        t.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(t)
+        NSLayoutConstraint.activate([t.topAnchor.constraint(equalTo: v.topAnchor), t.leadingAnchor.constraint(equalTo: v.leadingAnchor), t.widthAnchor.constraint(lessThanOrEqualToConstant: 280)])
+        v.layoutIfNeeded()
+        XCTAssertEqual(t.intrinsicContentSize.height, 77, accuracy: 0.01); XCTAssertEqual(t.intrinsicContentSize, t.bounds.size)
+    }
+    /// What turns a font bold or lets it lean says so in what the font is for, and back it is the one it was.
+    func testAFontTurnedAndBack() throws {
+        func use(_ f: UIFontDescriptor) -> String? { f.fontAttributes[UIFontDescriptor.AttributeName(rawValue: "NSCTFontUIUsageAttribute")] as? String }
+        let body = UIFont.preferredFont(forTextStyle: .body).fontDescriptor, bold = try XCTUnwrap(body.withSymbolicTraits(.traitBold)), both = try XCTUnwrap(body.withSymbolicTraits([.traitBold, .traitItalic]))
+        XCTAssertEqual(use(bold), "UICTFontTextStyleEmphasizedBody"); XCTAssertEqual(use(both), "UICTFontTextStyleEmphasizedItalicBody")
+        XCTAssertEqual(bold.symbolicTraits, .traitBold); XCTAssertEqual(both.symbolicTraits, [.traitBold, .traitItalic])
+        XCTAssertEqual(bold.withSymbolicTraits([]), body)
+        XCTAssertEqual(use(try XCTUnwrap(UIFont.systemFont(ofSize: 17, weight: .light).fontDescriptor.withSymbolicTraits(.traitItalic))), "CTFontLightItalicUsage")
+        let t = UITextView(); t.text = "Words"; t.font = .preferredFont(forTextStyle: .headline); t.allowsEditingTextAttributes = true
+        t.selectAll(nil); t.toggleItalics(nil)
+        XCTAssertEqual(use(try XCTUnwrap(t.textStorage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont).fontDescriptor), "UICTFontTextStyleItalicHeadline")
+        // The same words again are no change, of which nobody hears.
+        final class Ears: NSObject, NSTextStorageDelegate { var n = 0; func textStorage(_ s: NSTextStorage, didProcessEditing m: NSTextStorage.EditActions, range r: NSRange, changeInLength d: Int) { n += 1 } }
+        let ears = Ears(); t.textStorage.delegate = ears
+        t.attributedText = t.attributedText; XCTAssertEqual(ears.n, 0)
+        t.text = ""; XCTAssertEqual(ears.n, 1)
+    }
     func testWhatAnEditorGoesBy() throws {
         func laid(_ s: NSAttributedString, _ wide: CGFloat = 200, by delegate: (any NSLayoutManagerDelegate)? = nil) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
             let t = NSTextStorage(attributedString: s), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: wide, height: 1e5))

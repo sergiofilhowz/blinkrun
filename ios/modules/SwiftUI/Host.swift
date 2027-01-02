@@ -536,8 +536,11 @@ final class HostView: UIView, AskedHost {
     /// What it shows and the margins around that, which the bars, the hour and the app's own make.
     private func around(_ p: ProposedViewSize) -> CGSize {
         let i = host.safeInsets, s = host.size(ProposedViewSize(width: p.width.map { max(0, $0 - i.left - i.right) }, height: p.height.map { max(0, $0 - i.top - i.bottom) }))
-        return CGSize(width: s.width + i.left + i.right, height: s.height + i.top + i.bottom)
+        return CGSize(width: whole(s.width + i.left + i.right), height: whole(s.height + i.top + i.bottom))
     }
+    /// In whole pixels as Apple's makes them: by how many times a pixel goes into it, so that a third that the computer holds a hair too large, as it does those
+    /// of 18.67 and of 35.33, is a pixel more.
+    private func whole(_ v: CGFloat) -> CGFloat { let one = 1 / traitCollection.displayScale; return v.isFinite ? (v / one).rounded(.up) * one : v }
     override func takes(_ url: URL) -> Bool {
         var found = false
         func look(_ n: Node) { if let t = n as? any Told, t.toldName == "onOpenURL", let f = t.toldValues.first as? (URL) -> Void { found = true; f(url) }; n.kids.forEach(look) }

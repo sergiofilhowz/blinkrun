@@ -29,6 +29,18 @@ import XCTest
             XCTAssertEqual(size(SecureField("", text: .constant("")).textFieldStyle(.roundedBorder)), CGSize(width: wide + 28, height: hollow), "\(d)")
         }
     }
+    /// SwiftUI's own, to the pixel: with words, with a prompt alone, secret and along many lines, bare and in a border.
+    func testHowHighLargeFieldsAre() {
+        for (d, words, round, prompt, secret, hidden, along) in [(.xxxLarge, 29.333, 37.667, 28, 28, 35.667, 29), (.accessibility1, 35.667, 43.667, 34, 33.667, 41.667, 34), (.accessibility5, 65, 73, 64, 63.667, 71.333, 64)] as [(DynamicTypeSize, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat, CGFloat)] {
+            func high(_ v: some View) -> CGFloat { UIHostingController(rootView: v.dynamicTypeSize(d)).sizeThatFits(in: CGSize(width: 300, height: 2000)).height }
+            let all: [(CGFloat, CGFloat)] = [
+                (high(TextField("Prompt", text: .constant("Words"))), words), (high(TextField("Prompt", text: .constant("Words")).textFieldStyle(.roundedBorder)), round),
+                (high(TextField("Prompt", text: .constant(""))), prompt), (high(TextField("Prompt", text: .constant("")).textFieldStyle(.roundedBorder)), prompt + 8),
+                (high(SecureField("", text: .constant("Words"))), secret), (high(SecureField("", text: .constant("Words")).textFieldStyle(.roundedBorder)), hidden),
+                (high(TextField("Prompt", text: .constant("Words"), axis: .vertical)), along)]
+            for (i, (has, wanted)) in all.enumerated() { XCTAssertEqual(has, wanted, accuracy: 0.01, "\(d) \(i)") }
+        }
+    }
     func testLinesOfALayout() {
         let (storage, layout, box) = stack("One\nTwo words\n", width: 200), h = UIFont.systemFont(ofSize: 17).lineHeight
         XCTAssertEqual(layout.numberOfGlyphs, 14)
