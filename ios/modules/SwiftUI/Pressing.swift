@@ -382,8 +382,8 @@ extension Node {
 }
 extension Picker: Made {
     func made(_ n: Node) -> some View {
-        let style = n.env.told["pickerStyle"]?.first, tags: [SelectionValue] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        let part = MenuPart.pick(now: isMixed ? AnyHashable(ObjectIdentifier(Self.self)) : AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
+        let style = n.env.told["pickerStyle"]?.first, tags: [SelectionValue?] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
+        let part = MenuPart.pick(now: isMixed ? AnyHashable(ObjectIdentifier(Self.self)) : AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { ($0.tag.map { AnyHashable($0) } ?? AnyHashable(ObjectIdentifier(Options<SelectionValue>.self)), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
         else if style is SegmentedPickerStyle || style is TabsPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
         else if style is WheelPickerStyle || style is InlinePickerStyle && !row { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
@@ -396,7 +396,7 @@ extension Picker: Made {
             HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
                 if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
-                    HStack(spacing: 4) { chosen; UpDown() }
+                    HStack(spacing: 4) { ZStack { chosen }; UpDown() }
                         .font((n.env.font ?? .body).leading(.tight))
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))

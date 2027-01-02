@@ -76,15 +76,15 @@ extension TextVariantPreference where Self == SizeDependentTextVariant { public 
 
 /// A field as its style has it: one line, or as many as the words need, by the axis it was given, or what an app makes of it.
 final class FieldOrArea<L: View>: OneNode {
-    private enum Kind { case line, lines, styled }
-    private var kind: Kind?
+    private enum Look { case line, lines, styled }
+    private var look: Look?
     private static func field(_ v: Any) -> TextField<L> { v as? TextField<L> ?? (v as! SecureField<L>).field }
     override func take(_ v: Any, _ env: EnvironmentValues) {
-        let t = Self.field(v), own = env.told["textFieldStyle"]?.first as? any TextFieldStyle, now: Kind = own != nil && !(own is any SystemLook) ? .styled : t.axis == .horizontal ? .line : .lines
+        let t = Self.field(v), own = env.told["textFieldStyle"]?.first as? any TextFieldStyle, now: Look = own != nil && !(own is any SystemLook) ? .styled : t.axis == .horizontal ? .line : .lines
         self.env = env
         if own is BorderedTextFieldStyle { unready("a text field in the bordered style") }
-        let isNew = kind != now
-        if isNew { kid?.end(); (kid, kind) = (nil, now) }
+        let isNew = look != now
+        if isNew { kid?.end(); (kid, look) = (nil, now) }
         switch now {
         case .styled: kid = growAny(kid, Self.styled(own!, t), env)
         case .line:

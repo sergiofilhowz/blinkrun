@@ -63,7 +63,7 @@ struct Keys: View {
             Text(verbatim: k.name).font(Measures.words).foregroundStyle(.secondary)
         }
     }
-    private func mark(_ s: any ChartSymbolShape, _ n: CGFloat, _ ink: AnyShapeStyle) -> some View { _AnySymbol(s).fill(ink).frame(width: n, height: n) }
+    private func mark(_ s: any ChartSymbolShape, _ n: CGFloat, _ ink: AnyShapeStyle) -> some View { AnyChartSymbolShape(s).fill(ink).frame(width: n, height: n) }
 }
 /// The colours of a scale that has lengths, with a few of its numbers.
 struct Heat: View {

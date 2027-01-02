@@ -20,7 +20,7 @@ extension PersistentModel {
     public var isDeleted: Bool { let o = _$o; if _isReading { o.seen(-2) }; return o.isDeleted }
     public static var schemaMetadata: [Schema.PropertyMetadata] { ((_$model.above?.type.schemaMetadata) ?? []) + _$model.written.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) } }
     public static func == (a: Self, b: Self) -> Bool { a === b }
-    public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
+    public func hash(into h: inout Hasher) { h.combine(persistentModelID) }
     public func getValue<V>(forKey k: KeyPath<Self, V>) -> V { self[keyPath: k] }
     public func setValue<V>(forKey k: KeyPath<Self, V>, to v: V) { if let k = k as? ReferenceWritableKeyPath<Self, V> { self[keyPath: k] = v } }
     public func getTransformableValue<V>(forKey k: KeyPath<Self, V>) -> V { self[keyPath: k] }
@@ -191,8 +191,6 @@ enum Coding {
 
 // MARK: The table of a class
 
-protocol Maybe { static var inner: Any.Type { get } }
-extension Optional: Maybe { static var inner: Any.Type { Wrapped.self } }
 protocol Listed { static var inner: Any.Type { get } }
 extension Array: Listed { static var inner: Any.Type { Element.self } }
 /// Of what a list or a set is. Nothing for a table.
@@ -210,8 +208,8 @@ public final class _Field {
     public init<C: PersistentModel, V>(_ name: String, _ place: Int, _ path: KeyPath<C, V>, _ first: V?, _ said: [any SchemaProperty]) {
         (self.name, self.place, self.path, type, self.said) = (name, place, path, V.self, said)
         self.first = first.flatMap { _bareValue($0) }
-        bare = (V.self as? any Maybe.Type)?.inner ?? V.self
-        isOptional = V.self is any Maybe.Type
+        bare = (V.self as? any _Maybe.Type)?.inner ?? V.self
+        isOptional = V.self is any _Maybe.Type
         let of = (bare as? any Listed.Type)?.inner
         isMany = of is any PersistentModel.Type
         target = (of ?? bare) as? any PersistentModel.Type
@@ -258,6 +256,7 @@ public final class _Model {
             else {
                 a.attributeType = .transformableAttributeType
                 if let t = f.bare as? any Decodable.Type { a._code = (Coding.out, { Coding.back($0, t) }) }
+                if !(f.bare is any Gathered.Type) { a._whole = f.bare }
             }
             for o in s?.options ?? [] { switch o { case .externalStorage: a.allowsExternalBinaryDataStorage = true; case .allowsCloudEncryption: a.allowsCloudEncryption = true; case .preserveValueOnDeletion: a.preservesValueInHistoryOnDeletion = true; case .ephemeral: a.isTransient = true; case .spotlight: a.isIndexedBySpotlight = true; default: break } }
             a.isOptional = f.isOptional

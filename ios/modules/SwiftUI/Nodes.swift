@@ -103,6 +103,7 @@ extension TupleView {
 protocol Modified { associatedtype Content: View; var content: Content { get }; var name: String { get }; var values: [Any] { get } }
 extension Modified { static var inner: Any.Type { Content.self } }
 extension Kept: Modified {}
+extension ModifiedContent: Modified where Content: View, Modifier == AccessibilityAttachmentModifier { var name: String { modifier.name }; var values: [Any] { modifier.values } }
 /// A collection that stays as it is, whatever becomes of where it came from.
 private protocol Steady {}
 extension Array: Steady {}
@@ -125,6 +126,14 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         }
     }
     private var view: ForEach<Data, ID, Content>?, held: Held?
+    /// Something is carried to another place, and its things stand as if it were there already.
+    var carried: Carried? { didSet { if carried != nil || oldValue != nil { changed() } } }
+    private func asCarried(_ d: Data) -> Held {
+        guard let carried, let view else { return Held(d) }
+        var all = d.filter { !carried.away.contains(AnyHashable(view.id($0))) }
+        if let here = carried.here { all.insert(contentsOf: here.compactMap { $0 as? Data.Element }, at: carried.before.flatMap { b in all.firstIndex { AnyHashable(view.id($0)) == b } } ?? all.count) }
+        return .copied(all)
+    }
     private var count: Int { held?.count ?? 0 }
     /// Which elements those in `all` are of, and those that have a view and no boxes: both in order.
     private(set) var awake: [Int] = [], rested: [Resting] = []
@@ -193,7 +202,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     override func again() {
         guard let view else { return }
         said = []
-        let old = held, new = Held(view.data), m = count, n = new.count, (head, tail) = old.map { kept($0, new) } ?? (0, 0), id = view.id
+        let old = held, new = asCarried(view.data), m = count, n = new.count, (head, tail) = old.map { kept($0, new) } ?? (0, 0), id = view.id
         // Where those are now that have a view: by their names, if they aren't at the start or the end as they were.
         var names: [ID: Int] = [:], places: [ID: Int] = [:]
         func moved(_ i: Int) -> Bool { i >= head && i < m - tail }
@@ -307,6 +316,10 @@ extension Named {
     func picked(at i: Int) -> AnyHashable { isNamed ? id(at: i) : AnyHashable(i) }
 }
 /// Elements with names: `node(at:)` is nil for one that isn't near what shows.
+extension EachNode: Ordered {
+    var things: [(id: AnyHashable, it: Any)] { view.map { v in v.data.map { (AnyHashable(v.id($0)), $0) } } ?? [] }
+    func fits(_ one: Any) -> Bool { one is Data.Element }
+}
 @MainActor protocol Named: Node {
     var ids: [AnyHashable] { get }
     func id(at i: Int) -> AnyHashable
@@ -321,7 +334,11 @@ extension Named {
     func node(at i: Int) -> Node?
 }
 
-extension ModifiedContent: Grown where Content: View, Modifier: ViewModifier { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ModifierNode<Content, Modifier>(Self.self, up, host, env) } }
+extension ModifiedContent: Grown where Content: View, Modifier: ViewModifier {
+    static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node {
+        Modifier.self == AccessibilityAttachmentModifier.self ? KeptNode<Content>(Self.self, up, host, env) : ModifierNode<Content, Modifier>(Self.self, up, host, env)
+    }
+}
 /// Two modifiers as one: the first, and the second around it.
 @MainActor protocol TwoModifiers { func apply(_ v: some View) -> any View }
 extension ModifiedContent: TwoModifiers where Content: ViewModifier, Modifier: ViewModifier { func apply(_ v: some View) -> any View { v.modifier(content).modifier(modifier) } }
@@ -523,8 +540,7 @@ final class GeometryNode<Content: View>: OneNode, Settling, Sizing {
         box = RoomBox(self)
         box.fill = { [weak self] g in
             guard let self else { return }
-            let sides = (max(0, g.safe.minX - g.whole.minX).plain * (box.frame.minX <= g.safe.minX + 0.01 ? 1 : 0), max(0, g.whole.maxX - g.safe.maxX).plain * (box.frame.maxX >= g.safe.maxX - 0.01 ? 1 : 0)), turned = env.layoutDirection == .rightToLeft
-            let safe = EdgeInsets(top: max(0, g.safe.minY - g.whole.minY).plain * (box.frame.minY <= g.safe.minY + 0.01 ? 1 : 0), leading: turned ? sides.1 : sides.0, bottom: max(0, g.whole.maxY - g.safe.maxY).plain * (box.frame.maxY >= g.safe.maxY - 0.01 ? 1 : 0), trailing: turned ? sides.0 : sides.1)
+            let safe = g.covered(box.frame, env.layoutDirection == .rightToLeft)
             let at = box.frame(in: .global)
             if was == nil || was!.0 != box.frame.size || was!.1 != safe || was!.2.origin != at.origin && asksWhere { ask(at, safe) }
             box.has = inner

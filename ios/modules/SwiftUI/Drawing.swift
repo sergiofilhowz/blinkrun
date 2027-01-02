@@ -491,15 +491,8 @@ extension CGPoint {
     }
 }
 extension Marked {
-    /// An opaque blur ends where the view does, sees nothing of what lies beyond, and is black where there is nothing. (Not measured yet.)
-    private func blurred(_ n: CGFloat, _ opaque: Bool, _ pen: Pen, _ body: (Pen) -> Void) {
-        guard opaque, n > 0 else { return pen.layer(filters: n > 0 ? [.blur(n)] : [], body) }
-        let r = pen.snap(frame)
-        pen.list.save()
-        pen.list.clip(.rect(r))
-        pen.layer(filters: [.firmBlur(n)], bounds: r) { $0.list.fill(.rect(r), .color(.black)); body($0) }
-        pen.list.restore()
-    }
+    /// An opaque one blurs nothing at all, on Apple's simulator.
+    private func blurred(_ n: CGFloat, _ opaque: Bool, _ pen: Pen, _ body: (Pen) -> Void) { pen.layer(filters: n > 0 && !opaque ? [.blur(n)] : [], body) }
     /// All that a background covers that goes on under the edges, as far as it is on its way.
     var reachWide: CGRect {
         guard wide != nil, let beyond else { return frame }
@@ -517,6 +510,7 @@ extension Marked {
         }
         switch name {
         case "hidden": break
+        case "onDrag": if !Reorder.hides(self) { own.write(pen) }
         case "matchedTransitionSource": pen.live { [weak self] in if let self, v[0] as? ZoomKey != ZoomSource.away || ZoomSource.away == nil { own.write($0) } }
         case "glassPool": let near = number(0); pen.live { [own] in $0.one { pen in GlassPool.draw(into: pen.list, spacing: near) { var p = pen; p.list = $0; own.write(p) } } }
         case "glassed":
@@ -538,7 +532,7 @@ extension Marked {
             if name == "overlay" { own.write(pen) }
             let r = pen.snap(v[1] is Edge.Set ? reachWide : frame), d = e.dye(s)
             pen.one { pen in
-                if let shape = v[1] as? any Shape { let f = v[2] as? FillStyle ?? FillStyle(); pen.fill(shape.lies(in: r, e.layoutDirection, by: self).outline, in: r, d, e, rule: f.isEOFilled ? .evenOdd : .winding, smooth: f.isAntialiased) } else { pen.fill(.rect(r), in: r, d, e) }
+                if let shape = v[1] as? any Shape { let f = v[2] as? FillStyle ?? FillStyle(); pen.fill(shape.lies(in: r, e.layoutDirection, by: self).outline, in: r, d, e, rule: f.isEOFilled ? .evenOdd : .winding) } else { pen.fill(.rect(r), in: r, d, e) }
             }
             if name == "background" { own.write(pen) }
         case "border":

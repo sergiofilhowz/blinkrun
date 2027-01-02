@@ -39,26 +39,13 @@ extension EnvironmentValues {
     public var menuIndicatorVisibility: Visibility { get { told("menuSign") ?? .automatic } set { self[told: "menuSign"] = [newValue] } }
 }
 
-// MARK: A long list's letters, and things put elsewhere
+// MARK: A long list's letters
 
 extension View {
     /// What stands at the side of a list for this section: a finger there goes to it.
     public nonisolated func sectionIndexLabel(_ t: Text?) -> some View { kept("sectionIndexLabel", t as Any) }
     public nonisolated func sectionIndexLabel<S: StringProtocol>(_ s: S?) -> some View { kept("sectionIndexLabel", s.map { Text($0) } as Any) }
     public nonisolated func listSectionIndexVisibility(_ v: Visibility) -> some View { kept("indexVisibility", v) }
-}
-/// What was put where: in front of another, or behind all
-public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable> {
-    public struct Destination { public enum Position { case before(ItemID), end }; public let position: Position, collectionID: CollectionID }
-    public let sources: [ItemID], destination: Destination
-}
-extension DynamicViewContent {
-    public nonisolated func reorderable<ID: Hashable>(collectionID: ID) -> some DynamicViewContent { kept("onDrag", Offer(gives: { unready("carrying something to another place of a reorderContainer") }, preview: nil, reorders: true)) }
-    public nonisolated func reorderable() -> some DynamicViewContent { reorderable(collectionID: 0) }
-}
-extension View {
-    /// Things in it may be carried to other places. They stand where they are; who takes one up hears that this isn't ready.
-    public nonisolated func reorderContainer<Item: Identifiable, ID: Hashable>(for: Item.Type, in: ID.Type, isEnabled: Bool = true, move: @escaping (ReorderDifference<Item.ID, ID>) -> Void) -> some View { kept("reorders", isEnabled) }
 }
 
 // MARK: The dots under pages

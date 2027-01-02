@@ -539,6 +539,7 @@ extension UITextViewDelegate {
             if newValue?.isEmpty == false, a[.foregroundColor] == nil { a[.foregroundColor] = UIColor.label }
             takes(NSAttributedString(string: newValue ?? "", attributes: a))
             if textStorage.length > 0 { typing = a }
+            if _isWatched(self), bounds.width > 0 { measured() }
         }
     }
     open var attributedText: NSAttributedString! {

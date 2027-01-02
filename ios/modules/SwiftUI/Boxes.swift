@@ -55,6 +55,11 @@ struct Ground {
     var slid: CGFloat = 0
     /// What the app keeps clear at the top and at the bottom for views of its own that are no bars.
     var kept: (top: CGFloat, bottom: CGFloat) = (0, 0)
+    /// How much there is beyond each edge of a room that reaches the end of what is clear: what a reader says is not safe.
+    func covered(_ r: CGRect, _ turned: Bool) -> EdgeInsets {
+        let left = r.minX <= safe.minX + 0.01 ? max(0, r.minX - whole.minX).plain : 0, right = r.maxX >= safe.maxX - 0.01 ? max(0, whole.maxX - r.maxX).plain : 0
+        return EdgeInsets(top: r.minY <= safe.minY + 0.01 ? max(0, r.minY - whole.minY).plain : 0, leading: turned ? right : left, bottom: r.maxY >= safe.maxY - 0.01 ? max(0, whole.maxY - r.maxY).plain : 0, trailing: turned ? left : right)
+    }
 }
 
 @MainActor class Box {
@@ -867,6 +872,9 @@ final class Centred: Around {
 final class Said: Around {
     /// The name of a control and the control beside it keep others as far away as the control by itself does.
     var isOfControl = false
+    /// Who wants to know what of the screen is clear where it is put.
+    var hears: ((Ground) -> Void)?
+    override func place(_ g: Ground) { hears?(g); super.place(g) }
     override var rims: ViewSpacing { isOfControl ? ViewSpacing() : own.rims }
     var rank: Double?, over_: Double?, values: [ObjectIdentifier: Any] = [:], guides: [(id: any AlignmentID.Type, of: (ViewDimensions) -> CGFloat)] = []
     override var priority: Double { rank ?? own.priority }

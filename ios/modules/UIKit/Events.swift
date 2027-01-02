@@ -211,32 +211,60 @@ import CoreGraphics
     open var userActivity: NSUserActivity?
 
     // MARK: What VoiceOver hears of it
-    open var accessibilityTextualContext: UIAccessibilityTextualContext?
+    /// What was said of it that most have nothing of
+    fileprivate(set) var hearing: Heard?
+    func hears<T>(_ k: ReferenceWritableKeyPath<Heard, T>, _ v: T) { if hearing == nil { hearing = Heard() }; hearing![keyPath: k] = v }
     /// What a test of the interface is told besides.
     @_spi(Modules) open var part: AskedPart? { nil }
     /// The item of a bar, or the action of a menu, that it stands for: what an app says of that holds for it.
     var standsFor: NSObject? { nil }
-    open var accessibilityHint: String? { get { given.hint ?? standsFor?.accessibilityHint } set { given.hint = newValue } }
-    open var accessibilityIdentifier: String? { get { given.name ?? (standsFor as? any UIAccessibilityIdentification)?.accessibilityIdentifier } set { given.name = newValue } }
+    open var accessibilityHint: String? { get { if let f = hearing?.hintBlock { return f() }; return given.hint ?? standsFor?.accessibilityHint } set { given.hint = newValue } }
+    open var accessibilityIdentifier: String? { get { if let f = hearing?.identifierBlock { return f() }; return given.name ?? (standsFor as? any UIAccessibilityIdentification)?.accessibilityIdentifier } set { given.name = newValue } }
     /// A label, a field and a button are read without being asked to: what they say, until somebody says something else for them.
     var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }
     private var given: (read: Bool?, label: String?, value: String?, traits: UIAccessibilityTraits?, hint: String?, name: String?) = (nil, nil, nil, nil, nil, nil)
-    open var isAccessibilityElement: Bool { get { given.read ?? (speech != nil) } set { given.read = newValue } }
-    open var accessibilityLabel: String? { get { given.label ?? standsFor?.accessibilityLabel ?? speech?.label } set { given.label = newValue } }
-    open var accessibilityValue: String? { get { given.value ?? standsFor?.accessibilityValue ?? speech?.value } set { given.value = newValue } }
-    open var accessibilityTraits: UIAccessibilityTraits { get { given.traits ?? standsFor.flatMap { Told.of($0)?.traits } ?? speech?.traits ?? [] } set { given.traits = newValue } }
-    open var accessibilityElements: [Any]?, accessibilityElementsHidden = false, accessibilityViewIsModal = false, accessibilityIgnoresInvertColors = false, shouldGroupAccessibilityChildren = false, accessibilityCustomActions: [UIAccessibilityCustomAction]?, accessibilityCustomRotors: [UIAccessibilityCustomRotor]?
-    open var accessibilityFrame = CGRect.zero, accessibilityPath: UIBezierPath?, accessibilityContainerType = UIAccessibilityContainerType.none, accessibilityLanguage: String?, accessibilityUserInputLabels: [String]!, accessibilityRespondsToUserInteraction = true
-    open var accessibilityAttributedLabel: NSAttributedString? { get { accessibilityLabel.map { NSAttributedString(string: $0) } } set { accessibilityLabel = newValue?.string } }
-    open var accessibilityAttributedValue: NSAttributedString? { get { accessibilityValue.map { NSAttributedString(string: $0) } } set { accessibilityValue = newValue?.string } }
-    private lazy var usualPoint: CGPoint? = nil
-    open var accessibilityActivationPoint: CGPoint { get { usualPoint ?? CGPoint(x: accessibilityFrame.midX, y: accessibilityFrame.midY) } set { usualPoint = newValue } }
-    open func accessibilityActivate() -> Bool { false }
-    open func accessibilityIncrement() {}
-    open func accessibilityDecrement() {}
+    open var isAccessibilityElement: Bool { get { hearing?.isAccessibilityElementBlock?() ?? given.read ?? (speech != nil) } set { given.read = newValue } }
+    open var accessibilityLabel: String? { get { if let f = hearing?.labelBlock { return f() }; return given.label ?? standsFor?.accessibilityLabel ?? speech?.label } set { given.label = newValue } }
+    open var accessibilityValue: String? { get { if let f = hearing?.valueBlock { return f() }; return given.value ?? standsFor?.accessibilityValue ?? speech?.value } set { given.value = newValue } }
+    open var accessibilityTraits: UIAccessibilityTraits { get { hearing?.traitsBlock?() ?? given.traits ?? standsFor.flatMap { Told.of($0)?.traits } ?? speech?.traits ?? [] } set { given.traits = newValue } }
+    open var accessibilityElements: [Any]? { get { hearing.flatMap { $0.elementsBlock?() ?? $0.elements } } set { hears(\.elements, newValue) } }
+    open var accessibilityElementsHidden: Bool { get { hearing.map { $0.elementsHiddenBlock?() ?? $0.elementsHidden } ?? false } set { hears(\.elementsHidden, newValue) } }
+    open var accessibilityViewIsModal: Bool { get { hearing.map { $0.viewIsModalBlock?() ?? $0.viewIsModal } ?? false } set { hears(\.viewIsModal, newValue) } }
+    open var shouldGroupAccessibilityChildren: Bool { get { hearing.map { $0.shouldGroupAccessibilityChildrenBlock?() ?? $0.shouldGroupAccessibilityChildren } ?? false } set { hears(\.shouldGroupAccessibilityChildren, newValue) } }
+    open var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { hearing.flatMap { $0.customActionsBlock?() ?? $0.customActions } } set { hears(\.customActions, newValue) } }
+    open var accessibilityCustomRotors: [UIAccessibilityCustomRotor]? { get { hearing.flatMap { $0.customRotorsBlock?() ?? $0.customRotors } } set { hears(\.customRotors, newValue) } }
+    open var accessibilityPath: UIBezierPath? { get { hearing.flatMap { $0.pathBlock?() ?? $0.path } } set { hears(\.path, newValue) } }
+    open var accessibilityContainerType: UIAccessibilityContainerType { get { hearing.map { $0.containerTypeBlock?() ?? $0.containerType } ?? .none } set { hears(\.containerType, newValue) } }
+    open var accessibilityLanguage: String? { get { hearing.flatMap { $0.languageBlock?() ?? $0.language } } set { hears(\.language, newValue) } }
+    open var accessibilityUserInputLabels: [String]! { get { hearing.flatMap { $0.userInputLabelsBlock?() ?? $0.userInputLabels } } set { hears(\.userInputLabels, newValue) } }
+    open var accessibilityRespondsToUserInteraction: Bool { get { hearing.map { $0.respondsToUserInteractionBlock?() ?? $0.respondsToUserInteraction } ?? true } set { hears(\.respondsToUserInteraction, newValue) } }
+    open var accessibilityTextualContext: UIAccessibilityTextualContext? { get { hearing.flatMap { $0.textualContextBlock?() ?? $0.textualContext } } set { hears(\.textualContext, newValue) } }
+    open var accessibilityIgnoresInvertColors: Bool { get { hearing?.ignoresInvertColors ?? false } set { hears(\.ignoresInvertColors, newValue) } }
+    open var accessibilityFrame: CGRect { get { toldFrame ?? .zero } set { toldFrame = newValue } }
+    /// Where an app says that it is
+    final var toldFrame: CGRect? { get { hearing.flatMap { $0.frameBlock?() ?? $0.frame } } set { if newValue != nil || hearing != nil { hears(\.frame, newValue) } } }
+    open var accessibilityActivationPoint: CGPoint { get { hearing.flatMap { $0.activationPointBlock?() ?? $0.activationPoint } ?? CGPoint(x: accessibilityFrame.midX, y: accessibilityFrame.midY) } set { hears(\.activationPoint, newValue) } }
+    open var accessibilityNavigationStyle: UIAccessibilityNavigationStyle { get { hearing?.navigationStyleBlock?() ?? hearing?.navigationStyle ?? .automatic } set { hears(\.navigationStyle, newValue) } }
+    open var accessibilityHeaderElements: [Any]? { get { hearing?.headerElementsBlock?() ?? hearing?.headerElements } set { hears(\.headerElements, newValue) } }
+    open var accessibilityExpandedStatus: UIAccessibility.ExpandedStatus { get { hearing?.expandedStatusBlock?() ?? hearing?.expandedStatus ?? .unsupported } set { hears(\.expandedStatus, newValue) } }
+    open var accessibilityNextTextNavigationElement: Any? { get { hearing?.nextTextNavigationElementBlock?() ?? hearing?.nextTextNavigationElement } set { hears(\.nextTextNavigationElement, newValue) } }
+    open var accessibilityPreviousTextNavigationElement: Any? { get { hearing?.previousTextNavigationElementBlock?() ?? hearing?.previousTextNavigationElement } set { hears(\.previousTextNavigationElement, newValue) } }
+    open var automationElements: [Any]? { get { hearing?.automationElementsBlock?() ?? hearing?.automationElements } set { hears(\.automationElements, newValue) } }
+    open var accessibilityDragSourceDescriptors: [UIAccessibilityLocationDescriptor]? { get { hearing?.dragSourceDescriptors } set { hears(\.dragSourceDescriptors, newValue) } }
+    open var accessibilityDropPointDescriptors: [UIAccessibilityLocationDescriptor]? { get { hearing?.dropPointDescriptors } set { hears(\.dropPointDescriptors, newValue) } }
+    open var accessibilityTextInputResponder: (any UITextInput)? { get { hearing?.textInputBlock?() ?? hearing?.textInput } set { hears(\.textInput, newValue) } }
+    open var accessibilityAttributedLabel: NSAttributedString? { get { hearing?.attributedLabelBlock?() ?? accessibilityLabel.map { NSAttributedString(string: $0) } } set { accessibilityLabel = newValue?.string } }
+    open var accessibilityAttributedValue: NSAttributedString? { get { hearing?.attributedValueBlock?() ?? accessibilityValue.map { NSAttributedString(string: $0) } } set { accessibilityValue = newValue?.string } }
+    open var accessibilityAttributedHint: NSAttributedString? { get { hearing?.attributedHintBlock?() ?? accessibilityHint.map { NSAttributedString(string: $0) } } set { accessibilityHint = newValue?.string } }
+    open var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { hearing?.attributedUserInputLabelsBlock?() ?? accessibilityUserInputLabels.map { $0.map { NSAttributedString(string: $0) } } } set { accessibilityUserInputLabels = newValue.map { $0.map(\.string) } } }
+    open func accessibilityZoomIn(at point: CGPoint) -> Bool { false }
+    open func accessibilityZoomOut(at point: CGPoint) -> Bool { false }
+    open func accessibilityActivate() -> Bool { hearing?.activateBlock?() ?? false }
+    open func accessibilityIncrement() { hearing?.incrementBlock?() }
+    open func accessibilityDecrement() { hearing?.decrementBlock?() }
     open func accessibilityScroll(_ way: UIAccessibilityScrollDirection) -> Bool { false }
-    open func accessibilityPerformEscape() -> Bool { false }
-    open func accessibilityPerformMagicTap() -> Bool { false }
+    open func accessibilityPerformEscape() -> Bool { hearing?.performEscapeBlock?() ?? false }
+    open func accessibilityPerformMagicTap() -> Bool { hearing?.magicTapBlock?() ?? false }
     open func accessibilityElementCount() -> Int { accessibilityElements?.count ?? 0 }
     open func accessibilityElement(at i: Int) -> Any? { accessibilityElements.flatMap { $0.indices.contains(i) ? $0[i] : nil } }
     open func index(ofAccessibilityElement e: Any) -> Int { accessibilityElements?.firstIndex { $0 as AnyObject === e as AnyObject } ?? NSNotFound }
