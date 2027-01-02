@@ -51,9 +51,8 @@ extension NSDate: CKRecordValue {}
 extension NSData: CKRecordValue {}
 extension CLLocation: CKRecordValue {}
 
-public let CKCurrentUserDefaultName = "__defaultOwner__", CKOwnerDefaultName = "__defaultOwner__", CKRecordZoneDefaultName = CKRecordZone.defaultZoneName
+public let CKCurrentUserDefaultName = "__defaultOwner__", CKOwnerDefaultName = "__defaultOwner__"
 open class CKRecordZone: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public static let defaultZoneName = "_defaultZone"
     open class ID: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         public static let defaultZoneName = "_defaultZone", `default` = ID(zoneName: "_defaultZone")
         public let zoneName: String, ownerName: String
@@ -189,7 +188,7 @@ extension CKRecordKeyValueSetting { public subscript<T: CKRecordValueProtocol>(_
 extension CKRecord: CKRecordKeyValueSetting {}
 public struct CKRecordKeyValueIterator: IteratorProtocol { fileprivate var all: [(CKRecord.FieldKey, any CKRecordValueProtocol)]; public mutating func next() -> (CKRecord.FieldKey, any CKRecordValueProtocol)? { all.isEmpty ? nil : all.removeFirst() } }
 extension CKRecord: Sequence { public func makeIterator() -> CKRecordKeyValueIterator { CKRecordKeyValueIterator(all: allKeys().map { ($0, self[$0]!) }) } }
-public let CKRecordTypeUserRecord = CKRecord.SystemType.userRecord, CKRecordTypeShare = CKRecord.SystemType.share, CKRecordParentKey = CKRecord.SystemFieldKey.parent, CKRecordShareKey = CKRecord.SystemFieldKey.share, CKRecordNameZoneWideShare = "cloudkit.zoneshare"
+public let CKRecordNameZoneWideShare = "cloudkit.zoneshare"
 open class CKAsset: NSObject, CKRecordValue, @unchecked Sendable {
     public let fileURL: URL?
     public init(fileURL: URL) { self.fileURL = fileURL }
