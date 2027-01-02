@@ -438,7 +438,7 @@ final class Cells: Arranged, Runs {
     }
     func isWide(_ b: Box) -> Bool { wide.contains(ObjectIdentifier(b)) }
     override func place(_ g: Ground) { super.place(g); for one in pins { one.slides() } }
-    override func forget() { super.forget(); plan = nil; if node?.host?.isWaking != true { averaging?.mean.told = nil } }
+    override func forget() { super.forget(); plan = nil; if node?.host?.isWaking != true { averaging?.unsaid() } }
     private var averaging: (any Averaging)? { node as? any Averaging }
     /// How long all rows are, and how many of them nobody has seen
     private var lengths: (whole: CGFloat, unseen: Int) = (0, 0)
@@ -509,7 +509,7 @@ final class Cells: Arranged, Runs {
         var plan: Plan = (p, lanes, 0, [:], [:]), begins = false
         defer { self.plan = plan }
         guard !lanes.isEmpty else { return (.zero, []) }
-        if let a = averaging, let w = p[across], w.isFinite, !alike(a.mean.across, w) || a.mean.count == 0 {
+        if let a = averaging, let w = p[across], w.isFinite, a.startsOver(across: w) {
             a.mean = Mean(across: w, begun: true)
             // The first two rows
             let first = all.lazy.filter { !self.isWide($0) }.prefix(2 * lanes.count).prefix { !($0.core is LateBox) }.enumerated().map { ($0 / lanes.count, $1.size(ProposedViewSize(axis, nil, lanes[$0 % lanes.count].length))[axis]) }

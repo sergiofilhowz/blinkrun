@@ -14,7 +14,21 @@ import UIKit
     var looked: Looked? { get set }
 }
 /// A lazy stack or grid, which takes what it hasn't seen yet to be as long as what it has seen.
-@MainActor protocol Averaging: Lazy { var mean: Mean { get set }; /* of a grid */ var tracks: [GridItem]? { get } }
+@MainActor protocol Averaging: Lazy { var mean: Mean { get set }; /* for another room across */ var aside: (mean: Mean, turn: Int)? { get set }; /* of a grid */ var tracks: [GridItem]? { get } }
+extension Averaging {
+    /// Whether nothing is known yet for such a room across. Who asks how small all may be, and then gives it its room, does so in every round: what was
+    /// known for that room is still so.
+    func startsOver(across: CGFloat) -> Bool {
+        if alike(mean.across, across) { return mean.count == 0 }
+        let turn = host?.turn ?? 0, other = aside
+        aside = (mean, turn)
+        guard let other, other.turn == turn, alike(other.mean.across, across) else { return true }
+        mean = other.mean
+        return mean.count == 0
+    }
+    /// How long all was said to be doesn't count any more.
+    func unsaid() { mean.told = nil; aside?.mean.told = nil }
+}
 /// How long the things in a lazy stack are on average, or the rows of a grid. As on a phone each counts again with every step for which it is in its
 /// place: the first two at the beginning, and then, each time it scrolled, all from the first one that was there before to the last one that is there
 /// now. How long the whole is isn't told anew with each of them, but only once there are new ones and it is another tenth, when the last one is there,

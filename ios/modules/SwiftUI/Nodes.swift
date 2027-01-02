@@ -230,7 +230,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         // One at least has its view: the others are taken to be as long.
         let above = late ? lazyAbove as? any Averaging : nil
         // Elements that come or go are heard of at once; those of a section that has just come into sight were counted before.
-        if host?.isWaking != true { above?.mean.told = nil }
+        if host?.isWaking != true { above?.unsaid() }
         awake = late ? had.isEmpty && left.isEmpty && n > 0 ? above.map { Array(0..<min(n, $0.takesFirst())) } ?? [0] : had.keys.sorted() : Array(0..<n)
         let was = all
         all = awake.map { i in made(i, had[i] ?? (late ? nil : back(AnyHashable(id(new[i])), Content.self))) }
@@ -437,7 +437,7 @@ final class LazyNode<V: Holding>: HoldingNode<V>, Averaging, Settling {
     var lazyBox: Box? { boxes.first }
     var sleepers: (at: Int, all: [any Sleeper])?
     var lazyAxis: Axis { V.self is any Lying.Type ? .horizontal : .vertical }
-    var looked: Looked?, mean = Mean()
+    var looked: Looked?, mean = Mean(), aside: (mean: Mean, turn: Int)?
     var tracks: [GridItem]? { view.said.first as? [GridItem] }
     override var opens: Bool { true }
     override func take(_ v: Any, _ env: EnvironmentValues) { super.take(v, env); mean.asks = true; host?.watch(self) }
@@ -479,13 +479,13 @@ final class LazyStack: Box {
     override var inside: [Box] { [own] }
     private var averaging: (any Averaging)? { node as? any Averaging }
     func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(own.axis, nil, p[own.axis.other]) }
-    override func forget() { super.forget(); own.forget(); if node?.host?.isWaking != true { averaging?.mean.told = nil } }
+    override func forget() { super.forget(); own.forget(); if node?.host?.isWaking != true { averaging?.unsaid() } }
     /// The same, of other lengths of what nobody has seen
     func again() { super.forget(); own.forget() }
     override func measure(_ p: ProposedViewSize) -> CGSize {
         let axis = own.axis, across = p[axis.other]
         var begins = false
-        if let a = averaging, let across, across.isFinite, !alike(a.mean.across, across) || a.mean.count == 0 {
+        if let a = averaging, let across, across.isFinite, a.startsOver(across: across) {
             a.mean = Mean(across: across, begun: true)
             a.mean.add(firsts.map { $0.size(inner(p))[axis] })
             a.mean.one = a.mean.now

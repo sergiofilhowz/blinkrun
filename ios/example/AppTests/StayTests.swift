@@ -197,6 +197,36 @@ import XCTest
         XCTAssertEqual(goes(at: nil) { $0.insert(40, at: 0) }, [0, 0])
         XCTAssertEqual(goes(at: 30, isTarget: false) { $0.insert(40, at: 0) }, [0, 0])
     }
+    /// The page that is named goes, and another takes its place: who is asked for then comes.
+    func testAnotherPageComesAfterTheNamedOneWent() {
+        @Observable @MainActor final class Lanes { var all = [2, 3, 4]; var at: Int? = 3 }
+        struct Row: View {
+            @Bindable var lanes: Lanes
+            var body: some View {
+                VStack(spacing: 0) {
+                    Color.blue.frame(height: 40)
+                    ScrollView(.horizontal) { LazyHStack(spacing: 0) { ForEach(lanes.all, id: \.self) { _ in Color.red.frame(maxWidth: .infinity, maxHeight: .infinity).containerRelativeFrame(.horizontal) } }.scrollTargetLayout() }
+                        .scrollTargetBehavior(.paging).scrollPosition(id: $lanes.at)
+                }
+            }
+        }
+        let lanes = Lanes()
+        window.frame.size = CGSize(width: 402, height: 600)
+        window.rootViewController = UIHostingController(rootView: Row(lanes: lanes))
+        wait()
+        let v = scroll(in: window)!
+        XCTAssertEqual(v.contentOffset.x, 402)
+        // (A stack asks the row how low it may be, and then gives it its room.)
+        lanes.all.remove(at: 1)
+        wait()
+        XCTAssertEqual(v.contentOffset.x, 402)
+        lanes.at = 4
+        wait()
+        XCTAssertEqual(v.contentOffset.x, 402)
+        withAnimation(.easeInOut(duration: 0.3)) { lanes.at = 2 }
+        RunLoop.main.run(until: Date() + 0.6)
+        XCTAssertEqual(v.contentOffset.x, 0)
+    }
     /// Who stands at the end goes along with it as rows come before, and who stands past it no further than that. All goes by whole px.
     func testPastTheEnd() {
         @Observable @MainActor final class Rows { var all = Array(100..<200) }
