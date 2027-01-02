@@ -16,6 +16,7 @@ import os
     func scrollViewDidEndZooming(_ v: UIScrollView, with: UIView?, atScale: CGFloat)
     func scrollViewShouldScrollToTop(_ v: UIScrollView) -> Bool
     func scrollViewDidScrollToTop(_ v: UIScrollView)
+    func scrollViewDidChangeAdjustedContentInset(_ v: UIScrollView)
 }
 extension UIScrollViewDelegate {
     public func scrollViewDidScroll(_ v: UIScrollView) {}
@@ -31,6 +32,7 @@ extension UIScrollViewDelegate {
     public func scrollViewDidEndZooming(_ v: UIScrollView, with: UIView?, atScale: CGFloat) {}
     public func scrollViewShouldScrollToTop(_ v: UIScrollView) -> Bool { true }
     public func scrollViewDidScrollToTop(_ v: UIScrollView) {}
+    public func scrollViewDidChangeAdjustedContentInset(_ v: UIScrollView) {}
 }
 
 @MainActor @preconcurrency open class UIScrollView: UIView, UIGestureRecognizerDelegate {
@@ -66,7 +68,7 @@ extension UIScrollViewDelegate {
         if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
     open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place() } }
-    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { adjustedContentInsetDidChange() } } }
+    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { insetsChanged() } } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// Without the room that a refresh control takes for as long as it turns.
@@ -86,6 +88,15 @@ extension UIScrollViewDelegate {
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
     @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
     open func adjustedContentInsetDidChange() {}
+    private var toldInset = UIEdgeInsets.zero
+    /// Each room is told of once.
+    private func insetsChanged() {
+        let i = adjustedContentInset
+        guard i != toldInset else { return }
+        toldInset = i
+        adjustedContentInsetDidChange()
+        delegate?.scrollViewDidChangeAdjustedContentInset(self)
+    }
     private var wasInset = UIEdgeInsets.zero, wasBars: CGFloat = 0
     /// While a tap takes a bar away or brings it back: what is at the top goes up with it, and doesn't come down again. Measured
     static var isByHand = false
@@ -99,7 +110,7 @@ extension UIScrollViewDelegate {
         // Nothing that fits stays pushed up as its room changes.
         defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
         guard contentInsetAdjustmentBehavior != .never else { return wasInset = i }
-        if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return adjustedContentInsetDidChange() }
+        if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return insetsChanged() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
         // More room that the app itself asks for is there to be scrolled to.
@@ -107,7 +118,7 @@ extension UIScrollViewDelegate {
         // All else goes up or down with the bar too, unless it is a finger that moves both.
         else if going == .stands, had > 0, bars > 0, bars != had { let to = contentOffset.y + had - bars; contentOffset.y = bars < had ? max(contentOffset.y, min(to, ends.y.upperBound)) : to }
         if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }
-        adjustedContentInsetDidChange()
+        insetsChanged()
     }
     open func setContentOffset(_ p: CGPoint, animated: Bool) {
         guard animated, window != nil, UIView.areAnimationsEnabled else { stops(); contentOffset = p; if animated { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self) } }; return }

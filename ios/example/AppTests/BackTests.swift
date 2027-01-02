@@ -204,7 +204,7 @@ import XCTest
     func testThePathIsShorterOnceTheScreenIsAway() async throws {
         let told = Told()
         show(UIHostingController(rootView: Pages(told: told)))
-        try await Task.sleep(for: .milliseconds(50))
+        await until { told.seen.count > 2 }
         XCTAssertEqual(told.path, [1, 2])
         XCTAssertEqual(told.seen, ["+0", "+2", "-0"], "the first was there for a moment")
         told.seen = []
@@ -216,7 +216,7 @@ import XCTest
         // The path is shorter as the finger lets go, and the screen gone once it is away.
         XCTAssertEqual(told.path, [1])
         XCTAssertEqual(told.seen, ["+1"])
-        try await Task.sleep(for: .milliseconds(600))
+        await until { told.seen.count > 1 }
         XCTAssertEqual(told.seen, ["+1", "-2"])
         try await pull(from: CGPoint(x: 100, y: 400), by: CGPoint(x: 100, y: 0)) { told.set?([1, 7, 8]) }
         XCTAssertEqual(told.path, [1, 7, 8])
