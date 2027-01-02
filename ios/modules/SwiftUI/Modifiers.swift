@@ -224,6 +224,10 @@ extension View {
     public nonisolated func scrollIndicatorsFlash(onAppear: Bool) -> some View { kept("scrollIndicatorsFlash", Flashes(0, first: onAppear)) }
     public nonisolated func scrollIndicatorsFlash(trigger: some Equatable) -> some View { kept("scrollIndicatorsFlash", Self.flashes(trigger)) }
     private nonisolated static func flashes<V: Equatable>(_ v: V) -> Doing { Flashes(v, first: false) }
+    /// The bar that finds words in an editor in it.
+    public nonisolated func findNavigator(isPresented: Binding<Bool>) -> some View { kept("findNavigator", isPresented) }
+    public nonisolated func findDisabled(_ off: Bool = true) -> some View { kept("findDisabled", off) }
+    public nonisolated func replaceDisabled(_ off: Bool = true) -> some View { kept("replaceDisabled", off) }
     public nonisolated func scrollDisabled(_ d: Bool) -> some View { kept("scrollDisabled", d) }
     public nonisolated func scrollClipDisabled(_ d: Bool = true) -> some View { kept("scrollClipDisabled", d) }
     public nonisolated func scrollBounceBehavior(_ b: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { kept("scrollBounceBehavior", b, axes) }

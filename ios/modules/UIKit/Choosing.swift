@@ -29,6 +29,8 @@ import CoreGraphics
     private let tap = UITapGestureRecognizer(target: nil, action: nil), hold = UILongPressGestureRecognizer(target: nil, action: nil)
     /// The handles, over all that is in the window.
     private var ends: ChoiceEnds?, loupe: Loupe?
+    /// The finger that is down is for a link, and not for the words.
+    private var isItems = false
     private var isOpen = false, came: CFTimeInterval = 0, shut: CFTimeInterval = 0, drag: Dragging?
     init(_ v: any Choosable) {
         own = v
@@ -72,6 +74,7 @@ import CoreGraphics
         let p = f.location(in: own), had = own.isFirstResponder && CACurrentMediaTime() - came > 0.05
         switch f.tapCount {
         case 1:
+            if let t = own as? UITextView, let i = t.item(at: p) { return t.takes(i) }
             guard own.takesCaret else { return own.chosen.length > 0 && inside(p) ? turn() : clear() }
             if !own.isFirstResponder, !own.becomeFirstResponder() { return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
@@ -93,6 +96,8 @@ import CoreGraphics
     private func holds() {
         guard own.takesChoice, let f = hold.fingers.first else { return }
         let p = f.location(in: own)
+        if isItems { if hold.state != .changed { isItems = false }; return }
+        if hold.state == .began, let t = own as? UITextView, let i = t.item(at: p) { isItems = true; return t.opens(i) }
         if hold.state == .began, own.isFirstResponder, own.chosen.length > 0, inside(p), let ends {
             // Near an end the finger has that, and elsewhere the words themselves, if the app gives them.
             if ends.takes(ends.convert(p, from: own)) { return }

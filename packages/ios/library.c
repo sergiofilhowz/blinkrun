@@ -186,6 +186,9 @@ IN_A_ROW modules_UIKit_TextScope_swift[] = {
 IN_A_ROW modules_UIKit_TextNames_swift[] = {
 #embed "../../ios/modules/UIKit/TextNames.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_TextItems_swift[] = {
+#embed "../../ios/modules/UIKit/TextItems.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_TextInput_swift[] = {
 #embed "../../ios/modules/UIKit/TextInput.swift" suffix(,)
 10};
@@ -422,6 +425,9 @@ IN_A_ROW modules_UIKit_FlowLayout_swift[] = {
 10};
 IN_A_ROW modules_UIKit_Fingers_swift[] = {
 #embed "../../ios/modules/UIKit/Fingers.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Finding_swift[] = {
+#embed "../../ios/modules/UIKit/Finding.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_FilePages_swift[] = {
 #embed "../../ios/modules/UIKit/FilePages.swift" suffix(,)
@@ -3989,6 +3995,7 @@ static const struct {
     {"modules/UIKit/EdgeEffects.swift", modules_UIKit_EdgeEffects_swift, sizeof modules_UIKit_EdgeEffects_swift - 1},
     {"modules/UIKit/Events.swift", modules_UIKit_Events_swift, sizeof modules_UIKit_Events_swift - 1},
     {"modules/UIKit/FilePages.swift", modules_UIKit_FilePages_swift, sizeof modules_UIKit_FilePages_swift - 1},
+    {"modules/UIKit/Finding.swift", modules_UIKit_Finding_swift, sizeof modules_UIKit_Finding_swift - 1},
     {"modules/UIKit/Fingers.swift", modules_UIKit_Fingers_swift, sizeof modules_UIKit_Fingers_swift - 1},
     {"modules/UIKit/FlowLayout.swift", modules_UIKit_FlowLayout_swift, sizeof modules_UIKit_FlowLayout_swift - 1},
     {"modules/UIKit/FocusNames.swift", modules_UIKit_FocusNames_swift, sizeof modules_UIKit_FocusNames_swift - 1},
@@ -4068,6 +4075,7 @@ static const struct {
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift - 1},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift - 1},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift - 1},
+    {"modules/UIKit/TextItems.swift", modules_UIKit_TextItems_swift, sizeof modules_UIKit_TextItems_swift - 1},
     {"modules/UIKit/TextNames.swift", modules_UIKit_TextNames_swift, sizeof modules_UIKit_TextNames_swift - 1},
     {"modules/UIKit/TextScope.swift", modules_UIKit_TextScope_swift, sizeof modules_UIKit_TextScope_swift - 1},
     {"modules/UIKit/Things.swift", modules_UIKit_Things_swift, sizeof modules_UIKit_Things_swift - 1},

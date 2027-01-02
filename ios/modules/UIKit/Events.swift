@@ -115,7 +115,7 @@ import CoreGraphics
     @discardableResult open func resignFirstResponder() -> Bool {
         guard isFirstResponder else { return true }
         guard canResignFirstResponder else { return false }
-        windowOfResponder?.first = nil
+        if let w = windowOfResponder { Keyboard.left(by: self) { w.first = nil } }
         return true
     }
     open var inputView: UIView? { nil }
