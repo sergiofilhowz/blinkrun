@@ -167,9 +167,10 @@ extension UIScrollViewDelegate {
     }
     open func setContentOffset(_ p: CGPoint, animated: Bool) {
         guard animated, window != nil, UIView.areAnimationsEnabled else { stops(); contentOffset = p; if animated { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self) } }; return }
-        // Slowly, faster, slowly.
-        glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }) { p }
+        glides { p }
     }
+    /// As what scrolls by itself does, however far it is: slowly, faster, slowly, half a wave of 0.3 s. Measured.
+    @_spi(Modules) public func glides(says: Bool = true, done: (() -> Void)? = nil, to: @escaping () -> CGPoint?) { glide(0.3, along: { (1 - cos(.pi * $0 / 0.3)) / 2 }, says: says, to: to, done: done) }
     private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
     private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("Scroll_Deceleration", coasting != nil); if coasting == nil, !hand { marks("Scroll_DraggingAndDeceleration", false) } } } }
     /// For a test that measures how long it moved
@@ -234,8 +235,8 @@ extension UIScrollViewDelegate {
                 let past = CACurrentMediaTime() - began, now = self.contentOffset
                 from.x += now.x - last.x; from.y += now.y - last.y
                 goal = to() ?? goal
-                let k = past >= seconds ? 1 : along(past)
-                last = CGPoint(x: from.x + (goal.x - from.x) * k, y: from.y + (goal.y - from.y) * k)
+                let k = past >= seconds ? 1 : along(past), px = max(1, self.traitCollection.displayScale)
+                last = k == 1 ? goal : CGPoint(x: ((from.x + (goal.x - from.x) * k) * px).rounded() / px, y: ((from.y + (goal.y - from.y) * k) * px).rounded() / px)
                 if past >= seconds { self.stops() }
                 self.contentOffset = last
                 if past >= seconds { if says { self.delegate?.scrollViewDidEndScrollingAnimation(self) }; done?() }
