@@ -151,6 +151,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         let up = Set(awake)
         return (0..<held.count).first { !up.contains($0) && has(view.content(held[$0]), id, said: true) }
     }
+    var isOpen: Bool { SwiftUI.isOpen(Content.self) }
     /// The numbers of a range that never changes are no names.
     var isNamed: Bool { view?.unnamed != true }
     override func take(_ v: Any, _ env: EnvironmentValues) {
@@ -461,6 +462,7 @@ final class LazyStack: Box {
         var at = frame.origin
         let room = ViewDimensions(width: frame.width, height: frame.height, own: { _ in nil })
         at[across] += max(0, room[own.guide_] - (own.line(own.guide_, q) ?? own.guide_.defaultValue(in: d)))
+        if let a = averaging, a.mean.slid != 0 { if own.all.contains(where: { $0 is RunBox }) { at[own.axis] += a.mean.slid } else { a.mean.slid = 0 } }
         own.put(at, q, g, by: self)
     }
 }
