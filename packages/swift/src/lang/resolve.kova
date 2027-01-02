@@ -339,15 +339,23 @@ pub fn (w: mut Program)->type_named(name: u32, ctx: u32, file: u32) u32 {
             return found
         }
     }
+    // What a package has for systems older than any that the program is for: another module's type
+    // of that name goes before it.
+    var ended: u32 = 0
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
         if w.only_by_name(m, file) {
             continue
         }
         let found: u32 = w.visible_type(w.known_global(m, name), file)
-        if found != 0 {
+        if found != 0 && w.is_over(found, file) {
+            ended = found
+        } else if found != 0 {
             return found
         }
+    }
+    if ended != 0 {
+        return ended
     }
     if inside != 0 {
         return inside
@@ -657,7 +665,11 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                 let of: u32 = w->read_any(w.node(n.a).a, false, at)
                 return w.types->make(Kd.Meta, of, [])
             }
-            return w->read_any(n.a, n.kind == Nk.TypeAll, at)
+            let all: u32 = w->read_any(n.a, n.kind == Nk.TypeAll, at)
+            if n.kind == Nk.TypeAny {
+                w->refuse_any(node, all)
+            }
+            return all
         }
         Nk.TypeNot => return T_ANY
         Nk.TypeSome => return w->read_some(node, n.a, at)
@@ -1855,14 +1867,29 @@ fn (w: mut Program)->read_some(node: u32, of: u32, at: Where) u32 {
             return w.types->make(Kd.Param, decl, [])
         }
         Some.No => {
-            w->problem(node, "`some` can't stand here")
+            w->problem(
+                node,
+                "'some' types are only permitted in properties, subscripts, and functions",
+            )
             return T_ERROR
         }
     }
 }
 
-// The protocols that `some P` promises, as an `any` type.
+// The protocols that `some P` promises, and the class, as an `any` type.
 fn (w: mut Program)->promised(opaque: u32) u32 {
+    let all: u32 = w->promise(opaque)
+    if !w.is_promise(all) {
+        return T_ANY
+    }
+    if w.types.kind(all) == Kd.Nominal {
+        return w.types->make(Kd.Any, all, [])
+    }
+    return all
+}
+
+// What is written after the `some`
+fn (w: mut Program)->promise(opaque: u32) u32 {
     let whose: u32 = w.types.at(opaque).a
     let node: u32 = w.types.part(opaque, 0)
     let d: Decl = w.decl(whose)

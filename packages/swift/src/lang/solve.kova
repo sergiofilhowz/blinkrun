@@ -672,6 +672,9 @@ pub const OF_A_PATH: u32 = 3
 // What a closure gives, which may never come back.
 const OF_A_BODY: u32 = 4
 
+// What `some P` of a function asks of what the function gives
+const OF_A_PROMISE: u32 = 6
+
 // What is given to a function of C's: `Program.as_c_takes`
 pub const TO_C: u32 = 5
 
@@ -1027,6 +1030,9 @@ fn (w: mut Program)->run(con: u32) bool {
                 }
                 return true
             }
+            if c.kind == Ck.Convert && c.c == OF_A_PROMISE {
+                return w->fail(0, w->said_promise(a, b))
+            }
             return w->fail_between(c.node, c.a, c.b)
         }
         Ck.Conforms => {
@@ -1049,6 +1055,9 @@ fn (w: mut Program)->run(con: u32) bool {
             }
             if w->check_conforms(a, c.b, c.node) {
                 return true
+            }
+            if c.c == OF_A_PROMISE {
+                return w->fail(0, w->said_promise(a, w->any_of(c.b)))
             }
             let text: String = w->told_type(w->clear(a))
             let name: String = w.name_of(w.decl(c.b).name)

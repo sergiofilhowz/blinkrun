@@ -1,0 +1,367 @@
+// What `some`, `any` and the `:` of a type parameter take: protocols, and for `some` and the `:` a
+// class too. Anything else is refused. And what a function with a `some` gives for it.
+
+// Whether a type may stand there, as far as it is known.
+fn (w: Program).is_promise(type: u32) bool {
+    match w.types.kind(type) {
+        Kd.Any => {
+            // `S & P`
+            let above: u32 = w.types.at(type).a
+            return above == 0 || w.is_promise(above)
+        }
+        Kd.Nominal => return w.decl(w.types.at(type).a).kind.is_class()
+        Kd.Tuple, Kd.Function, Kd.Param, Kd.Member => return false
+        _ => return true
+    }
+}
+
+// Whether it is a `some Scene` of a `struct Scene`, of which that is said where it stands.
+fn (w: mut Program)->is_no_promise(type: u32) bool {
+    if w.types.kind(type) != Kd.Opaque {
+        return false
+    }
+    let says: u32 = w->promise(type)
+    return !w.is_promise(says)
+}
+
+// `<T: Int>`. Whether it is one.
+fn (w: mut Program)->refuse_bound(subject: u32, above: u32, node: u32) bool {
+    if w.is_promise(above) {
+        return false
+    }
+    var of: String = w->told_type(subject)
+    if w.types.kind(subject) == Kd.Param && w.decl(w.types.at(subject).a).name == W_WILD {
+        // `_ x: some Int`
+        of = "some ${w->told_type(above)}"
+    }
+    w->problem(
+        node,
+        "type '${of}' constrained to non-protocol, non-class type '${w->told_type(above)}'",
+    )
+    return true
+}
+
+// `any S` of a struct. With a `&`, and behind an alias, it may be what a class and protocols make.
+fn (w: mut Program)->refuse_any(node: u32, made: u32) {
+    var type: u32 = made
+    let t: Ty = w.types.at(made)
+    if t.kind == Kd.Any && t.a != 0 && t.count == 0 {
+        type = t.a
+    }
+    var inner: Node = w.node(w.node(node).a)
+    for inner.kind == Nk.TypeTuple && w.p.tree.count(inner.a) == 1 {
+        inner = w.node(w.node(w.p.tree.item(inner.a, 0)).b)
+    }
+    var what = "concrete type"
+    match w.types.kind(type) {
+        Kd.Nominal => {
+            if inner.kind != Nk.TypeName || w.decl(w.types.at(type).a).name != inner.a {
+                return
+            }
+        }
+        Kd.Tuple, Kd.Function => {}
+        Kd.Param, Kd.Member => {
+            if inner.kind != Nk.TypeName {
+                return
+            }
+            what = "type parameter"
+        }
+        _ => return
+    }
+    w->problem(node, "'any' has no effect on ${what} '${w->told_type(type)}'")
+}
+
+// Looks at each `some` that a declaration of these modules gives.
+fn (w: mut Program)->check_promises(modules: []u32) {
+    for id in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        let gives: bool = d.kind == Dk.Function || d.kind == Dk.Var || d.kind == Dk.Subscript
+        if (
+            gives
+            && modules.contains(w.files[usize(d.file)].module)
+            && w.types.has(d.type, HAS_OPAQUE)
+        ) {
+            w->check_promised(d.type, id)
+            if d.kind == Dk.Var {
+                w->check_kept_promise(id, d)
+            }
+        }
+    }
+}
+
+// `let title: some View`, and `let title = Text("a").padding()` outside of a body
+fn (w: mut Program)->check_kept_promise(id: u32, d: Decl) {
+    let bind: Node = w.node(d.node)
+    if bind.kind != Nk.Bind || bind.c != 0 || (d.flags & (D_LOCAL | D_SYNTHETIC)) != 0 {
+        return
+    }
+    let parent: Dk = w.decl(d.parent).kind
+    if parent == Dk.Protocol {
+        return
+    }
+    if w.node(bind.a).kind == Nk.PatternTyped {
+        if bind.b == 0 && w.types.kind(d.type) == Kd.Opaque && w.types.at(d.type).a == id {
+            w->problem(
+                bind.a,
+                "property declares an opaque return type, but has no initializer expression from which to infer an underlying type",
+            )
+        }
+    } else if bind.b != 0 && (d.parent != 0 || !w.files[usize(d.file)].main) {
+        w->problem(
+            bind.a,
+            "property definition has inferred type '${w->told_type(d.type)}', involving the 'some' return type of another declaration",
+        )
+    }
+}
+
+fn (w: mut Program)->check_promised(type: u32, whose: u32) {
+    let t: Ty = w.types.at(type)
+    if !w.types.has(type, HAS_OPAQUE) {
+        return
+    }
+    let list: List<u32> = w.types.list_of(type).clone()
+    match t.kind {
+        Kd.Opaque => {
+            if t.a != whose {
+                return
+            }
+            let holder: u32 = w.holder(whose)
+            let says: u32 = w->promise(type)
+            if holder != 0 && w.decl(w.decl(whose).parent).kind == Dk.Protocol {
+                w->problem(
+                    list[0],
+                    "'some' type cannot be the return type of a protocol requirement; did you mean to add an associated type?",
+                )
+            } else if !w.is_promise(says) {
+                w->problem(
+                    list[0],
+                    "a 'some' type must specify only 'Any', 'AnyObject', protocols, and/or a base class",
+                )
+            }
+        }
+        Kd.Nominal => {
+            for one in list {
+                w->check_promised(one, whose)
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(list.len() / 2) {
+                w->check_promised(list[2 * i + 1], whose)
+            }
+        }
+        Kd.Function => w->check_promised(w.types.result(type), whose)
+        _ => {}
+    }
+}
+
+// What a body gives for each `some` of its own function. That is one type, whichever `return` it
+// is, but for one: `if #available(iOS 26, *) { return A() }` may give another type than the rest
+// does. The one that runs here is known already, so that the others are only looked at.
+struct Hides {
+    // Each `some`, as it is written
+    nodes: List<u32> = List<u32>.new(),
+    // A `return` of such an `if`, and whether it runs here
+    asked: List<[2]u32> = List<[2]u32>.new(),
+    // All others
+    plain: List<u32> = List<u32>.new(),
+    // What the `if` that runs gives, and what one that doesn't
+    taken: List<u32> = List<u32>.new(),
+    spare: List<u32> = List<u32>.new(),
+    // The `some` of which one gives another type than one before it, or 0
+    differs: u32 = 0,
+}
+
+fn (w: Program).find_hides(type: u32, list: u32, f: mut Frame) {
+    w.own_hides(type, mut f.hides.nodes)
+    if f.hides.nodes.len() == 0 {
+        return
+    }
+    for item in w.p.tree.items(list) {
+        let n: Node = w.node(item)
+        if n.kind != Nk.If {
+            continue
+        }
+        var only = true
+        var runs: u32 = 1
+        for one in w.p.tree.items(n.a) {
+            let asks: Node = w.node(one)
+            only = only && asks.kind == Nk.Available
+            if asks.c == 0 {
+                runs = 0
+            }
+        }
+        if !only {
+            continue
+        }
+        for one in w.p.tree.items(w.node(n.b).a) {
+            if w.node(one).kind == Nk.Return && w.node(one).a != 0 {
+                f.hides.asked->push([one, runs])
+            }
+        }
+    }
+}
+
+fn (w: Program).own_hides(type: u32, out: mut List<u32>) {
+    if !w.types.has(type, HAS_OPAQUE) {
+        return
+    }
+    let t: Ty = w.types.at(type)
+    let list: []u32 = w.types.list_of(type)
+    match t.kind {
+        Kd.Opaque => {
+            if t.a == w.s.ctx {
+                out->push(list[0])
+            }
+        }
+        Kd.Nominal => {
+            for one in list {
+                w.own_hides(one, mut out)
+            }
+        }
+        Kd.Tuple => {
+            for i in 0..<(list.len() / 2) {
+                w.own_hides(list[2 * i + 1], mut out)
+            }
+        }
+        _ => {}
+    }
+}
+
+// What each of them is as far as is known, or 0
+fn (w: Program).hidden_now(nodes: List<u32>) List<u32> {
+    var out = List<u32>.new()
+    for node in nodes {
+        out->push(w.hidden.get(pair(w.s.ctx, node)) ?? 0)
+    }
+    return out
+}
+
+fn (w: mut Program)->hide(nodes: List<u32>, types: List<u32>) {
+    for i, node in nodes {
+        var type: u32 = 0
+        if i < types.len() {
+            type = types[i]
+        }
+        w.hidden->put(pair(w.s.ctx, node), type)
+    }
+}
+
+// The value of a `return` in such a function
+fn (w: mut Program)->give_hidden(node: u32, scope: u32, f: mut Frame) {
+    let value: u32 = w.node(node).a
+    let before: List<u32> = w.hidden_now(f.hides.nodes)
+    for one in f.hides.asked {
+        if one[0] != node {
+            continue
+        }
+        w->hide(f.hides.nodes, List<u32>.new())
+        w->solve(value, f.result, scope)
+        let now: List<u32> = w.hidden_now(f.hides.nodes)
+        w->hide(f.hides.nodes, before)
+        if one[1] != 0 && f.hides.taken.len() == 0 {
+            f.hides.taken = own now
+        } else {
+            f.hides.spare = own now
+            w.never->add(node)
+        }
+        return
+    }
+    let told: usize = w.problems.len()
+    w->solve(value, f.result, scope)
+    if before[0] == 0 && w.is_own_hidden(w.hidden_now(f.hides.nodes)[0]) {
+        // `return count(n - 1)` says nothing of what that is.
+        w->hide(f.hides.nodes, before)
+        return
+    }
+    f.hides.plain->push(node)
+    if w.problems.len() == told || before[0] == 0 {
+        return
+    }
+    // Is it only that an earlier one gives another type?
+    let said: List<Problem> = w.problems[told..].clone()
+    w->forget(told, value)
+    w->hide(f.hides.nodes, List<u32>.new())
+    w->solve(value, f.result, scope)
+    let now: List<u32> = w.hidden_now(f.hides.nodes)
+    w->hide(f.hides.nodes, before)
+    if w.problems.len() > told || now[0] == 0 {
+        w->forget(told, value)
+        w.problems->append(own said)
+        return
+    }
+    for i, one in now {
+        if one != before[i] && f.hides.differs == 0 && !w.is_own_hidden(one) {
+            f.hides.differs = f.hides.nodes[i]
+        }
+    }
+}
+
+fn (w: mut Program)->end_hides(all: Hides) {
+    let node: u32 = w.decl(w.s.ctx).node
+    if all.differs != 0 {
+        let some: String = w.told_written(all.differs)
+        w->problem(
+            node,
+            "function declares an opaque return type '${some}', but the return statements in its body do not have matching underlying types",
+        )
+    } else if all.taken.len() > 0 {
+        w->hide(all.nodes, all.taken)
+        for one in all.plain {
+            w.never->add(one)
+        }
+    } else if all.plain.len() == 0 {
+        if all.spare.len() > 0 {
+            w->hide(all.nodes, all.spare)
+        } else {
+            w->problem(
+                node,
+                "function declares an opaque return type, but has no return statements in its body from which to infer an underlying type",
+            )
+        }
+    }
+}
+
+// A type as it stands in the program
+fn (w: Program).told_written(node: u32) String {
+    let n: Node = w.node(node)
+    return w.p.src[usize(n.at)..<usize(n.end)].clone()
+}
+
+// `some P`
+fn (w: Program).told_opaque(type: u32) String {
+    let node: u32 = w.types.part(type, 0)
+    if node == 0 || w.node(node).kind != Nk.TypeSome {
+        return "some ${w.name_of(w.decl(w.types.at(type).a).name)}"
+    }
+    return w.told_written(node)
+}
+
+// What is wrong where `some Base` is given something that is none, or nothing
+fn (w: mut Program)->misses_class(node: u32, gives: u32) String {
+    if gives == T_ERROR || w.is_own_hidden(gives) {
+        return ""
+    }
+    let all: u32 = w->promised(w.types->make(Kd.Opaque, w.s.ctx, [node]))
+    let above: u32 = w.types.at(all).a
+    if above == 0 || w->comes_from(gives, above) {
+        return ""
+    }
+    return w->said_promise(gives, above)
+}
+
+// Whether it is what the function that is looked at hides itself: it called itself.
+fn (w: Program).is_own_hidden(type: u32) bool {
+    let t: Ty = w.types.at(type)
+    return t.kind == Kd.Opaque && t.a == w.s.ctx
+}
+
+// `return type of property 'body' requires that 'Int' conform to 'View'`
+fn (w: mut Program)->said_promise(given: u32, asked: u32) String {
+    let who: String = w->words_for(w.s.ctx)
+    let type: String = w->told_type(w->clear(given))
+    let text: String = "return type of ${who} requires that '${type}'"
+    if w.types.kind(asked) == Kd.Any && w.types.at(asked).count > 0 {
+        return "${text} conform to '${w.name_of(w.decl(w.types.part(asked, 0)).name)}'"
+    }
+    return "${text} inherit from '${w->told_type(asked)}'"
+}

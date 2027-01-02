@@ -38,6 +38,7 @@ struct Stated {
     introduced: Since,
     // 1 where it doesn't say since when
     deprecated: Since,
+    obsoleted: Since,
     is_deprecated: bool,
     unavailable: bool,
     // It isn't for where something may wait.
@@ -107,6 +108,7 @@ fn read_stated(text: String, system: String) Stated {
     var out = Stated{
         introduced: ALWAYS_THERE,
         deprecated: ALWAYS_THERE,
+        obsoleted: ALWAYS_THERE,
         is_deprecated: false,
         unavailable: false,
         noasync: false,
@@ -144,6 +146,7 @@ fn read_stated(text: String, system: String) Stated {
                 out.deprecated = read_version(value)
                 out.is_deprecated = true
             }
+            "obsoleted" => out.obsoleted = read_version(value)
             "renamed" => out.renamed = unquoted(value)
             "message" => out.message = unquoted(value)
             _ => {}
@@ -251,6 +254,24 @@ fn (w: Program).stated_at(mods: u32) ?Stated {
         }
     }
     return null
+}
+
+// `@available(iOS, obsoleted: 17)`, for a program that is for no older one
+fn (w: Program).is_over(decl: u32, file: u32) bool {
+    let mods: u32 = w.decl(decl).mods
+    let oldest: u32 = w.modules[usize(w.files[usize(file)].module)].oldest
+    if mods == 0 || oldest == 0 {
+        return false
+    }
+    for one in w.p.tree.items(w.node(mods).b) {
+        if w.node(one).a == W_AVAILABLE {
+            let said: Since = w.stated(one).obsoleted
+            if said.parts > 0 && said.version <= oldest {
+                return true
+            }
+        }
+    }
+    return false
 }
 
 // Keeps that something is used, if it may not be there.

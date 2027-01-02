@@ -37,7 +37,13 @@ fn (m: mut Maker)->statement_named(node: u32, name: u32) {
     m->may_turn()
     match n.kind {
         lang::Nk.Var => m->local_vars(node, n)
-        lang::Nk.Return => m->return_from(n)
+        lang::Nk.Return => {
+            if m.w.never.contains(node) {
+                m.c->trap(code::TRAP_ENDED)
+            } else {
+                m->return_from(n)
+            }
+        }
         lang::Nk.NilLiteral => {
             if m.frames[m.at].how != Sh.None {
                 var none: lang::Node = n
