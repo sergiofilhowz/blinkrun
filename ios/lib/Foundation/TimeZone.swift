@@ -338,6 +338,6 @@ open class NSTimeZone: NSObject, NSCopying, @unchecked Sendable {
     open class var knownTimeZoneNames: [String] { TimeZone.knownTimeZoneIdentifiers }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSTimeZone)?.held == held }
     open override var hash: Int { held.hashValue }
-    open override var description: String { held.description }
+    open override var description: String { "\(name) (\(abbreviation ?? "")) offset \(secondsFromGMT)\(isDaylightSavingTime ? " (Daylight)" : "")" }
 }
 extension TimeZone: ObjectBridged { public func _bridgeToObjectiveC() -> NSTimeZone { NSTimeZone(self) }; public static func from(_ o: NSTimeZone) -> TimeZone? { o.held } }

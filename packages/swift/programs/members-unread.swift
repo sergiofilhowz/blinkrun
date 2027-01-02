@@ -53,8 +53,8 @@ same((0.5 * .full as Turn).by, 180)
 switch 11 { case Near(10): break; default: same(1, 0) }
 let kept: Kept = 5
 same("\(kept)", "kept 5")
-// Classes by their name, members by theirs, and who watches them
-let kind = NSClassFromString("Shelf.Lamp") as? NSObject.Type
+// Classes by their name (those of a library have no module in it), members by theirs, and who watches them
+let kind = NSClassFromString("Lamp") as? NSObject.Type
 same(kind != nil, true)
 if let lamp = kind?.init() {
     same(lamp.responds(to: NSSelectorFromString("flip")), true)
