@@ -927,6 +927,30 @@ import XCTest
         XCTAssertGreaterThan(p.acceptableTypeIdentifiers.count, n)
         XCTAssertEqual(UITraitCollection(resolvesNaturalAlignmentWithBaseWritingDirection: false).resolvesNaturalAlignmentWithBaseWritingDirection, false)
     }
+    func testATaggerKnowsTheTermsOfAnApp() throws {
+        let own = NLTagScheme("Goods"), g = try NLGazetteer(dictionary: ["fruit": ["apple", "passion fruit"], "city": ["New York"]], language: nil), t = NLTagger(tagSchemes: [own])
+        XCTAssertEqual(g.label(for: "Apple"), "fruit")
+        XCTAssertNil(g.label(for: "passion"))
+        t.string = "An apple and a passion fruit in New York"
+        t.setGazetteers([g], for: own)
+        let s = t.string!
+        XCTAssertEqual(t.tags(in: s.startIndex..<s.endIndex, unit: .word, scheme: own, options: .omitWhitespace).map { $0.0?.rawValue ?? "-" }, ["-", "fruit", "-", "-", "fruit", "fruit", "-", "city", "city"])
+        XCTAssertEqual(try NLGazetteer(data: g.data).label(for: "new york"), "city")
+        XCTAssertThrowsError(try NLGazetteer(data: Data([1, 2, 3])))
+    }
+    func testWordsAreAsFarApartAsTheirVectorsAre() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("places")
+        try NLEmbedding.write(["north": [0, 1], "far north": [0, 5], "east": [1, 0], "south": [0, -1]], language: .english, revision: 3, to: u)
+        let e = try NLEmbedding(contentsOf: u)
+        XCTAssertEqual([e.dimension, e.vocabularySize, e.revision], [2, 4, 3])
+        XCTAssertEqual(e.distance(between: "north", and: "far north"), 0, accuracy: 1e-6)
+        XCTAssertEqual(e.distance(between: "north", and: "east"), 2.squareRoot(), accuracy: 1e-6)
+        XCTAssertEqual(e.distance(between: "north", and: "south"), 2, accuracy: 1e-6)
+        XCTAssertEqual(e.neighbors(for: "north", maximumCount: 2).map(\.0), ["far north", "east"])
+        XCTAssertNil(e.vector(for: "up"))
+        XCTAssertNil(NLEmbedding.wordEmbedding(for: .thai))
+        XCTAssertFalse(try XCTUnwrap(NLContextualEmbedding(language: .english)).hasAvailableAssets)
+    }
     func testItemsOfAMenuComeFromWhoHasTheFocus() {
         final class Own: UITextView { override func provider(for e: UIDeferredMenuElement) -> UIDeferredMenuElement.Provider? { e.identifier.rawValue == "mine" ? .init { $0([UIAction(title: "Of the text") { _ in }]) } : nil } }
         let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), v = Own(frame: w.bounds)

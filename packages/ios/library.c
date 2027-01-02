@@ -1311,6 +1311,9 @@ IN_A_ROW modules_NaturalLanguage_Tokens_swift[] = {
 IN_A_ROW modules_NaturalLanguage_NaturalLanguage_swift[] = {
 #embed "../../ios/modules/NaturalLanguage/NaturalLanguage.swift" suffix(,)
 10};
+IN_A_ROW modules_NaturalLanguage_Models_swift[] = {
+#embed "../../ios/modules/NaturalLanguage/Models.swift" suffix(,)
+10};
 IN_A_ROW modules_MusicKit_MusicKit_swift[] = {
 #embed "../../ios/modules/MusicKit/MusicKit.swift" suffix(,)
 10};
@@ -1601,6 +1604,9 @@ IN_A_ROW modules_CoreText_Frames_swift[] = {
 10};
 IN_A_ROW modules_CoreText_Forms_swift[] = {
 #embed "../../ios/modules/CoreText/Forms.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreText_FontTables_swift[] = {
+#embed "../../ios/modules/CoreText/FontTables.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreText_Font_swift[] = {
 #embed "../../ios/modules/CoreText/Font.swift" suffix(,)
@@ -4176,6 +4182,7 @@ static const struct {
     {"modules/CoreText/Faces.swift", modules_CoreText_Faces_swift, sizeof modules_CoreText_Faces_swift - 1},
     {"modules/CoreText/Features.swift", modules_CoreText_Features_swift, sizeof modules_CoreText_Features_swift - 1},
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift - 1},
+    {"modules/CoreText/FontTables.swift", modules_CoreText_FontTables_swift, sizeof modules_CoreText_FontTables_swift - 1},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift - 1},
     {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift - 1},
     {"modules/CoreText/GraphicsFont.swift", modules_CoreText_GraphicsFont_swift, sizeof modules_CoreText_GraphicsFont_swift - 1},
@@ -4273,6 +4280,7 @@ static const struct {
     {"modules/MultipeerConnectivity/Peers.swift", modules_MultipeerConnectivity_Peers_swift, sizeof modules_MultipeerConnectivity_Peers_swift - 1},
     {"modules/MultipeerConnectivity/Session.swift", modules_MultipeerConnectivity_Session_swift, sizeof modules_MultipeerConnectivity_Session_swift - 1},
     {"modules/MusicKit/MusicKit.swift", modules_MusicKit_MusicKit_swift, sizeof modules_MusicKit_MusicKit_swift - 1},
+    {"modules/NaturalLanguage/Models.swift", modules_NaturalLanguage_Models_swift, sizeof modules_NaturalLanguage_Models_swift - 1},
     {"modules/NaturalLanguage/NaturalLanguage.swift", modules_NaturalLanguage_NaturalLanguage_swift, sizeof modules_NaturalLanguage_NaturalLanguage_swift - 1},
     {"modules/NaturalLanguage/Tokens.swift", modules_NaturalLanguage_Tokens_swift, sizeof modules_NaturalLanguage_Tokens_swift - 1},
     {"modules/NearbyInteraction/NearbyInteraction.swift", modules_NearbyInteraction_NearbyInteraction_swift, sizeof modules_NearbyInteraction_NearbyInteraction_swift - 1},

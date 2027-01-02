@@ -85,6 +85,7 @@ public final class NLTokenizer: NSObject {
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let tokenType = Self("TokenType"), lexicalClass = Self("LexicalClass"), nameType = Self("NameType"), nameTypeOrLexicalClass = Self("NameTypeOrLexicalClass"), lemma = Self("Lemma"), language = Self("Language"), script = Self("Script"), sentimentScore = Self("SentimentScore")
+    static let learned: Set<Self> = [.lexicalClass, .nameType, .nameTypeOrLexicalClass, .lemma, .sentimentScore]
 }
 @_foreign public struct NLTag: NamedText, Hashable, Sendable {
     public let rawValue: String
@@ -111,6 +112,39 @@ public final class NLTagger: NSObject {
     public class func availableTagSchemes(for u: NLTokenUnit, language: NLLanguage) -> [NLTagScheme] { u == .word ? [.tokenType, .language, .script] : [.language, .script] }
     public var dominantLanguage: NLLanguage? { string.flatMap { NLLanguageRecognizer.dominantLanguage(for: $0) } }
     public func setLanguage(_ l: NLLanguage, range: Range<String.Index>) { said.append((range, l)) }
+    public func setOrthography(_ o: NSOrthography, range: Range<String.Index>) { if o.dominantLanguage != "und" { setLanguage(NLLanguage(o.dominantLanguage), range: range) } }
+    private var models: [NLTagScheme: [NLModel]] = [:], tables: [NLTagScheme: [NLGazetteer]] = [:]
+    public func setModels(_ m: [NLModel], forTagScheme s: NLTagScheme) { models[s] = m }
+    public func models(forTagScheme s: NLTagScheme) -> [NLModel] { models[s] ?? [] }
+    public func setGazetteers(_ g: [NLGazetteer], for s: NLTagScheme) { tables[s] = g }
+    public func gazetteers(for s: NLTagScheme) -> [NLGazetteer] { tables[s] ?? [] }
+    @_foreign("NLTaggerAssetsResult") public enum AssetsResult: Int, Sendable { case available, notAvailable, error }
+    /// What needs no model that has learned the language is there; the others don't come.
+    private static let own: Set<NLTagScheme> = [.tokenType, .language, .script]
+    public class func requestAssets(for l: NLLanguage, tagScheme s: NLTagScheme, completionHandler f: @escaping @Sendable (AssetsResult, (any Error)?) -> Void) { f(own.contains(s) ? .available : .notAvailable, nil) }
+    public class func requestAssets(for l: NLLanguage, tagScheme s: NLTagScheme) async throws -> AssetsResult { own.contains(s) ? .available : .notAvailable }
+    public func tagHypotheses(at i: String.Index, unit: NLTokenUnit, scheme: NLTagScheme, maximumCount n: Int) -> ([String: Double], Range<String.Index>) {
+        let (t, r) = tag(at: i, unit: unit, scheme: scheme)
+        guard let t, n > 0 else { return ([:], r) }
+        guard scheme == .language, !said.contains(where: { $0.0.overlaps(r) }) else { return ([t.rawValue: 1], r) }
+        let of = unit == .word ? parts(.sentence).first { $0.overlaps(r) } ?? r : r, l = NLLanguageRecognizer()
+        l.processString(String(string![of]))
+        return (Dictionary(uniqueKeysWithValues: l.languageHypotheses(withMaximum: n).map { ($0.key.rawValue, $0.value) }), r)
+    }
+    /// What an app's own tables call it: the longest term that begins or goes on here, in the words as they are written.
+    private func label(_ r: Range<String.Index>, _ scheme: NLTagScheme) -> NLTag? {
+        guard let all = tables[scheme], let s = string else { return nil }
+        for one in all where one.longest > 0 {
+            if let l = one.label(for: String(s[r])) { return NLTag(l) }
+            guard one.longest > 1 else { continue }
+            let words = NLTokenizer.cut(s, .word)
+            guard let at = words.firstIndex(where: { $0.overlaps(r) }) else { continue }
+            for n in stride(from: one.longest, to: 1, by: -1) {
+                for from in max(0, at - n + 1)...at where from + n <= words.count { if let l = one.label(for: String(s[words[from].lowerBound..<words[from + n - 1].upperBound])) { return NLTag(l) } }
+            }
+        }
+        return nil
+    }
     /// Where the second word begins of two that are written as one: it's, don't.
     private static func second(_ w: Substring) -> String.Index? {
         guard let sign = w.lastIndex(where: { $0 == "'" || $0 == "’" }), sign > w.startIndex else { return nil }
@@ -151,6 +185,7 @@ public final class NLTagger: NSObject {
         return said.last { $0.0.overlaps(r) }?.1 ?? NLLanguageRecognizer.dominantLanguage(for: String(string![r]))
     }
     private func tag(_ r: Range<String.Index>, _ u: NLTokenUnit, _ scheme: NLTagScheme) -> NLTag? {
+        if u == .word, let own = label(r, scheme) { return own }
         switch scheme {
         case .tokenType: return u == .document ? nil : kind(r)
         case .language:
@@ -169,6 +204,8 @@ public final class NLTagger: NSObject {
             case .japanese: return NLTag("Jpan")
             default: return NLTag(most == "Hani" ? "Hans" : most)
             }
+        // A scheme of an app's own has nothing but what that app gave it.
+        case let s where !NLTagScheme.learned.contains(s): return models[s]?.lazy.compactMap { $0.predictedLabel(for: String(self.string![r])) }.first.map { NLTag($0) }
         default: unready("a text's \(scheme.rawValue): it needs a model that has learned the language")
         }
     }
