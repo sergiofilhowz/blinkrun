@@ -14,7 +14,7 @@ final class Stage: UIView {
     init(_ c: UIViewController, _ way: Way, in window: UIWindow) {
         (shown, self.way, hall) = (c, way, window)
         super.init(frame: window.bounds)
-        if way == .popover || (c as? UIAlertController)?.preferredStyle == .actionSheet { Shells.hasEffects = true }
+        if way == .popover || (c as? UIAlertController)?.preferredStyle == .actionSheet && c.popoverPresentationController?.sourceView != nil { Shells.hasEffects = true }
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(plate)
         plate.layer.masksToBounds = true

@@ -32,7 +32,7 @@ extension Thing {
 }
 /// The views that the system's own glass and rows are made of. `Box` makes one, of its place and what is in it.
 @_spi(Modules) public enum Shells {
-    /// The first menu, balloon, keyboard or thing that is dragged brings a window of its own, which then stays, with nothing in it.
+    /// The first menu, balloon, keyboard or thing that is dragged, but not the row of a selection, brings a window of its own, which then stays, with nothing in it.
     @MainActor static var hasEffects = false
     /// That window. While there are keys it has the room that they take, and what the app has over them.
     @MainActor static func effects(_ whole: CGRect) -> Thing {

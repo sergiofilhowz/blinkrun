@@ -73,7 +73,6 @@ import CoreGraphics
         let s = MenuStage(m, v.convert(r, to: w), in: w, inRow: true)
         (s.who, s.gone) = (who, gone)
         now = s
-        Shells.hasEffects = true
         w.addSubview(s)
         s.layoutIfNeeded()
     }
