@@ -14,6 +14,28 @@ import XCTest
     private func text(_ s: String) -> UILabel { let l = UILabel(); l.text = s; return l }
     private func at(_ s: String) throws -> CGRect { let l = try XCTUnwrap(under(window).first { ($0 as? UILabel)?.text == s }); return l.convert(l.bounds, to: window) }
 
+    /// From right to left what scrolls sideways stays as far from its right end as it was, whatever its room and what is in it come to.
+    func testOtherRoomsFromTheRight() throws {
+        func row(_ room: CGFloat, _ n: Int) -> some View {
+            ScrollView(.horizontal) { HStack(spacing: 0) { ForEach(0..<n, id: \.self) { _ in Color.red.frame(width: 100, height: 40) } } }.frame(width: room).environment(\.layoutDirection, .rightToLeft)
+        }
+        let c = UIHostingController(rootView: AnyView(row(380, 3)))
+        shows(c)
+        func goes(_ room: CGFloat, _ n: Int) throws -> CGFloat {
+            c.rootView = AnyView(row(room, n))
+            window.layoutIfNeeded()
+            let s = try XCTUnwrap(under(window).lazy.compactMap { $0 as? UIScrollView }.first)
+            return max(0, s.contentSize.width - s.bounds.width) - s.contentOffset.x
+        }
+        XCTAssertEqual(try goes(200, 3), 0)
+        XCTAssertEqual(try goes(200, 8), 0)
+        under(window).lazy.compactMap { $0 as? UIScrollView }.first?.contentOffset.x -= 150
+        XCTAssertEqual(try goes(240, 8), 150)
+        XCTAssertEqual(try goes(240, 10), 150)
+        XCTAssertEqual(try goes(380, 4), 20)
+        XCTAssertEqual(try goes(380, 3), 0)
+    }
+
     /// What is held by where words begin and end is as far from the right as it would be from the left.
     func testWhatIsHeldByItsBeginning() {
         let c = UIViewController(), v = c.view!

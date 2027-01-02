@@ -377,6 +377,8 @@ class ScrollNode: OneNode, Scrolls {
             else if let hold, let b = was.bounds, holds(was.offset, end(was.size, b, was.inset, hold), hold) { view.contentOffset = end(size, room.size, under, hold) }
             else {
                 var to = CGPoint(x: view.contentOffset.x + was.inset.left - under.left, y: view.contentOffset.y + was.inset.top + slid - under.top - g.slid)
+                // From right to left it is as far from its right end as it was.
+                if env.isTurned, axes.contains(.horizontal), let b = was.bounds { to.x = view.contentOffset.x + max(-under.left, size.width + under.right - room.width) - max(-was.inset.left, was.size.width + was.inset.right - b.width) }
                 // How much of a title that is no more had gone counts no more, and one that comes is gone unless all is at its start.
                 if tall != had.tall, went > 0 { to.y += tall > had.tall ? tall - had.tall : -min(had.tall - tall, went) }
                 // A drawer that nobody has seen yet begins closed, also where it is known of only now.
