@@ -215,6 +215,7 @@ extension CALayer {
             inside(list)
             writeLayers(into: list, scale: scale, under: nil)
         }
+        if paintsOver { MainActor.assumeIsolated { delegate?.paintOver(self, into: list, scale: scale) } }
         if masksToBounds { list.restore() }
         if borderWidth > 0, let c = borderColor, c.alpha > 0 {
             // A border is smooth also where the edge it lies along shows its steps.

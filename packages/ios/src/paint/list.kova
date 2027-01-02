@@ -402,6 +402,39 @@ fn (r: mut Reader)->glass() Glass {
     return g
 }
 
+fn (r: mut Reader)->veil() Veil {
+    var v = Veil{
+        box: r->rect(),
+        wide: math::clamp(r->number(), 0.0, 200.0),
+        up: r->share(),
+        down: r->share(),
+        chroma: r->number(),
+        curve: r->curve(),
+        add: [r->number(), r->number(), r->number()],
+        share: r->share(),
+        blurs: List<f32>.new(),
+        stops: List<Stop>.new(),
+    }
+    for _ in 0..<r->count(1) {
+        v.blurs->push(math::clamp(r->number(), 0.1, 200.0))
+    }
+    for _ in 0..<r->count(5) {
+        v.stops->push(
+            Stop{
+                at: r->number(),
+                plain: math::max(r->number(), 0.0),
+                deep: math::max(r->number(), 0.0),
+                glass: r->share(),
+                tone: r->share(),
+            },
+        )
+    }
+    if v.blurs.len() == 0 || v.stops.len() == 0 {
+        r.bad = true
+    }
+    return v
+}
+
 // What is filled, drawn along or cut out.
 enum Shape {
     Round {

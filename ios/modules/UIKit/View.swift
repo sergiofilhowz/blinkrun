@@ -238,6 +238,7 @@ import CoreGraphics
     open func display(_ layer: CALayer) {}
     /// What a view of UIKit's own shows by itself. One of an app's has `draw`.
     open func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
+    open func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     /// False where there is nothing to be seen, as in a view of no size.
     @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool {
         guard let ctx = UIGraphicsGetCurrentContext(), !bounds.isEmpty, !rect.isEmpty else { return false }

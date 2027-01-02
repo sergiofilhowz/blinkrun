@@ -81,6 +81,16 @@ public struct ListGlass {
     public var wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, soft: CGFloat = 0, reach: CGFloat = 11, bend: CGFloat = 54, line: CGFloat = 0.2, glow: CGFloat = 0.084, side: (CGFloat, CGFloat) = (0.9, -0.585), cap: (CGFloat, CGFloat), hue: (wide: CGFloat, narrow: CGFloat, share: CGFloat)?, tint: CGColor?
     public init(wide: CGFloat, narrow: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, dark: Bool) { (self.wide, self.narrow, self.up, self.down, self.tone, cap) = (wide, narrow, up, down, tone, dark ? (0, 0) : (0.262, -0.161)) }
 }
+/// What lies over a page where that goes on under a bar. At each height what is there is blurred (`plain`), and as much as `glass` says of it is a wide blur and a narrow one (`deep`) mixed as in glass; then as much as `tone` says goes through the
+/// tone. Between two stops it goes evenly from one to the other. `blurs`: the narrow ones that are made, what is between two of them is mixed of both. `share`: how much of all of it is there.
+public struct ListVeil {
+    public struct Stop {
+        public var at: CGFloat, plain: CGFloat, deep: CGFloat, glass: CGFloat, tone: CGFloat
+        public init(_ at: CGFloat, plain: CGFloat = 0, deep: CGFloat = 0, glass: CGFloat = 0, tone: CGFloat = 0) { (self.at, self.plain, self.deep, self.glass, self.tone) = (at, plain, deep, glass, tone) }
+    }
+    public var wide: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, share: CGFloat = 1, blurs: [CGFloat], stops: [Stop]
+    public init(wide: CGFloat, up: CGFloat, down: CGFloat, tone: ListTone, blurs: [CGFloat], stops: [Stop]) { (self.wide, self.up, self.down, self.tone, self.blurs, self.stops) = (wide, up, down, tone, blurs, stops) }
+}
 /// A line drawn along a shape.
 public struct ListLine {
     public var width: CGFloat, cap = CGLineCap.butt, join = CGLineJoin.miter, miter: CGFloat = 10, dash: [CGFloat] = [], phase: CGFloat = 0
@@ -259,6 +269,17 @@ public final class DisplayList: @unchecked Sendable {
             if let h = g.hue { put(h.wide, h.narrow, h.share) }
             if let c = g.tint?.rgba { put(c.0, c.1, c.2) }
             put(s)
+        }
+    }
+    public func veil(_ v: ListVeil, in r: CGRect) {
+        op(17) {
+            put(r.minX, r.minY, r.width, r.height, v.wide, v.up, v.down, v.tone.chroma)
+            for x in v.tone.curve + v.tone.add { put(x) }
+            put(v.share)
+            words.append(UInt32(v.blurs.count))
+            for b in v.blurs { put(b) }
+            words.append(UInt32(v.stops.count))
+            for s in v.stops { put(s.at, s.plain, s.deep, s.glass, s.tone) }
         }
     }
     public func fill(_ s: Outline, _ ink: Ink, rule: CGPathFillRule = .winding, blend: CGBlendMode = .normal, opacity: CGFloat = 1, smooth: Bool = true) { op(8) { put(rule); put(blend); put(opacity); put(ink, smooth); put(s) } }

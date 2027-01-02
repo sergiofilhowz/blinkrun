@@ -28,6 +28,8 @@ extension UIScrollView {
 }
 
 final class HostingScrollView: UIScrollView {
+    /// `fades` does it, after all that SwiftUI draws.
+    override func paintOver(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     weak var node: (any Scrolls)?
     override func layoutSubviews() {
         super.layoutSubviews()

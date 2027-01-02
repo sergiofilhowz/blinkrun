@@ -36,23 +36,6 @@ import CoreGraphics
     static var tabs: CGFloat { lies ? 44 : 49 }
     static var tabsGlass: CGFloat { lies ? 44 : 62 }
 }
-@_spi(Modules) extension DisplayList {
-    /// What scrolled under a bar is seen as through milk, with a line where the bar ends. `over`: a dark bar is over a light page; `low`: it is at the bottom.
-    public func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, over: Bool = false, low: Bool = false, scale: CGFloat) {
-        let base: CGFloat = dark ? over ? 0.11 : 0.0446 : 0.73, slope: CGFloat = dark ? over ? 0.32 : 0.28 : 0.27
-        // The farther in from its edge, the less is left of it: 1.7 pt at the edge, 2.2 from 18 pt on and 3 from 24. What is blurred twice is so by the root of both squares.
-        backdrop([.blur(1.67 * share), .tone(ListTone(1 - 0.3 * share, [base * share, 1 - (1 - slope) * share, 0, 0]))], in: .rect(r))
-        for (d, b) in [(18.0, 1.38), (24, 2.07)] where r.height > d { backdrop([.blur(b * share)], in: .rect(CGRect(x: r.minX, y: low ? r.minY + d : r.minY, width: r.width, height: r.height - d))) }
-        fill(.rect(CGRect(x: r.minX, y: low ? r.minY : r.maxY - 1 / scale, width: r.width, height: 1 / scale)), .color(CGColor(gray: dark ? 1 : 0, alpha: 0.1 * share)))
-    }
-    /// What goes under there fades and loses its edges little by little. `far`: how much lies beyond, which is the same as at the edge.
-    public func softened(under r: CGRect, far: CGFloat, dark: Bool, low: Bool = false) {
-        for y in [0.834, 0.726, 0.645, 0.581, 0.511, 0.435, 0.334, 0.172] {
-            let h = r.height * y + far
-            backdrop([.blur(1.2), .tone(dark ? ListTone(1, [0.0039, 0.877, 0, 0]) : ListTone(1, [0.0386, 0.9614, 0, 0]))], in: .rect(CGRect(x: r.minX - 8, y: low ? r.maxY + far - h : r.minY - far, width: r.width + 16, height: h)))
-        }
-    }
-}
 
 /// A button in a bar, or a view that the app put there.
 final class BarButton: UIControl {
@@ -526,13 +509,14 @@ final class BarButton: UIControl {
         list.restore()
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool, large shows: Bool = true) {
-        let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + head)
+        let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, safe = window?.safeAreaInsets.top ?? 0, r = CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head)
         let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? tall : 36 : 0)) / 16)), look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
         if look.isDressed || look.shadowImage != nil || look.shadowColor != nil { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(head, stands + max(0, self.over))), traitCollection) }
         if look.isDressed {} else if share > 0, look.ground != .solid {
-            let said = page?.said(.top)
-            if said?.isHidden == true {} else if said?.style === UIScrollEdgeEffect.Style.soft { list.softened(under: CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head), far: 2000, dark: dark) } else { list.scrolled(under: r, share, dark: dark, scale: scale) }
+            // One with nothing in it is none.
+            let bare = isFree && !large && asks == nil, r = bare ? CGRect(x: r.minX, y: r.minY, width: r.width, height: min(r.height, safe)) : r
+            list.veil(page?.said(.top), under: r, share, dark: dark, by: bare ? nil : .bar, safe: safe, scale: scale)
         }
         let ink = Looks.ink(.label, traitCollection)
         if let (s, l, r) = asks { s.write(l, at: r.origin, font: .own(.footnote), color: ink, into: list) }

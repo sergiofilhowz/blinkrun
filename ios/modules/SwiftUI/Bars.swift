@@ -1185,8 +1185,8 @@ final class ScreenBox: Box, Drawn {
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
             let said = ground == nil ? UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) : nil
             if said == nil, share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) {
-                let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: span.minX - 2, y: -2000, width: span.width + 4, height: edge + 2000)
-                switch edges { case .hidden: break; case .soft: list.softened(under: CGRect(x: span.minX, y: 0, width: span.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, over: over, scale: pen.scale) }
+                let dark = scheme.map { $0 == .dark } ?? dark, top = canvas?.view.bounds.minY ?? 0, r = CGRect(x: span.minX, y: top, width: span.width, height: edge - top), safe = canvas?.view.window?.safeAreaInsets.top ?? 0
+                switch edges { case .hidden: break; case .soft: list.softened(under: r, dark: dark, by: .bar, safe: safe); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, safe: safe, scale: pen.scale) }
             }
             if let big, gone < tall {
                 list.save()
@@ -1298,12 +1298,14 @@ extension Box {
     var isButton: Bool { self is PressBox || (self as? Around)?.own.isButton == true }
 }
 extension ScrollNode.ScrollBox {
-    /// Without a bar, what goes under the hour and the battery fades and loses its edges little by little.
-    func fades(_ pen: Pen) {
-        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return }
+    /// Without a bar, what goes under the hour and the battery loses its edges little by little.
+    /// `isAlone`: what keeps its beginning from the hour is never seen.
+    func fades(_ pen: Pen, isAlone: Bool = false) {
+        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, isAlone || view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return }
         let r = view.convert(view.bounds, to: canvas?.view), dark = env.colorScheme == .dark, top = w.safeAreaInsets.top
         guard view.convert(view.bounds, to: w).minY < 0.5, top > 0 else { return }
-        switch env.edges[.top] { case .hidden: break; case .hard: pen.list.scrolled(under: CGRect(x: r.minX - 2, y: r.minY - 40, width: r.width + 4, height: top + 40), 1, dark: dark, scale: pen.scale); default: pen.list.softened(under: CGRect(x: r.minX, y: r.minY, width: r.width, height: top), far: 40, dark: dark) }
+        let under = CGRect(x: r.minX, y: r.minY, width: r.width, height: top)
+        switch env.edges[.top] { case .hidden: break; case .hard: pen.list.scrolled(under: under, 1, dark: dark, safe: top, scale: pen.scale); case .soft: pen.list.softened(under: under, dark: dark, by: .bar, safe: top); case .usual: pen.list.blurred(under: under, dark: dark) }
     }
 }
 extension UIScrollView {
