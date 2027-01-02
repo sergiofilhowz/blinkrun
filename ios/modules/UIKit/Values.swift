@@ -97,7 +97,12 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
     public var legibilityWeight: UILegibilityWeight { values[UITraitLegibilityWeight.self] }
     public var listEnvironment: UIListEnvironment { values[UITraitListEnvironment.self] }
     public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel }
-    nonisolated(unsafe) public static var current = UITraitCollection()
+    /// Where no view is being drawn or laid out it is the screen's, in tests without an app too.
+    public nonisolated static var current: UITraitCollection {
+        get { now ?? (Thread.isMainThread ? MainActor.assumeIsolated { UIScreen.main.traitCollection } : UITraitCollection()) }
+        set { now = newValue }
+    }
+    nonisolated(unsafe) private static var now: UITraitCollection?
     /// Whether all that the other one says is so here too
     public func containsTraits(in t: UITraitCollection?) -> Bool { (t?.values.own ?? [:]).allSatisfy { k, v in values.own[k].map { same($0, v) } ?? false } }
     public func replacing<T: UITraitDefinition>(_ t: T.Type, value v: T.Value) -> UITraitCollection { var all = values; all[t] = v; return UITraitCollection(all) }
@@ -621,7 +626,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public override convenience init() { self.init(.none, points: .zero, scale: 1) }
     public convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, scale: 1, orientation: .up) }
     public convenience init(cgImage c: CGImage, scale: CGFloat, orientation: Orientation) {
-        let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation), w = CGFloat(c.width) / scale, h = CGFloat(c.height) / scale
+        let scale = scale > 0 ? scale : 1, turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation), w = CGFloat(c.width) / scale, h = CGFloat(c.height) / scale
         self.init(.pixels(c), points: turned ? CGSize(width: h, height: w) : CGSize(width: w, height: h), scale: scale, orientation: orientation)
     }
     public convenience init?(data: Data) { self.init(data: data, scale: 1) }

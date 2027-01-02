@@ -275,6 +275,34 @@ import UniformTypeIdentifiers
         #expect((0..<3).map { (said(s, $0)[kCGImagePropertyHEICSDictionary] as? [CFString: Any])?[kCGImagePropertyHEICSDelayTime] as? Double } == times)
         for k in 0..<3 { #expect(CGImageSourceCreateImageAtIndex(s, k, nil)?.width == 64) }
     }
+    /// One that comes in steps is there, if coarse, before all of it has come.
+    @Test func aPhotoMayComeInSteps() throws {
+        let d = try #require(file(.jpeg, [(picture(300, 200), [kCGImagePropertyJFIFDictionary: [kCGImagePropertyJFIFIsProgressive: true]])])), s = try #require(CGImageSourceCreateWithData(d as CFData, nil))
+        #expect((said(s)[kCGImagePropertyJFIFDictionary] as? [CFString: Any])?[kCGImagePropertyJFIFIsProgressive] as? Bool == true)
+        let marks = d.indices.dropLast().filter { d[$0] == 0xFF && d[$0 + 1] == 0xDA }
+        #expect(marks.count > 3)
+        for part in [d, d[0..<marks[2]]] {
+            let i = try #require(UIImage(data: part)?.cgImage)
+            #expect(i.width == 300); #expect(near(px(i, 20, 20), [254, 0, 0, 255])); #expect(near(px(i, 280, 180), [0, 0, 254, 255]))
+        }
+    }
+    /// Where no size is asked for, or none that there is, it is as large as it is.
+    @Test func aSmallPictureOfAnySize() throws {
+        let s = try #require(CGImageSourceCreateWithData(try #require(file(.png, [(picture(), [:])])) as CFData, nil))
+        func wide(_ most: Int?) -> Int? { CGImageSourceCreateThumbnailAtIndex(s, 0, ([kCGImageSourceCreateThumbnailFromImageAlways: true].merging(most.map { [kCGImageSourceThumbnailMaxPixelSize: $0] } ?? [:]) { $1 }) as CFDictionary)?.width }
+        #expect([nil, 0, 20, 100].map(wide) == [40, 40, 20, 40])
+    }
+    /// A space that only its profile describes takes colours as the one does that it was made from.
+    @Test func aProfileTakesColours() throws {
+        for name in [CGColorSpace.displayP3, CGColorSpace.adobeRGB1998] {
+            let known = try #require(CGColorSpace(name: name)), own = try #require(CGColorSpace(iccData: try #require(known.copyICCData())))
+            for c in [UIColor.red, .orange, UIColor(red: 0.1, green: 0.4, blue: 0.7, alpha: 1)] {
+                let a = try #require(c.cgColor.converted(to: known, intent: .defaultIntent, options: nil)?.components), b = try #require(c.cgColor.converted(to: own, intent: .defaultIntent, options: nil)?.components)
+                #expect(zip(a, b).allSatisfy { abs($0 - $1) < 0.01 }, "\(a) \(b)")
+            }
+        }
+    }
+    @Test func aPictureHasACopy() { let i = UIImage(cgImage: picture()); #expect((i.copy() as? UIImage)?.size == i.size); #expect(UIImage(cgImage: picture(), scale: 0, orientation: .up).scale == 1) }
     private func near(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).allSatisfy { abs(Int($0) - Int($1)) < 5 } }
     // Made by hand, out of pictures of one colour that x265 wrote.
     private let turned = "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWljAAAB7m1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAADnBpdG0AAAAAAAEAAABAaWxvYwEAAABEAAADAAEAAQAAAAEAAAAAAAAACAACAAAAAAABAAACDgAAAGAAAwAAAAAAAQAAAm4AAABrAAAATWlpbmYAAAAAAAMAAAAVaW5mZQIAAAAAAQAAZ3JpZAAAAAAVaW5mZQIAAAEAAgAAaHZjMQAAAAAVaW5mZQIAAAEAAwAAaHZjMQAAAAD6aXBycAAAAM1pcGNvAAAAFGlzcGUAAAAAAAAAeAAAADwAAAATY29scm5jbHgAAQANAAaAAAAAEHBpeGkAAAAAAwgICAAAAAlpcm90AwAAABRpc3BlAAAAAAAAAEAAAABAAAAAcWh2Y0MBBAgAAACfqAAAAAD/8AD8/fj4AAAPA6AAAQAXQAEMAf//BAgAAAMAn6gAAAMAAP+6AkChAAEAJkIBAQQIAAADAJ+oAAADAAD/oCCBBZbqSTK5sCAAAAMAIAAAAwMhogABAAZEAcFxiRIAAAAlaXBtYQAAAAAAAAADAAEEAQIDhAACBAUCA4YAAwQFAgOGAAAAEGlkYXQAAAABAHgAPAAAABxpcmVmAAAAAAAAABBkaW1nAAEAAgACAAMAAADTbWRhdAAAAFwoAa8FuBAMADO//+jpRC7hThw4cO4sWLFixYw94r//5E7X//3FtbJmNVT2W10W10Wzon/7HugB/zP+Y/lPxnue57nue77vu+77vu+77rtyNqKqpeUVX2iltmAJgAAAAGcoAa8FuBAMADO///D+BNeHv2RkZGRqkpKSkpKSkwXiv//kTVwBe0rmktIbp4OR5H8Pw/D8RQE/8RQFACJ/+yDn//zfl+HjTTTTVVVVVVVU7cjaiqqXlFV9opTwtNR2WLJX0gz5lHOg"

@@ -406,6 +406,18 @@ public final class ICCProfile: @unchecked Sendable {
     }
     /// Whether it is sRGB but for what nobody sees.
     public private(set) lazy var isPlain: Bool = count == 3 && table == nil && [[0.2, 0.5, 0.8], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.1, 0.1, 0.1], [1, 1, 1]].allSatisfy { v in let (r, g, b) = self.rgb(v); return abs(r - v[0]) < 0.006 && abs(g - v[1]) < 0.006 && abs(b - v[2]) < 0.006 }
+    /// The numbers that make this light; nil where the profile is a table, which only goes one way.
+    func numbers(_ xyz: [CGFloat]) -> [CGFloat]? {
+        guard table == nil else { return nil }
+        let strong = count == 1 ? [xyz[1]] : Lights.times(Lights.back(matrix), xyz)
+        return zip(curves, strong).map { c, l in
+            var low: CGFloat = 0, high: CGFloat = 1
+            if Self.of(c, 0) >= l { return 0 }
+            if Self.of(c, 1) <= l { return 1 }
+            for _ in 0..<30 { let m = (low + high) / 2; if Self.of(c, m) < l { low = m } else { high = m } }
+            return (low + high) / 2
+        }
+    }
     /// Its light under the white of D50.
     private func light(_ v: [CGFloat]) -> (CGFloat, CGFloat, CGFloat) {
         func at(_ i: Int) -> CGFloat { i < v.count ? max(0, min(1, v[i])) : 0 }

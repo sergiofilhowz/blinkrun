@@ -59,6 +59,9 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var bitsPerPixel: Int { kind.each }
     public var colorSpace: CGColorSpace? { kind.space }
     public var bitmapInfo: CGBitmapInfo { kind.info }
+    public var pixelFormatInfo: CGImagePixelFormatInfo { CGImagePixelFormatInfo(rawValue: kind.info.rawValue & 0xF0000) ?? .packed }
+    /// 0 where it isn't known, as in a space that goes on above white.
+    public var contentHeadroom: Float { colorSpace.map { $0.isHDR ? kCGDefaultHDRImageContentHeadroom : $0.isExtended ? 0 : 1 } ?? 1 }
     public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     /// Has the painter keep it under a number, in the colours of a screen or, if that is wanted, as its numbers are; false when it can't be read.

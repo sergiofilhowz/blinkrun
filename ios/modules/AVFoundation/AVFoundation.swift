@@ -84,6 +84,10 @@ open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable
     open var preferredTransform: CGAffineTransform { tracks.first { $0.mediaType == .video }?.preferredTransform ?? .identity }
     open func tracks(withMediaType t: AVMediaType) -> [AVAssetTrack] { tracks.filter { $0.mediaType == t } }
 }
+/// `AVAsset(url:)` makes an asset of the other class, which only what a protocol gives to a class can do.
+public protocol _OfURL {}
+extension AVAsset: _OfURL {}
+extension _OfURL where Self: AVAsset { public init(url: URL) { self = AVURLAsset(url: url, options: nil) as! Self } }
 open class AVURLAsset: AVAsset, @unchecked Sendable {
     public let url: URL, resourceLoader = AVAssetResourceLoader()
     public init(url: URL, options: [String: Any]? = nil) { self.url = url; super.init() }
@@ -111,7 +115,7 @@ public final class AVAssetResourceLoadingRequest: NSObject, @unchecked Sendable 
     public func finishLoading() { end(nil) }
     public func finishLoading(with e: (any Error)?) { end(e ?? URLError(.unknown)) }
 }
-public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity; private let asset: AVAsset; public init(asset: AVAsset) { self.asset = asset; super.init() }; public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }; public func cancelAllCGImageGeneration() {} }
+public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity; public let asset: AVAsset; public init(asset: AVAsset) { self.asset = asset; super.init() }; public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }; public func cancelAllCGImageGeneration() {} }
 
 @_foreign public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {

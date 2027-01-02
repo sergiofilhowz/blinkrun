@@ -15,8 +15,8 @@ import text::utf16
 //   1 the number that the picture gets, a list: paints it
 //   3 the number that it gets, the file of a picture: width, height
 //   4 the number of a picture, 1 if it is to be interlaced: a PNG
-//   5 the number of a picture, 64 bytes of how coarse light is to be and 64 of colour: a JPEG with
-//     half as much colour each way
+//   5 the number of a picture, 64 bytes of how coarse light is to be and 64 of colour, 0 for as much
+//     colour as light, 1 for half as much each way, 2 for none, 1 if it is to come in steps: a JPEG
 //   6 the file of a picture: width and height as it lies there, how it is to be turned (1 to 8, as
 //     Exif counts), how many pictures follow each other
 //   7 a number, the file of a picture: all that are in it get that number and those after it; how
@@ -122,6 +122,16 @@ pub fn (e: mut Easel)->answer(kind: u32, bytes: []u8, problem: mut String, io: s
                     how = codec::ColorSize.Whole
                 } else if bytes.len() > 132 && bytes[132] == 2 {
                     how = codec::ColorSize.Gray
+                }
+                if bytes.len() > 133 && bytes[133] == 1 {
+                    return codec::write_jpeg_in_steps(
+                        picture.width,
+                        picture.height,
+                        picture.pixels,
+                        light,
+                        color,
+                        how,
+                    )
                 }
                 return codec::write_jpeg(
                     picture.width,

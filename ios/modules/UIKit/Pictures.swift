@@ -3,6 +3,8 @@ import CoreGraphics
 // What else can be asked of a picture, and a view that shows many of them, one after the other.
 
 extension UIImage {
+    /// A picture never changes: its copy is itself.
+    public override func copy() -> Any { self }
     // MARK: Many that run
     /// One that shows all of them in turn, over and over, in a view that shows it
     public class func animatedImage(with all: [UIImage], duration: TimeInterval) -> UIImage? {

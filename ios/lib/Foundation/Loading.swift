@@ -47,9 +47,9 @@ final class Load {
     }
     private var until: UInt64 { min(limit, patience == .max ? .max : active &+ patience) }
     /// Waits until somebody wakes it, not past the time that it may.
-    private func wait(patient: Bool = false) throws {
+    private func wait(patient: Bool = false, before: UInt64 = .max) throws {
         try check()
-        let t = patient ? limit : until
+        let t = min(patient ? limit : until, before)
         if t != .max { _wakeAt(stack, t) }
         _park()
         if t != .max { _wakeAt(stack, 0) }
@@ -422,11 +422,19 @@ final class Load {
         p.task = task
         now = URLSessionTaskTransactionMetrics(r)
         metrics.transactionMetrics.append(now!)
+        // It is told all on one thread, whose run loop turns: what it does later it may do there.
+        let loop = RunLoop.current
+        loop.lend(to: stack)
+        defer { RunLoop.forget(Thread.current) }
         p.startLoading()
         defer { p.stopLoading() }
         var begun = false
         while true {
-            guard let word = ear.next() else { try wait(); continue }
+            guard let word = ear.next() else {
+                let (did, next) = loop.serve()
+                if !did { try wait(before: next ?? .max) }
+                continue
+            }
             active = _now(0)
             switch word {
             case .response(let r, let how):

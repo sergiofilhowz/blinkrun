@@ -93,6 +93,13 @@ public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace("kCGCol
 public func CGColorSpaceCreateDeviceGray() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceGray", 1) }
 public func CGColorSpaceCreateDeviceCMYK() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceCMYK", 4) }
 
+public func CGColorSpaceUsesExtendedRange(_ s: CGColorSpace) -> Bool { s.isExtended }
+public func CGColorSpaceUsesITUR_2100TF(_ s: CGColorSpace) -> Bool { s.isHDR }
+public func CGColorSpaceIsPQBased(_ s: CGColorSpace) -> Bool { s.isHDR && (s.name as String?)?.hasSuffix("PQ") == true }
+public func CGColorSpaceIsHLGBased(_ s: CGColorSpace) -> Bool { s.isHDR && (s.name as String?)?.hasSuffix("HLG") == true }
+/// How much brighter than white the brightest of a picture may be: 1000 candelas beside the 203 of paper.
+nonisolated(unsafe) public var kCGDefaultHDRImageContentHeadroom: Float = 1000 / 203
+
 /// The three lights that a space mixes its colours of, and how a number becomes the strength of one.
 struct Lights {
     enum Curve { case screen, straight, power(CGFloat) }
@@ -215,8 +222,11 @@ public final class CGColor: Hashable, CustomStringConvertible, @unchecked Sendab
         if space == colorSpace { return self }
         let a = alpha, name = space.name as String? ?? "", most: CGFloat = space.isExtended ? .infinity : 1
         func held(_ x: CGFloat, _ low: CGFloat = 0, _ high: CGFloat = 1) -> CGFloat { most == .infinity ? x : max(low, min(high, x)) }
-        if case .icc? = space.own, space.plain.count != 1 { unready("CGColor.converted(to:) a profile of its own") }
         let l = lights
+        if case .icc(let p, _)? = space.own {
+            guard let n = p.numbers(Lights.times(Self.eye, l)) else { unready("CGColor.converted(to:) a profile that is a table") }
+            return CGColor(space, n + [a])
+        }
         switch space.model {
         case .monochrome:
             let y = held(l[0] == l[1] && l[1] == l[2] ? l[0] : PixelKind.grays.0 * l[0] + PixelKind.grays.1 * l[1] + PixelKind.grays.2 * l[2])

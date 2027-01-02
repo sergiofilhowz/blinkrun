@@ -47,6 +47,9 @@ extension NSObject {
     @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
         selector.send(to: self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
     }
+    /// What a class itself answers to isn't written down anywhere here: a class says what it is asked for.
+    open class func responds(to selector: Selector!) -> Bool { unready("\(self).responds(to: \(selector.name)), which asks the class") }
+    @discardableResult open class func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! { unready("\(self).perform(\(selector.name)), which asks the class") }
     public func perform(_ selector: Selector, with a: Any?, afterDelay delay: TimeInterval, inModes modes: [RunLoop.Mode] = [.default]) {
         let timer = Timer(timeInterval: delay, repeats: false) { [self] timer in
             Delayed.waiting.removeAll { $0.timer === timer }

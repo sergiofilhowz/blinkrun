@@ -165,6 +165,12 @@ extension UIApplicationDelegate {
     @_foreign public nonisolated struct OpenURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
     @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
+    /// What may also run beside an app asks for it by name. Without an app, as in tests that have none, it is nil.
+    open nonisolated override class func responds(to s: Selector!) -> Bool { s.name == "sharedApplication" || super.responds(to: s) }
+    @discardableResult open nonisolated override class func perform(_ s: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
+        guard s.name == "sharedApplication" else { return super.perform(s, with: a, with: b) }
+        return MainActor.assumeIsolated { shared.delegate == nil && shared.stateChanged == nil ? nil : Unmanaged.passUnretained(shared as AnyObject) }
+    }
     open weak var delegate: (any UIApplicationDelegate)?
     /// Its own delegate, which nobody else holds.
     @_spi(Modules) public var own: (any UIApplicationDelegate)? { didSet { delegate = own } }

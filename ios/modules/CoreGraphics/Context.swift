@@ -180,6 +180,11 @@ public final class CGContext: @unchecked Sendable {
     public func setShadow(offset: CGSize, blur: CGFloat, color: CGColor?) { pen.shadow = color == nil ? nil : (offset, blur, color) }
     public func setShadow(offset: CGSize, blur: CGFloat) { pen.shadow = (offset, blur, CGColor(gray: 0, alpha: 1 / 3)) }
     public var interpolationQuality: CGInterpolationQuality { get { pen.interpolation } set { pen.interpolation = newValue } }
+    /// How much brighter than white what is drawn may be; only a space that goes on above white takes it.
+    public func setEDRTargetHeadroom(_ h: Float) -> Bool {
+        guard let s = colorSpace, s.isHDR || s.isExtended else { return false }
+        unready("a picture that is brighter than white")
+    }
     public func setShouldAntialias(_ on: Bool) { pen.antialias = on }
     public func setAllowsAntialiasing(_ on: Bool) {}
     public func setShouldSmoothFonts(_ on: Bool) {}

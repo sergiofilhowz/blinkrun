@@ -105,7 +105,7 @@ public func CGImageSourceCreateThumbnailAtIndex(_ s: CGImageSource, _ at: Int, _
     if let p = s.paper?.page(at: at + 1) {
         let turned = p.rotationAngle % 180 != 0, b = p.getBoxRect(.cropBox).size, size = turned ? CGSize(width: b.height, height: b.width) : b
         guard size.width > 0, size.height > 0 else { return nil }
-        let k = min(1, (number(asked(options, kCGImageSourceThumbnailMaxPixelSize)) ?? .infinity) / max(size.width, size.height)), w = max(1, (size.width * k).rounded()), h = max(1, (size.height * k).rounded())
+        let k = min(1, most(options) / max(size.width, size.height)), w = max(1, (size.width * k).rounded()), h = max(1, (size.height * k).rounded())
         let c = CGContext(data: nil, width: Int(w), height: Int(h), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         c?.scaleBy(x: w / size.width, y: h / size.height)
         c?.concatenate(p.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: size), rotate: 0, preserveAspectRatio: true))
@@ -116,11 +116,11 @@ public func CGImageSourceCreateThumbnailAtIndex(_ s: CGImageSource, _ at: Int, _
     let turns = number(asked(options, kCGImageSourceCreateThumbnailWithTransform)) == 1
     // A camera leaves a small one beside the large one, which may be there when nothing of the large one is.
     if number(asked(options, kCGImageSourceCreateThumbnailFromImageAlways)) != 1, at == 0, let own = s.beside {
-        let k = min(1, (number(asked(options, kCGImageSourceThumbnailMaxPixelSize)) ?? .infinity) / Double(max(own.width, own.height)))
+        let k = min(1, most(options) / Double(max(own.width, own.height)))
         return own.redrawn(width: max(1, Int((Double(own.width) * k).rounded())), height: max(1, Int((Double(own.height) * k).rounded())), orientation: turns ? s.turned(at) : 1).asThumbnail(of: own)
     }
     guard f.frames.indices.contains(at), f.frames[at].width > 0, f.frames[at].height > 0 else { return nil }
-    let g = f.frames[at], most = max(1, number(asked(options, kCGImageSourceThumbnailMaxPixelSize)) ?? .infinity), k = min(1, most / Double(max(g.width, g.height)))
+    let g = f.frames[at], k = min(1, most(options) / Double(max(g.width, g.height)))
     // Of a large one no more is read than twice what is wanted.
     guard let i = s.image(at, times: max(1, Int(1 / (2 * k)))) else { return nil }
     let o = i.redrawn(width: max(1, Int((Double(g.width) * k).rounded())), height: max(1, Int((Double(g.height) * k).rounded())), orientation: turns ? s.turned(at) : 1)
@@ -188,3 +188,5 @@ public func CGImageDestinationSetProperties(_ d: CGImageDestination, _ propertie
     default: unready("writing an image file of the kind \(d.type)")
     }
 }
+/// The longest side that is asked for. Where none is, or 0, a picture is taken as large as it is.
+private func most(_ options: CFDictionary?) -> Double { number(asked(options, kCGImageSourceThumbnailMaxPixelSize)).flatMap { $0 > 0 ? max(1, $0) : nil } ?? .infinity }
