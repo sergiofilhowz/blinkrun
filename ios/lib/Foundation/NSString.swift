@@ -189,8 +189,8 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open func commonPrefix(with s: String, options: CompareOptions = []) -> String { held.commonPrefix(with: s, options: options) }
 
     @objc(uppercaseString) open var uppercased: String { held.uppercased() }
-    @objc(lowercaseString) open var lowercased: String { held.lowercased() }
-    @objc(capitalizedString) open var capitalized: String { held.capitalized }
+    @objc(lowercaseString) open var lowercased: String { held.lowercased(with: nil) }
+    @objc(capitalizedString) open var capitalized: String { held.finalSigmas(held.titled(.core)) }
     open var localizedUppercase: String { held.localizedUppercase }
     open var localizedLowercase: String { held.localizedLowercase }
     open var localizedCapitalized: String { held.localizedCapitalized }

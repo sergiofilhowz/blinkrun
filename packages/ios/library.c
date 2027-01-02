@@ -2166,11 +2166,17 @@ IN_A_ROW lib_Foundation_Truncating_swift[] = {
 IN_A_ROW lib_Foundation_Transforms_swift[] = {
 #embed "../../ios/lib/Foundation/Transforms.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_Tongues_swift[] = {
+#embed "../../ios/lib/Foundation/Tongues.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_TimeZone_swift[] = {
 #embed "../../ios/lib/Foundation/TimeZone.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_Thread_swift[] = {
 #embed "../../ios/lib/Foundation/Thread.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_TextPieces_swift[] = {
+#embed "../../ios/lib/Foundation/TextPieces.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_TextCheckingResults_swift[] = {
 #embed "../../ios/lib/Foundation/TextCheckingResults.swift" suffix(,)
@@ -2261,6 +2267,9 @@ IN_A_ROW lib_Foundation_Predicate_swift[] = {
 10};
 IN_A_ROW lib_Foundation_Places_swift[] = {
 #embed "../../ios/lib/Foundation/Places.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_PlaceFinder_swift[] = {
+#embed "../../ios/lib/Foundation/PlaceFinder.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_PersonNames_swift[] = {
 #embed "../../ios/lib/Foundation/PersonNames.swift" suffix(,)
@@ -2417,6 +2426,9 @@ IN_A_ROW lib_Foundation_DateIntervals_swift[] = {
 10};
 IN_A_ROW lib_Foundation_DateFormatter_swift[] = {
 #embed "../../ios/lib/Foundation/DateFormatter.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_DateFinder_swift[] = {
+#embed "../../ios/lib/Foundation/DateFinder.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_DateComponentsFormatter_swift[] = {
 #embed "../../ios/lib/Foundation/DateComponentsFormatter.swift" suffix(,)
@@ -3688,6 +3700,7 @@ static const struct {
     {"lib/Foundation/DataDetector.swift", lib_Foundation_DataDetector_swift, sizeof lib_Foundation_DataDetector_swift - 1},
     {"lib/Foundation/Date.swift", lib_Foundation_Date_swift, sizeof lib_Foundation_Date_swift - 1},
     {"lib/Foundation/DateComponentsFormatter.swift", lib_Foundation_DateComponentsFormatter_swift, sizeof lib_Foundation_DateComponentsFormatter_swift - 1},
+    {"lib/Foundation/DateFinder.swift", lib_Foundation_DateFinder_swift, sizeof lib_Foundation_DateFinder_swift - 1},
     {"lib/Foundation/DateFormatter.swift", lib_Foundation_DateFormatter_swift, sizeof lib_Foundation_DateFormatter_swift - 1},
     {"lib/Foundation/DateIntervals.swift", lib_Foundation_DateIntervals_swift, sizeof lib_Foundation_DateIntervals_swift - 1},
     {"lib/Foundation/DatePattern.swift", lib_Foundation_DatePattern_swift, sizeof lib_Foundation_DatePattern_swift - 1},
@@ -3740,6 +3753,7 @@ static const struct {
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift - 1},
     {"lib/Foundation/Permissions.swift", lib_Foundation_Permissions_swift, sizeof lib_Foundation_Permissions_swift - 1},
     {"lib/Foundation/PersonNames.swift", lib_Foundation_PersonNames_swift, sizeof lib_Foundation_PersonNames_swift - 1},
+    {"lib/Foundation/PlaceFinder.swift", lib_Foundation_PlaceFinder_swift, sizeof lib_Foundation_PlaceFinder_swift - 1},
     {"lib/Foundation/Places.swift", lib_Foundation_Places_swift, sizeof lib_Foundation_Places_swift - 1},
     {"lib/Foundation/Predicate.swift", lib_Foundation_Predicate_swift, sizeof lib_Foundation_Predicate_swift - 1},
     {"lib/Foundation/Predicates.swift", lib_Foundation_Predicates_swift, sizeof lib_Foundation_Predicates_swift - 1},
@@ -3770,8 +3784,10 @@ static const struct {
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift - 1},
     {"lib/Foundation/SystemWords.swift", lib_Foundation_SystemWords_swift, sizeof lib_Foundation_SystemWords_swift - 1},
     {"lib/Foundation/TextCheckingResults.swift", lib_Foundation_TextCheckingResults_swift, sizeof lib_Foundation_TextCheckingResults_swift - 1},
+    {"lib/Foundation/TextPieces.swift", lib_Foundation_TextPieces_swift, sizeof lib_Foundation_TextPieces_swift - 1},
     {"lib/Foundation/Thread.swift", lib_Foundation_Thread_swift, sizeof lib_Foundation_Thread_swift - 1},
     {"lib/Foundation/TimeZone.swift", lib_Foundation_TimeZone_swift, sizeof lib_Foundation_TimeZone_swift - 1},
+    {"lib/Foundation/Tongues.swift", lib_Foundation_Tongues_swift, sizeof lib_Foundation_Tongues_swift - 1},
     {"lib/Foundation/Transforms.swift", lib_Foundation_Transforms_swift, sizeof lib_Foundation_Transforms_swift - 1},
     {"lib/Foundation/Truncating.swift", lib_Foundation_Truncating_swift, sizeof lib_Foundation_Truncating_swift - 1},
     {"lib/Foundation/Trust.swift", lib_Foundation_Trust_swift, sizeof lib_Foundation_Trust_swift - 1},

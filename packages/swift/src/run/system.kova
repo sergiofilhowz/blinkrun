@@ -58,7 +58,19 @@ fn folded(text: String, what: u64) String {
         s = unicode::normalize_text(plain, unicode::Form.Nfc)
     }
     if (what & 1) != 0 {
-        s = unicode::fold_text(s)
+        // Cherokee's small letters stay small, and so do its capitals: Foundation has it that way,
+        // and Unicode the other way round.
+        var tiny = ""
+        for x in utf8::code_points(unicode::fold_text(s)) {
+            if x >= 0x13A0 && x <= 0x13EF {
+                utf16::push_text(mut tiny, x - 0x13A0 + 0xAB70)
+            } else if x >= 0x13F0 && x <= 0x13F5 {
+                utf16::push_text(mut tiny, x + 8)
+            } else {
+                utf16::push_text(mut tiny, x)
+            }
+        }
+        s = own tiny
     }
     return s
 }
