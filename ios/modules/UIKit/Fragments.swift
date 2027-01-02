@@ -23,6 +23,7 @@ open nonisolated class NSTextRange: NSObject {
         (location, endLocation) = (a, b)
         super.init()
     }
+    public convenience init?(location: any NSTextLocation, endLocation: (any NSTextLocation)?) { self.init(location: location, end: endLocation) }
     public convenience init(location: any NSTextLocation) { self.init(location: location, end: nil)! }
     convenience init(_ r: NSRange) { self.init(location: Mark(r.location), end: Mark(NSMaxRange(r)))! }
     open var isEmpty: Bool { location.compare(endLocation) == .orderedSame }
@@ -67,6 +68,7 @@ open nonisolated class NSTextListElement: NSTextParagraph {
         super.init(attributedString: c)
         for one in under { one.over = self }
     }
+    public convenience init(parentElement: NSTextListElement?, textList l: NSTextList, contents c: NSAttributedString?, markerAttributes m: [NSAttributedString.Key: Any]? = nil, childElements: [NSTextListElement]?) { self.init(parent: parentElement, textList: l, contents: c, markerAttributes: m, children: childElements) }
     public convenience init(contents c: NSAttributedString, markerAttributes m: [NSAttributedString.Key: Any]? = nil, textList l: NSTextList, children all: [NSTextListElement]?) { self.init(parent: nil, textList: l, contents: c, markerAttributes: m, children: all) }
     public convenience init(contents c: NSAttributedString, markerAttributes m: [NSAttributedString.Key: Any]? = nil, textList l: NSTextList, childElements all: [NSTextListElement]?) { self.init(contents: c, markerAttributes: m, textList: l, children: all) }
     public convenience init?(children all: [NSTextListElement], textList l: NSTextList, nestingLevel: Int) { self.init(parent: nil, textList: l, contents: nil, children: all) }

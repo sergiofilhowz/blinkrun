@@ -1207,3 +1207,68 @@ private struct Seen: TextRenderer {
     }
 }
 private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", line: line) }}
+
+/// Names of TextKit and of the help with writing that few apps use.
+@MainActor final class TextNameTests: XCTestCase {
+    final class Told: UITextView {
+        var said: [String] = []
+        override func viewportBounds(for c: NSTextViewportLayoutController) -> CGRect { said.append("bounds"); return super.viewportBounds(for: c) }
+        override func textViewportLayoutControllerWillLayout(_ c: NSTextViewportLayoutController) { said.append("will"); super.textViewportLayoutControllerWillLayout(c) }
+        override func textViewportLayoutController(_ c: NSTextViewportLayoutController, configureRenderingSurfaceFor f: NSTextLayoutFragment) { said.append("\(f.rangeInElement.location)"); super.textViewportLayoutController(c, configureRenderingSurfaceFor: f) }
+        override func textViewportLayoutControllerDidLayout(_ c: NSTextViewportLayoutController) { said.append("did"); super.textViewportLayoutControllerDidLayout(c) }
+    }
+    /// An app's kind of text view hears of what is laid out of what is seen, and of no more.
+    func testATextViewHearsOfItsViewport() throws {
+        let v = Told(usingTextLayoutManager: true)
+        v.frame = CGRect(x: 0, y: 0, width: 200, height: 60)
+        v.font = .systemFont(ofSize: 17)
+        v.text = (0..<40).map { "line \($0)" }.joined(separator: "\n")
+        v.layoutIfNeeded()
+        let c = try XCTUnwrap(v.textLayoutManager?.textViewportLayoutController)
+        XCTAssertTrue(c.delegate === v)
+        v.said = []
+        v.setNeedsLayout()
+        v.layoutIfNeeded()
+        XCTAssertEqual(v.said, ["will", "bounds", "0", "7", "14", "did"])
+        XCTAssertEqual(c.viewportBounds.minY, 0)
+        v.said = []
+        v.contentOffset.y = 400
+        v.layoutIfNeeded()
+        XCTAssertFalse(v.said.contains("0"))
+        XCTAssertEqual(c.viewportBounds.minY, 400 - v.textContainerInset.top)
+    }
+    func testRangesAndListElementsByTheirOtherNames() throws {
+        let s = NSTextContentStorage()
+        s.attributedString = NSAttributedString(string: "abcdef")
+        let a = s.documentRange.location, b = s.documentRange.endLocation
+        XCTAssertEqual(NSTextRange(location: a, endLocation: b), s.documentRange)
+        XCTAssertNil(NSTextRange(location: b, endLocation: a))
+        XCTAssertEqual(NSTextRange(location: a, endLocation: nil)?.isEmpty, true)
+        let list = NSTextList(markerFormat: .disc, options: 0), child = NSTextListElement(contents: NSAttributedString(string: "b"), textList: list, childElements: nil)
+        let over = NSTextListElement(parentElement: nil, textList: list, contents: NSAttributedString(string: "a"), childElements: [child])
+        XCTAssertTrue(over.childElements.first === child)
+        XCTAssertTrue(child.parent === over)
+    }
+    func testWhatIsSaidToAKeyboardAboutAConversation() {
+        let mail = UIMailConversationContext(), one = UIMailConversationContext.MailEntry()
+        (one.kind, one.text, mail.responseSubject) = (.news, "Hello", "Re: Hello")
+        mail.entries = [one]
+        XCTAssertEqual((mail.entries.first as? UIMailConversationContext.MailEntry)?.kind, .news)
+        let talk = UIMessageConversationContext(), said = UIMessageConversationContext.MessageEntry()
+        (said.dataKind, said.wasSentBySelf, talk.isJunk) = (.attachment, true, false)
+        talk.entries = [said]
+        XCTAssertEqual((talk.entries[0] as? UIMessageConversationContext.MessageEntry)?.dataKind, .attachment)
+    }
+    /// Nobody helps with writing here.
+    func testThereIsNoHelpWithWriting() {
+        final class Own: UIWritingToolsCoordinator {}
+        final class V: UITextView { override var subclassForWritingToolsCoordinator: AnyClass { Own.self } }
+        let v = V()
+        XCTAssertTrue(v.writingToolsCoordinator is Own)
+        XCTAssertTrue(v.writingToolsCoordinator.view === v)
+        XCTAssertFalse(v.isWritingToolsActive)
+        let text = UIWritingToolsCoordinator.Context(attributedString: NSAttributedString(string: "a"), range: NSRange(location: 0, length: 1))
+        XCTAssertNil(v.writingToolsCoordinator.startTextAnimation(.indicateGrammar, for: text.range, in: text, writingDirection: .natural))
+        XCTAssertFalse(v.writingToolsCoordinator.showGrammarPresentation(for: text.range, in: text))
+    }
+}
