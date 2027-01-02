@@ -59,6 +59,10 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     public enum State: Equatable, Sendable { case setup, waiting(NWError), preparing, ready, failed(NWError), cancelled }
     public class ContentContext: @unchecked Sendable {
         public let identifier: String, expirationMilliseconds: UInt64, relativePriority: Double, antecedent: ContentContext?, isFinal: Bool, protocolMetadata: [NWProtocolMetadata]
+        /// A whole message of it has gone.
+        fileprivate var isOver = false
+        /// (The system's own say 0 and go before those of an app that say so.)
+        fileprivate var rank: Double { self === NWConnection.ContentContext.defaultMessage || self === NWConnection.ContentContext.finalMessage || self === NWConnection.ContentContext.defaultStream ? 0.5 : relativePriority }
         public init(identifier: String, expiration: UInt64 = 0, priority: Double = 0.5, isFinal: Bool = false, antecedent: ContentContext? = nil, metadata: [NWProtocolMetadata]? = nil) { (self.identifier, expirationMilliseconds, relativePriority, self.isFinal, self.antecedent, protocolMetadata) = (identifier, expiration, priority, isFinal, antecedent, metadata ?? []) }
         public static let defaultMessage = ContentContext(identifier: "Default Message", priority: 0), finalMessage = ContentContext(identifier: "Final Message", priority: 0, isFinal: true), defaultStream = ContentContext(identifier: "Default Stream", priority: 0, isFinal: true)
         public func protocolMetadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { protocolMetadata.first { m in d == NWProtocolWebSocket.definition ? m is NWProtocolWebSocket.Metadata : d == NWProtocolTLS.definition ? m is NWProtocolTLS.Metadata : d == NWProtocolTCP.definition ? m is NWProtocolTCP.Metadata : d == NWProtocolUDP.definition ? m is NWProtocolUDP.Metadata : (m as? NWProtocolFramer.Message)?.definition == d } }
@@ -351,8 +355,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
     // MARK: What is sent
 
-    private struct Out { var bytes: [UInt8], at = 0, framed = false; let number: Int, context: ContentContext, whole: Bool, done: SendCompletion }
-    private var outs: [Out] = [], count = 0, sent: [(Int, SendCompletion, NWError?)] = [], begun: ContentContext?, shut = false, parts: [UInt8] = []
+    private struct Out { var bytes: [UInt8], at = 0, framed = false; var number: Int; let context: ContentContext, whole: Bool, done: SendCompletion }
+    private var outs: [Out] = [], count = 0, sent: [(Int, SendCompletion, NWError?)] = [], begun: ContentContext?, shut = false, parts: [UInt8] = [], batch: [Out]?
     /// Something was sent after the last of it, which whoever reads the end is told too.
     private var broken: NWError?
     private func tell(_ c: SendCompletion, _ e: NWError?) { if case .contentProcessed(let f) = c { (queue ?? .global()).async { f(e) } } }
@@ -361,13 +365,30 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         case .cancelled: tell(completion, posix(89))
         case .failed: tell(completion, posix(57))
         default:
-            count += 1
-            outs.append(Out(bytes: content.map { [UInt8]($0) } ?? [], number: count, context: contentContext, whole: isComplete, done: completion))
-            if state == .ready { wake() }
+            let o = Out(bytes: content.map { [UInt8]($0) } ?? [], number: count, context: contentContext, whole: isComplete, done: completion)
+            if batch != nil { batch!.append(o) } else { put([o]) }
         }
     }
-    public func batch(_ body: () -> Void) { body() }
-    /// Sends what goes, each message whole before the next: one that isn't complete holds up those of other contexts.
+    private func put(_ all: [Out]) {
+        for var o in all { count += 1; o.number = count; outs.append(o) }
+        if state == .ready { wake() }
+    }
+    /// What is sent within it goes at once, the most important first.
+    public func batch(_ body: () -> Void) {
+        if batch != nil { return body() }
+        batch = []
+        body()
+        let all = batch!.enumerated().sorted { ($1.element.context.rank, $0.offset) < ($0.element.context.rank, $1.offset) }
+        batch = nil
+        put(all.map { $0.element })
+    }
+    /// The one that goes next. A message that isn't complete holds up those of other contexts, but for an end without anything before it; and nothing goes before what its context comes after.
+    private func next() -> Int? {
+        guard let begun else { return outs.firstIndex { $0.context.antecedent?.isOver ?? true } }
+        if let i = outs.firstIndex(where: { $0.context === begun }) { return i }
+        return framers != nil ? nil : outs.firstIndex { $0.whole && $0.context.isFinal && $0.bytes.isEmpty && $0.at == 0 }
+    }
+    /// Sends what goes, each message whole before the next.
     private func push() -> NWError? {
         if framers != nil { return give() }
         // Who sent them hears in the order that they were given in, not in the one that they went in.
@@ -375,17 +396,24 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         func tell(_ o: Out, _ e: NWError?) { sent.append((o.number, o.done, e)) }
         let w = wire!
         if w.owes { let n = w.secure!.flush(); if n < 0, n != -35 { return wrong(n) } }
-        while !w.owes, let i = begun == nil ? (outs.isEmpty ? nil : 0) : outs.firstIndex(where: { $0.context === begun }) {
-            let o = outs[i]
-            if shut { outs.remove(at: i); broken = posix(32); tell(o, broken); continue }
-            if frames != nil || w.datagrams, !o.framed {
+        while !w.owes, let i = next() {
+            let o = outs[i], words = o.context.protocolMetadata.lazy.compactMap({ $0 as? NWProtocolWebSocket.Metadata }).first
+            if shut { outs.remove(at: i); broken = posix(32); tell(o, broken); begun = o.whole ? nil : o.context; continue }
+            if w.datagrams, !o.whole { outs.remove(at: i); tell(o, posix(45)); continue }
+            var last = o.whole && o.context.isFinal && !w.datagrams
+            if frames != nil, last {
+                last = words == nil && o.bytes.isEmpty
+                // What is there of a message goes as all of it.
+                if last, !o.framed, let begun, let m = begun.protocolMetadata.lazy.compactMap({ $0 as? NWProtocolWebSocket.Metadata }).first { (outs[i].bytes, outs[i].framed, parts) = (frames!.frame(m.opcode.rawValue, parts), true, []) }
+            }
+            if frames != nil && !last || w.datagrams, !o.framed {
                 // A message goes as one, when all of it is there.
                 parts += o.bytes
                 outs[i].framed = true
                 outs[i].bytes = []
                 if o.whole {
                     if frames != nil {
-                        guard let m = o.context.protocolMetadata.lazy.compactMap({ $0 as? NWProtocolWebSocket.Metadata }).first else { outs.remove(at: i); tell(o, posix(5)); return posix(5) }
+                        guard let m = words else { outs.remove(at: i); tell(o, posix(5)); return posix(5) }
                         if m.opcode == .ping { pings.append(m) }
                         if m.opcode == .close { said = true; if m.closeCode != .protocolCode(.noStatusReceived) { let n = m.closeCode.number; parts = [UInt8(n >> 8), UInt8(n & 255)] + parts } }
                         outs[i].bytes = frames!.frame(m.opcode.rawValue, parts)
@@ -400,8 +428,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                     continue
                 }
             }
-            let last = o.whole && o.context.isFinal && frames == nil && !w.datagrams
-            if last, o.at == 0, !o.bytes.isEmpty { w.holdLast() }
+            if last, o.at == 0, !outs[i].bytes.isEmpty { w.holdLast() }
             while outs[i].at < outs[i].bytes.count {
                 let n = outs[i].bytes.withUnsafeBytes { w.give($0.baseAddress! + outs[i].at, $0.count - outs[i].at) }
                 if n == -35 { return nil }
@@ -410,17 +437,19 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             }
             outs.remove(at: i)
             tell(o, nil)
-            begun = o.whole ? nil : o.context
+            went(o)
             if last { shut = true; w.finish() }
         }
         return nil
     }
 
+    private func went(_ o: Out) { if o.whole { (begun, o.context.isOver) = (nil, true) } else { begun = o.context } }
+
     // MARK: What is received
 
     private struct Asked { let least: Int, most: Int, whole: Bool, done: Received }
     private struct Message { var bytes: [UInt8], context: ContentContext; var whole = true }
-    private var asked: [Asked] = [], got: [UInt8] = [], messages: [Message] = [], held = 0, ended = false, told = false, refused = 0
+    private var asked: [Asked] = [], got: [UInt8] = [], messages: [Message] = [], held = 0, ended = false, told = false, refused = 0, waited = false
     private var frames: Frames?, said = false, closing: NWError?, pings: [NWProtocolWebSocket.Metadata] = []
     private func answer(_ a: Asked, _ b: [UInt8]?, _ c: ContentContext?, _ whole: Bool, _ e: NWError?) { let d = b.map { Data($0) }; queue!.async { a.done(d, c, whole, e) } }
     public func receive(minimumIncompleteLength least: Int, maximumLength most: Int, completion: @escaping Received) { ask(Asked(least: max(1, min(least, most)), most: most, whole: false, done: completion)) }
@@ -473,10 +502,12 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 continue
             }
             var n = fill(), last = false
+            let waited = waited
+            self.waited = n == -35
             if n == -35 { return nil }
-            // All that is there, up to what is wanted. The end may have come with it: who is told of the last of it is told that it is the last.
+            // All that is there, up to what is wanted. The end may have come with it: who asks when it is there is told that it is the last.
             while n > 0, got.count < a.most {
-                if n < NWConnection.size { if last || _look([(wire!.file, 0x2000)])[0] & 0x2000 == 0 { break }; last = true }
+                if n < NWConnection.size { if last || waited || _look([(wire!.file, 0x2000)])[0] & 0x2000 == 0 { break }; last = true }
                 n = fill()
             }
             if n < 0, n != -35 { return wrong(n) }
@@ -541,7 +572,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         while !cancels {
             if let e = push() ?? pull() { return fail(e) }
             if cancels { break }
-            let waits = !outs.isEmpty && (begun == nil || outs.contains { $0.context === begun }), reads = !ended && (framers != nil ? held <= 1 << 20 : frames != nil ? closing == nil && held <= 1 << 20 : !asked.isEmpty)
+            let waits = next() != nil, reads = !ended && (framers != nil ? held <= 1 << 20 : frames != nil ? closing == nil && held <= 1 << 20 : !asked.isEmpty)
             if w.hub != nil { if waits { _ = _waitFiles([(w.file, 4)]) } else { _park() }; continue }
             let events: UInt16 = (reads ? 1 : 0) | (waits || w.owes || framers?.owes ?? false ? 4 : 0)
             if events == 0, deaf { _park(); continue }
@@ -585,7 +616,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         if was, !told, !thrown, !asked.isEmpty { let a = asked.removeFirst(), b = Array(got.prefix(a.most)); told = true; got = []; answer(a, b.isEmpty ? nil : b, b.isEmpty ? .finalMessage : context, true, nil) }
         let gone = posix(was || state == .preparing ? 57 : 89)
         if !was { for a in asked { answer(a, nil, nil, false, posix(89)) } }
-        for o in outs { tell(o.done, gone) }
+        // One that waits for another to be whole hears that there is no connection; one that hadn't begun, that it was cancelled.
+        for o in outs { tell(o.done, state == .ready && begun == nil && o.at == 0 ? posix(89) : gone) }
         if was { for a in asked { answer(a, nil, nil, false, posix(89)) } }
         // As the system does for what it holds: who goes without having read all of it ends it at once.
         for w in [wire, given] { if thrown || !messages.isEmpty || !got.isEmpty { w?.cut() } else { w?.close() } }
@@ -626,13 +658,13 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         let w = wire!, f = framers!
         if w.owes { let n = w.secure!.flush(); if n < 0, n != -35 { return wrong(n) } }
         while !w.owes {
-            while f.owed < 1 << 16, let i = begun == nil ? (outs.isEmpty ? nil : 0) : outs.firstIndex(where: { $0.context === begun }) {
+            while f.owed < 1 << 16, let i = next() {
                 let o = outs.remove(at: i)
                 let m = o.context.protocolMetadata.lazy.compactMap { $0 as? NWProtocolFramer.Message }.first { $0.definition == f.all[0].options.definition }
                 if shut { f.lose(o.bytes, m, o.whole); broken = posix(32); tell(o.done, broken); continue }
                 let last = o.whole && o.context.isFinal
                 f.send(last && o.bytes.isEmpty && m == nil ? nil : o.bytes, m, o.whole) { self.tell(o.done, $0) }
-                begun = o.whole ? nil : o.context
+                went(o)
                 if last { shut = true }
             }
             if let e = f.problem { return e }
