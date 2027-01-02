@@ -220,7 +220,7 @@ extension Marked {
         case "value":
             let all = own.spoken()
             return [voice { $0.accessibilityValue = all.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.joined(separator: String(system: ", ")); $0.accessibilityTraits = .staticText; $0.isValue = true }]
-        case "glassed" where Asked.isOn:
+        case "glassed" where Asked.isOn && values.isEmpty:
             // One thing on glass is as large as the glass.
             let all = own.spoken()
             if all.count == 1, let v = all[0] as? Voiced, v.more?.kind == nil { v.more = v.more ?? AskedPart(); v.more!.frame = seen(frame) }

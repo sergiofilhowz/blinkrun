@@ -16,8 +16,12 @@
     var isCut = false
     /// Whether what is below can't be seen: in a `drawingGroup`.
     var isAlone = false
-    /// How opaque and how blurred is what lies on a glass that comes or goes.
-    var onGlass: (share: CGFloat, blur: CGFloat)?
+    /// How far a glass that is written has come, and how.
+    var onGlass: (way: GlassWay, part: CGFloat, goes: Bool)?
+    /// Where its glass is then, if not under it, and how much of its tint it has.
+    var glassAt: CGRect?, glassTint: CGFloat?
+    /// How opaque the container of glass is that is being written: what fades things in it doesn't fade the glasses.
+    var pool: CGFloat?
     /// How opaque each thing is put down. What fades a group fades each part of it by itself, unless something makes them one.
     var fade: CGFloat = 1
     func cut(_ b: Box) {
@@ -514,14 +518,12 @@ extension Marked {
         case "hidden": break
         case "onDrag": if !Reorder.hides(self) { own.write(pen) }
         case "matchedTransitionSource": pen.live { [weak self] in if let self, v[0] as? ZoomKey != ZoomSource.away || ZoomSource.away == nil { own.write($0) } }
-        case "glassPool": let near = number(0); pen.live { [own] in $0.one { pen in GlassPool.draw(into: pen.list, spacing: near) { var p = pen; p.list = $0; own.write(p) } } }
+        case "glassPool": let near = number(0); pen.live { [own] in $0.one { pen in GlassPool.draw(into: pen.list, spacing: near) { var p = pen; (p.list, p.pool) = ($0, p.fade); own.write(p) } } }
         case "glassed":
-            guard let g = pen.onGlass, let l = own as? Layered else { return own.write(pen) }
             var p = pen
+            if let f = pen.pool { (p.fade, p.pool) = (f, nil) }
             p.onGlass = nil
-            for one in l.other { one.write(p) }
-            p.fade *= g.share
-            p.layer(filters: g.blur > 0 ? [.blur(g.blur)] : []) { l.own.write($0) }
+            if let g = pen.onGlass { g.way.write(self, p, g.part, goes: g.goes) } else { own.write(p) }
         case "glassUnion":
             guard let pool = list.follower as? GlassPool, let id = v[0] as? [AnyHashable] else { return own.write(pen) }
             let before = pool.union

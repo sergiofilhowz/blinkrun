@@ -94,7 +94,7 @@ struct Plate {
     func around(_ label: some View) -> any View {
         guard pad != EdgeInsets() else { return dim == 1 ? label : label.opacity(dim) }
         let own = (wide ? AnyView(label.frame(maxWidth: .infinity)) : AnyView(label)).padding(pad)
-        if let glass { return own.background(GlassPlate(glass: glass, shape: shape)).opacity(dim) }
+        if let glass { return own.background(GlassPlate(glass: glass, shape: shape)).kept("glassed", "button").opacity(dim) }
         guard let ground else { return own.opacity(dim) }
         return own.background(ground, in: shape).opacity(dim)
     }

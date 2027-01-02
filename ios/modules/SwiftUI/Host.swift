@@ -187,19 +187,21 @@
     private func stir() {
         let new = entered
         entered = []
+        var pour = Pouring()
+        for l in leaving where !l.glasses.isEmpty { pour.gone += l.glasses; l.glasses = [] }
         for n in new where !n.gone {
             let a = n.up.flatMap { motion(for: $0) }
             for b in n.boxes where b.canvas != nil && b.coming == nil {
+                for g in Pouring.glasses(b, a) where !pour.fresh.contains(where: { $0.box === g.box }) { pour.fresh.append(g) }
                 let c = Coming(b.ways(goes: false, a), goes: false)
-                // One by the same name was there until now: it is that one, and nobody comes or goes.
-                if let g = c.glass, let i = leaving.firstIndex(where: { l in l.boxes.contains { $0.coming?.glass?.name == g.name } }) { leaving.remove(at: i).node.end(); continue }
                 if c.isMoving { b.coming = c; flowing = true }
             }
         }
+        if !pour.fresh.isEmpty || !pour.gone.isEmpty { pour.go() }
         for l in leaving {
             for b in l.boxes {
                 // It goes to where the other one will be.
-                if let g = b.coming?.glass, let o = g.other?.boxes.first, o.canvas === b.canvas { g.way = CGSize(width: o.spot.midX - b.spot.midX, height: o.spot.midY - b.spot.midY) }
+                b.glasses { m in if let g = m.coming?.glass, let o = g.other, o.canvas === m.canvas { g.at = m.here(o.spot) } }
             }
         }
         if !arriving.isEmpty {
