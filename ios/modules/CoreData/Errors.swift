@@ -7,7 +7,8 @@ public let NSPersistentStoreInvalidTypeError = 134000, NSPersistentStoreTypeMism
 /// The last three are guesses.
 public let NSStagedMigrationFrameworkVersionMismatchError = 134505, NSStagedMigrationBackwardMigrationError = 134506, NSManagedObjectModelReferenceNotFoundError = 134504
 public let NSMigrationError = 134110, NSMigrationConstraintViolationError = 134111, NSMigrationCancelledError = 134120, NSMigrationMissingSourceModelError = 134130, NSMigrationMissingMappingModelError = 134140, NSMigrationManagerSourceStoreError = 134150, NSMigrationManagerDestinationStoreError = 134160, NSEntityMigrationPolicyError = 134170, NSSQLiteError = 134180, NSInferredMappingModelError = 134190, NSExternalRecordImportError = 134200, NSPersistentHistoryTokenExpiredError = 134301
-public let NSValidationObjectErrorKey = "NSValidationErrorObject", NSValidationKeyErrorKey = "NSValidationErrorKey", NSValidationPredicateErrorKey = "NSValidationErrorPredicate", NSValidationValueErrorKey = "NSValidationErrorValue", NSDetailedErrorsKey = "NSDetailedErrors"
+/// `NSDetailedErrorsKey` is not what the errors are kept under, which is `NSDetailedErrors`: an app that asks by it finds nothing at Apple's either.
+public let NSValidationObjectErrorKey = "NSValidationErrorObject", NSValidationKeyErrorKey = "NSValidationErrorKey", NSValidationPredicateErrorKey = "NSValidationErrorPredicate", NSValidationValueErrorKey = "NSValidationErrorValue", NSDetailedErrorsKey = "NSDetailedErrorsKey"
 public let NSAffectedStoresErrorKey = "NSAffectedStoresErrorKey", NSAffectedObjectsErrorKey = "NSAffectedObjectsErrorKey", NSPersistentStoreSaveConflictsErrorKey = "conflictList", NSSQLiteErrorDomain = "NSSQLiteErrorDomain"
 
 extension CocoaError.Code {
@@ -201,7 +202,7 @@ extension CocoaError {
 }
 
 func _wrong(_ code: Int, _ info: [String: Any], _ more: [String: Any] = [:]) -> NSError { NSError(domain: NSCocoaErrorDomain, code: code, userInfo: info.merging(more) { $1 }) }
-func _several(_ all: [NSError]) -> NSError { all.count == 1 ? all[0] : _wrong(NSValidationMultipleErrorsError, [NSDetailedErrorsKey: all]) }
+func _several(_ all: [NSError]) -> NSError { all.count == 1 ? all[0] : _wrong(NSValidationMultipleErrorsError, ["NSDetailedErrors": all]) }
 
 private func make(_ code: Int, _ info: [String: Any]) -> NSError { _wrong(code, info) }
 extension NSManagedObject {

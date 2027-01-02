@@ -28,6 +28,7 @@ open class CKUserIdentity: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     public func encode(with c: NSCoder) { c.encode(userRecordID, forKey: "UserRecordID"); c.encode(lookupInfo, forKey: "LookupInfo"); c.encode(hasiCloudAccount, forKey: "HasCloudAccount") }
     public required init?(coder c: NSCoder) { (userRecordID, lookupInfo, nameComponents, hasiCloudAccount) = (c.decodeObject(of: CKRecord.ID.self, forKey: "UserRecordID"), c.decodeObject(of: LookupInfo.self, forKey: "LookupInfo"), PersonNameComponents(), c.decodeBool(forKey: "HasCloudAccount")) }
     public func copy(with: NSZone? = nil) -> Any { self }
+    open override var description: String { _said("CKUserIdentity", "userID=\(userRecordID?._short ?? "(null)"), nameComponents=\(nameComponents.map { "\($0)" } ?? "(null)"), cached=false, publicKeyVersion=2, publicSharingKey=<null>, hasiCloudAccount=\(hasiCloudAccount)") }
 }
 
 open class CKShare: CKRecord, @unchecked Sendable {
@@ -60,6 +61,11 @@ open class CKShare: CKRecord, @unchecked Sendable {
         public func copy(with: NSZone? = nil) -> Any { Participant(userIdentity, role, permission, acceptanceStatus, id: participantID, byURL: isByURL) }
         open override func isEqual(_ o: Any?) -> Bool { (o as? Participant)?.participantID == participantID }
         open override var hash: Int { participantID.hash }
+        fileprivate weak var own: CKShare?
+        open override var description: String {
+            let accepted = switch acceptanceStatus { case .pending: "Pending"; case .accepted: "Accepted"; case .removed: "Removed"; default: "Unknown" }
+            return _said("CKShareParticipant", "participantID=\(participantID), shareID=\(own?.recordID._short ?? "(null)"), isCurrentUser=\(userIdentity.userRecordID?.recordName == CKCurrentUserDefaultName), role=\(role.said), permission=\(permission.said), acceptanceStatus=\(accepted), identity=\(userIdentity), invitationTokenStatus=Healthy, isAnonymousInvitedParticipant=\(isByURL), isApprovedRequester=\(isApprovedRequester), originalParticipantRole=user")
+        }
     }
     /// Of a share that somebody was sent. Nobody here is.
     open class Metadata: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
@@ -100,11 +106,12 @@ open class CKShare: CKRecord, @unchecked Sendable {
     open var publicPermission = ParticipantPermission.none, allowsAccessRequests = false
     /// Once it is on a server
     open var url: URL? { nil }
-    open private(set) var participants: [Participant] = [Participant(CKUserIdentity(CKRecord.ID(recordName: CKCurrentUserDefaultName)), .owner, .readWrite, .accepted)], requesters: [AccessRequester] = [], blockedIdentities: [BlockedIdentity] = []
+    open private(set) var participants: [Participant] = [Participant(CKUserIdentity(CKRecord.ID(recordName: CKCurrentUserDefaultName), has: true), .owner, .readWrite, .accepted)], requesters: [AccessRequester] = [], blockedIdentities: [BlockedIdentity] = []
     open var owner: Participant { participants.first { $0.role == .owner } ?? participants[0] }
     open var currentUserParticipant: Participant? { owner }
     public convenience init(rootRecord r: CKRecord) { self.init(rootRecord: r, shareID: CKRecord.ID(recordName: "Share-" + UUID().uuidString, zoneID: r.recordID.zoneID)) }
-    public init(rootRecord r: CKRecord, shareID: CKRecord.ID) { super.init(recordType: CKRecord.SystemType.share, recordID: shareID); r.isShared(by: self) }
+    public init(rootRecord r: CKRecord, shareID: CKRecord.ID) { super.init(recordType: CKRecord.SystemType.share, recordID: shareID); root = r.recordID; r.isShared(by: self) }
+    private var root: CKRecord.ID?
     public convenience init(rootRecord r: CKRecord, share i: CKRecord.ID) { self.init(rootRecord: r, shareID: i) }
     public init(recordZoneID z: CKRecordZone.ID) { super.init(recordType: CKRecord.SystemType.share, recordID: CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: z)) }
     public override func encode(with c: NSCoder) { super.encode(with: c); c.encode(publicPermission.rawValue, forKey: "PublicPermission"); c.encode(participants as NSArray, forKey: "Participants"); c.encode(allowsAccessRequests, forKey: "AllowsAccessRequests") }
@@ -115,11 +122,17 @@ open class CKShare: CKRecord, @unchecked Sendable {
     }
     open func addParticipant(_ p: Participant) { participants.removeAll { $0 == p }; participants.append(p) }
     open func removeParticipant(_ p: Participant) { participants.removeAll { $0 == p } }
+    open override var description: String {
+        for p in participants { p.own = self }
+        return _said("CKShare", "recordType=\(recordType), recordID=\(recordID._short), rootRecordID=\(root?._short ?? "<null>"), publicPermission=\(publicPermission.said), participantVisibility=Default, participantSelfRemovalBehavior=Default, participants=\(participants as NSArray), accessRequestsEnabled=\(allowsAccessRequests), currentParticipant=\(currentUserParticipant.map { "\($0)" } ?? "<null>")")
+    }
     open func oneTimeURL(for: Participant.ID) -> URL? { nil }
     open func blockRequesters(_ all: [AccessRequester]) { denyRequesters(all); blockedIdentities += all.map { BlockedIdentity($0.userIdentity) } }
     open func denyRequesters(_ all: [AccessRequester]) { requesters.removeAll { all.contains($0) } }
     open func unblockIdentities(_ all: [BlockedIdentity]) { blockedIdentities.removeAll { all.contains($0) } }
 }
+extension CKShare.ParticipantPermission { fileprivate var said: String { ["unknown", "none", "readOnly", "readWrite"][rawValue] } }
+extension CKShare.ParticipantRole { fileprivate var said: String { ["unknown", "owner", "administrator", "privateUser", "publicUser"][rawValue] } }
 public typealias CKRecord_Reference_Action = CKRecord.ReferenceAction
 public typealias CKShare_Participant_AcceptanceStatus = CKShare.ParticipantAcceptanceStatus
 public typealias CKShare_Participant_Permission = CKShare.ParticipantPermission

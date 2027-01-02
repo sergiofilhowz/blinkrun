@@ -5,13 +5,18 @@ public let NSMigrationManagerKey = "manager", NSMigrationSourceObjectKey = "sour
 public let NSMigrationEntityMappingKey = "entityMapping", NSMigrationPropertyMappingKey = "propertyMapping", NSMigrationEntityPolicyKey = "entityPolicy"
 
 public enum NSEntityMappingType: UInt, Sendable { case undefinedEntityMappingType = 0, customEntityMappingType, addEntityMappingType, removeEntityMappingType, copyEntityMappingType, transformEntityMappingType }
-open class NSPropertyMapping: NSObject, @unchecked Sendable { open var name: String?, valueExpression: NSExpression?, userInfo: [AnyHashable: Any]? }
+open class NSPropertyMapping: NSObject, @unchecked Sendable { open var name: String?, valueExpression: NSExpression?, userInfo: [AnyHashable: Any]?
+    open override var description: String { "(NSPropertyMapping), name \(name ?? "(null)"), valueExpression \(_or(valueExpression)), userInfo \(_or(userInfo.map { $0 as NSDictionary }))" }
+}
+private func _or(_ x: Any?) -> String { x.map { "\($0)" } ?? "(null)" }
 open class NSEntityMapping: NSObject, @unchecked Sendable {
     /// Without one it is called by what it makes of what.
     open var name: String! { get { said ?? "\(sourceEntityName ?? "(null)")->\(destinationEntityName ?? "(null)")" } set { said = newValue } }
     private final var said: String?
     open var mappingType = NSEntityMappingType.undefinedEntityMappingType, sourceEntityName: String?, sourceEntityVersionHash: Data?, destinationEntityName: String?, destinationEntityVersionHash: Data?
     open var attributeMappings: [NSPropertyMapping]?, relationshipMappings: [NSPropertyMapping]?, sourceExpression: NSExpression?, userInfo: [AnyHashable: Any]?, entityMigrationPolicyClassName: String?
+
+    open override var description: String { "(NSEntityMapping), name \(name!), mappingType \(mappingType.rawValue), sourceEntityName \(_or(sourceEntityName)), sourceEntityVersionHash \(_or(sourceEntityVersionHash.map { $0 as NSData })), destinationEntityName \(_or(destinationEntityName)), destinationEntityVersionHash \(_or(destinationEntityVersionHash.map { $0 as NSData })), attributeMappings \((attributeMappings ?? []) as NSArray), relationshipMappings \((relationshipMappings ?? []) as NSArray), sourceExpression \(_or(sourceExpression)), entityMigrationPolicyClassName \(_or(entityMigrationPolicyClassName)), userInfo \(_or(userInfo.map { $0 as NSDictionary }))" }
 
     /// What a mapping asks for its objects when nobody says it
     static func fetching(_ entity: String) -> NSExpression { NSExpression(format: "FETCH(FUNCTION($manager, \"fetchRequestForSourceEntityNamed:predicateString:\", \"\(entity)\", \"TRUEPREDICATE\"), FUNCTION($manager, \"sourceContext\"), NO)") }
@@ -49,6 +54,7 @@ open class NSMappingModel: NSObject, @unchecked Sendable {
     final var _isPlain = false
     open var entityMappings: [NSEntityMapping]! = [] { didSet { _isPlain = false } }
     public override init() { super.init() }
+    open override var description: String { "(NSMappingModel), entityMappings \(entityMappings as NSArray)" }
     open var entityMappingsByName: [String: NSEntityMapping] { Dictionary(entityMappings.map { ($0.name ?? "", $0) }) { $1 } }
     public init?(contentsOf u: URL?) {
         super.init()

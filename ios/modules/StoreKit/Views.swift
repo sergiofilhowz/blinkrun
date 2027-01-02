@@ -154,7 +154,7 @@ extension View {
 }
 /// What the shop itself would say to somebody: that a price goes up, that a card was refused. It says nothing here.
 public struct Message: Hashable, Sendable {
-    public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let priceIncreaseConsent = Self(rawValue: 2), generic = Self(rawValue: 1), billingIssue = Self(rawValue: 4), winBackOffer = Self(rawValue: 5); public var localizedDescription: String { [1: "Generic", 2: "Price Increase Consent", 4: "Billing Issue", 5: "Win-back Offer"][rawValue] ?? "" } }
+    public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let priceIncreaseConsent = Self(rawValue: 2), generic = Self(rawValue: 1), billingIssue = Self(rawValue: 4), winBackOffer = Self(rawValue: 5); public var localizedDescription: String { [1: "Generic App Store message", 2: "Subscription price increase consent"][rawValue] ?? "Unknown App Store message" } }
     public let reason: Reason
     public struct Messages: AsyncSequence, Sendable { public struct AsyncIterator: AsyncIteratorProtocol { public mutating func next() async -> Message? { try? await Task.sleep(for: .seconds(1_000_000_000)); return nil } }; public func makeAsyncIterator() -> AsyncIterator { AsyncIterator() } }
     public static var messages: Messages { Messages() }

@@ -54,7 +54,7 @@ open class NSPersistentStoreRequest: NSObject, NSCopying, @unchecked Sendable {
         guard let c = NSManagedObjectContext._here else { fatalError("-[NSFetchRequest execute] may only be called from within a block of -[NSManagedObjectContext performBlock:]") }
         return try c.fetch(self)
     }
-    open override var description: String { "<NSFetchRequest: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entityName ?? "(null)"); predicate: (\(predicate.map { "\($0)" } ?? "(null)")); sortDescriptors: (\(sortDescriptors.map { "(\n" + $0.map { "    \"\($0)\"" }.joined(separator: ",\n") + "\n)" } ?? "(null)")); type: \(["NSManagedObjectResultType", "NSManagedObjectIDResultType", "NSDictionaryResultType", "", "NSCountResultType"][Int(resultType.rawValue) & 7]); )" }
+    open override var description: String { "<NSFetchRequest: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entityName ?? "(null)"); predicate: (\(predicate.map { "\($0)" } ?? "(null)")); sortDescriptors: (\(sortDescriptors.map { "(\n" + $0.map { "    \"\($0)\"" }.joined(separator: ",\n") + "\n)" } ?? "(null)")); \(fetchLimit > 0 ? "limit: \(fetchLimit); " : "")\(fetchBatchSize > 0 ? "batch size: \(fetchBatchSize); " : "")type: \(["NSManagedObjectResultType", "NSManagedObjectIDResultType", "NSDictionaryResultType", "", "NSCountResultType"][Int(resultType.rawValue) & 7]); \(includesPropertyValues ? "" : "includesPropertyValues: NO; ")\(includesPendingChanges ? "" : "includesPendingChanges: NO; "))" }
 }
 @objc open class NSAsynchronousFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRequest, @unchecked Sendable {
     public let fetchRequest: NSFetchRequest<ResultType>
