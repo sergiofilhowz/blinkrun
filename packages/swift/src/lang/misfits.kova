@@ -285,9 +285,6 @@ fn (w: Program).is_in_closure(node: u32) bool {
 
 // A name that nobody has, or none that could be called so
 fn (w: mut Program)->said_unfound(n: Node, call: u32) String {
-    if !w.may_say() {
-        return ""
-    }
     let first: usize = usize(w->begin_choices())
     if call != 0 {
         w->find_name(n.a, n.b, 0)

@@ -90,7 +90,7 @@ extension BoardCoder {
         if let b = at.kid("navigationBar"), let o = object(b) as? UINavigationBar { c.navigationBar = o }
         if let b = at.kid("toolbar"), let o = object(b) as? UIToolbar { c.toolbar = o }
     }
-    func read(_ c: UITabBarController) { if let b = at.kid("tabBar"), let o = object(b) as? UITabBar { c.tabBar = c.takes(o) } }
+    func read(_ c: UITabBarController) { if let b = at.kid("tabBar"), let o = object(b) as? UITabBar { c.tabBar = c.takes(o); if b.kid("tintColor") != nil { o.tintColor = nil } } }
     func read(_ c: UITableViewController) {
         if let b = at.bool("clearsSelectionOnViewWillAppear") { c.clearsSelectionOnViewWillAppear = b }
         seat?.refresh = at.kid("refreshControl")

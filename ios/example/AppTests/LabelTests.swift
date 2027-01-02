@@ -32,6 +32,20 @@ import XCTest
         b.layoutIfNeeded()
         XCTAssertEqual(b.titleLabel!.frame, CGRect(x: 1, y: 16, width: 88, height: 8))
     }
+    /// A shadow is a part of the words' size. Where there are several lines it gets no more width than there is.
+    func testAShadowTakesRoom() {
+        for (x, y, own, fits, top) in [(0, -1, CGSize(width: 90, height: 21.333), CGSize(width: 60, height: 41.667), 0.667), (1, 1, CGSize(width: 91, height: 21.333), CGSize(width: 60, height: 41.667), 0.667),
+            (3, 5, CGSize(width: 93, height: 25.333), CGSize(width: 60, height: 45.667), 2.667), (-4, -2, CGSize(width: 94, height: 22.333), CGSize(width: 60, height: 42.667), 1)] as [(CGFloat, CGFloat, CGSize, CGSize, CGFloat)] {
+            let l = UILabel(); (l.text, l.shadowColor, l.shadowOffset) = ("Shadow, off", .red, CGSize(width: x, height: y))
+            for n in [1, 0] {
+                l.numberOfLines = n
+                XCTAssertEqual(l.intrinsicContentSize.width, own.width, accuracy: 0.01); XCTAssertEqual(l.intrinsicContentSize.height, own.height, accuracy: 0.01)
+                let s = l.sizeThatFits(CGSize(width: 60, height: 200)), r = n == 1 ? own : fits
+                XCTAssertEqual(s.width, r.width, accuracy: 0.01); XCTAssertEqual(s.height, r.height, accuracy: 0.01)
+            }
+            XCTAssertEqual(l.textRect(forBounds: CGRect(origin: .zero, size: l.intrinsicContentSize), limitedToNumberOfLines: 1).minY, top, accuracy: 0.01)
+        }
+    }
     /// A line that is cut off is as wide as what is left of it, and a picture that runs by itself isn't what a view runs.
     func testWhatIsSaidOfWordsAndPictures() {
         let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail

@@ -2,6 +2,8 @@
 struct URLParts {
     var scheme, user, password, host, port, query, fragment: Range<Int>?
     var path = 0..<0
+    /// Whether its path and its question were taken from it
+    var isBare = false
 
     /// What a byte may be in: 1 user, 2 host, 4 path, 8 query and fragment, 16 the scheme, 32 the user's password.
     static let kinds: [UInt8] = {

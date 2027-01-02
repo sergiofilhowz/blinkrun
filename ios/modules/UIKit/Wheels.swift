@@ -121,12 +121,22 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         }
         if draws == nil, !columns.isEmpty {
             given = says.has("pickerView:widthForComponent:") ? columns.indices.map { delegate?.pickerView(self, widthForComponent: $0) ?? 0 } : []
-            if says.has("pickerView:rowHeightForComponent:") { for (c, all) in columns.enumerated() { let high = max(1, delegate?.pickerView(self, rowHeightForComponent: c) ?? 32); all.forEach { $0.tall = high } }; band = 2 + (columns.map { $0[0].tall }.max() ?? 32) }
+            isLow = false
+            if !says.has("pickerView:rowHeightForComponent:") { stands() } else { for (c, all) in columns.enumerated() { let high = max(1, delegate?.pickerView(self, rowHeightForComponent: c) ?? 32); all.forEach { $0.tall = high } }; band = 2 + (columns.map { $0[0].tall }.max() ?? 32) }
         }
         made.values.forEach { $0.removeFromSuperview() }
         made = [:]
         for (c, all) in columns.enumerated() { let rows = numberOfRows(inComponent: c); all.forEach { $0.rows = rows }; all[0].go(to: max(0, min(rows - 1, c < was.count ? was[c] : 0)), animated: false) }
         return columns
+    }
+    /// Rows are lower in a picker that is lower than its own height, unless an app says how high they are.
+    private func stands() {
+        guard draws == nil, !says.has("pickerView:rowHeightForComponent:"), let now = columns.first?[0].tall else { return }
+        isLow = bounds.height > 0 && bounds.height < 216
+        let high: CGFloat = isLow ? 24 : 32
+        band = high + 2
+        guard now != high else { return }
+        for all in columns { let r = all[0].row; all.forEach { $0.tall = high }; all[0].go(to: r, animated: false) }
     }
     open var numberOfComponents: Int { dataSource?.numberOfComponents(in: self) ?? 0 }
     open func numberOfRows(inComponent c: Int) -> Int { dataSource?.pickerView(self, numberOfRowsInComponent: c) ?? 0 }
@@ -151,9 +161,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         w.turn(by: r - now)
         return true
     }
-    private static let turn: CGFloat = 0.35875
+    private static let turn: CGFloat = 0.35875, chosen: CGFloat = 0.804
     /// How large the drum is that the rows lie on.
-    private var around: CGFloat { band < 33 ? 85 : 89 }
+    private var around: CGFloat { isLow ? 9.6 + 0.3675 * bounds.height : band < 33 ? 85 : 89 }
+    private var isLow = false
+    /// How far a row is from the next one on it
+    private func turn(_ high: CGFloat) -> CGFloat { isLow ? 24.7 / around : Self.turn * high / 32 }
     private final class RowTap: UITapGestureRecognizer {
         var told: ((RowTap) -> Void)?
         override var state: State { didSet { if state == .ended { told?(self) } } }
@@ -183,7 +196,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private func tapped(_ p: CGPoint) {
         let y = p.y - bounds.midY
         guard !columns.isEmpty, abs(y) > band / 2 else { return }
-        columns[column(at: p.x)][0].turn(by: Int((asin(max(-1, min(1, y / around))) / (Self.turn * columns[column(at: p.x)][0].tall / 32)).rounded()))
+        columns[column(at: p.x)][0].turn(by: Int((asin(max(-1, min(1, y / around))) / turn(columns[column(at: p.x)][0].tall)).rounded()))
     }
     /// A finger turns a wheel wherever it is on it.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
@@ -227,7 +240,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
                 list.clip(.rect(part))
                 list.layer(opacity: 0.447)
                 for (c, column) in all.enumerated() {
-                    let high = column[0].tall, turn = Self.turn * high / 32, at = column[0].contentOffset.y / high, count = column[0].rows, room = room(c, all.count), far = Int(.pi / 2 / turn)
+                    let high = column[0].tall, turn = turn(high), at = column[0].contentOffset.y / high, count = column[0].rows, room = room(c, all.count), far = Int(.pi / 2 / turn)
                     for r in max(0, Int(at) - far)..<max(0, min(count, Int(at) + far + 2)) {
                         let a = (CGFloat(r) - at) * turn
                         guard abs(a) < .pi / 2 - 0.02 else { continue }
@@ -238,19 +251,22 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
                         list.restore()
                     }
                 }
-                let stops: [Ink.Stop] = [(0, 0), (0.22, 0.715), (0.4, 0.79), (0.5, 0.8), (0.6, 0.79), (0.78, 0.715), (1, 0)].map { (CGColor(gray: 0, alpha: $0.1), $0.0) }
+                let stops: [Ink.Stop] = [(0, 0), (0.2, 0.72), (0.4, 0.79), (0.5, Self.chosen), (0.6, 0.79), (0.8, 0.72), (1, 0)].map { (CGColor(gray: 0, alpha: $0.1), $0.0) }, far = max(1, min(108, mid) - 10)
                 list.layer(blend: .destinationIn)
-                list.fill(.rect(part), .linear(stops, CGPoint(x: 0, y: mid - 98), CGPoint(x: 0, y: mid + 98)))
+                list.fill(.rect(part), .linear(stops, CGPoint(x: 0, y: mid - far), CGPoint(x: 0, y: mid + far)))
                 list.restore()
                 list.restore()
                 list.restore()
             }
             list.save()
             list.clip(.rect(CGRect(x: 0, y: mid - half, width: bounds.width, height: band)))
+            // The one that is chosen is as pale as the middle of the others' veil, but for those of a date.
+            if draws == nil { list.layer(opacity: Self.chosen) }
             for (c, column) in all.enumerated() {
                 let high = column[0].tall, at = column[0].contentOffset.y / high, count = column[0].rows, room = room(c, all.count)
                 for r in max(0, Int(at) - 1)..<max(0, min(count, Int(at) + 3)) where abs(CGFloat(r) - at) < 1.05 { row(list, r, c, CGRect(x: room.minX, y: mid - 16 + (CGFloat(r) - at) * high, width: room.width, height: 32), true, scale) }
             }
+            if draws == nil { list.restore() }
             list.restore()
             // The band lies over them.
             list.fill(Looks.capsule(CGRect(x: 9, y: mid - half, width: bounds.width - 18, height: band)), .color(CGColor(red: 0.455, green: 0.455, blue: 0.5, alpha: traitCollection.userInterfaceStyle == .dark ? 0.18 : 0.08)))
@@ -262,6 +278,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open override func layoutSubviews() {
         super.layoutSubviews()
         let all = fill(), wide = bounds.width / CGFloat(max(1, all.count))
+        stands()
         for (c, column) in all.enumerated() {
             let high = column[0].tall
             let x = mirrored(CGRect(x: CGFloat(c) * wide, y: 0, width: wide, height: 1)).minX, y = (bounds.height - high) / 2
@@ -293,8 +310,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open override var intrinsicContentSize: CGSize {
         if hasWheels { return CGSize(width: 320, height: Phone.current.isLying ? 162 : 216) }
         if isInline { return CGSize(width: 320, height: inlineHeight(room)) }
-        let all = [day, time].compactMap { $0 }, wide = all.map(\.fit), high = all.first?.high ?? 36
-        return stands ? CGSize(width: wide.max() ?? 0, height: CGFloat(all.count) * (high + 4) - 4) : CGSize(width: wide.reduce(-4) { $0 + $1 + 4 }, height: high)
+        let all = [day, time].compactMap { $0 }, wide = all.map(\.fit), high = all.map(\.high).max() ?? 36
+        return stands ? CGSize(width: (wide.max() ?? 0) + 2 * pad, height: all.reduce(-4) { $0 + $1.high + 4 } + 2 * pad) : CGSize(width: wide.reduce(-4) { $0 + $1 + 4 } + 2 * pad, height: high + 2 * pad)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         guard !hasWheels, size.width > 0, size.width < 10_000 else { return intrinsicContentSize }
@@ -423,7 +440,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             return AskedPart(.datePicker, month.shells + [AskedPiece(self, .other, String(system: "Time Picker"), CGRect(x: r.minX - 8, y: r.minY, width: r.width + 16, height: 38), in: inside)])
         }
         if all.isEmpty || isInline { return AskedPart(.datePicker) }
-        if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? String(system: "Date Picker") : String(system: "Time Picker"), value: words(day: all[0] === day), all[0].frame, enabled: isEnabled)]) }
+        if all.count == 1 { return AskedPart(.datePicker, [AskedPiece(self, .button, all[0] === day ? String(system: "Date Picker") : String(system: "Time Picker"), value: words(day: all[0] === day), bounds, enabled: isEnabled)]) }
         return AskedPart(.datePicker, [AskedPiece(self, .button, String(system: "Date and Time Picker"), value: "\(words(day: false)), \(words(day: true))", in: [day!, time!], enabled: isEnabled)])
     }
     private func words(_ p: Part, _ r: Int) -> String {
@@ -467,7 +484,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         let back = isTurned, first = c == 0
         func ends(_ a: CGFloat, _ b: CGFloat) -> (CGFloat, CGFloat, CGFloat) { back ? (0, at.left + a, at.left + b) : (1, at.right - a, at.right - b) }
         switch p {
-        case .hours: return back ? (0, at.right - 26, at.right - 25.7) : (1, at.left + 26, at.left + 25.7)
+        case .hours: return back ? (0, at.right - 28.7, at.right - 25.2) : (1, at.left + 28.7, at.left + 25.2)
         case .minute where datePickerMode == .countDownTimer: return back ? (0, at.right - 29, at.right - 25.5) : (1, at.left + 29, at.left + 25.5)
         case .month: return back ? (1, at.right, at.right - (first ? 6.7 : 4.5)) : (0, at.left, at.left + (first ? 6.7 : 4.5))
         case .dayOfMonth: return first ? ends(19.5, 16.2) : ends(20, 23.3)
@@ -482,16 +499,22 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         // What a timer counts stands still beside its wheels.
         if mid, datePickerMode == .countDownTimer, let view, r == view.selectedRow(inComponent: c) {
             let hours = wheels.parts[c] == .hours, s = beside(hours, r), l = s.lines(font: .systemFont(ofSize: 17)), at = view.sides(c), back = isTurned
-            s.write(l, at: CGPoint(x: back ? at.right - (hours ? 35 : 34.5) - l.size.width : at.left + (hours ? 35 : 34.5), y: bounds.midY - l.size.height / 2), font: .systemFont(ofSize: 17, weight: .semibold), color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+            s.write(l, at: CGPoint(x: back ? at.right - (hours ? 35 : 34.5) - l.size.width : at.left + (hours ? 35 : 34.5), y: bounds.midY - l.size.height / 2 + 1), font: .systemFont(ofSize: 17, weight: .semibold), color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
         }
-        let p = wheels.parts[c], at = spot(p, c), font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
-        s.write(l, at: CGPoint(x: (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+        let p = wheels.parts[c], at = spot(p, c), size: CGFloat = mid ? 23.5 : 21, counts = datePickerMode == .countDownTimer, font = counts ? UIFont.monospacedDigitSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size), s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
+        // No time at all can't be counted.
+        let never = counts && p == .minute && r % round(p) == 0 && view?.selectedRow(inComponent: 0) == 0
+        s.write(l, at: CGPoint(x: (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled && !never ? .label : .tertiaryLabel, traitCollection), into: list)
     }
     // MARK: Its plates and its month
 
     private var month: MonthView?, time: DatePlate?, day: DatePlate?
+    /// The room around a time that stands by itself where a month would be
+    private var pad: CGFloat { preferredDatePickerStyle == .inline && datePickerMode == .time ? 8 : 0 }
     private var isInline: Bool { !hasWheels && preferredDatePickerStyle == .inline && datePickerMode != .time }
-    private var room: CGFloat { bounds.width > 0 ? bounds.width : 320 }
+    private var room: CGFloat { if let r = given, r > 0 { return r }; return bounds.width > 0 ? bounds.width : 320 }
+    private var given: CGFloat?
+    override var roomGiven: CGFloat? { get { given } set { given = newValue } }
     func words(day: Bool) -> String { let s = day ? say(date, day: .medium) : say(date, time: .short); return s.prefix(1).uppercased() + s.dropFirst() }
     /// What is there besides wheels.
     private func plates() {
@@ -511,9 +534,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             return
         }
         // They end where it ends, one over the other where words are very large.
-        var x = bounds.maxX
-        if stands { var y: CGFloat = 0; for p in [day, time] { if let p { p.frame = mirrored(CGRect(x: x - p.fit, y: y, width: p.fit, height: p.high)); y += p.high + 4 } }; return }
-        for p in [time, day] { if let p { p.frame = mirrored(CGRect(x: x - p.fit, y: 0, width: p.fit, height: bounds.height)); x -= p.fit + 4 } }
+        var x = bounds.maxX - pad
+        if stands { var y = pad; for p in [day, time] { if let p { p.frame = mirrored(CGRect(x: x - p.fit, y: y, width: p.fit, height: p.high)); y += p.high + 4 } }; return }
+        for p in [time, day] { if let p { p.frame = mirrored(CGRect(x: x - p.fit, y: pad, width: p.fit, height: bounds.height - 2 * pad)); x -= p.fit + 4 } }
     }
     private func inlineHeight(_ w: CGFloat) -> CGFloat { (month?.high(min(394, w)) ?? 0) + (datePickerMode == .date ? 0 : 42) }
     func pick(_ d: Date) {
@@ -604,7 +627,13 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         show(animated: true)
         sendActions(for: .valueChanged)
     }
-    open override func layoutSubviews() { super.layoutSubviews(); view?.frame = bounds; placePlates() }
+    open override func layoutSubviews() {
+        super.layoutSubviews()
+        view?.frame = bounds
+        placePlates()
+    }
+    /// How high a month is goes by how wide it is, as with words.
+    override var wrapsWords: Bool { isInline }
     public override init(frame: CGRect) { super.init(frame: frame); build() }
     public required init?(coder: NSCoder) { super.init(coder: coder); build(); coder.nib?.read(self) }
 }

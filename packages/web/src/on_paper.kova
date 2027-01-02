@@ -1,0 +1,253 @@
+import css
+import gfx
+import layout
+import std::math
+import text::unicode
+import text::utf16
+
+// A page on paper for an app that prints it, or makes a document of it. Each sheet is a part of the
+// page as it is laid out for paper: a line and a picture are on one sheet whole, and what comes
+// after them moves up to the top of the next one. Chromium's `page.pdf()` is in `printing.kova`.
+
+// The same letters are smaller on paper than on a screen: WebKit lays a page out a third wider than
+// the paper is, and up to twice as wide where something in it needs that.
+const WIDER: f64 = 1.33333
+const WIDEST: f64 = 2.0
+const MOST_SHEETS: usize = 2000
+
+pub struct PaperAsk {
+    // What a sheet has room for, in points.
+    pub width: f64,
+    pub height: f64,
+    // Whether the colours and pictures behind things are printed.
+    pub has_grounds: bool,
+    // The sheets that are wanted now, and how many px of a picture a point is.
+    pub first: u32,
+    pub count: u32,
+    pub sharpness: f64,
+}
+
+// Words that stand in one line, in px of the page.
+pub struct PaperWords {
+    pub box: Rect,
+    pub words: String,
+}
+
+pub struct PaperSheets {
+    // How many px of the page a point is.
+    pub scale: f64,
+    // Where each of them begins in the page, and where the last one ends.
+    pub cuts: List<f64>,
+    // Of those that were wanted
+    pub pictures: List<gfx::Surface>,
+    pub words: List<PaperWords>,
+}
+
+// What goes onto one sheet whole, from above to below.
+struct PaperPiece {
+    top: f64,
+    bottom: f64,
+}
+
+pub fn (t: mut Tab)->on_paper(ask: PaperAsk) PaperSheets {
+    let before: Media = t.page.options.media
+    t->begin_print(Size{ width: ask.width * WIDER, height: ask.height * WIDER })
+    if !ask.has_grounds {
+        var media: Media = t.page.options.media
+        media.saves_ink = true
+        t.page->set_media(media)
+    }
+    t->ensure_layout()
+    var width: f64 = ask.width * WIDER
+    let content: f64 = t.page.page_extent().width
+    if content > width + 0.5 {
+        width = math::min(content, ask.width * WIDEST)
+        t.page.options.viewport = Size{ width: width, height: ask.height * width / ask.width }
+        t.page->viewport_changed()
+        t->ensure_layout()
+    }
+    let scale: f64 = width / ask.width
+    let at: Point = t.page.scroll_offset(t.page.document)
+    let lines: List<PaperWords> = t.page.paper_lines(at)
+    var out = PaperSheets{
+        scale: scale,
+        cuts: t.page.cuts_for_paper(ask.height * scale, at, lines),
+        pictures: List<gfx::Surface>.new(),
+        words: List<PaperWords>.new(),
+    }
+    let first = usize(ask.first)
+    let last: usize = math::min(first + usize(ask.count), out.cuts.len() - 1)
+    for i in first..<last {
+        let part = Rect{
+            x: 0.0,
+            y: out.cuts[i],
+            width: width,
+            height: out.cuts[i + 1] - out.cuts[i],
+        }
+        out.pictures->push(t->picture_of(part, ask.sharpness / scale, false))
+    }
+    if first < last {
+        for line in lines {
+            let middle: f64 = line.box.y + line.box.height / 2.0
+            if middle >= out.cuts[first] && middle < out.cuts[last] {
+                out.words->push(line.clone())
+            }
+        }
+    }
+    if before != t.page.options.media {
+        t->end_print()
+    }
+    return out
+}
+
+// The places where one sheet ends and the next begins, with the page's own two ends.
+fn (p: Page).cuts_for_paper(high: f64, at: Point, lines: []PaperWords) List<f64> {
+    var pieces = List<PaperPiece>.new()
+    for line in lines {
+        pieces->push(PaperPiece{ top: line.box.y, bottom: line.box.y + line.box.height })
+    }
+    var forced = List<f64>.new()
+    p.add_whole_parts(at, mut pieces, mut forced)
+    var out: List<f64> = List<f64>.from([0.0])
+    let end: f64 = p.page_extent().height
+    var top: f64 = 0.0
+    for top + high < end - 0.5 && out.len() < MOST_SHEETS {
+        top = cut_after(top, high, end, pieces, forced)
+        out->push(top)
+    }
+    // What is wanted on a sheet of its own may be on the last one.
+    for let next = next_forced(top, end, forced) {
+        top = next
+        out->push(top)
+    }
+    out->push(end)
+    return out
+}
+
+fn next_forced(top: f64, end: f64, forced: []f64) ?f64 {
+    var out: ?f64 = null
+    for y in forced {
+        if y > top + 0.5 && y < end - 0.5 && (out == null || y < out) {
+            out = y
+        }
+    }
+    return out
+}
+
+fn cut_after(top: f64, high: f64, end: f64, pieces: []PaperPiece, forced: []f64) f64 {
+    var cut: f64 = math::min(top + high, end)
+    let wanted: ?f64 = next_forced(top, end, forced)
+    if wanted != null && wanted <= cut + 0.5 {
+        return wanted
+    }
+    // Each time that the cut moves up it may come into something else.
+    var moved: bool = true
+    for moved {
+        moved = false
+        for it in pieces {
+            // What is higher than a sheet is cut where the sheet ends.
+            if (
+                it.top < cut - 0.01
+                && it.bottom > cut + 0.01
+                && it.top > top + 0.5
+                && it.bottom - it.top <= high
+            ) {
+                cut = it.top
+                moved = true
+            }
+        }
+    }
+    return cut
+}
+
+fn (p: Page).add_whole_parts(at: Point, pieces: mut List<PaperPiece>, forced: mut List<f64>) {
+    var node: u32 = p.dom.next_in_tree(p.document, p.document)
+    for node != 0 {
+        let it: u32 = node
+        node = p.dom.next_in_tree(it, p.document)
+        let box: layout::BoxId = p.box(it)
+        let style: ?css::Style = p.style_or_none(it)
+        if box == 0 || style == null || p.dom.is_text(it) {
+            continue
+        }
+        let place: Rect = p.rect(it)
+        let top: f64 = place.y + at.y
+        let bottom: f64 = top + place.height
+        if style.break_before == 2 {
+            forced->push(top)
+        }
+        if style.break_after == 2 {
+            forced->push(bottom)
+        }
+        if style.break_inside == 1 || p.view.boxes.tree.is_whole(box) {
+            pieces->push(PaperPiece{ top: top, bottom: bottom })
+        } else if style.break_after == 1 {
+            // It stays with what comes after it.
+            pieces->push(PaperPiece{ top: top, bottom: bottom + 1.0 })
+        }
+    }
+}
+
+// Every line of every text, in px of the page, for whoever looks for words on the paper.
+fn (p: Page).paper_lines(at: Point) List<PaperWords> {
+    var out = List<PaperWords>.new()
+    var node: u32 = p.dom.next_in_tree(p.document, p.document)
+    for node != 0 {
+        let it: u32 = node
+        node = p.dom.next_in_tree(it, p.document)
+        if p.dom.is_text(it) && p.box(it) != 0 {
+            p.add_lines_of(it, at, mut out)
+        }
+    }
+    return out
+}
+
+fn (p: Page).add_lines_of(node: u32, at: Point, out: mut List<PaperWords>) {
+    let holder: ?css::Style = p.style_or_none(p.dom.node(node).parent)
+    if holder == null || holder.visibility != css::Visibility.Visible {
+        return
+    }
+    let text: String = p.dom.node(node).data
+    let first: usize = out.len()
+    var byte: usize = 0
+    var offset: u32 = 0
+    for byte < text.len() {
+        let start: u32 = offset
+        var end: u32 = offset
+        for byte < text.len() {
+            let c: utf16::Decoded = utf16::decode_at(text.bytes(), byte)
+            byte += usize(c.length)
+            offset += 1
+            if c.code_point > 0xFFFF {
+                offset += 1
+            }
+            if unicode::is_white_space(c.code_point) {
+                break
+            }
+            end = offset
+        }
+        if end == start {
+            continue
+        }
+        var boxes = List<RectState>.new()
+        p.append_text_rects(node, start, end, mut boxes)
+        if boxes.len() == 0 || boxes[0].width == 0.0 {
+            continue
+        }
+        let box = Rect{
+            x: boxes[0].x + at.x,
+            y: boxes[0].y + at.y,
+            width: boxes[0].width,
+            height: boxes[0].height,
+        }
+        let count: usize = out.len()
+        if count > first && math::abs(out[count - 1].box.y - box.y) < 1.0 {
+            let last: mut PaperWords = mut out[count - 1]
+            last.box.width = box.x + box.width - last.box.x
+            last.words->push(u8(' '))
+            last.words->append(utf16_part(text, start, end))
+        } else {
+            out->push(PaperWords{ box: box, words: utf16_part(text, start, end) })
+        }
+    }
+}

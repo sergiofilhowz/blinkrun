@@ -44,7 +44,7 @@ extension Hashed {
 /// One that is being read, with the word in the two ways in which it is used
 private struct Bags {
     let word: [UInt8], wide: [UInt8]
-    var keys: [(SecKey, id: [UInt8]?, name: String?)] = [], certificates: [(SecCertificate, id: [UInt8]?, name: String?)] = []
+    var keys: [(SecKey, id: [UInt8]?)] = [], certificates: [(SecCertificate, id: [UInt8]?)] = []
 
     private func small(_ n: [UInt8]) throws -> Int { guard n.count < 5 else { throw _DER.Wrong.badNumber }; return n.reduce(0) { $0 << 8 | Int($1) } }
     /// Opens what was locked as the sequence `how` says.
@@ -118,7 +118,7 @@ private struct Bags {
         while !list.isEmpty {
             var bag = try list.sequence()
             let kind = try bag.object()
-            var inside = try bag.take(0xA0).inside, id: [UInt8]?, name: String?
+            var inside = try bag.take(0xA0).inside, id: [UInt8]?
             if let said = try bag.takeIf(0x31) {
                 var facts = said.inside
                 while !facts.isEmpty {
@@ -126,20 +126,19 @@ private struct Bags {
                     let what = try one.object()
                     var values = try one.take(0x31).inside
                     if what == "1.2.840.113549.1.9.21" { id = Array(try values.take(4).content) }
-                    if what == "1.2.840.113549.1.9.20" { name = String(bytes: try values.take(0x1E).content, encoding: .utf16BigEndian) }
                 }
             }
             switch kind {
-            case "1.2.840.113549.1.12.10.1.1": if let k = SecKey(pkcs8: try inside.take(0x30).all) { keys.append((k, id, name)) }
+            case "1.2.840.113549.1.12.10.1.1": if let k = SecKey(pkcs8: try inside.take(0x30).all) { keys.append((k, id)) }
             case "1.2.840.113549.1.12.10.1.2":
                 var s = try inside.sequence()
                 let how = try s.sequence(), text = Array(try s.take(4).content)
-                if let k = SecKey(pkcs8: try opened(how, text)[...]) { keys.append((k, id, name)) }
+                if let k = SecKey(pkcs8: try opened(how, text)[...]) { keys.append((k, id)) }
             case "1.2.840.113549.1.12.10.1.3":
                 var s = try inside.sequence()
                 guard try s.object() == "1.2.840.113549.1.9.22.1" else { break }
                 var c = try s.take(0xA0).inside
-                certificates.append((try SecCertificate(Array(try c.take(4).content)), id, name))
+                certificates.append((try SecCertificate(Array(try c.take(4).content)), id))
             case "1.2.840.113549.1.12.10.1.6": try bags(try inside.take(0x30).all)
             // Lists of certificates that were called back, and what else somebody put there
             default: break
@@ -156,10 +155,9 @@ private struct Bags {
     }
 }
 
-/// UNMEASURED: which names are in each part besides the identity, its chain and its trust, and the numbers of what goes wrong.
+/// Each part has its identity, its chain and its trust, and neither label nor id, as Apple's for the phone. What can't be read leaves `items` as it was.
 public func SecPKCS12Import(_ file: CFData, _ options: CFDictionary, _ items: UnsafeMutablePointer<CFArray?>) -> OSStatus {
-    items.pointee = nil
-    guard let word = options[kSecImportExportPassphrase] as? String else { return errSecAuthFailed }
+    let word = options[kSecImportExportPassphrase] as? String ?? ""
     do {
         var all = _DER(Array(file as Data)), whole = try all.sequence()
         guard try whole.number() == [3] else { return errSecDecode }
@@ -170,7 +168,9 @@ public func SecPKCS12Import(_ file: CFData, _ options: CFDictionary, _ items: Un
         let contents = try inner.take(4).content
         func read(_ wide: [UInt8]) throws -> Bags {
             var b = Bags(word: Array(word.utf8), wide: wide)
-            if !whole.isEmpty { var w = whole; try b.check(try w.sequence(), contents) }
+            // One that nothing vouches for isn't read.
+            var w = whole
+            try b.check(try w.sequence(), contents)
             try b.read(contents)
             return b
         }
@@ -179,15 +179,12 @@ public func SecPKCS12Import(_ file: CFData, _ options: CFDictionary, _ items: Un
         // No word is written as an end, and by some as nothing at all.
         do { b = try read(wide) } catch Shut.word where word.isEmpty { b = try read([]) }
         var out: [[String: Any]] = []
-        for (key, id, name) in b.keys {
+        for (key, id) in b.keys {
             guard let own = b.certificates.first(where: { c in id.map { $0 == c.id } ?? false }) ?? b.certificates.first(where: { c in SecCertificateCopyKey(c.0)?.bytes == key.open.bytes }) else { continue }
             var t: SecTrust?
             guard SecTrustCreateWithCertificates(([own.0] + b.certificates.map(\.0).filter { $0 !== own.0 }) as CFArray, SecPolicyCreateBasicX509(), &t) == errSecSuccess, let t else { continue }
             _ = SecTrustEvaluateWithError(t, nil)
-            var one: [String: Any] = [kSecImportItemIdentity as String: SecIdentity(own.0, key), kSecImportItemTrust as String: t, kSecImportItemCertChain as String: SecTrustCopyCertificateChain(t) ?? [own.0] as CFArray]
-            if let n = name ?? own.name { one[kSecImportItemLabel as String] = n }
-            if let i = id ?? own.id { one[kSecImportItemKeyID as String] = Data(i) }
-            out.append(one)
+            out.append([kSecImportItemIdentity as String: SecIdentity(own.0, key), kSecImportItemTrust as String: t, kSecImportItemCertChain as String: SecTrustCopyCertificateChain(t) ?? [own.0] as CFArray])
         }
         items.pointee = out as CFArray
         return errSecSuccess

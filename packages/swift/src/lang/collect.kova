@@ -694,7 +694,8 @@ fn (w: mut Program)->nest(subject: u32, id: u32) {
     let key: u64 = pair(subject, w.decl(id).name)
     w.decls[usize(id)].next = w.nested.get(key) ?? 0
     w.nested->put(key, id)
-    if is_small(w.name_of(w.decl(id).name)[0]) {
+    let first: u8 = w.name_of(w.decl(id).name)[0]
+    if first < 'A' || first > 'Z' {
         w.small_types->add(w.decl(id).name)
     }
 }

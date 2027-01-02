@@ -380,6 +380,15 @@ static inline uint64_t sw_at5(sw_go5 f) { return (uint64_t)f; }
 static inline uint64_t sw_at6(sw_go6 f) { return (uint64_t)f; }
 
 static inline uint64_t sw_at8(sw_go8 f) { return (uint64_t)f; }
+// Calls what is at such an address. Where the frame of who did so the last time begins is kept: what lies below it is left over from
+// calls that have ended.
+static uint64_t sw_caller;
+static inline uint64_t sw_called_from(void) { return sw_caller; }
+static inline uint64_t sw_call8(uint64_t at, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, uint64_t f, uint64_t g,
+                                uint64_t h) {
+    sw_caller = (uint64_t)__builtin_frame_address(0);
+    return ((sw_go8)at)(a, b, c, d, e, f, g, h);
+}
 
 // ---- numbers and clocks ----
 

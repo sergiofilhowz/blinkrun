@@ -188,8 +188,16 @@
         for n in new where !n.gone {
             let a = n.up.flatMap { motion(for: $0) }
             for b in n.boxes where b.canvas != nil && b.coming == nil {
-                let c = Coming(b.transition.parts(goes: false, a), goes: false)
+                let c = Coming(b.ways(goes: false, a), goes: false)
+                // One by the same name was there until now: it is that one, and nobody comes or goes.
+                if let g = c.glass, let i = leaving.firstIndex(where: { l in l.boxes.contains { $0.coming?.glass?.name == g.name } }) { leaving.remove(at: i).node.end(); continue }
                 if c.isMoving { b.coming = c; flowing = true }
+            }
+        }
+        for l in leaving {
+            for b in l.boxes {
+                // It goes to where the other one will be.
+                if let g = b.coming?.glass, let o = g.other?.boxes.first, o.canvas === b.canvas { g.way = CGSize(width: o.spot.midX - b.spot.midX, height: o.spot.midY - b.spot.midY) }
             }
         }
         if !arriving.isEmpty {
@@ -202,11 +210,11 @@
         match(new)
         guard stirs || flowing else { return }
         flowing = flowing || stirs
-        let mixed = !overrides.isEmpty
         func visit(_ b: Box, _ by: Node?) {
             guard b.canvas != nil else { return }
+            let group = (b as? Marked)?.name == "geometryGroup" && b.isElsewhere(self) ? b.node : nil
             b.moved(self, by: by)
-            let by = mixed && b is Moved && (b.node as? any Told)?.toldIn == turn ? b.node : by
+            let by = by ?? group
             for one in b.inside { visit(one, by) }
         }
         visit(shown, nil)
@@ -346,7 +354,9 @@
         if had !== keysRow { first.reloadInputViews() }
         guard lastTop != keysTop || lastFocus !== first else { return }
         (lastTop, lastFocus) = (keysTop, first)
-        for v in sequence(first: here, next: \.superview) { if let s = v as? HostingScrollView, s.isScrollEnabled { s.scrollRectToVisible(here.convert(here.bounds.insetBy(dx: 0, dy: -8), to: s), animated: false) }; if v === view { break } }
+        // Of what is written in only the line of the caret.
+        let caret = (here as? any UITextInput).flatMap { i in i.selectedTextRange.map { i.caretRect(for: $0.end) } } ?? here.bounds
+        for v in sequence(first: here, next: \.superview) { if let s = v as? HostingScrollView, s.isScrollEnabled { s.scrollRectToVisible(here.convert(caret.insetBy(dx: 0, dy: -4), to: s), animated: false) }; if v === view { break } }
     }
     private var lastTop: CGFloat?
     private weak var lastFocus: UIResponder?

@@ -169,6 +169,8 @@ pub struct Runner {
     each_known: usize,
     unpackers: List<Unpacker>,
     secures: List<?tls::Engine>,
+    // What is known of the program's files, where somebody asked for that
+    files: FileBook,
 }
 
 pub fn Runner.new(w: own lang::Program) Runner {
@@ -283,6 +285,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         each_known: 0,
         unpackers: List<Unpacker>.new(),
         secures: List<?tls::Engine>.new(),
+        files: FileBook.new(),
     }
     r.marks->reserve(1 << 23)
     r.made->reserve(1 << 18)
@@ -458,7 +461,7 @@ fn begin_streams(at: u64) {
 }
 
 // What the compiler answers, each by its place here
-const ASKS: [59]String = [
+const ASKS: [61]String = [
     "trap",
     "unready",
     "try_failed",
@@ -518,6 +521,8 @@ const ASKS: [59]String = [
     "rt.where",
     "rt.thrown",
     "rt.thrown_at",
+    "rt.system_told",
+    "rt.file_closes",
 ]
 
 fn (r: mut Runner)->name_functions() {
@@ -798,6 +803,8 @@ fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     // Here and not before: a program may be forked from one that has only read its text.
     set_kept(SEED, raw::chance())
     raw::close_network(r.environment)
+    r.mind_files()
+    raw::set_modes(r.environment)
     let wrong: String = r->prepare()
     if wrong != "" {
         var err = fs::FileWriter.stderr(io)
@@ -987,6 +994,11 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             put_kova_text(asked(0), calls)
         }
         "rt.symbol" => return r->symbol(text_of(asked(0), asked(1)))
+        "rt.system_told" => return try r->system_told(io)
+        "rt.file_closes" => {
+            r->file_closes(i32.wrap(i64.wrap(asked(0))))
+            return 0
+        }
         "rt.where" => {
             let place: String = r.nearest_own()
             put_kova_text(asked(0), place)
@@ -1604,8 +1616,12 @@ fn (r: mut Runner)->trace_of(stack: usize) String {
 
 // The same for the program: a line of each, of module, function, address and how far into it.
 fn (r: mut Runner)->calls() String {
+    return r->calls_from(r.walk_of(usize(kept(CURRENT)) - 1))
+}
+
+fn (r: mut Runner)->calls_from(from: Walk) String {
     var out = ""
-    var walk: Walk = r.walk_of(usize(kept(CURRENT)) - 1)
+    var walk: Walk = from
     for {
         let call: ?[2]u64 = r.next_call(mut walk)
         if call == null {

@@ -20,6 +20,14 @@ struct BarredView: View {
         case "month": DatePicker("Day", selection: .constant(Date(timeIntervalSince1970: 1_800_000_000)), displayedComponents: .date).datePickerStyle(.graphical).frame(maxHeight: .infinity, alignment: .top)
         case "menu": OverAPlace().ignoresSafeArea()
         case "editor": TextEditor(text: .constant("Words"))
+        case "tabbed":
+            TabView {
+                NavigationStack { List(0..<60) { Text("Row \($0)") }.navigationTitle("Title").searchable(text: $words, placement: .navigationBarDrawer(displayMode: .always)) }.tabItem { Label("One", systemImage: "star") }
+                Text("Two").tabItem { Label("Two", systemImage: "heart") }
+            }
+        case "asks": Color.clear.alert("Who?", isPresented: $sheet) { TextField("Name", text: $words); Button("Done") {} }
+        case "kit": KitRows().ignoresSafeArea()
+        case "floats": Floating().ignoresSafeArea()
         case "pages":
             VStack(spacing: 0) {
                 TabView { ForEach(0..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
@@ -59,4 +67,52 @@ private struct OverAPlace: UIViewControllerRepresentable {
     }
     func makeUIViewController(context: Context) -> Shown { Shown() }
     func updateUIViewController(_ c: Shown, context: Context) {}
+}
+/// Rows that are moved, in a tab of UIKit's with something over the tabs, and cells that have a configuration.
+private struct KitRows: UIViewControllerRepresentable {
+    final class Rows: UITableViewController {
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            tableView.register(UITableViewCell.self, forCellReuseIdentifier: "c")
+            tableView.isEditing = true
+        }
+        override func tableView(_ t: UITableView, numberOfRowsInSection section: Int) -> Int { 4 }
+        override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+            let c = t.dequeueReusableCell(withIdentifier: "c", for: i)
+            if i.row > 1 { var l = c.defaultContentConfiguration(); l.text = "Set \(i.row)"; c.contentConfiguration = l } else { c.textLabel?.text = "Row \(i.row)" }
+            return c
+        }
+        override func tableView(_ t: UITableView, canMoveRowAt i: IndexPath) -> Bool { true }
+        override func tableView(_ t: UITableView, moveRowAt a: IndexPath, to b: IndexPath) {}
+    }
+    func makeUIViewController(context: Context) -> UITabBarController {
+        let c = UITabBarController(), rows = Rows(), other = UIViewController(), l = UILabel()
+        rows.tabBarItem = UITabBarItem(title: "Rows", image: UIImage(systemName: "star"), tag: 0)
+        other.tabBarItem = UITabBarItem(title: "Other", image: UIImage(systemName: "heart"), tag: 1)
+        c.viewControllers = [rows, other]
+        l.text = "Accessory"
+        c.setBottomAccessory(UITabAccessory(contentView: l), animated: false)
+        return c
+    }
+    func updateUIViewController(_ c: UITabBarController, context: Context) {}
+}
+/// What floats over a page at both of its ends counts as a bar there.
+private struct Floating: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let all = UIView(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), page = UIScrollView(frame: all.bounds)
+        all.addSubview(page)
+        for i in 0..<80 { let l = UILabel(frame: CGRect(x: 16, y: 44 * i, width: 370, height: 44)); l.text = "Row \(i)"; page.addSubview(l) }
+        page.contentSize = CGSize(width: 402, height: 80 * 44)
+        for (edge, y) in [(UIRectEdge.top, 62.0), (.bottom, 760.0)] {
+            let b = UIButton(configuration: .glass()), i = UIScrollEdgeElementContainerInteraction()
+            b.setTitle("Floats", for: .normal)
+            b.frame = CGRect(x: 130, y: y, width: 140, height: 50)
+            all.addSubview(b)
+            (i.scrollView, i.edge) = (page, edge)
+            b.addInteraction(i)
+        }
+        page.contentOffset.y = 300
+        return all
+    }
+    func updateUIView(_ v: UIView, context: Context) {}
 }

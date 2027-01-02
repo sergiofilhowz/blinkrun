@@ -26,6 +26,9 @@ open class URLCredential: NSObject, NSCopying, NSSecureCoding, @unchecked Sendab
 open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let host: String, port: Int, realm: String?, authenticationMethod: String
     private let named: String?, proxy: Bool
+    /// One that a session met says what is spoken with it; one that an app makes of a proxy doesn't.
+    private var isMet = false
+    convenience init(met w: _Between, _ method: String) { self.init(w.host, w.port, NSURLProtectionSpaceHTTPSProxy, nil, method, proxy: true); isMet = true }
     /// The server's certificates, for a space of `NSURLAuthenticationMethodServerTrust`
     let trust: SecTrust?
     init(_ host: String, _ port: Int, _ name: String?, _ realm: String?, _ method: String, proxy: Bool = false, trust: SecTrust? = nil) { (self.host, self.port, named, self.realm, authenticationMethod, self.proxy, self.trust) = (host, port, name, realm, method, proxy, trust); super.init() }
@@ -38,7 +41,7 @@ open class URLProtectionSpace: NSObject, NSCopying, NSSecureCoding, @unchecked S
     open func encode(with c: NSCoder) { c.encode(host, forKey: "host"); c.encode(port, forKey: "port"); c.encode(named, forKey: "protocol"); c.encode(realm, forKey: "realm"); c.encode(authenticationMethod, forKey: "method"); c.encode(proxy, forKey: "proxy") }
     open class var supportsSecureCoding: Bool { true }
     open func copy(with zone: NSZone? = nil) -> Any { self }
-    open var `protocol`: String? { proxy ? nil : named }
+    open var `protocol`: String? { proxy && !isMet ? nil : named }
     open var proxyType: String? { proxy ? named : nil }
     open override func isProxy() -> Bool { proxy }
     open var receivesCredentialSecurely: Bool { named == "https" || authenticationMethod == NSURLAuthenticationMethodHTTPDigest || authenticationMethod == NSURLAuthenticationMethodServerTrust }

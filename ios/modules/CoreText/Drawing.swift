@@ -8,7 +8,8 @@ extension CTFont: SizedFont {
     public var listName: String {
         if let file { return "\(file.postScript) \(ObjectIdentifier(file).hashValue) \(cut?.key ?? []) \(slant)" }
         if let face { return "\(face.postScript) \(slant)" }
-        return "\(system) \(cssWeight.rounded()) \(slant)" + (width == 0 ? "" : " \(width)")
+        // Small letters with serifs are higher in small sizes.
+        return "\(system) \(cssWeight.rounded()) \(slant)" + (width == 0 ? "" : " \(width)") + (system == .serif ? " \((smallOnes * 1000).rounded())" : "")
     }
     public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
@@ -17,11 +18,12 @@ extension CTFont: SizedFont {
     }
     public var listKind: UInt32 { file != nil ? 0 : face != nil ? System.serif.rawValue : system.rawValue }
     public var listWeight: CGFloat { file == nil ? cssWeight.rounded() : 400 }
-    public var listSlant: CGFloat { slant }
+    public var listSlant: CGFloat { matrix.c + (leans && !leansByItself ? Self.lean : 0) }
     public var listAxes: [(tag: UInt32, value: CGFloat)] {
         if let file { return zip(file.axes, cut?.key ?? []).map { ($0.tag, CGFloat($1)) } }
-        // How high its capitals are, "capH", that its letters lean by themselves, "ital", and that they have serifs, "serf".
-        return listKind == System.serif.rawValue ? [(0x6361_7048, capHeightOfFile / max(size, 0.001)), (0x6974_616C, face?.isItalic == true ? 1 : 0), (0x7365_7266, face?.hasSerifs != false ? 1 : 0)] : []
+        // How high its capitals are, "capH", that its letters lean by themselves, "ital", that they have serifs, "serf", and how many times
+        // as high an x is as in ours, "smal", and a d where it is another, "tall". How much of a width is only space, "trak".
+        return listKind == System.serif.rawValue ? [(0x6361_7048, capHeightOfFile / max(size, 0.001)), (0x6974_616C, leansByItself ? 1 : 0), (0x7365_7266, face?.hasSerifs != false ? 1 : 0), (0x736D_616C, smallOnes)] + (face?.family == "Georgia" ? [(0x7461_6C6C, 1.059)] : face?.postScript == "TimesNewRomanPS-BoldMT" ? [(0x7461_6C6C, 0.944)] : []) + (face == nil ? [(0x7472_616B, Letters.tracked(size, Letters.serifSizes))] : []) : []
     }
     /// The file, or the name of a family that the painter finds something like.
     public var listFile: [UInt8] { file?.bytes ?? (listKind == System.serif.rawValue ? Array((face?.family ?? "New York").utf8) : []) }
@@ -29,9 +31,19 @@ extension CTFont: SizedFont {
     public func listAdvance(_ glyph: CGGlyph) -> CGFloat { advance(ofGlyph: glyph) }
 
     /// How far its letters lean to the right on their way up.
-    public var slant: CGFloat {
-        matrix.c + (isSystem && Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0) & 1 != 0 ? 0.176 : 0)
+    public var slant: CGFloat { matrix.c + (leans ? Self.lean : 0) }
+    private static let lean: CGFloat = 0.176
+    var leans: Bool { isSystem && Int(number(descriptor.traits[kCTFontSymbolicTrait]) ?? 0) & 1 != 0 }
+    /// How many times as high an x is as in our letters with serifs, which are those of the system's font at 17 points. That one calls its own lower than it draws
+    /// them in large sizes.
+    private var smallOnes: CGFloat {
+        guard let face else { return system == .serif ? Self.between(size, [(11, 1.002), (17, 1), (28, 0.994), (48, 0.985)]) : 1 }
+        guard face.capitals > 0 else { return 1 }
+        // For Times there are others, whose small letters are all as high.
+        return face.family == "Times New Roman" ? face.small / face.capitals / 0.701 : face.small / face.capitals / (0.692 + (face.weight >= 0.4 ? 0.014 : 0) + (face.isItalic ? 0.0145 : 0))
     }
+    /// Whether its slanted letters are of another shape than the upright ones.
+    private var leansByItself: Bool { face?.isItalic ?? (leans && system == .serif) }
     /// The same letters without what its matrix does to them.
     public var upright: CTFont { CTFont(descriptor.matrix == nil ? descriptor : descriptor.adding([kCTFontMatrixAttribute: NSNull()]), size: size) }
     /// How wide a glyph is. Those of the system's font have the number of their letter.
