@@ -10,7 +10,7 @@
 extension Symbol {
     /// Draws it into a room that has its size, or stretched into another.
     @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ ink: Ink, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false) { write(into: list, in: r, look: look, .one(ink), opacity: opacity, blend: blend, turned: turned) }
-    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ dye: SymbolDye, value: CGFloat? = nil, draws: Bool? = nil, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false, moving: SymbolMoving? = nil) {
+    @_spi(Modules) @MainActor public func write(into list: DisplayList, in r: CGRect, look: Look, _ dye: SymbolDye, value: CGFloat? = nil, draws: Bool? = nil, opacity: CGFloat = 1, blend: CGBlendMode = .normal, turned: Bool = false, moving: SymbolMoving? = nil, soft: Bool = false) {
         guard r.width > 0, r.height > 0 else { return }
         let size = even(r.size, look)
         var dye = dye, all = own.map { $0.pieces(size: size, look: look, mode: dye.mode, turned: turned) } ?? pieces(size: size, look: look)
@@ -33,7 +33,7 @@ extension Symbol {
         list.save()
         if turned, turns { list.mirror(in: r) }
         list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: r.height / size.height, tx: r.minX, ty: r.minY))
-        paint(all, CGRect(origin: .zero, size: size), dye, value, opacity, blend, into: list)
+        paint(all, CGRect(origin: .zero, size: size), dye, value, opacity, blend, soft, into: list)
         list.restore()
     }
     /// The ring around it is faint but for the part that a value has drawn, from the top on; what stands in a thermometer, from the bulb on; and of others the longest line, from where it begins.
@@ -125,7 +125,19 @@ extension Symbol {
     }
     /// A step of a variable value that isn't reached is still there, faintly.
     private static let faint: CGFloat = 0.3
-    @MainActor private func paint(_ all: [SymbolPiece], _ room: CGRect, _ dye: SymbolDye, _ value: CGFloat?, _ opacity: CGFloat, _ blend: CGBlendMode, into list: DisplayList) {
+    /// A colour in a gradient of its own: lighter at the top of the room, and itself from 0.7 of the way on; white is that at the top and darker below. What is lighter was read off Apple's pictures of eleven colours:
+    /// three of four values are within 4 of 255, all within 7.
+    private static func softened(_ c: CGColor, _ r: CGRect) -> Ink {
+        guard let s = CGColorSpace(name: CGColorSpace.extendedSRGB), let v = c.converted(to: s, intent: .defaultIntent, options: nil)?.components, v.count == 4 else { return .color(c) }
+        func color(_ f: (CGFloat) -> CGFloat) -> CGColor { CGColor(colorSpace: s, components: [f(v[0]), f(v[1]), f(v[2]), v[3]]) ?? c }
+        let top = CGPoint(x: r.midX, y: r.minY), most = max(v[0], v[1], v[2]), least = min(v[0], v[1], v[2])
+        if least > 0.95 { return .linear([(c, 0), (c, 0.29), (color { $0 * 0.89 }, 1)], top, CGPoint(x: r.midX, y: r.maxY)) }
+        // A full colour and a grey go towards white; others get more alike as well.
+        let white = 0.2 + 0.05 * min(1, 2 * most), full = max(min(1, max(0, (most - 0.6) / 0.4)), 1 - 2 * (most > 0 ? 1 - least / most : 0))
+        func up(_ v: CGFloat) -> CGFloat { full * (v + white * (1 - v)) + (1 - full) * (1 - 0.82 * pow(max(0, 1 - v), 1.19)) }
+        return .linear([(color(up), 0), (c, 0.7), (c, 1)], top, CGPoint(x: r.midX, y: r.maxY))
+    }
+    @MainActor private func paint(_ all: [SymbolPiece], _ room: CGRect, _ dye: SymbolDye, _ value: CGFloat?, _ opacity: CGFloat, _ blend: CGBlendMode, _ soft: Bool, into list: DisplayList) {
         var plain = false
         if case .one = dye { plain = true }
         func look(_ p: SymbolPiece) -> (ink: Ink, share: CGFloat) {
@@ -159,6 +171,7 @@ extension Symbol {
             var (ink, share) = look(p)
             if case .color(let c) = ink, c.alpha < 1 { share *= c.alpha; ink = .color(c.copy(alpha: 1)!) }
             if !apart { share *= opacity }
+            if soft, case .color(let c) = ink { ink = Self.softened(c, room) }
             // What lies below is seen once through all of it, not through one piece after the other.
             var sees = false
             if case .below = ink { sees = true }

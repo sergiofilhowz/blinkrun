@@ -1,4 +1,5 @@
 import CoreText
+import PDFKit
 import UIKit
 import XCTest
 
@@ -90,6 +91,22 @@ final class ContextTests: XCTestCase {
         XCTAssertEqual(CTFontGetSize(CTFontCreateWithGraphicsFont(f, 12, nil, nil)), 12)
         XCTAssertEqual(f.postScriptName as String?, "Helvetica")
         XCTAssertEqual(f.unitsPerEm, 2048)
+    }
+
+    /// Words over a picture of a page, which a reader finds and nobody sees
+    func testWordsWithoutInkAreInAFile() throws {
+        let data = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 100, height: 40)).pdfData { to in
+            to.beginPage()
+            let c = to.cgContext
+            c.setTextDrawingMode(.invisible)
+            c.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            c.textPosition = CGPoint(x: 4, y: 30)
+            CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "HHHH", attributes: [.font: UIFont.boldSystemFont(ofSize: 30)])), c)
+        }
+        let doc = try XCTUnwrap(CGPDFDocument(CGDataProvider(data: data as CFData)!)), c = CGContext(data: nil, width: 100, height: 40, bitsPerComponent: 8, bytesPerRow: 400, space: rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.drawPDFPage(try XCTUnwrap(doc.page(at: 1)))
+        XCTAssertEqual(bytes(c, 16000).max(), 0)
+        XCTAssertEqual(PDFDocument(data: data)?.string?.trimmingCharacters(in: .whitespacesAndNewlines), "HHHH")
     }
 
     func testPicturesWithoutAColour() {

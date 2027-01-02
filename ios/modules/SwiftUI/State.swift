@@ -197,7 +197,8 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
     public func callAsFunction(_ url: URL) { callAsFunction(url) { _ in } }
     public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
-@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) { unready("a second window") as Void }; public func callAsFunction<D>(value: D) { unready("a second window") as Void }; public func callAsFunction<D>(id: String, value: D) { unready("a second window") as Void } }
+/// A phone has one window, and asking for another does nothing there.
+@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D>(value: D) {}; public func callAsFunction<D>(id: String, value: D) {} }
 @MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }

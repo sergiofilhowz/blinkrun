@@ -13,8 +13,12 @@ struct InApp {
 }
 
 fn InApp.of(markup: String) InApp {
+    return InApp.with(markup, TabOptions{ in_app: true, .. })
+}
+
+fn InApp.with(markup: String, options: TabOptions) InApp {
     let template: Tab = Tab.template(jslib::template())
-    var tab: Tab = template.open(TabOptions{ in_app: true, .. })
+    var tab: Tab = template.open(options.clone())
     let address: ?url::Url = url::Url.parse("http://a.test/", null)
     if address == null {
         panic("an address")
@@ -102,4 +106,45 @@ test "the part of the window that the app shows" {
     s.tab->render(1032.0)
     testing::expect(s->said(story) == "800 250 2 30 130 720")
     testing::expect(s->said("heard.join()") == "resize,resize,scroll")
+}
+
+test "a page in an app hears of another size only after its first layout" {
+    let window = Size{ width: 320.0, height: 480.0 }
+    let options = TabOptions{ viewport: window, screen: window, mobile: true, .. }
+    let page = "<title>t</title><script>onresize = () => document.title += innerWidth</script><meta name=viewport content='width=device-width'><p>x"
+    for in_app in [false, true] {
+        var given: TabOptions = options.clone()
+        given.in_app = in_app
+        var s: InApp = InApp.with(page, given)
+        s->rest()
+        testing::expect((s.tab.page.document_title(s.tab.page.document) == "t") == in_app)
+        s.tab->set_viewport(Size{ width: 480.0, height: 320.0 })
+        s->rest()
+        testing::expect(s.tab.page.document_title(s.tab.page.document).ends_with("480"))
+    }
+}
+
+test "a page in a part of a phone's screen, and how the phone is held" {
+    let phone = Size{ width: 402.0, height: 874.0 }
+    var s: InApp = InApp.with(
+        "<title>t</title><meta name=viewport content='width=device-width'><script>const tell = n => document.title += ' ' + [n, screen.width, screen.height, orientation, innerWidth, visualViewport.width, matchMedia('(device-width: 402px)').matches]; for (const n of ['resize', 'orientationchange']) addEventListener(n, () => tell(n)); visualViewport.onresize = () => tell('visual')</script>",
+        TabOptions{
+            viewport: Size{ width: 300.0, height: 200.0 },
+            screen: phone,
+            mobile: true,
+            in_app: true,
+            ..
+        },
+    )
+    s->rest()
+    s.tab->resize(Size{ width: 300.0, height: 200.0 }, phone, 0)
+    s->rest()
+    testing::expect(s.tab.page.document_title(s.tab.page.document) == "t")
+    s.tab->resize(Size{ width: 250.0, height: 200.0 }, Size{ width: 874.0, height: 402.0 }, -90)
+    s->rest()
+    testing::expect(
+        s.tab.page.document_title(s.tab.page.document)
+        == "t orientationchange,402,874,-90,250,250,true resize,402,874,-90,250,250,true visual,402,874,-90,250,250,true",
+    )
+    testing::expect(s.tab.page.screen_orientation_angle() == 270)
 }

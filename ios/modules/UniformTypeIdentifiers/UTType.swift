@@ -307,6 +307,7 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible, Cust
     static let hooked: Void = {
         NSItemProvider.typeOfFile = { UTType(filenameExtension: $0.pathExtension)?.identifier ?? "public.data" }
         NSItemProvider.conforms = { a, b in a == b || UTType(a).flatMap { a in UTType(b).map { a.conforms(to: $0) } } ?? false }
+        NSItemProvider.nameOfType = { let t = UTType($0), name = t?.localizedDescription ?? "file"; return t?.preferredFilenameExtension.map { name + "." + $0 } ?? name }
     }()
     var known: Known? { Self.byID[identifier] }
 

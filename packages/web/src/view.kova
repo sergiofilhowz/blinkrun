@@ -532,7 +532,9 @@ fn (p: mut Page)->viewport_changed() {
     p.view.stale = true
     p.view.may_move = true
     if p.view.on_screen == null {
-        p.view.resized = true
+        // WebKit says nothing of a size that no layout has seen: a page that is as wide as its
+        // `<meta name=viewport>` says was never wider.
+        p.view.resized = !p.options.in_app || p.view.version != 0
         p.graphics.images.window_changed = true
     }
     p.frames.wanted = true
@@ -557,14 +559,7 @@ fn (p: mut Page)->run_view_events(vm: mut jsvm::Vm) {
         p->fire(mut vm, WINDOW_TARGET, CLASS_EVENT, p.names.resize, EVENT_PLAIN)
         p->checkpoint(mut vm)
     }
-    if p.view.part_resized {
-        p.view.part_resized = false
-        p->fire_at_part(mut vm, "resize")
-    }
-    if p.view.part_moved {
-        p.view.part_moved = false
-        p->fire_at_part(mut vm, "scroll")
-    }
+    p->tell_part(mut vm)
     p->run_scrolling(mut vm)
     p->images_see_window(mut vm)
     p->run_media_queries(mut vm)

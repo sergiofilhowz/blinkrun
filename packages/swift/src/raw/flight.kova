@@ -148,6 +148,17 @@ pub fn close_network(environment: []String) {
     set64(here() + AT_LAST, 0)
 }
 
+// What an app makes is for others to read and for nobody else to write, as on a phone, whatever
+// whoever started it has for files of his own. A program that is no app keeps his way.
+#c(never_blocks)
+pub fn set_modes(environment: []String) {
+    for given in environment {
+        if given.starts_with("CFFIXED_USER_HOME=") {
+            system(95, 0o022, 0, 0, 0, 0, 0)
+        }
+    }
+}
+
 #c(never_blocks)
 pub fn is_offline() bool {
     return get64(here() + AT_OFFLINE) != 0

@@ -12,8 +12,11 @@ import CoreGraphics
 /// The glass under it. It is no larger than that.
 final class TabAccessoryPlate: UIView {
     private let cut = UIView()
+    /// The app's own
+    let content: UIView
     var stands = UITabAccessory.Environment.regular { didSet { if stands != oldValue { traitOverrides.tabAccessoryEnvironment = stands } } }
     init(_ v: UIView) {
+        content = v
         super.init(frame: .zero)
         traitOverrides.tabAccessoryEnvironment = stands
         cut.clipsToBounds = true
@@ -67,6 +70,8 @@ final class TabAccessoryPlate: UIView {
 // MARK: Tabs in groups
 
 extension UITab {
+    /// Whether it has a place in the bar: one that is hidden has it too on a phone, and one of a narrow screen's rest has none.
+    public var hasVisiblePlacement: Bool { tabBarController?.tabBar.items?.contains { $0 === item } ?? false }
     @_foreign("UITabPlacement") public nonisolated enum Placement: Int, Sendable { case automatic, `default`, optional, movable, pinned, fixed, sidebarOnly }
     /// The one in it that shows, or itself
     var leaf: UITab { (self as? UITabGroup)?.selectedChild?.leaf ?? self }
