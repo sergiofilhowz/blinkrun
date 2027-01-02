@@ -35,6 +35,7 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
     /// What the objects are called in a store of an app's own class, and whether there is such a store at all
     final var _said: _Said?
     nonisolated(unsafe) static var _hasOwn = false, _coming: String?
+    public static var _isOwn: Bool { _hasOwn }
 
     public init(persistentStoreCoordinator root: NSPersistentStoreCoordinator?, configurationName name: String?, at url: URL, options: [AnyHashable: Any]? = nil) {
         guard let c = root, let t = NSPersistentStore._coming else { unready("a persistent store of an app's own class that no coordinator makes") }
@@ -50,15 +51,15 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
         identifier = s.identifier
     }
     // What a store of an app's own class is asked for
-    func _begins() throws {}
-    func _ids(_ all: [NSManagedObject]) throws -> [NSManagedObjectID] { [] }
-    func _hands(_ c: NSManagedObjectContext, _ new: [NSManagedObject], _ changed: [NSManagedObject], _ gone: [NSManagedObject]) throws {}
+    open func _begins() throws {}
+    open func _ids(_ all: [NSManagedObject]) throws -> [NSManagedObjectID] { [] }
+    open func _hands(_ c: NSManagedObjectContext, _ new: [NSManagedObject], _ changed: [NSManagedObject], _ gone: [NSManagedObject]) throws {}
     /// Whether it is asked for each thing, and what for
-    var _asks: Bool { false }
-    func _find(_ r: NSFetchRequest<any NSFetchRequestResult>, _ c: NSManagedObjectContext) throws -> [Any] { [] }
-    func _rowNow(_ i: NSManagedObjectID, _ c: NSManagedObjectContext) -> _Row? { nil }
-    func _links(_ i: NSManagedObjectID, _ r: NSRelationshipDescription, _ c: NSManagedObjectContext) -> [NSManagedObjectID] { [] }
-    func _knows(_ i: NSManagedObjectID, _ now: Bool) {}
+    open var _asks: Bool { false }
+    open func _find(_ r: NSFetchRequest<any NSFetchRequestResult>, _ c: NSManagedObjectContext) throws -> [Any] { [] }
+    open func _rowNow(_ i: NSManagedObjectID, _ c: NSManagedObjectContext) -> _Row? { nil }
+    open func _links(_ i: NSManagedObjectID, _ r: NSRelationshipDescription, _ c: NSManagedObjectContext) -> [NSManagedObjectID] { [] }
+    open func _knows(_ i: NSManagedObjectID, _ now: Bool) {}
 
     init(_ c: NSPersistentStoreCoordinator, _ t: String, _ name: String?, _ u: URL?, _ o: [AnyHashable: Any]?, _ s: _Shelf, readOnly: Bool) {
         (persistentStoreCoordinator, _type, configurationName, url, options, _shelf, isReadOnly) = (c, t, name ?? "PF_DEFAULT_CONFIGURATION_NAME", u, o, s, readOnly)

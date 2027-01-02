@@ -22,6 +22,8 @@ open class NSPersistentStoreRequest: NSObject, NSCopying, @unchecked Sendable {
 }
 @objc open class NSFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRequest, NSCoding, @unchecked Sendable {
     final var _name: String?, _entity: NSEntityDescription?
+    /// What SwiftData was asked for with it
+    public final var _origin: Any?
     open var entityName: String? { _entity?.name ?? _name }
     open var entity: NSEntityDescription? { get { _entity } set { _entity = newValue } }
     open var predicate: NSPredicate?, sortDescriptors: [NSSortDescriptor]?
@@ -44,6 +46,7 @@ open class NSPersistentStoreRequest: NSObject, NSCopying, @unchecked Sendable {
         let c = NSFetchRequest<ResultType>()
         (c._name, c._entity, c.predicate, c.sortDescriptors, c.fetchLimit, c.fetchOffset, c.fetchBatchSize, c.resultType) = (_name, _entity, predicate, sortDescriptors, fetchLimit, fetchOffset, fetchBatchSize, resultType)
         (c.includesSubentities, c.includesPropertyValues, c.returnsObjectsAsFaults, c.includesPendingChanges, c.returnsDistinctResults, c.shouldRefreshRefetchedObjects) = (includesSubentities, includesPropertyValues, returnsObjectsAsFaults, includesPendingChanges, returnsDistinctResults, shouldRefreshRefetchedObjects)
+        c._origin = _origin
         (c.relationshipKeyPathsForPrefetching, c.propertiesToFetch, c.propertiesToGroupBy, c.havingPredicate, c.affectedStores) = (relationshipKeyPathsForPrefetching, propertiesToFetch, propertiesToGroupBy, havingPredicate, affectedStores)
         return c
     }

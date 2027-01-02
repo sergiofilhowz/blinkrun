@@ -17,7 +17,8 @@ open class NSManagedObjectID: NSObject, NSCopying, @unchecked Sendable {
     open var persistentStore: NSPersistentStore? { store }
     open var isTemporaryID: Bool { _key.table < 0 }
     open func uriRepresentation() -> URL { URL(string: _text)! }
-    public final var _text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : "x-coredata://\(of)/\(entity.name ?? "")/p\(what.map { "\($0)" } ?? "\(_key.pk)")" }
+    public final var _text: String { isTemporaryID ? "x-coredata:///\(entity.name ?? "")/t\(NSManagedObjectID.run)\(1 - _key.pk)" : what.map { "x-coredata://\(NSManagedObjectID._safe(of))/\(entity.name ?? "")/p\(NSManagedObjectID._safe("\($0)"))" } ?? "x-coredata://\(of)/\(entity.name ?? "")/p\(_key.pk)" }
+    public static func _safe(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? s }
     private final var what: Any? { NSPersistentStore._hasOwn ? store?._said?.all[_key]?.what : nil }
     /// Temporary ones are told apart from those of another run.
     private static let run = UUID().uuidString

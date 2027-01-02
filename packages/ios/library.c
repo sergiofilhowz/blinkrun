@@ -969,11 +969,17 @@ IN_A_ROW modules_SwiftUI_Accessibility_swift[] = {
 IN_A_ROW modules_SwiftData_Schema_swift[] = {
 #embed "../../ios/modules/SwiftData/Schema.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftData_Observer_swift[] = {
+#embed "../../ios/modules/SwiftData/Observer.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftData_Model_swift[] = {
 #embed "../../ios/modules/SwiftData/Model.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftData_History_swift[] = {
 #embed "../../ios/modules/SwiftData/History.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftData_DataStore_swift[] = {
+#embed "../../ios/modules/SwiftData/DataStore.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftData_Context_swift[] = {
 #embed "../../ios/modules/SwiftData/Context.swift" suffix(,)
@@ -4433,8 +4439,10 @@ static const struct {
     {"modules/StoreKitTest/StoreKitTest.swift", modules_StoreKitTest_StoreKitTest_swift, sizeof modules_StoreKitTest_StoreKitTest_swift - 1},
     {"modules/SwiftData/Container.swift", modules_SwiftData_Container_swift, sizeof modules_SwiftData_Container_swift - 1},
     {"modules/SwiftData/Context.swift", modules_SwiftData_Context_swift, sizeof modules_SwiftData_Context_swift - 1},
+    {"modules/SwiftData/DataStore.swift", modules_SwiftData_DataStore_swift, sizeof modules_SwiftData_DataStore_swift - 1},
     {"modules/SwiftData/History.swift", modules_SwiftData_History_swift, sizeof modules_SwiftData_History_swift - 1},
     {"modules/SwiftData/Model.swift", modules_SwiftData_Model_swift, sizeof modules_SwiftData_Model_swift - 1},
+    {"modules/SwiftData/Observer.swift", modules_SwiftData_Observer_swift, sizeof modules_SwiftData_Observer_swift - 1},
     {"modules/SwiftData/Schema.swift", modules_SwiftData_Schema_swift, sizeof modules_SwiftData_Schema_swift - 1},
     {"modules/SwiftUI/Accessibility.swift", modules_SwiftUI_Accessibility_swift, sizeof modules_SwiftUI_Accessibility_swift - 1},
     {"modules/SwiftUI/Alerting.swift", modules_SwiftUI_Alerting_swift, sizeof modules_SwiftUI_Alerting_swift - 1},

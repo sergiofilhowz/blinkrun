@@ -6,14 +6,21 @@ final class _Said {
     var all: [_Key: (entity: Int32, what: Any)] = [:], keys: [String: Int64] = [:]
 }
 extension NSPersistentStore {
-    final func _id(_ e: NSEntityDescription, _ what: Any) -> NSManagedObjectID {
+    public final func _id(_ e: NSEntityDescription, _ what: Any) -> NSManagedObjectID {
         guard let shelf = _shelf, let said = _said, let n = shelf.entity(e.name ?? "") else { _raise(.invalidArgumentException, "The entity \(e.name ?? "(null)") isn't one of this store's") }
         let root = shelf.sorts[Int(n)].root, name = "\(root)/\(what)", pk = said.keys[name] ?? shelf.next(root), k = _Key(table: _base + root, pk: pk)
         said.keys[name] = pk
         said.all[k] = (n, what)
         return NSManagedObjectID(_entities[Int(n)] ?? e, self, k)
     }
-    final func _what(_ i: NSManagedObjectID) -> Any {
+    /// It is called something else from now on.
+    public final func _rename(_ i: NSManagedObjectID, _ what: Any) {
+        guard let x = _said?.all[i._key] else { return }
+        _said!.keys["\(i._key.table - _base)/\(x.what)"] = nil
+        _said!.keys["\(i._key.table - _base)/\(what)"] = i._key.pk
+        _said!.all[i._key] = (x.entity, what)
+    }
+    public final func _what(_ i: NSManagedObjectID) -> Any {
         guard let x = _said?.all[i._key] else { _raise(.invalidArgumentException, "The object ID \(i) wasn't made by this store") }
         return x.what
     }
@@ -26,7 +33,7 @@ extension NSPersistentStore {
         return all.compactMap(link)
     }
     /// A row of what is said under each name
-    final func _rowOf(_ i: NSManagedObjectID, _ version: Int32, _ says: (NSPropertyDescription) -> Any?) -> _Row {
+    public final func _rowOf(_ i: NSManagedObjectID, _ version: Int32, _ says: (NSPropertyDescription) -> Any?) -> _Row {
         _Row(_shelf!.entity(i.entity.name ?? "")!, i._key.pk, version, i.entity._all.map { p in
             if p.isTransient { return .none }
             if let a = p as? NSAttributeDescription { return _Kept(says(p).flatMap(_bare), as: a) }
@@ -61,7 +68,7 @@ open class NSAtomicStore: NSPersistentStore, @unchecked Sendable {
     open func cacheNode(for i: NSManagedObjectID) -> NSAtomicStoreCacheNode? { nodes[i._key] }
 
     /// Who is in a relationship to many may be told by that side alone: the other side is set after it.
-    override func _begins() throws {
+    open override func _begins() throws {
         try load()
         guard let shelf = _shelf else { return }
         var rows: [_Key: _Row] = [:], backs: [(_Key, Int, _Link)] = []
@@ -75,8 +82,8 @@ open class NSAtomicStore: NSPersistentStore, @unchecked Sendable {
         for (k, i, l) in backs { if let r = rows[k], r.values[i].isNone { var all = r.values; all[i] = .link(l); rows[k] = _Row(r.entity, r.pk, 1, all) } }
         try shelf.commit(order.map { k in _Act(kind: .insert, entity: rows[k]!.entity, pk: k.pk, row: rows[k]!) }, author: nil, context: nil)
     }
-    override func _ids(_ all: [NSManagedObject]) throws -> [NSManagedObjectID] { all.map { objectID(for: $0.entity, withReferenceObject: newReferenceObject(for: $0)) } }
-    override func _hands(_ c: NSManagedObjectContext, _ new: [NSManagedObject], _ changed: [NSManagedObject], _ gone: [NSManagedObject]) throws {
+    open override func _ids(_ all: [NSManagedObject]) throws -> [NSManagedObjectID] { all.map { objectID(for: $0.entity, withReferenceObject: newReferenceObject(for: $0)) } }
+    open override func _hands(_ c: NSManagedObjectContext, _ new: [NSManagedObject], _ changed: [NSManagedObject], _ gone: [NSManagedObject]) throws {
         for o in new { let n = newCacheNode(for: o); nodes[o._id._key] = n }
         for o in new + changed { if let n = nodes[o._id._key] { updateCacheNode(n, from: o) } }
         let left = Set(gone.compactMap { nodes[$0._id._key] })
@@ -109,18 +116,18 @@ open class NSIncrementalStore: NSPersistentStore, @unchecked Sendable {
     open func managedObjectContextDidUnregisterObjects(with all: [NSManagedObjectID]) {}
     open class func identifierForNewStore(at u: URL) -> Any { UUID().uuidString }
 
-    override var _asks: Bool { true }
-    override func _begins() throws { try loadMetadata() }
-    override func _ids(_ all: [NSManagedObject]) throws -> [NSManagedObjectID] { try obtainPermanentIDs(for: all) }
-    override func _hands(_ c: NSManagedObjectContext, _ new: [NSManagedObject], _ changed: [NSManagedObject], _ gone: [NSManagedObject]) throws { _ = try execute(NSSaveChangesRequest(inserted: Set(new), updated: Set(changed), deleted: Set(gone), locked: nil), with: c) }
-    override func _find(_ r: NSFetchRequest<any NSFetchRequestResult>, _ c: NSManagedObjectContext) throws -> [Any] { try execute(r, with: c) as? [Any] ?? [] }
+    public final override var _asks: Bool { true }
+    open override func _begins() throws { try loadMetadata() }
+    open override func _ids(_ all: [NSManagedObject]) throws -> [NSManagedObjectID] { try obtainPermanentIDs(for: all) }
+    open override func _hands(_ c: NSManagedObjectContext, _ new: [NSManagedObject], _ changed: [NSManagedObject], _ gone: [NSManagedObject]) throws { _ = try execute(NSSaveChangesRequest(inserted: Set(new), updated: Set(changed), deleted: Set(gone), locked: nil), with: c) }
+    open override func _find(_ r: NSFetchRequest<any NSFetchRequestResult>, _ c: NSManagedObjectContext) throws -> [Any] { try execute(r, with: c) as? [Any] ?? [] }
     /// A relationship to one that the values don't say is asked for with them.
-    override func _rowNow(_ i: NSManagedObjectID, _ c: NSManagedObjectContext) -> _Row? {
+    open override func _rowNow(_ i: NSManagedObjectID, _ c: NSManagedObjectContext) -> _Row? {
         guard let n = try? newValuesForObject(with: i, with: c) else { return nil }
         return _rowOf(i, Int32(truncatingIfNeeded: n.version)) { p in n.value(for: p) ?? (p as? NSRelationshipDescription).flatMap { $0.isToMany ? nil : try? self.newValue(forRelationship: $0, forObjectWith: i, with: c) } }
     }
-    override func _links(_ i: NSManagedObjectID, _ r: NSRelationshipDescription, _ c: NSManagedObjectContext) -> [NSManagedObjectID] { (try? newValue(forRelationship: r, forObjectWith: i, with: c)).map(_linked) ?? [] }
-    override func _knows(_ i: NSManagedObjectID, _ now: Bool) { if now { managedObjectContextDidRegisterObjects(with: [i]) } else { managedObjectContextDidUnregisterObjects(with: [i]) } }
+    open override func _links(_ i: NSManagedObjectID, _ r: NSRelationshipDescription, _ c: NSManagedObjectContext) -> [NSManagedObjectID] { (try? newValue(forRelationship: r, forObjectWith: i, with: c)).map(_linked) ?? [] }
+    open override func _knows(_ i: NSManagedObjectID, _ now: Bool) { if now { managedObjectContextDidRegisterObjects(with: [i]) } else { managedObjectContextDidUnregisterObjects(with: [i]) } }
 }
 
 extension NSManagedObjectContext {

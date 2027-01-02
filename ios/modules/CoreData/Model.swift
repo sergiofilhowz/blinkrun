@@ -151,6 +151,8 @@ open class NSFetchIndexDescription: NSObject, NSCopying, NSCoding, @unchecked Se
 }
 
 open class NSEntityDescription: NSObject, NSCopying, NSCoding, @unchecked Sendable {
+    /// All that it has, each in its place
+    public final var _properties: [NSPropertyDescription] { _all }
     static let nobody = NSEntityDescription()
     open var name: String? { didSet { managedObjectModel?._isRenamed() } }
     open var managedObjectClassName: String! = "NSManagedObject" { didSet { _class = nil } }
