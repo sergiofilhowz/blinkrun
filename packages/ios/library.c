@@ -6,6 +6,9 @@
 // is said first: what is static is put down from the end.
 #define IN_A_ROW __attribute__((section(".rodata.library"), aligned(1))) static const uint8_t
 
+IN_A_ROW modules__UIKit_UserNotifications_Scenes_swift[] = {
+#embed "../../ios/modules/_UIKit_UserNotifications/Scenes.swift" suffix(,)
+10};
 IN_A_ROW modules__Translation_SwiftUI_Asking_swift[] = {
 #embed "../../ios/modules/_Translation_SwiftUI/Asking.swift" suffix(,)
 10};
@@ -1835,6 +1838,12 @@ IN_A_ROW modules_ContactsUI_ContactsUI_swift[] = {
 10};
 IN_A_ROW modules_Contacts_Store_swift[] = {
 #embed "../../ios/modules/Contacts/Store.swift" suffix(,)
+10};
+IN_A_ROW modules_Contacts_Kin_swift[] = {
+#embed "../../ios/modules/Contacts/Kin.swift" suffix(,)
+10};
+IN_A_ROW modules_Contacts_History_swift[] = {
+#embed "../../ios/modules/Contacts/History.swift" suffix(,)
 10};
 IN_A_ROW modules_Contacts_Contact_swift[] = {
 #embed "../../ios/modules/Contacts/Contact.swift" suffix(,)
@@ -3998,6 +4007,8 @@ static const struct {
     {"modules/CloudKit/Databases.swift", modules_CloudKit_Databases_swift, sizeof modules_CloudKit_Databases_swift - 1},
     {"modules/CloudKit/Records.swift", modules_CloudKit_Records_swift, sizeof modules_CloudKit_Records_swift - 1},
     {"modules/Contacts/Contact.swift", modules_Contacts_Contact_swift, sizeof modules_Contacts_Contact_swift - 1},
+    {"modules/Contacts/History.swift", modules_Contacts_History_swift, sizeof modules_Contacts_History_swift - 1},
+    {"modules/Contacts/Kin.swift", modules_Contacts_Kin_swift, sizeof modules_Contacts_Kin_swift - 1},
     {"modules/Contacts/Store.swift", modules_Contacts_Store_swift, sizeof modules_Contacts_Store_swift - 1},
     {"modules/ContactsUI/ContactsUI.swift", modules_ContactsUI_ContactsUI_swift, sizeof modules_ContactsUI_ContactsUI_swift - 1},
     {"modules/CoreAudio/CoreAudio.swift", modules_CoreAudio_CoreAudio_swift, sizeof modules_CoreAudio_CoreAudio_swift - 1},
@@ -4608,6 +4619,7 @@ static const struct {
     {"modules/_SpriteKit_SwiftUI/SpriteView.swift", modules__SpriteKit_SwiftUI_SpriteView_swift, sizeof modules__SpriteKit_SwiftUI_SpriteView_swift - 1},
     {"modules/_SwiftData_SwiftUI/Query.swift", modules__SwiftData_SwiftUI_Query_swift, sizeof modules__SwiftData_SwiftUI_Query_swift - 1},
     {"modules/_Translation_SwiftUI/Asking.swift", modules__Translation_SwiftUI_Asking_swift, sizeof modules__Translation_SwiftUI_Asking_swift - 1},
+    {"modules/_UIKit_UserNotifications/Scenes.swift", modules__UIKit_UserNotifications_Scenes_swift, sizeof modules__UIKit_UserNotifications_Scenes_swift - 1},
 };
 
 size_t ios_library_count(void) { return sizeof files / sizeof *files; }
