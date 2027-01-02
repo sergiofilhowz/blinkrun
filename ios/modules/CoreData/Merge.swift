@@ -1,6 +1,6 @@
 // When two have changed the same: who wins
 
-public enum NSMergePolicyType: UInt, Sendable { case errorMergePolicyType = 0, mergeByPropertyStoreTrumpMergePolicyType, mergeByPropertyObjectTrumpMergePolicyType, overwriteMergePolicyType, rollbackMergePolicyType }
+@_foreign public enum NSMergePolicyType: UInt, Sendable { case errorMergePolicyType = 0, mergeByPropertyStoreTrumpMergePolicyType, mergeByPropertyObjectTrumpMergePolicyType, overwriteMergePolicyType, rollbackMergePolicyType }
 
 open class NSMergeConflict: NSObject, @unchecked Sendable {
     public let sourceObject: NSManagedObject, oldVersionNumber: Int, newVersionNumber: Int
