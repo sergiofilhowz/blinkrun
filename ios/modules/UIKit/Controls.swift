@@ -308,7 +308,9 @@ private extension UIButton.ButtonType {
 @MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
     @_foreign public nonisolated enum Style: Int, Sendable { case whiteLarge, white, gray, medium = 100, large }
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
-    open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
+    open var hidesWhenStopped = true
+    /// None is the usual one.
+    open var color: UIColor! = .secondaryLabel { didSet { if color == nil { color = .secondaryLabel }; setNeedsDisplay() } }
     public private(set) var isAnimating = false
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? String(system: "In progress") : String(system: "Progress halted"), isAnimating ? "1" : "0", []) }
     public init(style: Style) {

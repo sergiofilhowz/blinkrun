@@ -675,15 +675,19 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let i = now ?? shown else { return }
         // Symbols keep their proportions unless they are to fill the view.
-        let r = place(i.size)
+        let part = layer.contentsRect, isPart = part != CGRect(x: 0, y: 0, width: 1, height: 1), (smaller, larger) = layer.sampling
+        var r = place(CGSize(width: i.size.width * part.width, height: i.size.height * part.height))
+        // Of a part of it the rest lies outside.
+        if isPart { guard !part.isEmpty else { return }; list.save(); list.clip(.rect(r)); r = CGRect(x: r.minX - part.minX * r.width / part.width, y: r.minY - part.minY * r.height / part.height, width: r.width / part.width, height: r.height / part.height) }
         if swap?.way.isOver == true { swap = nil }
         if let (old, way) = swap { old.write(into: list, in: place(old.size), tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: way.goes, smooth: layer.isSmooth, beyond: layer.holds(place(old.size))) }
         let turned = turns(i)
         if turned { list.save(); list.mirror(in: r) }
         if let shade { list.layer(filters: [.colors(Looks.darker(shade))]) }
-        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: swap?.way.comes ?? moving, smooth: layer.isSmooth, beyond: layer.holds(r)) }
+        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, by: smaller, larger: larger, moving: swap?.way.comes ?? moving, smooth: layer.isSmooth, beyond: !isPart && layer.holds(r)) }
         if shade != nil { list.restore() }
         if turned { list.restore() }
+        if isPart { list.restore() }
     }
 }
 @_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }

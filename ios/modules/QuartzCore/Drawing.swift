@@ -213,6 +213,8 @@ extension CALayer {
         let x = bounds.minX + anchorPoint.x * bounds.width, y = bounds.minY + anchorPoint.y * bounds.height
         return CATransform3DMakeTranslation(-x, -y, 0).then(t).then(CATransform3DMakeTranslation(x, y, 0))
     }
+    /// How its picture is taken when it gets smaller, and when it gets larger.
+    @_spi(Modules) public final var sampling: (smaller: ListSampling, larger: ListSampling) { (minificationFilter == .nearest ? .nearest : minificationFilter == .trilinear ? .halves(CGFloat(minificationFilterBias)) : .linear, magnificationFilter == .nearest ? .nearest : .linear) }
     /// The picture that a layer has, as its gravity says.
     func paintContents(into list: DisplayList) {
         guard let contents else { return }
@@ -226,7 +228,7 @@ extension CALayer {
         guard let image = contents as? CGImage else { unready("a layer's contents of the kind \(type(of: contents))") }
         let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
         let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), to = CALayer.place(size, in: bounds, contentsGravity)
-        let way: ListSampling = minificationFilter == .nearest ? .nearest : minificationFilter == .trilinear ? .halves(CGFloat(minificationFilterBias)) : .linear, larger: ListSampling = magnificationFilter == .nearest ? .nearest : .linear
+        let (way, larger) = sampling
         guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, by: way, larger: larger, smooth: isSmooth, beyond: holds(to)) }
         // Its edges keep their size, and what is between them stretches.
         let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
