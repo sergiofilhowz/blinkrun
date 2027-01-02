@@ -2605,8 +2605,9 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
     if known != null {
         return known
     }
-    let at: u64 = m.data->room(INFO_BYTES, 16)
-    raw::fill(at, 0, INFO_BYTES)
+    // What is before it is an enum's.
+    let at: u64 = m.data->room(INFO_BYTES + 16, 16) + 16
+    raw::fill(at - 16, 0, INFO_BYTES + 16)
     m.infos->put(type, at)
     m.info_types->put(at, type)
     let boxed: bool = m.kind_of(type) == lang::Kd.Stored
@@ -2628,6 +2629,9 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
         raw::set64(at, m.metadata_kind(type))
         raw::set32(at + 24, l.size)
         raw::set32(at + 28, l.stride())
+        if l.kind == Lk.Enum {
+            m->describe_enum(at, type, l)
+        }
         if !l.plain && !m->is_object_form(type) {
             let id: u32 = m->instance(Key.for_type(Ik.EndAt, type, 0))
             raw::set64(at + 40, m.entries[usize(id)])

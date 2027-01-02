@@ -3,8 +3,8 @@ layout []
 display []
 shown [] []
 changed ["lineWidth"] ["bounds"] []
-layout ["bounds", "position"]
+layout ["position", "bounds"]
 display ["lineWidth"]
-shown ["lineWidth"] ["bounds", "position"]
+shown ["lineWidth"] ["position", "bounds"]
 true true
 exit 0
