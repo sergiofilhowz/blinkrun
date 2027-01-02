@@ -106,6 +106,8 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     func holds(_ l: CALayer, _ key: String) { held.append((l, key)) }
     /// No screen shows that layer, so that nothing in it moves. Once that is so of all that it moves, it is at its end.
     func lets(_ l: CALayer, _ key: String) { held.removeAll { $0.layer === l && $0.key == key }; if held.isEmpty { lost() } }
+    /// Another has come in its place: nothing ends by that, but it isn't waited for any more.
+    func yields(_ l: CALayer, _ key: String) { held.removeAll { $0.layer === l && $0.key == key } }
     @_spi(Modules) public final var isAway: Bool { held.isEmpty }
     open func lost() {}
     /// What brings back something that was changed. The layers tell of theirs themselves.

@@ -432,7 +432,9 @@ import CoreGraphics
         for c in ready.values { put(away: c) }
         ready = [:]
         let size = CGSize(width: bounds.width, height: all + (gap.map { $0.from == nil ? $0.high : 0 } ?? 0))
+        let first = isUnmeasured
         if contentSize != size { contentSize = size }
+        if first { sinks() }
         settleOffset()
         let seen = Set(paths(from: bounds.minY, to: bounds.maxY)), lifted = carrier.from
         if parting == 0 { for i in inOrder.reversed() where !seen.contains(i) && i != lifted && !cells[i]!.holdsFocus { end(i) } }
@@ -456,6 +458,7 @@ import CoreGraphics
     }
     private func shift(_ d: CGFloat) { pulled.y += d; contentOffset.y += d }
     private var settled: CGFloat = 0
+    override var isUnmeasured: Bool { settled == 0 && contentSize.height == 0 }
     /// A table that became shorter doesn't stay past its end, unless a finger has it there.
     private func settleOffset() {
         let old = settled

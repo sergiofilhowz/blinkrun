@@ -74,9 +74,12 @@ import CoreGraphics
             plan.prepare()
         }
         let s = source == nil ? .zero : plan.collectionViewContentSize
+        let first = isUnmeasured
         if contentSize != s { contentSize = s }
         laidSize = bounds.size
+        if first { sinks() }
     }
+    override var isUnmeasured: Bool { laidSize == .zero }
     /// A layout that goes by what is seen is told before that changes.
     private func asks(_ new: CGRect) {
         guard counts != nil, new != bounds, plan.shouldInvalidateLayout(forBoundsChange: new) else { return }

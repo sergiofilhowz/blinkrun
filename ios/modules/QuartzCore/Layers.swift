@@ -587,7 +587,7 @@ extension CALayerDelegate {
         let gone = animations.filter { which($0.key) }
         animations.removeAll { which($0.key) }
         if gone.contains(where: { redraws($0.animation) }) { setNeedsDisplay(); Frame.ask() }
-        for (_, a) in gone where told.remove(ObjectIdentifier(a)) == nil { Frame.ends(a) }
+        for (key, a) in gone { a.meter?.yields(self, key); if told.remove(ObjectIdentifier(a)) == nil { Frame.ends(a) } }
     }
     open func removeAnimation(forKey key: String) { stop { $0 == key } }
     open func removeAllAnimations() { stop { _ in true } }
