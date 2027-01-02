@@ -243,7 +243,9 @@
             // The rows that come into sight are made before anybody hears of how far it scrolled.
             for one in all where !one.acts && one.node is any Lazy && !one.node.gone { one.node.settle(self) }
             if unplaced_, round < 40 { rouses = true; continue }
-            for one in all where !one.acts && !(one.node is any Lazy) && !one.node.gone { one.node.settle(self) }
+            for one in all where !one.acts && !(one.node is any Lazy) && !one.node.measures && !one.node.gone { one.node.settle(self) }
+            // How large they are is told from outside to inside, and of what stands beside each other the last first.
+            for one in all.reversed() where !one.acts && one.node.measures && !(one.node is any Lazy) && !one.node.gone { one.node.settle(self) }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             let heard = !fresh.isEmpty
@@ -571,16 +573,23 @@ extension ScaledMetric: Installed, Asking {
     mutating func install(_ node: Node, _ slot: inout AnyObject?) { given = node.env }
     func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { old.dynamicTypeSize != new.dynamicTypeSize }
 }
-private final class Watch { var link: (any NSObjectProtocol)?; deinit { if let link { NotificationCenter.default.removeObserver(link) } } }
+private final class Watch {
+    let store: UserDefaults
+    var link: (any NSObjectProtocol)?
+    init(_ s: UserDefaults) { store = s }
+    deinit { if let link { NotificationCenter.default.removeObserver(link) } }
+}
 extension AppStorage: Kept__ {}
-extension AppStorage: Installed {
+extension AppStorage: Installed, Asking {
     mutating func install(_ node: Node, _ slot: inout AnyObject?) {
-        guard slot == nil else { return }
-        let w = Watch(), get = read
+        given = node.env.told("defaultAppStorage")
+        guard (slot as? Watch)?.store !== store else { return }
+        let w = Watch(store), get = reader
         nonisolated(unsafe) var last = get()
         w.link = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak node] _ in let now = get(); if !alike(last, now) { last = now; node?.changedFromAnywhere() } }
         slot = w
     }
+    func moved(_ old: EnvironmentValues, _ new: EnvironmentValues) -> Bool { (old.told("defaultAppStorage") as UserDefaults?) !== (new.told("defaultAppStorage") as UserDefaults?) }
 }
 struct Handed<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }
 

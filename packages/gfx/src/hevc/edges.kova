@@ -1,0 +1,391 @@
+import std::math
+
+// What becomes of a picture of H.265 once all its blocks are there: edges between them are
+// smoothed, and then px are moved a little by what is around them.
+
+// How strongly the edge at a unit is smoothed: 2 where a side leans on its own picture, 1 where
+// something was added or the sides moved apart, 0 not at all.
+fn (h: Hevc).strength(at: usize, before: usize, marks: u8, turned: u8) u32 {
+    if marks == 0 || h.there[at] == 0 || h.there[before] == 0 {
+        return 0
+    }
+    let here: Tag = h.tags[usize(h.there[at]) - 1]
+    if h.slices[here.slice].edges_off {
+        return 0
+    }
+    if h.there[at] != h.there[before] {
+        let other: Tag = h.tags[usize(h.there[before]) - 1]
+        if (
+            (here.slice != other.slice && !h.slices[here.slice].over)
+            || (here.tile != other.tile && !h.look.over_tiles)
+        ) {
+            return 0
+        }
+    }
+    let both: u8 = h.flags[at] | h.flags[before]
+    if (both & IS_ALONE) != 0 {
+        return 2
+    }
+    if ((marks & turned) != 0 && (both & HAS_REST) != 0) || h.moves[at].is_apart(h.moves[before]) {
+        return 1
+    }
+    return 0
+}
+
+fn (h: mut Hevc)->smooth_edges() {
+    for down in [false, true] {
+        let marks: u8
+        let turned: u8
+        let before: usize
+        if down {
+            marks = TURN_TOP | PART_TOP
+            turned = TURN_TOP
+            before = h.units
+        } else {
+            marks = TURN_LEFT | PART_LEFT
+            turned = TURN_LEFT
+            before = 1
+        }
+        let rows: usize = h.film.height / 4
+        for row in 0..<rows {
+            if down && (row % 2 == 1 || row == 0) {
+                continue
+            }
+            for column in 0..<h.units {
+                if !down && (column % 2 == 1 || column == 0) {
+                    continue
+                }
+                let at: usize = row * h.units + column
+                if (h.edges[at] & marks) == 0 {
+                    continue
+                }
+                let strong: u32 = h.strength(at, at - before, h.edges[at] & marks, turned)
+                if strong == 0 {
+                    continue
+                }
+                let slice: usize = h.tags[usize(h.there[at]) - 1].slice
+                let edge: Edge = Edge{
+                    before_stays: (h.flags[at - before] & IS_EXACT) != 0,
+                    after_stays: (h.flags[at] & IS_EXACT) != 0,
+                    strong: strong,
+                    step: (i32(h.steps[at]) + i32(h.steps[at - before]) + 1) >> 1,
+                    limit: h.slices[slice].edge_limit,
+                    reach: h.slices[slice].edge_step,
+                }
+                h->smooth_light(column * 4, row * 4, down, edge)
+                if strong < 2 {
+                    continue
+                }
+                for plane in 1..<h.layers.len() {
+                    let x: usize = (column * 4) >> h.layers[plane].right
+                    let y: usize = (row * 4) >> h.layers[plane].down
+                    // Of colours every eighth px as well, counted in their own.
+                    if (down && y % 8 == 0) || (!down && x % 8 == 0) {
+                        h->smooth_color(plane, x, y, down, edge)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct Edge {
+    before_stays: bool,
+    after_stays: bool,
+    strong: u32,
+    step: i32,
+    limit: i32,
+    reach: i32,
+}
+
+fn (h: mut Hevc)->smooth_light(x: usize, y: usize, down: bool, e: Edge) {
+    let up: u32 = h.film.bits[0] - 8
+    let limit: i32 = i32(h.edge_limits[usize(math::clamp(e.step + e.limit, 0, 51))]) << i32(up)
+    let most: i32 = (
+        i32(h.edge_steps[usize(math::clamp(e.step + 2 * (i32(e.strong) - 1) + e.reach, 0, 53))])
+        << i32(up)
+    )
+    let stride: usize = h.layers[0].stride
+    // From px to px over the edge, and from line to line along it.
+    let over: usize
+    let along: usize
+    if down {
+        over = stride
+        along = 1
+    } else {
+        over = 1
+        along = stride
+    }
+    let to: mut List<u16> = mut h.layers[0].data
+    let first: usize = y * stride + x
+    let bent: [2][2]i32 = [bends(to, first, over), bends(to, first + 3 * along, over)]
+    let bend: [2]i32 = [bent[0][0] + bent[0][1], bent[1][0] + bent[1][1]]
+    if bend[0] + bend[1] >= limit {
+        return
+    }
+    var strong: bool = true
+    for i in 0..<2 {
+        let at: usize = first + i * 3 * along
+        let p: i32 = i32(to[at - over])
+        let q: i32 = i32(to[at])
+        let flat: i32 = (
+            math::abs(i32(to[at - 4 * over]) - p) + math::abs(q - i32(to[at + 3 * over]))
+        )
+        if (
+            2 * bend[i] >= (limit >> 2)
+            || flat >= (limit >> 3)
+            || math::abs(p - q) >= ((5 * most + 1) >> 1)
+        ) {
+            strong = false
+        }
+    }
+    let side: i32 = (limit + (limit >> 1)) >> 3
+    let deep_before: bool = bent[0][0] + bent[1][0] < side
+    let deep_after: bool = bent[0][1] + bent[1][1] < side
+    let top: i32 = (1 << i32(h.film.bits[0])) - 1
+    for line in 0..<4 {
+        let at: usize = first + line * along
+        let p0: i32 = i32(to[at - over])
+        let p1: i32 = i32(to[at - 2 * over])
+        let p2: i32 = i32(to[at - 3 * over])
+        let q0: i32 = i32(to[at])
+        let q1: i32 = i32(to[at + over])
+        let q2: i32 = i32(to[at + 2 * over])
+        if strong {
+            let p3: i32 = i32(to[at - 4 * over])
+            let q3: i32 = i32(to[at + 3 * over])
+            let far: i32 = 2 * most
+            if !e.before_stays {
+                to[at - over] = held(p0, (p2 + 2 * p1 + 2 * p0 + 2 * q0 + q1 + 4) >> 3, far)
+                to[at - 2 * over] = held(p1, (p2 + p1 + p0 + q0 + 2) >> 2, far)
+                to[at - 3 * over] = held(p2, (2 * p3 + 3 * p2 + p1 + p0 + q0 + 4) >> 3, far)
+            }
+            if !e.after_stays {
+                to[at] = held(q0, (p1 + 2 * p0 + 2 * q0 + 2 * q1 + q2 + 4) >> 3, far)
+                to[at + over] = held(q1, (p0 + q0 + q1 + q2 + 2) >> 2, far)
+                to[at + 2 * over] = held(q2, (p0 + q0 + q1 + 3 * q2 + 2 * q3 + 4) >> 3, far)
+            }
+            continue
+        }
+        var by: i32 = (9 * (q0 - p0) - 3 * (q1 - p1) + 8) >> 4
+        if math::abs(by) >= most * 10 {
+            continue
+        }
+        by = math::clamp(by, -most, most)
+        let less: i32 = most >> 1
+        if !e.before_stays {
+            to[at - over] = u16(math::clamp(p0 + by, 0, top))
+            if deep_before {
+                let v: i32 = math::clamp((((p2 + p0 + 1) >> 1) - p1 + by) >> 1, -less, less)
+                to[at - 2 * over] = u16(math::clamp(p1 + v, 0, top))
+            }
+        }
+        if !e.after_stays {
+            to[at] = u16(math::clamp(q0 - by, 0, top))
+            if deep_after {
+                let v: i32 = math::clamp((((q2 + q0 + 1) >> 1) - q1 - by) >> 1, -less, less)
+                to[at + over] = u16(math::clamp(q1 + v, 0, top))
+            }
+        }
+    }
+}
+
+// How far from a straight line the px on each side of an edge are.
+fn bends(px: []u16, at: usize, over: usize) [2]i32 {
+    return [
+        math::abs(i32(px[at - 3 * over]) - 2 * i32(px[at - 2 * over]) + i32(px[at - over])),
+        math::abs(i32(px[at + 2 * over]) - 2 * i32(px[at + over]) + i32(px[at])),
+    ]
+}
+
+fn held(from: i32, to: i32, far: i32) u16 {
+    return u16(math::max(math::clamp(to, from - far, from + far), 0))
+}
+
+fn (h: mut Hevc)->smooth_color(plane: usize, x: usize, y: usize, down: bool, e: Edge) {
+    let depth: u32 = h.film.bits[1]
+    let step: i32 = h.color_step(e.step + h.look.color_steps[plane - 1])
+    let most: i32 = (
+        i32(h.edge_steps[usize(math::clamp(step + 2 + e.reach, 0, 53))]) << i32(depth - 8)
+    )
+    if most == 0 {
+        return
+    }
+    let stride: usize = h.layers[plane].stride
+    let over: usize
+    let along: usize
+    let count: usize
+    if down {
+        over = stride
+        along = 1
+        count = 4 >> h.layers[plane].right
+    } else {
+        over = 1
+        along = stride
+        count = 4 >> h.layers[plane].down
+    }
+    let to: mut List<u16> = mut h.layers[plane].data
+    let top: i32 = (1 << i32(depth)) - 1
+    for line in 0..<count {
+        let at: usize = y * stride + x + line * along
+        let p: i32 = i32(to[at - over])
+        let q: i32 = i32(to[at])
+        let bend: i32 = i32(to[at - 2 * over]) - i32(to[at + over])
+        let by: i32 = math::clamp((((q - p) << 2) + bend + 4) >> 3, -most, most)
+        if !e.before_stays {
+            to[at - over] = u16(math::clamp(p + by, 0, top))
+        }
+        if !e.after_stays {
+            to[at] = u16(math::clamp(q - by, 0, top))
+        }
+    }
+}
+
+// Adds to px by how light they are, or by whether they are lower or higher than those beside them.
+fn (h: mut Hevc)->move_px() {
+    for plane in 0..<h.layers.len() {
+        var any: bool = false
+        for o in h.offsets {
+            any = any || o.kind[plane] != 0
+        }
+        if !any {
+            continue
+        }
+        let before: List<u16> = h.layers[plane].data.clone()
+        for down in 0..<h.down {
+            for across in 0..<h.across {
+                if h.offsets[down * h.across + across].kind[plane] != 0 {
+                    h->move_square(plane, across, down, before)
+                }
+            }
+        }
+    }
+}
+
+fn (h: mut Hevc)->move_square(plane: usize, across: usize, down: usize, before: []u16) {
+    let o: Offset = h.offsets[down * h.across + across]
+    let size: usize = usize(h.film.square)
+    let right: usize = h.layers[plane].right
+    let under: usize = h.layers[plane].down
+    let stride: usize = h.layers[plane].stride
+    let width: usize = h.layers[plane].width
+    let height: usize = h.layers[plane].height
+    let left: usize = (across << size) >> right
+    let top: usize = (down << size) >> under
+    let end: usize = math::min(left + ((1 << size) >> right), width)
+    let low: usize = math::min(top + ((1 << size) >> under), height)
+    let depth: u32 = h.film.bits[math::min(plane, 1)]
+    let most: i32 = (1 << i32(depth)) - 1
+    let add: [4]i32 = o.add[plane]
+    if o.kind[plane] == 1 {
+        var bands: [32]i32 = [32]i32.filled(0)
+        for i in 0..<4 {
+            bands[(usize(o.place[plane]) + i) & 31] = add[i]
+        }
+        for y in top..<low {
+            for i in (y * stride + left)..<(y * stride + end) {
+                let v: i32 = i32(before[i])
+                let by: i32 = bands[usize(v >> i32(depth - 5))]
+                if by != 0 && !h.stays(plane, i % stride, y) {
+                    h.layers[plane].data[i] = u16(math::clamp(v + by, 0, most))
+                }
+            }
+        }
+        return
+    }
+    // The px on both sides: beside, above and below, or aslant.
+    let class: u8 = o.place[plane]
+    let dx: i32 = [_]i32([-1, 0, -1, 1])[usize(class)]
+    let dy: i32 = [_]i32([0, -1, -1, -1])[usize(class)]
+    let back: usize
+    if class == 0 {
+        back = 1
+    } else {
+        back = usize(i32(stride) - dx)
+    }
+    let by_kind: [5]i32 = [add[0], add[1], 0, add[2], add[3]]
+    let here: u32 = h.there[h.unit(left << right, top << under)]
+    let whole: bool = h.is_all_open()
+    for y in top..<low {
+        if dy != 0 && (y == 0 || y + 1 == height) {
+            continue
+        }
+        for x in left..<end {
+            if dx != 0 && (x == 0 || x + 1 == width) {
+                continue
+            }
+            let i: usize = y * stride + x
+            let v: i32 = i32(before[i])
+            let a: i32 = i32(before[i - back])
+            let b: i32 = i32(before[i + back])
+            let by: i32 = by_kind[usize(2 + sign(v - a) + sign(v - b))]
+            if by == 0 {
+                continue
+            }
+            if !whole {
+                let edge: bool = x == left || x + 1 == end || y == top || y + 1 == low
+                if (
+                    h.stays(plane, x, y)
+                    || (
+                        edge
+                        && (
+                            h.is_shut(here, plane, i32(x) + dx, i32(y) + dy)
+                            || h.is_shut(here, plane, i32(x) - dx, i32(y) - dy)
+                        )
+                    )
+                ) {
+                    continue
+                }
+            }
+            h.layers[plane].data[i] = u16(math::clamp(v + by, 0, most))
+        }
+    }
+}
+
+fn sign(v: i32) i32 {
+    if v > 0 {
+        return 1
+    }
+    if v < 0 {
+        return -1
+    }
+    return 0
+}
+
+// Whether no border of a slice or a tile keeps one px from seeing another.
+fn (h: Hevc).is_all_open() bool {
+    if h.look.lossless || h.film.raw_stays || (h.look.tiled && !h.look.over_tiles) {
+        return false
+    }
+    for s in h.slices {
+        if !s.over {
+            return false
+        }
+    }
+    return true
+}
+
+fn (h: Hevc).stays(plane: usize, x: usize, y: usize) bool {
+    if !h.look.lossless && !h.film.raw_stays {
+        return false
+    }
+    let at: usize = h.unit(x << h.layers[plane].right, y << h.layers[plane].down)
+    return (h.flags[at] & IS_EXACT) != 0
+}
+
+// Whether a px lies behind a border that isn't to be looked over: of two slices the later one says
+// so.
+fn (h: Hevc).is_shut(here: u32, plane: usize, x: i32, y: i32) bool {
+    let other: u32 = (
+        h.there[h.unit(usize(x) << h.layers[plane].right, usize(y) << h.layers[plane].down)]
+    )
+    if other == here || other == 0 || here == 0 {
+        return false
+    }
+    let one: Tag = h.tags[usize(here) - 1]
+    let two: Tag = h.tags[usize(other) - 1]
+    if one.tile != two.tile && !h.look.over_tiles {
+        return true
+    }
+    return one.slice != two.slice && !h.slices[math::max(one.slice, two.slice)].over
+}

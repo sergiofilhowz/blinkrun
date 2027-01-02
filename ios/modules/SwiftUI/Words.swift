@@ -325,8 +325,10 @@ final class TextBox: Box {
         let isPlain = env.renderer == nil && env.minimumScaleFactor < 1
         func most(_ k: CGFloat) -> (lines: Int, whole: Bool) {
             let l = lines(width, limit, k)
-            guard let h = p.height, h.isFinite, l.size.height > h + 0.17, l.lines.count > 1 else { return (limit, !l.truncated && !(l.breaksWords && isPlain)) }
-            return (max(1, l.lines.prefix { $0.top + $0.height <= h + 0.17 }.count), false)
+            let isLow = p.height.map { $0.isFinite && l.size.height > $0 + 0.001 } == true
+            // One line too is set smaller for its height, if it may be.
+            guard isLow, l.lines.count > 1 else { return (limit, !l.truncated && !(l.breaksWords && isPlain) && !(isLow && isPlain)) }
+            return (max(1, l.lines.prefix { $0.top + $0.height <= p.height! + 0.001 }.count), false)
         }
         // Smaller letters, if they may be, when not all fits or a word would be cut in two: by a quarter of a point each time. Where an app draws
         // the words itself they get as large as they can, and words are cut.
@@ -334,7 +336,7 @@ final class TextBox: Box {
         if !now.whole, env.minimumScaleFactor < 1, isPlain {
             let size = ((string(1).length > 0 ? string(1).attribute(.font, at: 0, effectiveRange: nil) as? UIFont : nil) ?? usual).pointSize * 4
             func part(_ n: Int) -> CGFloat { CGFloat(n) / size }
-            var low = max(1, Int((env.minimumScaleFactor * size + 0.001).rounded(.down))), high = Int(size.rounded(.up))
+            var low = max(1, Int((env.minimumScaleFactor * size).rounded())), high = Int(size.rounded(.up))
             (k, now) = (part(low), most(part(low)))
             if now.whole { while high - low > 1 { let mid = (low + high) / 2, m = most(part(mid)); if m.whole { (low, k, now) = (mid, part(mid), m) } else { high = mid } } }
         } else if !now.whole, env.minimumScaleFactor < 1 {
@@ -398,7 +400,7 @@ final class TextBox: Box {
             guard let one = all.first, let last = all.last else { return nil }
             return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : ((last.baseline - one.baseline) * k - 0.0002).rounded(.up) / k)
         }
-        if id == FirstMiddle.self { return laid(p).lines.first.map { $0.top + $0.height / 2 } }
+        if id == FirstMiddle.self, string.length > 0 { return guide(VerticalAlignment.firstTextBaseline.id, p).map { $0 - ((string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? env.words).capHeight / 2 } }
         return nil
     }
 }
@@ -444,8 +446,9 @@ final class PictureBox: Box {
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
-        guard id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
+        guard id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id || id == FirstMiddle.self else { return nil }
         guard !image.stretches, let s = image.sign(env) else { return nil }
-        return size(p).height - s.baseline(env.symbolLook)
+        // A symbol's capital letters are as high as whole px are.
+        return size(p).height - s.baseline(env.symbolLook) - (id == FirstMiddle.self ? (UIFont.systemFont(ofSize: env.symbolLook.size).capHeight * 3).rounded() / 6 : 0)
     }
 }

@@ -20,6 +20,17 @@ public struct AnimatablePair<A: VectorArithmetic, B: VectorArithmetic>: VectorAr
     public mutating func scale(by k: Double) { first.scale(by: k); second.scale(by: k) }
     public var magnitudeSquared: Double { first.magnitudeSquared + second.magnitudeSquared }
 }
+/// As many of them as one has
+public struct AnimatableValues<each Value: VectorArithmetic>: VectorArithmetic {
+    public var value: (repeat each Value)
+    public init(_ v: repeat each Value) { value = (repeat each v) }
+    public static var zero: Self { Self(repeat (each Value).zero) }
+    public static func + (a: Self, b: Self) -> Self { Self(repeat each a.value + each b.value) }
+    public static func - (a: Self, b: Self) -> Self { Self(repeat each a.value - each b.value) }
+    public static func == (a: Self, b: Self) -> Bool { for (x, y) in repeat (each a.value, each b.value) where x != y { return false }; return true }
+    public mutating func scale(by k: Double) { func by<V: VectorArithmetic>(_ v: V) -> V { var v = v; v.scale(by: k); return v }; value = (repeat by(each value)) }
+    public var magnitudeSquared: Double { var n = 0.0; for v in repeat each value { n += v.magnitudeSquared }; return n }
+}
 extension AnimatablePair: Sendable where A: Sendable, B: Sendable {}
 @MainActor @preconcurrency public protocol GeometryEffect: Animatable, ViewModifier where Body == Never { func effectValue(size: CGSize) -> ProjectionTransform }
 public struct ProjectionTransform: Equatable, Sendable { public var m11: CGFloat = 1, m12: CGFloat = 0, m13: CGFloat = 0, m21: CGFloat = 0, m22: CGFloat = 1, m23: CGFloat = 0, m31: CGFloat = 0, m32: CGFloat = 0, m33: CGFloat = 1; public init() {}; public init(_ t: CGAffineTransform) { (m11, m12, m21, m22, m31, m32) = (t.a, t.b, t.c, t.d, t.tx, t.ty) }; public init(_ t: CATransform3D) { (m11, m12, m13, m21, m22, m23, m31, m32, m33) = (t.m11, t.m12, t.m14, t.m21, t.m22, t.m24, t.m41, t.m42, t.m44) } }

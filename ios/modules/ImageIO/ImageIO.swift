@@ -49,6 +49,7 @@ public final class CGImageSource: @unchecked Sendable {
         var a = f.xmp.map(Notes.packet) ?? [:]
         if let b = f.iptc { a.merge(Notes.agency(b)) { $1 } }
         if !a.isEmpty { n["{IPTC}"] = a }
+        if let w = a["Caption/Abstract"], f.xmp != nil, n["{TIFF}"] != nil || PictureFile.isPacked(f.type) { n["{TIFF}", default: [:]]["ImageDescription"] = n["{TIFF}"]?["ImageDescription"] ?? w }
         notes_ = n
         return n
     }
@@ -62,7 +63,10 @@ public final class CGImageSource: @unchecked Sendable {
         if g.isClear { out["HasAlpha"] = true } else if g.table != nil { out["IsIndexed"] = true }
         if let p = f.profileName { out["ProfileName"] = p }
         for (k, v) in g.says { out[k] = v }
-        for (k, v) in g.fields > 0 ? Notes.read(data, first: g.fields).merging(notes.filter { $0.key == "{IPTC}" }) { $1 } : notes { out[k] = v }
+        for (k, v) in g.fields > 0 ? Notes.read(data, first: g.fields).merging(notes.filter { $0.key == "{IPTC}" }) { $1 } : notes {
+            // Of HEIC the file itself knows how it is turned, whatever the camera wrote down.
+            if g.extra["Orientation"] != nil, let a = out[k] as? [String: Any], let b = v as? [String: Any] { out[k] = b.merging(a) { $1 } } else { out[k] = v }
+        }
         var dpi = f.dpi
         if let t = out["{TIFF}"] as? [String: Any] {
             if let o = t["Orientation"] { out["Orientation"] = o }
@@ -87,7 +91,7 @@ public func CGImageSourceCopyTypeIdentifiers() -> CFArray { kindsRead.split(wher
 public func CGImageSourceSetAllowableTypes(_ t: CFArray) -> OSStatus { 0 }
 public func CGImageSourceGetType(_ s: CGImageSource) -> CFString? { s.kind.map { $0 as CFString } }
 public func CGImageSourceGetCount(_ s: CGImageSource) -> Int { s.count }
-public func CGImageSourceGetPrimaryImageIndex(_ s: CGImageSource) -> Int { 0 }
+public func CGImageSourceGetPrimaryImageIndex(_ s: CGImageSource) -> Int { s.file?.primary ?? 0 }
 public func CGImageSourceGetStatus(_ s: CGImageSource) -> CGImageSourceStatus { s.data.isEmpty || s.kind == nil ? .statusInvalidData : !s.isWhole ? .statusIncomplete : s.count == 0 ? .statusInvalidData : .statusComplete }
 public func CGImageSourceGetStatusAtIndex(_ s: CGImageSource, _ at: Int) -> CGImageSourceStatus { s.data.isEmpty ? .statusUnexpectedEOF : s.kind == nil || at >= s.count ? .statusUnknownType : s.isWhole ? .statusComplete : .statusIncomplete }
 public func CGImageSourceCopyProperties(_ s: CGImageSource, _ options: CFDictionary?) -> CFDictionary? { s.kind == nil ? nil : object(s.whole) as CFDictionary }

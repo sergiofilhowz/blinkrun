@@ -780,6 +780,9 @@ IN_A_ROW modules_SwiftUI_Focusing_swift[] = {
 IN_A_ROW modules_SwiftUI_Finer_swift[] = {
 #embed "../../ios/modules/SwiftUI/Finer.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Filing_swift[] = {
+#embed "../../ios/modules/SwiftUI/Filing.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Edges_swift[] = {
 #embed "../../ios/modules/SwiftUI/Edges.swift" suffix(,)
 10};
@@ -1449,6 +1452,9 @@ IN_A_ROW modules_CoreGraphics_Inks_swift[] = {
 IN_A_ROW modules_CoreGraphics_Image_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Image.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreGraphics_Heic_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Heic.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreGraphics_Fax_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Fax.swift" suffix(,)
 10};
@@ -1968,6 +1974,9 @@ IN_A_ROW lib_Foundation_RegexParts_swift[] = {
 IN_A_ROW lib_Foundation_Ranges_swift[] = {
 #embed "../../ios/lib/Foundation/Ranges.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_Proxies_swift[] = {
+#embed "../../ios/lib/Foundation/Proxies.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_PropertyListCoders_swift[] = {
 #embed "../../ios/lib/Foundation/PropertyListCoders.swift" suffix(,)
 10};
@@ -2085,6 +2094,9 @@ IN_A_ROW lib_Foundation_JSON5_swift[] = {
 IN_A_ROW lib_Foundation_ItemProvider_swift[] = {
 #embed "../../ios/lib/Foundation/ItemProvider.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_HTTPMessages_swift[] = {
+#embed "../../ios/lib/Foundation/HTTPMessages.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_HTTP2_swift[] = {
 #embed "../../ios/lib/Foundation/HTTP2.swift" suffix(,)
 10};
@@ -2178,6 +2190,12 @@ IN_A_ROW lib_Foundation_CalendarSearch_swift[] = {
 IN_A_ROW lib_Foundation_Calendar_swift[] = {
 #embed "../../ios/lib/Foundation/Calendar.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_CFSockets_swift[] = {
+#embed "../../ios/lib/Foundation/CFSockets.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_CFHosts_swift[] = {
+#embed "../../ios/lib/Foundation/CFHosts.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Bundle_swift[] = {
 #embed "../../ios/lib/Foundation/Bundle.swift" suffix(,)
 10};
@@ -2262,6 +2280,9 @@ IN_A_ROW lib_Darwin_Constants_swift[] = {
 IN_A_ROW lib_Darwin_Apple_swift[] = {
 #embed "../../ios/lib/Darwin/Apple.swift" suffix(,)
 10};
+IN_A_ROW lib_CryptoKit_KEM_swift[] = {
+#embed "../../ios/lib/CryptoKit/KEM.swift" suffix(,)
+10};
 IN_A_ROW lib_CryptoKit_Hashes_swift[] = {
 #embed "../../ios/lib/CryptoKit/Hashes.swift" suffix(,)
 10};
@@ -2270,6 +2291,9 @@ IN_A_ROW lib_CryptoKit_HPKE_swift[] = {
 10};
 IN_A_ROW lib_CryptoKit_Enclave_swift[] = {
 #embed "../../ios/lib/CryptoKit/Enclave.swift" suffix(,)
+10};
+IN_A_ROW lib_CryptoKit_DSA_swift[] = {
+#embed "../../ios/lib/CryptoKit/DSA.swift" suffix(,)
 10};
 IN_A_ROW lib_CryptoKit_Curves_swift[] = {
 #embed "../../ios/lib/CryptoKit/Curves.swift" suffix(,)
@@ -3337,9 +3361,11 @@ static const struct {
     {"lib/Crypto/Crypto.swift", lib_Crypto_Crypto_swift, sizeof lib_Crypto_Crypto_swift - 1},
     {"lib/CryptoKit/Ciphers.swift", lib_CryptoKit_Ciphers_swift, sizeof lib_CryptoKit_Ciphers_swift - 1},
     {"lib/CryptoKit/Curves.swift", lib_CryptoKit_Curves_swift, sizeof lib_CryptoKit_Curves_swift - 1},
+    {"lib/CryptoKit/DSA.swift", lib_CryptoKit_DSA_swift, sizeof lib_CryptoKit_DSA_swift - 1},
     {"lib/CryptoKit/Enclave.swift", lib_CryptoKit_Enclave_swift, sizeof lib_CryptoKit_Enclave_swift - 1},
     {"lib/CryptoKit/HPKE.swift", lib_CryptoKit_HPKE_swift, sizeof lib_CryptoKit_HPKE_swift - 1},
     {"lib/CryptoKit/Hashes.swift", lib_CryptoKit_Hashes_swift, sizeof lib_CryptoKit_Hashes_swift - 1},
+    {"lib/CryptoKit/KEM.swift", lib_CryptoKit_KEM_swift, sizeof lib_CryptoKit_KEM_swift - 1},
     {"lib/Darwin/Apple.swift", lib_Darwin_Apple_swift, sizeof lib_Darwin_Apple_swift - 1},
     {"lib/Darwin/Constants.swift", lib_Darwin_Constants_swift, sizeof lib_Darwin_Constants_swift - 1},
     {"lib/Darwin/Darwin.swift", lib_Darwin_Darwin_swift, sizeof lib_Darwin_Darwin_swift - 1},
@@ -3368,6 +3394,8 @@ static const struct {
     {"lib/Foundation/AttributedString.swift", lib_Foundation_AttributedString_swift, sizeof lib_Foundation_AttributedString_swift - 1},
     {"lib/Foundation/Bridge.swift", lib_Foundation_Bridge_swift, sizeof lib_Foundation_Bridge_swift - 1},
     {"lib/Foundation/Bundle.swift", lib_Foundation_Bundle_swift, sizeof lib_Foundation_Bundle_swift - 1},
+    {"lib/Foundation/CFHosts.swift", lib_Foundation_CFHosts_swift, sizeof lib_Foundation_CFHosts_swift - 1},
+    {"lib/Foundation/CFSockets.swift", lib_Foundation_CFSockets_swift, sizeof lib_Foundation_CFSockets_swift - 1},
     {"lib/Foundation/Calendar.swift", lib_Foundation_Calendar_swift, sizeof lib_Foundation_Calendar_swift - 1},
     {"lib/Foundation/CalendarSearch.swift", lib_Foundation_CalendarSearch_swift, sizeof lib_Foundation_CalendarSearch_swift - 1},
     {"lib/Foundation/CharacterSet.swift", lib_Foundation_CharacterSet_swift, sizeof lib_Foundation_CharacterSet_swift - 1},
@@ -3399,6 +3427,7 @@ static const struct {
     {"lib/Foundation/Geometry.swift", lib_Foundation_Geometry_swift, sizeof lib_Foundation_Geometry_swift - 1},
     {"lib/Foundation/Grammar.swift", lib_Foundation_Grammar_swift, sizeof lib_Foundation_Grammar_swift - 1},
     {"lib/Foundation/HTTP2.swift", lib_Foundation_HTTP2_swift, sizeof lib_Foundation_HTTP2_swift - 1},
+    {"lib/Foundation/HTTPMessages.swift", lib_Foundation_HTTPMessages_swift, sizeof lib_Foundation_HTTPMessages_swift - 1},
     {"lib/Foundation/ItemProvider.swift", lib_Foundation_ItemProvider_swift, sizeof lib_Foundation_ItemProvider_swift - 1},
     {"lib/Foundation/JSON5.swift", lib_Foundation_JSON5_swift, sizeof lib_Foundation_JSON5_swift - 1},
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift - 1},
@@ -3438,6 +3467,7 @@ static const struct {
     {"lib/Foundation/Progress.swift", lib_Foundation_Progress_swift, sizeof lib_Foundation_Progress_swift - 1},
     {"lib/Foundation/PropertyList.swift", lib_Foundation_PropertyList_swift, sizeof lib_Foundation_PropertyList_swift - 1},
     {"lib/Foundation/PropertyListCoders.swift", lib_Foundation_PropertyListCoders_swift, sizeof lib_Foundation_PropertyListCoders_swift - 1},
+    {"lib/Foundation/Proxies.swift", lib_Foundation_Proxies_swift, sizeof lib_Foundation_Proxies_swift - 1},
     {"lib/Foundation/Ranges.swift", lib_Foundation_Ranges_swift, sizeof lib_Foundation_Ranges_swift - 1},
     {"lib/Foundation/RegexParts.swift", lib_Foundation_RegexParts_swift, sizeof lib_Foundation_RegexParts_swift - 1},
     {"lib/Foundation/RegularExpression.swift", lib_Foundation_RegularExpression_swift, sizeof lib_Foundation_RegularExpression_swift - 1},
@@ -3611,6 +3641,7 @@ static const struct {
     {"modules/CoreGraphics/Corners.swift", modules_CoreGraphics_Corners_swift, sizeof modules_CoreGraphics_Corners_swift - 1},
     {"modules/CoreGraphics/DisplayList.swift", modules_CoreGraphics_DisplayList_swift, sizeof modules_CoreGraphics_DisplayList_swift - 1},
     {"modules/CoreGraphics/Fax.swift", modules_CoreGraphics_Fax_swift, sizeof modules_CoreGraphics_Fax_swift - 1},
+    {"modules/CoreGraphics/Heic.swift", modules_CoreGraphics_Heic_swift, sizeof modules_CoreGraphics_Heic_swift - 1},
     {"modules/CoreGraphics/Image.swift", modules_CoreGraphics_Image_swift, sizeof modules_CoreGraphics_Image_swift - 1},
     {"modules/CoreGraphics/Inks.swift", modules_CoreGraphics_Inks_swift, sizeof modules_CoreGraphics_Inks_swift - 1},
     {"modules/CoreGraphics/Kinds.swift", modules_CoreGraphics_Kinds_swift, sizeof modules_CoreGraphics_Kinds_swift - 1},
@@ -3834,6 +3865,7 @@ static const struct {
     {"modules/SwiftUI/Dragging.swift", modules_SwiftUI_Dragging_swift, sizeof modules_SwiftUI_Dragging_swift - 1},
     {"modules/SwiftUI/Drawing.swift", modules_SwiftUI_Drawing_swift, sizeof modules_SwiftUI_Drawing_swift - 1},
     {"modules/SwiftUI/Edges.swift", modules_SwiftUI_Edges_swift, sizeof modules_SwiftUI_Edges_swift - 1},
+    {"modules/SwiftUI/Filing.swift", modules_SwiftUI_Filing_swift, sizeof modules_SwiftUI_Filing_swift - 1},
     {"modules/SwiftUI/Finer.swift", modules_SwiftUI_Finer_swift, sizeof modules_SwiftUI_Finer_swift - 1},
     {"modules/SwiftUI/Focusing.swift", modules_SwiftUI_Focusing_swift, sizeof modules_SwiftUI_Focusing_swift - 1},
     {"modules/SwiftUI/Gauges.swift", modules_SwiftUI_Gauges_swift, sizeof modules_SwiftUI_Gauges_swift - 1},
