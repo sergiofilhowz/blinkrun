@@ -385,6 +385,8 @@ extension UIResponder: UIResponderStandardEditActions {}
     public let children: [UIMenuElement], options: Options, identifier: Identifier
     public required init?(coder: NSCoder) { unready("an element of a menu out of an archive") }
     open var preferredElementSize = ElementSize.automatic, displayPreferences: UIMenuDisplayPreferences?
+    /// The document over its rows, in the menu of a screen's title
+    final var head: UIDocumentProperties?
     public convenience init(title: String = "", subtitle: String? = nil, image: UIImage? = nil, preferredImageVisibility: ImageVisibility, identifier: Identifier? = nil, options: Options = [], preferredElementSize: ElementSize = .automatic, children: [UIMenuElement] = []) {
         self.init(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, preferredElementSize: preferredElementSize, children: children)
         self.preferredImageVisibility = preferredImageVisibility
@@ -399,7 +401,7 @@ extension UIResponder: UIResponderStandardEditActions {}
         self.subtitle = subtitle
     }
     override func twin() -> UIMenuElement { replacingChildren(children) }
-    open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); (m.preferredElementSize, m.displayPreferences, m.preferredImageVisibility) = (preferredElementSize, displayPreferences, preferredImageVisibility); return m }
+    open func replacingChildren(_ all: [UIMenuElement]) -> UIMenu { let m = UIMenu(title: title, subtitle: subtitle, image: image, identifier: identifier, options: options, children: all); (m.preferredElementSize, m.displayPreferences, m.preferredImageVisibility, m.head) = (preferredElementSize, displayPreferences, preferredImageVisibility, head); return m }
 }
 @MainActor @preconcurrency open class UIAction: UIMenuElement, UIMenuLeaf {
     @_foreign public struct Identifier: NamedText, Hashable, Sendable {

@@ -403,7 +403,7 @@ final class BarButton: UIControl {
             c.looks = { [weak self, weak c] in guard let self, let c else { return nil }; let a = look(scrolled: isOver); return c.isBack ? a.backButtonAppearance : c.isLoud ? a.prominentButtonAppearance : a.buttonAppearance }
             addSubview(c)
         }
-        hint = i.titleView == nil && naming == nil && (i.titleMenuProvider != nil || i.renameDelegate != nil) ? { let t = TitleTap(); t.bar = self; addSubview(t); return t }() : nil
+        hint = i.titleView == nil && naming == nil && (i.titleMenuProvider != nil || i.renameDelegate != nil || i.documentProperties != nil) ? { let t = TitleTap(); t.bar = self; addSubview(t); return t }() : nil
         if let naming, naming.superview !== self { addSubview(naming) }
         if let v = i.titleView { if v is UISearchBar { insertSubview(v, at: 0) } else { addSubview(v) } }
     }
@@ -494,7 +494,7 @@ final class BarButton: UIControl {
         else if inPlace { at = nil } else if let naming { naming.frame = mirrored(CGRect(x: x, y: ask + 5, width: max(0, right - x), height: 34)); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if right - x >= 60, let l = words(right - x) {
             // With next to no room there is no title. Where that begins isn't measured: 54 are too few.
             // Where there is a line under it they stand as one, and a chevron stands after them.
-            let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(l.1.size.width, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: l.1.size.height + (u?.height ?? 0)))
+            let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(hint == nil ? l.1.size.width : (l.1.size.width * 3 - 0.01).rounded(.up) / 3, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: l.1.size.height + (u?.height ?? 0)))
             at = mirrored(CGRect(origin: CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y), size: l.1.size)).origin
             if let hint { hint.words = title ?? ""; hint.frame = mirrored(CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height)); hint.isHidden = isLarge && up < tall - 10 }
         } else { at = nil }

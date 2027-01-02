@@ -188,7 +188,9 @@ class DropMoves: NSObject, UIDragAnimating {
 /// What a list has of things that are taken along: what begins in it, and what is over it.
 @MainActor final class Dock: NSObject, DropPlace {
     enum Event { case enters, exits, ends }
-    private unowned let list: any Laden
+    /// A drag may outlive a list that it has been over.
+    private weak var held: (any Laden)?
+    private var list: any Laden { held! }
     private var hold: DragHold?
     /// The one of its own that is on its way, and where it would go.
     private(set) var from: IndexPath?, to: IndexPath?
@@ -199,7 +201,7 @@ class DropMoves: NSObject, UIDragAnimating {
     /// One of its own is to be there twice: the others make room as for something from elsewhere.
     private var twice = false
     private var says: (proposal: UIDropProposal, intent: Int)?, beats: Timer?, beaten = 0.0
-    init(_ l: any Laden) { list = l; super.init() }
+    init(_ l: any Laden) { held = l; super.init() }
     /// Whether anything can be taken from it.
     var isOpen = false {
         didSet {
@@ -270,6 +272,7 @@ class DropMoves: NSObject, UIDragAnimating {
     func entered(_ d: Dragging) { isOver = true; d.whole = Self.whole; if list.isDock { list.dockTold(d, .enters) } }
     private var isOwn: Bool { from != nil && Dragging.now === drag }
     func goes(_ d: Dragging) -> UIDropOperation {
+        guard held != nil else { return .cancel }
         let p = d.location(in: list), own = isOwn
         defer { hurry(d) }
         // Within its own list it goes from place to place; something else finds one between two others.
@@ -301,6 +304,7 @@ class DropMoves: NSObject, UIDragAnimating {
         shift(goal)
     }
     func left(_ d: Dragging) {
+        guard held != nil else { return }
         (isOver, says) = (false, nil)
         list.aims(nil, false)
         quiet()
@@ -337,7 +341,7 @@ class DropMoves: NSObject, UIDragAnimating {
         Frame.after(DropMoves.long * 0.8) { [weak list] in list?.rowFace(i)?.layer.away = false }
         from = nil
     }
-    func over(_ d: Dragging) { if list.isDock { list.dockTold(d, .ends) } }
+    func over(_ d: Dragging) { if let list = held, list.isDock { list.dockTold(d, .ends) } }
 
     /// Near an end of what is seen the rows go by, the faster the nearer.
     private func rush(_ d: Dragging) -> CGFloat {

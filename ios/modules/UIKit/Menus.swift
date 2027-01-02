@@ -503,7 +503,7 @@ struct Growth {
 /// One menu: rows on a plate of glass.
 final class MenuPanel: UIView {
     static let wide: CGFloat = 250, most: CGFloat = 520, edge: CGFloat = 10, under: CGFloat = 0.972
-    private enum Part { case row(UIMenuElement), title(String, top: Bool), line, gap, cells([UIMenuElement], MenuTiles.Kind), near, head(UIMenu) }
+    private enum Part { case row(UIMenuElement), title(String, top: Bool), document(UIDocumentProperties), line, gap, cells([UIMenuElement], MenuTiles.Kind), near, head(UIMenu) }
     private unowned let stage: MenuStage
     private let room = Room(), marked: Bool
     private final class Room: UIScrollView { var scrolls: (() -> Void)?; override func layoutSubviews() { super.layoutSubviews(); scrolls?() } }
@@ -525,7 +525,7 @@ final class MenuPanel: UIView {
         var all: [Part] = [], late: [UIDeferredMenuElement] = []
         func line() {
             switch all.last {
-            case nil, .line?, .gap?, .title(_, top: true)?: break
+            case nil, .line?, .gap?, .title(_, top: true)?, .document?: break
             case .cells(_, .palette)?: all.append(.gap)
             default: all.append(.line)
             }
@@ -552,7 +552,7 @@ final class MenuPanel: UIView {
                 line()
             }
         }
-        if inside { all = [.head(m), .line] } else if !m.title.isEmpty { all = [.title(m.title, top: true)] }
+        if inside { all = [.head(m), .line] } else if let d = m.head { all = [.document(d)] } else if !m.title.isEmpty { all = [.title(m.title, top: true)] }
         gather(m)
         switch all.last { case .line?, .gap?: all.removeLast(); default: break }
         marked = all.contains { if case .row(let e) = $0 { return e.isOn }; return false }
@@ -573,6 +573,7 @@ final class MenuPanel: UIView {
             case .head(let m): let r = MenuRow(head: m, s); (v, h) = (r, r.fit(Self.wide))
             case .title(let t, let top): let l = MenuTitle(t, top: top, left: marked ? 43 : 28, right: nests ? 40 : 28); (v, h) = (l, l.fit(Self.wide))
             case .cells(let all, let k): let t = MenuTiles(all, k, s); (v, h) = (t, t.high)
+            case .document(let d): (v, h) = (DocumentHead(d), DocumentHead.high)
             case .gap: (v, h) = (nil, 20)
             case .near: (v, h) = (nil, 10)
             case .line: (v, h) = (nil, isHead ? 20 : 21)
@@ -692,7 +693,7 @@ final class MenuPanel: UIView {
     /// The other way around, but for the titles: each stays over what it is the title of, and the one that leads back over all.
     private var upward: [(part: Part, view: UIView?, high: CGFloat)] {
         var first = isInside ? 2 : 0
-        if case .title(_, top: true)? = parts.first?.part { first = 1 }
+        switch parts.first?.part { case .title(_, top: true)?, .document?: first = 1; default: break }
         var all: [(part: Part, view: UIView?, high: CGFloat)] = [], group = all
         for p in parts.dropFirst(first) {
             switch p.part {

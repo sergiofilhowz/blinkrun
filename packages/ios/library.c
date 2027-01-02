@@ -597,6 +597,9 @@ IN_A_ROW modules_UIKit_DocumentScreens_swift[] = {
 IN_A_ROW modules_UIKit_DocumentPicker_swift[] = {
 #embed "../../ios/modules/UIKit/DocumentPicker.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_DocumentHead_swift[] = {
+#embed "../../ios/modules/UIKit/DocumentHead.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Diffable_swift[] = {
 #embed "../../ios/modules/UIKit/Diffable.swift" suffix(,)
 10};
@@ -4939,6 +4942,7 @@ static const struct {
     {"modules/UIKit/Controllers.swift", modules_UIKit_Controllers_swift, sizeof modules_UIKit_Controllers_swift - 1},
     {"modules/UIKit/Controls.swift", modules_UIKit_Controls_swift, sizeof modules_UIKit_Controls_swift - 1},
     {"modules/UIKit/Diffable.swift", modules_UIKit_Diffable_swift, sizeof modules_UIKit_Diffable_swift - 1},
+    {"modules/UIKit/DocumentHead.swift", modules_UIKit_DocumentHead_swift, sizeof modules_UIKit_DocumentHead_swift - 1},
     {"modules/UIKit/DocumentPicker.swift", modules_UIKit_DocumentPicker_swift, sizeof modules_UIKit_DocumentPicker_swift - 1},
     {"modules/UIKit/DocumentScreens.swift", modules_UIKit_DocumentScreens_swift, sizeof modules_UIKit_DocumentScreens_swift - 1},
     {"modules/UIKit/Documents.swift", modules_UIKit_Documents_swift, sizeof modules_UIKit_Documents_swift - 1},
