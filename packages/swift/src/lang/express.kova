@@ -849,6 +849,8 @@ fn (w: mut Program)->type_meant(decl: u32) u32 {
         return 0
     }
     return t.a
+}
+
 // `Color.clear` where two of the modules that a file sees have a `Color`: what is asked of it says
 // which. What Swift itself has goes after any other.
 fn (w: mut Program)->add_namesakes(found: u32, name: u32, from: usize) {
