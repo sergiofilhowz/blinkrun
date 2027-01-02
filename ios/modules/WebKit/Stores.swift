@@ -51,7 +51,20 @@ public let WKWebsiteDataTypeFetchCache = "WKWebsiteDataTypeFetchCache", WKWebsit
     private init(_ p: Bool, _ i: UUID?) { (isPersistent, identifier) = (p, i); super.init(); httpCookieStore.store = self }
     let id = Pages.number()
     public let isPersistent: Bool, identifier: UUID?
-    public var proxyConfigurations: [ProxyConfiguration] = [] { didSet { if !proxyConfigurations.isEmpty { unready("proxies of web pages") as Void } } }
+    public var proxyConfigurations: [ProxyConfiguration] = [] { didSet { if isOpen { goesThrough() } } }
+    private func goesThrough() {
+        does(.proxies, { n in
+            n.word(UInt32(proxyConfigurations.count))
+            for p in proxyConfigurations {
+                let way = p._between
+                if way.kind != .tunnel { unready("a proxy of web pages that isn't one of HTTP") }
+                n.text("\(way.host):\(way.port)")
+                n.text(way.user.map { "Basic " + Data("\($0):\(way.password ?? "")".utf8).base64EncodedString() } ?? "")
+                n.flag(p.allowFailover)
+                for all in [p.matchDomains, p.excludedDomains] { n.word(UInt32(all.count)); for one in all { n.text(String(one.lowercased().drop { $0 == "." || $0 == "*" })) } }
+            }
+        }, here: { _ in })
+    }
     public let httpCookieStore = WKHTTPCookieStore()
 
     // MARK: Where it is
@@ -87,6 +100,7 @@ public let WKWebsiteDataTypeFetchCache = "WKWebsiteDataTypeFetchCache", WKWebsit
         Pages.stores[id] = self
         Pages.tell(n)
         if isShut { shuts(true) }
+        if !proxyConfigurations.isEmpty { goesThrough() }
     }
     private var isShut = false
     /// Whether pages and servers may still leave cookies

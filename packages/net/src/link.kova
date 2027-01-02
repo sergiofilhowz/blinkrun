@@ -142,6 +142,22 @@ fn (route: mut Route)->open_tunnel(u: url::Url, proxy: Proxy, io: std::Io) !Fail
     }
 }
 
+// A connection to a proxy, on from which what goes to `u` is sent.
+fn open_through(u: url::Url, proxy: Proxy, secure: bool, io: std::Io) Route!Failure {
+    let to_proxy: Route!Failure = open_route(proxy.url, io)
+    if to_proxy.error != null {
+        if to_proxy.error == Failure.Aborted || to_proxy.error == Failure.TimedOut {
+            return to_proxy.error
+        }
+        return Failure.ProxyFailed
+    }
+    var through: Route = own to_proxy
+    if secure || proxy.is_tunnel || u.scheme() == "ws" {
+        try through->open_tunnel(u, proxy, io)
+    }
+    return through
+}
+
 // Opens a connection for `request`, noting when each step came.
 fn (p: Pool).open_link(request: Request, marks: mut Marks, io: std::Io) Link!Failure {
     marks.connect_start = marks.since(io)
@@ -151,18 +167,14 @@ fn (p: Pool).open_link(request: Request, marks: mut Marks, io: std::Io) Link!Fai
     if proxy == null {
         route = try open_route(request.url, io)
     } else {
-        let to_proxy: Route!Failure = open_route(proxy.url, io)
-        if to_proxy.error != null {
-            if to_proxy.error == Failure.Aborted || to_proxy.error == Failure.TimedOut {
-                return to_proxy.error
-            }
-            return Failure.ProxyFailed
+        let through: Route!Failure = open_through(request.url, proxy, secure, io)
+        if through.error == null {
+            route = own through
+        } else if proxy.is_optional && through.error == Failure.ProxyFailed {
+            route = try open_route(request.url, io)
+        } else {
+            return through.error
         }
-        var through: Route = own to_proxy
-        if secure || request.url.scheme() == "ws" {
-            try through->open_tunnel(request.url, proxy, io)
-        }
-        route = own through
     }
     let reader: LinkReader
     let writer: LinkWriter

@@ -252,6 +252,14 @@ fn (i: Ins).way_out() u32 {
 
 // ---- variables instead of memory ----
 
+// Whether `a` may be a slot.
+fn (o: Op).has_slot() bool {
+    match o {
+        Op.Load, Op.Store, Op.StoreConst, Op.Address, Op.Copy, Op.Clear => return true
+        _ => return false
+    }
+}
+
 // A slot that is only ever read and written in the same pieces becomes variables.
 pub fn (c: mut Code)->lift_slots() {
     let count: usize = c.slots.len()
@@ -268,6 +276,12 @@ pub fn (c: mut Code)->lift_slots() {
     pieces->push([0, 0, 0, 0])
     for i in 0..<c.ins.len() {
         let one: Ins = c.ins[i]
+        if (one.a & SLOT) != 0 && one.op.has_slot() {
+            c->use_slot(usize(one.a & ~SLOT), u32(i))
+        }
+        if (one.b & SLOT) != 0 && (one.op == Op.Store || one.op == Op.Copy) {
+            c->use_slot(usize(one.b & ~SLOT), u32(i))
+        }
         match one.op {
             Op.Load, Op.Store, Op.StoreConst => {
                 if (one.a & SLOT) != 0 {

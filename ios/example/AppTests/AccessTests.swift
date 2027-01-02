@@ -14,7 +14,7 @@ final class AccessTests: XCTestCase {
         @MainActor func perform() async throws -> some IntentResult { Self.told += 1; return .result() }
     }
     /// The elements of a view of SwiftUI's, as who reads the screen finds them
-    @MainActor private func elements(_ v: some View) -> [NSObject] {
+    @MainActor fileprivate func elements(_ v: some View) -> [NSObject] {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
         window.rootViewController = UIHostingController(rootView: v)
         window.isHidden = false
@@ -175,5 +175,5 @@ final class AskedEachTimeTests: XCTestCase {
                 .onChange(of: on) { _, now in if now { on = false } }
         }
     }
-    @MainActor func testManyGroundsUnderAView() { XCTAssertEqual(Set(elements(Grounds()).compactMap(\.accessibilityLabel)), ["all", "a", "b", "c", "d"]) }
+    @MainActor func testManyGroundsUnderAView() { XCTAssertEqual(Set(AccessTests().elements(Grounds()).compactMap(\.accessibilityLabel)), ["all", "a", "b", "c", "d"]) }
 }

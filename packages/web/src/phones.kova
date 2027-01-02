@@ -32,6 +32,9 @@ struct ViewportAsk implements std::Equality {
     is_fixed: bool = false,
     // The page goes on under bars and corners: `viewport-fit=cover`.
     covers: bool = false,
+    // The scales that it may ask for.
+    smallest: f64 = SMALLEST_SCALE,
+    largest: f64 = LARGEST_SCALE,
 }
 
 const DEVICE_WIDTH: f64 = -1.0
@@ -44,6 +47,11 @@ const PHONE_PAGE: f64 = 980.0
 const SMALLEST_SCALE: f64 = 0.25
 
 const LARGEST_SCALE: f64 = 5.0
+
+// What a page may ask for, with `wide_scales`.
+const SMALLEST_ASKED: f64 = 0.1
+
+const LARGEST_ASKED: f64 = 10.0
 
 // A document begins in a window of this size.
 fn (p: mut Page)->begin_phone(window: Size) {
@@ -93,7 +101,7 @@ fn (p: mut Page)->viewport_said(content: String) {
         return
     }
     var phone: Phone = before
-    let asks: ViewportAsk = ViewportAsk.of(content)
+    let asks: ViewportAsk = ViewportAsk.of(content, p.options.wide_scales)
     if asks == phone.asks {
         return
     }
@@ -156,18 +164,18 @@ struct ScaleBounds {
 // `fit` is the scale at which the page is as wide as the window.
 fn (a: ViewportAsk).bounds(fit: f64) ScaleBounds {
     if a.is_fixed {
-        let only: f64 = math::min(math::max(a.scale ?? fit, SMALLEST_SCALE), LARGEST_SCALE)
+        let only: f64 = math::min(math::max(a.scale ?? fit, a.smallest), a.largest)
         return ScaleBounds{ least: only, most: only }
     }
-    let least: f64 = math::max(a.least ?? SMALLEST_SCALE, SMALLEST_SCALE)
-    let most: f64 = math::min(a.most ?? LARGEST_SCALE, LARGEST_SCALE)
+    let least: f64 = math::max(a.least ?? SMALLEST_SCALE, a.smallest)
+    let most: f64 = math::min(a.most ?? LARGEST_SCALE, a.largest)
     return ScaleBounds{ least: least, most: math::max(least, most) }
 }
 
 // What the page is laid out for.
 fn (a: ViewportAsk).page_in(window: Size) Size {
     // It reaches at least to the edges of the window at the scale it begins with.
-    let most: f64 = math::max(a.most ?? LARGEST_SCALE, SMALLEST_SCALE)
+    let most: f64 = math::max(a.most ?? LARGEST_SCALE, a.smallest)
     let scale: f64 = math::min(a.scale ?? LARGEST_SCALE, most)
     let asked: ?f64 = a.width
     let width: f64
@@ -200,8 +208,12 @@ fn device_length(asked: f64, window: Size) f64 {
 
 // `width=device-width, initial-scale=1`: names and values with commas or spaces between them. A
 // semicolon is a letter like others, so that `width=device-width;initial-scale=1` says nothing.
-fn ViewportAsk.of(content: String) ViewportAsk {
+fn ViewportAsk.of(content: String, is_wide: bool) ViewportAsk {
     var out = ViewportAsk{ .. }
+    if is_wide {
+        out.smallest = SMALLEST_ASKED
+        out.largest = LARGEST_ASKED
+    }
     let text: String = lower_ascii(content)
     var at: usize = 0
     for at < text.len() {
@@ -228,9 +240,9 @@ fn ViewportAsk.of(content: String) ViewportAsk {
         match name {
             "width" => out.width = length_said(value)
             "height" => out.height = length_said(value)
-            "initial-scale" => out.scale = scale_said(value)
-            "minimum-scale" => out.least = scale_said(value)
-            "maximum-scale" => out.most = scale_said(value)
+            "initial-scale" => out.scale = out.scale_said(value)
+            "minimum-scale" => out.least = out.scale_said(value)
+            "maximum-scale" => out.most = out.scale_said(value)
             "user-scalable" => out.is_fixed = !is_scalable(value)
             "viewport-fit" => out.covers = value == "cover"
             _ => {}
@@ -259,17 +271,17 @@ fn length_said(value: String) ?f64 {
     return math::min(math::max(number, 1.0), 10000.0)
 }
 
-fn scale_said(value: String) ?f64 {
+fn (a: ViewportAsk).scale_said(value: String) ?f64 {
     match value {
         "yes" => return 1.0
-        "device-width", "device-height" => return LARGEST_SCALE
+        "device-width", "device-height" => return a.largest
         _ => {}
     }
     let number: ?f64 = number_begun(value)
     if number == null || number < 0.0 {
         return null
     }
-    return math::min(math::max(number, SMALLEST_SCALE), LARGEST_SCALE)
+    return math::min(math::max(number, a.smallest), a.largest)
 }
 
 fn is_scalable(value: String) bool {

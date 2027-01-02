@@ -557,7 +557,9 @@ fn (request: Request).head_bytes() List<u8> {
     out->reserve(1024)
     out->append(request.method.bytes())
     out->push(' ')
-    let whole: bool = request.proxy != null && request.url.scheme() == "http"
+    let whole: bool = (
+        request.proxy != null && !request.proxy.is_tunnel && request.url.scheme() == "http"
+    )
     if whole {
         out->append(request.url.without_fragment().bytes())
     } else {

@@ -10,6 +10,7 @@ pub fn (m: mut Maker)->block(node: u32) {
     let list: u32 = m.w.node(node).a
     let depth: usize = m.levels.len()
     m.levels->push(Level{ block: node, at: 0, mark: mark })
+    m.c->begin_scope()
     for i in 0..<m.w.p.tree.count(list) {
         if m.c.ended() {
             break
@@ -19,6 +20,7 @@ pub fn (m: mut Maker)->block(node: u32) {
     }
     m.levels->keep_first(depth)
     m->close(mark)
+    m.c->end_scope()
 }
 
 fn (m: mut Maker)->statement(node: u32) {
@@ -983,6 +985,7 @@ fn (m: mut Maker)->switch_statement(node: u32, n: lang::Node, name: u32) {
         let c: lang::Node = m.w.node(m.w.p.tree.item(n.b, i))
         let next: u32 = m.c->label()
         m.loops[loop].fall = bodies[i + 1]
+        m.c->begin_scope()
         m->case_items(c.a, v, bodies[i], inside, next)
         m->block(c.b)
         m->close(inside)
@@ -991,6 +994,7 @@ fn (m: mut Maker)->switch_statement(node: u32, n: lang::Node, name: u32) {
         if !m.c.ended() {
             m.c->jump(out)
         }
+        m.c->end_scope()
         m.c->put(next)
     }
     // One of them is always right.
@@ -1890,6 +1894,7 @@ fn (m: mut Maker)->built_if(node: u32) Val {
         let mark: u32 = m.mark()
         let other: u32 = m.c->label()
         m->nest()
+        m.c->begin_scope()
         var block: u32 = last
         var at: u32 = nodes[nodes.len() - 1]
         var not: u32 = 1
@@ -1912,6 +1917,7 @@ fn (m: mut Maker)->built_if(node: u32) Val {
         m->close(mark)
         m->cut(mark)
         m.c->jump(done)
+        m.c->end_scope()
         if i < nodes.len() {
             m.c->put(other)
         }
@@ -1957,6 +1963,7 @@ fn (m: mut Maker)->built_switch(n: lang::Node) Val {
     for i in 0..<count {
         let c: lang::Node = m.w.node(nodes[i])
         let next: u32 = m.c->label()
+        m.c->begin_scope()
         m->case_items(c.a, v, m.c->label(), inside, next)
         let made: Val = m->way(m->built(c.b), nodes, i, 0, count)
         if count == 1 {
@@ -1966,6 +1973,7 @@ fn (m: mut Maker)->built_switch(n: lang::Node) Val {
         m->leave_to(mark)
         m.c->jump(done)
         m->cut(inside)
+        m.c->end_scope()
         m.c->put(next)
     }
     m.c->trap(code::TRAP_ENDED)

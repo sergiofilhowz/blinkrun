@@ -1,4 +1,5 @@
 import std
+import std::math
 
 // What a function is between its tree and its machine code: instructions over any number of
 // variables, in a line, with labels to jump to. A variable may be written more than once.
@@ -221,6 +222,18 @@ pub struct Slot {
     pub at: u32,
     // It is memory whatever it is used for: `volatile`
     pub stays: bool,
+    // The scope it is of
+    pub scope: u32,
+}
+
+// What is made between two places, whose slots are of no use before and after. Two that aren't one
+// in the other have the same room. The first is all of the function.
+pub struct Scope {
+    pub up: u32,
+    pub from: u32,
+    pub to: u32,
+    // Where its slots end
+    pub size: u32,
 }
 
 // From instruction `from` on, all is of this node.
@@ -247,6 +260,9 @@ pub struct Code {
     is_known: List<bool>,
     // Variables and slots that, in a later round of a loop, may be read before they are written
     pub early: List<u32>,
+    pub scopes: List<Scope>,
+    // The one that is made now
+    scope: u32,
 }
 
 pub fn Code.new() Code {
@@ -263,6 +279,8 @@ pub fn Code.new() Code {
         known: List<i64>.new(),
         is_known: List<bool>.new(),
         early: List<u32>.new(),
+        scopes: List<Scope>.new(),
+        scope: 0,
     }
     c->reset()
     return c
@@ -279,6 +297,9 @@ pub fn (c: mut Code)->reset() {
     c.known->clear()
     c.is_known->clear()
     c.early->clear()
+    c.scopes->clear()
+    c.scopes->push(Scope{ up: 0, from: 0, to: 0, size: 0 })
+    c.scope = 0
     c.labels = 1
     c.depth = 0
     c.lists->push(0)
@@ -293,8 +314,64 @@ pub fn (c: mut Code)->variable(kind: u8) u32 {
 }
 
 pub fn (c: mut Code)->slot(size: u32, align: u32) u32 {
-    c.slots->push(Slot{ size: size, align: align, gone: false, at: 0, stays: false })
+    c.slots->push(
+        Slot{ size: size, align: align, gone: false, at: 0, stays: false, scope: c.scope },
+    )
     return SLOT | (u32(c.slots.len()) - 1)
+}
+
+pub fn (c: mut Code)->begin_scope() {
+    c.scopes->push(Scope{ up: c.scope, from: u32(c.ins.len()), to: 0, size: 0 })
+    c.scope = u32(c.scopes.len()) - 1
+}
+
+pub fn (c: mut Code)->end_scope() {
+    c.scopes[usize(c.scope)].to = u32(c.ins.len())
+    c.scope = c.scopes[usize(c.scope)].up
+}
+
+// Says of a slot that it is used by an instruction: if that isn't in its scope, it is of one
+// around.
+fn (c: mut Code)->use_slot(s: usize, at: u32) {
+    var k: usize = usize(c.slots[s].scope)
+    for k != 0 && (at < c.scopes[k].from || at >= c.scopes[k].to) {
+        k = usize(c.scopes[k].up)
+    }
+    c.slots[s].scope = u32(k)
+}
+
+// Gives each slot its place from `size` on, and says where they end.
+pub fn (c: mut Code)->place_slots(size: u32) u32 {
+    let count: usize = c.slots.len()
+    // For each scope the first of its slots, and the next for each of those: + 1
+    var first = List<u32>.filled(c.scopes.len(), 0)
+    var next = List<u32>.filled(count, 0)
+    for i in 0..<count {
+        let s: usize = count - 1 - i
+        if !c.slots[s].gone {
+            let k: usize = usize(c.slots[s].scope)
+            next[s] = first[k]
+            first[k] = u32(s) + 1
+        }
+    }
+    var all: u32 = size
+    for k in 0..<c.scopes.len() {
+        // The one around comes first.
+        var at: u32 = size
+        if k != 0 {
+            at = c.scopes[usize(c.scopes[k].up)].size
+        }
+        var s: usize = usize(first[k])
+        for s != 0 {
+            at = round_up(at, math::max(c.slots[s - 1].align, 8))
+            c.slots[s - 1].at = at
+            at += round_up(c.slots[s - 1].size, 8)
+            s = usize(next[s - 1])
+        }
+        c.scopes[k].size = at
+        all = math::max(all, at)
+    }
+    return all
 }
 
 pub fn (c: mut Code)->list(items: []u32) u32 {

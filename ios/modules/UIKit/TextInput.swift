@@ -346,12 +346,13 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
 extension UIResponder { public var inputAssistantItem: UITextInputAssistantItem { UITextInputAssistantItem() } }
 
 /// A place in one of the module's own texts, counted in UTF-16.
-final class Place: UITextPosition { nonisolated let at: Int; init(_ at: Int) { self.at = at; super.init() }; nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Place)?.at == at }; nonisolated override var hash: Int { at }; nonisolated override var description: String { "<_UITextKitTextPosition: \(whereabouts(self))> (\(at)F)" } }
+/// One that leans back is at the end of its line, and not at the start of the next, which is the same place in the text.
+final class Place: UITextPosition { nonisolated let at: Int, leansBack: Bool; init(_ at: Int, leansBack: Bool = false) { (self.at, self.leansBack) = (at, leansBack); super.init() }; nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Place)?.at == at }; nonisolated override var hash: Int { at }; nonisolated override var description: String { "<_UITextKitTextPosition: \(whereabouts(self))> (\(at)F)" } }
 final class Span: UITextRange {
-    nonisolated let range: NSRange
-    init(_ r: NSRange) { range = r; super.init() }
-    override var start: UITextPosition { Place(range.location) }
-    override var end: UITextPosition { Place(NSMaxRange(range)) }
+    nonisolated let range: NSRange, leansBack: Bool
+    init(_ r: NSRange, leansBack: Bool = false) { (range, self.leansBack) = (r, leansBack); super.init() }
+    override var start: UITextPosition { Place(range.location, leansBack: leansBack) }
+    override var end: UITextPosition { Place(NSMaxRange(range), leansBack: leansBack) }
     override var isEmpty: Bool { range.length == 0 }
     nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Span)?.range == range }
     nonisolated override var hash: Int { range.hashValue }
@@ -696,7 +697,7 @@ extension UIView {
     open override var inputAccessoryView: UIView? { get { ownBar } set { ownBar = newValue } }
     open var selectedRange: NSRange { get { picked } set { if isLent { return }; let whole = textStorage.length, at = min(max(0, newValue.location), whole); move(to: NSRange(location: at, length: min(newValue.length, whole - at))) } }
     private func move(to r: NSRange) { if r != picked { moves(to: r); tells(change: false) } }
-    func moves(to r: NSRange) { guard r != picked else { return }; (leans, step) = (nil, nil); inputDelegate?.selectionWillChange(self); picked = r; learn(); inputDelegate?.selectionDidChange(self); choosing.shows() }
+    func moves(to r: NSRange) { guard r != picked else { return }; if (r.length == 0) != (caret != nil) { setNeedsLayout() }; (leans, step) = (nil, nil); inputDelegate?.selectionWillChange(self); picked = r; learn(); inputDelegate?.selectionDidChange(self); choosing.shows() }
     func tells(change: Bool) { if change { said() } else { told?.textViewDidChangeSelection(self) } }
     /// The lines go by the view's width, and its content is as tall as they are.
     open override func layoutSubviews() {
@@ -706,6 +707,7 @@ extension UIView {
         // Who waits for the end of laying out hears of it now, and not once the view is drawn.
         if !isScrollEnabled, laying.delegate != nil { laying.ensureLayout(for: textContainer) }
         placeViews()
+        standCaret()
         laysViewport()
         // The caret stays in sight when there is less room, as when the keyboard comes.
         let now = (size: bounds.size, inset: adjustedContentInset)
@@ -718,6 +720,18 @@ extension UIView {
         }
     }
     private var shownIn: (size: CGSize, inset: UIEdgeInsets)?
+    /// The caret is part of what the text view draws. A view stands where it is, for who looks for one.
+    private var caret: CaretPlace?
+    private func standCaret() {
+        guard isFirstResponder, isEditable, picked.length == 0 else { caret?.removeFromSuperview(); caret = nil; return }
+        if caret == nil { let c = CaretPlace(); caret = c; addSubview(c) }
+        moveCaret()
+    }
+    private func moveCaret() {
+        guard let caret else { return }
+        let r = edge(picked.location), now = CGRect(x: r.minX - 1, y: r.minY, width: 2, height: r.height)
+        if caret.frame != now { caret.frame = now }
+    }
     /// Scrolls as little as it takes to have all of the caret in sight; a view that doesn't scroll is brought there by those around it.
     private func showCaret() {
         guard window != nil, bounds.height > 0 else { return }
@@ -773,6 +787,9 @@ extension UIView {
             let ctx = CGContext(marksIn: bounds.size)
             seen {
                 UIGraphicsPushContext(ctx)
+                let before = NSTextAttachment.drawnIn
+                NSTextAttachment.drawnIn = textContainer
+                defer { NSTextAttachment.drawnIn = before }
                 if let m = newer?.layout, m.isDrawnByFragments { m.draw(all, at: corner, in: ctx) } else {
                     marks(all, at: corner)
                     laying.drawBackground(forGlyphRange: all, at: corner)
@@ -783,7 +800,7 @@ extension UIView {
             ctx.write(into: list)
         }
         if !found.isEmpty { veil(holes, isDark, into: list) }
-        if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
+        if isFirstResponder, isEditable, picked.length == 0 { moveCaret(); Looks.caret(into: list, in: edge(picked.location), of: self) }
     }
     /// While words are found all else is darker, and the one that it is at stands over it in yellow.
     private func veil(_ holes: [CGRect], _ isDark: Bool, into list: DisplayList) {
@@ -862,6 +879,7 @@ extension UIView {
         if isEditable, told?.textViewShouldBeginEditing(self) == false { return false }
         guard super.becomeFirstResponder() else { return false }
         choosing.comes()
+        setNeedsLayout()
         if !isScrollEnabled, !isField { comesIntoSight { [weak self] in self?.lineOfCaret } }
         if isEditable { told?.textViewDidBeginEditing(self); NotificationCenter.default.post(name: UITextView.textDidBeginEditingNotification, object: self) }
         return true
@@ -871,6 +889,7 @@ extension UIView {
         if isEditable, told?.textViewShouldEndEditing(self) == false { return false }
         guard super.resignFirstResponder() else { return false }
         choosing.goes()
+        setNeedsLayout()
         if isEditable { told?.textViewDidEndEditing(self); NotificationCenter.default.post(name: UITextView.textDidEndEditingNotification, object: self) }
         return true
     }
@@ -950,6 +969,8 @@ extension UIView {
     }
     open var hasText: Bool { textStorage.length > 0 }
     open func insertText(_ s: String) { put(s, in: marked ?? picked, typed: true) }
+    /// What a key takes that isn't chosen
+    func erases(_ r: NSRange, apart: Bool) { put("", in: apart ? alone(r, whatever: true) : r, typed: true) }
     open func deleteBackward() {
         if let marked { return put("", in: marked, typed: true) }
         guard picked.length == 0 else { return put("", in: alone(picked), chosen: picked, typed: true) }
@@ -1028,8 +1049,8 @@ extension UIView {
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { (text as NSString).substring(with: range(r)) }
     open func replace(_ r: UITextRange, withText s: String) { put(s, in: range(r), asking: false) }
-    open var selectedTextRange: UITextRange? { get { Span(picked) } set { if let newValue { selectedRange = range(newValue) } } }
-    open var markedTextRange: UITextRange? { marked.map(Span.init) }
+    open var selectedTextRange: UITextRange? { get { Span(picked, leansBack: picked.length == 0 && leans == .backward) } set { if let newValue { selectedRange = range(newValue) } } }
+    open var markedTextRange: UITextRange? { marked.map { Span($0) } }
     open var markedTextStyle: [NSAttributedString.Key: Any]?
     open func setMarkedText(_ s: String?, selectedRange inside: NSRange) { mark(s ?? "", nil, inside) }
     open func setAttributedMarkedText(_ s: NSAttributedString?, selectedRange inside: NSRange) { mark(s?.string ?? "", s, inside) }
@@ -1106,6 +1127,14 @@ extension UIView {
     open func firstRect(for r: UITextRange) -> CGRect { r.isEmpty ? caretRect(for: r.start) : shown(pieces(r)).first ?? .null }
     /// Where the next letter goes, as its line is laid out.
     fileprivate func spot(_ i: Int) -> CGRect { fit(); return (textStorage.length == 0 ? bare : laying.caret(i)).offsetBy(dx: corner.x, dy: corner.y) }
+    /// The end of the line before a place, where that is the start of one that it goes on in.
+    private func endOfLine(_ i: Int) -> CGRect {
+        let r = spot(i)
+        guard i > 0, i < textStorage.length, (text as NSString).character(at: i - 1) != 10 else { return r }
+        let before = spot(i - 1)
+        guard before.minY < r.minY - 1, let end = pieces(Span(NSRange(location: i - 1, length: 1))).first?.maxX else { return r }
+        return CGRect(x: min(end, textContainer.size.width - textContainer.lineFragmentPadding + corner.x), y: before.minY, width: before.width, height: before.height)
+    }
     /// Where the first letter will go, and as high as that will be.
     private var bare: CGRect {
         let pad = textContainer.lineFragmentPadding, room = max(0, textContainer.size.width - 2 * pad), l = NSAttributedString(string: "x", attributes: typing).lines(font: typing[.font] as? UIFont ?? .bare)
@@ -1116,7 +1145,7 @@ extension UIView {
     /// A place that isn't laid out, because the view is too low for it.
     private func isHidden(_ i: Int) -> Bool { !laying.isWhole && i >= NSMaxRange(laying.glyphRange(for: laying.textContainers.last ?? textContainer)) }
     /// The caret is as thick as two points, in the middle of where the letter goes, and a point higher than its line at both ends.
-    open func caretRect(for p: UITextPosition) -> CGRect { if isLent { return .zero }; let r = spot(at(p)); return isHidden(at(p)) ? CGRect(x: 0, y: -1, width: laying.startsParagraphsApart ? 0 : 2, height: px(5.0 / 3)) : CGRect(x: isField ? max(0, px(r.minX - 1)) : px(r.minX - 1), y: px(r.minY - 1), width: 2, height: px(r.height + 1.99, .down)) }
+    open func caretRect(for p: UITextPosition) -> CGRect { if isLent { return .zero }; let r = (p as? Place)?.leansBack == true ? endOfLine(at(p)) : spot(at(p)); return isHidden(at(p)) ? CGRect(x: 0, y: -1, width: laying.startsParagraphsApart ? 0 : 2, height: px(5.0 / 3)) : CGRect(x: isField ? max(0, px(r.minX - 1)) : px(r.minX - 1), y: px(r.minY - 1), width: 2, height: px(r.height + 1.99, .down)) }
     /// What is chosen, as an app is told of it: on whole px, and a little over the first of its lines and under the last.
     private func shown(_ all: [CGRect]) -> [CGRect] {
         guard let first = all.first?.minY, let last = all.last?.minY else { return [] }
@@ -1165,7 +1194,7 @@ extension UIView {
 
     // MARK: What else a keyboard, a finger or an app asks of it
     open var selectionAffinity: UITextStorageDirection { get { leans ?? usualAffinity } set { leans = newValue } }
-    private var leans: UITextStorageDirection?
+    fileprivate var leans: UITextStorageDirection? { didSet { if leans != oldValue { setNeedsDisplay() } } }
     open func caretTransform(for: UITextPosition) -> CGAffineTransform { .identity }
     private var floats: (finger: CGPoint, caret: CGRect)?
     open func beginFloatingCursor(at p: CGPoint) { floats = selectedTextRange.map { (p, caretRect(for: $0.start)) } }
@@ -1536,6 +1565,8 @@ extension UITextFieldDelegate {
         marked = nil
         put(s, in: r, typed: true)
     }
+    /// What a key takes that isn't chosen
+    func erases(_ r: NSRange, apart: Bool) { put("", in: apart ? alone(r, whatever: true) : r, typed: true) }
     open func deleteBackward() {
         if let r = marked { marked = nil; return put("", in: r, typed: true) }
         guard picked.length == 0 else { return put("", in: picked, typed: true) }
@@ -1578,7 +1609,7 @@ extension UITextFieldDelegate {
     open func text(in r: UITextRange) -> String? { let r = range(r), a = max(r.location, heads.count); return (words as NSString).substring(with: NSRange(location: a, length: max(0, NSMaxRange(r) - a))) }
     open func replace(_ r: UITextRange, withText s: String) { put(s, in: range(r), asking: false) }
     open var selectedTextRange: UITextRange? { get { Span(picked) } set { if let newValue { move(to: range(newValue)) } } }
-    open var markedTextRange: UITextRange? { marked.map(Span.init) }
+    open var markedTextRange: UITextRange? { marked.map { Span($0) } }
     open var markedTextStyle: [NSAttributedString.Key: Any]?
     open func setMarkedText(_ s: String?, selectedRange inside: NSRange) {
         let r = marked ?? picked, s = s ?? ""
@@ -1844,7 +1875,7 @@ extension UITextFieldDelegate {
 
     // MARK: What else a keyboard, a finger or an app asks of it
     open var selectionAffinity: UITextStorageDirection { get { leans ?? usualAffinity } set { leans = newValue } }
-    private var leans: UITextStorageDirection?
+    fileprivate var leans: UITextStorageDirection? { didSet { if leans != oldValue { setNeedsDisplay() } } }
     open func caretTransform(for: UITextPosition) -> CGAffineTransform { .identity }
     private var floats: (finger: CGPoint, caret: CGRect)?
     open func beginFloatingCursor(at p: CGPoint) { floats = selectedTextRange.map { (p, caretRect(for: $0.start)) } }
@@ -1884,7 +1915,7 @@ extension UITextView: Choosable {
     var chosen: NSRange { get { picked } set { move(to: newValue) } }
     var takesCaret: Bool { isEditable }
     var takesChoice: Bool { isSelectable || isEditable }
-    func edge(_ i: Int) -> CGRect { tall(spot(i)) }
+    func edge(_ i: Int) -> CGRect { tall(leans == .backward && i == picked.location && picked.length == 0 ? endOfLine(i) : spot(i)) }
     func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? pieces(Span(r)).map(tall) : [] }
     /// What is seen of a line's caret and ground goes a little over it and under it: a twentieth of the letters' size.
     private func tall(_ r: CGRect) -> CGRect {
@@ -1947,4 +1978,10 @@ extension UITextField: Choosable {
     }
 }
 /// The caret, as whoever draws it.
+final class CaretPlace: UIView, UITextCursorView {
+    var isBlinking = true
+    func resetBlinkAnimation() { superview.map { Blink.again($0) } }
+    init() { super.init(frame: .zero); (isOpaque, isUserInteractionEnabled) = (false, false) }
+    required init?(coder: NSCoder) { super.init(coder: coder) }
+}
 @MainActor @preconcurrency public protocol UITextCursorView: UIView { var isBlinking: Bool { get set }; func resetBlinkAnimation() }

@@ -222,7 +222,7 @@ extension UIApplicationDelegate {
     @_foreign public nonisolated struct OpenExternalURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     /// What kind of one a `main.swift` asked for
     static var kind: UIApplication.Type = UIApplication.self
-    @objc(sharedApplication) public static let shared: UIApplication = { let a = (kind as NSObject.Type).init() as! UIApplication; a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
+    @objc(sharedApplication) public static let shared: UIApplication = { let a = (kind as NSObject.Type).init() as! UIApplication; _hardware = { HardEvent.function($0) }; a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
     /// What may also run beside an app asks for it by name. Without an app, as in tests that have none, it is nil.
     @discardableResult open nonisolated override class func perform(_ s: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
         guard s.name == "sharedApplication" else { return super.perform(s, with: a, with: b) }

@@ -57,6 +57,7 @@ const APP_DROPS_COOKIE: u8 = 62
 const APP_RECORDS: u8 = 63
 const APP_CLEARS: u8 = 64
 const APP_SHUTS_COOKIES: u8 = 65
+const APP_PROXIES: u8 = 67
 
 // To the app
 const SAYS_TILES: u8 = 1

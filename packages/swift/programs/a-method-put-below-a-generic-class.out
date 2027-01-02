@@ -1,0 +1,10 @@
+root
+host x
+counted
+root
+host x
+counted
+root
+root
+host x
+exit 0

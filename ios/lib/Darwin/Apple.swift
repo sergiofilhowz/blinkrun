@@ -136,10 +136,15 @@ public let RTLD_LAZY: Int32 = 1, RTLD_NOW: Int32 = 2, RTLD_LOCAL: Int32 = 4, RTL
 /// Whether what a screen reader reads is drawn up though none asks for it. Here it always is; a test that has Apple's libAccessibility do it is told so.
 private var drawnUp: Int32 = 1
 private let accessibility = UnsafeMutableRawPointer(bitPattern: 0xA110), wholeProgram = UnsafeMutableRawPointer(bitPattern: 0xA111)
-/// Libraries of Apple's aren't here, and nil says so, but for the one above and for the program itself.
+/// The functions of IOKit's that make what a finger or a key says, in a program that has UIKit: a name's, or nil
+public var _hardware: ((String) -> UnsafeMutableRawPointer?)?
+private let hardware = UnsafeMutableRawPointer(bitPattern: 0xA112)
+/// Libraries of Apple's aren't here, and nil says so, but for the ones above and for the program itself.
 public func dlopen(_ path: UnsafePointer<CChar>!, _ mode: Int32) -> UnsafeMutableRawPointer! {
     guard let path else { return wholeProgram }
-    return String(cString: path).hasSuffix("/libAccessibility.dylib") ? accessibility : nil
+    let name = String(cString: path)
+    if _hardware != nil, name.hasSuffix("/IOKit.framework/IOKit") || name.hasSuffix("/BackBoardServices.framework/BackBoardServices") { return hardware }
+    return name.hasSuffix("/libAccessibility.dylib") ? accessibility : nil
 }
 // Who would have a say in where tasks run puts a function in one of these. Only that for the pool's work is ever called.
 private var hooks: [String: UnsafeMutableRawPointer] = [:]
@@ -169,6 +174,7 @@ public func dlsym(_ from: UnsafeMutableRawPointer!, _ symbol: UnsafePointer<CCha
         if at == 1 { unready("dlsym of \(name)") }
         return UnsafeMutableRawPointer(bitPattern: at)
     }
+    if let from, from == hardware { return _hardware?(name) }
     guard let from, from == accessibility else { return nil }
     let get: @convention(c) () -> Int32 = { drawnUp }, put: @convention(c) (Int32) -> Void = { drawnUp = $0 }
     return name == "_AXSAutomationEnabled" ? unsafeBitCast(get, to: UnsafeMutableRawPointer.self) : name == "_AXSSetAutomationEnabled" ? unsafeBitCast(put, to: UnsafeMutableRawPointer.self) : nil

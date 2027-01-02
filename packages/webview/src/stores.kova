@@ -1,3 +1,4 @@
+import net
 import net::cookies
 import net::url
 import web
@@ -76,6 +77,65 @@ fn (n: mut Note)->cookie(it: cookies::Cookie) {
     }
 }
 
+// A server that a store's pages go through, and the sites it is for: none for all.
+struct Between {
+    proxy: net::Proxy,
+    sites: List<String>,
+    others: List<String>,
+}
+
+fn (r: mut Reader)->proxies() List<Between> {
+    var all = List<Between>.new()
+    for _ in 0..<r->word() {
+        let address: ?url::Url = url::Url.parse("http://${r->text()}/", null)
+        let authorization: String = r->text()
+        let is_optional: bool = r->flag()
+        var sites = List<String>.new()
+        for _ in 0..<r->word() {
+            sites->push(r->text())
+        }
+        var others = List<String>.new()
+        for _ in 0..<r->word() {
+            others->push(r->text())
+        }
+        if address != null {
+            all->push(
+                Between{
+                    proxy: net::Proxy{
+                        url: own address,
+                        authorization: own authorization,
+                        is_tunnel: true,
+                        is_optional: is_optional,
+                    },
+                    sites: own sites,
+                    others: own others,
+                },
+            )
+        }
+    }
+    return all
+}
+
+fn is_of(host: String, sites: List<String>) bool {
+    for it in sites {
+        if host == it || host.ends_with(".${it}") {
+            return true
+        }
+    }
+    return false
+}
+
+// What a request to an address goes through.
+fn (s: Store).between(address: url::Url) ?net::Proxy {
+    let host: String = address.hostname()
+    for it in s.proxies {
+        if (it.sites.len() == 0 || is_of(host, it.sites)) && !is_of(host, it.others) {
+            return it.proxy.clone()
+        }
+    }
+    return null
+}
+
 // What the app asks of a store, or does to it.
 fn (e: mut Engine)->obey_about(kind: u8, r: mut Reader) {
     let store: ?mut Store = mut e.stores->get(r->word())
@@ -96,6 +156,7 @@ fn (e: mut Engine)->obey_about(kind: u8, r: mut Reader) {
             }
             APP_RECORDS => answer->records(store.records())
             APP_SHUTS_COOKIES => store.session.jar.is_shut = r->flag()
+            APP_PROXIES => store.proxies = r->proxies()
             _ => {
                 let kinds: u32 = r->word()
                 let since: f64 = r->real()

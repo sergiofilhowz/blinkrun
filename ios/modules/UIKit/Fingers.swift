@@ -115,11 +115,11 @@ extension UIWindow {
     private func command(_ p: UIPress, _ to: UIResponder) -> Bool {
         guard let k = p.key else { return false }
         let named: [UIKeyboardHIDUsage: String] = [.keyboardUpArrow: UIKeyCommand.inputUpArrow, .keyboardDownArrow: UIKeyCommand.inputDownArrow, .keyboardLeftArrow: UIKeyCommand.inputLeftArrow, .keyboardRightArrow: UIKeyCommand.inputRightArrow, .keyboardEscape: UIKeyCommand.inputEscape, .keyboardDeleteOrBackspace: "\u{8}", .keyboardReturnOrEnter: "\r", .keyboardTab: "\t"]
-        let input = named[k.keyCode] ?? k.charactersIgnoringModifiers.lowercased(), held = k.modifierFlags.subtracting([.alphaShift, .numericPad])
+        let input = (named[k.keyCode] ?? k.charactersIgnoringModifiers).lowercased(), held = k.modifierFlags.subtracting([.alphaShift, .numericPad])
         for one in sequence(first: to, next: \.next) {
             for c in (one.keyCommands ?? []) + ((one as? UIViewController)?.ownCommands ?? []) where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
                 // A field keeps its arrows and letters, unless the command asks to come first.
-                if first is any UITextInput, held.subtracting(.shift).isEmpty, !c.wantsPriorityOverSystemBehavior, input != UIKeyCommand.inputEscape { continue }
+                if first is any UITextInput, held.subtracting(.shift).isEmpty, !c.wantsPriorityOverSystemBehavior, input != UIKeyCommand.inputEscape.lowercased() { continue }
                 guard let action = c.action, let on = one.target(forAction: action, withSender: c) else { continue }
                 return UIApplication.shared.sendAction(action, to: on, from: c, for: nil)
             }
@@ -135,6 +135,7 @@ extension UIWindow {
         let held = k.modifierFlags
         // What the one that has the keyboard has nothing for is for those around it.
         if held == .command, let a = ["c": "copy:", "x": "cut:", "v": "paste:"][k.charactersIgnoringModifiers.lowercased()], let to = first?.target(forAction: Selector(a), withSender: nil) as? UIResponder, to !== first || !(first is any UIKeyInput) { _ = UIApplication.shared.sendAction(Selector(a), to: to, from: nil, for: nil); return }
+        if let input = first as? UIResponder & UITextInput, KeyMoves.take(k, in: input) { return }
         guard let input = first as? any UIKeyInput else { return }
         if held.contains(.command) {
             switch k.charactersIgnoringModifiers.lowercased() {
@@ -147,18 +148,7 @@ extension UIWindow {
             }
             return
         }
-        func go(_ d: UITextLayoutDirection) {
-            guard let input = input as? any UITextInput, let r = input.selectedTextRange else { return }
-            let back = d == .left || d == .up
-            if !r.isEmpty, !held.contains(.shift) { let p = back ? r.start : r.end; input.selectedTextRange = input.textRange(from: p, to: p); return }
-            guard let p = input.position(from: back ? r.start : r.end, in: d, offset: 1) else { return }
-            input.selectedTextRange = held.contains(.shift) ? input.textRange(from: back ? p : r.start, to: back ? r.end : p) : input.textRange(from: p, to: p)
-        }
         switch k.keyCode {
-        case .keyboardLeftArrow: go(.left)
-        case .keyboardRightArrow: go(.right)
-        case .keyboardUpArrow: go(.up)
-        case .keyboardDownArrow: go(.down)
         case .keyboardDeleteOrBackspace: Writer.erases(in: input)
         case .keyboardReturnOrEnter, .keypadEnter: Writer.writes("\n", in: input)
         case .keyboardEscape: break
@@ -349,6 +339,10 @@ extension UIWindow {
     /// One that is just being told that it has its fingers, and for which the views must have lost them by then.
     func takes(_ g: UIGestureRecognizer) { lose(holds.filter { $0.taken && $0.landed && $0.recognizers.contains { $0 === g } }, UIEvent()) }
 }
+extension UITouch {
+    /// How much of the glass a finger covers, where that was said of it
+    @_spi(Modules) public var _wide: CGFloat? { (self as? Finger)?.wide }
+}
 /// Fingers for a test: an event with one of them, or with several that do the same at once.
 @_spi(Fingers) public final class Finger: UITouch {
     private static var count = 0, all: [Finger] = []
@@ -356,6 +350,9 @@ extension UIWindow {
     /// Whose it is from where it landed until it lifts, wherever it goes. In a window without a scene there is no hour, and no glass around it.
     private let whose: Glass, start: CGPoint, isAtClock: Bool
     private var landed = 0.0
+    /// How much of the glass it covers, where somebody says so
+    var wide: CGFloat?
+    public override var majorRadius: CGFloat { phase == .ended || phase == .cancelled ? 0 : wide ?? super.majorRadius }
     public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct) { (glass, whose, start) = (window, UIApplication.shared.deaf > 0 ? .none : window.windowScene == nil ? .app : Glass.owner(of: p), p); isAtClock = whose != .none && window.windowScene != nil && Glass.isAtClock(p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
     private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }

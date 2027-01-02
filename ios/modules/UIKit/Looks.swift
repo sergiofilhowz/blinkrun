@@ -250,7 +250,7 @@ import CoreGraphics
         list.fill(dot, .color(ink))
     }
     static func handleInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(srgbRed: 20 / 255, green: 111 / 255, blue: 225 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
-    private static func isBlue(_ v: UIView) -> Bool { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor }
+    private static func isBlue(_ v: UIView) -> Bool { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor }
     /// The line where the next letter goes, in a view.
     public static func caret(into list: DisplayList, in r: CGRect, of v: UIView) {
         let seen = Blink.seen(v, r), c = caretInk(v)

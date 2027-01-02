@@ -576,14 +576,14 @@ extension Box {
 }
 private extension Marked { var isDeaf: Bool { values.contains { ($0 as? GestureInputKinds)?.has(Touching.kind) == false } } }
 extension Host {
-    /// A finger is no point: a button or words with a tap have what comes down beside them, before what holds them. It is 20 points to a side, and less to a corner.
+    /// A finger is no point: a button or words with a tap have what comes down beside them, before what holds them: as far as half of how wide the finger is, and less to a corner.
     /// One that comes down on words or a picture is theirs.
     private func beside(_ p: CGPoint, _ f: UITouch, _ on: Box?, _ top: Box) -> Box? {
         guard f.type == .direct else { return nil }
         func hears(_ b: Box) -> Bool { b is PressBox || (b as? Marked).map { $0.name == "onTapGesture" && $0.env.isEnabled && !$0.isDeaf } == true }
-        let far: CGFloat = 20, holds = on.flatMap { sequence(first: $0, next: \.over).first { hears($0) || ($0 as? Marked)?.name.hasSuffix("esture") == true } }
+        let far = f._wide.map { $0 / 2 } ?? 20, holds = on.flatMap { sequence(first: $0, next: \.over).first { hears($0) || ($0 as? Marked)?.name.hasSuffix("esture") == true } }
         if let holds, holds === on { return nil }
-        if let on, on.inside.isEmpty, !(on is HostedBox) { return nil }
+        if let on, on.inside.isEmpty, !(on is HostedBox), !(on is Filling) { return nil }
         var best: (box: Box, off: CGFloat)?
         func look(_ b: Box) {
             guard b.canvas === top.canvas || b.canvas == nil else { return }

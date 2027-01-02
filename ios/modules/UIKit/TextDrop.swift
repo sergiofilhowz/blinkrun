@@ -103,9 +103,9 @@ extension Choosable {
         return (a + s + z, NSRange(location: a.utf16.count, length: s.utf16.count))
     }
     /// Words that are taken away take the blank before them along where another would be left beside it, and the first of all the one behind them.
-    func alone(_ r: NSRange) -> NSRange {
+    func alone(_ r: NSRange, whatever: Bool = false) -> NSRange {
         let end = NSMaxRange(r), words = whole.substring(with: r), after = end < whole.length ? whole.substring(from: end).first : nil
-        func isWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber } ?? false }
+        func isWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber || whatever && !$0.isWhitespace } ?? false }
         guard setsApart, isWord(words.first), isWord(words.last) else { return r }
         if r.location == 0 { return after == " " ? NSRange(location: 0, length: r.length + 1) : r }
         return whole.character(at: r.location - 1) == 0x20 && after.map { $0.isWhitespace || $0.isPunctuation } ?? true ? NSRange(location: r.location - 1, length: r.length + 1) : r

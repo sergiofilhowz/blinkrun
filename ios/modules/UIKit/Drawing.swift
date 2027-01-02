@@ -197,7 +197,7 @@ extension NSAttributedString {
             let b = wants ?? one.room(a, range.lowerBound, .infinity, font: font), at = CGRect(x: x + from + b.minX + (one.lineLayoutPadding > 0 ? max(0, (stop - from - b.minX - b.width) / 2) : 0), y: y - b.maxY, width: b.width, height: b.height)
             let plain: CGColor? = ink(a[.foregroundColor]) ?? { if case .color(let c) = held == nil ? color : main { c } else { nil } }()
             // A sign among words has their ink, whatever it is made of.
-            if plain == nil, let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil), i.symbolName != nil || i.renderingMode == .alwaysTemplate {
+            if plain == nil, let i = one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: NSTextAttachment.drawnIn), i.symbolName != nil || i.renderingMode == .alwaysTemplate {
                 list.layer()
                 i.write(into: list, in: at, tint: .black)
                 list.fill(.rect(at.insetBy(dx: -at.width / 2, dy: -at.height / 2)), main, blend: .sourceIn)

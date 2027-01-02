@@ -1252,18 +1252,7 @@ pub fn (m: mut Maker)->assign(to: u32, from: u32) {
     if n.kind == lang::Nk.Tuple {
         let type: u32 = m->type_of_node(to)
         let v: Val = m->owed(m->take(m->expr_to(from, type)))
-        for i in 0..<m.w.p.tree.count(n.a) {
-            let item: lang::Node = m.w.node(m.w.p.tree.item(n.a, i))
-            var part: Val = m->part_number(v, i)
-            part.shaky = false
-            if m.w.node(item.b).kind == lang::Nk.Discard {
-                continue
-            }
-            let writes: usize = m.writes.len()
-            let a: Aim = m->aim(item.b)
-            m->fire(a, part)
-            m->write_back(writes)
-        }
+        m->assign_parts(n, v)
         return
     }
     let x: Names = m.names_of(to)
@@ -1299,6 +1288,30 @@ pub fn (m: mut Maker)->assign(to: u32, from: u32) {
     m->close(mark)
     m.c->jump(done)
     m.c->put(done)
+}
+
+// Each of a tuple's parts goes where the one at the same place says, which may be a tuple again.
+fn (m: mut Maker)->assign_parts(to: lang::Node, v: Val) {
+    for i in 0..<m.w.p.tree.count(to.a) {
+        var at: u32 = m.w.node(m.w.p.tree.item(to.a, i)).b
+        for m.w.node(at).kind == lang::Nk.Paren {
+            at = m.w.node(at).a
+        }
+        let item: lang::Node = m.w.node(at)
+        if item.kind == lang::Nk.Discard {
+            continue
+        }
+        var part: Val = m->part_number(v, i)
+        part.shaky = false
+        if item.kind == lang::Nk.Tuple {
+            m->assign_parts(item, part)
+            continue
+        }
+        let writes: usize = m.writes.len()
+        let a: Aim = m->aim(at)
+        m->fire(a, part)
+        m->write_back(writes)
+    }
 }
 
 // Puts a value where it goes.

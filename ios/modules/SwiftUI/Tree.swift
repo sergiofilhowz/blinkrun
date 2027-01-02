@@ -327,7 +327,11 @@ func alike<T>(_ a: T, _ b: T) -> Bool {
     withUnsafeBytes(of: a) { x in withUnsafeBytes(of: b) { y in
         guard let x = x.baseAddress, let y = y.baseAddress else { return true }
         return _alike(T.self, x, y) { shape, x, y in
-            if shape.kind == .object { return (Unmanaged<AnyObject>.fromOpaque(x.load(as: UnsafeRawPointer.self)).takeUnretainedValue() as? Source).map { $0.same(Unmanaged<AnyObject>.fromOpaque(y.load(as: UnsafeRawPointer.self)).takeUnretainedValue()) } }
+            if shape.kind == .object {
+                let (a, b) = (Unmanaged<AnyObject>.fromOpaque(x.load(as: UnsafeRawPointer.self)).takeUnretainedValue(), Unmanaged<AnyObject>.fromOpaque(y.load(as: UnsafeRawPointer.self)).takeUnretainedValue())
+                if let a = a as? SaidOfView { return (b as? SaidOfView).map { a.same($0) } }
+                return (a as? Source).map { $0.same(b) }
+            }
             if shape.note == 0 { let t = shape.type; shape.note = t is any Kept__.Type ? 1 : 2 }
             return shape.note == 1 ? true : nil
         }

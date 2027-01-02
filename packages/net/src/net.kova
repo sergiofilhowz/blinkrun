@@ -64,6 +64,10 @@ pub struct Proxy {
     pub url: url::Url,
     // The value of `Proxy-Authorization`; empty for none.
     pub authorization: String = "",
+    // Whether `http` requests go through a tunnel too.
+    pub is_tunnel: bool = false,
+    // Whether to go without it when it can't be reached.
+    pub is_optional: bool = false,
 }
 
 // When each step of a request came, counted from its start.

@@ -405,6 +405,7 @@ fn (e: mut Engine)->obey(word: own List<u8>) {
         APP_DROPS_COOKIE,
         APP_RECORDS,
         APP_CLEARS,
+        APP_PROXIES,
         APP_SHUTS_COOKIES => {
             var at: Reader = Reader.new(word.clone())
             at.at = 5
@@ -436,6 +437,7 @@ fn (r: mut Reader)->tab_options() web::TabOptions {
         screen: screen,
         scale: scale,
         mobile: true,
+        wide_scales: true,
         touch: true,
         user_agent: own agent,
         locale: own locale,

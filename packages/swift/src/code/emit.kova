@@ -196,14 +196,7 @@ fn (e: mut Emitter)->open_frame(c: mut Code) {
         e.words_at = round_up(e.words_at, 16)
     }
     var size: u32 = e.words_at + e.flow.words_used * 8
-    for i in 0..<c.slots.len() {
-        if c.slots[i].gone {
-            continue
-        }
-        size = round_up(size, math::max(c.slots[i].align, 8))
-        c.slots[i].at = size
-        size += round_up(c.slots[i].size, 8)
-    }
+    size = c->place_slots(size)
     var pushed: u32 = 0
     for r in KEPT_ONES {
         if (e.flow.kept & (u32(1) << u32(r))) != 0 {

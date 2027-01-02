@@ -87,8 +87,22 @@ extension ViewModifier { public nonisolated func concat<T>(_ m: T) -> ModifiedCo
 extension EnvironmentalModifier { func apply(_ v: some View, _ e: EnvironmentValues) -> any View { v.modifier(resolve(in: e)) } }
 nonisolated public struct EmptyModifier: ViewModifier { public typealias Body = Never; public nonisolated init() {}; public static let identity = EmptyModifier() }
 
-/// A view with one more thing said of it: the modifier's name and what it was given.
-public struct Kept<Content: View>: Basic { let content: Content, name: String, values: [Any]; nonisolated init(_ c: Content, _ n: String, _ v: [Any]) { (content, name, values) = (c, n, v) } }
+/// A view with one more thing said of it: the modifier's name and what it was given. All of it is in one place, whoever has the view: twenty modifiers of one
+/// another would else have what is in the view twenty times, and as often again wherever it goes.
+public struct Kept<Content: View>: Basic {
+    private final class All: SaidOfView {
+        let content: Content, name: String, values: [Any]
+        nonisolated init(_ c: Content, _ n: String, _ v: [Any]) { (content, name, values) = (c, n, v) }
+        override func same(_ o: SaidOfView) -> Bool { (o as? All).map { $0 === self || $0.name == name && alike(content, $0.content) && alike(values, $0.values) } ?? false }
+    }
+    private let all: All
+    nonisolated init(_ c: Content, _ n: String, _ v: [Any]) { all = All(c, n, v) }
+    var content: Content { all.content }
+    var name: String { all.name }
+    var values: [Any] { all.values }
+}
+/// What is the same as another one by what is in it
+class SaidOfView { nonisolated init() {}; func same(_ o: SaidOfView) -> Bool { self === o } }
 extension ModifiedContent where Content: View, Modifier == AccessibilityAttachmentModifier { var kept: Kept<Content> { Kept(content, modifier.name, modifier.values) } }
 extension View {
     @_spi(Modules) public nonisolated func kept(_ name: String = #function, _ values: Any...) -> Kept<Self> { Kept(self, name, values) }

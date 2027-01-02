@@ -25,6 +25,8 @@ struct Store {
     // The app keeps it for the next time, and when it is told of it: see stores.kova.
     is_kept: bool,
     keep_at: f64,
+    // What its requests go through.
+    proxies: List<Between>,
     // Servers whose certificates the app has looked at, and whether any will do; and who waits for
     // its word on one.
     judged: Map<String, bool>,
@@ -51,6 +53,7 @@ fn Store.new(agent: String) Store {
         has_moved: false,
         is_kept: false,
         keep_at: f64.INF,
+        proxies: List<Between>.new(),
         judged: Map<String, bool>.new(),
         unsure: Map<String, List<Unsure>>.new(),
         away: List<LentTab>.new(),
@@ -693,15 +696,27 @@ fn (e: mut Engine)->follow(store: u32, id: u32, step: own fetch::Step) {
 }
 
 // Whether a request would leave this process, which an app without a network can't.
-fn (e: Engine).is_cut_off(address: url::Url) bool {
+fn (e: Engine).is_cut_off(target: url::Url, proxy: ?net::Proxy) bool {
     if !e.line.is_offline {
         return false
+    }
+    var address: url::Url = target.clone()
+    if proxy != null {
+        address = proxy.url.clone()
     }
     let host: String = address.hostname()
     if host != "localhost" && host != "[::1]" && !host.starts_with("127.") {
         return true
     }
     return !is_heard_here(address.connection_port() ?? 0)
+}
+
+fn (e: Engine).between(store: u32, address: url::Url) ?net::Proxy {
+    let home: ?Store = e.stores.get(store)
+    if home == null {
+        return null
+    }
+    return home.between(address)
 }
 
 fn (e: mut Engine)->send(store: u32, id: u32, request: own net::Request) {
@@ -714,7 +729,8 @@ fn (e: mut Engine)->send(store: u32, id: u32, request: own net::Request) {
     if !e->may_leave(store, view, target, Unsure.Flight{ id: id, request: request.clone() }) {
         return
     }
-    if e.is_cut_off(target) {
+    request.proxy = e.between(store, target)
+    if e.is_cut_off(target, request.proxy) {
         e->fail(store, id, "net::ERR_INTERNET_DISCONNECTED")
         return
     }

@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 // Who the app is for a server, and whether it believes that a server is who it says it is. The engine asks, `logins.kova`, and the request waits.
 
@@ -44,7 +45,7 @@ import Foundation
         }
         Task {
             // Who can't be met is no matter of trust: the page finds out by itself.
-            guard let space = await Look.at(host, port) else { return say(.performDefaultHandling, nil) }
+            guard let space = await Look.at(host, port, (view ?? download?.webView)?.configuration.websiteDataStore.proxyConfigurations ?? []) else { return say(.performDefaultHandling, nil) }
             asks(space, 0, nil)
         }
     }
@@ -65,9 +66,11 @@ import Foundation
             space = c.protectionSpace
             done(.cancelAuthenticationChallenge, nil)
         }
-        static func at(_ host: String, _ port: Int) async -> URLProtectionSpace? {
+        static func at(_ host: String, _ port: Int, _ proxies: [ProxyConfiguration]) async -> URLProtectionSpace? {
             guard let url = URL(string: "https://\(host):\(port)/") else { return nil }
-            let look = Look(), s = URLSession(configuration: .ephemeral, delegate: look, delegateQueue: .main)
+            let look = Look(), how = URLSessionConfiguration.ephemeral
+            how.proxyConfigurations = proxies
+            let s = URLSession(configuration: how, delegate: look, delegateQueue: .main)
             _ = try? await s.data(from: url)
             s.invalidateAndCancel()
             return look.space

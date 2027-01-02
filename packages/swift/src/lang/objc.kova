@@ -314,7 +314,13 @@ pub fn (w: mut Program)->namesakes(decl: u32, alike: bool) List<u32> {
     }
     let d: Decl = w.decl(decl)
     for one in w->in_classes(d.name, (d.flags & D_STATIC) != 0) {
-        if one != decl && w->is_alike(decl, one) == alike && w.same_labels(decl, one) {
+        // One that stands for another is found as that one, and of a class with parameters there is
+        // no telling for which ones.
+        let is_own: bool = (
+            (w.decl(one).flags & D_OVERRIDE) == 0
+            && w->generics_of(w.subject(w.holder(one))) == NO_GENERICS
+        )
+        if one != decl && is_own && w->is_alike(decl, one) == alike && w.same_labels(decl, one) {
             out->push(one)
         }
     }

@@ -156,30 +156,30 @@ pub fn (m: mut Maker)->seat_name(decl: u32) u32 {
     // One that is there in place of another has the name that is said of that one.
     var root: u32 = decl
     for (m.w.decl(root).flags & lang::D_OVERRIDE) != 0 {
-        let above: Above = m->overridden_member(root)
-        if above.decl == 0 {
+        let above: u32 = m->overridden_member(root)
+        if above == 0 {
             break
         }
-        root = above.decl
+        root = above
     }
     let name: String = m.w.objc_name(root)
     return m.w.p.atoms->intern(name.bytes())
 }
 
-// What a member overrides, a variable or a method
-fn (m: mut Maker)->overridden_member(decl: u32) Above {
-    let none: Above = Above{ decl: 0, pack: 0, type: 0 }
-    let pack: u32 = m->empty_pack()
-    var at: u32 = m->plain_above(m->plain_type(m->self_of(decl, pack)))
+// What a member overrides, a variable or a method, or 0. Which one that is doesn't rest on the
+// arguments of a class that has parameters.
+fn (m: mut Maker)->overridden_member(decl: u32) u32 {
+    let subject: u32 = m.w.subject(m.w.holder(decl))
+    var at: u32 = m.w->superclass(m.w->own_type(subject), lang::NO_GENERICS)
     for at != 0 {
-        for one in m.w->members_of(m.decl_of(at), m.w.decl(decl).name) {
+        for one in m.w->members_of(m.w.types.at(at).a, m.w.decl(decl).name) {
             if m.w.decl(one).kind == m.w.decl(decl).kind && m.w.same_labels(decl, one) {
-                return Above{ decl: one, pack: pack, type: at }
+                return one
             }
         }
-        at = m->plain_above(at)
+        at = m.w->superclass(at, lang::NO_GENERICS)
     }
-    return none
+    return 0
 }
 
 // What was put for a member of a class, or of one above it up to `last`: its number + 1, or 0.

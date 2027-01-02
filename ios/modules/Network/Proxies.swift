@@ -28,6 +28,10 @@ public struct ProxyConfiguration: Sendable, CustomDebugStringConvertible, _Betwe
     public func _way(to host: String) -> _Between? {
         func covers(_ d: String) -> Bool { let d = d.lowercased().drop { $0 == "." || $0 == "*" }; return host == d || host.hasSuffix("." + d) }
         guard matchDomains.isEmpty || matchDomains.contains(where: covers), !excludedDomains.contains(where: covers) else { return nil }
+        return _between
+    }
+    /// What is said to it, whoever it is for
+    public var _between: _Between {
         let kind: _Between.Kind
         switch way {
         case .connect(_, let secured): if secured { unready("a proxy that is spoken to over TLS") }; kind = .tunnel

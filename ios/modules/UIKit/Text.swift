@@ -1,5 +1,8 @@
 import CoreGraphics
 
+/// Does what is the main actor's wherever it is called. Texts and what lays them out say no actor: an app may make, change and let go of them anywhere, one at a time.
+nonisolated func unasked<T>(_ f: @MainActor () throws -> T) rethrows -> T { try withoutActuallyEscaping(f) { try unsafeBitCast($0, to: (() throws -> T).self)() } }
+
 // What a text is written with, and the classes that lay it out.
 
 @_foreign public nonisolated enum NSTextAlignment: Int, Sendable { case left, center, right, justified, natural }
@@ -208,7 +211,7 @@ open class NSTextAttachment: NSObject, NSSecureCoding, NSTextAttachmentContainer
     open nonisolated class var supportsSecureCoding: Bool { true }
     open nonisolated func encode(with c: NSCoder) {
         nonisolated(unsafe) let c = c
-        MainActor.assumeIsolated {
+        unasked {
             c.encode(bounds, forKey: "NSAttachmentBounds")
             if let contents { c.encode(contents, forKey: "NSAttachmentContents") }
             if let fileType { c.encode(fileType, forKey: "NSAttachmentFileType") }
@@ -257,8 +260,10 @@ open class NSTextAttachment: NSObject, NSSecureCoding, NSTextAttachmentContainer
         return c.init(textAttachment: self, parentView: parent, textLayoutManager: textContainer?.textLayoutManager, location: location)
     }
     /// Draws it among the letters.
-    @MainActor func draws(into list: DisplayList, in r: CGRect, _ a: [NSAttributedString.Key: Any], at i: Int, _ b: CGRect, tint: CGColor?) { image(for: b, attributes: a, location: Mark(i), textContainer: nil)?.write(into: list, in: r, tint: tint) }
-    open func image(for b: CGRect, attributes: [NSAttributedString.Key: Any] = [:], location: any NSTextLocation, textContainer c: NSTextContainer?) -> UIImage? { image(forBounds: b, textContainer: c, characterIndex: 0) }
+    /// The one whose text is drawn now, which a picture may look at to know how it stands there
+    @MainActor static var drawnIn: NSTextContainer?
+    @MainActor func draws(into list: DisplayList, in r: CGRect, _ a: [NSAttributedString.Key: Any], at i: Int, _ b: CGRect, tint: CGColor?) { image(for: b, attributes: a, location: Mark(i), textContainer: Self.drawnIn)?.write(into: list, in: r, tint: tint) }
+    open func image(for b: CGRect, attributes: [NSAttributedString.Key: Any] = [:], location: any NSTextLocation, textContainer c: NSTextContainer?) -> UIImage? { image(forBounds: b, textContainer: c, characterIndex: (location as? Mark)?.at ?? 0) }
     open func attachmentBounds(for: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer c: NSTextContainer?, proposedLineFragment r: CGRect, position p: CGPoint) -> CGRect { attachmentBounds(for: c, proposedLineFragment: r, glyphPosition: p, characterIndex: (location as? Mark)?.at ?? 0) }
     @MainActor public override convenience init() { self.init(data: nil, ofType: nil) }
     public init(data: Data?, ofType type: String?) { (contents, fileType) = (data, type); super.init(); note() }
@@ -423,7 +428,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
     nonisolated(unsafe) private var layouts: [NSLayoutManager] = []
     private var open = 0, processing = false
     /// Whether the newer layout has it, which takes words of no font as they are.
-    private var isNewer: Bool { watcher != nil || layouts.contains { l in nonisolated(unsafe) let l = l; return MainActor.assumeIsolated { l.startsParagraphsApart } } }
+    private var isNewer: Bool { watcher != nil || layouts.contains { l in nonisolated(unsafe) let l = l; return unasked { l.startsParagraphsApart } } }
     public override init(string s: String, attributes a: [NSAttributedString.Key: Any]? = nil) { super.init(string: s, attributes: a); made() }
     public override init(attributedString t: NSAttributedString) { super.init(attributedString: t); made() }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
@@ -434,7 +439,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
     public private(set) var editedMask: EditActions = [], editedRange = NSRange(location: NSNotFound, length: 0), changeInLength = 0
     open func addLayoutManager(_ m: NSLayoutManager) { layouts.append(m); m.textStorage = self }
     /// From where the last of a view is let go too, which says no actor.
-    open func removeLayoutManager(_ m: NSLayoutManager) { nonisolated(unsafe) let (own, m) = (self, m); MainActor.assumeIsolated { own.layouts.removeAll { $0 === m }; if m.textStorage === own { m.textStorage = nil } } }
+    open func removeLayoutManager(_ m: NSLayoutManager) { nonisolated(unsafe) let (own, m) = (self, m); unasked { own.layouts.removeAll { $0 === m }; if m.textStorage === own { m.textStorage = nil } } }
 
     open override func beginEditing() { open += 1 }
     open override func endEditing() { open -= 1; if open == 0, !processing, !editedMask.isEmpty { processEditing() } }
@@ -451,7 +456,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
     }
     open func processEditing() {
         nonisolated(unsafe) let own = self
-        MainActor.assumeIsolated {
+        unasked {
             own.processing = true
             NotificationCenter.default.post(name: Self.willProcessEditingNotification, object: own)
             own.told?.textStorage(own, willProcessEditing: own.editedMask, range: own.editedRange, changeInLength: own.changeInLength)
@@ -514,12 +519,12 @@ open class NSTextContainer: NSObject, NSSecureCoding, NSTextLayoutOrientationPro
     @MainActor public override convenience init() { self.init(size: .zero) }
     open nonisolated override var description: String {
         nonisolated(unsafe) let own = self
-        return MainActor.assumeIsolated { "<NSTextContainer: \(whereabouts(own)) size = (\(String(format: "%f,%f", Double(own.size.width), Double(own.size.height)))); widthTracksTextView = \(own.widthTracksTextView ? "YES" : "NO"); heightTracksTextView = \(own.heightTracksTextView ? "YES" : "NO")>; exclusionPaths = \(whereabouts(own.exclusionPaths as NSArray)); lineBreakMode = \(own.lineBreakMode.rawValue)" }
+        return unasked { "<NSTextContainer: \(whereabouts(own)) size = (\(String(format: "%f,%f", Double(own.size.width), Double(own.size.height)))); widthTracksTextView = \(own.widthTracksTextView ? "YES" : "NO"); heightTracksTextView = \(own.heightTracksTextView ? "YES" : "NO")>; exclusionPaths = \(whereabouts(own.exclusionPaths as NSArray)); lineBreakMode = \(own.lineBreakMode.rawValue)" }
     }
     open nonisolated class var supportsSecureCoding: Bool { true }
     open nonisolated func encode(with c: NSCoder) {
         nonisolated(unsafe) let (c, own) = (c, self)
-        MainActor.assumeIsolated {
+        unasked {
             c.encode(own.size, forKey: "NSSize")
             for (k, v) in [("NSWidthTracks", own.widthTracksTextView), ("NSHeightTracks", own.heightTracksTextView)] { c.encode(v, forKey: k) }
             c.encode(Double(own.lineFragmentPadding), forKey: "NSLineFragmentPadding")
@@ -594,7 +599,7 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     /// With its containers, and with its text if that is in the archive too.
     open nonisolated func encode(with c: NSCoder) {
         nonisolated(unsafe) let (c, own) = (c, self)
-        MainActor.assumeIsolated {
+        unasked {
             for (k, v) in [("NSUsesFontLeading", own.usesFontLeading), ("NSNonContiguous", own.allowsNonContiguousLayout), ("NSHyphenation", own.usesDefaultHyphenation), ("NSLimits", own.limitsLayoutForSuspiciousContents)] { c.encode(v, forKey: k) }
             c.encode(own.textContainers as NSArray, forKey: "NSTextContainers")
             c.encodeConditionalObject(own.textStorage, forKey: "NSTextStorage")
