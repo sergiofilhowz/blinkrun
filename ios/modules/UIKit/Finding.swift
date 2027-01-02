@@ -3,12 +3,15 @@ import CoreGraphics
 
 // Finding words: who is searched says where they are and marks them, a session goes from one to the next, and a bar over the
 // keyboard asks for them.
+// A guess from Apple's documentation until it is measured: how the bar and the marks look, which options a search has that says
+// none, where it begins, what is chosen once the bar is away, and what a changed text does to what was found.
 
 @_foreign public nonisolated enum UITextSearchFoundTextStyle: Int, Sendable { case normal, found, highlighted }
 @MainActor @preconcurrency public final class UITextSearchOptions: NSObject {
     @_foreign public nonisolated enum WordMatchMethod: Int, Sendable { case contains, startsWith, fullWord }
     public let wordMatchMethod: WordMatchMethod, stringCompareOptions: NSString.CompareOptions
-    init(_ m: WordMatchMethod = .contains, _ o: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]) { (wordMatchMethod, stringCompareOptions) = (m, o); super.init() }
+    public override convenience init() { self.init(.contains) }
+    init(_ m: WordMatchMethod, _ o: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]) { (wordMatchMethod, stringCompareOptions) = (m, o); super.init() }
 }
 /// Gathers what is found, at once or by and by.
 @MainActor @preconcurrency public final class UITextSearchAggregator<DocumentIdentifier: Hashable>: NSObject {

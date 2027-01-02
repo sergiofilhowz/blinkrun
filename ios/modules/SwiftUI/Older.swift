@@ -100,7 +100,6 @@ extension View {
 
     // MARK: Fields
     public nonisolated func autocapitalization(_ t: UITextAutocapitalizationType) -> some View { textInputAutocapitalization(TextInputAutocapitalization(own: t)) }
-    public nonisolated func disableAutocorrection(_ d: Bool?) -> some View { autocorrectionDisabled(d ?? false) }
 
     // MARK: Accessibility
     public nonisolated func accessibility(label: Text) -> some View { accessibilityLabel(label) }
@@ -116,7 +115,6 @@ extension View {
     // MARK: Previews, which only Xcode shows
     public nonisolated func previewDevice(_ d: PreviewDevice?) -> some View { self }
     public nonisolated func previewLayout(_ l: PreviewLayout) -> some View { self }
-    public nonisolated func previewDisplayName(_ n: String?) -> some View { self }
     public nonisolated func previewInterfaceOrientation(_ o: InterfaceOrientation) -> some View { self }
 }
 public struct PreviewDevice: RawRepresentable, ExpressibleByStringLiteral, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(stringLiteral s: String) { rawValue = s } }

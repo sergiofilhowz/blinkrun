@@ -7,6 +7,8 @@
 #
 # A program whose first line is `// with X Y` has `programs/with/X.swift` and `Y.swift` before it, and
 # one whose first line is `// Swift 6` is in that language, not in Swift 5.
+#
+# Each has a folder of its own for what is temporary, as an app has, and nothing stays in the machine's.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 swift=${SWIFT:-kova-out/dev/swift}
@@ -31,7 +33,8 @@ run() {
         cat "$file" >>"$out/made/$1.swift"
         file=$out/made/$1.swift
     fi
-    timeout -k 2 "${LIMIT:-20}" "$swift" ${WAYS:-} --lib=../../ios/lib --lib=../../ios/modules "${c[@]}" "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null
+    mkdir -p "$out/tmp/$1"
+    TMPDIR=$out/tmp/$1 timeout -k 2 "${LIMIT:-20}" "$swift" ${WAYS:-} --lib=../../ios/lib --lib=../../ios/modules "${c[@]}" "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null
     echo "exit $?" >>"$out/$1.out"
 }
 

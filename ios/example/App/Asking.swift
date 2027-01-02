@@ -43,21 +43,50 @@ struct OverView: View {
     @State private var sheet = false
     @State private var cover = false
     @State private var low = false
+    @State private var pressed = 0
     var body: some View {
         VStack(spacing: 20) {
             Text("Behind it")
-            Button("Below") {}
+            Button("Below") { pressed += 1 }.accessibilityValue("\(pressed)")
             Menu("Menu") { Button("One") {}; Button("Two") {} }
             Button("Sheet") { sheet = true }
             Button("Cover") { cover = true }
             Button("Low") { low = true }
         }
         .sheet(isPresented: $low) { Text("On the low one").presentationDetents([.medium, .large]).presentationBackgroundInteraction(.enabled) }
-        .sheet(isPresented: $sheet) { Text("On the sheet") }
+        .sheet(isPresented: $sheet) { VStack(spacing: 60) { Text("On the sheet"); Button("Away") { sheet = false } } }
         .fullScreenCover(isPresented: $cover) { Text("On the cover") }
     }
 }
 
+/// A little of much that has views of the system's own around it: rows with a header, bars, tabs, and what comes over them.
+struct TreeView: View {
+    @State private var sheet = false
+    @State private var balloon = false
+    @State private var asks = false
+    var body: some View {
+        TabView {
+            Tab("Rows", systemImage: "star") {
+                NavigationStack {
+                    List {
+                        Section("Some") { Text("One"); Text("Two") }
+                        Button("Three") {}
+                    }
+                    .navigationTitle("Tree")
+                    .toolbar { Button("Add", systemImage: "plus") {} }
+                }
+            }
+            Tab("Ways", systemImage: "heart") {
+                VStack(spacing: 30) {
+                    Button("Sheet") { sheet = true }.sheet(isPresented: $sheet) { Text("On the sheet") }
+                    Button("Balloon") { balloon = true }.popover(isPresented: $balloon) { Text("In the balloon").padding().presentationCompactAdaptation(.popover) }
+                    Button("Ask") { asks = true }.alert("Sure?", isPresented: $asks) { Button("Yes") {} }
+                    Menu("Menu") { Button("In it") {} }
+                }
+            }
+        }
+    }
+}
 /// Something to scroll, and somewhere to go from it.
 struct RowsView: View {
     var body: some View {

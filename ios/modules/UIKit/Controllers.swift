@@ -28,13 +28,17 @@ import CoreGraphics
     open func loadViewIfNeeded() { _ = view }
     open func viewDidLoad() {}
     /// Whether what it shows is edited
-    open var isEditing = false
-    open func setEditing(_ e: Bool, animated: Bool) { isEditing = e; if let b = edits { (b.title, b.style) = (e ? String(system: "Done") : String(system: "Edit"), e ? .done : .plain) } }
+    open var isEditing: Bool { get { isEdited } set { setEditing(newValue, animated: false) } }
+    private var isEdited = false
+    open func setEditing(_ e: Bool, animated: Bool) { isEdited = e; if let b = edits { says(b) } }
+    /// While it is edited it is the system's button that ends that, a tick.
+    private func says(_ b: UIBarButtonItem) { (b.kind, b.title, b.style) = isEditing ? (.done, String(system: "Done"), .done) : (nil, String(system: "Edit"), .plain) }
     private var edits: UIBarButtonItem?
     /// The button that says "Edit", and "Done" while it is
     open var editButtonItem: UIBarButtonItem {
         if let edits { return edits }
-        let b = UIBarButtonItem(title: isEditing ? String(system: "Done") : String(system: "Edit"), style: isEditing ? .done : .plain, target: nil, action: nil)
+        let b = UIBarButtonItem()
+        says(b)
         b.primaryAction = UIAction(title: b.title ?? "") { [weak self] _ in self.map { $0.setEditing(!$0.isEditing, animated: true) } }
         edits = b
         return b
@@ -241,7 +245,7 @@ import CoreGraphics
                 c.view.frame = window.bounds
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 window.addSubview(c.view)
-                if moves { swing = .sheet; c.cover(swing!, goes: false) }
+                if moves { swing = c.coverSwing; c.cover(swing!, goes: false) }
             }
         }
         // Who is let go by all on the way isn't kept for the rest of it.
@@ -330,8 +334,8 @@ import CoreGraphics
         }
         passes?.goesAlong(with: moves ? all.last!.stageWay == .question ? .question : .sheet : nil)
         for c in all.reversed() {
-            let out = { c.isAway(); c.ownHow?.room?.removeFromSuperview(); c.ownHow = nil; c.viewIfLoaded?.removeFromSuperview(); gone() }
-            if let stage = c.stage, moves { stage.leaves(now: false, out) } else if moves, c.isViewLoaded { let s = Swing.sheet; c.cover(s, goes: true); s.after(out) } else { Frame.over(later: true) { if let stage = c.stage { stage.leaves(now: true, out) } else { out() } } }
+            let out = { c.isAway(); c.viewIfLoaded?.layer.away = false; c.ownHow?.room?.removeFromSuperview(); c.ownHow = nil; c.viewIfLoaded?.removeFromSuperview(); gone() }
+            if let stage = c.stage, moves { stage.leaves(now: false, out) } else if moves, c.isViewLoaded { let s = c.coverSwing; c.cover(s, goes: true); s.after(out) } else { Frame.over(later: true) { if let stage = c.stage { stage.leaves(now: true, out) } else { out() } } }
         }
     }
     /// Who had the focus before it was presented, or had it in its view when that went from a stack: it gets it again after this.
@@ -351,9 +355,12 @@ import CoreGraphics
         switch change {
         case .crossDissolve: s.move(l, "opacity", goes ? 1 : 0, goes ? 0 : 1)
         case .coverVertical: let far = CGPoint(x: 0, y: l.bounds.height); s.move(l, "position", goes ? CGPoint.zero : far, goes ? far : CGPoint.zero, adds: true)
-        default: unready("a screen that comes by turning over, or as a page that curls")
+        // What goes is the picture of it only.
+        case .flipHorizontal: if let room = view.superview { s.turns(room.layer, back: goes); if goes { l.away = true } }
+        default: unready("a screen that comes as a page that curls")
         }
     }
+    private var coverSwing: Swing { modalTransitionStyle == .flipHorizontal ? .turn : .sheet }
     /// Whether it is on a plate of glass, that its own ground would hide.
     @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}
     /// What a sheet has under this controller's view, in the place of the system's ground.
@@ -545,7 +552,7 @@ import CoreGraphics
     open var width: CGFloat = 0 { didSet { if width != oldValue { changed() } } }
     var more: More?, stands: UIMenuElement?, moving: SymbolMoving?
     /// What the system calls it, and whether it is only a space.
-    let kind: SystemItem?
+    fileprivate(set) var kind: SystemItem?
     /// It only says where a search field goes.
     var isSeat = false
     public override init() { kind = nil; super.init() }

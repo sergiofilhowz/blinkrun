@@ -68,7 +68,7 @@ extension UIScrollViewDelegate {
         if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
     open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place() } }
-    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { insetsChanged() } } }
+    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { if Keyboard.place != nil { wasTouched = true }; insetsChanged() } } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// Without the room that a refresh control takes for as long as it turns.
@@ -87,6 +87,24 @@ extension UIScrollViewDelegate {
     @_spi(Modules) public var loose = UIEdgeInsets.zero
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
     @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
+    /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
+    @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
+    /// The bar over it has nothing in its row.
+    @_spi(Modules) open var isBarFree: Bool {
+        for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isNavigationBarHidden && $0.navigationBar.isFree } == true } }
+        return false
+    }
+    /// Whether what is under that edge fades, where it doesn't go by how far it has scrolled
+    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { nil }
+    /// It goes only from side to side. Bars that are over it then count for nothing.
+    @_spi(Modules) open var isAcross: Bool { mainWay == .horizontal || mainWay == nil && contentSize.width > bounds.width && contentSize.height <= bounds.height && !alwaysBounceVertical }
+    /// Where its content begins, from its own top
+    @_spi(Modules) open var contentTop: CGFloat { -contentOffset.y }
+    /// At the bottom of the screen lies a row of the system's over it: tabs, or buttons.
+    @_spi(Modules) open var isOverRow: Bool {
+        for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.tabBarController?.tabBar.isHidden == false || c.navigationController?.isToolbarHidden == false } }
+        return false
+    }
     open func adjustedContentInsetDidChange() {}
     private var toldInset = UIEdgeInsets.zero
     /// Each room is told of once.
@@ -109,7 +127,7 @@ extension UIScrollViewDelegate {
         guard i != was else { return }
         // Nothing that fits stays pushed up as its room changes.
         defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
-        guard contentInsetAdjustmentBehavior != .never else { return wasInset = i }
+        guard contentInsetAdjustmentBehavior != .never else { if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; return wasInset = i }
         if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return insetsChanged() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
@@ -131,7 +149,9 @@ extension UIScrollViewDelegate {
     func marks(_ what: String, _ goes: Bool) { _Signposts.own(goes ? .begin : .end, what, self) }
     private var bars: ScrollBars?
     /// Whether anybody has seen them yet.
-    var hasShownBars: Bool { bars != nil }
+    var hasShownBars: Bool { bars != nil || wasTouched }
+    /// A finger was on it, or the keys took some of its room: its bars know then how long it is.
+    var wasTouched = false
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
     /// Whether a finger has moved it since somebody last wanted to know.

@@ -25,7 +25,9 @@ extension UIGestureRecognizerDelegate {
     private var told: [Told] = []
     weak var on: UIView?
     /// Told like a target and before all of them, for the module's own.
-    var ear: (() -> Void)?
+    @_spi(Modules) public final var ear: (() -> Void)?
+    /// Which fingers it hears of, for the module's own.
+    @_spi(Modules) public final var takes: ((UITouch) -> Bool)?
     var fingers: [UITouch] = [], mustFail: [UIGestureRecognizer] = [], later: Timer?
 
     public init(target: Any?, action: Selector?) { super.init(); if let target, let action { addTarget(target, action: action) } }
@@ -226,9 +228,11 @@ extension UIGestureRecognizerDelegate {
     open var minimumNumberOfTouches = 1, maximumNumberOfTouches = Int.max, allowedScrollTypesMask: UIScrollTypeMask = []
     var moved = CGPoint.zero, speed = CGPoint.zero, last = CGPoint.zero
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
-    open func translation(in view: UIView?) -> CGPoint { moved }
-    open func setTranslation(_ p: CGPoint, in view: UIView?) { moved = p }
-    open func velocity(in view: UIView?) -> CGPoint { speed }
+    open func translation(in view: UIView?) -> CGPoint { way(moved, in: view) }
+    open func setTranslation(_ p: CGPoint, in view: UIView?) { moved = way(p, in: view) }
+    open func velocity(in view: UIView?) -> CGPoint { way(speed, in: view) }
+    /// Some views count from their right edge.
+    private func way(_ p: CGPoint, in v: UIView?) -> CGPoint { v?.layer.isMirrored == true ? CGPoint(x: -p.x, y: p.y) : p }
     private var before = CGPoint.zero, step = CGPoint.zero, seen = CGPoint.zero, time: TimeInterval = 0
     /// When the finger had gone ten points. In a sheet it takes two pictures more until somebody has it, and it goes on from
     /// where the finger was in the one before: a sheet and what scrolls in it find out between them whose it is. A tenth of a
