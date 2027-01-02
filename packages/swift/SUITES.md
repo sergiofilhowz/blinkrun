@@ -66,3 +66,20 @@ device and a filter's `inputExtent` may be a `CGRect`, older versions of swift-s
 | [Then](https://github.com/devxoul/Then) | 3.0.0 | 7 | 7 | 0 | |
 | [XMLCoder](https://github.com/CoreOffice/XMLCoder) | 0.18.2 | 334 | 333 | 1 | It wants no `URL` of a text of two lines |
 | [Yams](https://github.com/jpsim/Yams) | 6.4.1 | 218 | 218 | 0 | |
+
+## Packages that compare pictures
+
+`ios/tools/pictures.sh` runs these, and measures each picture that a test refused. "Off" is the share of a picture's pixels in which
+red, green or blue differs by more than 25 of 255. A test fails as soon as one pixel of one of its pictures does, so how many pass says
+little; the sizes say more. Letters can't be equal: our font isn't San Francisco unless one gives it with `--system-font`. Of a picture
+with words some is always off, and those under 1% are mostly that.
+
+| Package | Version | Tests that pass | that fail | Pictures off by more than 5% | 1 to 5% | under 1% | of another size | with none to compare with |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| lottie-ios | 4.6.1 | 46 | 4 | 1 | 68 | 47 | 0 | 0 |
+| Charts | 5.1.0 | 14 | 58 | 0 | 3 | 49 | 0 | 0 |
+| swift-markdown-ui | 2.4.1 | 49 | 52 | 13 | 23 | 16 | 0 | 0 |
+| swift-snapshot-testing | 1.19.7 | 75 | 20 | 4 | 5 | 44 | 24 | 0 |
+
+lottie-ios draws each of its animations at some moments with two engines, nearly 2,000 pictures in all. Six tests of Charts have no
+picture in its repository. Those of swift-snapshot-testing were taken on iOS 13 and on several phones.
