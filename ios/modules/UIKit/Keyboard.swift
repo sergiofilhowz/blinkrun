@@ -882,7 +882,7 @@ private final class HeldView: UIView {
 extension Looks {
     /// What the keys lie on.
     static func keys(into list: DisplayList, _ r: CGRect, dark: Bool) {
-        var g = ListGlass(wide: 2.1, narrow: 0, up: 0, down: 0, tone: dark ? ListTone(0.313, [0.1255, 0.09, 0, 0]) : ListTone(0.215, [0.7635, 0.1255, 0, 0], add: [-0.005, 0, 0.018]), dark: dark)
+        var g = ListGlass(wide: 2.1, narrow: 2.1, up: 1, down: 1, tone: dark ? ListTone(0.313, [0.1255, 0.09, 0, 0]) : ListTone(0.215, [0.7635, 0.1255, 0, 0], add: [-0.005, 0, 0.018]), dark: dark)
         g.glow = 0
         g.bend = 0
         list.glass(g, in: .rounded(r, [26, 26, 62, 62], smooth: true))

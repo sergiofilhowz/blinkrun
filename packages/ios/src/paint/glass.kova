@@ -49,115 +49,6 @@ const BAND: usize = 128
 // Of a px that no edge is near to
 const FAR: i16 = 32767
 
-// What is under a pane and around it, and where that begins, in px of the screen.
-struct Ground {
-    seen: gfx::Surface,
-    left: i32,
-    top: i32,
-}
-
-// So many sigmas away nothing counts any more.
-const SIGMAS: f32 = 3.0
-
-fn (h: Hand).ground_of(area: raster::Region, far: f32) Ground {
-    let seen: raster::Region = h.painter.clip_region()
-    let more: i32 = i32(math::ceil(far))
-    let from = raster::Region{
-        left: math::max(area.left - more, seen.left),
-        top: math::max(area.top - more, seen.top),
-        right: math::min(area.right + more, seen.right),
-        bottom: math::min(area.bottom + more, seen.bottom),
-    }
-    return Ground{ seen: h.seen_in(from), left: from.left, top: from.top }
-}
-
-fn (g: Ground).part(area: raster::Region) gfx::Surface {
-    let width: usize = usize(area.right - area.left)
-    var pixels = List<u32>.new()
-    pixels->reserve(width * usize(area.bottom - area.top))
-    for y in area.top..<area.bottom {
-        let at: usize = usize(y - g.top) * usize(g.seen.width) + usize(area.left - g.left)
-        pixels->append(g.seen.pixels[at..<(at + width)])
-    }
-    return gfx::Surface{
-        width: u32(width),
-        height: u32(area.bottom - area.top),
-        pixels: own pixels,
-    }
-}
-
-// A blur as what it is made of: small, since nobody sees the px of a wide one.
-struct Soft {
-    low: gfx::Surface,
-    step: f32,
-    // Where it begins, in px of the pane
-    left: f32,
-    top: f32,
-}
-
-fn floored(x: i32, step: i32) i32 {
-    let over: i32 = x % step
-    if over < 0 {
-        return x - over - step
-    }
-    return x - over
-}
-
-// Its px begin where they do for any other part of the screen.
-fn (g: Ground).blurred(area: raster::Region, sigma: f32) Soft {
-    let step: i32 = math::max(i32(sigma / 6.0), 1)
-    let more: i32 = i32(math::ceil(sigma * SIGMAS)) + step
-    let end_x: i32 = math::min(area.right + more, g.left + i32(g.seen.width))
-    let end_y: i32 = math::min(area.bottom + more, g.top + i32(g.seen.height))
-    let begin_x: i32 = math::max(area.left - more, g.left)
-    let begin_y: i32 = math::max(area.top - more, g.top)
-    let left: i32 = floored(begin_x, step)
-    let top: i32 = floored(begin_y, step)
-    var low = gfx::Surface.new(
-        u32((end_x - left + step - 1) / step),
-        u32((end_y - top + step - 1) / step),
-    )
-    let width: usize = usize(g.seen.width)
-    for y in 0..<i32(low.height) {
-        let from_y: i32 = math::max(top + y * step, begin_y) - g.top
-        let to_y: i32 = math::min(top + (y + 1) * step, end_y) - g.top
-        for x in 0..<i32(low.width) {
-            let from_x: i32 = math::max(left + x * step, begin_x) - g.left
-            let to_x: i32 = math::min(left + (x + 1) * step, end_x) - g.left
-            // Red and blue at once, each in half of it
-            var even: u64 = 0
-            var odd: u32 = 0
-            for v in from_y..<to_y {
-                let row: usize = usize(v) * width
-                for p in g.seen.pixels[(row + usize(from_x))..<(row + usize(to_x))] {
-                    even += u64(p & 0xFF) | (u64(p & 0xFF0000) << 16)
-                    odd += (p >> 8) & 0xFF
-                }
-            }
-            let count: u32 = u32((to_y - from_y) * (to_x - from_x))
-            let red: u32 = (u32(even & 0xFFFF_FFFF) + count / 2) / count
-            let blue: u32 = (u32(even >> 32) + count / 2) / count
-            let green: u32 = (odd + count / 2) / count
-            low.pixels[usize(y) * usize(low.width) + usize(x)] = gfx::pack(red, green, blue, 255)
-        }
-    }
-    low->blur_mirrored(
-        raster::Region{ left: 0, top: 0, right: i32(low.width), bottom: i32(low.height) },
-        sigma / f32(step),
-    )
-    return Soft{
-        low: own low,
-        step: f32(step),
-        left: f32(left - area.left),
-        top: f32(top - area.top),
-    }
-}
-
-// What is seen at the middle of a px of the pane
-fn (s: Soft).at(x: f32, y: f32) Light3 {
-    return sample(s.low, (x + 0.5 - s.left) / s.step - 0.5, (y + 0.5 - s.top) / s.step - 0.5)
-}
-
 // What is known of a px on the edge of a shape: which way is in, and how far inside its middle is.
 struct Rim {
     x: f32,
@@ -418,7 +309,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
     if area.left >= area.right || area.top >= area.bottom || scale <= 0.0 {
         return
     }
-    let around: Ground = h.ground_of(area, g.widest() * scale * SIGMAS)
+    var around: Ground = h.ground_of(area, g.widest() * scale * SIGMAS)
     let left: f32 = f32(area.left)
     let top: f32 = f32(area.top)
     let path: raster::Path = shape.path()
@@ -442,16 +333,15 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
     let sum: u64 = lenses.ground_of(around.seen.pixels)
     var made: ?Blurs = null
     if !lenses.kept[place].has_body(sum) {
-        made = around.blurs(area, scale, g)
+        made = around->blurs(area, scale, g)
         lenses.kept[place]->take_body(made.body(width, height, g), sum)
     }
-    let ground: gfx::Surface = around.part(area)
-    var out = gfx::Surface.new(0, 0)
+    var out: gfx::Surface = around.part(area)
     if alone {
+        let ground: gfx::Surface = own out
         out = gfx::Surface.new(u32(width), u32(height))
         lenses->lay(place, here, g, made, ground.pixels, mut out.pixels)
     } else {
-        out = ground.clone()
         lenses->lay(place, here, g, made, [], mut out.pixels)
     }
     h.painter->save()
@@ -782,24 +672,39 @@ fn (l: mut Lens)->bend(g: Glass, made: ?Blurs) {
         return
     }
     let width: usize = usize(l.body.width)
+    var m: Mixing = made.mixing(0.0, 1.0, width)
+    let n: usize = m.narrow.stride
     var next: usize = 0
     for s in l.spans {
         if !s.bent {
             continue
         }
-        for at in usize(s.at)..<(usize(s.at) + usize(s.count)) {
-            let spot: Bent = l.spots[next]
-            next += 1
-            if spot.cover == 0 || (spot.x == 0 && spot.y == 0) {
-                continue
+        // A span may go on in the next row.
+        let end: usize = usize(s.at) + usize(s.count)
+        var at: usize = usize(s.at)
+        for at < end {
+            let row: usize = at / width
+            let from: usize = at % width
+            let count: usize = math::min(end - at, width - from)
+            for i in from..<(from + count) {
+                let spot: Bent = l.spots[next]
+                next += 1
+                // Beside it there is only the hair, which goes by what the glass has there.
+                var over: f32 = 0.0
+                var down: f32 = 0.0
+                if spot.cover != 0 {
+                    over = f32(spot.x) / PARTS
+                    down = f32(spot.y) / PARTS
+                }
+                let c: Light3 = made.narrow.at(f32(i) + over, f32(row) + down)
+                m.near[i] = c.r * 255.0
+                m.near[n + i] = c.g * 255.0
+                m.near[2 * n + i] = c.b * 255.0
             }
-            l.body.pixels[at] = made.seen(
-                f32(at % width),
-                f32(at / width),
-                f32(spot.x) / PARTS,
-                f32(spot.y) / PARTS,
-                g,
-            )
+            m->takes(made, f32(row), from, from + count)
+            m->toned(g, from, from + count)
+            put_down(m.near, n, from, mut l.body.pixels[at..<(at + count)])
+            at += count
         }
     }
 }
@@ -947,71 +852,6 @@ fn plain_columns(mask: gfx::Surface) [2]usize {
     return [low, high]
 }
 
-// What is under a pane, blurred in the ways that its glass needs.
-struct Blurs {
-    wide: Soft,
-    narrow: Soft,
-    hue_wide: ?Soft,
-    hue_narrow: ?Soft,
-}
-
-fn (around: Ground).blurs(area: raster::Region, scale: f32, g: Glass) Blurs {
-    var out = Blurs{
-        wide: around.blurred(area, g.wide * scale),
-        narrow: around.blurred(area, g.narrow * scale),
-        hue_wide: null,
-        hue_narrow: null,
-    }
-    if g.hue_wide > 0.0 {
-        out.hue_wide = around.blurred(area, g.hue_wide * scale)
-        out.hue_narrow = around.blurred(area, g.hue_narrow * scale)
-    }
-    return out
-}
-
-// What the glass shows at (x, y), where what is sharp lies (dx, dy) farther
-fn (b: Blurs).seen(x: f32, y: f32, dx: f32, dy: f32, g: Glass) u32 {
-    let far: Light3 = b.wide.at(x, y)
-    let near: Light3 = b.narrow.at(x + dx, y + dy)
-    let ink = Light3{
-        r: g.between(far.r, near.r),
-        g: g.between(far.g, near.g),
-        b: g.between(far.b, near.b),
-    }
-    if b.hue_wide == null || b.hue_narrow == null {
-        return g.toned(ink, ink)
-    }
-    let wide: Light3 = b.hue_wide.at(x, y)
-    let narrow: Light3 = b.hue_narrow.at(x, y)
-    let share: f32 = g.hue_share
-    return g.toned(
-        ink,
-        Light3{
-            r: wide.r + (narrow.r - wide.r) * share,
-            g: wide.g + (narrow.g - wide.g) * share,
-            b: wide.b + (narrow.b - wide.b) * share,
-        },
-    )
-}
-
-// The glass as it is where no edge is near
-fn (b: Blurs).body(width: usize, height: usize, g: Glass) gfx::Surface {
-    var out = gfx::Surface.new(u32(width), u32(height))
-    for y in 0..<height {
-        for x in 0..<width {
-            out.pixels[y * width + x] = b.seen(f32(x), f32(y), 0.0, 0.0, g)
-        }
-    }
-    return out
-}
-
-fn (g: Glass).between(far: f32, near: f32) f32 {
-    if near > far {
-        return far + (near - far) * g.up
-    }
-    return far + (near - far) * g.down
-}
-
 // By how many rows its px may lie from those that say what colour they get
 fn (g: Glass).reach_of(scale: f32) f32 {
     let edges: f32 = math::max(g.reach, GLOW * 6.0) * scale + 8.0
@@ -1033,20 +873,6 @@ fn (g: Glass).edge() f32 {
         far = math::max(far, GLOW * 6.0)
     }
     return far
-}
-
-// `hue` is where the colours come from.
-fn (g: Glass).toned(ink: Light3, hue: Light3) u32 {
-    let y: f32 = ink.grey()
-    let chroma: f32 = g.chroma - g.soft * y
-    let c: [4]f32 = g.curve
-    let grey: f32 = c[0] + y * (c[1] + y * (c[2] + y * c[3])) - chroma * hue.grey()
-    return gfx::pack(
-        byte_of(grey + chroma * hue.r + g.add[0]),
-        byte_of(grey + chroma * hue.g + g.add[1]),
-        byte_of(grey + chroma * hue.b + g.add[2]),
-        255,
-    )
 }
 
 fn mixed(over: u32, under: u32, share: u32) u32 {
