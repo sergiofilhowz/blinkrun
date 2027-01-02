@@ -770,7 +770,7 @@ def choose(questions, seconds, first, two=False):
 
 
 def cost(errand):
-    return sum(sec for _, sec in errand[1])
+    return sum(sec for _, sec in errand[1]) + (150 if errand[4] else 0)  # keyboards of its own: the phone starts anew before and after
 
 
 class Errands:
