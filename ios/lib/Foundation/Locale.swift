@@ -449,18 +449,27 @@ final class LocaleData: @unchecked Sendable {
         one.almanac = name; others[name] = one
         return one
     }
-    private var almanac: String?, others: [String: LocaleData] = [:]
+    private(set) var almanac: String?, others: [String: LocaleData] = [:]
     /// What another calendar doesn't say is as in all that aren't ours, and the days of the week and the quarters are as in our own.
     func find(_ key: String) -> [String]? {
         guard let almanac else { return look(key) }
         let b = Array(key.utf8)
-        if b.count > 1, b[0] == 105, b[1] == 58 || b[1] == 42 { return look("ig" + key.dropFirst()) }
+        if b.count > 1, b[0] == 105, b[1] == 58 || b[1] == 42 {
+            return look("i" + almanac + key.dropFirst()) ?? look("ig" + key.dropFirst())
+        }
         if b.count == 2, "MLEcQqG".utf8.contains(b[0]), "wans".utf8.contains(b[1]) {
             // Years that are ours by another number have our months.
             let ours = (b[0] == 77 || b[0] == 76) && ["buddhist", "japanese", "roc"].contains(almanac)
+            // A month that stands alone is called as it is in a date, where nothing else is said of it.
+            if b[0] == 76, !ours { return look("y\(almanac):\(key)") ?? (look("y\(almanac):M\(key.dropFirst())") == nil ? look("ygeneric:\(key)") : nil) }
             return look("y\(almanac):\(key)") ?? (ours ? nil : look("ygeneric:\(key)")) ?? (b[0] == 71 ? nil : look(key))
         }
         if key == "Da" { return nil }
+        // Times are written as with our own calendar.
+        if key == "S", let own = look("y\(almanac):S") ?? look("ygeneric:S") {
+            func timed(_ s: String) -> Bool { s.utf8.prefix { $0 != 126 }.allSatisfy { "BhHKkmsSavz".utf8.contains($0) } }
+            return own.filter { !timed($0) } + (look(key) ?? []).filter(timed)
+        }
         return ["D", "Dt", "S", "A", "leap"].contains(key) || key.hasPrefix("cycle") ? look("y\(almanac):\(key)") ?? look("ygeneric:\(key)") ?? (key == "A" ? look(key) : nil) : look(key)
     }
     private func look(_ key: String) -> [String]? {
@@ -470,9 +479,11 @@ final class LocaleData: @unchecked Sendable {
         return nil
     }
     func list(_ key: String) -> [String] { find(key) ?? [] }
+    /// What our own calendar has for it, whatever this one is for.
+    func usual(_ key: String) -> [String] { look(key) ?? [] }
     /// All keys that begin so and aren't said to be nothing.
     func keys(_ start: String) -> [String] {
-        if almanac != nil, start == "i:" { return like("ig:").map { "i" + $0.dropFirst(2) } }
+        if let almanac, start == "i:" { return Set(like("ig:").map { "i" + $0.dropFirst(2) } + like("i\(almanac):").map { "i" + $0.dropFirst(1 + almanac.utf8.count) }).sorted() }
         return like(start)
     }
     private func like(_ start: String) -> [String] { var all: Set<String> = []; for p in places { all.formUnion(part(p, start).keys(start, p)) }; return all.sorted().filter { look($0) != nil } }

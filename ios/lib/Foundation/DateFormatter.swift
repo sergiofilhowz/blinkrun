@@ -73,7 +73,7 @@ open class DateFormatter: Formatter, @unchecked Sendable {
             let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: "'", with: "''") + "'")], time: DatePattern(l.styled(date: 0, time: Int(timeStyle.rawValue)), quoted: true).pieces, width: 4 - Int(dateStyle.rawValue), at: true)
             return DatePattern(PatternFinder.text(p)).text(d, used, locale, ownNames, context: formattingContext)
         }
-        return pattern.text(d, used, locale, ownNames, context: formattingContext)
+        return pattern.text(d, used, locale, ownNames, context: formattingContext, spelled: dateStyle != .none && (used.identifier == .hebrew || used.identifier == .chinese && dateStyle != .short))
     }
     private func relative(_ d: Date) -> String? {
         let c = used, days = c.wall(d).day - c.wall(Date()).day
