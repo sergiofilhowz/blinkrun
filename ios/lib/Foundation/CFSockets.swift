@@ -1,5 +1,8 @@
 import Darwin
 
+/// Closes a file that the program may know the number of, by way of what minds those: another that gets the number isn't to be taken for it.
+func leaveFile(_ file: Int32) { let e = errno; close(file); errno = e }
+
 // Core Foundation's sockets: a file of the system's, whose news a run loop tells; and streams on a file that is there already.
 // UNMEASURED: in which order several news are told, what a stream at its end tells.
 

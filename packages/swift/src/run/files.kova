@@ -1,0 +1,235 @@
+import std
+import std::fs
+import std::math
+import swiftc::raw
+
+// Who opened a file and who closed it. With `BLINKRUN_FILES=1` in the environment that a program
+// begins with, it is written to standard error where somebody closes or uses a number that no file
+// has, reads from what can't be read, or closes what another part of the program has opened: a
+// number that is closed twice may be somebody else's by the second time, who then hears of it where
+// nothing is wrong. It costs a walk through the calls for each file, and nothing when it is off.
+
+const CLOSE: u64 = 3
+
+const READS: [5]u64 = [0, 19, 45, 47, 17]
+
+// What is said of a number that no file has: writing, sending, and what is asked of a socket
+const USES: [12]u64 = [1, 20, 44, 46, 48, 49, 50, 51, 52, 54, 55, 233]
+
+// What gives a new file: open, socket, accept, dup, epoll, eventfd, timerfd, memfd, inotify, pidfd
+const OPENS: [18]u64 = [
+    2,
+    257,
+    437,
+    85,
+    41,
+    43,
+    288,
+    32,
+    33,
+    292,
+    213,
+    291,
+    284,
+    290,
+    283,
+    319,
+    253,
+    294,
+]
+
+const CONTROL: u64 = 72
+
+const NO_SUCH_FILE: i64 = -9
+
+const MAKES_NO_SENSE: i64 = -22
+
+// How much is said at most: who does it once mostly does it all the time.
+const MOST_SAID: u32 = 100
+
+// What is known of a number
+struct Past {
+    opened: String,
+    // Who it was that opened it: the first module that isn't the system's
+    by: String,
+    closed: String,
+    // The one that had the number before
+    before: String,
+}
+
+pub struct FileBook {
+    all: Map<u64, Past>,
+    pairs: Map<String, bool>,
+    said: u32,
+}
+
+pub fn FileBook.new() FileBook {
+    return FileBook{ all: Map<u64, Past>.new(), pairs: Map<String, bool>.new(), said: 0 }
+}
+
+fn is_one_of(all: []u64, n: u64) bool {
+    for one in all {
+        if one == n {
+            return true
+        }
+    }
+    return false
+}
+
+// From now on the program's calls of the system come by here.
+fn (r: Runner).mind_files() {
+    if r.environment.contains("BLINKRUN_FILES=1") {
+        set_kept(SAYS_FILES, r.m.runtime.get("rt.system_told") ?? 0)
+    } else {
+        set_kept(SAYS_FILES, 0)
+    }
+}
+
+// The calls that led here, the nearest first, and the first module that isn't the system's
+fn (r: mut Runner)->who_calls() [2]String {
+    var out = ""
+    var by = ""
+    var shown: u32 = 0
+    let s: Stack = r.stacks[usize(kept(CURRENT)) - 1]
+    // Up through the frames of the compiler's own functions to the one that the program has called:
+    // in theirs are left over words of calls that have ended.
+    var frame: u64 = raw::called_from()
+    for frame + 16 < s.at + s.bytes && r.made_at(raw::get64(frame + 8)) == null {
+        let up: u64 = raw::get64(frame)
+        if up <= frame || up >= s.at + s.bytes {
+            break
+        }
+        frame = up
+    }
+    let from = Walk{ at: frame + 8, end: s.at + s.bytes, base: raw::get64(frame), now: 0 }
+    let calls: String = r->calls_from(from)
+    for line in calls.lines() {
+        var parts = List<String>.new()
+        for part in line.split("\t") {
+            parts->push(part.clone())
+        }
+        if parts.len() < 2 || parts[0] == "Native" {
+            continue
+        }
+        if by == "" && parts[0] != "Darwin" && parts[0] != "C" && parts[0] != "Swift" {
+            by = parts[0].clone()
+        }
+        if shown < 14 {
+            out->append("\n    ${parts[0]}: ${parts[1]}")
+        }
+        shown += 1
+    }
+    return [own out, own by]
+}
+
+fn (r: mut Runner)->file_opened(file: u64) {
+    let who: [2]String = r->who_calls()
+    var before = ""
+    let old: ?Past = r.files.all.get(file)
+    if old != null {
+        before = "${old.opened}\n  and was closed by${old.closed}"
+    }
+    r.files.all->put(
+        file,
+        Past{ opened: who[0].clone(), by: who[1].clone(), closed: "", before: own before },
+    )
+}
+
+// What the system says that the file is
+fn kind_of_file(file: u64) String {
+    let room: u64 = raw::pages(4096, false)
+    let path = "/proc/self/fd/${file}"
+    raw::put(room, path)
+    raw::set8(room + u64(path.len()), 0)
+    let n: i64 = i64.wrap(raw::system(89, room, room + 2048, 2000, 0, 0, 0))
+    var bytes = List<u8>.new()
+    raw::take(room + 2048, u64(math::max(n, 0)), mut bytes)
+    raw::give_pages(room, 4096)
+    if n < 0 {
+        return "no file"
+    }
+    return String.over(bytes).clone()
+}
+
+fn (r: mut Runner)->say_of_file(file: u64, what: String, io: std::Io) !std::IoError {
+    if r.files.said >= MOST_SAID {
+        return
+    }
+    r.files.said += 1
+    var all = "files: ${what}\n  it is ${kind_of_file(file)}; here:"
+    let who: [2]String = r->who_calls()
+    all->append(who[0])
+    let past: ?Past = r.files.all.get(file)
+    if past != null {
+        all->append("\n  it was opened by${past.opened}")
+        if past.closed != "" {
+            all->append("\n  and closed by${past.closed}")
+        }
+        if past.before != "" {
+            all->append("\n  before that the number was of one opened by${past.before}")
+        }
+    }
+    all->append("\n")
+    try r->flush(io)
+    var err = fs::FileWriter.stderr(io)
+    try err->write(all.bytes(), io)
+}
+
+// A call of the system's, and what there is to say of it
+fn (r: mut Runner)->system_told(io: std::Io) u64!std::IoError {
+    let n: u64 = asked(0)
+    let a: u64 = asked(1)
+    let at: u64 = asked(4)
+    let second: u64 = asked(2)
+    let size: u64 = asked(3)
+    // (The seventh word is on the stack, behind where the call came from.)
+    let out: u64 = raw::system_of_program(n, a, second, size, at, asked(5), asked(7))
+    let got: i64 = i64.wrap(out)
+    let file: i32 = i32.wrap(i64.wrap(a))
+    if n == CLOSE {
+        if got == NO_SUCH_FILE {
+            if file >= 0 {
+                try r->say_of_file(a, "${file} is closed, and no file has that number", io)
+            }
+            return out
+        }
+        let who: [2]String = r->who_calls()
+        let past: ?Past = r.files.all.get(a)
+        var by = ""
+        if past != null {
+            by = past.by.clone()
+            var now: Past = past.clone()
+            now.closed = who[0].clone()
+            r.files.all->put(a, own now)
+        }
+        let pair = "${by} ${who[1]}"
+        if by != "" && by != who[1] && !(r.files.pairs.get(pair) ?? false) {
+            r.files.pairs->put(own pair, true)
+            try r->say_of_file(a, "${file} was opened by ${by} and is closed by ${who[1]}", io)
+        }
+        return out
+    }
+    if got >= 0 {
+        if is_one_of(OPENS, n) || (n == CONTROL && (second == 0 || second == 1030)) {
+            r->file_opened(out)
+        } else if n == 22 || n == 293 {
+            r->file_opened(u64(raw::get32(a)))
+            r->file_opened(u64(raw::get32(a + 4)))
+        } else if n == 53 {
+            r->file_opened(u64(raw::get32(at)))
+            r->file_opened(u64(raw::get32(at + 4)))
+        }
+        return out
+    }
+    let reads: bool = is_one_of(READS, n)
+    if (
+        file >= 0
+        && (
+            (got == NO_SUCH_FILE && (reads || is_one_of(USES, n)))
+            || (reads && got == MAKES_NO_SENSE)
+        )
+    ) {
+        try r->say_of_file(a, "the call ${n} of ${file} (${second}, ${size}) gives ${got}", io)
+    }
+    return out
+}

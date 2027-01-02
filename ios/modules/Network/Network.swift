@@ -195,8 +195,8 @@ public class NWProtocolTCP: NWProtocol {
         public var noDelay = false, noPush = false, noOptions = false, enableKeepalive = false, keepaliveCount = 0, keepaliveIdle = 0, keepaliveInterval = 0, maximumSegmentSize = 0, connectionTimeout = 0, persistTimeout = 0, connectionDropTime = 0, retransmitFinDrop = false, disableAckStretching = false, enableFastOpen = false, disableECN = false, multipathForceVersion = MultipathForceVersion.unspecified
         public override init() {}
     }
-    public class Metadata: NWProtocolMetadata, @unchecked Sendable { let file: Int32; init(_ f: Int32) { file = f }; public var availableReceiveBuffer: UInt32 { size(4) }; public var availableSendBuffer: UInt32 { size(7) }
-        private func size(_ n: Int32) -> UInt32 { var v: Int32 = 0, k = socklen_t(4); return getsockopt(file, SOL_SOCKET, n == 4 ? Int32(SO_RCVBUF) : Int32(SO_SNDBUF), &v, &k) == 0 ? UInt32(v) : 0 }
+    public class Metadata: NWProtocolMetadata, @unchecked Sendable { private let file: () -> Int32; init(_ f: @escaping () -> Int32) { file = f }; public var availableReceiveBuffer: UInt32 { size(4) }; public var availableSendBuffer: UInt32 { size(7) }
+        private func size(_ n: Int32) -> UInt32 { var v: Int32 = 0, k = socklen_t(4); return getsockopt(file(), SOL_SOCKET, n == 4 ? Int32(SO_RCVBUF) : Int32(SO_SNDBUF), &v, &k) == 0 ? UInt32(v) : 0 }
     }
 }
 public class NWProtocolUDP: NWProtocol {

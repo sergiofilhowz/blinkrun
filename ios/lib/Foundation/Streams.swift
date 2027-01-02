@@ -26,9 +26,9 @@ open class Stream: NSObject, @unchecked Sendable {
     public override init() {}
     deinit { shut() }
     /// A socket that was there before, which both of a pair stand on. It is closed only if somebody says so, when both are.
-    final class Socket { let file: Int32; var closes = false, users = 0; init(_ f: Int32) { file = f }; func leave() { users -= 1; if users == 0, closes { _ = _native_close(file) } } }
+    final class Socket { let file: Int32; var closes = false, users = 0; init(_ f: Int32) { file = f }; func leave() { users -= 1; if users == 0, closes { leaveFile(file) } } }
     fileprivate var socket: Socket?
-    private func shut() { if file >= 0 { if let socket { socket.leave() } else { _ = _native_close(file) }; file = -1 } }
+    private func shut() { if file >= 0 { if let socket { socket.leave() } else { leaveFile(file) }; file = -1 } }
     final class func pair(ofSocket f: Int32) -> (InputStream, OutputStream) { let s = Socket(f); return (InputStream(s), OutputStream(s)) }
 
     open var streamStatus: Status { state }

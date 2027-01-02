@@ -185,6 +185,12 @@ What differs from an iPhone's, and is known:
   found in plain text (`dataDetectorTypes`), HTTPS before HTTP and `obscuredContentInsets` are missing by name, each where a page needs it.
 - A video plays where it is, also if the app doesn't allow that (`allowsInlineMediaPlayback`), and by itself, whatever `mediaTypesRequiringUserActionForPlayback` says.
 
+## Whose file it is
+
+With `BLINKRUN_FILES=1` in the environment that a program begins with (`-e BLINKRUN_FILES=1`, for tests `TEST_RUNNER_BLINKRUN_FILES=1` around the command), it is written to standard error where the program closes, reads or writes a number that no
+file has, reads from what can't be read (`EINVAL`), or one module closes what another has opened: what the file is, who does it, who opened it, who closed it, and the same of the one that had the number before. Whoever closes a number twice mostly
+closes somebody else's the second time, who then fails where nothing is wrong. It is `packages/swift/src/run/files.kova`; off, it costs nothing.
+
 ## Without a network
 
 With `BLINKRUN_NETWORK=off` in the environment that a program begins with, it is on a phone in flight mode: nothing that it does reaches another machine, nor another program of this one, on loopback as little as at the machine's own

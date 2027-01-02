@@ -8,7 +8,9 @@ private func posix(_ e: Int) -> NWError { .posix(POSIXErrorCode(rawValue: Int32(
 
 /// What goes to the other end and comes from it, however it gets there
 private final class Wire {
-    let file: Int32, datagrams: Bool
+    let datagrams: Bool
+    /// None once it is closed: its number may be another's by then.
+    private(set) var file: Int32
     var secure: _Secure?
     /// One of many that a socket for datagrams serves, and what came from it
     let hub: Hub?, other: _Address?
@@ -16,10 +18,10 @@ private final class Wire {
     init(_ f: Int32, datagrams d: Bool = false) { (file, datagrams, hub, other) = (f, d, nil, _peerAddress(f)) }
     init(_ h: Hub, _ a: _Address) { (file, datagrams, hub, other) = (h.file, true, h, a) }
     deinit { close() }
-    private var closed = false
-    func close() { if !closed { closed = true; secure?.close(); if let hub { hub.peers[other!] = nil } else { _ = _native_close(file) } } }
+    func close() { if file >= 0 { secure?.close(); secure?.leave(); if let hub { hub.peers[other!] = nil } else { _ = _native_close(file) }; file = -1 } }
     /// The other end hears that it was thrown out.
     func cut() { if hub == nil, !datagrams { var l: (Int32, Int32) = (1, 0); _ = withUnsafePointer(to: &l) { _setOption(file, 1, 13, UnsafeRawPointer($0), 8) } }; close() }
+    var metadata: NWProtocolTCP.Metadata { .init { [weak self] in self?.file ?? -1 } }
     /// What has gone over it, above TLS, and in how many goes
     private(set) var took = (bytes: 0, times: 0), gave = (bytes: 0, times: 0)
     func take(_ at: UnsafeMutableRawPointer, _ n: Int) -> Int {
@@ -95,7 +97,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     }
     /// The largest that goes as one: what a frame of the net holds
     public var maximumDatagramSize: Int { isNear ? 16356 : 1472 }
-    public func metadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { d == NWProtocolTLS.definition ? tls : d == NWProtocolWebSocket.definition ? socket : d == NWProtocolTCP.definition && !parameters.udp ? wire.map { NWProtocolTCP.Metadata($0.file) } : nil }
+    public func metadata(definition d: NWProtocolDefinition) -> NWProtocolMetadata? { d == NWProtocolTLS.definition ? tls : d == NWProtocolWebSocket.definition ? socket : d == NWProtocolTCP.definition && !parameters.udp ? wire.map { $0.metadata } : nil }
     private var tls: NWProtocolTLS.Metadata?, socket: NWProtocolWebSocket.Metadata?
 
     /// When it was started, when this try began, how many there were before it, and what each step of it took
@@ -442,7 +444,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         if whole || n == m.bytes.count && ended { messages.removeFirst() } else { messages[0].bytes.removeFirst(n) }
         answer(a, n == 0 && !wire!.datagrams ? nil : whole ? m.bytes : Array(m.bytes[..<n]), m.context, whole, e)
     }
-    private lazy var context = tls != nil ? ContentContext(identifier: "tls", priority: 0, isFinal: true, metadata: [tls!]) : ContentContext(identifier: "socket", priority: 0, isFinal: true, metadata: [NWProtocolTCP.Metadata(wire!.file)])
+    private lazy var context = tls != nil ? ContentContext(identifier: "tls", priority: 0, isFinal: true, metadata: [tls!]) : ContentContext(identifier: "socket", priority: 0, isFinal: true, metadata: [wire!.metadata])
     private static let datagram = ContentContext(identifier: "socket", priority: 0, metadata: [NWProtocolUDP.Metadata()])
     private static let size = 1 << 16
     /// Takes what has come: how much, 0 at the end, or why not

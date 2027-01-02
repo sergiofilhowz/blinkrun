@@ -184,7 +184,7 @@ open class FileHandle: NSObject, @unchecked Sendable {
 
     public init(fileDescriptor f: Int32, closeOnDealloc: Bool) { (fileDescriptor, closes) = (f, closeOnDealloc) }
     public convenience init(fileDescriptor f: Int32) { self.init(fileDescriptor: f, closeOnDealloc: false) }
-    deinit { leave(); if closes, fileDescriptor >= 0 { _ = _native_close(fileDescriptor) } }
+    deinit { leave(); if closes, fileDescriptor >= 0 { leaveFile(fileDescriptor) } }
     private convenience init(_ url: URL, _ flags: Int32) throws {
         let f = _native_open(url.path, flags | 0o2000000, 0)
         guard f >= 0 else { var e = CocoaError.file(-f, url.path, reading: false).userInfo; e[NSURLErrorKey] = nil; throw CocoaError(-f == 2 ? .fileNoSuchFile : CocoaError.file(-f, url.path, reading: flags == 0).code, userInfo: e) }
@@ -235,7 +235,7 @@ open class FileHandle: NSObject, @unchecked Sendable {
     open func seek(toOffset n: UInt64) throws { _ = try move(Int(n), 0) }
     open func truncate(atOffset n: UInt64) throws { let e = _native_truncate(fileDescriptor, Int(n)); if e < 0 { throw failed(-e, reading: false) }; _ = try move(Int(n), 0) }
     open func synchronize() throws { let e = _native_sync(fileDescriptor); if e < 0 { throw failed(-e, reading: false) } }
-    open func close() throws { if fileDescriptor >= 0 { leave(); _ = _native_close(fileDescriptor); fileDescriptor = -1 } }
+    open func close() throws { if fileDescriptor >= 0 { leave(); leaveFile(fileDescriptor); fileDescriptor = -1 } }
 
     open var availableData: Data {
         let n = 1 << 16

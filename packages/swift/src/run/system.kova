@@ -11,6 +11,10 @@ import text::utf16
 // tables of Unicode, and functions on numbers.
 
 c fn system_call(n: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, _: u64) u64 {
+    let told: u64 = kept(SAYS_FILES)
+    if told != 0 {
+        return raw::call8(told, n, a, b, c, d, e, f, 0)
+    }
     return raw::system_of_program(n, a, b, c, d, e, f)
 }
 

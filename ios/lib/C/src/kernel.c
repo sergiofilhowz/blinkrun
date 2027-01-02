@@ -83,9 +83,10 @@ int __file_way(int file) {
     unsigned char *way = way_of(file, 0);
     return way ? *way & 3 : 0;
 }
+// What Swift knows of the file besides, as 8 says, stays true for as long as it is the same one.
 void __file_way_is(int file, int way) {
     unsigned char *at = way_of(file, 0);
-    if (at) *at = (unsigned char)((*at & 4) | way);
+    if (at) *at = (unsigned char)((*at & (way && *at & 3 ? 12 : 4)) | way);
 }
 int __fork_closes(int file) {
     unsigned char *way = way_of(file, 0);
@@ -93,7 +94,7 @@ int __fork_closes(int file) {
 }
 int __fork_closes_is(int file, int closes) {
     unsigned char *at = way_of(file, closes);
-    if (at) *at = (unsigned char)((*at & 3) | (closes ? 4 : 0));
+    if (at) *at = (unsigned char)((*at & 11) | (closes ? 4 : 0));
     return file;
 }
 int __file_blocks(int file) {

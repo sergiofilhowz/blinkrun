@@ -142,7 +142,9 @@ static int allocate(int file, fstore_t *s) {
 
 // A second number of a file, of which the program thinks the same
 static int twin(int file, int new) {
-    if (new >= 0 && new != file) __file_way_is(__fork_closes_is(new, 0), __file_way(file));
+    if (new < 0 || new == file) return new;
+    __file_way_is(__fork_closes_is(new, 0), 0);
+    __file_way_is(new, __file_way(file));
     return new;
 }
 

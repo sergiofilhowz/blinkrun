@@ -104,11 +104,16 @@ struct Manner {
     var problem: Int32 = 0
     /// What options were set to, by level and name
     var said: [UInt64: Int32] = [:]
+    /// Which of all that had its number it is, 0 of one that C has made
+    private(set) var born = 0
+    private static var made = 0
+    /// The same of a file that has just begun
+    var fresh: Manner { var m = self; Manner.made += 1; m.born = Manner.made; return m }
     var isDatagram: Bool { return type == SOCK_DGRAM }
 }
 /// The files that never block, though the program may think so. What it thinks is kept where C has it too, which may change it
 /// or close the file: 1 that it blocks, 2 that it doesn't, and 0 of a file that isn't one of these, or is no more; and 4 more
-/// that a `fork` closes it.
+/// that a `fork` closes it; and 8 more that the rest of what is known is of this file, and not of one that had its number before.
 struct Manners {
     private var all: [Int32: Manner] = [:]
     private var known: UnsafeMutablePointer<UInt8>?
@@ -124,20 +129,20 @@ struct Manners {
     mutating func closes(_ file: Int32, _ is: Bool) {
         guard file >= 0, file < Manners.most, `is` || ways != nil else { return }
         make()
-        known![Int(file)] = known![Int(file)] & 3 | (`is` ? 4 : 0)
+        known![Int(file)] = known![Int(file)] & 11 | (`is` ? 4 : 0)
     }
     subscript(file: Int32) -> Manner? {
         get {
             guard let ways, file >= 0, file < Manners.most, ways[Int(file)] & 3 != 0 else { return nil }
             // One that C has made of another
-            var one = all[file] ?? Manner()
+            var one = ways[Int(file)] & 8 != 0 ? all[file] ?? Manner() : Manner()
             one.blocks = ways[Int(file)] & 3 == 1
             return one
         }
         set {
             guard file >= 0, file < Manners.most, newValue != nil || ways != nil else { return }
             make()
-            known![Int(file)] = known![Int(file)] & 4 | (newValue.map { $0.blocks ? 1 : 2 } ?? 0)
+            known![Int(file)] = known![Int(file)] & 4 | (newValue.map { $0.blocks ? 9 : 10 } ?? 0)
             all[file] = newValue
         }
     }
@@ -148,6 +153,8 @@ private var tries = 0
 /// Goes on until the call has been done, or can't be: -35 is that it would have to wait.
 func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> Int {
     guard let manner = manners[file] else {
+        // What is heard on a queue is asked with `kevent` only.
+        if isQueue(file) { return done(-6) }
         // A file of somebody else's, that would hold up everybody, unless it is one that nobody is to wait for
         if _look([(file, events)])[0] == 0, !dont, _native_call(72, Int(file), 3) & 0o4000 == 0 { _ = _waitFile(file, events) }
         return done(call())
@@ -155,7 +162,9 @@ func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> I
     if events == 4, manner.problem != 0 { return done(-Int(theProblem(file))) }
     let time = events == 4 ? manner.sends : manner.receives, until = time == 0 ? UInt64.max : _now(0) &+ time
     while true {
-        let r = call()
+        var r = call()
+        // For the kernel it makes no sense to read from one in the file system that nobody is connected to.
+        if r == -22, events == 1, manner.family == AF_UNIX { r = -57 }
         if r <= 0, r == 0 || r == -35, let e = manners[file]?.problem, e != 0 { return done(-Int(theProblem(file))) }
         if r != -35 { return done(r) }
         if dont || !manner.blocks {
@@ -165,7 +174,8 @@ func done(_ file: Int32, _ events: UInt16, _ dont: Bool, _ call: () -> Int) -> I
             return done(r)
         }
         if _waitFile(file, events, until: until) == 0 { return done(-35) }
-        if manners[file] == nil { return done(-9) }
+        // It was closed meanwhile, and the number may be another's by now.
+        if manners[file]?.born != manner.born { return done(-9) }
     }
 }
 /// What went wrong, which is told once
@@ -203,17 +213,17 @@ private func family(_ f: Int32) -> Int { return f == 30 ? 10 : Int(f) }
 public func socket(_ domain: Int32, _ type: Int32, _ protocol: Int32) -> Int32 {
     if domain == AF_VSOCK { return done(-ENODEV) }
     let s = done(_socket(family(domain), Int(type), Int(`protocol`)))
-    if s >= 0 { manners[s] = Manner(family: domain, type: type, isIdle: type == SOCK_STREAM) }
+    if s >= 0 { manners[s] = Manner(family: domain, type: type, isIdle: type == SOCK_STREAM).fresh }
     return s
 }
 public func socketpair(_ domain: Int32, _ type: Int32, _ protocol: Int32, _ two: UnsafeMutablePointer<Int32>!) -> Int32 {
     guard let (a, b) = _socketPair(family(domain), Int(type)) else { return done(Int32(-102)) }
-    (two[0], two[1], manners[a], manners[b]) = (a, b, Manner(family: domain, type: type), Manner(family: domain, type: type))
+    (two[0], two[1], manners[a], manners[b]) = (a, b, Manner(family: domain, type: type).fresh, Manner(family: domain, type: type).fresh)
     return 0
 }
 public func pipe(_ two: UnsafeMutablePointer<Int32>!) -> Int32 {
     guard let (a, b) = _pipe() else { return done(Int32(-24)) }
-    for one in [a, b] { _nonblocking(one); manners[one] = Manner() }
+    for one in [a, b] { _nonblocking(one); manners[one] = Manner().fresh }
     (two[0], two[1]) = (a, b)
     return 0
 }
@@ -229,13 +239,15 @@ public func accept(_ s: Int32, _ from: UnsafeMutablePointer<sockaddr>!, _ size: 
     guard r >= 0 else { return r }
     // It is as the one that took it in, but for waiting a time.
     var new = manners[s] ?? Manner()
-    (new.isListening, new.sends, new.receives) = (false, 0, 0)
-    manners[r] = new
+    (new.isListening, new.sends, new.receives, new.problem) = (false, 0, 0, 0)
+    manners[r] = new.fresh
     if let who { give(who, from, size) }
     return r
 }
 public func connect(_ s: Int32, _ address: UnsafePointer<sockaddr>!, _ size: socklen_t) -> Int32 {
-    let r = _beginConnect(s, linux(address, size))
+    var r = _beginConnect(s, linux(address, size))
+    // One in the file system whose line is full takes nobody, where the kernel says to try again.
+    if r == -35, manners[s]?.family == AF_UNIX { r = _peerAddress(s) == nil ? -61 : -56 }
     awake(s)
     guard r == -36 || r == -37, manners[s]?.blocks ?? true else { return done(r) }
     let most = manners[s]?.said[key(IPPROTO_TCP, TCP_CONNECTIONTIMEOUT)] ?? 0
@@ -304,7 +316,7 @@ public func getpeername(_ s: Int32, _ to: UnsafeMutablePointer<sockaddr>!, _ siz
 public func dup(_ file: Int32) -> Int32 { return fcntl(file, F_DUPFD, 0) }
 @discardableResult public func dup2(_ from: Int32, _ to: Int32) -> Int32 {
     let r = Int32(done(_native_call(33, Int(from), Int(to))))
-    if r >= 0, from != to { forget(r); manners[r] = manners[from]; manners.closes(r, false) }
+    if r >= 0, from != to { forget(r); manners[r] = manners[from]?.fresh; manners.closes(r, false) }
     return r
 }
 public func poll(_ files: UnsafeMutablePointer<pollfd>!, _ count: nfds_t, _ timeout: Int32) -> Int32 {
