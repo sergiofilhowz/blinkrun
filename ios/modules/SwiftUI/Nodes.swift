@@ -93,7 +93,7 @@ final class TupleNode<T>: SomeNode {
         for (i, one) in (v as! TupleView<T>).all.enumerated() { if i < all.count { all[i] = growAny(all[i], one, env) } else { all.append(growAny(nil, one, env)) } }
     }
 }
-extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { (Data.self as? any FromViews.Type)?.node(up, host, env) ?? EachNode<Data, ID, Content>(Self.self, up, host, env) } }
+extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { (Data.self as? any FromViews.Type)?.node(up, host, env) ?? (Data.self as? any Edited.Type)?.node(ID.self, Content.self, up, host, env) ?? EachNode<Data, ID, Content>(Self.self, up, host, env) } }
 extension TupleView {
     /// The views in it
     var all: [any View] {
