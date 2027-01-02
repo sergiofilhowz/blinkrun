@@ -444,7 +444,7 @@ extension Node {
                 add(CGRect(x: r.minX, y: r.minY + gap, width: r.width, height: r.height - gap), b)
             }
         }
-        return r.isNull ? nil : (own, v, r, it.lazyAbove != nil || late != nil, late != nil)
+        return r.isNull ? nil : (own, v, r, late != nil || it.ups().prefix { $0 === it || $0 === own || !($0 is any Scrolls) }.contains { $0 is any Lazy }, late != nil)
     }
     func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {
         if again > 0, named(id) == nil, uncovers(id) {

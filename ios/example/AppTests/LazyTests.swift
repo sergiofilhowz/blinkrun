@@ -81,6 +81,12 @@ import XCTest
         v = show(ScrollView { LazyVStack(spacing: 0) { ForEach(0..<40, id: \.self) { Part(s: $0) } } }, hand)
         hand.to?("row 20 3")
         XCTAssertEqual(top(v), 20 * 500 + 200)
+        // What is over a section goes to the top too, once it is known how long those before it are.
+        v = show(ScrollView { LazyVStack(spacing: 0) { ForEach(0..<50, id: \.self) { s in Section { ForEach(0..<20, id: \.self) { Color.red.frame(height: CGFloat(30 + (s * 20 + $0) % 7 * 20)) } } header: { Color.blue.frame(height: 20).id("head \(s)") } } } }, hand)
+        for _ in 0..<20 { v.contentOffset.y += 300; _ = top(v) }
+        hand.to?("head 30"); _ = top(v)
+        hand.to?("head 3")
+        XCTAssertEqual(top(v), 3 * 20 + (0..<60).reduce(0) { $0 + CGFloat(30 + $1 % 7 * 20) }, accuracy: 0.34)
         // A name of no type finds what has it by `id(_:)`, and no element of a ForEach.
         struct Plain: View { let hand: Hand; var body: some View { ScrollView { LazyVStack(spacing: 0) { ForEach(0..<100, id: \.self) { Color.red.frame(height: 40).id("\($0)") } } } } }
         v = show(Plain(hand: hand), hand)
