@@ -209,6 +209,12 @@ final class AroundTests: XCTestCase {
         XCTAssertEqual(all.filter { $0 == CGRect(x: 0, y: 720, width: 402, height: 154) }.count, 2)
         XCTAssertFalse(all.contains(CGRect(x: 0, y: 760, width: 402, height: 114)))
     }
+    /// The way back comes before all else of a bar, a prompt above it too.
+    func testAPromptComesAfterTheWayBack() {
+        barred("prompted")
+        let inside = app.navigationBars["Second"].children(matching: .any).allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(inside, ["First", "What is asked", "Second", "Save"])
+    }
     /// Words of a configuration are the cell's own; those of a row that can be moved end eight points before its handle; what an app has over the
     /// tabs is with them.
     func testRowsOfUIKitAndWhatIsOverItsTabs() {
