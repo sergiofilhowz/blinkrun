@@ -9,6 +9,7 @@ struct SpeedApp: App {
     @ViewBuilder private var screen: some View {
         switch ProcessInfo.processInfo.environment["SCREEN"] ?? "rows" {
         case "moves": MovesScreen()
+        case "turns": TurnsScreen().ignoresSafeArea()
         case "buttons": ButtonsScreen()
         case "words": WordsScreen()
         case "type": TypeScreen()
@@ -106,6 +107,45 @@ struct TableScreen: UIViewControllerRepresentable {
     }
     func makeUIViewController(context: Context) -> Table { Table() }
     func updateUIViewController(_ c: Table, context: Context) {}
+}
+
+/// A full screen of UIKit's and of the app's own views that turns dark, and light again, for ever.
+struct TurnsScreen: UIViewControllerRepresentable {
+    final class Chart: UIView {
+        private let line = CALayer()
+        override init(frame: CGRect) { super.init(frame: frame); isOpaque = false; layer.addSublayer(line) }
+        required init?(coder: NSCoder) { nil }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // At once: what is counted are turns, and not the pictures of a colour on its way.
+            CATransaction.setDisableActions(true)
+            line.frame = CGRect(x: 0, y: bounds.maxY - 1, width: bounds.width, height: 1)
+            line.backgroundColor = UIColor.separator.cgColor
+        }
+        override func draw(_ r: CGRect) { UIColor.systemTeal.setFill(); UIBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 4), cornerRadius: 3).fill() }
+    }
+    final class Board: UIViewController {
+        private var timer: Timer?
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .systemBackground
+            let all = UIStackView(arrangedSubviews: (0..<30).map { n in
+                let words = UILabel(), more = UILabel(), chart = Chart(), sign = UIImageView(image: UIImage(systemName: n % 3 == 0 ? "star.fill" : "folder"))
+                sign.contentMode = .scaleAspectFit
+                words.text = "Row \(n)"
+                (more.text, more.textColor, more.font) = ("number \(n * 7 % 100)", .secondaryLabel, .preferredFont(forTextStyle: .footnote))
+                chart.widthAnchor.constraint(equalToConstant: 60).isActive = true
+                let row = UIStackView(arrangedSubviews: [sign, words, more, chart])
+                row.spacing = 8
+                return row
+            })
+            (all.axis, all.distribution, all.frame, all.autoresizingMask) = (.vertical, .fillEqually, view.bounds, [.flexibleWidth, .flexibleHeight])
+            view.addSubview(all)
+            timer = .scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let w = self?.view.window { w.overrideUserInterfaceStyle = w.overrideUserInterfaceStyle == .dark ? .light : .dark } } }
+        }
+    }
+    func makeUIViewController(context: Context) -> Board { Board() }
+    func updateUIViewController(_ c: Board, context: Context) {}
 }
 
 /// Something turns, something moves and something changes its colour, for ever.
