@@ -105,7 +105,7 @@ import Native
     }
 }
 
-enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, missing, kept, chooses, saved, goesWithin, challenge, chosen, copied }
+enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, lacks, kept, chooses, saved, goesWithin, challenge, chosen, copied }
 extension Says {
     /// The page stands still until it has its answer.
     var stands: Bool { self == .dialog || self == .popup || self == .goesWithin }

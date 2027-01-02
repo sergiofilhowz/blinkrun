@@ -94,6 +94,8 @@ pub struct View {
     // The frame that a finger has chosen something in, 0 for none, and what the app knows of it.
     chosen_in: u32 = 0,
     chosen: List<u8> = List<u8>.new(),
+    // Whether the app has heard that an element fills the window.
+    is_filled: bool = false,
     // What was copied last that both sides know of.
     copied: u32 = 0,
 }
@@ -182,6 +184,7 @@ fn (v: mut View)->turn(template: web::Tab) {
     v->tell_focus()
     v->tell_chosen()
     v->tell_copied()
+    v->tell_lacking()
     v->paint()
 }
 
@@ -208,7 +211,7 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SCROLLS => v->take_scroll(mut r)
         APP_LOOKS => v->take_looks(mut r)
         APP_WAYS => {
-            v.tab->behave(r->text(), r->real())
+            v.tab->behave(r->text(), r->real(), r->flag())
             v.judges = r->flag()
         }
         APP_LOADS => v->load(mut r)
@@ -750,6 +753,17 @@ fn (v: mut View)->tell_focus() {
         note->flag(field.corrects)
     }
     v.say(note)
+}
+
+// What the phone would do outside of the web view, and nobody does yet.
+fn (v: mut View)->tell_lacking() {
+    let is_filled: bool = v.tab.is_filled()
+    if is_filled && !v.is_filled {
+        var note: Note = Note.new(SAYS_LACKS, v.id)
+        note->text("element over the whole screen")
+        v.say(note)
+    }
+    v.is_filled = is_filled
 }
 
 // ---- the picture -------------------------------------------------------------------------------

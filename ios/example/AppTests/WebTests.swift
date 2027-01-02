@@ -614,6 +614,17 @@ import Network
             }
         }
     }
+    /// What the app lets fingers and elements do beyond what the page itself says
+    @Test func whatTheAppAllowsAPage() async throws {
+        let page = "<meta name=viewport content='width=device-width, maximum-scale=2'><p id=p>Words</p>"
+        for (any, fills) in [(false, false), (true, false), (false, true)] {
+            let ears = Ears { c, _ in (c.ignoresViewportScaleLimits, c.preferences.isElementFullscreenEnabled) = (any, fills) }
+            await ears.show(page)
+            for _ in 0 ..< 200 where ears.web.scrollView.maximumZoomScale == 1 { try? await Task.sleep(for: .milliseconds(5)) }
+            #expect(ears.web.scrollView.maximumZoomScale == (any ? 5 : 2))
+            #expect(try await ears.web.evaluateJavaScript("document.fullscreenEnabled === true") as? Bool == fills)
+        }
+    }
     final class Names: NSObject, WKNavigationDelegate {
         var heard: [String] = [], gives: [(URLSession.AuthChallengeDisposition, URLCredential?)] = [], rests: CheckedContinuation<Void, Never>?
         func webView(_ w: WKWebView, didReceive c: URLAuthenticationChallenge, completionHandler: @escaping @MainActor @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
