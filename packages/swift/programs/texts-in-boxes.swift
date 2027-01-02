@@ -28,7 +28,6 @@ func rows<All: Sequence, Key>(_ all: All, by key: KeyPath<All.Element, Key>, _ r
 }
 
 func fillBoxes() {
-    print(Texts("one").inside)
     print(Texts("one", "two").inside)
     print(Box<String>("three").inside)
     let four: Box<String> = "four"

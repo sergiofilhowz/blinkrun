@@ -21,7 +21,7 @@ func writeLargeNumbers() {
     show(-0x1_0000_0000_0000_0000_0000_0000_0000_0000)
     show(340_282_366_920_938_463_463_374_607_431_768_211_456_000)
     let n: StaticBigInt = -5
-    print(n[0] == UInt(bitPattern: -5), n[1] == .max, n[7] == .max, (+n).signum())
+    print(n[0] == UInt(bitPattern: -5), n[1] == .max, n[7] == .max, n.signum())
     let m: StaticBigInt = 0b101
     print(m[0], m[1], m.bitWidth, MemoryLayout<StaticBigInt>.size > 0)
 }

@@ -13,7 +13,6 @@
     }
     private var _isNegative: Bool { return Int(bitPattern: _load(_at + (bitWidth - 1) / 64 * 8) as UInt) < 0 }
     func signum() -> Int { return _isNegative ? -1 : bitWidth == 1 ? 0 : 1 }
-    static prefix func + (x: StaticBigInt) -> StaticBigInt { return x }
     var debugDescription: String {
         // How large it is, in hexadecimal
         var digits: [UInt8] = [], carry = _isNegative

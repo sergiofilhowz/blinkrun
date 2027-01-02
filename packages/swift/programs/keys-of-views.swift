@@ -29,4 +29,4 @@ class WatchedView: UIView {
     v!.sizeToFit(); print("fit", Heard.take())
     v!.removeFromSuperview(); v = nil; print(Heard.take())
 }
-MainActor.assumeIsolated { keysOfViews() }
+await keysOfViews()
