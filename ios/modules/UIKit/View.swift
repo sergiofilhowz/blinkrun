@@ -238,7 +238,17 @@ import CoreGraphics
         layer.layoutIfNeeded()
         // It is a picture of the screen. Where the context isn't as sharp as that, it is made larger or smaller as any other picture.
         let sharp = window?.screen.scale ?? UIScreen.main.scale
-        if abs(hypot(ctx.ctm.a, ctx.ctm.b) * rect.width / bounds.width - sharp) > 0.001 { UIImage(cgImage: picture(scale: sharp), scale: sharp, orientation: .up).draw(in: rect); return true }
+        if abs(hypot(ctx.ctm.a, ctx.ctm.b) * rect.width / bounds.width - sharp) > 0.001 {
+            let k = CGSize(width: rect.width / bounds.width, height: rect.height / bounds.height), seen = ctx.boundingBoxOfClipPath.intersection(rect)
+            guard !seen.isEmpty else { return true }
+            // No more of it is painted than is let through, and as far around that as glass and blurs draw from.
+            let room = seen.insetBy(dx: -128 * k.width, dy: -128 * k.height).intersection(rect)
+            func px(_ x: CGFloat, _ k: CGFloat, _ way: FloatingPointRoundingRule) -> CGFloat { (x / k * sharp).rounded(way) / sharp }
+            let a = CGPoint(x: px(room.minX - rect.minX, k.width, .down), y: px(room.minY - rect.minY, k.height, .down)), b = CGPoint(x: px(room.maxX - rect.minX, k.width, .up), y: px(room.maxY - rect.minY, k.height, .up))
+            let part = CGRect(x: a.x, y: a.y, width: min(b.x, bounds.width) - a.x, height: min(b.y, bounds.height) - a.y)
+            UIImage(cgImage: picture(scale: sharp, part: part), scale: sharp, orientation: .up).draw(in: CGRect(x: rect.minX + part.minX * k.width, y: rect.minY + part.minY * k.height, width: part.width * k.width, height: part.height * k.height))
+            return true
+        }
         let list = DisplayList(), k = CGSize(width: rect.width / bounds.width, height: rect.height / bounds.height)
         list.transform(CGAffineTransform(a: k.width, b: 0, c: 0, d: k.height, tx: rect.minX - bounds.minX * k.width, ty: rect.minY - bounds.minY * k.height))
         list.clip(.rect(bounds))

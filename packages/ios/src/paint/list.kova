@@ -266,6 +266,8 @@ fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
             6 => out->push(gfx::Filter.ToLinear)
             7 => out->push(gfx::Filter.FromLinear)
             8 => out->push(try r->shade())
+            9 => out->push(gfx::Filter.WithAlpha)
+            10 => out->push(gfx::Filter.WithoutAlpha)
             _ => return ListError.Unknown{ what: "filter", code: kind }
         }
     }

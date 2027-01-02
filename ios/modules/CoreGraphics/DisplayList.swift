@@ -56,6 +56,8 @@ public enum ListFilter {
     case threshold(CGFloat, CGFloat)
     /// Into linear light and back.
     case toLinear, fromLinear
+    /// Colours times how opaque they are, and back.
+    case withAlpha, withoutAlpha
     /// A shadow that lies over what casts it, or is there alone, or is where that isn't.
     case shade(CGSize, CGFloat, CGColor, CGBlendMode, above: Bool, only: Bool, inverted: Bool)
     public static func saturation(_ s: CGFloat) -> ListFilter {
@@ -209,6 +211,8 @@ public final class DisplayList: @unchecked Sendable {
             case .threshold(let a, let b): words.append(5); put(a, b)
             case .toLinear: words.append(6)
             case .fromLinear: words.append(7)
+            case .withAlpha: words.append(9)
+            case .withoutAlpha: words.append(10)
             case .shade(let by, let s, let c, let blend, let above, let only, let inverted): words.append(8); put(by.width, by.height, s); put(c); put(blend); words.append((above ? 1 : 0) | (only ? 2 : 0) | (inverted ? 4 : 0))
             }
         }

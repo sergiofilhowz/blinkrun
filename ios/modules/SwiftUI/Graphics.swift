@@ -11,7 +11,7 @@ public struct GraphicsContext: @unchecked Sendable {
         public static let xor = Self(own: .xor), plusDarker = Self(own: .plusDarker), plusLighter = Self(own: .plusLighter)
     }
     public struct Shading: Sendable {
-        indirect enum Own: Sendable { case backdrop, foreground, color(Color), style(any ShapeStyle), palette([Shading]), linear(Gradient, CGPoint, CGPoint, GradientOptions), radial(Gradient, CGPoint, CGFloat, CGFloat, GradientOptions), conic(Gradient, CGPoint, Angle, GradientOptions), tiled(Image, CGPoint, CGRect, CGFloat) }
+        indirect enum Own: Sendable { case backdrop, foreground, color(Color), style(any ShapeStyle), palette([Shading]), linear(Gradient, CGPoint, CGPoint, GradientOptions), radial(any ShapeStyle, CGPoint, CGFloat, CGPoint, CGFloat, GradientOptions), conic(Gradient, CGPoint, Angle, GradientOptions), tiled(Image, CGPoint, CGRect, CGFloat) }
         let own: Own
         public static let foreground = Self(own: .foreground), backdrop = Self(own: .backdrop)
         public static func color(_ c: Color) -> Self { Self(own: .color(c)) }
@@ -20,7 +20,9 @@ public struct GraphicsContext: @unchecked Sendable {
         public static func style<S: ShapeStyle>(_ s: S) -> Self { Self(own: .style(s)) }
         public static func palette(_ all: [Self]) -> Self { Self(own: .palette(all)) }
         public static func linearGradient(_ g: Gradient, startPoint a: CGPoint, endPoint b: CGPoint, options: GradientOptions = []) -> Self { Self(own: .linear(g, a, b, options)) }
-        public static func radialGradient(_ g: Gradient, center: CGPoint, startRadius a: CGFloat, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .radial(g, center, a, b, options)) }
+        public static func radialGradient(_ g: Gradient, center: CGPoint, startRadius a: CGFloat, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .radial(g, center, a, center, b, options)) }
+        public static func radialGradient(_ g: AnyGradient, startCenter c: CGPoint, startRadius a: CGFloat, endCenter d: CGPoint, endRadius b: CGFloat, options: GradientOptions = []) -> Self { Self(own: .radial(g, c, a, d, b, options)) }
+        public static func meshGradient(_ m: MeshGradient) -> Self { style(m) }
         public static func conicGradient(_ g: Gradient, center: CGPoint, angle: Angle = .zero, options: GradientOptions = []) -> Self { Self(own: .conic(g, center, angle, options)) }
         public static func tiledImage(_ i: Image, origin: CGPoint = .zero, sourceRect: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1), scale: CGFloat = 1) -> Self { Self(own: .tiled(i, origin, sourceRect, scale)) }
     }
@@ -41,6 +43,9 @@ public struct GraphicsContext: @unchecked Sendable {
         }
         public static func colorMultiply(_ c: Color) -> Self { Self { e in let c = c.resolve(in: e); return [.colors([CGFloat(c.red), 0, 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, 0, 0, CGFloat(c.opacity), 0])] } }
         public static func colorMatrix(_ m: ColorMatrix) -> Self { colors([m.r1, m.r2, m.r3, m.r4, m.r5, m.g1, m.g2, m.g3, m.g4, m.g5, m.b1, m.b2, m.b3, m.b4, m.b5, m.a1, m.a2, m.a3, m.a4, m.a5].map { CGFloat($0) }) }
+        public static func colorMatrix(_ m: ColorMatrix, isPremultiplied: Bool) -> Self { let plain = colorMatrix(m); return isPremultiplied ? Self { [.withAlpha] + plain.parts($0) + [.withoutAlpha] } : plain }
+        /// The colour, wherever something is and as far as it is there.
+        public static func alphaMultiply(_ c: Color) -> Self { Self { e in let c = c.resolve(in: e); return [.colors([0, 0, 0, 0, CGFloat(c.red), 0, 0, 0, 0, CGFloat(c.green), 0, 0, 0, 0, CGFloat(c.blue), 0, 0, 0, CGFloat(c.opacity), 0])] } }
         public static func hueRotation(_ a: Angle) -> Self { Self { _ in [.hue(CGFloat(a.radians))] } }
         public static func saturation(_ v: Double) -> Self { Self { _ in [.saturation(CGFloat(v))] } }
         public static func brightness(_ v: Double) -> Self { let b = CGFloat(v); return colors([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0]) }
@@ -146,8 +151,8 @@ public struct GraphicsContext: @unchecked Sendable {
 }
 extension Text.Layout { public struct DrawingOptions: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let disablesSubpixelQuantization = Self(rawValue: 1) } }
 public struct Canvas<Symbols: View>: Basic {
-    public var symbols: Symbols, renderer: (inout GraphicsContext, CGSize) -> Void, isOpaque: Bool, rendersAsynchronously: Bool
-    public nonisolated init(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void, @ViewBuilder symbols: () -> Symbols) { (self.renderer, isOpaque, self.rendersAsynchronously, self.symbols) = (renderer, opaque, rendersAsynchronously, symbols()) }
+    public var symbols: Symbols, renderer: (inout GraphicsContext, CGSize) -> Void, isOpaque: Bool, colorMode: ColorRenderingMode, rendersAsynchronously: Bool
+    public nonisolated init(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void, @ViewBuilder symbols: () -> Symbols) { (self.renderer, isOpaque, self.colorMode, self.rendersAsynchronously, self.symbols) = (renderer, opaque, colorMode, rendersAsynchronously, symbols()) }
 }
 extension Canvas where Symbols == EmptyView { public nonisolated init(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear, rendersAsynchronously: Bool = false, renderer: @escaping (inout GraphicsContext, CGSize) -> Void) { self.init(opaque: opaque, colorMode: colorMode, rendersAsynchronously: rendersAsynchronously, renderer: renderer) { EmptyView() } } }
 
