@@ -238,6 +238,9 @@ import CoreGraphics
     @discardableResult open func drawHierarchy(in rect: CGRect, afterScreenUpdates: Bool) -> Bool {
         guard let ctx = UIGraphicsGetCurrentContext(), !bounds.isEmpty, !rect.isEmpty else { return false }
         layer.layoutIfNeeded()
+        // It is a picture of the screen. Where the context isn't as sharp as that, it is made larger or smaller as any other picture.
+        let sharp = window?.screen.scale ?? UIScreen.main.scale
+        if abs(hypot(ctx.ctm.a, ctx.ctm.b) * rect.width / bounds.width - sharp) > 0.001 { UIImage(cgImage: picture(scale: sharp), scale: sharp, orientation: .up).draw(in: rect); return true }
         let list = DisplayList(), k = CGSize(width: rect.width / bounds.width, height: rect.height / bounds.height)
         list.transform(CGAffineTransform(a: k.width, b: 0, c: 0, d: k.height, tx: rect.minX - bounds.minX * k.width, ty: rect.minY - bounds.minY * k.height))
         list.clip(.rect(bounds))

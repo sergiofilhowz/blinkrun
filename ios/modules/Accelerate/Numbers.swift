@@ -108,12 +108,14 @@ public func vDSP_normalizeD(_ a: UnsafePointer<Double>, _ ia: vDSP_Stride, _ c: 
 // MARK: Windows
 
 /// Only the first half of one is made if that is asked for.
-public func vDSP_hann_window(_ c: UnsafeMutablePointer<Float>, _ n: vDSP_Length, _ flag: Int32) { let f: (Float) -> Float = { x in (2 & flag != 0 ? 0.8165 : 0.5) * (1 - cos(x)) }; for k in 0..<(1 & flag != 0 ? (Int(n) + 1) / 2 : Int(n)) { c[k] = f(2 * .pi * Float(k) / Float(n)) } }
-public func vDSP_hann_windowD(_ c: UnsafeMutablePointer<Double>, _ n: vDSP_Length, _ flag: Int32) { let f: (Double) -> Double = { x in (2 & flag != 0 ? 0.8165 : 0.5) * (1 - cos(x)) }; for k in 0..<(1 & flag != 0 ? (Int(n) + 1) / 2 : Int(n)) { c[k] = f(2 * .pi * Double(k) / Double(n)) } }
-public func vDSP_hamm_window(_ c: UnsafeMutablePointer<Float>, _ n: vDSP_Length, _ flag: Int32) { let f: (Float) -> Float = { x in 0.54 - 0.46 * cos(x) }; for k in 0..<(1 & flag != 0 ? (Int(n) + 1) / 2 : Int(n)) { c[k] = f(2 * .pi * Float(k) / Float(n)) } }
-public func vDSP_hamm_windowD(_ c: UnsafeMutablePointer<Double>, _ n: vDSP_Length, _ flag: Int32) { let f: (Double) -> Double = { x in 0.54 - 0.46 * cos(x) }; for k in 0..<(1 & flag != 0 ? (Int(n) + 1) / 2 : Int(n)) { c[k] = f(2 * .pi * Double(k) / Double(n)) } }
-public func vDSP_blkman_window(_ c: UnsafeMutablePointer<Float>, _ n: vDSP_Length, _ flag: Int32) { let f: (Float) -> Float = { x in 0.42 - 0.5 * cos(x) + 0.08 * cos(2 * x) }; for k in 0..<(1 & flag != 0 ? (Int(n) + 1) / 2 : Int(n)) { c[k] = f(2 * .pi * Float(k) / Float(n)) } }
-public func vDSP_blkman_windowD(_ c: UnsafeMutablePointer<Double>, _ n: vDSP_Length, _ flag: Int32) { let f: (Double) -> Double = { x in 0.42 - 0.5 * cos(x) + 0.08 * cos(2 * x) }; for k in 0..<(1 & flag != 0 ? (Int(n) + 1) / 2 : Int(n)) { c[k] = f(2 * .pi * Double(k) / Double(n)) } }
+/// The first half of a window if `flag` is odd: what is behind it stays as it was.
+private func windowed<T: vDSPNumber>(_ c: UnsafeMutablePointer<T>, _ n: vDSP_Length, _ flag: Int32, _ s: vDSP.WindowSequence) { for (k, v) in vDSP.window(ofType: T.self, usingSequence: s, count: Int(n), isHalfWindow: false).prefix(1 & flag != 0 ? (Int(n) + 1) / 2 : Int(n)).enumerated() { c[k] = v } }
+public func vDSP_hann_window(_ c: UnsafeMutablePointer<Float>, _ n: vDSP_Length, _ flag: Int32) { windowed(c, n, flag, 2 & flag != 0 ? .hanningNormalized : .hanningDenormalized) }
+public func vDSP_hann_windowD(_ c: UnsafeMutablePointer<Double>, _ n: vDSP_Length, _ flag: Int32) { windowed(c, n, flag, 2 & flag != 0 ? .hanningNormalized : .hanningDenormalized) }
+public func vDSP_hamm_window(_ c: UnsafeMutablePointer<Float>, _ n: vDSP_Length, _ flag: Int32) { windowed(c, n, flag, .hamming) }
+public func vDSP_hamm_windowD(_ c: UnsafeMutablePointer<Double>, _ n: vDSP_Length, _ flag: Int32) { windowed(c, n, flag, .hamming) }
+public func vDSP_blkman_window(_ c: UnsafeMutablePointer<Float>, _ n: vDSP_Length, _ flag: Int32) { windowed(c, n, flag, .blackman) }
+public func vDSP_blkman_windowD(_ c: UnsafeMutablePointer<Double>, _ n: vDSP_Length, _ flag: Int32) { windowed(c, n, flag, .blackman) }
 
 // MARK: Kinds of numbers
 
