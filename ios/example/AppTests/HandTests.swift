@@ -285,4 +285,74 @@ import XCTest
         defer { Keyboard.window?.isHidden = false }
         XCTAssertEqual(Asked.tree().filter { $0.kind == .window }.count, all.filter { $0.kind == .window }.count - 2)
     }
+    private final class Bar: UIView {
+        let field = UITextField()
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            (field.borderStyle, autoresizingMask) = (.roundedRect, .flexibleHeight)
+            addSubview(field)
+            field.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), field.topAnchor.constraint(equalTo: topAnchor, constant: 10), field.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -10)])
+        }
+        required init?(coder: NSCoder) { nil }
+        var high: CGFloat = 60 { didSet { invalidateIntrinsicContentSize() } }
+        override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: high) }
+    }
+    private final class Chat: UIViewController {
+        let bar = Bar(frame: .zero), field = UITextField(frame: CGRect(x: 10, y: 120, width: 180, height: 40))
+        override var canBecomeFirstResponder: Bool { true }
+        override var inputAccessoryView: UIView? { bar }
+        override func viewDidLoad() { super.viewDidLoad(); view.addSubview(field) }
+    }
+    /// The bar that one writes a message in goes down to the edge when it is alone, and who brought it gets the focus back.
+    func testABarThatStaysWhenTheKeysGo() async throws {
+        let c = Chat()
+        window.rootViewController = c
+        window.layoutIfNeeded()
+        var said: [String] = []
+        let all = [("shows", UIResponder.keyboardWillShowNotification), ("hides", UIResponder.keyboardWillHideNotification)].map { n, name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                let r = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .null
+                MainActor.assumeIsolated { said.append("\(n) \(Int(r.minY)) \(Int(r.height))") }
+            }
+        }
+        defer { all.forEach(NotificationCenter.default.removeObserver) }
+        func turn() async { try? await Task.sleep(for: .milliseconds(20)) }
+        func place() -> CGRect { c.bar.convert(c.bar.bounds, to: nil) }
+        XCTAssertTrue(c.becomeFirstResponder())
+        await turn()
+        XCTAssertEqual(place(), CGRect(x: 0, y: 786, width: 402, height: 88))
+        XCTAssertEqual(c.bar.safeAreaInsets.bottom, 34)
+        XCTAssertEqual(said, [], "a bar alone isn't the keyboard")
+        XCTAssertTrue(c.bar.field.becomeFirstResponder())
+        XCTAssertFalse(c.isFirstResponder)
+        await turn()
+        XCTAssertEqual(place(), CGRect(x: 0, y: 486, width: 402, height: 60))
+        XCTAssertEqual(said, ["shows 486 388"])
+        c.bar.high = 100
+        await turn()
+        XCTAssertEqual(place(), CGRect(x: 0, y: 446, width: 402, height: 100))
+        XCTAssertEqual(said.last, "shows 446 428", "the keyboard is as much as it and the keys")
+        c.bar.high = 60
+        await turn()
+        said = []
+        c.view.endEditing(true)
+        XCTAssertTrue(c.bar.field.isFirstResponder, "it isn't in the view")
+        window.endEditing(true)
+        XCTAssertTrue(c.isFirstResponder)
+        await turn()
+        XCTAssertEqual(said, ["hides 786 88"])
+        XCTAssertTrue(c.field.becomeFirstResponder())
+        await turn()
+        c.field.resignFirstResponder()
+        XCTAssertTrue(c.isFirstResponder, "whichever field had it")
+        c.resignFirstResponder()
+        XCTAssertEqual(said.last, "hides 874 0")
+        // In a stack nobody has to ask for it.
+        let other = Chat()
+        window.rootViewController = UINavigationController(rootViewController: other)
+        window.layoutIfNeeded()
+        await turn()
+        XCTAssertTrue(other.isFirstResponder)
+    }
 }

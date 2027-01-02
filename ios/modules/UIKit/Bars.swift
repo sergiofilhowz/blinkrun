@@ -881,6 +881,8 @@ extension UINavigationControllerDelegate {
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 if told { there = c.coming(moves) { own.delegate?.navigationController(own, willShow: c, animated: moves); room.addSubview(c.view); was?.leavesItsPlace() }; c.givesFocusBack() } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.isBack()
+                // A stack offers the focus to who is on top, when nobody has it.
+                if let t = there { there = { t(); if c.canBecomeFirstResponder, let w = c.viewIfLoaded?.window, w.first == nil { c.becomeFirstResponder() } } }
             }
             if was?.viewIfLoaded?.superview === room { was?.leavesItsPlace() }
             func done() {

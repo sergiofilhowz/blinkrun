@@ -727,8 +727,8 @@ extension UITextViewDelegate {
     }
     /// While words are found all else is darker, and the one that it is at stands over it in yellow.
     private func veil(_ holes: [CGRect], _ isDark: Bool, into list: DisplayList) {
-        list.layer(opacity: isDark ? 0.48 : 0.2)
-        list.fill(.rect(bounds), .color(.black))
+        list.layer()
+        list.fill(.rect(bounds), .color(UIColor(white: 0, alpha: isDark ? 0.48 : 0.2).cgColor))
         for r in holes { list.fill(.rounded(r, 5.5), .color(.black), blend: .destinationOut) }
         list.restore()
         for one in found where one.isNow {
@@ -1377,6 +1377,7 @@ extension UITextFieldDelegate {
         delegate?.textFieldDidEndEditing(self, reason: .committed)
         sendActions(for: .editingDidEnd)
         NotificationCenter.default.post(name: UITextField.textDidEndEditingNotification, object: self, userInfo: [UITextField.didEndEditingReasonUserInfoKey: DidEndEditingReason.committed.rawValue])
+        Keyboard.gives()
         return true
     }
     func may(_ s: String, in r: NSRange) -> Bool { delegate?.textField(self, shouldChangeCharactersInRanges: [NSValue(range: r)], replacementString: s) != false }

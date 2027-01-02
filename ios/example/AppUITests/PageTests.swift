@@ -291,12 +291,12 @@ final class PageKeyTests: PageCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.typeText("fox")
         XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout: 5))
-        app.buttons["Previous"].tap()
+        app.buttons["Previous Result"].tap()
         XCTAssertTrue(app.staticTexts["3 of 3"].waitForExistence(timeout: 5))
         let last = page.staticTexts["The last"]
         for _ in 0 ..< 50 where last.frame.maxY > field.frame.minY { Thread.sleep(forTimeInterval: 0.1) }
         XCTAssertLessThan(last.frame.maxY, field.frame.minY)
-        app.buttons["Done"].tap()
+        app.buttons["Close"].tap()
         // The app hears that it is gone.
         XCTAssertTrue(app.buttons["Find"].waitForExistence(timeout: 5))
     }

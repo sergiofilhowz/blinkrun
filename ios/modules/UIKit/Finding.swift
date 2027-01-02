@@ -207,6 +207,8 @@ extension UIFindInteractionDelegate {
     public var searchText: String? { didSet { if let bar, bar.field.text != searchText { bar.field.text = searchText } } }
     public var replacementText: String? { didSet { if let bar, bar.other.text != replacementText { bar.other.text = replacementText } } }
     public var optionsMenuProvider: (([UIMenuElement]) -> UIMenu?)? { didSet { if optionsMenuProvider != nil { unready("an app's own menu in the bar that finds words") as Void } } }
+    /// How wide an arrow of the bar is: in SwiftUI's they stand nearer.
+    @_spi(Modules) public var arrows: CGFloat = 40
     /// Heard when the bar comes and goes, by whoever it is.
     @_spi(Modules) public var turned: ((Bool) -> Void)?
     /// It keeps its session, also when the bar is gone.
@@ -232,16 +234,12 @@ extension UIFindInteractionDelegate {
         guard let b = bar else { return }
         bar = nil
         waits?.invalidate()
+        // When nobody was writing in it, he goes on with what was found.
+        let goesOn = b.isFirstResponder
         b.endEditing(true)
-        if b.isFirstResponder { b.resignFirstResponder() }
         if let s = activeFindSession { s.told = nil; s.invalidateFoundResults(); goes = false; delegate?.findInteraction(self, didEnd: s) }
-        turned?(false)
-    }
-    /// Somebody sends the bar away: when he wasn't writing in it, he goes on with what was found.
-    fileprivate func closes() {
-        let goesOn = bar?.isFirstResponder == true
-        dismissFindNavigator()
         if goesOn { view?.becomeFirstResponder() }
+        turned?(false)
     }
     public func findNext() { step(.forward) }
     public func findPrevious() { step(.backward) }
@@ -312,8 +310,8 @@ private final class FieldEnd: UIView {
 /// What stands over the keys: away, the field, one back and one on; and where words are to be others, a second line with those.
 private final class FindBar: UIView, UITextFieldDelegate {
     let field: UISearchTextField = FindField(frame: .zero), other: UITextField = SwapField(frame: .zero)
-    private let away = UIButton(configuration: .glass()), steps = UIVisualEffectView(effect: UIGlassEffect()), bed = UIVisualEffectView(effect: UIGlassEffect()), back = UIButton(type: .custom), on = UIButton(type: .custom), one = UIButton(configuration: .glass())
-    private let grounds = [UIView(), UIView(), UIView()], how = UIButton(type: .custom)
+    private let away = UIButton(configuration: .glass()), steps = UIVisualEffectView(effect: UIGlassEffect()), bed = UIVisualEffectView(effect: UIGlassEffect()), back = UIButton(type: .custom), on = UIButton(type: .custom), one = UIButton(configuration: .plain())
+    private let grounds = [UIView(), UIView(), UIView(), UIView()], how = UIButton(type: .custom)
     private lazy var end = FieldEnd("find.resultLabel") { [weak self] in self?.empties() }
     private lazy var otherEnd = FieldEnd(nil) { [weak self] in if let self { other.text = ""; of?.replacementText = ""; tell() } }
     private weak var of: UIFindInteraction?
@@ -351,7 +349,7 @@ private final class FindBar: UIView, UITextFieldDelegate {
         (pen.tintColor, pen.contentMode, field.leftView, other.leftView) = (.tertiaryLabel, .center, how, pen)
         field.addAction(UIAction { [weak self] _ in if let self { of?.asks(field.text ?? ""); tell() } }, for: .editingChanged)
         other.addAction(UIAction { [weak self] _ in if let self { of?.replacementText = other.text; tell() } }, for: .editingChanged)
-        for (b, picture, name, id, f) in [(back, "chevron.up", "Previous Result", "find.previousButton", { $0.findPrevious() }), (on, "chevron.down", "Next Result", "find.nextButton", { $0.findNext() }), (away, "xmark", "Close", "find.doneButton", { $0.closes() })] as [(UIButton, String, String, String, (UIFindInteraction) -> Void)] {
+        for (b, picture, name, id, f) in [(back, "chevron.up", "Previous Result", "find.previousButton", { $0.findPrevious() }), (on, "chevron.down", "Next Result", "find.nextButton", { $0.findNext() }), (away, "xmark", "Close", "find.doneButton", { $0.dismissFindNavigator() })] as [(UIButton, String, String, String, (UIFindInteraction) -> Void)] {
             let i = UIImage(systemName: picture, withConfiguration: UIImage.SymbolConfiguration(pointSize: b === away ? 20 : 17, weight: .regular))
             if b === away { b.configuration?.image = i } else { b.setImage(i, for: .normal); b.tintColor = .secondaryLabel }
             (b.accessibilityLabel, b.accessibilityIdentifier) = (name, id)
@@ -359,11 +357,12 @@ private final class FindBar: UIView, UITextFieldDelegate {
         }
         one.configuration?.attributedTitle = AttributedString("Replace", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .semibold)]))
         one.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+        one.configuration?.baseForegroundColor = .label
         one.accessibilityIdentifier = "find.replaceButton"
         one.addAction(UIAction { [weak self] _ in if let self { of?.activeFindSession?.performSingleReplacement(query: field.text ?? "", replacementString: other.text ?? "", options: nil) } }, for: .primaryActionTriggered)
         (steps.cornerConfiguration, bed.cornerConfiguration) = (.capsule(), .corners(radius: .fixed(28)))
         for g in grounds { (g.backgroundColor, g.cornerConfiguration, g.isUserInteractionEnabled) = (.tertiarySystemFill, .capsule(), false) }
-        for v in [bed, grounds[0], grounds[1], grounds[2], steps, field, other, back, on, away, one] as [UIView] { addSubview(v) }
+        for v in [bed, grounds[0], grounds[1], grounds[2], grounds[3], steps, field, other, back, on, away, one] as [UIView] { addSubview(v) }
         (other.isHidden, one.isHidden) = (true, true)
         tell()
     }
@@ -384,11 +383,11 @@ private final class FindBar: UIView, UITextFieldDelegate {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width, to = w - 17
+        let w = bounds.width, to = w - 17, arrow = swaps ? 40 : of?.arrows ?? 40
         away.frame = CGRect(x: 17, y: swaps ? 45 : 4, width: 48, height: 48)
-        let room = swaps ? CGRect(x: to - 90, y: 11, width: 80, height: 32) : CGRect(x: to - 80, y: 4, width: 80, height: 48)
-        back.frame = CGRect(x: room.minX, y: room.minY, width: 40, height: room.height)
-        on.frame = back.frame.offsetBy(dx: 40, dy: 0)
+        let room = swaps ? CGRect(x: to - 90, y: 11, width: 80, height: 32) : CGRect(x: to - 2 * arrow, y: 4, width: 2 * arrow, height: 48)
+        back.frame = CGRect(x: room.minX, y: room.minY, width: arrow, height: room.height)
+        on.frame = back.frame.offsetBy(dx: arrow, dy: 0)
         field.frame = CGRect(x: 74, y: room.minY, width: room.minX - 9 - 74, height: room.height)
         other.frame = field.frame.offsetBy(dx: 0, dy: 41)
         one.frame = room.offsetBy(dx: 0, dy: 41)
@@ -396,7 +395,7 @@ private final class FindBar: UIView, UITextFieldDelegate {
         bed.cornerConfiguration = swaps ? .corners(radius: .fixed(28)) : .capsule()
         steps.frame = room
         steps.isHidden = swaps
-        for (g, r) in zip(grounds, [field.frame, room, other.frame]) { (g.frame, g.isHidden) = (r, !swaps) }
+        for (g, r) in zip(grounds, [field.frame, room, other.frame, one.frame]) { (g.frame, g.isHidden) = (r, !swaps) }
     }
     func textFieldShouldBeginEditing(_ f: UITextField) -> Bool { if !swaps { frame.size.height = 191 / 3.0 }; return true }
     func textFieldDidBeginEditing(_ f: UITextField) { tell() }

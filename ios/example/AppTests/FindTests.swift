@@ -61,7 +61,8 @@ private final class Searched: NSObject, UITextSearching {
         XCTAssertEqual(alone.highlightedResultIndex, 1)
         i.dismissFindNavigator()
         XCTAssertFalse(i.isFindNavigatorVisible)
-        XCTAssertNil(i.activeFindSession)
+        XCTAssertTrue(i.activeFindSession === s, "the session is kept")
+        XCTAssertEqual(s.resultCount, 0)
         w.isHidden = true
     }
     func testItIsFoundByTheActionsOfAMenu() throws {
@@ -87,8 +88,9 @@ private final class Searched: NSObject, UITextSearching {
         s.performSearch(query: "dog", options: nil)
         XCTAssertFalse(s.allowsReplacementForCurrentlyHighlightedResult)
         s.performSingleReplacement(query: "dog", replacementString: "cat", options: nil)
-        XCTAssertEqual(t.selectedRange, NSRange(location: 43, length: 0), "the first one was gone to")
-        XCTAssertEqual([s.resultCount, s.highlightedResultIndex], [2, NSNotFound])
+        XCTAssertEqual(t.selectedRange, NSRange(location: 60, length: 3), "the first one is another, and it goes on to the next")
+        XCTAssertEqual([s.resultCount, s.highlightedResultIndex], [2, 0])
+        XCTAssertEqual([i.searchText, i.replacementText], ["dog", "cat"])
         XCTAssertEqual(t.text, words.replacingOccurrences(of: "lazy dog", with: "lazy cat"))
         s.replaceAll(searchQuery: "dog", replacementString: "cow", options: nil)
         XCTAssertEqual(t.text, words.replacingOccurrences(of: "lazy dog", with: "lazy cat").replacingOccurrences(of: "dog", with: "cow"))
@@ -96,6 +98,7 @@ private final class Searched: NSObject, UITextSearching {
         t.undoManager?.undo()
         XCTAssertEqual(t.text, words, "all of one turn goes back together")
         XCTAssertEqual(t.selectedRange, NSRange(location: 40, length: 35), "and is chosen, from the first to the last")
+        XCTAssertEqual(s.resultCount, 3, "they are looked for in the text as it is now")
         t.textStorage.replaceCharacters(in: NSRange(location: 0, length: 60), with: "")
         XCTAssertLessThanOrEqual(NSMaxRange(t.selectedRange), t.textStorage.length)
         i.dismissFindNavigator()
@@ -110,17 +113,62 @@ private final class Searched: NSObject, UITextSearching {
         XCTAssertEqual(own.resultCount, 0, "nobody asked that it can be searched")
         w.isHidden = true
     }
-    /// Somebody writes in the bar.
-    func testTheBarAsksAndCounts() throws {
+    /// Somebody writes in the bar: what he writes quickly is looked for once. When the keys go it stays, lower, and whoever closes it then goes on in the text.
+    func testTheBarAsksAndCounts() async throws {
         let (t, w) = text(), i = try XCTUnwrap(t.findInteraction)
+        w.isHidden = true
+        let w2 = UIWindow.ofThePhone()
+        w2.rootViewController = w.rootViewController
+        w2.makeKeyAndVisible()
+        t.delegate = heard
         i.presentFindNavigator(showingReplace: false)
-        let bar = try XCTUnwrap(Keyboard.window.flatMap { under($0).lazy.compactMap { $0 as? UISearchTextField }.first })
+        func named(_ n: String) throws -> UIView { try XCTUnwrap(Keyboard.window.flatMap { under($0).first { $0.accessibilityIdentifier == n && !$0.isHidden } }, n) }
+        func place(_ n: String) throws -> CGRect { let v = try named(n), r = v.convert(v.bounds, to: nil); return CGRect(x: r.minX, y: (r.minY * 3).rounded() / 3, width: r.width, height: r.height) }
+        let bar = try XCTUnwrap(named("find.searchField") as? UISearchTextField)
         XCTAssertTrue(bar.isFirstResponder)
-        bar.insertText("dog")
+        for c in "dog" { bar.insertText(String(c)) }
         XCTAssertEqual(i.searchText, "dog")
+        try await Task.sleep(for: .milliseconds(250))
         XCTAssertEqual(i.activeFindSession?.resultCount, 3)
-        i.dismissFindNavigator()
+        XCTAssertEqual(heard.chosen, [NSRange(location: 40, length: 3)])
+        XCTAssertEqual((try named("find.resultLabel") as? UILabel)?.text, "1 of 3")
+        XCTAssertEqual(try ["find.doneButton", "find.searchField", "find.previousButton", "find.nextButton"].map(place), [CGRect(x: 17, y: 1540 / 3.0, width: 48, height: 48), CGRect(x: 74, y: 1540 / 3.0, width: 222, height: 48), CGRect(x: 305, y: 1540 / 3.0, width: 40, height: 48), CGRect(x: 345, y: 1540 / 3.0, width: 40, height: 48)])
+        XCTAssertFalse(bar.delegate?.textFieldShouldReturn?(bar) ?? true)
         XCTAssertFalse(bar.isFirstResponder)
+        XCTAssertEqual(i.activeFindSession?.highlightedResultIndex, 0)
+        XCTAssertEqual(try place("find.doneButton"), CGRect(x: 17, y: 813, width: 48, height: 48))
+        i.presentFindNavigator(showingReplace: true)
+        Keyboard.window?.layoutIfNeeded()
+        XCTAssertEqual(try ["find.doneButton", "find.searchField", "find.replaceField", "find.replaceButton"].map(place), [CGRect(x: 17, y: 512, width: 48, height: 48), CGRect(x: 74, y: 478, width: 212, height: 32), CGRect(x: 74, y: 519, width: 212, height: 32), CGRect(x: 295, y: 519, width: 80, height: 32)])
+        XCTAssertEqual((try named("find.resultLabel") as? UILabel)?.text, "1/3")
+        i.dismissFindNavigator()
+        XCTAssertFalse(bar.isFirstResponder || t.isFirstResponder)
+        // Again from what is chosen now, to the next one
+        i.presentFindNavigator(showingReplace: false)
+        XCTAssertEqual(i.activeFindSession?.highlightedResultIndex, 1)
+        let again = try XCTUnwrap(named("find.searchField") as? UISearchTextField)
+        _ = again.delegate?.textFieldShouldReturn?(again)
+        (try named("find.doneButton") as? UIButton)?.sendActions(for: .primaryActionTriggered)
+        XCTAssertTrue(t.isFirstResponder && !i.isFindNavigatorVisible)
+        t.resignFirstResponder()
+        w2.isHidden = true
+    }
+    private final class Heard: NSObject, UITextViewDelegate { var chosen: [NSRange] = []; func textViewDidChangeSelection(_ t: UITextView) { chosen.append(t.selectedRange) } }
+    private let heard = Heard()
+    /// What is found stands on white, and all else is darker; the one that it is at lies over that in yellow.
+    func testAllElseIsDarker() throws {
+        let (t, w) = text(), i = try XCTUnwrap(t.findInteraction)
+        t.selectedRange = NSRange(location: 0, length: 0)
+        i.searchText = "the"
+        i.presentFindNavigator(showingReplace: false)
+        let p = Pixels(UIGraphicsImageRenderer(bounds: t.bounds).image { _ in t.drawHierarchy(in: t.bounds, afterScreenUpdates: true) })
+        func box(_ r: NSRange) throws -> CGRect { let a = try XCTUnwrap(t.position(from: t.beginningOfDocument, offset: r.location)), b = try XCTUnwrap(t.position(from: a, offset: r.length)); return t.firstRect(for: try XCTUnwrap(t.textRange(from: a, to: b))) }
+        let now = try box(NSRange(location: 0, length: 3)), next = try box(NSRange(location: 31, length: 3))
+        XCTAssertEqual(p.at(300, 250).prefix(3), [204, 204, 204])
+        XCTAssertEqual(p.at(next.minX + 8, next.minY + 1).prefix(3), [255, 255, 255])
+        let yellow = p.at(now.minX + 8, now.minY - 2)
+        XCTAssertTrue(yellow[0] > 250 && yellow[1] > 210 && yellow[2] < 40, "\(yellow)")
+        i.dismissFindNavigator()
         w.isHidden = true
     }
     /// An app's own text, which says itself where words are.

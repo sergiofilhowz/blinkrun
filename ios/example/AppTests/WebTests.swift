@@ -308,7 +308,7 @@ import Network
         // Another page ends it.
         #expect(try await finds("more", 1))
         await e.show("<p>one")
-        #expect(!i.isFindNavigatorVisible && i.activeFindSession == nil)
+        #expect(!i.isFindNavigatorVisible && s.resultCount == 0)
         e.web.isFindInteractionEnabled = false
         #expect(e.web.findInteraction == nil)
         w.isHidden = true
