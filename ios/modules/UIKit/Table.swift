@@ -632,7 +632,7 @@ import CoreGraphics
             let goal = target(i, p)
             guard goal != contentOffset.y else { return setContentOffset(contentOffset, animated: true) }
             // What is on the way turns out to be higher or lower than thought.
-            glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }, to: { [weak self] in self.flatMap { t in t.isThere(i) ? CGPoint(x: t.contentOffset.x, y: p == .none ? goal : t.target(i, p)) : nil } })
+            glides(to: { [weak self] in self.flatMap { t in t.isThere(i) ? CGPoint(x: t.contentOffset.x, y: p == .none ? goal : t.target(i, p)) : nil } })
             return
         }
         stops()

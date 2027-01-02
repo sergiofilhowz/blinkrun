@@ -54,13 +54,14 @@ open class NSPersistentStoreRequest: NSObject, NSCopying, @unchecked Sendable {
         guard let c = NSManagedObjectContext._here else { fatalError("-[NSFetchRequest execute] may only be called from within a block of -[NSManagedObjectContext performBlock:]") }
         return try c.fetch(self)
     }
-    open override var description: String { "<NSFetchRequest: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entityName ?? "(null)"); predicate: (\(predicate.map { "\($0)" } ?? "(null)")); sortDescriptors: (\(sortDescriptors.map { "(\n" + $0.map { "    \"\($0)\"" }.joined(separator: ",\n") + "\n)" } ?? "(null)")); type: \(["NSManagedObjectResultType", "NSManagedObjectIDResultType", "NSDictionaryResultType", "", "NSCountResultType"][Int(resultType.rawValue) & 7]); )" }
+    open override var description: String { "<NSFetchRequest: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> (entity: \(entityName ?? "(null)"); predicate: (\(predicate.map { "\($0)" } ?? "(null)")); sortDescriptors: (\(sortDescriptors.map { "(\n" + $0.map { "    \"\($0)\"" }.joined(separator: ",\n") + "\n)" } ?? "(null)")); \(fetchLimit > 0 ? "limit: \(fetchLimit); " : "")\(fetchBatchSize > 0 ? "batch size: \(fetchBatchSize); " : "")type: \(["NSManagedObjectResultType", "NSManagedObjectIDResultType", "NSDictionaryResultType", "", "NSCountResultType"][Int(resultType.rawValue) & 7]); \(includesPropertyValues ? "" : "includesPropertyValues: NO; ")\(includesPendingChanges ? "" : "includesPendingChanges: NO; "))" }
 }
 @objc open class NSAsynchronousFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRequest, @unchecked Sendable {
     public let fetchRequest: NSFetchRequest<ResultType>
     open var estimatedResultCount = 0
-    let completionBlock: ((NSAsynchronousFetchResult<ResultType>) -> Void)?
-    public init(fetchRequest r: NSFetchRequest<ResultType>, completionBlock f: ((NSAsynchronousFetchResult<ResultType>) -> Void)? = nil) { (fetchRequest, completionBlock) = (r, f) }
+    let _tells: ((NSAsynchronousFetchResult<ResultType>) -> Void)?
+    open var completionBlock: NSPersistentStoreAsynchronousFetchResultCompletionBlock? { _tells.map { f in { f($0 as AnyObject as! NSAsynchronousFetchResult<ResultType>) } } }
+    public init(fetchRequest r: NSFetchRequest<ResultType>, completionBlock f: ((NSAsynchronousFetchResult<ResultType>) -> Void)? = nil) { (fetchRequest, _tells) = (r, f) }
 }
 public typealias NSPersistentStoreAsynchronousFetchResultCompletionBlock = (NSAsynchronousFetchResult<any NSFetchRequestResult>) -> Void
 open class NSPersistentStoreResult: NSObject, @unchecked Sendable {}
@@ -263,7 +264,7 @@ extension NSAsynchronousFetchRequest: _Waiting {
         if let p = Progress.current() { out.progress = Progress(totalUnitCount: Int64(estimatedResultCount), parent: p, pendingUnitCount: 1) }
         c.perform { [self] in
             do { out.finalResult = try c.fetch(fetchRequest) } catch { out.operationError = error }
-            completionBlock?(out)
+            _tells?(out)
         }
         return out
     }

@@ -104,6 +104,8 @@ public struct AnimationCompletionCriteria: Hashable, Sendable { let own: Int; pu
 /// How what changes now is to change, while it does.
 final class Moving {
     nonisolated(unsafe) static var now: Moving?
+    /// That of somebody who isn't on the main thread: what he changes gets there with it.
+    static var elsewhere: Moving? { get { Thread.current.threadDictionary["SwiftUI.Moving"] as? Moving } set { Thread.current.threadDictionary["SwiftUI.Moving"] = newValue } }
     let animation: Animation?
     /// Something on a screen will be another for it.
     var touched = false
@@ -118,9 +120,17 @@ final class Moving {
 /// there; and whether an end that is held on to is left as the whole gets longer.
 struct ScrollSaid: Equatable { var anchor: UnitPoint?, keepsPace = false, staysPut = false }
 public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R {
-    guard Thread.isMainThread else { let r = try body(); for (_, end) in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }; return r }
     let said = ScrollSaid(anchor: t.scrollTargetAnchor, keepsPace: t.scrollPositionUpdatePreservesVelocity, staysPut: t.scrollContentOffsetAdjustmentBehavior == .disabled)
-    let was = Moving.now, m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, scrolls: said)
+    let m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, scrolls: said)
+    guard Thread.isMainThread else {
+        let was = Moving.elsewhere
+        Moving.elsewhere = m
+        defer { Moving.elsewhere = was }
+        let r = try body()
+        for (_, end) in t.ends { nonisolated(unsafe) let end = end; DispatchQueue.main.async { end() } }
+        return r
+    }
+    let was = Moving.now
     Moving.now = m
     defer { Moving.now = was }
     let r = try body()
@@ -246,7 +256,10 @@ extension TimelineSchedule where Self == PeriodicTimelineSchedule { public stati
 extension TimelineSchedule where Self == AnimationTimelineSchedule { public static var animation: Self { Self() }; public static func animation(minimumInterval: Double? = nil, paused: Bool = false) -> Self { Self(minimumInterval: minimumInterval, paused: paused) } }
 extension TimelineSchedule where Self == EveryMinuteTimelineSchedule { public static var everyMinute: Self { Self() } }
 extension TimelineSchedule { public static func explicit<S: Sequence>(_ s: S) -> Self where Self == ExplicitTimelineSchedule<S>, S.Element == Date { Self(s) } }
-public struct TimelineViewDefaultContext: Sendable { public enum Cadence: Comparable, Sendable { case live, seconds, minutes }; public let date: Date, cadence: Cadence }
+public struct TimelineViewDefaultContext: Sendable { public enum Cadence: Comparable, Sendable { case live, seconds, minutes }; public let date: Date, cadence: Cadence
+    /// Nothing is drawn ahead for a screen that is always on.
+    public func invalidateTimelineContent() {}
+}
 public struct TimelineView<Schedule: TimelineSchedule, Content> { public typealias Context = TimelineViewDefaultContext; let schedule: Schedule, content: (Context) -> Content }
 extension TimelineView: View where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a TimelineView") }; public nonisolated init(_ schedule: Schedule, @ViewBuilder content: @escaping (TimelineViewDefaultContext) -> Content) { (self.schedule, self.content) = (schedule, content) } }
 

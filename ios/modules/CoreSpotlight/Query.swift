@@ -189,7 +189,7 @@ open class CSSearchQuery: NSObject, @unchecked Sendable {
 
 // MARK: What somebody writes into a field
 
-extension NSAttributedString.Key { public static let suggestionHighlight = Self("CSSuggestionHighlight") }
+extension NSAttributedString.Key { public static let suggestionHighlight = Self("CSSuggestionHighlightAttribute") }
 open class CSSuggestion: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     @_foreign("CSSuggestionKind") public enum SuggestionKind: Int, Sendable { case none, custom, `default` }
     let whole: String, mark: NSRange

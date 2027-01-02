@@ -95,6 +95,7 @@ open class NSBatchUpdateRequest: NSPersistentStoreRequest, @unchecked Sendable {
     open override var requestType: NSPersistentStoreRequestType { .batchUpdateRequestType }
     public init(entityName: String) { name = entityName }
     public init(entity: NSEntityDescription) { own = entity }
+    open override var description: String { "<NSBatchUpdateRequest : entity = \(entityName), properties = \(propertiesToUpdate.map { "\($0 as NSDictionary)" } ?? "(null)"), subentities = \(includesSubentities ? 1 : 0), predicate = \(predicate.map { "\($0)" } ?? "(null)")" }
     func _run(_ c: NSManagedObjectContext) throws -> NSBatchUpdateResult {
         let e = c._entity(own, name)
         var ids: [NSManagedObjectID] = []
@@ -126,7 +127,9 @@ open class NSBatchDeleteRequest: NSPersistentStoreRequest, @unchecked Sendable {
     private var ids: [NSManagedObjectID]?
     open var resultType = NSBatchDeleteRequestResultType.resultTypeStatusOnly
     open override var requestType: NSPersistentStoreRequestType { .batchDeleteRequestType }
-    public init(fetchRequest r: NSFetchRequest<any NSFetchRequestResult>) { fetchRequest = r }
+    /// It keeps a copy that asks for who they are and nothing else.
+    public init(fetchRequest r: NSFetchRequest<any NSFetchRequestResult>) { fetchRequest = r.copy() as! NSFetchRequest<any NSFetchRequestResult>; (fetchRequest.resultType, fetchRequest.includesPropertyValues, fetchRequest.includesPendingChanges) = (.managedObjectIDResultType, false, false) }
+    open override var description: String { "<NSBatchDeleteRequest : resultType : \(resultType.rawValue), fetch :\(fetchRequest) >" }
     public init(objectIDs all: [NSManagedObjectID]) { ids = all; fetchRequest = NSFetchRequest(); fetchRequest.entity = all.first?.entity }
     func _run(_ c: NSManagedObjectContext) throws -> NSBatchDeleteResult {
         var gone: [NSManagedObjectID] = []

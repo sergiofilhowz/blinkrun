@@ -110,7 +110,8 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
     open var recoveryAttempter: Any? { value(NSRecoveryAttempterErrorKey) }
     open var helpAnchor: String? { value(NSHelpAnchorErrorKey) as? String ?? spoken?.helpAnchor }
     open var underlyingErrors: [any Error] {
-        (info[NSMultipleUnderlyingErrorsKey] as? [any Error] ?? []) + ((info[NSUnderlyingErrorKey] as? any Error).map { [$0] } ?? [])
+        // Core Data keeps its several ones under a key of its own.
+        (info[NSMultipleUnderlyingErrorsKey] as? [any Error] ?? info["NSDetailedErrors"] as? [any Error] ?? []) + ((info[NSUnderlyingErrorKey] as? any Error).map { [$0] } ?? [])
     }
 
     open override func isEqual(_ object: Any?) -> Bool {

@@ -107,7 +107,12 @@ extension UIScrollViewDelegate {
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
     /// Its insets as the bars that say how far it has scrolled have them.
     @_spi(Modules) open var insetsOfBars: UIEdgeInsets { adjustedContentInset }
-    @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
+    @_spi(Modules) open var roomOfBars: UIEdgeInsets {
+        // Also where what it holds goes on under them, if nobody says otherwise
+        if contentInsetAdjustmentBehavior == .never { return automaticallyAdjustsScrollIndicatorInsets ? safeAreaInsets : .zero }
+        let i = adjustedContentInset, c = contentInset
+        return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right)
+    }
     /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
     @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
     /// The bar over it has nothing in its row.
@@ -167,9 +172,10 @@ extension UIScrollViewDelegate {
     }
     open func setContentOffset(_ p: CGPoint, animated: Bool) {
         guard animated, window != nil, UIView.areAnimationsEnabled else { stops(); contentOffset = p; if animated { DispatchQueue.main.async { self.delegate?.scrollViewDidEndScrollingAnimation(self) } }; return }
-        // Slowly, faster, slowly.
-        glide(0.3, along: { bow(0.42, 0, 0.58, 1, at: $0 / 0.3) }) { p }
+        glides { p }
     }
+    /// As what scrolls by itself does, however far it is: slowly, faster, slowly, half a wave of 0.3 s. Measured.
+    @_spi(Modules) public func glides(says: Bool = true, done: (() -> Void)? = nil, to: @escaping () -> CGPoint?) { glide(0.3, along: { (1 - cos(.pi * $0 / 0.3)) / 2 }, says: says, to: to, done: done) }
     private var gliding: Timer? { didSet { if gliding != nil { going = .glides } else if going == .glides { going = .stands } } }
     private var coasting: Timer? { didSet { if (coasting == nil) != (oldValue == nil) { marks("Scroll_Deceleration", coasting != nil); if coasting == nil, !hand { marks("Scroll_DraggingAndDeceleration", false) } } } }
     /// For a test that measures how long it moved
@@ -234,8 +240,8 @@ extension UIScrollViewDelegate {
                 let past = CACurrentMediaTime() - began, now = self.contentOffset
                 from.x += now.x - last.x; from.y += now.y - last.y
                 goal = to() ?? goal
-                let k = past >= seconds ? 1 : along(past)
-                last = CGPoint(x: from.x + (goal.x - from.x) * k, y: from.y + (goal.y - from.y) * k)
+                let k = past >= seconds ? 1 : along(past), px = max(1, self.traitCollection.displayScale)
+                last = k == 1 ? goal : CGPoint(x: ((from.x + (goal.x - from.x) * k) * px).rounded() / px, y: ((from.y + (goal.y - from.y) * k) * px).rounded() / px)
                 if past >= seconds { self.stops() }
                 self.contentOffset = last
                 if past >= seconds { if says { self.delegate?.scrollViewDidEndScrollingAnimation(self) }; done?() }
@@ -360,7 +366,10 @@ extension UIScrollViewDelegate {
         guard isEnabled, g.view !== self else { return true }
         switch g {
         case let t as UITapGestureRecognizer: return t.numberOfTapsRequired > 1 || t.numberOfTouchesRequired > 1 || !(self is UIButton || self is UISwitch || self is UIStepper || self is UISegmentedControl || self is UIPageControl || self is UITextField)
-        case is UIPanGestureRecognizer: return !(self is UISwitch)
+        case let p as UIPanGestureRecognizer:
+            // What goes along them is theirs, and up or down it is for who scrolls. A page goes back by a finger on a switch all the same.
+            let d = p.whole
+            return abs(d.y) > abs(d.x) || !(self is UISegmentedControl || self is UISwitch && !(p is PagePan))
         case let w as UISwipeGestureRecognizer: if let s = self as? UISlider, !w.direction.isDisjoint(with: [.left, .right]) { return !s.thumbRect(forBounds: s.bounds, trackRect: s.trackRect(forBounds: s.bounds), value: s.value).contains(w.location(in: s)) }; return true
         default: return true
         }

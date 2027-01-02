@@ -91,4 +91,38 @@ final class CoreDataNamesTests: XCTestCase {
         options.databaseScope = .shared
         XCTAssertEqual(options.databaseScope, .shared)
     }
+    /// What a request is to call is there to be called, for whatever kind of result.
+    @MainActor func testWhatARequestCalls() throws {
+        let c = try container(), f = NSFetchRequest<NSManagedObject>(entityName: "Note")
+        var heard = 0
+        let r = NSAsynchronousFetchRequest(fetchRequest: f) { heard += 1 + ($0.finalResult?.count ?? 0) }
+        let out = try XCTUnwrap(c.viewContext.execute(r) as? NSAsynchronousFetchResult<NSManagedObject>)
+        XCTAssertNotNil(r.completionBlock)
+        XCTAssertNil(NSAsynchronousFetchRequest(fetchRequest: f).completionBlock)
+        XCTAssertTrue(out.fetchRequest === r)
+        let end = Date(timeIntervalSinceNow: 5)
+        while heard == 0, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        XCTAssertEqual(heard, 1)
+    }
+    /// The key that an app would look by is another word than the one they are under, so they are found as what lies under the error.
+    @MainActor func testSeveralErrorsAreUnderTheOne() throws {
+        let m = NSManagedObjectModel(), e = NSEntityDescription(), all = ["a", "b"].map { n in let a = NSAttributeDescription(); (a.name, a.attributeType, a.isOptional) = (n, .stringAttributeType, false); return a }
+        (e.name, e.properties) = ("Thing", all)
+        m.entities = [e]
+        let c = NSPersistentStoreCoordinator(managedObjectModel: m), x = NSManagedObjectContext(.mainQueue)
+        try c.addPersistentStore(ofType: NSInMemoryStoreType, configurationName: nil, at: nil)
+        x.persistentStoreCoordinator = c
+        _ = NSEntityDescription.insertNewObject(forEntityName: "Thing", into: x)
+        XCTAssertThrowsError(try x.save()) { e in
+            XCTAssertNil((e as NSError).userInfo[NSDetailedErrorsKey])
+            XCTAssertEqual((e as NSError).underlyingErrors.map { ($0 as NSError).code }, [NSValidationMissingMandatoryPropertyError, NSValidationMissingMandatoryPropertyError])
+        }
+        x.name = "mine"
+        XCTAssertTrue(x.description.hasSuffix(">: mine"), x.description)
+        let f = NSFetchRequest<any NSFetchRequestResult>(entityName: "Thing")
+        f.fetchLimit = 2
+        let b = NSBatchDeleteRequest(fetchRequest: f)
+        XCTAssertTrue(b.description.hasSuffix("limit: 2; type: NSManagedObjectIDResultType; includesPropertyValues: NO; includesPendingChanges: NO; ) >"), b.description)
+        XCTAssertEqual(f.resultType, .managedObjectResultType)
+    }
 }

@@ -87,7 +87,7 @@ struct ShopFile: Decodable {
             if p.type == .nonConsumable, let had = sales.last(where: { $0.product == p.id && $0.revoked == nil }) { return had }
             // Another one of the same group takes the place of what was there.
             if let g = p.subscription?.subscriptionGroupID { for i in sales.indices where sales[i].group == g { sales[i].renews = false; if let e = sales[i].ends(), e > Date() { sales[i].revoked = nil; sales[i].period = nil } } }
-            let now = at ?? Date(), deal = offer.map { o in Sale.Deal(type: o.type.rawValue, id: o.id, mode: o.paymentMode == .freeTrial ? "FREE_TRIAL" : o.paymentMode == .payAsYouGo ? "PAY_AS_YOU_GO" : "PAY_UP_FRONT", price: "\(o.price)", period: o.period.code, until: o.after(now)) }
+            let now = at ?? Date(), deal = offer.map { o in Sale.Deal(type: o.type.bought.rawValue, id: o.id, mode: o.paymentMode == .freeTrial ? "FREE_TRIAL" : o.paymentMode == .payAsYouGo ? "PAY_AS_YOU_GO" : "PAY_UP_FRONT", price: "\(o.price)", period: o.period.code, until: o.after(now)) }
             let s = Sale(id: next, original: first?.original ?? next, product: p.id, type: p.type.rawValue, group: p.subscription?.subscriptionGroupID, bought: now, first: first?.first ?? now, period: p.subscription?.subscriptionPeriod.code, many: many, token: token, renews: renews, deal: deal)
             next += 1
             sales.append(s)

@@ -156,9 +156,22 @@ open class CKDatabase: NSObject, @unchecked Sendable {
 /// Each says to everybody who waits for it what a database would have said.
 open class CKOperation: Operation, @unchecked Sendable {
     public typealias ID = String
-    open class Configuration: NSObject, @unchecked Sendable { open var container: CKContainer?, qualityOfService = QualityOfService.default, allowsCellularAccess = true, isLongLived = false, timeoutIntervalForRequest: TimeInterval = 60, timeoutIntervalForResource: TimeInterval = 604_800; public override init() { super.init() } }
+    static func newID() -> String { let n = String(UInt64.random(in: 0 ... .max), radix: 16, uppercase: true); return String(repeating: "0", count: 16 - n.count) + n }
+    open class Configuration: NSObject, @unchecked Sendable { open var container: CKContainer?, qualityOfService = QualityOfService.default, allowsCellularAccess = true, isLongLived = false, timeoutIntervalForRequest: TimeInterval = 60, timeoutIntervalForResource: TimeInterval = 604_800; public override init() { super.init() }
+        fileprivate final var own: String { "timeoutForRequest=\(NSNumber(value: timeoutIntervalForRequest)), discretionary=Infers Disc" }
+        open override var description: String { _said("CKOperationConfiguration", own) }
+    }
     open var configuration: Configuration! = Configuration(), group: CKOperationGroup?, longLivedOperationWasPersistedBlock: (() -> Void)?
-    public let operationID: ID = UUID().uuidString
+    public let operationID: ID = newID()
+    open override var description: String {
+        let first: String = switch queuePriority { case .veryLow: "Very Low"; case .low: "Low"; case .high: "High"; case .veryHigh: "Very High"; default: "Normal (default)" }
+        let how: String = switch qualityOfService { case .userInteractive: "User Interactive"; case .userInitiated: "User Initiated"; case .utility: "Utility"; case .background: "Background"; default: "Default (default)" }
+        return _said("\(NSStringFromClass(type(of: self)))", "queuePriority=\(first), operationID=\(operationID), resolvedConfig={ \(configuration.own) }, qos=\(how)")
+    }
+    open override var debugDescription: String {
+        func yes(_ b: Bool) -> String { b ? "YES" : "NO" }
+        return "<\(NSStringFromClass(type(of: self))) 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) isFinished=\(yes(isFinished)) isReady=\(yes(isReady)) isCancelled=\(yes(isCancelled)) isExecuting=\(yes(isExecuting))>"
+    }
     // What a configuration says now, as it was said to the operation itself before
     open var allowsCellularAccess: Bool { get { configuration.allowsCellularAccess } set { configuration.allowsCellularAccess = newValue } }
     open var container: CKContainer? { get { configuration.container } set { configuration.container = newValue } }
@@ -175,11 +188,12 @@ open class CKOperationGroup: NSObject, NSSecureCoding, @unchecked Sendable {
     @_foreign("CKOperationGroupTransferSize") public enum TransferSize: Int, Sendable { case unknown, kilobytes, megabytes, tensOfMegabytes, hundredsOfMegabytes, gigabytes, tensOfGigabytes, hundredsOfGigabytes }
     public let operationGroupID: String
     open var defaultConfiguration: CKOperation.Configuration! = .init(), name: String?, quantity = 0, expectedSendSize = TransferSize.unknown, expectedReceiveSize = TransferSize.unknown
-    public override init() { operationGroupID = UUID().uuidString; super.init() }
+    public override init() { operationGroupID = CKOperation.newID(); super.init() }
+    open override var description: String { _said("CKOperationGroup", "operationGroupID=\(operationGroupID), defaultConfiguration=\(defaultConfiguration.map { "\($0)" } ?? "(null)")\(name.map { ", name=\($0)" } ?? "")") }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with c: NSCoder) { c.encode(operationGroupID, forKey: "OperationGroupID"); c.encode(name, forKey: "Name"); c.encode(quantity, forKey: "Quantity"); c.encode(expectedSendSize.rawValue, forKey: "ExpectedSendSize"); c.encode(expectedReceiveSize.rawValue, forKey: "ExpectedReceiveSize") }
     public required init(coder c: NSCoder) {
-        operationGroupID = c.decodeObject(of: NSString.self, forKey: "OperationGroupID") as String? ?? UUID().uuidString
+        operationGroupID = c.decodeObject(of: NSString.self, forKey: "OperationGroupID") as String? ?? CKOperation.newID()
         super.init()
         (name, quantity) = (c.decodeObject(of: NSString.self, forKey: "Name") as String?, c.decodeInteger(forKey: "Quantity"))
         (expectedSendSize, expectedReceiveSize) = (TransferSize(rawValue: c.decodeInteger(forKey: "ExpectedSendSize")) ?? .unknown, TransferSize(rawValue: c.decodeInteger(forKey: "ExpectedReceiveSize")) ?? .unknown)
@@ -235,7 +249,7 @@ open class CKFetchDatabaseChangesOperation: CKDatabaseOperation, @unchecked Send
     fileprivate override func fails(_ e: CKError) { fetchDatabaseChangesResultBlock?(.failure(e)); fetchDatabaseChangesCompletionBlock?(nil, false, e) }
 }
 open class CKFetchRecordZoneChangesOperation: CKDatabaseOperation, @unchecked Sendable {
-    open class ZoneConfiguration: NSObject, @unchecked Sendable { open var previousServerChangeToken: CKServerChangeToken?, resultsLimit = 0, desiredKeys: [CKRecord.FieldKey]?; public override init() { super.init() }; public convenience init(previousServerChangeToken: CKServerChangeToken? = nil, resultsLimit: Int? = nil, desiredKeys: [CKRecord.FieldKey]? = nil) { self.init(); (self.previousServerChangeToken, self.resultsLimit, self.desiredKeys) = (previousServerChangeToken, resultsLimit ?? 0, desiredKeys) } }
+    open class ZoneConfiguration: NSObject, @unchecked Sendable { public init?(coder: NSCoder) { unready("an archive of a CKFetchRecordZoneChangesOperation.ZoneConfiguration") }; open var previousServerChangeToken: CKServerChangeToken?, resultsLimit = 0, desiredKeys: [CKRecord.FieldKey]?; public override init() { super.init() }; public convenience init(previousServerChangeToken: CKServerChangeToken? = nil, resultsLimit: Int? = nil, desiredKeys: [CKRecord.FieldKey]? = nil) { self.init(); (self.previousServerChangeToken, self.resultsLimit, self.desiredKeys) = (previousServerChangeToken, resultsLimit ?? 0, desiredKeys) } }
     open var recordZoneIDs: [CKRecordZone.ID]?, configurationsByRecordZoneID: [CKRecordZone.ID: ZoneConfiguration]?, fetchAllChanges = true, recordWasChangedBlock: ((CKRecord.ID, Result<CKRecord, any Error>) -> Void)?, recordChangedBlock: ((CKRecord) -> Void)?, recordWithIDWasDeletedBlock: ((CKRecord.ID, CKRecord.RecordType) -> Void)?
     open var recordZoneChangeTokensUpdatedBlock: ((CKRecordZone.ID, CKServerChangeToken?, Data?) -> Void)?, recordZoneFetchResultBlock: ((CKRecordZone.ID, Result<(serverChangeToken: CKServerChangeToken, clientChangeTokenData: Data?, moreComing: Bool), any Error>) -> Void)?, fetchRecordZoneChangesResultBlock: ((Result<Void, any Error>) -> Void)?, fetchRecordZoneChangesCompletionBlock: (((any Error)?) -> Void)?
     public override init() { super.init() }

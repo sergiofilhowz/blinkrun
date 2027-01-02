@@ -54,7 +54,7 @@ public struct PurchaseIntent: Identifiable, Hashable, Sendable {
 extension Product {
     /// In which order the App Store shows this phone what the app sells, and what of it. It is kept with the app; there is no page to see it on.
     public struct PromotionInfo: Identifiable, Hashable, Sendable {
-        public enum Visibility: String, Hashable, Codable, Sendable { case appStoreConnectDefault, visible, hidden }
+        public enum Visibility: Int, Hashable, Codable, Sendable { case appStoreConnectDefault, visible, hidden }
         public let productID: Product.ID
         public var visibility: Visibility
         public var id: Product.ID { productID }
@@ -110,7 +110,7 @@ extension Transaction {
         }
         public struct Refund: Hashable, Sendable {
             public struct RefundType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let full = Self(rawValue: "FULL"), proRated = Self(rawValue: "PRORATED"), custom = Self(rawValue: "CUSTOM") }
-            public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let legal = Self(rawValue: "LEGAL"), modifyItems = Self(rawValue: "MODIFY_ITEMS_REFUND"), unfulfilled = Self(rawValue: "UNSATISFIED_WITH_PURCHASE"), unintended = Self(rawValue: "UNINTENDED_PURCHASE"), unsatisfied = Self(rawValue: "UNSATISFIED"), other = Self(rawValue: "OTHER") }
+            public struct Reason: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let legal = Self(rawValue: "LEGAL"), modifyItems = Self(rawValue: "MODIFY_ITEMS_REFUND"), unfulfilled = Self(rawValue: "FULFILLMENT_ISSUE"), unintended = Self(rawValue: "UNINTENDED_PURCHASE"), unsatisfied = Self(rawValue: "UNSATISFIED_WITH_PURCHASE"), other = Self(rawValue: "OTHER") }
             public let amount: Decimal, date: Date, reason: Reason, type: RefundType
         }
         public struct Partner: Hashable, Sendable { public let name: String }
@@ -146,7 +146,7 @@ public typealias SubscriptionRenewalInfo = Product.SubscriptionInfo.RenewalInfo
 public typealias SubscriptionRenewalState = Product.SubscriptionInfo.RenewalState
 extension Product.SubscriptionInfo {
     public typealias BillingPeriod = SubscriptionPeriod
-    public struct BillingPlanType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let upFront = Self(rawValue: "UP_FRONT"), monthly = Self(rawValue: "MONTHLY") }
+    public struct BillingPlanType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let upFront = Self(rawValue: "BILLED_UPFRONT"), monthly = Self(rawValue: "MONTHLY") }
     public struct BillingInfo: Hashable, Sendable { public let price: Decimal, displayPrice: String, period: SubscriptionPeriod }
     public struct CommitmentInfo: Hashable, Sendable { public let price: Decimal, displayPrice: String, period: SubscriptionPeriod }
     /// What one pays at a time, and what in all
