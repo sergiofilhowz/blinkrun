@@ -146,7 +146,8 @@ import CoreGraphics
         ways = way.ways ?? (styles.isEmpty ? Ways(units, way: way.start) : Ways(units, ways: { styles[styled($0)].way.start }, turned: styles.contains { $0.way.start == 2 }))
         advances = way.wide ?? Self.advances(units, runs, ways, second: way.isOlder || way.isNewer || way.isLabel)
         if way.wide == nil { for (i, w) in way.widened where i < advances.count { advances[i] += w } }
-        if let hidden { for i in units.indices { if let w = hidden[i] { advances[i] = w } } }
+        var units = units
+        if let hidden { for i in units.indices { if let w = hidden[i] { if w.isNaN { units[i] = 9 } else { advances[i] = w } } } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, isSystem: Bool, size: CGFloat)] = [], end = 0
         for r in runs { end += r.count; let f = r.tall ?? r.font, more = r.typeset.map(f.room(instead:)) ?? (0, 0); fonts.append((end, max(f.ascentOfFile + more.up + r.lift, r.room.map { $0.maxY } ?? 0), max(f.descentOfFile + more.down - r.lift, r.room.map { -$0.minY } ?? 0), f.isSystem || way.leading == .all ? f.leadingOfFile : 0, f.isSystem, f.size)) }

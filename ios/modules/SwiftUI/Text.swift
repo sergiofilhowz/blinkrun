@@ -10,13 +10,14 @@ public struct Font: Hashable, Sendable {
     public enum Design: Hashable, Sendable { case `default`, serif, rounded, monospaced }
     public enum Leading: Hashable, Sendable { case standard, tight, loose }
     enum Own: Hashable, @unchecked Sendable { case style(TextStyle, Design?, Weight?), system(CGFloat, Weight?, Design?), named(String, CGFloat, TextStyle?), fixed(String, CGFloat), core(CTFont) }
-    enum Change: Hashable, Sendable { case weight(Weight), bold, design(Design), italic, mono, digits, caps, lowerCaps, upperCaps, leading(Leading), width(Width), size(CGFloat), times(CGFloat) }
+    enum Change: Hashable, Sendable { case weight(Weight), bold, light, design(Design), italic, mono, digits, lowerCaps, upperCaps, leading(Leading), width(Width), size(CGFloat), times(CGFloat) }
     let own: Own
     var changes: [Change] = []
     init(_ o: Own) { own = o }
     public init(_ f: CTFont) { own = .core(f) }
     private func with(_ c: Change, _ on: Bool = true) -> Font { var f = self; if on { f.changes.append(c) } else { f.changes.removeAll { $0 == c } }; return f }
-    public static let `default` = body
+    /// As the one for running words, which it isn't equal to.
+    public static let `default` = body.with(.leading(.standard))
     public static let largeTitle = Font(.style(.largeTitle, nil, nil)), title = Font(.style(.title, nil, nil)), title2 = Font(.style(.title2, nil, nil)), title3 = Font(.style(.title3, nil, nil)), headline = Font(.style(.headline, nil, nil)), subheadline = Font(.style(.subheadline, nil, nil)), body = Font(.style(.body, nil, nil)), callout = Font(.style(.callout, nil, nil)), footnote = Font(.style(.footnote, nil, nil)), caption = Font(.style(.caption, nil, nil)), caption2 = Font(.style(.caption2, nil, nil))
     public static func system(_ s: TextStyle, design: Design? = nil, weight: Weight? = nil) -> Font { Font(.style(s, design, weight)) }
     public static func system(size: CGFloat, weight: Weight? = nil, design: Design? = nil) -> Font { Font(.system(size, weight, design)) }
@@ -29,13 +30,14 @@ public struct Font: Hashable, Sendable {
     public func italic() -> Font { with(.italic) }
     public func monospaced() -> Font { with(.mono) }
     public func monospacedDigit() -> Font { with(.digits) }
-    public func smallCaps() -> Font { with(.caps) }
+    public func smallCaps() -> Font { lowercaseSmallCaps().uppercaseSmallCaps() }
     public func lowercaseSmallCaps() -> Font { with(.lowerCaps) }
     public func uppercaseSmallCaps() -> Font { with(.upperCaps) }
-    public func bold(_ on: Bool) -> Font { with(.bold, on) }
+    public func bold(_ on: Bool) -> Font { with(on ? .bold : .light) }
     public func italic(_ on: Bool) -> Font { with(.italic, on) }
-    public func monospaced(_ on: Bool) -> Font { with(.mono, on) }
-    public func smallCaps(_ on: Bool) -> Font { with(.caps, on) }
+    /// Letters that are all as wide as each other stay so, on an iPhone too.
+    public func monospaced(_ on: Bool) -> Font { on ? monospaced() : self }
+    public func smallCaps(_ on: Bool) -> Font { lowercaseSmallCaps(on).uppercaseSmallCaps(on) }
     public func lowercaseSmallCaps(_ on: Bool) -> Font { with(.lowerCaps, on) }
     public func uppercaseSmallCaps(_ on: Bool) -> Font { with(.upperCaps, on) }
     public func pointSize(_ s: CGFloat) -> Font { with(.size(s)) }
