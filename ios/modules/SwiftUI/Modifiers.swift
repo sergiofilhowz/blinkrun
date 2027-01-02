@@ -295,6 +295,7 @@ extension View {
     public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: @escaping () -> C) -> some View { kept("navigationDestination", Leads({ isPresented.wrappedValue ? destination() : nil }, off: { isPresented.wrappedValue = false })) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Leads({ item.wrappedValue.map { destination($0) } }, off: { item.wrappedValue = nil })) }
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
+    public nonisolated func toolbar<V: View>(id: String, @ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
     public nonisolated func toolbar(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbar", v, all) }
     public nonisolated func toolbarVisibility(_ v: Visibility, for all: ToolbarPlacement...) -> some View { kept("toolbar", v, all) }
     public nonisolated func toolbarBackground<S: ShapeStyle>(_ s: S, for all: ToolbarPlacement...) -> some View { kept("toolbarBackground", s, all) }

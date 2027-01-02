@@ -267,31 +267,3 @@ private final class KeyedArray: NSMutableArray, @unchecked Sendable {
     override func replaceObject(at i: Int, with x: Any) { change(.replacement, [i]) { $0.replaceObject(at: i, with: x) } }
     override func replaceObjects(at i: IndexSet, with all: [Any]) { change(.replacement, i) { $0.replaceObjects(at: i, with: all) } }
 }
-
-// MARK: `@synchronized`
-
-private enum Gates {
-    final class One: @unchecked Sendable { let lock = NSRecursiveLock(); var users = 0, owner: pthread_t?, deep = 0 }
-    static let lock = NSLock()
-    nonisolated(unsafe) static var all: [ObjectIdentifier: One] = [:]
-}
-/// Waits until nobody else is in what this object guards. Who is in it may enter again.
-@discardableResult public func objc_sync_enter(_ object: Any) -> Int32 {
-    guard type(of: object) is AnyClass else { return 0 }
-    let id = ObjectIdentifier(object as AnyObject)
-    let one = Gates.lock.withLock { () -> Gates.One in let g = Gates.all[id] ?? Gates.One(); g.users += 1; Gates.all[id] = g; return g }
-    one.lock.lock()
-    (one.owner, one.deep) = (pthread_self(), one.deep + 1)
-    return 0
-}
-/// -1 from who isn't in it
-@discardableResult public func objc_sync_exit(_ object: Any) -> Int32 {
-    guard type(of: object) is AnyClass else { return 0 }
-    let id = ObjectIdentifier(object as AnyObject)
-    guard let one = Gates.lock.withLock({ Gates.all[id] }), let o = one.owner, pthread_equal(o, pthread_self()) != 0 else { return -1 }
-    one.deep -= 1
-    if one.deep == 0 { one.owner = nil }
-    Gates.lock.withLock { one.users -= 1; if one.users == 0 { Gates.all[id] = nil } }
-    one.lock.unlock()
-    return 0
-}

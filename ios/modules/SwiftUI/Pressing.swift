@@ -293,13 +293,18 @@ private struct Sliding: BasicGesture, Felt {
     typealias Value = Void
     let thumb: Thumb, part: CGFloat, turned: Bool
     func feel() -> Feel<Void> {
-        var long = false
-        // Who scrolls has the finger only as long as nobody rests on the thumb.
-        return Following(drags: { _ in thumb.goes || long }) { p in
+        var long = false, beside = false, along = false
+        // Who scrolls has the finger only as long as nobody rests on the thumb; and one that goes along the line beside it is nobody's.
+        return Following(drags: { _ in thumb.goes || long || along }) { p in
             let w = p.box.frame.width, at = p.place(p.at, .local), x = turned ? w - at.x : at.x, t = p.time.timeIntervalSinceReferenceDate
+            if beside {
+                along = along || abs(p.at.x - p.start.x) > abs(p.at.y - p.start.y)
+                return p.phase == .up || p.phase == .cancelled ? .failed : .waiting
+            }
             switch p.phase {
             case .down:
-                guard Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size)) else { return .failed }
+                beside = !Thumb.isOn(CGPoint(x: x, y: at.y), part, CGRect(origin: .zero, size: p.box.frame.size))
+                if beside { return .waiting }
                 thumb.down(x, t, part: part, width: w)
                 return .waiting
             case .moved:

@@ -633,6 +633,9 @@ IN_A_ROW modules_SwiftUI_State_swift[] = {
 IN_A_ROW modules_SwiftUI_Stacks_swift[] = {
 #embed "../../ios/modules/SwiftUI/Stacks.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Stacked_swift[] = {
+#embed "../../ios/modules/SwiftUI/Stacked.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Springs_swift[] = {
 #embed "../../ios/modules/SwiftUI/Springs.swift" suffix(,)
 10};
@@ -1014,6 +1017,9 @@ IN_A_ROW modules_Network_WebSocket_swift[] = {
 IN_A_ROW modules_Network_TLS_swift[] = {
 #embed "../../ios/modules/Network/TLS.swift" suffix(,)
 10};
+IN_A_ROW modules_Network_Stacks_swift[] = {
+#embed "../../ios/modules/Network/Stacks.swift" suffix(,)
+10};
 IN_A_ROW modules_Network_Reports_swift[] = {
 #embed "../../ios/modules/Network/Reports.swift" suffix(,)
 10};
@@ -1025,6 +1031,9 @@ IN_A_ROW modules_Network_Framer_swift[] = {
 10};
 IN_A_ROW modules_Network_Connection_swift[] = {
 #embed "../../ios/modules/Network/Connection.swift" suffix(,)
+10};
+IN_A_ROW modules_Network_Channel_swift[] = {
+#embed "../../ios/modules/Network/Channel.swift" suffix(,)
 10};
 IN_A_ROW modules_Network_Browser_swift[] = {
 #embed "../../ios/modules/Network/Browser.swift" suffix(,)
@@ -3672,10 +3681,12 @@ static const struct {
     {"modules/NaturalLanguage/NaturalLanguage.swift", modules_NaturalLanguage_NaturalLanguage_swift, sizeof modules_NaturalLanguage_NaturalLanguage_swift - 1},
     {"modules/NaturalLanguage/Tokens.swift", modules_NaturalLanguage_Tokens_swift, sizeof modules_NaturalLanguage_Tokens_swift - 1},
     {"modules/Network/Browser.swift", modules_Network_Browser_swift, sizeof modules_Network_Browser_swift - 1},
+    {"modules/Network/Channel.swift", modules_Network_Channel_swift, sizeof modules_Network_Channel_swift - 1},
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift - 1},
     {"modules/Network/Framer.swift", modules_Network_Framer_swift, sizeof modules_Network_Framer_swift - 1},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift - 1},
     {"modules/Network/Reports.swift", modules_Network_Reports_swift, sizeof modules_Network_Reports_swift - 1},
+    {"modules/Network/Stacks.swift", modules_Network_Stacks_swift, sizeof modules_Network_Stacks_swift - 1},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift - 1},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift - 1},
     {"modules/NotificationCenter/NotificationCenter.swift", modules_NotificationCenter_NotificationCenter_swift, sizeof modules_NotificationCenter_NotificationCenter_swift - 1},
@@ -3803,6 +3814,7 @@ static const struct {
     {"modules/SwiftUI/Spacing.swift", modules_SwiftUI_Spacing_swift, sizeof modules_SwiftUI_Spacing_swift - 1},
     {"modules/SwiftUI/Speaking.swift", modules_SwiftUI_Speaking_swift, sizeof modules_SwiftUI_Speaking_swift - 1},
     {"modules/SwiftUI/Springs.swift", modules_SwiftUI_Springs_swift, sizeof modules_SwiftUI_Springs_swift - 1},
+    {"modules/SwiftUI/Stacked.swift", modules_SwiftUI_Stacked_swift, sizeof modules_SwiftUI_Stacked_swift - 1},
     {"modules/SwiftUI/Stacks.swift", modules_SwiftUI_Stacks_swift, sizeof modules_SwiftUI_Stacks_swift - 1},
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift - 1},
     {"modules/SwiftUI/Styles.swift", modules_SwiftUI_Styles_swift, sizeof modules_SwiftUI_Styles_swift - 1},

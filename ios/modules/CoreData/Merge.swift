@@ -12,7 +12,8 @@ open class NSMergeConflict: NSObject, @unchecked Sendable {
     }
     init(_ o: NSManagedObject, _ now: _Row?) {
         (sourceObject, newVersionNumber, oldVersionNumber, _now) = (o, now.map { Int($0.version) } ?? 0, Int(o._row?.version ?? 0), now)
-        (objectSnapshot, cachedSnapshot, persistedSnapshot) = (o._isGoing ? nil : o._snapshot(nil), o._row.map { o._snapshot($0) }, now.map { o._snapshot($0) })
+        // What it was made from, and what the coordinator has by now; nobody looks into the file.
+        (objectSnapshot, cachedSnapshot, persistedSnapshot) = (o._row.map { o._snapshot($0) }, now.map { o._snapshot($0) } ?? [:], nil)
     }
     open override var description: String { "NSMergeConflict (0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))) for NSManagedObject (0x\(String(UInt(bitPattern: ObjectIdentifier(sourceObject)), radix: 16))) with objectID '\(sourceObject.objectID)' with oldVersion = \(oldVersionNumber) and newVersion = \(newVersionNumber == 0 ? "<deleted>" : "\(newVersionNumber)") and old object snapshot = \(NSDictionary(dictionary: objectSnapshot ?? [:])) and new cached row = \(cachedSnapshot.map { "\(NSDictionary(dictionary: $0))" } ?? "(null)")" }
 }
@@ -47,11 +48,11 @@ open class NSMergePolicy: NSObject, @unchecked Sendable {
     open func resolve(mergeConflicts list: [Any]) throws {
         let all = list.compactMap { $0 as? NSMergeConflict }
         if all.isEmpty { return }
-        if mergeType == .errorMergePolicyType { throw _wrong(NSManagedObjectMergeError, [NSPersistentStoreSaveConflictsErrorKey: all]) }
+        if mergeType == .errorMergePolicyType { throw _wrong(NSManagedObjectMergeError, [NSPersistentStoreSaveConflictsErrorKey: all, "NSExceptionOmitCallstacks": 1]) }
         for c in all {
             let o = c.sourceObject
             guard let context = o._context else { continue }
-            guard let now = c._now else { context._wasDeleted(o, comesBack: mergeType == .overwriteMergePolicyType || mergeType == .mergeByPropertyObjectTrumpMergePolicyType); continue }
+            guard let now = c._now else { context._wasDeleted(o, comesBack: mergeType == .overwriteMergePolicyType); continue }
             if o._isGoing { if mergeType == .rollbackMergePolicyType { context._stays(o, now) } else { o._row = now }; continue }
             switch mergeType {
             case .rollbackMergePolicyType: o._marks = _Marks(); context.renew(o, now)
@@ -74,7 +75,7 @@ open class NSMergePolicy: NSObject, @unchecked Sendable {
             if let there = c.databaseObject {
                 if there._state.contains(.fault) { there._fire() }
                 switch mergeType {
-                case .mergeByPropertyObjectTrumpMergePolicyType, .overwriteMergePolicyType: context._becomes(there, last, all: mergeType == .overwriteMergePolicyType)
+                case .mergeByPropertyObjectTrumpMergePolicyType, .overwriteMergePolicyType: context._becomes(there, last, all: mergeType == .overwriteMergePolicyType && last._state.contains(.inserted))
                 default: break
                 }
                 for o in alive where o !== there { context._drop(o, for: there) }
