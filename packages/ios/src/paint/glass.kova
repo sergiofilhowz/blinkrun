@@ -42,8 +42,35 @@ pub struct Glass {
     pub out: f32,
     pub share: [4]f32,
     pub light: f32,
-    // The hair around glass with a colour of its own has that too.
-    pub tint: ?Light3,
+    pub tint: ?Tint,
+}
+
+// A colour that the app gave the glass. It lies over the glass as that is without it, and goes by
+// how bright that is.
+pub struct Tint {
+    // How opaque it is
+    pub share: f32,
+    // Whether the hair around the glass has it too
+    pub hair: bool,
+    // What becomes of it over a dark glass and over a light one; how far it is from the one to the
+    // other over black, and how much farther over white. Of each colour of the glass so much more
+    // is seen as that is brighter than all of it.
+    pub low: Light3,
+    pub high: Light3,
+    pub from: f32,
+    pub way: f32,
+    pub chroma: f32,
+}
+
+// What it makes of glass with a colour, where it is opaque.
+fn (t: Tint).over(c: Light3) Light3 {
+    let y: f32 = c.grey()
+    let k: f32 = math::clamp(t.from + t.way * y, 0.0, 1.0)
+    return Light3{
+        r: t.low.r + (t.high.r - t.low.r) * k + t.chroma * (c.r - y),
+        g: t.low.g + (t.high.g - t.low.g) * k + t.chroma * (c.g - y),
+        b: t.low.b + (t.high.b - t.low.b) * k + t.chroma * (c.b - y),
+    }
 }
 
 // How far the light glows, how wide the bright line and the dark hair are, in points.
@@ -323,6 +350,15 @@ pub struct Light3 {
     pub r: f32,
     pub g: f32,
     pub b: f32,
+}
+
+// As much of it as can be shown.
+fn (c: Light3).within() Light3 {
+    return Light3{
+        r: math::clamp(c.r, 0.0, 1.0),
+        g: math::clamp(c.g, 0.0, 1.0),
+        b: math::clamp(c.b, 0.0, 1.0),
+    }
 }
 
 fn light_of(p: u32) Light3 {
@@ -910,31 +946,45 @@ fn (g: Glass).hair(under: u32, glass: u32, hair: Hair) u32 {
         return under
     }
     let c: Light3 = light_of(under)
-    if g.tint != null {
-        let keep: f32 = cover - 0.115 * hair.side - 0.025 * hair.cap
-        let rest: f32 = 1.0 - math::min(cover, 1.0)
+    let y: f32 = c.grey()
+    let less: f32 = y * g.dark(y, light_of(glass).grey(), hair)
+    if g.tint != null && g.tint.hair {
+        let k: f32 = g.tint.share
+        let over: Light3 = g.tinted_hair(g.tint, c, glass, hair)
+        let rest: f32 = (1.0 - math::min(cover, 1.0)) * k
+        let keep: f32 = math::min(cover, 1.0) * k
         return gfx::pack(
-            byte_of(c.r * (rest + keep * g.tint.r)),
-            byte_of(c.g * (rest + keep * g.tint.g)),
-            byte_of(c.b * (rest + keep * g.tint.b)),
+            byte_of((c.r - less) * (1.0 - k) + c.r * rest + over.r * keep),
+            byte_of((c.g - less) * (1.0 - k) + c.g * rest + over.g * keep),
+            byte_of((c.b - less) * (1.0 - k) + c.b * rest + over.b * keep),
             255,
         )
     }
-    let y: f32 = c.grey()
-    let less: f32 = y * g.dark(y, light_of(glass).grey(), hair)
     return gfx::pack(byte_of(c.r - less), byte_of(c.g - less), byte_of(c.b - less), 255)
+}
+
+// The hair with the glass's tint over it, where it is all there is.
+fn (g: Glass).tinted_hair(tint: Tint, c: Light3, glass: u32, hair: Hair) Light3 {
+    let cover: f32 = math::min(hair.side + hair.cap, 1.0)
+    let whole = Hair{ side: hair.side / cover, cap: hair.cap / cover }
+    let y: f32 = c.grey()
+    let less: f32 = y * g.dark(y, light_of(glass).grey(), whole)
+    return tint.over(Light3{ r: c.r - less, g: c.g - less, b: c.b - less }).within()
 }
 
 // The same as something to lay over the ground.
 fn (g: Glass).hair_alone(ground: u32, glass: u32, hair: Hair) u32 {
     let c: Light3 = light_of(ground)
-    if g.tint != null {
-        let cover: f32 = math::min(hair.side + hair.cap, 1.0)
+    if g.tint != null && g.tint.hair && hair.side + hair.cap > 0.0 {
+        let k: f32 = g.tint.share
+        let over: Light3 = g.tinted_hair(g.tint, c, glass, hair)
+        let cover: f32 = math::min(hair.side + hair.cap, 1.0) * k
+        let less: f32 = g.dark(c.grey(), light_of(glass).grey(), hair) * (1.0 - k)
         return gfx::pack(
-            byte_of(c.r * cover * g.tint.r),
-            byte_of(c.g * cover * g.tint.g),
-            byte_of(c.b * cover * g.tint.b),
-            byte_of(cover),
+            byte_of(over.r * cover),
+            byte_of(over.g * cover),
+            byte_of(over.b * cover),
+            byte_of(cover + less),
         )
     }
     return gfx::pack(0, 0, 0, byte_of(g.dark(c.grey(), light_of(glass).grey(), hair)))

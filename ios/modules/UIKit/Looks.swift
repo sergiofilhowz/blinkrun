@@ -54,7 +54,20 @@ import CoreGraphics
     public static func offInk(loud: Bool, dark: Bool) -> CGColor { dark ? CGColor(gray: 1, alpha: loud ? 0.28 : 0.245) : CGColor(gray: 0, alpha: loud ? 0.37 : 0.31) }
     /// UIKit makes its own plain ones pale twice.
     static func offItemInk(loud: Bool, dark: Bool) -> CGColor { let c = offInk(loud: loud, dark: dark); return loud ? c : c.copy(alpha: c.alpha * c.alpha)! }
-    /// The system's glass with its shadow. A tint takes the place of the glass's own tone.
+    /// What a tint makes of glass: in the light it gets darker the darker that is, in the dark lighter the lighter it is. Its light and its saturation are those of HSL; a grey has neither hue nor that, and goes another way.
+    static func tinted(_ c: [CGFloat], _ share: CGFloat, clear: Bool, dark: Bool) -> ListTint {
+        let most = c.max()!, least = c.min()!, l = (most + least) / 2, isDark = dark && !clear
+        let (from, way): (CGFloat, CGFloat) = isDark ? (-0.213, 1.7) : (-0.143, 1.134)
+        if most - least < 1e-3 {
+            let low = 1.18 * l - 0.209
+            return ListTint(share: share, hair: !dark, low: [low, low, low], high: [CGFloat](repeating: low + (isDark ? 0.174 : 0.271), count: 3), from: from, way: way, chroma: 0.3)
+        }
+        let light: CGFloat = isDark ? 1.092 : 0.59, full: CGFloat = isDark ? 0.956 : 1.21
+        let to = l * light, k = full * (1 - abs(2 * to - 1)) / (1 - abs(2 * l - 1))
+        let other = c.map { max(0, min(1, to + ($0 - l) * k)) }
+        return ListTint(share: share, hair: !dark, low: isDark ? c : other, high: isDark ? other : c, from: from, way: way)
+    }
+    /// The system's glass with its shadow.
     /// Small glass is another than large glass, and between 60 and 160 points the one becomes the other: in large glass hardly anything is sharp, its colour comes from farther away too, and its shadow is wide.
     /// `small`: how high it counts as, if not as high or wide as it is. `melted`: a container draws its pieces, each look of them over the one before; only the first has a shadow. `body`: the plate without its arrow.
     public static func glass(into list: DisplayList, _ s: Outline, clear: Bool = false, tint: CGColor? = nil, off: Bool = false, sheet: Bool = false, small: CGFloat? = nil, shade: Bool = true, melted: Int? = nil, body: Outline? = nil, dark: Bool) {
@@ -75,17 +88,18 @@ import CoreGraphics
             // The brighter it is there in the light, and the darker in the dark, the more of its colour comes from far away.
             g.away = (96, 100, (dark ? [0.331, -0.949, 1.078, -0.369] : [0.065, 0.142, 0.305, 0.04]).map { $0 * size }, dark ? 0.492 : 0.242)
         }
-        if let c = tint?.rgba, c.3 > 0 { g.soft = 0; g.away = nil; g.tone = ListTone(0, dark ? [0, 0.06, 0, 0] : [-0.12, 0.12, 0, 0], add: [c.0, c.1, c.2]); g.tint = tint }
+        if let c = tint?.rgba, c.3 > 0 { g.tint = tinted([c.0, c.1, c.2], c.3, clear: clear, dark: dark) }
         // What would have a tint, and can't be pressed.
         if off { g.soft = 0; g.away = nil; g.tint = nil; g.tone = dark ? ListTone(0, [0.231, 0.75, 0, 0]) : ListTone(0, [0.53, 0.31, 0, 0]); if !dark { (g.side, g.cap) = ((0.36, 0), (0.21, 0)) } }
         // The lens at its edge, which shows what lies farther in: it goes by how high the glass is up to a height.
         (g.reach, g.bend) = clear ? (16, 28.4) : sheet ? (18, 45) : (min(24, small / 4), min(45, small / 2))
         list.glass(g, in: s)
-        // Its rim throws a pale shadow into it, farther from above.
-        if !clear, isFirst, case .rounded(let r, let corners, _) = body ?? s, r.width > 16, r.height > 16 {
+        // Its rim throws a pale shadow into it, farther from above, but not on a colour.
+        let bare = 1 - (g.tint?.share ?? 0)
+        if !clear, isFirst, bare > 0, case .rounded(let r, let corners, _) = body ?? s, r.width > 16, r.height > 16 {
             list.save()
             list.clip(s)
-            list.shade(around: .rounded(r.insetBy(dx: 8, dy: 8), corners.map { max(0, $0 - 8) }, smooth: false), CGSize(width: 0, height: 7.5), sigma: of(2.6, 5, size), CGColor(gray: 0, alpha: of(0.0175, 0.02, size)))
+            list.shade(around: .rounded(r.insetBy(dx: 8, dy: 8), corners.map { max(0, $0 - 8) }, smooth: false), CGSize(width: 0, height: 7.5), sigma: of(2.6, 5, size), CGColor(gray: 0, alpha: of(0.0175, 0.02, size) * bare))
             list.restore()
         }
     }
