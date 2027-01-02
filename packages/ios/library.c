@@ -2661,6 +2661,9 @@ IN_A_ROW lib_Foundation_PKCS12_swift[] = {
 IN_A_ROW lib_Foundation_Operation_swift[] = {
 #embed "../../ios/lib/Foundation/Operation.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_OnDemand_swift[] = {
+#embed "../../ios/lib/Foundation/OnDemand.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Old_swift[] = {
 #embed "../../ios/lib/Foundation/Old.swift" suffix(,)
 10};
@@ -2738,6 +2741,9 @@ IN_A_ROW lib_Foundation_Languages_swift[] = {
 10};
 IN_A_ROW lib_Foundation_Kinds_swift[] = {
 #embed "../../ios/lib/Foundation/Kinds.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_Keys_swift[] = {
+#embed "../../ios/lib/Foundation/Keys.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_KeychainNames_swift[] = {
 #embed "../../ios/lib/Foundation/KeychainNames.swift" suffix(,)
@@ -2886,11 +2892,23 @@ IN_A_ROW lib_Foundation_CalendarSearch_swift[] = {
 IN_A_ROW lib_Foundation_Calendar_swift[] = {
 #embed "../../ios/lib/Foundation/Calendar.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_CFTimes_swift[] = {
+#embed "../../ios/lib/Foundation/CFTimes.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_CFTexts_swift[] = {
+#embed "../../ios/lib/Foundation/CFTexts.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_CFStreams_swift[] = {
 #embed "../../ios/lib/Foundation/CFStreams.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_CFSockets_swift[] = {
 #embed "../../ios/lib/Foundation/CFSockets.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_CFPorts_swift[] = {
+#embed "../../ios/lib/Foundation/CFPorts.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_CFParts_swift[] = {
+#embed "../../ios/lib/Foundation/CFParts.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_CFNetServices_swift[] = {
 #embed "../../ios/lib/Foundation/CFNetServices.swift" suffix(,)
@@ -2898,8 +2916,14 @@ IN_A_ROW lib_Foundation_CFNetServices_swift[] = {
 IN_A_ROW lib_Foundation_CFHosts_swift[] = {
 #embed "../../ios/lib/Foundation/CFHosts.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_CFFiles_swift[] = {
+#embed "../../ios/lib/Foundation/CFFiles.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_CFErrors_swift[] = {
 #embed "../../ios/lib/Foundation/CFErrors.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_CFCollections_swift[] = {
+#embed "../../ios/lib/Foundation/CFCollections.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_Bundle_swift[] = {
 #embed "../../ios/lib/Foundation/Bundle.swift" suffix(,)
@@ -4119,11 +4143,17 @@ static const struct {
     {"lib/Foundation/AttributedStyles.swift", lib_Foundation_AttributedStyles_swift, sizeof lib_Foundation_AttributedStyles_swift - 1},
     {"lib/Foundation/Bridge.swift", lib_Foundation_Bridge_swift, sizeof lib_Foundation_Bridge_swift - 1},
     {"lib/Foundation/Bundle.swift", lib_Foundation_Bundle_swift, sizeof lib_Foundation_Bundle_swift - 1},
+    {"lib/Foundation/CFCollections.swift", lib_Foundation_CFCollections_swift, sizeof lib_Foundation_CFCollections_swift - 1},
     {"lib/Foundation/CFErrors.swift", lib_Foundation_CFErrors_swift, sizeof lib_Foundation_CFErrors_swift - 1},
+    {"lib/Foundation/CFFiles.swift", lib_Foundation_CFFiles_swift, sizeof lib_Foundation_CFFiles_swift - 1},
     {"lib/Foundation/CFHosts.swift", lib_Foundation_CFHosts_swift, sizeof lib_Foundation_CFHosts_swift - 1},
     {"lib/Foundation/CFNetServices.swift", lib_Foundation_CFNetServices_swift, sizeof lib_Foundation_CFNetServices_swift - 1},
+    {"lib/Foundation/CFParts.swift", lib_Foundation_CFParts_swift, sizeof lib_Foundation_CFParts_swift - 1},
+    {"lib/Foundation/CFPorts.swift", lib_Foundation_CFPorts_swift, sizeof lib_Foundation_CFPorts_swift - 1},
     {"lib/Foundation/CFSockets.swift", lib_Foundation_CFSockets_swift, sizeof lib_Foundation_CFSockets_swift - 1},
     {"lib/Foundation/CFStreams.swift", lib_Foundation_CFStreams_swift, sizeof lib_Foundation_CFStreams_swift - 1},
+    {"lib/Foundation/CFTexts.swift", lib_Foundation_CFTexts_swift, sizeof lib_Foundation_CFTexts_swift - 1},
+    {"lib/Foundation/CFTimes.swift", lib_Foundation_CFTimes_swift, sizeof lib_Foundation_CFTimes_swift - 1},
     {"lib/Foundation/Calendar.swift", lib_Foundation_Calendar_swift, sizeof lib_Foundation_Calendar_swift - 1},
     {"lib/Foundation/CalendarSearch.swift", lib_Foundation_CalendarSearch_swift, sizeof lib_Foundation_CalendarSearch_swift - 1},
     {"lib/Foundation/CharacterSet.swift", lib_Foundation_CharacterSet_swift, sizeof lib_Foundation_CharacterSet_swift - 1},
@@ -4173,6 +4203,7 @@ static const struct {
     {"lib/Foundation/JSONText.swift", lib_Foundation_JSONText_swift, sizeof lib_Foundation_JSONText_swift - 1},
     {"lib/Foundation/Keychain.swift", lib_Foundation_Keychain_swift, sizeof lib_Foundation_Keychain_swift - 1},
     {"lib/Foundation/KeychainNames.swift", lib_Foundation_KeychainNames_swift, sizeof lib_Foundation_KeychainNames_swift - 1},
+    {"lib/Foundation/Keys.swift", lib_Foundation_Keys_swift, sizeof lib_Foundation_Keys_swift - 1},
     {"lib/Foundation/Kinds.swift", lib_Foundation_Kinds_swift, sizeof lib_Foundation_Kinds_swift - 1},
     {"lib/Foundation/Languages.swift", lib_Foundation_Languages_swift, sizeof lib_Foundation_Languages_swift - 1},
     {"lib/Foundation/Linguistic.swift", lib_Foundation_Linguistic_swift, sizeof lib_Foundation_Linguistic_swift - 1},
@@ -4199,6 +4230,7 @@ static const struct {
     {"lib/Foundation/NumberWords.swift", lib_Foundation_NumberWords_swift, sizeof lib_Foundation_NumberWords_swift - 1},
     {"lib/Foundation/Objects.swift", lib_Foundation_Objects_swift, sizeof lib_Foundation_Objects_swift - 1},
     {"lib/Foundation/Old.swift", lib_Foundation_Old_swift, sizeof lib_Foundation_Old_swift - 1},
+    {"lib/Foundation/OnDemand.swift", lib_Foundation_OnDemand_swift, sizeof lib_Foundation_OnDemand_swift - 1},
     {"lib/Foundation/Operation.swift", lib_Foundation_Operation_swift, sizeof lib_Foundation_Operation_swift - 1},
     {"lib/Foundation/PKCS12.swift", lib_Foundation_PKCS12_swift, sizeof lib_Foundation_PKCS12_swift - 1},
     {"lib/Foundation/Paths.swift", lib_Foundation_Paths_swift, sizeof lib_Foundation_Paths_swift - 1},

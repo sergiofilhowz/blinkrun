@@ -21,6 +21,8 @@ pub struct Plan {
     pub info: Map<String, plist::Value>,
     // What that of a module with tests says, by the module's name
     pub bundles: Map<String, Map<String, plist::Value>>,
+    // Tags of what the app asks for when it needs it
+    pub tags: List<String>,
     // What is there and isn't run, in words
     pub left: List<String>,
     pub packages: List<Package>,
@@ -43,6 +45,7 @@ fn Plan.new() Plan {
         makers: List<Module>.new(),
         info: Map<String, plist::Value>.new(),
         bundles: Map<String, Map<String, plist::Value>>.new(),
+        tags: List<String>.new(),
         left: List<String>.new(),
         packages: List<Package>.new(),
         products: List<String>.new(),

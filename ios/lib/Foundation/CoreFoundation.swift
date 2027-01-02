@@ -24,10 +24,6 @@ public typealias CFOptionFlags = UInt
 public typealias CFIndex = Int
 public typealias CFTimeInterval = Double
 public typealias CFAbsoluteTime = Double
-public final class CFAllocator: @unchecked Sendable {}
-public let kCFAllocatorDefault: CFAllocator? = nil
-/// Who allocates is one and the same; the last frees nothing.
-public let kCFAllocatorSystemDefault: CFAllocator! = CFAllocator(), kCFAllocatorMalloc: CFAllocator! = CFAllocator(), kCFAllocatorNull: CFAllocator! = CFAllocator()
 public typealias CFNull = NSNull
 nonisolated(unsafe) public let kCFNull: CFNull! = NSNull()
 public let kCFBooleanTrue: CFBoolean! = NSNumber(value: true)
@@ -86,8 +82,8 @@ public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool {
 public func CFHash(_ of: CFTypeRef!) -> CFHashCode { CFHashCode(bitPattern: (of as? NSObject)?.hash ?? (of as? AnyHashable)?.hashValue ?? ObjectIdentifier(of).hashValue) }
 /// One that isn't bridged to `UUID`
 public final class CFUUID: Hashable, @unchecked Sendable {
-    fileprivate let id: UUID
-    fileprivate init(_ i: UUID) { id = i }
+    let id: UUID
+    init(_ i: UUID) { id = i }
     public static func == (a: CFUUID, b: CFUUID) -> Bool { a.id == b.id }
     public func hash(into h: inout Hasher) { h.combine(id) }
 }
@@ -154,7 +150,7 @@ public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
     let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 31: "CFReadStream", 32: "CFWriteStream", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability", 80: "CFHost", 81: "CFSocket", 84: "CFNetService", 85: "CFNetServiceBrowser", 86: "CFNetServiceMonitor"]
-    guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
+    guard let n = names[id] ?? _cfNames[id].map({ "CF" + $0 }) else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }
 public let kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan), kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity)
@@ -391,10 +387,6 @@ public func CFURLGetByteRangeForComponent(_ url: CFURL, _ component: CFURLCompon
 
 // MARK: Arrays, dictionaries and texts by function
 
-public func CFArrayGetCount(_ a: CFArray) -> CFIndex { a.count }
-public func CFArrayGetValueAtIndex(_ a: CFArray, _ i: CFIndex) -> UnsafeRawPointer! { UnsafeRawPointer(Unmanaged.passUnretained(a.object(at: i) as AnyObject).toOpaque()) }
-public func CFDictionaryGetCount(_ d: CFDictionary) -> CFIndex { d.count }
-public func CFDictionaryGetValue(_ d: CFDictionary, _ key: UnsafeRawPointer!) -> UnsafeRawPointer! { d.object(forKey: Unmanaged<AnyObject>.fromOpaque(key).takeUnretainedValue()).map { UnsafeRawPointer(Unmanaged.passUnretained($0 as AnyObject).toOpaque()) } }
 private func _looks(_ d: CFDictionary?) -> [NSAttributedString.Key: Any] { var out: [NSAttributedString.Key: Any] = [:]; for (k, v) in d ?? NSDictionary() { out[NSAttributedString.Key(rawValue: (k as? NSString).map { $0 as String } ?? k as! String)] = v }; return out }
 public func CFAttributedStringCreate(_ a: CFAllocator?, _ s: CFString!, _ looks: CFDictionary!) -> CFAttributedString! { NSAttributedString(string: s as String, attributes: _looks(looks)) }
 public func CFAttributedStringCreateMutable(_ a: CFAllocator?, _ most: CFIndex) -> CFMutableAttributedString! { NSMutableAttributedString() }
