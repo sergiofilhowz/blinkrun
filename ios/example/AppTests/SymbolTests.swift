@@ -61,6 +61,20 @@ import XCTest
         XCTAssertEqual(ink, [[255, 0, 0, 255], [0, 255, 0, 255]])
     }
 
+    /// Which of three colours a symbol has follows what its parts are: a sign in something full is of the first and that of the third, whatever else it is
+    /// made of; what stands behind is of the second.
+    func testThePartsHaveTheirRank() throws {
+        func ranks(_ n: String) throws -> String {
+            let p = try picture(Image(systemName: n).foregroundStyle(Color(red: 1, green: 0, blue: 0), Color(red: 0, green: 1, blue: 0), Color(red: 0, green: 0, blue: 1)))
+            let all = Set(stride(from: 0, to: p.bytes.count, by: 4).filter { p.bytes[$0 + 3] == 255 }.map { Array(p.bytes[$0..<$0 + 3]) })
+            return zip("123", [[255, 0, 0], [0, 255, 0], [0, 0, 255]] as [[UInt8]]).filter { all.contains($0.1) }.map { String($0.0) }.joined()
+        }
+        for n in ["bolt.batteryblock.fill", "cross.case.fill", "stopwatch.fill", "building.2.crop.circle.fill"] { XCTAssertEqual(try ranks(n), "13", n) }
+        for n in ["sensor", "mountain.2.fill", "square.filled.on.square", "phone.arrow.right", "umbrella.percent", "minus.plus.batteryblock"] { XCTAssertEqual(try ranks(n), "12", n) }
+        for n in ["guitars", "lightbulb.led.fill", "beats.studiobuds"] { XCTAssertEqual(try ranks(n), "123", n) }
+        XCTAssertEqual(try ranks("batteryblock"), "1")
+    }
+
     /// The colours that they have by themselves: a badge's, white for its sign and for one in something full, and the given one for the rest.
     func testASymbolHasColoursOfItsOwn() throws {
         func colours(_ n: String) throws -> Set<[UInt8]> {
@@ -73,6 +87,7 @@ import XCTest
         let given: [UInt8] = [255, 0, 255], white: [UInt8] = [255, 255, 255], red: [UInt8] = [255, 56, 60], green: [UInt8] = [52, 199, 89], yellow: [UInt8] = [255, 204, 0]
         XCTAssertEqual(try colours("folder.badge.plus"), [given, white, green])
         XCTAssertEqual(try colours("trash"), [red])
+        XCTAssertEqual(try colours("mappin"), [red, white])
         XCTAssertEqual(try colours("exclamationmark.triangle.fill"), [white, yellow])
         XCTAssertEqual(try colours("bell.badge"), [given, red])
         XCTAssertEqual(try colours("gearshape"), [given])
