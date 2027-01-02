@@ -185,7 +185,7 @@ struct Searched<Content: View>: View {
             .modifier(Suggesting(text: text, tokens: tokens, isOn: on.wrappedValue))
             .environment(\.isSearching, on.wrappedValue)
             .environment(\.dismissSearch, DismissSearchAction(run: ends))
-            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: place.isUp, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil))
+            .kept("searchable", SearchField(text: text, on: on, prompt: prompt, tokens: tokens, isUp: place.isUp || place.own == .middle, ends: ends), Seek(on: on.wrappedValue, place: place.own, isOffered: shown != nil))
             .onChange(of: link?.turn, initial: true) { if let link, link.begins, !on.wrappedValue { withAnimation(.keys) { on.wrappedValue = true } } }
     }
 }
