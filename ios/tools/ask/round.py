@@ -813,6 +813,8 @@ def serve(phone, errands):
                 phone.busy, phone.ahead, phone.over = True, seconds, passed() + seconds
                 following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
                 todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
+                if todo and passed() + seconds > HARD - 45:  # what was before it took far longer than thought: it's for the next round
+                    todo = []
                 if todo:
                     phone.turn(dark)
                     phone.falls += not chunk(phone, todo)
