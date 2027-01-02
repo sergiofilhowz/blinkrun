@@ -1,0 +1,4 @@
+module kinds {
+    header "kinds.h"
+    export *
+}

@@ -331,6 +331,27 @@ pub fn (w: mut World)->address_in(id: u32, name: String) ?u64 {
     return w->door_of(d)
 }
 
+// Where a function or a variable is that all files of the program know by a name, as `dlsym` is
+// asked for it; or null
+pub fn (w: mut World)->address_named(name: String) ?u64 {
+    w->open_sources()
+    let id: ?u32 = w.symbols.get(w.r.names->intern(name))
+    if id == null {
+        return null
+    }
+    let d: Decl = w.decls[usize(id)]
+    if (d.flags & D_DEFINED) == 0 || (d.flags & D_THREAD) != 0 {
+        return null
+    }
+    if d.kind == Dk.Function {
+        return w->door_of(id)
+    }
+    if d.kind == Dk.Var {
+        return w->address_of_global(id)
+    }
+    return null
+}
+
 // Gives variables that somebody else has asked for their first values.
 pub fn (w: mut World)->set_waiting() ?String {
     w->set_globals()
