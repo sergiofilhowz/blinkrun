@@ -147,8 +147,13 @@ struct _EveryObject {
     func isProxy() -> Bool { false }
     func isEqual(_ object: Any?) -> Bool {
         guard let object = object as AnyObject? else { return false }
-        func same<T: Equatable>(_ one: T) -> Bool { (object as? T) == one }
-        return it === object || (it as? any Equatable).map { same($0) } ?? false
+        if it === object { return true }
+        // By the `==` of the class that says to have one, of which both have to be
+        guard let one = it as? any Equatable else { return false }
+        var base: AnyClass = type(of: it)
+        while let above = _native_superclass(base), above is any Equatable.Type { base = above }
+        func same<T: Equatable>(_ one: T) -> Bool { unsafeBitCast(object, to: T.self) == one }
+        return _EveryClass(it: type(of: object)).isSubclass(of: base) && same(one)
     }
     var hash: Int { (it as? any Hashable)?.hashValue ?? (it is any Equatable ? 1 : Int(bitPattern: ObjectIdentifier(it))) }
     var description: String { String(reflecting: it) }
