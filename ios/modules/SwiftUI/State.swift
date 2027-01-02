@@ -109,7 +109,7 @@ extension Binding: RandomAccessCollection where Value: MutableCollection, Value:
     public init(initialValue: ObjectType) { wrappedValue = initialValue }
     public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
 }
-@propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty { var given: ObjectType?; public init() {}; public var wrappedValue: ObjectType { given ?? { fatalError("No ObservableObject of type \(ObjectType.self) found. A View.environmentObject(_:) for \(ObjectType.self) may be missing as an ancestor of this view.") }() } }
+@propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty { public typealias Wrapper = ObservedObject<ObjectType>.Wrapper; var given: ObjectType?; public init() {}; public var wrappedValue: ObjectType { given ?? { fatalError("No ObservableObject of type \(ObjectType.self) found. A View.environmentObject(_:) for \(ObjectType.self) may be missing as an ancestor of this view.") }() }; public var projectedValue: Wrapper { Wrapper(on: wrappedValue) } }
 
 // MARK: The environment
 
@@ -217,8 +217,8 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
     public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion); case .page(let other): if (other ?? url).scheme?.hasPrefix("http") == true { unready("a page of the web that an app opens in itself") as Void }; UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
 /// A phone has one window, and asking for another does nothing there.
-@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D>(value: D) {}; public func callAsFunction<D>(id: String, value: D) {} }
-@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
+@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D: Codable & Hashable>(value: D) {}; public func callAsFunction<D: Codable & Hashable>(id: String, value: D) {} }
+@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {}; public func callAsFunction<D: Codable & Hashable>(value: D) {}; public func callAsFunction<D: Codable & Hashable>(id: String, value: D) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
 public struct PresentationMode { public internal(set) var isPresented = false; var gone: DismissAction?; @MainActor public mutating func dismiss() { gone?() } }

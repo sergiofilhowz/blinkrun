@@ -84,6 +84,7 @@ extension Edge {
             public init(rawValue: Int8) { self.rawValue = rawValue }
             public init(_ c: Corner) { rawValue = 1 << c.rawValue }
             public static let topLeading = Self(.topLeading), topTrailing = Self(.topTrailing), bottomLeading = Self(.bottomLeading), bottomTrailing = Self(.bottomTrailing), all: Self = [.topLeading, .topTrailing, .bottomLeading, .bottomTrailing]
+            public static let none: Self = [], top: Self = [.topLeading, .topTrailing], bottom: Self = [.bottomLeading, .bottomTrailing], leading: Self = [.topLeading, .bottomLeading], trailing: Self = [.topTrailing, .bottomTrailing]
         }
     }
 }

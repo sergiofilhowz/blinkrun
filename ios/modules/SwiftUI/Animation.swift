@@ -78,6 +78,14 @@ public struct Animation: Equatable, Hashable, Sendable {
     let own: Own
     public init<A: CustomAnimation>(_ a: A) { own = .custom(Any1(v: AnyHashable(a))) }
     init(_ o: Own) { own = o }
+    /// What an app made it of, or what stands for one of these.
+    public var base: any CustomAnimation { if case .custom(let a) = own, let c = a.v.base as? any CustomAnimation { return c }; return Built(of: self) }
+    private struct Built: CustomAnimation {
+        let of: Animation
+        func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? { of.animate(value: value, time: time, context: &context) }
+        func velocity<V: VectorArithmetic>(value: V, time: TimeInterval, context: AnimationContext<V>) -> V? { of.velocity(value: value, time: time, context: context) }
+        func shouldMerge<V: VectorArithmetic>(previous: Animation, value: V, time: TimeInterval, context: inout AnimationContext<V>) -> Bool { of.shouldMerge(previous: previous, value: value, time: time, context: &context) }
+    }
     /// As the keyboard comes and goes.
     static let keys = interpolatingSpring(stiffness: 555.027, damping: 47.118)
     public static let `default` = Animation(.spring(Spring())), linear = linear(duration: 0.35), easeIn = easeIn(duration: 0.35), easeOut = easeOut(duration: 0.35), easeInOut = easeInOut(duration: 0.35), spring = Animation(.spring(Spring())), smooth = Animation(.spring(.smooth)), snappy = Animation(.spring(.snappy)), bouncy = Animation(.spring(.bouncy)), interactiveSpring = interactiveSpring()
