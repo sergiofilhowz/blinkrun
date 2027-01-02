@@ -237,6 +237,7 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
     m.main = t.settings.get("SWIFT_DEFAULT_ACTOR_ISOLATION") == "MainActor"
     m.language = language_of(t.settings.get("SWIFT_VERSION"))
     m.oldest = t.settings.get("IPHONEOS_DEPLOYMENT_TARGET")
+    m.joins = t.settings.get("SWIFT_PACKAGE_NAME")
     if t.settings.is_on("SWIFT_APPROACHABLE_CONCURRENCY") {
         for one in APPROACHABLE {
             m.words->push(one.clone())

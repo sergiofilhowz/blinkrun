@@ -725,10 +725,12 @@ const MOST_ROUNDS: usize = 1000
 // Adds the modules of the products that a plan names, in the states that a Package.resolved has.
 fn (plan: mut Plan)->add_packages(project: String, pins: String, io: std::Io) !ProjectError {
     if plan.products.len() == 0 && !plan.is_package {
+        plan->join([])
         return
     }
     var g: Graph = Graph.new(try Choice.new(project, pins, io))
     try g->build_all(plan, io)
+    plan->join(g.identities())
     try g.choice.keep(io)
     let root: ?usize = g.root
     if root != null {
@@ -742,6 +744,32 @@ fn (plan: mut Plan)->add_packages(project: String, pins: String, io: std::Io) !P
     all->append(plan.modules.clone())
     plan.modules = own all
     plan.makers = g.makers.clone()
+}
+
+// The packages that were read, by what others call them
+fn (g: Graph).identities() List<String> {
+    var out = List<String>.new()
+    for one in g.all {
+        out->push(one.identity.clone())
+    }
+    return out
+}
+
+// Gives the targets of the project that say so the number of the package that they name. That may
+// be one which only they are in.
+fn (plan: mut Plan)->join(packages: []String) {
+    var all: List<String> = packages.clone()
+    for i in 0..<plan.modules.len() {
+        let name: String = plan.modules[i].joins.clone()
+        if name == "" {
+            continue
+        }
+        let at: ?usize = all.index_of(name)
+        plan.modules[i].package = u32(at ?? all.len()) + 1
+        if at == null {
+            all->push(own name)
+        }
+    }
 }
 
 fn (g: mut Graph)->build_all(plan: Plan, io: std::Io) !ProjectError {

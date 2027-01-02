@@ -35,6 +35,8 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
 
     public struct PurchaseOption: Hashable, CustomDebugStringConvertible, @unchecked Sendable {
         let name: String, value: AnyHashable
+        /// The offer that it asks for, whatever else it says of that
+        var offer: String?
         public var debugDescription: String {
             let said: String? = switch value.base { case let d as Data: d.base64EncodedString(); case let u as UUID: "\"\(u)\""; default: name == "onStorefrontChange" ? nil : "\(value)" }
             return "\"\(name)\"" + (said.map { ": \($0)" } ?? "")
@@ -47,19 +49,25 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         public static func custom(key: String, value: Double) -> Self { Self(name: key, value: value) }
         public static func custom(key: String, value: Bool) -> Self { Self(name: key, value: value) }
         public static func custom(key: String, value: Data) -> Self { Self(name: key, value: value) }
-        public static func promotionalOffer(offerID: String, keyID: String, nonce: UUID, signature: Data, timestamp: Int) -> Self { Self(name: "offer", value: offerID) }
-        public static func promotionalOffer(offerID: String, signature: SubscriptionOffer.Signature) -> Self { Self(name: "offer", value: offerID) }
-        public static func promotionalOffer(_ id: String, compactJWS: String) -> [Self] { [Self(name: "offer", value: id)] }
-        public static func winBackOffer(_ o: SubscriptionOffer) -> Self { Self(name: "offer", value: o.id ?? "") }
-        public static func introductoryOfferEligibility(compactJWS: String) -> Self { Self(name: "first", value: compactJWS) }
-        public static func seats(_ n: Int) -> Self { Self(name: "seats", value: n) }
-        public static func multiSeatInvitationSheetSuppressed(_ b: Bool) -> Self { Self(name: "seatsheet", value: b) }
+        private struct Signed: Hashable, CustomStringConvertible {
+            let offer: String, by: SubscriptionOffer.Signature
+            var description: String {
+                "[\"offerID\": \"\(offer)\", \"keyID\": \"\(by.keyID)\", \"signature\": \"PromotionalOfferSignatureMetadata(offerID: \\\"\(offer)\\\", keyID: \\\"\(by.keyID)\\\", nonce: \(by.nonce), signature: \(by.signature), timestamp: \(by.timestamp))\", \"nonce\": \"\(by.nonce)\", \"timestamp\": \(Double(by.timestamp))]"
+            }
+        }
+        public static func promotionalOffer(offerID: String, keyID: String, nonce: UUID, signature: Data, timestamp: Int) -> Self { promotionalOffer(offerID: offerID, signature: .init(keyID: keyID, nonce: nonce, timestamp: timestamp, signature: signature)) }
+        public static func promotionalOffer(offerID: String, signature: SubscriptionOffer.Signature) -> Self { Self(name: "promotionalOffer", value: Signed(offer: offerID, by: signature), offer: offerID) }
+        public static func promotionalOffer(_ id: String, compactJWS: String) -> [Self] { [Self(name: "adHocOfferId", value: id, offer: id), Self(name: "adHocSignature", value: Data(compactJWS.utf8))] }
+        public static func winBackOffer(_ o: SubscriptionOffer) -> Self { Self(name: "offer", value: o.id ?? "", offer: o.id ?? "") }
+        public static func introductoryOfferEligibility(compactJWS: String) -> Self { Self(name: "introOfferEligibilityParam", value: compactJWS) }
+        public static func seats(_ n: Int) -> Self { Self(name: "finalQuantity", value: Double(n)) }
+        public static func multiSeatInvitationSheetSuppressed(_ b: Bool) -> Self { Self(name: "suppressInvitationSheet", value: b) }
         public static func billingPlanType(_ t: SubscriptionInfo.BillingPlanType) -> Self { Self(name: "plan", value: t) }
         // Those of a test's own hands
         public enum SubscriptionRenewalBehavior: Hashable, Codable, Sendable { case cancelImmediately, renewUntilNow }
         public static func purchaseDate(_ d: Date, renewalBehavior: SubscriptionRenewalBehavior = .renewUntilNow) -> Self { Self(name: "date", value: [AnyHashable(d), AnyHashable(renewalBehavior)]) }
         public static func codeOffer(referenceName n: String) -> Self { Self(name: "code", value: n) }
-        public static func promotionalOffer(id: String) -> Self { Self(name: "offer", value: id) }
+        public static func promotionalOffer(id: String) -> Self { Self(name: "offer", value: id, offer: id) }
     }
     public enum PurchaseResult: Sendable { case success(VerificationResult<Transaction>), userCancelled, pending }
     public enum PurchaseError: LocalizedError, Hashable, Sendable {
@@ -102,9 +110,9 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         func said<T>(_ name: String, _ t: T.Type) -> T? { options.first { $0.name == name }?.value.base as? T }
         let many = said("quantity", Int.self) ?? 1
         guard (1...10).contains(many) else { throw PurchaseError.invalidQuantity }
-        if let seats = said("seats", Int.self), seats > 0 { _noted("StoreKit has no subscriptions with seats here: \(id) is bought for one") }
+        if let seats = said("finalQuantity", Double.self), seats > 0 { _noted("StoreKit has no subscriptions with seats here: \(id) is bought for one") }
         var offer: SubscriptionOffer?
-        if let w = said("offer", String.self) { offer = subscription.flatMap { s in (s.promotionalOffers + s.winBackOffers).first { $0.id == w } }; if offer == nil { throw PurchaseError.invalidOfferIdentifier } }
+        if let w = options.lazy.compactMap(\.offer).first { offer = subscription.flatMap { s in (s.promotionalOffers + s.winBackOffers).first { $0.id == w } }; if offer == nil { throw PurchaseError.invalidOfferIdentifier } }
         else if let w = said("code", String.self) { offer = subscription?.codes.first { $0.id == w }; if offer == nil { throw PurchaseError.invalidOfferIdentifier } }
         else if let s = subscription, await s.isEligibleForIntroOffer { offer = s.introductoryOffer }
         let token = said("appAccountToken", UUID.self), date = said("date", [AnyHashable].self)

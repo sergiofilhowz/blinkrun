@@ -195,7 +195,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
             }
         }
         public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: CodingKeys.self); try c.encode(names, forKey: .indices) }
-        private var names: [[String]] { indices.map { [$0.parts.kind == "rtree" ? "r-tree" : $0.parts.kind] + $0.parts.paths.map { _named($0) } } }
+        private var names: [[String]] { indices.map { [$0.parts.kind] + $0.parts.paths.map { _named($0) } } }
         public var name = "Schema.Index", originalName = "Schema.Index", valueType: any Any.Type = [Types<T>].self
         public var isUnique: Bool { false }
         public var debugDescription: String { "Index - indices: \(indices)" }
@@ -208,7 +208,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public enum Types<Model: PersistentModel>: ExpressibleByArrayLiteral, @unchecked Sendable {
             case binary([PartialKeyPath<Model>]), rtree([PartialKeyPath<Model>])
             public init(arrayLiteral all: PartialKeyPath<Model>...) { self = .binary(all) }
-            var parts: (kind: String, paths: [AnyKeyPath]) { switch self { case .binary(let p): ("binary", p); case .rtree(let p): ("rtree", p) } }
+            var parts: (kind: String, paths: [AnyKeyPath]) { switch self { case .binary(let p): ("binary", p); case .rtree(let p): ("r-tree", p) } }
         }
     }
 
@@ -331,7 +331,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
                 if let back = e.own.first(where: { $0.name == f.name }).flatMap({ ($0 as? Relationship)?.inverseName }) { r.inverseRelationship = r.destinationEntity?.relationshipsByName[back] }
             }
             d.uniquenessConstraints = e.uniquenessConstraints
-            d.indexes = e.indices.enumerated().map { i, names in NSFetchIndexDescription(name: "Z_\(e.name)_\(i)", elements: names.dropFirst(names.count > 1 && ["binary", "rtree"].contains(names[0]) ? 1 : 0).compactMap { n in d.propertiesByName[n].map { NSFetchIndexElementDescription(property: $0, collationType: .binary) } }) }
+            d.indexes = e.indices.enumerated().map { i, names in NSFetchIndexDescription(name: "Z_\(e.name)_\(i)", elements: names.dropFirst(names.count > 1 && ["binary", "r-tree"].contains(names[0]) ? 1 : 0).compactMap { n in d.propertiesByName[n].map { NSFetchIndexElementDescription(property: $0, collationType: .binary) } }) }
         }
         m.entities = entities.compactMap { all[$0.name] }
         m.versionIdentifiers = ["\(version)"]

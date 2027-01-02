@@ -80,8 +80,9 @@ came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more`, `-rest` (
   `FetchDescriptor`s are equal if all that they ask for is~~ not if they have a condition; what `Schema.Unique`, `Schema.Index` and a
   `ResultsObserver` say for who debugs and as JSON, a purchase's options, a period, a `VerificationResult` and an error of giving back are in Apple's
   words now. Still ours: that what is found comes before another by its rank (Apple's simulator found nothing), the text of a condition in a
-  `ResultsObserver`'s, and two of a zone's keys in an archive, `fetchChangesMadeByThisDevice` and `newestFirst`. Asked again: the raw values of all of
-  `SearchableItemAttribute`, options of a purchase that came later, an index for places in a schema [`ios-store-conform-more`]
+  `ResultsObserver`'s, and two of a zone's keys in an archive, `fetchChangesMadeByThisDevice` and `newestFirst`. The raw values of
+  `SearchableItemAttribute`, the later options of a purchase and an index for places are Apple's too [`ios-store-conform-more`]; ours is what an option for
+  winning somebody back says, and those of a test's own hands
 - Migration by a mapping: what comes after the objects are made [whole, removed, inferred of `ios-store-mapping`]; ~~its progress goes on when an entity is
   done~~ once it has begun; ~~what is removed is passed over~~ it is made like any other if somebody fetches it, which fails; ~~the new store is another
   one~~ it is the same, with all that an app wrote beside its objects

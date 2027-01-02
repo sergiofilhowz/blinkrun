@@ -20,6 +20,13 @@ import XCTest
         XCTAssertEqual(said("Nowhere \("at") all"), "Nowhere at all")
         XCTAssertEqual(Bundle.main.localizations.filter { $0 != "Base" }.sorted(), ["ar", "en", "pt-BR"])
     }
+    /// What was written without values is no format yet.
+    func testSignsOfPerCentStay() {
+        XCTAssertEqual(String(localized: "%d%% read"), "%d%% of it read")
+        XCTAssertEqual(String(format: String(localized: "%d%% read"), 30), "30% of it read")
+        XCTAssertEqual(said("%d%% read"), "%d%% of it read")
+        XCTAssertEqual(String(localized: "100% sure"), "100% sure")
+    }
     func testAWordGoesWithItsNumber() {
         func said(_ v: String.LocalizationValue) -> String { String(AttributedString(localized: v).characters) }
         XCTAssertEqual([0, 1, 2].map { said("^[\($0) cup](inflect: true)") }, ["0 cups", "1 cup", "2 cups"])

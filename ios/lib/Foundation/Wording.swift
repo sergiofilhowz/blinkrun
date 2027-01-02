@@ -63,6 +63,9 @@ extension String {
     let format: String, forms: [String: Any]
     /// Translated as nothing, for which a text has its key and a string nothing.
     public var isEmpty: Bool { format.isEmpty }
+    /// As it is written, for a text that was written without values and so is no format: an app may go on to make one out of it,
+    /// `String(format: String(localized: "%d files"), n)`. Nil where it has forms to choose from.
+    public var plain: String? { forms.isEmpty ? format : nil }
 
     static func apart(_ all: [Part], _ values: [Between]) -> Apart {
         Apart(all.map { switch $0 { case .own(let s): s; case .value(let i, _): i < values.count && values[i].isWords ? values[i].said("%@", nil) : "" } })
@@ -171,7 +174,7 @@ extension String {
         /// the locale, as a resource is, and not only with its numbers.
         private func parts(_ bundle: Bundle?, _ table: String?, _ other: String?, _ l: Locale, _ spoken: Bool) -> ([Wording.Part], Apart) {
             let found = (bundle ?? .main).wording(other ?? key, table, spoken ? l : nil)
-            if found == nil, plain { return ([.own(key)], .nothing) }
+            if plain, let all = found == nil ? key : found!.plain { return ([.own(all)], .nothing) }
             let held = values.map(\.held), all = (found ?? Wording(format: key, forms: [:])).parts(held, l)
             return (all, Wording.apart(all, held))
         }

@@ -23,7 +23,7 @@ extension PersistentModel {
         var all = m.written.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) }
         // What belongs to none of them is under a path that is always there.
         func add(_ name: String, _ p: any SchemaProperty) { all.append(Schema.PropertyMetadata(name: "SwiftData.Schema.\(name)", keypath: \Schema.encodingVersion, metadata: p)) }
-        if !m.index.isEmpty { add("Index", Schema.Index<Self>(all: m.index.map { i in let p = i.paths.map { $0 as! PartialKeyPath<Self> }; return i.kind == "rtree" ? .rtree(p) : .binary(p) })) }
+        if !m.index.isEmpty { add("Index", Schema.Index<Self>(all: m.index.map { i in let p = i.paths.map { $0 as! PartialKeyPath<Self> }; return i.kind == "r-tree" ? .rtree(p) : .binary(p) })) }
         if !m.unique.isEmpty { add("Unique", Schema.Unique<Self>(all: m.unique.map { $0.map { $0 as! PartialKeyPath<Self> } })) }
         return all
     }

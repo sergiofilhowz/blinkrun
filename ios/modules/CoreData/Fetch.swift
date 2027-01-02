@@ -157,7 +157,7 @@ extension NSManagedObjectContext {
         let q = _Question(self, nil, nil), isTable = !(persistentStoreCoordinator?.persistentStores.contains { $0._isMemory } ?? true)
         var keys = by.map { d -> [_Kept] in
             if let k = d.key { let read = q.path(k.split(separator: ".").map(String.init), e); return all.map { read.one($0) } }
-            return all.map { w in d.keyPath.flatMap { $0._readAny(_object(w)) }.map { _Kept(loose: _bare($0)) } ?? .none }
+            return all.map { w in d.keyPath.flatMap { $0._readAny(_object(w)) }.map { _Kept(loose: _unwrapped($0)) } ?? .none }
         }
         typealias Way = (up: Bool, text: ((String, String) -> ComparisonResult)?)
         let ways = by.map { d -> Way in
@@ -255,8 +255,6 @@ private final class _Order {
         for (i, s) in all.enumerated() { if !same[i] { n += 1 }; place[s] = n }
     }
 }
-/// What is in an optional
-func _bare(_ v: Any) -> Any? { if case Optional<Any>.some(let x) = v as Any? { return x }; return nil }
 
 protocol _Waiting { func _run(_ c: NSManagedObjectContext) -> NSPersistentStoreResult }
 extension NSAsynchronousFetchRequest: _Waiting {

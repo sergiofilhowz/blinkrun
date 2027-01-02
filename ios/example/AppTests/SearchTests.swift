@@ -125,6 +125,34 @@ import XCTest
         XCTAssertFalse(said.isOn)
         XCTAssertEqual(said.words, "")
     }
+    /// On the glass at the bottom it says what is looked for, also once it was drawn.
+    func testTheFieldSaysWhatItIsFor() {
+        func field(_ v: UIView) -> UITextField? { v as? UITextField ?? v.subviews.lazy.compactMap(field).first { _ in true } }
+        _ = show()
+        _ = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        XCTAssertEqual(field(window)?.placeholder, "Find a row")
+    }
+    /// What an app puts where the title is goes with it: while one searches, and where the bar is hidden.
+    func testWhatIsInPlaceOfTheTitleGoesToo() throws {
+        struct Named: View {
+            var bar = Visibility.visible
+            @State var words = ""
+            var body: some View {
+                NavigationStack {
+                    List(0..<30) { Text("Row \($0)") }.searchable(text: $words, prompt: "Find a row").navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .principal) { Text("Mine") } }.toolbar(bar, for: .navigationBar)
+                }
+            }
+        }
+        window.rootViewController = UIHostingController(rootView: Named())
+        window.makeKeyAndVisible()
+        XCTAssertNotNil(room("Mine"))
+        try tap("Find a row")
+        XCTAssertNil(room("Mine"))
+        window.rootViewController = UIHostingController(rootView: Named(bar: .hidden))
+        XCTAssertNotNil(room("Row 0"))
+        XCTAssertNil(room("Mine"))
+    }
     /// What an app wants in its sidebar is at the bottom of a phone, where the list shows.
     func testAFieldForASidebar() throws {
         func field(_ v: some View) -> CGRect? { window.rootViewController = UIHostingController(rootView: v); window.makeKeyAndVisible(); return room("Search") }
