@@ -42,8 +42,10 @@ import XCTest
 
 #if BLINKRUN_IOS
 private func attempt(_ work: () -> Void) -> Bool { work(); return true }
+private func goOn(_ test: XCTestCase) {}
 #else
 @_silgen_name("asked_try") private func attempt(_ work: @convention(block) () -> Void) -> Bool
+@_silgen_name("asked_go_on") private func goOn(_ test: XCTestCase)
 #endif
 
 /// One launch of a question's app and the cases that it goes through.
@@ -80,9 +82,9 @@ private func attempt(_ work: () -> Void) -> Bool { work(); return true }
         }
         // Whoever crashes or hangs takes nobody along: the app opens again for those after it.
         var left = cases[...]
-        while !left.isEmpty { left = try go(left, ask) }
+        while !left.isEmpty { left = try go(test, left, ask) }
     }
-    private func go(_ cases: ArraySlice<Case>, _ ask: ((XCUIApplication, Answer) throws -> Void)?) throws -> ArraySlice<Case> {
+    private func go(_ test: XCTestCase, _ cases: ArraySlice<Case>, _ ask: ((XCUIApplication, Answer) throws -> Void)?) throws -> ArraySlice<Case> {
         let root = ProcessInfo.processInfo.environment["ASK_OUT"] ?? NSTemporaryDirectory(), files = FileManager.default
         let folder = URL(fileURLWithPath: root).appendingPathComponent(question), open = folder.appendingPathComponent("asked.go")
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -102,7 +104,9 @@ private func attempt(_ work: () -> Void) -> Bool { work(); return true }
             func give(_ wrong: String) -> ArraySlice<Case> {
                 answer.say(wrong)
                 went(wrong)
-                _ = attempt { XCTFail("\(c.name): \(wrong)") }  // after an element that wasn't there XCTest ends the test at the next failure, whosever that is
+                goOn(test)
+                _ = attempt { XCTFail("\(c.name): \(wrong)") }
+                goOn(test)
                 return cases[(i + 1)...]
             }
             if shows || ask != nil, i > cases.startIndex, let wrong = wait(for: folder.appendingPathComponent("\(c.name).shown"), app, until: began.addingTimeInterval(20), 20) { return give(wrong) }
