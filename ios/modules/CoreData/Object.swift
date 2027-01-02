@@ -110,6 +110,8 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     final var _told: ObservableObjectPublisher?
     /// Something will be different: the property in this place, or any of them if it is below 0.
     open func _willChange(_ i: Int) { _told?.send() }
+    /// It gets other values at once, and not by being set. What those hear then who watch a key of it isn't known yet.
+    final func _changes(by what: String) { if _isWatched(self) { unready("what those are told who watch a key of a managed object that \(what) changes") } }
     public final var objectWillChange: ObservableObjectPublisher { if let _told { return _told }; let p = ObservableObjectPublisher(); _told = p; return p }
 
     // MARK: What happens to it

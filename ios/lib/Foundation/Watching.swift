@@ -295,6 +295,8 @@ final class LiveOrderedSet: NSMutableOrderedSet, @unchecked Sendable {
         KeyWatchers.did(of, path, bySetter: true)
     }
 }
+/// Whether somebody watches a key of it
+public func _isWatched(_ object: AnyObject) -> Bool { KeyWatchers.all[ObjectIdentifier(object)]?.contains { $0.object === object } ?? false }
 /// What one list became another by: some came, some went, or some are others.
 public func _step(_ old: [Any], _ new: [Any]) -> (NSKeyValueChange, IndexSet?) {
     let was = Set(old.map(plainKey)), now = Set(new.map(plainKey))

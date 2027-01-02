@@ -288,6 +288,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         processPendingChanges()
         var other: [(NSManagedObject, NSManagedObject.Before)] = []
         for (o, b) in list.reversed() {
+            o._changes(by: "undo or redo")
             other.append((o, .init(values: o._values, state: o._context == nil ? .gone : o._state, marks: o._marks)))
             o._willChange(-1)
             let wasOut = o._context == nil, isOut = b.state.contains(.gone)
@@ -326,6 +327,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         (_updated, _deleted) = (_Many(), _Many())
         for o in all {
             let was = o._state
+            o._changes(by: "rollback()")
             o._willChange(-1)
             o._state.subtract([.updated, .deleted])
             o._marks = _Marks()
@@ -342,7 +344,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         undoManager?.removeAllActions()
         (_inserted, _updated, _deleted, waiting, fresh, removed, refreshed, invalid, unspread) = (_Many(), _Many(), _Many(), _Many(), _Many(), _Many(), _Many(), _Many(), [])
         (known, moved, kept, _pins) = ([:], [:], [], [:])
-        for o in all { (o._context, o._held) = (nil, nil); (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks()); o._state = [.fault, .gone] }
+        for o in all { o._changes(by: "reset()"); (o._context, o._held) = (nil, nil); (o._values, o._row, o._before, o._marks) = ([], nil, nil, _Marks()); o._state = [.fault, .gone] }
         NotificationCenter.default.post(name: .NSManagedObjectContextObjectsDidChange, object: self, userInfo: [NSInvalidatedAllObjectsKey: NSMutableArray(array: all.map(\._id)), Self.whose: _PFWeakReference(self)])
     }
     /// With `mergeChanges`, what was set here stays as it was set and the rest becomes what the store has.
@@ -359,6 +361,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     /// Takes over a newer row, and keeps what was set here.
     final func renew(_ o: NSManagedObject, _ r: _Row) {
         if o._row === r { return }
+        o._changes(by: "merging")
         o._willChange(-1)
         var all = r.values
         for i in o._marks.all {
@@ -374,6 +377,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         (o._row, o._values) = (r, all)
     }
     private final func fault(_ o: NSManagedObject) {
+        o._changes(by: "refresh(_:mergeChanges:)")
         o.willTurnIntoFault()
         o._willChange(-1)
         _updated.remove(o, ordered: true)
@@ -507,7 +511,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         }
     }
     private final func derive(_ o: NSManagedObject) {
-        for (i, p) in o.entity._all.enumerated() { if let d = p as? NSDerivedAttributeDescription, let e = d.derivationExpression { o._values[i] = _Kept(e._derived(o), as: d) } }
+        for (i, p) in o.entity._all.enumerated() { if let d = p as? NSDerivedAttributeDescription, let e = d.derivationExpression { let now = _Kept(e._derived(o), as: d); if !_Kept.same(o._values[i], now) { o._changes(by: "a derived attribute"); o._values[i] = now } } }
     }
     /// Saves into the context above, whose objects become as they are here.
     private final func up(_ parent: NSManagedObjectContext) throws {
@@ -534,6 +538,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
                 case let v: now = v
                 }
                 // The other side is saved by itself.
+                p._changes(by: "saving a context below its own")
                 p._touch(i)
                 p._values[i] = now
             }
