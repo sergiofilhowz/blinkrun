@@ -28,10 +28,12 @@ extension AttributeScopes {
         public enum LanguageIdentifierAttribute: CodableAttributedStringKey { public typealias Value = String; public static let name = "NSLanguage" }
         public enum AlternateDescriptionAttribute: CodableAttributedStringKey { public typealias Value = String; public static let name = "NSAlternateDescription" }
         public enum ImageURLAttribute: CodableAttributedStringKey { public typealias Value = URL; public static let name = "NSImageURL" }
+        /// What is said of a number in a text that has to agree with it. Nobody but the system makes one.
+        @frozen public enum LocalizedNumberFormatAttribute: EncodableAttributedStringKey { public struct Value: Hashable, Codable, Sendable { init() {} }; public static let name = "NSLocalizedNumberFormat" }
         public enum ListItemDelimiterAttribute: AttributedStringKey { public typealias Value = Character; public static let name = "NSListItemDelimiter" }
         public enum ReplacementIndexAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSReplacementIndex" }
         public enum PersonNameComponentAttribute: CodableAttributedStringKey { public enum Component: String, Codable, Sendable { case givenName, familyName, middleName, namePrefix, nameSuffix, nickname, delimiter }; public typealias Value = Component; public static let name = "NSPersonNameComponentKey" }
-        public let personNameComponent: PersonNameComponentAttribute, dateField: DateFieldAttribute, durationField: DurationFieldAttribute, measurement: MeasurementAttribute, byteCount: ByteCountAttribute, numberFormat: NumberFormatAttributes
+        public let personNameComponent: PersonNameComponentAttribute, dateField: DateFieldAttribute, durationField: DurationFieldAttribute, measurement: MeasurementAttribute, byteCount: ByteCountAttribute, numberFormat: NumberFormatAttributes, localizedNumberFormat: LocalizedNumberFormatAttribute
         public enum MarkdownSourcePositionAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.MarkdownSourcePosition; public static let name = "NSMarkdownSourcePosition" }
         @frozen public enum WritingDirectionAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.WritingDirection; public static let name = "Foundation.WritingDirectionAttribute" }
         public let listItemDelimiter: ListItemDelimiterAttribute, markdownSourcePosition: MarkdownSourcePositionAttribute, writingDirection: WritingDirectionAttribute
@@ -153,6 +155,8 @@ public protocol AttributedStringAttributeMutation {
     var runs: AttributedString.Runs { get }
     var characters: AttributedString.CharacterView { get }
     var unicodeScalars: AttributedString.UnicodeScalarView { get }
+    var utf8: AttributedString.UTF8View { get }
+    var utf16: AttributedString.UTF16View { get }
     subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? { get set }
     subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> K.Value? { get set }
 }
@@ -445,6 +449,7 @@ extension AttributedStringProtocol {
         let a = s.text.utf8.distance(from: s.text.startIndex, to: r.lowerBound)
         return AttributedString.Index(at: a, mark: s.mark)..<AttributedString.Index(at: a + s.text.utf8.distance(from: r.lowerBound, to: r.upperBound), mark: s.mark)
     }
+    public subscript<R: RangeExpression>(_ r: R) -> AttributedSubstring where R.Bound == AttributedString.Index { let all = characters, r = r.relative(to: all); return all.whole[r] }
     public func index(afterCharacter i: AttributedString.Index) -> AttributedString.Index { characters.index(after: i) }
     public func index(beforeCharacter i: AttributedString.Index) -> AttributedString.Index { characters.index(before: i) }
     public func index(_ i: AttributedString.Index, offsetByCharacters n: Int) -> AttributedString.Index { characters.index(i, offsetBy: n) }

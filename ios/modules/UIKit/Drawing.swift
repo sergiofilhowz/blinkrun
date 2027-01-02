@@ -105,7 +105,16 @@ extension NSAttributedString {
             let to = min(range.upperBound, max(at + 1, NSMaxRange(r)))
             a[.backgroundColor] = nil
             // Letters that a delegate took out show nothing.
-            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }; i = k } }
+            if let hides {
+                let isGone = { (i: Int) in i < hides.count && (hides[i].contains(.null) || hides[i].contains(.controlCharacter) && units[i] >= 0x20) }
+                var i = at
+                while i < to {
+                    var k = i
+                    while k < to, isGone(k) == isGone(i) { k += 1 }
+                    if !isGone(i) { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }
+                    i = k
+                }
+            }
             else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }
             at = to
         }

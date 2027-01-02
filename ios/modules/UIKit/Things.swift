@@ -16,6 +16,8 @@ import CoreGraphics
     /// What is in it goes by where it is, and not by who made it first.
     public var byPlace = false
     public var frame: CGRect?
+    /// What is told right before all that fills a window, and isn't in it
+    public var before: [NSObject]?
     /// The name of its picture, for one that has no identifier
     public var symbol: String?
     public var placeholder: String?
@@ -83,6 +85,7 @@ final class AskedPiece: UIAccessibilityElement {
 
 @MainActor final class Thing {
     var who: NSObject
+    var before: [Thing] = []
     var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isFocused = false, isTurned = false, isTwin = false, kids: [Thing] = []
     /// Where its window begins.
     private var corner = CGPoint.zero
@@ -206,6 +209,7 @@ final class AskedPiece: UIAccessibilityElement {
             t.bars(s)
         }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
+        t.before = (part?.before ?? []).flatMap { of($0, t.isEnabled) }
         return [t]
     }
     /// A view that only keeps others, an app's own or not: those are read by where they lie, and not as they were put in.

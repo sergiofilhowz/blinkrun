@@ -124,9 +124,9 @@ extension NSExpression {
     }
 }
 @_foreign public protocol NSPredicateValidating: NSObjectProtocol {
-    func visitPredicate(_ p: NSPredicate) throws
-    func visitExpression(_ e: NSExpression) throws
-    func visitOperatorType(_ t: NSComparisonPredicate.Operator) throws
+    func visit(_ p: NSPredicate) throws
+    func visit(_ e: NSExpression) throws
+    func visit(_ t: NSComparisonPredicate.Operator) throws
     func visitExpressionKeyPath(_ e: NSExpression, scope: String?, key: String?) throws
 }
 

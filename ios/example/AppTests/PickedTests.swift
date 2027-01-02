@@ -65,4 +65,48 @@ import XCTest
         XCTAssertEqual(k.text[k.text.range(of: "Bye")!].foregroundColor, .blue)
         XCTAssertNil(k.text[k.text.range(of: " ")!].foregroundColor)
     }
+    /// Paragraphs may say where they stand and how high their lines are; the same numbers as an iPhone has for them.
+    private func paragraphs() -> AttributedString {
+        func one(_ s: String, _ f: (inout AttributedString) -> Void = { _ in }) -> AttributedString { var a = AttributedString(s + " words that go on in a second line, as they are more than one holds"); f(&a); return a }
+        return [one("right") { $0.swiftUI.alignment = .right }, one("centred") { $0.swiftUI.alignment = .center }, one("loose") { $0.swiftUI.lineHeight = .loose }, one("exact") { $0.swiftUI.lineHeight = .exact(points: 40) },
+            one("tight") { $0.swiftUI.lineHeight = .tight }, one("more") { $0.swiftUI.lineHeight = .leading(increase: 12) }, one("usual")].reduce(AttributedString()) { $0 + ($0.characters.isEmpty ? AttributedString() : AttributedString("\n")) + $1 }
+    }
+    func testParagraphsOfATextHaveASideAndAHeight() {
+        let all = paragraphs(), ends = all.characters.indices.filter { all.characters[$0] == "\n" } + [all.endIndex]
+        var from = all.startIndex, heights: [CGFloat] = []
+        for end in ends {
+            let c = UIHostingController(rootView: Text(AttributedString(all[from..<end])).font(.system(size: 17)).frame(width: 300))
+            heights.append(c.sizeThatFits(in: CGSize(width: 320, height: 2000)).height)
+            if end < all.endIndex { from = all.characters.index(after: end) }
+        }
+        for (a, b) in zip(heights, [40.667, 40.667, 51, 80, 34, 58, 40.667]) { XCTAssertEqual(a, b, accuracy: 0.01, "\(heights)") }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 90)), c = UIHostingController(rootView: Text({ var s = AttributedString("left\nright"); s[s.range(of: "right")!].swiftUI.alignment = .right; return s }()).frame(width: 300, height: 90).background(.white).ignoresSafeArea())
+        w.rootViewController = c
+        w.isHidden = false
+        w.layoutIfNeeded()
+        let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+        func ink(_ rows: Range<Int>) -> [Int] { (0..<300).filter { x in rows.contains { y in p.at(CGFloat(x), CGFloat(y))[0] < 128 } } }
+        let over = ink(0..<45), under = ink(45..<90)
+        XCTAssertEqual(under.last.map { 299 - $0 } ?? -1, 0, accuracy: 2)
+        XCTAssertEqual(over.first ?? -1, 1, accuracy: 1)
+        w.isHidden = true
+    }
+    func testParagraphsOfAnEditorHaveAStyle() throws {
+        let k = Kept(), host = UIHostingController(rootView: Writes(kept: k).font(.system(size: 17))), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)); window.layoutIfNeeded() }
+        k.text = paragraphs()
+        window.rootViewController = host; window.isHidden = false; window.layoutIfNeeded()
+        let v = try XCTUnwrap(find(host.view))
+        var said: [String] = []
+        v.attributedText.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: v.attributedText.length)) { p, _, _ in let p = p as! NSParagraphStyle; said.append("\(p.alignment.rawValue) \(p.lineHeightMultiple) \(p.minimumLineHeight) \(p.lineSpacing)") }
+        XCTAssertEqual(said, ["2 0.0 0.0 0.0", "1 0.0 0.0 0.0", "4 1.5 0.0 0.0", "4 0.0 40.0 0.0", "4 1.0 0.0 0.0", "4 0.0 0.0 12.0", "4 0.0 0.0 0.0"])
+        // Two that become one are as the first of them was.
+        let n = (v.text as NSString).range(of: "\n").location
+        v.becomeFirstResponder()
+        v.selectedRange = NSRange(location: n + 1, length: 0); turn()
+        v.deleteBackward(); turn()
+        XCTAssertEqual(k.text.runs[AttributeScopes.CoreTextAttributes.TextAlignmentAttribute.self].map { $0.0 }, [.right, nil, nil, nil, nil, nil], "each paragraph by itself")
+        XCTAssertEqual((v.attributedText.attribute(.paragraphStyle, at: n + 5, effectiveRange: nil) as? NSParagraphStyle)?.alignment, .right)
+        window.isHidden = true
+    }
 }

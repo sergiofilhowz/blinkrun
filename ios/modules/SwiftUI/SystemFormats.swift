@@ -20,12 +20,12 @@ public enum SystemFormatStyle: Sendable {
             guard down else { let n = (shown / step + 1e-7).rounded(.down) + 1; return n * step > whole ? nil : start.moved(n * step, .up) }
             // A clock goes on when the next second is reached, words when the minute that they tell is over.
             if clock.isClock(shown) { return start.moved(max(0, whole - ((shown / step - 1e-7).rounded(.up) - 1) * step), .up) }
-            let left = (shown / step + 1e-7).rounded(.down) * step
+            let left = ((shown + 6e-8) / step).rounded(.down) * step
             return left <= 0 ? nil : start.moved(whole - left, .up, past: true)
         }
         public func discreteInput(before d: Date) -> Date? {
             let (shown, gone, whole) = at(d), step = clock.step(shown)
-            let from: Double = !down ? (shown / step + 1e-7).rounded(.down) * step : clock.isClock(shown) ? whole - (shown / step - 1e-7).rounded(.up) * step : whole - ((shown / step + 1e-7).rounded(.down) + 1) * step
+            let from: Double = !down ? (shown / step + 1e-7).rounded(.down) * step : clock.isClock(shown) ? whole - (shown / step - 1e-7).rounded(.up) * step : whole - (((shown + 6e-8) / step).rounded(.down) + 1) * step
             return gone <= 0 || from <= 0 ? nil : start.moved(from, .down, past: !down || clock.isClock(shown))
         }
     }
@@ -44,7 +44,7 @@ public enum SystemFormatStyle: Sendable {
         public typealias Field = Date.ComponentsFormatStyle.Field
         private static let fields: [(Field, Calendar.Component)] = [(.year, .year), (.month, .month), (.week, .weekOfYear), (.day, .day), (.hour, .hour), (.minute, .minute), (.second, .second)]
         var anchor: Date, allowed: Set<Field>, most: Int, sign: NumberFormatStyleConfiguration.SignDisplayStrategy, locale = Locale.autoupdatingCurrent, calendar = Calendar.autoupdatingCurrent
-        public init(to d: Date, allowedFields: Set<Field> = [.year, .month, .week, .day, .hour, .minute, .second], maxFieldCount: Int = 2, sign: NumberFormatStyleConfiguration.SignDisplayStrategy = .automatic) { (anchor, allowed, most, self.sign) = (d, allowedFields, maxFieldCount, sign) }
+        public init(to d: Date, allowedFields: Set<Field> = [.year, .month, .week, .day, .hour, .minute, .second], maxFieldCount: Int = 2, sign: NumberFormatStyleConfiguration.SignDisplayStrategy = .automatic) { (anchor, allowed, most, self.sign) = (d, allowedFields.isEmpty ? [.second] : allowedFields, maxFieldCount, sign) }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func calendar(_ c: Calendar) -> Self { var s = self; s.calendar = c; return s }
         public func timeZone(_ z: TimeZone) -> Self { var s = self; s.calendar.timeZone = z; return s }
@@ -100,51 +100,93 @@ public enum SystemFormatStyle: Sendable {
     /// A date as one speaks of it: by how far it is while that isn't far, and by its name from there on.
     public struct DateReference: DiscreteFormatStyle, Sendable {
         public typealias Field = Date.RelativeFormatStyle.Field
-        var near: Date.AnchoredRelativeFormatStyle, far: Field, most: Int
+        private static let units: [(field: Field, part: Calendar.Component)] = [(.year, .year), (.month, .month), (.week, .weekOfYear), (.day, .day), (.hour, .hour), (.minute, .minute), (.second, .second)]
+        /// The zone is that of the words; where a day begins is the calendar's.
+        var near: Date.AnchoredRelativeFormatStyle, far: Field, most: Int, zone = TimeZone.autoupdatingCurrent
         public init(to d: Date, allowedFields: Set<Field> = [.year, .month, .day, .hour, .minute], maxFieldCount: Int = 2, thresholdField: Field = .day) {
             near = Date.AnchoredRelativeFormatStyle(anchor: d, allowedFields: allowedFields.union([thresholdField]), presentation: .named)
             (far, most) = (thresholdField, maxFieldCount)
         }
         public func locale(_ l: Locale) -> Self { var s = self; s.near.locale = l; return s }
         public func calendar(_ c: Calendar) -> Self { var s = self; s.near.calendar = c; return s }
-        public func timeZone(_ z: TimeZone) -> Self { var s = self; s.near.calendar.timeZone = z; return s }
-        /// Which parts of the date are said, when it is so far: those that are another than now, from the largest on.
-        private func parts(_ now: Date) -> Date.FormatStyle? {
-            let all: [(Field, Calendar.Component)] = [(.year, .year), (.month, .month)] + (far == .week ? [(.week, .weekOfYear)] : []) + [(.day, .day), (.hour, .hour), (.minute, .minute), (.second, .second)], c = near.calendar, d = near.anchor
-            let gone = c.dateComponents(Set(all.map(\.1)), from: now, to: d)
-            guard let most = all.first(where: { gone.value(for: $0.1) ?? 0 != 0 })?.0, most.rawValue < far.rawValue else { return nil }
-            let same = [Calendar.Component.year, .month, .day].prefix { c.component($0, from: now) == c.component($0, from: d) }.count, said = same..<same + max(1, self.most)
-            var s = Date.FormatStyle(locale: near.locale, calendar: c, timeZone: c.timeZone)
-            if said.contains(0) { s = s.year() }
-            if said.contains(1) { s = s.month(.wide) }
-            if said.contains(2) { s = s.day(); if !said.contains(0) { s = s.weekday(.wide) } }
-            if said.upperBound > 3 { unready("the time of day in a reference to a date") }
+        public func timeZone(_ z: TimeZone) -> Self { var s = self; s.near.calendar.timeZone = z; s.zone = z; return s }
+        /// What is allowed and longer than the field from which on a date has its name
+        private var longer: [(field: Field, part: Calendar.Component)] { Self.units.filter { $0.field.rawValue < far.rawValue && near.allowedFields.contains($0.field) } }
+        /// The largest of them that isn't the same now as on the date
+        private func other(_ now: Date) -> Field? { longer.first { !near.calendar.isDate(now, equalTo: near.anchor, toGranularity: $0.part) }?.field }
+        /// From which field on its name is said, and nothing while it is near: in the same month, and by hours and less as soon as they are so many, whatever day it is.
+        private func start(_ now: Date) -> Field? {
+            guard !longer.isEmpty else { return nil }
+            let round = near.anchor + (now.timeIntervalSinceReferenceDate - near.anchor.timeIntervalSinceReferenceDate).rounded(), first = other(round)
+            guard first.map({ $0.rawValue < Field.day.rawValue }) ?? false || near.unit(now).map({ $0.rawValue < far.rawValue && $0.rawValue >= Field.day.rawValue }) ?? false else { return nil }
+            return other(now) ?? first ?? longer.last?.field
+        }
+        private func name(_ from: Field) -> AttributedString {
+            let said = Set(Self.units.map(\.field).filter { $0.rawValue >= from.rawValue && near.allowedFields.contains($0) }.prefix(max(1, most)))
+            var s = Date.FormatStyle(locale: near.locale, calendar: near.calendar, timeZone: zone)
+            if said.contains(.year) { s = s.year() }
+            if said.contains(.month) { s = s.month(.wide) }
+            if said.contains(.week) { s = s.week(said.contains(.month) ? .weekOfMonth : .defaultDigits) }
+            if said.contains(.day), from != .year || said.contains(.month) { s = s.day(); if from != .year { s = s.weekday(.wide) } }
+            if said.contains(.hour) { s = s.hour() }
+            if said.contains(.minute) { s = s.minute() }
+            if said.contains(.second) { s = s.second() }
+            return s.attributedStyle.format(near.anchor)
+        }
+        /// It is now from half a minute before it to half a minute after, where no seconds are told.
+        private func isNow(_ d: Date) -> Bool { near.unit(d) == .minute && -29.5..<30.5 ~= d.timeIntervalSinceReferenceDate - near.anchor.timeIntervalSinceReferenceDate + 1e-8 }
+        private func said(_ now: Date) -> AttributedString {
+            guard isNow(now) else { return AttributedString(near.format(now)) }
+            var s = AttributedString(Date.AnchoredRelativeFormatStyle(anchor: now, allowedFields: [.second], presentation: .named, locale: near.locale, calendar: near.calendar).format(now))
+            s.languageIdentifier = near.locale.language.languageCode?.identifier
             return s
         }
-        public func format(_ now: Date) -> AttributedString { AttributedString(parts(now).map { $0.format(near.anchor) } ?? near.format(now)) }
-        public func discreteInput(before d: Date) -> Date? { next(d, -1, near.discreteInput(before: d)) }
-        public func discreteInput(after d: Date) -> Date? { next(d, 1, near.discreteInput(after: d)) }
-        /// Its name changes with the day at most.
-        private func next(_ d: Date, _ way: Int, _ soon: Date?) -> Date? {
-            guard parts(d) != nil else { return soon }
-            guard let day = near.calendar.dateInterval(of: .day, for: d) else { return nil }
-            return way > 0 ? day.end : day.start.addingTimeInterval(-0.001)
+        private func close(_ d: Date, _ way: Int) -> Date? {
+            let edge = isNow(d) ? near.anchor.addingTimeInterval(way > 0 ? 30.5 : -29.5).moved(0, way > 0 ? .up : .down, past: way < 0) : way > 0 ? near.discreteInput(after: d) : near.discreteInput(before: d)
+            // A minute after it is there half a second later than a minute before it was.
+            return edge.map { way > 0 && !isNow(d) && isNow($0) || $0 < d && isNow($0) ? (way > 0 ? $0 : min($0, near.anchor.addingTimeInterval(30.5).moved(0, .down, past: true))) : $0 }
+        }
+        public func format(_ now: Date) -> AttributedString { start(now).map(name) ?? said(now) }
+        /// Where the year, the month and so on of the date begin or end, as far as its name depends on them
+        private func edges(_ ends: Bool) -> [Date] { longer.compactMap { near.calendar.dateInterval(of: $0.part, for: near.anchor).map { ends ? $0.end : $0.start } } }
+        /// The nearest moment after which it is said from another field on, or by how far it is
+        public func discreteInput(after d: Date) -> Date? {
+            let now = start(d)
+            func isOther(_ x: Date) -> Bool { start(x) != now }
+            var all = edges(d > near.anchor).filter { $0 > d }.flatMap { [$0.addingTimeInterval(-0.5).moved(0, .up, past: d < near.anchor), $0.moved(0, .up, past: d > near.anchor)] }
+            if now == nil { if let soon = close(d, 1) { all.append(soon) } } else if d < near.anchor {
+                // It is near from some number of hours, minutes or seconds on.
+                all += [84599.5, 3569.5, 59.5].map { near.anchor.addingTimeInterval(-$0).moved(0, .up, past: true) }
+            }
+            return all.filter { $0 > d && (now == nil && said($0) != said(d) || isOther($0)) }.min()
+        }
+        public func discreteInput(before d: Date) -> Date? {
+            let now = start(d)
+            func isOther(_ x: Date) -> Bool { start(x) != now }
+            var all = edges(d > near.anchor).filter { $0 <= d }.flatMap { [$0, $0.moved(0, .down, past: true), $0.addingTimeInterval(-0.5).moved(0, .down, past: true)] }
+            if now == nil { if let soon = close(d, -1) { all.append(soon) } } else if d > near.anchor {
+                all += [84599.5, 3569.5, 59.5].map { near.anchor.addingTimeInterval($0).moved(0, .down, past: true) }
+            }
+            return all.filter { $0 < d && (now == nil && said($0) != said(d) || isOther($0)) }.max()
         }
     }
 
     /// What a length of time looks like: as on a clock down to seconds, and in words where minutes are the least that is shown.
     struct Clock: Codable, Hashable, Sendable {
         var hours: Bool, most: Int, finest: Duration, locale = Locale.autoupdatingCurrent
-        /// The units from hours or minutes on, as many as may be shown, and how long the last of them is.
+        /// The units from hours or minutes on, as many as may be shown, and how long the last of them is. What isn't exact to the second is so to the minute, or to the hour.
         private func units(_ v: Double) -> (hours: Bool, count: Int, step: Double) {
-            let first = hours && v >= 3600 - 1e-7 ? 0 : 1, sizes = [3600, 60, 1, 0.001], least = Double(finest.components.seconds) + Double(finest.components.attoseconds) / 1e18
-            let last = min(3, first + max(1, most) - 1), step = last == 3 ? least : max(sizes[last], least)
-            return (first == 0, last - first + 1, step)
+            let least = Double(finest.components.seconds) + Double(finest.components.attoseconds) / 1e18
+            if least > 60 { return (true, 1, 3600) }
+            let first = hours && v >= 3600 - 6e-8 ? 0 : 1, last = min(least > 1 ? 1 : 3, first + max(1, most) - 1)
+            return (first == 0, last - first + 1, last == 3 ? least : [3600, 60, 1][last])
         }
         func step(_ v: Double) -> Double { units(v).step }
         func isClock(_ v: Double) -> Bool { units(v).step < 60 }
         func say(_ v: Double, roundsUp: Bool = false, pads: Bool = false) -> AttributedString {
-            let u = units(v), clock = u.step < 60, n = ((v / u.step) + (clock && roundsUp ? -1e-7 : 1e-7)).rounded(clock && roundsUp ? .up : .down), rest = Duration.seconds(n * u.step + 1e-7)
+            let u = units(v), clock = u.step < 60, n = clock ? ((v / u.step) + (roundsUp ? -1e-7 : 1e-7)).rounded(roundsUp ? .up : .down) : ((v + 6e-8) / u.step).rounded(.down), rest = Duration.seconds(n * u.step + 1e-7)
+            // The last second of an hour is that hour, in its words.
+            if clock, roundsUp, hours, !u.hours, n * u.step >= 3600 { return say(n * u.step) }
             guard clock else {
                 let m = Int((n * u.step / 60).rounded(.down))
                 return locale.spans(u.hours ? [(4, m / 60)] + (u.count > 1 && u.step < 3600 ? [(5, m % 60)] : []) : [(5, m)])

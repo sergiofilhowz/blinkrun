@@ -56,6 +56,21 @@ came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more`, `-rest` (
 - ~~A migration plan runs the stages from the version that the file is of; a file of no version of the plan is taken as it is~~ So it is. ~~What
   isn't found by its old name is found by its name~~ It isn't: old and new have to agree on `originalName`, or the name if none is said [migrate]
 
+- ~~Who was deleted and saved still tells what it had, and who went with it; inserted again it is in the context, and never saved~~ So it is
+  [`ios-store-deleted`]. That a parent which nobody holds any more is nothing to its children, where both are gone
+- Stores of an app's own (iOS 18) [atomic, incremental, drawer, unable of `ios-store-names`]: in which order they are asked and with what; that one which
+  can't filter or sort is asked again without that, and then without a limit; that models which a store hands over are known from then on; that
+  what waits is counted by fetching; what Core Data says of a store's errors
+- `ResultsObserver` (iOS 27): what it is sorted by is put before and behind what an app says, and seen in `sortBy`; it tells at the next turn,
+  and only if the list is another one [results]. `HistoryObserver`: one for each time that something was saved, unless several come at once [history]
+- `@Query(sectionBy:)`: sections are in the order of their titles if an app says no other, and who has no title is in one called "" [sections]
+- `NSCoreDataCoreSpotlightDelegate`: what an object is found by, when it says so, and how it refuses a store without history [spotlight]
+- Core Data and iCloud without an account: no event is ever told, `share` says `CKError.notAuthenticated` [cloud]
+- Values of constants that the documentation doesn't tell [`ios-store-values`]: the last three errors of migration by stages, version numbers
+- Migration by a mapping: what comes after the objects are made [whole, removed, inferred of `ios-store-mapping`]; ~~its progress goes on when an entity is
+  done~~ once it has begun; ~~what is removed is passed over~~ it is made like any other if somebody fetches it, which fails; ~~the new store is another
+  one~~ it is the same, with all that an app wrote beside its objects
+
 Another on purpose: Apple's gives a fetch without an order, and a relationship to many once it was saved, in an order that changes from run to run. Here
 it is the order in which the models were saved and put in, so that a run can be repeated.
 
@@ -63,4 +78,4 @@ Another than Apple's as well: `contains("")` alone finds nothing here as it does
 of another entity finds nobody, where Apple's goes by the number alone.
 
 Not there, and said so by the compiler or at run time: a `Predicate` that is encoded, and its `expression`, composite attributes as columns of
-their own, `DataStore`s of an app's own, a store file that Apple's SwiftData or Core Data made, iCloud (`cloudKitDatabase: .private` says in the log that all stays on the phone).
+their own, a store file that Apple's SwiftData or Core Data made, iCloud (`cloudKitDatabase: .private` says in the log that all stays on the phone).

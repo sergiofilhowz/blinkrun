@@ -2,7 +2,7 @@
 import XCTest
 @testable import App
 
-/// Links, pictures and marked words in a text that is only read.
+/// Links, pictures and marked words in a text, as an iPhone has them.
 @MainActor final class LinkTests: XCTestCase {
     private class Hears: NSObject, UITextViewDelegate {
         var heard: [String] = []
@@ -11,7 +11,10 @@ import XCTest
     private final class Newer: Hears {
         var gives: ((UIAction) -> UIAction?) = { $0 }
         func textView(_ t: UITextView, primaryActionFor i: UITextItem, defaultAction a: UIAction) -> UIAction? { heard.append("\(told(i)) \(i.range)"); return gives(a) }
-        func textView(_ t: UITextView, menuConfigurationFor i: UITextItem, defaultMenu m: UIMenu) -> UITextItem.MenuConfiguration? { heard.append("menu \(told(i))"); return nil }
+        func textView(_ t: UITextView, menuConfigurationFor i: UITextItem, defaultMenu m: UIMenu) -> UITextItem.MenuConfiguration? { heard.append("menu \(told(i)) \"\(m.title)\" \(m.identifier.rawValue) \(m.children.map(\.title))"); return shows ? .init(menu: m) : nil }
+        func textView(_ t: UITextView, textItemMenuWillDisplayFor i: UITextItem, animator: any UIContextMenuInteractionAnimating) { heard.append("comes \(t.selectedRange) \(t.isFirstResponder)") }
+        func textView(_ t: UITextView, textItemMenuWillEndFor i: UITextItem, animator: any UIContextMenuInteractionAnimating) { heard.append("goes \(t.selectedRange)") }
+        var shows = true
     }
     private final class Older: Hears {
         func textView(_ t: UITextView, shouldInteractWith u: URL, in r: NSRange, interaction: UITextItemInteraction) -> Bool { heard.append("\(u) \(r) \(interaction.rawValue)"); return false }
@@ -42,19 +45,32 @@ import XCTest
         tap(try middle(t, terms), w)
         XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}"])
         XCTAssertEqual(UIApplication.shared.opened.dropFirst(before).map(\.absoluteString), ["https://terms.example/a"])
+        // An app that has nothing for it gets its menu instead, next to the words.
         d.gives = { _ in nil }
+        d.heard = []
         tap(try middle(t, terms), w)
         XCTAssertEqual(UIApplication.shared.opened.count, before + 1)
+        XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}", #"menu https://terms.example/a "https://terms.example/a" UITextItemDefaultMenuIdentifier ["Open Link", "Copy Link", "Share…"]"#, "comes {9, 12} false"])
+        Menus.close()
+        XCTAssertEqual(d.heard.last, "goes {9, 12}")
+        // Marked words have none.
+        d.heard = []
+        tap(try middle(t, mark), w)
+        XCTAssertEqual(d.heard, ["mark {27, 12}"])
+        d.heard = []
         var own = 0
         d.gives = { _ in UIAction { _ in own += 1 } }
         tap(try middle(t, mark), w)
         XCTAssertEqual(d.heard.last, "mark {27, 12}")
         XCTAssertEqual(own, 1)
-        // Beside them there is nothing to tap, and nowhere in a text that is written in.
+        // Beside them there is nothing to tap. In a text that is written in they are tapped too, and the keys don't come for that.
         tap(try middle(t, NSRange(location: 0, length: 4)), w)
+        XCTAssertEqual(d.heard.count, 1)
+        t.resignFirstResponder()
         t.isEditable = true
         tap(try middle(t, terms), w)
-        XCTAssertEqual(d.heard.count, 3)
+        XCTAssertEqual(d.heard.count, 2)
+        XCTAssertFalse(t.isFirstResponder)
         w.isHidden = true
     }
     /// What a text view finds by itself is no part of its text.
@@ -64,7 +80,7 @@ import XCTest
         t.dataDetectorTypes = [.link, .phoneNumber]
         w.layoutIfNeeded()
         let link = (s as NSString).range(of: "www.example.org/a"), number = (s as NSString).range(of: "408-555-0123")
-        d.gives = { _ in nil }
+        d.gives = { _ in UIAction { _ in } }
         tap(try middle(t, link), w)
         tap(try middle(t, number), w)
         XCTAssertEqual(d.heard, ["https://www.example.org/a {4, 17}", "tel:4085550123 {30, 12}"])
@@ -85,11 +101,43 @@ import XCTest
         XCTAssertEqual(UIApplication.shared.opened.count, before)
         w.isHidden = true
     }
+    /// A finger that stays lifts the words with a menu under them. They are chosen for that long, and then what was chosen before is again.
     func testAFingerThatStaysAsksForAMenu() throws {
-        let d = Newer(), (t, w) = text(d)
+        let d = Newer(), (t, w) = text(d), all = NSRange(location: t.textStorage.length, length: 0)
         tap(try middle(t, terms), w, holds: 0.7)
-        XCTAssertEqual(d.heard, ["menu https://terms.example/a"])
-        XCTAssertEqual(t.selectedRange.length, 0)
+        XCTAssertEqual(d.heard, ["https://terms.example/a {9, 12}", #"menu https://terms.example/a "https://terms.example/a" UITextItemDefaultMenuIdentifier ["Open Link", "Copy Link", "Share…"]"#, "comes {9, 12} true"])
+        Menus.close()
+        XCTAssertEqual(d.heard.last, "goes \(all)")
+        XCTAssertEqual(t.selectedRange, all)
+        d.heard = []
+        d.shows = false
+        tap(try middle(t, terms), w, holds: 0.7)
+        XCTAssertEqual(d.heard.count, 2)
+        XCTAssertEqual(t.selectedRange, all)
+        w.isHidden = true
+    }
+    /// The keys go under the screen while something is lifted, and the text keeps its caret. A finger next to a menu types nothing.
+    func testTheKeysMakeRoomForAMenu() throws {
+        let d = Newer(), w = UIWindow.ofThePhone(), (t, old) = text(d)
+        old.isHidden = true
+        w.rootViewController = old.rootViewController
+        w.makeKeyAndVisible()
+        w.layoutIfNeeded()
+        t.isEditable = true
+        t.becomeFirstResponder()
+        t.selectedRange = NSRange(location: 4, length: 0)
+        wait(0.5)
+        let keys = try XCTUnwrap(Keyboard.window), stand = try XCTUnwrap(keys.subviews.first), g = CGPoint(x: 200, y: 700)
+        XCTAssertEqual(stand.frame.minY, 0)
+        XCTAssertNotNil(keys.hitTest(g, with: nil))
+        tap(try middle(t, terms), w, holds: 0.7)
+        XCTAssertEqual(stand.frame.minY, 328, accuracy: 1)
+        XCTAssertNil(keys.hitTest(g, with: nil))
+        XCTAssertTrue(t.isFirstResponder)
+        Menus.close()
+        XCTAssertEqual(stand.frame.minY, 0)
+        XCTAssertEqual(t.selectedRange, NSRange(location: 4, length: 0))
+        t.resignFirstResponder()
         w.isHidden = true
     }
     /// A link has the colour of what can be tapped, whatever its words are said to have, until the app says how links look.

@@ -7,7 +7,7 @@ import Foundation
 /// A row for each thing of a tree, and under those that have some in them, what opens these.
 public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Parent, Leaf, Subgroup> {
     let all: [One]
-    struct One: Identifiable { let id: ID, leaf: () -> Leaf, inner: (() -> AnyView)? }
+    struct One: Identifiable { let id: ID, leaf: () -> Leaf, inner: (() -> AnyView)?; var under: (() -> [One])? = nil }
 }
 /// What is inside a thing of a tree.
 public struct OutlineSubgroupChildren: View {

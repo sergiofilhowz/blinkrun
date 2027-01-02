@@ -66,7 +66,7 @@ import XCTest
         f.selectedTextRange = f.textRange(from: f.endOfDocument, to: f.endOfDocument)
         window.type(.keyboardV, "v", holding: .command)
         wait()
-        XCTAssertEqual(f.text, "wordswords")
+        XCTAssertEqual(f.text, "words words")
         XCTAssertEqual(log.said, [])
     }
 }

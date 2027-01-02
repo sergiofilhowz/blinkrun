@@ -121,7 +121,7 @@ private struct Menu: AttributedTextFormattingDefinition {
         c.timeZone = TimeZone(identifier: "UTC")!
         let now = Date(timeIntervalSinceReferenceDate: 700_000_000), day = 86400.0
         func said(_ s: Double, _ most: Int = 2, _ far: Date.RelativeFormatStyle.Field = .day) -> String { String(SystemFormatStyle.DateReference(to: now + s, maxFieldCount: most, thresholdField: far).calendar(c).locale(Locale(identifier: "en_US")).format(now).characters) }
-        XCTAssertEqual([300, 3 * 3600, day, -3 * day, -27 * day].map { said($0) }, ["in 5 minutes", "in 3 hours", "tomorrow", "3 days ago", "27 days ago"])
+        XCTAssertEqual([300, 3 * 3600, day, -3 * day, -27 * day].map { said($0) }, ["in 5 minutes", "in 3 hours", "tomorrow", "3 days ago", "Thursday, February 9"])
         XCTAssertEqual(said(40 * day), "Monday, April 17")
         XCTAssertEqual(said(400 * day), "April 2024")
         XCTAssertEqual(said(400 * day, 3), "April 11, 2024")

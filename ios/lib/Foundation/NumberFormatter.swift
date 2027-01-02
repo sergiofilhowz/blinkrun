@@ -315,6 +315,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         f.numberStyle = numberStyle
         (f.said, f.ownLocale, f.generatesDecimalNumbers, f.allowsFloats, f.isLenient, f.alwaysShowsDecimalSeparator) = (said, ownLocale, generatesDecimalNumbers, allowsFloats, isLenient, alwaysShowsDecimalSeparator)
         (f.minimum, f.maximum, f.roundingMode, f.formatWidth, f.paddingCharacter, f.paddingPosition, f.zeroSymbol) = (minimum, maximum, roundingMode, formatWidth, paddingCharacter, paddingPosition, zeroSymbol)
+        (f.formattingContext, f.isPartialStringValidationEnabled) = (formattingContext, isPartialStringValidationEnabled)
         return f
     }
 }
