@@ -8,12 +8,14 @@ public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; pu
     let first: Value, reset: (Value, inout Transaction) -> Void
     public init(wrappedValue: Value) { first = wrappedValue; own = Cell(wrappedValue); reset = { _, _ in } }
     public init(initialValue: Value) { self.init(wrappedValue: initialValue) }
-    public init(wrappedValue: Value, resetTransaction: Transaction) { self.init(wrappedValue: wrappedValue) }
+    public init(wrappedValue: Value, resetTransaction: Transaction) { self.init(wrappedValue: wrappedValue) { $1 = resetTransaction } }
+    public init(initialValue: Value, resetTransaction: Transaction) { self.init(wrappedValue: initialValue, resetTransaction: resetTransaction) }
+    public init(initialValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { self.init(wrappedValue: initialValue, reset: reset) }
     public init(wrappedValue: Value, reset: @escaping (Value, inout Transaction) -> Void) { first = wrappedValue; own = Cell(wrappedValue); self.reset = reset }
     public var wrappedValue: Value { own.value }
     public var projectedValue: GestureState<Value> { self }
 }
-extension GestureState where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) }; public init(resetTransaction: Transaction = Transaction()) { self.init(wrappedValue: nil) } }
+extension GestureState where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) }; public init(resetTransaction: Transaction) { self.init(wrappedValue: nil, resetTransaction: resetTransaction) }; public init(reset: @escaping (Value, inout Transaction) -> Void) { self.init(wrappedValue: nil, reset: reset) } }
 
 public struct TapGesture: BasicGesture, Sendable { public typealias Value = Void; public var count: Int; public nonisolated init(count: Int = 1) { self.count = count } }
 public struct SpatialTapGesture: BasicGesture { public struct Value: Equatable, Sendable { public var location: CGPoint }; let count: Int, space: any CoordinateSpaceProtocol; public nonisolated init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, space) = (count, coordinateSpace) } }

@@ -189,7 +189,7 @@ extension UIImage {
                 }
                 if said?.isMany == true { dye = .own(i) }
             }
-            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, draws: said?.draws, opacity: opacity, blend: blend, moving: moving)
+            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, draws: said?.draws, opacity: opacity, blend: blend, moving: moving, soft: said?.isSoft == true)
         case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }

@@ -167,7 +167,6 @@ extension Notes {
         switch seek.ask.place {
         case .drawer(let always): return always || !isScrolled || keeps == true && seek.ask.on ? .under : .pulled
         case .middle: return .under
-        case .other(let what): unready("a search field in \(what)")
         default:
             if items.contains(where: \.isSeek) { return .bottom }
             if !noBottom, items.contains(where: { $0.at == .bottom || $0.at == .status }) { return isScrolled ? .pulled : .under }
