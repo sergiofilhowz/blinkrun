@@ -1082,6 +1082,14 @@ fn (w: mut Program)->has_for_two(decl: u32, place: u32, name: u32) bool {
             return true
         }
     }
+    if w.module_of(place) != w.module_of(decl) {
+        // `extension Theirs: Equatable {}`, and the operator beside it
+        for one in w.globals_beside(place, name) {
+            if w.takes_two(one, decl) {
+                return true
+            }
+        }
+    }
     return w->has_from_beside(decl, place, name)
 }
 
