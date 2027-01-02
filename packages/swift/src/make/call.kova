@@ -671,13 +671,13 @@ fn (m: mut Maker)->opened_by(decl: u32, at: u32) ?usize {
 
 pub fn (m: mut Maker)->call_open(r: Request, args: own List<Val>, self: Val) Val {
     let d: lang::Decl = m.w.decl(r.decl)
-    let type: u32 = m->type_of_decl(r.decl, r.pack, r.self_type)
     var pack: u32 = r.open
     var at: u32 = m.first_marked(pack)
     if at == 0 {
         pack = r.pack
         at = m->to_be_opened(r.decl, pack)
     }
+    let type: u32 = m->type_by_open(r.decl, pack, at, r.self_type)
     let which: ?usize = m->opened_by(r.decl, at - 1)
     if which == null {
         m->unready("`${m.shown_name(r.decl)}` for an `any`")
@@ -718,7 +718,7 @@ pub fn (m: mut Maker)->call_open(r: Request, args: own List<Val>, self: Val) Val
 // `any Hashable`.
 pub fn (m: mut Maker)->type_by_any(decl: u32, pack: u32, any: u32) u32 {
     let type: u32 = m.w->type_of(decl)
-    if !m.w.types.has(type, lang::HAS_MEMBER) || m.kind_of(any) != lang::Kd.Any {
+    if !m.w.types.has(type, lang::HAS_MEMBER | lang::HAS_OPAQUE) || m.kind_of(any) != lang::Kd.Any {
         return m->type_of_decl(decl, pack, any)
     }
     let opened: u32 = m.w.types->make(lang::Kd.Opened, any, [0])
@@ -729,6 +729,23 @@ pub fn (m: mut Maker)->type_by_any(decl: u32, pack: u32, any: u32) u32 {
     let inside: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
     let g: u32 = m.w->generics_of(decl)
     let out: u32 = m.w->substitute_self(type, g, inside, lang::NO_GENERICS, opened)
+    return m->plain_type(m.w->erase(out))
+}
+
+// The type of a function that is made for what is in the `any` of the type argument `at`, for who
+// calls it: `some P` is another one for each, so an `any P`.
+pub fn (m: mut Maker)->type_by_open(decl: u32, pack: u32, at: u32, self: u32) u32 {
+    let type: u32 = m.w->type_of(decl)
+    if !m.w.types.has(type, lang::HAS_OPAQUE) {
+        return m->type_of_decl(decl, pack, self)
+    }
+    var parts: List<u32> = m.w.types.list_of(pack).clone()
+    if m.kind_of(parts[usize(at - 1)]) != lang::Kd.Opened {
+        parts[usize(at - 1)] = m.w.types->make(lang::Kd.Opened, parts[usize(at - 1)], [0])
+    }
+    let inside: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
+    let g: u32 = m.w->generics_of(decl)
+    let out: u32 = m.w->substitute_self(type, g, inside, lang::NO_GENERICS, self)
     return m->plain_type(m.w->erase(out))
 }
 
