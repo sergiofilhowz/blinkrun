@@ -48,6 +48,15 @@ c fn fold_text(out: u64, low: u64, high: u64, what: u64) u64 {
     return 0
 }
 
+fn has_old_cyrillic(text: String) bool {
+    for c in utf8::code_points(text) {
+        if c >= 0x1C80 && c <= 0x1C88 {
+            return true
+        }
+    }
+    return false
+}
+
 fn folded(text: String, what: u64) String {
     var s: String = text.clone()
     if (what & 4) != 0 {
@@ -55,7 +64,9 @@ fn folded(text: String, what: u64) String {
         for x in utf8::code_points(s) {
             var one = ""
             utf16::push_text(mut one, x)
-            if (x >= 0xFF00 && x <= 0xFFEF) || x == 0x3000 {
+            // Without marks the one of a half kana stays one.
+            let stays: bool = x == 0xFFE3 || ((x == 0xFF9E || x == 0xFF9F) && (what & 2) != 0)
+            if x >= 0xFF00 && x <= 0xFFEF && !stays {
                 narrow->append(unicode::normalize_text(one, unicode::Form.Nfkd))
             } else {
                 narrow->append(one)
@@ -64,25 +75,55 @@ fn folded(text: String, what: u64) String {
         s = own narrow
     }
     if (what & 2) != 0 {
+        // Marks go from letters up to Cyrillic only, as Foundation has it; those of other scripts
+        // are a part of what is written.
         var plain = ""
-        for x in utf8::code_points(unicode::normalize_text(s, unicode::Form.Nfd)) {
-            if unicode::category(x) != unicode::GC_MN {
+        var bare: bool = false
+        for x in utf8::code_points(s) {
+            var base: u32 = x
+            if x >= 0xC0 {
+                if bare && x >= 0x300 {
+                    let kind: u8 = unicode::newer_category(x)
+                    if kind == unicode::GC_MN || kind == unicode::GC_ME {
+                        continue
+                    }
+                }
+                if x < 0x3040 {
+                    var one = ""
+                    utf16::push_text(mut one, x)
+                    let apart: String = unicode::normalize_text(one, unicode::Form.Nfd)
+                    base = utf16::decode_at(apart.bytes(), 0).code_point
+                }
+            }
+            bare = base < 0x510
+            if bare {
+                utf16::push_text(mut plain, base)
+            } else {
                 utf16::push_text(mut plain, x)
             }
         }
-        s = unicode::normalize_text(plain, unicode::Form.Nfc)
+        s = own plain
     }
     if (what & 1) != 0 {
         // Cherokee's small letters stay small, and so do its capitals: Foundation has it that way,
-        // and Unicode the other way round.
+        // and Unicode the other way round. Nine old letters of Cyrillic stay what they are.
         var tiny = ""
-        for x in utf8::code_points(unicode::fold_text(s)) {
+        let old: bool = has_old_cyrillic(s)
+        var rest: String = s.clone()
+        if !old {
+            rest = unicode::fold_text(s)
+        }
+        for x in utf8::code_points(rest) {
             if x >= 0x13A0 && x <= 0x13EF {
                 utf16::push_text(mut tiny, x - 0x13A0 + 0xAB70)
             } else if x >= 0x13F0 && x <= 0x13F5 {
                 utf16::push_text(mut tiny, x + 8)
+            } else if old && !(x >= 0x1C80 && x <= 0x1C88) {
+                var one = ""
+                utf16::push_text(mut one, x)
+                tiny->append(unicode::fold_text(one))
             } else {
-                utf16::push_text(mut tiny, x)
+                utf16::push_text(mut tiny, unicode::newer_case(x, false))
             }
         }
         s = own tiny

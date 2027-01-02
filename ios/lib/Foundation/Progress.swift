@@ -80,8 +80,8 @@ open class Progress: NSObject, @unchecked Sendable {
                 if all == 0, let n = fileTotalCount, n > 0, let c = fileCompletedCount { out = "\(c.formatted()) of \(n.formatted()) \(n == 1 ? "file" : "files")" }
                 else if all == 0 || all < 0 && done > all { out = "" }
                 else if done <= all { out = "\(Progress.size(done)) of \(Progress.size(all))" }
-                // A copy doesn't tell how fast it goes.
-                if ![.copying, .duplicating].contains(fileOperationKind) { speed = throughput.map { Progress.size(Int64($0)) + "/s" } ?? "" }
+                // Only what goes over the network tells how fast it goes, and only in bytes.
+                if let k = fileOperationKind, [.downloading, .receiving, .uploading].contains(k), !(all == 0 && (fileTotalCount ?? 0) > 0 && fileCompletedCount != nil) { speed = throughput.map { Progress.size(Int64($0)) + "/s" } ?? "" }
             }
             let left = estimatedTimeRemaining.map { t in
                 let f = DateComponentsFormatter()
