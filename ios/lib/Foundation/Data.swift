@@ -22,7 +22,7 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
         deinit {
             switch done {
             case .free: at.deallocate()
-            case .unmap: munmap(at, count)
+            case .unmap, .virtualMemory: munmap(at, count)
             case .none: break
             case .custom(let done): done(at, count)
             }
@@ -50,7 +50,7 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     public init(capacity: Int) { self.init(); held.reserveCapacity(capacity) }
     public init(referencing data: NSData) { self = data.held }
 
-    public enum Deallocator { case free, unmap, none, custom((UnsafeMutableRawPointer, Int) -> Void) }
+    public enum Deallocator { case free, unmap, virtualMemory, none, custom((UnsafeMutableRawPointer, Int) -> Void) }
 
     /// Its bytes and none besides.
     var array: [UInt8] { if let outside { return Array(there(outside)) }; return isWhole ? held : Array(held[startIndex - base..<endIndex - base]) }

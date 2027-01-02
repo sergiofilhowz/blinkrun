@@ -289,6 +289,7 @@ extension Decimal {
         public var formatStyle: Format
         public var lenient = true
         public init(formatStyle: Format, lenient: Bool = true) { (self.formatStyle, self.lenient) = (formatStyle, lenient) }
+        public init(format: Format, lenient: Bool = true) { self.init(formatStyle: format, lenient: lenient) }
         public func parse(_ s: String) throws -> Decimal { guard let d = formatStyle.how.decimal(s, lenient: lenient) else { throw misread(s, "\"\(formatStyle.how.text(NumberDigits(3.14)))\" or \"\(formatStyle.how.text(NumberDigits(-12345)))\"") }; return d }
     }
     public func formatted() -> String { FormatStyle().format(self) }
@@ -695,5 +696,6 @@ extension FloatingPointRoundingRule: Codable {
 }
 extension FormatStyle where Self == Duration.TimeFormatStyle { public static func time(pattern: Duration.TimeFormatStyle.Pattern) -> Self { Self(pattern: pattern) } }
 extension FormatStyle where Self == Duration.UnitsFormatStyle {
+    public static func units<R: RangeExpression>(allowed: Set<Duration.UnitsFormatStyle.Unit> = [.hours, .minutes, .seconds], width: Duration.UnitsFormatStyle.UnitWidth = .abbreviated, maximumUnitCount: Int? = nil, zeroValueUnits: Duration.UnitsFormatStyle.ZeroValueUnitsDisplayStrategy = .hide, valueLengthLimits: R, fractionalPart: Duration.UnitsFormatStyle.FractionalPartDisplayStrategy = .hide) -> Self where R.Bound == Int { Self(allowedUnits: allowed, width: width, maximumUnitCount: maximumUnitCount, zeroValueUnits: zeroValueUnits, valueLengthLimits: valueLengthLimits, fractionalPart: fractionalPart) }
     public static func units(allowed: Set<Duration.UnitsFormatStyle.Unit> = [.hours, .minutes, .seconds], width: Duration.UnitsFormatStyle.UnitWidth = .abbreviated, maximumUnitCount: Int? = nil, zeroValueUnits: Duration.UnitsFormatStyle.ZeroValueUnitsDisplayStrategy = .hide, valueLength: Int? = nil, fractionalPart: Duration.UnitsFormatStyle.FractionalPartDisplayStrategy = .hide) -> Self { Self(allowedUnits: allowed, width: width, maximumUnitCount: maximumUnitCount, zeroValueUnits: zeroValueUnits, valueLength: valueLength, fractionalPart: fractionalPart) }
 }

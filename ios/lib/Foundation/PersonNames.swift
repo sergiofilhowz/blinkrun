@@ -61,6 +61,20 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
     open class func localizedString(from c: PersonNameComponents, style: Style, options: Options = []) -> String { let f = PersonNameComponentsFormatter(); (f.style, f.isPhonetic) = (style, options.contains(.phonetic)); return f.string(from: c) }
     private static func has(_ s: String, _ r: [ClosedRange<UInt32>]) -> Bool { s.unicodeScalars.contains { c in r.contains { $0.contains(c.value) } } }
     open func string(from given: PersonNameComponents) -> String { string(from: given, marks: false) }
+    /// With what each piece of it is, under `NSPersonNameComponentKey`
+    open func annotatedString(from given: PersonNameComponents) -> NSAttributedString {
+        let keys = [NSPersonNameComponentGivenName, NSPersonNameComponentFamilyName, NSPersonNameComponentMiddleName, NSPersonNameComponentPrefix, NSPersonNameComponentSuffix, NSPersonNameComponentNickname, NSPersonNameComponentDelimiter]
+        let out = NSMutableAttributedString()
+        var open: [Int] = []
+        for c in string(from: given, marks: true).unicodeScalars {
+            switch c.value {
+            case 0x10F000..<0x10F040: open.append(Int(c.value) - 0x10F000 - Mark.names)
+            case 0x10FFFD: open.removeLast()
+            default: out.append(NSAttributedString(string: String(Character(c)), attributes: open.last.flatMap { keys.indices.contains($0) ? [NSAttributedString.Key(NSPersonNameComponentKey): keys[$0]] : nil }))
+            }
+        }
+        return NSAttributedString(attributedString: out)
+    }
     /// `marks` say which part of a name each piece is.
     final func string(from given: PersonNameComponents, marks: Bool) -> String {
         var c = isPhonetic ? given.phoneticRepresentation ?? given : given, all = (c.givenName ?? "") + (c.familyName ?? "")
@@ -110,3 +124,6 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
         return c
     }
 }
+
+public let NSPersonNameComponentKey = "NSPersonNameComponentKey", NSPersonNameComponentGivenName = "givenName", NSPersonNameComponentFamilyName = "familyName", NSPersonNameComponentMiddleName = "middleName"
+public let NSPersonNameComponentPrefix = "namePrefix", NSPersonNameComponentSuffix = "nameSuffix", NSPersonNameComponentNickname = "nickname", NSPersonNameComponentDelimiter = "delimiter"

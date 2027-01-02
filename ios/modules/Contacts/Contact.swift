@@ -140,7 +140,7 @@ open class CNContact: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable
 }
 extension CNContact: Identifiable {}
 final class Several: NSObject, @unchecked Sendable { let keys: [String]; init(_ k: [String]) { keys = k } }
-final class Meant: NSPredicate, @unchecked Sendable { let group: String?, f: (Person) -> Bool; init(group: String? = nil, _ f: @escaping (Person) -> Bool) { (self.group, self.f) = (group, f); super.init(value: true) } }
+final class Meant: NSPredicate, @unchecked Sendable { let group: String?, f: (Person) -> Bool; init(group: String? = nil, _ f: @escaping (Person) -> Bool) { (self.group, self.f) = (group, f); super.init(value: true) }; required init?(coder: NSCoder) { (group, f) = (nil, { _ in false }); super.init(coder: coder) } }
 public final class CNMutableContact: CNContact, @unchecked Sendable {
     private func put<V: NSObject>(_ k: String, _ v: [CNLabeledValue<V>], _ f: (V) -> [String: String]) { own.lists[k] = v.map { Person.Labeled(id: $0.identifier, label: $0.label, value: f($0.value)) } }
     public override var contactType: CNContactType { get { super.contactType } set { own.type = newValue } }

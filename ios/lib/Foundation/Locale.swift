@@ -182,8 +182,19 @@ public struct Locale: Hashable, Codable, CustomStringConvertible, CustomDebugStr
             while !Region.continents.contains(r.identifier) { guard let more = r.containingRegion else { return nil }; r = more }
             return r
         }
+        /// The part of a continent that it is in
+        public var subcontinent: Region? {
+            var r = self
+            while let more = r.containingRegion { if Region.continents.contains(more.identifier) { return r == self && !r.subRegions.isEmpty ? nil : r }; r = more }
+            return nil
+        }
     }
-    public struct Script: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s } }
+    public struct Script: LocaleCode {
+        public var identifier: String
+        public init(_ s: String) { identifier = s }
+        /// What has a name is one of ISO 15924's.
+        public var isISOScript: Bool { Locale(identifier: "en").localizedString(forScriptCode: identifier) != nil }
+    }
     public struct Variant: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s }; public static let posix: Self = "POSIX" }
     public struct Subdivision: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s } }
     public struct Collation: LocaleCode { public var identifier: String; public init(_ s: String) { identifier = s }; public static let standard: Self = "standard", searchRules: Self = "search"; public static var availableCollations: [Self] { LocaleText.world("collations").map { Self($0) } } }

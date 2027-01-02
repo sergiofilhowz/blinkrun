@@ -62,6 +62,16 @@ public protocol NSFilePresenter: NSObjectProtocol {
     func presentedSubitemDidAppear(at: URL)
     func presentedSubitemDidChange(at: URL)
     func presentedSubitem(at: URL, didMoveTo: URL)
+    func accommodatePresentedSubitemDeletion(at: URL, completionHandler: @escaping @Sendable ((any Error)?) -> Void)
+    func presentedItemDidGain(_ version: NSFileVersion)
+    func presentedItemDidLose(_ version: NSFileVersion)
+    func presentedItemDidResolveConflict(_ version: NSFileVersion)
+    func presentedSubitem(at: URL, didGain: NSFileVersion)
+    func presentedSubitem(at: URL, didLose: NSFileVersion)
+    func presentedSubitem(at: URL, didResolve: NSFileVersion)
+    var observedPresentedItemUbiquityAttributes: Set<URLResourceKey> { get }
+    func presentedItemDidChangeUbiquityAttributes(_ attributes: Set<URLResourceKey>)
+    func accommodatePresentedItemEviction(completionHandler: @escaping @Sendable ((any Error)?) -> Void)
 }
 extension NSFilePresenter {
     public var primaryPresentedItemURL: URL? { nil }
@@ -74,6 +84,17 @@ extension NSFilePresenter {
     public func presentedSubitemDidAppear(at: URL) {}
     public func presentedSubitemDidChange(at: URL) {}
     public func presentedSubitem(at: URL, didMoveTo: URL) {}
+    public func accommodatePresentedSubitemDeletion(at: URL, completionHandler f: @escaping @Sendable ((any Error)?) -> Void) { f(nil) }
+    // Of iCloud's, which never come here.
+    public func presentedItemDidGain(_ version: NSFileVersion) {}
+    public func presentedItemDidLose(_ version: NSFileVersion) {}
+    public func presentedItemDidResolveConflict(_ version: NSFileVersion) {}
+    public func presentedSubitem(at: URL, didGain: NSFileVersion) {}
+    public func presentedSubitem(at: URL, didLose: NSFileVersion) {}
+    public func presentedSubitem(at: URL, didResolve: NSFileVersion) {}
+    public var observedPresentedItemUbiquityAttributes: Set<URLResourceKey> { [] }
+    public func presentedItemDidChangeUbiquityAttributes(_ attributes: Set<URLResourceKey>) {}
+    public func accommodatePresentedItemEviction(completionHandler f: @escaping @Sendable ((any Error)?) -> Void) { f(nil) }
 }
 
 /// What somebody is doing in an app, for it to be taken up again. There's no other device here that could take it up.

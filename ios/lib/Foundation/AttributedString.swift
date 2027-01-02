@@ -4,6 +4,8 @@ public protocol AttributedStringKey: SendableMetatype {
     associatedtype Value: Hashable
     static var name: String { get }
     static var inheritedByAddedText: Bool { get }
+    static var runBoundaries: AttributedString.AttributeRunBoundaries? { get }
+    static var invalidationConditions: Set<AttributedString.AttributeInvalidationCondition>? { get }
 }
 extension AttributedStringKey { public var description: String { Self.name }; public static var inheritedByAddedText: Bool { true } }
 public protocol ObjectiveCConvertibleAttributedStringKey: AttributedStringKey { associatedtype ObjectiveCValue: NSObject; static func objectiveCValue(for v: Value) throws -> ObjectiveCValue; static func value(for o: ObjectiveCValue) throws -> Value }
@@ -13,17 +15,13 @@ public typealias CodableAttributedStringKey = EncodableAttributedStringKey & Dec
 extension EncodableAttributedStringKey where Value: Encodable { public static func encode(_ v: Value, to e: any Encoder) throws { try v.encode(to: e) } }
 extension DecodableAttributedStringKey where Value: Decodable { public static func decode(from d: any Decoder) throws -> Value { try Value(from: d) } }
 
-public protocol AttributeScope { static func _has(_ name: String) -> Bool }
-/// What an app puts in a scope of its own only its type says, of which there is never a value to look into.
-extension AttributeScope { public static func _has(_ name: String) -> Bool { unready("which attributes are in the scope \(Self.self)") } }
+public protocol AttributeScope: DecodingConfigurationProviding, EncodingConfigurationProviding, SendableMetatype { static var decodingConfiguration: AttributeScopeCodableConfiguration { get }; static var encodingConfiguration: AttributeScopeCodableConfiguration { get } }
 /// Only its type is ever used: a path through it names a key.
 @dynamicMemberLookup public enum AttributeDynamicLookup { public subscript<T: AttributedStringKey>(_: T.Type) -> T { get { unready("a value of AttributeDynamicLookup") } } }
 public enum AttributeScopes {}
 extension AttributeScopes {
     public var foundation: FoundationAttributes.Type { FoundationAttributes.self }
     public struct FoundationAttributes: AttributeScope {
-        public static func _has(_ name: String) -> Bool { names.contains(name) }
-        private static let names: Set = [LinkAttribute.name, InlinePresentationIntentAttribute.name, PresentationIntentAttribute.name, LanguageIdentifierAttribute.name, AlternateDescriptionAttribute.name, ImageURLAttribute.name, ListItemDelimiterAttribute.name, ReplacementIndexAttribute.name, PersonNameComponentAttribute.name]
         public enum LinkAttribute: CodableAttributedStringKey { public typealias Value = URL; public static let name = "NSLink" }
         public enum InlinePresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = InlinePresentationIntent; public static let name = "NSInlinePresentationIntent" }
         public enum PresentationIntentAttribute: CodableAttributedStringKey { public typealias Value = PresentationIntent; public static let name = "NSPresentationIntent" }
@@ -34,13 +32,12 @@ extension AttributeScopes {
         public enum ReplacementIndexAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSReplacementIndex" }
         public enum PersonNameComponentAttribute: CodableAttributedStringKey { public enum Component: String, Codable, Sendable { case givenName, familyName, middleName, namePrefix, nameSuffix, nickname, delimiter }; public typealias Value = Component; public static let name = "NSPersonNameComponentKey" }
         public let personNameComponent: PersonNameComponentAttribute, dateField: DateFieldAttribute, durationField: DurationFieldAttribute, measurement: MeasurementAttribute, byteCount: ByteCountAttribute, numberFormat: NumberFormatAttributes
-        public enum AnnouncementPriorityAttribute: AttributedStringKey { public typealias Value = AnnouncementPriority; public static let name = "UIAccessibilitySpeechAttributeAnnouncementPriority" }
-        public let listItemDelimiter: ListItemDelimiterAttribute
+        public enum MarkdownSourcePositionAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.MarkdownSourcePosition; public static let name = "NSMarkdownSourcePosition" }
+        public let listItemDelimiter: ListItemDelimiterAttribute, markdownSourcePosition: MarkdownSourcePositionAttribute, localizedStringArgumentAttributes: LocalizedStringArgumentAttributes
         public let inflect: InflectionRuleAttribute, morphology: MorphologyAttribute, inflectionAlternative: InflectionAlternativeAttribute, agreeWithArgument: AgreementArgumentAttribute, agreeWithConcept: AgreementConceptAttribute, referentConcept: ReferentConceptAttribute
-        public let link: LinkAttribute, inlinePresentationIntent: InlinePresentationIntentAttribute, presentationIntent: PresentationIntentAttribute, languageIdentifier: LanguageIdentifierAttribute, alternateDescription: AlternateDescriptionAttribute, imageURL: ImageURLAttribute, replacementIndex: ReplacementIndexAttribute, accessibilitySpeechAnnouncementPriority: AnnouncementPriorityAttribute
+        public let link: LinkAttribute, inlinePresentationIntent: InlinePresentationIntentAttribute, presentationIntent: PresentationIntentAttribute, languageIdentifier: LanguageIdentifierAttribute, alternateDescription: AlternateDescriptionAttribute, imageURL: ImageURLAttribute, replacementIndex: ReplacementIndexAttribute
     }
 }
-public enum AnnouncementPriority: Int, Hashable, Codable, Sendable { case low, `default`, high }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.FoundationAttributes, T>) -> T { self[T.self] } }
 
 public struct InlinePresentationIntent: OptionSet, Hashable, Codable, Sendable {
@@ -124,7 +121,7 @@ public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugString
 @dynamicMemberLookup public struct AttributeContainer: Hashable, @unchecked Sendable, CustomStringConvertible {
     var all: [String: AnyHashable] = [:]
     public init() {}
-    public subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? { get { all[K.name]?.base as? K.Value } set { all[K.name] = newValue.map { AnyHashable($0) } } }
+    public subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? { get { all[K.name]?.base as? K.Value } set { Bound.know(K.self); all[K.name] = newValue.map { AnyHashable($0) } } }
     public subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> K.Value? { get { self[K.self] } set { self[K.self] = newValue } }
     public subscript<S: AttributeScope>(dynamicMember path: KeyPath<AttributeScopes, S.Type>) -> ScopedAttributeContainer<S> { get { ScopedAttributeContainer(held: self) } set { self = newValue.held } }
     public static subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> Builder<K> { Builder(held: AttributeContainer()) }
@@ -147,16 +144,19 @@ public struct PresentationIntent: Hashable, Codable, Sendable, CustomDebugString
 }
 extension Dictionary where Key == NSAttributedString.Key, Value == Any { public init(_ c: AttributeContainer) { self = Dictionary(uniqueKeysWithValues: c.all.map { (NSAttributedString.Key($0.key), ($0.value.base as? InlinePresentationIntent).map { NSNumber(value: $0.rawValue) } ?? $0.value.base) }) } }
 
+/// Whose attributes may be set: a text's, a part's, or those of several parts together
+public protocol AttributedStringAttributeMutation {
+    mutating func setAttributes(_ a: AttributeContainer)
+    mutating func mergeAttributes(_ a: AttributeContainer, mergePolicy: AttributedString.AttributeMergePolicy)
+    mutating func replaceAttributes(_ a: AttributeContainer, with b: AttributeContainer)
+}
 /// What AttributedString and a part of it both have.
-@dynamicMemberLookup public protocol AttributedStringProtocol: Hashable, CustomStringConvertible, Sendable {
+@dynamicMemberLookup public protocol AttributedStringProtocol: AttributedStringAttributeMutation, Hashable, CustomStringConvertible, Sendable {
     var startIndex: AttributedString.Index { get }
     var endIndex: AttributedString.Index { get }
     var runs: AttributedString.Runs { get }
     var characters: AttributedString.CharacterView { get }
     var unicodeScalars: AttributedString.UnicodeScalarView { get }
-    mutating func setAttributes(_ a: AttributeContainer)
-    mutating func mergeAttributes(_ a: AttributeContainer, mergePolicy: AttributedString.AttributeMergePolicy)
-    mutating func replaceAttributes(_ a: AttributeContainer, with b: AttributeContainer)
     subscript<K: AttributedStringKey>(_: K.Type) -> K.Value? { get set }
     subscript<K: AttributedStringKey>(dynamicMember path: KeyPath<AttributeDynamicLookup, K>) -> K.Value? { get set }
 }
@@ -317,6 +317,12 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
     public var utf16: UTF16View { UTF16View(whole: self, range: 0..<count) }
     public var runs: Runs { Runs(whole: self, range: 0..<count) }
 
+    /// Words that come into it look as what they replace, or as what is before them. `range`: of a view, which grows with them.
+    private mutating func put(_ new: String, _ r: Range<Index>, _ range: inout Range<Int>) {
+        let look = parts.isEmpty ? AttributeContainer() : parts[part(r.isEmpty ? Swift.max(0, r.lowerBound.at - 1) : r.lowerBound.at)].look
+        replace(r.lowerBound.at..<r.upperBound.at, AttributedString(new, attributes: look))
+        range = range.lowerBound..<range.upperBound + new.utf8.count - (r.upperBound.at - r.lowerBound.at)
+    }
     public struct CharacterView: BidirectionalCollection, RangeReplaceableCollection, Sendable {
         var whole: AttributedString, range: Range<Int>
         public init() { (whole, range) = (AttributedString(), 0..<0) }
@@ -328,20 +334,19 @@ extension Dictionary where Key == NSAttributedString.Key, Value == Any { public 
         public func index(before i: Index) -> Index { let s = whole.text; return Index(at: Swift.max(range.lowerBound, s.utf8.distance(from: s.startIndex, to: s.index(before: whole.place(i.at))))) }
         public subscript(i: Index) -> Character { get { whole.text[whole.place(i.at)] } set { replaceSubrange(i..<index(after: i), with: [newValue]) } }
         public mutating func replaceSubrange<C: Collection>(_ r: Range<Index>, with new: C) where C.Element == Character {
-            // What comes looks as what it replaces, or as what is before it.
-            let look = whole.parts.isEmpty ? AttributeContainer() : whole.parts[whole.part(r.isEmpty ? Swift.max(0, r.lowerBound.at - 1) : r.lowerBound.at)].look
-            let s = AttributedString(String(new), attributes: look)
-            whole.replace(r.lowerBound.at..<r.upperBound.at, s)
-            range = range.lowerBound..<range.upperBound + s.text.utf8.count - (r.upperBound.at - r.lowerBound.at)
+            whole.put(String(new), r, &range)
         }
     }
-    public struct UnicodeScalarView: BidirectionalCollection, Sendable {
+    public struct UnicodeScalarView: BidirectionalCollection, RangeReplaceableCollection, Sendable {
         var whole: AttributedString, range: Range<Int>
+        public init() { (whole, range) = (AttributedString(), 0..<0) }
+        init(whole: AttributedString, range: Range<Int>) { (self.whole, self.range) = (whole, range) }
         public var startIndex: Index { Index(at: range.lowerBound) }
         public var endIndex: Index { Index(at: range.upperBound) }
         public func index(after i: Index) -> Index { let u = whole.text.unicodeScalars; return Index(at: whole.text.utf8.distance(from: u.startIndex, to: u.index(after: whole.place(i.at)))) }
         public func index(before i: Index) -> Index { let u = whole.text.unicodeScalars; return Index(at: whole.text.utf8.distance(from: u.startIndex, to: u.index(before: whole.place(i.at)))) }
         public subscript(i: Index) -> UnicodeScalar { whole.text.unicodeScalars[whole.place(i.at)] }
+        public mutating func replaceSubrange<C: Collection>(_ r: Range<Index>, with new: C) where C.Element == UnicodeScalar { whole.put(String(String.UnicodeScalarView(new)), r, &range) }
     }
     public struct UTF8View: BidirectionalCollection, Sendable {
         var whole: AttributedString, range: Range<Int>
@@ -527,12 +532,6 @@ extension AttributeScopes.FoundationAttributes.ListItemDelimiterAttribute: Codab
         guard s.count == 1 else { throw DecodingError.dataCorrupted(.init(codingPath: d.codingPath, debugDescription: "Expected a single character")) }
         return s.first!
     }
-}
-private struct LookName: CodingKey {
-    var stringValue: String
-    var intValue: Int? { nil }
-    init(stringValue s: String) { stringValue = s }
-    init?(intValue: Int) { nil }
 }
 extension AttributeContainer: Codable {
     public func encode(to e: any Encoder) throws {
