@@ -8,3 +8,4 @@ true false true
 b b B B
 d false 1d2dd d d
 d true
+exit 0
