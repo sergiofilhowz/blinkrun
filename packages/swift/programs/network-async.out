@@ -9,6 +9,6 @@ Say(n: 3, s: "a!")
 [4, 4]
 4
 first second third text
-1 true v4 true
+0 nil Optional(Network.NWProtocolIP.Options.Version.any) true
 over
 exit 0

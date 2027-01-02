@@ -96,11 +96,11 @@
     private var overrides: [ObjectIdentifier: Animation?] = [:]
     /// Those under whom nothing is to move in this turn, and who said it
     private var calm: Set<ObjectIdentifier> = []
-    func isStill(for n: Node) -> Bool { isStill || !calm.isEmpty && n.ups().contains { calm.contains(ObjectIdentifier($0)) } }
+    func isStill(for n: Node) -> Bool { isStill || !calm.isEmpty && n.told { calm.contains(ObjectIdentifier($0)) ? true : nil } == true }
     var stirs: Bool { busy && (motion != nil || !overrides.isEmpty) }
     func motion(for n: Node) -> Animation? {
         guard busy else { return nil }
-        if !overrides.isEmpty { for one in n.ups() { if let a = overrides[ObjectIdentifier(one)] { return a } } }
+        if !overrides.isEmpty, let a = n.told({ overrides[ObjectIdentifier($0)] }) { return a }
         return motion
     }
     func moves(under n: Node, _ a: Animation?) { if busy, !isStill { overrides[ObjectIdentifier(n)] = .some(a) } }
@@ -198,8 +198,14 @@
         match(new)
         guard stirs || flowing else { return }
         flowing = flowing || stirs
-        func visit(_ b: Box) { guard b.canvas != nil else { return }; b.moved(self); for one in b.inside { visit(one) } }
-        visit(shown)
+        let mixed = !overrides.isEmpty
+        func visit(_ b: Box, _ by: Node?) {
+            guard b.canvas != nil else { return }
+            b.moved(self, by: by)
+            let by = mixed && b is Moved && (b.node as? any Told)?.toldIn == turn ? b.node : by
+            for one in b.inside { visit(one, by) }
+        }
+        visit(shown, nil)
     }
     /// The screens of stacks that have just come. Apple's hear that they came before they have their size: a first screen has none yet, and one that is pushed all of the phone.
     /// So a `scrollTo` said there to what is in a lazy stack of a first screen leads nowhere, and whoever reads sizes reads those.

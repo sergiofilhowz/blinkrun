@@ -32,6 +32,8 @@ pub struct StyleTables {
     hides: bool,
     // No letters are smaller than this, for who wants it so.
     least_font: f64,
+    // `Environment.in_app`.
+    in_app: bool,
     pub backgrounds: List<Backgrounds>,
     pub border_images: List<BorderImage>,
     pub shadows: List<Shadows>,

@@ -50,6 +50,8 @@ FILE *fopen(const char *, const char *);
 FILE *freopen(const char *, const char *, FILE *);
 FILE *fdopen(int, const char *);
 FILE *tmpfile(void);
+FILE *funopen(const void *, int (*)(void *, char *, int), int (*)(void *, const char *, int),
+              fpos_t (*)(void *, fpos_t, int), int (*)(void *));
 int fclose(FILE *);
 int fflush(FILE *);
 int fileno(FILE *);

@@ -17,6 +17,7 @@ import CoreGraphics
     public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY, end) : end }
     /// The next letter is a large one, as a text begins or a sentence does: also one that a real keyboard has.
     static var writesLarge: Bool { stand.keys.writesLarge }
+    public static func looks() { stand.keys.look() }
     /// Whoever had the focus may be gone with its window.
     public static var isThere: Bool { room != nil && holder != nil && at?.isHidden == false && at?.first === holder }
     private static var room: CGRect?, turn = 0
@@ -37,21 +38,34 @@ import CoreGraphics
         let goesOn = first != nil && first !== holder
         holder = first
         defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() } }
-        let own = first?.inputView ?? first?.inputViewController?.view, over = first.flatMap { r in sequence(first: r, next: \.next).lazy.compactMap(\.inputAccessoryView).first(where: { _ in true }) }
+        let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil } }, over = giver?.inputAccessoryView
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
         (takes as? any UITextInput)?.inputDelegate = stand.ears
         let whole = UIScreen.main.bounds
         guard let first, takes != nil || own != nil || over != nil else { if room != nil { go(to: nil, from: whole) }; return }
         stand.keys.ask(isOn && own == nil ? takes : nil)
-        stand.fill(own: own, over: over)
-        let w = window ?? { let w = Glass(frame: whole); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }()
+        stand.fill(own: own, over: over, of: giver)
+        let w = ready()
         let dark: UIUserInterfaceStyle = switch takes?.keyboardAppearance { case .dark: .dark; case .light: .light; default: (first as? UIView)?.traitCollection.userInterfaceStyle ?? .unspecified }
         if w.overrideUserInterfaceStyle != dark { w.overrideUserInterfaceStyle = dark }
         stand.frame = whole
         let high = stand.place()
         if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole) } else if room != nil { go(to: nil, from: whole) }
     }
+    /// One lets the focus go. Who has the bar that a field was in takes it again then, so that the bar stays.
+    static func left(by r: UIResponder, _ goes: () -> Void) {
+        guard moves == 0, let v = r as? UIView, let bar = stand.over, v.isDescendant(of: bar), let giver = stand.giver, giver !== bar, giver.canBecomeFirstResponder else { return goes() }
+        moves += 1
+        goes()
+        giver.becomeFirstResponder()
+        moves -= 1
+    }
+    /// A bar that has the field in it that is to get the focus stands there already before it has it.
+    static func lends(_ bar: UIView) {
+        if window == nil || bar.window == nil { let w = ready(); stand.fill(own: nil, over: bar); w.isHidden = false }
+    }
+    private static func ready() -> UIWindow { window ?? { let w = Glass(frame: UIScreen.main.bounds); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }() }
     /// How long it is on its way
     static let long = 0.3833
     /// What is changed while this is told goes as the keys do, whatever it asks for itself.
@@ -103,10 +117,14 @@ private final class Stand: UIView {
     let keys = KeysView(), ears = Ears()
     private var own: UIView?
     private(set) var over: UIView?
+    /// Who wants that there. After a field in it he is asked, as if it stood in his own window.
+    private(set) weak var giver: UIResponder?
+    override var next: UIResponder? { if let giver, (giver as? UIView)?.isDescendant(of: self) != true { return giver }; return super.next }
     override var part: AskedPart? { AskedPart(nil, subviews.filter { $0 !== over }) }
-    init() { super.init(frame: .zero); ears.keys = keys }
+    init() { super.init(frame: .zero); ears.keys = keys; autoresizesSubviews = false }
     required init?(coder: NSCoder) { unready() }
-    func fill(own: UIView?, over: UIView?) {
+    func fill(own: UIView?, over: UIView?, of giver: UIResponder? = nil) {
+        self.giver = giver
         func change(_ was: UIView?, _ now: UIView?) { guard was !== now else { return }; if was?.superview === self { was?.removeFromSuperview() }; if let now { addSubview(now) } }
         change(self.own, own)
         change(self.over, over)
@@ -116,6 +134,8 @@ private final class Stand: UIView {
     }
     private func high(_ v: UIView) -> CGFloat {
         let s = v.intrinsicContentSize.height
+        // One that says that its height may change is as high as what is in it, whatever it was made with.
+        if v.autoresizingMask.contains(.flexibleHeight) || !v.translatesAutoresizingMaskIntoConstraints { let fit = v.constraints.isEmpty ? s : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height; if fit > 0 { return fit } }
         return v.constraints.isEmpty && s > 0 && v.frame.height == 0 ? s : v.frame.height > 0 ? v.frame.height : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0)).height
     }
     /// Puts all in its place and says how high it is.
@@ -135,6 +155,9 @@ private final class Stand: UIView {
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
+/// What is written into and isn't text of the app's, as a page of the web: what stands before the caret is all that the keys have to know. It says itself, by
+/// `Keyboard.looks()`, when that is another.
+@_spi(Modules) @MainActor public protocol WrittenElsewhere: UIKeyInput { var before: String { get } }
 /// Hears when the text or the caret is another, for the letters to be large or small.
 private final class Ears: UITextInputDelegate {
     weak var keys: KeysView?
@@ -177,8 +200,9 @@ final class KeysView: UIView {
         letGo()
         look()
     }
-    var writesLarge: Bool { input is any UITextInput && shift == .once }
+    var writesLarge: Bool { (input is any UITextInput || input is any WrittenElsewhere) && shift == .once }
     private var before: String {
+        if let i = input as? any WrittenElsewhere { return i.before }
         guard let i = input as? any UITextInput, let r = i.selectedTextRange, let t = i.textRange(from: i.beginningOfDocument, to: r.start) else { return "" }
         return i.text(in: t) ?? ""
     }

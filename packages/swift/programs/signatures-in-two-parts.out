@@ -1,0 +1,20 @@
+256 message true true true true false
+  CryptoKit true
+256 digest true true true true false
+  CryptoKit true
+256 any digest true true true true false
+  CryptoKit true
+256 before true true true true false
+  CryptoKit true
+256 too short a digest true
+384 message true true true true false
+384 digest true true true true false
+384 any digest true true true true false
+384 before true true true true false
+384 too short a digest true
+521 message true true true true false
+521 digest true true true true false
+521 any digest true true true true false
+521 before true true true true false
+521 too short a digest true
+exit 0

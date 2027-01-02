@@ -1,3 +1,4 @@
+import gfx
 import std::testing
 
 // The page in pieces: what is painted of it, and what isn't painted again.
@@ -35,4 +36,38 @@ test "the sign of a picture that is broken has a look" {
     s.tab.page.view.contents.broken->add(s.id("i"))
     var k: Tiling = Tiling.new(0)
     s->tiled(mut k, 0.0, 1.0)
+}
+
+// Nothing of the tree changes, and yet the page looks otherwise. There are no letters here, so that
+// only whole lines show that they are chosen.
+test "what is chosen, highlighted or put into a control is painted" {
+    var s = Stage.of(
+        "<style>::highlight(a) { background: #f00 }</style><p id=p>Some words</p><input id=r type=range><input id=t value=abc><progress id=g max=9></progress><input id=c type=checkbox><iframe id=f srcdoc='<p>Within'></iframe>",
+    )
+    var k: Tiling = Tiling.new(0)
+    s->tiled(mut k, 0.0, 1.0)
+    var now: f64 = 1000.0
+    for what in [_]String([
+        "getSelection().selectAllChildren(p)",
+        "getSelection().removeAllRanges()",
+        "globalThis.o = new Range(); o.selectNodeContents(p); CSS.highlights.set('a', new Highlight(o))",
+        "o.setEnd(p.firstChild, 4)",
+        "getSelection().selectAllChildren(p)",
+        "r.value = 90",
+        "t.focus()",
+        "t.select()",
+        "g.value = 5",
+        "c.checked = true",
+        "c.indeterminate = true",
+    ]) {
+        s->said(what)
+        now += 16.0
+        s.tab->render(now)
+        testing::expect(!k.is_of(s.tab, 1.0, true))
+        testing::expect(s->tiled(mut k, 0.0, 1.0).fresh.len() == 1)
+        testing::expect(k.is_of(s.tab, 1.0, true))
+    }
+    // As the phone draws it.
+    s.tab->color_choice(gfx::Color{ r: 0.0, g: 0.0, b: 1.0, a: 0.2 })
+    testing::expect(s->tiled(mut k, 0.0, 1.0).fresh.len() == 1)
 }

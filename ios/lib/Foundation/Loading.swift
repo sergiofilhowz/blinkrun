@@ -23,7 +23,7 @@ final class Load {
     var metrics = URLSessionTaskMetrics(), now: URLSessionTaskTransactionMetrics?
     private(set) var link: Link?
     private var key: String?
-    private var redirects = 0, refused = 0, tried: URLCredential?
+    private var redirects = 0
     var partial: Partial?, keepsFile = false
 
     init(_ t: URLSessionTask, _ s: URLSession) {
@@ -309,6 +309,7 @@ final class Load {
                     let t = URLSessionStreamTask()
                     t.begin(task.originalRequest!)
                     (t.currentRequest, t.response, t.session, t.load, t.state, t.taskIdentifier, t.delegate, t.host, t.port) = (task.currentRequest, r, session, self, .running, task.taskIdentifier, task.delegate, url.host()!, port(url))
+                    if !link.back() { unready("URLSession.ResponseDisposition.becomeStream after so much of the answer") }
                     _ = hand()
                     self.link = link
                     tellData { $0.urlSession(session, dataTask: d, didBecome: t) }
@@ -482,6 +483,7 @@ final class Load {
         let url = request.url!
         guard let host = url.host(), !host.isEmpty else { throw failure(-1004, stream: (61, 1)) }
         if url.scheme!.lowercased() == "http", Kinds.needsSecurity(host) { throw failure(-1022) }
+        server = nil
         let method = request.httpMethod!
         // What is there already
         var how = request.cachePolicy
@@ -521,7 +523,7 @@ final class Load {
                 if method != "HEAD", !known.held.data.isEmpty { try give(known.held.data.array) }
                 return nil
             }
-            if r.statusCode == 401, try login(r) {
+            if try r.statusCode == 401 && server.opens(self, r) || r.statusCode == 407 && way?.kind == .web && between!.opens(self, r) {
                 try answer.skip()
                 letGo(answer.isWhole)
                 if case .stream = sent { sent = .stream(try newStream(), nil) }
@@ -534,7 +536,6 @@ final class Load {
                     try answer.skip()
                     letGo(answer.isWhole)
                     if to.httpMethod == "GET" || to.httpMethod == "HEAD" { sent = .none } else if let b = to.httpBody { sent = .bytes(b.array) } else if case .stream = sent { sent = .stream(try newStream(), nil) }
-                    (refused, tried, nobody) = (0, nil, false)
                     return to
                 }
             }
@@ -584,8 +585,7 @@ final class Load {
         func has(_ k: String) -> Bool { let l = k.lowercased(); return all.contains { $0.0.lowercased() == l } }
         func add(_ k: String, _ v: @autoclosure () -> String) { if !has(k) { all.append((k, v())) } }
         var own = (request.allHTTPHeaderFields ?? [:]).sorted { $0.key < $1.key }
-        let host = (url.host(percentEncoded: true) ?? "").contains(":") ? "[\(url.host()!)]" : url.host(percentEncoded: true)!, port = url.port.map { $0 == (secure ? 443 : 80) ? "" : ":\($0)" } ?? ""
-        if let i = own.firstIndex(where: { $0.key == "Host" }) { all.append(own.remove(at: i)) } else { all.append(("Host", host + port)) }
+        if let i = own.firstIndex(where: { $0.key == "Host" }) { all.append(own.remove(at: i)) } else { all.append(("Host", named(url))) }
         for (k, v) in own where k.lowercased() != "connection" { all.append((k, v)) }
         all += more
         if noCache { add("Cache-Control", "no-cache") }
@@ -596,7 +596,8 @@ final class Load {
         for (k, v) in extra.sorted(by: { "\($0.key)" < "\($1.key)" }) { add(HeaderName.plain("\(k)"), "\(v)") }
         add("Accept", "*/*")
         if let jar = session.settings.httpCookieStorage, request.httpShouldHandleCookies, !has("Cookie"), let c = jar.cookies(for: url), !c.isEmpty { add("Cookie", HTTPCookie.requestHeaderFields(with: c)["Cookie"]!) }
-        if !has("Authorization"), let l = known(host) { var l = l.1; add("Authorization", l.field(method, target)); keepLogin(host, l) }
+        if way?.kind == .web { add("Proxy-Connection", "keep-alive"); if !has("Proxy-Authorization"), let f = between!.known(session, method, target) { add("Proxy-Authorization", f) } }
+        if !has("Authorization"), let f = server.known(session, method, target) { add("Authorization", f) }
         add("User-Agent", Kinds.agent)
         add("Accept-Language", Kinds.languages)
         if uploads { add("Upload-Complete", "?1"); add("Upload-Draft-Interop-Version", "6") }
@@ -605,58 +606,82 @@ final class Load {
         return all
     }
     private var target: String {
-        let u = request.url!, p = u.path(percentEncoded: true)
-        return (p.isEmpty ? "/" : p) + (u.query(percentEncoded: true).map { "?" + $0 } ?? "")
+        let u = request.url!, p = u.path(percentEncoded: true), rest = (p.isEmpty ? "/" : p) + (u.query(percentEncoded: true).map { "?" + $0 } ?? "")
+        // Who passes it on is told where to.
+        return way?.kind == .web ? "http://\(named(u))\(rest)" : rest
     }
+    /// A server as it is called in a request
+    private func named(_ u: URL) -> String { let h = u.host(percentEncoded: true) ?? ""; return (h.contains(":") ? "[\(u.host()!)]" : h) + (u.port.map { $0 == (u.scheme!.lowercased() == "https" ? 443 : 80) ? "" : ":\($0)" } ?? "") }
 
     // MARK: Who asks for a name
 
     private func port(_ u: URL) -> Int { u.port ?? (u.scheme?.lowercased() == "https" ? 443 : 80) }
-    private func known(_ host: String) -> (URLProtectionSpace, Login)? { let p = port(request.url!); return session.logins.first { $0.key.host == host && $0.key.port == p && $0.key.protocol == request.url!.scheme?.lowercased() }.map { ($0.key, $0.value) } }
-    private func keepLogin(_ host: String, _ l: Login) { if let k = known(host)?.0 { session.logins[k] = l } }
-    private var login: Login?
-    /// The server wants to know who asks: whether there is an answer to that.
-    private func login(_ r: HTTPURLResponse) throws -> Bool {
-        let url = request.url!, host = url.host()!, offers = Offer.all(r.value(forHTTPHeaderField: "Www-Authenticate") ?? "")
-        let able = ["digest", "basic"].compactMap { k in offers.first { $0.scheme == k && (k == "basic" || ["", "MD5", "MD5-SESS", "SHA-256", "SHA-256-SESS"].contains(($0.parts["algorithm"] ?? "").uppercased())) } }
-        guard let first = able.first, !nobody else { return false }
-        login = nil
-        if let k = known(host)?.0 { session.logins[k] = nil }
-        let storage = session.settings.urlCredentialStorage
-        for o in able {
-            let method = o.scheme == "basic" ? NSURLAuthenticationMethodHTTPBasic : NSURLAuthenticationMethodHTTPDigest
-            let space = URLProtectionSpace(host, port(url), url.scheme!.lowercased(), first.parts["realm"], method)
-            if refused == 0, tried == nil, let u = url.user(), let p = url.password() {
-                tried = URLCredential(user: u.removingPercentEncoding ?? u, password: p.removingPercentEncoding ?? p, persistence: .forSession)
-                return use(o, space, tried!)
-            }
-            let proposed = tried ?? storage?.defaultCredential(for: space), c = URLAuthenticationChallenge(space, proposed, refused, r), task = task, session = session
-            let (what, with): (URLSession.AuthChallengeDisposition, URLCredential?) = try ask((.performDefaultHandling, nil), { d, h in d.urlSession(session, task: task, didReceive: c) { h(($0, $1)) } }, { await $0.urlSession(session, task: task, didReceive: c) })
-            switch what {
-            case .cancelAuthenticationChallenge: throw failure(-999)
-            case .rejectProtectionSpace: continue
-            case .performDefaultHandling:
-                guard refused == 0, let proposed else { continue }
-                tried = proposed
-                return use(o, space, proposed)
-            case .useCredential:
-                guard let with, with.user != nil else { return false }
-                tried = with
-                return use(o, space, with)
-            }
+    /// The server of this request, and who stands between, if that one is asked as well
+    private var server: Door!, between: Door?, way: _Between?
+    /// Who wants to know who asks, and how far that has come
+    private final class Door {
+        private let host: String, port: Int, name: String, isBetween: Bool
+        private var refused = 0, tried: URLCredential?, nobody = false, login: Login?, accepted: (URLProtectionSpace, URLCredential)?, own: URLCredential?
+        init(_ url: URL, _ port: Int) {
+            (host, self.port, name, isBetween) = (url.host()!, port, url.scheme!.lowercased(), false)
+            if let u = url.user(), let p = url.password() { own = URLCredential(user: u.removingPercentEncoding ?? u, password: p.removingPercentEncoding ?? p, persistence: .forSession) }
         }
-        // Nobody knows more: it is asked for once more, by nobody, and what comes then is the answer.
-        if refused > 0, !nobody { nobody = true; return true }
-        return false
+        init(_ w: _Between) {
+            (host, port, name, isBetween) = (w.host, w.port, w.kind == .web ? NSURLProtectionSpaceHTTPProxy : NSURLProtectionSpaceHTTPSProxy, true)
+            if let u = w.user { own = URLCredential(user: u, password: w.password ?? "", persistence: .forSession) }
+        }
+        private func space(_ s: URLSession) -> URLProtectionSpace? { s.logins.keys.first { $0.host == host && $0.port == port && $0.isProxy() == isBetween && ($0.proxyType ?? $0.protocol) == name } }
+        /// What is said of who asks: what was found just now
+        func found(_ method: String, _ target: String) -> String? { login?.field(method, target) }
+        /// And what was good before
+        func known(_ s: URLSession, _ method: String, _ target: String) -> String? {
+            guard let k = space(s) else { return nil }
+            return s.logins[k]!.field(method, target)
+        }
+        func isOf(_ w: _Between) -> Bool { isBetween && host == w.host && port == w.port }
+        /// Whether there is an answer to one that wants to know who asks
+        func opens(_ load: Load, _ r: HTTPURLResponse) throws -> Bool {
+            let offers = Offer.all(r.value(forHTTPHeaderField: isBetween ? "Proxy-Authenticate" : "Www-Authenticate") ?? "")
+            let able = ["digest", "basic"].compactMap { k in offers.first { $0.scheme == k && (k == "basic" || ["", "MD5", "MD5-SESS", "SHA-256", "SHA-256-SESS"].contains(($0.parts["algorithm"] ?? "").uppercased())) } }
+            guard let first = able.first, !nobody else { return false }
+            let task = load.task, session = load.session, storage = session.settings.urlCredentialStorage
+            login = nil
+            if let k = space(session) { session.logins[k] = nil }
+            for o in able {
+                let method = o.scheme == "basic" ? NSURLAuthenticationMethodHTTPBasic : NSURLAuthenticationMethodHTTPDigest
+                let space = URLProtectionSpace(host, port, name, first.parts["realm"], method, proxy: isBetween)
+                if refused == 0, tried == nil, let own { tried = own; return use(o, space, own) }
+                let proposed = tried ?? storage?.defaultCredential(for: space), c = URLAuthenticationChallenge(space, proposed, refused, r)
+                let (what, with): (URLSession.AuthChallengeDisposition, URLCredential?) = try load.ask((.performDefaultHandling, nil), { d, h in d.urlSession(session, task: task, didReceive: c) { h(($0, $1)) } }, { await $0.urlSession(session, task: task, didReceive: c) })
+                switch what {
+                case .cancelAuthenticationChallenge: throw load.failure(-999)
+                case .rejectProtectionSpace: continue
+                case .performDefaultHandling:
+                    guard refused == 0, let proposed else { continue }
+                    tried = proposed
+                    return use(o, space, proposed)
+                case .useCredential:
+                    guard let with, with.user != nil else { return false }
+                    tried = with
+                    return use(o, space, with)
+                }
+            }
+            // Nobody knows more: it is asked for once more, by nobody, and what comes then is the answer.
+            if refused > 0, !nobody { nobody = true; return true }
+            return false
+        }
+        private func use(_ o: Offer, _ s: URLProtectionSpace, _ c: URLCredential) -> Bool {
+            refused += 1
+            login = Login(o, c)
+            accepted = (s, c)
+            return true
+        }
+        /// It was let in, or what stood in the way was something else: that is good for the session from here on.
+        func passed(_ session: URLSession) {
+            if let (s, c) = accepted, c.persistence != .none, let login { session.logins[s] = login; session.settings.urlCredentialStorage?.set(c, for: s) }
+            accepted = nil
+        }
     }
-    private var nobody = false
-    private func use(_ o: Offer, _ s: URLProtectionSpace, _ c: URLCredential) -> Bool {
-        refused += 1
-        login = Login(o, c)
-        accepted = (s, c)
-        return true
-    }
-    private var accepted: (URLProtectionSpace, URLCredential)?
 
     // MARK: Sending and taking
 
@@ -673,7 +698,24 @@ final class Load {
     func hand() -> Link? { let l = link; link = nil; if let key { self.key = nil; session.pool.give(key, nil) }; return l }
     func has(_ l: Link) { link = l }
     func connect(_ url: URL, fresh: Bool) throws -> Bool {
-        let secure = url.scheme!.lowercased() == "https", host = url.host()!, n = port(url), own = task is URLSessionWebSocketTask || task is URLSessionStreamTask, k = "\(own ? "own" : secure ? "s" : "p")|\(host.lowercased())|\(n)"
+        var all = session.settings.ways(url, tunnels: task is URLSessionWebSocketTask || task is URLSessionStreamTask)
+        while true {
+            way = all.removeFirst()
+            if way == nil { between = nil } else if between?.isOf(way!) != true { between = Door(way!) }
+            do { return try connect(url, fresh, way) } catch let e as Unreached {
+                letGo(false)
+                if all.isEmpty { throw e.why }
+            }
+        }
+    }
+    /// Who stands between can't be reached, or doesn't let through: another way may do.
+    private struct Unreached: Error { let why: any Error }
+    private func connect(_ url: URL, _ fresh: Bool, _ way: _Between?) throws -> Bool {
+        let secure = url.scheme!.lowercased() == "https", host = url.host()!, n = port(url), own = task is URLSessionWebSocketTask || task is URLSessionStreamTask
+        var k = "\(own ? "own" : secure ? "s" : "p")|\(host.lowercased())|\(n)"
+        // One that passes requests on does so for all servers; a way through is a way to one of them.
+        if let way { k = way.kind == .web ? "web|\(way.host)|\(way.port)" : "\(k)|\(way.kind)|\(way.host)|\(way.port)" }
+        now!.isProxyConnection = way != nil
         now!.domainLookupStartDate = nil
         if fresh { session.pool.closeIdle() }
         var makes = false
@@ -693,7 +735,7 @@ final class Load {
         var waited = false, rest: UInt64 = 1_000_000_000
         while true {
             m.domainLookupStartDate = Date()
-            let names = _addresses(of: host, v4: v4, v6: v6, until: until, stopped: { self.why != nil })
+            let names = _addresses(of: way?.host ?? host, v4: v4, v6: v6, until: until, stopped: { self.why != nil })
             try check()
             if _now(0) >= until { throw late }
             m.domainLookupEndDate = Date()
@@ -703,11 +745,12 @@ final class Load {
             case .failure(let e): wrong = (e == .tryAgain || _isOffline) && Kinds.isOffline ? failure(-1009, stream: (50, 1)) : failure(-1003, stream: (Int(e == .unknown ? 8 : e.rawValue), 12))
             case .success(let found):
                 m.connectStartDate = Date()
-                let r = _dial(found.map { var a = $0; a.port = UInt16(n); return a }, until: until, stopped: { self.why != nil })
+                let r = _dial(found.map { var a = $0; a.port = UInt16(truncatingIfNeeded: way?.port ?? n); return a }, until: until, stopped: { self.why != nil })
                 switch r {
                 case .success(let f):
                     link = Link(k, f)
                     active = _now(0)
+                    if let way, try !passes(way, host, n) { link!.close(); continue }
                     if secure { try self.secure(host) }
                     if secure, !own {
                         if link!.secure!.protocol == "h2" {
@@ -727,6 +770,7 @@ final class Load {
                 case .failure(.system(let e)): wrong = [50, 51].contains(e) || e == 65 && Kinds.isOffline ? failure(-1009, stream: (_isOffline ? 50 : Int(e), 1)) : failure(-1004, stream: (Int(e), 1))
                 }
             }
+            if let way { throw Unreached(why: failure(way, reached: false)) }
             guard session.settings.waitsForConnectivity, (wrong as? URLError)?.code == .notConnectedToInternet else { throw wrong }
             if !waited { waited = true; let task = task, session = session; tell { $0.urlSession(session, taskIsWaitingForConnectivity: task) } }
             let t = _now(0) + rest
@@ -735,6 +779,34 @@ final class Load {
             rest = min(rest * 2, 30_000_000_000)
             active = _now(0)
         }
+    }
+    /// Has the one that stands between make a way to the server. False: it is to be asked again, over another connection.
+    private func passes(_ w: _Between, _ host: String, _ port: Int) throws -> Bool {
+        let f = link!.file, to = "\(host.contains(":") ? "[\(host)]" : host):\(port)"
+        func wait(_ e: UInt16) throws { _ = try self.wait(f, e); active = _now(0) }
+        do {
+            switch w.kind {
+            case .web: return true
+            case .socks: try _askSOCKS(f, w, host, port, wait); return true
+            case .socks4: try _askSOCKS4(f, w, host, port, wait); return true
+            case .tunnel:
+                while true {
+                    var fields = [("Host", host), ("User-Agent", Kinds.agent), ("Connection", "keep-alive"), ("Proxy-Connection", "keep-alive")]
+                    if let l = between!.found("CONNECT", to) ?? between!.known(session, "CONNECT", to) { fields.append(("Proxy-Authorization", l)) }
+                    let said = try _askTunnel(f, host, port, fields, wait)
+                    if said.status != 407 { between!.passed(session) }
+                    if said.status / 100 == 2 { return true }
+                    guard said.status == 407, try between!.opens(self, HTTPURLResponse(request.url!, said.status, said.version, said.fields)) else { throw _BetweenError.refused(said.status) }
+                    if try !_skipAnswer(f, said.fields, said.version, wait) { return false }
+                }
+            }
+        } catch is _BetweenError { throw Unreached(why: failure(w, reached: true)) }
+    }
+    /// UNMEASURED: in the words that CFNetwork has for who stands between
+    private func failure(_ w: _Between, reached: Bool) -> any Error {
+        guard w.kind != .socks, w.kind != .socks4 else { return failure(reached ? -1005 : -1004, stream: (reached ? -4 : 61, reached ? 4 : 1)) }
+        let (code, name) = w.kind == .web ? (306, "web proxy server (HTTP)") : (310, "secure web proxy server (HTTPS)")
+        return NSError(domain: "kCFErrorDomainCFNetwork", code: code, userInfo: marked(["NSErrorFailingURLKey": request.url!, "NSErrorFailingURLStringKey": request.url!.absoluteString, NSLocalizedDescriptionKey: "There was a problem communicating with the \(name)."]))
     }
 
     // MARK: TLS
@@ -864,6 +936,7 @@ final class Load {
     /// request's: one that changes nothing goes again.
     func exchange(_ questions: [(String, String)], _ noCache: Bool) throws -> HTTPAnswer {
         var again = false, turns = 0
+        if server == nil { server = Door(request.url!, port(request.url!)) }
         while true {
             let m = URLSessionTaskTransactionMetrics(request)
             now = m
@@ -901,7 +974,8 @@ final class Load {
         let m = now!
         m.requestStartDate = Date()
         var out = questions
-        if var l = login { out.append(("Authorization", l.field(request.httpMethod!, target))); login = l }
+        if let f = server.found(request.httpMethod!, target) { out.append(("Authorization", f)) }
+        if way?.kind == .web, let f = between!.found(request.httpMethod!, target) { out.append(("Proxy-Authorization", f)) }
         let lane = link!.lane, said = fields(out, noCache)
         var first: [UInt8] = []
         if let lane {
@@ -1042,8 +1116,8 @@ final class Load {
         let none = request.httpMethod == "HEAD" || code == 204 || code == 304 || code == 101
         let keeps = version == "HTTP/1.1" ? !connection.contains("close") : connection.contains("keep-alive")
         let r = HTTPURLResponse(url, code, version, fields)
-        if code != 401, let (s, c) = accepted, c.persistence != .none, let login { session.logins[s] = login; session.settings.urlCredentialStorage?.set(c, for: s) }
-        if code != 401 { accepted = nil }
+        if code != 401 { server.passed(session) }
+        if code != 407 { between?.passed(session) }
         now!.response = r
         // A lane that gives nothing still says that it ends.
         return HTTPAnswer(self, link!, r, link!.isEnded && link!.count == 0 ? .none : link!.lane != nil ? .untilEnd : none ? .none : chunked ? .chunks : length.map { .length($0) } ?? .untilEnd, keeps: keeps, plain: false)
@@ -1067,6 +1141,7 @@ final class Load {
             }
         }
         let guessed = a.isPlain ? "text/plain" : Kinds.guess(r), waits = guessed != nil
+        if task is URLSessionDataTask { link?.hold() }
         var first: [UInt8] = [], ended = false, broke: (any Error)?
         while first.count < (waits ? 512 : 1), !ended {
             do { if let p = try next() { if first.isEmpty { first = p } else { first += p } } else { ended = true } }
@@ -1081,6 +1156,7 @@ final class Load {
         let keeps = r.mayBeKept(method) && session.settings.urlCache != nil
         keep = keeps ? [] : nil
         try begin(r, resumed: r.statusCode == 206 ? 1 : nil)
+        link?.release()
         if let broke { throw broke }
         if !first.isEmpty { try give(first) }
         while !ended, let p = try next() { try give(p) }
