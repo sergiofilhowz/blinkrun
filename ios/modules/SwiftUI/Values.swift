@@ -201,7 +201,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         }
     }
     /// The words' own colours aren't UIKit's: a level below one is UIKit's next, where one below any other colour is that colour paler.
-    indirect enum Own: Hashable, Sendable { case primary, secondary, ui(UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double, device: Bool), named(NamedColor), accent }
+    indirect enum Own: Hashable, Sendable { case primary, secondary, ui(UIColor), system(String, UIColor), fixed(Resolved), faded(Color, Double), mixed(Color, Color, Double, device: Bool), named(NamedColor), accent }
     struct NamedColor: Hashable, Sendable, CustomStringConvertible { let name: String, bundle: Bundle?; var description: String { "NamedColor(name: \"\(name)\", bundle: \(bundle.map { "Optional(\($0))" } ?? "nil"))" } }
     let own: Own
     init(_ own: Own) { self.own = own }
@@ -220,7 +220,7 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
     public func resolve(in e: EnvironmentValues) -> Resolved {
         switch own {
         case .fixed(let r): return r
-        case .ui(let c):
+        case .ui(let c), .system(_, let c):
             let v = c.resolvedColor(with: e.traits).cgColor.rgba
             return Resolved(red: Float(v.red), green: Float(v.green), blue: Float(v.blue), opacity: Float(v.alpha))
         case .primary: return Color(UIColor.label).resolve(in: e)
@@ -232,10 +232,19 @@ public nonisolated struct Color: Hashable, Basic, CustomStringConvertible, Senda
         }
     }
     public var cgColor: CGColor? { if case .fixed(let r) = own { r.cgColor } else { nil } }
-    public var description: String { if case .named(let n) = own { "\(n)" } else { "\(own)" } }
+    public var description: String {
+        switch own {
+        case .named(let n): "\(n)"
+        case .ui(let c): "\(c)"
+        case .system(let n, _): n
+        case .fixed(let r): "\(r)"
+        case .faded(let c, let o): "\(Int((o * 100).rounded()))% \(c)"
+        default: "\(own)"
+        }
+    }
     public var gradient: AnyGradient { AnyGradient(own: Gradient(colors: [self]), soft: true) }
     public static let clear = Color(white: 0, opacity: 0), black = Color(white: 0), white = Color(white: 1), primary = Color(.primary), secondary = Color(.secondary), accentColor = Color(.accent)
-    public static let red = Color(UIColor.systemRed), orange = Color(UIColor.systemOrange), yellow = Color(UIColor.systemYellow), green = Color(UIColor.systemGreen), mint = Color(UIColor.systemMint), teal = Color(UIColor.systemTeal), cyan = Color(UIColor.systemCyan), blue = Color(UIColor.systemBlue), indigo = Color(UIColor.systemIndigo), purple = Color(UIColor.systemPurple), pink = Color(UIColor.systemPink), brown = Color(UIColor.systemBrown), gray = Color(UIColor.systemGray)
+    public static let red = Color(.system("red", UIColor.systemRed)), orange = Color(.system("orange", UIColor.systemOrange)), yellow = Color(.system("yellow", UIColor.systemYellow)), green = Color(.system("green", UIColor.systemGreen)), mint = Color(.system("mint", UIColor.systemMint)), teal = Color(.system("teal", UIColor.systemTeal)), cyan = Color(.system("cyan", UIColor.systemCyan)), blue = Color(.system("blue", UIColor.systemBlue)), indigo = Color(.system("indigo", UIColor.systemIndigo)), purple = Color(.system("purple", UIColor.systemPurple)), pink = Color(.system("pink", UIColor.systemPink)), brown = Color(.system("brown", UIColor.systemBrown)), gray = Color(.system("gray", UIColor.systemGray))
 }
 extension ShapeStyle where Self == Color {
     public static var clear: Color { .clear }; public static var black: Color { .black }; public static var white: Color { .white }; public static var red: Color { .red }; public static var orange: Color { .orange }; public static var yellow: Color { .yellow }; public static var green: Color { .green }; public static var mint: Color { .mint }; public static var teal: Color { .teal }; public static var cyan: Color { .cyan }
@@ -245,7 +254,7 @@ extension UIColor {
     public convenience init(_ c: Color) {
         switch c.own {
         case .fixed(let r): self.init(cgColor: r.cgColor)
-        case .ui(let u): self.init(u)
+        case .ui(let u), .system(_, let u): self.init(u)
         case .primary: self.init(of: c) { UIColor.label.resolvedColor(with: $0) }
         case .secondary: self.init(of: c) { UIColor.secondaryLabel.resolvedColor(with: $0) }
         default: self.init(of: c) { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.resolve(in: e).cgColor) }

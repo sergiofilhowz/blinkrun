@@ -292,6 +292,8 @@ import CoreGraphics
             settleOffset()
             hall()
             all = bounds.width > 0 && bounds.height > 0 ? plan.layoutAttributesForElements(in: bounds) ?? [] : []
+            // Without a data source it has a section, but nobody who would give that a header.
+            if source == nil { all.removeAll { $0.representedElementCategory == .supplementaryView } }
             guard measure(all) else { break }
             prepare()
             if let was, let now = plan.layoutAttributesForItem(at: was.indexPath) { let d = now.frame.minY - was.frame.minY - lag; if d != 0 { lag += d; pulled.y += d; super.bounds.origin.y += d; delegate?.scrollViewDidScroll(self) } }

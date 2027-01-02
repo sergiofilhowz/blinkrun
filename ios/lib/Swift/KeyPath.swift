@@ -40,11 +40,14 @@ class AnyKeyPath: Hashable, CustomDebugStringConvertible, _AppendKeyPath {
     var _path: String { return _parts.isEmpty ? "self" : _parts.filter { $0.what >= 0 }.map { $0.name }.joined(separator: ".") }
 }
 class PartialKeyPath<Root>: AnyKeyPath {
+    // `path == \.name`: what it is compared with says where the other one begins, as an `==` of `Self` would.
+    static func == (a: PartialKeyPath<Root>, b: PartialKeyPath<Root>) -> Bool { return (a as AnyKeyPath) == (b as AnyKeyPath) }
     override class var rootType: Any.Type { return Root.self }
     func _readPart(_ root: Root) -> Any { fatalError() }
 }
 class KeyPath<Root, Value>: PartialKeyPath<Root> {
     let _read: (Root) -> Value
+    static func == (a: KeyPath<Root, Value>, b: KeyPath<Root, Value>) -> Bool { return (a as AnyKeyPath) == (b as AnyKeyPath) }
     init(_parts: [_PathPart], _read: @escaping (Root) -> Value) { self._read = _read; super.init(_parts: _parts) }
     override class var valueType: Any.Type { return Value.self }
     override func _readPart(_ root: Root) -> Any { return _read(root) }
