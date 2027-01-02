@@ -159,7 +159,7 @@ extension UIScrollView {
         pulled.x -= lane == .vertical ? 0 : d.x; pulled.y -= lane == .horizontal ? 0 : d.y
         let e = ends, g = gives, waits = refreshControl.map { !$0.isRefreshing } ?? false
         let to = snap(CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y, free: waits ? UIRefreshControl.room : 0)))
-        if to != contentOffset { contentOffset = to }
+        if to != contentOffset { byFinger = true; contentOffset = to }
         if pullsKeys, Keyboard.isThere, panGestureRecognizer.numberOfTouches > 0 {
             Keyboard.pulled(to: panGestureRecognizer.location(in: nil).y, early: sequence(first: self as UIView, next: \.superview).lazy.map(\.keysPadding).max() ?? 0)
         }

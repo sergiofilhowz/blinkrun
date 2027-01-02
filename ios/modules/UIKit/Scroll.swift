@@ -50,7 +50,11 @@ extension UIScrollViewDelegate {
         set {
             // It goes by whole px. (No zero is less than nothing.)
             let k = max(1, traitCollection.displayScale), old = bounds.origin, newValue = CGPoint(x: (newValue.x * k).rounded() / k + 0, y: (newValue.y * k).rounded() / k + 0)
+            let byFinger = byFinger
+            self.byFinger = false
             if newValue != old { bounds.origin = newValue }
+            // Put elsewhere under a finger, also while it hears that it scrolled: the finger goes on from there.
+            if hand, !byFinger, newValue != old { rehold() }
             if newValue != old { bar?.scrolled(self); if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }; if UITabBarController.someShrinks { TabFold.hears(self) }; bars?.place(); setNeedsLayout(); delegate?.scrollViewDidScroll(self) }
         }
     }
@@ -206,6 +210,8 @@ extension UIScrollViewDelegate {
     @_spi(Modules) public var wasTouched = false
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
+    /// It is the finger that puts it where it is put next.
+    final var byFinger = false
     /// Whether a finger has moved it since somebody last wanted to know.
     @_spi(Modules) public var wentByHand = false
     /// Somebody tells its delegate of a finger that isn't there, as tests do: where it goes meanwhile is as by hand.

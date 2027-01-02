@@ -87,6 +87,46 @@ import XCTest
         XCTAssertEqual(v.taps, 1)
     }
 
+    /// Whoever puts a scroll view elsewhere under a finger has it go on from there, also as it hears that it scrolled.
+    func testAFingerGoesOnFromWhereItWasPut() async throws {
+        final class Hears: NSObject, UIScrollViewDelegate {
+            var pins = false, once = false
+            func scrollViewDidScroll(_ s: UIScrollView) {
+                if pins, s.contentOffset.y != 1000 { s.contentOffset.y = 1000 }
+                if once, s.contentOffset.y > 1040 { once = false; s.contentOffset.y += 600 }
+            }
+        }
+        let s = UIScrollView(frame: window.bounds), hears = Hears()
+        s.contentInsetAdjustmentBehavior = .never
+        s.contentSize = CGSize(width: 300, height: 9000)
+        s.contentOffset.y = 1000
+        s.delegate = hears
+        window.addSubview(s)
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        func go(_ y: CGFloat) async throws { Finger.move([(f, CGPoint(x: 200, y: y))]); try await Task.sleep(for: .milliseconds(20)) }
+        let f = Finger(CGPoint(x: 200, y: 600), in: window)
+        f.down()
+        for y in [590.0, 570, 550] { try await go(y) }
+        let began = s.contentOffset.y
+        XCTAssertEqual(began, 1050, accuracy: 10)
+        s.contentOffset.y += 600
+        try await go(500)
+        XCTAssertEqual(s.contentOffset.y, began + 650)
+        s.contentOffset.y = 1000
+        hears.pins = true
+        for y in [450.0, 400] { try await go(y); XCTAssertEqual(s.contentOffset.y, 1000) }
+        hears.pins = false
+        try await go(370)
+        XCTAssertEqual(s.contentOffset.y, 1030)
+        hears.once = true
+        try await go(350)
+        XCTAssertEqual(s.contentOffset.y, 1650)
+        try await go(340)
+        XCTAssertEqual(s.contentOffset.y, 1660)
+        f.up()
+    }
+
     /// Between two lines that hear of a finger that stays there is a gap which the whole page hears taps in: the finger is as wide as it is.
     func testAFingerBetweenTwoLinesIsOnOneOfThem() async throws {
         var taps = 0, longs = 0
