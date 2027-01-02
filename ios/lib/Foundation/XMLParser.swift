@@ -39,11 +39,20 @@ open class XMLParser: NSObject {
     @_foreign("NSXMLParserExternalEntityResolvingPolicy") public enum ExternalEntityResolvingPolicy: UInt, Sendable { case never, noNetwork, sameOriginOnly, always }
     /// The numbers are those of libxml2, which Apple's is made with.
     @_foreign("NSXMLParserError") public enum ErrorCode: Int, Sendable {
-        case internalError = 1, outOfMemoryError, documentStartError, emptyDocumentError, prematureDocumentEndError, invalidHexCharacterRefError, invalidDecimalCharacterRefError, invalidCharacterRefError, invalidCharacterError, characterRefAtEOFError, characterRefInPrologError, characterRefInEpilogError, characterRefInDTDError, entityRefAtEOFError, entityRefInPrologError, entityRefInEpilogError, entityRefInDTDError
-        case entityReferenceWithoutNameError = 22, entityReferenceMissingSemiError, undeclaredEntityError = 26, unparsedEntityError = 28, unknownEncodingError = 31, encodingNotSupportedError, stringNotStartedError, stringNotClosedError
-        case lessThanSymbolInAttributeError = 38, attributeNotStartedError, attributeNotFinishedError, attributeHasNoValueError, attributeRedefinedError, literalNotStartedError, literalNotFinishedError, commentNotFinishedError, processingInstructionNotStartedError, processingInstructionNotFinishedError
-        case xmlDeclNotStartedError = 56, xmlDeclNotFinishedError, cdataNotFinishedError = 63, misplacedCDATAEndStringError = 62, spaceRequiredError = 65, equalExpectedError = 75, tagNameMismatchError = 76, unfinishedTagError, standaloneValueError, invalidEncodingNameError, commentContainsDoubleHyphenError, invalidEncodingError, noDTDError = 94, delegateAbortedParseError = 512
-        case nameRequiredError = 68, greaterThanSymbolRequiredError = 73, lessThanSlashRequiredError, elementContentDeclNotStartedError = 54, documentTypeDeclNotFinishedError = 61
+        case internalError = 1, outOfMemoryError, documentStartError, emptyDocumentError, prematureDocumentEndError, invalidHexCharacterRefError, invalidDecimalCharacterRefError, invalidCharacterRefError
+        case invalidCharacterError = 9, characterRefAtEOFError, characterRefInPrologError, characterRefInEpilogError, characterRefInDTDError, entityRefAtEOFError, entityRefInPrologError
+        case entityRefInEpilogError = 16, entityRefInDTDError, parsedEntityRefAtEOFError, parsedEntityRefInPrologError, parsedEntityRefInEpilogError, parsedEntityRefInInternalSubsetError
+        case entityReferenceWithoutNameError = 22, entityReferenceMissingSemiError, parsedEntityRefNoNameError, parsedEntityRefMissingSemiError, undeclaredEntityError, unparsedEntityError = 28
+        case entityIsExternalError = 29, entityIsParameterError, unknownEncodingError, encodingNotSupportedError, stringNotStartedError, stringNotClosedError, namespaceDeclarationError
+        case entityNotStartedError = 36, entityNotFinishedError, lessThanSymbolInAttributeError, attributeNotStartedError, attributeNotFinishedError, attributeHasNoValueError, attributeRedefinedError
+        case literalNotStartedError = 43, literalNotFinishedError, commentNotFinishedError, processingInstructionNotStartedError, processingInstructionNotFinishedError, notationNotStartedError
+        case notationNotFinishedError = 49, attributeListNotStartedError, attributeListNotFinishedError, mixedContentDeclNotStartedError, mixedContentDeclNotFinishedError, elementContentDeclNotStartedError
+        case elementContentDeclNotFinishedError = 55, xmlDeclNotStartedError, xmlDeclNotFinishedError, conditionalSectionNotStartedError, conditionalSectionNotFinishedError, externalSubsetNotFinishedError
+        case documentTypeDeclNotFinishedError = 61, doctypeDeclNotFinishedError = 61, misplacedCDATAEndStringError, cdataNotFinishedError, misplacedXMLDeclarationError, spaceRequiredError
+        case separatorRequiredError = 66, nmtokenRequiredError, nameRequiredError, pcdataRequiredError, uriRequiredError, publicIdentifierRequiredError, ltRequiredError, greaterThanSymbolRequiredError
+        case gtRequiredError = 73, lessThanSlashRequiredError, ltSlashRequiredError = 74, equalExpectedError, tagNameMismatchError, unfinishedTagError, standaloneValueError, invalidEncodingNameError
+        case commentContainsDoubleHyphenError = 80, invalidEncodingError, externalStandaloneEntityError, invalidConditionalSectionError, entityValueRequiredError, notWellBalancedError, extraContentError
+        case invalidCharacterInEntityError = 87, parsedEntityRefInInternalError, entityRefLoopError, entityBoundaryError, invalidURIError, uriFragmentError, noDTDError = 94, delegateAbortedParseError = 512
     }
 
     private let bytes: [UInt8]

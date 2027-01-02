@@ -151,7 +151,7 @@ import XCTest
     }
     func testKeysOfTheApp() async throws {
         final class Keys: UIInputViewController { override func viewDidLoad() { super.viewDidLoad(); view.frame.size.height = 200; (view as! UIInputView).allowsSelfSizing = true } }
-        final class Writes: UITextView { let keys = Keys(); override var inputViewController: UIViewController? { keys } }
+        final class Writes: UITextView { let keys = Keys(); override var inputViewController: UIInputViewController? { keys } }
         let w = UIWindow.ofThePhone(), v = Writes(frame: CGRect(x: 0, y: 100, width: 300, height: 200))
         w.rootViewController = UIViewController()
         w.makeKeyAndVisible()

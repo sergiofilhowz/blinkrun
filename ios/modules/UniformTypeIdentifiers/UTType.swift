@@ -441,6 +441,8 @@ public struct UTType: Hashable, Codable, Sendable, CustomStringConvertible, Cust
 extension NSItemProvider {
     public func hasItemConforming(to type: UTType) -> Bool { _ = UTType.hooked; return hasItemConformingToTypeIdentifier(type.identifier) }
     public var registeredContentTypes: [UTType] { registeredContentTypes(conformingTo: nil) }
+    /// Those whose file may be opened where it is, which nobody here offers
+    public var registeredContentTypesForOpenInPlace: [UTType] { [] }
 }
 extension URLResourceValues {
     public var contentType: UTType? { isDirectory == true ? .folder : name.map { UTType(filenameExtension: ($0 as NSString).pathExtension) ?? .data } }
@@ -457,6 +459,8 @@ extension UTType {
     }
 }
 extension URL {
+    public mutating func appendPathExtension(for type: UTType) { self = appendingPathExtension(for: type) }
+    public mutating func appendPathComponent(_ name: String, conformingTo type: UTType) { self = appendingPathComponent(name, conformingTo: type) }
     public func appendingPathExtension(for type: UTType) -> URL { type.wanted(after: pathExtension).map { appendingPathExtension($0) } ?? self }
     public func appendingPathComponent(_ name: String, conformingTo type: UTType) -> URL { appendingPathComponent((name as NSString).appendingPathExtension(for: type), isDirectory: type.conforms(to: .directory)) }
 }

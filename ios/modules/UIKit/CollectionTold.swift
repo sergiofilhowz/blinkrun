@@ -31,6 +31,9 @@ extension UICollectionViewDataSourcePrefetching { public func collectionView(_ c
     func collectionView(_ c: UICollectionView, didHighlightItemAt: IndexPath)
     func collectionView(_ c: UICollectionView, didUnhighlightItemAt: IndexPath)
     func collectionView(_ c: UICollectionView, shouldSelectItemAt: IndexPath) -> Bool
+    func collectionView(_ c: UICollectionView, shouldUpdateFocusIn: UICollectionViewFocusUpdateContext) -> Bool
+    func collectionView(_ c: UICollectionView, didUpdateFocusIn: UICollectionViewFocusUpdateContext, with: UIFocusAnimationCoordinator)
+    func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath?
     func collectionView(_ c: UICollectionView, shouldDeselectItemAt: IndexPath) -> Bool
     func collectionView(_ c: UICollectionView, canPerformPrimaryActionForItemAt: IndexPath) -> Bool
     func collectionView(_ c: UICollectionView, performPrimaryActionForItemAt: IndexPath)
@@ -63,6 +66,9 @@ extension UICollectionViewDelegate {
     public func collectionView(_ c: UICollectionView, didHighlightItemAt: IndexPath) {}
     public func collectionView(_ c: UICollectionView, didUnhighlightItemAt: IndexPath) {}
     public func collectionView(_ c: UICollectionView, shouldSelectItemAt: IndexPath) -> Bool { true }
+    public func collectionView(_ c: UICollectionView, shouldUpdateFocusIn: UICollectionViewFocusUpdateContext) -> Bool { true }
+    public func collectionView(_ c: UICollectionView, didUpdateFocusIn: UICollectionViewFocusUpdateContext, with: UIFocusAnimationCoordinator) {}
+    public func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? { nil }
     public func collectionView(_ c: UICollectionView, shouldDeselectItemAt: IndexPath) -> Bool { true }
     public func collectionView(_ c: UICollectionView, canPerformPrimaryActionForItemAt: IndexPath) -> Bool { true }
     public func collectionView(_ c: UICollectionView, performPrimaryActionForItemAt: IndexPath) {}

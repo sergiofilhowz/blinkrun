@@ -191,7 +191,7 @@ extension Text {
         guard v.first as? Bool == true else { a[key] = nil; return }
         let own = v.count > 1 ? (v[1] as? LineStyle.Pattern)?.own ?? 0 : 0
         a[key] = NSNumber(value: 1 | [0, 0x100, 0x200, 0x300, 0x400][own])
-        if v.count > 2, let c = v[2] as? Color { a[key == .underlineStyle ? .underlineColor : .strikethroughColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
+        if v.count > 2, let c = v[2] as? Color { a[key == .underlineStyle ? .underlineColor : .strikethroughColor] = UIColor(cgColor: c.seen(in: e)) }
     }
     /// The ink of some of the words, when it isn't that of all.
     private static func ink(_ s: any ShapeStyle, _ e: EnvironmentValues, _ a: inout [NSAttributedString.Key: Any]) {
@@ -259,8 +259,8 @@ extension Text {
                 if let k = run[AttributeScopes.SwiftUIAttributes.KerningAttribute.self] { b[.kern] = NSNumber(value: Double(k)) }
                 if let k = run[AttributeScopes.SwiftUIAttributes.TrackingAttribute.self] { b[.tracking] = NSNumber(value: Double(k)) }
                 if let k = run[AttributeScopes.SwiftUIAttributes.BaselineOffsetAttribute.self] { b[.baselineOffset] = NSNumber(value: Double(k)) }
-                if let c = run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] { b[.foregroundColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
-                if let c = run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] { b[.backgroundColor] = UIColor(cgColor: c.resolve(in: e).cgColor) }
+                if let c = run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] { b[.foregroundColor] = UIColor(cgColor: c.seen(in: e)) }
+                if let c = run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] { b[.backgroundColor] = UIColor(cgColor: c.seen(in: e)) }
                 if let l = run[AttributeScopes.SwiftUIAttributes.UnderlineStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .underlineStyle, e, &b) }
                 if let l = run[AttributeScopes.SwiftUIAttributes.StrikethroughStyleAttribute.self] { Self.rule([true, l.pattern, l.color as Any], .strikethroughStyle, e, &b) }
                 if run.inlinePresentationIntent?.contains(.strikethrough) == true { b[.strikethroughStyle] = NSNumber(value: 1) }

@@ -24,8 +24,6 @@ UIKit UIButton.pointerStyleProvider: for a pointer
 UIKit UIFocusGuide.*: a remote control's or a keyboard's focus goes by it
 UIKit UIGestureRecognizer.allowedPressTypes: presses of buttons and keys; fingers are touches
 UIKit UIGestureRecognizer.requiresExclusiveTouchType: a finger and a pencil in one gesture; there are fingers only
-UIKit UIKeyCommand.allowsAutomaticLocalization: for keyboards with other letters
-UIKit UIKeyCommand.allowsAutomaticMirroring: for the arrows of a keyboard that is plugged in
 UIKit UILabel.enablesMarqueeWhenAncestorFocused: for a TV's focus
 UIKit UIPanGestureRecognizer.allowedScrollTypesMask: for a trackpad or a wheel
 UIKit UIScrollView.allowsKeyboardScrolling: for a keyboard that is plugged in
@@ -138,6 +136,24 @@ Foundation NSUserActivity.webpageURL: what a device without the app opens instea
 
 Foundation NSFileCoordinator.purposeIdentifier: between an app and its extensions, so that none is told of what it did itself
 
+# Foundation's own for other systems, for iCloud without an account, and for what is never kept here.
+Foundation NumberFormatter.setDefaultFormatterBehavior(): there is only the one of Mac OS X 10.4 on a phone
+Foundation NSMetadataQuery.*: a search of iCloud's files, which finds none without an account
+Foundation NSFileVersion.removeOtherVersionsOfItem(): other versions come from iCloud, and there are none
+Foundation NSXPCConnection.*: nothing of it is used before resume(), which says unready
+Foundation NSExtensionContext.cancelRequest(): who asked an extension hears of it; nobody asks here
+Foundation NSExpression.allowEvaluation(): for one out of an archive, and none comes out of one
+Foundation NSPredicate.allowEvaluation(): for one out of an archive, and none comes out of one
+Foundation ProcessInfo.endActivity(): the system may stop the app again, which it never does in a test
+Foundation ProcessInfo.disableSuddenTermination(): a Mac's way to end apps at once
+Foundation ProcessInfo.enableSuddenTermination(): a Mac's way to end apps at once
+Foundation ProcessInfo.disableAutomaticTermination(): a Mac's way to end apps without windows
+Foundation ProcessInfo.enableAutomaticTermination(): a Mac's way to end apps without windows
+Foundation NSURL.removeCachedResourceValue(): values are read from the file each time
+Foundation NSURL.removeAllCachedResourceValues(): values are read from the file each time
+Foundation URL.removeCachedResourceValue(): values are read from the file each time
+Foundation URL.removeAllCachedResourceValues(): values are read from the file each time
+
 # For an account that nobody has here: `performRequests` says so and fails as on a phone without one.
 AuthenticationServices ASAuthorizationOpenIDRequest.requestedScopes: what the account would tell
 AuthenticationServices ASAuthorizationOpenIDRequest.requestedOperation: what the account would be asked for
@@ -177,7 +193,6 @@ UIKit UIViewController.interactionActivityTrackingBaseName: a name in Instrument
 UIKit UIPickerView.showsSelectionIndicator: always shown since iOS 7
 UIKit UISwitch.offImage: without effect since iOS 7
 UIKit UISwitch.onImage: without effect since iOS 7
-UIKit UIPrintInteractionController.showsPageRange: always shown since iOS 10
 
 # It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
 UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
@@ -268,7 +283,6 @@ SceneKit SCNLight.areaPolygonVertices: a light of that kind does
 SceneKit SCNLight.drawsArea: a light of that kind does
 SceneKit SCNCamera.bloomIterationCount: a camera with a bloom does
 SceneKit SCNCamera.bloomIterationSpread: a camera with a bloom does
-SceneKit SCNCamera.apertureBladeCount: a camera with a depth of field does
 SceneKit SCNCamera.focalBlurSampleCount: a camera with a depth of field does
 SceneKit SCNCamera.screenSpaceAmbientOcclusionRadius: a camera with ambient occlusion does
 SceneKit SCNCamera.screenSpaceAmbientOcclusionBias: a camera with ambient occlusion does
@@ -329,3 +343,17 @@ CoreLocation CLLocationManager.startMonitoringVisits(): a simulator never tells 
 CoreLocation CLLocationManager.stopMonitoringVisits(): a simulator never tells of a visit
 CoreLocation CLLocationManager.stopMonitoringLocationPushes(): a simulator gets no push for a place
 CoreLocation CLGeocoder.cancelGeocode(): the answer is an error, which comes at once
+
+# The App Store itself, which a simulator doesn't reach either.
+StoreKit SKAdImpression.adType: only the network that is told of an ad reads it
+StoreKit SKAdImpression.adDescription: only the network that is told of an ad reads it
+StoreKit SKAdImpression.adPurchaserName: only the network that is told of an ad reads it
+StoreKit SKOverlay.userDismissible: the card comes from the App Store, and an app is told that it didn't
+StoreKit SKOverlay.adAttributionReengagementURL: the card comes from the App Store, and an app is told that it didn't
+StoreKit SKOverlay.appImpression: the card comes from the App Store, and an app is told that it didn't
+StoreKit SKAdNetwork.registerAppForAdNetworkAttribution(): an app that no ad has brought has nobody to tell
+StoreKit SKDownload.deleteContent(): no good in a `.storekit` file has files at Apple's
+StoreKit SKPaymentQueue.showPriceConsentIfNeeded(): no price goes up by itself here, so nobody has to agree
+BackgroundTasks BGHealthResearchTaskRequest.protectionTypeOfRequiredData: a simulator gives no time in the background and says so to who asks for some
+BackgroundTasks BGTaskScheduler.cancelAllTaskRequests(): none was ever taken, and who asked was told
+BackgroundTasks BGTask.setTaskCompleted(): no task is ever begun, and who asked for one was told

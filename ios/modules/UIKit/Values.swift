@@ -18,6 +18,7 @@
 @_foreign public nonisolated enum UIUserInterfaceSizeClass: Int, Sendable { case unspecified, compact, regular }
 @_foreign public nonisolated enum UIUserInterfaceIdiom: Int, Sendable { case unspecified = -1, phone, pad, tv, carPlay, mac = 5, vision }
 @_foreign public nonisolated enum UIUserInterfaceLayoutDirection: Int, Sendable { case leftToRight, rightToLeft }
+@_foreign public nonisolated enum UITraitEnvironmentLayoutDirection: Int, Sendable { case unspecified = -1, leftToRight, rightToLeft; init(_ d: UIUserInterfaceLayoutDirection) { self = d == .rightToLeft ? .rightToLeft : .leftToRight } }
 @_foreign public nonisolated enum UIAccessibilityContrast: Int, Sendable { case unspecified = -1, normal, high }
 /// What kind of list something is in
 @_foreign public nonisolated enum UIListEnvironment: Int, Sendable { case unspecified = -1, none, plain, grouped, insetGrouped, sidebar, sidebarPlain }
@@ -50,7 +51,7 @@ public nonisolated enum UITraitPreferredContentSizeCategory: UITraitDefinition {
 public nonisolated enum UITraitHorizontalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.compact }
 public nonisolated enum UITraitVerticalSizeClass: UITraitDefinition { public static let defaultValue = UIUserInterfaceSizeClass.regular }
 public nonisolated enum UITraitUserInterfaceIdiom: UITraitDefinition { public static let defaultValue = UIUserInterfaceIdiom.phone }
-public nonisolated enum UITraitLayoutDirection: UITraitDefinition { public static let defaultValue = UIUserInterfaceLayoutDirection.leftToRight }
+public nonisolated enum UITraitLayoutDirection: UITraitDefinition { public static let defaultValue = UITraitEnvironmentLayoutDirection.unspecified }
 public nonisolated enum UITraitAccessibilityContrast: UITraitDefinition { public static let defaultValue = UIAccessibilityContrast.normal }
 public nonisolated enum UITraitUserInterfaceLevel: UITraitDefinition { public static let defaultValue = UIUserInterfaceLevel.base }
 public nonisolated enum UITraitListEnvironment: UITraitDefinition { public static let defaultValue = UIListEnvironment.none }
@@ -94,7 +95,7 @@ public nonisolated final class UITraitCollection: NSObject, NSCopying, @unchecke
     public var horizontalSizeClass: UIUserInterfaceSizeClass { values.horizontalSizeClass }
     public var verticalSizeClass: UIUserInterfaceSizeClass { values.verticalSizeClass }
     public var userInterfaceIdiom: UIUserInterfaceIdiom { values[UITraitUserInterfaceIdiom.self] }
-    public var layoutDirection: UIUserInterfaceLayoutDirection { values[UITraitLayoutDirection.self] }
+    public var layoutDirection: UITraitEnvironmentLayoutDirection { values[UITraitLayoutDirection.self] }
     public var accessibilityContrast: UIAccessibilityContrast { values[UITraitAccessibilityContrast.self] }
     public var userInterfaceLevel: UIUserInterfaceLevel { values[UITraitUserInterfaceLevel.self] }
     public var legibilityWeight: UILegibilityWeight { values[UITraitLegibilityWeight.self] }
@@ -143,6 +144,8 @@ extension UIViewController: UITraitChangeObservable {
 
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
+    /// How much of itself it is, as `withProminence` made it
+    var stands = Prominence.primary
     /// What it was made of, which is what it says of itself.
     private final class Mark {}
     private enum Kind { case core, rgb, gray, p3, asked(Mark), tint, of(AnyHashable), named(String), paler(UIColor, CGFloat), kept(String, String) }
@@ -666,6 +669,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         private static func scale(_ s: SymbolScale) -> SymbolScale { let i = UITraitCollection.current.preferredContentSizeCategory.place; return i > 8 ? .small : i > 6 && s == .large ? .medium : s }
         /// As large as the font's letters, and as bold
         public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, weight: (1...9).compactMap(SymbolWeight.init).min { abs($0.value - f.weight) < abs($1.value - f.weight) }!, scale: scale) }
+        /// As large as it says, and not with the words' size any more: that is fixed here as soon as it is made.
+        public func configurationWithoutTextStyle() -> Self { self }
         public convenience init(scale: SymbolScale) { self.init(pointSize: 0, scale: scale) }
         public convenience init(weight: SymbolWeight) { self.init(pointSize: 0, weight: weight) }
         public class var unspecified: SymbolConfiguration { SymbolConfiguration(pointSize: 0) }

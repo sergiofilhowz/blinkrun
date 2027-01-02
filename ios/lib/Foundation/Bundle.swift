@@ -227,6 +227,11 @@ extension String {
     public init(localized v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil, locale) }
     public init(localized k: StaticString, defaultValue v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil, key: "\(k)", locale) }
     public init(localized r: LocalizedStringResource) { self = r.said }
+    /// What goes into the places that a text left open, `\(placeholder: .int)`.
+    public struct LocalizationOptions { public var replacements: [any CVarArg]?; public init() {} }
+    public init(localized v: LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.with(o.replacements).said(bundle, table, nil, locale) }
+    public init(localized k: StaticString, defaultValue v: LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.with(o.replacements).said(bundle, table, nil, key: "\(k)", locale) }
+    public init(localized r: LocalizedStringResource, options o: LocalizationOptions) { self = r.defaultValue.with(o.replacements).said(r.home, r.table, nil, key: r.key, r.locale, spoken: true) }
 }
 public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatable, Codable, Sendable, CustomLocalizedStringResourceConvertible {
     public enum BundleDescription: Codable, Equatable, Sendable { case main, atURL(URL), forModule(String); public static func forClass(_ c: AnyClass) -> Self { .atURL(Bundle(for: c).bundleURL) } }

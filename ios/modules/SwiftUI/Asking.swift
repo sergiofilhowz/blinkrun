@@ -236,7 +236,7 @@ extension Marked {
         case "kind":
             let k = values[0] as! Kind, label = values.count > 1 ? words(values[1]) : nil
             for one in all {
-                if let v = one as? Voiced { v.more = v.more ?? AskedPart(); v.more!.kind = k }
+                if let v = one as? Voiced { v.more = v.more ?? AskedPart(); v.more!.kind = k; if values.count > 2 { v.more!.frame = frame } }
                 if let label, one.accessibilityLabel == nil { one.accessibilityLabel = label }
                 // The parts are drawn from whole points to whole points, and said to be as wide as each other; the whole ends a point before they do.
                 if k == .segmentedControl, let v = one as? Voiced, let parts = v.accessibilityElements as? [Voiced], !parts.isEmpty {
@@ -261,7 +261,7 @@ extension Marked {
             let inner = piece(k, value: value, at: k == .progressIndicator ? CGRect(x: r.minX, y: r.midY - high / 2, width: r.width, height: high) : r)
             let others = all.filter { $0 !== bar }
             for case let v as Voiced in others { v.more = AskedPart(frame: .zero) }
-            return [voice { let all = others.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }; $0.accessibilityLabel = all.isEmpty ? words(values[1]) : all.joined(separator: String(system: ", ")); $0.accessibilityValue = value; $0.more = AskedPart(values.count > 3 && values[3] as? Bool == true ? .progressIndicator : k, [inner] + others) }]
+            return [voice { let all = others.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }; $0.accessibilityLabel = all.isEmpty ? words(values[1]) : all.joined(separator: String(system: ", ")); $0.accessibilityValue = value; $0.more = AskedPart(values.count > 3 && values[3] as? Bool == true ? .progressIndicator : values.count > 3 && values[3] as? String == "timed" ? .other : k, [inner] + others) }]
         case "stepper":
             let buttons = Array(all.suffix(2)), rest = all.dropLast(2), label = words(values[0]) ?? rest.first?.accessibilityLabel, value = values[1] as? String
             for (i, b) in buttons.enumerated() { let n = b.accessibilityLabel ?? ""; b.accessibilityValue = value; (b as? Voiced)?.accessibilityIdentifier = i == 0 ? "Decrement" : "Increment"; b.accessibilityLabel = [label, n].compactMap { $0 }.joined(separator: ", ") }

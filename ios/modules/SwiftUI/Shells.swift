@@ -27,8 +27,11 @@ extension ScreenBox {
     func shelled(_ p: Piece, low: Bool, _ cells: [(Box, CGRect, [NSObject])]) -> [NSObject] {
         guard Asked.isDeep else { return cells.flatMap(\.2) }
         let all: [NSObject] = cells.flatMap { c, r, all -> [NSObject] in
-            guard !all.isEmpty else { return all }
+            // What a test can't ask anything of is there all the same.
+            guard !all.isEmpty else { let at = seen(r.isNull ? c.frame : CGRect(x: r.minX, y: c.frame.minY, width: r.width, height: c.frame.height)); return low ? [] : [shells(2, at, [])] }
             let button = all.count == 1 ? (all[0] as? Voiced)?.more.flatMap { $0.kind == .button ? $0.frame : nil } : nil
+            // The button for what had no room is as large as others that stand together, also alone on its glass.
+            if c === more_, button != nil, !r.isNull { (all[0] as? Voiced)?.more?.frame = seen(CGRect(x: c.frame.midX - 19, y: c.frame.midY - 18, width: 38, height: 36)); return all }
             guard low else {
                 if p.isField || isEnd(p, c) || button != nil && !Self.says(c) && !Self.isPicture(c) { return all }
                 // Something else on the glass is as wide as the glass is there.
@@ -39,7 +42,7 @@ extension ScreenBox {
                 inner.more?.isCovered = button != nil
                 return [shell(r, [inner])]
             }
-            let room = r.isNull ? p.frame : r, isField = (all.first as? Voiced)?.more?.kind == .searchField, isLabel = button != nil && (isEnd(p, c) || !Self.says(c) && !Self.isPicture(c)), side: CGFloat = isField ? 0 : p.frame.height == 48 ? 5 : 4
+            let room = r.isNull ? p.frame : r, isField = (all.first as? Voiced)?.more?.kind == .searchField, isLabel = button != nil && (isEnd(p, c) || !Self.says(c) && !Self.isPicture(c)), side: CGFloat = isField || p.isFlush ? 0 : p.frame.height == 48 ? 5 : 4
             let high = isField ? 28 : button == nil ? c.whole(c.frame).height : isLabel ? room.height - 2 * side : 36
             return [shell(seen(r.isNull ? room : r.insetBy(dx: -side, dy: 0)), [shells(isField ? 1 : isLabel ? 2 : 4, seen((r.isNull ? room.insetBy(dx: side, dy: 0) : r).insetBy(dx: 0, dy: (room.height - high) / 2)), all)])]
         }

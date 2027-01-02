@@ -9,7 +9,7 @@ extension Scrolls {
         guard let v = scroll, var to = spot(r, anchor) else { return }
         if let along { to[along.other] = v.contentOffset[along.other] }
         guard to != v.contentOffset else { return }
-        if let a { v.glide(a.rests, along: a.value) { to } } else { if host?.keepsPace != true { v.stops() }; v.contentOffset = to }
+        if let a { v.glide(a.rests, along: a.value) { to } } else { if host?.scrolls.keepsPace != true { v.stops() }; v.contentOffset = to }
     }
     /// A place in what is seen, which is said from the leading edge, as it is counted from the left.
     func facing(_ u: UnitPoint) -> UnitPoint { env.isTurned ? UnitPoint(x: 1 - u.x, y: u.y) : u }
@@ -163,6 +163,9 @@ class ScrollNode: OneNode, Scrolls {
         var inner = env
         for name in ["itemMenu", "defaultScrollAnchor", "scrollPosition", "onScrollPhaseChange", "refreshable", "scrollTargetBehavior", "contentMargins"] where inner[told: name] != nil { inner[told: name] = nil }
         if let refresh { inner.refresh = RefreshAction(run: refresh) }
+        // That was said of this one. What scrolls in it the other way still hears it.
+        if axes.contains(.vertical) { inner.verticalScrollIndicatorVisibility = .automatic }
+        if axes.contains(.horizontal) { inner.horizontalScrollIndicatorVisibility = .automatic }
         (margins, ofBars) = (EdgeInsets(), EdgeInsets())
         for one in (env[told: "contentMargins"] ?? []).compactMap({ $0 as? [Any] }) {
             let e = one[0] as! Edge.Set, place = (one[2] as? ContentMarginPlacement)?.own
@@ -307,7 +310,7 @@ class ScrollNode: OneNode, Scrolls {
             if view.contentOffset.y < least { view.contentOffset.y = least }
         } else if was.size != size || was.inset != under || was.bounds != room.size {
             // Where it was, unless that was an end that it holds on to. Whoever heard of the new size or place meanwhile, and went elsewhere, stays there.
-            let hold = view.contentOffset == was.offset && host?.staysPut != true ? anchor(.sizeChanges).map(facing) : nil
+            let hold = view.contentOffset == was.offset && host?.scrolls.staysPut != true ? anchor(.sizeChanges).map(facing) : nil
             // Past an end, it is under way back by itself, or a finger holds it there.
             let free = view.isTracking || view.isDecelerating || view.refreshControl?.isRefreshing == true
             if isNew, isPushed, anchor(.initialOffset) != nil, view.contentOffset == was.offset { view.contentOffset = small(begin()) }
@@ -663,7 +666,7 @@ final class ScrollTo<V: Hashable>: Doing {
             let began = was == nil
             was = .some(now)
             // Whoever watches the binding hears of it before it goes there.
-            if let now { let (a, m) = (h.aim ?? anchor, h.motion); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
+            if let now { let (a, m) = (h.scrolls.anchor ?? anchor, h.motion); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return
@@ -671,7 +674,7 @@ final class ScrollTo<V: Hashable>: Doing {
         // On its way there it isn't anybody's choice.
         if v.isScrollAnimating { offset = offset.map { _ in (v.contentOffset, v.contentSize) }; return }
         // What it names stays in sight as others come and go.
-        if let old = offset, old.size != v.contentSize, !v.isTracking, !h.staysPut, let now, let p = node.place(of: AnyHashable(now)), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(AnyHashable(now), anchor) }
+        if let old = offset, old.size != v.contentSize, !v.isTracking, !h.scrolls.staysPut, let now, let p = node.place(of: AnyHashable(now)), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(AnyHashable(now), anchor) }
         // Only a finger chooses another: where the app itself sends it, the binding keeps what it says.
         if let old = offset, v.wentByHand, old.at != v.contentOffset, old.size == v.contentSize, let found = s.target(anchor ?? .top), found == nil || found is V, found as? V != now {
             let top = found as? V
@@ -703,7 +706,7 @@ final class ScrollAt: Doing {
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
         func to(_ e: Edge, _ m: Animation?) { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: m, along: e == .top || e == .bottom ? .vertical : .horizontal) }
         if was != now {
-            let began = was == nil, (m, aim) = (h.motion, h.aim ?? now.anchor ?? anchor)
+            let began = was == nil, (m, aim) = (h.motion, h.scrolls.anchor ?? now.anchor ?? anchor)
             if !began { h.asksLengths(in: v) }
             was = now
             func go() {
@@ -722,7 +725,7 @@ final class ScrollAt: Doing {
         if v.isScrollAnimating { return }
         if old.size != v.contentSize {
             // What it names stays in sight as others come and go, and so does the edge it is at.
-            if v.isTracking || h.staysPut { return }
+            if v.isTracking || h.scrolls.staysPut { return }
             if let id = now.name { if let p = node.place(of: id), !p.at.intersects(v.bounds.insetBy(dx: 0.5, dy: 0.5)) { node.scrollTo(id, now.anchor ?? anchor) } }
             else if let e = now.edge, !v.wentByHand { to(e, nil) }
         } else if v.wentByHand, old.at != v.contentOffset {

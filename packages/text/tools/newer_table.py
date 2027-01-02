@@ -61,7 +61,6 @@ def stretches(test, free):
     return got
 conjunct = lambda c: data[c].get('InCB', 'None')
 consonants = stretches(lambda c: conjunct(c) == 'Consonant', lambda c: data[c]['gc'] == 'Cn')
-linkers = stretches(lambda c: conjunct(c) == 'Linker', lambda c: False)
 pictures = stretches(lambda c: data[c].get('ExtPict', 'N') == 'Y', lambda c: False)
 
 # Numbers: what kind (1 decimal, 2 a digit, 3 another), and what the first of a stretch is, by how much each next one is more, all divided by the last.
@@ -82,9 +81,9 @@ hexed = lambda n: f'0x{n:X}'
 with open(out, 'w') as f:
     f.write('// Made by tools/newer_table.py from the Unicode Character Database 17.0.0: see there.\n\n')
     for name, why, rows in [('NEWER', 'Characters of Unicode 17, as first and last ones, and an older one that each is like', ranges), ('NEWER_CONSONANTS', 'Consonants that a sign may tie to the next, as first and last ones', consonants),
-                            ('NEWER_LINKERS', 'The signs that do', linkers), ('NEWER_PICTURES', 'Characters that a joiner makes one picture of', pictures), ('IDEOGRAPHS', 'Ideographs', ideographs)]:
+                            ('NEWER_PICTURES', 'Characters that a joiner makes one picture of', pictures), ('IDEOGRAPHS', 'Ideographs', ideographs)]:
         flat = [hexed(x) for r in rows for x in r]
         f.write(f'// {why}\nconst {name}: [{len(flat)}]u32 = [{", ".join(flat)}]\n\n')
     flat = [str(x) for r in numbers for x in r]
     f.write(f'// Numbers, six for a stretch: the first one and the last, the kind (1 decimal, 2 a digit, 3 another, and ten for each nought to be added), the first one\'s number, by how much each next one is more, and what\n// all are divided by\npub const NUMBERS: [{len(flat)}]i32 = [{", ".join(flat)}]\n')
-print({n: len(r) for n, r in [('newer', ranges), ('consonants', consonants), ('linkers', linkers), ('pictures', pictures), ('numbers', numbers), ('ideographs', ideographs)]})
+print({n: len(r) for n, r in [('newer', ranges), ('consonants', consonants), ('pictures', pictures), ('numbers', numbers), ('ideographs', ideographs)]})

@@ -2,7 +2,6 @@ import CoreGraphics
 
 @MainActor @preconcurrency public protocol UIInteraction: NSObjectProtocol { var view: UIView? { get }; func willMove(to view: UIView?); func didMove(to view: UIView?) }
 @MainActor @preconcurrency open class Interaction: NSObject, UIInteraction { public private(set) weak var view: UIView?; open func willMove(to v: UIView?) {}; open func didMove(to v: UIView?) { view = v }; override init() { super.init() } }
-@MainActor @preconcurrency public final class UIScribbleInteraction: Interaction {}
 @MainActor @preconcurrency public final class UISpringLoadedInteraction: Interaction {}
 
 /// A word about something that a pointer rests on. A phone has no pointer.
@@ -24,7 +23,7 @@ import CoreGraphics
 extension UIToolTipInteractionDelegate { public func toolTipInteraction(_ i: UIToolTipInteraction, configurationAt p: CGPoint) -> UIToolTipConfiguration? { nil } }
 
 // MARK: The pointer
-public enum UIBehavioralStyle: UInt, Sendable { case automatic, pad, mac }
+@_foreign public nonisolated enum UIBehavioralStyle: UInt, Sendable { case automatic, pad, mac }
 @MainActor @preconcurrency public class UIPointerEffect: NSObject, NSCopying {
     public let preview: UITargetedPreview
     public init(preview: UITargetedPreview) { self.preview = preview }
@@ -38,9 +37,9 @@ public enum UIBehavioralStyle: UInt, Sendable { case automatic, pad, mac }
 @MainActor @preconcurrency public final class UIPointerHighlightEffect: UIPointerEffect {}
 @MainActor @preconcurrency public final class UIPointerLiftEffect: UIPointerEffect {}
 @MainActor @preconcurrency public final class UIPointerHoverEffect: UIPointerEffect { public var preferredTintMode = TintMode.overlay, prefersShadow = false, prefersScaledContent = true }
-@MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
+@MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public var latchingAxes: UIAxis = []; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
 @MainActor @preconcurrency public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
-public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat) }
+public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat); public static let defaultCornerRadius: CGFloat = 8 }
 @MainActor @preconcurrency public final class UIPointerStyle: NSObject, NSCopying {
     public func copy(with zone: NSZone? = nil) -> Any { self }
     public let shape: UIPointerShape?, axes: UIAxis, hides: Bool
@@ -55,6 +54,7 @@ public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius
 @MainActor @preconcurrency public final class UIPointerAccessory: NSObject {
     public struct Position: Hashable, Sendable {
         public var offset: CGFloat, angle: CGFloat
+        public static let defaultOffset: CGFloat = 20
         public init(offset: CGFloat, angle: CGFloat) { (self.offset, self.angle) = (offset, angle) }
         private static func at(_ n: CGFloat) -> Position { Position(offset: 20, angle: n * .pi / 4) }
         public static let top = at(0), topRight = at(1), right = at(2), bottomRight = at(3), bottom = at(4), bottomLeft = at(5), left = at(6), topLeft = at(7)
@@ -123,12 +123,13 @@ extension UITextDropDelegate {
 }
 @MainActor @preconcurrency open class UIPasteConfiguration: NSObject, NSCopying, NSSecureCoding {
     public var acceptableTypeIdentifiers: [String]
+    public func addTypeIdentifiers(forAccepting t: any NSItemProviderReading.Type) { acceptableTypeIdentifiers += t.readableTypeIdentifiersForItemProvider }
+    public func addTypeIdentifiers<T>(forAccepting t: T.Type) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderReading { addTypeIdentifiers(forAccepting: T._ObjectiveCType.self) }
     public override init() { acceptableTypeIdentifiers = []; super.init() }
     public init(acceptableTypeIdentifiers a: [String]) { acceptableTypeIdentifiers = a; super.init() }
     public convenience init(forAccepting t: any NSItemProviderReading.Type) { self.init(acceptableTypeIdentifiers: t.readableTypeIdentifiersForItemProvider) }
     public convenience init(typeIdentifiersForAcceptingClass t: any NSItemProviderReading.Type) { self.init(forAccepting: t) }
     public func addAcceptableTypeIdentifiers(_ a: [String]) { acceptableTypeIdentifiers += a }
-    public func addTypeIdentifiers(forAccepting t: any NSItemProviderReading.Type) { addAcceptableTypeIdentifiers(t.readableTypeIdentifiersForItemProvider) }
     public nonisolated class var supportsSecureCoding: Bool { true }
     public required init?(coder c: NSCoder) { acceptableTypeIdentifiers = c.decodeObject(of: [NSArray.self, NSString.self], forKey: "acceptableTypeIdentifiers") as? [String] ?? []; super.init() }
     public func encode(with c: NSCoder) { c.encode(acceptableTypeIdentifiers as NSArray, forKey: "acceptableTypeIdentifiers") }
@@ -163,7 +164,8 @@ final class EditMoves: NSObject, UIEditMenuInteractionAnimating {
     private var along: [() -> Void] = [], after: [() -> Void] = []
     func addAnimations(_ a: @escaping () -> Void) { along.append(a) }
     func addCompletion(_ c: @escaping () -> Void) { after.append(c) }
-    static func tell(_ who: (EditMoves) -> Void) { let m = EditMoves(); who(m); for f in m.along + m.after { f() } }
+    func go() { for f in along + after { f() } }
+    static func tell(_ who: (EditMoves) -> Void) { let m = EditMoves(); who(m); m.go() }
 }
 @MainActor @preconcurrency public protocol UIEditMenuInteractionDelegate: NSObjectProtocol {
     func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu?
@@ -188,8 +190,9 @@ extension UIEditMenuInteractionDelegate {
         let usual = Self.usual(view)
         open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: usual) ?? UIMenu(children: usual)
         guard let open, !open.children.isEmpty else { return }
-        EditMoves.tell { delegate?.editMenuInteraction(self, willPresentMenuFor: c, animator: $0) }
-        let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null
+        let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null, comes = EditMoves()
+        delegate?.editMenuInteraction(self, willPresentMenuFor: c, animator: comes)
+        defer { comes.go() }
         Menus.words(open, at: r.isNull ? CGRect(origin: c.sourcePoint, size: .zero) : r, of: view, by: view, over: c.preferredArrowDirection == .down ? true : c.preferredArrowDirection == .up ? false : nil) { [weak self] in
             guard let self else { return }
             self.open = nil
@@ -293,4 +296,4 @@ extension UIContextMenuInteractionDelegate {
     public func updateVisibleMenu(_ f: (UIMenu) -> UIMenu) { if isOurs { Menus.now?.changes(f) } }
 }
 
-extension UIFocusSystem { public nonisolated static let didUpdateNotification = Notification.Name("UIFocusDidUpdateNotification"), movementDidFailNotification = Notification.Name("UIFocusMovementDidFailNotification") }
+extension UIFocusSystem { public nonisolated static let didUpdateNotification = Notification.Name("UIFocusDidUpdateNotification"), movementDidFailNotification = Notification.Name("UIFocusMovementDidFailNotification"), focusUpdateContextUserInfoKey = "UIFocusUpdateContextKey", animationCoordinatorUserInfoKey = "UIFocusUpdateAnimationCoordinatorKey" }

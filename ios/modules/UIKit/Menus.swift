@@ -85,7 +85,7 @@ import CoreGraphics
     /// What the phone offers for words that are chosen, wherever they are
     public static var aboutWords: [[UIMenuElement]] { [[later(String(system: "Look Up"), "info.circle", "looking up a word"), later(String(system: "Translate"), "translate", "a translation"), later(String(system: "Search Web"), "magnifyingglass", "a search in the web for a word")], [later(String(system: "Share…"), "square.and.arrow.up", "sharing a word")]] }
     /// Groups of the menu of a selection, the first of which has what one does to the words.
-    public static func inline(_ groups: [[UIMenuElement]]) -> [UIMenuElement] { groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) } }
+    public static func inline(_ groups: [[UIMenuElement]]) -> [UIMenuElement] { let names: [UIMenu.Identifier] = [.standardEdit, .replace, .lookup, .share]; return groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(identifier: $0.offset < 4 ? names[$0.offset] : nil, options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) } }
     /// A finger next to the row of a selection sends it away. Who only asks what is at a place doesn't.
     static func landed(_ p: CGPoint, in w: UIWindow) { if let s = now, s.window === w, s.cells?.frame.contains(s.convert(p, from: w)) == false { close() } }
     /// Whether that is a part of the menu that is open.
@@ -344,6 +344,7 @@ final class MenuStage: UIView {
     func choose(_ e: UIMenuElement, _ row: MenuRow?) {
         if let m = e as? UIMenu { guard let row else { unready("what a menu in the row of a selection opens") }; return open(m, from: row) }
         let stays = e.flags.contains(.keepsMenuPresented), who = who
+        e.of = who
         // Of a menu in which one alone is chosen, the one before isn't any more.
         if let all = panels.last.flatMap({ $0.menu.only(e) }) { for o in all { o.mark = o === e ? .on : .off } }
         if !stays { Menus.close() } else if panels.last?.late.isEmpty == true { renew { $0 === panels.last } }
@@ -743,6 +744,7 @@ final class MenuRow: UIControl {
             guard oldValue != isHighlighted else { return }
             setNeedsDisplay()
             nearest(MenuPanel.self)?.touched(isHighlighted ? at : nil)
+            if let own { own.highlightStateUpdateHandler?(own, isHighlighted) }
         }
     }
     /// Where the finger came down, in the window.
