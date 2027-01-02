@@ -133,14 +133,14 @@ import CoreGraphics
     open override var next: UIResponder? { controller ?? superview }
     open func addSubview(_ view: UIView) { insertSubview(view, at: subviews.count) }
     open func insertSubview(_ view: UIView, at: Int) {
-        if view.superview === self { subviews.removeAll { $0 === view }; view.layer.removeFromSuperlayer() } else { view.removeFromSuperview() }
+        if view.superview === self { subviews.removeAll { $0 === view } } else { view.removeFromSuperview() }
         let new = view.superview !== self, at = min(at, subviews.count)
         if new { view.willMove(toSuperview: self) }
         let above = subviews[at...].first?.layer
         subviews.insert(view, at: at)
         view.superview = self
         if let above { layer.insertSublayer(view.layer, below: above) } else { layer.addSublayer(view.layer) }
-        if !view.translatesAutoresizingMaskIntoConstraints { tiesChanged() }
+        if new, !view.translatesAutoresizingMaskIntoConstraints { tiesChanged() }
         if view.wantsRules { needRules() }
         if view.usesRules || type(of: view).requiresConstraintBasedLayout { useRules() }
         if new, view.hadRules { view.setNeedsUpdateConstraints(); if hadRules { setNeedsUpdateConstraints() } }
@@ -151,8 +151,8 @@ import CoreGraphics
             if comes, view.controller == nil { view.hearsOfEdges() }
             didAddSubview(view)
             view.didMoveToSuperview()
+            setNeedsLayout()
         }
-        setNeedsLayout()
     }
     open func insertSubview(_ view: UIView, belowSubview other: UIView) { insertSubview(view, at: subviews.firstIndex(of: other) ?? 0) }
     open func insertSubview(_ view: UIView, aboveSubview other: UIView) { insertSubview(view, at: (subviews.firstIndex(of: other) ?? subviews.count - 1) + 1) }

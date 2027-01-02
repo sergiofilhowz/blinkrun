@@ -282,13 +282,25 @@ extension CALayerDelegate {
             for one in oldValue ?? [] where one.superlayer === self && !(kids ?? []).contains(one) { one.superlayer = nil; if tells, let d = one.delegate { Frame.held.append(d) } }
             for one in kids ?? [] { one.superlayer = self }
             if tells, Frame.swapped.insert(ObjectIdentifier(self)).inserted { let old = oldValue; Frame.changed.append { [self] in let new = sublayers; sublayers = old; return { self.sublayers = new } } }
-            if !Self.isQuiet { setNeedsLayout() }
+            if !Self.isQuiet, !isSorting { setNeedsLayout() }
         }
     }
-    open func addSublayer(_ layer: CALayer) { layer.removeFromSuperlayer(); sublayers = (sublayers ?? []) + [layer] }
-    open func insertSublayer(_ layer: CALayer, at: UInt32) { layer.removeFromSuperlayer(); var all = sublayers ?? []; all.insert(layer, at: min(Int(at), all.count)); sublayers = all }
-    open func insertSublayer(_ layer: CALayer, below other: CALayer?) { layer.removeFromSuperlayer(); insertSublayer(layer, at: UInt32(sublayers?.firstIndex { $0 === other } ?? 0)) }
-    open func insertSublayer(_ layer: CALayer, above other: CALayer?) { layer.removeFromSuperlayer(); insertSublayer(layer, at: UInt32((sublayers?.firstIndex { $0 === other }).map { $0 + 1 } ?? sublayers?.count ?? 0)) }
+    /// Those in it are the same, in another order: that asks for no layout, or who brings one of them to the front in each would never be done.
+    private var isSorting = false
+    private func put(_ layer: CALayer, _ at: ([CALayer]) -> Int) {
+        let isMine = layer.superlayer === self && mask !== layer
+        if !isMine { layer.removeFromSuperlayer() }
+        var all = sublayers ?? []
+        if isMine { all.removeAll { $0 === layer } }
+        all.insert(layer, at: max(0, min(at(all), all.count)))
+        isSorting = isMine
+        defer { isSorting = false }
+        sublayers = all
+    }
+    open func addSublayer(_ layer: CALayer) { put(layer) { $0.count } }
+    open func insertSublayer(_ layer: CALayer, at: UInt32) { put(layer) { _ in Int(at) } }
+    open func insertSublayer(_ layer: CALayer, below other: CALayer?) { put(layer) { $0.firstIndex { $0 === other } ?? 0 } }
+    open func insertSublayer(_ layer: CALayer, above other: CALayer?) { put(layer) { all in all.firstIndex { $0 === other }.map { $0 + 1 } ?? all.count } }
     open func replaceSublayer(_ old: CALayer, with new: CALayer) { guard let at = sublayers?.firstIndex(of: old) else { return }; new.removeFromSuperlayer(); sublayers?[at] = new }
     open func removeFromSuperlayer() {
         guard let superlayer else { return }
@@ -432,12 +444,17 @@ extension CALayerDelegate {
     /// The time for what is in it.
     func below(_ t: CFTimeInterval) -> CFTimeInterval { clock(t) }
 
-    open func setNeedsLayout() { layout_ = true; Frame.ask() }
+    /// How often anything was asked to lay itself out.
+    nonisolated(unsafe) private static var asks = 0
+    open func setNeedsLayout() { layout_ = true; Self.asks += 1; Frame.ask() }
     open func needsLayout() -> Bool { layout_ }
     open func layoutIfNeeded() {
         if let superlayer, superlayer.layout_, !superlayer.isLaying { return superlayer.layoutIfNeeded() }
-        layoutDown(Frame.isPassing && isShown)
+        let draws = Frame.isPassing && isShown
+        // Who is laid out may ask for a layout of what is around it, or beside it, which had its turn: it goes on until nobody does.
+        for _ in 0..<100 { let was = Self.asks; layoutDown(draws); if Self.asks == was || !asksAgain { break } }
     }
+    private var asksAgain: Bool { layout_ && !isLaying || (sublayers ?? []).contains { $0.asksAgain } }
     /// What its view has to do in its turn, even if there is nothing to lay out
     @_spi(Modules) public final var isDue = false { didSet { if isDue { Frame.ask() } } }
     /// It is laying out what is in it: who of those asks for a layout gets its own, and not this one again.

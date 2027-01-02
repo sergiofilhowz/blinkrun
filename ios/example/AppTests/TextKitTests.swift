@@ -1,7 +1,7 @@
+import CoreText
 import NaturalLanguage
 import SwiftUI
-@_spi(Fingers) import CoreText
-import UIKit
+@_spi(Fingers) import UIKit
 import XCTest
 
 /// Text that an app lays out itself, with either of UIKit's two ways, and where lines and words end.
@@ -1349,6 +1349,88 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
             return at[0].y - at[1].y
         }
         XCTAssertEqual([rows([]), rows([(.lineSpacingAdjustment, 5)]), rows([(.minimumLineSpacing, 6)]), rows([(.minimumLineSpacing, 6), (.maximumLineSpacing, 4)]), rows([(.maximumLineSpacing, 1), (.lineSpacingAdjustment, 2)])], [20, 25, 26, 24, 22])
+    }
+    /// What an editor of somebody else's goes by, whose pictures of an iPhone tell how it is there.
+    func testWhatAnEditorGoesBy() throws {
+        func laid(_ s: NSAttributedString, _ wide: CGFloat = 200, by delegate: (any NSLayoutManagerDelegate)? = nil) -> (NSTextStorage, NSLayoutManager, NSTextContainer) {
+            let t = NSTextStorage(attributedString: s), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: wide, height: 1e5))
+            c.lineFragmentPadding = 0; m.delegate = delegate; t.addLayoutManager(m); m.addTextContainer(c); return (t, m, c)
+        }
+        let font = UIFont.systemFont(ofSize: 17), picture = NSTextAttachment()
+        picture.bounds = CGRect(x: 0, y: 0, width: 30, height: 40)
+        func with(_ before: String, _ after: String) -> NSAttributedString {
+            let all = NSMutableAttributedString(string: before); all.append(NSAttributedString(attachment: picture)); all.append(NSAttributedString(string: after))
+            all.addAttribute(.font, value: font, range: NSRange(location: 0, length: all.length)); return all
+        }
+        // A line of the older layout that has only a picture is as high as that, and with letters beside it those hang under it.
+        for (s, high) in [(with("", ""), 40), (with("", "\n"), 40), (with("a", ""), 40 - font.descender)] as [(NSAttributedString, CGFloat)] {
+            let (t, m, _) = laid(s); withExtendedLifetime(t) { XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, high, accuracy: 0.01) }
+        }
+        picture.bounds.origin.y = -4
+        do { let (t, m, c) = laid(with("a", "b")); withExtendedLifetime(t) { XCTAssertEqual(m.boundingRect(forGlyphRange: NSRange(location: 1, length: 1), in: c).minY, 4, accuracy: 0.01) } }
+        // What ends with a line break goes from its first letter to the edge.
+        do {
+            let (t, m, c) = laid(NSAttributedString(string: "Line 1\nLine 2", attributes: [.font: font]))
+            withExtendedLifetime(t) { let r = m.boundingRect(forGlyphRange: NSRange(location: 5, length: 2), in: c); XCTAssertEqual(r.maxX, 200, accuracy: 0.01); XCTAssertEqual(r.minX, m.location(forGlyphAt: 5).x, accuracy: 0.01) }
+        }
+        // Who makes the glyphs is asked for each stretch that is written alike, and may leave one out by its first letter.
+        final class Hiding: NSObject, NSLayoutManagerDelegate {
+            var asked: [NSRange] = []
+            func layoutManager(_ m: NSLayoutManager, shouldGenerateGlyphs g: UnsafePointer<CGGlyph>, properties p: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes c: UnsafePointer<Int>, font: UIFont, forGlyphRange r: NSRange) -> Int {
+                asked.append(r)
+                guard m.textStorage?.attribute(NSAttributedString.Key("hidden"), at: c[0], effectiveRange: nil) != nil else { return 0 }
+                let none = [NSLayoutManager.GlyphProperty](repeating: .null, count: r.length); m.setGlyphs(g, properties: none, characterIndexes: c, font: font, forGlyphRange: r); return r.length
+            }
+        }
+        let hides = Hiding(), some = NSMutableAttributedString(string: "one two three", attributes: [.font: font]); some.addAttribute(NSAttributedString.Key("hidden"), value: "", range: NSRange(location: 4, length: 4))
+        do {
+            let (t, m, c) = laid(some, by: hides), plain = laid(NSAttributedString(string: "one three", attributes: [.font: font]))
+            withExtendedLifetime((t, plain.0)) { XCTAssertEqual(m.usedRect(for: c).width, plain.1.usedRect(for: plain.2).width, accuracy: 0.01) }
+            XCTAssertEqual(Array(hides.asked.prefix(3)), [NSRange(location: 0, length: 4), NSRange(location: 4, length: 4), NSRange(location: 8, length: 5)])
+        }
+        // A font that is made bold and plain again is the one it was.
+        let body = UIFont.preferredFont(forTextStyle: .body), bold = UIFont(descriptor: try XCTUnwrap(body.fontDescriptor.withSymbolicTraits(.traitBold)), size: 0)
+        XCTAssertNotEqual(bold, body); XCTAssertEqual(UIFont(descriptor: try XCTUnwrap(bold.fontDescriptor.withSymbolicTraits([])), size: 0), body)
+        // A text view without words is as high as one line, with what the font wants under it.
+        for s in ["", "x"] { let v = UITextView(); v.isScrollEnabled = false; v.font = body; v.text = s; XCTAssertEqual(v.sizeThatFits(CGSize(width: 200, height: 0)).height, 38, accuracy: 0.01) }
+        // How large it says that it is goes by its text, whatever an app's own answers who asks what fits.
+        final class Low: UITextView { override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: 10, height: 11) } }
+        let low = Low(); low.isScrollEnabled = false; low.font = font; low.text = "A few words"
+        XCTAssertEqual(low.intrinsicContentSize.height, 36.333, accuracy: 0.01); XCTAssertGreaterThan(low.intrinsicContentSize.width, 80); XCTAssertEqual(low.sizeThatFits(.zero).height, 11)
+        // A field leaves free what an app's own takes from its words' room.
+        final class Roomy: UITextField { override func textRect(forBounds b: CGRect) -> CGRect { b.insetBy(dx: 4, dy: 4) }; override func editingRect(forBounds b: CGRect) -> CGRect { b.insetBy(dx: 4, dy: 4) } }
+        let roomy = Roomy(), usual = UITextField(); for f in [roomy, usual] { f.font = font; f.text = "Words" }
+        XCTAssertEqual(roomy.sizeThatFits(.zero).width - usual.sizeThatFits(.zero).width, 8, accuracy: 0.01); XCTAssertEqual(roomy.sizeThatFits(.zero).height - usual.sizeThatFits(.zero).height, 8, accuracy: 0.01)
+        // Nothing in the place of nothing is no change.
+        final class Ears: NSObject, NSTextStorageDelegate { var count = 0; func textStorage(_ s: NSTextStorage, didProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int) { count += 1 } }
+        let ears = Ears(), bare = UITextView(); bare.textStorage.delegate = ears; bare.text = ""; XCTAssertEqual(ears.count, 0); bare.text = "a"; XCTAssertEqual(ears.count, 1)
+    }
+    /// Who is laid out may ask for a layout of what is around it, and gets it in the same round; the order of those in a view asks for none.
+    func testLayoutsGoOnUntilNobodyAsks() {
+        final class Grows: UIView {
+            var high: NSLayoutConstraint!, laid = 0
+            override func layoutSubviews() { super.layoutSubviews(); laid += 1; if high.constant < 70 { high.constant += 10 } }
+        }
+        let over = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), grows = Grows(), other = UIView()
+        grows.translatesAutoresizingMaskIntoConstraints = false; over.addSubview(grows); over.addSubview(other)
+        grows.high = grows.heightAnchor.constraint(equalToConstant: 40)
+        NSLayoutConstraint.activate([grows.topAnchor.constraint(equalTo: over.topAnchor), grows.leadingAnchor.constraint(equalTo: over.leadingAnchor), grows.widthAnchor.constraint(equalToConstant: 100), grows.high])
+        over.layoutIfNeeded()
+        XCTAssertEqual(grows.frame.height, 70); XCTAssertEqual(grows.laid, 4); XCTAssertFalse(over.layer.needsLayout())
+        over.bringSubviewToFront(grows); XCTAssertEqual(over.subviews, [other, grows]); XCTAssertEqual(over.layer.sublayers, [other.layer, grows.layer]); XCTAssertFalse(over.layer.needsLayout())
+        over.addSubview(UIView()); XCTAssertTrue(over.layer.needsLayout())
+    }
+    /// A font of nothing takes no room and harms nobody.
+    func testAFontOfNothing() {
+        let l = UILabel(), t = UITextView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        (l.font, l.text) = (UIFont(), "Words")
+        (t.font, t.text) = (UIFont(), "Words of more\nlines")
+        XCTAssertEqual(UIFont().pointSize, 0)
+        XCTAssertEqual(l.intrinsicContentSize, .zero)
+        XCTAssertEqual(t.sizeThatFits(CGSize(width: 100, height: 1000)).height, 16)
+        let window = UIWindow.ofThePhone(); window.addSubview(l); window.addSubview(t); window.makeKeyAndVisible()
+        l.frame = CGRect(x: 0, y: 200, width: 100, height: 50)
+        _ = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
     }
     /// Parts of a font's tables that share their room
     func testPartsOfAFontsTables() {
