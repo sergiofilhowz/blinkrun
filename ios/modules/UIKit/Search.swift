@@ -45,7 +45,12 @@ extension UISearchBarDelegate {
     /// Glass of its own; only a ground, as it comes out under a title; or nothing, where its bar was told of pictures.
     enum Ground { case glass, flat, none }
     var bed = Ground.glass { didSet { if bed != oldValue { setNeedsDisplay() } } }
-    weak var bar: UISearchBar? { didSet { leftView?.frame.size.width = (bar == nil ? 61 : 62) / 3.0 } }
+    /// In a bar its words and its glass are heavier than by itself.
+    weak var bar: UISearchBar? { didSet {
+        guard let v = leftView as? UIImageView, v.image?.symbolName == "magnifyingglass" else { return }
+        v.frame.size.width = (bar == nil ? 61 : 62) / 3.0
+        if bar != nil { font = .systemFont(ofSize: 17, weight: .medium); v.image = v.image!.with(look: Symbol.Look(size: 17, weight: UIFont.Weight.medium.rawValue, scale: .medium)) }
+    } }
     /// How much of its words is seen, while it gets its height.
     var clear: CGFloat = 1 { didSet { if clear != oldValue { setNeedsDisplay(); leftView?.alpha = clear; rightView?.alpha = clear } } }
     public override init(frame: CGRect) { super.init(frame: frame); sets() }
@@ -67,10 +72,11 @@ extension UISearchBarDelegate {
         guard now != size else { return }
         size = now
         adjustsFontForContentSizeCategory = true
-        font = .preferredFont(forTextStyle: .body, compatibleWith: t)
+        font = .own(.body, .medium, size: UIFont.preferredFont(forTextStyle: .body, compatibleWith: t).pointSize)
         if let v = leftView as? UIImageView, v.image?.symbolName == "magnifyingglass" { v.image = v.image!.with(look: RowSizes(t).glass); v.frame.size = v.image!.size; setNeedsLayout() }
     }
     open var allowsDeletingTokens = true, allowsCopyingTokens = true
+    open override var text: String? { didSet { bar?.seeker?.typed() } }
     open var tokenBackgroundColor: UIColor! { didSet { setNeedsDisplay() } }
     override var keepsHeads: Bool { !allowsDeletingTokens }
     /// Those of who searches with it. A field that stands by itself has nowhere to show them.
@@ -90,15 +96,18 @@ extension UISearchBarDelegate {
     open override func leftViewRect(forBounds r: CGRect) -> CGRect { let s = leftView?.frame.size ?? .zero, m = moved.left; return mirrored(CGRect(x: r.minX + 12 + m.horizontal, y: r.minY + down(s.height) + m.vertical, width: s.width, height: s.height), in: r) }
     open override func rightViewRect(forBounds r: CGRect) -> CGRect { let s = rightView?.frame.size ?? .zero; return mirrored(CGRect(x: r.maxX - (bar?.rightEnd ?? 8) - s.width, y: r.minY + (r.height - s.height) / 2, width: s.width, height: s.height), in: r) }
     open override func clearButtonRect(forBounds r: CGRect) -> CGRect { let m = moved.clear; return mirrored(CGRect(x: r.maxX - (bar?.place == .low ? 100 : 103) / 3.0 + m.horizontal, y: r.minY + down(20) + m.vertical, width: 20, height: 20), in: r) }
+    private var isLow: Bool { bar?.place == .low }
     override func inner(_ r: CGRect) -> CGRect {
-        let left = (leftView == nil || leftViewMode == .never ? r.minX + 12 : mirrored(leftViewRect(forBounds: r), in: r).maxX + 7) + moved.words.horizontal
-        let right = rightView != nil && shows(rightViewMode) ? mirrored(rightViewRect(forBounds: r), in: r).minX : clears ? mirrored(clearButtonRect(forBounds: r), in: r).minX - 29 / 3.0 : r.maxX - 7
-        return mirrored(CGRect(x: left, y: r.minY + 2 + moved.words.vertical, width: max(0, right - left + moved.words.horizontal), height: r.height - 4), in: r)
+        let left = (leftView == nil || leftViewMode == .never ? r.minX + 12 : mirrored(leftViewRect(forBounds: r), in: r).maxX + (isLow ? 8 : 7)) + moved.words.horizontal
+        let right = rightView != nil && shows(rightViewMode) ? mirrored(rightViewRect(forBounds: r), in: r).minX : clears ? mirrored(clearButtonRect(forBounds: r), in: r).minX - (isLow ? 8 : 29) / 3.0 : r.maxX - 7, edge: CGFloat = isLow ? 0 : 2
+        return mirrored(CGRect(x: left, y: r.minY + edge + moved.words.vertical, width: max(0, right - left + moved.words.horizontal), height: r.height - 2 * edge), in: r)
     }
     open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 28) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize {
-        let words = (text?.isEmpty == false ? text : prompted) ?? "", f = font ?? .systemFont(ofSize: 17), room = CGRect(x: 0, y: 0, width: 300, height: 34)
-        return CGSize(width: mirrored(inner(room), in: room).minX + (NSAttributedString(string: words, attributes: [.font: f]).size().width * 3).rounded(.up) / 3 + 21, height: 34)
+        // As wide as its words or what it asks for, whichever is wider, and its tokens count for nothing.
+        let f = font ?? .systemFont(ofSize: 17), room = CGRect(x: 0, y: 0, width: 300, height: 34), held = mirrored(inner(room), in: room)
+        func wide(_ s: String?) -> CGFloat { ((s.map { NSAttributedString(string: $0, attributes: [.font: f]).size().width } ?? 0) * 3).rounded(.up) / 3 }
+        return CGSize(width: held.minX + max(wide(text), wide(prompted)) + (isLow ? 0 : 14) + room.maxX - held.maxX, height: 34)
     }
     override var wipeLook: (Symbol.Look, UIColor) { bar == nil ? super.wipeLook : (Symbol.Look(size: 17), .label) }
 
@@ -119,13 +128,13 @@ extension UISearchBarDelegate {
     }
     open override var part: AskedPart? {
         // By itself a test takes it for any other field.
-        let beside: [NSObject] = [leftView, rightView, wipe].compactMap { $0?.superview === self ? $0 : nil }
-        var p = AskedPart(bar == nil ? .textField : .searchField, beside + marks)
+        func there(_ v: UIView?) -> [NSObject] { v?.superview === self ? [v!] : [] }
+        var p = AskedPart(bar == nil ? .textField : .searchField, there(leftView) + marks + there(rightView) + there(wipe))
         (p.placeholder, p.hasFocus) = (prompted, isFirstResponder)
         return p
     }
     private var prompted: String? { placeholder ?? attributedPlaceholder?.string }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (prompted, text, .searchField) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (prompted, heads.isEmpty ? text : (tokens.map(\.text) + [whole as String]).joined(separator: ", "), .searchField) }
 
     // What happens to it, its bar hears before anybody else.
     @discardableResult open override func becomeFirstResponder() -> Bool {
@@ -143,6 +152,8 @@ extension UISearchBarDelegate {
     override func may(_ s: String, in r: NSRange) -> Bool { bar?.may(s, in: r) != false && super.may(s, in: r) }
     override func changedByHand() { super.changedByHand(); bar?.changed() }
     // So often does Apple's say it: that there is nothing in it, that it changed, and that somebody writes again.
+    /// Nothing is in it, and nobody hears of that.
+    func clean() { super.empties() }
     override func empties() { super.empties(); if bar?.seeker?.isActive == true { bar?.seeker?.updates() } }
     open override func insertText(_ s: String) { if s == "\n", bar?.may(s, in: chosen) == false { return }; super.insertText(s); if s == "\n" { bar?.searched() } }
 }
@@ -206,7 +217,7 @@ final class EndButton: UIControl {
     }
 
     // MARK: What it says
-    open var text: String? { get { searchTextField.text } set { searchTextField.text = newValue; seeker?.typed() } }
+    open var text: String? { get { searchTextField.text } set { searchTextField.text = newValue } }
     open var placeholder: String? { get { searchTextField.placeholder } set { searchTextField.placeholder = newValue } }
     open var prompt: String? { didSet { asks.text = prompt; shaped() } }
     open var barPosition: UIBarPosition { delegate?.position(for: self) ?? .any }
@@ -452,8 +463,6 @@ extension UISearchControllerDelegate {
     /// What was written when one was taken: there are none until somebody writes on.
     private var taken: String?
     private func takes(_ s: any UISearchSuggestion) {
-        let f = searchBar.searchTextField
-        (f.delegate as? any UISearchTextFieldDelegate)?.searchTextField(f, didSelect: s)
         searchResultsUpdater?.updateSearchResults(for: self, selecting: s)
         taken = searchBar.text ?? ""
         shows()
@@ -492,8 +501,7 @@ extension UISearchControllerDelegate {
         guard on else { completion?(); return }
         on = false
         delegate?.willDismissSearchController(self)
-        searchBar.searchTextField.text = ""
-        searchBar.searchTextField.holds([])
+        searchBar.searchTextField.clean()
         // So often does Apple's say it.
         if !atOnce { for _ in 0..<(searchBar.place == .low ? 3 : 2) { updates() } }
         let gone = parts(isMoving)

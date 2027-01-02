@@ -246,13 +246,13 @@ struct SearchField: View {
 /// A word, or a picture and a word, on a plate among the letters.
 private struct TokenView: View {
     let own: AnyView, isPicked: Bool
-    private struct Look: LabelStyle { func makeBody(configuration c: Configuration) -> some View { HStack(spacing: 5) { c.icon.imageScale(.small); c.title } } }
+    private struct Look: LabelStyle { func makeBody(configuration c: Configuration) -> some View { HStack(spacing: 4.667) { c.icon.imageScale(.small); c.title } } }
     var body: some View {
         own.labelStyle(Look()).font(.body).foregroundStyle(.white).lineLimit(1)
             .padding(.horizontal, 4).frame(height: 24.333)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(isPicked ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.gray)))
             .kept("token", isPicked)
-            .padding(.leading, 0.667).padding(.trailing, 1.333)
+            .padding(.leading, 1.667).padding(.trailing, 1.333)
     }
 }
 /// What is searched in, under the field.

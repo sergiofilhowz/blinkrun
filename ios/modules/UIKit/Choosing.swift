@@ -122,7 +122,8 @@ extension Choosable {
             }
             if (own as? UITextView)?.clearsOnInsertion == true { own.chosen = NSRange(location: 0, length: own.whole.length); return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
-            let to = stop(p)
+            // On a token it goes before all of them.
+            let heads = (own as? UITextField)?.heads.count ?? 0, to = heads > 0 && own.parts(NSRange(location: 0, length: heads)).contains { $0.minX <= p.x && p.x < $0.maxX } ? 0 : stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }
             close()
             own.chosen = NSRange(location: to, length: 0)
