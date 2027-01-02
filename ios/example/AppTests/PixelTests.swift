@@ -78,12 +78,22 @@ import XCTest
         for x in [1, 2, 3, 4, 5, 6, 9, 10] { XCTAssertEqual(Double(p[to.bytesPerRow + 4 * x]), [56, 56, 199, 199][x % 4], accuracy: 1) }
     }
 
+    /// A layer as a screen has it, which isn't always what it draws into a context.
+    private func shown(_ l: CALayer) -> Pixels {
+        let w = UIWindow(frame: l.bounds)
+        w.backgroundColor = .white
+        w.layer.addSublayer(l)
+        w.isHidden = false
+        defer { w.isHidden = true }
+        return Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+    }
+
     /// From one colour of a layer to the next goes each number by itself, and so does the opacity: half way to clear black, red is darker.
     func testALayerGoesFromColourToColour() {
         func row(_ a: UIColor, _ b: UIColor) -> [[UInt8]] {
             let l = CAGradientLayer()
             (l.frame, l.startPoint, l.endPoint, l.colors) = (CGRect(x: 0, y: 0, width: 101, height: 4), CGPoint(x: 0, y: 0.5), CGPoint(x: 1, y: 0.5), [a.cgColor, b.cgColor])
-            let p = Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { UIColor.white.setFill(); $0.fill(l.bounds); l.render(in: $0.cgContext) })
+            let p = shown(l)
             return [0, 20, 50, 80, 100].map { p.at($0, 2) }
         }
         func near(_ a: [[UInt8]], _ b: [[Int]], line: UInt = #line) { for (x, y) in zip(a, b) { for (v, w) in zip(x, y) { XCTAssertEqual(Double(v), Double(w), accuracy: 3, line: line) } } }
@@ -95,7 +105,7 @@ import XCTest
     func testALayersGradientIsDrawnOutWithIt() {
         let l = CAGradientLayer()
         (l.frame, l.startPoint, l.endPoint, l.colors) = (CGRect(x: 0, y: 0, width: 200, height: 50), .zero, CGPoint(x: 1, y: 1), [UIColor.red.cgColor, UIColor.blue.cgColor])
-        let p = Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { l.render(in: $0.cgContext) })
+        let p = shown(l)
         for (x, y, red) in [(0.0, 0.0, 255), (199, 0, 128), (0, 49, 128), (100, 25, 128), (199, 49, 0), (100, 0, 191)] { XCTAssertEqual(Double(p.at(x, y)[0]), Double(red), accuracy: 3, "\(x), \(y)") }
     }
 

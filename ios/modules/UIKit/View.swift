@@ -209,7 +209,8 @@ import CoreGraphics
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
-    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0
+    open var contentMode = ContentMode.scaleToFill { didSet { if contentMode != oldValue { layer.contentsGravity = contentMode.gravity } } }
+    open var clearsContextBeforeDrawing = true, tag = 0
     open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { goesTheOtherWay() } } }
     /// What lies in it, and what it draws, is turned over.
     private func goesTheOtherWay() { tiesChanged(); setNeedsLayout(); setNeedsDisplay() }
@@ -493,7 +494,7 @@ import CoreGraphics
         let reach = layer.reach
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
         if reach == .alone { return self }
-        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : one.layer.presentation()!.convert(p, from: layer), with: event) { return hit } }
+        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.presentation()!.toSuper.inverted()), with: event) { return hit } }
         return self
     }
     open private(set) var gestureRecognizers: [UIGestureRecognizer]?

@@ -34,6 +34,20 @@ public final class CGPDFDocument: Hashable, @unchecked Sendable {
         if has(9) { all.insert(.allowsFormFieldEntry) }
         return all
     }
+    /// What ImageIO says of a file of pages
+    @_spi(Modules) public var said: [String: Any] {
+        let may = accessPermissions, names = ["LowQualityPrinting", "HighQualityPrinting", "DocumentChanges", "DocumentAssembly", "ContentCopying", "ContentAccessibility", "Commenting", "FormFieldEntry"]
+        var out: [String: Any] = ["IsEncrypted": isEncrypted, "IsUnlocked": isUnlocked]
+        for (i, n) in names.enumerated() { out["Allows" + n] = may.contains(CGPDFAccessPermissions(rawValue: 1 << UInt32(i))) }
+        guard isUnlocked, let d = file.trailer.dict("Info") else { return out }
+        for k in ["Title", "Author", "Subject", "Keywords", "Creator", "Producer"] { if let w = d.text(k) { out[k] = w } }
+        for (k, n) in [("CreationDate", "CreationDate"), ("ModDate", "ModificationDate")] {
+            guard let w = d.text(k).map({ Array($0.filter(\.isNumber)) }), w.count >= 14 else { continue }
+            func part(_ a: Int, _ b: Int) -> String { String(w[a..<b]) }
+            out[n] = "\(part(0, 4)):\(part(4, 6)):\(part(6, 8)) \(part(8, 10)):\(part(10, 12)):\(part(12, 14))"
+        }
+        return out
+    }
     public var allowsPrinting: Bool { accessPermissions.contains(.allowsLowQualityPrinting) }
     public var allowsCopying: Bool { accessPermissions.contains(.allowsContentCopying) }
     public var catalog: CGPDFDictionaryRef? { file.root.map(Held.pointer) }

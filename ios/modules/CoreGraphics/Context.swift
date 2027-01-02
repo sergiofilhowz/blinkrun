@@ -127,7 +127,7 @@ public final class CGContext: @unchecked Sendable {
         write(into: list)
         let now = list.image(width: width, height: height, scale: 1, opaque: isOpaque)
         let k = wide == nil && marks.contains(where: { $0.mark.isWide || [$0.pen.fill, $0.pen.stroke].contains { $0.isBeyond } }) ? .drawn(opaque: isOpaque, wide: true) : kind
-        now.lies(k, row: k.row(width))
+        now.lies(k, row: k.each == kind.each && bytesPerRow > 0 ? bytesPerRow : k.row(width))
         (painted, marks) = (now, [])
         return now
     }

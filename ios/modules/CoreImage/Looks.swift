@@ -13,7 +13,7 @@ private let steps: [String: String] = [
 ]
 let looks: [String: Maker] = Dictionary(uniqueKeysWithValues: steps.map { name, t in ("PhotoEffect" + name, { g in
     let d = [UInt8](Data(base64Encoded: t)!), n = d.count / 216
-    return g.image.colored { _ in through((0..<216).map { i in func part(_ k: Int) -> Float { Light.exact(Float(d[i * n + k % n]) / 255) }; return Four(part(0), part(1), part(2), 0) }, 6) }
+    return g.image.colored { k in k.inLight(through((0..<216).map { i in func part(_ k: Int) -> Float { Light.exact(Float(d[i * n + k % n]) / 255) }; return Four(part(0), part(1), part(2), 0) }, 6)) }
 }) })
 /// A cube of so many colours each way, asked by the numbers that files have.
 private func through(_ t: [Four], _ n: Int) -> (Four) -> Four { { c in
