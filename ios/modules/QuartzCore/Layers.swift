@@ -159,6 +159,8 @@ extension CALayerDelegate {
         super.init()
         guard let from = layer as? CALayer else { return }
         take(from: from)
+        // Those that were given by name only the picture of it has that is made for the screen.
+        own = [:]
     }
     public required init?(coder: NSCoder) { unready("CALayer(coder:)") }
 
@@ -467,14 +469,14 @@ extension CALayerDelegate {
     open func action(forKey event: String) -> (any CAAction)? { MainActor.assumeIsolated { delegate?.action(for: self, forKey: event) } ?? actions?[event] ?? Self.defaultAction(forKey: event) ?? own(event) }
     open class func defaultAction(forKey event: String) -> (any CAAction)? { nil }
     open class func needsDisplay(forKey key: String) -> Bool { false }
-    open class func defaultValue(forKey key: String) -> Any? { nil }
+    open class func defaultValue(forKey key: String) -> Any? { key == "opacity" ? 1 as NSNumber : nil }
     open func shouldArchiveValue(forKey key: String) -> Bool { value(forKey: key) != nil }
     /// A layer takes any name, as a dictionary does; those of an app's own `@NSManaged` variables are among them.
     final var own: [String: Any] = [:]
     open override func value(forUndefinedKey key: String) -> Any? { own[key] ?? Self.defaultValue(forKey: key) }
     open override func setValue(_ value: Any?, forUndefinedKey key: String) {
         let was = self.value(forUndefinedKey: key)
-        own[key] = value
+        own[key] = (value as? String).map { $0 as NSString } ?? value
         if Self.needsDisplay(forKey: key) { setNeedsDisplay() }
         turned(key, was)
     }
@@ -587,6 +589,7 @@ extension CALayerDelegate {
         var new = self
         Self.quietly {
             new = Self(layer: self)
+            new.own = own.merging(new.own) { $1 }
             // A variable of an app's own that the layer itself knows nothing of is set by its name.
             for (_, a) in animations { for key in names(a) { if let v = own[key] { new.setValue(v, forKey: key) } } }
         }

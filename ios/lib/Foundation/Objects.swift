@@ -78,6 +78,7 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     }
     /// A number is cut to the kind that the variable has.
     private static func fit(_ n: NSNumber, _ now: Any?) -> Any {
+        if now is NSNumber, type(of: now!) is AnyClass { return n }
         switch now {
         case is CGFloat: return CGFloat(n.doubleValue)
         case is Double: return n.doubleValue

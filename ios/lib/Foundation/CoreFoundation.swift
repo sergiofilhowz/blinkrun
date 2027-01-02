@@ -150,7 +150,9 @@ public enum CFNumberType: CFIndex, Sendable {
     }
 }
 public func CFNumberGetType(_ n: CFNumber!) -> CFNumberType {
-    switch String(cString: n.objCType) {
+    if n.isBool { return .charType }
+    if n is NSDecimalNumber { return .doubleType }
+    return switch String(cString: n.objCType) {
     case "c": .sInt8Type
     case "s", "C": .sInt16Type
     case "i", "S": .sInt32Type
@@ -159,7 +161,7 @@ public func CFNumberGetType(_ n: CFNumber!) -> CFNumberType {
     default: .sInt64Type
     }
 }
-public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { [1, 2, 4, 8, 4, 8][CFNumberGetType(n).rawValue - 1] }
+public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { [1, 2, 4, 8, 4, 8][CFNumberGetType(n).plain.rawValue - 1] }
 public func CFNumberCreate(_ a: CFAllocator!, _ type: CFNumberType, _ from: UnsafeRawPointer!) -> CFNumber! {
     switch type.plain {
     case .sInt8Type: NSNumber(value: from.loadUnaligned(as: Int8.self))
@@ -172,7 +174,21 @@ public func CFNumberCreate(_ a: CFAllocator!, _ type: CFNumberType, _ from: Unsa
 }
 /// Whether the number is the same in the type that is asked for
 @discardableResult public func CFNumberGetValue(_ n: CFNumber!, _ type: CFNumberType, _ to: UnsafeMutableRawPointer!) -> Bool {
-    func put<T: Equatable>(_ x: T, _ back: NSNumber) -> Bool { to.copyMemory(from: [x], byteCount: MemoryLayout<T>.size); return back == n }
+    // One without a sign may also be taken for the one with a sign that has its bits; of a decimal one nobody hears that it was cut.
+    func put<T: Equatable>(_ x: T, _ back: NSNumber) -> Bool {
+        to.copyMemory(from: [x], byteCount: MemoryLayout<T>.size)
+        if n.isDecimal { return true }
+        if let x = x as? Double, !n.isReal { return n.hasSign ? Int64(exactly: x) == n.int64Value : UInt64(exactly: x) == n.uint64Value }
+        if back == n { return true }
+        guard !back.isReal else { return false }
+        let (own, size): (Int64, Int) = switch n.kind {
+        case 67: (Int64(n.int8Value), 1)
+        case 83: (Int64(n.int16Value), 2)
+        case 73: (Int64(n.int32Value), 4)
+        default: (n.int64Value, n.isReal ? 0 : 8)
+        }
+        return MemoryLayout<T>.size <= size && back.int64Value == own
+    }
     return switch type.plain {
     case .sInt8Type: put(n.int8Value, NSNumber(value: n.int8Value))
     case .sInt16Type: put(n.int16Value, NSNumber(value: n.int16Value))

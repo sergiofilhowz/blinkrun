@@ -212,7 +212,7 @@ enum _Tasks {
         ask(executor, serial, _currentStack())
         while _Actors.hosts[serial] == nil { _park() }
     }
-    // Goes to the end of the executor's line, if it is on one
+    // Goes to the end of the executor's line, if it is on one. `yield` does so twice: as it begins and as it comes back.
     static func takeTurns() -> Bool {
         let serial = _serial()
         guard let host = _Actors.hosts[serial], let executor = host.executor as? any TaskExecutor, host.isOfTask else { return false }
@@ -486,7 +486,7 @@ extension Task where Success == Never, Failure == Never {
     static var currentPriority: TaskPriority { return _currentJob()?.priority ?? .userInitiated }
     static var basePriority: TaskPriority? { return _currentJob()?.priority }
     static func checkCancellation() throws { if _currentJob()?.cancelled ?? false { throw CancellationError() } }
-    static func yield() async { if _Tasks.chosen && _Tasks.takeTurns() { return }; _giveMain(); _yieldStack(); _goOn() }
+    static func yield() async { if _Tasks.chosen && _Tasks.takeTurns() { _ = _Tasks.takeTurns(); return }; _giveMain(); _yieldStack(); _goOn() }
     static func sleep(nanoseconds duration: UInt64) async throws { try _sleep(_now(0) + duration) }
     static func sleep(_ duration: UInt64) async { try? _sleep(_now(0) + duration) }
     static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C = ContinuousClock()) async throws { try await clock.sleep(until: deadline, tolerance: tolerance) }

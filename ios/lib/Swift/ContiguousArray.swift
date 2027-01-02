@@ -68,6 +68,14 @@
     mutating func withContiguousMutableStorageIfAvailable<R>(_ body: (inout UnsafeMutableBufferPointer<Element>) throws -> R) rethrows -> R? { return try _all.withUnsafeMutableBufferPointer(body) }
 }
 extension ContiguousArray: _Iterated {}
+extension ContiguousArray {
+    // An array, unless one of these is wanted
+    func filter(_ isIncluded: (Element) throws -> Bool) rethrows -> [Element] {
+        var out = [Element]()
+        for one in self where try isIncluded(one) { out.append(one) }
+        return out
+    }
+}
 extension ContiguousArray: Equatable where Element: Equatable {
     static func == (a: ContiguousArray<Element>, b: ContiguousArray<Element>) -> Bool { return a._all == b._all }
 }

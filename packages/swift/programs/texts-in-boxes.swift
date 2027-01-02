@@ -27,10 +27,13 @@ func rows<All: Sequence, Key>(_ all: All, by key: KeyPath<All.Element, Key>, _ r
     return all.map { "\($0[keyPath: key]) " + row($0) }
 }
 
-print(Texts("one").inside)
-print(Texts("one", "two").inside)
-print(Box<String>("three").inside)
-let four: Box<String> = "four"
-print(four.inside)
-let some: [String]? = ["a", "b"]
-print(rows(Array((some ?? []).enumerated()), by: \.offset) { _, text in text + "!" })
+func fillBoxes() {
+    print(Texts("one").inside)
+    print(Texts("one", "two").inside)
+    print(Box<String>("three").inside)
+    let four: Box<String> = "four"
+    print(four.inside)
+    let some: [String]? = ["a", "b"]
+    print(rows(Array((some ?? []).enumerated()), by: \.offset) { _, text in text + "!" })
+}
+fillBoxes()

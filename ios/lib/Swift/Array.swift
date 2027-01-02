@@ -409,6 +409,14 @@ extension Array: Decodable where Element: Decodable {
     }
     func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Element>) throws -> R) rethrows -> R? { return try withUnsafeBufferPointer(body) }
 }
+extension ArraySlice {
+    // An array, unless a slice is wanted
+    func filter(_ isIncluded: (Element) throws -> Bool) rethrows -> [Element] {
+        var out = [Element]()
+        for one in self where try isIncluded(one) { out.append(one) }
+        return out
+    }
+}
 extension ArraySlice: Equatable where Element: Equatable {
     static func == (a: ArraySlice<Element>, b: ArraySlice<Element>) -> Bool {
         if a.count != b.count { return false }

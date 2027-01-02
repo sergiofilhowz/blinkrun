@@ -79,6 +79,13 @@ extension String.UTF8View: _Iterated {}
 extension String.UTF16View: _Iterated {}
 extension String.UnicodeScalarView: _Iterated {}
 extension Substring: _Iterated {}
+extension Substring {
+    func filter(_ isIncluded: (Character) throws -> Bool) rethrows -> String {
+        var out = ""
+        for one in self where try isIncluded(one) { out.append(one) }
+        return out
+    }
+}
 extension Substring.UTF8View: _Iterated {}
 extension Substring.UTF16View: _Iterated {}
 extension Substring.UnicodeScalarView: _Iterated {}

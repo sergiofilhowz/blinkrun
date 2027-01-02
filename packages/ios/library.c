@@ -1887,6 +1887,9 @@ IN_A_ROW lib_Swift_Unicode_swift[] = {
 IN_A_ROW lib_Swift_String_swift[] = {
 #embed "../../ios/lib/Swift/String.swift" suffix(,)
 10};
+IN_A_ROW lib_Swift_StaticBigInt_swift[] = {
+#embed "../../ios/lib/Swift/StaticBigInt.swift" suffix(,)
+10};
 IN_A_ROW lib_Swift_Span_swift[] = {
 #embed "../../ios/lib/Swift/Span.swift" suffix(,)
 10};
@@ -3733,6 +3736,7 @@ static const struct {
     {"lib/Swift/ScalarNames.swift", lib_Swift_ScalarNames_swift, sizeof lib_Swift_ScalarNames_swift - 1},
     {"lib/Swift/Sequence.swift", lib_Swift_Sequence_swift, sizeof lib_Swift_Sequence_swift - 1},
     {"lib/Swift/Span.swift", lib_Swift_Span_swift, sizeof lib_Swift_Span_swift - 1},
+    {"lib/Swift/StaticBigInt.swift", lib_Swift_StaticBigInt_swift, sizeof lib_Swift_StaticBigInt_swift - 1},
     {"lib/Swift/String.swift", lib_Swift_String_swift, sizeof lib_Swift_String_swift - 1},
     {"lib/Swift/Unicode.swift", lib_Swift_Unicode_swift, sizeof lib_Swift_Unicode_swift - 1},
     {"lib/Swift/Vectors.swift", lib_Swift_Vectors_swift, sizeof lib_Swift_Vectors_swift - 1},
