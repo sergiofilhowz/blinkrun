@@ -6,13 +6,19 @@ import Foundation
 /// A font's file at a size, as lists know one.
 final class PDFFace: SizedFont {
     let listName: String, listFile: [UInt8], listSize: CGFloat
-    let listKind: UInt32, listWeight: CGFloat, listSlant: CGFloat, listAxes: [(tag: UInt32, value: CGFloat)] = []
-    private init(_ n: String, _ f: [UInt8], _ s: CGFloat, _ k: UInt32, _ w: CGFloat, _ l: CGFloat) { (listName, listFile, listSize, listKind, listWeight, listSlant) = (n, f, s, k, w, l) }
+    let listKind: UInt32, listWeight: CGFloat, listSlant: CGFloat = 0, listAxes: [(tag: UInt32, value: CGFloat)]
+    private init(_ n: String, _ f: [UInt8], _ s: CGFloat, _ k: UInt32, _ w: CGFloat, _ a: [(tag: UInt32, value: CGFloat)]) { (listName, listFile, listSize, listKind, listWeight, listAxes) = (n, f, s, k, w, a) }
     nonisolated(unsafe) private static var made = 0
-    convenience init(file: [UInt8]) { Self.made += 1; self.init("pdf \(Self.made)", file, 1, 0, 400, 0) }
-    /// The letters of this machine that stand in for a font that isn't in the file.
-    convenience init(like name: String, fixed: Bool, serif: Bool, bold: Bool, italic: Bool) { let k: UInt32 = fixed ? 2 : serif ? 4 : 1; self.init("pdf \(k) \(bold) \(italic)", [], 1, k, bold ? 700 : 400, italic ? 0.2 : 0) }
-    func sized(_ s: CGFloat) -> PDFFace { if s == listSize { return self }; let f = PDFFace(listName, listFile, s, listKind, listWeight, listSlant); (f.spoken, f.listTitle) = (spoken, listTitle); return f }
+    convenience init(file: [UInt8]) { Self.made += 1; self.init("pdf \(Self.made)", file, 1, 0, 400, []) }
+    /// The letters that stand in for a font that isn't in the file: those of Courier, Times or Helvetica, as the painter finds them by name. Said of them is what CoreText's
+    /// fonts say: how high the capitals are, whether they lean by themselves and, of those with serifs, how high an x is and a d.
+    convenience init(fixed: Bool, serif: Bool, bold: Bool, italic: Bool) {
+        let family = fixed ? "Courier" : serif ? "Times New Roman" : "Helvetica", small: CGFloat = bold ? italic ? 0.439 : 0.4565 : italic ? 0.4302 : 0.4473
+        var a: [(tag: UInt32, value: CGFloat)] = [(0x6361_7048, fixed ? 0.5869 : serif ? 0.6621 : bold ? 0.7197 : 0.7173), (0x6974_616C, italic ? 1 : 0)]
+        if serif, !fixed { a += [(0x7365_7266, 1), (0x736D_616C, small / 0.6621 / 0.701)]; if bold, !italic { a.append((0x7461_6C6C, 0.944)) } }
+        self.init("pdf \(family) \(bold) \(italic)", Array(family.utf8), 1, 4, bold ? 700 : 400, a)
+    }
+    func sized(_ s: CGFloat) -> PDFFace { if s == listSize { return self }; let f = PDFFace(listName, listFile, s, listKind, listWeight, listAxes); (f.spoken, f.listTitle) = (spoken, listTitle); return f }
     /// What its glyphs say, for who writes another file with them.
     private final class Says { var all: [CGGlyph: String] = [:] }
     private var spoken = Says()
@@ -145,7 +151,7 @@ final class PDFMap {
         marks = looks?.whole("Flags") ?? 0
         let low = name.lowercased(), bold = low.contains("bold") || low.contains("black") || low.contains("heavy") || (looks?.number("StemV") ?? 0) > 140, italic = low.contains("italic") || low.contains("oblique") || marks & 64 != 0
         let fixed = low.contains("courier") || low.contains("mono") || marks & 1 != 0, sans = ["helvetica", "arial", "sans", "verdana", "tahoma", "calibri", "myriad"].contains { low.contains($0) }, serif = !sans && (marks & 2 != 0 || ["times", "serif", "georgia", "garamond", "palatino", "roman"].contains { low.contains($0) })
-        face = PDFFace(like: name, fixed: fixed, serif: serif, bold: bold, italic: italic)
+        face = PDFFace(fixed: fixed, serif: serif, bold: bold, italic: italic)
         // Those of Helvetica, Times New Roman, Courier, Symbol and Zapf Dingbats
         let (up, down): (CGFloat, CGFloat) = low.hasPrefix("symbol") ? (701.17, 298.83) : low.contains("dingbats") ? (813.96, 176.76) : fixed ? (753.91, 246.09) : serif ? (891.11, 216.31) : (770.02, 229.98)
         (ascent, descent) = (looks?.number("Ascent").flatMap { $0 == 0 ? nil : $0 } ?? up, looks?.number("Descent").flatMap { $0 == 0 ? nil : -abs($0) } ?? -down)
