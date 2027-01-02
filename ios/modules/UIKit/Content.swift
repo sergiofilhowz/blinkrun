@@ -289,10 +289,24 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
 
 // MARK: What is under it
 
+/// The shadow of a ground. At first it has a colour and nothing else, so nobody sees it.
+@MainActor @preconcurrency public struct UIShadowProperties: @preconcurrency Hashable {
+    public var color = UIColor.black, colorTransformer: UIConfigurationColorTransformer?, opacity: CGFloat = 0, radius: CGFloat = 0, offset = CGSize.zero, path: UIBezierPath?
+    init() {}
+    public func resolvedColor() -> UIColor { colorTransformer?(color) ?? color }
+    public static func == (a: Self, b: Self) -> Bool { a.color == b.color && a.opacity == b.opacity && a.radius == b.radius && a.offset == b.offset && a.path == b.path && (a.colorTransformer == nil) == (b.colorTransformer == nil) }
+    public func hash(into h: inout Hasher) { h.combine(opacity); h.combine(radius) }
+    /// Only around the shape: what lies under it stays clear even where the ground has no colour.
+    func write(into list: DisplayList, _ shape: Outline, _ r: CGRect, _ t: UITraitCollection) {
+        guard opacity > 0 else { return }
+        let c = Looks.ink(resolvedColor(), t), ink = c.copy(alpha: c.alpha * opacity) ?? c
+        if let path { list.shadow(.path(path.cgPath.copy(using: [CGAffineTransform(translationX: r.minX, y: r.minY)]) ?? path.cgPath), offset, sigma: radius, ink) } else { list.shadow(shape, offset, sigma: radius, ink, hollow: true) }
+    }
+}
 @MainActor @preconcurrency public struct UIBackgroundConfiguration: @preconcurrency Hashable {
     public var customView: UIView?, cornerRadius: CGFloat = 0, backgroundInsets = NSDirectionalEdgeInsets.zero, edgesAddingLayoutMarginsToBackgroundInsets: NSDirectionalRectEdge = []
     public var backgroundColor: UIColor?, backgroundColorTransformer: UIConfigurationColorTransformer?, visualEffect: UIVisualEffect?, image: UIImage?, imageContentMode = UIView.ContentMode.scaleToFill
-    public var strokeColor: UIColor?, strokeColorTransformer: UIConfigurationColorTransformer?, strokeWidth: CGFloat = 0, strokeOutset: CGFloat = 0
+    public var strokeColor: UIColor?, strokeColorTransformer: UIConfigurationColorTransformer?, strokeWidth: CGFloat = 0, strokeOutset: CGFloat = 0, shadowProperties = UIShadowProperties()
     private enum Role { case none, cell, plain, grouped, head, side, button }
     private var role = Role.none
     /// The colour it has as long as an app gives it none.
@@ -336,7 +350,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     }
     public static func == (a: Self, b: Self) -> Bool {
         a.customView === b.customView && a.cornerRadius == b.cornerRadius && a.backgroundInsets == b.backgroundInsets && a.backgroundColor == b.backgroundColor && a.visualEffect === b.visualEffect && a.image === b.image && a.strokeColor == b.strokeColor && a.strokeWidth == b.strokeWidth && a.strokeOutset == b.strokeOutset
-            && a.edgesAddingLayoutMarginsToBackgroundInsets == b.edgesAddingLayoutMarginsToBackgroundInsets && (a.backgroundColorTransformer == nil) == (b.backgroundColorTransformer == nil)
+            && a.edgesAddingLayoutMarginsToBackgroundInsets == b.edgesAddingLayoutMarginsToBackgroundInsets && (a.backgroundColorTransformer == nil) == (b.backgroundColorTransformer == nil) && a.shadowProperties == b.shadowProperties
     }
     public func hash(into h: inout Hasher) { h.combine(cornerRadius); h.combine(strokeWidth) }
     /// Writes its colour, picture and edge into what a view paints.
@@ -344,7 +358,8 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         let m = v.directionalLayoutMargins, add = edgesAddingLayoutMarginsToBackgroundInsets, i = backgroundInsets, flip = v.effectiveUserInterfaceLayoutDirection == .rightToLeft
         let lead = i.leading + (add.contains(.leading) ? m.leading : 0), trail = i.trailing + (add.contains(.trailing) ? m.trailing : 0)
         let e = UIEdgeInsets(top: i.top + (add.contains(.top) ? m.top : 0), left: flip ? trail : lead, bottom: i.bottom + (add.contains(.bottom) ? m.bottom : 0), right: flip ? lead : trail), r = whole.inset(by: e), n = min(cornerRadius, r.width / 2, r.height / 2), t = v.traitCollection
-        func shape(_ r: CGRect, _ n: CGFloat) -> Outline { n > 0 ? .rounded(r, n) : .rect(r) }
+        func shape(_ r: CGRect, _ n: CGFloat) -> Outline { n > 0 ? .rounded(r, n, smooth: true) : .rect(r) }
+        shadowProperties.write(into: list, shape(r, n), r, t)
         if let visualEffect { _ = visualEffect; unready("the effect of a background configuration") as Void }
         let c = Looks.ink(resolvedBackgroundColor(for: v.tintColor), t)
         if c.alpha > 0 { list.fill(shape(r, n), .color(c)) }
