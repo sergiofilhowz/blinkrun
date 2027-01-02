@@ -1,6 +1,6 @@
 // Between SwiftUI and UIKit.
 
-public struct UIViewRepresentableContext<R: UIViewRepresentable> { public let coordinator: R.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues(); public func animate(changes: () -> Void, completion: (() -> Void)? = nil) { changes(); completion?() } }
+public struct UIViewRepresentableContext<Representable: UIViewRepresentable> { public let coordinator: Representable.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues(); public func animate(changes: () -> Void, completion: (() -> Void)? = nil) { changes(); completion?() } }
 @MainActor @preconcurrency public protocol UIViewRepresentable: View where Body == Never {
     associatedtype UIViewType: UIView
     associatedtype Coordinator = Void
@@ -16,7 +16,7 @@ public struct UIViewRepresentableContext<R: UIViewRepresentable> { public let co
 public struct _ProposedSize: Equatable, Sendable { var width: CGFloat?, height: CGFloat? }
 extension UIViewRepresentable { public static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator) {}; public func _overrideSizeThatFits(_ size: inout CGSize, in proposedSize: _ProposedSize, uiView: UIViewType) {}; public func sizeThatFits(_ p: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize? { nil }; public var body: Never { unready("the body of \(Self.self)") } }
 extension UIViewRepresentable where Coordinator == Void { public func makeCoordinator() {} }
-public struct UIViewControllerRepresentableContext<R: UIViewControllerRepresentable> { public let coordinator: R.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues() }
+public struct UIViewControllerRepresentableContext<Representable: UIViewControllerRepresentable> { public let coordinator: Representable.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues() }
 @MainActor @preconcurrency public protocol UIViewControllerRepresentable: View where Body == Never {
     associatedtype UIViewControllerType: UIViewController
     associatedtype Coordinator = Void

@@ -188,7 +188,7 @@ extension GestureStateGesture: Felt {
 extension SimultaneousGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
-        var x: A.Value?, y: B.Value?, doneA = false, doneB = false, any = false, sure = false
+        var x: First.Value?, y: Second.Value?, doneA = false, doneB = false, any = false, sure = false
         return Following(wants: { [a.wants, b.wants].compactMap { $0 }.min() }, sure: { sure || any }, drags: { a.drags($0) || b.drags($0) }, pairs: a.pairs || b.pairs, end: { a.stop(); b.stop() }) { p in
             var told = false
             if !doneA { switch a.follow(p) { case .waiting: break; case .failed: doneA = true; case .changed(let v): x = v; told = true; sure = sure || a.sure; case .ended(let v): x = v; told = true; doneA = true; any = true } }
@@ -201,7 +201,7 @@ extension SimultaneousGesture: Felt {
 extension SequenceGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
-        var x: A.Value?, from: Point?, last: Point?, pace = Pace()
+        var x: First.Value?, from: Point?, last: Point?, pace = Pace()
         return Following(wants: { x == nil ? a.wants : b.wants }, sure: { x != nil || a.sure }, drags: { x == nil ? a.drags($0) : b.drags($0) }, pairs: a.pairs || b.pairs, end: { a.stop(); b.stop() }) { p in
             guard let x else {
                 switch a.follow(p) {
@@ -224,7 +224,7 @@ extension SequenceGesture: Felt {
 extension ExclusiveGesture: Felt {
     func feel() -> Feel<Value> {
         let a = first.felt(), b = second.felt()
-        var gone = false, chosen = false, kept: Feeling<B.Value>?
+        var gone = false, chosen = false, kept: Feeling<Second.Value>?
         return Following(wants: { gone ? b.wants : a.wants ?? b.wants }, sure: { gone ? b.sure : a.sure }, drags: { a.drags($0) || b.drags($0) }, pairs: a.pairs || b.pairs, end: { a.stop(); b.stop() }) { p in
             if !gone {
                 switch a.follow(p) { case .changed(let v): chosen = true; return .changed(.first(v)); case .ended(let v): return .ended(.first(v)); case .failed: gone = true; if chosen { return .failed }; case .waiting: break }

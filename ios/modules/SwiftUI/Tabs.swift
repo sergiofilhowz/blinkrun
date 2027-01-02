@@ -49,12 +49,12 @@ final class BeginsNode<C: View>: OneNode, Beginning {
 }
 extension Node { var beginning: (any Beginning)? { self as? any Beginning ?? kids.lazy.compactMap(\.beginning).first } }
 
-public struct TabView<Selection: Hashable, Content: View>: Basic {
-    let selection: Binding<Selection>?, content: Content
-    public nonisolated init(selection: Binding<Selection>?, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
-    public nonisolated init(selection: Binding<Selection>, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
+public struct TabView<SelectionValue: Hashable, Content: View>: Basic {
+    let selection: Binding<SelectionValue>?, content: Content
+    public nonisolated init(selection: Binding<SelectionValue>?, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
+    public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
 }
-extension TabView where Selection == Int { public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) } }
+extension TabView where SelectionValue == Int { public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) } }
 @MainActor @preconcurrency public protocol TabViewStyle {}
 nonisolated public struct DefaultTabViewStyle: TabViewStyle { public nonisolated init() {} }
 nonisolated public struct PageTabViewStyle: TabViewStyle {
@@ -67,7 +67,7 @@ extension TabViewStyle where Self == PageTabViewStyle { public nonisolated stati
 
 /// Has a row of tabs of its own.
 @MainActor protocol Tabbed: Node { var hasRow: Bool { get }; var seeks: Bool { get }; func isNamed(_ i: Int) -> Bool }
-extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
+extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<SelectionValue, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
 struct TabFace: Equatable {

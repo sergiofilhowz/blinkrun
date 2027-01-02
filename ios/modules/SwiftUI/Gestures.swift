@@ -38,11 +38,11 @@ public struct RotationGesture: BasicGesture { public typealias Value = Angle; pu
 /// A gesture with what it calls.
 public struct Heard<G: Gesture>: BasicGesture { public typealias Value = G.Value; let own: G, name: String, call: Any }
 public struct MappedGesture<G: Gesture, Value>: BasicGesture { let own: G, map: (G.Value) -> Value }
-public struct GestureStateGesture<G: Gesture, State>: BasicGesture { public typealias Value = G.Value; let own: G, state: GestureState<State>, change: (G.Value, inout State, inout Transaction) -> Void }
-public struct SimultaneousGesture<A: Gesture, B: Gesture>: BasicGesture { public struct Value { public var first: A.Value?, second: B.Value? }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
-public struct SequenceGesture<A: Gesture, B: Gesture>: BasicGesture { public enum Value { case first(A.Value), second(A.Value, B.Value?) }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
-extension SequenceGesture.Value: Equatable where A.Value: Equatable, B.Value: Equatable {}
-public struct ExclusiveGesture<A: Gesture, B: Gesture>: BasicGesture { public enum Value { case first(A.Value), second(B.Value) }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
+public struct GestureStateGesture<Base: Gesture, State>: BasicGesture { public typealias Value = Base.Value; let own: Base, state: GestureState<State>, change: (Base.Value, inout State, inout Transaction) -> Void }
+public struct SimultaneousGesture<First: Gesture, Second: Gesture>: BasicGesture { public struct Value { public var first: First.Value?, second: Second.Value? }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
+public struct SequenceGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(First.Value, Second.Value?) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
+extension SequenceGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
+public struct ExclusiveGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(Second.Value) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 extension Gesture {
     public nonisolated func onChanged(_ f: @escaping (Value) -> Void) -> Heard<Self> where Value: Equatable { Heard(own: self, name: "onChanged", call: f) }
     public nonisolated func onEnded(_ f: @escaping (Value) -> Void) -> Heard<Self> { Heard(own: self, name: "onEnded", call: f) }

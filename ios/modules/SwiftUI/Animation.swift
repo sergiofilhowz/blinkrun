@@ -11,9 +11,9 @@ extension CGPoint: Animatable { public var animatableData: AnimatablePair<CGFloa
 extension CGSize: Animatable { public var animatableData: AnimatablePair<CGFloat, CGFloat> { get { AnimatablePair(width, height) } set { (width, height) = (newValue.first, newValue.second) } } }
 extension CGRect: Animatable { public var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> { get { AnimatablePair(origin.animatableData, size.animatableData) } set { (origin.animatableData, size.animatableData) = (newValue.first, newValue.second) } } }
 public struct EmptyAnimatableData: VectorArithmetic, Sendable { public init() {}; public static let zero = Self(); public static func + (a: Self, b: Self) -> Self { a }; public static func - (a: Self, b: Self) -> Self { a }; public mutating func scale(by: Double) {}; public var magnitudeSquared: Double { 0 } }
-public struct AnimatablePair<A: VectorArithmetic, B: VectorArithmetic>: VectorArithmetic {
-    public var first: A, second: B
-    public init(_ a: A, _ b: B) { (first, second) = (a, b) }
+public struct AnimatablePair<First: VectorArithmetic, Second: VectorArithmetic>: VectorArithmetic {
+    public var first: First, second: Second
+    public init(_ a: First, _ b: Second) { (first, second) = (a, b) }
     public static var zero: Self { Self(.zero, .zero) }
     public static func + (a: Self, b: Self) -> Self { Self(a.first + b.first, a.second + b.second) }
     public static func - (a: Self, b: Self) -> Self { Self(a.first - b.first, a.second - b.second) }
@@ -31,7 +31,7 @@ public struct AnimatableValues<each Value: VectorArithmetic>: VectorArithmetic {
     public mutating func scale(by k: Double) { func by<V: VectorArithmetic>(_ v: V) -> V { var v = v; v.scale(by: k); return v }; value = (repeat by(each value)) }
     public var magnitudeSquared: Double { var n = 0.0; for v in repeat each value { n += v.magnitudeSquared }; return n }
 }
-extension AnimatablePair: Sendable where A: Sendable, B: Sendable {}
+extension AnimatablePair: Sendable where First: Sendable, Second: Sendable {}
 @MainActor @preconcurrency public protocol GeometryEffect: Animatable, ViewModifier where Body == Never { func effectValue(size: CGSize) -> ProjectionTransform }
 public struct ProjectionTransform: Equatable, Sendable { public var m11: CGFloat = 1, m12: CGFloat = 0, m13: CGFloat = 0, m21: CGFloat = 0, m22: CGFloat = 1, m23: CGFloat = 0, m31: CGFloat = 0, m32: CGFloat = 0, m33: CGFloat = 1; public init() {}; public init(_ t: CGAffineTransform) { (m11, m12, m21, m22, m31, m32) = (t.a, t.b, t.c, t.d, t.tx, t.ty) }; public init(_ t: CATransform3D) { (m11, m12, m13, m21, m22, m23, m31, m32, m33) = (t.m11, t.m12, t.m14, t.m21, t.m22, t.m24, t.m41, t.m42, t.m44) } }
 
@@ -215,7 +215,7 @@ public protocol TimelineSchedule { associatedtype Entries: Sequence where Entrie
 public struct PeriodicTimelineSchedule: TimelineSchedule, Sendable { let start: Date, every: TimeInterval; public init(from: Date, by: TimeInterval) { (start, every) = (from, by) }; public func entries(from d: Date, mode: TimelineScheduleMode) -> UnfoldFirstSequence<Date> { let n = max(0, (d.timeIntervalSince(start) / every).rounded(.down)), step = every; return sequence(first: start + n * step) { $0 + step } } }
 public struct AnimationTimelineSchedule: TimelineSchedule, Sendable { let least: Double?, paused: Bool; public init(minimumInterval: Double? = nil, paused: Bool = false) { (least, self.paused) = (minimumInterval, paused) }; public func entries(from d: Date, mode: TimelineScheduleMode) -> UnfoldFirstSequence<Date> { let step = least ?? 1 / 60, stopped = paused; return sequence(first: d) { stopped ? nil : $0 + step } } }
 public struct EveryMinuteTimelineSchedule: TimelineSchedule, Sendable { public init() {}; public func entries(from d: Date, mode: TimelineScheduleMode) -> UnfoldFirstSequence<Date> { sequence(first: Date(timeIntervalSinceReferenceDate: (d.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)) { $0 + 60 } } }
-public struct ExplicitTimelineSchedule<E: Sequence>: TimelineSchedule where E.Element == Date { let all: E; public init(_ e: E) { all = e }; public func entries(from: Date, mode: TimelineScheduleMode) -> E { all } }
+public struct ExplicitTimelineSchedule<Entries: Sequence>: TimelineSchedule where Entries.Element == Date { let all: Entries; public init(_ e: Entries) { all = e }; public func entries(from: Date, mode: TimelineScheduleMode) -> Entries { all } }
 extension TimelineSchedule where Self == PeriodicTimelineSchedule { public static func periodic(from: Date, by: TimeInterval) -> Self { Self(from: from, by: by) } }
 extension TimelineSchedule where Self == AnimationTimelineSchedule { public static var animation: Self { Self() }; public static func animation(minimumInterval: Double? = nil, paused: Bool = false) -> Self { Self(minimumInterval: minimumInterval, paused: paused) } }
 extension TimelineSchedule where Self == EveryMinuteTimelineSchedule { public static var everyMinute: Self { Self() } }
