@@ -63,8 +63,8 @@ final class Natives {
         });
     }
     static native boolean stopped();
-    /** Whether a web view was drawn since the last time. */
-    private static native boolean pageDrawn();
+    /** The pages of web views that are in the frame, [w] by [h]. */
+    private static native void drawPages(int w, int h);
 
     /** The system starts some of these classes before us: what they would free are numbers here, not objects. */
     private static void disarm(Class<?> c) throws Exception {
@@ -178,10 +178,9 @@ final class Natives {
     static void frameWork(long renderer, Object callback) { if (callback != null) synchronized (waiting) { waiting.computeIfAbsent(renderer, k -> new ArrayList<>()).add(callback); } }
     private static volatile boolean drew;
     static void drawFrame(long renderer) {
-        drew = true;
+        drew = true; android.graphics.Rect all = kova.Screen.bounds(); drawPages(all.width(), all.height());
         ArrayList<Object> now; synchronized (waiting) { now = waiting.remove(renderer); }
         if (now != null) for (Object o : now) tell(o);
-        if (pageDrawn()) Web.shown();
     }
     private static void tell(Object o) {
         if (o instanceof HardwareRenderer.FrameDrawingCallback) { HardwareRenderer.FrameCommitCallback c = ((HardwareRenderer.FrameDrawingCallback) o).onFrameDraw(0, frames); if (c != null) c.onFrameCommit(false); }

@@ -32,10 +32,10 @@ static jobject transaction(JNIEnv *env, jclass c, jlong queue, jlong frame) { re
 static long usage(void) { return 0x103; } // read by the CPU, drawn by the GPU
 static jobject latest(JNIEnv *env, jclass c, jlong id) { return (*env)->CallStaticObjectMethod(env, natives, latest_vsync, id); }
 
-// A web view put itself into a frame
-static _Atomic int pages;
-static void page(void) { pages = 1; }
-JNIEXPORT jboolean JNICALL Java_kova_Natives_pageDrawn(JNIEnv *env, jclass c) { return atomic_exchange(&pages, 0); }
+// A web view puts itself into a frame, and the frame is drawn (pages.c)
+extern void kova_page(int) __attribute__((weak)), kova_pages(int, int) __attribute__((weak));
+static void page(JNIEnv *env, jclass c, jlong canvas, jint functor) { if (kova_page) kova_page(functor); }
+JNIEXPORT void JNICALL Java_kova_Natives_drawPages(JNIEnv *env, jclass c, jint w, jint h) { if (kova_pages) kova_pages(w, h); }
 
 JNIEXPORT void JNICALL Java_kova_Natives_bind(JNIEnv *env, jclass c, jclass target, jstring name, jstring signature, jint kind) {
     static void *const kinds[] = {(void *)zero, (void *)one, (void *)handle, (void *)finalizer, (void *)display, (void *)vsync, (void *)latest, (void *)root, (void *)surface, (void *)listener, (void *)picture, (void *)usage, (void *)work, (void *)draw, (void *)copy, (void *)transaction, (void *)page};

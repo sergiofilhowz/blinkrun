@@ -5,7 +5,7 @@ import std::process
 import std::stdout
 import std::time
 
-// Takes Android out of the SDK's system image, once per machine: 1.4 GB, which are Google's and
+// Takes Android out of the SDK's system image, once per machine: 1.8 GB, which are Google's and
 // stay on the machine.
 
 const IMAGE: String = "system-images;android-36;google_apis;x86_64"
@@ -220,6 +220,51 @@ fn copy_partition(file: String, name: String, to: String, io: std::Io) !Failure 
     }
 }
 
+// ---- the web view
+
+// Chromium as Android has it, in two packages that lie packed on a partition of their own.
+const WEB_VIEW: [2]String = ["WebViewGoogle", "TrichromeLibrary"]
+
+fn unpack_web_view_part(
+    partition: String,
+    name: String,
+    root: String,
+    temporary: String,
+    io: std::Io,
+) !Failure {
+    let packed_file: String = "${temporary}/${name}.gz"
+    try debugfs(partition, "dump /app/${name}/${name}.apk.gz \"${packed_file}\"", io)
+    if !is_there(packed_file, io) {
+        return Failure{ message: "no ${name} in the system image" }
+    }
+    let whole: List<u8> = try unzipped((try read_whole(packed_file, io)).bytes())
+    try make_folder("${root}/product/app/${name}", io)
+    try write_whole("${root}/product/app/${name}/${name}.apk", whole, io)
+    try remove_folder(packed_file, io)
+}
+
+fn unpack_web_view(file: String, root: String, temporary: String, io: std::Io) !Failure {
+    let image: fs::FileReader!std::IoError = fs::FileReader.open(file, io)
+    if image.error != null {
+        return failed(file, image.error)
+    }
+    // It is read where it is, if it lies in one piece, as it does in the SDK's image: a copy takes
+    // 2.3 GB.
+    let extents: List<Extent> = try extents_of(image, "product", io)
+    var partition: String = "${file}?offset=${extents[0].at}"
+    let copy: String = "${temporary}/product.img"
+    if extents.len() > 1 {
+        try copy_partition(file, "product", copy, io)
+        partition = copy.clone()
+    }
+    taskgroup (io, limit: 2) {
+        for name in WEB_VIEW {
+            try spawn unpack_web_view_part(partition, own name.clone(), root, temporary, io)
+        }
+    }
+    try remove_folder(copy, io)
+}
+
 // ---- its modules
 
 // Those that the process of an app needs.
@@ -403,6 +448,8 @@ pub fn set_up(io: std::Io) !Failure {
         return Failure{ message: "the modules of the system didn't come out of their files" }
     }
     try step("its modules are laid out", from, io)
+    try unpack_web_view("${image}/system.img", root, temporary, io)
+    try step("its web view is unpacked", from, io)
     let properties: List<u8> = property_area([
         try read_whole("${root}/system/build.prop", io),
         try read_whole("${image}/build.prop", io),

@@ -174,8 +174,9 @@ fn try_machine(io: std::Io) u8!Failure {
     var order: Order = w.order.clone()
     order.app = "${parts}/hello-app.apk"
     order.tests = "${parts}/hello-tests.apk"
-    // The other class wants `--keyboard`.
+    // Of the other classes one wants `--keyboard`, and one asks the system for more than a machine can lack.
     order.wanted->push("HelloTest")
+    order.wanted->push("PageTest")
     return try order.run_tests(io)
 }
 
