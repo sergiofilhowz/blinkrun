@@ -894,6 +894,9 @@ protocol UnicodeCodec: _UnicodeEncoding {
         let rawValue: UInt8
         init(rawValue: UInt8) { self.rawValue = rawValue }
         static let notReordered = CanonicalCombiningClass(rawValue: 0)
+        static let overlay = CanonicalCombiningClass(rawValue: 1), nukta = CanonicalCombiningClass(rawValue: 7), kanaVoicing = CanonicalCombiningClass(rawValue: 8), virama = CanonicalCombiningClass(rawValue: 9), attachedBelow = CanonicalCombiningClass(rawValue: 202), attachedAbove = CanonicalCombiningClass(rawValue: 214)
+        static let attachedAboveRight = CanonicalCombiningClass(rawValue: 216), belowLeft = CanonicalCombiningClass(rawValue: 218), below = CanonicalCombiningClass(rawValue: 220), belowRight = CanonicalCombiningClass(rawValue: 222), left = CanonicalCombiningClass(rawValue: 224), right = CanonicalCombiningClass(rawValue: 226)
+        static let aboveLeft = CanonicalCombiningClass(rawValue: 228), above = CanonicalCombiningClass(rawValue: 230), aboveRight = CanonicalCombiningClass(rawValue: 232), doubleBelow = CanonicalCombiningClass(rawValue: 233), doubleAbove = CanonicalCombiningClass(rawValue: 234), iotaSubscript = CanonicalCombiningClass(rawValue: 240)
         static func < (a: CanonicalCombiningClass, b: CanonicalCombiningClass) -> Bool { return a.rawValue < b.rawValue }
     }
     enum NumericType { case decimal, digit, numeric }

@@ -262,13 +262,15 @@ enum Formatted {
             if l != nil, a != 0 { var d = NumberDigits(a); d.round(keep: p, .halfEven); (digits, e) = (d.digits.map { 48 + $0 }, d.point - 1) }
             var kept = digits
             if !s.alternate { while kept.count > 1, kept.last == 48 { kept.removeLast() } }
-            if a == 0 { text += [48]; if s.alternate { text += point(locale) + [UInt8](repeating: 48, count: p - 1) } }
-            else if e < -4 || e >= p, l == nil || e < 0 || a != (Double("1e\(p)") ?? 0) { text.append(kept[0]); if kept.count > 1 { text += point(locale) + kept[1...] }; text += power(e, upper) }
-            else if e < 0 { text += [48] + point(locale) + [UInt8](repeating: 48, count: -e - 1) + kept }
+            /// In the language's digits
+            func own(_ d: [UInt8]) -> [UInt8] { l.map { $0.ownDigits(d) } ?? d }
+            if a == 0 { text += own([48]); if s.alternate { text += point(locale) + own([UInt8](repeating: 48, count: p - 1)) } }
+            else if e < -4 || e >= p, l == nil || e < 0 || a != (Double("1e\(p)") ?? 0) { text += own([kept[0]]); if kept.count > 1 { text += point(locale) + own(Array(kept[1...])) }; text += power(e, upper) }
+            else if e < 0 { text += own([48]) + point(locale) + own([UInt8](repeating: 48, count: -e - 1) + kept) }
             else {
                 let whole = Array(kept.prefix(e + 1)) + [UInt8](repeating: 48, count: max(0, e + 1 - kept.count))
                 text += l.map { grouped(whole, $0) } ?? whole
-                if kept.count > e + 1 { text += point(locale) + kept[(e + 1)...] }
+                if kept.count > e + 1 { text += point(locale) + own(Array(kept[(e + 1)...])) }
             }
         default: text += hexadecimal(a, s.precision, upper).flatMap { $0 == 46 ? point(locale) : [$0] }
         }

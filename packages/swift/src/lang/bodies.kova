@@ -3054,7 +3054,12 @@ fn (w: mut Program)->write(notes: []Note) {
         let n: Note = notes[i]
         w->keep_place(n)
         match n.what {
-            Nt.Type => w.facts->of(n.node).type = n.a
+            Nt.Type => {
+                w.facts->of(n.node).type = n.a
+                if w.node(n.node).kind == Nk.IntLiteral {
+                    w->check_room(n.node, n.a)
+                }
+            }
             Nt.Pick, Nt.Operator => {
                 if n.b != 0 || w.decl(n.a).kind != Dk.Case {
                     // (A pattern may name a case that nobody can make.)

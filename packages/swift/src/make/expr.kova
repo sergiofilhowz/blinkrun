@@ -1,6 +1,7 @@
 import swiftc::code
 import swiftc::lang
 import swiftc::raw
+import std::math
 
 // Expressions. Each gives a value of the type that its node has.
 
@@ -2183,7 +2184,9 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
     if whole {
         var bits: u64 = 0
         var high: u64 = 0
-        var real: f64 = 0.0
+        // The first bits and how many come after them; the last says whether one of those is set.
+        var first: u64 = 0
+        var after: i32 = 0
         for c in b[from..] {
             if c == '_' {
                 continue
@@ -2201,13 +2204,27 @@ fn read_number(text: String, negative: bool, whole: bool) Written {
             let top: u64 = (bits >> 32) * base + (low >> 32)
             bits = (top << 32) | (low & 0xFFFFFFFF)
             high = high *% base +% (top >> 32)
-            real = real * f64(base) + f64(digit)
+            if (first >> 60) == 0 {
+                first = first * base + digit
+            } else {
+                match base {
+                    16 => after += 4
+                    8 => after += 3
+                    _ => after += 1
+                }
+                if digit != 0 {
+                    first |= 1
+                }
+            }
         }
         // Rounded once, not with each digit.
-        if high == 0 {
-            real = f64(bits)
-        } else if base == 10 {
-            real = f64.parse(text.replace_all("_", "")) ?? real
+        var real: f64 = f64(bits)
+        if base == 10 {
+            if high != 0 || b.len() > 38 {
+                real = f64.parse(text.replace_all("_", "")) ?? real
+            }
+        } else if after > 0 {
+            real = f64(first) * math::pow(2.0, f64(after))
         }
         if negative {
             high = ~high

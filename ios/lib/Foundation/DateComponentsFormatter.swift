@@ -1,6 +1,8 @@
 // Lengths of time in words and figures: `1:05:00`, `1h 5m`, `1 hour, 5 minutes`.
 
 open class DateComponentsFormatter: Formatter, @unchecked Sendable {
+    /// Reads nothing back.
+    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSDateComponentsFormatterUnitsStyle") public enum UnitsStyle: Int, Sendable { case positional, abbreviated, short, full, spellOut, brief }
     @_foreign("NSDateComponentsFormatterZeroFormattingBehavior") public struct ZeroFormattingBehavior: OptionSet, Hashable, Sendable {
         public let rawValue: UInt
