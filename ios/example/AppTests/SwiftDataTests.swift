@@ -25,8 +25,19 @@ private struct Size: Codable, Equatable { var width = 1.0, height = 2.0 }
     var lines: [String] = [] { willSet { before = lines.count } didSet { count = lines.count } }
     var count = 0
     var before = -1
+    @Transient var read = 0 { didSet { count = read } }
     init(_ title: String) { self.title = title; lines = ["x"] }
 }
+private enum Form: Codable, Equatable { case none, round(Double), box(w: Int, h: Int) }
+@Model private final class Club {
+    var name: String
+    var members: [Member] = []
+    var form: Form = Form.none
+    var cover = Cover.soft
+    var size: Size?
+    init(_ name: String) { self.name = name }
+}
+@Model private final class Member { var name: String; init(_ name: String) { self.name = name } }
 @available(iOS 26, *) @Model private class Beast {
     var name: String
     var legs: Int = 4
@@ -73,8 +84,8 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
     }
     override func tearDown() async throws { window.isHidden = true; kept = []; try FileManager.default.removeItem(at: folder) }
     /// A context doesn't keep its container: who made it does.
-    private func container(_ name: String = "Books") throws -> ModelContainer {
-        let k = try ModelContainer(for: Novelist.self, configurations: ModelConfiguration(url: folder.appendingPathComponent(name + ".store")))
+    private func container(_ name: String = "Books", of types: [any PersistentModel.Type] = [Novelist.self]) throws -> ModelContainer {
+        let k = try ModelContainer(for: Schema(types), configurations: ModelConfiguration(url: folder.appendingPathComponent(name + ".store")))
         kept.append(k)
         return k
     }
@@ -155,14 +166,83 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
         try c.save()
         XCTAssertEqual(try c.fetchCount(FetchDescriptor<Novel>()), 3)
     }
+    /// Only what isn't kept calls its `didSet`.
     func testWhoWatchesAVariableHears() {
         let c = Chapter("The beginning")
         XCTAssertEqual(c.title, "The beginning")
         XCTAssertEqual(c.count, 0)
         c.title = "The end"
         c.lines.append("y")
-        XCTAssertEqual(c.title, "The e")
-        XCTAssertEqual([c.before, c.count], [1, 2])
+        XCTAssertEqual(c.title, "The end")
+        XCTAssertEqual([c.before, c.count], [-1, 0])
+        c.read = 7
+        XCTAssertEqual(c.count, 7)
+    }
+    /// A table has one column for whose somebody is.
+    func testWhoIsInTwoListsWithoutAnotherSideIsInTheLast() throws {
+        let k = try container("Clubs", of: [Club.self]), c = ModelContext(k), a = Club("a"), b = Club("b"), m = Member("m"), n = Member("n")
+        for x in [a, b] { c.insert(x) }
+        a.members = [m, n]
+        try c.save()
+        b.members = [m]
+        try c.save()
+        func members(_ name: String) throws -> [String] { try ModelContext(k).fetch(FetchDescriptor<Club>(predicate: #Predicate { $0.name == name }))[0].members.map(\.name) }
+        XCTAssertEqual(try members("a"), ["n"])
+        XCTAssertEqual(try members("b"), ["m"])
+        a.name = "c"
+        try c.save()
+        XCTAssertEqual(try members("c"), ["n"])
+        XCTAssertEqual(try members("b"), ["m"])
+    }
+    func testWhatAStoreIsAskedOfPartsOfAValue() throws {
+        let c = try container("Clubs", of: [Club.self]).mainContext, soft = Cover.soft, big = Size(width: 5, height: 1), three = 3.0
+        c.autosaveEnabled = false
+        for (i, n) in ["a", "b", "c"].enumerated() { let x = Club(n); c.insert(x); x.cover = i == 1 ? .hard : .soft; x.size = i == 0 ? nil : Size(width: Double(i) * 2, height: 1) }
+        try c.save()
+        func names(_ p: Predicate<Club>) throws -> [String] { try c.fetch(FetchDescriptor(predicate: p, sortBy: [SortDescriptor(\.name)])).map(\.name) }
+        XCTAssertEqual(try names(#Predicate { $0.cover == soft }), ["a", "c"])
+        XCTAssertEqual(try names(#Predicate { $0.cover.rawValue == "hard" }), ["b"])
+        XCTAssertEqual(try names(#Predicate { $0.size?.width ?? 0 > three }), ["c"])
+        XCTAssertEqual(try names(#Predicate { $0.size.flatMap { $0.width > three } ?? true }), ["a", "c"])
+        XCTAssertEqual(try names(#Predicate { $0.name.contains("") }), [])
+        XCTAssertThrowsError(try names(#Predicate { $0.size == big })) { XCTAssertTrue("\($0)".contains("Captured/constant values of type \\'Size\\' are not supported"), "\($0)") }
+        let all = try c.fetch(FetchDescriptor<Club>())
+        XCTAssertEqual(Set(all).count, 3)
+        XCTAssertEqual(all[0].hashValue, all[0].persistentModelID.hashValue)
+    }
+    func testASchemaAndAPredicateAsText() {
+        let text = Schema([Club.self]).debugDescription, name = "a", n = 2
+        XCTAssertTrue(text.hasPrefix("Schema\nversion: 1.0.0\nschemaEncodingVersion: 1.0.0\nencodingVersion: 1.0.0\nentities:\n Entity - name: Club\n  superentity: \n  subentities:\n  storedProperties:\n    Attribute - name: name, options: [], valueType: String, defaultValue: nil, hashModifier: nil\n"), text)
+        XCTAssertTrue(text.contains("CompositeAttribute - name: box, options: [], valueType: (w: Int, h: Int), defaultValue: nil\n      Properties:\n        Attribute - name: w, "), text)
+        XCTAssertTrue(text.contains("    CompositeAttribute - name: cover, options: [], valueType: Cover, defaultValue: soft\n      Properties:\n        Attribute - name: cover, options: [], valueType: String, "), text)
+        let p = #Predicate<Novel> { $0.title == name && !($0.pages > n) }, q = #Predicate<Novelist> { $0.novels.contains { $0.pages == 1 } || $0.name == name }
+        XCTAssertTrue(p.description.hasPrefix("capture1 (Swift.String): \"a\"\ncapture2 (Swift.Int): 2\nPredicate<"), p.description)
+        XCTAssertTrue(p.description.hasSuffix("> { input1 in\n    (input1.title == capture1) && !(input1.pages > capture2)\n}"), p.description)
+        XCTAssertTrue(q.description.hasSuffix("> { input1 in\n    input1.novels.contains(where: { variable1 in\n        variable1.pages == capture1\n    }) || (input1.name == capture2)\n}"), q.description)
+    }
+    func testDeletingInTheStoreLeavesWhatTheContextHas() throws {
+        let k = try container(), c = k.mainContext
+        c.autosaveEnabled = false
+        let all = (1...3).map { Novel("n\($0)", $0) }
+        for x in all { c.insert(x) }
+        try c.save()
+        all[2].title = "changed"
+        try c.delete(model: Novel.self, where: #Predicate { $0.pages > 1 })
+        XCTAssertEqual(try c.fetch(FetchDescriptor<Novel>()).map(\.title).sorted(), ["changed", "n1"])
+        XCTAssertTrue(all[2].modelContext === c)
+        XCTAssertEqual(c.changedModelsArray.count, 1)
+        try c.save()
+        XCTAssertEqual(try c.fetch(FetchDescriptor<Novel>()).map(\.title), ["n1"])
+        XCTAssertThrowsError(try c.fetch(FetchDescriptor<Novel>(), batchSize: 2)) { XCTAssertEqual($0 as? SwiftDataError, .includePendingChangesWithBatchSize) }
+    }
+    func testAnAppThatIsLeftSaves() throws {
+        let c = try container().mainContext
+        for name in [UIApplication.willResignActiveNotification, UIScene.willDeactivateNotification, UIScene.didEnterBackgroundNotification] {
+            c.insert(Novel(name.rawValue))
+            XCTAssertTrue(c.hasChanges)
+            NotificationCenter.default.post(name: name, object: nil)
+            XCTAssertFalse(c.hasChanges, name.rawValue)
+        }
     }
     func testDeletingAndGoingBack() throws {
         let c = try container().mainContext, w = Novelist("Ann")

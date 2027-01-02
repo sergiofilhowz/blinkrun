@@ -131,7 +131,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     private static func said(_ b: Box, _ name: String) -> Marked? { sequence(first: b) { ($0 as? Around)?.own }.lazy.compactMap { $0 as? Marked }.first { $0.name == name } }
     /// What its tag says, or what the `ForEach` that made it calls it, or its place.
     private func tag(_ b: Box, _ i: Int) -> S? {
-        if let t = Self.said(b, "tag")?.values.first as? S { return t }
+        if let m = Self.said(b, "tag"), let t = tagged(m.values, S.self) { return t }
         var from = b.node
         while let n = from, n !== self, let up = n.up {
             if let e = up as? any Named, let k = e.all.firstIndex(where: { $0 === n }) { if let t = e.picked(at: e.awake[k]).base as? S { return t }; break }
@@ -194,7 +194,8 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         if env.told["tabViewSearchActivation"] != nil { inner[told: "searchLink"] = [SearchLink(own: link, turn: link.now)] }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
         if pages != nil {
-            open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page").frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
+            let clear = clear
+            open(GeometryReader { g in ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 0) { view.content.kept("page", OfPages(clear)).frame(width: g.size.width, height: g.size.height) } }.scrollTargetBehavior(.paging) })
             reading { _ = view.selection?.wrappedValue }
             if let style = pages, style.dots.own != 2 {
                 dots.goes = { [weak self] in self?.show($0) }
@@ -274,7 +275,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         return tabs.enumerated().contains { i, b in i != seen && ups.contains { $0 === b.node } }
     }
     func screen(of n: Node) -> Node? { pages == nil ? n.ups().prefix { $0 !== self }.last { $0.boxes.count == 1 } : nil }
-    private let dots = PageDots()
+    private let dots = PageDots(), clear = PageRoom()
     private func show(_ i: Int) {
         guard let v = kid?.firstScroll?.scroll, v.bounds.width > 0 else { return }
         v.setContentOffset(CGPoint(x: v.start(CGFloat(i) * v.bounds.width, env.isTurned), y: v.contentOffset.y), animated: true)
@@ -299,7 +300,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     /// The pages, inside of what makes each as large as the screen.
     private var turned: [Box] {
         var out: [Box] = []
-        func look(_ b: Box) { if let r = b as? Marked, r.name == "page" { out.append(r.own) } else { b.inside.forEach(look) } }
+        func look(_ b: Box) { if let r = b as? PageBox { out.append(r.own) } else { b.inside.forEach(look) } }
         tabs.forEach(look)
         return out
     }
@@ -317,7 +318,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         return out
     }
     override func makeBoxes() -> [Box] {
-        if pages != nil { return tabs.map { PagesBox($0, dots: row?.boxes.first, count: { [weak self] in self?.turned.count ?? 0 }, self) } }
+        if pages != nil { return tabs.map { PagesBox($0, dots: row?.boxes.first, clear, count: { [weak self] in self?.turned.count ?? 0 }, self) } }
         // One that has another name or badge since the row was made.
         let said = said
         if tabs.map(Self.face) != faces || said.scheme != scheme || (sought != nil) != isSeeking { changed() }
@@ -512,13 +513,49 @@ final class PagesBox: Around {
     let dots: Box?
     /// How many pages there are; only known once they have their places.
     let count: () -> Int
-    init(_ own: Box, dots: Box?, count: @escaping () -> Int, _ n: Node) { (self.dots, self.count) = (dots, count); super.init(own, n) }
+    private let clear: PageRoom
+    init(_ own: Box, dots: Box?, _ clear: PageRoom, count: @escaping () -> Int, _ n: Node) { (self.dots, self.clear, self.count) = (dots, clear, count); super.init(own, n) }
     override var inside: [Box] { [own] + (dots.map { [$0] } ?? []) }
+    /// At least as large as the dots and what is under them
+    override func measure(_ p: ProposedViewSize) -> CGSize {
+        let s = super.measure(p)
+        guard let d = dots?.size(.unspecified) else { return s }
+        return CGSize(width: max(s.width, d.width), height: max(s.height, d.height + 12))
+    }
     override func place(_ g: Ground) {
+        // Under an edge that the app goes on to, a page keeps clear of what is there, as far as it lies over it and no farther than that reaches.
+        let safe = g.bare ?? g.safe
+        func over(_ most: CGFloat, _ by: CGFloat) -> CGFloat { max(0, min(most, by)).plain }
+        // They are in a view of UIKit's, which lies on whole px.
+        let k = max(1, env.displayScale), top = (frame.minY * k).rounded() / k, low = (frame.maxY * k).rounded() / k
+        (clear.top, clear.bottom, clear.high) = (over(safe.minY - g.whole.minY, safe.minY - top), over(g.whole.maxY - safe.maxY, low - safe.maxY), low - top)
         super.place(g)
         guard let dots else { return }
         let h = dots.size(ProposedViewSize(width: frame.width, height: nil)).height
-        dots.put(CGPoint(x: frame.minX, y: frame.maxY - 12 - h), ProposedViewSize(width: frame.width, height: h), g, by: self)
+        // Where they would lie over what isn't clear they are at the end of the screen.
+        var g = g
+        g.safe = safe
+        let r = bled(CGRect(x: frame.minX, y: frame.maxY - 12 - h, width: frame.width, height: h), g, .bottom)
+        dots.put(CGPoint(x: frame.minX, y: r.maxY - h), ProposedViewSize(width: frame.width, height: h), g, by: self)
+    }
+}
+/// What each page keeps clear at the top and at the bottom.
+@MainActor final class PageRoom { var top: CGFloat = 0, bottom: CGFloat = 0, high: CGFloat = 0; nonisolated init() {} }
+final class OfPages: Doing {
+    private let clear: PageRoom
+    nonisolated init(_ c: PageRoom) { clear = c }
+    override func wrap(_ b: Box, _ n: Node) -> Box { PageBox(b, clear, n) }
+}
+final class PageBox: Around {
+    private let clear: PageRoom
+    init(_ own: Box, _ c: PageRoom, _ n: Node) { clear = c; super.init(own, n) }
+    /// A page is as large as there is room, whatever is on it.
+    override func measure(_ p: ProposedViewSize) -> CGSize { let s = own.size(p); return CGSize(width: p.width ?? s.width, height: p.height ?? s.height) }
+    /// Whether it is in sight: as long as nobody knows, the first is.
+    var isSeen: Bool { guard frame.width > 0 else { return false }; guard let v = canvas?.view as? UIScrollView, v.bounds.width > 0 else { return frame.minX == 0 }; return v.bounds.minX < frame.maxX - 0.5 && v.bounds.maxX > frame.minX + 0.5 }
+    override func place(_ g: Ground) {
+        let r = CGRect(x: frame.minX, y: frame.minY + clear.top, width: frame.width, height: max(0, clear.high - clear.top - clear.bottom)), p = ProposedViewSize(r.size), s = own.size(p)
+        own.put(CGPoint(x: r.midX - s.width / 2, y: r.midY - s.height / 2), p, Ground(canvas: g.canvas, whole: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: clear.high), safe: r, alpha: g.alpha, hidden: g.hidden), by: self)
     }
 }
 /// The dots are a control of UIKit's. What its pages show in the row of other tabs stands for them, if they have that.

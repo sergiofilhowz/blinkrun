@@ -102,14 +102,17 @@ open class UserDefaults: NSObject, @unchecked Sendable {
     private func change(_ k: String, _ v: Any?) {
         let d = UserDefaults.domain(name)
         if v == nil, d.values[k] == nil { return }
+        // All that are of these values hear of another one.
+        let hears = KeyWatchers.all.isEmpty || isSame(v, d.values[k]) ? [] : KeyWatchers.all.values.compactMap { $0.last?.object as? UserDefaults }.filter { $0.name == name || $0.more.contains(name) || name == UserDefaults.globalDomain }
         willChange(k)
-        willChangeValue(forKey: k)
+        for one in hears { one.willChangeValue(forKey: k) }
         d.values[k] = v
         d.touch()
-        didChangeValue(forKey: k)
+        for one in hears { one.didChangeValue(forKey: k) }
         didChange(k)
         NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: self)
     }
+    private func isSame(_ a: Any?, _ b: Any?) -> Bool { if let a = a.flatMap(boxed), let b = b.flatMap(boxed) { a.isEqual(b) } else { false } }
     /// For who watches one key: the runtime takes these over.
     nonisolated(unsafe) public static var watch: ((_ defaults: UserDefaults, _ key: String, _ after: Bool) -> Void)?
     private func willChange(_ k: String) { UserDefaults.watch?(self, k, false) }

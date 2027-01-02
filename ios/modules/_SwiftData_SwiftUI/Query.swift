@@ -77,7 +77,7 @@ private final class Queried<Element: PersistentModel> {
             if now.elementsEqual(objects, by: ===) { return false }
             (objects, models) = (now, context._models(now))
         } catch {
-            self.error = error is _Unsupported ? SwiftDataError.unsupportedPredicate : error
+            self.error = (error as? _Unsupported).map(SwiftDataError._refusing) ?? error
             (objects, models) = ([], [])
         }
         return true

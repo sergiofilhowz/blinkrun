@@ -34,17 +34,18 @@ UIKit UIView.focusEffect: the ring around what has a keyboard's focus
 UIKit UIViewController.restoresFocusAfterTransition: a keyboard's focus
 
 # What only VoiceOver and other helpers hear: a test finds nothing of it.
-SwiftUI View.accessibilityCustomContent: read aloud only
+SwiftUI View.accessibilityDefaultFocus: where VoiceOver begins
 SwiftUI View.accessibilityDirectTouch: for VoiceOver's gestures
-SwiftUI View.accessibilityDragPoint(): where VoiceOver lifts it
-SwiftUI View.accessibilityDropPoint(): where VoiceOver drops on it
+SwiftUI View.accessibilityDragPoint: where VoiceOver lifts it
+SwiftUI View.accessibilityDropPoint: where VoiceOver drops on it
 SwiftUI View.accessibilityFocused: what VoiceOver stands on; without it, it is never on any
 SwiftUI View.accessibilityIgnoresInvertColors: with Smart Invert on, which nobody can turn on here
+SwiftUI View.accessibilityLabeledPair: read aloud only
 SwiftUI View.accessibilityLinkedGroup: for VoiceOver's way from one to the other
 SwiftUI View.accessibilityRotor(): VoiceOver's rotor
 SwiftUI View.accessibilityRotorEntry(): VoiceOver's rotor
 SwiftUI View.accessibilityScrollAction: a swipe of three fingers in VoiceOver
-SwiftUI View.accessibilityScrollStatus(): read aloud only
+SwiftUI View.accessibilityScrollStatus: read aloud only
 SwiftUI View.accessibilityTextContentType: how VoiceOver reads
 SwiftUI View.accessibilityZoomAction: VoiceOver's zoom
 SwiftUI View.speechAdjustedPitch: read aloud only
@@ -225,8 +226,9 @@ MapKit MKMapView.showsPointsOfInterest: no map data here, and the console says s
 MapKit MKMapView.selectableMapFeatures: no map data here, and the console says so
 MapKit View.mapFeatureSelectionDisabled(): no map data here, and the console says so
 MapKit View.mapFeatureSelectionAccessory(): no map data here, and the console says so
+MapKit View.mapFeatureSelectionContent(): no map data here, and the console says so
+MapKit MKLookAroundViewController.isNavigationEnabled: there is no scene to walk in, as asking for one is unready
 MapKit View.mapScope(): a control finds its map by the name alone, wherever they stand
-MapKit MKLocalSearch.regionPriority: starting a search is unready
 MapKit MKDirections.requestsAlternateRoutes: asking the way is unready
 MapKit MKDirections.tollPreference: asking the way is unready
 MapKit MKDirections.highwayPreference: asking the way is unready
@@ -281,3 +283,45 @@ Metal MTLRenderPassStencilAttachmentDescriptor.*: nothing is drawn in a pass but
 Metal MTLRenderPassDescriptor.*: nothing is drawn in a pass but its ground
 Metal MTLTextureDescriptor.cpuCacheMode: how the memory is reached, not what is in it
 MetalKit MTKView.depthStencilPixelFormat: nothing is drawn in a pass but its ground
+# A chart with depth says `unready` itself, whatever is said of it.
+Charts View.chart3DPose(): Chart3D can't be drawn
+Charts View.chart3DCameraProjection(): Chart3D can't be drawn
+Charts View.chart3DRenderingStyle(): Chart3D can't be drawn
+Charts View.chartZAxis(): Chart3D can't be drawn
+Charts View.chartZAxisLabel(): Chart3D can't be drawn
+Charts View.chartZScale(): Chart3D can't be drawn
+Charts View.chartZSelection(): Chart3D can't be drawn
+_Charts_Spatial Chart3DContent.symbolRotation(): Chart3D can't be drawn
+Photos PHImageRequestOptions.allowSecondaryDegradedImage: a second picture that is worse comes only where the best one takes long, and here it lies on the phone
+Photos PHImageRequestOptions.targetHDRHeadroom: a simulator's screen shows nothing that is brighter than white
+Photos PHCachingImageManager.*: a hint, as the pictures lie on the phone
+Photos PHFetchOptions.prefetchAssetExtendedMetadata: a hint, as it's read from the same file
+Photos PHFetchOptions.includeAllBurstAssets: no file says that it's one of a burst
+Photos PHFetchOptions.includeAssetSourceTypes: all are the user's own; none is shared or synced from a computer
+Photos PHLivePhotoEditingContext.frameProcessor: it can't be made, as no file is a Live Photo
+Photos PHAsset.cancelContentEditingInputRequest(): the answer is on its way already when this can be called
+Photos PHAssetResourceManager.cancelDataRequest(): all of the data comes in one piece at once
+Photos PHLivePhoto.cancelRequest(): the answer, an error, is on its way already
+Photos PHPhotoLibrary.unregisterAvailabilityObserver(): the library never goes away
+Photos PHPhotoLibrary.disableUploadJobExtension(): it can't be enabled, which says `unready`
+PhotosUI PHLivePhotoView.startPlayback(): no file is a Live Photo, so it has none to play
+PhotosUI PHLivePhotoView.stopPlayback(): no file is a Live Photo, so it has none to play
+EventKit EKEventStore.refreshSourcesIfNecessary(): no account is there to be asked for news
+EventKit EKEventStore.cancelFetchRequest(): the answer is on its way already when this can be called
+Contacts CNSaveRequest.shouldRefetchContacts: a saved contact is as the app gave it, so there's nothing to fetch again
+UserNotifications UNNotificationServiceExtension.serviceExtensionTimeWillExpire(): a hook for an extension, which the phone calls and not the app
+CoreLocation CLLocationManager.desiredAccuracy: a simulator has the place that it was given, as exact as that is
+CoreLocation CLLocationManager.pausesLocationUpdatesAutomatically: a simulator's phone stays where it is put, and nothing pauses
+CoreLocation CLLocationManager.allowsBackgroundLocationUpdates: an app that isn't in front isn't put to sleep here
+CoreLocation CLLocationManager.showsBackgroundLocationIndicator: nothing of the system is drawn while the app isn't in front
+CoreLocation CLLocationManager.headingFilter: a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.headingOrientation: a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.headingBody: a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.startUpdatingHeading(): a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.stopUpdatingHeading(): a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.dismissHeadingCalibrationDisplay(): a simulator has no compass, which `headingAvailable` says
+CoreLocation CLLocationManager.stopRangingBeacons(): a simulator has no Bluetooth, and looking for beacons fails at once
+CoreLocation CLLocationManager.startMonitoringVisits(): a simulator never tells of a visit
+CoreLocation CLLocationManager.stopMonitoringVisits(): a simulator never tells of a visit
+CoreLocation CLLocationManager.stopMonitoringLocationPushes(): a simulator gets no push for a place
+CoreLocation CLGeocoder.cancelGeocode(): the answer is an error, which comes at once

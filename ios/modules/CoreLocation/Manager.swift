@@ -97,6 +97,7 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     open class func isRangingAvailable() -> Bool { false }
     open var activityType = CLActivityType.other, distanceFilter = kCLDistanceFilterNone, desiredAccuracy = kCLLocationAccuracyBest, pausesLocationUpdatesAutomatically = false, allowsBackgroundLocationUpdates = false, showsBackgroundLocationIndicator = false
     open var headingFilter: CLLocationDegrees = 1, headingOrientation = CLDeviceOrientation.portrait
+    open var headingBody: (any CLBodyIdentifiable)?
     open var heading: CLHeading? { nil }
     open var location: CLLocation? { Satellites.mayKnow && _WhereItIs.now != nil ? Satellites.last : nil }
     open var maximumRegionMonitoringDistance: CLLocationDistance { 2_128_000 }
@@ -169,6 +170,8 @@ open class CLLocationManager: NSObject, @unchecked Sendable {
     // MARK: What a simulator never tells
 
     open func startUpdatingHeading() {}
+    open func startMonitoringLocationPushes(completion: (@Sendable (Data?, (any Error)?) -> Void)? = nil) { unready("pushes that ask where the phone is") }
+    open func stopMonitoringLocationPushes() {}
     open func stopUpdatingHeading() {}
     open func dismissHeadingCalibrationDisplay() {}
     open func startMonitoringVisits() {}

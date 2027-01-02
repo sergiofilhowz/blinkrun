@@ -75,7 +75,7 @@ final class KeptNode<Content: View>: Node {
         isLent = true
     }
     override func take(_ v: Any, _ env: EnvironmentValues) {
-        let v = v as! Kept<Content>, old = doing
+        let v = v as? Kept<Content> ?? (v as! ModifiedContent<Content, AccessibilityAttachmentModifier>).kept, old = doing
         let first = name.isEmpty, same = name == v.name && alikeAll(values, v.values)
         if name == "id", !same, let was = kid { lose(was, UUID()); kid = nil }
         if !same || self.env.stamp != env.stamp, !first, name == v.name, isStirred, onTheWay.contains(name) { for (i, new) in v.values.enumerated() where i < values.count { set(i, from: values[i], self.env, to: new, env) } }
@@ -210,8 +210,8 @@ extension EnvironmentValues {
     }
 }
 private let inherited: Set<String> = [
-    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
+    "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textScale", "textVariant", "multilineTextAlignmentStrategy", "writingDirectionStrategy", "attributedTextFormattingDefinition", "textSelection", "typesettingLanguage", "textRenderer",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "linkSign", "sectionIndexLabel", "indexVisibility", "indexViewStyle", "toggleStyle", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollClipDisabled", "scrollContentBackground",
     "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "defaultHoverEffect", "scrollInputBehavior", "webViewScrollInputBehavior", "springLoadingBehavior", "focusEffectDisabled", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchToolbarBehavior", "searchSelection", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch",
 ]
@@ -301,7 +301,7 @@ private let marks: Set<String> = [
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onPencilDoubleTap", "onPencilSqueeze", "handGestureShortcut", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
     "accessibilityElement", "accessibilityChildren", "accessibilityRepresentation", "accessibilityLabel", "accessibilityHint", "accessibilityValue", "accessibilityIdentifier", "accessibilityInputLabels", "accessibilityHidden", "accessibilityAddTraits", "accessibilityRemoveTraits", "accessibilitySortPriority",
     "accessibilityHeading", "accessibilityAction", "accessibilityActions", "accessibilityAdjustableAction", "accessibilityScrollAction", "accessibilityZoomAction", "accessibilityActivationPoint", "accessibilityFocused", "accessibilityRespondsToUserInteraction", "accessibilityShowsLargeContentViewer",
-    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
+    "accessibilityIgnoresInvertColors", "accessibilityTextContentType", "accessibilityLinkedGroup", "accessibilityDirectTouch", "accessibilityCustomContent", "accessibilityLabeledPair", "accessibilityDefaultFocus", "accessibilityDragPoint", "accessibilityDropPoint", "accessibilityScrollStatus", "accessibilityOff", "listRowInsets", "listRowBackground", "containerValue", "gridCellColumns", "gridCellAnchor", "gridCellUnsizedAxes", "gridColumnAlignment", "listRowSeparator", "listRowSeparatorTint", "listSectionSeparator", "listSectionSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled", "badge", "tabItem", "help", "scrollTargetLayout", "matchedGeometryEffect", "background", "overlay",
     "toolbarTitleMenu", "toolbarMinimizationBehavior", "toolbarMinimizationRestoration", "toolbarMinimizationSafeAreaAdjustment", "toolbarRole", "searchPresentationToolbarBehavior", "navigationSubtitle", "toolbarRemoving", "toolbarPart", "smallSeek", "presentationDetents", "presentationDragIndicator", "presentationBackground", "presentationCornerRadius", "presentationCompactAdaptation", "presentationContentInteraction", "presentationBackgroundInteraction", "interactiveDismissDisabled", "navigationTitle", "selectionDisabled", "navigationSplitViewColumnWidth", "leads", "edits", "navigationBarTitleDisplayMode", "navigationBarHidden", "navigationBarBackButtonHidden", "navigationDestination", "toolbar", "searchable", "toolbarItem", "page", "toolbarBackground", "toolbarColorScheme", "statusBarHidden", "persistentSystemOverlays", "preferredColorScheme",
     "transition", "sensoryFeedback", "flipsForRightToLeftLayoutDirection", "defersSystemGestures", "onOpenURL", "onContinueUserActivity", "userActivity", "handlesExternalEvents", "fileImporter", "fileExporter", "scrollIndicatorsFlash",
 ]
@@ -477,14 +477,22 @@ final class Measures<T: Equatable>: Doing {
     private var was: T?
     override var measures: Bool { true }
     private weak var box: Box?
+    private var safe = EdgeInsets()
     nonisolated init(_ of: @escaping (GeometryProxy) -> T, _ f: @escaping (T, T) -> Void) { (self.of, tell_) = (of, f) }
-    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box) = (old.was, old.box) } }
-    override func wrap(_ b: Box, _ n: Node) -> Box { let m = Said(b, n); box = m; return m }
+    override func began(after old: Doing?) { if let old = old as? Measures<T> { (was, box, safe) = (old.was, old.box, old.safe) } }
+    override func wrap(_ b: Box, _ n: Node) -> Box {
+        let m = Said(b, n)
+        m.hears = { [weak self, unowned m] g in self?.safe = g.covered(m.frame, m.env.layoutDirection == .rightToLeft) }
+        box = m
+        return m
+    }
     override func settle(_ h: Host) {
         guard let box, box.canvas != nil else { return }
         // One of a lazy stack that was only measured, and never in sight, says nothing.
         if was == nil, let node, node.ups().contains(where: { ($0 as? any Lazy)?.hides(node) ?? false }) { return }
-        let now = of(GeometryProxy(box))
+        // Nor does one on a page that was never in sight.
+        if was == nil, let page = sequence(first: box as Box, next: \.over).lazy.compactMap({ $0 as? PageBox }).first, !page.isSeen { return }
+        let now = of(GeometryProxy(box, safe))
         if let was, was == now { return }
         let old = was ?? now
         was = now

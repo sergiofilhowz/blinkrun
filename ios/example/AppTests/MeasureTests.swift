@@ -24,6 +24,19 @@ import XCTest
         return (l.usageBoundsForTextContainer, kinds, lines)
     }
 
+    /// Words whose blanks fill the room are as wide as it, and take the next pixel as soon as it is a hair more than a whole number of them.
+    func testWordsThatFillTheirRoomEndOnAPixel() {
+        struct Asks: Layout {
+            let width: CGFloat, tell: (CGFloat) -> Void
+            func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { tell(subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).width); return .zero }
+            func placeSubviews(in: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {}
+        }
+        for (room, width) in [(55, 55), (CGFloat(55).nextUp, 55 + 1 / 3), (200 / 3, 67), ((200 / 3 as CGFloat).nextDown, 200 / 3), (259 / 3, 259 / 3), (85, 85)] as [(CGFloat, CGFloat)] {
+            var said: CGFloat = 0
+            UIHostingController(rootView: Asks(width: room, tell: { said = $0 }) { Text("List all new or modified files") }).view.layoutIfNeeded()
+            XCTAssertEqual(said, width, accuracy: 1e-9, "\(room)")
+        }
+    }
     func testALineThatIsCutEndsWhereTheDotsHaveRoom() {
         for (mode, w) in [(Text.TruncationMode.head, 97.0), (.tail, 88), (.middle, 94.67)] { XCTAssertEqual(fitting(Text(long).lineLimit(1).truncationMode(mode), 100).width, w, accuracy: 0.01) }
         let r = (long as NSString).boundingRect(with: CGSize(width: 100, height: 45), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [.font: font], context: nil)

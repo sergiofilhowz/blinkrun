@@ -646,7 +646,7 @@ struct Handed<T>: @unchecked Sendable { let v: T; init(_ v: T) { self.v = v } }
 // MARK: Where things are
 
 extension GeometryProxy {
-    @MainActor init(_ box: Box) { let size = box.frame.size; self.init(size: size, safeAreaInsets: EdgeInsets(), own: Spot(box: box)) }
+    @MainActor init(_ box: Box, _ safe: EdgeInsets = EdgeInsets()) { let size = box.frame.size; self.init(size: size, safeAreaInsets: safe, own: Spot(box: box)) }
     /// Where a view is. One that was kept for later goes on saying it, whatever the view was made of meanwhile.
     final class Spot: @unchecked Sendable {
         private weak var first: Box?

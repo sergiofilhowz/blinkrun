@@ -19,11 +19,13 @@ public typealias PHAssetResourceProgressHandler = (Double) -> Void
 @_foreign("PHVideoRequestOptionsDeliveryMode") public enum PHVideoRequestOptionsDeliveryMode: Int, Sendable { case automatic, highQualityFormat, mediumQualityFormat, fastFormat }
 open class PHImageRequestOptions: NSObject, NSCopying, @unchecked Sendable {
     open var version = PHImageRequestOptionsVersion.current, deliveryMode = PHImageRequestOptionsDeliveryMode.opportunistic, resizeMode = PHImageRequestOptionsResizeMode.fast, normalizedCropRect = CGRect.zero, isNetworkAccessAllowed = false, isSynchronous = false, allowSecondaryDegradedImage = false, progressHandler: PHAssetImageProgressHandler?
+    /// For a screen that shows what is brighter than white. This one shows nothing of it.
+    open var preferHDR = false, targetHDRHeadroom: CGFloat = 0
     public override init() { super.init() }
     public func copy(with: NSZone? = nil) -> Any { let o = PHImageRequestOptions(); (o.version, o.deliveryMode, o.resizeMode, o.normalizedCropRect, o.isNetworkAccessAllowed, o.isSynchronous, o.progressHandler) = (version, deliveryMode, resizeMode, normalizedCropRect, isNetworkAccessAllowed, isSynchronous, progressHandler); return o }
 }
 open class PHVideoRequestOptions: NSObject, @unchecked Sendable { open var isNetworkAccessAllowed = false, version = PHVideoRequestOptionsVersion.current, deliveryMode = PHVideoRequestOptionsDeliveryMode.automatic, progressHandler: PHAssetVideoProgressHandler?; public override init() { super.init() } }
-open class PHLivePhotoRequestOptions: NSObject, @unchecked Sendable { open var deliveryMode = PHImageRequestOptionsDeliveryMode.opportunistic, version = PHImageRequestOptionsVersion.current, isNetworkAccessAllowed = false, progressHandler: PHAssetImageProgressHandler?; public override init() { super.init() } }
+open class PHLivePhotoRequestOptions: NSObject, @unchecked Sendable { open var preferHDR = false, deliveryMode = PHImageRequestOptionsDeliveryMode.opportunistic, version = PHImageRequestOptionsVersion.current, isNetworkAccessAllowed = false, progressHandler: PHAssetImageProgressHandler?; public override init() { super.init() } }
 
 open class PHImageManager: NSObject, @unchecked Sendable {
     private static let one = PHImageManager()
@@ -35,11 +37,13 @@ open class PHImageManager: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.apple.photos.images", attributes: .concurrent)
     open func cancelImageRequest(_ i: PHImageRequestID) { Self.state.withLock { _ = $0.gone.insert(i) } }
 
+    /// An app may want the one from before the last edit.
+    private static func file(_ a: PHAsset, _ o: PHImageRequestOptions?) -> URL { o?.version ?? .current == .current ? a.url : a.original }
     /// The turned picture, at least as large as `size` in the one way and at most in the other. No picture gets larger than it is.
     private static func picture(_ a: PHAsset, _ size: CGSize, _ mode: PHImageContentMode, _ o: PHImageRequestOptions?) -> UIImage? {
         guard a.mediaType == .image else { unready("a picture of a film") }
-        guard let source = CGImageSourceCreateWithURL(a.url as CFURL, nil) else { return nil }
-        let w = CGFloat(a.pixelWidth), h = CGFloat(a.pixelHeight), whole = size == PHImageManagerMaximumSize || size.width <= 0 || size.height <= 0
+        guard let source = CGImageSourceCreateWithURL(file(a, o) as CFURL, nil) else { return nil }
+        let all = Roll.shared.size(file(a, o), false), w = CGFloat(all.0), h = CGFloat(all.1), whole = size == PHImageManagerMaximumSize || size.width <= 0 || size.height <= 0
         let k = whole || w == 0 || h == 0 ? 1 : min(1, mode == .aspectFill ? max(size.width / w, size.height / h) : min(size.width / w, size.height / h))
         let how: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: Int((max(w, h) * k).rounded(.up))]
         guard var i = CGImageSourceCreateThumbnailAtIndex(source, 0, how as CFDictionary) else { return nil }
@@ -67,7 +71,8 @@ open class PHImageManager: NSObject, @unchecked Sendable {
     }
     @discardableResult open func requestImageDataAndOrientation(for a: PHAsset, options o: PHImageRequestOptions?, resultHandler f: @escaping (Data?, String?, CGImagePropertyOrientation, [AnyHashable: Any]?) -> Void) -> PHImageRequestID {
         let id = Self.next()
-        func read() -> (Data?, CGImagePropertyOrientation) { ((try? Data(contentsOf: a.url)), CGImageSourceCreateWithURL(a.url as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }.flatMap { $0[kCGImagePropertyOrientation] as? Int }.flatMap { CGImagePropertyOrientation(rawValue: UInt32($0)) } ?? .up) }
+        let u = Self.file(a, o)
+        func read() -> (Data?, CGImagePropertyOrientation) { ((try? Data(contentsOf: u)), CGImageSourceCreateWithURL(u as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }.flatMap { $0[kCGImagePropertyOrientation] as? Int }.flatMap { CGImagePropertyOrientation(rawValue: UInt32($0)) } ?? .up) }
         nonisolated(unsafe) let d: [AnyHashable: Any] = [PHImageResultIsDegradedKey: false, PHImageResultRequestIDKey: Int(id), PHImageResultIsInCloudKey: false]
         if o?.isSynchronous == true { let r = read(); f(r.0, a.type.identifier, r.1, d); return id }
         nonisolated(unsafe) let f = f
@@ -77,7 +82,8 @@ open class PHImageManager: NSObject, @unchecked Sendable {
     @discardableResult open func requestAVAsset(forVideo a: PHAsset, options o: PHVideoRequestOptions?, resultHandler f: @escaping (AVAsset?, AVAudioMix?, [AnyHashable: Any]?) -> Void) -> PHImageRequestID {
         let id = Self.next()
         nonisolated(unsafe) let f = f
-        queue.async { if Self.isGone(id) { f(nil, nil, [PHImageCancelledKey: true]) } else { f(a.mediaType == .video ? AVURLAsset(url: a.url) : nil, nil, [PHImageResultRequestIDKey: Int(id)]) } }
+        let u = o?.version == .original ? a.original : a.url
+        queue.async { if Self.isGone(id) { f(nil, nil, [PHImageCancelledKey: true]) } else { f(a.mediaType == .video ? AVURLAsset(url: u) : nil, nil, [PHImageResultRequestIDKey: Int(id)]) } }
         return id
     }
     @discardableResult open func requestPlayerItem(forVideo a: PHAsset, options o: PHVideoRequestOptions?, resultHandler f: @escaping (AVPlayerItem?, [AnyHashable: Any]?) -> Void) -> PHImageRequestID {
@@ -99,17 +105,27 @@ open class PHCachingImageManager: PHImageManager, @unchecked Sendable {
 // MARK: The files
 
 public typealias PHAssetResourceDataRequestID = Int32
+public let PHInvalidAssetResourceDataRequestID: PHAssetResourceDataRequestID = 0
+/// One of the files of a picture: what was taken, and once it's edited what an app said of that and what it has made.
 open class PHAssetResource: NSObject, @unchecked Sendable {
-    let asset: PHAsset
-    init(_ a: PHAsset) { asset = a }
-    open var type: PHAssetResourceType { asset.mediaType == .video ? .video : .photo }
-    open var assetLocalIdentifier: String { asset.localIdentifier }
-    open var originalFilename: String { asset.name }
-    open var uniformTypeIdentifier: String { asset.type.identifier }
-    open var contentType: UTType { asset.type }
-    open var pixelWidth: Int { asset.pixelWidth }
-    open var pixelHeight: Int { asset.pixelHeight }
-    open class func assetResources(for a: PHAsset) -> [PHAssetResource] { [PHAssetResource(a)] }
+    public let type: PHAssetResourceType, assetLocalIdentifier: String, originalFilename: String, contentType: UTType, pixelWidth: Int, pixelHeight: Int
+    /// A file, or what was written down of an edit
+    private let url: URL?, made: Data?
+    private init(_ a: PHAsset, _ t: PHAssetResourceType, _ name: String, _ kind: UTType, _ u: URL?, _ d: Data? = nil) {
+        (type, assetLocalIdentifier, originalFilename, contentType, url, made) = (t, a.localIdentifier, name, kind, u, d)
+        (pixelWidth, pixelHeight) = u.map { Roll.shared.size($0, kind.conforms(to: .movie)) } ?? (0, 0)
+    }
+    open var uniformTypeIdentifier: String { contentType.identifier }
+    open var filename: String? { originalFilename }
+    open var dataSize: Int? { made?.count ?? url.flatMap { try? URL(fileURLWithPath: $0.path).resourceValues(forKeys: [.fileSizeKey]).fileSize } }
+    func read() throws -> Data { try made ?? Data(contentsOf: url!) }
+    open class func assetResources(for a: PHAsset) -> [PHAssetResource] {
+        let film = a.mediaType == .video, first = PHAssetResource(a, film ? .video : .photo, a.name, a.type, a.original)
+        guard let e = a.note.edit else { return [first] }
+        let said = (["adjustmentFormatIdentifier": e.format, "adjustmentFormatVersion": e.version, "adjustmentData": e.data] as [String: Any]) as NSDictionary
+        return [first, PHAssetResource(a, .adjustmentData, "Adjustments.plist", .propertyList, nil, try? PropertyListSerialization.data(fromPropertyList: said, format: .binary, options: 0)), PHAssetResource(a, film ? .fullSizeVideo : .fullSizePhoto, film ? "FullSizeRender.mov" : "FullSizeRender.jpg", film ? .quickTimeMovie : .jpeg, a.url)]
+    }
+    open class func assetResource(forUploadJob: PHAssetResourceUploadJob) -> PHAssetResource? { nil }
 }
 open class PHAssetResourceRequestOptions: NSObject, @unchecked Sendable { open var isNetworkAccessAllowed = false, progressHandler: PHAssetResourceProgressHandler?; public override init() { super.init() } }
 open class PHAssetResourceManager: NSObject, @unchecked Sendable {
@@ -118,10 +134,10 @@ open class PHAssetResourceManager: NSObject, @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.apple.photos.resources")
     @discardableResult open func requestData(for r: PHAssetResource, options: PHAssetResourceRequestOptions?, dataReceivedHandler f: @escaping (Data) -> Void, completionHandler done: @escaping ((any Error)?) -> Void) -> PHAssetResourceDataRequestID {
         nonisolated(unsafe) let (f, done) = (f, done)
-        queue.async { do { f(try Data(contentsOf: r.asset.url)); done(nil) } catch { done(PHPhotosError(.missingResource, userInfo: [NSUnderlyingErrorKey: error])) } }
+        queue.async { do { f(try r.read()); done(nil) } catch { done(PHPhotosError(.missingResource, userInfo: [NSUnderlyingErrorKey: error])) } }
         return PHImageManager.next()
     }
-    open func writeData(for r: PHAssetResource, toFile u: URL, options: PHAssetResourceRequestOptions?, completionHandler done: @escaping ((any Error)?) -> Void) { nonisolated(unsafe) let done = done; queue.async { do { try FileManager.default.copyItem(at: r.asset.url, to: u); done(nil) } catch { done(error) } } }
+    open func writeData(for r: PHAssetResource, toFile u: URL, options: PHAssetResourceRequestOptions?, completionHandler done: @escaping ((any Error)?) -> Void) { nonisolated(unsafe) let done = done; queue.async { do { try r.read().write(to: u, options: .withoutOverwriting); done(nil) } catch { done(error) } } }
     open func writeData(for r: PHAssetResource, toFile u: URL, options: PHAssetResourceRequestOptions?) async throws { try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, any Error>) in writeData(for: r, toFile: u, options: options) { if let e = $0 { c.resume(throwing: e) } else { c.resume() } } } }
     open func cancelDataRequest(_ i: PHAssetResourceDataRequestID) {}
 }
@@ -131,9 +147,12 @@ open class PHAssetResourceManager: NSObject, @unchecked Sendable {
 public typealias PHLivePhotoRequestID = Int32
 public let PHLivePhotoRequestIDInvalid: PHLivePhotoRequestID = 0, PHLivePhotoInfoErrorKey = "PHLivePhotoInfoErrorKey", PHLivePhotoInfoIsDegradedKey = "PHLivePhotoInfoIsDegradedKey", PHLivePhotoInfoCancelledKey = "PHLivePhotoInfoCancelledKey"
 /// A file says of none that it is one; an app may still put one together, and gets Apple's error for it.
-open class PHLivePhoto: NSObject, NSCopying, @unchecked Sendable {
+open class PHLivePhoto: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let size: CGSize
     private override init() { size = .zero }
+    public class var supportsSecureCoding: Bool { true }
+    public required init?(coder: NSCoder) { return nil }
+    public func encode(with: NSCoder) {}
     public func copy(with: NSZone? = nil) -> Any { self }
     @discardableResult open class func request(withResourceFileURLs u: [URL], placeholderImage: UIImage?, targetSize: CGSize, contentMode: PHImageContentMode, resultHandler f: @escaping (PHLivePhoto?, [AnyHashable: Any]) -> Void) -> PHLivePhotoRequestID {
         _noted("Live Photos aren't put together")
