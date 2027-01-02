@@ -73,8 +73,13 @@ extension ListNode {
             more.byPlace = false
             v.more = more
             add(v)
-            // A line comes after what is next.
-            if let row = box as? RowBox { lines += row.lines(row.frame, first: row.first, last: row.last).filter { $0.intersects(seen) }.map { onGlass ? row.shells(2, row.seen($0), []) : row.shell(row.seen($0)) } }
+            // A line under it comes after what is next, and the one over a plain list after the first row.
+            if let row = box as? RowBox {
+                func made(_ l: CGRect) -> NSObject { onGlass ? row.shells(2, row.seen(l), []) : row.shell(row.seen(l)) }
+                let all = row.lines(row.frame, first: row.first, last: row.last).filter { $0.intersects(seen) }, over = all.filter { row.kind == .plain && $0.minY == row.frame.minY }
+                out += over.map(made)
+                lines += all.filter { !over.contains($0) }.map(made)
+            }
         }
         return out + lines
     }

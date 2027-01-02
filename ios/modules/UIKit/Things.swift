@@ -189,13 +189,14 @@ final class AskedPiece: UIAccessibilityElement {
     private func move(_ by: CGFloat) { frame.origin.x += by; kids.forEach { $0.move(by) } }
     /// From the top to the bottom, and those of a line from one side to the other.
     private static func sort(_ all: inout [Thing], line: CGFloat) {
+        all.sort { goes($0, before: $1, line: line) }
+    }
+    static func goes(_ a: Thing, before b: Thing, line: CGFloat) -> Bool {
         // What scrolls begins where nothing covers it.
         func top(_ t: Thing) -> CGFloat { t.frame.minY + max(0, (t.who as? UIScrollView)?.adjustedContentInset.top ?? 0) }
-        all.sort { a, b in
-            let over = top(a) - top(b), aside = a.isTurned && b.isTurned ? b.frame.minX - a.frame.minX : a.frame.minX - b.frame.minX
-            // Of two that begin at one place, the lower one in height comes first.
-            return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : a.frame.height < b.frame.height - 0.01
-        }
+        let over = top(a) - top(b), aside = a.isTurned && b.isTurned ? b.frame.minX - a.frame.minX : a.frame.minX - b.frame.minX
+        // Of two that begin at one place, the lower one in height comes first.
+        return abs(over) >= line ? over < 0 : abs(aside) > 0.34 ? aside < 0 : abs(over) > 0.01 ? over < 0 : a.frame.height < b.frame.height - 0.01
     }
     private static func kind(_ v: UIView?, _ traits: UIAccessibilityTraits, _ reads: Bool) -> Kind {
         switch v {
@@ -263,7 +264,18 @@ final class AskedPiece: UIAccessibilityElement {
     // MARK: For who asks
 
     private var own: UIView? { who as? UIView ?? (who as? UIAccessibilityElement)?.accessibilityContainer as? UIView }
-    private var sizes: UITraitCollection { own?.traitCollection ?? UIScreen.main.traitCollection }
+    /// How much room there is, which only a view knows: nothing that SwiftUI tells of without having a view for it, and no row of its lists.
+    private func sizes(inRow: Bool) -> Int {
+        let isView: Bool = switch kind {
+        case .application, .key, .pickerWheel, .map: false
+        case .cell: who is UIView
+        case .window, .sheet, .alert, .keyboard, .navigationBar, .tabBar, .toolbar, .table, .collectionView, .pageIndicator, .picker, .searchField, .scrollView, .textField, .secureTextField, .datePicker, .textView, .stepper, .slider: true
+        default: who is UIView || who is AskedPiece || kind == .other && !inRow && !who.isAccessibilityElement
+        }
+        guard isView else { return 0 }
+        let t = own?.traitCollection ?? UIScreen.main.traitCollection
+        return t.horizontalSizeClass.rawValue * 10 + t.verticalSizeClass.rawValue
+    }
     /// What lies over it and waits for an answer: whose it is, its name, and the answer that only makes it go, by its identifier where it has one.
     var over: String {
         func words(_ whose: String, _ q: UIAlertController, _ id: String) -> String { let a = q.leaves, t = a?.title ?? ""; return [whose, id, q.title ?? "", whose == "board" ? Self.answer(t) : t, a?.style == .cancel ? "no" : ""].joined(separator: "\u{1F}") }
@@ -274,14 +286,14 @@ final class AskedPiece: UIAccessibilityElement {
         }
         return ""
     }
-    func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing]) {
+    func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing], inRow: Bool = false) {
         all.append(self)
         func n(_ v: CGFloat) -> String { "\(Double(v))" }
         let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0)
-        let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes.horizontalSizeClass.rawValue * 10 + sizes.verticalSizeClass.rawValue)"]
+        let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes(inRow: inRow))"]
         out += Array(words.joined(separator: "\u{1F}").utf8)
         out.append(0x1E)
-        for k in kids { k.write(depth + 1, &out, &all) }
+        for k in kids { k.write(depth + 1, &out, &all, inRow: inRow || kind == .cell) }
     }
     /// Where a finger would be on it: its middle, or what shows of it.
     func hit() -> CGPoint? {

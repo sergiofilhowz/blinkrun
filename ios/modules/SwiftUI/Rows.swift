@@ -321,11 +321,14 @@ final class RowBox: Around {
         if lined { for l in lines(r, first: first, last: last) { pen.one { p in p.list.fill(.rect(p.snap(l)), l.minY == r.minY ? ink : under_) } } }
         if round { list.restore() }
     }
+    private var isVeryFirst: Bool { first && env.told["inStack"] != nil && list?.sections.first?.boxes.first === self }
     /// The lines over and under it, where it lies there
     func lines(_ r: CGRect, first: Bool, last: Bool) -> [CGRect] {
         var all: [CGRect] = []
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { all.append(CGRect(x: from, y: y, width: to - from, height: 1)) }
         if kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
+        // Under a bar a plain list has one over its very first row.
+        if kind == .plain, isVeryFirst, !isLit, !bare.contains(.top) { line(turned ? r.minX + insets.trailing : text, turned ? r.maxX - insets.leading : r.maxX - 16 - (self.list?.keeps.trailing ?? 0), r.minY) }
         // The line goes with what is next to it too.
         let open = next.map { n in n.isLit || self.list?.sides.side(of: n) != nil } ?? false
         if !isLit, !open, !bare.contains(.bottom), !(next?.bare.contains(.top) ?? false && !last) {

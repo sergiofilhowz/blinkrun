@@ -136,7 +136,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
     /// Whether one of them is for a search
     var seeks: Bool { faces.contains { $0.isSearch } }
     /// A tab goes by its picture, where none has a picture of the app's own.
-    func isNamed(_ i: Int) -> Bool { !faces.contains { $0.own != nil } }
+    func isNamed(_ i: Int) -> Bool { !(faces.count > 5 && i == most) && !faces.contains { $0.own != nil } }
     private static func face(_ b: Box) -> TabFace {
         var f = TabFace()
         func look(_ b: Box) { if let t = b as? TextBox { f.words += t.string.string } else if let p = b as? PictureBox, f.picture == nil, f.own == nil { f.picture = p.image.symbolName; if f.picture == nil { f.own = p.image.barred } }; b.inside.forEach(look) }

@@ -89,6 +89,8 @@ extension UIScrollViewDelegate {
     }
     /// Whether what is under that edge fades, where it doesn't go by how far it has scrolled
     @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { nil }
+    /// It goes only from side to side. Bars that are over it then count for nothing.
+    @_spi(Modules) open var isAcross: Bool { mainWay == .horizontal || mainWay == nil && contentSize.width > bounds.width && contentSize.height <= bounds.height && !alwaysBounceVertical }
     /// Where its content begins, from its own top
     @_spi(Modules) open var contentTop: CGFloat { -contentOffset.y }
     /// At the bottom of the screen lies a row of the system's over it: tabs, or buttons.

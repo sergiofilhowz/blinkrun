@@ -77,12 +77,12 @@ extension UIScrollView {
         // Under a bar that has nothing in its row, but a large title under it, or none at all, only what is over that row fades.
         if isBarFree { i.top = max(safe.top, i.top - UINavigationBar.high) }
         // One that doesn't go up and down lies under the hour as it is.
-        i.top = max(i.top, safe.top - place.minY)
+        i.top = isAcross ? safe.top - place.minY : max(i.top, safe.top - place.minY)
         var all: [CGRect] = [], seen: [CGRect] = []
         if i.top > 0.5 {
             let f = CGRect(x: 0, y: 0, width: r.width, height: i.top + 40)
             all.append(f)
-            if fading(at: .top) ?? (contentTop < i.top - 0.5) { seen.append(f) }
+            if fading(at: .top) ?? (isAcross || contentTop < i.top - 0.5) { seen.append(f) }
         }
         // Keys have no such thing: what is over them fades as far as into them.
         let keys = max(0, place.maxY - Keyboard.top(in: window)), low = i.bottom - max(keys, safe.bottom)
@@ -90,7 +90,7 @@ extension UIScrollView {
             // A row of tabs and a bar of buttons keep ten points more.
             let more: CGFloat = isOverRow ? 10 : 0, f = CGRect(x: 0, y: r.height - i.bottom - more - 40, width: r.width, height: keys > 0 ? low + more + 80 : i.bottom + more + 40)
             all.append(f)
-            if fading(at: .bottom) ?? (contentSize.height - contentOffset.y > r.height - i.bottom + 0.5) { seen.append(f) }
+            if fading(at: .bottom) ?? (isAcross || contentSize.height - contentOffset.y > r.height - i.bottom + 0.5) { seen.append(f) }
         }
         return (all, seen)
     }
@@ -102,13 +102,12 @@ extension UIScrollView {
     }
 }
 extension Thing {
-    /// What fades out is among what scrolls as if it lay there: before what begins lower, and around what is as high.
+    /// What fades out is among what scrolls as if it lay there, and around what is in the same place.
     func fades(_ s: UIScrollView) {
         let two = s.fading.flatMap { Thing.of($0, true) }
         guard let first = two.first else { return }
-        let y = frame.minY, high = frame.height
-        let from = kids.firstIndex { $0.frame.minY > y - 0.01 && !($0.frame.minY < y + 0.01 && $0.frame.height < high - 0.01) } ?? kids.count
-        let to = kids[from...].firstIndex { $0.frame.minY > y + 0.01 } ?? kids.count
+        let from = kids.firstIndex { !Thing.goes($0, before: first, line: 8) } ?? kids.count
+        let to = kids[from...].firstIndex { Thing.goes(first, before: $0, line: 8) } ?? kids.count
         kids.insert(contentsOf: two.dropFirst(), at: to)
         kids.insert(first, at: from)
     }

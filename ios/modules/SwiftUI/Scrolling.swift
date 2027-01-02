@@ -45,6 +45,7 @@ final class HostingScrollView: UIScrollView {
     override var isBarFree: Bool { isUnderFree }
     override func fading(at e: UIRectEdge) -> Bool? { switch node?.env.edges[e == .top ? .top : .bottom] { case .hard: true; case .hidden: false; default: nil } }
     override var contentTop: CGFloat { -contentOffset.y - aside.top }
+    override var isAcross: Bool { (node as? any Scrolls)?.axes_ == .horizontal }
     override var isOverRow: Bool { node?.ups().contains { ($0 as? any Tabbed)?.hasRow == true } == true || super.isOverRow }
     /// The part of them at the sides that it doesn't scroll to. An app never hears of it.
     var aside = UIEdgeInsets.zero
