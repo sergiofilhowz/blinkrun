@@ -342,7 +342,6 @@ extension Array: Decodable where Element: Decodable {
     }
     init(arrayLiteral elements: Element...) { self.init(elements) }
     init(_ all: [Element]) { self.init(_buffer: all._buffer, startIndex: 0, endIndex: all.count, _shift: 0) }
-    var _owner: AnyObject? { return _shift == 0 ? _buffer : nil }
     init<S: Sequence>(_ elements: S) where S.Element == Element { self.init(Array(elements)) }
     @inline(__always) var count: Int { return endIndex - startIndex }
     @inline(__always) var isEmpty: Bool { return endIndex == startIndex }

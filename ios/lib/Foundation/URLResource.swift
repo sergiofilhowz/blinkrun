@@ -77,8 +77,6 @@ public struct URLResourceValues: @unchecked Sendable {
     public var labelNumber: Int? { get { held(.labelNumberKey) } set { set(.labelNumberKey, newValue) } }
     public var fileProtection: URLFileProtection? { held(.fileProtectionKey) }
     public var isExcludedFromBackup: Bool? { get { held(.isExcludedFromBackupKey) } set { set(.isExcludedFromBackupKey, newValue) } }
-    public var isUserImmutable: Bool? { get { held(.isUserImmutableKey) } set { set(.isUserImmutableKey, newValue) } }
-    public var isSystemImmutable: Bool? { held(.isSystemImmutableKey) }
     public var creationDate: Date? { get { held(.creationDateKey) } set { set(.creationDateKey, newValue) } }
     public var contentAccessDate: Date? { get { held(.contentAccessDateKey) } set { set(.contentAccessDateKey, newValue) } }
     public var contentModificationDate: Date? { get { held(.contentModificationDateKey) } set { set(.contentModificationDateKey, newValue) } }
@@ -209,7 +207,6 @@ extension URL {
             case .hasHiddenExtensionKey: Files.setFinder(p, Files.Finder.ending, values.hasHiddenExtension ?? false)
             case .isPackageKey: if Files.type(s) == Files.folderBit { Files.setFinder(p, Files.Finder.package, values.isPackage ?? false) }
             case .isExcludedFromBackupKey: _ = _native_set_mark(p, URL.backup, values.isExcludedFromBackup ?? false ? [1] : nil)
-            case .isUserImmutableKey: if values.isUserImmutable ?? false { unready("a file that nobody may change") }
             case .creationDateKey: if let d = values.creationDate { Files.setMade(p, d) }
             case .contentModificationDateKey: written = values.contentModificationDate
             case .contentAccessDateKey: read = values.contentAccessDate.map(Files.nanoseconds)

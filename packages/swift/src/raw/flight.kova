@@ -156,7 +156,7 @@ pub fn close_network(environment: []String) {
 pub fn set_modes(environment: []String) {
     for given in environment {
         if given.starts_with("CFFIXED_USER_HOME=") {
-            system(95, 0o022, 0, 0, 0, 0, 0)
+            system(UMASK, 0o022, 0, 0, 0, 0, 0)
         }
     }
 }

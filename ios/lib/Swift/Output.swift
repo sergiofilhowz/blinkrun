@@ -28,8 +28,6 @@ func print(_ items: Any..., separator: String = " ", terminator: String = "\n") 
     _write(out, 1)
     if let hook = _playgroundPrintHook { hook(out) }
 }
-/// Who wants to have what `print` writes, too
-nonisolated(unsafe) var _playgroundPrintHook: ((String) -> Void)?
 func print<Target: TextOutputStream>(_ items: Any..., separator: String = " ", terminator: String = "\n", to output: inout Target) {
     // Whoever writes hears of each part, the first time of nothing.
     var before = ""
