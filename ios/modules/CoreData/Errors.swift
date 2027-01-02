@@ -179,7 +179,7 @@ extension NSManagedObject {
     final func _ask(_ ask: (AnyObject, Any?, Any?) throws -> Any?, _ given: Any?) throws -> Any? {
         let was = given.map { $0 as AnyObject }
         var place: AnyObject? = was
-        try withUnsafeMutablePointer(to: &place) { _ = try ask(self, $0, nil) }
+        try withUnsafeMutablePointer(to: &place) { _ = try ask(self, AutoreleasingUnsafeMutablePointer<AnyObject?>($0), nil) }
         return place === was ? nil : place ?? NSNull()
     }
     /// What must be gone before this may be
