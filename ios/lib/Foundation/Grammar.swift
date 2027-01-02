@@ -1,5 +1,5 @@
-// Words that go with the number beside them: `^[\(3) cup](inflect: true)` is "3 cups". It is done in English; words of another language
-// stay as they are written. Apple's has the grammar of whole languages behind it; what is here bends the same word as that does, which
+// Words that go with the number beside them: `^[\(3) cup](inflect: true)` is "3 cups". It is done in English; where Apple's would bend a word
+// of Spanish, Portuguese, French, Italian or German it says `unready`, and those of other languages stay as they are written. Apple's has the grammar of whole languages behind it; what is here bends the same word as that does, which
 // isn't always the one that a reader would take: "2 cup and saucers", "2 day ago".
 
 /// What a word is in its language.
@@ -30,7 +30,7 @@ public struct Morphology: Hashable, Codable, Sendable {
 public enum InflectionRule: Hashable, Codable, Sendable {
     case automatic, explicit(Morphology)
     public init(morphology m: Morphology) { self = .explicit(m) }
-    /// Apple's can in all of these, and here the words of all but English stay as they are.
+    /// Apple's can in all of these.
     public static func canInflect(language l: String) -> Bool { ["en", "es", "fr", "de", "it", "pt"].contains(String(l.prefix { $0 != "-" && $0 != "_" })) }
     public static var canInflectPreferredLocalization: Bool { canInflect(language: Bundle.main.preferredLocalizations.first ?? "en") }
 }
@@ -87,9 +87,12 @@ extension AttributedString {
             if case .explicit(let m) = rule { isMany = m.number.map { $0 != .singular } } else if let n = (i...last).lazy.compactMap({ parts[$0].look[All.LocalizedNumericArgumentAttribute.self] }).first {
                 isMany = switch n { case .int(let n): abs(n) != 1; case .uint(let n): n != 1; case .double(let d): abs(d) != 1; case .decimal(let d): d.magnitude != 1 }
             }
+            let tongue = look[All.LanguageIdentifierAttribute.self] ?? language, knows = Grammar.knows(tongue)
+            if case .explicit(let m) = rule, InflectionRule.canInflect(language: tongue), m.definiteness != nil || m.grammaticalCase == .genitive || knows && m.grammaticalPerson != nil || !knows && (m.number != nil || m.grammaticalGender != nil || m.grammaticalCase != nil) { unready("words bent by more than their number in \(tongue)") as Void }
             guard let isMany else { continue }
+            if !knows, isMany, InflectionRule.canInflect(language: tongue) { unready("the plural of words in \(tongue) (inflect: true)") as Void }
             let s = words(parts[i].start, z)
-            guard Grammar.knows(look[All.LanguageIdentifierAttribute.self] ?? language) else { continue }
+            guard knows else { continue }
             let from = parts[i].start
             guard let new = Grammar.bent(s, many: isMany, isGiven: { r in given.contains { $0.overlaps(from + r.lowerBound..<from + r.upperBound) } }) else { continue }
             // All of it looks as its beginning then, and a bold word in it isn't bold any more.

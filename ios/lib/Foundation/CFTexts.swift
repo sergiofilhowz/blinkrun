@@ -107,7 +107,8 @@ public func CFStringCreateMutableWithExternalCharactersNoCopy(_ alloc: CFAllocat
 public func CFStringSetExternalCharactersNoCopy(_ theString: CFMutableString!, _ chars: UnsafeMutablePointer<UniChar>!, _ length: CFIndex, _ capacity: CFIndex) { unready("CFStringSetExternalCharactersNoCopy") }
 public func CFStringCreateFromExternalRepresentation(_ alloc: CFAllocator!, _ data: CFData!, _ encoding: CFStringEncoding) -> CFString! { String(data: data as Data, encoding: encoding.own) as CFString? }
 public func CFStringCreateWithFileSystemRepresentation(_ alloc: CFAllocator!, _ buffer: UnsafePointer<CChar>!) -> CFString! { buffer.flatMap { NSString(utf8String: $0) } }
-public func CFStringCreateWithFormatAndArguments(_ alloc: CFAllocator!, _ formatOptions: CFDictionary!, _ format: CFString!, _ arguments: CVaListPointer) -> CFString! { NSString(format: format as String, arguments: arguments) }
+private func plain(_ options: CFDictionary?) { if let options, options.count > 0 { unready("numbers in a CFString's format written by options or a locale") } }
+public func CFStringCreateWithFormatAndArguments(_ alloc: CFAllocator!, _ formatOptions: CFDictionary!, _ format: CFString!, _ arguments: CVaListPointer) -> CFString! { plain(formatOptions); return NSString(format: format as String, arguments: arguments) }
 public func CFStringCreateByCombiningStrings(_ alloc: CFAllocator!, _ theArray: CFArray!, _ separatorString: CFString!) -> CFString! { theArray.componentsJoined(by: separatorString as String) as CFString }
 public func CFStringCreateArrayBySeparatingStrings(_ alloc: CFAllocator!, _ theString: CFString!, _ separatorString: CFString!) -> CFArray! { theString.components(separatedBy: separatorString as String) as CFArray }
 
@@ -117,7 +118,7 @@ public func CFStringAppend(_ theString: CFMutableString!, _ appendedString: CFSt
 public func CFStringAppendCharacters(_ theString: CFMutableString!, _ chars: UnsafePointer<UniChar>!, _ numChars: CFIndex) { if numChars > 0 { theString.append(NSString(characters: chars, length: numChars) as String) } }
 public func CFStringAppendCString(_ theString: CFMutableString!, _ cStr: UnsafePointer<CChar>!, _ encoding: CFStringEncoding) { if let s = CFStringCreateWithCString(nil, cStr, encoding) { theString.append(s as String) } }
 public func CFStringAppendPascalString(_ theString: CFMutableString!, _ pStr: ConstStr255Param!, _ encoding: CFStringEncoding) { if let s = CFStringCreateWithPascalString(nil, pStr, encoding) { theString.append(s as String) } }
-public func CFStringAppendFormatAndArguments(_ theString: CFMutableString!, _ formatOptions: CFDictionary!, _ format: CFString!, _ arguments: CVaListPointer) { theString.append(NSString(format: format as String, arguments: arguments) as String) }
+public func CFStringAppendFormatAndArguments(_ theString: CFMutableString!, _ formatOptions: CFDictionary!, _ format: CFString!, _ arguments: CVaListPointer) { plain(formatOptions); theString.append(NSString(format: format as String, arguments: arguments) as String) }
 public func CFStringInsert(_ str: CFMutableString!, _ idx: CFIndex, _ insertedStr: CFString!) { str.insert(insertedStr as String, at: idx) }
 public func CFStringDelete(_ theString: CFMutableString!, _ range: CFRange) { theString.deleteCharacters(in: range.own) }
 public func CFStringReplace(_ theString: CFMutableString!, _ range: CFRange, _ replacement: CFString!) { theString.replaceCharacters(in: range.own, with: replacement as String) }
