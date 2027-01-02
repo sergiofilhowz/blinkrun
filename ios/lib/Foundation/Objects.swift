@@ -69,6 +69,15 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
         guard let call = _classMessage(self, selector.name) else { _raise(.invalidArgumentException, "+[\(className(self)) \(selector.name)]: unrecognized selector sent to class \(Unmanaged.passUnretained(self as AnyObject).toOpaque())") }
         return call(self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
     }
+    /// A class is an object as well: `UIApplication.value(forKeyPath: "sharedApplication.delegate")`.
+    open class func value(forKey key: String) -> Any? {
+        guard let call = _classMessage(self, key) else { _raise(NSExceptionName("NSUnknownKeyException"), "[<\(className(self)) \(Unmanaged.passUnretained(self as AnyObject).toOpaque())> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+        return call(self, nil, nil).map { $0 as AnyObject }
+    }
+    open class func value(forKeyPath path: String) -> Any? {
+        guard let dot = path.firstIndex(of: ".") else { return value(forKey: path) }
+        return (value(forKey: String(path[..<dot])) as? NSObject)?.value(forKeyPath: String(path[path.index(after: dot)...]))
+    }
     open class func instancesRespond(to selector: Selector!) -> Bool { _answers(self, selector.name) }
     open func value(forKey key: String) -> Any? { key == "self" ? self : (_message(self, key, 1) ?? _message(self, "is" + key.prefix(1).uppercased() + key.dropFirst(), 1)).map { $0(self, nil, nil).map { $0 as AnyObject } } ?? value(forUndefinedKey: key) }
     /// Who watches the key hears of it, also if it isn't `dynamic`.

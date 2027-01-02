@@ -2494,7 +2494,9 @@ fn (w: mut Program)->thrown_by(from: usize) {
             if w.is_never(error) {
                 continue
             }
-        } else if w.log[i].what != Nt.Throws {
+        } else if w.log[i].what != Nt.Throws || w.is_never(error) {
+            continue
+        } else if (w.decl(w.log[i].b).flags & D_RETHROWS) != 0 && !w->gets_throwing(from, i) {
             continue
         }
         let at: u32 = w.node(w.log[i].node).at
@@ -2512,6 +2514,40 @@ fn (w: mut Program)->thrown_by(from: usize) {
             w->throws(error)
         }
     }
+}
+
+// Whether the call that the note `at` is of is given a function that throws. What its values are is
+// in the notes from `from` on.
+fn (w: mut Program)->gets_throwing(from: usize, at: usize) bool {
+    let n: Node = w.node(w.log[at].node)
+    if n.kind != Nk.Call {
+        return true
+    }
+    for i in 0..<w.p.tree.count(n.b) {
+        var value: u32 = w.node(w.p.tree.item(n.b, i)).b
+        for w.node(value).kind == Nk.Paren {
+            value = w.node(value).a
+        }
+        if w.node(value).kind == Nk.Closure {
+            if w->shape_of(value).throws {
+                return true
+            }
+            continue
+        }
+        for k in from..<w.log.len() {
+            if w.log[k].what == Nt.Type && w.log[k].node == value {
+                let type: u32 = w.log[k].a
+                if w.types.kind(type) == Kd.Nominal || w.types.kind(type) == Kd.Tuple {
+                    continue
+                }
+                let error: u32 = w->thrown_by_type(type)
+                if !w.is_never(error) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->catch_scope(node: u32, error: u32, scope: u32) u32 {

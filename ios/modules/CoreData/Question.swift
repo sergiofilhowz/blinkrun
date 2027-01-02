@@ -295,7 +295,6 @@ final class _Question {
     // MARK: Whether it is so: 1, 0, or -1 where a database says that it doesn't know
 
     func test(_ p: NSPredicate, _ e: NSEntityDescription, _ bound: Bound = [:]) -> Test {
-        let p = p._itself
         if let v = p._value { return { _ in v ? 1 : 0 } }
         if let s = p._says {
             do { let t = try _Inquiry(self).test(s, e); return { t($0) ? 1 : 0 } } catch { fatalError("Unsupported predicate \(p)") }

@@ -379,9 +379,14 @@ public func CFURLGetByteRangeForComponent(_ url: CFURL, _ component: CFURLCompon
 // MARK: Arrays, dictionaries and texts by function
 
 public func CFArrayGetCount(_ a: CFArray) -> CFIndex { a.count }
-public func CFArrayGetValueAtIndex(_ a: CFArray, _ i: CFIndex) -> UnsafeRawPointer! { UnsafeRawPointer(Unmanaged.passUnretained(a.object(at: i) as AnyObject).toOpaque()) }
+public func CFArrayGetValueAtIndex(_ a: CFArray, _ i: CFIndex) -> UnsafeRawPointer! { a.address(at: i) }
 public func CFDictionaryGetCount(_ d: CFDictionary) -> CFIndex { d.count }
-public func CFDictionaryGetValue(_ d: CFDictionary, _ key: UnsafeRawPointer!) -> UnsafeRawPointer! { d.object(forKey: Unmanaged<AnyObject>.fromOpaque(key).takeUnretainedValue()).map { UnsafeRawPointer(Unmanaged.passUnretained($0 as AnyObject).toOpaque()) } }
+public func CFDictionaryGetValue(_ d: CFDictionary, _ key: UnsafeRawPointer!) -> UnsafeRawPointer! { let k = plainKey(Unmanaged<AnyObject>.fromOpaque(key).takeUnretainedValue()); return d.object(forKey: k).map { d.address($0, lentFor: k, asKey: false) } }
+public func CFDictionaryContainsKey(_ d: CFDictionary, _ key: UnsafeRawPointer!) -> Bool { CFDictionaryGetValue(d, key) != nil }
+public func CFDictionaryGetValueIfPresent(_ d: CFDictionary, _ key: UnsafeRawPointer!, _ to: UnsafeMutablePointer<UnsafeRawPointer?>!) -> Bool { guard let v = CFDictionaryGetValue(d, key) else { return false }; to?.pointee = v; return true }
+public func CFDictionaryGetKeysAndValues(_ d: CFDictionary, _ keys: UnsafeMutablePointer<UnsafeRawPointer?>!, _ values: UnsafeMutablePointer<UnsafeRawPointer?>!) {
+    for (i, one) in d.held.enumerated() { keys?[i] = d.address(one.key.base, lentFor: one.key, asKey: true); values?[i] = d.address(one.value, lentFor: one.key, asKey: false) }
+}
 private func _looks(_ d: CFDictionary?) -> [NSAttributedString.Key: Any] { var out: [NSAttributedString.Key: Any] = [:]; for (k, v) in d ?? NSDictionary() { out[NSAttributedString.Key(rawValue: (k as? NSString).map { $0 as String } ?? k as! String)] = v }; return out }
 public func CFAttributedStringCreate(_ a: CFAllocator?, _ s: CFString!, _ looks: CFDictionary!) -> CFAttributedString! { NSAttributedString(string: s as String, attributes: _looks(looks)) }
 public func CFAttributedStringCreateMutable(_ a: CFAllocator?, _ most: CFIndex) -> CFMutableAttributedString! { NSMutableAttributedString() }

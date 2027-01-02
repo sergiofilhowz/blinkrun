@@ -307,5 +307,5 @@ public class SCNTransaction: NSObject {
     public class var disableActions: Bool { get { said(\.still) ?? false } set { change { $0.still = newValue } } }
     public class var completionBlock: (() -> Void)? { get { stack.last?.done ?? plain.done } set { change { $0.done = newValue } } }
     public class func setValue(_ v: Any?, forKey key: String) { change { $0.values[key] = v } }
-    public class func value(forKey key: String) -> Any? { (stack.last ?? plain).values[key] }
+    public override class func value(forKey key: String) -> Any? { (stack.last ?? plain).values[key] }
 }

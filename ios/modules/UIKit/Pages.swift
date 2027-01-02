@@ -88,7 +88,7 @@ extension UIPageViewControllerDelegate {
             if was !== c { was.map(leaves) }
             there?()
             if dots != nil { point() }
-            if let completion { DispatchQueue.main.async { completion(true) } }
+            completion?(true)
             return
         }
         if direction == .forward { after = c } else { before = c }

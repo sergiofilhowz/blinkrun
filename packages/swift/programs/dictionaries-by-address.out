@@ -1,0 +1,5 @@
+true true
+false true
+["one true false false", "three false false true", "two false true false"]
+a 1
+exit 0

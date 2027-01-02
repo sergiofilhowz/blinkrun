@@ -210,23 +210,29 @@ open class NSExpression: NSObject, @unchecked Sendable {
     open override var hash: Int { description.hash }
 }
 
-open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
-    private let asked: ((Any?, [String: Any]?) -> Bool)?, always: Bool?, read: NSPredicate?
-    public init(value: Bool) { (asked, always, read) = (nil, value, nil); super.init() }
-    public init(block: @escaping @Sendable (Any?, [String: Any]?) -> Bool) { (asked, always, read) = (block, nil, nil); super.init() }
-    public convenience init(format: String, _ with: CVarArg...) { self.init(format: format, argumentArray: with) }
-    public init(format: String, argumentArray: [Any]?) { var r = _Reader(format, argumentArray ?? []); let p = r.any(); r.end(); (asked, always, read) = (nil, nil, p); super.init() }
-    override init() { (asked, always, read) = (nil, nil, nil); super.init() }
+/// What is read from a text is what it says: a comparison, several put together, or one of the two that are always the same.
+public protocol _ReadPredicate: NSPredicate {}
+extension _ReadPredicate {
+    public init(format: String, _ with: CVarArg...) { self.init(format: format, argumentArray: with) }
+    public init(format: String, argumentArray: [Any]?) {
+        var r = _Reader(format, argumentArray ?? [])
+        let p = r.any()
+        r.end()
+        self = unsafeDowncast(p, to: Self.self)
+    }
+}
+open class NSPredicate: NSObject, NSCopying, _ReadPredicate, @unchecked Sendable {
+    private let asked: ((Any?, [String: Any]?) -> Bool)?, always: Bool?
+    public init(value: Bool) { (asked, always) = (nil, value); super.init() }
+    public init(block: @escaping @Sendable (Any?, [String: Any]?) -> Bool) { (asked, always) = (block, nil); super.init() }
+    override init() { (asked, always) = (nil, nil); super.init() }
     public func copy(with zone: NSZone? = nil) -> Any { self }
-    /// What was read from a text, as what it is: a comparison, or several.
-    fileprivate var itself: NSPredicate { read?.itself ?? self }
 
-    open var predicateFormat: String { read?.predicateFormat ?? (always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? _says.map { "\($0)" } ?? "BLOCKPREDICATE") }
+    open var predicateFormat: String { always.map { $0 ? "TRUEPREDICATE" : "FALSEPREDICATE" } ?? _says.map { "\($0)" } ?? "BLOCKPREDICATE" }
     open func evaluate(with object: Any?) -> Bool { evaluate(with: object, substitutionVariables: nil) }
-    open func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool { read?.evaluate(with: object, substitutionVariables: bound) ?? asked?(object, bound) ?? always ?? false }
+    open func evaluate(with object: Any?, substitutionVariables bound: [String: Any]?) -> Bool { asked?(object, bound) ?? always ?? false }
     open func withSubstitutionVariables(_ v: [String: Any]) -> Self { unsafeDowncast(_bound(v), to: Self.self) }
     fileprivate func _bound(_ v: [String: Any]) -> NSPredicate {
-        if let read { return read._bound(v) }
         if let asked { return NSPredicate { asked($0, ($1 ?? [:]).merging(v) { $1 }) } }
         return self
     }
@@ -234,9 +240,7 @@ open class NSPredicate: NSObject, NSCopying, @unchecked Sendable {
     public private(set) var _says: _Asked?
     public convenience init(_says s: _Asked, _ f: @escaping (Any) throws -> Bool) { self.init { o, _ in (try? o.map(f)) ?? false }; _says = s }
     public convenience init?<Input: NSObject>(_ p: Predicate<Input>) { self.init(_says: p._says) { try ($0 as? Input).map { try p.evaluate($0) } ?? false } }
-    /// What it is, for who wants to ask in a way of their own
-    public var _itself: NSPredicate { itself }
-    public var _value: Bool? { itself.always }
+    public var _value: Bool? { always }
     open func allowEvaluation() {}
     open override var description: String { predicateFormat }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSPredicate).map { $0 === self || asked == nil && $0.predicateFormat == predicateFormat } ?? false }
@@ -261,7 +265,7 @@ open class NSCompoundPredicate: NSPredicate, @unchecked Sendable {
     fileprivate override func _bound(_ v: [String: Any]) -> NSPredicate { NSCompoundPredicate(type: compoundPredicateType, subpredicates: parts.map { $0._bound(v) }) }
     open override var predicateFormat: String {
         func one(_ p: NSPredicate) -> String {
-            guard let c = p.itself as? NSCompoundPredicate, c.compoundPredicateType == .not || c.parts.count > 1, c.compoundPredicateType != compoundPredicateType else { return p.predicateFormat }
+            guard let c = p as? NSCompoundPredicate, c.compoundPredicateType == .not || c.parts.count > 1, c.compoundPredicateType != compoundPredicateType else { return p.predicateFormat }
             return "(\(p.predicateFormat))"
         }
         if compoundPredicateType == .not { return "NOT \(parts.first.map(one) ?? "")" }

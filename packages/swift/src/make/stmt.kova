@@ -1650,6 +1650,9 @@ fn (m: mut Maker)->build(p: lang::Pick, node: u32, given: []Val) Val {
             if at < given.len() {
                 args->push(m->convert(given[at], to))
                 at += 1
+            } else {
+                // `file: StaticString = #file`
+                args->push(m->default_value(r, i, to))
             }
             continue
         }
