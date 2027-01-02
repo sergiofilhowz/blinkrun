@@ -1231,6 +1231,8 @@ final class ScreenBox: Box, Drawn {
         for one in own { one.write(pen) }
         pen.live { [weak self] in self?.head($0) }
     }
+    /// Whether what goes under its bar is that
+    func covers(_ n: any Scrolls) -> Bool { shows && own.first?.node?.firstScroll === n }
     /// What lies over the page, and depends on how far that is scrolled.
     private func head(_ pen: Pen) {
         (node as? any Turns)?.rest?.look(into: pen.list)
@@ -1238,13 +1240,17 @@ final class ScreenBox: Box, Drawn {
         let hand: (small: CGFloat, large: CGFloat) = big == nil ? (1, 0) : (node as? any Turns)?.handover(of: own.first?.node).at(gone >= tall, moves: Box.isDrawn && canvas?.view.window != nil && UIView.areAnimationsEnabled) ?? (gone >= tall ? (1, 0) : (0, 1))
         if shows {
             // A hard edge is there before anything has gone under it.
-            let edges = own.first?.node?.firstScroll?.env.edges[.top], isHard = edges == .hard && !large, share = large && !climbs ? hand.small : max(0, min(1, (gone - (large ? tall : 0) - (climbs ? Self.high : 0)) / 16))
+            let edges = own.first?.node?.firstScroll?.env.edges[.top], isHard = edges == .hard && !large, stuck = PinBox.stuck(in: own.first?.node?.firstScroll, by: self)
+            let share = stuck != nil ? max(0, min(1, gone / 16)) : large && !climbs ? hand.small : max(0, min(1, (gone - (large ? tall : 0) - (climbs ? Self.high : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
             let said = ground == nil ? UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) : nil
-            if said == nil, share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) {
-                let dark = scheme.map { $0 == .dark } ?? dark, top = canvas?.view.bounds.minY ?? 0, r = CGRect(x: span.minX, y: top, width: span.width, height: edge - top), safe = canvas?.view.window?.safeAreaInsets.top ?? 0, color = own.first?.node?.firstScroll?.veilGround ?? CGColor(gray: dark ? 0 : 1, alpha: 1)
+            // It ends under the header that stays there, and lies over a large title as long as that is there too.
+            func veil() {
+                guard said == nil, share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) else { return }
+                let dark = scheme.map { $0 == .dark } ?? dark, top = canvas?.view.bounds.minY ?? 0, r = CGRect(x: span.minX, y: top, width: span.width, height: max(edge, stuck.map { pen.snap($0.ends) } ?? edge) - top), safe = canvas?.view.window?.safeAreaInsets.top ?? 0, color = own.first?.node?.firstScroll?.veilGround ?? CGColor(gray: dark ? 0 : 1, alpha: 1)
                 switch edges { case .hidden: break; case .soft: list.softened(under: r, dark: dark, by: .bar, ground: color, safe: safe); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, ground: color, safe: safe, scale: pen.scale) }
             }
+            if stuck == nil { veil() }
             if let big, hand.large > 0 {
                 if hand.large < 1 { list.layer(opacity: hand.large) } else { list.save() }
                 // Under a ground of its own it is nowhere else. Without one it goes on under the buttons.
@@ -1254,6 +1260,7 @@ final class ScreenBox: Box, Drawn {
                 bigLine?.write(pen)
                 list.restore()
             }
+            if stuck != nil { veil() }
             // The app's own ground goes over the large title too, and so does one that is said of all bars.
             let under = edge + (large ? max(0, tall - max(0, gone)) : 0), top = canvas?.view.bounds.minY ?? frame.minY
             if let said, let said { list.fill(.rect(CGRect(x: span.minX, y: top, width: span.width, height: under - top)), .color(said)) }
@@ -1264,6 +1271,7 @@ final class ScreenBox: Box, Drawn {
                 pen.fill(.rect(pen.snap(all)), in: all, pen.dye(ground, e), e)
                 if !stays { list.restore() }
             }
+            stuck?.write(pen)
         }
         guard up < Self.high else { return }
         if up > 0 { rising(list, pen) }
@@ -1361,11 +1369,20 @@ extension ScrollNode.ScrollBox {
     /// Without a bar, what goes under the hour and the battery loses its edges little by little.
     /// `isAlone`: what keeps its beginning from the hour is never seen.
     func fades(_ pen: Pen, isAlone: Bool = false) {
-        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, isAlone || view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return }
-        let r = view.convert(view.bounds, to: canvas?.view), dark = env.colorScheme == .dark, top = w.safeAreaInsets.top
-        guard view.convert(view.bounds, to: w).minY < 0.5, top > 0 else { return }
-        let under = CGRect(x: r.minX, y: r.minY, width: r.width, height: top), ground = (node as? ScrollNode)?.veilGround ?? view.veilGround
-        switch env.edges[.top] { case .hidden: break; case .hard: pen.list.scrolled(under: under, 1, dark: dark, ground: ground, safe: top, scale: pen.scale); case .soft: pen.list.softened(under: under, dark: dark, by: .bar, ground: ground, safe: top); case .usual: pen.list.blurred(under: under, dark: dark, ground: ground) }
+        guard isUnderHour(isAlone: isAlone), let w = view.window else { return }
+        let r = view.convert(view.bounds, to: canvas?.view), dark = env.colorScheme == .dark, top = w.safeAreaInsets.top, stuck = PinBox.stuck(in: node as? any Scrolls, by: self)
+        let under = CGRect(x: r.minX, y: r.minY, width: r.width, height: stuck.map { pen.snap($0.ends) - r.minY } ?? top), ground = (node as? ScrollNode)?.veilGround ?? view.veilGround
+        switch env.edges[.top] {
+        case .hidden: break
+        case .hard: pen.list.scrolled(under: under, 1, dark: dark, ground: ground, safe: top, scale: pen.scale)
+        case .soft: pen.list.softened(under: under, dark: dark, by: .bar, ground: ground, safe: top)
+        case .usual: if stuck != nil { pen.list.scrolled(under: under, 1, dark: dark, ground: ground, safe: top, scale: pen.scale) } else { pen.list.blurred(under: under, dark: dark, ground: ground) }
+        }
+        stuck?.write(pen)
+    }
+    func isUnderHour(isAlone: Bool = false) -> Bool {
+        guard let w = view.window, view.contentOffset.y + view.contentInset.top > 0.5, view.showsUnderHour, isAlone || view.contentInset.top <= w.safeAreaInsets.top + 0.5 else { return false }
+        return view.convert(view.bounds, to: w).minY < 0.5 && w.safeAreaInsets.top > 0
     }
 }
 extension UIScrollView {

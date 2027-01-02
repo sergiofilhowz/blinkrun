@@ -223,7 +223,7 @@ import XCTest
         XCTAssertEqual(all.filter { $0.kind == .button }.map { [$0.frame.minX, $0.frame.width] }, [[24, 124], [156, 90], [254, 124]])
         XCTAssertEqual(all.filter { $0.kind == .image }.map(\.name), ["chevron.up"])
         XCTAssertEqual([frame("Fruit 0")?.minX, frame("Apple")?.minX, frame("100")?.minX], [24, 156, 254])
-        XCTAssertEqual(all.first { $0.kind == .cell }?.frame, CGRect(x: 16, y: 102, width: 370, height: 52))
+        XCTAssertEqual(all.filter { $0.kind == .cell }.prefix(2).map(\.frame), [CGRect(x: 0, y: 62, width: 402, height: 40), CGRect(x: 16, y: 102, width: 370, height: 52)])
         XCTAssertFalse(all.contains { $0.label == "Secret" || $0.label == "None" })
         show(Fruits(heads: .hidden) { _, _ in })
         XCTAssertFalse(things().contains { $0.kind == .button })
