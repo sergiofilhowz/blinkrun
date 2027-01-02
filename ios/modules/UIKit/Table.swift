@@ -205,8 +205,8 @@ import CoreGraphics
     open func indexPathsForRows(in r: CGRect) -> [IndexPath]? { known(); return paths(from: r.minY, to: r.maxY) }
     open func cellForRow(at i: IndexPath) -> UITableViewCell? { cells[i] }
     /// Those that are seen, and no others that are still here
-    open var visibleCells: [UITableViewCell] { layoutRows(); return inOrder.map { cells[$0]! } }
-    open var indexPathsForVisibleRows: [IndexPath]? { layoutRows(); return inOrder }
+    open var visibleCells: [UITableViewCell] { (indexPathsForVisibleRows ?? []).map { cells[$0]! } }
+    open var indexPathsForVisibleRows: [IndexPath]? { layoutRows(); return inOrder.filter { !cells[$0]!.holdsFocus || cells[$0]!.frame.intersects(bounds) } }
     private var inOrder: [IndexPath] { cells.keys.sorted() }
     /// Who asks for what is seen after a change gets what will be.
     private func layoutRows() { if window != nil || bounds.width > 0, parts == nil || layer.needsLayout() { layoutIfNeeded() } }
@@ -378,7 +378,7 @@ import CoreGraphics
         if contentSize != size { contentSize = size }
         settleOffset()
         let seen = Set(paths(from: bounds.minY, to: bounds.maxY)), lifted = carrier.from
-        if parting == 0 { for i in inOrder.reversed() where !seen.contains(i) && i != lifted { end(i) } }
+        if parting == 0 { for i in inOrder.reversed() where !seen.contains(i) && i != lifted && !cells[i]!.holdsFocus { end(i) } }
         for (i, c) in cells where i != lifted {
             let r = place(i).offsetBy(dx: 0, dy: room(i))
             if c.frame != r { c.frame = r }

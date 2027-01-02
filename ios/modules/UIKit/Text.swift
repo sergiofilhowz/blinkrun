@@ -658,7 +658,10 @@ open class NSLayoutManager: NSObject {
         let l = lines
         guard !l.rects.isEmpty else { return CGRect(x: pad, y: 0, width: 2, height: 0) }
         let n = line(of: i, l), one = l.text.lines[n]
-        return CGRect(x: pen(i), y: l.rects[n].minY + l.bases[n] - one.ascent, width: 2, height: one.ascent + one.descent + one.named + (startsParagraphsApart ? 0 : max(0, l.rects[n].maxY - l.used[n].maxY)))
+        let top = l.rects[n].minY + l.bases[n] - one.ascent
+        guard startsParagraphsApart else { return CGRect(x: pen(i), y: top, width: 2, height: max(one.ascent + one.descent + one.named, l.rects[n].maxY - top)) }
+        // It reaches over what the font of a text style keeps free under it, but not over what the paragraph does.
+        return CGRect(x: pen(i), y: top, width: 2, height: one.ascent + one.descent + max(one.named, min(one.gap - one.after, one.lead)))
     }
     /// How high the line is that a letter stands in, with what its paragraph keeps free under it or without.
     func height(at i: Int, whole: Bool) -> CGFloat { let l = lines; guard !l.rects.isEmpty else { return 0 }; let n = line(of: i, l); return whole ? l.rects[n].height : l.used[n].maxY - l.rects[n].minY }
