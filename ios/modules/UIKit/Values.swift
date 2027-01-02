@@ -606,19 +606,21 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         /// Whether a variable value draws a line, where there is one, and doesn't light steps
         private(set) var draws: Bool?
         public convenience init(variableValueMode m: SymbolVariableValueMode) { self.init(pointSize: 0); draws = m == .automatic ? nil : m == .draw }
-        public convenience init(colorRenderingMode m: SymbolColorRenderingMode) { self.init(pointSize: 0); if m == .gradient { unready("a symbol in gradients of its colours, UIImage.SymbolConfiguration(colorRenderingMode: .gradient)") as Void } }
+        public convenience init(colorRenderingMode m: SymbolColorRenderingMode) { self.init(pointSize: 0); isSoft = m == .automatic ? nil : m == .gradient }
+        /// Whether each colour is in a gradient of its own
+        private(set) var isSoft: Bool?
         /// What of its size, weight and scale it says: 17 points aren't the same as nothing.
         var given: Int { (pointSize > 0 ? 1 : 0) | (weight == .unspecified ? 0 : 2) | (scale.rawValue < 1 ? 0 : 4) }
-        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany, draws) }
-        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany, draws) }
-        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws) }
-        required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool, _ d: Bool?) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany, draws) = (i, m, d) }
+        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany, draws, isSoft) }
+        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany, draws, isSoft) }
+        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws, isSoft) }
+        required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool, _ d: Bool?, _ g: Bool?) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany, draws, isSoft) = (i, m, d, g) }
         /// What the other one says, and for the rest what this one does
         public override func applying(_ other: Configuration?) -> Self {
             guard let o = other as? SymbolConfiguration else { return self }
-            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws)
+            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws, o.isSoft ?? isSoft)
         }
-        public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany && $0.draws == draws } ?? false }
+        public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany && $0.draws == draws && $0.isSoft == isSoft } ?? false }
         public override func isEqual(_ o: Any?) -> Bool { isEqual(to: o as? SymbolConfiguration) }
         public override var hash: Int { Int(pointSize) &* 31 &+ weight.rawValue &* 7 &+ scale.rawValue }
         var look: Symbol.Look { over(Symbol.Look()) }

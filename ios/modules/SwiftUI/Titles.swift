@@ -29,8 +29,7 @@ nonisolated public struct ToolbarTitleMenu<Content: View>: CustomizableToolbarCo
 extension ToolbarTitleMenu where Content == EmptyView { public nonisolated init() { content = nil } }
 extension ToolbarTitleMenu: Made {
     func made(_ n: Node) -> some View {
-        if content == nil { unready("a menu of the title that an app's commands fill") as Void }
-        return EmptyView().kept("toolbarTitleMenu", AnyView(content))
+        EmptyView().kept("toolbarTitleMenu", AnyView(content))
     }
 }
 /// How a bar gets out of the way while somebody scrolls.
