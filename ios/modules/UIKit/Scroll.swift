@@ -482,10 +482,18 @@ extension UIScrollViewDelegate {
 @MainActor @preconcurrency public protocol UIPickerViewAccessibilityDelegate: UIPickerViewDelegate {
     func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String?
     func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String?
+    func pickerView(_ v: UIPickerView, accessibilityAttributedLabelForComponent: Int) -> NSAttributedString?
+    func pickerView(_ v: UIPickerView, accessibilityAttributedHintForComponent: Int) -> NSAttributedString?
+    func pickerView(_ v: UIPickerView, accessibilityUserInputLabelsForComponent: Int) -> [String]
+    func pickerView(_ v: UIPickerView, accessibilityAttributedUserInputLabelsForComponent: Int) -> [NSAttributedString]
 }
 extension UIPickerViewAccessibilityDelegate {
     public func pickerView(_ v: UIPickerView, accessibilityLabelForComponent: Int) -> String? { nil }
     public func pickerView(_ v: UIPickerView, accessibilityHintForComponent: Int) -> String? { nil }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedLabelForComponent c: Int) -> NSAttributedString? { pickerView(v, accessibilityLabelForComponent: c)?.spoken }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedHintForComponent c: Int) -> NSAttributedString? { pickerView(v, accessibilityHintForComponent: c)?.spoken }
+    public func pickerView(_ v: UIPickerView, accessibilityUserInputLabelsForComponent: Int) -> [String] { [] }
+    public func pickerView(_ v: UIPickerView, accessibilityAttributedUserInputLabelsForComponent c: Int) -> [NSAttributedString] { pickerView(v, accessibilityUserInputLabelsForComponent: c).map(\.spoken) }
 }
 extension UIPickerViewDelegate {
     public func pickerView(_ v: UIPickerView, attributedTitleForRow: Int, forComponent: Int) -> NSAttributedString? { nil }

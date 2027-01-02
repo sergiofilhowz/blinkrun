@@ -181,7 +181,7 @@ final class AskedPiece: UIAccessibilityElement {
         if Asked.seesBelow {} else if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || ($0 as? MenuStage)?.isWhole == true || ($0.next as? UIViewController)?.hidesAll == true }) { over = Array(w.subviews[i...]) }
         // What an app says takes all of one's attention hides those beside it.
         else if part?.inside == nil, let v = view?.subviews.last(where: { $0.accessibilityViewIsModal && !isGone($0) }) { over = [v] }
-        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).configuration == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
+        let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).configuration == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : ((o.automationElements ?? o.accessibilityElements) as? [NSObject] ?? view?.subviews ?? []))
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || enabled && (o is UIButton || (o as? UIResponder)?.standsFor is UIMenuElement)) }
         // Measured: a second piece of glass in what stands on one, if it has a colour, and something as large as the window under all of it while a menu is open.
@@ -205,7 +205,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// A view that only keeps others, an app's own or not: those are read by where they lie, and not as they were put in.
     private static func isPlain(_ v: UIView) -> Bool {
-        guard v.part == nil, v.accessibilityElements == nil, !(v is UIScrollView || v is UIControl || v is UIWindow) else { return false }
+        guard v.part == nil, v.accessibilityElements == nil, v.automationElements == nil, !(v is UIScrollView || v is UIControl || v is UIWindow) else { return false }
         if type(of: v) == UIView.self || type(of: v) == UIStackView.self { return true }
         let name = NSStringFromClass(type(of: v))
         return name.contains(".") && !name.hasPrefix("SwiftUI.")

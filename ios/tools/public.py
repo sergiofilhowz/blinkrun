@@ -146,7 +146,7 @@ def scan(s):
 def ours():
     for d in ("modules", "lib"):
         for f in glob.glob(f"{ROOT}/{d}/**/*.swift", recursive=True):
-            if "/cases/" not in f and "/programs/" not in f: scan(strip(open(f).read()))
+            if "/cases/" not in f and "/programs/" not in f: scan(strip(open(f).read()).replace("<<", "  "))
 def fits(labels, ps):
     k = 0
     for l, has in ps:
@@ -161,6 +161,8 @@ def above(name, known={}):
     return known[name]
 
 # ---- Apple's
+
+RAW = {"Int", "UInt", "Int32", "UInt32", "Int8", "UInt8", "String", "Double", "CGFloat", "OptionSet"}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
@@ -182,7 +184,7 @@ def main():
         if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated"):
             seen.add(path)
             owner = own or "?"
-            name = re.sub(r"^((static|class|nonisolated|mutating)\s+)+", "", title)
+            name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|optional|weak|dynamic)\s+)+", "", title)
             if kind in ("struct", "class", "enum", "protocol"): ok = own in types
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
             elif kind in ("property", "case", "var"):
@@ -194,6 +196,8 @@ def main():
                 labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
                 mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
                 ok = any((w or "").lower() == owner.lower() for w in mine) if m and m.group(1) == "init" else there(owner, mine)
+                # A type with a raw value is made of one without saying so.
+                if labels == ["rawvalue"] and conf.get(low.get(owner.lower(), owner), set()) & RAW: ok = True
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)

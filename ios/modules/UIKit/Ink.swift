@@ -83,7 +83,6 @@ public nonisolated func UIRectClip(_ r: CGRect) { UIGraphicsGetCurrentContext()?
 
 extension UITraitCollection {
     public nonisolated var imageConfiguration: UIImage.Configuration { UIImage.Configuration(traitCollection: self) }
-    public nonisolated var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { false }
 }
 
 // MARK: The clipboard

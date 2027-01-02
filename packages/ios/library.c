@@ -345,6 +345,9 @@ IN_A_ROW modules_UIKit_Search_swift[] = {
 IN_A_ROW modules_UIKit_Scroll_swift[] = {
 #embed "../../ios/modules/UIKit/Scroll.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_ScenesMore_swift[] = {
+#embed "../../ios/modules/UIKit/ScenesMore.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Scenes_swift[] = {
 #embed "../../ios/modules/UIKit/Scenes.swift" suffix(,)
 10};
@@ -365,6 +368,9 @@ IN_A_ROW modules_UIKit_RowFingers_swift[] = {
 10};
 IN_A_ROW modules_UIKit_RowDrag_swift[] = {
 #embed "../../ios/modules/UIKit/RowDrag.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_References_swift[] = {
+#embed "../../ios/modules/UIKit/References.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Pulling_swift[] = {
 #embed "../../ios/modules/UIKit/Pulling.swift" suffix(,)
@@ -404,6 +410,9 @@ IN_A_ROW modules_UIKit_OpenApp_swift[] = {
 10};
 IN_A_ROW modules_UIKit_OldNames_swift[] = {
 #embed "../../ios/modules/UIKit/OldNames.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Messages_swift[] = {
+#embed "../../ios/modules/UIKit/Messages.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Menus_swift[] = {
 #embed "../../ios/modules/UIKit/Menus.swift" suffix(,)
@@ -464,6 +473,9 @@ IN_A_ROW modules_UIKit_Fragments_swift[] = {
 10};
 IN_A_ROW modules_UIKit_FontPicker_swift[] = {
 #embed "../../ios/modules/UIKit/FontPicker.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Folding_swift[] = {
+#embed "../../ios/modules/UIKit/Folding.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_FocusNames_swift[] = {
 #embed "../../ios/modules/UIKit/FocusNames.swift" suffix(,)
@@ -597,6 +609,9 @@ IN_A_ROW modules_UIKit_BoardCells_swift[] = {
 IN_A_ROW modules_UIKit_Between_swift[] = {
 #embed "../../ios/modules/UIKit/Between.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_BarsMore_swift[] = {
+#embed "../../ios/modules/UIKit/BarsMore.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_BarsHiding_swift[] = {
 #embed "../../ios/modules/UIKit/BarsHiding.swift" suffix(,)
 10};
@@ -635,6 +650,9 @@ IN_A_ROW modules_UIKit_ActivityItems_swift[] = {
 10};
 IN_A_ROW modules_UIKit_AccessibilityNames_swift[] = {
 #embed "../../ios/modules/UIKit/AccessibilityNames.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_AccessibilityMore_swift[] = {
+#embed "../../ios/modules/UIKit/AccessibilityMore.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Accessibility_swift[] = {
 #embed "../../ios/modules/UIKit/Accessibility.swift" suffix(,)
@@ -4314,6 +4332,7 @@ static const struct {
     {"modules/TipKit/Views.swift", modules_TipKit_Views_swift, sizeof modules_TipKit_Views_swift - 1},
     {"modules/Translation/Translation.swift", modules_Translation_Translation_swift, sizeof modules_Translation_Translation_swift - 1},
     {"modules/UIKit/Accessibility.swift", modules_UIKit_Accessibility_swift, sizeof modules_UIKit_Accessibility_swift - 1},
+    {"modules/UIKit/AccessibilityMore.swift", modules_UIKit_AccessibilityMore_swift, sizeof modules_UIKit_AccessibilityMore_swift - 1},
     {"modules/UIKit/AccessibilityNames.swift", modules_UIKit_AccessibilityNames_swift, sizeof modules_UIKit_AccessibilityNames_swift - 1},
     {"modules/UIKit/ActivityItems.swift", modules_UIKit_ActivityItems_swift, sizeof modules_UIKit_ActivityItems_swift - 1},
     {"modules/UIKit/Animating.swift", modules_UIKit_Animating_swift, sizeof modules_UIKit_Animating_swift - 1},
@@ -4327,6 +4346,7 @@ static const struct {
     {"modules/UIKit/BarLooks.swift", modules_UIKit_BarLooks_swift, sizeof modules_UIKit_BarLooks_swift - 1},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift - 1},
     {"modules/UIKit/BarsHiding.swift", modules_UIKit_BarsHiding_swift, sizeof modules_UIKit_BarsHiding_swift - 1},
+    {"modules/UIKit/BarsMore.swift", modules_UIKit_BarsMore_swift, sizeof modules_UIKit_BarsMore_swift - 1},
     {"modules/UIKit/Between.swift", modules_UIKit_Between_swift, sizeof modules_UIKit_Between_swift - 1},
     {"modules/UIKit/BoardCells.swift", modules_UIKit_BoardCells_swift, sizeof modules_UIKit_BoardCells_swift - 1},
     {"modules/UIKit/BoardControllers.swift", modules_UIKit_BoardControllers_swift, sizeof modules_UIKit_BoardControllers_swift - 1},
@@ -4371,6 +4391,7 @@ static const struct {
     {"modules/UIKit/Fingers.swift", modules_UIKit_Fingers_swift, sizeof modules_UIKit_Fingers_swift - 1},
     {"modules/UIKit/FlowLayout.swift", modules_UIKit_FlowLayout_swift, sizeof modules_UIKit_FlowLayout_swift - 1},
     {"modules/UIKit/FocusNames.swift", modules_UIKit_FocusNames_swift, sizeof modules_UIKit_FocusNames_swift - 1},
+    {"modules/UIKit/Folding.swift", modules_UIKit_Folding_swift, sizeof modules_UIKit_Folding_swift - 1},
     {"modules/UIKit/FontPicker.swift", modules_UIKit_FontPicker_swift, sizeof modules_UIKit_FontPicker_swift - 1},
     {"modules/UIKit/Fragments.swift", modules_UIKit_Fragments_swift, sizeof modules_UIKit_Fragments_swift - 1},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift - 1},
@@ -4391,6 +4412,7 @@ static const struct {
     {"modules/UIKit/Melting.swift", modules_UIKit_Melting_swift, sizeof modules_UIKit_Melting_swift - 1},
     {"modules/UIKit/MenuMore.swift", modules_UIKit_MenuMore_swift, sizeof modules_UIKit_MenuMore_swift - 1},
     {"modules/UIKit/Menus.swift", modules_UIKit_Menus_swift, sizeof modules_UIKit_Menus_swift - 1},
+    {"modules/UIKit/Messages.swift", modules_UIKit_Messages_swift, sizeof modules_UIKit_Messages_swift - 1},
     {"modules/UIKit/OldNames.swift", modules_UIKit_OldNames_swift, sizeof modules_UIKit_OldNames_swift - 1},
     {"modules/UIKit/OpenApp.swift", modules_UIKit_OpenApp_swift, sizeof modules_UIKit_OpenApp_swift - 1},
     {"modules/UIKit/OwnDocuments.swift", modules_UIKit_OwnDocuments_swift, sizeof modules_UIKit_OwnDocuments_swift - 1},
@@ -4404,6 +4426,7 @@ static const struct {
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift - 1},
     {"modules/UIKit/Printing.swift", modules_UIKit_Printing_swift, sizeof modules_UIKit_Printing_swift - 1},
     {"modules/UIKit/Pulling.swift", modules_UIKit_Pulling_swift, sizeof modules_UIKit_Pulling_swift - 1},
+    {"modules/UIKit/References.swift", modules_UIKit_References_swift, sizeof modules_UIKit_References_swift - 1},
     {"modules/UIKit/RowDrag.swift", modules_UIKit_RowDrag_swift, sizeof modules_UIKit_RowDrag_swift - 1},
     {"modules/UIKit/RowFingers.swift", modules_UIKit_RowFingers_swift, sizeof modules_UIKit_RowFingers_swift - 1},
     {"modules/UIKit/RowMenus.swift", modules_UIKit_RowMenus_swift, sizeof modules_UIKit_RowMenus_swift - 1},
@@ -4411,6 +4434,7 @@ static const struct {
     {"modules/UIKit/RowSizes.swift", modules_UIKit_RowSizes_swift, sizeof modules_UIKit_RowSizes_swift - 1},
     {"modules/UIKit/Rtf.swift", modules_UIKit_Rtf_swift, sizeof modules_UIKit_Rtf_swift - 1},
     {"modules/UIKit/Scenes.swift", modules_UIKit_Scenes_swift, sizeof modules_UIKit_Scenes_swift - 1},
+    {"modules/UIKit/ScenesMore.swift", modules_UIKit_ScenesMore_swift, sizeof modules_UIKit_ScenesMore_swift - 1},
     {"modules/UIKit/Scroll.swift", modules_UIKit_Scroll_swift, sizeof modules_UIKit_Scroll_swift - 1},
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift - 1},
     {"modules/UIKit/SearchTokens.swift", modules_UIKit_SearchTokens_swift, sizeof modules_UIKit_SearchTokens_swift - 1},

@@ -29,6 +29,9 @@ import Foundation
         (delegateClass, sceneClass, storyboard) = (type("UISceneDelegateClassName"), type("UISceneClassName"), Self.board(said?["UISceneStoryboardFile"]))
         isFirst = name == nil
     }
+    public convenience init(name: String?) { self.init(name: name, sessionRole: .windowApplication) }
+    public convenience override init() { self.init(name: nil) }
+    public convenience init?(coder: NSCoder) { unready("a scene's configuration out of an archive") }
     /// The storyboard of this name. An empty one is none: it stays behind where somebody took the storyboard out.
     static func board(_ name: Any?) -> UIStoryboard? { (name as? String).flatMap { $0.isEmpty ? nil : UIStoryboard(name: $0, bundle: nil) } }
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }

@@ -64,7 +64,8 @@ extension UISplitViewControllerDelegate {
     public required init?(coder: NSCoder) { style = coder.nib?.columns ?? .unspecified; super.init(coder: coder); coder.nib?.read(self) }
 
     open weak var delegate: (any UISplitViewControllerDelegate)?
-    open private(set) var isCollapsed = false, displayMode = DisplayMode.secondaryOnly
+    open private(set) var isCollapsed = false { didSet { if isCollapsed != oldValue { NotificationCenter.default.post(name: UIViewController.showDetailTargetDidChangeNotification, object: self) } } }
+    open private(set) var displayMode = DisplayMode.secondaryOnly
     open var preferredDisplayMode = DisplayMode.automatic, preferredSplitBehavior = SplitBehavior.automatic, primaryEdge = PrimaryEdge.leading, primaryBackgroundStyle = BackgroundStyle.sidebar
     open var splitBehavior: SplitBehavior { preferredSplitBehavior == .automatic ? .tile : preferredSplitBehavior }
     open var presentsWithGesture = true, showsSecondaryOnlyButton = false, displayModeButtonVisibility = DisplayModeButtonVisibility.automatic

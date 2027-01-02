@@ -8,7 +8,7 @@ import CoreGraphics
     var largeTitle: String?, largeImage: UIImage?, showsLarge = false, scalesLarge = false, largeInsets = UIEdgeInsets.zero
     /// What it took over from what is said of all of its kind
     var stamped: [Int: Any] = [:], named: [String: Any?] = [:]
-    var touchOptions: UIAccessibilityDirectTouchOptions = []
+    var touchOptions: UIAccessibility.DirectTouchOptions = []
     var restores: String?, group: String?, groupPriority = UIFocusGroupPriority.ignored
 }
 @_foreign public nonisolated struct UIFocusGroupPriority: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let ignored = Self(rawValue: 0), previouslyFocused = Self(rawValue: 1000), prioritized = Self(rawValue: 2000), currentlyFocused = Self(rawValue: Int.max) }
@@ -48,24 +48,30 @@ extension UIView {
 
     // MARK: For somebody who hears the screen, or sees it in other colours
     /// What stays as it is where the phone turns all colours round, as a photo does
-    public var accessibilityDirectTouchOptions: UIAccessibilityDirectTouchOptions { get { rare?.touchOptions ?? [] } set { rarely(\.touchOptions, newValue) } }
+    public var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { rare?.touchOptions ?? [] } set { rarely(\.touchOptions, newValue) } }
 
     // MARK: The rooms that the system leaves in it
     public nonisolated struct LayoutRegion: Hashable, Sendable {
         /// Which way it gives way to the round corners and what the system has in them: on a phone nothing is there
         public enum AdaptivityAxis: Int, Sendable { case horizontal, vertical }
-        enum Kind: Sendable { case safe, margins, readable }
+        enum Kind: Hashable, Sendable { case safe, margins, readable, bar }
         let kind: Kind, corner: AdaptivityAxis?
         public static func safeArea(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(kind: .safe, corner: c) }
         public static func margins(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(kind: .margins, corner: c) }
         public static func readableContent(cornerAdaptation c: AdaptivityAxis? = nil) -> Self { Self(kind: .readable, corner: c) }
+        /// Where a bar of an app's own would stand, as high as the system's or as said
+        public static func bar(onEdge e: UIRectEdge) -> Self { Self(kind: .bar, corner: nil) }
+        public static func bar(onEdge e: UIRectEdge, extent: CGFloat) -> Self { Self(kind: .bar, corner: nil) }
+        public static func bar(onEdge e: NSDirectionalRectEdge) -> Self { Self(kind: .bar, corner: nil) }
+        public static func bar(onEdge e: NSDirectionalRectEdge, extent: CGFloat) -> Self { Self(kind: .bar, corner: nil) }
     }
-    public func layoutGuide(for r: LayoutRegion) -> UILayoutGuide { switch r.kind { case .safe: safeAreaLayoutGuide; case .margins: layoutMarginsGuide; case .readable: readableContentGuide } }
+    public func layoutGuide(for r: LayoutRegion) -> UILayoutGuide { switch r.kind { case .safe: safeAreaLayoutGuide; case .margins: layoutMarginsGuide; case .readable: readableContentGuide; case .bar: unready("the place of a bar at an edge") } }
     public func edgeInsets(for r: LayoutRegion) -> UIEdgeInsets {
         switch r.kind {
         case .safe: return safeAreaInsets
         case .margins: return layoutMargins
         case .readable: let f = readableContentGuide.layoutFrame; return UIEdgeInsets(top: f.minY - bounds.minY, left: f.minX - bounds.minX, bottom: bounds.maxY - f.maxY, right: bounds.maxX - f.maxX)
+        case .bar: unready("the place of a bar at an edge")
         }
     }
     public func directionalEdgeInsets(for r: LayoutRegion) -> NSDirectionalEdgeInsets { let i = edgeInsets(for: r), turned = effectiveUserInterfaceLayoutDirection == .rightToLeft; return NSDirectionalEdgeInsets(top: i.top, leading: turned ? i.right : i.left, bottom: i.bottom, trailing: turned ? i.left : i.right) }

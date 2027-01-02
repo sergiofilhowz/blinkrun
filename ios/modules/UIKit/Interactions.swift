@@ -253,4 +253,4 @@ extension UIContextMenuInteractionDelegate {
     public func updateVisibleMenu(_ f: (UIMenu) -> UIMenu) { if isOurs { Menus.now?.changes(f) } }
 }
 
-extension UIFocusSystem { public nonisolated static let didUpdateNotification = Notification.Name("UIFocusDidUpdateNotification"), movementDidFailNotification = Notification.Name("UIFocusMovementDidFailNotification") }
+extension UIFocusSystem { public nonisolated static let didUpdateNotification = Notification.Name("UIFocusDidUpdateNotification"), movementDidFailNotification = Notification.Name("UIFocusMovementDidFailNotification"), focusUpdateContextUserInfoKey = "UIFocusUpdateContextKey", animationCoordinatorUserInfoKey = "UIFocusUpdateAnimationCoordinatorKey" }

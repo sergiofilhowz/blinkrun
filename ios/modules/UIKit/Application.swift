@@ -200,8 +200,10 @@ extension UIApplicationDelegate {
         let own = (Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
         return (["http", "https", "app-settings"] + own).contains(url.scheme?.lowercased() ?? "")
     }
-    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: ((Bool) -> Void)? = nil) { let can = canOpenURL(url); if can { opened.append(url); OpenApp.tell("open", url.absoluteString) }; completionHandler?(can) }
-    @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { let can = canOpenURL(url); if can { opened.append(url); OpenApp.tell("open", url.absoluteString) }; return can }
+    open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:], completionHandler: ((Bool) -> Void)? = nil) { let can = goes(to: url, options); completionHandler?(can) }
+    @discardableResult open func open(_ url: URL, options: [OpenExternalURLOptionsKey: Any] = [:]) async -> Bool { goes(to: url, options) }
+    /// Only an app that has the link as its own takes one that is asked for so, and there is none here.
+    private func goes(to url: URL, _ o: [OpenExternalURLOptionsKey: Any]) -> Bool { guard canOpenURL(url), o[.universalLinksOnly] as? Bool != true else { return false }; opened.append(url); OpenApp.tell("open", url.absoluteString); return true }
     private var tasks = 0
     open func beginBackgroundTask(withName: String? = nil, expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { tasks += 1; return UIBackgroundTaskIdentifier(rawValue: tasks) }
     open func beginBackgroundTask(expirationHandler: (() -> Void)? = nil) -> UIBackgroundTaskIdentifier { beginBackgroundTask(withName: nil, expirationHandler: expirationHandler) }
@@ -217,15 +219,13 @@ extension UIApplicationDelegate {
         action.send(to: on as AnyObject, sender)
         return true
     }
-    open func requestSceneSessionActivation(_ s: UISceneSession?, userActivity: NSUserActivity?, options: UIScene.ActivationRequestOptions?, errorHandler: ((any Error) -> Void)? = nil) { unready("a second scene") }
-    open func requestSceneSessionDestruction(_ s: UISceneSession, options: UISceneDestructionRequestOptions?, errorHandler: ((any Error) -> Void)? = nil) { unready("a second scene") }
     open func setAlternateIconName(_ n: String?) async throws { alternateIconName = n }
     open private(set) var alternateIconName: String?
     public nonisolated static let didBecomeActiveNotification = Notification.Name("UIApplicationDidBecomeActiveNotification"), willResignActiveNotification = Notification.Name("UIApplicationWillResignActiveNotification"), didEnterBackgroundNotification = Notification.Name("UIApplicationDidEnterBackgroundNotification"), willEnterForegroundNotification = Notification.Name("UIApplicationWillEnterForegroundNotification")
     public nonisolated static let didFinishLaunchingNotification = Notification.Name("UIApplicationDidFinishLaunchingNotification"), willTerminateNotification = Notification.Name("UIApplicationWillTerminateNotification"), didReceiveMemoryWarningNotification = Notification.Name("UIApplicationDidReceiveMemoryWarningNotification"), significantTimeChangeNotification = Notification.Name("UIApplicationSignificantTimeChangeNotification"), userDidTakeScreenshotNotification = Notification.Name("UIApplicationUserDidTakeScreenshotNotification")
     public nonisolated static let openSettingsURLString = "app-settings:", openNotificationSettingsURLString = "app-settings:notifications"
 }
-@MainActor @preconcurrency public final class UISceneDestructionRequestOptions: NSObject {}
+@MainActor @preconcurrency open class UISceneDestructionRequestOptions: NSObject {}
 @MainActor @preconcurrency public protocol UISceneDelegate: NSObjectProtocol {
     func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions)
     func sceneWillEnterForeground(_ s: UIScene)
@@ -234,9 +234,15 @@ extension UIApplicationDelegate {
     func sceneDidEnterBackground(_ s: UIScene)
     func sceneDidDisconnect(_ s: UIScene)
     func scene(_ s: UIScene, openURLContexts: Set<UIOpenURLContext>)
+    func scene(_ s: UIScene, willContinueUserActivityWithType: String)
+    func scene(_ s: UIScene, continue userActivity: NSUserActivity)
+    func scene(_ s: UIScene, didFailToContinueUserActivityWithType: String, error: any Error)
+    func stateRestorationActivity(for s: UIScene) -> NSUserActivity?
+    func scene(_ s: UIScene, restoreInteractionStateWith: NSUserActivity)
+    func scene(_ s: UIScene, didUpdate: NSUserActivity)
 }
 /// A link that somebody else has the app open.
-@MainActor @preconcurrency public final class UIOpenURLContext: NSObject { public let url: URL; init(_ u: URL) { url = u } }
+@MainActor @preconcurrency public final class UIOpenURLContext: NSObject { public let url: URL, options = UIScene.OpenURLOptions(); init(_ u: URL) { url = u } }
 extension UISceneDelegate {
     public func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions) {}
     public func sceneWillEnterForeground(_ s: UIScene) {}
@@ -245,6 +251,12 @@ extension UISceneDelegate {
     public func sceneDidEnterBackground(_ s: UIScene) {}
     public func sceneDidDisconnect(_ s: UIScene) {}
     public func scene(_ s: UIScene, openURLContexts: Set<UIOpenURLContext>) {}
+    public func scene(_ s: UIScene, willContinueUserActivityWithType: String) {}
+    public func scene(_ s: UIScene, continue userActivity: NSUserActivity) {}
+    public func scene(_ s: UIScene, didFailToContinueUserActivityWithType: String, error: any Error) {}
+    public func stateRestorationActivity(for s: UIScene) -> NSUserActivity? { nil }
+    public func scene(_ s: UIScene, restoreInteractionStateWith: NSUserActivity) {}
+    public func scene(_ s: UIScene, didUpdate: NSUserActivity) {}
 }
 @objc @MainActor @preconcurrency public protocol UIWindowSceneDelegate: UISceneDelegate { @objc optional var window: UIWindow? { get set } }
 
@@ -294,16 +306,15 @@ extension UIApplication {
 @MainActor @preconcurrency open class UIScene: UIResponder {
     @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
     @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem? }
-    @MainActor @preconcurrency public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
+    @MainActor @preconcurrency open class ActivationRequestOptions: NSObject { open weak var requestingScene: UIScene? }
     public let session: UISceneSession
     open var activationState = ActivationState.foregroundActive, title: String! = "", delegate: (any UISceneDelegate)?
     public init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }
-    open func open(_ url: URL, options: Any?, completionHandler: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, completionHandler: completionHandler) }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }
 @MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.front?.prefersStatusBarHidden == true }; public var statusBarStyle = UIStatusBarStyle.default }
 @MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment {
-    public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public let interfaceOrientations: UIInterfaceOrientationMask; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations } } }
+    public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public var interfaceOrientations: UIInterfaceOrientationMask?; public override init() { super.init() }; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations; super.init() } } }
     public final class Geometry: NSObject { public var interfaceOrientation: UIInterfaceOrientation { Phone.way }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
     public let screen = UIScreen.main, effectiveGeometry = Geometry(), statusBarManager: UIStatusBarManager? = UIStatusBarManager()
     /// Whoever made a window keeps it: one that nobody has is gone, here too.
@@ -318,12 +329,12 @@ extension UIApplication {
     open var interfaceOrientation: UIInterfaceOrientation { Phone.way }
     open var sizeRestrictions: UISceneSizeRestrictions? { nil }
     open func requestGeometryUpdate(_ p: GeometryPreferences, errorHandler: ((any Error) -> Void)? = nil) { if let p = p as? GeometryPreferences.iOS {
-        guard let all = Turning.settle(wanted: p.interfaceOrientations), let errorHandler else { return }
-        let says = "None of the requested orientations are supported by the view controller. Requested: \(p.interfaceOrientations.names); Supported: \(all.names)"
-        DispatchQueue.main.async { errorHandler(NSError(domain: "UISceneErrorDomain", code: 101, userInfo: [NSLocalizedDescriptionKey: says])) }
+        guard let wanted = p.interfaceOrientations, let all = Turning.settle(wanted: wanted), let errorHandler else { return }
+        let says = "None of the requested orientations are supported by the view controller. Requested: \(wanted.names); Supported: \(all.names)"
+        DispatchQueue.main.async { errorHandler(UISceneError(.geometryRequestDenied, userInfo: [NSLocalizedDescriptionKey: says])) }
     } }
 }
-@MainActor @preconcurrency public final class UISceneSizeRestrictions: NSObject { public var minimumSize = CGSize.zero, maximumSize = CGSize.zero }
+@MainActor @preconcurrency public final class UISceneSizeRestrictions: NSObject { public var minimumSize = CGSize.zero, maximumSize = CGSize.zero, allowsFullScreen = true }
 
 @MainActor @preconcurrency open class UIWindow: UIView {
     @_foreign public nonisolated struct Level: Hashable, Comparable, Sendable, RawRepresentable {
@@ -524,6 +535,7 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
         } }
         set { put(newValue.map { p in p.registeredTypeIdentifiers.map { ($0, Promise(p, $0)) } }) }
     }
+    public static let changedTypesAddedUserInfoKey = "UIPasteboardChangedTypesAddedKey", changedTypesRemovedUserInfoKey = "UIPasteboardChangedTypesRemovedKey"
     public static let changedNotification = Notification.Name("UIPasteboardChangedNotification"), removedNotification = Notification.Name("UIPasteboardRemovedNotification")
 }
 

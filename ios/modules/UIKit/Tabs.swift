@@ -12,10 +12,10 @@ import CoreGraphics
     open var isEnabled = true { didSet { changed() } }
     open var tag = 0, landscapeImagePhone: UIImage?, largeContentSizeImage: UIImage?, imageInsets = UIEdgeInsets.zero, landscapeImagePhoneInsets = UIEdgeInsets.zero, largeContentSizeImageInsets = UIEdgeInsets.zero
     /// It is no view, but what shows it says these for it. Its own, so that a class may answer them by itself.
-    open var accessibilityLabel: String? { get { Told.of(self)?.label ?? (self as? UIBarButtonItem)?.said ?? (self as? UITabBarItem)?.title } set { Told.say(self) { $0.label = newValue } } }
-    open var accessibilityHint: String? { get { Told.of(self)?.hint } set { Told.say(self) { $0.hint = newValue } } }
-    open var accessibilityValue: String? { get { Told.of(self)?.value } set { Told.say(self) { $0.value = newValue } } }
-    open var accessibilityIdentifier: String? { get { Told.of(self)?.name } set { Told.say(self) { $0.name = newValue } } }
+    open var accessibilityLabel: String? { get { Told.of(self)?.label.now?.string ?? (self as? UIBarButtonItem)?.said ?? (self as? UITabBarItem)?.title } set { Told.say(self) { $0.label.said = newValue?.spoken } } }
+    open var accessibilityHint: String? { get { Told.of(self)?.hint.now?.string } set { Told.say(self) { $0.hint.said = newValue?.spoken } } }
+    open var accessibilityValue: String? { get { Told.of(self)?.value.now?.string } set { Told.say(self) { $0.value.said = newValue?.spoken } } }
+    open var accessibilityIdentifier: String? { get { Told.of(self)?.name.now } set { Told.say(self) { $0.name.said = newValue } } }
     /// Whoever shows it looks again.
     var shows: [() -> Void] = []
     func changed() { shows.forEach { $0() } }

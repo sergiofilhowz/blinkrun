@@ -14,8 +14,23 @@ public nonisolated enum UITraitSceneCaptureState: UITraitDefinition { public sta
 public nonisolated enum UITraitToolbarItemPresentationSize: UITraitDefinition { public static let defaultValue = UINSToolbarItemPresentationSize.unspecified }
 public nonisolated enum UITraitTypesettingLanguage: UITraitDefinition { public static let defaultValue: Locale.Language? = nil }
 public nonisolated enum UITraitImageDynamicRange: UITraitDefinition { public static let defaultValue = UIImage.DynamicRange.standard }
+/// How much brighter than white something may shine
+@_foreign public nonisolated enum UIHDRHeadroomUsageLimit: Int, Sendable { case unspecified = -1, inactive, active }
+/// Beside which edge a phone that folds has its bar
+@_foreign public nonisolated enum UIVerticalBarEdge: Int, Sendable { case unspecified = -1, leading, trailing }
+public typealias UITrait = any UITraitDefinition.Type
+public nonisolated enum UITraitHDRHeadroomUsageLimit: UITraitDefinition { public static let defaultValue = UIHDRHeadroomUsageLimit.unspecified }
+public nonisolated enum UITraitResolvesNaturalAlignmentWithBaseWritingDirection: UITraitDefinition { public static let defaultValue = false }
+public nonisolated enum UITraitSplitViewControllerLayoutEnvironment: UITraitDefinition { public static let defaultValue = UISplitViewController.LayoutEnvironment.none }
+public nonisolated enum UITraitNavigationTitleAlignment: UITraitDefinition { public static let defaultValue = UINavigationItem.TitleAlignment.automatic }
+public nonisolated enum UITraitSystemPrefersReducedResourceUsage: UITraitDefinition { public static let defaultValue = false }
 
 extension UIMutableTraits {
+    public var hdrHeadroomUsageLimit: UIHDRHeadroomUsageLimit { get { self[UITraitHDRHeadroomUsageLimit.self] } set { self[UITraitHDRHeadroomUsageLimit.self] = newValue } }
+    public var headroomUsageLimit: UIHDRHeadroomUsageLimit { get { hdrHeadroomUsageLimit } set { hdrHeadroomUsageLimit = newValue } }
+    public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { get { self[UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] } set { self[UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] = newValue } }
+    public var splitViewControllerLayoutEnvironment: UISplitViewController.LayoutEnvironment { get { self[UITraitSplitViewControllerLayoutEnvironment.self] } set { self[UITraitSplitViewControllerLayoutEnvironment.self] = newValue } }
+    public var navigationTitleAlignment: UINavigationItem.TitleAlignment { get { self[UITraitNavigationTitleAlignment.self] } set { self[UITraitNavigationTitleAlignment.self] = newValue } }
     public var displayGamut: UIDisplayGamut { get { self[UITraitDisplayGamut.self] } set { self[UITraitDisplayGamut.self] = newValue } }
     public var forceTouchCapability: UIForceTouchCapability { get { self[UITraitForceTouchCapability.self] } set { self[UITraitForceTouchCapability.self] = newValue } }
     public var activeAppearance: UIUserInterfaceActiveAppearance { get { self[UITraitActiveAppearance.self] } set { self[UITraitActiveAppearance.self] = newValue } }
@@ -37,6 +52,26 @@ extension UITraitCollection {
     public var typesettingLanguage: Locale.Language? { self[UITraitTypesettingLanguage.self] }
     public var imageDynamicRange: UIImage.DynamicRange { self[UITraitImageDynamicRange.self] }
 
+    public var hdrHeadroomUsageLimit: UIHDRHeadroomUsageLimit { self[UITraitHDRHeadroomUsageLimit.self] }
+    public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { self[UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] }
+    public var splitViewControllerLayoutEnvironment: UISplitViewController.LayoutEnvironment { self[UITraitSplitViewControllerLayoutEnvironment.self] }
+    public var navigationTitleAlignment: UINavigationItem.TitleAlignment { self[UITraitNavigationTitleAlignment.self] }
+    public var systemPrefersReducedResourceUsage: Bool { self[UITraitSystemPrefersReducedResourceUsage.self] }
+    /// No phone that stays as it is has such a bar.
+    public var verticalBarEdge: UIVerticalBarEdge { .unspecified }
+    public static var systemTraitsAffectingVerticalBarEdge: [UITrait] { [UITraitHorizontalSizeClass.self, UITraitVerticalSizeClass.self] }
+    public typealias TraitMutations = (inout any UIMutableTraits) -> Void
+
+    public convenience init<T: UITraitDefinition>(_ t: T.Type, value v: T.Value) { self.init { $0[t] = v } }
+    public convenience init(toolbarItemPresentationSize v: UINSToolbarItemPresentationSize) { self.init { $0.toolbarItemPresentationSize = v } }
+    public convenience init(hdrHeadroomUsageLimit v: UIHDRHeadroomUsageLimit) { self.init { $0.hdrHeadroomUsageLimit = v } }
+    public convenience init(imageDynamicRange v: UIImage.DynamicRange) { self.init { $0.imageDynamicRange = v } }
+    public convenience init(listEnvironment v: UIListEnvironment) { self.init { $0.listEnvironment = v } }
+    public convenience init(resolvesNaturalAlignmentWithBaseWritingDirection v: Bool) { self.init { $0.resolvesNaturalAlignmentWithBaseWritingDirection = v } }
+    public convenience init(sceneCaptureState v: UISceneCaptureState) { self.init { $0.sceneCaptureState = v } }
+    public convenience init(tabAccessoryEnvironment v: UITabAccessory.Environment) { self.init { $0.tabAccessoryEnvironment = v } }
+    public convenience init(typesettingLanguage v: Locale.Language?) { self.init { $0.typesettingLanguage = v } }
+    public convenience init(systemPrefersReducedResourceUsage v: Bool) { self.init { $0[UITraitSystemPrefersReducedResourceUsage.self] = v } }
     public convenience init(userInterfaceIdiom v: UIUserInterfaceIdiom) { self.init { $0.userInterfaceIdiom = v } }
     public convenience init(verticalSizeClass v: UIUserInterfaceSizeClass) { self.init { $0.verticalSizeClass = v } }
     public convenience init(layoutDirection v: UIUserInterfaceLayoutDirection) { self.init { $0.layoutDirection = v } }
