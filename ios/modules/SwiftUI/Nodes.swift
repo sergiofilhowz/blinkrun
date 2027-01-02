@@ -523,8 +523,7 @@ final class GeometryNode<Content: View>: OneNode, Settling, Sizing {
         box = RoomBox(self)
         box.fill = { [weak self] g in
             guard let self else { return }
-            let sides = (max(0, g.safe.minX - g.whole.minX).plain * (box.frame.minX <= g.safe.minX + 0.01 ? 1 : 0), max(0, g.whole.maxX - g.safe.maxX).plain * (box.frame.maxX >= g.safe.maxX - 0.01 ? 1 : 0)), turned = env.layoutDirection == .rightToLeft
-            let safe = EdgeInsets(top: max(0, g.safe.minY - g.whole.minY).plain * (box.frame.minY <= g.safe.minY + 0.01 ? 1 : 0), leading: turned ? sides.1 : sides.0, bottom: max(0, g.whole.maxY - g.safe.maxY).plain * (box.frame.maxY >= g.safe.maxY - 0.01 ? 1 : 0), trailing: turned ? sides.0 : sides.1)
+            let safe = g.covered(box.frame, env.layoutDirection == .rightToLeft)
             let at = box.frame(in: .global)
             if was == nil || was!.0 != box.frame.size || was!.1 != safe || was!.2.origin != at.origin && asksWhere { ask(at, safe) }
             box.has = inner

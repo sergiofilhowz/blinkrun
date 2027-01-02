@@ -199,6 +199,29 @@ import XCTest
         XCTAssertFalse(there().isNull)
     }
 
+    /// By Apple's answer (ios-stage-1-pagerooms): under an edge that the app goes on to, a page keeps clear of the hour and of the line at the bottom, and the dots don't.
+    func testPagesKeepClearOfWhatIsNotSafe() async throws {
+        @MainActor final class Heard { var all: [String: (at: CGRect, safe: EdgeInsets)] = [:] }
+        let heard = Heard()
+        func says(_ n: String, _ v: some View) -> some View { v.onGeometryChange(for: CGRect.self) { g in MainActor.assumeIsolated { heard.all[n] = (g.frame(in: .global), g.safeAreaInsets) }; return g.frame(in: .global) } action: { _ in } }
+        let pages = says("tabs", TabView { ForEach(0..<3) { i in says("page \(i)", Color.red) } }.tabViewStyle(.page))
+        show(pages)
+        await until { heard.all["page 0"] != nil }
+        let i = window.safeAreaInsets, all = window.bounds.size
+        XCTAssertEqual(heard.all["tabs"]?.safe, EdgeInsets(top: i.top, leading: 0, bottom: i.bottom, trailing: 0))
+        XCTAssertEqual(heard.all["page 0"]?.safe, EdgeInsets())
+        // Nobody asks those that weren't in sight yet.
+        XCTAssertNil(heard.all["page 1"])
+        heard.all = [:]
+        show(pages.ignoresSafeArea())
+        await until { heard.all["page 0"]?.at.height == all.height - i.top - i.bottom }
+        XCTAssertEqual(heard.all["tabs"]?.at.size, all)
+        XCTAssertEqual(heard.all["page 0"]?.at, CGRect(x: 0, y: i.top, width: all.width, height: all.height - i.top - i.bottom))
+        XCTAssertEqual(heard.all["page 0"]?.safe, EdgeInsets(top: i.top, leading: 0, bottom: i.bottom, trailing: 0))
+        await arrives()
+        XCTAssertEqual(Asked.tree().last { $0.kind == .pageIndicator }?.frame.minY ?? 0, 848.333, accuracy: 0.01)
+    }
+
     private struct Token: Identifiable { let id: Int; var text: String }
     func testTokensAreChangedInTheirView() async throws {
         final class Kept { var all: [String] = [] }
