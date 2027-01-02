@@ -137,6 +137,10 @@ open class URLSession: NSObject, @unchecked Sendable {
     open func webSocketTask(with u: URL) -> URLSessionWebSocketTask { webSocketTask(with: plain(u)) }
     open func webSocketTask(with u: URL, protocols p: [String]) -> URLSessionWebSocketTask { var r = plain(u); if !p.isEmpty { r.setValue(p.joined(separator: ", "), forHTTPHeaderField: "Sec-WebSocket-Protocol") }; return webSocketTask(with: r) }
     open func streamTask(withHostName h: String, port: Int) -> URLSessionStreamTask { made(URLSessionStreamTask(), URLRequest(url: URL(string: "http://\(h):\(port)")!)) { ($0.host, $0.port) = (h, port) } }
+    open func streamTask(with s: NetService) -> URLSessionStreamTask {
+        guard let host = s.hostName else { unready("a stream to a NetService whose place isn't known yet") }
+        return streamTask(withHostName: host, port: s.port)
+    }
 
     // MARK: Functions that are waited for
 
@@ -161,6 +165,13 @@ open class URLSession: NSObject, @unchecked Sendable {
     }
     public func data(for r: URLRequest, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await dataOf(made(URLSessionDataTask(), r, d), d) }
     public func data(from u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await data(for: plain(u), delegate: d) }
+    // The same as Objective-C has them, without anybody who is told: `fetch: session.data(from:)`. There is none of them for `download(from:)`.
+    public func data(for r: URLRequest) async throws -> (Data, URLResponse) { try await data(for: r, delegate: nil) }
+    public func data(from u: URL) async throws -> (Data, URLResponse) { try await data(from: u, delegate: nil) }
+    public func upload(for r: URLRequest, from b: Data) async throws -> (Data, URLResponse) { try await upload(for: r, from: b, delegate: nil) }
+    public func upload(for r: URLRequest, fromFile u: URL) async throws -> (Data, URLResponse) { try await upload(for: r, fromFile: u, delegate: nil) }
+    public func download(for r: URLRequest) async throws -> (URL, URLResponse) { try await download(for: r, delegate: nil) }
+    public func download(resumeFrom b: Data) async throws -> (URL, URLResponse) { try await download(resumeFrom: b, delegate: nil) }
     public func upload(for r: URLRequest, from b: Data, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await dataOf(made(URLSessionUploadTask(), body(r, b), d), d) }
     public func upload(for r: URLRequest, fromFile u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { let t = made(URLSessionUploadTask(), body(r, nil), d); t.file = u; return try await dataOf(t, d) }
     private func file(_ t: URLSessionDownloadTask, _ d: (any URLSessionTaskDelegate)?) async throws -> (URL, URLResponse) {

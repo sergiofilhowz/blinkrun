@@ -12,7 +12,7 @@ extension NSNotification.Name {
 }
 
 open class NSPersistentStore: NSObject, @unchecked Sendable {
-    public struct StoreType: RawRepresentable, Hashable, Sendable {
+    public struct StoreType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let sqlite = Self(rawValue: "SQLite"), binary = Self(rawValue: "Binary"), inMemory = Self(rawValue: "InMemory")
@@ -102,9 +102,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
         let readOnly = _isOn(options?[NSReadOnlyPersistentStoreOption]), path = url.standardizedFileURL.path
         func failed(_ code: Int, _ why: String, _ sql: Int? = nil) -> NSError {
             _unopened = " (could not open).  The persistent store coordinator failed to open: \(why)"
-            var info: [String: Any] = [NSFilePathErrorKey: path, "reason": why]
-            if let sql { info[NSSQLiteErrorDomain] = sql }
-            return _wrong(code, info)
+            return _wrong(code, sql.map { [NSFilePathErrorKey: path, NSSQLiteErrorDomain: $0] } ?? ["reason": why])
         }
         let shelf: _Shelf
         do {
@@ -114,7 +112,7 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
             }
             shelf = found
         } catch let e as POSIXError {
-            throw failed(e.code == .ENOENT && !readOnly || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)", 14)
+            throw failed(e.code == .ENOENT && !readOnly || e.code == .EACCES || e.code == .EROFS ? 512 : 256, "Failed to create file; code = \(e.code.rawValue)")
         }
         // Ours is one file, but apps copy, count and delete the three that Apple's stores have: the other two lie there with nothing in them.
         if type == NSSQLiteStoreType, !readOnly, ((options?[NSSQLitePragmasOption] as? [String: Any])?["journal_mode"] as? String)?.uppercased() ?? "WAL" == "WAL" {
@@ -178,7 +176,8 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
     open func destroyPersistentStore(at url: URL, ofType type: String, options: [AnyHashable: Any]? = nil) throws {
         let path = url.standardizedFileURL.path
         _Shelf.forget(path)
-        if type != NSInMemoryStoreType { for end in [""] + _Shelf.besides where FileManager.default.fileExists(atPath: path + end) { try FileManager.default.removeItem(atPath: path + end) } }
+        // The files stay where they are, with nothing in them.
+        if type != NSInMemoryStoreType { for end in [""] + _Shelf.besides where FileManager.default.fileExists(atPath: path + end) { try Data().write(to: URL(fileURLWithPath: path + end)) } }
     }
     public final func replacePersistentStore(at to: URL, destinationOptions: [AnyHashable: Any]? = nil, withPersistentStoreFrom from: URL, sourceOptions: [AnyHashable: Any]? = nil, type: NSPersistentStore.StoreType) throws { try replacePersistentStore(at: to, destinationOptions: destinationOptions, withPersistentStoreFrom: from, sourceOptions: sourceOptions, ofType: type.rawValue) }
     open func replacePersistentStore(at to: URL, destinationOptions: [AnyHashable: Any]? = nil, withPersistentStoreFrom from: URL, sourceOptions: [AnyHashable: Any]? = nil, ofType type: String) throws {

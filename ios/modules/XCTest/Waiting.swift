@@ -186,6 +186,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
     private var end = TimeInterval.infinity
     nonisolated(unsafe) private static var waiting: [XCTWaiter] = []
     func look(_ all: [XCTestExpectation], _ timeout: TimeInterval, _ order: Bool) -> State {
+        _Looks.add()
         begin(all, timeout)
         let main = Thread.isMainThread
         if main { Self.waiting.append(self) }
@@ -200,6 +201,7 @@ open class XCTWaiter: NSObject, @unchecked Sendable {
         }
     }
     private func look(_ all: [XCTestExpectation], _ timeout: TimeInterval, _ order: Bool) async -> State {
+        _Looks.add()
         isLater = true
         begin(all, timeout)
         defer { for e in all { e.end() } }

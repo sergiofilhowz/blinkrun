@@ -618,7 +618,7 @@ open class NSLocale: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open func encode(with c: NSCoder) { c.encode(localeIdentifier, forKey: "NS.identifier") }
     public static var supportsSecureCoding: Bool { true }
 
-    public struct Key: RawRepresentable, Hashable, Sendable {
+    public struct Key: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         private init(_ s: String) { rawValue = s }

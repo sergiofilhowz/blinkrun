@@ -77,6 +77,9 @@ fn (o: Order).run_check(io: std::Io) u8!Failure {
     out->append(
         "${plural(bodies, "body", "bodies")}, ${plural(total, "problem", "problems")} (${duration_text(time::monotonic(io) - from)})\n",
     )
+    if total > 0 {
+        out = "${not_compiled(plan)}${out}"
+    }
     try say(out, io)
     return u8(total > 0)
 }

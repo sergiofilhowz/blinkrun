@@ -128,7 +128,7 @@ extension CALayer {
     }
     private func scroller(_ p: CGPoint) -> (CAScrollLayer, CGPoint)? { sequence(first: self) { $0.superlayer }.lazy.compactMap { $0 as? CAScrollLayer }.first.map { ($0, convert(p, to: $0)) } }
 }
-@_foreign public struct CAScrollLayerScrollMode: Hashable, Sendable {
+@_foreign public struct CAScrollLayerScrollMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let none = Self(rawValue: "none"), vertically = Self(rawValue: "vertically"), horizontally = Self(rawValue: "horizontally"), both = Self(rawValue: "both")
@@ -142,12 +142,12 @@ extension CALayer {
 
 // MARK: Words
 
-@_foreign public struct CATextLayerTruncationMode: Hashable, Sendable {
+@_foreign public struct CATextLayerTruncationMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let none = Self(rawValue: "none"), start = Self(rawValue: "start"), end = Self(rawValue: "end"), middle = Self(rawValue: "middle")
 }
-@_foreign public struct CATextLayerAlignmentMode: Hashable, Sendable {
+@_foreign public struct CATextLayerAlignmentMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let natural = Self(rawValue: "natural"), left = Self(rawValue: "left"), right = Self(rawValue: "right"), center = Self(rawValue: "center"), justified = Self(rawValue: "justified")

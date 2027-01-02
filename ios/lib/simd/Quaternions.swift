@@ -2,7 +2,7 @@
 import Darwin
 
 /// A turn in space, as four numbers: `ix`, `iy`, `iz` and the real one last
-@frozen public struct simd_quatf: Equatable, CustomDebugStringConvertible, Sendable {
+@frozen public struct simd_quatf: Hashable, CustomDebugStringConvertible, Sendable {
     public var vector: SIMD4<Float>
     public init() { vector = SIMD4<Float>() }
     public init(vector: SIMD4<Float>) { self.vector = vector }
@@ -143,7 +143,7 @@ extension simd_float4x4 {
     }
 }
 /// A turn in space, as four numbers: `ix`, `iy`, `iz` and the real one last
-@frozen public struct simd_quatd: Equatable, CustomDebugStringConvertible, Sendable {
+@frozen public struct simd_quatd: Hashable, CustomDebugStringConvertible, Sendable {
     public var vector: SIMD4<Double>
     public init() { vector = SIMD4<Double>() }
     public init(vector: SIMD4<Double>) { self.vector = vector }

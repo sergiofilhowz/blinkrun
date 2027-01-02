@@ -15,7 +15,7 @@ open class JSONDecoder: @unchecked Sendable {
     open func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T { try decode(type, data, nil) }
     open func decode<T: DecodableWithConfiguration>(_ type: T.Type, from data: Data, configuration: T.DecodingConfiguration) throws -> T {
         let r = JSONReading(try text(data), self)
-        return try T(from: r, configuration: configuration)
+        return try type.init(from: r, configuration: configuration)
     }
     open func decode<T: DecodableWithConfiguration, C: DecodingConfigurationProviding>(_ type: T.Type, from data: Data, configuration: C.Type) throws -> T where T.DecodingConfiguration == C.DecodingConfiguration { try decode(type, from: data, configuration: C.decodingConfiguration) }
     private func text(_ data: Data) throws -> JSONText {
@@ -132,7 +132,7 @@ final class JSONReading: Decoder {
         }
         // The keys of a dictionary are what the text says, whatever happens to those of a type.
         if text.kind(i) == JSONText.object, let t = T.self as? any NamedDictionary.Type { return try t.read(self, i, trail, key) as! T }
-        return try inside(i, trail, key) { try T(from: self) }
+        return try inside(i, trail, key) { try type.init(from: self) }
     }
     func inside<R>(_ i: Int, _ trail: CodingTrail?, _ key: (any CodingKey)?, _ f: () throws -> R) rethrows -> R {
         let was = (at, self.trail)

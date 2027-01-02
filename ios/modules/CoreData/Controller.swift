@@ -13,6 +13,9 @@ public protocol NSFetchedResultsSectionInfo: AnyObject { var name: String { get 
     @objc optional func controller(_ controller: NSFetchedResultsController<any NSFetchRequestResult>, sectionIndexTitleForSectionName sectionName: String) -> String?
 }
 
+/// How often the sections that were kept under a name were given up, and all of them
+enum _Caches { nonisolated(unsafe) static var deleted: [String: Int] = [:], all = 0 }
+
 open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
     final class Section: NSObject, NSFetchedResultsSectionInfo {
         let name: String, all: [Any]
@@ -37,9 +40,22 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         listener = NotificationCenter.default.addObserver(forName: .NSManagedObjectContextObjectsDidChange, object: c, queue: nil) { [weak self] n in self?.changed(n) }
     }
     deinit { listener.map { NotificationCenter.default.removeObserver($0) } }
-    open class func deleteCache(withName n: String?) {}
+    /// What was asked for when the sections were last kept under this controller's name. Nothing of them is kept but that: an app that changes
+    /// its request and doesn't say so by `deleteCache` is ended.
+    private var kept: (times: Int, asked: String)?
+    open class func deleteCache(withName n: String?) { if let n { _Caches.deleted[n, default: 0] += 1 } else { _Caches.all += 1 } }
+    private func keep() {
+        guard let cacheName else { return }
+        let times = _Caches.all + _Caches.deleted[cacheName, default: 0]
+        let asked = "\(fetchRequest.entityName ?? "") \(fetchRequest.predicate.map { $0.predicateFormat } ?? "") \((fetchRequest.sortDescriptors ?? []).map { "\($0.key ?? "") \($0.ascending)" })"
+        if let kept, kept.times == times, kept.asked != asked {
+            _raise(.internalInconsistencyException, "FATAL ERROR: The persistent cache of section information does not match the current configuration.  You have illegally mutated the NSFetchedResultsController's fetch request, its predicate, or its sort descriptor without either disabling caching or using +deleteCacheWithName:")
+        }
+        kept = (times, asked)
+    }
 
     open func performFetch() throws {
+        keep()
         let new = cut(try managedObjectContext.fetch(fetchRequest))
         parts = new
         if let d = delegate, hearsSnapshots(d) { tell(d, new, []) }

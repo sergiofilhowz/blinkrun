@@ -198,6 +198,22 @@ fn (w: mut Program)->check_lent(value: u32, called: u32, type: u32, at: u32) {
     }
 }
 
+// One of them is assigned to something that stays, or several are: `(self.f, self.n) = (f, n)`.
+fn (w: mut Program)->check_lent_into(to: u32, value: u32) {
+    let a: Node = w.node(w.bare(to))
+    let b: Node = w.node(w.bare(value))
+    if a.kind == Nk.Tuple && b.kind == Nk.Tuple && w.p.tree.count(a.a) == w.p.tree.count(b.a) {
+        for i in 0..<w.p.tree.count(a.a) {
+            w->check_lent_into(w.node(w.p.tree.item(a.a, i)).b, w.node(w.p.tree.item(b.a, i)).b)
+        }
+        return
+    }
+    let decl: u32 = w.picked_at(to).decl
+    if decl != 0 && ((w.decl(decl).flags & D_LOCAL) == 0 || w.holder(decl) != 0) {
+        w->check_lent_to(value, true)
+    }
+}
+
 // One of them is given to a variable, is returned, or is a part of a list.
 fn (w: mut Program)->check_lent_to(value: u32, assigned: bool) {
     if w.node(value).kind != Nk.Name || !w.is_lent(w.picked_at(value).decl) {

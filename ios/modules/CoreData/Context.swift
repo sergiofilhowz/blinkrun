@@ -35,7 +35,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     open var undoManager: UndoManager?
     open var mergePolicy: Any = NSMergePolicy.error
     open var userInfo = NSMutableDictionary()
-    open var propagatesDeletesAtEndOfEvent = true, shouldDeleteInaccessibleFaults = true, shouldPerformSecureValueTransformation = true
+    open var propagatesDeletesAtEndOfEvent = true, shouldDeleteInaccessibleFaults = true
     open var stalenessInterval: TimeInterval = -1
     open var retainsRegisteredObjects = false { didSet { kept = retainsRegisteredObjects ? known.values.map { $0.takeUnretainedValue() } : [] } }
     private final var kept: [NSManagedObject] = []
@@ -54,7 +54,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     }
     public convenience init(_ t: ConcurrencyType) { self.init(concurrencyType: t == .mainQueue ? .mainQueueConcurrencyType : .privateQueueConcurrencyType) }
     public convenience override init() { self.init(concurrencyType: .confinementConcurrencyType) }
-    deinit { for o in known.values { let o = o.takeUnretainedValue(); (o._context, o._held) = (nil, nil); o._values = []; o._state = [.fault, .gone] }; listener.map { NotificationCenter.default.removeObserver($0) } }
+    // (All of them are held first: the values of one may be all that another lives by.)
+    deinit { for o in known.values.map({ $0.takeUnretainedValue() }) { (o._context, o._held) = (nil, nil); o._values = []; o._state = [.fault, .gone] }; listener.map { NotificationCenter.default.removeObserver($0) } }
 
     // MARK: Its turn
 
@@ -496,7 +497,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
                 try settle(s, shelf, mine)
                 let new = _inserted.list.filter { mine($0) && !$0.isDeleted }, gone = _deleted.list.filter(mine), changed = _updated.list.filter { $0.isUpdated && mine($0) }
                 if new.isEmpty, gone.isEmpty, changed.isEmpty { return }
-                if s.isReadOnly { throw _wrong(NSPersistentStoreSaveError, [NSAffectedStoresErrorKey: [s], NSSQLiteErrorDomain: 8]) }
+                if s.isReadOnly { throw _wrong(NSFileWriteNoPermissionError, ["NSPersistentStoreOptions": s.options ?? [:], "reason": "Unable to write to file opened Read Only.", "storeURL": s.url?.path ?? ""]) }
                 for o in new + changed { derive(o) }
                 var acts: [_Act] = [], rows: [(NSManagedObject, _Row)] = []
                 for o in new { let r = row(o, shelf, s, version: 1); acts.append(_Act(kind: .insert, entity: r.entity, pk: r.pk, row: r)); rows.append((o, r)) }
@@ -509,6 +510,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
                     let left = shelf.tracks ? o.entity._all.enumerated().compactMap { i, p in (p as? NSAttributeDescription)?.preservesValueInHistoryOnDeletion == true ? o._row.map { (i, $0.values[i]) } : nil } : []
                     acts.append(_Act(kind: .delete, entity: shelf.entity(o.entity.name ?? "")!, pk: o._id._key.pk, left: left))
                 }
+                // New ones, then changed ones, then those that go, each by their entities: so a history has them.
+                if acts.contains(where: { $0.entity != acts[0].entity }) { acts = acts.enumerated().sorted { ($0.element.kind.rawValue, $0.element.entity, $0.offset) < ($1.element.kind.rawValue, $1.element.entity, $1.offset) }.map(\.element) }
                 do { try shelf.commit(acts, author: transactionAuthor, context: name) } catch { throw _wrong(NSPersistentStoreSaveError, ["NSUnderlyingError": error as NSError, "NSAffectedStoresErrorKey": [s]]) }
                 for (o, r) in rows { o._row = r }
             }

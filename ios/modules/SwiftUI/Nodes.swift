@@ -287,11 +287,11 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         let along = lazyAbove?.lazyAxis ?? .vertical
         var t = Tally(), k = 0, seen = 0
         for (i, one) in zip(awake, all) where seen < 60 {
-            while k < rested.count, rested[k].at < i, seen < 60 { if rested[k].tally.count == 0 || rested[k].across == p[along.other] { t.add(rested[k].tally); seen += 1 }; k += 1 }
+            while k < rested.count, rested[k].at < i, seen < 60 { if rested[k].tally.count == 0 || alike(rested[k].across, p[along.other]) { t.add(rested[k].tally); seen += 1 }; k += 1 }
             for b in one.boxes { t.add(b, p) }
             seen += 1
         }
-        while k < rested.count, seen < 60 { if rested[k].tally.count == 0 || rested[k].across == p[along.other] { t.add(rested[k].tally); seen += 1 }; k += 1 }
+        while k < rested.count, seen < 60 { if rested[k].tally.count == 0 || alike(rested[k].across, p[along.other]) { t.add(rested[k].tally); seen += 1 }; k += 1 }
         var size = t.widest
         // Some are known to have views, and none of those was seen: they are as high as things often are.
         if t.count > 0 { size[along] = t.sum[along] / t.count } else if varies(Content.self) { size = CGSize(width: 44, height: 44) }
@@ -448,14 +448,14 @@ final class LazyStack: Box {
     func again() { super.forget(); own.forget() }
     override func measure(_ p: ProposedViewSize) -> CGSize {
         let axis = own.axis, across = p[axis.other]
-        if let a = averaging, let across, across.isFinite, a.mean.across != across || a.mean.count == 0 {
+        if let a = averaging, let across, across.isFinite, !alike(a.mean.across, across) || a.mean.count == 0 {
             a.mean = Mean(across: across, begun: true)
             a.mean.add(firsts.map { $0.size(inner(p))[axis] })
             a.mean.one = a.mean.now
         }
         var s = own.size(inner(p))
         s[axis] = s[axis].rounded(.up)
-        if let m = averaging?.mean, let told = m.told, m.across == across { s[axis] = told.rounded(.up) }
+        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told.rounded(.up) }
         s[axis.other] = max(s[axis.other], (across ?? 0).plain)
         return s
     }

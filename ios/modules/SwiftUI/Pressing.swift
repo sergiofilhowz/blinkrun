@@ -353,8 +353,8 @@ extension Node {
 }
 extension Picker: Made {
     func made(_ n: Node) -> some View {
-        let style = n.env.told["pickerStyle"]?.first, tags: [Selection] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? Selection { selection.wrappedValue = v } }, rows: { Options<Selection>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
+        let style = n.env.told["pickerStyle"]?.first, tags: [SelectionValue] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
+        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
         else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
         else if style is WheelPickerStyle || style is InlinePickerStyle && !row { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
@@ -383,7 +383,7 @@ extension Picker {
     /// Each of them a row, with a sign on the one that is picked, in the colour of the app whatever the tint is. What has no tag is a row too, and can't be picked.
     private var rows: some View {
         ForEach(subviews: content) { one in
-            if let t = one.containerValues.stands(for: Selection.self) {
+            if let t = one.containerValues.stands(for: SelectionValue.self) {
                 let now = t == selection.wrappedValue
                 Button { selection.wrappedValue = t } label: { PickRow(now: now, one: one) }.buttonStyle(RowButtonStyle(fades: false)).accessibilityAddTraits(now ? .isSelected : [])
             } else { PickRow(now: false, one: one) }

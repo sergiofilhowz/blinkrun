@@ -3,12 +3,12 @@ import UIKit
 // Scenes in files: those that Apple's archiver wrote (.scn). What other programs write (Collada, USD) isn't read yet, and says so.
 
 open class SCNSceneSource: NSObject {
-    @_foreign public struct AnimationImportPolicy: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct AnimationImportPolicy: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let play = Self(rawValue: "play"), playRepeatedly = Self(rawValue: "playRepeatedly"), doNotPlay = Self(rawValue: "keep"), playUsingSceneTimeBase = Self(rawValue: "playUsingSceneTime")
     }
-    @_foreign public struct LoadingOption: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct LoadingOption: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let createNormalsIfAbsent = Self(rawValue: "kSceneSourceCreateNormalsIfAbsent"), checkConsistency = Self(rawValue: "kSceneSourceCheckConsistency"), flattenScene = Self(rawValue: "kSceneSourceFlattenScene"), useSafeMode = Self(rawValue: "kSceneSourceUseSafeMode"), assetDirectoryURLs = Self(rawValue: "kSceneSourceAssetDirectoryURLs"), overrideAssetURLs = Self(rawValue: "kSceneSourceOverrideAssetURLs")

@@ -336,6 +336,9 @@ IN_A_ROW modules_UIKit_ShareSheet_swift[] = {
 IN_A_ROW modules_UIKit_Segments_swift[] = {
 #embed "../../ios/modules/UIKit/Segments.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_SearchTokens_swift[] = {
+#embed "../../ios/modules/UIKit/SearchTokens.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Search_swift[] = {
 #embed "../../ios/modules/UIKit/Search.swift" suffix(,)
 10};
@@ -605,6 +608,9 @@ IN_A_ROW modules_UIKit_BarLooks_swift[] = {
 10};
 IN_A_ROW modules_UIKit_BarItems_swift[] = {
 #embed "../../ios/modules/UIKit/BarItems.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Banners_swift[] = {
+#embed "../../ios/modules/UIKit/Banners.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Audits_swift[] = {
 #embed "../../ios/modules/UIKit/Audits.swift" suffix(,)
@@ -1452,6 +1458,9 @@ IN_A_ROW modules_CoreVideo_CoreVideo_swift[] = {
 IN_A_ROW modules_CoreTransferable_CoreTransferable_swift[] = {
 #embed "../../ios/modules/CoreTransferable/CoreTransferable.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreText_Written_swift[] = {
+#embed "../../ios/modules/CoreText/Written.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreText_Writers_swift[] = {
 #embed "../../ios/modules/CoreText/Writers.swift" suffix(,)
 10};
@@ -1667,6 +1676,9 @@ IN_A_ROW modules_CoreGraphics_PDFColor_swift[] = {
 10};
 IN_A_ROW modules_CoreGraphics_OldFont_swift[] = {
 #embed "../../ios/modules/CoreGraphics/OldFont.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreGraphics_Names_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Names.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreGraphics_Layer_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Layer.swift" suffix(,)
@@ -1995,6 +2007,9 @@ IN_A_ROW lib_Swift_Unicode_swift[] = {
 IN_A_ROW lib_Swift_String_swift[] = {
 #embed "../../ios/lib/Swift/String.swift" suffix(,)
 10};
+IN_A_ROW lib_Swift_StaticBigInt_swift[] = {
+#embed "../../ios/lib/Swift/StaticBigInt.swift" suffix(,)
+10};
 IN_A_ROW lib_Swift_Span_swift[] = {
 #embed "../../ios/lib/Swift/Span.swift" suffix(,)
 10};
@@ -2048,6 +2063,9 @@ IN_A_ROW lib_Swift_Dictionary_swift[] = {
 10};
 IN_A_ROW lib_Swift_Core_swift[] = {
 #embed "../../ios/lib/Swift/Core.swift" suffix(,)
+10};
+IN_A_ROW lib_Swift_ContiguousArray_swift[] = {
+#embed "../../ios/lib/Swift/ContiguousArray.swift" suffix(,)
 10};
 IN_A_ROW lib_Swift_Concurrency_swift[] = {
 #embed "../../ios/lib/Swift/Concurrency.swift" suffix(,)
@@ -3859,6 +3877,7 @@ static const struct {
     {"lib/Swift/Codable.swift", lib_Swift_Codable_swift, sizeof lib_Swift_Codable_swift - 1},
     {"lib/Swift/Collection.swift", lib_Swift_Collection_swift, sizeof lib_Swift_Collection_swift - 1},
     {"lib/Swift/Concurrency.swift", lib_Swift_Concurrency_swift, sizeof lib_Swift_Concurrency_swift - 1},
+    {"lib/Swift/ContiguousArray.swift", lib_Swift_ContiguousArray_swift, sizeof lib_Swift_ContiguousArray_swift - 1},
     {"lib/Swift/Core.swift", lib_Swift_Core_swift, sizeof lib_Swift_Core_swift - 1},
     {"lib/Swift/Dictionary.swift", lib_Swift_Dictionary_swift, sizeof lib_Swift_Dictionary_swift - 1},
     {"lib/Swift/Differences.swift", lib_Swift_Differences_swift, sizeof lib_Swift_Differences_swift - 1},
@@ -3877,6 +3896,7 @@ static const struct {
     {"lib/Swift/ScalarNames.swift", lib_Swift_ScalarNames_swift, sizeof lib_Swift_ScalarNames_swift - 1},
     {"lib/Swift/Sequence.swift", lib_Swift_Sequence_swift, sizeof lib_Swift_Sequence_swift - 1},
     {"lib/Swift/Span.swift", lib_Swift_Span_swift, sizeof lib_Swift_Span_swift - 1},
+    {"lib/Swift/StaticBigInt.swift", lib_Swift_StaticBigInt_swift, sizeof lib_Swift_StaticBigInt_swift - 1},
     {"lib/Swift/String.swift", lib_Swift_String_swift, sizeof lib_Swift_String_swift - 1},
     {"lib/Swift/Unicode.swift", lib_Swift_Unicode_swift, sizeof lib_Swift_Unicode_swift - 1},
     {"lib/Swift/Vectors.swift", lib_Swift_Vectors_swift, sizeof lib_Swift_Vectors_swift - 1},
@@ -3986,6 +4006,7 @@ static const struct {
     {"modules/CoreGraphics/Inks.swift", modules_CoreGraphics_Inks_swift, sizeof modules_CoreGraphics_Inks_swift - 1},
     {"modules/CoreGraphics/Kinds.swift", modules_CoreGraphics_Kinds_swift, sizeof modules_CoreGraphics_Kinds_swift - 1},
     {"modules/CoreGraphics/Layer.swift", modules_CoreGraphics_Layer_swift, sizeof modules_CoreGraphics_Layer_swift - 1},
+    {"modules/CoreGraphics/Names.swift", modules_CoreGraphics_Names_swift, sizeof modules_CoreGraphics_Names_swift - 1},
     {"modules/CoreGraphics/OldFont.swift", modules_CoreGraphics_OldFont_swift, sizeof modules_CoreGraphics_OldFont_swift - 1},
     {"modules/CoreGraphics/PDFColor.swift", modules_CoreGraphics_PDFColor_swift, sizeof modules_CoreGraphics_PDFColor_swift - 1},
     {"modules/CoreGraphics/PDFDrawing.swift", modules_CoreGraphics_PDFDrawing_swift, sizeof modules_CoreGraphics_PDFDrawing_swift - 1},
@@ -4058,6 +4079,7 @@ static const struct {
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift - 1},
     {"modules/CoreText/Widths.swift", modules_CoreText_Widths_swift, sizeof modules_CoreText_Widths_swift - 1},
     {"modules/CoreText/Writers.swift", modules_CoreText_Writers_swift, sizeof modules_CoreText_Writers_swift - 1},
+    {"modules/CoreText/Written.swift", modules_CoreText_Written_swift, sizeof modules_CoreText_Written_swift - 1},
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift - 1},
     {"modules/CoreVideo/CoreVideo.swift", modules_CoreVideo_CoreVideo_swift, sizeof modules_CoreVideo_CoreVideo_swift - 1},
     {"modules/DataDetection/DataDetection.swift", modules_DataDetection_DataDetection_swift, sizeof modules_DataDetection_DataDetection_swift - 1},
@@ -4340,6 +4362,7 @@ static const struct {
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift - 1},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift - 1},
     {"modules/UIKit/Audits.swift", modules_UIKit_Audits_swift, sizeof modules_UIKit_Audits_swift - 1},
+    {"modules/UIKit/Banners.swift", modules_UIKit_Banners_swift, sizeof modules_UIKit_Banners_swift - 1},
     {"modules/UIKit/BarItems.swift", modules_UIKit_BarItems_swift, sizeof modules_UIKit_BarItems_swift - 1},
     {"modules/UIKit/BarLooks.swift", modules_UIKit_BarLooks_swift, sizeof modules_UIKit_BarLooks_swift - 1},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift - 1},
@@ -4430,6 +4453,7 @@ static const struct {
     {"modules/UIKit/Scenes.swift", modules_UIKit_Scenes_swift, sizeof modules_UIKit_Scenes_swift - 1},
     {"modules/UIKit/Scroll.swift", modules_UIKit_Scroll_swift, sizeof modules_UIKit_Scroll_swift - 1},
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift - 1},
+    {"modules/UIKit/SearchTokens.swift", modules_UIKit_SearchTokens_swift, sizeof modules_UIKit_SearchTokens_swift - 1},
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift - 1},
     {"modules/UIKit/ShareSheet.swift", modules_UIKit_ShareSheet_swift, sizeof modules_UIKit_ShareSheet_swift - 1},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift - 1},

@@ -89,6 +89,7 @@ func _enterMain() {
         if _onMain() { _Main.pooled = false; return }
     }
     _giveActor()
+    if _Tasks.chosen { _Tasks.leave(toComeBack: false); _ = _Tasks.away.removeValue(forKey: _currentStack()) }
     _lineUp()
 }
 func _lineUp() {
@@ -99,15 +100,24 @@ func _lineUp() {
 // What isn't for the main actor begins, or goes on.
 func _leaveMain() {
     _giveActor()
+    if _Tasks.chosen, let to = _currentJob()?.executor {
+        if _Actors.hosts[_serial()]?.executor === to { return }
+        _giveMain()
+        return _Tasks.go(to)
+    }
     if _Main.hasHook && _onMain() && _Main.pooled { return }
     _giveMain()
     if _Main.hasHook && !_onMain() { _lineUp(); _Main.pooled = true }
 }
 // What has waited goes on: where the pool's work is done by the main thread, at the end of its line.
-func _goOn() { if _Main.hasHook { _leaveMain() } }
+func _goOn() {
+    if _Tasks.chosen { _Tasks.comeBack() }
+    if _Main.hasHook { _leaveMain() }
+}
 // Others may have the main thread, or the actor, while this one waits.
 func _giveMain() {
     _giveActor()
+    if _Tasks.chosen { _Tasks.leave(toComeBack: true) }
     if !_onMain() || _Main.lenders.isEmpty { return }
     let to = _Main.lenders.removeLast()
     _setMainAt(to)
@@ -157,12 +167,14 @@ enum _Actors {
 }
 // A stack of an executor's, in whose place another one is: it waits until that leaves. What its queue is, is that one's too.
 final class _Host {
-    let executor: any SerialExecutor, stack = _currentStack(), serial = _serial(), isMain = _onMain()
+    let executor: any Executor, stack = _currentStack(), serial = _serial(), isMain = _onMain()
+    // Whether a task asked for it, and no actor
+    let isOfTask: Bool
     var ended = false
-    init(_ executor: any SerialExecutor) { self.executor = executor }
-    func hold(_ other: Int) {
+    init(_ executor: any Executor, isOfTask: Bool = false) { (self.executor, self.isOfTask) = (executor, isOfTask) }
+    func hold(_ other: Int, isNew: Bool = false) {
         if other == stack { return }
-        if isMain { _Main.lend(other, parked: true) } else { _wake(other) }
+        if isMain { _Main.lend(other, parked: !isNew) } else if !isNew { _wake(other) }
         while !ended { _park() }
     }
     func end() {
@@ -172,6 +184,60 @@ final class _Host {
         _wake(stack)
     }
 }
+// What a task is told to run on, where no actor has an executor of its own
+enum _Tasks {
+    // Whether there is any such task
+    static var chosen = false
+    // By its stack, who has left its executor to wait, or until somebody asks that it goes on
+    static var away: [Int: (any TaskExecutor, serial: Int)] = [:]
+    static func leave(toComeBack: Bool) {
+        let serial = _serial()
+        guard let host = _Actors.hosts[serial], host.isOfTask else { return }
+        _Actors.hosts[serial] = nil
+        if toComeBack, let executor = host.executor as? any TaskExecutor { away[_currentStack()] = (executor, serial) }
+        host.end()
+    }
+    // Asks the executor for a turn of the stack
+    static func ask(_ executor: any TaskExecutor, _ serial: Int, _ stack: Int) {
+        executor.enqueue(ExecutorJob(UnownedJob(_run: {
+            let host = _Host(executor, isOfTask: true)
+            _Actors.hosts[serial] = host
+            host.hold(stack)
+        })))
+    }
+    static func go(_ executor: any TaskExecutor) {
+        let serial = _serial()
+        if let here = _Actors.hosts[serial], here.executor === executor { return }
+        leave(toComeBack: false)
+        ask(executor, serial, _currentStack())
+        while _Actors.hosts[serial] == nil { _park() }
+    }
+    // Goes to the end of the executor's line, if it is on one. `yield` does so twice: as it begins and as it comes back.
+    static func takeTurns() -> Bool {
+        let serial = _serial()
+        guard let host = _Actors.hosts[serial], let executor = host.executor as? any TaskExecutor, host.isOfTask else { return false }
+        _giveActor()
+        _Actors.hosts[serial] = nil
+        ask(executor, serial, _currentStack())
+        host.end()
+        while _Actors.hosts[serial] == nil { _park() }
+        return true
+    }
+    static func comeBack() { if let one = away.removeValue(forKey: _currentStack()) { go(one.0) } }
+    static func begin(_ executor: any TaskExecutor, _ body: @escaping () -> Void) {
+        chosen = true
+        executor.enqueue(ExecutorJob(UnownedJob(_run: {
+            let host = _Host(executor, isOfTask: true)
+            host.hold(_spawn { _Actors.hosts[_serial()] = host; body() }, isNew: true)
+        })))
+    }
+}
+// Lets one go on that waits
+func _rouse(_ stack: Int) {
+    if _Tasks.chosen, let one = _Tasks.away.removeValue(forKey: stack) { return _Tasks.ask(one.0, one.serial, stack) }
+    _wake(stack)
+}
+
 // The stack that says which queue this one is on
 public func _hostSerial() -> Int { let me = _serial(); return _Actors.hosts.isEmpty ? me : _Actors.hosts[me]?.serial ?? me }
 // To an actor whose executor is given what is to be done
@@ -179,9 +245,10 @@ func _goTo(_ executor: any SerialExecutor, _ actor: AnyObject) {
     let serial = _serial()
     if let here = _Actors.hosts[serial], here.executor === executor {
         // From one actor to another that has the same executor nobody has to wait.
-        Unmanaged<AnyObject>.fromOpaque(UnsafeRawPointer(bitPattern: _actorHere())!).release()
+        if let was = UnsafeRawPointer(bitPattern: _actorHere()) { Unmanaged<AnyObject>.fromOpaque(was).release() }
     } else {
         _giveMain()
+        if _Tasks.chosen { _ = _Tasks.away.removeValue(forKey: _currentStack()) }
         let me = _currentStack()
         var host: _Host?
         executor.enqueue(ExecutorJob(UnownedJob(_run: { let h = _Host(executor); host = h; h.hold(me) })))
@@ -206,13 +273,17 @@ func _enterActor(_ actor: AnyObject) {
     }
     _ = Unmanaged.passRetained(actor)
     _setActorHere(it)
+    if _Tasks.chosen { _Tasks.comeBack() }
     if _Main.hasHook && !stays { _lineUp(); _Main.pooled = true }
 }
 func _giveActor() {
     let it = _actorHere()
     if it == 0 { return }
     _setActorHere(0)
-    if !_Actors.hosts.isEmpty, let host = _Actors.hosts.removeValue(forKey: _serial()) { host.end() } else if var line = _Actors.waiting[it] {
+    if !_Actors.hosts.isEmpty, let host = _Actors.hosts[_serial()], !host.isOfTask {
+        _Actors.hosts[_serial()] = nil
+        host.end()
+    } else if var line = _Actors.waiting[it] {
         let next = line.removeFirst()
         _Actors.waiting[it] = line.isEmpty ? nil : line
         _Actors.holders[it] = next
@@ -275,6 +346,7 @@ class _Job {
     var locals: [ObjectIdentifier: Any] = [:]
     var priority = TaskPriority.medium
     var sleeping = 0
+    var executor: (any TaskExecutor)?
     // What is to be done when it has ended
     var ends: [() -> Void] = []
     init() {}
@@ -288,14 +360,14 @@ class _Job {
             all[at]?()
             for one in jobs where one.at == at { one.job.cancel() }
         }
-        if sleeping != 0 { _wake(sleeping) }
+        if sleeping != 0 { _rouse(sleeping) }
     }
     func number() -> Int { heard += 1; return heard }
     func finish() {
         done = true
         let all = waiting
         waiting = []
-        for one in all.reversed() { _wake(one) }
+        for one in all.reversed() { _rouse(one) }
         let more = ends
         ends = []
         for one in more { one() }
@@ -310,8 +382,9 @@ class _Job {
 }
 final class _Work<Success>: _Job {
     var result: Result<Success, any Error>?
-    static func start(_ priority: TaskPriority?, _ inherits: Bool, now: Bool = false, _ operation: @escaping () async throws -> Success) -> _Work<Success> {
+    static func start(_ priority: TaskPriority?, _ inherits: Bool, now: Bool = false, on executor: (any TaskExecutor)? = nil, _ operation: @escaping () async throws -> Success) -> _Work<Success> {
         let work = _Work<Success>()
+        work.executor = executor
         if let parent = _currentJob() {
             work.priority = parent.priority
             if inherits { work.locals = parent.locals }
@@ -319,7 +392,7 @@ final class _Work<Success>: _Job {
         if let one = priority { work.priority = one }
         // Who is for the main actor has a place in its line from now on, and a stack when its turn comes.
         if !_isMain(operation) {
-            if _Main.hasHook { _Main.add { _Main.lend(_spawn { _Main.pooled = true; work.run(operation) }, parked: false) } } else { _ = _spawn { work.run(operation) } }
+            if let executor { _Tasks.begin(executor) { work.run(operation) } } else if _Main.hasHook { _Main.add { _Main.lend(_spawn { _Main.pooled = true; work.run(operation) }, parked: false) } } else { _ = _spawn { work.run(operation) } }
         } else if now && _onMain() { _Main.lend(_spawn { work.run(operation) }, parked: false) } else {
             _Main.add { _Main.lend(_spawn { work.run(operation) }, parked: false) }
         }
@@ -331,6 +404,7 @@ final class _Work<Success>: _Job {
         _setJob(nil)
         finish()
         _giveMain()
+        if _Tasks.chosen { _ = _Tasks.away.removeValue(forKey: _currentStack()) }
     }
 }
 // Calls what is `async` from where nothing is: it is the same call.
@@ -374,6 +448,12 @@ extension Task {
     }
 }
 extension Task where Failure == Never {
+    @discardableResult init(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async -> Success) {
+        _work = _Work.start(priority, true, on: executorPreference, operation)
+    }
+    @discardableResult static func detached(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async -> Success) -> Task<Success, Never> {
+        return Task(_work: _Work.start(priority, false, on: executorPreference, operation))
+    }
     @discardableResult init(name: String? = nil, priority: TaskPriority? = nil, @_inheritActorContext @_implicitSelfCapture operation: sending @escaping @isolated(any) () async -> Success) {
         _work = _Work.start(priority, true, operation)
     }
@@ -385,6 +465,12 @@ extension Task where Failure == Never {
     }
 }
 extension Task where Failure == any Error {
+    @discardableResult init(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async throws -> Success) {
+        _work = _Work.start(priority, true, on: executorPreference, operation)
+    }
+    @discardableResult static func detached(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async throws -> Success) -> Task<Success, any Error> {
+        return Task(_work: _Work.start(priority, false, on: executorPreference, operation))
+    }
     @discardableResult init(name: String? = nil, priority: TaskPriority? = nil, @_inheritActorContext @_implicitSelfCapture operation: sending @escaping @isolated(any) () async throws -> Success) {
         _work = _Work.start(priority, true, operation)
     }
@@ -400,7 +486,7 @@ extension Task where Success == Never, Failure == Never {
     static var currentPriority: TaskPriority { return _currentJob()?.priority ?? .userInitiated }
     static var basePriority: TaskPriority? { return _currentJob()?.priority }
     static func checkCancellation() throws { if _currentJob()?.cancelled ?? false { throw CancellationError() } }
-    static func yield() async { _giveMain(); _yieldStack(); _goOn() }
+    static func yield() async { if _Tasks.chosen && _Tasks.takeTurns() { _ = _Tasks.takeTurns(); return }; _giveMain(); _yieldStack(); _goOn() }
     static func sleep(nanoseconds duration: UInt64) async throws { try _sleep(_now(0) + duration) }
     static func sleep(_ duration: UInt64) async { try? _sleep(_now(0) + duration) }
     static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C = ContinuousClock()) async throws { try await clock.sleep(until: deadline, tolerance: tolerance) }
@@ -428,6 +514,16 @@ struct UnsafeCurrentTask {
     var isCancelled: Bool { return _job.cancelled }
     var priority: TaskPriority { return _job.priority }
     func cancel() { _job.cancel() }
+    var unownedTaskExecutor: UnownedTaskExecutor? { return _job.executor.map { UnownedTaskExecutor($0) } }
+}
+// What is done here, and by the tasks of a group or `async let` that it begins, is done where that executor says.
+func withTaskExecutorPreference<T, Failure: Error>(_ taskExecutor: (any TaskExecutor)?, isolation: isolated (any Actor)? = #isolation, operation: () async throws(Failure) -> T) async throws(Failure) -> T {
+    guard let taskExecutor, let job = _currentJob() else { return try await operation() }
+    let was = job.executor
+    job.executor = taskExecutor
+    _Tasks.chosen = true
+    defer { job.executor = was }
+    return try await operation()
 }
 func withUnsafeCurrentTask<T>(body: (UnsafeCurrentTask?) throws -> T) rethrows -> T { return try body(_currentJob().map { UnsafeCurrentTask(_job: $0) }) }
 
@@ -449,7 +545,7 @@ func withTaskCancellationHandler<T>(operation: () async throws -> T, onCancel ha
 final class _AsyncLet<T> {
     let work: _Work<T>
     init(_ body: @escaping () async throws -> T) {
-        work = _Work.start(nil, true, body)
+        work = _Work.start(nil, true, on: _currentJob()?.executor, body)
         if let job = _currentJob() { job.children.append((job.number(), work)) }
     }
     nonisolated(nonsending) func value() async throws -> T {
@@ -472,8 +568,8 @@ final class _Group<Child> {
     var discards = false
     var failure: (any Error)?
     let parent = _currentJob(), number = _currentJob()?.number() ?? 0
-    func add(_ priority: TaskPriority?, _ operation: @escaping () async throws -> Child) {
-        let work = _Work<Child>.start(priority, true, operation)
+    func add(_ priority: TaskPriority?, on executor: (any TaskExecutor)? = nil, _ operation: @escaping () async throws -> Child) {
+        let work = _Work<Child>.start(priority, true, on: executor ?? parent?.executor, operation)
         if cancelled || (parent?.cancelled ?? false) { work.cancel() }
         running.append(work)
         parent?.children.append((number, work))
@@ -489,7 +585,7 @@ final class _Group<Child> {
             if me.waiter != 0 {
                 let one = me.waiter
                 me.waiter = 0
-                _wake(one)
+                _rouse(one)
             }
         }
     }
@@ -522,6 +618,12 @@ struct TaskGroup<ChildTaskResult: Sendable>: AsyncSequence {
     typealias Failure = Never
     let _group: _Group<ChildTaskResult>
     mutating func addTask(name: String? = nil, priority: TaskPriority? = nil, operation: sending @escaping @isolated(any) () async -> ChildTaskResult) { _group.add(priority, operation) }
+    mutating func addTask(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async -> ChildTaskResult) { _group.add(priority, on: executorPreference, operation) }
+    mutating func addTaskUnlessCancelled(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async -> ChildTaskResult) -> Bool {
+        if isCancelled { return false }
+        _group.add(priority, on: executorPreference, operation)
+        return true
+    }
     mutating func addTaskUnlessCancelled(name: String? = nil, priority: TaskPriority? = nil, operation: sending @escaping @isolated(any) () async -> ChildTaskResult) -> Bool {
         if isCancelled { return false }
         _group.add(priority, operation)
@@ -549,6 +651,12 @@ struct ThrowingTaskGroup<ChildTaskResult: Sendable, Failure: Error>: AsyncSequen
     typealias Element = ChildTaskResult
     let _group: _Group<ChildTaskResult>
     mutating func addTask(name: String? = nil, priority: TaskPriority? = nil, operation: sending @escaping @isolated(any) () async throws -> ChildTaskResult) { _group.add(priority, operation) }
+    mutating func addTask(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async throws -> ChildTaskResult) { _group.add(priority, on: executorPreference, operation) }
+    mutating func addTaskUnlessCancelled(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async throws -> ChildTaskResult) -> Bool {
+        if isCancelled { return false }
+        _group.add(priority, on: executorPreference, operation)
+        return true
+    }
     mutating func addTaskUnlessCancelled(name: String? = nil, priority: TaskPriority? = nil, operation: sending @escaping @isolated(any) () async throws -> ChildTaskResult) -> Bool {
         if isCancelled { return false }
         _group.add(priority, operation)
@@ -584,6 +692,7 @@ struct ThrowingTaskGroup<ChildTaskResult: Sendable, Failure: Error>: AsyncSequen
 struct DiscardingTaskGroup {
     let _group: _Group<Void>
     mutating func addTask(name: String? = nil, priority: TaskPriority? = nil, operation: sending @escaping @isolated(any) () async -> Void) { _group.add(priority, operation) }
+    mutating func addTask(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async -> Void) { _group.add(priority, on: executorPreference, operation) }
     var isEmpty: Bool { return _group.running.isEmpty }
     func cancelAll() { _group.cancel() }
     var isCancelled: Bool { return _group.cancelled || (_group.parent?.cancelled ?? false) }
@@ -591,6 +700,7 @@ struct DiscardingTaskGroup {
 struct ThrowingDiscardingTaskGroup<Failure: Error> {
     let _group: _Group<Void>
     mutating func addTask(name: String? = nil, priority: TaskPriority? = nil, operation: sending @escaping @isolated(any) () async throws -> Void) { _group.add(priority, operation) }
+    mutating func addTask(name: String? = nil, executorPreference: (any TaskExecutor)?, priority: TaskPriority? = nil, operation: sending @escaping () async throws -> Void) { _group.add(priority, on: executorPreference, operation) }
     var isEmpty: Bool { return _group.running.isEmpty }
     func cancelAll() { _group.cancel() }
     var isCancelled: Bool { return _group.cancelled || (_group.parent?.cancelled ?? false) }
@@ -646,7 +756,7 @@ final class _Resumer<T> {
         if used { fatalError("SWIFT TASK CONTINUATION MISUSE: tried to resume its continuation more than once") }
         used = true
         result = value
-        if stack != 0 { _wake(stack) }
+        if stack != 0 { _rouse(stack) }
     }
     func wait() -> Result<T, any Error> {
         if result == nil {
@@ -714,6 +824,7 @@ struct UnownedJob: @unchecked Sendable, CustomStringConvertible {
     func runSynchronously(on executor: UnownedSerialExecutor) { _run() }
     func runSynchronously(on executor: UnownedTaskExecutor) { _run() }
     func runSynchronously(isolatedTo serialExecutor: UnownedSerialExecutor, taskExecutor: UnownedTaskExecutor) { _run() }
+    func _runSynchronously(on executor: UnownedSerialExecutor) { _run() }
 }
 struct ExecutorJob: Sendable, ~Copyable {
     let _run: () -> Void
@@ -722,6 +833,7 @@ struct ExecutorJob: Sendable, ~Copyable {
     var description: String { return "ExecutorJob" }
     consuming func runSynchronously(on executor: UnownedSerialExecutor) { _run() }
     consuming func runSynchronously(on executor: UnownedTaskExecutor) { _run() }
+    consuming func runSynchronously(isolatedTo serialExecutor: UnownedSerialExecutor, taskExecutor: UnownedTaskExecutor) { _run() }
 }
 typealias Job = ExecutorJob
 

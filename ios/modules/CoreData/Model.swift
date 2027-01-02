@@ -121,12 +121,13 @@ open class NSFetchIndexElementDescription: NSObject, NSCopying, @unchecked Senda
     open var property: NSPropertyDescription?, collationType: NSFetchIndexElementType, isAscending = true
     open var propertyName: String? { property?.name }
     public init(property: NSPropertyDescription, collationType: NSFetchIndexElementType) { (self.property, self.collationType) = (property, collationType) }
-    public func copy(with zone: NSZone? = nil) -> Any { NSFetchIndexElementDescription(property: property!, collationType: collationType) }
+    public func copy(with zone: NSZone? = nil) -> Any { let c = NSFetchIndexElementDescription(property: property!, collationType: collationType); c.isAscending = isAscending; return c }
 }
 open class NSFetchIndexDescription: NSObject, NSCopying, @unchecked Sendable {
     open var name: String, elements: [NSFetchIndexElementDescription], partialIndexPredicate: NSPredicate?
+    open internal(set) weak var entity: NSEntityDescription?
     public init(name: String, elements: [NSFetchIndexElementDescription]?) { (self.name, self.elements) = (name, elements ?? []) }
-    public func copy(with zone: NSZone? = nil) -> Any { NSFetchIndexDescription(name: name, elements: elements) }
+    public func copy(with zone: NSZone? = nil) -> Any { let c = NSFetchIndexDescription(name: name, elements: elements); c.partialIndexPredicate = partialIndexPredicate; return c }
 }
 
 open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
@@ -143,7 +144,7 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
     open var subentitiesByName: [String: NSEntityDescription] { Dictionary(subentities.map { ($0.name ?? "", $0) }) { $1 } }
     open var userInfo: [AnyHashable: Any]? = [:]
     open var versionHashModifier: String?, renamingIdentifier: String?
-    open var indexes: [NSFetchIndexDescription] = []
+    open var indexes: [NSFetchIndexDescription] = [] { didSet { for i in indexes { i.entity = self } } }
     open var compoundIndexes: [[Any]] = []
     open var coreSpotlightDisplayNameExpression = NSExpression(forConstantValue: "")
     private var ownConstraints: [[Any]] = []
@@ -239,7 +240,17 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
         let c = NSEntityDescription()
         (c.name, c.managedObjectClassName, c.isAbstract, c.userInfo, c.versionHashModifier, c.renamingIdentifier, c.ownConstraints) = (name, managedObjectClassName, isAbstract, userInfo, versionHashModifier, renamingIdentifier, ownConstraints.map { $0.map { ($0 as? NSPropertyDescription)?.name ?? $0 } })
         c.properties = _own.map { $0._copied() }
-        c.indexes = indexes.map { i in NSFetchIndexDescription(name: i.name, elements: i.elements.compactMap { e in e.propertyName.flatMap { n in c._own.first { $0.name == n } }.map { NSFetchIndexElementDescription(property: $0, collationType: e.collationType) } }) }
+        c.indexes = indexes.map { i in
+            let all = i.elements.compactMap { e -> NSFetchIndexElementDescription? in
+                guard let p = c._own.first(where: { $0.name == e.propertyName }) else { return nil }
+                let d = NSFetchIndexElementDescription(property: p, collationType: e.collationType)
+                d.isAscending = e.isAscending
+                return d
+            }
+            let d = NSFetchIndexDescription(name: i.name, elements: all)
+            d.partialIndexPredicate = i.partialIndexPredicate
+            return d
+        }
         return c
     }
     open class func entity(forEntityName n: String, in context: NSManagedObjectContext) -> NSEntityDescription? {

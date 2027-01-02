@@ -4,17 +4,17 @@ import Foundation
 // Particles. Nothing of one is left to its frames: where it is and how it looks follows from when it was born and from numbers that its
 // layer's seed and its place in the row give, so that the same moment always looks the same.
 
-@_foreign public struct CAEmitterLayerEmitterShape: Hashable, Sendable {
+@_foreign public struct CAEmitterLayerEmitterShape: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let point = Self(rawValue: "point"), line = Self(rawValue: "line"), rectangle = Self(rawValue: "rectangle"), cuboid = Self(rawValue: "cuboid"), circle = Self(rawValue: "circle"), sphere = Self(rawValue: "sphere")
 }
-@_foreign public struct CAEmitterLayerEmitterMode: Hashable, Sendable {
+@_foreign public struct CAEmitterLayerEmitterMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let points = Self(rawValue: "points"), outline = Self(rawValue: "outline"), surface = Self(rawValue: "surface"), volume = Self(rawValue: "volume")
 }
-@_foreign public struct CAEmitterLayerRenderMode: Hashable, Sendable {
+@_foreign public struct CAEmitterLayerRenderMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let unordered = Self(rawValue: "unordered"), oldestFirst = Self(rawValue: "oldestFirst"), oldestLast = Self(rawValue: "oldestLast"), backToFront = Self(rawValue: "backToFront"), additive = Self(rawValue: "additive")

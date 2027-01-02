@@ -1,0 +1,8 @@
+inRange(1) pastEnd Index IndexingIterator<ClosedRange<Int>> inRange(2) inRange(3) true 3
+Optional(Swift.Mirror.DisplayStyle.enum) 0 2
+▿ (extension in Swift):Swift.ClosedRange<Swift.Int>.Index.inRange
+  - inRange: 2
+Array<Int> Array<Int> Data OwnList String String
+Array<Int> Array<Int> OwnList 2 [2, 3]
+Array<Int> Array<Int> Dictionary<Int, Int> Set<Int> ArraySlice<Int> LazyFilterSequence<ContiguousArray<Int>>
+exit 0

@@ -200,14 +200,12 @@ extension LaidLine {
     /// Some of its letters, where they are once the line is moved by so much.
     @MainActor func write(_ r: Range<Int>, _ moved: CGSize, _ pen: Pen) {
         let d = pen.dye(ForegroundStyle(), env), room = CGRect(origin: .zero, size: size), k = max(1, env.displayScale)
-        for one in d.shadows { pen.list.layer(filters: [.shadow(CGSize(width: one.x, height: one.y), one.radius, one.color.resolve(in: env).cgColor)]) }
-        if d.share < 1 || d.blend != .normal { pen.list.layer(opacity: d.share, blend: d.blend.core) }
+        let isLayer = pen.lay(d, env)
         // A hyphen that is drawn by itself is a word of its own.
         let alone = line.hyphen != nil && r.lowerBound >= line.range.upperBound, sign = alone ? NSAttributedString(string: "-", attributes: text.attributes(at: line.range.upperBound - 1, effectiveRange: nil)) : text, all = alone ? sign.lines(font: font) : lines
         var line = alone ? all.lines[0] : line, r = alone ? 0..<1 : r
         if !alone { if r.upperBound <= line.range.upperBound { line.hyphen = nil }; r = r.clamped(to: line.range) }
         sign.write(r, of: line, in: all, stop: r.upperBound < line.range.upperBound ? all.pens[r.upperBound] : max(line.width, all.pens[line.range.upperBound - 1]), at: CGPoint(x: origin.x + moved.width + (alone ? self.line.hyphen ?? 0 : 0), y: ((origin.y + moved.height) * k).rounded() / k), font: font, ink: d.ink(room), tint: env.dye(TintShapeStyle()).color, room: room, into: pen.list)
-        if d.share < 1 || d.blend != .normal { pen.list.restore() }
-        for _ in d.shadows { pen.list.restore() }
+        if isLayer { pen.list.restore() }
     }
 }

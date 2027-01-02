@@ -187,7 +187,7 @@ extension StringProtocol {
         }
     }
 }
-public struct StringTransform: RawRepresentable, Hashable, Sendable {
+public struct StringTransform: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }
@@ -217,13 +217,20 @@ extension String {
 
 extension String {
     public struct StandardComparator: SortComparator, Codable, Sendable {
-        let options: UInt
-        public static let localizedStandard = StandardComparator(options: 1), localized = StandardComparator(options: 2), lexical = StandardComparator(options: 3)
+        let options: CompareOptions, isLocalized: Bool
+        public static let localizedStandard = StandardComparator([.caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering], true), localized = StandardComparator([], true), lexical = StandardComparator([], false)
         public var order = SortOrder.forward
-        init(options: UInt) { self.options = options }
+        private init(_ o: CompareOptions, _ l: Bool) { (options, isLocalized) = (o, l) }
+        private enum Keys: CodingKey { case options, isLocalized, order }
+        public init(from d: any Decoder) throws {
+            let c = try d.container(keyedBy: Keys.self)
+            self.init(CompareOptions(rawValue: try c.decode(UInt.self, forKey: .options)), try c.decode(Bool.self, forKey: .isLocalized))
+            order = try c.decode(SortOrder.self, forKey: .order)
+        }
+        public func encode(to e: any Encoder) throws { var c = e.container(keyedBy: Keys.self); try c.encode(options.rawValue, forKey: .options); try c.encode(isLocalized, forKey: .isLocalized); try c.encode(order, forKey: .order) }
         public init(_ base: StandardComparator, order: SortOrder = .forward) { self = base; self.order = order }
         public func compare(_ a: String, _ b: String) -> ComparisonResult {
-            let r = options == 1 ? a.localizedStandardCompare(b) : options == 2 ? a.localizedCompare(b) : a.compare(b)
+            let r = !isLocalized ? a.compare(b) : options.isEmpty ? a.localizedCompare(b) : a.localizedStandardCompare(b)
             return order == .forward ? r : r.reversed
         }
     }
@@ -232,7 +239,7 @@ extension String {
         public var order: SortOrder
         public init(options: CompareOptions, locale: Locale? = Locale.current, order: SortOrder = .forward) { (self.options, self.locale, self.order) = (options, locale, order) }
         public init(_ standard: StandardComparator) {
-            self.init(options: standard.options == 1 ? [.caseInsensitive, .numeric, .widthInsensitive, .forcedOrdering] : [], locale: standard.options == 3 ? nil : .current, order: standard.order)
+            self.init(options: standard.options, locale: standard.isLocalized ? .current : nil, order: standard.order)
         }
         public func compare(_ a: String, _ b: String) -> ComparisonResult { let r = a.compare(b, options: options, locale: locale); return order == .forward ? r : r.reversed }
     }
@@ -279,7 +286,7 @@ public struct KeyPathComparator<Compared>: SortComparator {
             return order == .forward ? r : r.reversed
         }
     }
-    public init<V, C: SortComparator>(_ path: KeyPath<Compared, V>, comparator: C) where C.Compared == V { (keyPath, order, id) = (path, comparator.order, AnyHashable(comparator)); how = { comparator.compare($0[keyPath: path], $1[keyPath: path]) } }
+    public init<V, C: SortComparator>(_ path: KeyPath<Compared, V>, comparator: C) where C.Compared == V { var bare = comparator; bare.order = .forward; (keyPath, order, id) = (path, comparator.order, AnyHashable(bare)); how = { comparator.compare($0[keyPath: path], $1[keyPath: path]) } }
     public init<V, C: SortComparator>(_ path: KeyPath<Compared, V>, comparator: C, order: SortOrder) where C.Compared == V { var c = comparator; c.order = order; self.init(path, comparator: c) }
     init(any path: PartialKeyPath<Compared>, order: SortOrder, _ f: @escaping (Compared, Compared) -> ComparisonResult) { (keyPath, self.order, id, how) = (path, order, "own", f) }
     public func compare(_ a: Compared, _ b: Compared) -> ComparisonResult { let r = how(a, b); return flipped ? r.reversed : r }

@@ -42,20 +42,24 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
                 return Self("transformable", n)
             }
             public static func transformable(by n: String) -> Self { Self("transformable", n) }
-            public var debugDescription: String { transformer.map { "\(name)(\($0))" } ?? name }
+            public var debugDescription: String { transformer.map { "\(name) with \($0 as String?)" } ?? name }
         }
         public var name = "", originalName: String, options: [Option], valueType: any Any.Type = Any.self, defaultValue: Any?, hashModifier: String?
         private var mayBeNothing = false
         public init(_ options: Option..., originalName: String? = nil, hashModifier: String? = nil) { (self.options, self.originalName, self.hashModifier) = (options, originalName ?? "", hashModifier) }
         public init(name: String, originalName: String? = nil, options: [Option] = [], valueType: any Any.Type, defaultValue: Any? = nil, hashModifier: String? = nil) {
-            (self.name, self.originalName, self.options, self.valueType, self.defaultValue, self.hashModifier) = (name, originalName ?? name, options, valueType, defaultValue, hashModifier)
+            (self.name, self.originalName, self.options, self.valueType, self.defaultValue, self.hashModifier) = (name, originalName ?? "", options, valueType, defaultValue, hashModifier)
             mayBeNothing = valueType is any Maybe.Type
         }
         fileprivate static func of(_ f: _Field) -> Attribute {
             let s = f.said.first as? Attribute
             let value: Any.Type = f.type
-            let all = s?.options ?? [], first = s?.originalName ?? ""
-            if !(f.bare is any _Plain.Type), f.bare is any Decodable.Type, s?.transformer == nil { return CompositeAttribute(name: f.name, originalName: first.isEmpty ? nil : first, options: all, valueType: value, defaultValue: f.first, hashModifier: s?.hashModifier, properties: []) }
+            let first = s?.originalName ?? ""
+            var all = s?.options ?? []
+            // A list or a set of plain values is a whole for Apple's; a table isn't, and has no parts either.
+            let list = f.bare as? any Gathered.Type
+            if list?.each is any _Plain.Type, s?.transformer == nil { all.append(.transformable(by: "NSSecureUnarchiveFromData")) }
+            if !(f.bare is any _Plain.Type), list == nil, f.bare is any Decodable.Type, s?.transformer == nil { return CompositeAttribute(name: f.name, originalName: first.isEmpty ? nil : first, options: all, valueType: value, defaultValue: f.first, hashModifier: s?.hashModifier, properties: []) }
             return Attribute(name: f.name, originalName: first.isEmpty ? nil : first, options: all, valueType: value, defaultValue: f.first, hashModifier: s?.hashModifier)
         }
         var transformer: String? { options.lazy.compactMap(\.transformer).first }
@@ -64,7 +68,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public var isUnique: Bool { options.contains(.unique) }
         public var isTransient: Bool { options.contains(.ephemeral) }
         public var isTransformable: Bool { transformer != nil }
-        public var debugDescription: String { "Schema.Attribute - name: \(name), options: \(options), valueType: \(valueType), defaultValue: \(defaultValue.map { "\($0)" } ?? "nil"), hashModifier: \(hashModifier ?? "nil")" }
+        public var debugDescription: String { "Attribute - name: \(name), options: \(options), valueType: \(valueType), defaultValue: \(defaultValue.map { "\($0)" } ?? "nil"), hashModifier: \(hashModifier ?? "nil")" }
         private enum Keys: CodingKey { case name, originalName, options, hashModifier, isOptional }
         public required init(from d: any Decoder) throws {
             let c = try d.container(keyedBy: Keys.self)
@@ -98,16 +102,16 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         fileprivate init(_ f: _Field) {
             let s = f.said.first as? Relationship
             (name, options, valueType, destination, keypath, inverseKeyPath) = (f.name, s?.options ?? [], f.type, f.target!._$model.name, f.path, s?.inverseKeyPath)
-            originalName = s.flatMap { $0.originalName.isEmpty ? nil : $0.originalName } ?? f.name
+            originalName = s?.originalName ?? f.name
             (deleteRule, hashModifier, isMany, mayBeNothing) = (s?.deleteRule ?? .nullify, s?.hashModifier, f.isMany, f.isOptional)
-            (minimumModelCount, maximumModelCount) = f.isMany ? (s?.minimumModelCount ?? 0, s?.maximumModelCount ?? 0) : (s?.minimumModelCount ?? 0, 1)
+            (minimumModelCount, maximumModelCount) = (s?.minimumModelCount, s?.maximumModelCount)
         }
         public var isAttribute: Bool { false }
         public var isOptional: Bool { mayBeNothing }
         public var isUnique: Bool { options.contains(.unique) }
         public var isTransient: Bool { false }
         public var isToOneRelationship: Bool { !isMany }
-        public var debugDescription: String { "Schema.Relationship - name: \(name), options: \(options), valueType: \(valueType), destination: \(destination), inverseName: \(inverseName ?? "nil"), inverseKeypath: \(inverseKeyPath.map { "\($0)" } ?? "nil")" }
+        public var debugDescription: String { "Relationship - name: \(name), options: \(options), valueType: \(valueType), destination: \(destination), inverseName:  \(inverseName ?? "nil"), inverseKeypath: \(inverseKeyPath as Any)" }
         private enum Keys: CodingKey { case name, originalName, options, destination, inverseName, deleteRule, minimumModelCount, maximumModelCount, hashModifier, isToOne, isOptional }
         public init(from d: any Decoder) throws {
             let c = try d.container(keyedBy: Keys.self)
@@ -127,7 +131,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public enum Types<Model: PersistentModel>: ExpressibleByArrayLiteral, @unchecked Sendable {
             case binary([PartialKeyPath<Model>]), rtree([PartialKeyPath<Model>])
             public init(arrayLiteral all: PartialKeyPath<Model>...) { self = .binary(all) }
-            var paths: [AnyKeyPath] { switch self { case .binary(let p), .rtree(let p): p } }
+            var parts: (kind: String, paths: [AnyKeyPath]) { switch self { case .binary(let p): ("binary", p); case .rtree(let p): ("rtree", p) } }
         }
     }
 
@@ -141,9 +145,9 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
         public init(_ name: String, subentities: Entity..., properties: [any SchemaProperty]) { (self.name, self.properties, model) = (name, properties, nil); self.subentities = Set(subentities); for e in subentities { (e.superentity, e.superentityName) = (self, name) } }
         init(_ m: _Model) {
             (model, name) = (m, m.name)
-            properties = m.fields.map { $0.target == nil ? Attribute.of($0) : Relationship($0) }
+            properties = m.written.map { $0.target == nil ? Attribute.of($0) : Relationship($0) }
             uniquenessConstraints = properties.filter(\.isUnique).map { [$0.name] } + m.unique.map { $0.map(_named) }
-            indices = m.index.map { $0.map(_named) }
+            indices = m.index.map { [$0.kind] + $0.paths.map(_named) }
         }
         public var storedProperties: [any SchemaProperty] { properties.filter { !$0.isTransient } }
         public var attributes: Set<Attribute> { Set(properties.compactMap { $0 as? Attribute }) }
@@ -237,7 +241,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
                 if let back = e.properties.first(where: { $0.name == f.name }).flatMap({ ($0 as? Relationship)?.inverseName }) { r.inverseRelationship = r.destinationEntity?.relationshipsByName[back] }
             }
             d.uniquenessConstraints = e.uniquenessConstraints
-            d.indexes = e.indices.enumerated().map { i, names in NSFetchIndexDescription(name: "Z_\(e.name)_\(i)", elements: names.compactMap { n in d.propertiesByName[n].map { NSFetchIndexElementDescription(property: $0, collationType: .binary) } }) }
+            d.indexes = e.indices.enumerated().map { i, names in NSFetchIndexDescription(name: "Z_\(e.name)_\(i)", elements: names.dropFirst(names.count > 1 && ["binary", "rtree"].contains(names[0]) ? 1 : 0).compactMap { n in d.propertiesByName[n].map { NSFetchIndexElementDescription(property: $0, collationType: .binary) } }) }
         }
         m.entities = entities.compactMap { all[$0.name] }
         m.versionIdentifiers = ["\(version)"]

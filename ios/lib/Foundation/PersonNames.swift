@@ -87,7 +87,7 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
     }
     open override func string(for o: Any?) -> String? { (o as? PersonNameComponents).map { string(from: $0) } }
     /// Known words before and after it; the first of the rest is the given name, the last is the family's.
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool {
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
         guard let n = personNameComponents(from: s) else { errorDescription?.pointee = "Person's name could not be detected" as NSString; return false }
         out?.pointee = n as NSPersonNameComponents
         return true

@@ -26,7 +26,7 @@ extension NSAttributedString.Key {
     }
 }
 extension NSAttributedString {
-    @_foreign("NSTextEffectStyle") public nonisolated struct TextEffectStyle: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let letterpressStyle = Self(rawValue: "_UIKitNewLetterpressStyle") }
+    @_foreign("NSTextEffectStyle") public nonisolated struct TextEffectStyle: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let letterpressStyle = Self(rawValue: "_UIKitNewLetterpressStyle") }
 }
 
 public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
@@ -41,6 +41,7 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
         if own.tightens { c.encode(true, forKey: "NSAllowsTighteningForTruncation") }
         if let tabs = own.tabs { c.encode(tabs, forKey: "NSTabStops") }
         if !own.lists.isEmpty { c.encode(own.lists, forKey: "NSTextLists") }
+        if !own.cells.isEmpty { c.encode(own.cells, forKey: "NSTextBlocks") }
     }
     public required init?(coder c: NSCoder) {
         super.init()
@@ -52,6 +53,7 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
         (own.hyphens, own.usual, own.tightens) = (c.decodeFloat(forKey: "NSHyphenationFactor"), c.decodeBool(forKey: "NSUsesDefaultHyphenation"), c.decodeBool(forKey: "NSAllowsTighteningForTruncation"))
         own.tabs = c.decodeObject(of: [NSArray.self, NSTextTab.self], forKey: "NSTabStops") as? [NSTextTab]
         own.lists = c.decodeObject(of: [NSArray.self, NSTextList.self], forKey: "NSTextLists") as? [NSTextList] ?? []
+        own.cells = c.decodeObject(of: [NSArray.self, TextCell.self], forKey: "NSTextBlocks") as? [TextCell] ?? []
     }
     fileprivate struct Own: Hashable { var alignment = NSTextAlignment.natural, wrap = NSLineBreakMode.byWordWrapping, direction = NSWritingDirection.natural, spacing: CGFloat = 0, after: CGFloat = 0, before: CGFloat = 0, first: CGFloat = 0, head: CGFloat = 0, tail: CGFloat = 0, least: CGFloat = 0, most: CGFloat = 0, multiple: CGFloat = 0, hyphens: Float = 0, usual = false, tabs: [NSTextTab]?, tab: CGFloat = 0, strategy = LineBreakStrategy.none, lists: [NSTextList] = [], cells: [TextCell] = [], tightens = false }
     fileprivate var own = Own()
@@ -100,7 +102,7 @@ public nonisolated final class NSTextTab: NSObject, NSCopying, NSSecureCoding, @
     public func copy(with zone: NSZone? = nil) -> Any { self }
     public func encode(with c: NSCoder) { c.encode(alignment.rawValue, forKey: "NSAlignment"); c.encode(Double(location), forKey: "NSLocation") }
     public init?(coder c: NSCoder) { (alignment, location, options) = (NSTextAlignment(rawValue: c.decodeInteger(forKey: "NSAlignment")) ?? .left, CGFloat(c.decodeDouble(forKey: "NSLocation")), [:]) }
-    @_foreign public struct OptionKey: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let columnTerminators = Self(rawValue: "NSTabColumnTerminatorsAttributeName") }
+    @_foreign public struct OptionKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let columnTerminators = Self(rawValue: "NSTabColumnTerminatorsAttributeName") }
     public let alignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any]
     public init(textAlignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any] = [:]) { (alignment, self.location, self.options) = (textAlignment, location, options) }
     /// What a number has before its fraction.
@@ -118,7 +120,7 @@ open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @uncheck
         super.init()
         if c.containsValue(forKey: "NSStartingItemNumber") { startingItemNumber = c.decodeInteger(forKey: "NSStartingItemNumber") }
     }
-    @_foreign("NSTextListMarkerFormat") public struct MarkerFormat: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSTextListMarkerFormat") public struct MarkerFormat: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public init(_ s: String) { rawValue = s }
@@ -212,6 +214,8 @@ open class NSTextAttachment: NSObject, NSSecureCoding {
         guard usesTextAttachmentView, let c = fileType.flatMap({ Self.textAttachmentViewProviderClass(forFileType: $0) }) as? NSTextAttachmentViewProvider.Type else { return nil }
         return c.init(textAttachment: self, parentView: parent, textLayoutManager: textContainer?.textLayoutManager, location: location)
     }
+    /// Draws it among the letters.
+    @MainActor func draws(into list: DisplayList, in r: CGRect, _ a: [NSAttributedString.Key: Any], at i: Int, _ b: CGRect, tint: CGColor?) { image(for: b, attributes: a, location: Mark(i), textContainer: nil)?.write(into: list, in: r, tint: tint) }
     open func image(for b: CGRect, attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer c: NSTextContainer?) -> UIImage? { image(forBounds: b, textContainer: c, characterIndex: 0) }
     open func attachmentBounds(for: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer c: NSTextContainer?, proposedLineFragment r: CGRect, position p: CGPoint) -> CGRect { attachmentBounds(for: c, proposedLineFragment: r, glyphPosition: p, characterIndex: (location as? Mark)?.at ?? 0) }
     @MainActor public override convenience init() { self.init(data: nil, ofType: nil) }

@@ -15,4 +15,20 @@ two 1 5
 String
 no ()
 2 a
+1 2 3 ["a1", "b2"] [2, 3, 4] 1 [1, 2, 3] [3, 2, 1] IndexingIterator<Sets>
+plain1,a,b,plain3,plain1 Both<Both<Both<Simple, Named>, Both<Named, Simple>>, Simple>
+plain1,a,b,plain3,plain1,plain1,a,b,plain3,plain1 b,plain1,a,b,plain3,plain1 plain1,plain1,a,b,plain3,plain1 49
+Both<Named, Both<Both<Both<Simple, Named>, Both<Named, Simple>>, Simple>> 3
+["circle Shape", "square Polygon"]
+Polygon
+["circle Shape", "square Polygon"]
+[137, 80, 78, 71, 0, 97]
+bounds 1
+frame 2
+bar chart
+gone
+bounds 1
+frame 2
+bar chart
+gone
 exit 0

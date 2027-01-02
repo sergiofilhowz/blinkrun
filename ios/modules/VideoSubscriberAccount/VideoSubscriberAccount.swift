@@ -5,7 +5,7 @@
 
 public let VSErrorDomain = "VSErrorDomain"
 @_foreign public enum VSAccountAccessStatus: Int, Sendable { case notDetermined, restricted, denied, granted }
-public struct VSCheckAccessOption: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let prompt = Self(rawValue: "VSCheckAccessOptionPrompt") }
+public struct VSCheckAccessOption: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let prompt = Self(rawValue: "VSCheckAccessOptionPrompt") }
 open class VSAccountMetadata: NSObject, @unchecked Sendable { public let accountProviderIdentifier: String? = nil, authenticationExpirationDate: Date? = nil, verificationData: Data? = nil, samlAttributeQueryResponse: String? = nil; override init() {} }
 open class VSAccountMetadataRequest: NSObject, @unchecked Sendable { public override init() {}; open var channelIdentifier: String?, supportedAccountProviderIdentifiers: [String] = [], featuredAccountProviderIdentifiers: [String] = [], verificationToken: String?, includeAccountProviderIdentifier = false, includeAuthenticationExpirationDate = false, localizedVideoTitle: String?, isInterruptionAllowed = false, forceAuthentication = false, attributeNames: [String] = [] }
 open class VSAccountManagerResult: NSObject, @unchecked Sendable { override init() {}; open func cancel() {} }

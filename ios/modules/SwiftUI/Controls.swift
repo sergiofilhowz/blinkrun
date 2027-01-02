@@ -80,8 +80,8 @@ public struct ButtonToggleStyle: ToggleStyle { public nonisolated init() {}; pub
 extension ToggleStyle where Self == SwitchToggleStyle { public nonisolated static var `switch`: Self { Self() }; public nonisolated static var automatic: Self { Self() } }
 extension ToggleStyle where Self == ButtonToggleStyle { public nonisolated static var button: Self { Self() } }
 
-public struct Picker<Label: View, Selection: Hashable, Content: View>: Basic { let selection: Binding<Selection>, content: Content, label: Label; public nonisolated init(selection: Binding<Selection>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
-extension Picker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Selection>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(s) } } }
+public struct Picker<Label: View, SelectionValue: Hashable, Content: View>: Basic { let selection: Binding<SelectionValue>, content: Content, label: Label; public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (self.selection, self.content, self.label) = (selection, content(), label()) } }
+extension Picker where Label == Text { public nonisolated init(_ k: LocalizedStringKey, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(k) } }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { self.init(selection: selection, content: content) { Text(s) } } }
 public protocol PickerStyle {}
 public struct DefaultPickerStyle: PickerStyle { public nonisolated init() {} }; public struct SegmentedPickerStyle: PickerStyle { public nonisolated init() {} }; public struct MenuPickerStyle: PickerStyle { public nonisolated init() {} }; public struct WheelPickerStyle: PickerStyle { public nonisolated init() {} }; public struct InlinePickerStyle: PickerStyle { public nonisolated init() {} }
 extension PickerStyle where Self == DefaultPickerStyle { public static var automatic: Self { Self() } }
@@ -110,19 +110,19 @@ extension DatePicker where Label == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(s) } }
 }
 
-public struct Slider<Label: View, Marks: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: Marks?, most: Marks? }
+public struct Slider<Label: View, ValueLabel: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: ValueLabel?, most: ValueLabel? }
 extension Slider {
-    nonisolated init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ r: ClosedRange<V>, _ step: Double?, _ editing: @escaping (Bool) -> Void, _ label: Label, _ least: Marks?, _ most: Marks?) {
+    nonisolated init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ r: ClosedRange<V>, _ step: Double?, _ editing: @escaping (Bool) -> Void, _ label: Label, _ least: ValueLabel?, _ most: ValueLabel?) {
         self.init(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }), range: Double(r.lowerBound)...Double(r.upperBound), step: step, editing: editing, label: label, least: least, most: most)
     }
-    public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> Marks, @ViewBuilder maximumValueLabel: () -> Marks, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, nil, onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
-    public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> Marks, @ViewBuilder maximumValueLabel: () -> Marks, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, Double(step), onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
+    public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, nil, onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
+    public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, Double(step), onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
 }
-extension Slider where Marks == EmptyView {
+extension Slider where ValueLabel == EmptyView {
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, nil, onEditingChanged, label(), nil, nil) }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride, @ViewBuilder label: () -> Label, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, Double(step), onEditingChanged, label(), nil, nil) }
 }
-extension Slider where Marks == EmptyView, Label == EmptyView {
+extension Slider where ValueLabel == EmptyView, Label == EmptyView {
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, nil, onEditingChanged, EmptyView(), nil, nil) }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, Double(step), onEditingChanged, EmptyView(), nil, nil) }
 }
@@ -252,15 +252,15 @@ extension SharePreview where Image == Never, Icon == Never { public init(_ k: Lo
 extension SharePreview where Image: Transferable, Icon == Never { public init(_ k: LocalizedStringKey, image: Image) { self.init(title: Text(k), image: carries(image)) }; public init(_ t: Text, image: Image) { self.init(title: t, image: carries(image)) }; @_disfavoredOverload public init(_ k: LocalizedStringResource, image: Image) { self.init(title: Text(LocalizedStringKey(k)), image: carries(image)) }; @_disfavoredOverload public init<S: StringProtocol>(_ s: S, image: Image) { self.init(title: Text(s), image: carries(image)) } }
 extension SharePreview where Image == Never, Icon: Transferable { public init(_ k: LocalizedStringKey, icon: Icon) { self.init(title: Text(k), icon: carries(icon)) }; public init(_ t: Text, icon: Icon) { self.init(title: t, icon: carries(icon)) }; @_disfavoredOverload public init(_ k: LocalizedStringResource, icon: Icon) { self.init(title: Text(LocalizedStringKey(k)), icon: carries(icon)) }; @_disfavoredOverload public init<S: StringProtocol>(_ s: S, icon: Icon) { self.init(title: Text(s), icon: carries(icon)) } }
 extension SharePreview where Image: Transferable, Icon: Transferable { public init(_ k: LocalizedStringKey, image: Image, icon: Icon) { self.init(title: Text(k), image: carries(image), icon: carries(icon)) }; public init(_ t: Text, image: Image, icon: Icon) { self.init(title: t, image: carries(image), icon: carries(icon)) }; @_disfavoredOverload public init(_ k: LocalizedStringResource, image: Image, icon: Icon) { self.init(title: Text(LocalizedStringKey(k)), image: carries(image), icon: carries(icon)) }; @_disfavoredOverload public init<S: StringProtocol>(_ s: S, image: Image, icon: Icon) { self.init(title: Text(s), image: carries(image), icon: carries(icon)) } }
-public struct ProgressView<Label: View, Now: View>: Basic {
-    let value: Double?, total: Double, label: Label?, now: Now?
+public struct ProgressView<Label: View, CurrentValueLabel: View>: Basic {
+    let value: Double?, total: Double, label: Label?, now: CurrentValueLabel?
     /// One that says itself how far it is, and in which words
     var own: Progress?
 }
 extension ProgressView {
-    public nonisolated init<V: BinaryFloatingPoint>(value: V?, total: V = 1, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> Now) { (self.value, self.total, self.label, now) = (value.map { Double($0) }, Double(total), label(), currentValueLabel()) }
+    public nonisolated init<V: BinaryFloatingPoint>(value: V?, total: V = 1, @ViewBuilder label: () -> Label, @ViewBuilder currentValueLabel: () -> CurrentValueLabel) { (self.value, self.total, self.label, now) = (value.map { Double($0) }, Double(total), label(), currentValueLabel()) }
 }
-extension ProgressView where Now == EmptyView {
+extension ProgressView where CurrentValueLabel == EmptyView {
     public nonisolated init() where Label == EmptyView { (value, total, label, now) = (nil, 1, nil, nil) }
     public nonisolated init(_ p: Progress) where Label == EmptyView { self.init(); own = p }
     public nonisolated init(@ViewBuilder label: () -> Label) { (value, total, self.label, now) = (nil, 1, label(), nil) }
@@ -292,9 +292,9 @@ extension Section where Parent == EmptyView, Footer == EmptyView, Content: View 
 extension Section where Footer == EmptyView, Parent: View, Content: View { public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Parent) { self.init(header: header(), content: content(), footer: EmptyView()) } }
 extension Section where Parent == EmptyView, Footer: View, Content: View { public nonisolated init(@ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) { self.init(header: EmptyView(), content: content(), footer: footer()) } }
 extension Section where Parent == Text, Footer == EmptyView, Content: View { public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder content: () -> Content) { self.init(header: Text(k), content: content(), footer: EmptyView()) }; @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder content: () -> Content) { self.init(header: Text(s), content: content(), footer: EmptyView()) } }
-public struct List<Selection, Content: View>: Basic { let choice: Choice?, content: Content }
+public struct List<SelectionValue, Content: View>: Basic { let choice: Choice?, content: Content }
 extension List: Choosing {}
-extension List where Selection == Never {
+extension List where SelectionValue == Never {
     public nonisolated init(@ViewBuilder content: () -> Content) { (choice, self.content) = (nil, content()) }
     public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (nil, ForEach(d, content: rowContent)) }
     public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (nil, ForEach(d, id: id, content: rowContent)) }
@@ -345,9 +345,9 @@ extension NavigationLink where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, @ViewBuilder destination: () -> Destination) { self.init(destination: destination) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, @ViewBuilder destination: () -> Destination) { self.init(destination: destination) { Text(s) } }
 }
-public struct ContentUnavailableView<L: View, D: View, A: View>: Basic { let label: L, about: D, actions: A; public nonisolated init(@ViewBuilder label: () -> L, @ViewBuilder description: () -> D = { EmptyView() }, @ViewBuilder actions: () -> A = { EmptyView() }) { (self.label, about, self.actions) = (label(), description(), actions()) } }
+public struct ContentUnavailableView<Label: View, Description: View, Actions: View>: Basic { let label: Label, about: Description, actions: Actions; public nonisolated init(@ViewBuilder label: () -> Label, @ViewBuilder description: () -> Description = { EmptyView() }, @ViewBuilder actions: () -> Actions = { EmptyView() }) { (self.label, about, self.actions) = (label(), description(), actions()) } }
 
-extension ContentUnavailableView where L == SwiftUI.Label<Text, Image>, D == Text?, A == EmptyView {
+extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Description == Text?, Actions == EmptyView {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, description: Text? = nil) { self.init { SwiftUI.Label(k, systemImage: systemImage) } description: { description } }
     public nonisolated init(_ k: LocalizedStringKey, image: ImageResource, description: Text? = nil) { self.init { SwiftUI.Label(k, image: image) } description: { description } }
     public nonisolated init(_ k: LocalizedStringKey, image: String, description: Text? = nil) { self.init { SwiftUI.Label(k, image: image) } description: { description } }
@@ -361,7 +361,7 @@ public enum SearchUnavailableContent {
     nonisolated public struct Description: View { public var body: some View { Text(verbatim: String(system: "Check the spelling or try a new search.")) } }
     nonisolated public struct Actions: View { public var body: some View { EmptyView() } }
 }
-extension ContentUnavailableView where L == SearchUnavailableContent.Label, D == SearchUnavailableContent.Description, A == SearchUnavailableContent.Actions {
+extension ContentUnavailableView where Label == SearchUnavailableContent.Label, Description == SearchUnavailableContent.Description, Actions == SearchUnavailableContent.Actions {
     /// Nothing was found. What was searched for, without what is empty around it, is said if there is any.
     public nonisolated static func search(text: String) -> Self {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)

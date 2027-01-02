@@ -26,7 +26,7 @@ public protocol SCNShadable: NSObjectProtocol {
     var program: SCNProgram? { get set }
     var shaderModifiers: [SCNShaderModifierEntryPoint: String]? { get set }
 }
-@_foreign public struct SCNShaderModifierEntryPoint: RawRepresentable, Hashable, Sendable {
+@_foreign public struct SCNShaderModifierEntryPoint: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let geometry = Self(rawValue: "SCNShaderModifierEntryPointGeometry"), surface = Self(rawValue: "SCNShaderModifierEntryPointSurface"), lightingModel = Self(rawValue: "SCNShaderModifierEntryPointLightingModel"), fragment = Self(rawValue: "SCNShaderModifierEntryPointFragment")
@@ -69,7 +69,7 @@ open class SCNMaterialProperty: _Movable, NSSecureCoding {
 }
 
 open class SCNMaterial: _Shadable, NSCopying, NSSecureCoding {
-    @_foreign public struct LightingModel: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct LightingModel: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let phong = Self(rawValue: "SCNLightingModelPhong"), blinn = Self(rawValue: "SCNLightingModelBlinn"), lambert = Self(rawValue: "SCNLightingModelLambert")
@@ -113,7 +113,7 @@ open class SCNMaterial: _Shadable, NSCopying, NSSecureCoding {
 }
 
 open class SCNLight: _Movable, NSCopying, NSSecureCoding {
-    @_foreign public struct LightType: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct LightType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let ambient = Self(rawValue: "ambient"), omni = Self(rawValue: "omni"), directional = Self(rawValue: "directional"), spot = Self(rawValue: "spot"), IES = Self(rawValue: "ies"), probe = Self(rawValue: "probe"), area = Self(rawValue: "area")
