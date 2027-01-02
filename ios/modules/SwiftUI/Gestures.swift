@@ -18,7 +18,7 @@ public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; pu
 extension GestureState where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) }; public init(resetTransaction: Transaction) { self.init(wrappedValue: nil, resetTransaction: resetTransaction) }; public init(reset: @escaping (Value, inout Transaction) -> Void) { self.init(wrappedValue: nil, reset: reset) } }
 
 public struct TapGesture: BasicGesture, Sendable { public typealias Value = Void; public var count: Int; var kinds = GestureInputKinds.all; public nonisolated init(count: Int = 1) { self.count = count } }
-public struct SpatialTapGesture: BasicGesture { public struct Value: Equatable, Sendable { public var location: CGPoint }; let count: Int, space: any CoordinateSpaceProtocol; var kinds = GestureInputKinds.all; public nonisolated init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, space) = (count, coordinateSpace) } }
+public struct SpatialTapGesture: BasicGesture { public struct Value: Equatable, Sendable { public var location: CGPoint }; public var count: Int; var space: any CoordinateSpaceProtocol; public var coordinateSpace: CoordinateSpace { get { space.coordinateSpace } set { space = NamedCoordinateSpace(own: newValue) } }; var kinds = GestureInputKinds.all; public nonisolated init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, space) = (count, coordinateSpace) } }
 public struct LongPressGesture: BasicGesture, Sendable { public typealias Value = Bool; public var minimumDuration: Double, maximumDistance: CGFloat; var kinds = GestureInputKinds.all; public nonisolated init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10) { (self.minimumDuration, self.maximumDistance) = (minimumDuration, maximumDistance) } }
 @MainActor @preconcurrency public struct DragGesture: BasicGesture {
     public struct Value: Equatable, Sendable {
@@ -28,7 +28,9 @@ public struct LongPressGesture: BasicGesture, Sendable { public typealias Value 
         public var predictedEndLocation: CGPoint { CGPoint(x: location.x + velocity.width * 0.25, y: location.y + velocity.height * 0.25) }
         public var predictedEndTranslation: CGSize { CGSize(width: predictedEndLocation.x - startLocation.x, height: predictedEndLocation.y - startLocation.y) }
     }
-    public var minimumDistance: CGFloat, space: any CoordinateSpaceProtocol
+    public var minimumDistance: CGFloat
+    public var coordinateSpace: CoordinateSpace { get { space.coordinateSpace } set { space = NamedCoordinateSpace(own: newValue) } }
+    var space: any CoordinateSpaceProtocol
     var kinds = GestureInputKinds.all
     public nonisolated init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.minimumDistance, space) = (minimumDistance, coordinateSpace) }
     @_disfavoredOverload public nonisolated init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace) { (self.minimumDistance, space) = (minimumDistance, NamedCoordinateSpace(own: coordinateSpace)) }
