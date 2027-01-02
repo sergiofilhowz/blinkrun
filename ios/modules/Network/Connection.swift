@@ -541,7 +541,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 if shut { broken = posix(32); tell(o.done, broken); continue }
                 let last = o.whole && o.context.isFinal
                 let m = o.context.protocolMetadata.lazy.compactMap { $0 as? NWProtocolFramer.Message }.first { $0.definition == f.all[0].options.definition }
-                f.send(last && o.bytes.isEmpty ? nil : o.bytes, m, o.whole) { self.tell(o.done, $0) }
+                f.send(last && o.bytes.isEmpty && m == nil ? nil : o.bytes, m, o.whole) { self.tell(o.done, $0) }
                 begun = o.whole ? nil : o.context
                 if last { shut = true }
             }
