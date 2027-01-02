@@ -749,7 +749,7 @@ extension Box {
     private var toPixels: CGSize {
         let k = env.displayScale, p = isTurned(below: nil) ? frame.origin : shown(frame).origin
         guard k > 0, p.x.isFinite, p.y.isFinite else { return .zero }
-        func way(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k - v }
+        func way(_ v: CGFloat) -> CGFloat { (v * k + (v < 0 ? -1e-4 : 1e-4)).rounded() / k - v }
         return CGSize(width: way(p.x), height: way(p.y))
     }
     /// Something around it is being turned or made larger, or goes elsewhere with what it is turned in.

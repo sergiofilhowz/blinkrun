@@ -43,6 +43,7 @@ final class HostingScrollView: UIScrollView {
     /// The room over it that a field to search in comes out of, once all else is at its start and the finger pulls on.
     var drawer: CGFloat = 0
     /// Its insets, without what of that room is closed.
+    override var coveredInset: UIEdgeInsets { shown }
     var shown: UIEdgeInsets {
         var i = contentInset
         if tall > 0 { i.top -= max(0, min(tall, contentOffset.y + i.top - drawer)) }
@@ -158,7 +159,8 @@ class ScrollNode: OneNode, Scrolls {
         (view.showsVerticalScrollIndicator, view.showsHorizontalScrollIndicator) = (a.contains(.vertical) && shows(env.verticalScrollIndicatorVisibility), a.contains(.horizontal) && shows(env.horizontalScrollIndicatorVisibility))
         view.clipsToBounds = !(env.told("scrollClipDisabled") ?? false)
         let goes = env.scrollDismissesKeyboardMode
-        view.keyboardDismissMode = goes == .immediately ? .onDrag : goes == .interactively ? .interactive : .none
+        // Unless the app says otherwise, the keys go as soon as what is under them goes up or down.
+        view.keyboardDismissMode = goes == .immediately || goes == .automatic && a.contains(.vertical) ? .onDrag : goes == .interactively ? .interactive : .none
         // It gives way at its ends though all of it is to be seen, unless the app wants that by its size.
         (view.alwaysBounceVertical, view.alwaysBounceHorizontal) = (a.contains(.vertical) && env.verticalScrollBounceBehavior != .basedOnSize, a.contains(.horizontal) && env.horizontalScrollBounceBehavior != .basedOnSize)
         behavior = env.told("scrollTargetBehavior")
@@ -379,6 +381,8 @@ class ScrollNode: OneNode, Scrolls {
         }
         to.x = axes.contains(.horizontal) ? max(-i.left, min(to.x, max(0, view.contentSize.width - room.width) - i.left)) : -i.left
         to.y = axes.contains(.vertical) ? max(-i.top, min(to.y, max(0, view.contentSize.height - room.height) - i.top)) : -i.top
+        // Next to an end that it holds on to it goes all the way: a lazy stack may be a little longer than its rows.
+        if axes.contains(.vertical), let e = self.anchor(.sizeChanges)?.y, case let end = max(0, view.contentSize.height - room.height) * e - i.top, abs(to.y - end) < 1 { to.y = end }
         if closes, to.y <= -i.top { to.y = open }
         return to
     }

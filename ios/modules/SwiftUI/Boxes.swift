@@ -179,7 +179,7 @@ struct Ground {
     final var onPixels: CGRect {
         let k = env.displayScale, r = frame
         guard k > 0, r.minX.isFinite, r.minY.isFinite, r.width.isFinite, r.height.isFinite else { return r }
-        func at(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k }
+        func at(_ v: CGFloat) -> CGFloat { (v * k + (v < 0 ? -1e-4 : 1e-4)).rounded() / k }
         let x = at(r.minX), y = at(r.minY)
         return CGRect(x: x, y: y, width: at(r.maxX) - x, height: at(r.maxY) - y)
     }

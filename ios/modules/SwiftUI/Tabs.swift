@@ -301,9 +301,15 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
             if i == most { if inMore { over = nil }; inMore = true; changed(); return reshaped() }
             inMore = false
         }
+        // The one that shows is pressed again: back to the first screen of it, or to the top of that.
+        if i == seen, tabs.indices.contains(i) { first(tabs[i].node) }
         if let s = view?.selection { if let t = tag(i) { s.wrappedValue = t } } else { at = i }
         changed()
         reshaped()
+    }
+    private func first(_ n: Node?) {
+        func stack(_ n: Node) -> UINavigationController? { (n as? any Stacked)?.controller ?? n.kids.lazy.compactMap(stack).first }
+        if let n, stack(n)?.popToRootViewController(animated: true) == nil { n.firstScroll?.scroll?.goesToTop() }
     }
     func covers(_ n: Node) -> Bool {
         let ups = Array(n.ups())

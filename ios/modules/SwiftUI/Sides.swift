@@ -91,7 +91,7 @@ final class SidePan: UIPanGestureRecognizer {
         }
         if edge == .trailing, buttons.isEmpty, row.deeds.deletes {
             hard = true
-            buttons.append(RowSide.Button(title: String(system: "Delete"), symbol: "trash", ground: Looks.ink(.systemRed, row.env.traits), press: { [weak row] in row?.delete() }))
+            buttons.append(RowSide.Button(title: String(system: "Delete"), symbol: "trash", ground: Looks.ink(.systemRed, row.env.traits), name: "", press: { [weak row] in row?.delete() }))
         }
         guard !buttons.isEmpty else { nodes.forEach { $0.end() }; return nil }
         let side = RowSide(row.key, right: (edge == .trailing) != row.turned, full: full, buttons) { nodes.forEach { $0.end() } }

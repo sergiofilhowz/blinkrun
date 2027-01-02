@@ -65,7 +65,7 @@ extension Font {
                 // A style of text has its own bold letters; others have them when they are neither lighter nor heavier than usual.
                 if !f.isSystem { f = f.fontDescriptor.withSymbolicTraits(f.fontDescriptor.symbolicTraits.union(.traitBold)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f.atWeight(0.4) }
                 else if case .style(let s, _, _) = own { f = leaning(system(f.pointSize, s.isLarge ? .bold : .semibold, design(f)), f) }
-                else if f.weight == 0 { f = leaning(system(f.pointSize, .semibold, design(f)), f) }
+                else if f.weight == 0 || changes.contains(.weight(.medium)) { f = leaning(system(f.pointSize, .semibold, design(f)), f) }
             case .light:
                 // Letters that aren't bold any more are as they are by themselves. An app's own font that was given a weight keeps that.
                 if f.isSystem { if f.weight >= 0.3 { var s: Weight?; if case .style(.headline, _, _) = own { s = .semibold }; f = leaning(system(f.pointSize, s, design(f)), f) } }

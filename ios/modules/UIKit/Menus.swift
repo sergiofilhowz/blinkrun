@@ -310,9 +310,9 @@ final class MenuStage: UIView {
         }
         // It stays off the edges of the screen, which a row as wide as that is made smaller for.
         let (w, h) = { ($0.width, $0.height) }(larger(from)), a = room
-        return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3).rounded() / 3)), width: w, height: h)
+        return CGRect(x: max(16, min(bounds.width - 16 - w, ((from.midX - w / 2) * 3 + 1e-4).rounded() / 3)), y: max(a.minY + 16, min(a.maxY - 16 - h, ((from.midY - h / 2) * 3 + 1e-4).rounded() / 3)), width: w, height: h)
     }
-    private func larger(_ r: CGRect) -> CGSize { let k = min(1 + min(0.15, 26 / max(1, r.width, r.height)), max(0.1, (bounds.width - 32) / max(1, r.width))); return CGSize(width: (r.width * k * 3).rounded(.up) / 3, height: (r.height * k * 3).rounded(.up) / 3) }
+    private func larger(_ r: CGRect) -> CGSize { let k = min(1 + min(0.15, 26 / max(1, r.width, r.height)), max(0.1, (bounds.width - 32) / max(1, r.width))); return CGSize(width: (r.width * k * 3 - 1e-3).rounded(.up) / 3, height: (r.height * k * 3 - 1e-3).rounded(.up) / 3) }
     private var room: CGRect { let safe = window?.safeAreaInsets ?? .zero; return CGRect(x: 0, y: safe.top, width: bounds.width, height: min(bounds.maxY - safe.bottom, Keyboard.top(in: window)) - safe.top) }
     private func place() {
         let safe = window?.safeAreaInsets ?? .zero, all = room
@@ -331,7 +331,7 @@ final class MenuStage: UIView {
             // On the side with more room, but always under what the app shows; what reaches the edge of the screen has it at its own edge.
             // It is in the middle of what is in the middle of the screen, and else along the edge that leaves it room, as far as the screen lets it.
             let r = raised, top = all.minY + 16, end = all.maxY - 16
-            if abs(off) <= 10 { x = ((r.midX - MenuPanel.wide / 2) * 3).rounded() / 3 }
+            if abs(off) <= 10 { x = ((r.midX - MenuPanel.wide / 2) * 3 + 1e-4).rounded() / 3 }
             else if from.minX < 16 { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.midX < bounds.midX ? min(r.minX, bounds.width - 16 - MenuPanel.wide) : max(16, r.maxX - MenuPanel.wide) }
             y = raised.maxY + 16
             if isBare {} else if shown == nil, r.minY - all.minY > all.maxY - r.maxY + 0.5, r.maxY + max(0, top - (r.minY - 16 - high)) <= end { y = max(top, r.minY - 16 - high); moved = y - (r.minY - 16 - high); up = true }
@@ -351,7 +351,7 @@ final class MenuStage: UIView {
             // From what is in the lower half it goes up, whether it needs that or not.
             let over = min(from.maxY, all.maxY) - all.minY
             up = from.midY > (Keyboard.top(in: window) < bounds.maxY ? all.midY : bounds.midY)
-            y = up ? max(all.minY, all.minY + over - high) : min(y, all.maxY - high)
+            y = ((up ? max(all.minY, all.minY + over - high) : min(y, all.maxY - high)) * 3 + 1e-4).rounded() / 3
         }
         first.isHidden = isBare
         first.turned = up && !fixed && lift == nil
