@@ -1,6 +1,7 @@
 import NaturalLanguage
 import SwiftUI
-@_spi(Fingers) import UIKit
+@_spi(Fingers) import CoreText
+import UIKit
 import XCTest
 
 /// Text that an app lays out itself, with either of UIKit's two ways, and where lines and words end.
@@ -1336,6 +1337,29 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
         XCTAssertFalse(v.writingToolsCoordinator.showGrammarPresentation(for: text.range, in: text))
     }
     /// A letter that a delegate calls one without a sign takes no room, or as much as it says, or goes to the next tab; it is asked with the line it stands in.
+    /// The room between lines of Core Text: no less and no more than somebody says, and something on top.
+    func testRoomBetweenLinesOfCoreText() {
+        func rows(_ all: [(CTParagraphStyleSpecifier, CGFloat)]) -> CGFloat {
+            let room = UnsafeMutablePointer<CGFloat>.allocate(capacity: 4)
+            defer { room.deallocate() }
+            let set = all.enumerated().map { i, one in room[i] = one.1; return CTParagraphStyleSetting(spec: one.0, valueSize: 8, value: room + i) }
+            let s = NSAttributedString(string: "One\nTwo", attributes: [.font: UIFont.systemFont(ofSize: 17), NSAttributedString.Key(kCTParagraphStyleAttributeName as String): CTParagraphStyleCreate(set, set.count)])
+            var at = [CGPoint](repeating: .zero, count: 2)
+            CTFrameGetLineOrigins(CTFramesetterCreateFrame(CTFramesetterCreateWithAttributedString(s), CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: 100, height: 100), transform: nil), nil), CFRange(location: 0, length: 0), &at)
+            return at[0].y - at[1].y
+        }
+        XCTAssertEqual([rows([]), rows([(.lineSpacingAdjustment, 5)]), rows([(.minimumLineSpacing, 6)]), rows([(.minimumLineSpacing, 6), (.maximumLineSpacing, 4)]), rows([(.maximumLineSpacing, 1), (.lineSpacingAdjustment, 2)])], [20, 25, 26, 24, 22])
+    }
+    /// Parts of a font's tables that share their room
+    func testPartsOfAFontsTables() {
+        var h = KernFormatSpecificHeader(simpleArray: KernSimpleArrayHeader(rowWidth: 3, leftOffsetTable: 4, rightOffsetTable: 5, theArray: 6, firstTable: 7))
+        XCTAssertEqual(h.simpleArray.rightOffsetTable, 5)
+        XCTAssertEqual(h.stateTable.header.filler, 3)
+        h.orderedList.nPairs = 9
+        XCTAssertEqual([h.simpleArray.rowWidth, h.simpleArray.leftOffsetTable], [9, 4])
+        XCTAssertEqual(BslnFormat0Part().deltas.31, 0)
+        XCTAssertEqual(MemoryLayout<KerxCoordinateAction>.size, 8)
+    }
     /// Blanks have a sign, and so have letters that control something; the end of a page is the end of a line.
     func testLettersThatNobodySeesHaveSigns() {
         let t = UITextView(usingTextLayoutManager: false), f = UIFont.systemFont(ofSize: 20)

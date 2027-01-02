@@ -1746,6 +1746,9 @@ IN_A_ROW modules_CoreText_Widths_swift[] = {
 IN_A_ROW modules_CoreText_Ways_swift[] = {
 #embed "../../ios/modules/CoreText/Ways.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreText_Tables_swift[] = {
+#embed "../../ios/modules/CoreText/Tables.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreText_Systems_swift[] = {
 #embed "../../ios/modules/CoreText/Systems.swift" suffix(,)
 10};
@@ -4608,6 +4611,7 @@ static const struct {
     {"modules/CoreText/Signs.swift", modules_CoreText_Signs_swift, sizeof modules_CoreText_Signs_swift - 1},
     {"modules/CoreText/Syllables.swift", modules_CoreText_Syllables_swift, sizeof modules_CoreText_Syllables_swift - 1},
     {"modules/CoreText/Systems.swift", modules_CoreText_Systems_swift, sizeof modules_CoreText_Systems_swift - 1},
+    {"modules/CoreText/Tables.swift", modules_CoreText_Tables_swift, sizeof modules_CoreText_Tables_swift - 1},
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift - 1},
     {"modules/CoreText/Widths.swift", modules_CoreText_Widths_swift, sizeof modules_CoreText_Widths_swift - 1},
     {"modules/CoreText/Writers.swift", modules_CoreText_Writers_swift, sizeof modules_CoreText_Writers_swift - 1},
