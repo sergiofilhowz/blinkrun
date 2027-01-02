@@ -110,6 +110,18 @@ import XCTest
             XCTAssertLessThan(high[0], high[1] + 14, "higher glass shows there what is below it, \(high)")
         }
     }
+    /// Glass goes from small to large with its height, and then stays as it is: in the dark it gets darker over white.
+    func testGlassGoesEvenlyFromSmallToLarge() {
+        func level(_ high: CGFloat) -> Int {
+            show(ZStack { Color.white; Color.clear.frame(width: 300, height: high).glassEffect(.regular, in: .rect(cornerRadius: 20)).position(x: 201, y: 400) }.ignoresSafeArea(), dark: true)
+            return Int(screen().at(201, 400)[1])
+        }
+        let levels = [50, 60, 84, 110, 160].map { level($0) }
+        XCTAssertEqual(levels[0], levels[1])
+        XCTAssertGreaterThan(levels[1], levels[2] + 20, "\(levels)")
+        XCTAssertGreaterThan(levels[2], levels[3] + 20, "\(levels)")
+        XCTAssertLessThan(abs(levels[3] - levels[4]), 6, "\(levels)")
+    }
     /// Glasses of a container grow together where they are nearer than its spacing, and those of a union wherever they are.
     func testGlassesThatAreNearAreOne() {
         struct Pair: View {

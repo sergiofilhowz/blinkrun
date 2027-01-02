@@ -384,7 +384,7 @@ final class Stage: UIView {
         }
         defer { if share < 1, way != .sheet { list.restore() } }
         let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
-        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, as: way == .sheet && panel == nil ? .sheet : way == .popover || panel != nil || (shown?.viewIfLoaded as? QuestionView)?.isBalloon == true ? .balloon : .question, body: shape, dark: dark)
+        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, sheet: way == .sheet && panel == nil, body: shape, dark: dark)
         if way == .popover, let c = shown?.popoverPresentationController?.backgroundColor { list.fill(tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, .color(Looks.ink(c, traitCollection))) }
         if let v = shown?.viewIfLoaded, v.isDye, let c = v.backgroundColor { Looks.glass(into: list, shape, tint: Looks.ink(c, traitCollection), small: 0, shade: false, dark: dark) }
     }

@@ -100,7 +100,7 @@ final class Banner: UIView {
     }
     override func layoutSubviews() { super.layoutSubviews(); put(bounds.width) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        Looks.glass(into: list, .rounded(bounds, 24, smooth: true), as: .banner, dark: traitCollection.userInterfaceStyle == .dark)
+        Looks.glass(into: list, .rounded(bounds, 24, smooth: true), dark: traitCollection.userInterfaceStyle == .dark)
     }
 
     /// The app's own, or what one without has: a sheet to draw it on.
