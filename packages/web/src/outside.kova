@@ -46,6 +46,9 @@ fn (p: mut Page)->call_internal_outside(
     if internal == INTERNAL_APP_MESSAGE {
         return try p->post_to_app(mut vm, args)
     }
+    if internal >= INTERNAL_FILM && internal < INTERNAL_FILM_LAST {
+        return try p->call_film(mut vm, internal - INTERNAL_FILM, args)
+    }
     if internal != INTERNAL_OUTSIDE {
         return jsvm::UNDEFINED
     }

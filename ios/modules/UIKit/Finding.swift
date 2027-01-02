@@ -122,6 +122,7 @@ extension UITextSearching {
     open override var allowsReplacementForCurrentlyHighlightedResult: Bool { supportsReplacement && hands.may() }
     open override func performSearch(query q: String, options o: UITextSearchOptions?) {
         guard !q.isEmpty else { return invalidateFoundResults() }
+        // Who is searched may need a while, and until then it is at none.
         (options, at, next) = (o ?? UITextSearchOptions(), nil, nil)
         hands.clear()
         hands.search(q, options)

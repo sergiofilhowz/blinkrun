@@ -1,0 +1,677 @@
+import dom::names
+import jsvm
+import layout
+import paint
+import std
+import std::math
+
+// Films and sounds of a page in an app, as WebKit has them on a phone: who may begin one, which
+// open over the whole screen and not in the page, in a player of the app's, and the controls that
+// one has in the page. `HTMLMediaElement`, `MediaElementSession` and the scripts of
+// `modern-media-controls`. A browser of tests has none of it: nobody waits for anything there.
+
+// What the app allows.
+pub struct FilmWays {
+    // What has a picture, or a sound, waits until somebody wants it.
+    pub picture_waits: bool = false,
+    pub sound_waits: bool = false,
+    // A film may play in the page, and then whether it has to say so by `playsinline`.
+    pub within: bool = true,
+    pub by_word: bool = false,
+}
+
+// The film that plays over the screen, for the app's player.
+pub struct OverFilm implements std::Equality {
+    pub frame: u32,
+    pub node: u32,
+    pub address: String,
+    pub width: u32,
+    pub height: u32,
+    pub length: f64,
+    pub at: f64,
+    pub rate: f64,
+    pub plays: bool,
+    pub muted: bool,
+}
+
+// What somebody does in that player.
+pub enum FilmDeed {
+    Plays,
+    Stops,
+    Goes {
+        to: f64,
+    },
+    Mutes {
+        on: bool,
+    },
+    // It is closed: for good, or to go on in the page.
+    Leaves {
+        ends: bool,
+    },
+    // Something for all of the page.
+    All {
+        what: FilmsDeed,
+    },
+}
+
+// What the app does with all that a page plays.
+pub enum FilmsDeed implements std::Equality {
+    Stop,
+    Suspend,
+    GoOn,
+    Leave,
+}
+
+const INTERNAL_FILM: u32 = 4002
+const INTERNAL_FILM_LAST: u32 = INTERNAL_FILM + 8
+
+const FILM_ENTERS: u32 = 0
+const FILM_LEAVES: u32 = 1
+const FILM_IS_OVER: u32 = 2
+const FILM_CAN: u32 = 3
+const FILM_MODE: u32 = 4
+const FILM_SETS_MODE: u32 = 5
+const FILM_HAS_MODE: u32 = 6
+
+// The controls of one that plays go after a while.
+const STEP_FILM_HIDES: u32 = 3030
+
+const CONTROLS_STAY: f64 = 3000.0
+
+// ---- who may begin one ----------------------------------------------------------------------------------------------------
+
+// `playbackStateChangePermitted`. A film says whether it has a sound once its head is there.
+fn (p: Page).may_play(node: u32, by_user: bool) bool {
+    let ways: FilmWays = p.options.films
+    let it: ?MediaElement = p.media_element(node)
+    if by_user || it == null || it.is_free {
+        return true
+    }
+    let is_film: bool = p.dom.is_html(node, names::VIDEO)
+    if is_film && ways.picture_waits {
+        return false
+    }
+    let is_heard: bool = (!is_film || it.info.has_audio) && !it.muted && it.volume > 0.0
+    return !is_heard || !ways.sound_waits
+}
+
+// What began quietly and is heard now stops, unless somebody wanted that.
+fn (p: mut Page)->mind_sound(node: u32) {
+    let it: ?MediaElement = p.media_element(node)
+    if it != null && !it.paused && !p.may_play(node, p.has_activation()) {
+        p->pause_media(node)
+    }
+}
+
+// Whether it plays over the whole screen and nowhere else.
+fn (p: Page).fills_screen(node: u32) bool {
+    let ways: FilmWays = p.options.films
+    let it: ?MediaElement = p.media_element(node)
+    if !p.dom.is_html(node, names::VIDEO) || (it != null && it.stays) {
+        return false
+    }
+    return !ways.within || (ways.by_word && !p.dom.has_attribute(node, names::PLAYSINLINE))
+}
+
+// ---- over the screen ------------------------------------------------------------------------------------------------------
+
+fn (p: Page).film_nodes() List<u32> {
+    var out = List<u32>.new()
+    for entry in p.graphics.media.elements.entries() {
+        out->push(entry.key)
+    }
+    return out
+}
+
+fn (p: mut Page)->film_goes_over(node: u32) {
+    for other in p.film_nodes() {
+        if other != node && p->media_state(other).is_over {
+            p->film_comes_back(other)
+        }
+    }
+    p->media_state(node).is_over = true
+    p.input.looks += 1
+    p->say_media(node, "webkitpresentationmodechanged")
+    p->say_media(node, "webkitbeginfullscreen")
+}
+
+// One that still plays goes on in its page, and has controls there from then on.
+fn (p: mut Page)->film_comes_back(node: u32) {
+    if !p->media_state(node).is_over {
+        return
+    }
+    p->media_state(node).is_over = false
+    p.input.looks += 1
+    if !p->media_state(node).paused && p.fills_screen(node) {
+        p->media_state(node).stays = true
+        p.dom->set_attribute(node, names::CONTROLS, "")
+        p->show_controls_for_now(node)
+    }
+    p->say_media(node, "webkitpresentationmodechanged")
+    p->say_media(node, "webkitendfullscreen")
+}
+
+pub fn (t: Tab).film_over() ?OverFilm {
+    for one in t.frames() {
+        let page: ?Page = t.frame(one.id)
+        if page == null {
+            continue
+        }
+        for entry in page.graphics.media.elements.entries() {
+            if entry.value.is_over {
+                return page.over_film(entry.key)
+            }
+        }
+    }
+    return null
+}
+
+fn (p: Page).over_film(node: u32) ?OverFilm {
+    let it: ?MediaElement = p.media_element(node)
+    if it == null {
+        return null
+    }
+    return OverFilm{
+        frame: p.frame,
+        node: node,
+        address: it.address.clone(),
+        width: it.info.width,
+        height: it.info.height,
+        length: it.info.duration,
+        at: p.media_time(node),
+        rate: it.rate,
+        plays: !it.paused,
+        muted: it.muted,
+    }
+}
+
+pub fn (t: mut Tab)->film_does(frame: u32, node: u32, what: FilmDeed) {
+    if !t->enter(frame) {
+        return
+    }
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        tab.page->film_does(node, what)
+        tab.page->after_task(mut tab.vm)
+    }
+    t->leave(frame)
+    t.page->hear_from_all(mut t.vm)
+}
+
+fn (p: mut Page)->film_does(node: u32, what: FilmDeed) {
+    if node != 0 && !p.graphics.media.elements.contains(node) {
+        return
+    }
+    match what {
+        FilmDeed.All => p->films_do(what.what)
+        FilmDeed.Plays => p->play_by_hand(node)
+        FilmDeed.Stops => p->pause_media(node)
+        FilmDeed.Goes => p->seek_media(node, what.to)
+        FilmDeed.Mutes => p->set_html_media_element_muted(node, what.on)
+        FilmDeed.Leaves => {
+            if what.ends {
+                p->pause_media(node)
+            }
+            p->film_comes_back(node)
+        }
+    }
+}
+
+// Somebody has begun it: from now on it also begins for a script.
+fn (p: mut Page)->play_by_hand(node: u32) {
+    p->media_state(node).is_free = true
+    p->play_media(node)
+}
+
+// ---- what the app does with all of them -------------------------------------------------------------------------------------
+
+pub fn (t: mut Tab)->films_do(what: FilmsDeed) {
+    for one in t.frames() {
+        t->film_does(one.id, 0, FilmDeed.All{ what: what })
+    }
+}
+
+fn (p: mut Page)->films_do(what: FilmsDeed) {
+    if what == FilmsDeed.Suspend || what == FilmsDeed.GoOn {
+        p.graphics.media.is_suspended = what == FilmsDeed.Suspend
+    }
+    for node in p.film_nodes() {
+        let it: mut MediaElement = mut p->media_state(node)
+        match what {
+            FilmsDeed.Stop => p->pause_media(node)
+            FilmsDeed.Suspend => {
+                if !it.paused {
+                    p->pause_media(node)
+                    p->media_state(node).resumes = true
+                }
+            }
+            FilmsDeed.GoOn => {
+                if it.resumes {
+                    it.resumes = false
+                    p->play_media(node)
+                }
+            }
+            FilmsDeed.Leave => p->film_comes_back(node)
+        }
+    }
+}
+
+const NONE_PLAYS: u8 = 0
+const ONE_PLAYS: u8 = 1
+const ALL_STOPPED: u8 = 2
+const ALL_SUSPENDED: u8 = 3
+
+// `WKMediaPlaybackState` of all that a page has.
+pub fn (t: Tab).films_state() u8 {
+    var state: u8 = NONE_PLAYS
+    for one in t.frames() {
+        let page: ?Page = t.frame(one.id)
+        if page == null {
+            continue
+        }
+        if page.graphics.media.is_suspended {
+            return ALL_SUSPENDED
+        }
+        for entry in page.graphics.media.elements.entries() {
+            if entry.value.since != 0.0 {
+                return ONE_PLAYS
+            }
+            if entry.value.ready > HAVE_NOTHING {
+                state = ALL_STOPPED
+            }
+        }
+    }
+    return state
+}
+
+// ---- what scripts call ------------------------------------------------------------------------------------------------------
+
+// The names of `HTMLVideoElement` that only WebKit has.
+fn (p: Page).name_films(vm: mut jsvm::Vm) {
+    let proto: jsvm::Value = p.prototype_of_class(CLASS_HTML_VIDEO_ELEMENT)
+    if !proto.is_object() {
+        return
+    }
+    add_film_function(mut vm, proto, "webkitEnterFullscreen", FILM_ENTERS)
+    add_film_function(mut vm, proto, "webkitEnterFullScreen", FILM_ENTERS)
+    add_film_function(mut vm, proto, "webkitExitFullscreen", FILM_LEAVES)
+    add_film_function(mut vm, proto, "webkitExitFullScreen", FILM_LEAVES)
+    add_film_function(mut vm, proto, "webkitSetPresentationMode", FILM_SETS_MODE)
+    add_film_function(mut vm, proto, "webkitSupportsPresentationMode", FILM_HAS_MODE)
+    vm->accessor(proto, "webkitDisplayingFullscreen", internal_id(INTERNAL_FILM + FILM_IS_OVER), 0)
+    vm->accessor(proto, "webkitSupportsFullscreen", internal_id(INTERNAL_FILM + FILM_CAN), 0)
+    vm->accessor(proto, "webkitPresentationMode", internal_id(INTERNAL_FILM + FILM_MODE), 0)
+}
+
+fn add_film_function(vm: mut jsvm::Vm, proto: jsvm::Value, name: String, what: u32) {
+    let f: jsvm::Value = vm->native_function(internal_id(INTERNAL_FILM + what), name, 0)
+    vm->define(proto, vm->key(name), f, jsvm::PLAIN)
+}
+
+fn (p: mut Page)->call_film(
+    vm: mut jsvm::Vm,
+    what: u32,
+    args: jsvm::Args,
+) jsvm::Value!jsvm::Thrown {
+    let node: u32 = p.node_of(vm, args.this)
+    if node == 0 || !p.dom.is_html(node, names::VIDEO) {
+        return vm->throw_type("Can only call this on instances of HTMLVideoElement")
+    }
+    let it: ?MediaElement = p.media_element(node)
+    let is_over: bool = it != null && it.is_over
+    let can: bool = it != null && it.ready > HAVE_NOTHING && it.info.has_video
+    match what {
+        FILM_IS_OVER => return jsvm::Value.boolean(is_over || p.fullscreen_node() == node)
+        FILM_CAN => return jsvm::Value.boolean(can)
+        FILM_MODE => return vm->string(mode_name(is_over))
+        FILM_HAS_MODE => {
+            let mode: String = try vm->to_text(mut p, vm.arg(args, 0))
+            return jsvm::Value.boolean(mode == mode_name(false) || (can && mode == mode_name(true)))
+        }
+        FILM_LEAVES => p->film_comes_back(node)
+        FILM_SETS_MODE => {
+            let mode: String = try vm->to_text(mut p, vm.arg(args, 0))
+            if mode == mode_name(false) {
+                p->film_comes_back(node)
+            } else if mode == mode_name(true) && can && !is_over && p.has_activation() {
+                p->film_goes_over(node)
+            }
+        }
+        _ => {
+            if is_over {
+                return jsvm::UNDEFINED
+            }
+            if !can || !p.has_activation() {
+                return p->fail(mut vm, 0, "InvalidStateError", "")
+            }
+            p->film_goes_over(node)
+        }
+    }
+    return jsvm::UNDEFINED
+}
+
+fn mode_name(is_over: bool) String {
+    if is_over {
+        return "fullscreen"
+    }
+    return "inline"
+}
+
+// ---- the controls -----------------------------------------------------------------------------------------------------------
+
+pub enum FilmPartKind implements std::Equality {
+    Play,
+    Fills,
+    Sound,
+    Track,
+}
+
+// One of the controls, in px of the element's content.
+pub struct FilmPart {
+    pub kind: FilmPartKind,
+    pub box: Rect,
+}
+
+fn (kind: FilmPartKind).at(x: f64, y: f64, width: f64, height: f64) FilmPart {
+    return FilmPart{ kind: kind, box: Rect{ x: x, y: y, width: width, height: height } }
+}
+
+const PLAY_SIDE: f64 = 60.0
+const SMALL_SIDE: f64 = 38.0
+const EDGE: f64 = 8.0
+const TRACK_HEIGHT: f64 = 34.0
+
+// Those that are seen now. One that plays over the screen has a button to begin even without
+// `controls`: how else would anybody begin it?
+pub fn (p: Page).film_parts(node: u32) List<FilmPart> {
+    var out = List<FilmPart>.new()
+    if !p.options.in_app || !p.is_media(node) {
+        return out
+    }
+    let it: ?MediaElement = p.media_element(node)
+    let box: Rect = p.film_box(node)
+    if (it != null && it.is_over) || box.width <= 0.0 || box.height <= 0.0 {
+        return out
+    }
+    let has_all: bool = p.dom.has_attribute(node, names::CONTROLS)
+    if !p.dom.is_html(node, names::VIDEO) {
+        if has_all {
+            let side: f64 = math::min(box.height, SMALL_SIDE)
+            let top: f64 = (box.height - side) / 2.0
+            out->push(FilmPartKind.Play.at(top, top, side, side))
+            let left: f64 = top + side
+            out->push(FilmPartKind.Track.at(left, top, box.width - left - top, side))
+        }
+        return out
+    }
+    let begins: bool = it == null || (it.played.len() == 0 && it.since == 0.0 && it.paused)
+    if !has_all && !(begins && p.fills_screen(node)) {
+        return out
+    }
+    if it != null && it.since != 0.0 && p.clock.time() >= it.seen_until {
+        return out
+    }
+    let side: f64 = math::min(PLAY_SIDE, math::min(box.width, box.height))
+    let x: f64 = (box.width - side) / 2.0
+    let y: f64 = (box.height - side) / 2.0
+    out->push(FilmPartKind.Play.at(x, y, side, side))
+    let rest: f64 = (box.height - PLAY_SIDE) / 2.0 - EDGE
+    if !has_all || rest < SMALL_SIDE || box.width < 4.0 * SMALL_SIDE {
+        return out
+    }
+    let right: f64 = box.width - EDGE - SMALL_SIDE
+    out->push(FilmPartKind.Fills.at(EDGE, EDGE, SMALL_SIDE, SMALL_SIDE))
+    out->push(FilmPartKind.Sound.at(right, EDGE, SMALL_SIDE, SMALL_SIDE))
+    let low: f64 = box.height - EDGE - TRACK_HEIGHT
+    out->push(FilmPartKind.Track.at(EDGE, low, box.width - 2.0 * EDGE, TRACK_HEIGHT))
+    return out
+}
+
+// Where the content of it is, in the window.
+pub fn (p: Page).film_box(node: u32) Rect {
+    let b: layout::BoxId = p.box(node)
+    if b == 0 {
+        return Rect{ x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+    }
+    let g: layout::Geometry = p.geometry(b)
+    let r: Rect = p.rect(node)
+    let left: f64 = f64(g.border[3] + g.padding[3]) / UNIT
+    let top: f64 = f64(g.border[0] + g.padding[0]) / UNIT
+    let right: f64 = f64(g.border[1] + g.padding[1]) / UNIT
+    let bottom: f64 = f64(g.border[2] + g.padding[2]) / UNIT
+    return Rect{
+        x: r.x + left,
+        y: r.y + top,
+        width: r.width - left - right,
+        height: r.height - top - bottom,
+    }
+}
+
+fn (p: mut Page)->show_controls_for_now(node: u32) {
+    let until: f64 = p.clock.time() + CONTROLS_STAY
+    p->media_state(node).seen_until = until
+    p.input.looks += 1
+    p.timers->add_step(until, Task{ step: STEP_FILM_HIDES, a: node, .. })
+}
+
+fn (p: mut Page)->film_hides(_: u32) {
+    p.input.looks += 1
+}
+
+// Whether a click was for the controls of a film.
+fn (p: mut Page)->press_film(node: u32, event: u32) bool {
+    if !p.options.in_app || !p.is_media(node) {
+        return false
+    }
+    p->ensure_layout()
+    let parts: List<FilmPart> = p.film_parts(node)
+    let box: Rect = p.film_box(node)
+    let x: f64 = p.dom_events.at(event).mouse.client_x - box.x
+    let y: f64 = p.dom_events.at(event).mouse.client_y - box.y
+    for one in parts {
+        let r: Rect = one.box
+        if x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height {
+            p->use_film_part(node, one, (x - r.x) / r.width)
+            return true
+        }
+    }
+    if p.dom.is_html(node, names::VIDEO) && p.dom.has_attribute(node, names::CONTROLS) {
+        if parts.len() == 0 {
+            p->show_controls_for_now(node)
+        } else {
+            p->media_state(node).seen_until = 0.0
+            p.input.looks += 1
+        }
+        return true
+    }
+    return false
+}
+
+fn (p: mut Page)->use_film_part(node: u32, part: FilmPart, along: f64) {
+    match part.kind {
+        FilmPartKind.Play => {
+            if p->media_state(node).paused {
+                p->play_by_hand(node)
+            } else {
+                p->pause_media(node)
+            }
+        }
+        FilmPartKind.Fills => p->film_goes_over(node)
+        FilmPartKind.Sound => {
+            let was: bool = p->media_state(node).muted
+            p->set_html_media_element_muted(node, !was)
+        }
+        FilmPartKind.Track => {
+            let length: f64 = p->media_state(node).info.length
+            let bar: [2]f64 = track_of(part.box.width, length)
+            let to: f64 = (along * part.box.width - bar[0]) / (bar[1] - bar[0])
+            p->seek_media(node, math::clamp(to, 0.0, 1.0) * length)
+        }
+    }
+    p->show_controls_for_now(node)
+}
+
+// What one is called for who has the page read aloud, and its value.
+pub fn (p: Page).film_part_words(node: u32, kind: FilmPartKind) [2]String {
+    let it: ?MediaElement = p.media_element(node)
+    match kind {
+        FilmPartKind.Play => {
+            if it == null || it.paused {
+                return ["Play", ""]
+            }
+            return ["Pause", ""]
+        }
+        FilmPartKind.Fills => return ["Enter Full Screen", ""]
+        FilmPartKind.Sound => {
+            if it != null && it.muted {
+                return ["Unmute", ""]
+            }
+            return ["Mute", ""]
+        }
+        FilmPartKind.Track => return ["Current Time", time_words(p.media_time(node))]
+    }
+}
+
+// What is painted of them changes with these.
+fn (p: Page).mixed_films(sum: u64) u64 {
+    var all: u64 = sum
+    if p.options.in_app {
+        for entry in p.graphics.media.elements.entries() {
+            let it: MediaElement = entry.value
+            all = mixed(all, u32(it.paused) + 2 * u32(it.muted) + 4 * it.ready)
+            if it.is_over || p.film_parts(entry.key).len() > 1 {
+                all = mixed(all, u32(p.media_time(entry.key) * 4.0))
+            }
+        }
+    }
+    return all
+}
+
+// ---- how they look ------------------------------------------------------------------------------------------------------------
+
+// Each is a drawing over the film's picture, made of a small SVG image.
+fn (p: mut Page)->show_film_controls(out: mut Shown, area: Rect) {
+    if !p.options.in_app {
+        return
+    }
+    var nodes = List<u32>.new()
+    for b in p.view.boxes.tree.boxes {
+        if b.node != 0 && p.is_media(b.node) && p.is_in_area(b.node, area) {
+            nodes->push(b.node)
+        }
+    }
+    for node in nodes {
+        let parts: List<FilmPart> = p.film_parts(node)
+        if parts.len() == 0 {
+            continue
+        }
+        let box: Rect = p.film_box(node)
+        let size = Size{ width: box.width, height: box.height }
+        let text: String = p.film_svg(node, size, parts)
+        let drawn: ?paint::Drawing = p->draw_svg(text, OwnSize{ .. }, size)
+        if drawn != null {
+            out.state.over->put(node, u32(out.state.drawings.len()))
+            out.state.drawings->push(own drawn)
+        }
+    }
+}
+
+const SVG_HEAD: String = "<svg xmlns=\"http://www.w3.org/2000/svg\" fill=\"white\" stroke-linecap=\"round\" stroke-linejoin=\"round\" font-family=\"system-ui\" font-size=\"12\" font-weight=\"500\" viewBox=\"0 0"
+
+fn (p: Page).film_svg(node: u32, size: Size, parts: []FilmPart) String {
+    let it: ?MediaElement = p.media_element(node)
+    let paused: bool = it == null || it.paused
+    let is_film: bool = p.dom.is_html(node, names::VIDEO)
+    var out = "${SVG_HEAD} ${size.width} ${size.height}\">"
+    if !is_film {
+        out->append(pill(0.0, 0.0, size.width, size.height, "#3b3b3d"))
+    }
+    for one in parts {
+        let r: Rect = one.box
+        let x: f64 = r.x + r.width / 2.0
+        let y: f64 = r.y + r.height / 2.0
+        if is_film {
+            out->append(pill(r.x, r.y, r.width, r.height, "rgba(40, 40, 42, 0.72)"))
+        }
+        match one.kind {
+            FilmPartKind.Play => {
+                let k: f64 = math::max(r.width, 44.0) / 60.0
+                out->append("<g transform=\"translate(${x} ${y}) scale(${k})\" stroke=\"white\">")
+                if paused {
+                    out->append("<path stroke-width=\"3\" d=\"M-7-11 L12 0 L-7 11 Z\"/></g>")
+                } else {
+                    out->append("<path stroke-width=\"6\" d=\"M-6-9 V9 M6-9 V9\"/></g>")
+                }
+            }
+            FilmPartKind.Fills => {
+                out->append(
+                    "<path transform=\"translate(${x} ${y})\" fill=\"none\" stroke=\"white\" stroke-width=\"2\" d=\"M1-8 H8 V-1 M8-8 L2-2 M-1 8 H-8 V1 M-8 8 L-2 2\"/>",
+                )
+            }
+            FilmPartKind.Sound => {
+                out->append(
+                    "<g transform=\"translate(${x} ${y})\" stroke=\"white\"><path d=\"M-9-3 H-6 L-1-7 V7 L-6 3 H-9 Z\"/>",
+                )
+                if it != null && it.muted {
+                    out->append("<path stroke-width=\"2\" d=\"M-9-9 L9 9\"/></g>")
+                } else {
+                    out->append(
+                        "<path fill=\"none\" stroke-width=\"1.8\" d=\"M3-3 Q5 0 3 3 M6-6 Q10 0 6 6\"/></g>",
+                    )
+                }
+            }
+            FilmPartKind.Track => {
+                let length: f64
+                if it == null {
+                    length = 0.0
+                } else {
+                    length = it.info.length
+                }
+                let now: f64 = p.media_time(node)
+                let bar: [2]f64 = track_of(r.width, length)
+                let from: f64 = r.x + bar[0]
+                let to: f64 = r.x + bar[1]
+                var at: f64 = from
+                if length > 0.0 {
+                    at = from + (to - from) * math::clamp(now / length, 0.0, 1.0)
+                }
+                out->append("<text x=\"${r.x + 11.0}\" y=\"${y + 4.0}\">${time_words(now)}</text>")
+                out->append(
+                    "<text text-anchor=\"end\" x=\"${r.x + r.width - 11.0}\" y=\"${y + 4.0}\">\u{2212}${time_words(math::max(length - now, 0.0))}</text>",
+                )
+                out->append(
+                    "<path fill=\"none\" stroke-width=\"6\" stroke=\"rgba(255, 255, 255, 0.35)\" d=\"M${from} ${y} H${to}\"/>",
+                )
+                out->append(
+                    "<path fill=\"none\" stroke-width=\"6\" stroke=\"white\" d=\"M${from} ${y} H${at}\"/>",
+                )
+            }
+        }
+    }
+    out->append("</svg>")
+    return out
+}
+
+fn pill(x: f64, y: f64, width: f64, height: f64, color: String) String {
+    let round: f64 = math::min(width, height) / 2.0
+    return "<rect x=\"${x}\" y=\"${y}\" width=\"${width}\" height=\"${height}\" rx=\"${round}\" fill=\"${color}\"/>"
+}
+
+// Where the bar lies between the two times beside it.
+fn track_of(width: f64, length: f64) [2]f64 {
+    let side: f64
+    if length >= 3600.0 {
+        side = 62.0
+    } else {
+        side = 46.0
+    }
+    return [side, math::max(width - side - 7.0, side + 1.0)]
+}
+
+fn time_words(seconds: f64) String {
+    let all: u32 = u32(math::clamp(seconds, 0.0, 359999.0))
+    if all >= 3600 {
+        return "${all / 3600}:${all / 60 % 60:02}:${all % 60:02}"
+    }
+    return "${all / 60}:${all % 60:02}"
+}

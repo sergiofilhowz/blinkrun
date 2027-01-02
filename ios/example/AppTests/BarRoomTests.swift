@@ -107,4 +107,16 @@ import XCTest
         p.traitOverrides.preferredContentSizeCategory = .accessibilityMedium
         XCTAssertEqual(p.sizeThatFits(CGSize(width: 402, height: 100)).height, 298 / 3.0, accuracy: 0.01)
     }
+    /// The half of the day is last in English, where the form has an "at" before the hour, and minutes are said with both digits.
+    func testWheelsOfATimeInTheirOrder() throws {
+        let p = UIDatePicker(); p.preferredDatePickerStyle = .wheels; p.locale = Locale(identifier: "en_US"); p.timeZone = .gmt
+        p.date = Date(timeIntervalSince1970: 1_800_000_000)
+        for (mode, more) in [(.time, 0), (.dateAndTime, 1)] as [(UIDatePicker.Mode, Int)] {
+            p.datePickerMode = mode
+            p.layoutIfNeeded()
+            let v = try XCTUnwrap(p.subviews.compactMap { $0 as? UIPickerView }.first)
+            let said = (more..<v.numberOfComponents).map { v.delegate?.pickerView?(v, titleForRow: v.selectedRow(inComponent: $0), forComponent: $0) ?? "" }
+            XCTAssertEqual(said, ["8 o’clock", "00 minutes", "AM"])
+        }
+    }
 }

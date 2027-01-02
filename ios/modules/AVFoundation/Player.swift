@@ -16,6 +16,8 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     public let asset: AVAsset
     public init(asset: AVAsset) { self.asset = asset }
     public convenience init(url: URL) { self.init(asset: AVURLAsset(url: url)) }
+    /// One whose film somebody else has read already
+    @_spi(Modules) public init(_ known: Film, of url: URL) { (asset, film, asked, status) = (AVURLAsset(url: url), known, true, .readyToPlay) }
     /// The player it is in.
     @MainActor weak var player: AVPlayer?
     private var film: Film?, asked = false

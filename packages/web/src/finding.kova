@@ -1,5 +1,6 @@
 import css
 import layout
+import std::math
 import text::unicode
 import text::utf16
 
@@ -22,34 +23,19 @@ pub struct FindAsk {
     pub minds_case: bool = false,
     // From the other end when there is none any more.
     pub wraps: bool = true,
+    // Only where a word begins, and only whole ones.
+    pub from_starts: bool = false,
+    pub whole: bool = false,
 }
 
 // Selects the next place where the page says so, counted from what is selected, and brings it into
 // view. False when there is none: the selection stays.
 pub fn (t: mut Tab)->find_words(words: String, ask: FindAsk) bool {
     t->ensure_layout()
-    var wanted = List<u32>.new()
-    var byte: usize = 0
-    for byte < words.len() {
-        let c: utf16::Decoded = utf16::decode_at(words.bytes(), byte)
-        byte += usize(c.length)
-        push_folded(mut wanted, c.code_point, ask.minds_case)
-    }
-    if wanted.len() == 0 {
-        return false
-    }
+    let wanted: List<u32> = letters_of(words, ask)
     let seen: List<SeenLetter> = t.page.seen_letters(ask.minds_case)
-    if seen.len() < wanted.len() {
-        return false
-    }
-    let last: usize = seen.len() - wanted.len()
     let here: ?PlaceRange = t.page.chosen_range()
-    var places = List<usize>.new()
-    for at in 0..=last {
-        if stands_at(seen, at, wanted) {
-            places->push(at)
-        }
-    }
+    let places: List<usize> = places_in(seen, wanted, ask)
     if places.len() == 0 {
         return false
     }
@@ -87,6 +73,199 @@ pub fn (t: mut Tab)->find_words(words: String, ask: FindAsk) bool {
     t.page->show_found(first)
     t.page->after_task(mut t.vm)
     return true
+}
+
+fn letters_of(words: String, ask: FindAsk) List<u32> {
+    var out = List<u32>.new()
+    var byte: usize = 0
+    for byte < words.len() {
+        let c: utf16::Decoded = utf16::decode_at(words.bytes(), byte)
+        byte += usize(c.length)
+        push_folded(mut out, c.code_point, ask.minds_case)
+    }
+    return out
+}
+
+fn places_in(seen: []SeenLetter, wanted: []u32, ask: FindAsk) List<usize> {
+    var out = List<usize>.new()
+    if wanted.len() == 0 || seen.len() < wanted.len() {
+        return out
+    }
+    for at in 0..=(seen.len() - wanted.len()) {
+        if (
+            stands_at(seen, at, wanted)
+            && (!(ask.from_starts || ask.whole) || is_word_end(seen, at))
+            && (!ask.whole || is_word_end(seen, at + wanted.len()))
+        ) {
+            out->push(at)
+        }
+    }
+    return out
+}
+
+// Whether no word goes on from the letter before to this one.
+fn is_word_end(seen: []SeenLetter, at: usize) bool {
+    if at == 0 || at == seen.len() {
+        return true
+    }
+    return !is_of_word(seen[at - 1].letter) || !is_of_word(seen[at].letter)
+}
+
+fn is_of_word(letter: u32) bool {
+    return letter != 0 && (unicode::is_alphabetic(letter) || unicode::is_digit(letter))
+}
+
+// ---- all at once ------------------------------------------------------------------------------
+
+// What a page has of some words, in all its frames, for who marks them.
+pub struct FoundWords {
+    // Where each of them stands in the page: a box for each line that it is on, as much as shows of
+    // it. None for what is scrolled away within the page.
+    pub places: List<List<Rect>>,
+    // The first that isn't before what is chosen; 0 when all are.
+    pub next: u32 = 0,
+}
+
+pub fn (t: mut Tab)->find_all(words: String, ask: FindAsk) FoundWords {
+    var out = FoundWords{ places: List<List<Rect>>.new(), .. }
+    let wanted: List<u32> = letters_of(words, ask)
+    t->ensure_layout()
+    let top: Point = t.page.scroll_offset(t.page.document)
+    for frame in t.frames() {
+        let corner: ?Point = t.page.corner_of(frame.id, top)
+        if corner == null || !t->enter(frame.id) {
+            continue
+        }
+        let tab: ?Tab = t->frame_tab_mut(frame.id)
+        if tab != null {
+            tab.page.add_found(wanted, ask, corner, frame.id == MAIN_FRAME, mut out)
+        }
+        t->leave(frame.id)
+    }
+    return out
+}
+
+fn (p: Page).add_found(
+    wanted: []u32,
+    ask: FindAsk,
+    corner: Point,
+    is_main: bool,
+    out: mut FoundWords,
+) {
+    let seen: List<SeenLetter> = p.seen_letters(ask.minds_case)
+    var here: ?PlaceRange = null
+    if is_main {
+        here = p.chosen_range()
+    }
+    var has_next: bool = here == null
+    var free: usize = 0
+    for at in places_in(seen, wanted, ask) {
+        // `aa` is twice in `aaaa`.
+        if at < free {
+            continue
+        }
+        free = at + wanted.len()
+        if !has_next && here != null && !p.stands_before(seen[at], here.start) {
+            has_next = true
+            out.next = u32(out.places.len())
+        }
+        out.places->push(p.boxes_of(seen[at..<free], corner))
+    }
+}
+
+// A box for what stands beside each other, whatever elements it is of.
+fn (p: Page).boxes_of(letters: []SeenLetter, corner: Point) List<Rect> {
+    var out = List<Rect>.new()
+    for r in p.text_boxes(letters) {
+        let all = Rect{ x: r.x, y: r.y, width: r.width, height: r.height }
+        let part: ?Rect = p.part_left(letters[0].node, all)
+        if part == null || part.width == 0.0 || part.height == 0.0 {
+            continue
+        }
+        let it: Rect = part.moved(corner)
+        let count: usize = out.len()
+        if count > 0 && out[count - 1].runs_into(it) {
+            let last: mut Rect = mut out[count - 1]
+            let bottom: f64 = math::max(last.y + last.height, it.y + it.height)
+            last.width = it.x + it.width - last.x
+            last.y = math::min(last.y, it.y)
+            last.height = bottom - last.y
+        } else {
+            out->push(it)
+        }
+    }
+    return out
+}
+
+fn (p: Page).text_boxes(letters: []SeenLetter) List<RectState> {
+    var out = List<RectState>.new()
+    var from: usize = 0
+    for from < letters.len() {
+        var to: usize = from + 1
+        for to < letters.len() && letters[to].node == letters[from].node {
+            to += 1
+        }
+        p.append_text_rects(letters[from].node, letters[from].from, letters[to - 1].to, mut out)
+        from = to
+    }
+    return out
+}
+
+// What the boxes around some text, and the window of a frame, leave of a part of it.
+fn (p: Page).part_left(text: u32, part: Rect) ?Rect {
+    var left: ?Rect = part
+    if p.frame != MAIN_FRAME {
+        let inner: Size = p.inner_size()
+        left = left.shared_with(Rect{ x: 0.0, y: 0.0, width: inner.width, height: inner.height })
+    }
+    var at: layout::BoxId = p.holder(p.box(text))
+    for at != 0 && at != p.view.boxes.tree.root && left != null {
+        if cuts(p.box_style(at)) {
+            left = left.shared_with(p.cut_rect(at))
+        }
+        at = p.holder(at)
+    }
+    return left
+}
+
+fn (a: Rect).runs_into(b: Rect) bool {
+    return math::abs(a.x + a.width - b.x) < 0.5 && b.y < a.y + a.height && a.y < b.y + b.height
+}
+
+// Brings one of them into view, by its number.
+pub fn (t: mut Tab)->show_word(words: String, ask: FindAsk, number: u32) {
+    let wanted: List<u32> = letters_of(words, ask)
+    t->ensure_layout()
+    var left: u32 = number
+    for frame in t.frames() {
+        if !t->enter(frame.id) {
+            continue
+        }
+        var is_here = false
+        let tab: ?mut Tab = mut t->frame_tab_mut(frame.id)
+        if tab != null {
+            let seen: List<SeenLetter> = tab.page.seen_letters(ask.minds_case)
+            var free: usize = 0
+            for at in places_in(seen, wanted, ask) {
+                if at < free {
+                    continue
+                }
+                free = at + wanted.len()
+                if left == 0 && !is_here {
+                    is_here = true
+                    tab.page->show_found(seen[at])
+                    tab.page->after_task(mut tab.vm)
+                }
+                if !is_here {
+                    left -= 1
+                }
+            }
+        }
+        t->leave(frame.id)
+        if is_here {
+            return
+        }
+    }
 }
 
 fn stands_at(seen: []SeenLetter, at: usize, wanted: []u32) bool {

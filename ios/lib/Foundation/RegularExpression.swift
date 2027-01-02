@@ -65,6 +65,9 @@ open class NSRegularExpression: NSObject, NSCopying, NSSecureCoding, @unchecked 
         (self.pattern, self.options) = (pattern, options)
         do { if pattern.isEmpty { throw RegexFault(text: "nothing", at: 0) }; program = try Kept.program(pattern, RegexOptions(rawValue: Int(options.rawValue & 127))) } catch { throw CocoaError(CocoaError.Code(rawValue: 2048), userInfo: ["NSInvalidValue": pattern]) }
     }
+    /// For one that finds by other means than an expression
+    init(finds: ()) { (pattern, options) = ("", []); program = NSRegularExpression.nothing }
+    private static let nothing = try! RegexProgram("(?!)", [])
     public required convenience init?(coder: NSCoder) {
         guard let p = coder.decodeObject(forKey: "NSPattern") as? String else { return nil }
         try? self.init(pattern: p, options: Options(rawValue: UInt(coder.decodeInteger(forKey: "NSOptions"))))
@@ -176,7 +179,6 @@ open class NSTextCheckingResult: NSObject, NSCopying, NSSecureCoding, @unchecked
     @_foreign("NSTextCheckingType") public struct CheckingType: OptionSet, Sendable {
         public let rawValue: UInt64
         public init(rawValue: UInt64) { self.rawValue = rawValue }
-        public static let date = Self(rawValue: 8), address = Self(rawValue: 16), link = Self(rawValue: 32), regularExpression = Self(rawValue: 1024), phoneNumber = Self(rawValue: 2048)
     }
     private let ranges: [NSRange]
     open private(set) var regularExpression: NSRegularExpression?
@@ -188,6 +190,18 @@ open class NSTextCheckingResult: NSObject, NSCopying, NSSecureCoding, @unchecked
     open class func regularExpressionCheckingResult(ranges r: NSRangePointer, count: Int, regularExpression e: NSRegularExpression) -> NSTextCheckingResult { NSTextCheckingResult((0..<count).map { r[$0] }, e) }
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open var resultType: CheckingType { .regularExpression }
+    // What the others have: `TextCheckingResults.swift`
+    open var url: URL? { nil }
+    open var phoneNumber: String? { nil }
+    open var date: Date? { nil }
+    open var duration: TimeInterval { 0 }
+    open var timeZone: TimeZone? { nil }
+    open var addressComponents: [NSTextCheckingKey: String]? { nil }
+    open var components: [NSTextCheckingKey: String]? { nil }
+    open var replacementString: String? { nil }
+    open var alternativeStrings: [String]? { nil }
+    open var grammarDetails: [[String: Any]]? { nil }
+    open var orthography: NSOrthography? { nil }
     open var range: NSRange { ranges[0] }
     open var numberOfRanges: Int { ranges.count }
     open func range(at i: Int) -> NSRange { precondition(i >= 0 && i < ranges.count, "NSRangeException: no range \(i) of \(ranges.count)"); return ranges[i] }
