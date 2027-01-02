@@ -438,10 +438,10 @@ import XCTest
         v.layer.magnificationFilter = .nearest
         v.layer.contentsRect = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
         var p = seen()
-        XCTAssertEqual([p.at(34, 58), p.at(145, 58), p.at(34, 64), p.at(28, 46), p.at(154, 46)], [[0, 255, 0, 255], [0, 255, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255]])
+        XCTAssertEqual([p.at(11, 19), p.at(48, 19), p.at(11, 21), p.at(9, 15), p.at(51, 15)], [[0, 255, 0, 255], [0, 255, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255]])
         v.contentMode = .scaleAspectFit
         p = seen()
-        XCTAssertEqual([p.at(73, 46), p.at(79, 46), p.at(103, 76), p.at(109, 76)], [[255, 255, 255, 255], [0, 255, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255]])
+        XCTAssertEqual([p.at(24, 15), p.at(26, 15), p.at(34, 25), p.at(36, 25)], [[255, 255, 255, 255], [0, 255, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255]])
     }
 
     /// Once around is a whole circle, whichever way one goes: a hole in what is filled.
