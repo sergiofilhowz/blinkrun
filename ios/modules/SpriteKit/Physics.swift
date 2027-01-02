@@ -305,6 +305,8 @@ enum Outlines {
 
 // MARK: Joined
 
+// The joints follow Box2D's too, altered: see the top of Solver.swift.
+
 @MainActor @preconcurrency open class SKPhysicsJoint: NSObject, NSSecureCoding {
     open var bodyA: SKPhysicsBody, bodyB: SKPhysicsBody
     /// What holds it together now, as Apple's has it: in newtons

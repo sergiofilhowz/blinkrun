@@ -3,6 +3,10 @@
 
 // What makes bodies move: pulls and pushes, what touches what, and what each pair then does to the other, over and over until all agree.
 // The constants that SpriteKit shares with UIKit's dynamics were measured there.
+//
+// This follows the source of Box2D 2.3, Copyright (c) 2006-2013 Erin Catto, whose licence is in THIRD_PARTY_NOTICES.md: the pairs of bodies, where they
+// touch, how two points of one side are solved together, the joints, the order of an island, the time of impact and sleep. It is not the original
+// software: it is written anew in Swift and altered, by what Apple's SpriteKit answers.
 
 /// One thing that two bodies have to keep to: along a line between two points of them, or in how they are turned
 @MainActor struct Row {
@@ -541,7 +545,8 @@ struct Pose {
     private func tell(_ all: [SKPhysicsBody], _ f: (SKPhysicsBody, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); for b in all where !stop.boolValue { f(b, &stop) } }
     private static func overlaps(_ b: SKPhysicsBody, _ r: CGRect) -> Bool {
         let box = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].map { Vec($0) }
-        return b.places().contains { p in World.contact(p.corners, p.radius, box, 0).map { $0.points.contains { $0.1 < -skin } } ?? false }
+        let here = Pose(Vec(0, 0), 0), all = SKPhysicsBody.Piece(corners: box)
+        return b.places().contains { apart($0, here, all, here).0 <= ($0.corners.count == 1 ? $0.radius : 0) }
     }
     open func body(alongRayStart a: CGPoint, end b: CGPoint) -> SKPhysicsBody? { hit(a, b).first?.0 }
     open func enumerateBodies(alongRayStart a: CGPoint, end b: CGPoint, using f: (SKPhysicsBody, CGPoint, CGVector, UnsafeMutablePointer<ObjCBool>) -> Void) {
@@ -561,7 +566,7 @@ struct Pose {
                 } else {
                     for i in 0..<(one.corners.count == 2 ? 1 : one.corners.count) {
                         let q = one.corners[i], e = one.corners[(i + 1) % one.corners.count] - q, k = d.cross(e)
-                        guard abs(k) > 1e-12, one.corners.count == 2 || k > 0 else { continue }
+                        guard abs(k) > 1e-12, one.corners.count == 2 || k < 0 else { continue }
                         let t = (q - p).cross(e) / k, s = (q - p).cross(d) / k
                         if s >= 0, s <= 1 { let n = Vec(e.y, -e.x) * (1 / e.long); take(t, n.dot(d) > 0 ? n * -1 : n) }
                     }

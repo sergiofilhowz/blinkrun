@@ -76,6 +76,7 @@ import UIKit
 /// What is in another file, as if it were here.
 @MainActor @preconcurrency open class SKReferenceNode: SKNode {
     private var from: URL?
+    public override init() { super.init() }
     public init(fileNamed name: String?) { super.init(); from = name.flatMap(Archive.place); resolve() }
     public init(url: URL?) { super.init(); from = url; resolve() }
     public required init?(coder: NSCoder) { super.init(coder: coder); from = (coder.decodeObject(forKey: "_referenceFileName") as? String).flatMap(Archive.place); resolve() }
