@@ -126,6 +126,7 @@ final class AskedPiece: UIAccessibilityElement {
     private static weak var ground: UIView?
     /// The phone's own: what it asks over the app
     static func board() -> Thing {
+        if Board.banner != nil, Board.pane == nil { unready("what a test finds of a notification's banner in com.apple.springboard") }
         Asked.isOn = true
         defer { Asked.isOn = false }
         let t = Thing(UIApplication.shared)
@@ -187,7 +188,7 @@ final class AskedPiece: UIAccessibilityElement {
         // Measured: a second piece of glass in what stands on one, if it has a colour, and something as large as the window under all of it while a menu is open.
         if let view, Asked.isOn, view.isDye || view is UIWindow && Menus.now?.isWhole == true && Menus.now?.superview === view { let low = Thing(UIApplication.shared); low.frame = t.frame; t.kids.insert(low, at: 0) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
-        if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 30 : view is UITableViewCell ? .infinity : 8); if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
+        if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : view is UITableViewCell ? .infinity : 8); if t.kind == .navigationBar, let i = t.kids.firstIndex(where: { $0.identifier == "BackButton" }), i > 0 { t.kids.insert(t.kids.remove(at: i), at: 0) }; if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         // What comes over others has its colour in a view of its own, if it is UIKit's.
         if Asked.isDeep, let v = view, v.backgroundColor != nil, isPlain(v), (v.superview?.superview as? Stage)?.shown?.viewIfLoaded === v {
             let back = Thing(v)
