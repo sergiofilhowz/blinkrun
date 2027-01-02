@@ -1161,11 +1161,23 @@ IN_A_ROW modules_PhotosUI_PhotosUI_swift[] = {
 IN_A_ROW modules_PhotosUI_Library_swift[] = {
 #embed "../../ios/modules/PhotosUI/Library.swift" suffix(,)
 10};
+IN_A_ROW modules_PhotosUI_Albums_swift[] = {
+#embed "../../ios/modules/PhotosUI/Albums.swift" suffix(,)
+10};
+IN_A_ROW modules_Photos_Story_swift[] = {
+#embed "../../ios/modules/Photos/Story.swift" suffix(,)
+10};
+IN_A_ROW modules_Photos_Rest_swift[] = {
+#embed "../../ios/modules/Photos/Rest.swift" suffix(,)
+10};
 IN_A_ROW modules_Photos_Photos_swift[] = {
 #embed "../../ios/modules/Photos/Photos.swift" suffix(,)
 10};
 IN_A_ROW modules_Photos_Images_swift[] = {
 #embed "../../ios/modules/Photos/Images.swift" suffix(,)
+10};
+IN_A_ROW modules_Photos_Folders_swift[] = {
+#embed "../../ios/modules/Photos/Folders.swift" suffix(,)
 10};
 IN_A_ROW modules_Photos_Changes_swift[] = {
 #embed "../../ios/modules/Photos/Changes.swift" suffix(,)
@@ -1484,6 +1496,9 @@ IN_A_ROW modules_FamilyControls_FamilyControls_swift[] = {
 10};
 IN_A_ROW modules_ExternalAccessory_ExternalAccessory_swift[] = {
 #embed "../../ios/modules/ExternalAccessory/ExternalAccessory.swift" suffix(,)
+10};
+IN_A_ROW modules_ExtensionFoundation_ExtensionFoundation_swift[] = {
+#embed "../../ios/modules/ExtensionFoundation/ExtensionFoundation.swift" suffix(,)
 10};
 IN_A_ROW modules_EventKitUI_Controllers_swift[] = {
 #embed "../../ios/modules/EventKitUI/Controllers.swift" suffix(,)
@@ -4127,6 +4142,7 @@ static const struct {
     {"modules/EventKit/Store.swift", modules_EventKit_Store_swift, sizeof modules_EventKit_Store_swift - 1},
     {"modules/EventKit/Things.swift", modules_EventKit_Things_swift, sizeof modules_EventKit_Things_swift - 1},
     {"modules/EventKitUI/Controllers.swift", modules_EventKitUI_Controllers_swift, sizeof modules_EventKitUI_Controllers_swift - 1},
+    {"modules/ExtensionFoundation/ExtensionFoundation.swift", modules_ExtensionFoundation_ExtensionFoundation_swift, sizeof modules_ExtensionFoundation_ExtensionFoundation_swift - 1},
     {"modules/ExternalAccessory/ExternalAccessory.swift", modules_ExternalAccessory_ExternalAccessory_swift, sizeof modules_ExternalAccessory_ExternalAccessory_swift - 1},
     {"modules/FamilyControls/FamilyControls.swift", modules_FamilyControls_FamilyControls_swift, sizeof modules_FamilyControls_FamilyControls_swift - 1},
     {"modules/FileProvider/FileProvider.swift", modules_FileProvider_FileProvider_swift, sizeof modules_FileProvider_FileProvider_swift - 1},
@@ -4233,8 +4249,12 @@ static const struct {
     {"modules/PencilKit/Drawing.swift", modules_PencilKit_Drawing_swift, sizeof modules_PencilKit_Drawing_swift - 1},
     {"modules/PencilKit/Tools.swift", modules_PencilKit_Tools_swift, sizeof modules_PencilKit_Tools_swift - 1},
     {"modules/Photos/Changes.swift", modules_Photos_Changes_swift, sizeof modules_Photos_Changes_swift - 1},
+    {"modules/Photos/Folders.swift", modules_Photos_Folders_swift, sizeof modules_Photos_Folders_swift - 1},
     {"modules/Photos/Images.swift", modules_Photos_Images_swift, sizeof modules_Photos_Images_swift - 1},
     {"modules/Photos/Photos.swift", modules_Photos_Photos_swift, sizeof modules_Photos_Photos_swift - 1},
+    {"modules/Photos/Rest.swift", modules_Photos_Rest_swift, sizeof modules_Photos_Rest_swift - 1},
+    {"modules/Photos/Story.swift", modules_Photos_Story_swift, sizeof modules_Photos_Story_swift - 1},
+    {"modules/PhotosUI/Albums.swift", modules_PhotosUI_Albums_swift, sizeof modules_PhotosUI_Albums_swift - 1},
     {"modules/PhotosUI/Library.swift", modules_PhotosUI_Library_swift, sizeof modules_PhotosUI_Library_swift - 1},
     {"modules/PhotosUI/PhotosUI.swift", modules_PhotosUI_PhotosUI_swift, sizeof modules_PhotosUI_PhotosUI_swift - 1},
     {"modules/PushKit/PushKit.swift", modules_PushKit_PushKit_swift, sizeof modules_PushKit_PushKit_swift - 1},

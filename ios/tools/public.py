@@ -204,10 +204,11 @@ def main():
                 ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
             else:
                 m = re.match(r"(?:(?:func|macro) )?(init|subscript|[^\s(<]+)", name)
+                called = m.group(1).rstrip("?!").strip("`") if m else ""
                 labels = re.search(r"\(([^()]*)\)(-[\w.]+)?$", path)
                 labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
-                mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
-                ok = made(owner, labels, mine) if m and m.group(1).rstrip("?!") == "init" else there(owner, mine)
+                mine = {w for w, ps in funcs.get(called, []) if fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
+                ok = made(owner, labels, mine) if called == "init" else there(owner, mine)
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)
