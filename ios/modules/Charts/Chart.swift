@@ -11,7 +11,7 @@
     public nonisolated init<Data: RandomAccessCollection, ID: Hashable, C: ChartContent>(_ data: Data, id: KeyPath<Data.Element, ID>, @ChartContentBuilder content: @escaping (Data.Element) -> C) where Content == ForEach<Data, ID, C> { self.content = ForEach(data, id: id, content: content) }
     public var body: some View {
         let (content, said, env) = (content, said, env)
-        GeometryReader { g in Face(solved: Solved(content, said, env, g.size), room: g) }
+        GeometryReader { g in Face(solved: Solved(content, said, env, g.size), room: g) }.frame(minWidth: 1, idealWidth: 100, minHeight: 1, idealHeight: 100)
     }
 }
 extension Chart { public nonisolated init<C: ChartContent>(_ data: Range<Int>, @ChartContentBuilder content: @escaping (Int) -> C) where Content == ForEach<Range<Int>, Int, C> { self.content = ForEach(data, content: content) } }
@@ -41,6 +41,7 @@ private struct Face: View {
         Spots {
             s.parts(rolling: false, CGPoint.zero)
             if s.rolls == nil { plot(proxy).spot(s.plot) } else { rolling(proxy).spot(s.plot) }
+            s.notes(rolling: false, CGPoint.zero)
         }
         .background { ForEach(s.said.under.indices, id: \.self) { i in s.said.under[i].1(proxy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: s.said.under[i].0) } }
         .overlay { ForEach(s.said.over.indices, id: \.self) { i in s.said.over[i].1(proxy).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: s.said.over[i].0) } }
@@ -56,6 +57,7 @@ private struct Face: View {
             Spots {
                 s.parts(rolling: true, CGPoint(x: s.plot.minX, y: s.plot.minY))
                 plot(p).spot(CGRect(origin: .zero, size: s.field))
+                s.notes(rolling: true, CGPoint(x: s.plot.minX, y: s.plot.minY))
             }
             .frame(width: s.field.width, height: s.field.height)
             .modifier(Heard(solved: s, on: true))
@@ -140,11 +142,15 @@ extension Solved {
     var strip: CGRect { rolls == .horizontal ? CGRect(x: plot.minX, y: 0, width: plot.width, height: room.height) : CGRect(x: 0, y: plot.minY, width: room.width, height: plot.height) }
     var places: Places { var all: [CGFloat] = []; for f in forms { f.path.corners { all.append($0.x); all.append($0.y) } }; return Places(all: all) }
 
+    /// Notes lie on the marks.
+    func notes(rolling: Bool, _ from: CGPoint) -> some View {
+        ForEach(views.indices.filter { views[$0].isNote && views[$0].rolls == rolling }, id: \.self) { i in self.views[i].view.spot(self.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
+    }
     /// What is beside the plot and behind it: both axes, or the one that scrolls with the plot, or the one that doesn't.
     @ViewBuilder func parts(rolling: Bool, _ from: CGPoint) -> some View {
         let size = rolling ? field : plot.size, at = CGRect(x: plot.minX - from.x, y: plot.minY - from.y, width: size.width, height: size.height), ways = [Axis.horizontal, .vertical].filter { (rolls == $0) == rolling }
         let (x, y) = (rolls == .horizontal ? nil : said.x.style, rolls == .vertical ? nil : said.y.style)
-        ForEach(views.indices.filter { views[$0].way == nil && views[$0].rolls == rolling }, id: \.self) { i in self.views[i].view.spot(self.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
+        ForEach(views.indices.filter { views[$0].way == nil && views[$0].rolls == rolling && !views[$0].isNote }, id: \.self) { i in self.views[i].view.spot(self.views[i].at.offsetBy(dx: -from.x, dy: -from.y)) }
         if x == nil && y == nil { Spots { layer(ways, size) }.spot(at) } else {
             if ways.contains(.horizontal) { if let x { x(ChartAxisContent(solved: self, way: .horizontal)).spot(at) } else { Spots { layer([.horizontal], size) }.spot(at) } }
             if ways.contains(.vertical) { if let y { y(ChartAxisContent(solved: self, way: .vertical)).spot(at) } else { Spots { layer([.vertical], size, cut: true) }.spot(at) } }

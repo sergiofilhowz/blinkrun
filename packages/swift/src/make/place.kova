@@ -1389,6 +1389,9 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
     }
     var key: Key = Key.of(Ik.Setter, r.decl, r.pack)
     key.type = m.self_key(r.self_type)
+    if (d.flags & lang::D_LOCAL) != 0 && r.self_type == 0 {
+        key.called = m.frames[m.at].called
+    }
     let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
     m->emit_call(t, own list, lang::T_VOID, 0)
     m->close(mark)

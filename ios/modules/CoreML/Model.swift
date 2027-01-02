@@ -51,14 +51,15 @@ public final class MLState: NSObject, @unchecked Sendable { override init() {} }
 open class MLModel: NSObject, @unchecked Sendable {
     public let modelDescription: MLModelDescription, configuration: MLModelConfiguration
     private let own: any Runner, lock = NSLock()
-    fileprivate init(_ w: Wire, _ folder: URL, _ c: MLModelConfiguration) throws { configuration = c.copy() as! MLModelConfiguration; (own, modelDescription) = try runner(w, folder, c) }
+    fileprivate init(_ w: Wire, _ folder: URL, _ c: MLModelConfiguration) throws { configuration = c.copy() as! MLModelConfiguration; if configuration.modelDisplayName == nil, folder.path != "/" { configuration.modelDisplayName = folder.deletingPathExtension().lastPathComponent }; (own, modelDescription) = try runner(w, folder, c) }
 
     /// A model is in a folder that Xcode, or `compileModel`, makes of its file.
     public convenience init(contentsOf u: URL, configuration c: MLModelConfiguration) throws {
         let file = u.appendingPathComponent("model.mlmodel"), m = FileManager.default
         guard let d = try? Data(contentsOf: file, options: .mappedIfSafe) else {
             if m.fileExists(atPath: u.appendingPathComponent("coremldata.bin").path) { unready("a model that Apple's compiler has made already (\(u.lastPathComponent)): only its .mlmodel can be read here") }
-            throw wrong(.generic, m.fileExists(atPath: u.path) ? "Unable to load model: \(u.absoluteString). Compile the model with Xcode or `MLModel.compileModel(at:)`. " : "The model at \(u.absoluteString) doesn't exist.")
+            guard m.fileExists(atPath: u.path) else { throw wrong(.generic, "The model is not found at URL: \(u.absoluteString)") }
+            throw NSError(domain: MLModelErrorDomain, code: 0, userInfo: [NSLocalizedDescriptionKey: "Unable to load model: \(u.absoluteString). Compile the model with Xcode or `MLModel.compileModel(at:)`. ", NSUnderlyingErrorKey: wrong(.generic, "A valid manifest does not exist at path: \(u.appendingPathComponent("Manifest.json").path)")])
         }
         let w = Wire(d)
         guard w.each({ _, _ in }), w.has(2) else { throw wrong(.io, "Unable to parse the model at \(u.path).") }
@@ -76,16 +77,18 @@ open class MLModel: NSObject, @unchecked Sendable {
 
     /// The folder that an app has of a model, in the place for what doesn't stay.
     private class func compiled(_ u: URL) throws -> URL {
-        let m = FileManager.default, to = m.temporaryDirectory.appendingPathComponent(u.deletingPathExtension().lastPathComponent + ".mlmodelc")
+        let m = FileManager.default, name = u.deletingPathExtension().lastPathComponent
+        var to = m.temporaryDirectory.appendingPathComponent(name + ".mlmodelc")
+        if m.fileExists(atPath: to.path) { to = m.temporaryDirectory.appendingPathComponent(name + "_" + UUID().uuidString + ".mlmodelc") }
         var file = u
         if u.pathExtension == "mlpackage" {
             guard let d = try? Data(contentsOf: u.appendingPathComponent("Manifest.json")), let all = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let root = all["rootModelIdentifier"] as? String, let path = ((all["itemInfoEntries"] as? [String: Any])?[root] as? [String: Any])?["path"] as? String else { throw wrong(.io, "A valid manifest does not exist at path: \(u.appendingPathComponent("Manifest.json").path)") }
             file = u.appendingPathComponent("Data").appendingPathComponent(path)
         }
-        guard let d = try? Data(contentsOf: file, options: .mappedIfSafe) else { throw wrong(.io, "Failed to open file: \(u.path). It is not a valid .mlmodel file.") }
+        guard let d = try? Data(contentsOf: file, options: .mappedIfSafe) else { throw wrong(.io, "Model does not exist at \(u.absoluteString)") }
         let w = Wire(d)
-        guard w.each({ _, _ in }), w.has(2), w.has(1) else { throw wrong(.io, "Failed to read model package at \(u.absoluteString). Error: Unable to deserialize object") }
-        try? m.removeItem(at: to)
+        if let fault = w.fault { throw NSError(domain: "com.apple.mlassetio", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to parse the model specification. Error: \(fault)"]) }
+        guard w.has(1), w.has(2) else { throw wrong(.io, "compiler error: Error reading protobuf spec. validator error: Model specification version field missing or corrupt.") }
         try m.createDirectory(at: to, withIntermediateDirectories: true)
         try m.copyItem(at: file, to: to.appendingPathComponent("model.mlmodel"))
         let more = file.deletingLastPathComponent().appendingPathComponent("weights")
@@ -97,7 +100,7 @@ open class MLModel: NSObject, @unchecked Sendable {
     public class func compileModel(at u: URL, completionHandler h: @escaping (Swift.Result<URL, any Error>) -> Void) { DispatchQueue.global().async { h(Swift.Result { try compiled(u) }) } }
 
     open class var availableComputeDevices: [MLComputeDevice] { MLComputeDevice.allComputeDevices }
-    open func parameterValue(for k: MLParameterKey) throws -> Any { throw wrong(.parameters, "Parameter \(k.name) not found.") }
+    open func parameterValue(for k: MLParameterKey) throws -> Any { throw wrong(.parameters, "Model does not have a parameter for requested key \(k.name).") }
     open func makeState() -> MLState { unready("the state of a model of CoreML's") }
 
     /// What goes in is looked at first: all that the model needs is there, and is of the kind that it wants.
@@ -110,7 +113,10 @@ open class MLModel: NSObject, @unchecked Sendable {
             }
             guard d.isAllowedValue(v) else {
                 if d.type == v.type, let c = d.multiArrayConstraint, let a = v.multiArrayValue { throw wrong(.featureType, "MultiArray shape (\(a.sizes.map(String.init).joined(separator: " x "))) does not match the shape (\(c.shape.map { "\($0)" }.joined(separator: " x "))) specified in the model description") }
-                if d.type == v.type, let b = v.imageBufferValue, let c = d.imageConstraint { throw wrong(.featureType, "Image size \(CVPixelBufferGetWidth(b)) x \(CVPixelBufferGetHeight(b)) not in allowed set of image sizes, \(c.pixelsWide) x \(c.pixelsHigh)") }
+                if d.type == v.type, let b = v.imageBufferValue, let c = d.imageConstraint { 
+                    if c.isGrey != (CVPixelBufferGetPixelFormatType(b) == kCVPixelFormatType_OneComponent8) { throw wrong(.featureType, "Image is not expected type \(c.isGrey ? "OneComponent8" : "32BGRA"), instead is \(c.isGrey ? "32BGRA" : "OneComponent8")") }
+                    throw wrong(.generic, "Image size \(CVPixelBufferGetWidth(b)) x \(CVPixelBufferGetHeight(b)) not in allowed set of image sizes")
+                }
                 throw wrong(.featureType, "The type of feature \(d.name) is \(v.type.word), and the model wants \(d.type.word).")
             }
             all[d.name] = v

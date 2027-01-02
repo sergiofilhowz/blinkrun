@@ -8,6 +8,8 @@ struct Scale {
     /// Where its first value is, and its last one. Upwards the start is the larger one.
     var start: CGFloat = 0, end: CGFloat = 0
     var isMoment = false, isWhole = false
+    /// The step of its marks when its ends are such marks: what is counted then is those around the data, not those of the scale.
+    var step_: (about: Int, by: Double)?
     var calendar = Calendar.current
 
     init(names: [Datum]) { var at: [Datum: Int] = [:]; for (i, n) in names.enumerated() { at[n] = i }; law = .names(names, at) }
