@@ -18,9 +18,12 @@ extension UIWindow {
         let new = all.filter { $0.phase == .began }.compactMap { land($0, event) }
         if !new.isEmpty { down(new, event) }
         let moved = those(.moved), up = those(.ended), off = those(.cancelled)
+        let menu = Menus.now.flatMap { $0.window === self ? $0 : nil }
+        if let menu { leave(to: menu, event) }
         if !moved.isEmpty { move(moved, event) }
         if !up.isEmpty { lift(up, event, cancelled: false) }
         if !off.isEmpty { lift(off, event, cancelled: true) }
+        if let menu { for h in moved + up + off { menu.follows(h.touch) } }
     }
     /// Brings what is scrolled on this screen back to its top. Of several it is the uppermost one under the finger that isn't there yet, and one around another goes first.
     /// Whether there was one.
@@ -39,6 +42,17 @@ extension UIWindow {
         guard let one = under.enumerated().min(by: { (place($0.element).minY, $0.offset) < (place($1.element).minY, $1.offset) })?.element else { return false }
         one.goesToTop()
         return true
+    }
+    /// The fingers that are on the glass now
+    var resting: [UITouch] { holds.map(\.touch).filter { $0.phase != .ended && $0.phase != .cancelled } }
+    /// Fingers that are a menu's now are over for the view that they came down on, and nobody finds out any more what they would have been.
+    func leave(to menu: MenuStage, _ event: UIEvent = UIEvent()) {
+        let these = holds.filter { menu.has($0.touch) }
+        for h in these {
+            for g in h.recognizers where g.state == .possible { g.state = .failed }
+            if !h.taken { h.taken = true; if h.landed { lose([h], event) } }
+        }
+        if !these.isEmpty { rests() }
     }
     /// The recognizers of these fingers, each with those that are its own.
     private func each(_ h: [Hold], _ f: (UIGestureRecognizer, [Hold]) -> Void) {

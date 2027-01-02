@@ -41,6 +41,7 @@ final class Chooser: Node, Pressed {
     init(_ l: ListNode, _ row: RowBox) { (list, key) = (l, row.key); super.init(Chooser.self, l, l.host, l.env) }
     var isOff: Bool { false }
     var isApart: Bool { false }
+    var opensMenu: Bool { false }
     var role: ButtonRole? { nil }
     var isMarked: Bool { down != nil }
     let lift = Looks.Lift()
