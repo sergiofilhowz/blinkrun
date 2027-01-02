@@ -2628,6 +2628,9 @@ IN_A_ROW lib_Foundation_Credentials_swift[] = {
 IN_A_ROW lib_Foundation_CoreFoundation_swift[] = {
 #embed "../../ios/lib/Foundation/CoreFoundation.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_Constants_swift[] = {
+#embed "../../ios/lib/Foundation/Constants.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Connections_swift[] = {
 #embed "../../ios/lib/Foundation/Connections.swift" suffix(,)
 10};
@@ -3894,6 +3897,7 @@ static const struct {
     {"lib/Foundation/Compressed.swift", lib_Foundation_Compressed_swift, sizeof lib_Foundation_Compressed_swift - 1},
     {"lib/Foundation/Concepts.swift", lib_Foundation_Concepts_swift, sizeof lib_Foundation_Concepts_swift - 1},
     {"lib/Foundation/Connections.swift", lib_Foundation_Connections_swift, sizeof lib_Foundation_Connections_swift - 1},
+    {"lib/Foundation/Constants.swift", lib_Foundation_Constants_swift, sizeof lib_Foundation_Constants_swift - 1},
     {"lib/Foundation/CoreFoundation.swift", lib_Foundation_CoreFoundation_swift, sizeof lib_Foundation_CoreFoundation_swift - 1},
     {"lib/Foundation/Credentials.swift", lib_Foundation_Credentials_swift, sizeof lib_Foundation_Credentials_swift - 1},
     {"lib/Foundation/Data.swift", lib_Foundation_Data_swift, sizeof lib_Foundation_Data_swift - 1},
