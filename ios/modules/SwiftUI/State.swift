@@ -296,6 +296,8 @@ final class FocusCell<V: Hashable> {
     let now: Cell<V>, asked = Cell<V?>(nil)
     /// The view that has the focus by it.
     weak var owner: Node?
+    /// The view that it is a state of.
+    weak var home: Node?
     init(_ v: V) { now = Cell(v) }
     /// What it says while nobody has the focus, where there is such a value.
     static var none: V? { (V.self as? any Emptiable.Type)?.empty as? V }

@@ -64,9 +64,9 @@ const HELP: String = """
       --list                           only say which tests there are
       --printed                        show what every test prints, not only those that fail
       --timeout <seconds>              limit of a test (default: 60, and 600 for one that drives an app)
-      --skip-waits                     while a test and its app only wait for a time to come, their clocks go on
-                                       to that time at once. What they measure stays as it is, but the date gets
-                                       ahead of this machine's. Only with --offline
+      --keep-waits                     with --offline, while a test and its app only wait for a time to come, their
+                                       clocks go on to that time at once: what they measure stays as it is, but the
+                                       date gets ahead of this machine's. This has them wait as long as they say
       --output <folder>                results.json and junit.xml go there too, and what tests attach: to
                                        attachments/<Class.test>, where a test that passed leaves only what it
                                        keeps always, and one that fails as it drives the app also the screen
@@ -121,6 +121,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             all: false,
             profiles: false,
             skips: false,
+            waits: false,
             file: "shot.png",
             hour: "9:41",
             dark: false,
@@ -155,6 +156,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "--all" => w.order.all = true
                     "--profile" => w.order.profiles = true
                     "--skip-waits" => w.order.skips = true
+                    "--keep-waits" => w.order.waits = true
                     "--timeout" => {
                         let most: i64 = i64(try number_of(given.name, try value_of(mut parser)))
                         w.order.limit = 1s * most
@@ -193,6 +195,13 @@ fn (w: mut Words)->take_project(io: std::Io) {
     w.order.wanted = w.plain.clone()
 }
 
+// Without a network nobody else's time counts: what tests only wait for is passed over.
+fn (w: mut Words)->choose_waits(io: std::Io) {
+    if !w.order.waits && w.order.is_offline(io) {
+        w.order.skips = true
+    }
+}
+
 fn run_command(args: []String, io: std::Io) u8!Failure {
     if args.len() == 0 {
         try say(HELP, io)
@@ -211,6 +220,7 @@ fn run_command(args: []String, io: std::Io) u8!Failure {
     match command {
         "test" => {
             w->take_project(io)
+            w->choose_waits(io)
             return try w.order.run_tests(io)
         }
         "run" => {
