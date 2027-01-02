@@ -1,5 +1,5 @@
 import CoreGraphics
-import Metal
+@_spi(Modules) import Metal
 
 /// What a filter takes, as the table says it.
 struct Taken {
@@ -75,8 +75,17 @@ open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     open override func value(forKey k: String) -> Any? { if let other { return other.value(forKey: k) }; if takes(k) { return held[k] }; return k == "outputImage" ? outputImage : k == "outputCGImage" && isCode ? outputImage.flatMap { CIContext().createCGImage($0, from: $0.extent) } : super.value(forKey: k) }
 
     func number(_ k: String) -> Double { CoreGraphics.number(held[k]) ?? (held[k] as? Bool).map { $0 ? 1 : 0 } ?? 0 }
-    func vector(_ k: String) -> CIVector { held[k] as? CIVector ?? CIVector(x: 0, y: 0) }
-    func color(_ k: String) -> CIColor { held[k] as? CIColor ?? .clear }
+    /// A room and a point may be given as such.
+    func vector(_ k: String) -> CIVector {
+        switch held[k] {
+        case nil: CIVector(x: 0, y: 0)
+        case let v as CIVector: v
+        case let r as CGRect: CIVector(cgRect: r)
+        case let p as CGPoint: CIVector(cgPoint: p)
+        case let other?: unready("\(type(of: other)) for the \(k) of \(name)")
+        }
+    }
+    func color(_ k: String) -> CIColor { held[k].map { $0 as? CIColor ?? unready("\(type(of: $0)) for the \(k) of \(name)") } ?? .clear }
     func turn(_ k: String) -> CGAffineTransform { (held[k] as? NSValue)?.cgAffineTransformValue ?? (held[k] as? CGAffineTransform) ?? .identity }
     func space(_ k: String) -> CGColorSpace? { (held[k] as AnyObject?) as? CGColorSpace }
 
@@ -143,7 +152,8 @@ private class Memory {
     deinit { room.deallocate() }
     static func size(_ f: CIFormat) -> Int { switch f { case .RGBAf: 16; case .RGBAh: 8; case .RGBA8, .BGRA8: 4; default: unready("px of the format \(f.rawValue) in a step that an app makes by itself") } }
     var pixelBuffer: CVPixelBuffer? { nil }
-    var metalTexture: (any MTLTexture)? { nil }
+    /// The same memory, for who works on it by Metal.
+    private(set) lazy var metalTexture: (any MTLTexture)? = MetalPicture(format == .RGBAf ? .rgba32Float : format == .RGBAh ? .rgba16Float : format == .BGRA8 ? .bgra8Unorm : .rgba8Unorm, Int(region.width), Int(region.height), room: room, bytesPerRow: bytesPerRow)
     var count: Int { Int(region.width) * Int(region.height) }
     /// The px of a place, counted in rows from the top down.
     subscript(i: Int) -> Four {
@@ -164,7 +174,7 @@ private class Memory {
     }
 }
 private final class Input: Memory, CIImageProcessorInput { var baseAddress: UnsafeRawPointer { UnsafeRawPointer(room) } }
-private final class Output: Memory, CIImageProcessorOutput { var baseAddress: UnsafeMutableRawPointer { room }; var metalCommandBuffer: (any MTLCommandBuffer)? { nil } }
+private final class Output: Memory, CIImageProcessorOutput { var baseAddress: UnsafeMutableRawPointer { room }; let work = MetalWork(); var metalCommandBuffer: (any MTLCommandBuffer)? { work } }
 open class CIImageProcessorKernel: NSObject {
     open class func process(with inputs: [any CIImageProcessorInput]?, arguments: [String: Any]?, output: any CIImageProcessorOutput) throws {}
     open class func roi(forInput i: Int32, arguments: [String: Any]?, outputRect: CGRect) -> CGRect { outputRect }
@@ -182,6 +192,7 @@ open class CIImageProcessorKernel: NSObject {
             }
             let o = Output(b, outputFormat), p = Piece(b)
             try? process(with: given, arguments: arguments, output: o)
+            o.work.commit()
             for at in 0..<o.count { var c = o[at]; if outputIsOpaque { c.w = 1 }; p.row(b.y1 - 1 - at / b.width)[at % b.width] = c }
             return p
         }
