@@ -82,14 +82,14 @@ fn (m: Maker).in_brackets(p: Part) u32 {
 }
 
 // The class of the object that a path is: which one says what can be done with it.
-fn (m: Maker).path_class(parts: []Part) u32 {
+fn (m: mut Maker)->path_class(parts: []Part) u32 {
     var out: u32 = lang::W_BIG_WRITABLE_KEY_PATH
     for p in parts {
         if p.kind == lang::Nk.PathChain {
             return lang::W_BIG_KEY_PATH
         }
         if p.found && p.pick.how != lang::HOW_ITEM && p.pick.how != lang::HOW_SELF {
-            out = m.w.path_step(p.pick.decl, out)
+            out = m.w->path_step(p.pick.decl, out)
             // What a struct keeps can be written through its path, though who wrote that couldn't:
             // the path knows where it is, and not who may set it.
             let d: lang::Decl = m.w.decl(p.pick.decl)
@@ -211,7 +211,7 @@ fn (m: mut Maker)->key_path(node: u32, n: lang::Node, _: Names, type: u32) Val {
             plain = false
         }
     }
-    let class: u32 = m.path_class(parts)
+    let class: u32 = m->path_class(parts)
     let made: u32 = m.w->core_of(class, [root, value])
     if !plain {
         return m->make_path_object(node, parts, class, made).as_type(type)

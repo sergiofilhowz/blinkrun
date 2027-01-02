@@ -329,7 +329,9 @@ fn (p: mut Parser)->with_arguments(name: u32, at: u32) u32 {
     var id: u32 = name
     // `V<-1>()` isn't one in an expression: `<-` is an operator there, which nobody has.
     let joined: bool = p.tok.end > p.tok.at + 1 && p.src[usize(p.tok.at) + 1] == '-'
-    if p.begins('<') && !joined && !p.tok.fresh && p.tok.at == p.last_end {
+    // They may be on a line of their own, when nothing is between them and the `<`.
+    let apart: bool = p.tok.at != p.last_end && is_space(p.byte(usize(p.tok.at) + 1))
+    if p.begins('<') && !joined && !apart {
         let here: Place = p.place()
         // Only what reads as a list of types, with the right thing after it, is one.
         if p->angles_are_types() {

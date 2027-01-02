@@ -417,6 +417,9 @@ IN_A_ROW modules_UIKit_Html_swift[] = {
 IN_A_ROW modules_UIKit_Heights_swift[] = {
 #embed "../../ios/modules/UIKit/Heights.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Glass_swift[] = {
+#embed "../../ios/modules/UIKit/Glass.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Gestures_swift[] = {
 #embed "../../ios/modules/UIKit/Gestures.swift" suffix(,)
 10};
@@ -710,6 +713,9 @@ IN_A_ROW modules_SwiftUI_Resources_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Reshaped_swift[] = {
 #embed "../../ios/modules/SwiftUI/Reshaped.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Recognizers_swift[] = {
+#embed "../../ios/modules/SwiftUI/Recognizers.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Pressing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Pressing.swift" suffix(,)
@@ -4085,6 +4091,7 @@ static const struct {
     {"modules/SwiftUI/Picked.swift", modules_SwiftUI_Picked_swift, sizeof modules_SwiftUI_Picked_swift - 1},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift - 1},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift - 1},
+    {"modules/SwiftUI/Recognizers.swift", modules_SwiftUI_Recognizers_swift, sizeof modules_SwiftUI_Recognizers_swift - 1},
     {"modules/SwiftUI/Reshaped.swift", modules_SwiftUI_Reshaped_swift, sizeof modules_SwiftUI_Reshaped_swift - 1},
     {"modules/SwiftUI/Resources.swift", modules_SwiftUI_Resources_swift, sizeof modules_SwiftUI_Resources_swift - 1},
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift - 1},
@@ -4183,6 +4190,7 @@ static const struct {
     {"modules/UIKit/FontPicker.swift", modules_UIKit_FontPicker_swift, sizeof modules_UIKit_FontPicker_swift - 1},
     {"modules/UIKit/Fragments.swift", modules_UIKit_Fragments_swift, sizeof modules_UIKit_Fragments_swift - 1},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift - 1},
+    {"modules/UIKit/Glass.swift", modules_UIKit_Glass_swift, sizeof modules_UIKit_Glass_swift - 1},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift - 1},
     {"modules/UIKit/Html.swift", modules_UIKit_Html_swift, sizeof modules_UIKit_Html_swift - 1},
     {"modules/UIKit/HtmlStyles.swift", modules_UIKit_HtmlStyles_swift, sizeof modules_UIKit_HtmlStyles_swift - 1},

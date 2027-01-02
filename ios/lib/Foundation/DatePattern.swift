@@ -529,7 +529,7 @@ struct PatternFinder {
             case 106:
                 pieces.append(.field(hour, n % 2 == 1 ? 1 : 2))
                 // At the end of a template, Apple's takes two of them for more than they are.
-                if hour == 104 || hour == 75 { pieces.append(.field(97, exact ? n <= 2 ? 1 : n <= 4 ? 4 : 5 : i == asked.count - 1 && n > 1 ? 4 + (n - 1) / 2 : 1)); halfAssumed = !exact && (n == 1 || i < asked.count - 1) }
+                if hour == 104 || hour == 75 { pieces.append(.field(exact ? l.halfLetter : 97, exact ? n <= 2 ? 1 : n <= 4 ? 4 : 5 : i == asked.count - 1 && n > 1 ? 4 + (n - 1) / 2 : 1)); halfAssumed = !exact && (n == 1 || i < asked.count - 1) }
             case 67: pieces.append(.field(hour, n % 2 == 1 ? 1 : 2))
             case 74: pieces.append(.field(hour, n)); bare = true
             case 108: pieces.append(.field(c, n))
@@ -576,6 +576,8 @@ struct PatternFinder {
 }
 extension LocaleData {
     var hourLetter: UInt8 { switch cycle { case .oneToTwelve: return 104; case .zeroToEleven: return 75; case .oneToTwentyFour: return 107; default: return 72 } }
+    /// How an hour says what part of the day it is in: `a`, or `B` where that is usual, in the afternoon or at night.
+    var halfLetter: UInt8 { pattern("hm").contains("B") ? 66 : 97 }
     /// The pattern of a skeleton, found once.
     func pattern(_ skeleton: String, exact: Bool = false) -> String {
         let k = (exact ? "=" : "~") + skeleton

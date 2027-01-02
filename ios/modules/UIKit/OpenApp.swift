@@ -8,6 +8,8 @@
 @MainActor enum OpenApp {
     private static let around = ProcessInfo.processInfo.environment
     static func go() -> Never {
+        // Nine of ten pictures of Apple's simulator, when a test or a program drives it, have no line at the bottom; who uses a phone sees it.
+        Status.now.line = !["shot", "asked"].contains(around["BLINKRUN_STAGE"])
         switch around["BLINKRUN_STAGE"] {
         case "shot": shoot()
         case "live": live()

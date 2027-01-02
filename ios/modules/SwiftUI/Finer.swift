@@ -102,6 +102,7 @@ public struct PreviewModifierContent: View { public var body: some View { EmptyV
     @ViewBuilder func body(content: Content, context: Context) -> Body
 }
 extension PreviewModifier where Context == Void { public static func makeSharedContext() async throws {} }
+extension PreviewTrait where T == Preview.ViewTraits { @MainActor @preconcurrency public static func modifier(_ m: some PreviewModifier) -> PreviewTrait { PreviewTrait() } }
 
 // MARK: Said of a dialog, a field or a text, and seen elsewhere only
 

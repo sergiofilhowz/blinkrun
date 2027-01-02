@@ -1,0 +1,208 @@
+import ios::plist
+import std
+import std::path
+
+// The projects that are built as one: the app's own, those among its files and those beside it in a
+// workspace. A target has what it needs of another project because it says so, or because it links
+// what that one makes: Xcode finds that out by itself (`Find Implicit Dependencies`).
+
+struct Projects {
+    // The app's own is the first.
+    all: List<Xcode>,
+    makes: List<Makes>,
+}
+
+// A target of one of the projects
+struct Built {
+    project: usize,
+    id: String,
+}
+
+// What a target makes that others can link: `Core.framework`, `libCore.a`
+struct Makes {
+    product: String,
+    by: Built,
+}
+
+fn Projects.open(
+    file: String,
+    beside: []String,
+    configuration: String,
+    io: std::Io,
+) Projects!ProjectError {
+    var out = Projects{ all: List<Xcode>.new(), makes: List<Makes>.new() }
+    var files = List<String>.from([file.clone()])
+    for one in beside {
+        if !files.contains(one) {
+            files->push(one.clone())
+        }
+    }
+    var at: usize = 0
+    for at < files.len() {
+        at += 1
+        // One that a tool is to make may not be there.
+        if at > 1 && !is_project(files[at - 1], io) {
+            continue
+        }
+        let x: Xcode = try Xcode.open(files[at - 1], configuration, io)
+        for e in x.objects.entries() {
+            if (
+                e.value.text_at("isa") == "PBXFileReference"
+                && e.value.text_at("path").ends_with(".xcodeproj")
+            ) {
+                let other: String = as_it_is(x.place_of(e.key), io)
+                if other != "" && !files.contains(other) {
+                    files->push(own other)
+                }
+            }
+        }
+        out.all->push(own x)
+    }
+    out->find_products(io)
+    return out
+}
+
+fn (p: mut Projects)->find_products(io: std::Io) {
+    for i, x in p.all {
+        for id in x.root.texts_at("targets") {
+            var before = ""
+            var after = ""
+            match x.object(id).text_at("productType").trim_prefix("com.apple.product-type.") {
+                "framework", "framework.static" => after = ".framework"
+                "library.static" => {
+                    before = "lib"
+                    after = ".a"
+                }
+                "library.dynamic" => {
+                    before = "lib"
+                    after = ".dylib"
+                }
+                _ => continue
+            }
+            let t: Target!ProjectError = x.target(id, io)
+            // A target whose settings can't be read says so when it is needed.
+            if t.error != null || !t.is_for_iphone() {
+                continue
+            }
+            p.makes->push(
+                Makes{
+                    product: "${before}${t.settings.get("PRODUCT_NAME")}${after}",
+                    by: Built{ project: i, id: id.clone() },
+                },
+            )
+        }
+    }
+}
+
+// Who makes a product, in the same project if anybody does.
+fn (p: Projects).maker_of(product: String, project: usize) ?Built {
+    var out: ?Built = null
+    for one in p.makes {
+        if one.product == product && (out == null || one.by.project == project) {
+            out = one.by.clone()
+            if one.by.project == project {
+                break
+            }
+        }
+    }
+    return out
+}
+
+// The products that a target links or copies, by their names.
+fn (x: Xcode).links(id: String, flags: String, io: std::Io) List<String> {
+    var out = List<String>.new()
+    for phase in x.object(id).texts_at("buildPhases") {
+        let isa: String = x.object(phase).text_at("isa")
+        if isa != "PBXFrameworksBuildPhase" && isa != "PBXCopyFilesBuildPhase" {
+            continue
+        }
+        for file in x.object(phase).texts_at("files") {
+            if !is_for_phones(x.object(file)) {
+                continue
+            }
+            let ref: String = x.object(file).text_at("fileRef")
+            let at: String = x.place_of(ref)
+            let name: String = x.object(ref).text_at("path")
+            // What is there already isn't made.
+            if name != "" && (at == "" || entries(at, io).len() == 0) {
+                out->push(path::basename(name).clone())
+            }
+        }
+    }
+    let words: List<String> = words_of(flags)
+    for i, word in words {
+        if word.starts_with("-l") {
+            out->push("lib${word[2..]}.a")
+        } else if (word == "-framework" || word == "-weak_framework") && i + 1 < words.len() {
+            out->push("${words[i + 1]}.framework")
+        }
+    }
+    return out
+}
+
+// What a target needs, whether it says so or only links it
+fn (p: Projects).needs_of(one: Built, flags: String, io: std::Io) List<Built> {
+    var out = List<Built>.new()
+    let x: Xcode = p.all[one.project]
+    for id in x.object(one.id).texts_at("dependencies") {
+        let need: plist::Value = x.object(id)
+        if !is_for_phones(need) {
+            continue
+        }
+        if need.text_at("target") != "" {
+            out->push(Built{ project: one.project, id: need.text_at("target") })
+            continue
+        }
+        let proxy: plist::Value = x.object(need.text_at("targetProxy"))
+        let file: String = as_it_is(x.place_of(proxy.text_at("containerPortal")), io)
+        for i, other in p.all {
+            if other.file == file {
+                out->push(Built{ project: i, id: proxy.text_at("remoteGlobalIDString") })
+            }
+        }
+    }
+    for name in x.links(one.id, flags, io) {
+        let maker: ?Built = p.maker_of(name, one.project)
+        if maker != null {
+            out->push(maker.clone())
+        }
+    }
+    return out
+}
+
+fn has(all: []Built, one: Built) bool {
+    for other in all {
+        if other.project == one.project && other.id == one.id {
+            return true
+        }
+    }
+    return false
+}
+
+// All that a target needs, each once and after what it needs itself. Not what it only brings along
+// for another machine, as the app for a watch.
+fn (p: Projects).needed(
+    one: Built,
+    above: []Built,
+    out: mut List<Built>,
+    io: std::Io,
+) !ProjectError {
+    let t: Target = try p.all[one.project].target(one.id, io)
+    var chain = List<Built>.from([one.clone()])
+    for other in above {
+        chain->push(other.clone())
+    }
+    for need in p.needs_of(one, t.settings.get("OTHER_LDFLAGS"), io) {
+        // Two that link each other: who came first is built last.
+        if has(out, need) || has(chain, need) {
+            continue
+        }
+        if !(try p.all[need.project].target(need.id, io)).is_for_iphone() {
+            continue
+        }
+        try p.needed(need, chain, mut out, io)
+        if !has(out, need) {
+            out->push(need.clone())
+        }
+    }
+}

@@ -241,7 +241,7 @@ import CoreGraphics
                 c.view.frame = window.bounds
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 window.addSubview(c.view)
-                if moves { swing = .sheet; c.cover(swing!, goes: false) }
+                if moves { swing = c.coverSwing; c.cover(swing!, goes: false) }
             }
         }
         // Who is let go by all on the way isn't kept for the rest of it.
@@ -330,8 +330,8 @@ import CoreGraphics
         }
         passes?.goesAlong(with: moves ? all.last!.stageWay == .question ? .question : .sheet : nil)
         for c in all.reversed() {
-            let out = { c.isAway(); c.ownHow?.room?.removeFromSuperview(); c.ownHow = nil; c.viewIfLoaded?.removeFromSuperview(); gone() }
-            if let stage = c.stage, moves { stage.leaves(now: false, out) } else if moves, c.isViewLoaded { let s = Swing.sheet; c.cover(s, goes: true); s.after(out) } else { Frame.over(later: true) { if let stage = c.stage { stage.leaves(now: true, out) } else { out() } } }
+            let out = { c.isAway(); c.viewIfLoaded?.layer.away = false; c.ownHow?.room?.removeFromSuperview(); c.ownHow = nil; c.viewIfLoaded?.removeFromSuperview(); gone() }
+            if let stage = c.stage, moves { stage.leaves(now: false, out) } else if moves, c.isViewLoaded { let s = c.coverSwing; c.cover(s, goes: true); s.after(out) } else { Frame.over(later: true) { if let stage = c.stage { stage.leaves(now: true, out) } else { out() } } }
         }
     }
     /// Who had the focus before it was presented, or had it in its view when that went from a stack: it gets it again after this.
@@ -351,9 +351,12 @@ import CoreGraphics
         switch change {
         case .crossDissolve: s.move(l, "opacity", goes ? 1 : 0, goes ? 0 : 1)
         case .coverVertical: let far = CGPoint(x: 0, y: l.bounds.height); s.move(l, "position", goes ? CGPoint.zero : far, goes ? far : CGPoint.zero, adds: true)
-        default: unready("a screen that comes by turning over, or as a page that curls")
+        // What goes is the picture of it only.
+        case .flipHorizontal: if let room = view.superview { s.turns(room.layer, back: goes); if goes { l.away = true } }
+        default: unready("a screen that comes as a page that curls")
         }
     }
+    private var coverSwing: Swing { modalTransitionStyle == .flipHorizontal ? .turn : .sheet }
     /// Whether it is on a plate of glass, that its own ground would hide.
     @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}
     /// What a sheet has under this controller's view, in the place of the system's ground.

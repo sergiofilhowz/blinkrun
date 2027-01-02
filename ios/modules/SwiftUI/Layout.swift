@@ -1,5 +1,3 @@
-/// What a view of UIKit's was told before `sizeThatFits` of a representable.
-public struct _ProposedSize { var width: CGFloat?, height: CGFloat? }
 public struct ProposedViewSize: Equatable, Sendable {
     public var width: CGFloat?, height: CGFloat?
     public init(width: CGFloat?, height: CGFloat?) { (self.width, self.height) = (width, height) }

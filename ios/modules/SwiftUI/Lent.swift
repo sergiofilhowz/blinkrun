@@ -57,4 +57,4 @@ extension Text { @_spi(Modules) @MainActor public func _said(_ e: EnvironmentVal
 }
 /// What a label says and shows, for who draws it in its own way.
 @_spi(Modules) @MainActor public func _label(_ v: some View) -> (title: Text?, image: Image?) { if let t = v as? Text { return (t, nil) }; if let l = v as? Label<Text, Image> { return (l.title, l.icon) }; return (nil, v as? Image) }
-@_spi(Modules) extension Image { @MainActor public var _picture: UIImage? { uiKit } }
+@_spi(Modules) extension Image { @MainActor public func _picture(_ e: EnvironmentValues) -> UIImage? { uiKit(e) } }

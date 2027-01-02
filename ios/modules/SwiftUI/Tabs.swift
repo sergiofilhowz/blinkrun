@@ -31,7 +31,7 @@ extension Tab where Label == DefaultTabLabel { public nonisolated init(value: Va
 extension Tab where Value == Never, Label == DefaultTabLabel { public nonisolated init(role: TabRole?, @ViewBuilder content: () -> Content) { self.init(role: role, content: content) { DefaultTabLabel(role: role) } } }
 nonisolated public struct DefaultTabLabel: View {
     let role: TabRole?
-    public var body: some View { if role == .search { SwiftUI.Label(String(system: "Search"), systemImage: "magnifyingglass") } }
+    public var body: some View { if role == .search { SwiftUI.Label(String(system: "Search", as: "tab"), systemImage: "magnifyingglass") } }
 }
 extension Tab: Made { func made(_ n: Node) -> some View { let l = label, room = Begins(content: content).environment(\.searchLink, role == .search ? n.env.told("searchLink") : nil).kept("tabRole", role); if let value { room.tabItem { l }.tag(value) } else { room.tabItem { l } } } }
 /// What is in a tab: it begins when the tab shows for the first time, and is there from then on.
@@ -177,10 +177,10 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         // It is made once it shows.
         if faces.count > 5, inMore || more != nil {
             let first = most, way = Way(get: { [weak self] in self?.over.map { [AnyHashable($0)] } ?? [] }, set: { [weak self] in self?.open($0.last?.base as? Int) })
-            let rest = Array(order[first...]), list = MoreList(faces: rest.map { faces[$0] }) { [weak self] in self?.open(rest[$0]) }.ignoresSafeArea().navigationTitle(Text(verbatim: String(system: "More"))).navigationBarTitleDisplayMode(.inline)
+            let rest = Array(order[first...]), list = MoreList(faces: rest.map { faces[$0] }) { [weak self] in self?.open(rest[$0]) }.ignoresSafeArea().navigationTitle(Text(verbatim: String(system: "More", as: "tab"))).navigationBarTitleDisplayMode(.inline)
                 .navigationDestination(for: Int.self) { [weak self] i in Seat { if let self, self.tabs.indices.contains(i) { [self.tabs[i]] } else { [] } } }
             var e = inner
-            e[told: "stackName"] = [String(system: "More")]
+            e[told: "stackName"] = [String(system: "More", as: "tab")]
             more = grow(more, NavigationStack(content: list, way: way, columns: nil), e, self)
         }
         var e = env
@@ -193,7 +193,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
             func open<V: View>(_ v: V) { accessory = grow(accessory, AccessoryPlate(content: v), a, self) }
             open(v)
         } else { accessory?.end(); accessory = nil }
-        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More"), picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: Stamps.tab(env.traits) ?? env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
+        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More", as: "tab"), picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: Stamps.tab(env.traits) ?? env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
         if was != at || wasIn != inMore { reshaped() }
     }
     /// The tab to search in begins the search, if the app ties them: the tab before it, and whether it is that which shows.
@@ -311,7 +311,7 @@ private struct MoreList: UIViewControllerRepresentable {
         let c = context.coordinator
         c.pick = pick
         c.items = faces.map { f in
-            let i = UITabBarItem(title: f.words, image: f.picture.flatMap { UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0) } ?? f.own?.uiKit, selectedImage: nil)
+            let i = UITabBarItem(title: f.words, image: f.picture.flatMap { UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0) } ?? f.own?.uiKit(context.environment), selectedImage: nil)
             i.badgeValue = f.badge
             return i
         }
