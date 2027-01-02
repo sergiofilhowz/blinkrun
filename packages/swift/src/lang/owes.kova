@@ -335,7 +335,8 @@ fn (w: mut Program)->check_ask(who: Debtor, ask: u32) String {
         } else if best == MISS_REQUIRED {
             text = "the `init` that `${whose}` asks for must be `required`: the class isn't `final`"
         } else if best == MISS_SELF {
-            text = "`${whose}` asks for a `${name}` that gives `Self`: the class isn't `final`"
+            w->problem_at_name(nearest, w->told_self_owed(who.decl, nearest, ask, whose))
+            return ""
         }
         w->problem(w.decl(nearest).node, text)
         return ""
@@ -399,14 +400,17 @@ fn (w: mut Program)->answers(who: Debtor, one: u32, ask: u32, holder: u32) u32 {
         return MISS_FORCED
     }
     if w.decl(who.decl).kind == Dk.Class && (w.decl(who.decl).flags & D_FINAL) == 0 {
-        let p: u32 = w->type_of(one)
-        let q: u32 = w->type_of(ask)
+        var p: u32 = w->type_of(one)
+        var q: u32 = w->type_of(ask)
+        if w.types.kind(p) == Kd.Function && d.kind != Dk.Var {
+            p = w.types.result(p)
+            q = w.types.result(q)
+        }
         let self: u32 = w.types->make(Kd.Param, w.subject(w.holder(ask)), [])
         if (
-            d.kind == Dk.Function
-            && w.types.kind(p) == Kd.Function
-            && w.gives_self(w.types.result(q), self)
-            && !w.types.has(w.types.result(p), HAS_DYNAMIC | HAS_PARAM | HAS_MEMBER)
+            (d.kind == Dk.Function || has_value)
+            && w.gives_self(q, self)
+            && !w.types.has(p, HAS_DYNAMIC | HAS_PARAM | HAS_MEMBER)
         ) {
             return MISS_SELF
         }
@@ -425,6 +429,32 @@ fn (w: mut Program)->answers(who: Debtor, one: u32, ask: u32, holder: u32) u32 {
         }
     }
     return ANSWERS
+}
+
+// What a class that isn't `final` gives where `Self` is asked for: a class below it would give
+// another one than itself. Within something else, `[Self]`, no such class can give it.
+fn (w: mut Program)->told_self_owed(class: u32, one: u32, ask: u32, whose: String) String {
+    var asked: u32 = w->type_of(ask)
+    let kind: Dk = w.decl(ask).kind
+    if kind != Dk.Var {
+        asked = w.types.result(asked)
+    }
+    let inner: u32 = w.unwrapped(asked)
+    if inner != 0 {
+        asked = inner
+    }
+    let of: String = w.name_of(w.decl(class).name).clone()
+    if w.types.kind(asked) != Kd.Param {
+        let what = "protocol '${whose}' requirement '${w->told_name(ask)}'"
+        let why = "because it uses 'Self' in a non-parameter, non-result type position"
+        return "${what} cannot be satisfied by a non-final class ('${of}') ${why}"
+    }
+    var must = "return 'Self'"
+    if kind == Dk.Var {
+        must = "specify type 'Self'"
+    }
+    let what = "${w.told_kind(one)} '${w->told_name(one)}' in non-final class '${of}'"
+    return "${what} must ${must} to conform to protocol '${whose}'"
 }
 
 // Whether `Self` is in a type, other than for what belongs to it: `Self.Element`.
