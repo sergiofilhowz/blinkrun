@@ -146,7 +146,7 @@ def scan(s):
 def ours():
     for d in ("modules", "lib"):
         for f in glob.glob(f"{ROOT}/{d}/**/*.swift", recursive=True):
-            if "/cases/" not in f and "/programs/" not in f: scan(strip(open(f).read()))
+            if "/cases/" not in f and "/programs/" not in f: scan(strip(open(f).read()).replace("<<", "  "))
 def fits(labels, ps):
     k = 0
     for l, has in ps:
@@ -164,6 +164,8 @@ def above(name, known={}):
 RAW = {"Int", "UInt", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64", "String", "Character", "Double", "Float", "CGFloat", "OptionSet", "RawRepresentable"}
 
 # ---- Apple's
+
+RAW = {"Int", "UInt", "Int32", "UInt32", "Int8", "UInt8", "String", "Double", "CGFloat", "OptionSet"}
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
@@ -196,7 +198,7 @@ def main():
             # An article names members of other types too: whose one is stands in its path.
             up = path.split("/")[3:-1]
             owner = re.sub(r"-(swift\.\w+|\w{4,5})$", "", up[-1]) if up else own or "?"
-            name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|override|final)\s+)+", "", title)
+            name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|override|final|optional|weak|dynamic)\s+)+", "", title)
             if kind in ("struct", "class", "enum", "protocol"): ok = own in types
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
             elif kind in ("property", "case", "var"):

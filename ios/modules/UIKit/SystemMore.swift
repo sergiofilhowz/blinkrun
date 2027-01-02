@@ -90,12 +90,15 @@ extension UIDevice {
     public private(set) weak var windowScene: UIWindowScene?
     init(_ s: UIWindowScene) { windowScene = s }
 }
-@MainActor @preconcurrency public final class UIPointerLockState: NSObject { public var isLocked: Bool { false }; public nonisolated static let didChangeNotification = Notification.Name("UIPointerLockStateDidChangeNotification") }
+@MainActor @preconcurrency public final class UIPointerLockState: NSObject { public var isLocked: Bool { false }; public nonisolated static let didChangeNotification = Notification.Name("UIPointerLockStateDidChangeNotification"), sceneUserInfoKey = "UIPointerLockStateSceneUserInfoKey" }
 @MainActor @preconcurrency public final class UISceneWindowingBehaviors: NSObject { public var isClosable = true, isMiniaturizable = true }
-private final class SceneMore {
+/// What few apps ask of a scene
+@MainActor final class SceneMore {
     var service: UIScreenshotService?, pointer = UIPointerLockState(), behaviors = UISceneWindowingBehaviors(), subtitle = ""
+    var conditions = UISceneActivationConditions(), ends: Set<UIScene.DestructionCondition> = [.systemDisconnection, .userInitiatedDismissal], guards = UIScene.SystemProtectionManager(), asks: UISceneClosureConfirmation?
+    weak var shares: (any UIActivityItemsConfigurationProviding)?
     @MainActor static var all: [ObjectIdentifier: SceneMore] = [:]
-    @MainActor static func of(_ s: UIWindowScene) -> SceneMore { if let m = all[ObjectIdentifier(s)] { return m }; let m = SceneMore(); m.service = UIScreenshotService(s); all[ObjectIdentifier(s)] = m; return m }
+    @MainActor static func of(_ s: UIScene) -> SceneMore { if let m = all[ObjectIdentifier(s)] { return m }; let m = SceneMore(); m.service = (s as? UIWindowScene).map(UIScreenshotService.init); all[ObjectIdentifier(s)] = m; return m }
 }
 extension UIWindowScene {
     public var screenshotService: UIScreenshotService? { SceneMore.of(self).service }

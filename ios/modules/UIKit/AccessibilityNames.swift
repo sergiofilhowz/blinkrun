@@ -11,6 +11,9 @@ import Foundation
     open var attributedName: NSAttributedString, itemSearchBlock: Search
     open var name: String { get { attributedName.string } set { attributedName = NSAttributedString(string: newValue) } }
     public let systemRotorType: SystemRotorType
+    public convenience init(name n: String, itemSearchBlock f: @escaping Search) { self.init(name: n, itemSearch: f) }
+    public convenience init(attributedName n: NSAttributedString, itemSearchBlock f: @escaping Search) { self.init(attributedName: n, itemSearch: f) }
+    public convenience init(systemType t: SystemRotorType, itemSearchBlock f: @escaping Search) { self.init(systemType: t, itemSearch: f) }
     public init(name n: String, itemSearch: @escaping Search) { (attributedName, itemSearchBlock, systemRotorType) = (NSAttributedString(string: n), itemSearch, .none); super.init() }
     public init(attributedName n: NSAttributedString, itemSearch: @escaping Search) { (attributedName, itemSearchBlock, systemRotorType) = (n, itemSearch, .none); super.init() }
     public init(systemType t: SystemRotorType, itemSearch: @escaping Search) { (attributedName, itemSearchBlock, systemRotorType) = (NSAttributedString(string: ""), itemSearch, t); super.init() }

@@ -57,6 +57,9 @@ extension UITableViewDataSourcePrefetching { public func tableView(_ t: UITableV
     func tableView(_ t: UITableView, didDeselectRowAt: IndexPath)
     func tableView(_ t: UITableView, canPerformPrimaryActionForRowAt: IndexPath) -> Bool
     func tableView(_ t: UITableView, performPrimaryActionForRowAt: IndexPath)
+    func tableView(_ t: UITableView, shouldUpdateFocusIn: UITableViewFocusUpdateContext) -> Bool
+    func tableView(_ t: UITableView, didUpdateFocusIn: UITableViewFocusUpdateContext, with: UIFocusAnimationCoordinator)
+    func indexPathForPreferredFocusedView(in tableView: UITableView) -> IndexPath?
     func tableView(_ t: UITableView, editingStyleForRowAt: IndexPath) -> UITableViewCell.EditingStyle
     func tableView(_ t: UITableView, titleForDeleteConfirmationButtonForRowAt: IndexPath) -> String?
     func tableView(_ t: UITableView, leadingSwipeActionsConfigurationForRowAt: IndexPath) -> UISwipeActionsConfiguration?
@@ -98,6 +101,9 @@ extension UITableViewDelegate {
     public func tableView(_ t: UITableView, shouldHighlightRowAt: IndexPath) -> Bool { true }
     public func tableView(_ t: UITableView, didHighlightRowAt: IndexPath) {}
     public func tableView(_ t: UITableView, didUnhighlightRowAt: IndexPath) {}
+    public func tableView(_ t: UITableView, shouldUpdateFocusIn: UITableViewFocusUpdateContext) -> Bool { true }
+    public func tableView(_ t: UITableView, didUpdateFocusIn: UITableViewFocusUpdateContext, with: UIFocusAnimationCoordinator) {}
+    public func indexPathForPreferredFocusedView(in tableView: UITableView) -> IndexPath? { nil }
     public func tableView(_ t: UITableView, willSelectRowAt i: IndexPath) -> IndexPath? { i }
     public func tableView(_ t: UITableView, willDeselectRowAt i: IndexPath) -> IndexPath? { i }
     public func tableView(_ t: UITableView, didSelectRowAt: IndexPath) {}
