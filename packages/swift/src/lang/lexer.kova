@@ -276,7 +276,7 @@ struct Seen {
     blocks: List<[2]u32>,
     // Where each type, alias and associated type begins, with what is said before its word
     types: List<u32>,
-    // Whether there may be more of them, or not all of these
+    // Whether not all of these may be there
     unsure: bool,
     // Whether an operator is written there
     operators: bool,
@@ -318,6 +318,7 @@ fn (p: Parser).look_at(from: usize, end: usize, seen: mut Seen) {
             if first == '\n' {
                 // Its name may be on the next line, or this is a name.
                 seen.unsure = true
+                seen.types->push(u32(from))
             } else if first == '`' || is_name_byte(first) {
                 if p.src[from] == 'c' {
                     // `class var`, `class nonisolated func`: a member of its own

@@ -99,7 +99,7 @@ pub fn (kind: Nk).parts_of() String {
     }
 }
 
-// The same for the record of a kind that has one.
+// The same for the record of a kind that has one. `TY_TYPES` are among the members already.
 pub fn (kind: Nk).record_of() String {
     match kind {
         Nk.TypeFunction => return "xn"
@@ -108,9 +108,9 @@ pub fn (kind: Nk).record_of() String {
         Nk.Accessor => return "axnn"
         Nk.Function, Nk.Init, Nk.Deinit, Nk.Macro => return "llnlxnnx"
         Nk.Subscript => return "llnlxnlx"
-        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => return "lllln"
-        Nk.Protocol => return "lllls"
-        Nk.Extension => return "lllln"
+        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => return "lllln-"
+        Nk.Protocol => return "lllls-"
+        Nk.Extension => return "lllln-"
         Nk.TypeAlias, Nk.Associated => return "lnll"
         Nk.PrecedenceGroup => return "ssax"
         Nk.Parameter => return "nnnx"
@@ -215,23 +215,48 @@ fn (p: Parser).show_part(out: mut String, kind: Nk, what: u8, value: u32) {
     }
 }
 
+pub struct Outline {
+    pub text: String,
+    pub left: usize,
+}
+
 // What the text `src` reads as, its bodies too; or what was wanted, and where.
 pub fn outline(src: String) String {
+    return outline_of(src, false).text
+}
+
+// The same, read as a library is if `late`: what a type has after all else. With how many types had
+// been left unread.
+pub fn outline_of(src: String, late: bool) Outline {
     var p: Parser = Parser.new(src.clone(), Atoms.new(), Config{ .. })
+    p.leaves = late
     let root: u32 = p->file()
     var i: usize = 0
+    var left: usize = 0
     for i < p.tree.len() && p.failure == null && p.failures.len() == 0 {
-        if p.tree.at(u32(i)).kind == Nk.Body {
-            p->body(u32(i))
-        }
+        let n: Node = p.tree.at(u32(i))
         i += 1
+        match n.kind {
+            Nk.Body => p->body(u32(i - 1))
+            Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.Extension => {
+                let list: u32 = p.tree.item(n.c, TY_MEMBERS)
+                if list >= UNREAD {
+                    let from: u32 = list & ~(UNREAD | OPERATED)
+                    let types: u32 = p.tree.item(n.c, TY_TYPES)
+                    let read: u32 = p->members_left(from, n.end - 1, types)
+                    p.tree.lists[usize(n.c) + 1 + TY_MEMBERS] = read
+                    left += 1
+                }
+            }
+            _ => {}
+        }
     }
     var bad: ?Failure = p.failure.clone()
     if p.failures.len() > 0 {
         bad = p.failures[0].clone()
     }
     if bad != null {
-        return "${bad.at}: ${bad.said()}"
+        return Outline{ text: "${bad.at}: ${bad.said()}", left: left }
     }
     let list: u32 = p.tree.at(root).a
     var out = ""
@@ -241,5 +266,5 @@ pub fn outline(src: String) String {
         }
         out->append(p.show(p.tree.item(list, k)))
     }
-    return out
+    return Outline{ text: own out, left: left }
 }

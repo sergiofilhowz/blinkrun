@@ -3925,7 +3925,7 @@ fn (w: mut Program)->look_beside_nameless(nameless: u32, operator: u32, file: u3
     let count: u32 = u32(w.decls.len())
     for one in u32(1)..<count {
         let d: Decl = w.decl(one)
-        if !d.kind.is_type() || d.kind == Dk.Protocol || !w.writes_operator(one, operator) {
+        if !d.kind.is_type() || d.kind == Dk.Protocol || !w->writes_operator(one, operator) {
             continue
         }
         w->open(one)
@@ -3971,14 +3971,14 @@ fn (w: mut Program)->look_by_asked(call: CallInfo, operator: u32, file: u32) {
 }
 
 // Whether a type or one of its extensions has such an operator.
-fn (w: Program).writes_operator(type: u32, operator: u32) bool {
-    let n: Nominal = w.nominal(type)
-    for i in 0..<(n.extensions.len() + 1) {
-        var place: u32 = type
-        if i > 0 {
-            place = n.extensions[i - 1]
+fn (w: mut Program)->writes_operator(type: u32, operator: u32) bool {
+    var parts = List<u32>.from([type])
+    parts->append(w.nominal(type).extensions)
+    for place in parts {
+        if !w.may_have_operators(w.decl(place).node) {
+            continue
         }
-        let list: u32 = w.field(w.node(w.decl(place).node).c, TY_MEMBERS)
+        let list: u32 = w->members_in(w.decl(place).node)
         for k in 0..<w.p.tree.count(list) {
             let item: Node = w.node(w.p.tree.item(list, k))
             if item.kind == Nk.Function && item.a == operator {
