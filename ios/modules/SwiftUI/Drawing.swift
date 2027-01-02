@@ -1048,7 +1048,7 @@ extension ListFilter {
 // MARK: A picture of a view
 
 /// A picture of a view.
-@MainActor public final class ImageRenderer<Content: View>: ObservableObject {
+@MainActor public final class ImageRenderer<Content: View>: ObservableObject, Observable {
     public let objectWillChange = PassthroughSubject<Void, Never>()
     public var content: Content { willSet { objectWillChange.send() } }
     public var proposedSize = ProposedViewSize.unspecified { willSet { objectWillChange.send() } }
