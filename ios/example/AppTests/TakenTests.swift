@@ -58,4 +58,34 @@ import XCTest
         await pulls(by: 560, locked: true) { XCTAssertEqual($0.told, ["height", "tried"]) }
         await pulls(by: 70, locked: true) { XCTAssertEqual($0.told, []) }
     }
+    /// What apps do so that nobody pulls it: the finger is heard by what the view is in.
+    func testWhatItIsIn() async {
+        let w = UIWindow.ofThePhone(), root = UIViewController(), page = UIViewController(), hit = Hit()
+        w.rootViewController = root; w.makeKeyAndVisible(); w.layoutIfNeeded()
+        root.present(page, animated: false); await until { page.viewIfLoaded?.window != nil }; w.layoutIfNeeded()
+        let on = page.presentationController?.presentedView
+        XCTAssertFalse(on === page.view); XCTAssertEqual(on?.frame.minY, 62); XCTAssertEqual(on?.gestureRecognizers?.count, 1)
+        on?.gestureRecognizers?.forEach { $0.isEnabled = false }
+        let f = Finger(CGPoint(x: 200, y: 200), in: w)
+        f.down(at: 0); for i in 1...20 { f.move(to: CGPoint(x: 200, y: 200 + 28 * CGFloat(i)), at: Double(i) / 30) }; f.up(at: 1)
+        XCTAssertEqual(on?.frame.minY, 62); XCTAssertFalse(page.isBeingDismissed)
+        root.dismiss(animated: false); await until { root.presentedViewController == nil }
+        // A tap beside an alert, which an app listens for where its view is in
+        let a = UIAlertController(title: "T", message: "M", preferredStyle: .alert); a.addAction(UIAlertAction(title: "OK", style: .default))
+        root.present(a, animated: false); await until { a.viewIfLoaded?.window != nil }; w.layoutIfNeeded()
+        a.view.superview?.isUserInteractionEnabled = true; a.view.superview?.addGestureRecognizer(UITapGestureRecognizer(target: hit, action: #selector(Hit.taps)))
+        let g = Finger(CGPoint(x: 200, y: 200), in: w); g.down(at: 3); g.up(at: 3.05)
+        await until { hit.count == 1 }
+        XCTAssertEqual(hit.count, 1)
+        root.dismiss(animated: false); w.isHidden = true
+    }
+    private final class Hit: NSObject { var count = 0; @objc func taps() { count += 1 } }
+    func testGesturesAndInteractionsAreSet() {
+        final class Told: NSObject, UIInteraction { weak var view: UIView?; var ways: [Bool] = []; func willMove(to v: UIView?) { ways.append(v != nil) }; func didMove(to v: UIView?) { view = v } }
+        let v = UIView(), a = UITapGestureRecognizer(), b = UITapGestureRecognizer(), t = Told()
+        v.addGestureRecognizer(a); v.gestureRecognizers = [b]
+        XCTAssertNil(a.view); XCTAssertTrue(b.view === v); XCTAssertEqual(v.gestureRecognizers, [b])
+        v.interactions = [t]; v.interactions = []
+        XCTAssertEqual(t.ways, [true, false]); XCTAssertNil(t.view)
+    }
 }

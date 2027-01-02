@@ -533,6 +533,10 @@ final class Panel: UIView {
     override func kept(of all: UIEdgeInsets) -> UIEdgeInsets { safe }
     /// The room that it leaves over a bar.
     var overBar: CGFloat = 0
+    // What is next to a question is the whole screen to an app that looks at what its view is in, and a sheet has the finger that pulls it: for who listens there for taps beside an alert, or lets nobody pull.
+    private var stage: Stage? { superview as? Stage }
+    override func addGestureRecognizer(_ g: UIGestureRecognizer) { if let stage, stage.way == .question { stage.addGestureRecognizer(g) } else { super.addGestureRecognizer(g) } }
+    override var gestureRecognizers: [UIGestureRecognizer]? { get { stage.map { (hands ?? []) + ($0.hands ?? []) } ?? hands } set { super.gestureRecognizers = newValue } }
 }
 extension UIView {
     /// How much lower the bar of a view begins that is at the top of a sheet.

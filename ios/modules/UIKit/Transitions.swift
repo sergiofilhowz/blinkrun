@@ -281,7 +281,8 @@ private final class Cover: NSObject, UIViewControllerAnimatedTransitioning {
     /// What is behind it in place of the system's own ground
     open var backgroundEffect: UIVisualEffect? { didSet { shown?.stage?.setNeedsLayout() } }
     open var containerView: UIView? { room ?? shown?.stage ?? shown?.viewIfLoaded?.superview }
-    open var presentedView: UIView? { shown?.viewIfLoaded }
+    /// What moves when it comes: of a sheet that is what its view is in.
+    open var presentedView: UIView? { shown?.stage.flatMap { $0.way == .sheet ? $0.plate : nil } ?? shown?.viewIfLoaded }
     /// The style that it was made by
     final var told: UIModalPresentationStyle?
     open var presentationStyle: UIModalPresentationStyle { told ?? shown?.modalPresentationStyle ?? .none }

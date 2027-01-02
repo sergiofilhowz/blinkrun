@@ -555,17 +555,25 @@ import CoreGraphics
         for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.asShown().toSuper.inverted()), with: event) { return hit } }
         return self
     }
-    open private(set) var gestureRecognizers: [UIGestureRecognizer]?
+    private(set) var hands: [UIGestureRecognizer]?
+    open var gestureRecognizers: [UIGestureRecognizer]? {
+        get { hands }
+        set { for g in hands ?? [] where newValue?.contains(where: { $0 === g }) != true { removeGestureRecognizer(g) }; for g in newValue ?? [] where g.on !== self { addGestureRecognizer(g) } }
+    }
     /// The finger that moved so far is for something that lies in it, and nothing around that goes with it.
     @_spi(Modules) open func isOthers(_ d: CGPoint) -> Bool { false }
     /// Before the others, which it is told of a finger before.
-    func insertGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers = [g] + (gestureRecognizers ?? []); g.on = self }
-    open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); gestureRecognizers = (gestureRecognizers ?? []) + [g]; g.on = self }
-    open func removeGestureRecognizer(_ g: UIGestureRecognizer) { gestureRecognizers?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
+    func insertGestureRecognizer(_ g: UIGestureRecognizer) { hands = [g] + (hands ?? []); g.on = self }
+    open func addGestureRecognizer(_ g: UIGestureRecognizer) { g.view?.removeGestureRecognizer(g); hands = (hands ?? []) + [g]; g.on = self }
+    open func removeGestureRecognizer(_ g: UIGestureRecognizer) { hands?.removeAll { $0 === g }; if g.on === self { g.on = nil } }
     open func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { true }
-    open var interactions: [any UIInteraction] = []
-    open func addInteraction(_ i: any UIInteraction) { i.willMove(to: self); interactions.append(i); i.didMove(to: self) }
-    open func removeInteraction(_ i: any UIInteraction) { i.willMove(to: nil); interactions.removeAll { $0 === i }; i.didMove(to: nil) }
+    private var does: [any UIInteraction] = []
+    open var interactions: [any UIInteraction] {
+        get { does }
+        set { for i in does where !newValue.contains(where: { $0 === i }) { removeInteraction(i) }; for i in newValue where !does.contains(where: { $0 === i }) { addInteraction(i) } }
+    }
+    open func addInteraction(_ i: any UIInteraction) { i.willMove(to: self); does.append(i); i.didMove(to: self) }
+    open func removeInteraction(_ i: any UIInteraction) { i.willMove(to: nil); does.removeAll { $0 === i }; i.didMove(to: nil) }
     open var canBecomeFocused: Bool { false }
     open var isFocused: Bool { false }
     open var focusEffect: UIFocusEffect?
