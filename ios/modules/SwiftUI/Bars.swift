@@ -139,7 +139,9 @@ final class Leads: Doing {
     /// The field to search in stands where the title does, once that is gone.
     var climbs: Bool { !isSought && !hidden && seek?.ask.place == .middle }
     var title: String?, mode: NavigationBarItem.TitleDisplayMode?, hidden = false, noBack = false, noBottom = false, items: [Item] = []
-    init(under n: Node?) { if let n { look(n) } }
+    init(under n: Node?) { if let n { look(n); size = n.firstScroll.flatMap { $0.axes_.contains(.vertical) ? $0.env.textSize : nil } } }
+    /// How large the text is of what scrolls under the bar: a large title is as large, whatever the rest of the bar goes by.
+    var size: UITraitCollection?
     /// Only those that go over the keys, of all that is on the screen.
     init(keysOf n: Node) { keys(n) }
     private mutating func keys(_ n: Node) {
@@ -209,7 +211,7 @@ final class Leads: Doing {
 
 extension Notes {
     /// How much higher a large title is with a line under it.
-    var more: CGFloat { let all = items.filter { $0.at == .largeSubtitle }.flatMap { $0.node.boxes }; return all.first.map { $0.size(.unspecified).height + 6 } ?? (under == nil ? 0 : 19.333) }
+    func more(_ t: UITraitCollection) -> CGFloat { let all = items.filter { $0.at == .largeSubtitle }.flatMap { $0.node.boxes }; return all.first.map { $0.size(.unspecified).height + 6 } ?? (under == nil ? 0 : BarSize.moreRoom(t, full: true)) }
     /// Where the field to search in is, of the screens of this stack. Who doesn't say has it at the bottom, if nothing else is there.
     func seeks(in n: Node) -> Seek.At? {
         guard let seek else { return nil }
@@ -693,7 +695,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under || at == .pulled
         let large = !n.isSought && isLarge(i, n)
-        return Head(large: large, tall: large ? ScreenBox.tall(env) + n.more : 0, tight: large || n.slides != nil || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true && !n.climbs, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same, slides: n.slides, climbs: n.climbs)
+        return Head(large: large, tall: large ? BarSize.large(n.size ?? env.textSize, full: true) + n.more(n.size ?? env.textSize) : 0, tight: large || n.slides != nil || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true && !n.climbs, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same, slides: n.slides, climbs: n.climbs)
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
@@ -805,14 +807,16 @@ extension Plate {
 final class TitleBox: Box, Drawn {
     let words: String, font: UIFont, scheme: ColorScheme?, looks: [NSAttributedString.Key: Any], ink: UIColor
     /// `said`: what the app said of all such words
-    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any] = [:], ink: UIColor = .label, _ n: Node) { (words, font, scheme, looks, self.ink) = (w, said[.font] as? UIFont ?? f, s, said, ink); super.init(n) }
+    /// Whether its lines are whole pixels where they stand; else they are told of as the pixels around them.
+    private let isEven: Bool
+    init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any] = [:], ink: UIColor = .label, even: Bool? = nil, _ n: Node) { (words, font, scheme, looks, self.ink) = (w, said[.font] as? UIFont ?? f, s, said, ink); isEven = even ?? (font.pointSize > 17); super.init(n) }
     private var string: NSAttributedString { NSAttributedString(string: words, attributes: looks.merging([.font: font]) { a, _ in a }) }
     override func measure(_ p: ProposedViewSize) -> CGSize {
         func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.001).rounded(.up) / 3 }
         let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size
         // Words that are cut off take all the room there is.
         let isCut = p.width.map { string.lines(width: .infinity, atMost: 1, font: font).size.width > $0 + 0.34 } == true
-        return CGSize(width: isCut ? p.width! : up(s.width), height: up(s.height) + (font.pointSize > 17 ? 0 : 1 / 3))
+        return CGSize(width: isCut ? p.width! : up(s.width), height: up(s.height) + (isEven ? 0 : 1 / 3))
     }
     func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY + (frame.height - l.size.height) / 2)), font: font, color: Looks.ink(ink, env.lit(scheme).traits), into: pen.list) }
 }
@@ -865,7 +869,10 @@ final class ScreenBox: Box, Drawn {
     private var isPulled: Bool { seek.map { $0.at == .pulled && !$0.on } == true }
     /// Under the title, with all at its start, the field isn't glass yet.
     private var isFlat: Bool { isPulled || seek.map { $0.at == .under && !$0.on } == true && (large || climbs) && gone < (climbs ? Self.high + (large ? tall : 0) : 36) }
+    /// The size of the text that a large title goes by
+    private let letters: UITraitCollection
     init(_ own: [Box], back: Box?, _ notes: Notes, called: Box? = nil, more: Box? = nil, room: CGFloat = 0, large: Bool, keys: Bool = false, _ n: Node) {
+        letters = notes.size ?? n.env.textSize
         more_ = more
         (self.own, isKeys, ground, stays, scheme) = (own, keys, notes.ground, notes.grounds == .visible, notes.scheme)
         (leads, climbs, slides, isApart) = (notes.aligned.map { $0 == .leading } ?? (notes.leads == true) || notes.climbs, notes.climbs, notes.slides, notes.isApart && notes.seek?.ask.on == true)
@@ -886,12 +893,12 @@ final class ScreenBox: Box, Drawn {
         // What an app puts where a title is goes before the words that it said.
         let called = at(.title).flatMap(\.boxes).first ?? called
         (self.called, name) = (shows && middle.isEmpty ? called : nil, shows || seek?.on == true ? notes.title : nil)
-        title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .own(.headline, .semibold, size: n.env.barWords - (notes.hasUnder ? 2 : 0)), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
-        big = large && shows ? at(.largeTitle).flatMap(\.boxes).first ?? notes.title.map { TitleBox($0, .own(.largeTitle, .bold, size: BarSize.title(n.env.textSize)), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
+        title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .own(.headline, .semibold, size: n.env.barWords - (notes.hasUnder ? 2 : 0)), notes.scheme, said: UINavigationBar.words(large: false), even: notes.hasUnder ? false : nil, n) } : nil
+        big = large && shows ? at(.largeTitle).flatMap(\.boxes).first ?? notes.title.map { TitleBox($0, .own(.largeTitle, .bold, size: BarSize.title(letters, full: true)), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
         let wide = at(.largeSubtitle).flatMap(\.boxes).first, small = at(.subtitle).flatMap(\.boxes).first, text = notes.under
-        line = shows && middle.isEmpty && !notes.noTitle ? small ?? text.map { TitleBox($0, .own(.caption1), notes.scheme, ink: .secondaryLabel, n) } : nil
-        bigLine = large && shows ? wide ?? text.map { TitleBox($0, .own(.caption2, .medium), notes.scheme, ink: .secondaryLabel, n) } : nil
-        self.more = bigLine == nil ? 0 : notes.more
+        line = shows && middle.isEmpty && !notes.noTitle ? small ?? text.map { TitleBox($0, .own(.caption1, size: BarSize.under(n.env.textSize)), notes.scheme, ink: .secondaryLabel, even: false, n) } : nil
+        bigLine = large && shows ? wide ?? text.map { TitleBox($0, .own(.caption2, .medium, size: BarSize.more(letters, full: true)), notes.scheme, ink: .secondaryLabel, even: true, n) } : nil
+        self.more = bigLine == nil ? 0 : notes.more(letters)
         super.init(n)
         func pieces(_ all: [(bare: Bool, flush: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)]) -> [Piece] {
             var out: [Piece] = [], open = false
@@ -1027,9 +1034,9 @@ final class ScreenBox: Box, Drawn {
     /// From where to where the bars go, and how far from there their buttons are.
     private var span = CGRect.zero
     private var side: CGFloat { lies ? 38 : 16 }
-    static func tall(_ e: EnvironmentValues) -> CGFloat { BarSize.large(e.textSize) }
+    static func tall(_ e: EnvironmentValues) -> CGFloat { BarSize.large(e.textSize, full: true) }
     /// How high the large title is, with what is under it
-    private var tall: CGFloat { Self.tall(env) + more }
+    private var tall: CGFloat { BarSize.large(letters, full: true) + more }
     static let high: CGFloat = 54
 
     override func place(_ g: Ground) {
@@ -1085,18 +1092,18 @@ final class ScreenBox: Box, Drawn {
         for p in trail.reversed() { right -= width(p, 44); lay(p, right, y, 44); right -= 12 }
         // The title is in the middle if there is room for all of it, else right after the first buttons.
         for one in [title, called].compactMap({ $0 }) + middle {
-            let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p), below = line?.size(p), wide = max(s.width, below?.width ?? 0)
+            let p = ProposedViewSize(width: max(0, right - x), height: nil), s = one.size(p), below = line?.size(p), first = ((one as? TitleBox)?.font.lineHeight).map { ($0 * 3 - 0.01).rounded(.up) / 3 } ?? 18, wide = max(s.width, below?.width ?? 0)
             var at = leads ? x : span.midX - wide / 2
             if at < x || at + wide > right { at = lead.isEmpty ? max(x, right - wide) : x }
-            let top = y + 22 - (below.map { $0.height + 18 } ?? s.height) / 2
+            let top = y + 22 - (below.map { $0.height + first } ?? s.height) / 2
             // Words in the middle begin on the px before it.
             let px = max(1, env.displayScale)
             func middle(_ w: CGFloat) -> CGFloat { let x = at + (wide - w) / 2; return one === title ? (x * px + 0.01).rounded(.down) / px : x }
             one.put(CGPoint(x: middle(s.width), y: top), p, g, by: self)
-            if let line, let below { line.put(CGPoint(x: middle(below.width), y: top + 18), p, g, by: self) }
+            if let line, let below { line.put(CGPoint(x: middle(below.width), y: top + first), p, g, by: self) }
         }
-        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? BarSize.lead(env.textSize) : bigLine is TitleBox ? 6.67 : 11.5)), p, g, by: self)
-            if let bigLine { let s = bigLine.size(p); bigLine.put(CGPoint(x: bigLine is TitleBox ? frame.minX + 16 : frame.midX - s.width / 2, y: big.frame.minY + 38.333), p, g, by: self) }
+        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? BarSize.lead(letters, full: true) : bigLine is TitleBox ? BarSize.leadOfTwo(letters, full: true) : 11.5)), p, g, by: self)
+            if let bigLine { let s = bigLine.size(p); bigLine.put(CGPoint(x: bigLine is TitleBox ? frame.minX + 16 : frame.midX - s.width / 2, y: big.frame.minY + BarSize.moreTop(letters, full: true)), p, g, by: self) }
         }
         func lay(field f: Piece, _ r: CGRect) {
             f.frame = r

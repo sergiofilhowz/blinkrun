@@ -1,5 +1,5 @@
 import XCTest
-import UIKit
+@_spi(Modules) import UIKit
 @_spi(Modules) import QuartzCore
 
 /// What an app does before anything of it has been seen.
@@ -29,6 +29,18 @@ import UIKit
             c.collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "c")
             (c.collectionView.dataSource, c.collectionView.alwaysBounceVertical) = (many, true)
             XCTAssertEqual(shown(c, c.collectionView), y)
+        }
+    }
+    /// What is smaller than its room and stands at an end of it is past the end of the other: the bars beside it are shorter by that.
+    func testBarsBesideWhatIsSmallerThanItsRoom() {
+        let w = UIWindow.ofThePhone(), v = UIScrollView(frame: CGRect(x: 20, y: 100, width: 200, height: 140))
+        w.rootViewController = UIViewController(); w.rootViewController!.view.addSubview(v); w.isHidden = false
+        v.addSubview(UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 40))); v.contentSize = CGSize(width: 60, height: 40)
+        for (p, long) in [(CGPoint(x: 0, y: 0), [34, 54]), (CGPoint(x: 1, y: 1), [134, 194])] as [(CGPoint, [CGFloat])] {
+            v.contentAlignmentPoint = p
+            w.layoutIfNeeded()
+            let all = Asked.tree(), bars = all.indices.filter { all[$0].label.contains("scroll bar") }.prefix(2).map { all[$0 + 1].frame }
+            XCTAssertEqual(bars.map { max($0.width, $0.height) }, long)
         }
     }
 
