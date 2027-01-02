@@ -318,6 +318,9 @@ IN_A_ROW modules_UIKit_Split_swift[] = {
 IN_A_ROW modules_UIKit_Solver_swift[] = {
 #embed "../../ios/modules/UIKit/Solver.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Smaller_swift[] = {
+#embed "../../ios/modules/UIKit/Smaller.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_SmallControls_swift[] = {
 #embed "../../ios/modules/UIKit/SmallControls.swift" suffix(,)
 10};
@@ -338,6 +341,9 @@ IN_A_ROW modules_UIKit_Sheets_swift[] = {
 10};
 IN_A_ROW modules_UIKit_ShareSheet_swift[] = {
 #embed "../../ios/modules/UIKit/ShareSheet.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Shapes_swift[] = {
+#embed "../../ios/modules/UIKit/Shapes.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Segments_swift[] = {
 #embed "../../ios/modules/UIKit/Segments.swift" suffix(,)
@@ -401,6 +407,9 @@ IN_A_ROW modules_UIKit_PencilNames_swift[] = {
 10};
 IN_A_ROW modules_UIKit_Pasting_swift[] = {
 #embed "../../ios/modules/UIKit/Pasting.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_PasteValues_swift[] = {
+#embed "../../ios/modules/UIKit/PasteValues.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Paper_swift[] = {
 #embed "../../ios/modules/UIKit/Paper.swift" suffix(,)
@@ -476,6 +485,9 @@ IN_A_ROW modules_UIKit_Html_swift[] = {
 10};
 IN_A_ROW modules_UIKit_Heights_swift[] = {
 #embed "../../ios/modules/UIKit/Heights.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Handwriting_swift[] = {
+#embed "../../ios/modules/UIKit/Handwriting.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Glass_swift[] = {
 #embed "../../ios/modules/UIKit/Glass.swift" suffix(,)
@@ -4563,6 +4575,7 @@ static const struct {
     {"modules/UIKit/Fragments.swift", modules_UIKit_Fragments_swift, sizeof modules_UIKit_Fragments_swift - 1},
     {"modules/UIKit/Gestures.swift", modules_UIKit_Gestures_swift, sizeof modules_UIKit_Gestures_swift - 1},
     {"modules/UIKit/Glass.swift", modules_UIKit_Glass_swift, sizeof modules_UIKit_Glass_swift - 1},
+    {"modules/UIKit/Handwriting.swift", modules_UIKit_Handwriting_swift, sizeof modules_UIKit_Handwriting_swift - 1},
     {"modules/UIKit/Heights.swift", modules_UIKit_Heights_swift, sizeof modules_UIKit_Heights_swift - 1},
     {"modules/UIKit/Html.swift", modules_UIKit_Html_swift, sizeof modules_UIKit_Html_swift - 1},
     {"modules/UIKit/HtmlStyles.swift", modules_UIKit_HtmlStyles_swift, sizeof modules_UIKit_HtmlStyles_swift - 1},
@@ -4588,6 +4601,7 @@ static const struct {
     {"modules/UIKit/PageProgress.swift", modules_UIKit_PageProgress_swift, sizeof modules_UIKit_PageProgress_swift - 1},
     {"modules/UIKit/Pages.swift", modules_UIKit_Pages_swift, sizeof modules_UIKit_Pages_swift - 1},
     {"modules/UIKit/Paper.swift", modules_UIKit_Paper_swift, sizeof modules_UIKit_Paper_swift - 1},
+    {"modules/UIKit/PasteValues.swift", modules_UIKit_PasteValues_swift, sizeof modules_UIKit_PasteValues_swift - 1},
     {"modules/UIKit/Pasting.swift", modules_UIKit_Pasting_swift, sizeof modules_UIKit_Pasting_swift - 1},
     {"modules/UIKit/PencilNames.swift", modules_UIKit_PencilNames_swift, sizeof modules_UIKit_PencilNames_swift - 1},
     {"modules/UIKit/PictureLibrary.swift", modules_UIKit_PictureLibrary_swift, sizeof modules_UIKit_PictureLibrary_swift - 1},
@@ -4609,6 +4623,7 @@ static const struct {
     {"modules/UIKit/Search.swift", modules_UIKit_Search_swift, sizeof modules_UIKit_Search_swift - 1},
     {"modules/UIKit/SearchTokens.swift", modules_UIKit_SearchTokens_swift, sizeof modules_UIKit_SearchTokens_swift - 1},
     {"modules/UIKit/Segments.swift", modules_UIKit_Segments_swift, sizeof modules_UIKit_Segments_swift - 1},
+    {"modules/UIKit/Shapes.swift", modules_UIKit_Shapes_swift, sizeof modules_UIKit_Shapes_swift - 1},
     {"modules/UIKit/ShareSheet.swift", modules_UIKit_ShareSheet_swift, sizeof modules_UIKit_ShareSheet_swift - 1},
     {"modules/UIKit/Sheets.swift", modules_UIKit_Sheets_swift, sizeof modules_UIKit_Sheets_swift - 1},
     {"modules/UIKit/Shells.swift", modules_UIKit_Shells_swift, sizeof modules_UIKit_Shells_swift - 1},
@@ -4616,6 +4631,7 @@ static const struct {
     {"modules/UIKit/SideIndex.swift", modules_UIKit_SideIndex_swift, sizeof modules_UIKit_SideIndex_swift - 1},
     {"modules/UIKit/Slider.swift", modules_UIKit_Slider_swift, sizeof modules_UIKit_Slider_swift - 1},
     {"modules/UIKit/SmallControls.swift", modules_UIKit_SmallControls_swift, sizeof modules_UIKit_SmallControls_swift - 1},
+    {"modules/UIKit/Smaller.swift", modules_UIKit_Smaller_swift, sizeof modules_UIKit_Smaller_swift - 1},
     {"modules/UIKit/Solver.swift", modules_UIKit_Solver_swift, sizeof modules_UIKit_Solver_swift - 1},
     {"modules/UIKit/Split.swift", modules_UIKit_Split_swift, sizeof modules_UIKit_Split_swift - 1},
     {"modules/UIKit/Stack.swift", modules_UIKit_Stack_swift, sizeof modules_UIKit_Stack_swift - 1},
