@@ -130,7 +130,7 @@ public struct TextInputDictationBehavior: Hashable, Sendable {
     public static func inline(activation: TextInputDictationActivation) -> Self { Self(own: activation) }
 }
 extension View {
-    @ViewBuilder public nonisolated func searchToolbarBehavior(_ b: SearchToolbarBehavior) -> some View { if b.own == 0 { self } else { kept("searchToolbarBehavior") } }
+    @ViewBuilder public nonisolated func searchToolbarBehavior(_ b: SearchToolbarBehavior) -> some View { if b.own == 0 { self } else { kept("searchToolbarBehavior", true) } }
     @ViewBuilder public nonisolated func tabViewSearchActivation(_ a: TabSearchActivation) -> some View { if a.own == 0 { self } else { kept("tabViewSearchActivation") } }
     public nonisolated func searchSelection(_ b: Binding<TextSelection?>) -> some View { kept("searchSelection", b) }
     /// A phone that nobody speaks to writes nothing down either way.
@@ -209,7 +209,7 @@ struct SearchField: View {
         HStack(spacing: 0) {
             Image(systemName: "magnifyingglass").fontWeight(.medium).imageScale(.medium).frame(width: 20.667).padding(.leading, 12).padding(.trailing, 8).accessibilityHidden(true)
             ForEach(all) { one in TokenView(own: one.view, isPicked: picked && one.id == all.last?.id) }
-            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search"))) { prompt ?? Text(verbatim: String(system: "Search")) }.focused($typing)).kept("wipes", wipes)
+            Looking(hasTokens: !all.isEmpty, field: TextField(text: text, picks: env.told("searchSelection"), prompt: !all.isEmpty ? Text("") : prompt ?? Text(verbatim: String(system: "Search"))) { prompt ?? Text(verbatim: String(system: "Search")) }.focused($typing)).kept("wipes", wipes)
             if hasAny {
                 Button { text.wrappedValue = ""; if !all.isEmpty { picked = false; tokens?.drop(nil) } } label: { Image(systemName: "xmark.circle.fill").imageScale(.medium).frame(width: 20, height: 20).padding(.leading, 6).padding(.trailing, isUp ? 14.333 : 13.333).frame(maxHeight: .infinity) }
                     .buttonStyle(QuietButtonStyle()).accessibilityLabel(String(system: "Clear text")).accessibilityIdentifier("")
@@ -223,6 +223,8 @@ struct SearchField: View {
         .onChange(of: on.wrappedValue, initial: true) { _, now in if now != typing { typing = now } }
         .onChange(of: text.wrappedValue) { if picked { picked = false; tokens?.drop(all.count - 1) } }
         if on.wrappedValue { Button(action: ends) { Image(systemName: "xmark") }.accessibilityLabel(isUp ? String(system: "Close") : "close").accessibilityIdentifier("") }
+        // As a button, where the screen has it at the bottom
+        if !on.wrappedValue, !isUp, env.told("searchToolbarBehavior", 0) == true { Button { withAnimation(.keys) { on.wrappedValue = true } } label: { Label(String(system: "Search"), systemImage: "magnifyingglass").labelStyle(.iconOnly) }.accessibilityIdentifier("").kept("smallSeek") }
         if on.wrappedValue, let bar: AnyView = env.told("searchScopes"), let when: SearchScopeActivation = env.told("searchScopes", 1), when.own == 2 || hasAny { bar }
     }
 }

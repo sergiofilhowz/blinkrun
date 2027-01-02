@@ -555,7 +555,7 @@ extension SceneStorage: Installed {
     }
 }
 extension FocusState: Kept__ {}
-extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? FocusCell<Value> { own = c } else { own = FocusCell(own.now.quiet); slot = own } } }
+extension FocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? FocusCell<Value> { own = c } else { own = FocusCell(own.now.quiet); slot = own }; own.home = node } }
 extension AccessibilityFocusState: Kept__ {}
 extension AccessibilityFocusState: Installed { mutating func install(_ node: Node, _ slot: inout AnyObject?) { if let c = slot as? Cell<Value> { own = c } else { own = Cell(own.quiet); slot = own } } }
 extension GestureState: Kept__ {}
