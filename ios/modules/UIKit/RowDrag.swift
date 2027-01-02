@@ -144,12 +144,13 @@ extension UICollectionViewDropDelegate {
 class DropMoves: NSObject, UIDragAnimating {
     static let long = 0.5
     private var after: [(UIViewAnimatingPosition) -> Void] = [], along: [() -> Void] = []
-    /// How long until all is over, which is later than the picture is at rest.
-    init(_ whole: Double = 0.5) {
+    /// How long until all is over, which is later than the picture is at rest, if that isn't for somebody else to say.
+    init(_ whole: Double? = 0.5) {
         super.init()
         DispatchQueue.main.async { MainActor.assumeIsolated { let all = self.along; if !all.isEmpty { UIView.animate(withDuration: Self.long) { all.forEach { $0() } } } } }
-        Frame.after(whole) { [self] in after.forEach { $0(.end) }; after = [] }
+        if let whole { Frame.after(whole) { [self] in ends() } }
     }
+    func ends() { let all = after; after = []; all.forEach { $0(.end) } }
     func addAnimations(_ a: @escaping () -> Void) { along.append(a) }
     func addCompletion(_ c: @escaping (UIViewAnimatingPosition) -> Void) { after.append(c) }
 }

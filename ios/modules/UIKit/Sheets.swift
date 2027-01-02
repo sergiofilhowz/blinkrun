@@ -109,8 +109,16 @@ final class Stage: UIView {
     var isLiningOver = false { didSet { if oldValue != isLiningOver { setNeedsLayout() } } }
     private var isBare: Bool { lining != nil && !isLiningOver }
     var lining: UIView? { didSet { if oldValue !== lining { oldValue?.removeFromSuperview(); if let lining { plate.insertSubview(lining, at: 0) }; setNeedsLayout() } } }
+    /// What somebody said of a sheet or of one of its heights stands in the place of its glass, at any height. Of clear glass nothing is seen there.
+    private var stuff: UIVisualEffectView?
+    private func stuffs(_ c: UIViewController) {
+        guard way != .question, panel == nil else { return }
+        let e = (way == .sheet ? c.sheet.now?.backgroundEffect : nil) ?? c.presentationController?.backgroundEffect
+        if let e { if stuff == nil { stuff = UIVisualEffectView(); lining = stuff }; let e = (e as? UIGlassEffect)?.style == .clear ? nil : e; if stuff!.effect !== e { stuff!.effect = e } } else if let s = stuff { stuff = nil; if lining === s { lining = nil } }
+    }
     func place() {
         guard let c = shown, let view = c.viewIfLoaded else { return }
+        stuffs(c)
         let safe = edges, end = min(bounds.maxY - safe.bottom, Keyboard.top(in: hall))
         if !goes, window != nil { greys(!isOpen) }
         grabber.isHidden = true
@@ -160,6 +168,8 @@ final class Stage: UIView {
         lining?.frame = plate.bounds
         lining?.backgroundColor = isLiningOver && !isGlass ? .systemBackground : nil
         c.stands(onGlass: isGlass, over: lining != nil && !(isLiningOver && isGlass))
+        // All the way up, under a view without a ground, there is the system's.
+        plate.backgroundColor = way == .sheet && !isGlass && !fills && panel == nil && lining == nil && view.backgroundColor == nil ? .systemBackground : nil
         view.isDye = isGlass && lining == nil && view.backgroundColor.map { $0.cgColor.alpha > 0 } == true
         setNeedsDisplay()
     }
@@ -689,7 +699,7 @@ final class QuestionView: UIView {
         let parts = (end > 0 ? [part(CGRect(x: 0, y: 0, width: all.width, height: end), high, isFirst: true)] : []) + [part(answers, [box(answers.insetBy(dx: 16, dy: 16), buttons)], isFirst: false)]
         let screen = CGRect(origin: .zero, size: window?.bounds.size ?? all.size)
         let glass = isBalloon ? [] : [boxes(3, all, [boxes(2, all, [box(screen)]), box(all, [box(screen)])])]
-        return AskedPiece(self, isSheet ? .sheet : .alert, c.title ?? c.message, in: [boxes(2, all, [box(all), box(all, parts)])] + glass)
+        return AskedPiece(self, isSheet ? .sheet : .alert, c.title, in: [boxes(2, all, [box(all), box(all, parts)])] + glass)
     }
     init(_ c: UIAlertController) {
         self.c = c
@@ -720,6 +730,8 @@ final class QuestionView: UIView {
         set(title, alone ? c.message : c.title, .own(.headline, said ? .semibold : .regular), .label, said ? start : .center)
         set(words, said ? c.message : nil, .own(.subheadline), .secondaryLabel, start)
         var y: CGFloat = 65 / px - less * 0.4
+        // Alone, and of more than one line, it begins where one reads from too.
+        if !said, !title.isHidden, title.sizeThatFits(room).height > title.font.lineHeight * 1.5 { set(title, title.text, .own(.headline, .regular), .label, start) }
         if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said || isBalloon ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY - (isBalloon && !said ? 2 : 0) }
         if !words.isHidden { y += isBalloon ? 23 / px : 22 / px; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
         // Where the letters of the language need higher lines, the words stand lower in the same room.

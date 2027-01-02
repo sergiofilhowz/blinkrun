@@ -152,7 +152,8 @@ import CoreGraphics
         if let hidden { for i in units.indices { if let w = hidden[i] { if w.isNaN { units[i] = 9 } else { advances[i] = w } } } }
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, isSystem: Bool, size: CGFloat)] = [], end = 0
-        for r in runs { end += r.count; let f = r.tall ?? r.font, more = r.typeset.map(f.room(instead:)) ?? (0, 0); fonts.append((end, max(f.ascentOfFile + more.up + r.lift, r.room.map { $0.maxY } ?? 0), max(f.descentOfFile + more.down - r.lift, r.room.map { -$0.minY } ?? 0), f.isSystem || way.leading == .all ? f.leadingOfFile : 0, f.isSystem, f.size)) }
+        // In the older layout a picture stands for its letter in all: nothing of the font is over or under it, but for the room between lines.
+        for r in runs { end += r.count; let f = r.tall ?? r.font, more = r.typeset.map(f.room(instead:)) ?? (0, 0), alone = way.isOlder && r.room != nil; fonts.append((end, alone ? max(0, r.room!.maxY) : max(f.ascentOfFile + more.up + r.lift, r.room.map { $0.maxY } ?? 0), alone ? max(0, -r.room!.minY) : max(f.descentOfFile + more.down - r.lift, r.room.map { -$0.minY } ?? 0), f.isSystem || way.leading == .all ? f.leadingOfFile : 0, f.isSystem, f.size)) }
         var at = 0, start = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true, room = CGFloat.infinity, row: [Space] = [], rowTop: CGFloat = 0, bottom: CGFloat = 0
         /// How each line lies in its room, whose right end is at `edge`.
         var lying: [(alignment: NSTextAlignment, edge: CGFloat, last: Bool, from: CGFloat, leftward: Bool, right: Bool)] = [], under: CGFloat = 0, free = CGFloat.infinity
@@ -171,6 +172,7 @@ import CoreGraphics
                 let part = max(end, r.lowerBound)..<max(end, r.lowerBound, min(end + run.count, r.upperBound))
                 end += run.count
                 if part.isEmpty { continue }
+                if way.isOlder, let r = run.room { (up, down, low) = (max(up, r.maxY), max(down, -r.minY), max(low, down, run.font.leadingOfFile - r.minY)); continue }
                 let one = run.room != nil ? (up: run.font.ascentOfFile, down: run.font.descentOfFile, lead: run.font.leadingOfFile, low: run.font.descentOfFile + run.font.leadingOfFile) : run.font.heights(of: String(decoding: units[part], as: UTF16.self).unicodeScalars.lazy.map(\.value), up: run.font.ascentOfFile)
                 up = max(up, one.up + run.lift, run.room.map { $0.maxY } ?? 0); down = max(down, one.down - run.lift, run.room.map { -$0.minY } ?? 0); low = max(low, down, one.low - run.lift)
             }
@@ -185,10 +187,11 @@ import CoreGraphics
             // The blanks at the end of a text of several lines count for nothing; others count as its letters do.
             let own = last && from > 0 && end == units.count ? width : more
             while run < fonts.count - 1, fonts[run].end <= from { run += 1 }
+            let stop = way.isOlder && end > from && units[end - 1] == 0xFFFC ? end : to
             var (up, down, lead, named, size): (CGFloat, CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, fonts.isEmpty ? 0 : -.infinity, 0, 0), i = run
-            while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); if !fonts[i].isSystem { named = max(named, fonts[i].leading) }; size = max(size, fonts[i].size); if fonts[i].end >= to { break }; i += 1 }
+            while i < fonts.count { up = max(up, fonts[i].ascent); down = max(down, fonts[i].descent); lead = max(lead, fonts[i].leading); if !fonts[i].isSystem { named = max(named, fonts[i].leading) }; size = max(size, fonts[i].size); if fonts[i].end >= stop { break }; i += 1 }
             if way.leading == .none { (lead, named) = (0, 0) }
-            if foreign, units[from..<to].contains(where: { $0 >= 0x590 }) { (up, down, lead) = heights(from..<to) }
+            if foreign, units[from..<to].contains(where: { $0 >= 0x590 }) { (up, down, lead) = heights(from..<stop) }
             under = max(0, lead)
             var h = up + down, below = down
             if way.multiple > 0 { h *= way.multiple }

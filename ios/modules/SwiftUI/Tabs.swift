@@ -333,7 +333,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         defer { if dots.now(max(0, min(all.count - 1, page)), all.map(Self.face), env) { row?.reshaped() } }
         func tag(_ i: Int) -> S? { self.tag(all[i], i) }
         if let asked, last == nil || last!.asked != asked, let to = all.indices.first(where: { tag($0) == asked }) {
-            if to != page { v.setContentOffset(CGPoint(x: v.start(CGFloat(to) * v.bounds.width, env.isTurned), y: v.contentOffset.y), animated: last != nil) }
+            if to != page { v.setContentOffset(CGPoint(x: v.start(CGFloat(to) * v.bounds.width, env.isTurned), y: v.contentOffset.y), animated: last != nil && h.motion(for: self) != nil) }
             last = (to, asked)
         } else if !v.isTracking, !v.isDecelerating, !v.isScrollAnimating, page != last?.page ?? 0, all.indices.contains(page) {
             let now = tag(page)

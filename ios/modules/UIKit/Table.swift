@@ -102,7 +102,6 @@ import CoreGraphics
     /// Whether what the app says is from the edges, or from where its lines are by themselves.
     open var separatorInsetReference = SeparatorInsetReference.fromCellEdges { didSet { redress() } }
     /// What an app gave, from the edges
-    func fromEdges(_ i: UIEdgeInsets) -> UIEdgeInsets { guard separatorInsetReference == .fromAutomaticInsets else { return i }; let m: CGFloat = style == .insetGrouped ? 20 : 16; return UIEdgeInsets(top: i.top, left: i.left + m, bottom: i.bottom, right: i.right + m) }
     open var separatorStyle = UITableViewCell.SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
     open var separatorEffect: UIVisualEffect? { didSet { redress() } }
@@ -134,6 +133,15 @@ import CoreGraphics
     /// How wide a row is, and where it starts.
     var rowSpan: (x: CGFloat, wide: CGFloat) { let e = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return style == .insetGrouped ? (side + e.left, max(0, bounds.width - 2 * side - e.left - e.right)) : (0, bounds.width) }
     private var pad: CGFloat { sectionHeaderTopPadding < 0 ? 22 : sectionHeaderTopPadding }
+    /// The rows of cards lie in a view of their own, which is as wide as the cards: each row's frame begins with that.
+    private var hall: UITableViewWrapperView?
+    private func lays(_ r: CGRect) -> CGRect { hall == nil ? r : r.offsetBy(dx: -rowSpan.x, dy: 0) }
+    private func hallStands() {
+        guard style == .insetGrouped else { return }
+        if hall == nil { hall = UITableViewWrapperView(); insertSubview(hall!, at: backgroundView?.superview === self ? 1 : 0) }
+        let (x, w) = rowSpan, r = CGRect(x: x, y: 0, width: w, height: max(bounds.height, contentSize.height))
+        if hall!.frame != r { UIView.performWithoutAnimation { hall!.frame = r } }
+    }
     /// Under a large title, or a view of the app's, there is room enough over the first section.
     private var hasRoom: Bool { isUnderLarge || tableHeaderView != nil }
     private static let row: CGFloat = 52
@@ -322,14 +330,20 @@ import CoreGraphics
 
     // MARK: Rows that are seen
     private(set) var isMaking = false
+    /// The one whose source makes a row just now
+    static var asking: UITableView?
     private func make(_ i: IndexPath) -> UITableViewCell {
         isMaking = true
         defer { isMaking = false }
         var c: UITableViewCell!
         UIView.performWithoutAnimation {
             guard let source else { fatalError("a table without a data source has no cells") }
+            let was = Self.asking
+            Self.asking = self
             c = source.tableView(self, cellForRowAt: i)
+            Self.asking = was
             c.table = self
+            if semanticContentAttribute != .unspecified, c.semanticContentAttribute == .unspecified { c.semanticContentAttribute = semanticContentAttribute }
             c.settle()
             if toldSays.has("tableView:indentationLevelForRowAt:") { c.indentationLevel = told!.tableView(self, indentationLevelForRowAt: i) }
             let s = place(i)
@@ -399,6 +413,7 @@ import CoreGraphics
         super.layoutSubviews()
         guard !isTiling else { return }
         backgroundView?.frame = bounds
+        hallStands()
         known()
         indexed()
         let free = (left: free.left, right: free.right + sideRoom)
@@ -432,12 +447,14 @@ import CoreGraphics
         for c in ready.values { put(away: c) }
         ready = [:]
         let size = CGSize(width: bounds.width, height: all + (gap.map { $0.from == nil ? $0.high : 0 } ?? 0))
-        if contentSize != size { contentSize = size }
+        let first = isUnmeasured
+        if contentSize != size { contentSize = size; hallStands() }
+        if first { sinks() }
         settleOffset()
         let seen = Set(paths(from: bounds.minY, to: bounds.maxY)), lifted = carrier.from
         if parting == 0 { for i in inOrder.reversed() where !seen.contains(i) && i != lifted && !cells[i]!.holdsFocus { end(i) } }
         for (i, c) in cells where i != lifted {
-            let r = place(i).offsetBy(dx: 0, dy: room(i))
+            let r = lays(place(i).offsetBy(dx: 0, dy: room(i)))
             if c.frame != r { c.frame = r }
             if let a = sides.aside(of: c), a.frame != r { a.frame = r }
             shape(c, i)
@@ -449,13 +466,14 @@ import CoreGraphics
     }
     private func show(_ c: UITableViewCell, _ i: IndexPath) {
         cells[i] = c
-        UIView.performWithoutAnimation { let (r, a) = entering?(i) ?? (place(i), 1); c.frame = r; if c.alpha != a { c.alpha = a }; shape(c, i) }
+        UIView.performWithoutAnimation { let (r, a) = entering?(i) ?? (place(i), 1); c.frame = lays(r); if c.alpha != a { c.alpha = a }; shape(c, i) }
         told?.tableView(self, willDisplay: c, forRowAt: i)
-        UIView.performWithoutAnimation { insertSubview(c, at: backgroundView?.superview === self ? 1 : 0); c.layoutIfNeeded() }
+        UIView.performWithoutAnimation { if let hall { hall.insertSubview(c, at: 0) } else { insertSubview(c, at: backgroundView?.superview === self ? 1 : 0) }; c.layoutIfNeeded() }
         if entering != nil, c.alpha < 1 { c.alpha = 1 }
     }
     private func shift(_ d: CGFloat) { pulled.y += d; contentOffset.y += d }
     private var settled: CGFloat = 0
+    override var isUnmeasured: Bool { settled == 0 && contentSize.height == 0 }
     /// A table that became shorter doesn't stay past its end, unless a finger has it there.
     private func settleOffset() {
         let old = settled
@@ -700,7 +718,7 @@ import CoreGraphics
         guard let p = t.first?.location(in: self) else { return }
         // It is put back once the finger goes, or does something else: another row is asked for its buttons first.
         if let a = sides.open { shuts = a; return }
-        guard let i = indexPathForRow(at: p), let c = cells[i], c.frame.contains(p) else { return super.touchesBegan(t, with: e) }
+        guard let i = indexPathForRow(at: p), let c = cells[i], c.bounds.contains(convert(p, to: c)) else { return super.touchesBegan(t, with: e) }
         if edits, let s = c.signPlace, !allowsMultipleSelectionDuringEditing, c.sign != .none, s.insetBy(dx: -14, dy: -16).contains(convert(p, to: c)) { sign = i; return }
         guard picks, c.sign == .none || edits else { return }
         (down, downAt) = (i, contentOffset)
@@ -977,7 +995,7 @@ extension UITableView: Laden, DropPlaces {
 // controller itself doesn't, nor does it go to a row that isn't to be seen at all.
 extension UITableView {
     func keysCame() {
-        guard controller is UITableViewController else { return }
+        guard controller is UITableViewController, !Keyboard.isPulled else { return }
         DispatchQueue.main.async { [weak self] in self?.makesRoom() }
     }
     private func makesRoom() {
@@ -1020,3 +1038,6 @@ extension UITableView {
     open func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? { tableView.still?[section].title }
     open func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? { tableView.still?[section].under }
 }
+
+/// What holds the rows of cards
+final class UITableViewWrapperView: UIView { override var part: AskedPart? { nil } }

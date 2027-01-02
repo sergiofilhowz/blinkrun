@@ -111,16 +111,18 @@ extension UITextView {
         if u.scheme == "x-apple-data-detectors" { unready("what a date, an address or a flight that a text view found opens") as Void }
         UIApplication.shared.open(u)
     }
-    /// A finger that stays there opens a menu. What was chosen before is chosen again when that is gone.
+    /// A finger that stays there opens a menu. What was chosen before is chosen again when that is gone, if the text has the focus, which it doesn't get by this.
     func opens(_ i: UITextItem, tapped: Bool = false) {
         if !tapped { _ = primary(i) }
         guard older(i, .presentActions) else { return }
-        // The menu of a page that was found has nothing lifted over it: measured where the phone has no way to the page.
-        let tapped = tapped || { if case .link(let u) = i.content { return u.scheme?.hasPrefix("http") == true && textStorage.attribute(Self.found, at: i.range.location, effectiveRange: nil) != nil }; return false }()
-        let to = told, usual = UIMenu(title: title(i), identifier: UIMenu.Identifier("UITextItemDefaultMenuIdentifier"), children: actions(i)), had = selectedRange
+        // The system's finders know what some links are, and have menus of their own for them where a finger is held.
+        let scheme: String? = if case .link(let u) = i.content { u.scheme?.lowercased() } else { nil }, isFound = scheme != nil && textStorage.attribute(Self.found, at: i.range.location, effectiveRange: nil) != nil
+        let isPage = scheme == "http" || scheme == "https", isKnown = !tapped && (isFound || isPage || scheme == "tel")
+        // That of a page has nothing lifted over it: measured where the phone has no way to the page, which is over it otherwise.
+        let tapped = tapped || isPage
+        let to = told, usual = UIMenu(title: isKnown ? scheme == "x-apple-data-detectors" ? words(i) : "" : scheme == nil ? "" : address(i), identifier: isKnown ? nil : UIMenu.Identifier("UITextItemDefaultMenuIdentifier"), children: isKnown ? known(i, isFound: isFound) : actions(i)), had = selectedRange
         guard let c = to.map({ $0.textView(self, menuConfigurationFor: i, defaultMenu: usual) }) ?? .init(menu: usual), !c.menu.children.isEmpty else { return }
         choosing.isQuiet = true
-        if !tapped { becomeFirstResponder() }
         selectedRange = i.range
         let moves = MenuMoves(nil), rows = rows(i.range), r = rows.reduce(CGRect.null) { $0.union($1) }
         to?.textView(self, textItemMenuWillDisplayFor: i, animator: moves)
@@ -128,7 +130,7 @@ extension UITextView {
         let gone = { [weak self] in
             guard let self else { return }
             let moves = MenuMoves(nil)
-            if !tapped { selectedRange = had }
+            if !tapped, isFirstResponder { selectedRange = had }
             choosing.isQuiet = false
             told?.textView(self, textItemMenuWillEndFor: i, animator: moves)
             moves.go()
@@ -154,46 +156,48 @@ extension UITextView {
     }
     /// The places of some letters, line by line, as high as the lines are
     func rows(_ r: NSRange) -> [CGRect] { laying.segments(r, toTheEdge: false).filter { $0.rect.width > 0 }.map { $0.rect.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top - laying.head) } }
-    private func title(_ i: UITextItem) -> String {
-        guard case .link(let u) = i.content else { return "" }
-        switch u.scheme?.lowercased() {
-        case "x-apple-data-detectors": return (textStorage.string as NSString).substring(with: i.range)
-        case "mailto", "tel": return ""
-        default: return textStorage.attribute(Self.found, at: i.range.location, effectiveRange: nil) == nil ? u.absoluteString : ""
-        }
-    }
-    private func actions(_ i: UITextItem) -> [UIMenuElement] {
+    private func words(_ i: UITextItem) -> String { (textStorage.string as NSString).substring(with: i.range) }
+    private func address(_ i: UITextItem) -> String { if case .link(let u) = i.content { u.absoluteString } else { "" } }
+    private func one(_ title: String, _ symbol: String, by app: String? = nil, dd: (String, String)? = nil, _ f: @escaping () -> Void) -> UIMenuElement {
         /// `dd`: what Apple's calls it, and how a test finds it
-        func one(_ title: String, _ symbol: String, by app: String? = nil, dd: (String, String)? = nil, _ f: @escaping () -> Void) -> UIMenuElement {
-            let a = UIAction(title: title, subtitle: app, image: UIImage(systemName: symbol), identifier: dd.map { UIAction.Identifier("com.apple.datadetectors.\($0.0).\(UUID().uuidString)") }) { _ in f() }
-            a.accessibilityIdentifier = dd.map { "dd-" + $0.1 }
-            return a
-        }
-        func group(_ all: UIMenuElement...) -> UIMenu { UIMenu(options: .displayInline, children: all) }
+        let a = UIAction(title: title, subtitle: app, image: UIImage(systemName: symbol), identifier: dd.map { UIAction.Identifier("com.apple.datadetectors.\($0.0).\(UUID().uuidString)") }) { _ in f() }
+        a.accessibilityIdentifier = dd.map { "dd-" + $0.1 }
+        return a
+    }
+    private func shares(dd: (String, String)? = nil) -> UIMenuElement { one("Share…", "square.and.arrow.up", dd: dd) { unready("sharing a link of a text") as Void } }
+    private func reads(_ symbol: String, dd: (String, String)? = nil) -> UIMenuElement { one("Add to Reading List", symbol, dd: dd) { unready("the reading list of a text's link") as Void } }
+    private func actions(_ i: UITextItem) -> [UIMenuElement] {
         switch i.content {
         case .link(let u):
-            let words = (textStorage.string as NSString).substring(with: i.range), shares = one("Share…", "square.and.arrow.up", dd: ("DDShareAction", "share")) { unready("sharing a link of a text") as Void }
-            func copy(_ title: String) -> UIMenuElement { one(title, "doc.on.doc", dd: ("DDCopyAction", "copy")) { UIPasteboard.general.string = words } }
-            func person() -> UIMenuElement { one("Add to Contacts", "person.crop.circle.badge.plus", dd: ("DDAddToAddressBookAction", "add-to-contacts")) { unready("a person for the address book out of a text") as Void } }
-            func message(_ to: String) -> UIMenuElement { one("Message", "message", by: "Messages", dd: ("DDTextMessageAction", "text-message")) { if let u = URL(string: "sms:" + to) { Self.open(u) } } }
-            switch u.scheme?.lowercased() {
-            case "http", "https": return [one("Open Link", "safari", dd: ("DDOpenURLAction", "open-url")) { Self.open(u) }, one("Add to Reading List", "eyeglasses", dd: ("DDAddToReadingListAction", "add-to-reading-list")) { unready("the reading list of a text's link") as Void }, one("Copy Link", "link", dd: ("DDCopyAction", "copy")) { UIPasteboard.general.url = u }, shares]
-            case "mailto": return [MenuName(words), group(one("Email", "envelope", dd: ("DDSendMailAction", "send-mail")) { Self.open(u) }, message(words)), person(), copy("Copy Email")]
-            case "tel": return [MenuName(words), group(one("Call", "phone", by: "Phone", dd: ("DDCallKitAudioAction", "call")) { Self.open(u) }, message(String(u.absoluteString.dropFirst(4)))), person(), copy("Copy")]
-            case "x-apple-data-detectors":
-                let what = textStorage.attribute(Self.found, at: i.range.location, effectiveRange: nil) as? NSTextCheckingResult, isPlace = what?.resultType == .address
-                func maps(_ k: String) { if let to = words.addingPercentEncoding(withAllowedCharacters: .alphanumerics), let u = URL(string: "http://maps.apple.com/?\(k)=\(to)") { Self.open(u) } }
-                if isPlace { return [one("Get Directions", "arrow.triangle.turn.up.right.diamond", dd: ("DDDirectionsAction", "directions")) { maps("daddr") }, one("Open in Maps", "map", dd: ("DDOpenMapsAction", "open-maps")) { maps("q") }, person(), copy("Copy Address"), shares] }
-                unready("what the menu of a date, a flight or a parcel in a text has") as Void
-                return [copy("Copy")]
-            default: return [one("Open", "safari") { Self.open(u) }, one("Copy", "link") { UIPasteboard.general.url = u }, shares]
-            }
+            let isPage = ["http", "https"].contains(u.scheme?.lowercased() ?? "")
+            return [one("Open", "safari") { Self.open(u) }] + (isPage ? [reads("book")] : []) + [one("Copy", "link") { UIPasteboard.general.url = u }, shares()]
         case .textAttachment(let a):
             return [
                 one("Copy Image", "doc.on.doc") { UIPasteboard.general.image = a.image ?? a.contents.flatMap { UIImage(data: $0) } },
                 one("Save to Camera Roll", "square.and.arrow.down") { if let p = a.image ?? a.contents.flatMap({ UIImage(data: $0) }) { UIImageWriteToSavedPhotosAlbum(p, nil, nil, nil) } },
             ]
         case .tag: return []
+        }
+    }
+    /// What is in the menu of a link that the system's finders know
+    private func known(_ i: UITextItem, isFound: Bool) -> [UIMenuElement] {
+        guard case .link(let u) = i.content else { return [] }
+        let scheme = u.scheme?.lowercased(), number = scheme == "tel" ? String(u.absoluteString.dropFirst(4)) : "", words = isFound || scheme != "tel" ? words(i) : number, shares = shares(dd: ("DDShareAction", "share"))
+        func group(_ all: UIMenuElement...) -> UIMenu { UIMenu(identifier: (all.first as? UIAction).map { UIMenu.Identifier($0.identifier.rawValue) }, options: .displayInline, children: all) }
+        func copy(_ title: String) -> UIMenuElement { one(title, "doc.on.doc", dd: ("DDCopyAction", "copy")) { UIPasteboard.general.string = words } }
+        func person() -> UIMenuElement { one("Add to Contacts", "person.crop.circle.badge.plus", dd: ("DDAddToAddressBookAction", "add-to-contacts")) { unready("a person for the address book out of a text") as Void } }
+        func message(_ to: String) -> UIMenuElement { one("Message", "message", by: "Messages", dd: ("DDTextMessageAction", "text-message")) { if let u = URL(string: "sms:" + to) { Self.open(u) } } }
+        switch scheme {
+        case "http", "https": return [one("Open Link", "safari", dd: ("DDOpenURLAction", "open-url")) { Self.open(u) }, reads("eyeglasses", dd: ("DDAddToReadingListAction", "add-to-reading-list")), one("Copy Link", "link", dd: ("DDCopyAction", "copy")) { UIPasteboard.general.url = u }, shares]
+        case "mailto": return [MenuName(words), group(one("Email", "envelope", dd: ("DDSendMailAction", "send-mail")) { Self.open(u) }, message(words)), person(), copy("Copy Email")]
+        case "tel": return [MenuName(words), group(one("Call", "phone", by: "Phone", dd: ("DDCallKitAudioAction", "call")) { Self.open(u) }, message(number)), person(), copy(isFound ? "Copy" : "Copy Phone Number")]
+        default:
+            guard (textStorage.attribute(Self.found, at: i.range.location, effectiveRange: nil) as? NSTextCheckingResult)?.resultType == .address else {
+                unready("what the menu of a date, a flight or a parcel in a text has") as Void
+                return [copy("Copy")]
+            }
+            func maps(_ k: String) { if let to = words.addingPercentEncoding(withAllowedCharacters: .alphanumerics), let u = URL(string: "http://maps.apple.com/?\(k)=\(to)") { Self.open(u) } }
+            return [one("Get Directions", "arrow.triangle.turn.up.right.diamond", dd: ("DDDirectionsAction", "directions")) { maps("daddr") }, one("Open in Maps", "map", dd: ("DDOpenMapsAction", "open-maps")) { maps("q") }, person(), copy("Copy Address"), shares]
         }
     }
 }

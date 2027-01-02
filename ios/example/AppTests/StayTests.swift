@@ -62,6 +62,41 @@ import XCTest
         // In a grid it is the row that stays: three more are one of those.
         XCTAssertEqual(goes(96, .grid) { $0.items.insert(contentsOf: (0..<3).map { Item(id: 1000 + $0) }, at: 0) }, [48, 0])
     }
+    /// As far down as on the screen of an iPhone, with room for a bar over it: how far the scroll view and a row in sight go by what is done, as iOS 27.2 said.
+    private func says(from at: CGFloat, _ row: Int, rows: Int = 400, _ change: (Model) -> Void) -> [CGFloat] {
+        window.frame.size = CGSize(width: 402, height: 874)
+        let model = Model()
+        model.items.removeLast(400 - rows)
+        window.rootViewController = UIHostingController(rootView: Rows(model: model, kind: .stack).contentMargins(.top, 62, for: .scrollContent))
+        wait()
+        let v = scroll(in: window)!
+        for k in 1...10 { v.contentOffset.y = at * CGFloat(k) / 10 - 62; wait() }
+        let was = model.spots[row] ?? .nan
+        change(model)
+        wait()
+        return [v.contentOffset.y + 62 - at, (model.spots[row] ?? .nan) - was].map { $0.rounded() }
+    }
+    func testWhoStays() {
+        let new = Item(id: 1000, high: 60)
+        // Where all begins is in sight nobody stays.
+        for at in [1, 20, 60] as [CGFloat] {
+            XCTAssertEqual(says(from: at, 3) { $0.items.insert(new, at: 0) }, [0, 68])
+            XCTAssertEqual(says(from: at, 3) { $0.items.removeFirst() }, [0, -48])
+        }
+        XCTAssertEqual(says(from: 110, 3) { $0.items.insert(new, at: 0) }[1], 0)
+        XCTAssertEqual(says(from: 110, 3) { $0.items.removeFirst() }, [-48, 0])
+        // It is the first of a page before those in sight: what comes or goes behind that one moves them.
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.remove(at: 24) }, [0, -48])
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.insert(new, at: 24) }[0], 0)
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.removeFirst(10) }, [-480, 0])
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.insert($0.items.remove(at: 31), at: 0) }, [48, -48])
+        // Of every other one it is the one that now stands where the first did.
+        XCTAssertEqual(says(from: 1500, 36) { m in m.items.removeAll { $0.id < 31 && $0.id % 2 == 1 } }, [-624, -96])
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.insert(contentsOf: (0..<40).map { Item(id: 1000 + $0, high: 60) }, at: 0) }[1], 0)
+        XCTAssertEqual(says(from: 1500, 34) { $0.items.insert(contentsOf: (0..<100).map { Item(id: 1000 + $0, high: 60) }, at: 0) }[0], 0)
+        // At the end, which comes nearer with it, no row moves either.
+        XCTAssertEqual(says(from: 60 * 48 - 8 - 812, 50, rows: 60) { $0.items.removeFirst() }, [-48, 0])
+    }
     /// With an animation too nothing in sight moves, not even on the way.
     func testNothingMovesOnTheWay() {
         func picture() -> Data { UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) } }

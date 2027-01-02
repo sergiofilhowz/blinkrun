@@ -86,8 +86,8 @@ open class XCTestSuite: XCTest {
     open override var description: String { "<\(kind == nil ? "\(type(of: self))" : "XCTestCaseSuite"):\(_address(self)), \(testCaseCount), \(name)>" }
     open override var debugDescription: String { description }
     open override func perform(_ run: XCTestRun) {
-        // All that it had others have taken.
-        if Going.now == nil, kind != nil, !tests.isEmpty, tests.allSatisfy({ ($0 as? XCTestCase).map { Turns.isGone(Tests.name($0)) } ?? false }) { run.start(); return run.stop() }
+        // Another process has taken this class: nothing of it is done here, not even its `setUp`.
+        if Going.now == nil, kind != nil, let one = tests.first as? XCTestCase, !Turns.takes(Tests.name(one)) { run.start(); return run.stop() }
         let center = XCTestObservationCenter.shared
         run.start()
         print("Test Suite '\(name)' started at \(moment(run.startDate)).")
@@ -507,21 +507,35 @@ public func _keepBeside(_ data: Data, _ name: String) { let a = XCTAttachment(un
 /// have. Who is first has it: this one puts a 1 there.
 @MainActor enum Turns {
     private static var all: [String: Int] = [:]
+    /// Where the first test of each class stands: whose that one is, all of the class are. Those of one class never run beside each other, as in Xcode.
+    private static var heads: [Substring: Int] = [:], mine: Set<Substring> = []
+    private static func kind(_ name: String) -> Substring { name.prefix { $0 != "/" } }
     static func open(_ names: some Sequence<String>, at: Int) {
         guard at != 0 else { return }
         // One that is asked for twice is nobody else's.
-        for (i, n) in names.enumerated() { all[n] = all[n] == nil ? at + 4 * i : 0 }
+        for (i, n) in names.enumerated() {
+            all[n] = all[n] == nil ? at + 4 * i : 0
+            if heads[kind(n)] == nil { heads[kind(n)] = at + 4 * i }
+        }
     }
+    /// A test of a class
     static func takes(_ name: String) -> Bool {
+        let k = kind(name)
+        guard let at = heads[k], !mine.contains(k) else { return true }
+        guard _native_change(at, 0, 1) else { return false }
+        mine.insert(k)
+        return true
+    }
+    /// One that is whoever's who comes to it first
+    static func takesAlone(_ name: String) -> Bool {
         guard let at = all[name], at != 0 else { return true }
         guard _native_change(at, 0, 1) else { return false }
         all[name] = nil
         return true
     }
-    static func isGone(_ name: String) -> Bool { all[name].map { $0 != 0 && UnsafePointer<UInt32>(bitPattern: $0)!.pointee == 2 } ?? false }
 }
 /// Whether a test of Swift Testing's is still this process's when its turn has come
-public func _takesBeside(_ name: String) -> Bool { here { Turns.takes(name) } }
+public func _takesBeside(_ name: String) -> Bool { here { Turns.takesAlone(name) } }
 /// The bundle that the tests are in
 @MainActor private(set) var _testBundle = Bundle.main
 

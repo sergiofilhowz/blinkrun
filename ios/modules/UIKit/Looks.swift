@@ -287,8 +287,8 @@ import CoreGraphics
     public static let tabPicture = Symbol.Look(size: 18, weight: UIFont.Weight.medium.rawValue, scale: .large), tabMiddle: CGFloat = 20
     /// The tabs at the bottom lie a little over each other, and `over` says how far. All are as wide as the longest of their names asks, or wider where there are four or five,
     /// which take all the room; where that leaves too little, each has the room of its own name, more or less of it as the screen has more or less. Measured with 91 bars.
-    public static func tabs(_ names: [String], picture: CGFloat = 0, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
-        let font = UIFont.systemFont(ofSize: 10, weight: .medium), words = names.map { (NSAttributedString(string: $0, attributes: [.font: font]).size().width * 3).rounded(.up) / 3 }, n = CGFloat(names.count), widest = max(54, words.max() ?? 0)
+    public static func tabs(_ names: [String], picture: CGFloat = 0, in room: CGFloat = 352, font own: UIFont? = nil) -> (wide: [CGFloat], over: CGFloat) {
+        let font = own ?? .systemFont(ofSize: 10, weight: .medium), words = names.map { (NSAttributedString(string: $0, attributes: [.font: font]).size().width * 3).rounded(.up) / 3 }, n = CGFloat(names.count), widest = max(54, words.max() ?? 0)
         func even(_ w: CGFloat) -> ([CGFloat], CGFloat) { (names.map { _ in w }, n > 1 ? max(8, (n * w - room) / (n - 1)) : 0) }
         if n < 2 { return even(min(widest + 40, room - 48)) }
         let most = (room + 8 * (n - 1)) / n
@@ -303,8 +303,7 @@ import CoreGraphics
         return (own.map { over + (all < free ? $0 * free / all : $0 - (all - free) / n) }, over)
     }
     /// Those beside one to search in that stands apart: three or four take all the room that leaves, and two where the row is `full`.
-    public static func tabsBeside(_ names: [String], full: Bool) -> (wide: [CGFloat], over: CGFloat) {
-        let room: CGFloat = 282
+    public static func tabsBeside(_ names: [String], full: Bool, in room: CGFloat = 282) -> (wide: [CGFloat], over: CGFloat) {
         if names.count == 2, full { return ([room / 2, room / 2], 0) }
         if names.count == 3 { return fullTabs(3, in: room) }
         let font = UIFont.systemFont(ofSize: 10, weight: .medium)
@@ -314,14 +313,14 @@ import CoreGraphics
     /// Under what an app has over them, few tabs are as wide as that.
     public static func fullTabs(_ n: Int, in room: CGFloat = 352) -> (wide: [CGFloat], over: CGFloat) {
         guard n > 1 else { return ([CGFloat](repeating: room, count: n), 0) }
-        let w = (room + 8 * CGFloat(n - 1)) / CGFloat(n) + 1.333
+        let w = (room + 8 * CGFloat(n - 1)) / CGFloat(n) + 4 / 3
         return ([CGFloat](repeating: w, count: n), (CGFloat(n) * w - room) / CGFloat(n - 1))
     }
     /// On a phone that lies on its side a name is beside its picture, and a tab is as wide as the two of them.
     public static let tabPictureLying = Symbol.Look(size: 17.2, weight: UIFont.Weight.regular.rawValue, scale: .medium)
     public static func tab(lying name: String, _ picture: CGFloat?) -> CGFloat {
         let font = UIFont.systemFont(ofSize: 12), wide = NSAttributedString(string: name, attributes: [.font: font]).lines(font: font).size.width
-        return (picture.map { $0 + 8 } ?? 0) + (wide * 3).rounded(.up) / 3 + 18
+        return max(66, (picture.map { $0 + 8 } ?? 7) + (wide * 3).rounded(.up) / 3 + 18)
     }
     /// What lies under the one that shows
     public static func tabOn(into list: DisplayList, _ r: CGRect, dark: Bool) {
@@ -336,26 +335,35 @@ import CoreGraphics
     /// What a tab says at its corner. Without a font it is that of a bar whose app says nothing of looks.
     struct Badge { var words: String?, font: UIFont?, ink = CGColor(gray: 1, alpha: 1), ground: CGColor, by = UIOffset.zero, wordsBy = UIOffset.zero
         init(words: String?, ground: CGColor) { (self.words, self.ground) = (words, ground) } }
-    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, flip: Bool = false, _ name: String, badge: Badge, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, by: UIOffset = .zero, scale: CGFloat) {
+    static func tab(into list: DisplayList, in r: CGRect, _ picture: UIImage?, turned: Bool, flip: Bool = false, _ name: String, badge: Badge, on: Bool, ink: CGColor, words: CGColor, font own: UIFont?, by: UIOffset = .zero, isRound: Bool = false, scale: CGFloat) {
         func px(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
-        let lies = r.height < 50, across = lies ? picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || name.isEmpty ? r.midY : tabMiddle
+        // A picture that lies there without a name isn't quite in the middle.
+        let lies = r.height < 50, isBare = name.isEmpty && picture != nil, across = lies && !isRound ? isBare ? r.midX + 3.167 : picture.map { r.minX + 6 + $0.size.width / 2 } ?? r.midX : r.midX, down = lies || isRound ? r.midY : tabMiddle
         if let picture {
             let at = place(picture, middle: CGPoint(x: across, y: down), scale: scale)
             if turned { list.mirror(in: at) }
             picture.write(into: list, in: at, tint: picture.renderingMode == .alwaysOriginal ? nil : ink)
             if turned { list.mirror(in: at) }
         }
-        func line(_ t: String, _ f: UIFont, _ c: CGColor, middle: CGPoint, _ room: CGFloat = r.width) { let s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f); s.write(l, at: CGPoint(x: px(middle.x - l.size.width / 2), y: px(middle.y - l.size.height / 2)), font: f, color: c, into: list) }
-        let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 6
-        line(name, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: CGPoint(x: (lies ? (from + r.maxX - 12) / 2 : r.midX) + by.horizontal, y: (lies ? r.midY : 40.5) + by.vertical))
+        /// Too long a line has its letters nearer to each other. Without a middle from top to bottom it ends at the foot of its room.
+        func line(_ t: String, _ f: UIFont, _ c: CGColor, middle x: CGFloat, _ y: CGFloat? = nil, foot: CGFloat = 0, _ room: CGFloat) -> CGFloat {
+            var s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: room, atMost: 1, font: f)
+            if l.truncated, let one = s.tightened(l, room, f) { s = one; l = s.lines(width: room, atMost: 1, font: f) }
+            let wide = min(room, l.size.width)
+            s.write(l, at: CGPoint(x: px(x - wide / 2), y: px(y.map { $0 - l.size.height / 2 } ?? foot - (l.size.height * 3).rounded(.up) / 3)), font: f, color: c, into: list)
+            return wide
+        }
+        // Of more lines there is the first one.
+        let from = picture.map { r.minX + 14 + $0.size.width } ?? r.minX + 15, mid = (lies ? isBare ? across + picture!.size.width / 2 + 8 : (from + r.maxX - 12) / 2 : r.midX) + by.horizontal
+        let long = isRound ? 0 : line(name.prefix { !$0.isNewline }.description, own ?? .systemFont(ofSize: lies ? 12 : 10, weight: on ? .semibold : lies ? .regular : .medium), words, middle: mid, lies ? r.midY + by.vertical : nil, foot: 47 + by.vertical, lies ? r.width : max(54, r.width - 22))
         if let t = badge.words {
             // At the picture's corner where a line ends, and no further out of the tab than the glass goes
             let f = badge.font ?? .systemFont(ofSize: 12, weight: .medium), size = NSAttributedString(string: t, attributes: [.font: f]).size(), high = (size.height * 3).rounded(.up) / 3 + 4, w = min(64, max(high, (size.width * 3).rounded(.up) / 3 + 8))
-            // On its side that of a bar with an appearance stands at the end of the name.
-            var b = CGRect(x: px(lies ? badge.font != nil ? min(r.maxX - 12 - 5, r.maxX + 4 - w) : across + 5 : min(r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies ? badge.font != nil ? 0 : -2 : 2, width: w, height: high).offsetBy(dx: badge.by.horizontal, dy: badge.by.vertical)
+            // On its side it stands at the end of the name.
+            var b = CGRect(x: px(min(lies && !isRound ? mid + long / 2 - 5 : r.midX + (picture?.size.width ?? 0) / 2 - 5, r.maxX + 4 - w)), y: lies && !isRound ? 0 : 2, width: w, height: high).offsetBy(dx: badge.by.horizontal, dy: badge.by.vertical)
             if flip { b.origin.x = r.minX + r.maxX - b.maxX }
             list.fill(capsule(b), .color(badge.ground))
-            line(t, f, badge.ink, middle: CGPoint(x: b.midX + badge.wordsBy.horizontal, y: b.midY + badge.wordsBy.vertical), w - 7.9)
+            _ = line(t, f, badge.ink, middle: b.midX + badge.wordsBy.horizontal, b.midY + badge.wordsBy.vertical, w - 7.9)
         }
     }
     /// The dots of pages: how far from one another, how large, and the room of each. `less`: how many at each end are smaller, for there are more of them than are seen.
@@ -371,8 +379,8 @@ import CoreGraphics
         if w > 0 { list.fill(bar(min(w, r.width)), .color(tint)) }
     }
     /// Eight strokes, one brighter than the next. It is seen at one moment of its turn, always the same.
-    public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor) {
-        let k = min(r.width, r.height), large = k > 28, out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
+    public static func spinner(into list: DisplayList, in r: CGRect, _ color: CGColor, large: Bool? = nil) {
+        let k = min(r.width, r.height), large = large ?? (k > 28), out: CGFloat = large ? 17.5 * k / 37 : k / 2, long: CGFloat = large ? 12.67 * k / 37 : k / 3, wide: CGFloat = large ? 5 * k / 37 : 2.67 * k / 20
         // Round once a second, from one of the eight to the next.
         let step = Frame.spinsNot ? 0 : Int((Frame.time * 8).rounded(.down).truncatingRemainder(dividingBy: 8))
         if !Frame.spinsNot { Frame.moves = true }

@@ -393,15 +393,16 @@ final class LowSeat: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bar.place == .low else { return }
-        let f = bar.searchTextField, sought = bar.showsCancelButton, h = bounds.height
+        let f = bar.searchTextField, sought = bar.showsCancelButton, h = bounds.height, inTabs = bar.seeker?.isInTabs == true, high = inTabs ? h : 28
         if f.superview !== self { addSubview(f) }
         f.bed = .none
         f.clear = 1
-        f.frame = mirrored(CGRect(x: 0, y: (h - 28) / 2, width: bounds.width - (sought ? h + 12 : 0), height: 28))
+        f.frame = mirrored(CGRect(x: 0, y: (h - high) / 2, width: bounds.width - (sought ? h + (inTabs ? 8 : 12) : 0), height: high))
         if sought {
             let end = mirrored(CGRect(x: bounds.width - h, y: 0, width: h, height: h))
             if bar.end.superview !== self { bar.end.frame = end; addSubview(bar.end) }
             (bar.end.name, bar.end.isEnabled, bar.end.alpha) = ("close", true, 1)
+            bar.end.accessibilityLabel = inTabs ? String(system: "Close") : nil
             bar.end.frame = end
         } else { bar.end.removeFromSuperview() }
         setNeedsDisplay()
@@ -412,6 +413,10 @@ final class LowSeat: UIView {
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { let v = super.hitTest(p, with: event); return v === self ? pill.contains(p) ? bar.searchTextField : nil : v }
     override var part: AskedPart? {
         let f = bar.searchTextField
+        if bar.seeker?.isInTabs == true {
+            func box(_ r: CGRect, _ one: NSObject) -> NSObject { AskedPiece(self, .other, r, in: [AskedPiece(self, .other, r, in: []), AskedPiece(self, .other, r, in: []), one]) }
+            return AskedPart(.other, [box(pill, f)] + (bar.end.superview === self ? [box(bar.end.frame, bar.end)] : []))
+        }
         var all: [NSObject] = [AskedPiece(self, .other, pill, in: [AskedPiece(self, .other, pill, in: [AskedPiece(self, .other, f.frame, in: [f])])])]
         if bar.end.superview === self { let e = bar.end.frame, i = e.insetBy(dx: 5, dy: 5); all.append(AskedPiece(self, .other, e, in: [AskedPiece(self, .other, e, in: [AskedPiece(self, .other, i, in: [AskedPiece(self, .other, i, in: [bar.end])])])])) }
         return AskedPart(.other, all, frame: convert(CGRect(x: 0, y: 0, width: 0, height: 0), to: nil))
@@ -472,6 +477,8 @@ extension UISearchControllerDelegate {
     open var searchBarPlacement: UINavigationItem.SearchBarPlacement { item?.searchBarPlacement ?? .stacked }
 
     private(set) lazy var seat = LowSeat(searchBar)
+    /// It has the place of the row of tabs that it is in.
+    var isInTabs: Bool { item?.owner?.tabBarController?.sought === self }
     /// Whose navigation item it is, if any's.
     weak var item: UINavigationItem?
     private var on = false
@@ -501,6 +508,9 @@ extension UISearchControllerDelegate {
     }
     func ends(atOnce: Bool = false, _ completion: (() -> Void)? = nil) {
         guard on else { completion?(); return }
+        // Measured: a tab that was only for this goes first.
+        if let back = whenOver { whenOver = nil; back(self) }
+        guard on else { completion?(); return }
         on = false
         delegate?.willDismissSearchController(self)
         searchBar.searchTextField.clean()
@@ -513,7 +523,6 @@ extension UISearchControllerDelegate {
                 gone()
                 if home?.seeks === self { home?.seeks = nil }
                 delegate?.didDismissSearchController(self)
-                whenOver?(self)
             }
             completion?()
         }

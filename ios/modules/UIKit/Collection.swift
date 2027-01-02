@@ -74,9 +74,12 @@ import CoreGraphics
             plan.prepare()
         }
         let s = source == nil ? .zero : plan.collectionViewContentSize
+        let first = isUnmeasured
         if contentSize != s { contentSize = s }
         laidSize = bounds.size
+        if first { sinks() }
     }
+    override var isUnmeasured: Bool { laidSize == .zero }
     /// A layout that goes by what is seen is told before that changes.
     private func asks(_ new: CGRect) {
         guard counts != nil, new != bounds, plan.shouldInvalidateLayout(forBoundsChange: new) else { return }
@@ -569,7 +572,7 @@ import CoreGraphics
     }
     func lines(of c: UICollectionViewCell) {
         guard let row = c.row, row.role == .cell, let i = c.key?.path else { return c.lines(over: nil, under: nil) }
-        let w = c.bounds.width, h = c.bounds.height, next = cell(IndexPath(item: i.item + 1, section: i.section)), both = c.isMarked && next?.isMarked == true && edits, bare = (c.isMarked || next?.isMarked == true) && !both || c.isCarried, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let w = c.bounds.width, h = c.bounds.height, next = cell(IndexPath(item: i.item + 1, section: i.section)), both = c.isMarked && next?.isMarked == true, bare = (c.isMarked || next?.isMarked == true) && !both || c.isCarried, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let (a, b) = row.line(i, c, over: true), (x, y) = row.line(i, c, over: false)
         func line(_ e: NSDirectionalEdgeInsets, _ y: CGFloat) -> CGRect { CGRect(x: flip ? e.trailing : e.leading, y: y, width: max(0, w - e.leading - e.trailing), height: 1) }
         c.lines(over: a && !c.isMarked ? line(b, 0) : nil, under: x && !bare ? line(y, h - 1) : nil, both ? row.look.conf.separatorConfiguration.multipleSelectionColor : row.look.conf.separatorConfiguration.color, row.look.conf.separatorConfiguration.visualEffect)

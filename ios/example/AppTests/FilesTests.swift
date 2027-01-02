@@ -1,6 +1,6 @@
 import QuickLook
 import SwiftUI
-import UIKit
+@_spi(Fingers) import UIKit
 import UniformTypeIdentifiers
 import XCTest
 
@@ -95,7 +95,7 @@ import XCTest
         XCTAssertEqual(words(c.view), ["bee"])
         // The bar lies over the words, and they begin under it.
         func first(_ v: UIView) -> UITextView? { v as? UITextView ?? v.subviews.lazy.compactMap(first).first }
-        XCTAssertEqual(first(c.view)?.adjustedContentInset.top, 70)
+        XCTAssertEqual(first(c.view)?.adjustedContentInset.top, 116)
         let n = try XCTUnwrap(c.children.first as? UINavigationController), i = try XCTUnwrap(n.topViewController?.navigationItem)
         XCTAssertEqual(i.title, "b")
         c.currentPreviewItemIndex = 0
@@ -104,6 +104,38 @@ import XCTest
         i.leftBarButtonItem!.primaryAction!.performWithSender(nil, target: nil)
         await rest()
         XCTAssertEqual(d.said, ["goes", "gone"])
+    }
+    private func picture(_ n: String, _ c: UIColor) throws { try UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).image { c.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 300, height: 200)) }.pngData()!.write(to: shelf.appendingPathComponent(n)) }
+    private func tap(_ times: Int = 1) { for i in 1...times { let f = Finger(CGPoint(x: 201, y: 437), in: window, taps: i); f.down(); f.up() } }
+    /// Measured: a picture comes without any bar, on black, until a finger taps, and pages turn in both.
+    func testAPictureIsAlone() async throws {
+        try picture("red.png", .red)
+        let d = Shown(), c = QLPreviewController()
+        d.all = ["red.png", "a.txt", "red.png"].map { shelf.appendingPathComponent($0) }
+        XCTAssertEqual([c.modalPresentationStyle.rawValue, c.currentPreviewItemIndex], [UIModalPresentationStyle.fullScreen.rawValue, NSNotFound])
+        (c.dataSource, c.delegate) = (d, d)
+        window.rootViewController!.present(c, animated: false)
+        await rest()
+        let n = try XCTUnwrap(c.children.first as? UINavigationController), i = try XCTUnwrap(n.topViewController?.navigationItem)
+        XCTAssertTrue(n.isNavigationBarHidden && c.prefersStatusBarHidden)
+        XCTAssertEqual(c.view.backgroundColor, .black)
+        for x in [1, 2] {
+            let f = Finger(CGPoint(x: 350, y: 400), in: window)
+            f.down(at: 0)
+            for k in 1...10 { f.move(to: CGPoint(x: 350 - 25 * CGFloat(k), y: 400), at: 0.016 * Double(k)) }
+            f.up(at: 0.17)
+            await until { c.currentPreviewItemIndex == x }
+            XCTAssertEqual(c.currentPreviewItemIndex, x)
+            await rest()
+            let p = try XCTUnwrap((n.topViewController as? UIPageViewController)?.viewControllers?.first?.view)
+            XCTAssertEqual(p.convert(p.bounds, to: nil), CGRect(x: 0, y: 0, width: 402, height: 874))
+            XCTAssertEqual(c.view.backgroundColor, x == 1 ? .systemBackground : .black)
+        }
+        tap()
+        await until { !n.isNavigationBarHidden }
+        XCTAssertFalse(c.prefersStatusBarHidden)
+        XCTAssertEqual([i.title, i.rightBarButtonItem?.accessibilityIdentifier], ["red", "QLOverlayDefaultActionButtonAccessibilityIdentifier"])
+        XCTAssertEqual(c.view.backgroundColor, .systemBackground)
     }
     private final class Host: NSObject, UIDocumentInteractionControllerDelegate {
         let from: UIViewController

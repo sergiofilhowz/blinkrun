@@ -339,7 +339,7 @@ extension CALayer {
             }
         }
         for (_, a) in animations {
-            if a is CATransition { continue }
+            if a is CATransition || Self.isPast && a.isNew && a.isAsked { continue }
             if let m = a.meter { any = any || m.isMoving; put(a, t); continue }
             any = any || a.speed != 0 && a.goes(after: t)
             put(a, t)

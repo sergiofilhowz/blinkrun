@@ -76,6 +76,11 @@ extension CTFontDescriptor {
             let d = CTFontDescriptor(attributes.filter { $0.key != kCTFontTraitsAttribute }).adding([Self.usage: s & 2 != 0 ? "CTFontEmphasizedUsage" : s & 1 != 0 ? "CTFontObliqueUsage" : "CTFontRegularUsage"])
             return s & 1 == 0 ? d : d.adding([kCTFontTraitsAttribute: [kCTFontSymbolicTrait: s] as [NSString: Any]])
         }
+        // So is one of a style of text: bold and then no more, it is the one that it was.
+        if traits.keys.allSatisfy({ $0 == kCTFontSymbolicTrait }) {
+            let plain = CTFontDescriptor(attributes.filter { $0.key != kCTFontTraitsAttribute })
+            if plain.ownSigns == s { return plain }
+        }
         var t = traits
         t[kCTFontSymbolicTrait] = s
         if s & 64 != 0, let (w, size) = ["UICTFontTextStyleTitle1": (0.4, 40), "UICTFontTextStyleTitle2": (0.4, 28), "UICTFontTextStyleTitle3": (0.3, 16), "UICTFontTextStyleHeadline": (0.3, 17), "UICTFontTextStyleBody": (0, 17)][use ?? ""] as (CGFloat, CGFloat)? {

@@ -138,16 +138,16 @@ extension UIDragInteractionDelegate {
             d.room = CGRect(origin: shown.convert(part.origin, to: nil), size: d.picture.size)
         }
         if let own = first.previewProvider { d.preview = { own().map { DragPicture($0.view, $0.parameters) } } }
-        d.lifts = { [weak self] in if let self { delegate.dragInteraction(self, willAnimateLiftWith: DropMoves(), session: d) } }
+        d.lifts = { [weak self] in if let self { delegate.dragInteraction(self, willAnimateLiftWith: $0, session: d) } }
         d.tell = { [weak self] what in
             guard let self, let delegate = self.delegate else { return }
             switch what {
             case .begins:
-                delegate.dragInteraction(self, sessionWillBegin: d)
-                d.allowsMoveOperation = delegate.dragInteraction(self, sessionAllowsMoveOperation: d)
                 d.isRestrictedToDraggingApplication = delegate.dragInteraction(self, sessionIsRestrictedToDraggingApplication: d)
+                d.allowsMoveOperation = delegate.dragInteraction(self, sessionAllowsMoveOperation: d)
                 // A picture is as large on its way as where it was, whatever is said.
                 _ = delegate.dragInteraction(self, prefersFullSizePreviewsFor: d)
+                delegate.dragInteraction(self, sessionWillBegin: d)
             case .moved: delegate.dragInteraction(self, sessionDidMove: d)
             case .ends(let o):
                 delegate.dragInteraction(self, session: d, willEndWith: o)
@@ -202,7 +202,7 @@ extension UIDropInteractionDelegate {
         guard let delegate, let view else { return }
         for (i, one) in d.items.enumerated() {
             // Where it would come to rest by itself: where it was let go.
-            let it = d.shownView ?? view, usual = UITargetedDragPreview(view: it, parameters: UIPreviewParameters(), target: UIDragPreviewTarget(container: view, center: d.location(in: view))), to = delegate.dropInteraction(self, previewForDropping: one, withDefault: usual)
+            let it = d.shownView ?? view, usual = UITargetedDragPreview(view: it, parameters: UIPreviewParameters(), target: { let over = view.superview ?? view; return UIDragPreviewTarget(container: over, center: d.location(in: over)) }()), to = delegate.dropInteraction(self, previewForDropping: one, withDefault: usual)
             if i == 0, let to, to !== usual { d.figure?.rests(on: to.place) }
             delegate.dropInteraction(self, item: one, willAnimateDropWith: DropMoves())
         }
@@ -300,7 +300,9 @@ extension DragPicture {
     /// It was let go before it went anywhere.
     var undone: (() -> Void)?
     /// It is taken up. Where it goes back to if nobody has it and the app says so, in the window; the view that it is a picture of.
-    var lifts: (() -> Void)?, returns: CGRect?
+    var lifts: ((DropMoves) -> Void)?, returns: CGRect?
+    /// Which is over when it is carried, or let go again.
+    private let lifting = DropMoves(nil)
     var shownView: UIView? { from }
     public internal(set) var allowsMoveOperation = true, isRestrictedToDraggingApplication = false
     func at(_ p: CGPoint) { at = p }
@@ -321,7 +323,7 @@ extension DragPicture {
     public func lift(at p: CGPoint) {
         (Self.now, start, at) = (self, p, p)
         figure = DragFigure(picture, room, p, (window ?? from)?.traitCollection ?? .current)
-        lifts?()
+        lifts?(lifting)
         guard menu != nil else { return }
         Frame.after(0.57) { [weak self] in
             guard let self, !self.begun, !self.done else { return }
@@ -344,6 +346,7 @@ extension DragPicture {
             guard hypot(p.x - start.x, p.y - start.y) > Self.least else { return }
             begun = true
             tell(.begins)
+            lifting.ends()
             figure?.begins(preview?())
             let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let self, CACurrentMediaTime() - self.looked > 1 / 90 { self.look() } } }
             RunLoop.main.add(t, forMode: .common)
@@ -402,7 +405,7 @@ extension DragPicture {
         done = true
         if told { place?.left(self) } else { place?.refuses(self) }
         (place, operation) = (nil, .cancel)
-        if begun { tell(.ends(.cancel)) }
+        if begun { tell(.ends(.cancel)) } else { lifting.ends() }
         // A text and a list have done with what they don't get before the picture is back.
         for one in visited where one is TextDrop || one is Dock { one.over(self) }
         visited.removeAll { $0 is TextDrop || $0 is Dock }

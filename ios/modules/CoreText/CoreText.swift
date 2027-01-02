@@ -479,7 +479,7 @@ public func CTTypesetterSuggestLineBreakWithOffset(_ t: CTTypesetter, _ start: C
 public func CTTypesetterSuggestClusterBreak(_ t: CTTypesetter, _ start: CFIndex, _ width: Double) -> CFIndex { t.letters(start, width, byLetter: true) }
 public func CTTypesetterSuggestClusterBreakWithOffset(_ t: CTTypesetter, _ start: CFIndex, _ width: Double, _ offset: Double) -> CFIndex { t.letters(start, width - offset, byLetter: true) }
 @_foreign public enum CTWritingDirection: Int8, Sendable { case natural = -1, leftToRight, rightToLeft }
-@_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection }
+@_foreign public enum CTParagraphStyleSpecifier: UInt32, Sendable { case alignment, firstLineHeadIndent, headIndent, tailIndent, tabStops, defaultTabInterval, lineBreakMode, lineHeightMultiple, maximumLineHeight, minimumLineHeight, lineSpacing, paragraphSpacing, paragraphSpacingBefore, baseWritingDirection, maximumLineSpacing, minimumLineSpacing, lineSpacingAdjustment, lineBoundsOptions }
 @_foreign public struct CTParagraphStyleSetting { public var spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer; public init(spec: CTParagraphStyleSpecifier, valueSize: Int, value: UnsafeRawPointer) { (self.spec, self.valueSize, self.value) = (spec, valueSize, value) } }
 public final class CTParagraphStyle: _CTKind, @unchecked Sendable { public var _cfType: CFTypeID { 301 }; public let settings: [CTParagraphStyleSpecifier: Data]; let stops: [CTTextTab]?; public var _values: AnyHashable? { [settings, stops] as [AnyHashable?] }; init(_ s: [CTParagraphStyleSpecifier: Data], _ tabs: [CTTextTab]?) { (settings, stops) = (s, tabs) } }
 public func CTParagraphStyleGetTypeID() -> CFTypeID { 301 }
@@ -494,6 +494,7 @@ public func CTParagraphStyleGetValueForSpecifier(_ p: CTParagraphStyle, _ s: CTP
     case .alignment: Data([CTTextAlignment.natural.rawValue])
     case .lineBreakMode: Data([CTLineBreakMode.byWordWrapping.rawValue])
     case .baseWritingDirection: Data([0xFF])
+    case .maximumLineSpacing: withUnsafeBytes(of: 1e7) { Data($0) }
     default: Data(count: 8)
     }
     let d = p.settings[s] ?? plain
@@ -509,4 +510,4 @@ nonisolated(unsafe) public let kCTFontAttributeName = "NSFont" as CFString, kCTP
 nonisolated(unsafe) public let kCTUnderlineStyleAttributeName = "NSUnderline" as CFString, kCTUnderlineColorAttributeName = "NSUnderlineColor" as CFString, kCTBackgroundColorAttributeName = "CTBackgroundColor" as CFString, kCTStrokeWidthAttributeName = "NSStrokeWidth" as CFString, kCTStrokeColorAttributeName = "CTStrokeColor" as CFString
 nonisolated(unsafe) public let kCTSuperscriptAttributeName = "CTSuperscript" as CFString, kCTBaselineOffsetAttributeName = "NSBaselineOffset" as CFString, kCTRunDelegateAttributeName = "CTRunDelegate" as CFString, kCTLanguageAttributeName = "NSLanguage" as CFString
 @_foreign public struct CTUnderlineStyle: OptionSet, Sendable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue }; public static let single = Self(rawValue: 1), thick = Self(rawValue: 2), double = Self(rawValue: 9) }
-@_foreign public struct CTUnderlineStyleModifiers: OptionSet, Sendable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue }; public static let patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), patternDashDot = Self(rawValue: 0x300), patternDashDotDot = Self(rawValue: 0x400) }
+@_foreign public struct CTUnderlineStyleModifiers: OptionSet, Sendable { public let rawValue: Int32; public init(rawValue: Int32) { self.rawValue = rawValue }; public static let patternSolid = Self([]), patternDot = Self(rawValue: 0x100), patternDash = Self(rawValue: 0x200), patternDashDot = Self(rawValue: 0x300), patternDashDotDot = Self(rawValue: 0x400) }

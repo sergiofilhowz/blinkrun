@@ -228,7 +228,7 @@ import XCTest
             (all.animations, all.duration, all.beginTime, all.fillMode) = ([a], 4, 1e-9, .both)
             window.layer.addSublayer(l)
             l.add(all, forKey: nil)
-            return try XCTUnwrap(l.presentation())
+            return l.asShown()
         }
         func steps(_ v: [Float], _ times: [NSNumber], from: Double = 0, _ long: Double) -> CAKeyframeAnimation {
             let a = CAKeyframeAnimation(keyPath: "opacity")
