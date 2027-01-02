@@ -26,16 +26,16 @@ extension NSValue {
     public var caTransform3DValue: CATransform3D { held as? CATransform3D ?? CATransform3DIdentity }
 }
 
-@_foreign public struct CALayerContentsGravity: Hashable, Sendable {
+@_foreign public struct CALayerContentsGravity: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let center = Self(rawValue: "center"), top = Self(rawValue: "top"), bottom = Self(rawValue: "bottom"), left = Self(rawValue: "left"), right = Self(rawValue: "right")
     public static let topLeft = Self(rawValue: "topLeft"), topRight = Self(rawValue: "topRight"), bottomLeft = Self(rawValue: "bottomLeft"), bottomRight = Self(rawValue: "bottomRight")
     public static let resize = Self(rawValue: "resize"), resizeAspect = Self(rawValue: "resizeAspect"), resizeAspectFill = Self(rawValue: "resizeAspectFill")
 }
-@_foreign public struct CALayerCornerCurve: Hashable, Sendable { public let rawValue: String; public static let circular = Self(rawValue: "circular"), continuous = Self(rawValue: "continuous") }
-@_foreign public struct CALayerContentsFormat: Hashable, Sendable { public let rawValue: String; public static let RGBA8Uint = Self(rawValue: "RGBA8"), RGBA16Float = Self(rawValue: "RGBAh"), gray8Uint = Self(rawValue: "Gray8"), automatic = Self(rawValue: "Automatic") }
-@_foreign public struct CALayerContentsFilter: Hashable, Sendable { public let rawValue: String; public static let nearest = Self(rawValue: "nearest"), linear = Self(rawValue: "linear"), trilinear = Self(rawValue: "trilinear") }
+@_foreign public struct CALayerCornerCurve: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let circular = Self(rawValue: "circular"), continuous = Self(rawValue: "continuous") }
+@_foreign public struct CALayerContentsFormat: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let RGBA8Uint = Self(rawValue: "RGBA8"), RGBA16Float = Self(rawValue: "RGBAh"), gray8Uint = Self(rawValue: "Gray8"), automatic = Self(rawValue: "Automatic") }
+@_foreign public struct CALayerContentsFilter: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let nearest = Self(rawValue: "nearest"), linear = Self(rawValue: "linear"), trilinear = Self(rawValue: "trilinear") }
 @_foreign public struct CACornerMask: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -55,6 +55,7 @@ extension NSNull: CAAction { public func run(forKey event: String, object: Any, 
 @MainActor @preconcurrency public protocol CALayerDelegate: AnyObject {
     func display(_ layer: CALayer)
     func draw(_ layer: CALayer, in ctx: CGContext)
+    func layerWillDraw(_ layer: CALayer)
     func layoutSublayers(of layer: CALayer)
     func action(for layer: CALayer, forKey event: String) -> (any CAAction)?
     /// What a view of UIKit's own shows, straight into the list.
@@ -67,6 +68,7 @@ extension CALayerDelegate {
     public func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {}
     public func display(_ layer: CALayer) {}
     public func draw(_ layer: CALayer, in ctx: CGContext) {}
+    public func layerWillDraw(_ layer: CALayer) {}
     public func layoutSublayers(of layer: CALayer) {}
     public func action(for layer: CALayer, forKey event: String) -> (any CAAction)? { nil }
 }
@@ -178,7 +180,7 @@ extension CALayerDelegate {
         guard let from = layer as? CALayer else { return }
         take(from: from)
     }
-    public required init?(coder: NSCoder) { unready("CALayer(coder:)") }
+    public required init?(coder: NSCoder) { super.init(); take(from: coder) }
 
     // MARK: Place
     open var bounds = CGRect.zero {
@@ -192,6 +194,7 @@ extension CALayerDelegate {
     open var position = CGPoint.zero { didSet { if position != oldValue, !Self.isQuiet { turned("position", oldValue); changed(\CALayer.position, from: oldValue, to: position) } } }
     open var zPosition: CGFloat = 0 { didSet { if zPosition != oldValue { turned("zPosition", oldValue) } } }
     open var anchorPoint = CGPoint(x: 0.5, y: 0.5) { didSet { if anchorPoint != oldValue { turned("anchorPoint", oldValue) } } }
+    open var anchorPointZ: CGFloat = 0 { didSet { if anchorPointZ != oldValue { turned("anchorPointZ", oldValue) } } }
     open var transform = CATransform3DIdentity { didSet { if transform != oldValue { turned("transform", oldValue) } } }
     open var sublayerTransform = CATransform3DIdentity { didSet { if sublayerTransform != oldValue { turned("sublayerTransform", oldValue) } } }
     open func affineTransform() -> CGAffineTransform { transform.flat }
@@ -312,11 +315,12 @@ extension CALayerDelegate {
             if mask != nil { setNeedsLayout() }
         }
     }
-    open var compositingFilter: Any?, filters: [Any]?, name: String?, style: [AnyHashable: Any]?
+    open var compositingFilter: Any?, filters: [Any]?, backgroundFilters: [Any]?, name: String?, style: [AnyHashable: Any]?
     open var contents: Any? { didSet { if (contents as AnyObject?) !== (oldValue as AnyObject?) { turned("contents", oldValue) } } }
     open var contentsScale: CGFloat = 1, contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1), contentsCenter = CGRect(x: 0, y: 0, width: 1, height: 1), contentsGravity = CALayerContentsGravity.resize
     open var contentsFormat = CALayerContentsFormat.automatic, magnificationFilter = CALayerContentsFilter.linear, minificationFilter = CALayerContentsFilter.linear, minificationFilterBias: Float = 0
     open var shouldRasterize = false, rasterizationScale: CGFloat = 1, drawsAsynchronously = false, needsDisplayOnBoundsChange = false, wantsExtendedDynamicRangeContent = false
+    open var preferredDynamicRange = DynamicRange.automatic, contentsHeadroom: CGFloat = 0, toneMapMode = ToneMapMode.automatic
     open weak var delegate: (any CALayerDelegate)?
 
     open func setNeedsDisplay() { if !display_ { display_ = true; Frame.ask() } }
@@ -341,6 +345,7 @@ extension CALayerDelegate {
         MainActor.assumeIsolated { delegate?.display(self) }
         drawn = nil
         guard contents == nil, !bounds.isEmpty else { return }
+        MainActor.assumeIsolated { delegate?.layerWillDraw(self) }
         let ctx = CGContext(marksIn: CGSize(width: bounds.width * contentsScale, height: bounds.height * contentsScale))
         ctx.scaleBy(x: contentsScale, y: contentsScale)
         if !contentsAreFlipped() { ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.height)) }
@@ -662,7 +667,7 @@ extension CALayerDelegate {
     /// Its values, and not what hangs on it
     func take(from o: CALayer) {
         (own, name, isGeometryFlipped, isOpaque, allowsGroupOpacity, speed, timeOffset, beginTime) = (o.own, o.name, o.isGeometryFlipped, o.isOpaque, o.allowsGroupOpacity, o.speed, o.timeOffset, o.beginTime)
-        (bounds, position, anchorPoint, zPosition, transform, sublayerTransform) = (o.bounds, o.position, o.anchorPoint, o.zPosition, o.transform, o.sublayerTransform)
+        (bounds, position, anchorPoint, anchorPointZ, zPosition, transform, sublayerTransform) = (o.bounds, o.position, o.anchorPoint, o.anchorPointZ, o.zPosition, o.transform, o.sublayerTransform)
         isMirrored = o.isMirrored
         (opacity, isHidden, masksToBounds, backgroundColor, cornerRadius, cornerCurve, maskedCorners) = (o.opacity, o.isHidden, o.masksToBounds, o.backgroundColor, o.cornerRadius, o.cornerCurve, o.maskedCorners)
         (borderWidth, borderColor, shadowColor, shadowOpacity, shadowOffset, shadowRadius, shadowPath) = (o.borderWidth, o.borderColor, o.shadowColor, o.shadowOpacity, o.shadowOffset, o.shadowRadius, o.shadowPath)
@@ -685,6 +690,7 @@ extension CALayerDelegate {
         case "anchorPoint": return anchorPoint
         case "anchorPoint.x": return anchorPoint.x
         case "anchorPoint.y": return anchorPoint.y
+        case "anchorPointZ": return anchorPointZ
         case "bounds": return bounds
         case "bounds.origin": return bounds.origin
         case "bounds.origin.x": return bounds.origin.x
@@ -727,6 +733,7 @@ extension CALayerDelegate {
         case "anchorPoint": if let p = plain as? CGPoint { anchorPoint = p }
         case "anchorPoint.x": n { anchorPoint.x = $0 }
         case "anchorPoint.y": n { anchorPoint.y = $0 }
+        case "anchorPointZ": n { anchorPointZ = $0 }
         case "bounds": if let r = plain as? CGRect { bounds = r }
         case "bounds.origin": if let p = plain as? CGPoint { bounds.origin = p }
         case "bounds.origin.x": n { bounds.origin.x = $0 }

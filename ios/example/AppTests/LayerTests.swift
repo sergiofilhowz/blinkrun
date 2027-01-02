@@ -557,6 +557,76 @@ import XCTest
         check(p, 70, 70, [255, 255, 255])
     }
 
+    /// A number that is made a transform goes round as often as it says, which two transforms wouldn't.
+    func testANumberIsMadeATransform() {
+        func at(_ name: CAValueFunctionName, _ from: Any, _ to: Any) -> CATransform3D {
+            let l = CALayer(), a = CABasicAnimation(keyPath: "transform")
+            (a.valueFunction, a.fromValue, a.toValue, a.duration) = (CAValueFunction(name: name), from, to, 4)
+            a.beginTime = 1e-9
+            (l.speed, l.timeOffset) = (0, 1)
+            l.add(a, forKey: nil)
+            UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10)).layer.addSublayer(l)
+            return l.presentation()?.transform ?? l.transform
+        }
+        let round = at(.rotateZ, 0, 3 * Double.pi)
+        XCTAssertEqual(round.m11, cos(0.75 * .pi), accuracy: 1e-4)
+        XCTAssertEqual(round.m12, sin(0.75 * .pi), accuracy: 1e-4)
+        let big = at(.scale, [1, 1, 1], [5, 3, 1])
+        XCTAssertEqual(big.m11, 2, accuracy: 1e-4)
+        XCTAssertEqual(big.m22, 1.5, accuracy: 1e-4)
+        XCTAssertEqual(at(.translateX, 0, 40).m41, 10, accuracy: 1e-4)
+        XCTAssertNil(CAValueFunction(name: CAValueFunctionName(rawValue: "none")))
+    }
+    func testATransactionKnowsItsValuesByName() {
+        CATransaction.begin()
+        CATransaction.setValue(true, forKey: kCATransactionDisableActions)
+        CATransaction.setValue(3, forKey: kCATransactionAnimationDuration)
+        XCTAssertTrue(CATransaction.disableActions())
+        XCTAssertEqual(CATransaction.animationDuration(), 3)
+        CATransaction.setAnimationDuration(2)
+        XCTAssertEqual(CATransaction.value(forKey: kCATransactionAnimationDuration) as? Double, 2)
+        XCTAssertNil(CATransaction.completionBlock())
+        CATransaction.commit()
+    }
+    func testLayersAndAnimationsComeBackFromAnArchive() throws {
+        func back<T: NSObject & NSSecureCoding>(_ v: T) throws -> T { try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: T.self, from: NSKeyedArchiver.archivedData(withRootObject: v, requiringSecureCoding: false))) }
+        let all = CALayer(), shape = CAShapeLayer()
+        (all.frame, all.backgroundColor) = (CGRect(x: 1, y: 2, width: 30, height: 40), UIColor.blue.cgColor)
+        (shape.path, shape.fillColor, shape.lineCap, shape.transform) = (CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 10, height: 20), transform: nil), nil, .round, CATransform3DMakeRotation(1, 0, 0, 1))
+        all.addSublayer(shape)
+        let new = try back(all), inside = try XCTUnwrap(new.sublayers?.first as? CAShapeLayer)
+        XCTAssertEqual(new.frame, all.frame)
+        XCTAssertEqual(new.backgroundColor, all.backgroundColor)
+        XCTAssertEqual(inside.path?.boundingBoxOfPath, CGRect(x: 0, y: 0, width: 10, height: 20))
+        XCTAssertNil(inside.fillColor)
+        XCTAssertEqual(inside.lineCap, .round)
+        XCTAssertEqual(inside.transform.m11, cos(1), accuracy: 1e-6)
+        let group = CAAnimationGroup(), color = CABasicAnimation(keyPath: "backgroundColor"), way = CAKeyframeAnimation(keyPath: "position")
+        (color.toValue, color.duration, color.timingFunction) = (UIColor.green.cgColor, 2, CAMediaTimingFunction(name: .easeIn))
+        (way.values, way.calculationMode, way.fillMode) = ([CGPoint(x: 1, y: 2), CGPoint(x: 3, y: 4)], .paced, .both)
+        group.animations = [color, way]
+        let old = try XCTUnwrap(back(group).animations)
+        XCTAssertEqual((old[0] as? CABasicAnimation)?.keyPath, "backgroundColor")
+        XCTAssertEqual(old[0].duration, 2)
+        XCTAssertEqual(old[0].timingFunction, CAMediaTimingFunction(name: .easeIn))
+        XCTAssertEqual((old[1] as? CAKeyframeAnimation)?.values?.count, 2)
+        XCTAssertEqual(old[1].fillMode, .both)
+    }
+    /// The delegate hears of it before its layer is drawn.
+    func testALayerSaysThatItWillBeDrawn() {
+        final class Who: NSObject, CALayerDelegate {
+            var said: [String] = []
+            func layerWillDraw(_ layer: CALayer) { said.append("will") }
+            func draw(_ layer: CALayer, in ctx: CGContext) { said.append("draw") }
+        }
+        let who = Who(), l = CALayer()
+        l.frame = CGRect(x: 0, y: 0, width: 10, height: 10)
+        l.delegate = who
+        l.setNeedsDisplay()
+        l.displayIfNeeded()
+        XCTAssertEqual(who.said, ["will", "draw"])
+    }
+
     func testAGradientInAContextIsOfTheOldScreens() {
         let g = CAGradientLayer(), device = CGColorSpaceCreateDeviceRGB()
         g.frame = CGRect(x: 0, y: 0, width: 200, height: 4)

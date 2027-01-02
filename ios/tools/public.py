@@ -181,8 +181,10 @@ def main():
         if kind in ("struct", "class", "enum", "protocol"): own = title.split(".")[-1].split("<")[0]
         if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated"):
             seen.add(path)
-            owner = own or "?"
-            name = re.sub(r"^((static|class|nonisolated|mutating)\s+)+", "", title)
+            # A name may be listed under something else first, as a kind of transition is under the class that has one: its path says whose it is.
+            up = path.split("/")[3:-1]
+            owner = (own or "?") if kind in ("struct", "class", "enum", "protocol") or not up else re.sub(r"-[\w.]+$", "", up[-1])
+            name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required)\s+)+", "", title)
             if kind in ("struct", "class", "enum", "protocol"): ok = own in types
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
             elif kind in ("property", "case", "var"):

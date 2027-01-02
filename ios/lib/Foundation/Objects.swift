@@ -68,7 +68,10 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     open func value(forKey key: String) -> Any? { key == "self" ? self : (_message(self, key, 1) ?? _message(self, "is" + key.prefix(1).uppercased() + key.dropFirst(), 1)).map { $0(self, nil, nil).map { $0 as AnyObject } } ?? value(forUndefinedKey: key) }
     /// Who watches the key hears of it, also if it isn't `dynamic`.
     open func setValue(_ value: Any?, forKey key: String) {
-        guard let set = _message(self, key, 2) else { return setValue(value, forUndefinedKey: key) }
+        guard let set = _message(self, key, 2) else {
+            let other = "is" + key.prefix(1).uppercased() + key.dropFirst()
+            return _message(self, other, 2) == nil ? setValue(value, forUndefinedKey: key) : setValue(value, forKey: other)
+        }
         let value = (value as? NSNumber).map { Self.fit($0, _message(self, key, 1)?(self, nil, nil)) } ?? value
         if !KeyWatchers.all.isEmpty { KeyWatchers.set(self, key, true); defer { KeyWatchers.set(self, key, false) }; _ = set(self, value, nil) } else { _ = set(self, value, nil) }
     }

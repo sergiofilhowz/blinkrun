@@ -69,7 +69,7 @@ extension CALayer {
     }
     /// From its own space to its superlayer's, depth and all.
     var toSuper3D: CATransform3D {
-        let t = CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
+        let t = CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, -anchorPointZ).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
         let side = turnsOver ? CATransform3D(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * bounds.midX, ty: 0)).then(t) : t
         return isGeometryFlipped ? CATransform3D(over).then(side) : side
     }

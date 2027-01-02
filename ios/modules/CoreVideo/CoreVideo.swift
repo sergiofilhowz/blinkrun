@@ -71,3 +71,20 @@ public func CVPixelBufferPoolCreate(_ a: CFAllocator?, _ pool: CFDictionary?, _ 
 }
 public func CVPixelBufferPoolCreatePixelBuffer(_ a: CFAllocator?, _ p: CVPixelBufferPool, _ out: UnsafeMutablePointer<CVPixelBuffer?>) -> CVReturn { CVPixelBufferCreate(nil, p.w, p.h, p.f, nil, out) }
 public func CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(_ a: CFAllocator?, _ p: CVPixelBufferPool, _ aux: CFDictionary?, _ out: UnsafeMutablePointer<CVPixelBuffer?>) -> CVReturn { CVPixelBufferCreate(nil, p.w, p.h, p.f, nil, out) }
+
+@_foreign public struct CVSMPTETime: Sendable {
+    public var subframes: Int16 = 0, subframeDivisor: Int16 = 0, counter: UInt32 = 0, type: UInt32 = 0, flags: UInt32 = 0, hours: Int16 = 0, minutes: Int16 = 0, seconds: Int16 = 0, frames: Int16 = 0
+    public init() {}
+    public init(subframes: Int16, subframeDivisor: Int16, counter: UInt32, type: UInt32, flags: UInt32, hours: Int16, minutes: Int16, seconds: Int16, frames: Int16) {
+        (self.subframes, self.subframeDivisor, self.counter, self.type, self.flags) = (subframes, subframeDivisor, counter, type, flags)
+        (self.hours, self.minutes, self.seconds, self.frames) = (hours, minutes, seconds, frames)
+    }
+}
+@_foreign public struct CVTimeStamp: Sendable {
+    public var version: UInt32 = 0, videoTimeScale: Int32 = 0, videoTime: Int64 = 0, hostTime: UInt64 = 0, rateScalar = 0.0, videoRefreshPeriod: Int64 = 0, smpteTime = CVSMPTETime(), flags: UInt64 = 0, reserved: UInt64 = 0
+    public init() {}
+    public init(version: UInt32, videoTimeScale: Int32, videoTime: Int64, hostTime: UInt64, rateScalar: Double, videoRefreshPeriod: Int64, smpteTime: CVSMPTETime, flags: UInt64, reserved: UInt64) {
+        (self.version, self.videoTimeScale, self.videoTime, self.hostTime, self.rateScalar) = (version, videoTimeScale, videoTime, hostTime, rateScalar)
+        (self.videoRefreshPeriod, self.smpteTime, self.flags, self.reserved) = (videoRefreshPeriod, smpteTime, flags, reserved)
+    }
+}
