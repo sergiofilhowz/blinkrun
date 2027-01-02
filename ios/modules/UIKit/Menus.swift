@@ -1084,7 +1084,12 @@ private final class MenuCell: UIControl {
     override var standsFor: NSObject? { own }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own.title, nil, isEnabled ? .button : [.button, .notEnabled]) }
     var asked: NSObject {
-        let r = CGRect(x: 16, y: 13, width: bounds.width - 32, height: bounds.height - 26), words = own.title.isEmpty ? [] : [AskedPiece(self, .staticText, own.title, r)]
+        let r = CGRect(x: 16, y: 13, width: bounds.width - 32, height: bounds.height - 26)
+        var words = own.title.isEmpty ? [] : [AskedPiece(self, .staticText, own.title, r)]
+        // The one that pastes is the system's own button, whose picture is there without a width.
+        if !words.isEmpty, (own as? UICommand)?.action == Selector("paste:"), let i = UIImage(systemName: "document.on.clipboard") {
+            words.insert(AskedPiece(self, .image, i.accessibilityLabel, name: i.accessibilityIdentifier, CGRect(x: 16, y: bounds.midY - 32 / 3.0, width: 0, height: 64 / 3.0)), at: 0)
+        }
         return AskedPiece(self, .menuItem, own.title, bounds, in: words.isEmpty || !Asked.isDeep ? words : [AskedPiece(self, .other, r, in: words)], enabled: isEnabled)
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {

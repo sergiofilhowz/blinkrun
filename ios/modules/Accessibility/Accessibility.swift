@@ -33,9 +33,9 @@ public class AccessibilitySettings {
 
     public static var animatedImagesEnabledDidChangeNotification: Notification.Name { .AXAnimatedImagesEnabledDidChange }
     public static var prefersHorizontalTextLayoutDidChangeNotification: Notification.Name { .AXPrefersHorizontalTextLayoutDidChange }
-    public static let prefersNonBlinkingTextInsertionIndicatorDidChangeNotification = NSNotification.Name("AXPrefersNonBlinkingTextInsertionIndicatorDidChangeNotification"), showBordersEnabledStatusDidChangeNotification = NSNotification.Name("AXShowBordersEnabledStatusDidChangeNotification")
-    public static let prefersActionSliderAlternativeDidChangeNotification = NSNotification.Name("AXPrefersActionSliderAlternativeDidChangeNotification"), reduceHighlightingEffectsEnabledDidChangeNotification = NSNotification.Name("AXReduceHighlightingEffectsEnabledDidChangeNotification")
-    public static let applicationAccessibilityEnabledDidChangeNotification = NSNotification.Name("AXApplicationAccessibilityEnabledDidChangeNotification")
+    public static let prefersNonBlinkingTextInsertionIndicatorDidChangeNotification = NSNotification.Name("com.apple.accessibility.non.blinking.cursor.status"), showBordersEnabledStatusDidChangeNotification = NSNotification.Name("com.apple.accessibility.button.shapes")
+    public static let prefersActionSliderAlternativeDidChangeNotification = NSNotification.Name("com.apple.accessibility.prefer.action.slider.alternative.status"), reduceHighlightingEffectsEnabledDidChangeNotification = NSNotification.Name("com.apple.accessibility.reduce.highlighting.effects.status")
+    public static let applicationAccessibilityEnabledDidChangeNotification = NSNotification.Name("com.apple.accessibility.application.status")
     /// The same for who listens with a closure that knows what it is given
     public struct ApplicationAccessibilityEnabledDidChangeMessage: NotificationCenter.MainActorMessage {
         public typealias Subject = AccessibilitySettings
@@ -46,7 +46,7 @@ public class AccessibilitySettings {
     }
 }
 extension Notification.Name {
-    public static let AXAnimatedImagesEnabledDidChange = Self("com.apple.accessibility.reduce.motion.autoplay.animated.images.status"), AXPrefersHorizontalTextLayoutDidChange = Self("AXPrefersHorizontalTextLayoutDidChangeNotification")
+    public static let AXAnimatedImagesEnabledDidChange = Self("com.apple.accessibility.reduce.motion.autoplay.animated.images.status"), AXPrefersHorizontalTextLayoutDidChange = Self("com.apple.accessibility.prefers.horizontal.text")
 }
 public func AXAnimatedImagesEnabled() -> Bool { AccessibilitySettings.animatedImagesEnabled }
 public func AXPrefersHorizontalTextLayout() -> Bool { AccessibilitySettings.prefersHorizontalTextLayout }

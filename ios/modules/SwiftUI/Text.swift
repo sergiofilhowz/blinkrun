@@ -73,7 +73,11 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendInterpolation(_ s: String) { say(s) }
         public mutating func appendInterpolation(_ t: Text) { pieces.append(.text(t)) }
         /// What the colour is called.
-        @MainActor public mutating func appendInterpolation(accessibilityName color: Color) { say(UIColor(color).accessibilityName) }
+        @MainActor public mutating func appendInterpolation(accessibilityName color: Color) {
+            // Measured: of the light itself, and not of how it is written, so that `.red` is a dark one.
+            let c = color.resolve(in: EnvironmentValues())
+            say(_color(CGFloat(c.linearRed), CGFloat(c.linearGreen), CGFloat(c.linearBlue), CGFloat(c.opacity)))
+        }
         public mutating func appendInterpolation(_ i: Image) { pieces.append(.text(Text(i))) }
         public mutating func appendInterpolation(_ a: AttributedString) { pieces.append(.text(Text(a))) }
         public mutating func appendInterpolation(_ r: LocalizedStringResource) { pieces.append(.text(Text(r))) }

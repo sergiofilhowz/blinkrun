@@ -21,7 +21,7 @@ nonisolated public struct AccessibilityAttachmentModifier: ViewModifier { public
 /// A group of actions, as somebody who listens finds them: those of editing, the usual ones or an app's own.
 public struct AccessibilityActionCategory: Equatable, Sendable {
     let own: String
-    public static let `default` = Self(own: ""), edit = Self(own: "Edit")
+    public static let `default` = Self(own: ""), edit = Self(own: "UIAccessibilityCustomActionCategoryEdit")
     private init(own: String) { self.own = own }
     public init(_ name: Text) { own = name.words }
     public init(_ nameKey: LocalizedStringKey) { self.init(Text(nameKey)) }

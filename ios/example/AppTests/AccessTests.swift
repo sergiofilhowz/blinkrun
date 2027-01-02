@@ -67,13 +67,17 @@ final class AccessTests: XCTestCase {
     @MainActor func testTheTypeOfWhatIsSaid() {
         let v: ModifiedContent<Text, AccessibilityAttachmentModifier> = Text("One").accessibilityHint("Two")
         XCTAssertEqual(elements(v).first?.accessibilityHint, "Two")
-        XCTAssertEqual(elements(Text("In \(accessibilityName: .red)")).first?.accessibilityLabel, "In \(UIColor(Color.red).accessibilityName)")
+        XCTAssertEqual(elements(Text("In \(accessibilityName: .red)")).first?.accessibilityLabel, "In dark red")
     }
     func testWhatNobodyTurnedOn() {
         XCTAssertFalse(AccessibilitySettings.isAssistiveAccessEnabled || AccessibilitySettings.showBordersEnabled || AccessibilitySettings.prefersNonBlinkingTextInsertionIndicator)
         XCTAssertNil(AccessibilityRequest.current)
         XCTAssertEqual(AXMFiHearingDevice.streamingEar(), [])
-        XCTAssertThrowsError(try AXFeatureOverrideSessionManager.sharedInstance.beginOverrideSession(enabling: [.zoom, .voiceOver])) { XCTAssertEqual(($0 as? AXFeatureOverrideSessionError)?.code, .appNotEntitled) }
+        // Apple's simulator lets every app begin one, and only one at a time.
+        let all = AXFeatureOverrideSessionManager.sharedInstance, one = try? all.beginOverrideSession(disabling: .zoom)
+        XCTAssertNotNil(one)
+        XCTAssertThrowsError(try all.beginOverrideSession(disabling: .zoom)) { XCTAssertEqual(($0 as? AXFeatureOverrideSessionError)?.code, .overrideIsAlreadyActive) }
+        if let one { XCTAssertNoThrow(try all.endOverrideSession(one)) }
         XCTAssertEqual(ColorSchemeContrast(.high), .increased)
         XCTAssertNil(ColorSchemeContrast(.unspecified))
         XCTAssertEqual(AXNameFromColor(UIColor.red.cgColor), UIColor.red.accessibilityName)
