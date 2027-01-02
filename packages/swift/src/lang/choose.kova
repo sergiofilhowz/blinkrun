@@ -4090,6 +4090,22 @@ fn (w: mut Program)->is_given_to_open(v: u32) bool {
     return false
 }
 
+// Whether a key path begins there that doesn't say where itself
+fn (w: mut Program)->begins_path(v: u32) bool {
+    for n in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[w.s.cons_in.at(n)]
+        if (
+            c.kind == Ck.Member
+            && !c.done
+            && w.node(c.node).kind == Nk.PathMember
+            && w->head(c.a) == v
+        ) {
+            return true
+        }
+    }
+    return false
+}
+
 // Whether `v` is inside of what something is, or goes to, that isn't known yet
 fn (w: mut Program)->is_said_later(v: u32) bool {
     for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
@@ -4825,6 +4841,11 @@ fn (w: mut Program)->next_step() Step {
             // `f({ [n] in make(n) }())` where `f` takes a `Box<T>` of a `T: Base`: the closure says
             // which. In `old ?? make(n)` the `old` does.
             rank = 505
+        }
+        if rank == 25 && b.below == 0 && !b.taken && w->begins_path(v) {
+            // `(\.owner ~ \.pets).count() == 3` where `~` is for the paths of any `O: Model`: where
+            // all of it goes says of which.
+            rank = 399
         }
         if rank == 25 && b.below == 0 && b.only_asked && w->is_given_to_open(v) {
             // `find(id) ?? find(id)` of a `<T: View>`: what the operator is comes first.
