@@ -4,6 +4,7 @@ import CoreGraphics
 // How an app dresses a bar: what lies under it, the line where it ends, its words and its buttons, in appearances and in the ways there were before them.
 
 @MainActor @preconcurrency open class UIBarAppearance: NSObject, NSCopying {
+    public init(coder: NSCoder) { unready("how a bar looks out of an archive") }
     enum Ground { case usual, clear, solid }
     var ground = Ground.usual
     open var backgroundColor: UIColor?, backgroundEffect: UIBlurEffect?, backgroundImage: UIImage?, backgroundImageContentMode = UIView.ContentMode.scaleToFill
@@ -125,12 +126,15 @@ extension UINavigationBar: UIBarPositioning { public var barPosition: UIBarPosit
 
 /// Hears of what a bar that is by itself goes over to, and may say no to it. Of a stack's it is the stack.
 @MainActor @preconcurrency public protocol UINavigationBarDelegate: UIBarPositioningDelegate {
+    /// Where the bar's things stand in the window of a Mac
+    func navigationBarNSToolbarSection(_ b: UINavigationBar) -> UINavigationBar.NSToolbarSection
     func navigationBar(_ b: UINavigationBar, shouldPush i: UINavigationItem) -> Bool
     func navigationBar(_ b: UINavigationBar, didPush i: UINavigationItem)
     func navigationBar(_ b: UINavigationBar, shouldPop i: UINavigationItem) -> Bool
     func navigationBar(_ b: UINavigationBar, didPop i: UINavigationItem)
 }
 extension UINavigationBarDelegate {
+    public func navigationBarNSToolbarSection(_ b: UINavigationBar) -> UINavigationBar.NSToolbarSection { .none }
     public func navigationBar(_ b: UINavigationBar, shouldPush i: UINavigationItem) -> Bool { true }
     public func navigationBar(_ b: UINavigationBar, didPush i: UINavigationItem) {}
     public func navigationBar(_ b: UINavigationBar, shouldPop i: UINavigationItem) -> Bool { true }

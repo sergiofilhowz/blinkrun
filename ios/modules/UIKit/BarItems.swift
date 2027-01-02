@@ -12,6 +12,7 @@ import CoreGraphics
     func take(_ o: UIBarButtonItemStateAppearance) { (titleTextAttributes, titlePositionAdjustment, backgroundImage, backgroundImagePositionAdjustment) = (o.titleTextAttributes, o.titlePositionAdjustment, o.backgroundImage, o.backgroundImagePositionAdjustment) }
 }
 @MainActor @preconcurrency open class UIBarButtonItemAppearance: NSObject, NSCopying {
+    public required init(coder: NSCoder) { unready("how the buttons of a bar look out of an archive") }
     public let normal = UIBarButtonItemStateAppearance(), highlighted = UIBarButtonItemStateAppearance(), disabled = UIBarButtonItemStateAppearance(), focused = UIBarButtonItemStateAppearance()
     public init(style: UIBarButtonItem.Style = .plain) { super.init() }
     public override convenience init() { self.init(style: .plain) }
@@ -86,6 +87,7 @@ extension UIBarButtonItem {
 
 /// Buttons that stay together
 @MainActor @preconcurrency public final class UIBarButtonItemGroup: NSObject {
+    public init?(coder: NSCoder) { unready("a group of buttons out of an archive") }
     public var barButtonItems: [UIBarButtonItem] { didSet { tells() } }
     /// Shown in their place where there isn't room for all
     public var representativeItem: UIBarButtonItem?
@@ -142,6 +144,8 @@ extension UIBarItem: UIAppearance {
     public var dragItemsProvider: ((any UIDragSession) -> [UIDragItem])?, activityViewControllerProvider: (() -> UIActivityViewController)?
     public var wantsIconRepresentation = true
     public init(url: URL) { self.url = url; super.init() }
+    /// Of a document that is in no file: what the metadata of a link say
+    public init(metadata m: AnyObject) { let told = (m as? any Introduces)?.introduced; url = told?.from ?? URL(fileURLWithPath: "/" + (told?.title ?? "")); super.init(); metadata = m }
 }
 @MainActor @preconcurrency public protocol UINavigationItemRenameDelegate: AnyObject {
     func navigationItem(_ i: UINavigationItem, didEndRenamingWith title: String)

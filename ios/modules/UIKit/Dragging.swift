@@ -6,8 +6,15 @@ import CoreGraphics
 // by `DropPlace`.
 
 @_foreign public nonisolated enum UIDropOperation: UInt, Sendable { case cancel, forbidden, copy, move }
-@MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider } }
-@MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView, parameters: UIDragPreviewParameters; public init(view: UIView, parameters: UIDragPreviewParameters) { (self.view, self.parameters) = (view, parameters) }; public convenience init(view: UIView) { self.init(view: view, parameters: UIDragPreviewParameters()) } }
+@MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider }
+    /// Another picture for one that is on its way to its place: here it is there before the app can say so.
+    public func setNeedsDropPreviewUpdate() {}
+}
+@MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView, parameters: UIDragPreviewParameters; public init(view: UIView, parameters: UIDragPreviewParameters) { (self.view, self.parameters) = (view, parameters) }; public convenience init(view: UIView) { self.init(view: view, parameters: UIDragPreviewParameters()) }
+    /// A plate with a page's title and its address
+    public convenience init(for url: URL, title: String? = nil) { self.init(view: UIDragPreview.plate(url, title)) }
+    static func plate(_ url: URL, _ title: String?) -> UIView { unready("the picture of a link that is dragged") }
+}
 @MainActor @preconcurrency open class UIPreviewParameters: NSObject, NSCopying {
     open func copy(with zone: NSZone? = nil) -> Any { let p = type(of: self).init(); (p.visiblePath, p.backgroundColor, p.shadowPath) = (visiblePath, backgroundColor, shadowPath); return p }
     open var visiblePath: UIBezierPath?, backgroundColor: UIColor! = .systemBackground, shadowPath: UIBezierPath?
@@ -36,7 +43,10 @@ import CoreGraphics
         (self is UITargetedDragPreview ? UITargetedDragPreview(view: view, parameters: parameters, target: t) : UITargetedPreview(view: view, parameters: parameters, target: t)) as! Self
     }
 }
-@MainActor @preconcurrency open class UITargetedDragPreview: UITargetedPreview {}
+@MainActor @preconcurrency open class UITargetedDragPreview: UITargetedPreview {
+    public convenience init(for url: URL, title: String? = nil, target: UIDragPreviewTarget) { self.init(view: UIDragPreview.plate(url, title), parameters: UIDragPreviewParameters(), target: target) }
+}
+@_foreign public nonisolated enum UIDropSessionProgressIndicatorStyle: UInt, Sendable { case none, `default` }
 
 @MainActor @preconcurrency public protocol UIDragDropSession: NSObjectProtocol {
     var items: [UIDragItem] { get }
@@ -49,6 +59,8 @@ import CoreGraphics
 @MainActor @preconcurrency public protocol UIDragSession: UIDragDropSession { var localContext: Any? { get set } }
 @MainActor @preconcurrency public protocol UIDropSession: UIDragDropSession {
     var localDragSession: (any UIDragSession)? { get }
+    /// A window with a bar that fills, where what is dropped takes long to come. What one app gives itself is there at once.
+    var progressIndicatorStyle: UIDropSessionProgressIndicatorStyle { get set }
     @discardableResult func loadObjects(ofClass: any NSItemProviderReading.Type, completion: @escaping ([any NSItemProviderReading]) -> Void) -> Progress
 }
 extension UIDragDropSession { public func canLoadObjects<T>(ofClass: T.Type) -> Bool where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderReading { canLoadObjects(ofClass: T._ObjectiveCType.self) } }
@@ -97,6 +109,12 @@ extension UIDragInteractionDelegate {
 }
 @MainActor @preconcurrency public final class UIDragInteraction: Interaction {
     public weak var delegate: (any UIDragInteractionDelegate)?
+    @_foreign("UIDragLiftBehavior") public nonisolated enum LiftBehavior: UInt, Sendable { case `default`, extended }
+    /// Later than usual, for views that hear other long presses
+    public var liftBehavior = LiftBehavior.default { didSet { if liftBehavior == .extended { unready("a drag that is lifted later than usual: LiftBehavior.extended") as Void } } }
+    /// Of a pointer
+    public var allowsPointerDragBeforeLiftDelay = true
+    public class var isEnabledByDefault: Bool { true }
     public var isEnabled = true
     public var allowsSimultaneousRecognitionDuringLift = false { didSet { if allowsSimultaneousRecognitionDuringLift { unready("other gestures while a drag is lifted") as Void } } }
     public init(delegate: any UIDragInteractionDelegate) { self.delegate = delegate; super.init() }
@@ -265,6 +283,7 @@ extension DragPicture {
 
 /// What is under way, from the press to where its picture comes to rest. It is the session that both ends are told of.
 @_spi(Modules) public final class Dragging: NSObject, UIDragSession, UIDropSession {
+    public var progressIndicatorStyle = UIDropSessionProgressIndicatorStyle.default
     public private(set) static var now: Dragging?
     /// `given` once somebody has taken it, `ended` when its picture is at rest.
     public enum Step { case begins, moved, ends(UIDropOperation), given(UIDropOperation), ended(UIDropOperation) }

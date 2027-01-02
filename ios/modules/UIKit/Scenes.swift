@@ -43,6 +43,8 @@ import Foundation
     static var manifest: [String: Any]? { Bundle.main.infoDictionary?["UIApplicationSceneManifest"] as? [String: Any] }
 }
 @MainActor @preconcurrency public final class UISceneSession: NSObject {
+    public init?(coder: NSCoder) { unready("a session of a scene out of an archive") }
+    public override init() { super.init() }
     @_foreign public nonisolated struct Role: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let windowApplication = Self(rawValue: "UIWindowSceneSessionRoleApplication"), windowExternalDisplayNonInteractive = Self(rawValue: "UIWindowSceneSessionRoleExternalDisplayNonInteractive") }
     public let persistentIdentifier = UUID().uuidString, role = Role.windowApplication
     public internal(set) lazy var configuration = UISceneConfiguration(name: nil, sessionRole: .windowApplication)

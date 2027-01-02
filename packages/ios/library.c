@@ -237,6 +237,9 @@ IN_A_ROW modules_UIKit_TextInteraction_swift[] = {
 IN_A_ROW modules_UIKit_TextInput_swift[] = {
 #embed "../../ios/modules/UIKit/TextInput.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_TextFormatting_swift[] = {
+#embed "../../ios/modules/UIKit/TextFormatting.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_TextDrop_swift[] = {
 #embed "../../ios/modules/UIKit/TextDrop.swift" suffix(,)
 10};
@@ -393,6 +396,9 @@ IN_A_ROW modules_UIKit_Pulling_swift[] = {
 IN_A_ROW modules_UIKit_Printing_swift[] = {
 #embed "../../ios/modules/UIKit/Printing.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_PrinterNames_swift[] = {
+#embed "../../ios/modules/UIKit/PrinterNames.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Pinching_swift[] = {
 #embed "../../ios/modules/UIKit/Pinching.swift" suffix(,)
 10};
@@ -542,6 +548,9 @@ IN_A_ROW modules_UIKit_DragFigure_swift[] = {
 10};
 IN_A_ROW modules_UIKit_Documents_swift[] = {
 #embed "../../ios/modules/UIKit/Documents.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_DocumentScreens_swift[] = {
+#embed "../../ios/modules/UIKit/DocumentScreens.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_DocumentPicker_swift[] = {
 #embed "../../ios/modules/UIKit/DocumentPicker.swift" suffix(,)
@@ -890,6 +899,9 @@ IN_A_ROW modules_SwiftUI_Lazy_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Layout_swift[] = {
 #embed "../../ios/modules/SwiftUI/Layout.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_KitValues_swift[] = {
+#embed "../../ios/modules/SwiftUI/KitValues.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Keys_swift[] = {
 #embed "../../ios/modules/SwiftUI/Keys.swift" suffix(,)
@@ -4441,6 +4453,7 @@ static const struct {
     {"modules/SwiftUI/ItemMenus.swift", modules_SwiftUI_ItemMenus_swift, sizeof modules_SwiftUI_ItemMenus_swift - 1},
     {"modules/SwiftUI/Keeping.swift", modules_SwiftUI_Keeping_swift, sizeof modules_SwiftUI_Keeping_swift - 1},
     {"modules/SwiftUI/Keys.swift", modules_SwiftUI_Keys_swift, sizeof modules_SwiftUI_Keys_swift - 1},
+    {"modules/SwiftUI/KitValues.swift", modules_SwiftUI_KitValues_swift, sizeof modules_SwiftUI_KitValues_swift - 1},
     {"modules/SwiftUI/Layout.swift", modules_SwiftUI_Layout_swift, sizeof modules_SwiftUI_Layout_swift - 1},
     {"modules/SwiftUI/Lazy.swift", modules_SwiftUI_Lazy_swift, sizeof modules_SwiftUI_Lazy_swift - 1},
     {"modules/SwiftUI/Lent.swift", modules_SwiftUI_Lent_swift, sizeof modules_SwiftUI_Lent_swift - 1},
@@ -4557,6 +4570,7 @@ static const struct {
     {"modules/UIKit/Controls.swift", modules_UIKit_Controls_swift, sizeof modules_UIKit_Controls_swift - 1},
     {"modules/UIKit/Diffable.swift", modules_UIKit_Diffable_swift, sizeof modules_UIKit_Diffable_swift - 1},
     {"modules/UIKit/DocumentPicker.swift", modules_UIKit_DocumentPicker_swift, sizeof modules_UIKit_DocumentPicker_swift - 1},
+    {"modules/UIKit/DocumentScreens.swift", modules_UIKit_DocumentScreens_swift, sizeof modules_UIKit_DocumentScreens_swift - 1},
     {"modules/UIKit/Documents.swift", modules_UIKit_Documents_swift, sizeof modules_UIKit_Documents_swift - 1},
     {"modules/UIKit/DragFigure.swift", modules_UIKit_DragFigure_swift, sizeof modules_UIKit_DragFigure_swift - 1},
     {"modules/UIKit/Dragging.swift", modules_UIKit_Dragging_swift, sizeof modules_UIKit_Dragging_swift - 1},
@@ -4607,6 +4621,7 @@ static const struct {
     {"modules/UIKit/PictureLibrary.swift", modules_UIKit_PictureLibrary_swift, sizeof modules_UIKit_PictureLibrary_swift - 1},
     {"modules/UIKit/Pictures.swift", modules_UIKit_Pictures_swift, sizeof modules_UIKit_Pictures_swift - 1},
     {"modules/UIKit/Pinching.swift", modules_UIKit_Pinching_swift, sizeof modules_UIKit_Pinching_swift - 1},
+    {"modules/UIKit/PrinterNames.swift", modules_UIKit_PrinterNames_swift, sizeof modules_UIKit_PrinterNames_swift - 1},
     {"modules/UIKit/Printing.swift", modules_UIKit_Printing_swift, sizeof modules_UIKit_Printing_swift - 1},
     {"modules/UIKit/Pulling.swift", modules_UIKit_Pulling_swift, sizeof modules_UIKit_Pulling_swift - 1},
     {"modules/UIKit/References.swift", modules_UIKit_References_swift, sizeof modules_UIKit_References_swift - 1},
@@ -4659,6 +4674,7 @@ static const struct {
     {"modules/UIKit/TextChecker.swift", modules_UIKit_TextChecker_swift, sizeof modules_UIKit_TextChecker_swift - 1},
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift - 1},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift - 1},
+    {"modules/UIKit/TextFormatting.swift", modules_UIKit_TextFormatting_swift, sizeof modules_UIKit_TextFormatting_swift - 1},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift - 1},
     {"modules/UIKit/TextInteraction.swift", modules_UIKit_TextInteraction_swift, sizeof modules_UIKit_TextInteraction_swift - 1},
     {"modules/UIKit/TextItems.swift", modules_UIKit_TextItems_swift, sizeof modules_UIKit_TextItems_swift - 1},

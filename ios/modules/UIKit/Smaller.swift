@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Symbols
 
 // Names that an app seldom has, each of a few words: what C calls them, what belongs to a large screen or a Mac, and short ways to what is elsewhere.
 
@@ -72,8 +73,32 @@ extension UIImage {
         return f
     }
 }
+extension UICollectionView { public typealias LayoutInteractiveTransitionCompletion = (Bool, Bool) -> Void }
+/// How one symbol of a button becomes the next
+@MainActor @preconcurrency public final class UISymbolContentTransition: NSObject, NSCopying {
+    public let contentTransition: any ContentTransitionSymbolEffect & SymbolEffect, options: SymbolEffectOptions
+    public init(_ t: any ContentTransitionSymbolEffect & SymbolEffect, options o: SymbolEffectOptions = .default) { (contentTransition, options) = (t, o); super.init() }
+    public required init?(coder: NSCoder) { unready("how a symbol changes out of an archive") }
+    public func copy(with zone: NSZone? = nil) -> Any { self }
+    func go(_ v: UIImageView, _ i: UIImage) { go(v, i, contentTransition) }
+    private func go<T: ContentTransitionSymbolEffect & SymbolEffect>(_ v: UIImageView, _ i: UIImage, _ t: T) { v.setSymbolImage(i, contentTransition: t, options: options) }
+}
+@MainActor @preconcurrency public protocol UILayoutGuideAspectFitting: NSObjectProtocol { var aspectRatio: CGFloat { get set } }
+/// The largest room of a shape in the middle of what is free
+@MainActor @preconcurrency final class ShapedGuide: UILayoutGuide, UILayoutGuideAspectFitting {
+    var aspectRatio: CGFloat = 1 { didSet { owningView?.setNeedsLayout() } }
+    fileprivate func insets(_ v: UIView) -> UIEdgeInsets {
+        let s = v.safeAreaInsets, r = v.bounds.inset(by: s), k = max(0.0001, aspectRatio), w = min(r.width, r.height * k), h = w / k
+        return UIEdgeInsets(top: s.top + (r.height - h) / 2, left: s.left + (r.width - w) / 2, bottom: s.bottom + (r.height - h) / 2, right: s.right + (r.width - w) / 2)
+    }
+}
+extension UIWindow { public var safeAreaAspectFitLayoutGuide: any UILayoutGuide & UILayoutGuideAspectFitting { guide("UIWindowSafeAreaAspectFitLayoutGuide", of: ShapedGuide.self) { ($0 as? UIWindow).map { ($0.safeAreaAspectFitLayoutGuide as! ShapedGuide).insets($0) } ?? .zero } as! ShapedGuide } }
 extension UIPasteboard { public static let typeAutomatic = "com.apple.uikit.type-automatic" }
 extension NSLayoutConstraint { public var shouldBeArchived: Bool { get { own(self)["archived"] as? Bool ?? false } set { own(self)["archived"] = newValue } } }
+extension UITableView {
+    public var contentHuggingElements: UITableViewContentHuggingElements { get { [] } set { if !newValue.isEmpty { unready("headers that are only as wide as their words: contentHuggingElements") } } }
+}
+public struct UITableViewContentHuggingElements: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let sectionHeaders = Self(rawValue: 1) }
 extension UIContextMenuInteraction {
     @_foreign("UIContextMenuInteractionAppearance") public nonisolated enum appearance: Int, Sendable { case unknown, rich, compact }
 }
@@ -97,3 +122,39 @@ public protocol UIItemProviderReadingAugmentationProviding: NSObjectProtocol {
     static func object(withItemProviderData data: Data, typeIdentifier: String, requestedClass: AnyClass) throws -> Any
 }
 public protocol UIItemProviderReadingAugmentationDesignating: NSItemProviderReading { static var _wantsAugmentation: Bool { get } }
+
+/// A video with handles at its ends, to make it shorter
+@MainActor @preconcurrency public protocol UIVideoEditorControllerDelegate: NSObjectProtocol {
+    func videoEditorController(_ editor: UIVideoEditorController, didSaveEditedVideoToPath editedVideoPath: String)
+    func videoEditorController(_ editor: UIVideoEditorController, didFailWithError error: any Error)
+    func videoEditorControllerDidCancel(_ editor: UIVideoEditorController)
+}
+extension UIVideoEditorControllerDelegate {
+    public func videoEditorController(_ editor: UIVideoEditorController, didSaveEditedVideoToPath editedVideoPath: String) {}
+    public func videoEditorController(_ editor: UIVideoEditorController, didFailWithError error: any Error) {}
+    public func videoEditorControllerDidCancel(_ editor: UIVideoEditorController) {}
+}
+@MainActor @preconcurrency open class UIVideoEditorController: UINavigationController {
+    /// An app that asks goes on without it.
+    public class func canEditVideo(atPath: String) -> Bool { false }
+    open var videoPath = "", videoMaximumDuration: TimeInterval = 600, videoQuality = UIImagePickerController.QualityType.typeMedium
+    open override func viewDidLoad() { super.viewDidLoad(); unready("the screen that makes a video shorter: UIVideoEditorController") as Void }
+}
+
+/// The ground of a popover of an app's own, and its arrow
+@MainActor @preconcurrency public protocol UIPopoverBackgroundViewMethods { static func arrowBase() -> CGFloat; static func contentViewInsets() -> UIEdgeInsets; static func arrowHeight() -> CGFloat }
+@MainActor @preconcurrency open class UIPopoverBackgroundView: UIView, UIPopoverBackgroundViewMethods {
+    private func unsaid(_ n: String) -> Never { preconditionFailure("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: '\(type(of: self)) must override \(n)'") }
+    open var arrowOffset: CGFloat { get { unsaid("arrowOffset") } set { unsaid("arrowOffset") } }
+    open var arrowDirection: UIPopoverArrowDirection { get { unsaid("arrowDirection") } set { unsaid("arrowDirection") } }
+    open class var wantsDefaultContentAppearance: Bool { true }
+    open class func arrowBase() -> CGFloat { 0 }
+    open class func arrowHeight() -> CGFloat { 0 }
+    open class func contentViewInsets() -> UIEdgeInsets { .zero }
+}
+extension UIPopoverArrowDirection { public static let unknown = Self(rawValue: .max) }
+extension UIImagePickerController {
+    /// Of a camera, which this phone doesn't have: an app that asks for one has ended before.
+    public var cameraViewTransform: CGAffineTransform { get { .identity } set {} }
+}
+@MainActor @preconcurrency public protocol NSExtensionRequestHandling: NSObjectProtocol { func beginRequest(with context: NSExtensionContext) }

@@ -103,6 +103,7 @@ import CoreGraphics
     }
 }
 @MainActor @preconcurrency open class UILayoutGuide: NSObject {
+    public init?(coder: NSCoder) { unready("a guide of a layout out of an archive") }
     public internal(set) weak var owningView: UIView?
     /// What the system says of its own; where the constraints put one of an app.
     let edges: ((UIView) -> UIEdgeInsets)?, scrolls: Scrolls?
@@ -170,7 +171,7 @@ extension UIView {
     func guide(_ name: String, _ s: UILayoutGuide.Scrolls? = nil, of kind: UILayoutGuide.Type = UILayoutGuide.self, _ f: @escaping (UIView) -> UIEdgeInsets = { _ in .zero }) -> UILayoutGuide {
         let t = needTied()
         if let g = t.own.first(where: { $0.name == name })?.guide { return g }
-        let g = kind == UIKeyboardLayoutGuide.self ? UIKeyboardLayoutGuide(self, s, f) : UILayoutGuide(self, s, f)
+        let g = kind == UIKeyboardLayoutGuide.self ? UIKeyboardLayoutGuide(self, s, f) : kind == ShapedGuide.self ? ShapedGuide(self, s, f) : UILayoutGuide(self, s, f)
         g.identifier = name
         t.own.append((name, g))
         return g

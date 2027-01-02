@@ -116,6 +116,7 @@ extension UITextDropDelegate {
     public func addTypeIdentifiers(forAccepting t: any NSItemProviderReading.Type) { acceptableTypeIdentifiers += t.readableTypeIdentifiersForItemProvider }
     public func addTypeIdentifiers<T>(forAccepting t: T.Type) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderReading { addTypeIdentifiers(forAccepting: T._ObjectiveCType.self) }
     public override init() { acceptableTypeIdentifiers = []; super.init() }
+    public required init?(coder: NSCoder) { unready("what can be pasted out of an archive") }
     public init(acceptableTypeIdentifiers a: [String]) { acceptableTypeIdentifiers = a; super.init() }
     public convenience init(forAccepting t: any NSItemProviderReading.Type) { self.init(acceptableTypeIdentifiers: t.readableTypeIdentifiersForItemProvider) }
     public func addAcceptableTypeIdentifiers(_ a: [String]) { acceptableTypeIdentifiers += a }
@@ -202,6 +203,8 @@ public typealias UIContextMenuActionProvider = ([UIMenuElement]) -> UIMenu?
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
     @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
     public var preferredMenuElementOrder = ElementOrder.automatic
+    /// Whether keys choose by the first letters of what an element says: here as in every menu.
+    public var allowsTypeSelect = true
     public var badgeCount = 0 { didSet { if badgeCount != 0 { unready("the number beside what a menu is for") as Void } } }
     public var secondaryItemIdentifiers: Set<AnyHashable> = [] { didSet { if !secondaryItemIdentifiers.isEmpty { unready("a menu for several items at once") as Void } } }
     public let identifier: any NSCopying, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
@@ -230,6 +233,9 @@ extension UIContextMenuInteractionDelegate {
 @MainActor @preconcurrency public final class UIContextMenuInteraction: Interaction {
     public weak var delegate: (any UIContextMenuInteractionDelegate)?
     public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
+    /// With what it is for lifted out of a blurred screen, as a phone always has it, or as a list beside a pointer
+    public private(set) var menuAppearance = appearance.unknown
+    public func location(in view: UIView?) -> CGPoint { hold.location(in: view) }
     /// A button's own menu, that a long press opens too.
     private var own: (() -> UIMenu?)?
     init(own: @escaping () -> UIMenu?, _ d: (any UIContextMenuInteractionDelegate)? = nil) { (self.own, delegate) = (own, d); super.init() }
@@ -258,7 +264,9 @@ extension UIContextMenuInteractionDelegate {
             Menus.close()
             moves.go()
         }
+        menuAppearance = .rich
         Menus.open(m, of: lifted, by: view, shown: shown.map { $0.onPlate(taps) }) { [weak self] in
+            self?.menuAppearance = .unknown
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
                 let moves = MenuMoves(shown)

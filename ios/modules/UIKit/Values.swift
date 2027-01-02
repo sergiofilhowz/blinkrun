@@ -630,7 +630,7 @@ public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? 
 public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != nil { UIGraphicsPopContext() } }
 public nonisolated func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
 
-public nonisolated final class UIImage: NSObject, @unchecked Sendable {
+public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sendable {
     @_foreign public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
     @_foreign public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
     @_foreign public enum ResizingMode: Int, Sendable { case tile, stretch }
@@ -699,6 +699,23 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         var look: Symbol.Look { over(Symbol.Look()) }
         /// What it says, and for the rest what was said before.
         func over(_ l: Symbol.Look) -> Symbol.Look { .init(size: pointSize > 0 ? pointSize : l.size, weight: weight == .unspecified ? l.weight : weight.value, scale: scale == .small ? .small : scale == .large ? .large : scale == .medium ? .medium : l.scale) }
+    }
+    // In an archive: a symbol by its name and size, anything else by its pixels
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) {
+        c.encode(renderingMode.rawValue, forKey: "mode")
+        if let n = symbolName { c.encode(n as NSString, forKey: "symbol"); if let s = more?.said { c.encode(Double(s.pointSize), forKey: "size"); c.encode(s.weight.rawValue, forKey: "weight"); c.encode(s.scale.rawValue, forKey: "scale") }; return }
+        if more?.frames != nil { unready("an archive of a picture that moves") }
+        c.encode(Double(scale), forKey: "px")
+        if let d = pngData() { c.encode(d as NSData, forKey: "data") }
+    }
+    public convenience init?(coder c: NSCoder) {
+        let i: UIImage
+        if let n = c.decodeObject(of: NSString.self, forKey: "symbol") as String? {
+            guard let s = UIImage(systemName: n, withConfiguration: c.containsValue(forKey: "size") ? SymbolConfiguration(pointSize: CGFloat(c.decodeDouble(forKey: "size")), weight: SymbolWeight(rawValue: c.decodeInteger(forKey: "weight")) ?? .unspecified, scale: SymbolScale(rawValue: c.decodeInteger(forKey: "scale")) ?? .default) : nil) else { return nil }
+            i = s
+        } else if let d = c.decodeObject(of: NSData.self, forKey: "data") as Data? { guard let p = UIImage(data: d, scale: CGFloat(c.decodeDouble(forKey: "px"))) else { return nil }; i = p } else { i = UIImage() }
+        self.init(as: i.withRenderingMode(RenderingMode(rawValue: c.decodeInteger(forKey: "mode")) ?? .automatic))
     }
     enum Own { case pixels(CGImage), marks(CGContext), symbol(String), lines(Vector), none }
     let own: Own

@@ -11,6 +11,7 @@ import CoreGraphics
         public init(rawValue: String) { self.rawValue = rawValue }
         public init(_ rawValue: String) { self.rawValue = rawValue }
         private init(own: String) { rawValue = "com.apple.UIKit.activity." + own }
+        public static let postToTwitter = Self(own: "PostToTwitter"), postToWeibo = Self(own: "PostToWeibo"), postToVimeo = Self(own: "PostToVimeo"), postToFlickr = Self(own: "PostToFlickr"), postToTencentWeibo = Self(own: "TencentWeibo")
         public static let postToFacebook = Self(own: "PostToFacebook"), message = Self(own: "Message"), mail = Self(own: "Mail"), print = Self(own: "Print"), copyToPasteboard = Self(own: "CopyToPasteboard"), assignToContact = Self(own: "AssignToContact"), saveToCameraRoll = Self(own: "SaveToCameraRoll"), addToReadingList = Self(own: "AddToReadingList")
         public static let airDrop = Self(own: "AirDrop"), openInIBooks = Self(own: "OpenInIBooks"), markupAsPDF = Self(own: "MarkupAsPDF"), sharePlay = Self(own: "SharePlay"), collaborationInviteWithLink = Self(own: "CollaborationInviteWithLink"), collaborationCopyLink = Self(own: "CollaborationCopyLink"), addToHomeScreen = Self(own: "AddToHomeScreen")
     }
@@ -56,9 +57,22 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
     public func activityViewController(_ c: UIActivityViewController, itemForActivityType t: UIActivity.ActivityType?) -> Any? { activityType = t; if made == nil, !isFinished, !isExecuting { start() }; return made }
 }
 
+/// A copy of something, or the thing itself for several people
+@_foreign public nonisolated enum UIActivityCollaborationMode: Int, Sendable { case sendCopy, collaborate }
 @MainActor @preconcurrency open class UIActivityViewController: UIViewController {
     public typealias CompletionWithItemsHandler = (UIActivity.ActivityType?, Bool, [Any]?, (any Error)?) -> Void
     public private(set) var activityItems: [Any]
+    /// Why something can't be worked on together, or only so
+    @MainActor @preconcurrency public final class CollaborationModeRestriction: NSObject, NSCopying {
+        public let disabledMode: UIActivityCollaborationMode, alertTitle: String?, alertMessage: String?, alertDismissButtonTitle: String?, alertRecoverySuggestionButtonTitle: String?, alertRecoverySuggestionButtonLaunchURL: URL?
+        private init(_ m: UIActivityCollaborationMode, _ t: String?, _ s: String?, _ d: String?, _ r: String?, _ u: URL?) { (disabledMode, alertTitle, alertMessage, alertDismissButtonTitle, alertRecoverySuggestionButtonTitle, alertRecoverySuggestionButtonLaunchURL) = (m, t, s, d, r, u); super.init() }
+        public convenience init(disabledMode: UIActivityCollaborationMode) { self.init(disabledMode, nil, nil, nil, nil, nil) }
+        public convenience init(disabledMode: UIActivityCollaborationMode, alertTitle: String, alertMessage: String) { self.init(disabledMode, alertTitle, alertMessage, nil, nil, nil) }
+        public convenience init(disabledMode: UIActivityCollaborationMode, alertTitle: String, alertMessage: String, alertDismissButtonTitle: String) { self.init(disabledMode, alertTitle, alertMessage, alertDismissButtonTitle, nil, nil) }
+        public convenience init(disabledMode: UIActivityCollaborationMode, alertTitle: String, alertMessage: String, alertDismissButtonTitle: String, alertRecoverySuggestionButtonTitle: String, alertRecoverySuggestionButtonLaunch url: URL) { self.init(disabledMode, alertTitle, alertMessage, alertDismissButtonTitle, alertRecoverySuggestionButtonTitle, url) }
+        public required init?(coder: NSCoder) { unready("a restriction of a collaboration out of an archive") }
+        public func copy(with zone: NSZone? = nil) -> Any { self }
+    }
     private let own: [UIActivity]
     open var excludedActivityTypes: [UIActivity.ActivityType]?, completionWithItemsHandler: CompletionWithItemsHandler?, allowsProminentActivity = true, excludedActivitySectionTypes: UIActivitySectionTypes = []
     public init(activityItems: [Any], applicationActivities: [UIActivity]?) {
