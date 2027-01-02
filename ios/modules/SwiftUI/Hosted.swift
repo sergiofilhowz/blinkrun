@@ -190,9 +190,11 @@ final class FieldNode: Node, UITextFieldDelegate_ {
     override func makeBoxes() -> [Box] {
         [HostedBox(field, self) { [weak self] p in
             guard let self else { return .zero }
-            let f = env.words, px = env.displayScale, h = ((f.lineHeight + (given.secret ? 0 : max(0, f.leading))) * px - 0.002).rounded(.up) / px, border = field.borderStyle == .roundedRect
+            let f = env.words, px = env.displayScale, up = { (v: CGFloat) in (v * px - 0.002).rounded(.up) / px }, more: CGFloat = field.borderStyle == .roundedRect ? 1 : 0
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
-            return CGSize(width: p.width ?? max(words.rounded(.up), 10) + (border ? 28 : 0), height: border ? max(34, h + 8) : words == 0 ? field.bare : h)
+            // No lower than a line of its style, and than UIKit's field
+            let h = words == 0 ? field.bare : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
+            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + 8 * more))
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
