@@ -46,6 +46,7 @@ final class Automation {
     static boolean inject(InputEvent e) {
         boolean[] got = {false};
         onMain(() -> {
+            if (Activities.away()) { if (e instanceof KeyEvent && ((KeyEvent) e).getKeyCode() == KeyEvent.KEYCODE_BACK && ((KeyEvent) e).getAction() == KeyEvent.ACTION_UP) Activities.back(); got[0] = true; return; }
             if (e instanceof KeyEvent && Edges.typing && ((KeyEvent) e).getKeyCode() == KeyEvent.KEYCODE_BACK) { if (((KeyEvent) e).getAction() == KeyEvent.ACTION_UP && Edges.target != null) Edges.hide(Edges.target.client.asBinder()); got[0] = true; return; }     // the keyboard takes it
             if (e instanceof KeyEvent) { ViewRootImpl r = Screen.focused; if (r == null) return; ENQUEUE.invoke(r, PHYSICAL ? virtual((KeyEvent) e) : new KeyEvent((KeyEvent) e), null, 0, true); got[0] = true; return; }
             MotionEvent m = MotionEvent.obtain((MotionEvent) e); int action = m.getActionMasked();
@@ -101,6 +102,7 @@ final class Automation {
                 if ((w.at.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) c.drawColor(Color.argb((int) (255 * w.at.dimAmount), 0, 0, 0));
                 Rect f = Screen.frame(r); int s = c.save(); c.translate(f.left, f.top + panned(v)); Render.draw(v, c); c.restoreToCount(s);
             }
+            if (Activities.away()) c.drawColor(0x99000000);     // what lies over the app is not there to be drawn
         });
         return b;
     }
@@ -280,6 +282,7 @@ final class Automation {
             case "cmd": if (command.contains("connectivity airplane-mode ")) Net.airplane(w[3].equals("enable")); return new byte[0];
             case "dumpsys":
                 if (w.length > 1 && w[1].equals("input_method")) return ("  mInputShown=" + Edges.typing + "\n  mImeWindowVis=" + (Edges.typing ? 3 : 0) + "\n  mShowInputRequested=" + Edges.typing + "\n").getBytes();
+                if (w.length > 1 && w[1].equals("activity")) return Activities.said().getBytes();
                 return new byte[0];
             case "am": case "pm": case "svc": case "content": case "logcat": case "screenrecord": return new byte[0];
             default:

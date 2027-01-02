@@ -98,6 +98,7 @@ final class Screen {
                 if (w.shown && (w.at.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0) best = r;
             }
         }
+        if (Activities.away()) best = null;
         for (ViewRootImpl r : rest) if (r != best && r == focused) r.windowFocusChanged(false);
         if (best != null && best != focused) best.windowFocusChanged(true);
         focused = best; Window now = null; if (best != null) for (Window w : shown()) if (root(w.client) == best) now = w;

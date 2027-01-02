@@ -94,8 +94,11 @@ final class Packages {
                 i.filter = match; i.isDefault = true; i.match = IntentFilter.MATCH_CATEGORY_EMPTY; r.add(i);
             }
         }
+        if (r.isEmpty() && part == ACTIVITIES && intent.getComponent() == null && Intent.ACTION_CHOOSER.equals(intent.getAction())) { ResolveInfo i = new ResolveInfo(); i.activityInfo = SHARE; r.add(i); }
         return r;
     }
+    /** The system's screen with the apps to share with: every Android has it. */
+    static final ActivityInfo SHARE = new ActivityInfo(); static { SHARE.packageName = "com.android.intentresolver"; SHARE.name = "com.android.intentresolver.ChooserActivity"; SHARE.exported = true; SHARE.applicationInfo = new ApplicationInfo(); SHARE.applicationInfo.packageName = SHARE.packageName; }
 
     static final Part ACTIVITIES = p -> p.activities, SERVICES = p -> p.services, RECEIVERS = p -> p.receivers, PROVIDERS = p -> p.providers;
 

@@ -150,6 +150,7 @@ public final class Device {
             .on("attachApplication", a -> { bind((IApplicationThread) a[0]); return null; })
             .on("getContentProvider", a -> {
                 if ("settings".equals(a[2])) return settings;
+                if ("media".equals(a[2])) { ContentProviderHolder h = new ContentProviderHolder(new ProviderInfo()); android.content.ContentProvider m = Media.one(ActivityThread.currentApplication()); h.info.authority = "media"; h.info.applicationInfo = new ApplicationInfo(); h.provider = m.getIContentProvider(); h.noReleaseNeeded = true; return h; }
                 ProviderInfo p = Packages.provider((String) a[2]); if (p == null) return null;
                 ContentProviderHolder h = new ContentProviderHolder(p); h.mLocal = true; return h;
             })
