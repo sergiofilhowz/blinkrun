@@ -120,6 +120,8 @@ extension View {
     public nonisolated func colorScheme(_ s: ColorScheme) -> some View { kept("environment", Env { $0.colorScheme = s }) }
     public nonisolated func redacted(reason: RedactionReasons) -> some View { kept("redacted", reason) }
     public nonisolated func unredacted() -> some View { kept("unredacted") }
+    /// A widget dims it while it waits for what comes next. An app's own views never wait.
+    public nonisolated func invalidatableContent(_ on: Bool = true) -> some View { self }
     public nonisolated func privacySensitive(_ on: Bool = true) -> some View { kept("privacySensitive", on) }
     public nonisolated func imageScale(_ s: Image.Scale) -> some View { kept("imageScale", s) }
     public nonisolated func statusBarHidden(_ h: Bool = true) -> some View { kept("statusBarHidden", h) }

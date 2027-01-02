@@ -13,10 +13,10 @@ class Fuller: Full {
 }
 let f = Full()
 print(f.top + 1, (f as Shelf).top as Any, f.label.count)
-f.top = 5
+f.top += 5
 print(f.top, (f as Shelf).top as Any, f.give() as Any, (f as Shelf).label as Any)
 let g = Fuller()
-g.top = 2
+g.top += 2
 print(g.top, (g as Full).top, (g as Shelf).top as Any)
 f.top += 3
 print(f.top)
