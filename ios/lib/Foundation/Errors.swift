@@ -121,7 +121,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
 
     open override var description: String {
         if let origin { return String(reflecting: origin) }
-        let said = info[NSLocalizedDescriptionKey] as? String ?? info["NSDescription"] as? String ?? info[NSDebugDescriptionErrorKey] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
+        let said = info[NSDebugDescriptionErrorKey] as? String ?? info[NSLocalizedDescriptionKey] as? String ?? info["NSDescription"] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
         var all = "Error Domain=\(domain) Code=\(code) \"\(said ?? "(null)")\""
         if !info.isEmpty { all += " UserInfo={" + NSError.inOrder(info).map { "\($0)=\(NSError.said($1))" }.joined(separator: ", ") + "}" }
         return all
