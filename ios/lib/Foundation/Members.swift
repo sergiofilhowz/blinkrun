@@ -80,7 +80,7 @@ extension NSTimeZone {
 
 // MARK: Collections
 
-extension NSIndexSet {
+extension NSIndexSet: Sequence {
     public func makeIterator() -> NSIndexSetIterator { NSIndexSetIterator(held) }
     public var underestimatedCount: Int { held.underestimatedCount }
 }
