@@ -230,7 +230,7 @@ fn move_shape(path: mut raster::Path, m: raster::Matrix) {
 }
 
 // What brings a shape into a box, when it has `size` for its own.
-fn into(path: raster::Path, to: Spread, size: f32) ?raster::Matrix {
+fn to_fit(path: raster::Path, to: Spread, size: f32) ?raster::Matrix {
     let now: raster::Rect = ink_of(path)
     if now.right <= now.left || now.bottom <= now.top {
         return null
@@ -255,7 +255,7 @@ fn (p: Places).lean(path: mut raster::Path, row: ?usize, bare: u32, at: Place, s
     }
     let to: ?Spread = p.leaning(row, at)
     if to != null {
-        let m: ?raster::Matrix = into(path, to, size)
+        let m: ?raster::Matrix = to_fit(path, to, size)
         if m != null {
             move_shape(mut path, m)
         }
@@ -293,7 +293,7 @@ fn (p: Places).put_parts(
             return false
         }
     }
-    let m: ?raster::Matrix = into(plain, p.box(under, at), size)
+    let m: ?raster::Matrix = to_fit(plain, p.box(under, at), size)
     if m == null {
         return false
     }

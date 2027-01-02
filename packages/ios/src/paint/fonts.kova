@@ -755,7 +755,7 @@ fn (f: mut Fonts)->place(letter: mut Letter, set: gfx::FontSet, text: String, at
         }
     }
     if !done && row != null {
-        let m: ?raster::Matrix = into(letter.path, f.places.box(row, at), KEPT_SIZE)
+        let m: ?raster::Matrix = to_fit(letter.path, f.places.box(row, at), KEPT_SIZE)
         if m != null {
             move_shape(mut letter.path, m)
             done = true
