@@ -179,7 +179,7 @@ final class UnlikeTests: XCTestCase {
         func paint(_ work: (CGContext) -> Void) -> Data { UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { work($0.cgContext) }.pngData()! }
         ask("layer.render(in:)") { a, b in paint { view(a).layer.render(in: $0) } != paint { view(b).layer.render(in: $0) } }
         ask("drawHierarchy") { a, b in
-            func shown(_ i: CGImage) -> Data {
+            @MainActor func shown(_ i: CGImage) -> Data {
                 let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 16, height: 16)), v = view(i)
                 w.addSubview(v)
                 w.isHidden = false

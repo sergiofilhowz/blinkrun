@@ -1138,15 +1138,14 @@ fn (m: mut Maker)->pattern(node: u32, v: Val, changes: bool, mark: u32, no: u32)
                     m->pattern(n.a, v, changes, mark, no)
                     return
                 }
-                let made: Val = m->steady(m->loaded(m->cast(v, to)))
+                let made: Val = m->steady(m->loaded(m->cast_to(v, n.b)))
                 m->need_case(made, CASE_SOME, mark, no)
                 m->pattern(n.a, m->inside(made), changes, mark, no)
                 return
             }
         }
         lang::Nk.IsPattern => {
-            let to: u32 = m->type_of_node(n.a)
-            let made: Val = m->steady(m->loaded(m->cast(v, to)))
+            let made: Val = m->steady(m->loaded(m->cast_to(v, n.a)))
             m->need_case(made, CASE_SOME, mark, no)
             return
         }

@@ -88,6 +88,8 @@ pub struct Frame {
     pub g: u32,
     pub pack: u32,
     pub self_type: u32,
+    // The class that `Self` is, where that may be one below `self_type`: see `Key`. Or 0
+    pub called: u32,
     // What it gives, and where that goes
     pub result: u32,
     pub out: Val,
@@ -144,6 +146,7 @@ pub fn (m: mut Maker)->push_frame(decl: u32, g: u32, pack: u32, self_type: u32) 
             g: g,
             pack: pack,
             self_type: self_type,
+            called: 0,
             result: lang::T_VOID,
             out: Val.nothing(lang::T_VOID),
             exit: 0,

@@ -273,13 +273,18 @@ pub fn (p: Parser).past_group_noting(i: usize, overrides: mut List<u32>) usize {
     }
     var at: usize = i
     var depth: usize = 0
+    // A body ends with its brace, whatever is wrong with the other brackets in it.
+    let braces: bool = p.byte(i) == '{'
     for at < p.src.len() {
         match p.src[at] {
-            '(', '{', '[' => depth += 1
+            '{' => depth += 1
+            '(', '[' => depth += usize(!braces)
             ')', '}', ']' => {
-                depth -= 1
-                if depth == 0 {
-                    return at + 1
+                if p.src[at] == '}' || !braces {
+                    depth -= 1
+                    if depth == 0 {
+                        return at + 1
+                    }
                 }
             }
             '"' => {
@@ -450,6 +455,18 @@ fn (p: Parser).past_blanks(i: usize) usize {
         } else {
             return at
         }
+    }
+}
+
+// The same, and past the ends of lines
+fn (p: Parser).past_space(i: usize) usize {
+    var at: usize = i
+    for {
+        let next: usize = p.past_comment(p.past_blanks(at))
+        if next == at && p.byte(at) != '\n' {
+            return at
+        }
+        at = next + usize(p.byte(next) == '\n')
     }
 }
 
@@ -710,6 +727,14 @@ pub fn (p: mut Parser)->next() {
         } else if b == '#' && p.is_directive(i) {
             i = p->past_directive(i)
             fresh = true
+        } else if b == '#' && p.src[(i + 1)..<p.word_end(i + 1)] == "sourceLocation" {
+            let open: usize = p.past_to_group(i)
+            if p.byte(open) != '(' {
+                break
+            }
+            p.moves->add(u32(i))
+            i = p.past_group(open)
+            fresh = true
         } else {
             break
         }
@@ -738,6 +763,11 @@ pub fn (p: mut Parser)->next() {
 fn (p: Parser).labels_next() bool {
     let i: usize = p.past_blanks(usize(p.tok.end))
     return p.byte(i) == ':' && p.byte(i + 1) != ':'
+}
+
+// Where the `(` is after the `#word` at `i`
+fn (p: Parser).past_to_group(i: usize) usize {
+    return p.past_blanks(p.word_end(i + 1))
 }
 
 fn (p: Parser).is_directive(i: usize) bool {
@@ -841,7 +871,7 @@ fn (p: mut Parser)->read(i: usize, after_dot: bool) {
             p.tok.end = u32(end)
             p.tok.atom = p->intern_range(i + 1, end)
         }
-        _ => p->fail(u32(i), "something that Swift knows")
+        _ => p->fail_saying(u32(i), "invalid character in source file")
     }
 }
 
@@ -861,7 +891,7 @@ fn (p: mut Parser)->read_name(i: usize) {
 fn (p: mut Parser)->read_string(i: usize) {
     let q: Quote = p.quote_at(i)
     if q.end == 0 {
-        p->fail(u32(i), "the end of a string")
+        p->fail_saying(u32(i), "unterminated string literal")
         return
     }
     p.tok.kind = Tk.Str

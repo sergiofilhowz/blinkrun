@@ -166,7 +166,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         let i = o.item, on = i === selectedItem, t = traitCollection, look = (i.scrollEdgeAppearance ?? i.standardAppearance ?? scrollEdgeAppearance ?? standardAppearance).stackedLayoutAppearance, s = on ? look.selected : i.isEnabled ? look.normal : look.disabled
         let said = s.titleTextAttributes.merging(i.looks[on ? .selected : i.isEnabled ? .normal : .disabled] ?? i.looks[.normal] ?? [:]) { $1 }
         let usual: UIColor = on ? tintColor : i.isEnabled ? unselectedItemTintColor ?? .label : .tertiaryLabel
-        Looks.tab(into: list, in: o.bounds, i.picture(on), turned: o.turns(i.picture(on)), isSmall ? "" : i.words, badge: isSmall ? nil : i.badgeValue, on: on, ink: Looks.ink(s.iconColor ?? usual, t), words: Looks.ink(said[.foregroundColor] as? UIColor ?? usual, t), font: said[.font] as? UIFont, badge: Looks.ink(i.badgeColor ?? s.badgeBackgroundColor ?? .systemRed, t), scale: scale)
+        Looks.tab(into: list, in: o.bounds, i.picture(on), turned: o.turns(i.picture(on)), flip: o.effectiveUserInterfaceLayoutDirection == .rightToLeft, isSmall ? "" : i.words, badge: isSmall ? nil : i.badgeValue, on: on, ink: Looks.ink(s.iconColor ?? usual, t), words: Looks.ink(said[.foregroundColor] as? UIColor ?? usual, t), font: said[.font] as? UIFont, badge: Looks.ink(i.badgeColor ?? s.badgeBackgroundColor ?? .systemRed, t), scale: scale)
     }
 
     // MARK: Fingers
@@ -400,7 +400,7 @@ extension UITabBarControllerDelegate {
     fileprivate var shift: Passing?
     private final class Seat: UIView {
         private unowned let own: UITabBarController
-        private let room = Panel(wraps: true)
+        private let room = Panel()
         private var plate: TabAccessoryPlate?
         private(set) weak var shown: UIViewController?
         init(_ c: UITabBarController) { own = c; super.init(frame: UIScreen.main.bounds); addSubview(room); addSubview(c.tabBar); dresses(c.accessory, false) }

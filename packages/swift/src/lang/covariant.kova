@@ -1,0 +1,155 @@
+// Where a declaration may say `Self` if it is of a class, in which that is the class of whoever is
+// called: as what comes of a call or of a read, and not within something else or as what is given.
+// And where `inout` may be said of a type. Both as Apple's compiler answered.
+
+const SAID_TOP: String = "covariant 'Self' or 'Self?' can only appear at the top level of"
+const SAID_ELSEWHERE: String = "covariant 'Self' or 'Self?' can only appear as the type of a property, subscript or method result"
+
+fn (w: mut Program)->check_selves(modules: []u32) {
+    for id in u32(1)..<u32(w.decls.len()) {
+        let d: Decl = w.decl(id)
+        if d.node == 0 || (d.flags & (D_SYNTHETIC | D_LOCAL | D_ARGUMENT)) != 0 {
+            continue
+        }
+        let holder: u32 = w.holder(id)
+        if holder == 0 || !w.decl(w.subject(holder)).kind.is_class() {
+            continue
+        }
+        let module: u32 = w.module_of(id)
+        if !modules.contains(module) || w.modules[usize(module)].library {
+            continue
+        }
+        if w.module_at(w.node(d.node).at) != module {
+            // What a macro made
+            continue
+        }
+        w->check_self(id, d)
+    }
+    for one in w.p.strays.clone() {
+        if modules.contains(w.module_at(w.node(one[0]).at)) {
+            var of = "parameters"
+            if one[1] == STRAY_GIVEN {
+                of = "function or initializer parameters"
+            }
+            w->problem_at_start(one[0], "'inout' may only be used on ${of}")
+        }
+    }
+}
+
+fn (w: mut Program)->check_self(id: u32, d: Decl) {
+    let n: Node = w.node(d.node)
+    match n.kind {
+        Nk.Bind => {
+            let pattern: Node = w.node(n.a)
+            if pattern.kind == Nk.PatternTyped && w.decl(id - 1).node != d.node {
+                w->check_self_read(d, pattern.b, "property", "property")
+            }
+        }
+        Nk.TypeAlias => w->check_self_given(id, w.field(n.c, AL_TYPE))
+        Nk.Function, Nk.Init, Nk.Subscript => {
+            for one in w.p.tree.items(w.field(n.c, FN_PARAMETERS)).clone() {
+                w->check_self_given(id, w.field(w.node(one).c, PA_TYPE))
+            }
+            let result: u32 = w.field(n.c, FN_RESULT)
+            if n.kind == Nk.Function {
+                let found: u32 = w.self_within(result)
+                if found != 0 {
+                    w->problem_at_start(found, "${SAID_TOP} method result type")
+                }
+            } else if n.kind == Nk.Subscript {
+                w->check_self_read(d, result, "subscript", "subscript element")
+            }
+        }
+        _ => {}
+    }
+}
+
+fn (w: mut Program)->check_self_given(id: u32, type: u32) {
+    let found: u32 = w.self_said(type, false)
+    if found != 0 {
+        let name: String = w.name_of(w.decl(w.subject(w.holder(id))).name)
+        w->problem_at_start(found, "${SAID_ELSEWHERE}; did you mean '${name}'?")
+    }
+}
+
+fn (w: mut Program)->check_self_read(d: Decl, type: u32, what: String, of: String) {
+    let found: u32 = w.self_said(type, true)
+    if found == 0 {
+        return
+    }
+    if what == "property" && (d.flags & D_COMPUTED) == 0 {
+        w->problem_at_start(found, "stored property cannot have covariant 'Self' type")
+    } else if w.self_within(type) != 0 {
+        w->problem_at_start(found, "${SAID_TOP} ${of} type")
+    } else if (d.flags & D_SETTABLE) != 0 {
+        w->problem_at_start(found, "mutable ${what} cannot have covariant 'Self' type")
+    }
+}
+
+// Where `Self` is said deeper than in `Self` and `Self?`, or 0
+fn (w: Program).self_within(type: u32) u32 {
+    var n: Node = w.node(type)
+    if n.kind == Nk.TypeOptional || n.kind == Nk.TypeForced {
+        n = w.node(n.a)
+    }
+    if n.kind == Nk.TypeName && n.a == W_BIG_SELF && n.c == 0 {
+        return 0
+    }
+    return w.self_said(type, true)
+}
+
+// Where `Self` itself is said in this type, or 0: `Self.Element` is another. `all` is for what a
+// function that is in it takes and gives too, which doesn't count in what is given.
+fn (w: Program).self_said(type: u32, all: bool) u32 {
+    if type == 0 {
+        return 0
+    }
+    let n: Node = w.node(type)
+    match n.kind {
+        Nk.TypeName => {
+            if n.a == W_BIG_SELF && n.c == 0 {
+                return type
+            }
+            return w.self_among(n.b, all)
+        }
+        Nk.TypeArray,
+        Nk.TypeOptional,
+        Nk.TypeForced,
+        Nk.TypeMeta,
+        Nk.TypeSome,
+        Nk.TypeAny,
+        Nk.TypeMarked,
+        Nk.TypeRepeat,
+        Nk.TypeEach => return w.self_said(n.a, all)
+        Nk.TypeDictionary => {
+            let key: u32 = w.self_said(n.a, all)
+            if key != 0 {
+                return key
+            }
+            return w.self_said(n.b, all)
+        }
+        Nk.TypeItem => return w.self_said(n.b, all)
+        Nk.TypeTuple, Nk.TypeAll => return w.self_among(n.a, all)
+        Nk.TypeFunction => {
+            if !all {
+                return 0
+            }
+            let taken: u32 = w.self_among(n.a, all)
+            if taken != 0 {
+                return taken
+            }
+            return w.self_said(n.b, all)
+        }
+        _ => return 0
+    }
+}
+
+fn (w: Program).self_among(list: u32, all: bool) u32 {
+    for i in 0..<w.p.tree.count(list) {
+        let found: u32 = w.self_said(w.p.tree.item(list, i), all)
+        if found != 0 {
+            return found
+        }
+    }
+    return 0
+}

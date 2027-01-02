@@ -88,7 +88,9 @@ extension Box {
             // Small capitals are only drawn.
             let words = t.string.isInCapitals ? t.text.words : written.replacingOccurrences(of: "\u{FFFC}", with: "")
             let cover = Asked.isOn && env.isBlank ? t.blank(t.string).measured(width: t.frame.width, atMost: 0, font: env.words).wide : 0
-            return words.isEmpty ? [] : [voice {
+            // One that says nothing is there all the same, for who looks at all of a screen.
+            if words.isEmpty { return Asked.isDeep && t.frame.height > 0 ? [t.piece(.staticText, "", at: t.seen(t.frame))] : [] }
+            return [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
                 $0.accessibilityTraits = Asked.isOn && !env.isEnabled ? [.staticText, .notEnabled] : .staticText
                 // Who draws the words itself may ask for room around them.
@@ -103,7 +105,7 @@ extension Box {
             let inside = p.own.spoken()
             return [voice { v in Self.merge(inside, into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove(inside.count == 1 && (inside[0] as? Voiced)?.isOfLabel != true ? [.staticText, .image] : [.staticText, .image, .selected]); let n = p.pressed; v.act = { [weak n] in n?.fire() }; v.more = p.pressing(inside) }]
         case _ where Asked.isOn && told != nil: return told!
-        case let h as HostedBox: return [h.view]
+        case let h as HostedBox: return h.isHere ? [h.view] : []
         case let m as Marked: return m.marked()
         case let s as ScrollNode.ScrollBox: return (s.node as? ScrollNode)?.scroll.map { [$0] } ?? []
         default:
@@ -124,9 +126,9 @@ extension Box {
     static func merge(_ all: [NSObject], into v: Voiced, under: Bool = false) {
         let all = all.flatMap(flat)
         let words = all.filter { ($0 as? Voiced)?.isMore != true }.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }
-        if !words.isEmpty { v.accessibilityLabel = words.joined(separator: ", ") }
+        if !words.isEmpty { v.accessibilityLabel = words.joined(separator: String(system: ", ")) }
         let values = all.compactMap(\.accessibilityValue).filter { !$0.isEmpty }
-        if !values.isEmpty { v.accessibilityValue = values.joined(separator: ", ") }
+        if !values.isEmpty { v.accessibilityValue = values.joined(separator: String(system: ", ")) }
         v.accessibilityHint = all.lazy.compactMap(\.accessibilityHint).first
         v.accessibilityIdentifier = all.lazy.filter { ($0 as? Voiced)?.isMore != true }.compactMap(\.accessibilityIdentifier).first
         for one in all { v.accessibilityTraits.formUnion(one.accessibilityTraits) }
@@ -248,7 +250,7 @@ extension Marked {
         }
     }
 }
-@MainActor protocol Sided: Node { var beside: [Box] { get }; var sides: [Node] { get }; var inner: Node? { get } }
+@MainActor protocol Sided: Node { func lends(to n: Node); var beside: [Box] { get }; var sides: [Node] { get }; var inner: Node? { get } }
 extension Text {
     /// Words said in place of the ones written.
     var spoken: String? { looks.last { $0.name == "accessibilityLabel" }.flatMap { ($0.value as? Text)?.words } }

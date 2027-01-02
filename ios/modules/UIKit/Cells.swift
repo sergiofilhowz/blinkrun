@@ -277,12 +277,13 @@ final class Hairline: UIView {
     }
     private var signPart = Chase(0)
     var hasHandle: Bool { edits && moves && (showsReorderControl || table?.isMovable == true) }
+    private var indent: CGFloat { CGFloat(indentationLevel) * indentationWidth }
     private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 44 : 0 }
     private var flips: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// What it leaves free where its content starts, and where it ends.
     private var clear: (lead: CGFloat, end: CGFloat) { let e = table?.free ?? (0, 0); return flips ? (e.right, e.left) : (e.left, e.right) }
     /// Where the sign and the handle are.
-    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead - 44.833 : clear.lead + 19.167, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
+    var signPlace: CGRect? { edits && (chooses || sign != .none) ? CGRect(x: flips ? bounds.width - clear.lead - 44.833 - indent : clear.lead + 19.167 + indent, y: bounds.midY - 13, width: 25.667, height: 25.667) : nil }
     var handlePlace: CGRect? { hasHandle ? CGRect(x: flips ? clear.end : bounds.width - clear.end - 52, y: 0, width: 52, height: bounds.height) : nil }
     private func signs(into list: DisplayList, _ scale: CGFloat) {
         let k = signPart.now(), t = traitCollection
@@ -312,8 +313,9 @@ final class Hairline: UIView {
     override var madeFor: UIView? { table }
     private var isGrouped: Bool { table.map { $0.style != .plain } ?? false }
     private var inset: UIEdgeInsets?
+    /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
-        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : 16) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
+        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped && edits && start > 0 ? flips ? 16 + start + indent : 16 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : 16) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
         set { inset = newValue; setNeedsLayout() }
     }
     /// Where the words begin that come after a picture.
@@ -377,7 +379,7 @@ final class Hairline: UIView {
         }
         let lead = start, m = side
         put(contentView, CGRect(x: free.lead + lead, y: 0, width: max(0, end - free.lead - lead), height: h))
-        let margins = UIEdgeInsets(top: 15, left: flip ? held ? 8 : m : lead > 0 ? 16 : m, bottom: 15, right: flip ? lead > 0 ? 16 : m : held ? 8 : m)
+        let first = (lead > 0 ? 16 : m) + indent, last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
         if contentView.layoutMargins != margins { contentView.layoutMargins = margins }
         if let shown { shown.frame = contentView.bounds; if (content as? UIListContentConfiguration)?.image != nil { shown.layoutIfNeeded() } } else { place(contentView.bounds.size, held) }
     }
@@ -389,7 +391,7 @@ final class Hairline: UIView {
         guard words != nil || more != nil || picture != nil else { return one }
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        let indent = CGFloat(indentationLevel) * indentationWidth, lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
+        let lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
         var x = lead
         let tall = one
         if let p = picture {
@@ -473,7 +475,7 @@ final class Hairline: UIView {
         func ground(_ inside: [NSObject] = [], _ by: CGFloat = 0) -> NSObject { AskedPiece(self, .other, bounds.offsetBy(dx: by, dy: 0), in: inside) }
         var inside: [NSObject] = by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
         if let s = signPlace {
-            let picture = AskedPiece(self, .image, chooses ? String(system: "Circle") : sign == .insert ? "add" : "remove", name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
+            let picture = AskedPiece(self, .image, String(system: chooses ? "Circle" : sign == .insert ? "add" : "remove"), name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
             inside.append(AskedPiece(self, .button, chooses ? nil : String(system: sign == .insert ? "Insert {0}" : "Remove {0}", name), s.offsetBy(dx: 0, dy: -1), in: [picture], selected: chooses && isSelected))
         }
         // A label or a picture with nothing in it isn't there.
@@ -485,7 +487,7 @@ final class Hairline: UIView {
         if let under { inside.append(under) } else { inside.append(AskedPiece(self, .other, isLast ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line, in: [])) }
         if handlePlace != nil {
             let r = CGRect(x: flips ? clear.end + 20 : bounds.width - clear.end - 47, y: 0, width: 27, height: bounds.height)
-            inside.append(AskedPiece(self, .button, String(system: "Reorder {0}", name), r, in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: r.minX, y: ((r.midY - 7) * 3).rounded() / 3, width: 27, height: 15))]))
+            inside.append(AskedPiece(self, .button, String(system: "Reorder {0}", name), r, in: [AskedPiece(self, .image, String(system: "drag"), name: "line.horizontal.3", CGRect(x: r.minX, y: ((r.midY - 7) * 3).rounded() / 3, width: 27, height: 15))]))
         }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
         inside += ends.reversed() as [NSObject]
@@ -501,7 +503,7 @@ final class Hairline: UIView {
     /// What is read of it: all its words.
     private var name: String {
         func look(_ v: UIView) -> [String] { v.isHidden ? [] : v.isAccessibilityElement ? [v.accessibilityLabel].compactMap { $0 } : v.subviews.flatMap(look) }
-        return accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: ", ")
+        return accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: String(system: ", "))
     }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }
     open override var accessibilityTraits: UIAccessibilityTraits { get { var t = super.accessibilityTraits; if isSelected || accessoryType == .checkmark { t.insert(.selected) }; return t } set { super.accessibilityTraits = newValue } }

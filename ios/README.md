@@ -44,8 +44,8 @@ not ready: the gesture RotateGesture3D
 
 - `--timeout` is the limit of one test, also of one whose thread never comes back. Without it a test has 60 s, and one that drives an app 600.
 - A test waits no longer than it has to: `waitForExistence` ends as soon as the element is there, where Xcode's looks for it once a second.
-- `--skip-waits` passes over what is only waited for: while nothing of a test and its app works, and nothing is under way between them, their clocks go on to the next time that one of them waits for. Durations and the order of what happens
-  are as ever, and so are the times of files that they write; the date gets ahead of this machine's. It needs `--offline`, and a process that shows a web page waits as ever from then on.
+- With `--offline`, what is only waited for is passed over: while nothing of a test and its app works, and nothing is under way between them, their clocks go on to the next time that one of them waits for. Durations and the order of what happens
+  are as ever, and so are the times of files that they write; the date gets ahead of this machine's. A process that shows a web page waits as ever from then on, and with `--keep-waits` all of them do.
 - What the phone asks, such as for the camera, is asked and answered as there: by an interruption monitor, by the test itself, or by the answer that is suggested. `resetAuthorizationStatus` forgets it.
 - `performAccessibilityAudit` finds low contrast, places too small for a finger, things without words, text that is cut and letters that keep their size. Traits and things on the picture that are no elements are not looked for: an audit of all
   kinds says so once, and one that names them is not ready.
@@ -61,6 +61,7 @@ still differs, is in [PIXELS.md](PIXELS.md). What can't be the same:
 - **The system's font and symbols.** San Francisco and SF Symbols aren't ours to give. What stands in for them has the same widths and the same boxes, so that every line breaks where it does there; the letters themselves are Inter's.
   Who has the font may name it with `--system-font`.
 - **Emoji and scripts other than Latin, Greek and Cyrillic** are drawn with a font of the machine, and where there is none it is told once.
+  Their letters take as much room as on an iPhone, whatever the font. The signs of Sinhala, Tibetan, Javanese and the scripts like them stay where they are typed.
 
 ## How fast it is
 
@@ -90,5 +91,6 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 ## For who works on it
 
 - `example/` is a small app whose tests are those of the modules: `blinkrun ios test ios/example`.
+- `bound/` is another, for what an app says in its Info.plist that would hold for all of the first one's pages.
 - `gallery/` has screens that are taken here and in Apple's simulator, and compared.
 - `tools/` writes tables out of what Apple's simulator was asked, and `packages/ios/tools/embed.py` puts modules and library into the program. They are Python, and nobody else needs them.

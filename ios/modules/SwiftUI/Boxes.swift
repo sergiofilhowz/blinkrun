@@ -8,7 +8,10 @@
     private(set) var hosted: [UIView] = [], placed: [UIView] = []
     init(_ v: UIView) { own = v }
     func start() { placed = [] }
+    /// The app has put one of these views elsewhere (a web view goes into a window of its own while it fills the screen): it is as its new place wants it.
+    func isAway(_ v: UIView) -> Bool { v.superview !== view && hosted.contains { $0 === v } }
     func add(_ v: UIView, _ r: CGRect, _ g: Ground) {
+        if isAway(v) { placed.append(v); return }
         if v.transform == .identity { if v.frame != r { v.frame = r } } else { v.bounds.size = r.size; v.center = CGPoint(x: r.midX, y: r.midY) }
         if v.alpha != g.alpha { v.alpha = g.alpha }
         // The boxes write it, where it comes among them.
@@ -22,7 +25,7 @@
         if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) {
             // What was here and isn't any more was taken out by the app: it stays out until the app puts it back.
             let out = Set(hosted.filter { $0.superview !== view }.map(ObjectIdentifier.init)), here = placed.filter { !out.contains(ObjectIdentifier($0)) }
-            if now.count != here.count || !zip(now, here).allSatisfy({ $0 === $1 }) { for v in here { view.addSubview(v) } }
+            if now.count != here.count || !zip(now, here).allSatisfy({ $0 === $1 }) { for v in here { view.addSubview(v); v.layer.isWrittenAbove = true } }
         }
         hosted = placed
     }
@@ -39,6 +42,8 @@ struct Ground {
     var tools: CGFloat = 0
     /// How much of a bar at the top is gone, that what scrolls had room for.
     var slid: CGFloat = 0
+    /// What the app keeps clear at the top and at the bottom for views of its own that are no bars.
+    var kept: (top: CGFloat, bottom: CGFloat) = (0, 0)
 }
 
 @MainActor class Box {
@@ -702,6 +707,7 @@ final class Inset: Around {
         case .leading: at.x += t; g2.safe = CGRect(x: max(g.safe.minX, frame.minX) + t, y: g.safe.minY, width: g.safe.maxX - max(g.safe.minX, frame.minX) - t, height: g.safe.height)
         case .trailing: g2.safe.size.width = min(g.safe.maxX, frame.maxX) - t - g.safe.minX
         }
+        if edge == .top { g2.kept.top = isBar ? 0 : g.kept.top + t } else if edge == .bottom { g2.kept.bottom = isBar ? 0 : g.kept.bottom + t }
         let d = own.dimensions(inner(proposal))
         if d.size[axis.other] < frame.size[axis.other] { at[axis.other] += aligned(d, frame.size, alignment)[axis.other] }
         own.put(at, inner(proposal), g2, by: self)

@@ -69,6 +69,7 @@ extension UICollectionViewDelegateFlowLayout {
         func ask(_ n: String) -> Bool { told != nil && says.has("collectionView:layout:" + n) }
         let sized = ask("sizeForItemAt:"), inset = ask("insetForSectionAt:"), lined = ask("minimumLineSpacingForSectionAt:"), apart = ask("minimumInteritemSpacingForSectionAt:"), headed = ask("referenceSizeForHeaderInSection:"), footed = ask("referenceSizeForFooterInSection:")
         let own = v.contentInset
+        isOver = !flipsHorizontallyInOppositeLayoutDirection && v.effectiveUserInterfaceLayoutDirection == .rightToLeft
         across = isUp ? v.bounds.width - own.left - own.right : v.bounds.height - own.top - own.bottom
         let more: UIEdgeInsets = switch sectionInsetReference {
         case .fromContentInset: .zero
@@ -146,8 +147,12 @@ extension UICollectionViewDelegateFlowLayout {
     private func snap(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
         let k = max(1, collectionView?.traitCollection.displayScale ?? Phone.current.scale)
         func one(_ v: CGFloat) -> CGFloat { (v * k + 0.5001).rounded(.down) / k }
-        return isUp ? CGRect(x: one(x), y: one(y), width: w, height: h) : CGRect(x: one(y), y: one(x), width: h, height: w)
+        return facing(isUp ? CGRect(x: one(x), y: one(y), width: w, height: h) : CGRect(x: one(y), y: one(x), width: h, height: w))
     }
+    /// Whether its first item is at the right, where one reads from there. One that says it flips has the collection do that.
+    private var isOver = false
+    /// What was counted from where one begins to read, or is to be
+    private func facing(_ r: CGRect) -> CGRect { isOver ? CGRect(x: (isUp ? across : all) - r.maxX, y: r.minY, width: r.width, height: r.height) : r }
     private func place(_ p: Part, _ i: Int) -> CGRect {
         let top = p.top + p.head + p.before
         if p.isEven {
@@ -179,7 +184,7 @@ extension UICollectionViewDelegateFlowLayout {
         guard long > 0 else { return nil }
         var y = head ? p.top : p.top + p.long - p.foot
         if let v = collectionView, head ? sectionHeadersPinToVisibleBounds : sectionFootersPinToVisibleBounds {
-            let e = v.adjustedContentInset, from = isUp ? v.bounds.minY + e.top : v.bounds.minX + e.left, to = isUp ? v.bounds.maxY - e.bottom : v.bounds.maxX - e.right
+            let b = facing(v.bounds.inset(by: v.adjustedContentInset)), from = isUp ? b.minY : b.minX, to = isUp ? b.maxY : b.maxX
             y = head ? max(y, min(from, p.top + p.long - p.foot - p.head)) : min(y, max(to - p.foot, p.top + p.head))
         }
         let a = extra(head ? UICollectionView.elementKindSectionHeader : UICollectionView.elementKindSectionFooter, IndexPath(row: 0, section: s), snap(0, y, across, long))
@@ -187,7 +192,7 @@ extension UICollectionViewDelegateFlowLayout {
         return a
     }
     open override func layoutAttributesForElements(in r: CGRect) -> [UICollectionViewLayoutAttributes]? {
-        let (a, b) = isUp ? (r.minY, r.maxY) : (r.minX, r.maxX)
+        let s = facing(r), (a, b) = isUp ? (s.minY, s.maxY) : (s.minX, s.maxX)
         var (x, y) = (0, parts.count), out: [UICollectionViewLayoutAttributes] = []
         while x < y { let m = (x + y) / 2; if parts[m].top + parts[m].long < a { x = m + 1 } else { y = m } }
         while x < parts.count, parts[x].top < b {

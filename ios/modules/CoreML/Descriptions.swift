@@ -44,6 +44,21 @@ struct Wire {
         }
         return true
     }
+    /// What is wrong with bytes that are no message, in the words of Apple's reader
+    var fault: String? {
+        var i = from
+        while i < to {
+            let key = number(&i), n = Int(key >> 3)
+            switch key & 7 {
+            case 0: if i >= to { return "Failed to read VARINT for field number \(n)" }; _ = number(&i)
+            case 1: if i + 8 > to { return "Failed to read FIXED64 for field number \(n)" }; i += 8
+            case 2: let long = Int(truncatingIfNeeded: number(&i)); if long < 0 || long > to - i { return "Failed to read LENGTH_DELIMITED for field number \(n)" }; i += long
+            case 5: if i + 4 > to { return "Failed to read FIXED32 for field number \(n)" }; i += 4
+            default: return "Field number \(n) has wireType \(key & 7), which is not supported."
+            }
+        }
+        return nil
+    }
     /// The last one of a number counts, as in every reader.
     subscript(n: Int) -> Field? { var out: Field?; each { if $0 == n { out = $1 } }; return out }
     func all(_ n: Int) -> [Field] { var out: [Field] = []; each { if $0 == n { out.append($1) } }; return out }
@@ -94,6 +109,7 @@ open class MLMultiArrayConstraint: NSObject, @unchecked Sendable {
             else if let r = w[31] { MLMultiArrayShapeConstraint(.range, r.wire.all(1).map { limits($0.wire) }, []) }
             else { MLMultiArrayShapeConstraint(s.isEmpty ? .unspecified : .enumerated, s.map { NSRange(location: $0, length: 1) }, s.isEmpty ? [] : [s]) }
     }
+    open override var description: String { ([dataType.word] + (shape.isEmpty ? [] : [shape.map { "\($0)" }.joined(separator: " × ")])).joined(separator: ", ") }
     func takes(_ s: [Int]) -> Bool {
         switch shapeConstraint.type {
         case .enumerated: shapeConstraint.enumeratedShapes.contains { $0.map(\.intValue) == s }
@@ -104,7 +120,7 @@ open class MLMultiArrayConstraint: NSObject, @unchecked Sendable {
 }
 /// From the least to the most; -1 is without an end.
 private func limits(_ w: Wire) -> NSRange { let a = w.int(1), b = w.int(2); return NSRange(location: a, length: b < 0 ? Int.max - a : b - a + 1) }
-open class MLImageSize: NSObject, @unchecked Sendable { public let pixelsWide: Int, pixelsHigh: Int; init(_ w: Int, _ h: Int) { (pixelsWide, pixelsHigh) = (w, h) } }
+open class MLImageSize: NSObject, @unchecked Sendable { public let pixelsWide: Int, pixelsHigh: Int; init(_ w: Int, _ h: Int) { (pixelsWide, pixelsHigh) = (w, h) }; open override var description: String { "\(pixelsWide) x \(pixelsHigh)" } }
 open class MLImageSizeConstraint: NSObject, @unchecked Sendable {
     public let type: MLImageSizeConstraintType, pixelsWideRange: NSRange, pixelsHighRange: NSRange, enumeratedImageSizes: [MLImageSize]
     init(_ t: MLImageSizeConstraintType, _ w: NSRange, _ h: NSRange, _ all: [MLImageSize]) { (type, pixelsWideRange, pixelsHighRange, enumeratedImageSizes) = (t, w, h, all) }
@@ -112,6 +128,7 @@ open class MLImageSizeConstraint: NSObject, @unchecked Sendable {
 open class MLImageConstraint: NSObject, @unchecked Sendable {
     public let pixelsHigh: Int, pixelsWide: Int, pixelFormatType: OSType, sizeConstraint: MLImageSizeConstraint
     let isBlueFirst: Bool
+    var isGrey: Bool { pixelFormatType != kCVPixelFormatType_32BGRA }
     init(_ w: Wire) {
         let (x, y) = (w.int(1), w.int(2))
         (pixelsWide, pixelsHigh, isBlueFirst) = (x, y, w.int(3) == 30)
@@ -119,7 +136,7 @@ open class MLImageConstraint: NSObject, @unchecked Sendable {
         let own = (NSRange(location: x, length: 1), NSRange(location: y, length: 1))
         sizeConstraint = if let e = w[21] { MLImageSizeConstraint(.enumerated, NSRange(), NSRange(), e.wire.all(1).map { MLImageSize($0.wire.int(1), $0.wire.int(2)) }) }
             else if let r = w[31] { MLImageSizeConstraint(.range, r.wire[1].map { limits($0.wire) } ?? own.0, r.wire[2].map { limits($0.wire) } ?? own.1, []) }
-            else { MLImageSizeConstraint(.unspecified, own.0, own.1, [MLImageSize(x, y)]) }
+            else { MLImageSizeConstraint(.enumerated, own.0, own.1, [MLImageSize(x, y)]) }
     }
 }
 open class MLDictionaryConstraint: NSObject, @unchecked Sendable { public let keyType: MLFeatureType; init(_ t: MLFeatureType) { keyType = t } }
@@ -168,9 +185,9 @@ open class MLFeatureDescription: NSObject, NSCopying, @unchecked Sendable {
     open func copy(with z: NSZone? = nil) -> Any { self }
     open override var description: String {
         let more: String = switch type {
-        case .multiArray: " (\(multiArrayConstraint!.dataType.word)\(multiArrayConstraint!.shape.isEmpty ? "" : ", " + multiArrayConstraint!.shape.map { "\($0)" }.joined(separator: " × ")))"
-        case .image: " (Color, \(imageConstraint!.pixelsWide) × \(imageConstraint!.pixelsHigh))"
-        case .dictionary: " (\(dictionaryConstraint!.keyType.word) → Double)"
+        case .multiArray: " (\(multiArrayConstraint!))"
+        case .image: " (\(imageConstraint!.isGrey ? "Grayscale" : "Color"), \(imageConstraint!.pixelsWide) x \(imageConstraint!.pixelsHigh))"
+        case .dictionary: " (\(dictionaryConstraint!.keyType == .int64 ? "Int64" : "String") → Double)"
         default: ""
         }
         return "\(name) : \(type.word)\(more)\(isOptional ? "?" : "")"
@@ -188,6 +205,7 @@ open class MLModelDescription: NSObject, @unchecked Sendable {
     open var parameterDescriptionsByKey: [MLParameterKey: MLParameterDescription] { [:] }
     /// In the order of the file, which those that are one after the other go by
     let inputs: [MLFeatureDescription], outputs: [MLFeatureDescription]
+    @_spi(Modules) public var outputNames: [String] { outputs.map(\.name) }
     init(_ w: Wire, updatable: Bool) {
         // One of several functions: the one that is asked for where nothing is said
         let w = w.all(20).first { $0.wire.text(1) == w.text(21) }?.wire ?? w, about = w[100]?.wire, isFunction = w.has(3)
@@ -199,9 +217,31 @@ open class MLModelDescription: NSObject, @unchecked Sendable {
         (predictedFeatureName, predictedProbabilitiesName, isUpdatable) = (p.isEmpty ? nil : p, q.isEmpty ? nil : q, updatable)
         var own: [String: String] = [:]
         about?.all(100).forEach { own[$0.wire.text(1)] = $0.wire.text(2) }
-        metadata = [.description: about?.text(1) ?? "", .versionString: about?.text(2) ?? "", .author: about?.text(3) ?? "", .license: about?.text(4) ?? "", .creatorDefinedKey: own]
+        metadata = about == nil ? [:] : [.description: about?.text(1) ?? "", .versionString: about?.text(2) ?? "", .author: about?.text(3) ?? "", .license: about?.text(4) ?? "", .creatorDefinedKey: own as NSDictionary]
+    }
+    /// The old list of properties, as Apple's says it
+    open override var description: String {
+        func all(_ d: [MLFeatureDescription]) -> String { (d.map(\.description) as NSArray).description }
+        let about = metadata.reduce(into: [String: Any]()) { $0[$1.key.rawValue] = $1.value }
+        return """
+
+        functionName: (null)
+        inputs: \(all(inputs))
+        outputs: \(all(outputs))
+        states: \(all(stateDescriptionsByName.values.sorted { $0.name < $1.name }))
+        predictedFeatureName: \(predictedFeatureName ?? "(null)")
+        predictedProbabilitiesName: \(predictedProbabilitiesName ?? "(null)")
+        classLabels: \(classLabels.map { ($0 as NSArray).description } ?? "(null)")
+        updatable: \(isUpdatable ? "YES" : "NO")
+        trainingInputs: \(all(trainingInputDescriptionsByName.values.sorted { $0.name < $1.name }))
+        parameters: (
+        )
+        metadata: \((about as NSDictionary).description)
+        """
     }
 }
+/// A class of a model, as its description lists it.
+func listed(_ all: [AnyHashable]) -> [Any] { all.map { l in if let s = l.base as? String { s as NSString } else if let n = whole(l) { n as NSNumber } else { l.base } } }
 open class MLKey: NSObject, NSCopying, @unchecked Sendable { public let name: String, scope: String?; init(_ n: String, _ s: String?) { (name, scope) = (n, s) }; open func copy(with z: NSZone? = nil) -> Any { self }; open override func isEqual(_ o: Any?) -> Bool { (o as? MLKey).map { $0.name == name && $0.scope == scope } ?? false }; open override var hash: Int { name.hashValue } }
 open class MLParameterKey: MLKey, @unchecked Sendable {
     public class var learningRate: MLParameterKey { MLParameterKey("learningRate", nil) }; public class var momentum: MLParameterKey { MLParameterKey("momentum", nil) }; public class var miniBatchSize: MLParameterKey { MLParameterKey("miniBatchSize", nil) }

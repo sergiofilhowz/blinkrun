@@ -14,6 +14,7 @@ pub fn (p: mut Parser)->expression() u32 {
     parts->push(first)
     for p.goes_on() {
         let here: u32 = p.tok.at
+        var lacks = "expected expression after operator"
         if p.is(Tk.Name) {
             if p->take_word(W_IS) {
                 let type: u32 = p->type_whole()
@@ -32,20 +33,26 @@ pub fn (p: mut Parser)->expression() u32 {
             continue
         }
         if p->take(Tk.Assign) {
+            lacks = "expected expression in assignment"
             parts->push(p->node(Nk.OpAssign, here, 0, 0, 0))
         } else if p.tok.atom == W_OP_QUESTION {
             p->next()
             let plain: bool = p.plain
-            let middle: u32 = p->expression()
+            let middle: u32 = p->expression_or(
+                "expected expression after '?' in ternary expression",
+            )
             p.plain = plain
-            p->want(Tk.Colon, "`:` of `? :`")
+            p->want(Tk.Colon, "expected ':' after '? ...' in ternary expression")
+            lacks = "expected expression after '? ... :' in ternary expression"
             parts->push(p->node(Nk.OpChoose, here, middle, 0, 0))
         } else {
             let atom: u32 = p.tok.atom
             p->next()
             parts->push(p->node(Nk.Op, here, atom, 0, 0))
         }
+        let next: u32 = p.tok.at
         parts->push(p->operand())
+        p->say_lack(next, next, lacks)
     }
     let list: u32 = p.tree->list(parts)
     return p->node(Nk.Sequence, at, list, 0, 0)
@@ -85,14 +92,14 @@ fn (p: mut Parser)->operand() u32 {
                     }
                     W_AWAIT => {
                         p->next()
-                        let inner: u32 = p->expression()
+                        let inner: u32 = p->expression_or("expected expression after 'await'")
                         return p->node(Nk.Await, at, inner, 0, 0)
                     }
                     W_REPEAT => {
                         p->next()
                         let before: u32 = p.eaches
                         p.repeats += 1
-                        let inner: u32 = p->expression()
+                        let inner: u32 = p->expression_or("expected expression after 'repeat'")
                         p.repeats -= 1
                         return p->node(Nk.Marked, at, W_REPEAT, inner, u32(p.eaches == before))
                     }
@@ -159,7 +166,7 @@ fn (p: mut Parser)->prefixed() u32 {
             W_EACH, W_COPY, W_CONSUME => {
                 let ahead: Token = p->peek()
                 if p.takes_operand(p.tok.atom, ahead) {
-                    p->fail(ahead.at, "`,`")
+                    p->fail_saying(ahead.at, "expected ',' separator")
                     return 0
                 }
             }
@@ -206,7 +213,7 @@ fn (p: mut Parser)->primary() u32 {
                     W_SELF, W_BIG_SELF, W_SUPER, W_BIG_ANY => {}
                     _ => {
                         if p.tok.atom <= LAST_RESERVED {
-                            p->fail(at, "an expression")
+                            p->expected("expected expression")
                             return 0
                         }
                     }
@@ -267,7 +274,7 @@ fn (p: mut Parser)->primary() u32 {
             return p->node(Nk.Name, at, atom, 0, 0)
         }
         _ => {
-            p->fail(at, "an expression")
+            p->expected("expected expression")
             return 0
         }
     }
@@ -320,7 +327,7 @@ fn (p: mut Parser)->member_name() u32 {
             _ => return atom
         }
     }
-    p->fail(p.tok.at, "the name of a member")
+    p->expected_last("expected member name following '.'")
     return 0
 }
 
@@ -506,21 +513,21 @@ fn (p: mut Parser)->closure_fits() bool {
     }
 }
 
-// `var x = f() { didSet { … } }`
+// `var x = f() { didSet { … } }`,
+// `var x = f() { @storageRestrictions(initializes: _x) init { … } }`
 fn (p: Parser).opens_observers() bool {
-    var i: usize = usize(p.tok.end)
-    for {
-        let b: u8 = p.byte(i)
-        if b == ' ' || b == '\n' || b == '\t' || b == '\r' {
-            i += 1
-        } else if b == '/' && p.past_comment(i) > i {
-            i = p.past_comment(i)
-        } else {
-            break
+    var i: usize = p.past_space(usize(p.tok.end))
+    var marked = false
+    for p.byte(i) == '@' {
+        marked = true
+        i = p.word_end(i + 1)
+        if p.byte(i) == '(' {
+            i = p.past_group(i)
         }
+        i = p.past_space(i)
     }
     let word: String = p.src[i..<p.word_end(i)]
-    return word == "didSet" || word == "willSet"
+    return word == "didSet" || word == "willSet" || (marked && word == "init")
 }
 
 // The closures after a call, the first without a label, and the call itself.
@@ -572,17 +579,17 @@ pub fn (p: mut Parser)->arguments(close: Tk) u32 {
     p.plain = false
     p->next()
     var out = List<u32>.new()
-    for p.tok.kind != close && !p.is(Tk.End) {
+    for p.tok.kind != close {
         out->push(p->argument())
-        if !p->take(Tk.Comma) {
+        if !p->has_more(close) {
             break
         }
     }
     p.plain = plain
     if close == Tk.RightParen {
-        p->want(close, "`)`")
+        p->want(close, "expected ')' in expression list")
     } else {
-        p->want(close, "`]`")
+        p->want(close, "expected ']' in expression list")
     }
     return p.tree->list(out)
 }
@@ -603,8 +610,38 @@ fn (p: mut Parser)->argument() u32 {
             p->next()
         }
     }
-    let value: u32 = p->expression()
+    let value: u32 = p->expression_or("expected expression in list of expressions")
     return p->node(Nk.Argument, at, label, value, 0)
+}
+
+// An expression; if none is there, that is said in the words of what it is for.
+fn (p: mut Parser)->expression_or(text: String) u32 {
+    let at: u32 = p.tok.at
+    let one: u32 = p->expression()
+    p->say_lack(at, at, text)
+    return one
+}
+
+// The same, where the lack is told at the end of the line before if the next begins with no
+// expression.
+fn (p: mut Parser)->expression_after(text: String) u32 {
+    let at: u32 = p.tok.at
+    var told: u32 = at
+    if p.tok.fresh {
+        told = p.last_end
+    }
+    let one: u32 = p->expression()
+    p->say_lack(at, told, text)
+    return one
+}
+
+// Says in other words that there is no expression at `at`, where that is what is wrong.
+fn (p: mut Parser)->say_lack(at: u32, told: u32, text: String) {
+    let bad: ?Failure = p.failure.clone()
+    if bad != null && bad.at == at && bad.said() == "expected expression" {
+        p.failure = null
+        p->fail_saying(told, text)
+    }
 }
 
 // `()`, `(a)`, `(a, b)`, or a type of the same form.
@@ -616,6 +653,7 @@ fn (p: mut Parser)->brackets() u32 {
         // A function's type, as a value: `[(Int) -> Void]()`. What is in its brackets needn't read
         // as expressions.
         let failed: ?Failure = p.failure.clone()
+        let before: List<Failure> = p.failures.clone()
         p.failure = null
         p->back(here)
         let type: u32 = p->type_whole()
@@ -623,8 +661,9 @@ fn (p: mut Parser)->brackets() u32 {
             return p->node(Nk.TypeValue, at, type, 0, 0)
         }
         p.failure = own failed
+        p.failures = own before
         if p.failure == null {
-            p->fail(at, "an expression")
+            p->fail_saying(at, "expected expression")
         } else {
             p.limit = 0
             p.tok = NO_TOKEN
@@ -649,13 +688,17 @@ fn (p: mut Parser)->collection() u32 {
     if p.is(Tk.Colon) {
         p->next()
         p.plain = plain
-        p->want(Tk.RightBracket, "`]`")
+        p->want_last(Tk.RightBracket, "expected ']' in container literal expression")
         return p->node(Nk.DictionaryLiteral, at, 0, 0, 0)
     }
     var out = List<u32>.new()
     var pairs = false
-    for !p.is(Tk.RightBracket) && !p.is(Tk.End) {
-        let one: u32 = p->expression()
+    for !p.is(Tk.RightBracket) {
+        var lacks = "expected expression in container literal"
+        if pairs {
+            lacks = "expected key expression in dictionary literal"
+        }
+        let one: u32 = p->expression_or(lacks)
         if p.tree.at(one).kind == Nk.Marked && p.tree.at(one).a == W_REPEAT {
             p.tree->set_c(one, 2)
         }
@@ -667,16 +710,18 @@ fn (p: mut Parser)->collection() u32 {
             let type: u32 = p->type_simple()
             return p->node(Nk.TypeValue, at, type, 0, 0)
         }
-        if p->take(Tk.Colon) {
+        if (pairs || out.len() == 1) && p->take(Tk.Colon) {
             pairs = true
-            out->push(p->expression())
+            out->push(p->expression_or("expected value in dictionary literal"))
+        } else if pairs {
+            p->expected("expected ':' in dictionary literal")
         }
-        if !p->take(Tk.Comma) {
+        if !p->has_more(Tk.RightBracket) {
             break
         }
     }
     p.plain = plain
-    p->want(Tk.RightBracket, "`]`")
+    p->want_last(Tk.RightBracket, "expected ']' in container literal expression")
     let list: u32 = p.tree->list(out)
     if pairs {
         return p->node(Nk.DictionaryLiteral, at, list, 0, 0)
@@ -892,7 +937,7 @@ fn (p: mut Parser)->closure() u32 {
         }
         if p.is(Tk.LeftParen) {
             signed = 2
-            parameters = p->parameters()
+            parameters = p->parameters("")
         } else if p.names_projected() || (p.is(Tk.Name) && !p.word(W_IN) && !p.throws_here()) {
             var names = List<u32>.new()
             for p.names_projected() || (p.is(Tk.Name) && !p.word(W_IN)) {
@@ -910,7 +955,7 @@ fn (p: mut Parser)->closure() u32 {
         if p->take(Tk.Arrow) {
             result = p->type_whole()
         }
-        p->want_word(W_IN)
+        p->want_word(W_IN, "expected 'in' after the closure signature")
     }
     let inside: u32 = p.last_end
     let first: usize = p.tree.len()
@@ -918,7 +963,7 @@ fn (p: mut Parser)->closure() u32 {
     p->project_all(parameters, block, inside, first)
     p.plain = plain
     p.matching = matching
-    p->want(Tk.RightBrace, "`}`")
+    p->close(Tk.RightBrace, "expected '}' at end of closure")
     let record: u32 = p.tree->list([
         captures,
         parameters,
@@ -1074,9 +1119,6 @@ fn (p: mut Parser)->reads_signature() bool {
         if p.word(W_IN) {
             return true
         }
-        if p.tok.fresh {
-            return false
-        }
     }
     if p.is(Tk.LeftParen) {
         p->skip_group()
@@ -1138,19 +1180,19 @@ fn (p: mut Parser)->captures() u32 {
         }
         let name: u32 = p.tok.atom
         if !p.is(Tk.Name) && !p.is(Tk.Dollar) {
-            p->fail(at, "the name of what a closure keeps")
+            p->fail_saying(at, "expected 'weak', 'unowned', or no specifier in capture list")
             return 0
         }
         p->next()
         var value: u32 = 0
         if p->take(Tk.Assign) {
-            value = p->expression()
+            value = p->expression_or("expected initializer for closure capture specifier")
         }
         out->push(p->node(Nk.Capture, at, name, value, how))
         if !p->take(Tk.Comma) {
             break
         }
     }
-    p->want(Tk.RightBracket, "`]`")
+    p->want(Tk.RightBracket, "expected ']' at end of capture list")
     return p.tree->list(out)
 }

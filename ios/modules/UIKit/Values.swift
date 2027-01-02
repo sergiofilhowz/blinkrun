@@ -741,7 +741,16 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func pngData() -> Data? { file("public.png") }
     public func jpegData(compressionQuality q: CGFloat) -> Data? { file("public.jpeg", [kCGImageDestinationLossyCompressionQuality: q]) }
     @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
-    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a); ctx.add(.list(list)) }
+    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        let list = DisplayList()
+        // Drawn by an app, one that looks the other way from right to left does that too.
+        if UITraitCollection.current.layoutDirection == .rightToLeft, turns { list.mirror(in: r) }
+        write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a)
+        ctx.add(.list(list))
+    }
+    /// It looks the other way where one reads from the right.
+    var turns: Bool { flipsForRightToLeftLayoutDirection || symbolName.map { Symbol($0).turns } == true }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
     @MainActor public func draw(at p: CGPoint, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: CGRect(origin: p, size: size), blendMode: blendMode, alpha: alpha) }
 }

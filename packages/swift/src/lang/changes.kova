@@ -195,6 +195,13 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         if d.kind == Dk.Subscript {
             return "subscript is get-only"
         }
+        if first && w.decl(w.s.ctx).kind == Dk.Init && w.init_accessor(main.decl) != 0 {
+            return ""
+        }
+        return "'${name}' is a get-only property"
+    }
+    if d.mods != 0 && (w.node(d.mods).a & MOD_OPTIONAL) != 0 {
+        // What a class may leave out can only be asked for, whatever the protocol says of it.
         return "'${name}' is a get-only property"
     }
     if !w.can_set(main.decl) {
@@ -268,7 +275,12 @@ fn (w: Program).why_local_stays(decl: u32, first: bool) String {
     }
     let name: String = w.name_of(d.name).clone()
     if (d.flags & (D_LET | D_SETTABLE)) == D_LET {
-        if first && (d.flags & D_LATER) != 0 && d.parent == w.s.ctx {
+        // What a closure given to a wrapper declares is looked at with `_x`, and is of `x`.
+        let here: Decl = w.decl(w.s.ctx)
+        let own_ctx: bool = (
+            d.parent == w.s.ctx || ((here.flags & D_SYNTHETIC) != 0 && d.parent == here.info)
+        )
+        if first && (d.flags & D_LATER) != 0 && own_ctx {
             return ""
         }
         return "'${name}' is a 'let' constant"
@@ -374,7 +386,7 @@ fn (w: Program).self_at(node: u32) u32 {
 
 // Whether a member is a part of the value that it is taken of, so that this one changes with it: an
 // object stays the same whatever becomes of its variables.
-fn (w: mut Program)->lies_in_base(decl: u32) bool {
+pub fn (w: mut Program)->lies_in_base(decl: u32) bool {
     let d: Decl = w.decl(decl)
     let holder: u32 = w.holder(decl)
     if holder == 0 || (d.flags & (D_STATIC | D_NONMUTATING)) != 0 {
@@ -439,7 +451,9 @@ fn (w: Program).waits_for_value(decl: u32, n: Node) bool {
         return true
     }
     let here: Decl = w.decl(w.s.ctx)
-    if (d.flags & D_STATIC) != 0 || here.kind != Dk.Init || here.parent == 0 {
+    // In the `init` of a variable, which is the one of its accessors where that is asked
+    let started: bool = w.self_changes && w.started_by(w.s.ctx).contains(decl)
+    if (d.flags & D_STATIC) != 0 || (here.kind != Dk.Init && !started) || here.parent == 0 {
         return false
     }
     if w.subject(here.parent) != w.subject(holder) {

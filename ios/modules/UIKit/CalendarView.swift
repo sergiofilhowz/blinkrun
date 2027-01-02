@@ -134,7 +134,7 @@ extension UICalendarSelectionWeekOfYearDelegate { public func week(ofYearSelecti
     /// No wider than what it has, nor than 391.
     open override var intrinsicContentSize: CGSize { sizeThatFits(bounds.size) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { let w = s.width > 0 ? min(391, s.width) : 391; return CGSize(width: w, height: page.high(w)) }
-    override open var part: AskedPart? { layoutIfNeeded(); return AskedPart(.other, page.asked) }
+    override open var part: AskedPart? { layoutIfNeeded(); return AskedPart(.other, page.shells) }
 }
 extension UICalendarView: Days {
     var own: Calendar { var c = calendar; if let timeZone { c.timeZone = timeZone }; c.locale = locale; return c }
@@ -142,8 +142,8 @@ extension UICalendarView: Days {
     var until: Date? { availableDateRange.end == .distantFuture ? nil : availableDateRange.end }
     var lookedAt: Date { seen }
     var design: UIFontDescriptor.SystemDesign { fontDesign }
-    func say(_ d: Date, _ template: String, day: DateFormatter.Style, time: DateFormatter.Style) -> String {
-        let key = "\(template)|\(own.locale?.identifier ?? "")|\(own.timeZone.identifier)|\(own.identifier)", f = formats[key] ?? { let f = DateFormatter(); (f.calendar, f.locale, f.timeZone) = (own, locale, own.timeZone); f.setLocalizedDateFormatFromTemplate(template); formats[key] = f; return f }()
+    func say(_ d: Date, _ template: String, alone: Bool) -> String {
+        let key = "\(alone)|\(template)|\(own.locale?.identifier ?? "")|\(own.timeZone.identifier)|\(own.identifier)", f = formats[key] ?? { let f = DateFormatter(); (f.calendar, f.locale, f.timeZone) = (own, locale, own.timeZone); f.setLocalizedDateFormatFromTemplate(template); if alone { f.formattingContext = .standalone }; formats[key] = f; return f }()
         return f.string(from: d)
     }
     /// Without anything that chooses, all days are only to be looked at.

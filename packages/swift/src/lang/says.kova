@@ -60,47 +60,116 @@ fn (w: mut Program)->refuse_at(node: u32, place: u32, text: String, how: How) {
 }
 
 fn (w: mut Program)->refuse(node: u32, text: String, how: How) {
-    w->refuse_at(node, w.name_place(node), text, how)
+    w->refuse_at(node, w.place_of_value(node), text, how)
 }
 
-// Where the name of something begins: of `a.b` it is `b`.
-fn (w: Program).name_place(node: u32) u32 {
+// Where Apple's compiler points when something is wrong with an expression: at the name of a
+// member, which may be lines below where the expression begins, and at the operator between two
+// values.
+fn (w: Program).place_of_value(node: u32) u32 {
     let n: Node = w.node(node)
+    let at: u32 = w.place_in_value(n)
+    if at < n.at || at > n.end {
+        // What a macro wrote is in the place of the macro.
+        return n.at
+    }
+    return at
+}
+
+fn (w: Program).place_in_value(n: Node) u32 {
     match n.kind {
         Nk.Member => {
-            if n.a == 0 {
-                return n.at
+            // It ends with the name.
+            let name: String = w.name_of(n.b)
+            let end: usize = usize(n.end)
+            if end >= name.len() && w.p.src[(end - name.len())..<end] == name {
+                return u32(end - name.len())
             }
-            return w.last_name(n)
         }
-        Nk.Call, Nk.Specialized, Nk.Labelled => return w.name_place(n.a)
-        _ => return n.at
-    }
-}
-
-fn (w: Program).last_name(n: Node) u32 {
-    let base: Node = w.node(n.a)
-    var i: u32 = base.end
-    for i < n.end {
-        let b: u8 = w.p.src[usize(i)]
-        if b != '.' && b != '?' && b != '!' && !is_space(b) {
-            if b == '/' {
-                // A comment between the two
-                for i < n.end && w.p.src[usize(i)] != '\n' {
-                    i += 1
-                }
-                continue
+        Nk.Call, Nk.Labelled, Nk.Specialized, Nk.Paren => {
+            if n.a != 0 {
+                return w.place_of_value(n.a)
             }
-            return i
         }
-        i += 1
+        Nk.Argument, Nk.Try => return w.place_of_value(n.b)
+        Nk.Index, Nk.Infix, Nk.Assign, Nk.Ternary, Nk.Cast, Nk.Chain, Nk.Force => {
+            let end: u32 = w.node(n.a).end
+            if end > n.at && end < n.end {
+                return u32(w.p.past_space(usize(end)))
+            }
+        }
+        Nk.Postfix => {
+            let end: u32 = w.node(n.b).end
+            if end > n.at && end < n.end {
+                return end
+            }
+        }
+        _ => {}
     }
     return n.at
 }
 
+// Where an argument would have to be put that a call lacks
+fn (w: Program).place_of_absent(node: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Call && n.kind != Nk.Index {
+        return w.place_of_value(node)
+    }
+    let open: usize = w.p.past_space(usize(w.node(n.a).end))
+    if w.p.byte(open) != '(' && w.p.byte(open) != '[' {
+        return w.node(n.a).end
+    }
+    let close: usize = w.p.past_group(open) - 1
+    var last: u32 = u32(close)
+    for i, one in w.p.tree.items(n.b) {
+        let given: Node = w.node(one)
+        if usize(given.at) > close {
+            break
+        }
+        if w.absent == 0 {
+            return given.at
+        }
+        if u32(i) < w.absent {
+            last = given.end
+        }
+    }
+    return last
+}
+
 // Where a declaration has its name, or what stands for it: the word `extension`
 fn (w: Program).place_of_decl(decl: u32) u32 {
-    return w.place_of_node(w.decl(decl).node)
+    let d: Decl = w.decl(decl)
+    let n: Node = w.node(d.node)
+    if n.kind == Nk.Bind {
+        let named: u32 = w.named_in(n.a, d.name)
+        if named != 0 {
+            return w.node(named).at
+        }
+    }
+    return w.place_of_node(d.node)
+}
+
+// The part of a pattern that gives something this name, or 0
+fn (w: Program).named_in(pattern: u32, name: u32) u32 {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternName => {
+            if n.a == name {
+                return pattern
+            }
+        }
+        Nk.PatternTyped => return w.named_in(n.a, name)
+        Nk.PatternTuple => {
+            for one in w.p.tree.items(n.a) {
+                let found: u32 = w.named_in(w.node(one).b, name)
+                if found != 0 {
+                    return found
+                }
+            }
+        }
+        _ => {}
+    }
+    return 0
 }
 
 fn (w: Program).place_of_node(node: u32) u32 {

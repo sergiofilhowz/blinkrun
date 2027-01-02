@@ -325,15 +325,14 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return m->owed(home)
         }
         lang::Nk.Cast => {
-            let to: u32 = m->type_of_node(n.b)
             let v: Val = m->expr(n.a)
             m.node = node
             match n.c {
                 0 => return m->convert(v, type)
-                1 => return m->cast(v, to)
-                2 => return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+                1 => return m->cast_to(v, n.b)
+                2 => return m->unwrap(m->cast_to(v, n.b), code::TRAP_CAST)
                 _ => {
-                    let made: Val = m->cast(v, to)
+                    let made: Val = m->cast_to(v, n.b)
                     return m->has_some(made)
                 }
             }
@@ -594,8 +593,9 @@ fn (m: mut Maker)->local_computed(decl: u32) Val {
     let list: [_]u32 = [m->local_context(decl)]
     var all = List<u32>.new()
     all->append(list)
-    let id: u32 = m->instance(Key.of(Ik.Getter, decl, m.frames[m.at].pack))
-    let t = Target{ kind: Tk.Entry, at: id, cell: 0, word: 0 }
+    var key: Key = Key.of(Ik.Getter, decl, m.frames[m.at].pack)
+    key.called = m.frames[m.at].called
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
     return m->finish_call(m->emit_call(t, own all, type, m->getter_how(decl)), mark)
 }
 
@@ -787,17 +787,16 @@ fn (m: Maker).member_around() u32 {
     return ctx
 }
 
-// Whether that is one of a class, or of an extension of it
-fn (m: Maker).is_in_class() bool {
-    let ctx: u32 = m.member_around()
-    return ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind == lang::Dk.Class
-}
-
 // `Self`: of an object, its own class
 fn (m: mut Maker)->self_meta(type: u32) Val {
     let of: u32 = m.w.types.at(type).a
     if !m.is_class(of) {
         return m->meta(of)
+    }
+    // A closure has it from where it was made.
+    let kept: ?Bind = m.find(m.decl_of(of))
+    if kept != null {
+        return kept.val.as_type(type)
     }
     let ctx: u32 = m.member_around()
     // In a protocol's extension it is what the caller knows the value as, not what it turns out to
@@ -813,10 +812,6 @@ fn (m: mut Maker)->self_meta(type: u32) Val {
             if m.kind_of(v.type) == lang::Kd.Meta && v.n == 1 {
                 return Val.words(type, [v.v[0]])
             }
-        }
-        let held: ?Bind = m.find(OWN_CLASS)
-        if held != null && held.val.n == 1 {
-            return m->loaded(held.val).as_type(type)
         }
     }
     return m->meta(of)
@@ -977,8 +972,30 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
         m.c->put(no)
         m->close(mark)
     }
-    m->settle(m->nil(type), home)
-    m.c->jump(done)
+    if m.w->is_of_every_object(decl) {
+        // `_EveryObject` of our Foundation, which has nothing but the object, answers for it.
+        let other: u32 = m.w->of_every_object(decl)
+        if other == 0 {
+            let name: String = m.w.name_of(m.w.decl(decl).name)
+            m->unready("`${name}` asked of an `AnyObject` whose class isn't below NSObject")
+        } else {
+            let mark: u32 = m.mark()
+            let stands: u32 = m->self_of(other, none)
+            var v: Val = Val.nothing(lang::T_VOID)
+            if m.w.decl(other).kind == lang::Dk.Var {
+                v = m->read_member(other, none, self.as_type(stands), stands, false)
+            } else {
+                let as_one: Val = self.as_type(stands)
+                v = m->function_value(other, none, as_one, stands, m.w.unwrapped(type))
+            }
+            m->settle(m->convert(v, type), home)
+            m->close(mark)
+            m.c->jump(done)
+        }
+    } else {
+        m->settle(m->nil(type), home)
+        m.c->jump(done)
+    }
     m.c->put(done)
     return m->owed(home)
 }
@@ -2618,6 +2635,7 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
         parts->push(one.clone())
     }
     let count: usize = parts.len()
+    let moved: List<String> = m.w.moved_to(at)
     match name {
         lang::W_LINE, lang::W_COLUMN => {
             if count < 3 {
@@ -2627,6 +2645,8 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
             var which: usize = count - 2
             if name == lang::W_COLUMN {
                 which = count - 1
+            } else if moved.len() > 0 {
+                return m->number_value(read_number(moved[1], false, true), type)
             }
             return m->number_value(read_number(parts[which], false, true), type)
         }
@@ -2650,7 +2670,10 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
             return m->text_literal(m.expected_text(n.b), type)
         }
         _ => {
-            let path: String = m.w.file_name(at).clone()
+            var path: String = m.w.file_name(at).clone()
+            if moved.len() > 0 {
+                path = moved[0].clone()
+            }
             if name != lang::W_FILE_ID {
                 return m->text_literal(path, type)
             }

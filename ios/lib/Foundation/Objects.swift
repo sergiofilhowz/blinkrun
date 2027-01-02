@@ -54,7 +54,8 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
         while let one = at { if one == type { return true }; at = _native_superclass(one) }
         return false
     }
-    open class var superclass: AnyClass? { _native_superclass(self) }
+    open class func superclass() -> AnyClass? { _native_superclass(self) }
+    open var superclass: AnyClass? { _native_superclass(Swift.type(of: self)) }
     open class func description() -> String { className(self) }
     open class func initialize() {}
 
@@ -135,6 +136,45 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     public final func hash(into hasher: inout Hasher) { hasher.combine(hash) }
     public final var hashValue: Int { hash }
 }
+
+/// What Apple's Swift gives to an object of a class that isn't below NSObject, for who has it as an `AnyObject`. The compiler puts
+/// these in the object's place, so they have nothing but it.
+struct _EveryObject {
+    let it: AnyObject
+    var superclass: AnyClass? { _EveryClass(it: type(of: it)).superclass() }
+    func isKind(of type: AnyClass) -> Bool { _EveryClass(it: Swift.type(of: it)).isSubclass(of: type) }
+    func isMember(of type: AnyClass) -> Bool { Swift.type(of: it) == type }
+    func isProxy() -> Bool { false }
+    func isEqual(_ object: Any?) -> Bool {
+        guard let object = object as AnyObject? else { return false }
+        if it === object { return true }
+        // By the `==` of the class that says to have one, of which both have to be
+        guard let one = it as? any Equatable else { return false }
+        var base: AnyClass = type(of: it)
+        while let above = _native_superclass(base), above is any Equatable.Type { base = above }
+        func same<T: Equatable>(_ one: T) -> Bool { unsafeBitCast(object, to: T.self) == one }
+        return _EveryClass(it: type(of: object)).isSubclass(of: base) && same(one)
+    }
+    var hash: Int { (it as? any Hashable)?.hashValue ?? (it is any Equatable ? 1 : Int(bitPattern: ObjectIdentifier(it))) }
+    var description: String { String(reflecting: it) }
+    var debugDescription: String { String(reflecting: it) }
+    func responds(to selector: Selector!) -> Bool {
+        ["superclass", "isKindOfClass:", "isMemberOfClass:", "isProxy", "isEqual:", "hash", "description", "debugDescription", "respondsToSelector:", "conformsToProtocol:", "self", "class"].contains(selector.name) || _message(it, selector.name, 0) != nil
+    }
+}
+struct _EveryClass {
+    let it: AnyClass
+    func superclass() -> AnyClass? { _native_superclass(it) ?? (it == _SwiftObject.self ? nil : _SwiftObject.self) }
+    func isSubclass(of type: AnyClass) -> Bool {
+        var at: AnyClass? = it
+        while let one = at { if one == type { return true }; at = _native_superclass(one) }
+        return type == _SwiftObject.self
+    }
+    func description() -> String { className(it) }
+    func responds(to selector: Selector!) -> Bool { _classMessage(it, selector.name) != nil }
+}
+/// What is above every class that has none above it, by the name that it has there
+@_foreign("_TtCs12_SwiftObject") final class _SwiftObject {}
 
 public protocol NSCoding {
     func encode(with coder: NSCoder)
