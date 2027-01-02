@@ -157,11 +157,12 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
 
 // MARK: Motion, hover, large words
 
-@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; public required init?(coder: NSCoder) { unready("a motion effect out of an archive") }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil } }
+@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; public required init?(coder: NSCoder) { unready("a motion effect out of an archive") }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil }; func twin() -> UIMotionEffect { self } }
 @MainActor @preconcurrency open class UIInterpolatingMotionEffect: UIMotionEffect {
     @_foreign("UIInterpolatingMotionEffectType") public nonisolated enum EffectType: Int, Sendable { case tiltAlongHorizontalAxis, tiltAlongVerticalAxis }
     public let keyPath: String, type: EffectType
     open var minimumRelativeValue: Any?, maximumRelativeValue: Any?
+    override func twin() -> UIMotionEffect { let e = UIInterpolatingMotionEffect(keyPath: keyPath, type: type); (e.minimumRelativeValue, e.maximumRelativeValue) = (minimumRelativeValue, maximumRelativeValue); return e }
     public init(keyPath k: String, type t: EffectType) { (keyPath, type) = (k, t); super.init() }
     public required init?(coder: NSCoder) { (keyPath, type) = ("", .tiltAlongHorizontalAxis); super.init(coder: coder) }
     open override func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? {
@@ -172,6 +173,7 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
 }
 @MainActor @preconcurrency open class UIMotionEffectGroup: UIMotionEffect {
     open var motionEffects: [UIMotionEffect]?
+    override func twin() -> UIMotionEffect { let g = UIMotionEffectGroup(); g.motionEffects = motionEffects; return g }
     open override func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { motionEffects?.reduce(into: [:]) { $0.merge($1.keyPathsAndRelativeValues(forViewerOffset: o) ?? [:]) { a, _ in a } } }
 }
 @MainActor @preconcurrency open class UIHoverStyle: NSObject {

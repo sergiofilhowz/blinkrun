@@ -123,6 +123,8 @@ public typealias NSCollectionLayoutGroupCustomItemProvider = (any NSCollectionLa
     @_foreign public nonisolated struct DecelerationRate: RawRepresentable, Hashable, Sendable { public let rawValue: CGFloat; public init(rawValue: CGFloat) { self.rawValue = rawValue }; public static let automatic = Self(rawValue: -1), normal = Self(rawValue: 0.998), fast = Self(rawValue: 0.99) }
     @_foreign public nonisolated enum Bounce: Int, Sendable { case automatic, always, never }
     public var decelerationRate = DecelerationRate.automatic, bounce = Bounce.automatic
+    public override func isEqual(_ o: Any?) -> Bool { (o as? UICollectionLayoutSectionOrthogonalScrollingProperties).map { $0.decelerationRate == decelerationRate && $0.bounce == bounce } ?? false }
+    public override var hash: Int { bounce.rawValue }
 }
 public typealias NSCollectionLayoutSectionVisibleItemsInvalidationHandler = ([any NSCollectionLayoutVisibleItem], CGPoint, any NSCollectionLayoutEnvironment) -> Void
 @MainActor @preconcurrency open class NSCollectionLayoutSection: NSObject, NSCopying {

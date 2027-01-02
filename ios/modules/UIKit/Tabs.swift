@@ -71,6 +71,8 @@ import CoreGraphics
     public convenience override init() { self.init(style: .stacked) }
     open func configureWithDefault(for s: Style) {}
     public let normal = UITabBarItemStateAppearance(), selected = UITabBarItemStateAppearance(), disabled = UITabBarItemStateAppearance(), focused = UITabBarItemStateAppearance()
+    open override func isEqual(_ o: Any?) -> Bool { (o as? UITabBarItemAppearance).map { $0 === self || $0.says(as: self) } ?? false }
+    open override var hash: Int { 1 }
     func take(_ o: UITabBarItemAppearance) { normal.take(o.normal); selected.take(o.selected); disabled.take(o.disabled); focused.take(o.focused) }
     var copied: UITabBarItemAppearance { copy(with: nil) as! UITabBarItemAppearance }
 }

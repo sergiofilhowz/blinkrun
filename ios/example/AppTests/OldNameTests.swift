@@ -75,3 +75,28 @@ import XCTest
         all.forEach(NotificationCenter.default.removeObserver); m.menuItems = nil
     }
 }
+
+/// What a copy is, and what is printed of the small things, as an iPhone has it.
+@MainActor final class CopyTests: XCTestCase {
+    func testCopiesAreEqualUntilOneChanges() {
+        let a = UIAction(title: "A") { _ in }, b = a.copy() as! UIAction, m = UIMenu(title: "M", children: [a]), n = m.copy() as! UIMenu
+        XCTAssertFalse(a === b); XCTAssertEqual(a, b); XCTAssertEqual(a.hash, b.hash); XCTAssertFalse(m === n); XCTAssertEqual(m, n)
+        b.state = .on
+        XCTAssertNotEqual(a, b)
+        XCTAssertNotEqual(UIAction(title: "A") { _ in }, a)
+        let c = UICubicTimingParameters(animationCurve: .easeIn), d = c.copy() as! UICubicTimingParameters
+        XCTAssertFalse(c === d); XCTAssertEqual(c, d); XCTAssertEqual(d.animationCurve, .easeIn)
+        let s = UISpringTimingParameters(dampingRatio: 0.5)
+        XCTAssertEqual(s, s.copy() as? UISpringTimingParameters); XCTAssertNotEqual(s, UISpringTimingParameters(dampingRatio: 0.6))
+        // Where a row comes to is lost in the copy.
+        XCTAssertEqual((UITableViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath).copy() as? UITableViewDropProposal)?.intent, .unspecified)
+    }
+    func testWhatIsPrinted() {
+        var b = UIBackgroundConfiguration.listCell(); b.cornerRadius = 7; b.strokeWidth = 2
+        XCTAssertTrue("\(b)".hasSuffix("; Base Style = List Cell; cornerRadius = 7; strokeWidth = 2>"), "\(b)")
+        var l = UIListContentConfiguration.cell(); l.text = "Hello"
+        XCTAssertTrue("\(l)".hasSuffix("; text = 'H...o' (length = 5); Base Style = Cell; directionalLayoutMargins = {15, 16, 15, 8}; axesPreservingSuperviewLayoutMargins = [Horizontal]; imageToTextPadding = 16; textToSecondaryTextVerticalPadding = 4>"), "\(l)")
+        XCTAssertEqual("\(UICornerConfiguration.corners(topLeftRadius: 8, bottomRightRadius: .containerConcentric()))", "UICornerConfiguration(topLeftRadius: .fixed(radius: 8.0), topRightRadius: .fixed(radius: 0.0), bottomLeftRadius: .fixed(radius: 0.0), bottomRightRadius: .containerConcentric(minimumRadius: 0.0))")
+        XCTAssertEqual("\(UIShape.circle) \(UICornerCurve.continuous)", "UIShape.circle continuous")
+    }
+}
