@@ -14,6 +14,8 @@ final class Hairline: UIView {
     override var part: AskedPart? { AskedPart(.other, []) }
 }
 
+/// What is in a cell and says where the line under it begins
+@_spi(Modules) @MainActor public protocol LineStarts: UIView { var lineStart: CGFloat? { get } }
 @MainActor @preconcurrency open class UITableViewCell: UIView, UIGestureRecognizerDelegate {
     @_foreign("UITableViewCellSeparatorStyle") public nonisolated enum SeparatorStyle: Int, Sendable { case none, singleLine, singleLineEtched }
     @_foreign public nonisolated enum CellStyle: Int, Sendable { case `default`, value1, value2, subtitle }
@@ -335,6 +337,7 @@ final class Hairline: UIView {
         let off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
         if let p = picture, p.image != nil, let w = words { if isInLine { return 15 }; return off + (flips ? contentView.bounds.width - w.frame.maxX : w.frame.minX) }
         if let c = shown as? UIListContentView, (content as? UIListContentConfiguration)?.image != nil, let x = c.textStart { return off + x }
+        if let x = (shown as? any LineStarts)?.lineStart { return off + x }
         return nil
     }
     private(set) var over: Hairline?, under: Hairline?

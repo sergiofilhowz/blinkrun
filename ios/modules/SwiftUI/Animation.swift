@@ -246,7 +246,10 @@ extension TimelineSchedule where Self == PeriodicTimelineSchedule { public stati
 extension TimelineSchedule where Self == AnimationTimelineSchedule { public static var animation: Self { Self() }; public static func animation(minimumInterval: Double? = nil, paused: Bool = false) -> Self { Self(minimumInterval: minimumInterval, paused: paused) } }
 extension TimelineSchedule where Self == EveryMinuteTimelineSchedule { public static var everyMinute: Self { Self() } }
 extension TimelineSchedule { public static func explicit<S: Sequence>(_ s: S) -> Self where Self == ExplicitTimelineSchedule<S>, S.Element == Date { Self(s) } }
-public struct TimelineViewDefaultContext: Sendable { public enum Cadence: Comparable, Sendable { case live, seconds, minutes }; public let date: Date, cadence: Cadence }
+public struct TimelineViewDefaultContext: Sendable { public enum Cadence: Comparable, Sendable { case live, seconds, minutes }; public let date: Date, cadence: Cadence
+    /// Nothing is drawn ahead for a screen that is always on.
+    public func invalidateTimelineContent() {}
+}
 public struct TimelineView<Schedule: TimelineSchedule, Content> { public typealias Context = TimelineViewDefaultContext; let schedule: Schedule, content: (Context) -> Content }
 extension TimelineView: View where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a TimelineView") }; public nonisolated init(_ schedule: Schedule, @ViewBuilder content: @escaping (TimelineViewDefaultContext) -> Content) { (self.schedule, self.content) = (schedule, content) } }
 
