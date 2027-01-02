@@ -19,6 +19,11 @@ public final class _Thing {
     var bytes: Data?
     public init(_ v: Any, bytes: Data? = nil) { (value, self.bytes) = (v, bytes) }
 }
+/// One that is gone, as another that is gone has it
+final class _Gone {
+    weak var object: NSManagedObject?
+    init(_ o: NSManagedObject) { object = o }
+}
 /// Bytes, which may have stayed in the store's file
 public final class _Blob {
     private var held: Data?

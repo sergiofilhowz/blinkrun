@@ -243,8 +243,9 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
                 switch r.deleteRule {
                 case .cascadeDeleteRule:
                     for x in there where !x._state.contains(.deleted) { delete(x) }
-                    if let back = r.inverseRelationship { for x in there { x._lose(back, o) } }
-                case .nullifyDeleteRule: if let back = r.inverseRelationship { for x in there { x._lose(back, o) } }
+                    fallthrough
+                // Models of SwiftData's that go together keep one another.
+                case .nullifyDeleteRule: if let back = r.inverseRelationship { for x in there where _owner == nil || !x._state.contains(.deleted) { x._lose(back, o) } }
                 case .denyDeleteRule, .noActionDeleteRule: break
                 }
             }
@@ -636,12 +637,32 @@ open class NSManagedObjectContext: NSObject, NSCoding, @unchecked Sendable {
         for (o, _) in there { o._row = _newest(o) }
     }
     final func _empties(_ o: NSManagedObject) { if o._state.contains(.fault) { return }; o.willTurnIntoFault(); o._values = []; o._state.insert(.fault); o.didTurnIntoFault() }
+    /// A model of SwiftData's that is gone goes on telling who it belonged together with. Who went before it in the same save is held as long as
+    /// somebody else does: two that are gone would keep one another for ever.
+    private final func stays(_ gone: [NSManagedObject]) {
+        var at: [ObjectIdentifier: Int] = [:]
+        for (n, o) in gone.enumerated() {
+            at[ObjectIdentifier(o)] = n
+            for (i, p) in o.entity._all.enumerated() where !o._state.contains(.fault) {
+                switch o._values[i] { case .link, .links, .one: break; default: continue }
+                if p is NSRelationshipDescription, case .one(let x) = o._get(i), at[ObjectIdentifier(x)] != nil { o._values[i] = .any(_Thing(_Gone(x))) }
+            }
+        }
+    }
+    /// One that was deleted and saved is put in again: it belongs here, but the store never hears of it.
+    public final func _takesBack(_ o: NSManagedObject) -> Bool {
+        guard o._state.contains(.gone), o._context == nil, let s = o._id.persistentStore, own?.persistentStores.contains(where: { $0 === s }) == true else { return false }
+        o._context = self
+        register(o)
+        return true
+    }
     private final func finish() {
         let new = _inserted.list.filter { !$0.isDeleted }, changed = _updated.list.filter { $0.isUpdated }, gone = _deleted.list
         (_inserted, _updated, _deleted) = (_Many(), _Many(), _Many())
         for o in new + changed + gone { o._state.subtract([.inserted, .updated]); o._marks = _Marks(); (o._before, o._held) = (nil, nil) }
         tells()
         left()
+        if _owner != nil { stays(gone) }
         for o in gone { o._tells(nothing: true) { _forget(o); (o._context, o._row) = (nil, nil); o._state.subtract(.deleted); o._state.insert(.gone) } }
         waiting = _Many()
         for o in new + gone + changed { o.didSave() }

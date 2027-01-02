@@ -16,7 +16,7 @@ extension PersistentModel {
     public var persistentModelID: PersistentIdentifier { PersistentIdentifier(_$o.objectID) }
     public var id: PersistentIdentifier { persistentModelID }
     public var modelContext: ModelContext? { _$o.managedObjectContext?._owner as? ModelContext }
-    public var hasChanges: Bool { let o = _$o; return o.managedObjectContext != nil && o.hasChanges }
+    public var hasChanges: Bool { let o = _$o; return o.managedObjectContext != nil && (o.hasChanges || o.owner?.isNew(o) == true) }
     public var isDeleted: Bool { let o = _$o; if _isReading { o.seen(-2) }; return o.isDeleted }
     public static var schemaMetadata: [Schema.PropertyMetadata] { ((_$model.above?.type.schemaMetadata) ?? []) + _$model.written.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) } }
     public static func == (a: Self, b: Self) -> Bool { a === b }
