@@ -293,7 +293,7 @@
             for one in all where !one.acts && !(one.node is any Lazy) && !one.node.measures && !one.node.gone { one.node.settle(self) }
             // How large they are is told from outside to inside, and of what stands beside each other the last first.
             // What is in a list, on a page or on a screen of a stack is in a tree of its own, and comes after all that isn't.
-            let measured = all.reversed().filter { !$0.acts && $0.node.measures && !($0.node is any Lazy) }, deep = measured.map { one in one.node.ups().dropFirst().reduce(0) { $0 + ($1 is any Listing || $1 is any Tabbed || $1 is any Navigates ? 1 : 0) } }
+            let measured = all.reversed().filter { !$0.acts && $0.node.measures && !($0.node is any Lazy) }, deep = measured.map(\.node.inTrees)
             for k in Set(deep).sorted() { for (i, one) in measured.enumerated() where deep[i] == k && !one.node.gone { one.node.settle(self) } }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
