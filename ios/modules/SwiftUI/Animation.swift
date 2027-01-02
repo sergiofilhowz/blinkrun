@@ -120,7 +120,7 @@ public func withAnimation<R>(_ a: Animation? = .default, completionCriteria: Ani
 
 public enum TransitionPhase: Sendable { case willAppear, identity, didDisappear; public var isIdentity: Bool { self == .identity }; public var value: Double { self == .identity ? 0 : self == .willAppear ? -1 : 1 } }
 public struct TransitionProperties: Sendable { public var hasMotion: Bool; public init(hasMotion: Bool = true) { self.hasMotion = hasMotion } }
-public struct PlaceholderContentView<T>: Basic {}
+public struct PlaceholderContentView<T>: Basic { @_spi(Modules) public nonisolated init() {} }
 @MainActor @preconcurrency public protocol Transition { associatedtype Body: View; typealias Content = PlaceholderContentView<Self>; @ViewBuilder @MainActor @preconcurrency func body(content: Content, phase: TransitionPhase) -> Body; static var properties: TransitionProperties { get } }
 extension Transition { public static var properties: TransitionProperties { TransitionProperties() } }
 /// The transitions of the system as kinds of their own.
@@ -242,7 +242,7 @@ extension View {
     public nonisolated func transaction<V: Equatable>(value: V, _ change: @escaping (inout Transaction) -> Void) -> some View { kept("transaction", value, change) }
     public nonisolated func transaction<V: View>(_ change: @escaping (inout Transaction) -> Void, @ViewBuilder body: (PlaceholderContentView<Self>) -> V) -> some View { body(PlaceholderContentView()).holding(self, apart: true).kept("transaction", change) }
     /// What stands in the place that a closure was given for it. `apart` is what changes as all around does, and not as is said for what the closure makes of it.
-    nonisolated func holding(_ content: Any, apart: Bool = false) -> some View { kept("holding", content, apart) }
+    @_spi(Modules) public nonisolated func holding(_ content: Any, apart: Bool = false) -> some View { kept("holding", content, apart) }
     public nonisolated func transition(_ t: AnyTransition) -> some View { kept("transition", t) }
     @_disfavoredOverload public nonisolated func transition<T: Transition>(_ t: T) -> some View { kept("transition", t) }
     public nonisolated func contentTransition(_ t: ContentTransition) -> some View { kept("contentTransition", t) }
