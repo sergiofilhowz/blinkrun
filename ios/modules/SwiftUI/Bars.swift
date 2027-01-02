@@ -119,6 +119,8 @@ final class Leads: Doing {
     /// How the bar goes as one scrolls, when it is back, and whether what it had is free then.
     var goes: ToolbarMinimizationBehavior?, returns: ToolbarMinimizationRestoration?, frees: ToolbarMinimizationSafeAreaAdjustment?
     var slides: Slides? {
+        // Where the field stands below the title this goes by itself, and the field takes its place: back only where all begins, and no finger has to take it all the way.
+        if climbs, (goes?.own ?? 0) == 0 { return Slides(up: false, stays: true, frees: frees?.own != 2, rests: true) }
         guard !hidden, let goes, goes.own > 1 else { return nil }
         return Slides(up: goes.own == 3, stays: returns?.own == 1, frees: frees?.own != 2)
     }
@@ -265,8 +267,8 @@ extension NavigationStack: Grown {
     }
 }
 
-/// A bar at the top that goes as one scrolls: up instead of down; back only where all begins; and what it had is free.
-struct Slides: Equatable { let up: Bool, stays: Bool, frees: Bool }
+/// A bar at the top that goes as one scrolls: up instead of down; back only where all begins; what it had is free; and it may rest half way.
+struct Slides: Equatable { let up: Bool, stays: Bool, frees: Bool; var rests = false }
 @MainActor protocol Turns: Node {
     /// How much of the bar is gone, and how much of it somebody sees gone.
     var slid: CGFloat { get }
@@ -334,21 +336,26 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     /// Goes with what is under it, but for the first step of a finger. Measured on Apple's simulator (iOS 27.2).
     func scrolled(_ v: UIScrollView) {
         guard let how = slides(v), let v = v as? HostingScrollView, v.contentSize.height > 0 else { return }
+        v.row = how.rests ? ScreenBox.high : 0
         // Where all is at its start, under a bar that is all there
         let start = v.tall - v.contentInset.top - v.slid, most = max(start, v.contentSize.height + v.contentInset.bottom - v.bounds.height), y = min(most, max(start, v.contentOffset.y))
         let was = last.flatMap { $0.of == ObjectIdentifier(v) ? $0.y : nil } ?? y, d = y - was
         last = (ObjectIdentifier(v), y)
         var now = slid
-        if v.isTracking, held.waits, d != 0 { held.waits = false }
-        else if v.isTracking || v.isDecelerating, d != 0 { now = max(0, min(ScreenBox.high, now + (how.up ? -d : how.stays ? max(0, d) : d))) }
+        // What an app, or the hour, has it scroll to takes the bar with it as a finger does, if it goes there step by step.
+        let isMoved = v.isTracking || v.isDecelerating || v.going == .glides
+        if isMoved, held.waits, d != 0 { held.waits = false }
+        else if isMoved, d != 0 { now = max(0, min(ScreenBox.high, now + (how.up ? -d : how.stays ? max(0, d) : d))) }
         // It is there as soon as what is under it would leave its room.
         if !how.up { now = min(now, y - start) } else if y <= start { return slides(to: 0, by: true) }
         if now != slid { slides(to: now, by: false) }
     }
     /// Once nobody moves it any more, it goes all the way, or comes back.
     func goes(_ v: UIScrollView, _ now: UIScrollView.Going) {
-        if now == .held { held = (true, slid) }
+        if now == .held || now == .glides { held = (true, slid) }
         guard now == .stands, let how = slides(v), slid > 0, slid < ScreenBox.high else { return }
+        // It came to rest where the row ends, without the first step of the finger.
+        if how.rests { if let v = v as? HostingScrollView, abs(v.contentOffset.y + v.contentInset.top + slid - v.tall - ScreenBox.high) < 0.5 { slides(to: ScreenBox.high, by: false) }; return }
         // A quarter of the way is enough, whichever way it was. But what is under it has to go on up there.
         let high = ScreenBox.high, goes = held.slid < high / 2 ? slid > high / 4 : slid > high * 3 / 4, away = how.up || v.contentOffset.y + v.contentInset.top + slid - ((v as? HostingScrollView)?.tall ?? 0) >= high
         slides(to: how.stays || goes && away ? high : 0, by: true)
@@ -501,7 +508,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
             var had = old
             for _ in 0..<2 {
                 var e = inner
-                e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large || heads[i].climbs, heads[i].tall, heads[i].isSolid, heads[i].climbs] : nil
+                e[told: "largeTitle"] = i < heads.count && heads[i].tight ? [heads[i].large, heads[i].tall, heads[i].isSolid] : nil
                 e[told: "drawer"] = i < heads.count ? heads[i].drawer.map { [$0, heads[i].closes] } : nil
                 e[told: "barScheme"] = i < heads.count ? heads[i].scheme.map { [$0] } : nil
                 e[told: "barSlides"] = i < heads.count && heads[i].slides != nil ? [WeakNode(node: self)] : nil
@@ -584,7 +591,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         bar()
         if was !== top {
             // A screen that one comes back to has its bar again, and what is in it makes room.
-            if slid > 0 { (top?.firstScroll?.scroll)?.contentOffset.y -= slid; slids[deep] = 0; slide = nil }
+            if slid > 0, heads.count <= deep || heads[deep].slides?.rests != true { (top?.firstScroll?.scroll)?.contentOffset.y -= slid; slids[deep] = 0; slide = nil }
             // Who has the focus in a screen that another one covers gets it back.
             if let was, !was.gone, let host, let from = host.hearer, from.ups().contains(where: { $0 === was }) { focus.append((WeakNode(node: was), WeakField(field: host.view.window?.holder))) }
             if let i = focus.lastIndex(where: { $0.screen.node === top }) { let to = focus[i].field; focus.removeSubrange(i...); host?.settled { _ = to.field?.becomeFirstResponder() } }
@@ -666,7 +673,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under || at == .pulled
         let large = !n.isSought && isLarge(i, n)
-        return Head(large: large, tall: (large ? ScreenBox.tall(env) + n.more : 0) + (n.climbs ? ScreenBox.high : 0), tight: large || n.slides != nil || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true && !n.climbs, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same, slides: n.slides, climbs: n.climbs)
+        return Head(large: large, tall: large ? ScreenBox.tall(env) + n.more : 0, tight: large || n.slides != nil || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true && !n.climbs, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same, slides: n.slides, climbs: n.climbs)
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
@@ -811,7 +818,6 @@ final class ScreenBox: Box, Drawn {
     private let leads: Bool, climbs: Bool, slides: Slides?
     /// How much of the bar is gone: with what scrolls under it, or for who sees it while it goes on by itself.
     private var up: CGFloat {
-        if climbs { return max(0, min(Self.high, gone - (large ? tall : 0))) }
         guard slides != nil, let n = node as? any Turns else { return 0 }
         return Box.isDrawn ? n.seenSlid : n.slid
     }
