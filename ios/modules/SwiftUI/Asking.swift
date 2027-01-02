@@ -138,7 +138,7 @@ extension NSObject {
 }
 extension ScreenBox {
     fileprivate func screen() -> [NSObject] {
-        let (content, bar, low) = asked, whole = canvas.map { $0.view.convert($0.view.bounds, to: nil) } ?? frame
+        let (content, bar, low) = asked, all_ = canvas.map { $0.view.convert($0.view.bounds, to: nil) } ?? frame, whole = apart ? CGRect(x: all_.minX, y: seen(onPixels).minY, width: all_.width, height: all_.maxY - seen(onPixels).minY) : all_
         var all: [NSObject] = []
         if let bar { all.append(piece(.navigationBar, name: bar.name, at: seen(bar.frame), in: bar.inside, byPlace: true)) }
         let row = { (low: [NSObject]) in self.piece(.toolbar, String(system: "Toolbar"), name: "Toolbar", at: whole, in: Asked.isDeep ? [self.shelled(low: low, whole)] : low) }

@@ -17,7 +17,7 @@ extension Point {
     /// The other way round: a place of one of these spaces, in the window
     func inWindow(_ q: CGPoint, _ s: CoordinateSpace) -> CGPoint {
         if s == .global { return q }
-        let m = s == .local ? box : box.named(s)
+        let isShown = s == NamedCoordinateSpace.scrollView.own, m = s == .local ? box : box.named(s) ?? (isShown ? nil : box)
         guard let m else { let there = box.frame(in: s), all = box.frame(in: .global); return CGPoint(x: q.x - there.minX + all.minX, y: q.y - there.minY + all.minY) }
         return m.shown(CGRect(x: q.x + m.frame.minX, y: q.y + m.frame.minY, width: 0, height: 0)).origin
     }
@@ -238,8 +238,9 @@ extension SimultaneousGesture: Felt {
         var x: First.Value?, y: Second.Value?, doneA = false, doneB = false, any = false, sure = false
         return Following(wants: { [a.wants, b.wants].compactMap { $0 }.min() }, sure: { sure || any }, drags: { a.drags($0) || b.drags($0) }, pairs: a.pairs || b.pairs, end: { a.stop(); b.stop() }) { p in
             var told = false
-            if !doneA { switch a.follow(p) { case .waiting: break; case .failed: doneA = true; case .changed(let v): x = v; told = true; sure = sure || a.sure; case .ended(let v): x = v; told = true; doneA = true; any = true } }
+            // Who was added last hears first.
             if !doneB { switch b.follow(p) { case .waiting: break; case .failed: doneB = true; case .changed(let v): y = v; told = true; sure = sure || b.sure; case .ended(let v): y = v; told = true; doneB = true; any = true } }
+            if !doneA { switch a.follow(p) { case .waiting: break; case .failed: doneA = true; case .changed(let v): x = v; told = true; sure = sure || a.sure; case .ended(let v): x = v; told = true; doneA = true; any = true } }
             if doneA, doneB { return any ? .ended(Value(first: x, second: y)) : .failed }
             return told ? .changed(Value(first: x, second: y)) : .waiting
         }

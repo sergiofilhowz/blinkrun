@@ -312,7 +312,8 @@ class ScrollNode: OneNode, Scrolls {
         }
         own.put(at, q, Ground(canvas: canvas, whole: whole, safe: all), by: box)
         canvas.settle()
-        func end(_ size: CGSize, _ room: CGSize, _ i: UIEdgeInsets, _ u: UnitPoint) -> CGPoint { CGPoint(x: -i.left + max(0, size.width - (room.width - i.left - i.right)) * u.x, y: -i.top + max(0, size.height - (room.height - i.top - i.bottom)) * u.y) }
+        // (A scroll view goes by whole px.)
+        func end(_ size: CGSize, _ room: CGSize, _ i: UIEdgeInsets, _ u: UnitPoint) -> CGPoint { CGPoint(x: -i.left + (max(0, size.width - (room.width - i.left - i.right)) * u.x * k).rounded() / k, y: -i.top + (max(0, size.height - (room.height - i.top - i.bottom)) * u.y * k).rounded() / k) }
         /// Where it begins. On a screen that is pushed that is found out before there are bars, which only move it then; rows begin at their start there.
         func begin() -> CGPoint {
             let a = facing(anchor(.initialOffset) ?? .topLeading)

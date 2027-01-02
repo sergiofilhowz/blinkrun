@@ -626,8 +626,8 @@ extension Marked {
         let t: CATransform3D
         switch c.affects.name {
         case "offset": let s = v[0] as! CGSize; t = flat(CGAffineTransform(translationX: s.width, y: s.height), .zero)
-        case "scaleEffect": let two = v.count == 3, x = number(0); t = flat(CGAffineTransform(scaleX: x, y: two ? number(1) : x), frame.at(v[two ? 2 : 1] as! UnitPoint))
-        case "rotationEffect": t = flat(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
+        case "scaleEffect": let two = v.count == 3, x = number(0); t = flat(CGAffineTransform(scaleX: x, y: two ? number(1) : x), onPixels.at(v[two ? 2 : 1] as! UnitPoint))
+        case "rotationEffect": t = flat(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), onPixels.at(v[1] as! UnitPoint))
         case "rotation3DEffect": guard let s = space(v[0] as! Turn3) else { return own }; t = mirrored(s)
         default: return own
         }
@@ -635,7 +635,7 @@ extension Marked {
     }
     private func space(_ r: Turn3) -> CATransform3D? {
         guard r.x != 0 || r.y != 0 || r.z != 0 else { return nil }
-        let at = frame.at(r.anchor)
+        let at = onPixels.at(r.anchor)
         var far = CATransform3DIdentity
         far.m34 = -r.perspective / max(1, max(frame.width, frame.height))
         return CATransform3DMakeTranslation(-at.x, -at.y, -r.deep).then(CATransform3DMakeRotation(r.angle.radians, r.x, r.y, r.z)).then(far).then(CATransform3DMakeTranslation(at.x, at.y, r.deep))
@@ -644,7 +644,7 @@ extension Marked {
     private var solid: CATransform3D? {
         guard name == "projectionEffect" || name == "rotation3DEffect" else { return nil }
         let v = node?.ways == nil ? values : node!.now(values), t: CATransform3D
-        if name == "projectionEffect" { t = CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then((v[0] as! ProjectionTransform).solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0)) }
+        if name == "projectionEffect" { let o = onPixels.origin; t = CATransform3DMakeTranslation(-o.x, -o.y, 0).then((v[0] as! ProjectionTransform).solid).then(CATransform3DMakeTranslation(o.x, o.y, 0)) }
         else {
             func number(_ i: Int) -> CGFloat { v[i] as? CGFloat ?? CGFloat(v[i] as! Double) }
             let axis = v[1] as! (x: CGFloat, y: CGFloat, z: CGFloat)
@@ -652,22 +652,14 @@ extension Marked {
         }
         return t
     }
-    /// A place of the frame that something turns around: of the one on whole px, where what has edges lies.
-    private func anchor(_ u: UnitPoint) -> CGPoint {
-        let k = env.displayScale
-        func snap(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k }
-        guard k > 0, frame.width.isFinite, frame.height.isFinite else { return frame.at(u) }
-        let x = snap(frame.minX), y = snap(frame.minY)
-        return CGRect(x: x, y: y, width: snap(frame.maxX) - x, height: snap(frame.maxY) - y).at(u)
-    }
     /// How it is made larger, turned or moved on the plane, if it says so: for what is drawn, and for a finger on it.
     var turning: CGAffineTransform? {
         guard ["scaleEffect", "rotationEffect", "transformEffect", "flipsForRightToLeftLayoutDirection", "layoutDirectionBehavior"].contains(name) else { return nil }
         let v = node?.ways == nil ? values : node!.now(values)
         switch name {
-        case "scaleEffect": let k = v[0] as! CGSize; return around(CGAffineTransform(scaleX: k.width, y: k.height), anchor(v[1] as! UnitPoint))
-        case "rotationEffect": return around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), anchor(v[1] as! UnitPoint))
-        case "transformEffect": return around(v[0] as! CGAffineTransform, frame.origin)
+        case "scaleEffect": let k = v[0] as! CGSize; return around(CGAffineTransform(scaleX: k.width, y: k.height), onPixels.at(v[1] as! UnitPoint))
+        case "rotationEffect": return around(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), onPixels.at(v[1] as! UnitPoint))
+        case "transformEffect": return around(v[0] as! CGAffineTransform, onPixels.origin)
         case "layoutDirectionBehavior": if case .mirrors(let way) = v[0] as! LayoutDirectionBehavior, way == env.layoutDirection { return around(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) }; return nil
         case "flipsForRightToLeftLayoutDirection": return v[0] as! Bool && turned ? around(CGAffineTransform(scaleX: -1, y: 1), CGPoint(x: frame.midX, y: frame.midY)) : nil
         default: return nil
@@ -695,10 +687,10 @@ extension Marked {
         switch c.affects.name {
         case "offset": let s = v[0] as! CGSize; turn(CGAffineTransform(translationX: s.width, y: s.height), .zero)
         case "opacity": let o = max(0, min(1, number(0))); if o > 0 { var p = pen; p.fade *= o; seen(c.inner, p) }
-        case "transformEffect": turn(v[0] as! CGAffineTransform, frame.origin)
+        case "transformEffect": turn(v[0] as! CGAffineTransform, onPixels.origin)
         case "blendMode": pen.layer(blend: (v[0] as! BlendMode).core) { seen(c.inner, $0) }
-        case "scaleEffect": let two = v.count == 3, x = number(0), y = two ? number(1) : x; if x != 0, y != 0 { turn(CGAffineTransform(scaleX: x, y: y), frame.at(v[two ? 2 : 1] as! UnitPoint)) }
-        case "rotationEffect": turn(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
+        case "scaleEffect": let two = v.count == 3, x = number(0), y = two ? number(1) : x; if x != 0, y != 0 { turn(CGAffineTransform(scaleX: x, y: y), onPixels.at(v[two ? 2 : 1] as! UnitPoint)) }
+        case "rotationEffect": turn(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), onPixels.at(v[1] as! UnitPoint))
         case "rotation3DEffect": if let t = space(v[0] as! Turn3) { turn3(t, pen) { seen(c.inner, pen) } } else { seen(c.inner, pen) }
         case "blur": blurred(number(0), v[1] as! Bool, pen) { seen(c.inner, $0) }
         case "brightness", "contrast", "saturation", "hueRotation":

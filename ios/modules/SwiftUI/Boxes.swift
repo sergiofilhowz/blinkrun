@@ -170,6 +170,19 @@ struct Ground {
     /// Whether it draws what is in it larger, turned or moved, and how.
     var turns: Bool { false }
     var turning3: CATransform3D? { nil }
+    /// The same, or as its transition does that while it comes.
+    final var bend: CATransform3D? { let own = turns ? turning3 : nil; guard let coming, coming.bends else { return own }; let t = CATransform3DMakeAffineTransform(coming.way(self)); return own.map { $0.then(t) } ?? t }
+    final var bends: Bool { turns || coming?.bends == true }
+    /// Whether that goes on.
+    var isBending: Bool { false }
+    /// Its frame with each edge at a whole px. That is where what is turned or made larger lies, and what it turns around is a place of it.
+    final var onPixels: CGRect {
+        let k = env.displayScale, r = frame
+        guard k > 0, r.minX.isFinite, r.minY.isFinite, r.width.isFinite, r.height.isFinite else { return r }
+        func at(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k }
+        let x = at(r.minX), y = at(r.minY)
+        return CGRect(x: x, y: y, width: at(r.maxX) - x, height: at(r.maxY) - y)
+    }
     /// What is at its edges, for the distance to others.
     var rims: ViewSpacing { ViewSpacing() }
     /// The way of the stack it is in: a spacer and a divider ask for it.

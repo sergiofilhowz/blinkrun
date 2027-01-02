@@ -249,7 +249,7 @@ extension PushTransition: SystemTransition { var any: AnyTransition { .push(from
 extension AsymmetricTransition: SystemTransition { var any: AnyTransition { .asymmetric(insertion: AnyTransition(insertion), removal: AnyTransition(removal)) } }
 extension BothTransition: SystemTransition { var any: AnyTransition { AnyTransition(a).combined(with: AnyTransition(b)) } }
 extension TimedTransition: SystemTransition { var any: AnyTransition { AnyTransition(own).animation(by) } }
-extension Transition where Self == ScaleTransition { public static var scale: Self { Self(0) }; public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self { Self(scale, anchor: anchor) } }
+extension Transition where Self == ScaleTransition { public static var scale: Self { Self(1e-5) }; public static func scale(_ scale: Double, anchor: UnitPoint = .center) -> Self { Self(scale, anchor: anchor) } }
 extension Transition where Self == OffsetTransition { public static func offset(_ s: CGSize) -> Self { Self(s) }; public static func offset(x: CGFloat = 0, y: CGFloat = 0) -> Self { Self(CGSize(width: x, height: y)) } }
 extension Transition where Self == MoveTransition { public static func move(edge: Edge) -> Self { Self(edge: edge) } }
 extension Transition where Self == SlideTransition { public static var slide: Self { Self() } }

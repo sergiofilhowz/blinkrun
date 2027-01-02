@@ -59,6 +59,18 @@
     private(set) var changes = 0
     /// Something looks different, and is where it was.
     func redrawn() { changes += 1 }
+    /// Who tells where something is that is being turned: once more with each picture.
+    private var following: [WeakNode] = []
+    func measures(_ n: Node) {
+        if following.contains(where: { $0.node === n }) { return }
+        following.append(WeakNode(node: n))
+        if following.count == 1 { Frame.after(1 / 60) { [weak self] in self?.measuresAgain() } }
+    }
+    private func measuresAgain() {
+        let all = following
+        following = []
+        Frame.atOnce { for one in all { if let n = one.node, !n.gone { (n as? any Settling)?.settle(self) } } }
+    }
     func unplaced() { changes += 1; unplaced_ = true; if !busy { view.setNeedsLayout() } }
     /// Where a scroll view is told to go by a value, what is lazy in it says anew how long it is.
     func asksLengths(in v: UIScrollView) { for w in watching { if let a = w.node as? any Averaging, a.lazyBox?.canvas?.view === v { a.mean.asks = true } } }
@@ -259,8 +271,8 @@
     }
     /// All that has to be done before a frame shows, again while something it does changes something else.
     func pass() { view.seen { go() }; if last != nil { isNew = false } }
-    private func go() {
-        guard !busy else { return }
+    private func go() { if !busy { Frame.atOnce { goes() } } }
+    private func goes() {
         busy = true
         defer { busy = false; (motion, overrides, calm, isStill, scrolls) = (nil, [:], [], false, ScrollSaid()); (saying, changed) = (Transaction(), [:]) }
         turn += 1
@@ -282,7 +294,9 @@
             if unplaced_, round < 40 { rouses = true; continue }
             for one in all where !one.acts && !(one.node is any Lazy) && !one.node.measures && !one.node.gone { one.node.settle(self) }
             // How large they are is told from outside to inside, and of what stands beside each other the last first.
-            for one in all.reversed() where !one.acts && one.node.measures && !(one.node is any Lazy) && !one.node.gone { one.node.settle(self) }
+            // What is in a list, on a page or on a screen of a stack is in a tree of its own, and comes after all that isn't.
+            let measured = all.reversed().filter { !$0.acts && $0.node.measures && !($0.node is any Lazy) }, deep = measured.map { one in one.node.ups().dropFirst().reduce(0) { $0 + ($1 is any Listing || $1 is any Tabbed || $1 is any Navigates ? 1 : 0) } }
+            for k in Set(deep).sorted() { for (i, one) in measured.enumerated() where deep[i] == k && !one.node.gone { one.node.settle(self) } }
             // Who has just got a view has no place yet: whether it shows isn't known before that.
             if unplaced_, round < 40 { continue }
             let heard = !fresh.isEmpty
@@ -718,13 +732,34 @@ extension Box {
         case .local: return CGRect(origin: .zero, size: frame.size)
         case .global: return shown(frame)
         case .named(let n):
-            if let m = named(s) { return converted(to: m) }
+            if let m = named(s) { let d = m.toPixels; return converted(to: m).offsetBy(dx: -d.width, dy: -d.height) }
             if n == AnyHashable("scrollView"), let r = scrolledRoom { return CGRect(x: -r.minX, y: -r.minY, width: frame.width, height: frame.height) }
             return frame(in: .global)
         }
     }
-    /// The view around it that named a space so.
-    func named(_ s: CoordinateSpace) -> Box? { sequence(first: self, next: \.over).first { b in (b as? Marked).map { $0.name == "coordinateSpace" && ($0.values[0] as? NamedCoordinateSpace)?.own == s } ?? false } }
+    /// The view around it that named a space so. What is around a list, the pages of a `TabView` or a stack of screens is of no use to who is in one: those are trees of their own.
+    func named(_ s: CoordinateSpace) -> Box? {
+        var at: Box? = self
+        while let b = at {
+            if let m = b as? Marked, m.name == "coordinateSpace", (m.values[0] as? NamedCoordinateSpace)?.own == s { return m }
+            if b is RowBox || b is PageBox || b is ScreenBox || b.node is any Listing || b.node is any Tabbed { return nil }
+            at = b.over
+        }
+        return nil
+    }
+    /// From where it begins to the whole px nearest to that on the screen, which is where a space begins that it names.
+    private var toPixels: CGSize {
+        let k = env.displayScale, p = isTurned(below: nil) ? frame.origin : shown(frame).origin
+        guard k > 0, p.x.isFinite, p.y.isFinite else { return .zero }
+        func way(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k - v }
+        return CGSize(width: way(p.x), height: way(p.y))
+    }
+    /// Something around it is being turned or made larger, or goes elsewhere with what it is turned in.
+    var isOnItsWay: Bool {
+        var at: Box? = self, turned = false
+        while let b = at { if b.bends, b !== self || b.coming?.bends == true { if b.isBending || b.coming?.bends == true { return true }; turned = true }; if turned, b.going?.flow.isMoving == true { return true }; at = b.over }
+        return false
+    }
     /// What the scroll view it is in shows, from where this box is.
     var scrolledRoom: CGRect? {
         guard let here = canvas?.view, let v = sequence(first: self, next: \.over).lazy.compactMap({ ($0 as? ScrollNode.ScrollBox)?.view }).first(where: { _ in true }) else { return nil }
@@ -754,29 +789,36 @@ extension Box {
     private func isTurned(below end: Box?) -> Bool {
         guard self !== end else { return false }
         var b = over
-        while let one = b, one !== end { if one.turns { return true }; b = one.over }
+        if coming?.bends == true { return true }
+        while let one = b, one !== end { if one.bends { return true }; b = one.over }
         return false
     }
+    /// No rectangle around it is one to somebody in what is turned.
+    func isBent(below end: Box?) -> Bool { isTurned(below: end) }
     /// A place of its canvas on that of a view around it, or in the window, as all between them make it.
     private func out(_ p: CGPoint, _ end: Box?) -> CGPoint {
         guard self !== end else { return p }
-        var p = p, here = canvas!.view, b = over
+        var p = p, here = canvas!.view, b = coming?.bends == true ? self : over, goes = false
         while let one = b, one !== end {
             if let c = one.canvas?.view, c !== here { p = here.convert(p, to: c); here = c }
-            if one.turns, let t = one.turning3 { p = p.after(t) }
+            // What is turned is where it is now, and not where it goes.
+            if let t = one === self ? one.coming.map({ CATransform3DMakeAffineTransform($0.way(one)) }) : one.bend { p = p.after(t); if !goes { goes = true; let d = one.ahead; p.x -= d.width; p.y -= d.height } }
             b = one.over
         }
         return here.convert(p, to: end?.canvas?.view)
     }
+    /// How far it still has to go.
+    private var ahead: CGSize { guard let r = going?.now else { return .zero }; return CGSize(width: spot.minX - r.minX, height: spot.minY - r.minY) }
     /// The way back.
     private func into(_ p: CGPoint, _ end: Box?) -> CGPoint {
         guard self !== end else { return p }
         var all: [Box] = [], b = over
-        while let one = b, one !== end { if one.turns { all.append(one) }; b = one.over }
+        while let one = b, one !== end { if one.bends { all.append(one) }; b = one.over }
         var p = p, here = end?.canvas?.view
         for one in all.reversed() {
-            guard let c = one.canvas?.view, let t = one.turning3 else { continue }
+            guard let c = one.canvas?.view, let t = one.bend else { continue }
             if c !== here { p = c.convert(p, from: here); here = c }
+            if one === all.first { let d = one.ahead; p.x += d.width; p.y += d.height }
             p = p.before(t) ?? p
         }
         return canvas!.view.convert(p, from: here)
@@ -789,9 +831,12 @@ extension Box {
         case .local: return own(self, p)
         case .global: return canvas.view.convert(p, to: nil)
         case .named:
-            if let m = named(s), let c = m.canvas { return own(m, c === canvas ? p : canvas.view.convert(p, to: c.view)) }
-            let there = frame(in: s), p = own(self, p)
-            return CGPoint(x: p.x + there.minX, y: p.y + there.minY)
+            if let m = named(s), let c = m.canvas { let q = own(m, c === canvas ? p : canvas.view.convert(p, to: c.view)), d = m.toPixels; return CGPoint(x: q.x - d.width, y: q.y - d.height) }
+            // A name that nobody has given is the view itself, for a finger.
+            let q = own(self, p)
+            guard s == NamedCoordinateSpace.scrollView.own else { return q }
+            let there = frame(in: s)
+            return CGPoint(x: q.x + there.minX, y: q.y + there.minY)
         }
     }
 }
