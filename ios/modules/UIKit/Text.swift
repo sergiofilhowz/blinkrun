@@ -1036,7 +1036,7 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
         part?.pointee = 0
         guard !some.isEmpty, l.count > 0 else { return max(0, l.count - 1) }
         // Under the last line is its last letter.
-        if p.y >= l.rects[some.upperBound - 1].maxY { return max(0, (l.text.lines[some.upperBound - 1].range.isEmpty ? l.count : l.text.lines[some.upperBound - 1].range.upperBound) - 1) }
+        if p.y >= l.rects[some.upperBound - 1].maxY { part?.pointee = 1; return max(0, (l.text.lines[some.upperBound - 1].range.isEmpty ? l.count : l.text.lines[some.upperBound - 1].range.upperBound) - 1) }
         var n = line(at: p.y, l, some, x: p.x)
         let pad = pad(n, l)
         while n + 1 < some.upperBound, l.rects[n + 1].minY == l.rects[n].minY, l.rects[n + 1].minX <= p.x { n += 1 }

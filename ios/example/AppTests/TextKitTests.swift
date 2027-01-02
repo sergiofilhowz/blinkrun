@@ -1406,5 +1406,9 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
         XCTAssertEqual(old.range(ofNominallySpacedGlyphsContaining: 1), NSRange(location: 1, length: 1))
         XCTAssertEqual(old.range(ofNominallySpacedGlyphsContaining: 6), NSRange(location: 4, length: 7))
         XCTAssertEqual(old.firstUnlaidCharacterIndex(), 11)
+        // Under the last line is the end of its last letter.
+        var part: CGFloat = 0
+        XCTAssertEqual(old.characterIndex(for: CGPoint(x: 2, y: 500), in: box, fractionOfDistanceBetweenInsertionPoints: &part), 10)
+        XCTAssertEqual(part, 1)
     }
 }
