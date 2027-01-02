@@ -84,17 +84,18 @@ extension TupleView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ e
 final class TupleNode<T>: SomeNode {
     override func take(_ v: Any, _ env: EnvironmentValues) {
         self.env = env
-        let value = (v as! TupleView<T>).value
-        var parts: [any View] = []
-        withUnsafeBytes(of: value) { bytes in
-            guard let p = bytes.baseAddress else { return }
-            for one in _Shape.of(T.self).fields { if let one = _value(one.type, at: p + one.at) as? any View { parts.append(one) } }
-        }
-        for (i, one) in parts.enumerated() { if i < all.count { all[i] = growAny(all[i], one, env) } else { all.append(growAny(nil, one, env)) } }
+        for (i, one) in (v as! TupleView<T>).all.enumerated() { if i < all.count { all[i] = growAny(all[i], one, env) } else { all.append(growAny(nil, one, env)) } }
     }
 }
 extension ForEach: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { (Data.self as? any FromViews.Type)?.node(up, host, env) ?? EachNode<Data, ID, Content>(Self.self, up, host, env) } }
+extension TupleView {
+    /// The views in it
+    var all: [any View] {
+        withUnsafeBytes(of: value) { bytes in bytes.baseAddress.map { p in _Shape.of(T.self).fields.compactMap { _value($0.type, at: p + $0.at) as? any View } } ?? [] }
+    }
+}
 protocol Modified { associatedtype Content: View; var content: Content { get }; var name: String { get }; var values: [Any] { get } }
+extension Modified { static var inner: Any.Type { Content.self } }
 extension Kept: Modified {}
 /// A collection that stays as it is, whatever becomes of where it came from.
 private protocol Steady {}
@@ -126,7 +127,11 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     override var comesAndGoes: Bool { true }
     override var opens: Bool { isAlone }
     private(set) var sleeping: [LateBox] = []
-    private var guesses: [(p: ProposedViewSize, box: CGSize, each: CGFloat)] = []
+    /// What was found once there was enough to fill the screen stays as it is until the elements are others: nothing moves only because more were seen.
+    private var guesses: [(p: ProposedViewSize, it: Guess)] = []
+    var isSure = false
+    /// What each says that it is, where that isn't the same for all, and as far as it was asked
+    private var said: [Parts?] = []
     /// The names of what it shows, for whoever scrolls to one or picks one.
     var ids: [AnyHashable] { (0..<count).map { id(at: $0) } }
     func id(at i: Int) -> AnyHashable { AnyHashable(view!.id(held![i])) }
@@ -135,22 +140,17 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         if let id = id.base as? ID { return (0..<held.count).first { view.id(held[$0]) == id } }
         return (0..<held.count).first { AnyHashable(view.id(held[$0])) == id }
     }
-    /// One that has no view yet may have been given a name by `id(_:)`.
+    /// One that has no view yet may have been given a name by `id(_:)`, or have something in it that has one.
     func sleeper(called id: AnyHashable) -> Int? {
-        guard let view, let held, Content.self is any Modified.Type, awake.count < held.count else { return nil }
+        guard let view, let held, awake.count < held.count, Content.self is any Modified.Type || Content.self is any Many.Type else { return nil }
         let up = Set(awake)
-        return (0..<held.count).first { i in
-            guard !up.contains(i) else { return false }
-            var v: any View = view.content(held[i])
-            while let one = v as? any Modified { if one.name == "id", one.values.first as? AnyHashable == id { return true }; v = one.content }
-            return false
-        }
+        return (0..<held.count).first { !up.contains($0) && has(view.content(held[$0]), id, said: true) }
     }
     /// The numbers of a range that never changes are no names.
     var isNamed: Bool { view?.unnamed != true }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         // Letters of another size: nobody knows any more how long those are that rest.
-        if env.dynamicTypeSize != self.env.dynamicTypeSize { rested = rested.map { Resting(at: $0.at, node: $0.node, length: $0.length, across: -1, tally: $0.tally, old: true) } }
+        if env.dynamicTypeSize != self.env.dynamicTypeSize { isSure = false; rested = rested.map { Resting(at: $0.at, node: $0.node, length: $0.length, across: -1, tally: $0.tally, old: true) } }
         let new = v as! ForEach<Data, ID, Content>, moved = env.stamp != self.env.stamp, isSame = !waiting && moved && view.map { alike($0, new) } ?? false
         (view, self.env, waiting) = (new, env, false)
         // Only what is around it changed: nobody asks for its views again.
@@ -186,6 +186,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     }
     override func again() {
         guard let view else { return }
+        (isSure, said) = (false, [])
         let old = held, new = Held(view.data), m = count, n = new.count, (head, tail) = old.map { kept($0, new) } ?? (0, 0), id = view.id
         // Where those are now that have a view: by their names, if they aren't at the start or the end as they were.
         var names: [ID: Int] = [:], places: [ID: Int] = [:]
@@ -238,17 +239,26 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     }
     func node(at i: Int) -> Node? { awake.firstIndex(of: i).map { all[$0] } }
     override func makeBoxes() -> [Box] {
-        (sleeping, guesses) = ([], [])
+        sleeping = []
+        if !isSure { guesses = [] }
         guard late, all.count < count else { return all.flatMap(\.boxes) }
         var out: [Box] = [], next = 0
-        func sleep(until i: Int) { if next < i { let b = LateBox(next, i - next, rested[after(next)..<after(i)], self); sleeping.append(b); out.append(b) } }
+        let asks = varies(Content.self)
+        if asks, said.isEmpty { said = Array(repeating: nil, count: count) }
+        func say(_ some: Range<Int>) -> [Parts] {
+            if let view, let held, some.contains(where: { said[$0] == nil }) {
+                Reading.by(self) { withObservationTracking { for i in some where said[i] == nil { said[i] = parts(view.content(held[i])) } } onChange: { [weak self] in self?.changedFromAnywhere() } }
+            }
+            return some.map { said[$0] ?? Parts() }
+        }
+        func sleep(until i: Int) { if next < i { let b = LateBox(next, i - next, rested[after(next)..<after(i)], asks ? say(next..<i) : nil, self); sleeping.append(b); out.append(b) } }
         for (i, n) in zip(awake, all) { sleep(until: i); out += n.boxes; next = i + 1 }
         sleep(until: count)
         return out
     }
     /// What one that hasn't shown is taken for: how large the boxes of the first of the others are on average, and how many each has.
-    func guess(_ p: ProposedViewSize) -> (box: CGSize, each: CGFloat) {
-        if let g = guesses.first(where: { $0.p == p }) { return (g.box, g.each) }
+    func guess(_ p: ProposedViewSize) -> Guess {
+        if let g = guesses.first(where: { $0.p == p }) { return g.it }
         let along = lazyAbove?.lazyAxis ?? .vertical
         var t = Tally(), k = 0, seen = 0
         for (i, one) in zip(awake, all) where seen < 60 {
@@ -258,11 +268,14 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         }
         while k < rested.count, seen < 60 { if rested[k].tally.count == 0 || rested[k].across == p[along.other] { t.add(rested[k].tally); seen += 1 }; k += 1 }
         var size = t.widest
-        if t.count > 0 { size[along] = t.sum[along] / t.count }
-        guesses.append((p, size, t.count > 0 ? t.count / CGFloat(seen) : 1))
-        return (size, guesses.last!.each)
+        // Some are known to have views, and none of those was seen: they are as high as things often are.
+        if t.count > 0 { size[along] = t.sum[along] / t.count } else if varies(Content.self) { size = CGSize(width: 44, height: 44) }
+        var each = Parts(rows: t.count > 0 ? 0 : 1)
+        if t.count > 0 { each.add(t.parts, 1 / CGFloat(seen)) }
+        guesses.append((p, Guess(box: size, parts: each)))
+        return guesses.last!.it
     }
-    override func ended() { for r in rested { r.node.end() }; (view, held) = (nil, nil); (sleeping, awake, rested, views) = ([], [], [], [:]) }
+    override func ended() { for r in rested { r.node.end() }; (view, held) = (nil, nil); (sleeping, awake, rested, views, said) = ([], [], [], [:], []) }
 }
 extension Named {
     /// What a picker or a list takes a view for that has no tag: its name, or else its place. In `ForEach(3..<9)` a 4 is the fifth, 7.
