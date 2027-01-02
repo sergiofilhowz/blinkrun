@@ -17,8 +17,9 @@ extension Thing {
             // Something of a row of tabs is beside all else.
             let hasTabs = w.find(.tabBar), isTabs = (w.who as? UIWindow)?.rootViewController is UITabBarController, stages = (w.who as? UIWindow)?.subviews.compactMap { $0 as? Stage } ?? []
             let dims = stages.first?.dims.map { Thing.of($0, true) } ?? []
-            // So is something for the fingers beside a balloon.
-            defer { if hasTabs || Asked.seesBelow && stages.contains(where: \.isArrowed) { let o = Thing(fills); o.frame = w.frame; w.kids.insert(o, at: 0) } }
+            // So is something for the fingers beside a balloon, and beside the menu of a selection.
+            let isRow = (w.who as? UIWindow)?.subviews.contains { ($0 as? MenuStage)?.isWhole == false } == true
+            defer { if hasTabs || isRow || Asked.seesBelow && stages.contains(where: \.isArrowed) { let o = Thing(fills); o.frame = w.frame; w.kids.insert(o, at: 0) } }
             w.kids = w.kids.map { k in
                 // What covers all of it is in one view.
                 if k.kind == .other, ((k.who as? UIView)?.next as? UIViewController)?.hidesAll == true { let o = Thing(fills); (o.frame, o.kids) = (w.frame, [k]); return o }
