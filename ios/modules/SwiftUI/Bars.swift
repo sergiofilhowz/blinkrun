@@ -763,7 +763,7 @@ final class ScreenBox: Box, Drawn {
     /// The field is beside the row of tabs that the screen is in, and told as of that.
     private let isApart: Bool
     /// The button that the field is until somebody touches it
-    private var tiny: Piece?
+    private(set) var tiny: Piece?
     /// What is searched in has a row of its own under the field.
     private var scoped: CGFloat { seek?.scopes == nil ? 0 : 36 }
     var isSought: Bool { seek?.on == true }
@@ -882,7 +882,10 @@ final class ScreenBox: Box, Drawn {
         var named = isGone ? [] : (isBig ? big : title ?? called)?.spoken() ?? []
         if isBig, let bigLine { let all = bigLine.spoken(); named += bigLine is TitleBox ? all : [piece(.staticText, name, at: seen(CGRect(x: frame.minX + 16, y: bigLine.frame.minY - rises, width: frame.width - 32, height: bigLine.frame.height)), in: inOne(all))] }
         else if !isBig, !isGone, let line, let t = title ?? called { named = line.frame.minX < t.frame.minX - 0.34 ? line.spoken() + named : named + line.spoken() }
-        if Asked.isDeep { (own.first?.node?.firstScroll?.scroll as? HostingScrollView)?.isUnderFree = holdsSearch && !isSought || shows && lead.isEmpty && trail.isEmpty && middle.isEmpty && seek?.on != true && (big == nil ? title == nil && called == nil : gone < tall - 10) }
+        if Asked.isDeep, let v = own.first?.node?.firstScroll?.scroll as? HostingScrollView {
+            v.isFieldFree = big != nil && seek?.at == .under && seek?.on == false
+            v.isUnderFree = holdsSearch && !isSought || shows && lead.isEmpty && trail.isEmpty && middle.isEmpty && seek?.on != true && (big == nil ? title == nil && called == nil : gone < tall - 10)
+        }
         let all = own.flatMap { $0.spoken() }.dotsLast
         guard has else { return (all, nil, said(low + under, low: true)) }
         let isUntold = shows && title == nil, isOwn = bare || isUntold && (lies || isNext || seek.map { $0.at != .bottom } == true)
@@ -929,12 +932,14 @@ final class ScreenBox: Box, Drawn {
         // The room of the buttons at the bottom goes from the edge of the screen, not from where it is safe.
         let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY, keys = g.own != nil
         // Over the keys the field is at their edge.
-        let bottom = !hasLow ? 0 : seeksLow && keys ? lower.up - 10 : max(0, frame.maxY - (end - lower.up - 10))
+        // Beside a row of tabs it takes nothing from what scrolls, and what is under it fades all the same.
+        let bottom = !hasLow || isApart ? 0 : seeksLow && keys ? lower.up - 10 : max(0, frame.maxY - (end - lower.up - 10))
         var g2 = g
         let room = CGRect(x: frame.minX, y: frame.minY + top, width: frame.width, height: max(0, frame.height - top - bottom))
         g2.safe = CGRect(x: g.safe.minX, y: top > 0 ? room.minY : g.safe.minY, width: g.safe.width, height: (hasLow ? room.maxY : g.safe.maxY) - (top > 0 ? room.minY : g.safe.minY))
         g2.slid = freed
-        g2.tools = hasLow && !keys ? max(0, g.safe.maxY - room.maxY) : 0
+        if isApart, keys { g2.kept.bottom -= 56 }
+        g2.tools = hasLow && !isApart && !keys ? max(0, g.safe.maxY - room.maxY) : 0
         if hasLow, g.own != nil { g2.own = max(room.maxY, end - lower.up - 10) }
         var place = room
         if let n = own.first?.node, let screen = (node as? any Covers)?.screen(of: n), let (how, step) = screen.host?.step(of: screen, large || lies) {

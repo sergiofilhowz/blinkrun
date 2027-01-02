@@ -34,7 +34,9 @@ extension Box {
                 // A picture of the app's own isn't told, and where a tab has one none goes by its picture.
                 // All there is of a small row is the picture, which a button usually goes by.
                 func only(_ b: Box) -> PictureBox? { b as? PictureBox ?? b.inside.lazy.compactMap(only).first }
-                let pictures = (b.isSmall ? only(row)?.spoken() ?? [] : t.more?.inside ?? []).filter { ($0 as? Voiced)?.more?.symbol != nil }
+                // So is one that stands apart.
+                func own(_ b: Box) -> PictureBox? { b is PressBox && t.accessibilityFrame.intersects(seen(b.frame)) ? only(b) : b.inside.lazy.compactMap(own).first }
+                let pictures = (b.isSmall ? only(row)?.spoken() ?? [] : t.more?.inside ?? (b.isApart ? own(row)?.spoken() : nil) ?? []).filter { ($0 as? Voiced)?.more?.symbol != nil }
                 var given: String?
                 for case let p as Voiced in pictures {
                     // Here it is as large as its room.

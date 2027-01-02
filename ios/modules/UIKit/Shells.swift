@@ -80,7 +80,7 @@ extension UIScrollView {
         var i = roomUnderBars
         let r = CGRect(origin: .zero, size: bounds.size), safe = window?.safeAreaInsets ?? .zero, place = convert(bounds, to: nil)
         // Under a bar that has nothing in its row, but a large title under it, or none at all, only what is over that row fades.
-        if isBarFree { i.top = max(safe.top, i.top - UINavigationBar.high) }
+        if isBarFree { i.top = max(safe.top, i.top - highOfFree) }
         // One that doesn't go up and down lies under the hour as it is.
         i.top = isAcross ? safe.top - place.minY : max(i.top, safe.top - place.minY)
         var all: [CGRect] = [], seen: [CGRect] = []

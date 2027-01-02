@@ -43,7 +43,8 @@ extension ScreenBox {
             let high = isField ? 28 : button == nil ? c.whole(c.frame).height : isLabel ? room.height - 2 * side : 36
             return [shell(seen(r.isNull ? room : r.insetBy(dx: -side, dy: 0)), [shells(isField ? 1 : isLabel ? 2 : 4, seen((r.isNull ? room.insetBy(dx: side, dy: 0) : r).insetBy(dx: 0, dy: (room.height - high) / 2)), all)])]
         }
-        return low && !all.isEmpty ? [shell(seen(p.frame), all)] : all
+        // The button that a field is as long as nobody searches has something empty on its glass too.
+        return low && !all.isEmpty ? [shell(seen(p.frame), (p === tiny ? [shell(seen(p.frame))] : []) + all)] : all
     }
     /// What is between the bar at the bottom, which is as large as the screen, and what lies on it
     func shelled(low: [NSObject], _ whole: CGRect) -> Voiced {
