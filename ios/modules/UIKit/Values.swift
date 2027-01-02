@@ -588,7 +588,9 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
         public init(pointSize: CGFloat, weight: SymbolWeight = .unspecified, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
-        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: scale) }
+        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: Self.scale(scale)) }
+        /// Beside very large words it isn't larger than they are, and beside the largest it is smaller.
+        private static func scale(_ s: SymbolScale) -> SymbolScale { let i = UITraitCollection.current.preferredContentSizeCategory.place; return i > 8 ? .small : i > 6 && s == .large ? .medium : s }
         /// As large as the font's letters, and as bold
         public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, weight: (1...9).compactMap(SymbolWeight.init).min { abs($0.value - f.weight) < abs($1.value - f.weight) }!, scale: scale) }
         public convenience init(scale: SymbolScale) { self.init(pointSize: 0, scale: scale) }

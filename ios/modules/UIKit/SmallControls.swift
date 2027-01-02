@@ -159,9 +159,9 @@ import CoreGraphics
     open func indicatorImage(forPage p: Int) -> UIImage? { own[p] }
     open func setCurrentPageIndicatorImage(_ i: UIImage?, forPage p: Int) { ownNow[p] = i; setNeedsDisplay() }
     open func currentPageIndicatorImage(forPage p: Int) -> UIImage? { ownNow[p] }
-    open var progress: UIPageControlProgress? { didSet { guard progress !== oldValue else { return }; oldValue?.control = nil; progress?.control = self; invalidateIntrinsicContentSize(); setNeedsDisplay() } }
+    open var progress: UIPageControlProgress? { didSet { guard progress !== oldValue else { return }; oldValue?.control = nil; progress?.control = self; progress?.turned(to: now); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
     /// What the dot of the page that is shown is longer, where it says how far that is
-    private var longer: CGFloat { progress == nil ? 0 : 2 * Looks.dotRoom(traitCollection) }
+    private var longer: CGFloat { progress == nil ? 0 : Looks.dotRoom(traitCollection) + 8 }
     func advances(to p: Int) { currentPage = p; tell(.valueChanged, nil) }
     open func size(forNumberOfPages n: Int) -> CGSize { guard n > 0 else { return .zero }; let room = Looks.dotRoom(traitCollection), long = (room + 8) * CGFloat(max(0, n)) + 20 + longer, thick = room + 16; return stands ? CGSize(width: thick, height: long) : CGSize(width: long, height: thick) }
     /// With more than eight it isn't any longer.
@@ -191,12 +191,12 @@ import CoreGraphics
             guard let m = (page == now ? ownNow[page] ?? preferredCurrentPageIndicatorImage : nil) ?? own[page] ?? preferredIndicatorImage else {
                 if page == now, let progress {
                     // As thick as a dot, and as far along as the page is
-                    let thin = long.height * 0.786, all = CGRect(x: long.minX + (long.height - thin) / 2, y: long.midY - thin / 2, width: long.width - long.height + thin, height: thin), w = all.width * CGFloat(progress.currentProgress)
+                    let thin = long.height * 0.786, all = CGRect(x: long.minX + (long.height - thin) / 2, y: long.midY - thin / 2, width: long.width - long.height + thin, height: thin), w = thin + (all.width - thin) * CGFloat(progress.currentProgress)
                     func laid(_ r: CGRect) -> CGRect { stands ? CGRect(x: r.minY, y: r.minX, width: r.height, height: r.width) : r }
                     let shape = Looks.capsule(laid(all))
                     list.fill(shape, .color(off))
                     list.save(); list.clip(shape)
-                    list.fill(.rect(laid(CGRect(x: turned ? all.maxX - w : all.minX, y: all.minY, width: w, height: all.height))), .color(on))
+                    list.fill(Looks.capsule(laid(CGRect(x: turned ? all.maxX - w : all.minX, y: all.minY, width: w, height: all.height))), .color(on))
                     list.restore()
                 } else { Looks.dot(into: list, r, ink, part: part) }
                 continue

@@ -1,4 +1,4 @@
-import UIKit
+@_spi(Fingers) import UIKit
 import XCTest
 
 /// The letters at the side of a long list, and timers while a list scrolls
@@ -44,6 +44,32 @@ import XCTest
             t.reloadSectionIndexTitles()
             t.layoutIfNeeded()
             XCTAssertNil(index.superview)
+        }
+    }
+    /// Measured: as wide as the widest of them needs, a finger finds the nearest from the middle of the first to that of the last, and cells end beside it.
+    func testHowMuchRoomTheLettersTake() {
+        let t = UITableView(), s = Source()
+        s.titles = ["Aa", "Bbbbb", "C"]
+        t.dataSource = s
+        shown(t) { w in
+            let index = w.hitTest(CGPoint(x: 395, y: 437), with: nil)!, wide = index.bounds.width
+            XCTAssertGreaterThan(wide, 30)
+            XCTAssertEqual(wide, wide.rounded())
+            let cell = t.cellForRow(at: [0, 0])!
+            XCTAssertEqual(cell.bounds.width, 402)
+            XCTAssertEqual(cell.contentView.frame.maxX, 402 - wide)
+            XCTAssertEqual(cell.contentView.layoutMargins.right, 8)
+            // The middles of three rows of 13.787 points, in the middle of 874
+            let f = Finger(CGPoint(x: 398, y: 437), in: w)
+            f.down()
+            XCTAssertEqual(s.asked, ["Bbbbb"])
+            f.move(to: CGPoint(x: 398, y: 437 + 6))
+            XCTAssertEqual(s.asked, ["Bbbbb"])
+            f.move(to: CGPoint(x: 398, y: 437 + 8))
+            XCTAssertEqual(s.asked, ["Bbbbb", "C"])
+            f.move(to: CGPoint(x: 398, y: 200))
+            XCTAssertEqual(s.asked, ["Bbbbb", "C", "Aa"])
+            f.up()
         }
     }
 }

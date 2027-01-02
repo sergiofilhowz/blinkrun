@@ -29,10 +29,12 @@ import CoreGraphics
 @_spi(Modules) @MainActor public final class RowSide {
     public struct Button {
         public let title: String, symbol: String?
+        /// What an app calls it, for a test
+        public let name: String?
         let picture: UIImage?, ground: CGColor
         public let press: () -> Void
         /// `picture`: one that is no symbol.
-        public init(title: String, symbol: String?, picture: UIImage? = nil, ground: CGColor, press: @escaping () -> Void) { (self.title, self.symbol, self.picture, self.ground, self.press) = (title, symbol, picture, ground, press) }
+        public init(title: String, symbol: String?, picture: UIImage? = nil, ground: CGColor, name: String? = nil, press: @escaping () -> Void) { (self.title, self.symbol, self.picture, self.ground, self.name, self.press) = (title, symbol, picture, ground, name, press) }
         var hasPicture: Bool { symbol != nil || picture != nil }
         func size(_ l: Symbol.Look) -> CGSize { symbol.map { Symbol($0).size(l) } ?? picture?.size ?? .zero }
         func write(into list: DisplayList, in r: CGRect, look: Symbol.Look, _ c: CGColor) { if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .color(c)) } else { picture?.withRenderingMode(.alwaysTemplate).write(into: list, in: r, tint: c) } }
@@ -194,9 +196,9 @@ import CoreGraphics
 
 extension Looks {
     /// Red and round, with a line across: takes a row away.
-    @_spi(Modules) public static func minus(into list: DisplayList, at p: CGPoint, _ t: UITraitCollection) {
-        list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 10.833, y: p.y - 10.833, width: 21.667, height: 21.667), transform: nil)), .color(ink(.systemRed, t)))
-        list.fill(capsule(CGRect(x: p.x - 5.5, y: p.y - 0.833, width: 11, height: 1.667)), .color(CGColor(gray: 1, alpha: 1)))
+    @_spi(Modules) public static func minus(into list: DisplayList, at p: CGPoint, grown k: CGFloat = 1, _ t: UITraitCollection) {
+        list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 10.833 * k, y: p.y - 10.833 * k, width: 21.667 * k, height: 21.667 * k), transform: nil)), .color(ink(.systemRed, t)))
+        list.fill(capsule(CGRect(x: p.x - 5.5 * k, y: p.y - 0.833 * k, width: 11 * k, height: 1.667 * k)), .color(CGColor(gray: 1, alpha: 1)))
     }
     /// Three lines, to hold a row by.
     @_spi(Modules) public static func handle(into list: DisplayList, at p: CGPoint, wide: CGFloat = 21.333, thick: CGFloat = 1.333, apart: CGFloat = 4.667, _ t: UITraitCollection) {

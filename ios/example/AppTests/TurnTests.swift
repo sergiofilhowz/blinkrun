@@ -87,7 +87,8 @@ private final class Rows: UITableViewController {
         _ = await stand(.landscapeRight)
         close(try places(), [row(0, 874), row(62, 723.667), row(117, 660.667), row(62, 750)])
         c.tableView.insetsContentViewsToSafeArea = false
-        close(try places(), [row(0, 874), row(0, 843.667), row(55, 780.667), row(0, 874)])
+        // The content goes to the edge, and what is in it stays where it was: measured.
+        close(try places(), [row(0, 874), row(0, 785.667), row(117, 660.667), row(0, 874)])
         _ = await stand(.portrait)
         close(try places(), [row(0, 402), row(0, 371.667), row(55, 308.667), row(0, 402)])
     }
