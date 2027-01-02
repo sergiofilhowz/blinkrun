@@ -129,10 +129,11 @@ open class ASAuthorizationPlatformPublicKeyCredentialAssertionRequest: ASAuthori
 open class ASAuthorizationPlatformPublicKeyCredentialRegistrationRequest: ASAuthorizationRequest, ASAuthorizationPublicKeyCredentialRegistrationRequest, ASAuthorizationWebBrowserPlatformPublicKeyCredentialRegistrationRequest, @unchecked Sendable {
     @_foreign public enum RequestStyle: Int, Sendable { case standard, conditional }
     open var challenge = Data(), relyingPartyIdentifier = "", name = "", userID = Data(), displayName: String?, userVerificationPreference = ASAuthorizationPublicKeyCredentialUserVerificationPreference.preferred, attestationPreference = ASAuthorizationPublicKeyCredentialAttestationKind.none
-    open var excludedCredentials: [ASAuthorizationPlatformPublicKeyCredentialDescriptor]?, shouldShowHybridTransport = true, requestStyle = RequestStyle.standard
+    open var excludedCredentials: [ASAuthorizationPlatformPublicKeyCredentialDescriptor]?, requestStyle = RequestStyle.standard
+    @available(iOS, unavailable) open var shouldShowHybridTransport: Bool { get { true } set {} }
     public var largeBlob: ASAuthorizationPublicKeyCredentialLargeBlobRegistrationInput?, prf: ASAuthorizationPublicKeyCredentialPRFRegistrationInput?
     public internal(set) var clientData: ASPublicKeyCredentialClientData?
-    override func takes(_ o: ASAuthorizationRequest) { let o = o as! Self; (challenge, relyingPartyIdentifier, name, userID, displayName) = (o.challenge, o.relyingPartyIdentifier, o.name, o.userID, o.displayName); (userVerificationPreference, attestationPreference, excludedCredentials, shouldShowHybridTransport, requestStyle) = (o.userVerificationPreference, o.attestationPreference, o.excludedCredentials, o.shouldShowHybridTransport, o.requestStyle); (largeBlob, prf, clientData) = (o.largeBlob, o.prf, o.clientData) }
+    override func takes(_ o: ASAuthorizationRequest) { let o = o as! Self; (challenge, relyingPartyIdentifier, name, userID, displayName) = (o.challenge, o.relyingPartyIdentifier, o.name, o.userID, o.displayName); (userVerificationPreference, attestationPreference, excludedCredentials, requestStyle) = (o.userVerificationPreference, o.attestationPreference, o.excludedCredentials, o.requestStyle); (largeBlob, prf, clientData) = (o.largeBlob, o.prf, o.clientData) }
 }
 open class ASAuthorizationPlatformPublicKeyCredentialProvider: NSObject, ASAuthorizationProvider, ASAuthorizationWebBrowserPlatformPublicKeyCredentialProvider, @unchecked Sendable {
     public let relyingPartyIdentifier: String
@@ -208,7 +209,7 @@ open class ASAuthorizationSecurityKeyPublicKeyCredentialRegistration: _KeyRegist
 // MARK: For a browser, which asks for a page
 
 public protocol ASAuthorizationWebBrowserPlatformPublicKeyCredentialAssertionRequest { var clientData: ASPublicKeyCredentialClientData? { get }; var shouldShowHybridTransport: Bool { get set } }
-public protocol ASAuthorizationWebBrowserPlatformPublicKeyCredentialRegistrationRequest { var clientData: ASPublicKeyCredentialClientData? { get }; var excludedCredentials: [ASAuthorizationPlatformPublicKeyCredentialDescriptor]? { get set }; var shouldShowHybridTransport: Bool { get set } }
+public protocol ASAuthorizationWebBrowserPlatformPublicKeyCredentialRegistrationRequest { var clientData: ASPublicKeyCredentialClientData? { get }; var excludedCredentials: [ASAuthorizationPlatformPublicKeyCredentialDescriptor]? { get set } }
 public protocol ASAuthorizationWebBrowserSecurityKeyPublicKeyCredentialAssertionRequest { var clientData: ASPublicKeyCredentialClientData? { get } }
 public protocol ASAuthorizationWebBrowserSecurityKeyPublicKeyCredentialRegistrationRequest { var clientData: ASPublicKeyCredentialClientData? { get } }
 public protocol ASAuthorizationWebBrowserExternallyAuthenticatableRequest: NSObjectProtocol { var authenticatedContext: LAContext? { get set } }

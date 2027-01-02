@@ -3,6 +3,7 @@
 
     ios/tools/public.py SwiftUI            what an iPhone has and we haven't, by the type it belongs to
     ios/tools/public.py SwiftUI --strict   also what we have only on another type that isn't above its own
+    ios/tools/public.py Foundation --only='/(nsurl|http)'   only what has such a path, for a module that is shared out
 
 It reads the index and, for what seems to be missing, the page of each name: that says for which systems it is and how it is
 declared. Both are public, are asked for once, four at a time, and are kept in ~/.cache/blinkrun/docs (BLINKRUN_DOCS). Nothing of
@@ -166,6 +167,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
     if len(args) != 1: sys.exit(__doc__)
     strict, module = "--strict" in sys.argv, args[0].lower()
+    only = next((a[7:] for a in sys.argv[1:] if a.startswith("--only=")), "")
     index = os.path.join(KEPT, "index", module + ".json")
     if not fetch(f"/index/{module}", index): sys.exit(f"no index of {module}")
     ours()
@@ -200,6 +202,7 @@ def main():
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)
+    out = [p for p in out if re.search(only, p.lower())]
     with concurrent.futures.ThreadPoolExecutor(4) as x: list(x.map(lambda p: fetch(p + ".json", page(p)), out))
     by, count, blind = collections.defaultdict(list), 0, 0
     for p in out:

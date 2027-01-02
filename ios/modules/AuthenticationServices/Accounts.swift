@@ -64,8 +64,6 @@ open class ASAuthorizationProviderExtensionAuthorizationRequest: NSObject {
 
 // MARK: A better way in
 
-/// The keys of an extension's property list
-public let ASAccountAuthenticationModificationSupportsStrongPasswordChange = "ASAccountAuthenticationModificationSupportsStrongPasswordChange", ASAccountAuthenticationModificationSupportsUpgradeToSignInWithApple = "ASAccountAuthenticationModificationSupportsUpgradeToSignInWithApple", ASAccountAuthenticationModificationPasswordGenerationRequirements = "ASAccountAuthenticationModificationPasswordGenerationRequirements", ASAccountAuthenticationModificationOptOutOfSecurityPromptsOnSignIn = "ASAccountAuthenticationModificationOptOutOfSecurityPromptsOnSignIn"
 open class ASAccountAuthenticationModificationRequest: NSObject {}
 open class ASAccountAuthenticationModificationReplacePasswordWithSignInWithAppleRequest: ASAccountAuthenticationModificationRequest {
     public let user: String, serviceIdentifier: ASCredentialServiceIdentifier, userInfo: [AnyHashable: Any]?

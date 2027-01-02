@@ -61,6 +61,7 @@ open class NEAppProxyFlow: NSObject, @unchecked Sendable {
     open func open(withLocalFlowEndpoint e: NWEndpoint?) async throws { unready("flows of a proxy") }
     open func closeReadWithError(_ e: (any Error)?) {}
     open func closeWriteWithError(_ e: (any Error)?) {}
+    open func setMetadata(on: NWParameters) { unready("flows of a proxy") }
 }
 open class NEAppProxyTCPFlow: NEAppProxyFlow, @unchecked Sendable {
     open var remoteFlowEndpoint: NWEndpoint { unready("flows of a proxy") }
@@ -70,6 +71,8 @@ open class NEAppProxyTCPFlow: NEAppProxyFlow, @unchecked Sendable {
 open class NEAppProxyUDPFlow: NEAppProxyFlow, @unchecked Sendable {
     open var localFlowEndpoint: NWEndpoint? { nil }
     open func readDatagrams(completionHandler f: @escaping ([(Data, NWEndpoint)]?, (any Error)?) -> Void) { unready("flows of a proxy") }
+    open func readDatagrams() async -> ([(Data, NWEndpoint)]?, (any Error)?) { unready("flows of a proxy") }
+    open func writeDatagrams(_ d: [(Data, NWEndpoint)]) async throws { unready("flows of a proxy") }
     open func writeDatagrams(_ d: [(Data, NWEndpoint)], completionHandler f: @escaping ((any Error)?) -> Void) { unready("flows of a proxy") }
 }
 public protocol NEAppProxyUDPFlowHandling { func handleNewUDPFlow(_ flow: NEAppProxyUDPFlow, initialRemoteFlowEndpoint remoteEndpoint: NWEndpoint) -> Bool }
@@ -138,7 +141,7 @@ open class NEFilterControlVerdict: NEFilterNewFlowVerdict, @unchecked Sendable {
     open class func updateRules() -> NEFilterControlVerdict { .init(["verdict": "update"]) }
 }
 open class NEFilterReport: NSObject, @unchecked Sendable {
-    @_foreign("NEFilterReportEvent") public enum Event: Int, Sendable { case newFlow = 1, dataDecision, flowClosed, statistics }
+    @_foreign("NEFilterReportEvent") public enum Event: Int, Sendable { case newFlow = 1, dataDecision, flowClosed; @available(iOS, unavailable) case statistics }
     override init() {}
     open var flow: NEFilterFlow? { nil }
     open var action: NEFilterAction { .invalid }
@@ -175,6 +178,7 @@ open class NEAppPushProvider: NEProvider, @unchecked Sendable {
     open func start() {}
     open func stop(with r: NEProviderStopReason, completionHandler f: @escaping @Sendable () -> Void) { f() }
     open func handleTimerEvent() {}
+    open func unmatchEthernet() {}
     open func reportIncomingCall(userInfo: [AnyHashable: Any] = [:]) { unready("calls of a network without the internet") }
     open func reportPushToTalkMessage(userInfo: [AnyHashable: Any] = [:]) { unready("calls of a network without the internet") }
 }

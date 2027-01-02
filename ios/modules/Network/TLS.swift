@@ -94,8 +94,8 @@ public func sec_protocol_options_set_tls_ocsp_enabled(_ o: sec_protocol_options_
 public func sec_protocol_options_set_tls_sct_enabled(_ o: sec_protocol_options_t, _ b: Bool) { o.said["sct"] = b }
 public func sec_protocol_options_set_tls_is_fallback_attempt(_ o: sec_protocol_options_t, _ b: Bool) { o.said["fallback"] = b }
 public func sec_protocol_options_set_tls_renegotiation_enabled(_ o: sec_protocol_options_t, _ b: Bool) { o.said["renegotiation"] = b }
-public func sec_protocol_options_set_enable_encrypted_client_hello(_ o: sec_protocol_options_t, _ b: Bool) { o.said["ech"] = b }
-public func sec_protocol_options_get_enable_encrypted_client_hello(_ o: sec_protocol_options_t) -> Bool { o.said["ech"] ?? false }
+@available(iOS, unavailable) public func sec_protocol_options_set_enable_encrypted_client_hello(_ o: sec_protocol_options_t, _ b: Bool) { o.said["ech"] = b }
+@available(iOS, unavailable) public func sec_protocol_options_get_enable_encrypted_client_hello(_ o: sec_protocol_options_t) -> Bool { o.said["ech"] ?? false }
 public func sec_protocol_options_set_quic_use_legacy_codepoint(_ o: sec_protocol_options_t, _ b: Bool) { o.said["codepoint"] = b }
 public func sec_protocol_options_get_quic_use_legacy_codepoint(_ o: sec_protocol_options_t) -> Bool { o.said["codepoint"] ?? false }
 /// Of a way to agree on a key that isn't used any more
