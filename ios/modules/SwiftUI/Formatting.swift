@@ -123,8 +123,8 @@ extension AttributedString {
             if let k = a[.backgroundColor] as? UIColor { c.backgroundColor = Color(k) }
             if let n = a[.underlineStyle] as? Int { c.underlineStyle = Text.LineStyle(nsUnderlineStyle: NSUnderlineStyle(rawValue: n), color: a[.underlineColor] as? UIColor) }
             if let n = a[.strikethroughStyle] as? Int { c.strikethroughStyle = Text.LineStyle(nsUnderlineStyle: NSUnderlineStyle(rawValue: n), color: a[.strikethroughColor] as? UIColor) }
-            if let k = a[.kern] as? Double, k != 0 { c.kern = k }
-            if let k = a[.baselineOffset] as? Double, k != 0 { c.baselineOffset = k }
+            if let k = a[.kern] as? CGFloat, k != 0 { c.kern = k }
+            if let k = a[.baselineOffset] as? CGFloat, k != 0 { c.baselineOffset = k }
             if let l = a[.link] as? URL { c.link = l }
             if let b: Bounds = e.told("attributedTextFormattingDefinition") { b.hold(&c) }
             self += AttributedString((s.string as NSString).substring(with: r), attributes: c)

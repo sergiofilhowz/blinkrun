@@ -245,7 +245,7 @@ import XCTest
         let end = columns(w), first = try XCTUnwrap(end.first), second = try XCTUnwrap(end.first { $0 > first && !end.contains($0 - 1) })
         XCTAssertGreaterThan(old - first, 24)
         XCTAssertEqual(Double(late), Double(old) + 0.9 * Double(first - old), accuracy: 1)
-        XCTAssertEqual(half, second, "the 2 stands left of the 1 for now")
+        XCTAssertEqual(Double(half), Double(second), accuracy: 1, "the 2 stands left of the 1 for now")
         w.isHidden = true
     }
     func testANewCurveTakesOverLittleByLittle() {

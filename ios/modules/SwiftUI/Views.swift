@@ -18,7 +18,8 @@ extension Basic { public var body: Never { unready("the body of \(Self.self)") }
 
 public struct EmptyView: Basic { public nonisolated init() {} }
 public struct TupleView<T>: Basic { public var value: T; public nonisolated init(_ value: T) { self.value = value } }
-public struct _ConditionalContent<A, B>: Basic { public enum Storage { case trueContent(A), falseContent(B) }; public let storage: Storage; nonisolated init(_ s: Storage) { storage = s } }
+public struct _ConditionalContent<A, B> { public enum Storage { case trueContent(A), falseContent(B) }; public let storage: Storage; nonisolated init(_ s: Storage) { storage = s } }
+extension _ConditionalContent: View where A: View, B: View { public typealias Body = Never; public var body: Never { fatalError() } }
 extension Optional: View where Wrapped: View { public typealias Body = Never; public var body: Never { unready("the body of an optional view") } }
 public struct AnyView: Basic {
     let own: any View
