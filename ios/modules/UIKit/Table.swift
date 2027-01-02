@@ -88,7 +88,7 @@ import CoreGraphics
     open var separatorInsetReference = SeparatorInsetReference.fromCellEdges
     open var separatorStyle = SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
-    open var separatorEffect: UIVisualEffect? { didSet { if separatorEffect != nil { unready("the effect of a table's lines") as Void } } }
+    open var separatorEffect: UIVisualEffect? { didSet { redress() } }
     open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout() } } }
     /// What its rows leave free at their sides for the corners and the camera of a phone that lies on its side: what is in them, that is. They themselves are as wide as it is, but for those with round corners.
     var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return insetsContentViewsToSafeArea && style != .insetGrouped ? (e.left, e.right) : (0, 0) }

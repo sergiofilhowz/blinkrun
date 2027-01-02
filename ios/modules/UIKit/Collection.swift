@@ -557,7 +557,7 @@ import CoreGraphics
         let w = c.bounds.width, h = c.bounds.height, next = cell(IndexPath(item: i.item + 1, section: i.section)), bare = c.isMarked || next?.isMarked == true && !edits || c.isCarried, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
         let (a, b) = row.line(i, c, over: true), (x, y) = row.line(i, c, over: false)
         func line(_ e: NSDirectionalEdgeInsets, _ y: CGFloat) -> CGRect { CGRect(x: flip ? e.trailing : e.leading, y: y, width: max(0, w - e.leading - e.trailing), height: 1) }
-        c.lines(over: a && !c.isMarked ? line(b, 0) : nil, under: x && !bare ? line(y, h - 1) : nil, row.look.conf.separatorConfiguration.color)
+        c.lines(over: a && !c.isMarked ? line(b, 0) : nil, under: x && !bare ? line(y, h - 1) : nil, row.look.conf.separatorConfiguration.color, row.look.conf.separatorConfiguration.visualEffect)
     }
     func lines(around c: UICollectionViewCell) {
         guard c.row != nil else { return }

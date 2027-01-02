@@ -272,8 +272,11 @@ extension UIView {
         return list.image(width: max(1, Int((bounds.width * scale).rounded(.up))), height: max(1, Int((bounds.height * scale).rounded(.up))), scale: 1, opaque: opaque)
     }
     /// Where a picture of a size goes, as `contentMode` says.
-    func place(_ s: CGSize) -> CGRect {
-        let g: CALayerContentsGravity = switch contentMode {
+    func place(_ s: CGSize) -> CGRect { contentMode.place(s, in: bounds) }
+}
+extension UIView.ContentMode {
+    func place(_ s: CGSize, in r: CGRect) -> CGRect {
+        let g: CALayerContentsGravity = switch self {
         case .scaleToFill, .redraw: .resize
         case .scaleAspectFit: .resizeAspect
         case .scaleAspectFill: .resizeAspectFill
@@ -287,7 +290,7 @@ extension UIView {
         case .bottomLeft: .bottomLeft
         case .bottomRight: .bottomRight
         }
-        return CALayer.place(s, in: bounds, g)
+        return CALayer.place(s, in: r, g)
     }
 }
 

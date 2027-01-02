@@ -5,8 +5,10 @@ import CoreGraphics
 
 /// The thin lines of lists.
 final class Hairline: UIView {
-    var color = UIColor.separator
-    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { list.fill(.rect(bounds), .color(Looks.ink(color, traitCollection))) }
+    var color = UIColor.separator, effect: UIVisualEffect?
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { write(into: list, bounds) }
+    /// Made of what is below it, where the app wants that.
+    func write(into list: DisplayList, _ r: CGRect) { if let effect { effect.draw(into: list, .rect(r), traitCollection) } else { list.fill(.rect(r), .color(Looks.ink(color, traitCollection))) } }
     override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false; isOpaque = false }
     required init?(coder: NSCoder) { super.init(coder: coder) }
     override var part: AskedPart? { AskedPart(.other, []) }
@@ -111,7 +113,7 @@ final class Hairline: UIView {
     private var given: UIBackgroundConfiguration?, ownGround = false
     open var backgroundConfiguration: UIBackgroundConfiguration? {
         get { ownGround ? given : usesSystemGround ? defaultBackgroundConfiguration() : nil }
-        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); dress() }
+        set { (given, ownGround) = (newValue, true); if newValue != nil { backgroundColor = nil }; setNeedsDisplay(); setNeedsLayout(); dress() }
     }
     private var usesSystemGround: Bool { backgroundColor == nil && backgroundView == nil }
     open var configurationState: UICellConfigurationState {
@@ -333,6 +335,9 @@ final class Hairline: UIView {
             guard on else { l?.removeFromSuperview(); l = nil; return }
             if l == nil { l = Hairline(); addSubview(l!) }
             l!.frame = r()
+            // Without a colour there is none to see.
+            let c = table.map { $0.separatorColor ?? .clear } ?? .separator, e = table?.separatorEffect
+            if l!.color != c || l!.effect !== e { (l!.color, l!.effect) = (c, e); l!.setNeedsDisplay() }
         }
         put(&over, top, table?.style == .plain ? CGRect(origin: CGPoint(x: line.minX, y: 0), size: line.size) : CGRect(x: 0, y: 0, width: bounds.width, height: 1))
         put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
@@ -349,6 +354,7 @@ final class Hairline: UIView {
         defer { measures = false }
         update()
         arrange(bounds.size)
+        UIBackgroundConfiguration.stand(ownGround ? given : nil, in: self)
         backgroundView?.frame = bounds
         if let v = selectedBackgroundView, v.superview === self { v.frame = bounds }
         if let v = multipleSelectionBackgroundView, v.superview === self { v.frame = bounds }
@@ -571,7 +577,7 @@ extension Looks {
             setNeedsLayout()
         }
     }
-    open var backgroundConfiguration: UIBackgroundConfiguration? { didSet { setNeedsDisplay() } }
+    open var backgroundConfiguration: UIBackgroundConfiguration? { didSet { setNeedsDisplay(); setNeedsLayout() } }
     open var configurationState: UIViewConfigurationState { UIViewConfigurationState(traitCollection: traitCollection) }
     public typealias ConfigurationUpdateHandler = (UITableViewHeaderFooterView, UIViewConfigurationState) -> Void
     open var configurationUpdateHandler: ConfigurationUpdateHandler? { didSet { setNeedsUpdateConfiguration() } }
@@ -585,6 +591,7 @@ extension Looks {
     open override func layoutSubviews() {
         super.layoutSubviews()
         if isStale { isStale = false; let s = configurationState; hears(.configuration, { ($0 as! UITableViewHeaderFooterView).setNeedsUpdateConfiguration() }) { updateConfiguration(using: s); configurationUpdateHandler?(self, s) } }
+        UIBackgroundConfiguration.stand(backgroundConfiguration, in: self)
         backgroundView?.frame = bounds
         arrange()
     }

@@ -39,7 +39,6 @@ extension UIViewController {
         /// The view that one screen grows out of on another, if it is there to be seen; and the part of the large one that it stands for
         func source(on near: UIViewController, of far: UIViewController) -> (view: UIView, part: CGRect?, options: ZoomOptions?)? {
             guard case .zoom(let options, let ask) = way, let v = ask(ZoomSourceViewProviderContext(near, far)), v.window != nil else { return nil }
-            if options?.dimmingVisualEffect != nil { unready("what a screen that grows lays over the one under it") as Void }
             return (v, options?.alignmentRectProvider?(ZoomAlignmentRectContext(near, far, v)), options)
         }
     }
@@ -56,6 +55,7 @@ extension PageTurn.Zoom {
         self.init(room: s.view.convert(s.view.bounds, to: v), radius: s.view.layer.cornerRadius, source: l)
         part = s.part
         dims = s.options?.dimmingColor.map { Looks.ink($0, v.traitCollection) }
+        veil = s.options?.dimmingVisualEffect.map { ($0, v.traitCollection) }
     }
 }
 /// The same for one that is presented
