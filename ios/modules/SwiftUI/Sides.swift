@@ -192,16 +192,15 @@ private struct EditSwitch: Made {
     }
 }
 // What `onDelete` and `onMove` are answered with.
-extension RangeReplaceableCollection where Self: MutableCollection, Index == Int {
+extension RangeReplaceableCollection {
     public mutating func remove(atOffsets all: IndexSet) { for i in all.reversed() { remove(at: index(startIndex, offsetBy: i)) } }
 }
-extension MutableCollection where Index == Int {
+extension MutableCollection {
     /// The place they go to is counted with all of them still where they were.
     public mutating func move(fromOffsets all: IndexSet, toOffset to: Int) {
-        var before: [Element] = [], taken: [Element] = [], after: [Element] = [], at = 0
+        var before: [Element] = [], taken: [Element] = [], after: [Element] = [], at = 0, place = startIndex
         for x in self { if all.contains(at) { taken.append(x) } else if at < to { before.append(x) } else { after.append(x) }; at += 1 }
         precondition(to <= at && (all.last ?? -1) < at, "Index out of range")
-        at = startIndex
-        for x in before + taken + after { self[at] = x; formIndex(after: &at) }
+        for x in before + taken + after { self[place] = x; formIndex(after: &place) }
     }
 }

@@ -38,6 +38,13 @@ public struct AnimatableValues<each Value: VectorArithmetic>: VectorArithmetic {
 }
 extension AnimatablePair: Sendable where First: Sendable, Second: Sendable {}
 @MainActor @preconcurrency public protocol GeometryEffect: Animatable, ViewModifier where Body == Never { func effectValue(size: CGSize) -> ProjectionTransform }
+extension GeometryEffect { public nonisolated func ignoredByLayout() -> _IgnoredByLayoutEffect<Self> { _IgnoredByLayoutEffect(base: self) } }
+/// It is seen, and who asks where a view is hears nothing of it.
+public struct _IgnoredByLayoutEffect<Base: GeometryEffect>: GeometryEffect {
+    public var base: Base
+    public nonisolated var animatableData: Base.AnimatableData { get { base.animatableData } set { base.animatableData = newValue } }
+    public func effectValue(size: CGSize) -> ProjectionTransform { base.effectValue(size: size) }
+}
 public struct ProjectionTransform: Equatable, Sendable { public var m11: CGFloat = 1, m12: CGFloat = 0, m13: CGFloat = 0, m21: CGFloat = 0, m22: CGFloat = 1, m23: CGFloat = 0, m31: CGFloat = 0, m32: CGFloat = 0, m33: CGFloat = 1; public init() {}; public init(_ t: CGAffineTransform) { (m11, m12, m21, m22, m31, m32) = (t.a, t.b, t.c, t.d, t.tx, t.ty) }; public init(_ t: CATransform3D) { (m11, m12, m13, m21, m22, m23, m31, m32, m33) = (t.m11, t.m12, t.m14, t.m21, t.m22, t.m24, t.m41, t.m42, t.m44) } }
 
 public struct Animation: Equatable, Hashable, Sendable {
@@ -62,7 +69,8 @@ public struct Animation: Equatable, Hashable, Sendable {
     public static func smooth(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: extraBounce))) }
     public static func snappy(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.15 + extraBounce))) }
     public static func bouncy(duration: TimeInterval = 0.5, extraBounce: Double = 0) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.3 + extraBounce))) }
-    public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction))) }
+    public static func interactiveSpring(duration: TimeInterval = 0.15, extraBounce: Double = 0, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(duration: duration, bounce: 0.14 + extraBounce))) }
+    @_disfavoredOverload public static func interactiveSpring(response: Double = 0.15, dampingFraction: Double = 0.86, blendDuration: TimeInterval = 0.25) -> Animation { Animation(.spring(Spring(response: response, dampingRatio: dampingFraction))) }
     public static func interpolatingSpring(mass: Double = 1, stiffness: Double, damping: Double, initialVelocity: Double = 0) -> Animation { Animation(.physics(Spring(mass: mass, stiffness: stiffness, damping: damping), initialVelocity)) }
     public static func interpolatingSpring(_ s: Spring, initialVelocity: Double = 0) -> Animation { Animation(.physics(s, initialVelocity)) }
     public static func interpolatingSpring(duration: TimeInterval = 0.5, bounce: Double = 0, initialVelocity: Double = 0) -> Animation { Animation(.physics(Spring(duration: duration, bounce: bounce), initialVelocity)) }

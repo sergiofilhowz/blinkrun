@@ -273,8 +273,11 @@ final class RowBox: Around {
         let q = ProposedViewSize(frame.size)
         for one in under ?? [] { let d = aligned(one.dimensions(q), frame.size, .center); one.put(CGPoint(x: frame.minX + d.x, y: frame.minY + d.y), q, g, by: self) }
     }
+    /// Where something in it says that its line begins or ends
+    private func said(_ g: HorizontalAlignment) -> CGFloat? { own.line(g.id, proposal).map { turned ? own.frame.maxX - $0 : own.frame.minX + $0 } }
     /// Where its line starts: under the first words, on the side that one reads from.
     private var text: CGFloat {
+        if let x = said(.listRowSeparatorLeading) { return x }
         func look(_ b: Box) -> CGFloat? {
             if b is TextBox || b is HostedBox { return turned ? b.frame.maxX : b.frame.minX }
             // The words on the parts of a control are its own.
@@ -369,11 +372,12 @@ final class RowBox: Around {
         // Under a bar a plain list has one over its very first row.
         // `listRowInsets` don't move the end of a line.
         let gap = (kind == .cards ? kind.inset + (moves ? 37 : 0) : 16) + (self.list?.keeps.trailing ?? 0)
-        if kind == .plain, isVeryFirst, !isLit, !bare.contains(.top) { line(turned ? r.minX + gap : text, turned ? text : r.maxX - gap, r.minY) }
+        let end = said(.listRowSeparatorTrailing) ?? (turned ? r.minX + gap : r.maxX - gap)
+        if kind == .plain, isVeryFirst, !isLit, !bare.contains(.top) { line(turned ? end : text, turned ? text : end, r.minY) }
         // The line goes with what is next to it too.
         let open = next.map { $0.isLit || isAside($0) } ?? false
         if !isLit, !open, !bare.contains(.bottom), lit.contains(.bottom) || last || next?.bare.contains(.top) != true {
-            if !last || kind == .plain { line(turned ? r.minX + gap : text, turned ? text : r.maxX - gap, r.maxY - 1) }
+            if !last || kind == .plain { line(turned ? end : text, turned ? text : end, r.maxY - 1) }
             else if kind == .whole { line(foot && !turned ? text : r.minX, foot && turned ? text : r.maxX, r.maxY - 1) }
         }
         return all

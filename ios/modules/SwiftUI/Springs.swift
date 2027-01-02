@@ -86,6 +86,8 @@ public struct Spring: Hashable, Sendable {
         return t
     }
     public var settlingDuration: Double { settlingDuration(target: 1.0, epsilon: 0.001) }
+    public func settlingDuration<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, epsilon: Double) -> TimeInterval { settlingDuration(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, epsilon: epsilon) }
+    public func force<V: Animatable>(fromValue a: V, toValue b: V, position: V, velocity v: V) -> V { var out = b; out.animatableData = force(target: b.animatableData - a.animatableData, position: position.animatableData - a.animatableData, velocity: v.animatableData); return out }
     public func value<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, time: Double) -> V { var out = b; out.animatableData = a.animatableData + value(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, time: time); return out }
     public func velocity<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, time: Double) -> V { var out = b; out.animatableData = velocity(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, time: time); return out }
 }

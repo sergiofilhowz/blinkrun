@@ -687,6 +687,9 @@ IN_A_ROW modules_SwiftUI_Wheels_swift[] = {
 IN_A_ROW modules_SwiftUI_Views_swift[] = {
 #embed "../../ios/modules/SwiftUI/Views.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Variants_swift[] = {
+#embed "../../ios/modules/SwiftUI/Variants.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Values_swift[] = {
 #embed "../../ios/modules/SwiftUI/Values.swift" suffix(,)
 10};
@@ -716,6 +719,9 @@ IN_A_ROW modules_SwiftUI_SystemFormats_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Symbols_swift[] = {
 #embed "../../ios/modules/SwiftUI/Symbols.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Surroundings_swift[] = {
+#embed "../../ios/modules/SwiftUI/Surroundings.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Styles_swift[] = {
 #embed "../../ios/modules/SwiftUI/Styles.swift" suffix(,)
@@ -860,6 +866,9 @@ IN_A_ROW modules_SwiftUI_Finer_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Filing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Filing.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Editable_swift[] = {
+#embed "../../ios/modules/SwiftUI/Editable.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Edges_swift[] = {
 #embed "../../ios/modules/SwiftUI/Edges.swift" suffix(,)
@@ -4275,6 +4284,7 @@ static const struct {
     {"modules/SwiftUI/Dragging.swift", modules_SwiftUI_Dragging_swift, sizeof modules_SwiftUI_Dragging_swift - 1},
     {"modules/SwiftUI/Drawing.swift", modules_SwiftUI_Drawing_swift, sizeof modules_SwiftUI_Drawing_swift - 1},
     {"modules/SwiftUI/Edges.swift", modules_SwiftUI_Edges_swift, sizeof modules_SwiftUI_Edges_swift - 1},
+    {"modules/SwiftUI/Editable.swift", modules_SwiftUI_Editable_swift, sizeof modules_SwiftUI_Editable_swift - 1},
     {"modules/SwiftUI/Filing.swift", modules_SwiftUI_Filing_swift, sizeof modules_SwiftUI_Filing_swift - 1},
     {"modules/SwiftUI/Finer.swift", modules_SwiftUI_Finer_swift, sizeof modules_SwiftUI_Finer_swift - 1},
     {"modules/SwiftUI/Focusing.swift", modules_SwiftUI_Focusing_swift, sizeof modules_SwiftUI_Focusing_swift - 1},
@@ -4323,6 +4333,7 @@ static const struct {
     {"modules/SwiftUI/Stacks.swift", modules_SwiftUI_Stacks_swift, sizeof modules_SwiftUI_Stacks_swift - 1},
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift - 1},
     {"modules/SwiftUI/Styles.swift", modules_SwiftUI_Styles_swift, sizeof modules_SwiftUI_Styles_swift - 1},
+    {"modules/SwiftUI/Surroundings.swift", modules_SwiftUI_Surroundings_swift, sizeof modules_SwiftUI_Surroundings_swift - 1},
     {"modules/SwiftUI/Symbols.swift", modules_SwiftUI_Symbols_swift, sizeof modules_SwiftUI_Symbols_swift - 1},
     {"modules/SwiftUI/SystemFormats.swift", modules_SwiftUI_SystemFormats_swift, sizeof modules_SwiftUI_SystemFormats_swift - 1},
     {"modules/SwiftUI/TabContents.swift", modules_SwiftUI_TabContents_swift, sizeof modules_SwiftUI_TabContents_swift - 1},
@@ -4333,6 +4344,7 @@ static const struct {
     {"modules/SwiftUI/Touching.swift", modules_SwiftUI_Touching_swift, sizeof modules_SwiftUI_Touching_swift - 1},
     {"modules/SwiftUI/Tree.swift", modules_SwiftUI_Tree_swift, sizeof modules_SwiftUI_Tree_swift - 1},
     {"modules/SwiftUI/Values.swift", modules_SwiftUI_Values_swift, sizeof modules_SwiftUI_Values_swift - 1},
+    {"modules/SwiftUI/Variants.swift", modules_SwiftUI_Variants_swift, sizeof modules_SwiftUI_Variants_swift - 1},
     {"modules/SwiftUI/Views.swift", modules_SwiftUI_Views_swift, sizeof modules_SwiftUI_Views_swift - 1},
     {"modules/SwiftUI/Wheels.swift", modules_SwiftUI_Wheels_swift, sizeof modules_SwiftUI_Wheels_swift - 1},
     {"modules/SwiftUI/Words.swift", modules_SwiftUI_Words_swift, sizeof modules_SwiftUI_Words_swift - 1},

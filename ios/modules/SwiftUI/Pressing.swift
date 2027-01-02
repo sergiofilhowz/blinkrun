@@ -353,18 +353,20 @@ extension Node {
 extension Picker: Made {
     func made(_ n: Node) -> some View {
         let style = n.env.told["pickerStyle"]?.first, tags: [SelectionValue] = Tags.of(content, n), row = n.inList, shown = row && !n.hidesLabels
-        let part = MenuPart.pick(now: AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
+        let part = MenuPart.pick(now: isMixed ? AnyHashable(ObjectIdentifier(Self.self)) : AnyHashable(selection.wrappedValue), apart: style is MenuPickerStyle, set: { if let v = $0.base as? SelectionValue { selection.wrappedValue = v } }, rows: { Options<SelectionValue>(under: $0).all.map { (AnyHashable($0.tag), $0.nodes) } })
         if n.inMenu { VStack { label.kept("menuTitle"); content.kept("menuInside") }.kept("menuPart", part) }
-        else if style is SegmentedPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
+        else if style is SegmentedPickerStyle || style is TabsPickerStyle { Segments(selection: selection, tags: tags, content: content).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl)}
         else if style is WheelPickerStyle || style is InlinePickerStyle && !row { RowWheel(selection: selection, tags: tags, content: content).kept("kind", Kind.picker, label) }
         else if style is InlinePickerStyle {
             // All that there is to pick are rows, and in a list they are a section, whose title is the label. In a section of the app's that is a row before them.
             if n.isInSection { if shown { label }; rows } else if shown { Section { rows } header: { Group(subviews: label) { if let one = $0.first { one } } } } else { Section { rows } }
+        } else if style is NavigationLinkPickerStyle {
+            NavigationLink { PickScreen(of: self) } label: { LabeledContent { chosen } label: { label } }
         } else {
             HStack(alignment: n.inColumns ? .firstTextBaseline : .center) {
                 if shown { label; Spacer() } else if n.inColumns { label }
                 Button(action: { [weak n] in n?.button.open(VStack { content.kept("menuInside") }.kept("menuPart", part), fixed: true) }) {
-                    HStack(spacing: 4) { Only(tag: selection.wrappedValue, content: content); UpDown() }
+                    HStack(spacing: 4) { chosen; UpDown() }
                         .foregroundStyle(row ? EnvironmentValues.system(.secondaryLabel) : n.env.isEnabled ? n.env.tinted : EnvironmentValues.system(.tertiaryLabel))
                         .padding(EdgeInsets(top: 7, leading: 12, bottom: 7, trailing: row ? 0 : 12))
                 }
@@ -377,13 +379,22 @@ extension Picker: Made {
         }
     }
 }
+/// All there is to pick, on a screen of its own, which goes as soon as one is picked.
+private struct PickScreen<L: View, V: Hashable, C: View>: View {
+    let of: Picker<L, V, C>
+    @Environment(\.dismiss) private var dismiss
+    var body: some View { List { of.rows { dismiss() } }.navigationTitle(Text("")).navigationBarTitleDisplayMode(.inline) }
+}
 extension Picker {
+    /// What is picked now: in words of the app's own, or as it says it among the others.
+    @ViewBuilder private var chosen: some View { if let now { now } else { Only(tag: isMixed ? nil : selection.wrappedValue, content: content) } }
+    private var rows: some View { rows {} }
     /// Each of them a row, with a sign on the one that is picked, in the colour of the app whatever the tint is. What has no tag is a row too, and can't be picked.
-    private var rows: some View {
+    fileprivate func rows(then: @escaping () -> Void) -> some View {
         ForEach(subviews: content) { one in
             if let t = one.containerValues.stands(for: SelectionValue.self) {
-                let now = t == selection.wrappedValue
-                Button { selection.wrappedValue = t } label: { PickRow(now: now, one: one) }.buttonStyle(RowButtonStyle(fades: false)).accessibilityAddTraits(now ? .isSelected : [])
+                let now = !isMixed && t == selection.wrappedValue
+                Button { selection.wrappedValue = t; then() } label: { PickRow(now: now, one: one) }.buttonStyle(RowButtonStyle(fades: false)).accessibilityAddTraits(now ? .isSelected : [])
             } else { PickRow(now: false, one: one) }
         }
     }

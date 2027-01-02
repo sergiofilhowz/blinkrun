@@ -134,11 +134,13 @@ class ScrollNode: OneNode, Scrolls {
         let (a, bars) = about(v)
         if a != axes { axes = a; reshaped() }
         view.isScrollEnabled = env.isScrollEnabled
-        let hidden = (env.told("scrollIndicators") as ScrollIndicatorVisibility?).map { $0 == .hidden || $0 == .never } ?? !bars
-        (view.showsVerticalScrollIndicator, view.showsHorizontalScrollIndicator) = (!hidden && a.contains(.vertical), !hidden && a.contains(.horizontal))
+        func shows(_ v: ScrollIndicatorVisibility) -> Bool { v == .automatic ? bars : v != .hidden && v != .never }
+        (view.showsVerticalScrollIndicator, view.showsHorizontalScrollIndicator) = (a.contains(.vertical) && shows(env.verticalScrollIndicatorVisibility), a.contains(.horizontal) && shows(env.horizontalScrollIndicatorVisibility))
         view.clipsToBounds = !(env.told("scrollClipDisabled") ?? false)
-        if let m: ScrollDismissesKeyboardMode = env.told("scrollDismissesKeyboard") { view.keyboardDismissMode = m == .immediately ? .onDrag : m == .interactively ? .interactive : .none }
-        if let b: ScrollBounceBehavior = env.told("scrollBounceBehavior") { view.alwaysBounceVertical = b == .always && a.contains(.vertical) } else { view.alwaysBounceVertical = a.contains(.vertical) }
+        let goes = env.scrollDismissesKeyboardMode
+        view.keyboardDismissMode = goes == .immediately ? .onDrag : goes == .interactively ? .interactive : .none
+        // It gives way at its ends though all of it is to be seen, unless the app wants that by its size.
+        (view.alwaysBounceVertical, view.alwaysBounceHorizontal) = (a.contains(.vertical) && env.verticalScrollBounceBehavior != .basedOnSize, a.contains(.horizontal) && env.horizontalScrollBounceBehavior != .basedOnSize)
         behavior = env.told("scrollTargetBehavior")
         view.isPagingEnabled = behavior is PagingScrollTargetBehavior
         view.decelerationRate = behavior is ViewAlignedScrollTargetBehavior ? .fast : .normal
