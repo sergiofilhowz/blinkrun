@@ -597,6 +597,9 @@ IN_A_ROW modules_UIKit_BarLooks_swift[] = {
 IN_A_ROW modules_UIKit_BarItems_swift[] = {
 #embed "../../ios/modules/UIKit/BarItems.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Banners_swift[] = {
+#embed "../../ios/modules/UIKit/Banners.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Audits_swift[] = {
 #embed "../../ios/modules/UIKit/Audits.swift" suffix(,)
 10};
@@ -4283,6 +4286,7 @@ static const struct {
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift - 1},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift - 1},
     {"modules/UIKit/Audits.swift", modules_UIKit_Audits_swift, sizeof modules_UIKit_Audits_swift - 1},
+    {"modules/UIKit/Banners.swift", modules_UIKit_Banners_swift, sizeof modules_UIKit_Banners_swift - 1},
     {"modules/UIKit/BarItems.swift", modules_UIKit_BarItems_swift, sizeof modules_UIKit_BarItems_swift - 1},
     {"modules/UIKit/BarLooks.swift", modules_UIKit_BarLooks_swift, sizeof modules_UIKit_BarLooks_swift - 1},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift - 1},

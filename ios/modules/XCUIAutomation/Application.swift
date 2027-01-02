@@ -44,7 +44,7 @@ import XCTest
     /// Its icon on the home screen was touched.
     func comes() { Self.isLeft = false; if talk == nil { start(byIcon: true) } else { _ = talk?.ask("back"); settle(aloud: false) } }
     /// It isn't in front, and so the home screen is.
-    private static var isHome: Bool { open[own].map { $0.isOver || isLeft } ?? true }
+    fileprivate static var isHome: Bool { open[own].map { $0.isOver || isLeft } ?? true }
     private func start(opens url: URL? = nil, byIcon: Bool = false) {
         guard isOwn else {
             // Apple's own are on every phone. Another one is only there where somebody has put it, and here nobody has.
@@ -558,7 +558,10 @@ public let XCUIVoiceOverServiceErrorDomain = "com.apple.xctest.voiceoverservice"
 @MainActor @preconcurrency public final class XCUIScreen: NSObject, XCUIScreenshotProviding {
     public static let main = XCUIScreen()
     public static var screens: [XCUIScreen] { [main] }
-    public func screenshot() -> XCUIScreenshot { XCUIApplication().picture("Screenshot of main screen (ID 1)") }
+    public func screenshot() -> XCUIScreenshot {
+        if XCUIApplication.isHome { unready("a picture of the home screen, which the phone shows while the app isn't in front") }
+        return XCUIApplication().picture("Screenshot of main screen (ID 1)")
+    }
     public override var description: String { "XCUIScreen (displayID: 1, main: YES, integrated)" }
 }
 @MainActor @preconcurrency public final class XCUIScreenshot: NSObject {

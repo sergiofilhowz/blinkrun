@@ -126,6 +126,7 @@ final class AskedPiece: UIAccessibilityElement {
     private static weak var ground: UIView?
     /// The phone's own: what it asks over the app
     static func board() -> Thing {
+        if Board.banner != nil, Board.pane == nil { unready("what a test finds of a notification's banner in com.apple.springboard") }
         Asked.isOn = true
         defer { Asked.isOn = false }
         let t = Thing(UIApplication.shared)
