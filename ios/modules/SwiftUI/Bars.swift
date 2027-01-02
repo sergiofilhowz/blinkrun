@@ -945,14 +945,15 @@ final class ScreenBox: Box, Drawn {
         (node as? any Turns)?.rest?.look(into: pen.list)
         let e = env, dark = e.colorScheme == .dark, gone = pen.snap(gone), list = pen.list, bar = frame.minY + over_ + Self.high, edge = bar + (seek?.at == .under ? Self.high : 0) + scoped
         if shows {
-            let share = max(0, min(1, (gone - (large ? seek?.at == .under ? tall : tall - 16 : 0)) / 16))
+            // A hard edge is there before anything has gone under it.
+            let edges = own.first?.node?.firstScroll?.env.edges[.top], isHard = edges == .hard && !large, share = max(0, min(1, (gone - (large ? seek?.at == .under ? tall : tall - 16 : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
             if ground == nil, let said = UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) {
                 let top = canvas?.view.bounds.minY ?? frame.minY
                 if let said { list.fill(.rect(CGRect(x: span.minX, y: top, width: span.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)), .color(said)) }
-            } else if share > 0, ground == nil, !Box.goesOn(own, edge) {
+            } else if share > 0 || isHard, ground == nil, !Box.goesOn(own, edge) {
                 let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: span.minX - 2, y: -2000, width: span.width + 4, height: edge + 2000)
-                switch own.first?.node?.firstScroll?.env.edges[.top] { case .hidden: break; case .soft: list.softened(under: CGRect(x: span.minX, y: 0, width: span.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, share, dark: dark, over: over, scale: pen.scale) }
+                switch edges { case .hidden: break; case .soft: list.softened(under: CGRect(x: span.minX, y: 0, width: span.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, isHard ? 1 : share, dark: dark, over: over, scale: pen.scale) }
             }
             if let big, gone < tall {
                 list.save()

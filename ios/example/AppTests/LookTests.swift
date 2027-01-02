@@ -181,6 +181,15 @@ import XCTest
             check(p, 200, 125, dark ? [28, 28, 30] : [255, 255, 255], "a card")
         }
     }
+    /// A bar over a list: a hard edge is there before anything has gone under it, any other isn't.
+    func testAHardEdgeIsThereFromTheBeginning() {
+        for hard in [true, false] {
+            show(NavigationStack { List(0..<40) { Text("Row \($0)") }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline).scrollEdgeEffectStyle(hard ? .hard : .automatic, for: .all) }, dark: false)
+            let p = screen()
+            check(p, 20, 100, hard ? [251, 251, 255] : [242, 242, 247], "under the title")
+            check(p, 20, 120, [242, 242, 247], "below the bar")
+        }
+    }
     func testASheetDarkensWhatIsBelow() {
         for dark in [false, true] {
             show(Color(uiColor: .systemBackground).sheet(isPresented: .constant(true)) { Color.clear.presentationDetents([.medium]) }, dark: dark)
