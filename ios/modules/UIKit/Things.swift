@@ -21,6 +21,8 @@ import CoreGraphics
     public var placeholder: String?
     /// Somebody writes in it.
     public var hasFocus = false
+    /// What the keys of a keyboard would go to first, as a page of the web tells of all that is in it
+    public var isFocused = false
     /// Something else of what has it is over its middle.
     public var isCovered = false
     /// Where a finger goes for it, when that isn't its middle
@@ -79,7 +81,7 @@ final class AskedPiece: UIAccessibilityElement {
 
 @MainActor final class Thing {
     var who: NSObject
-    var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isTurned = false, kids: [Thing] = []
+    var kind = Kind.other, identifier = "", label = "", title = "", value: String?, placeholder: String?, frame = CGRect.zero, isEnabled = true, isSelected = false, hasFocus = false, isFocused = false, isTurned = false, kids: [Thing] = []
     /// Where its window begins.
     private var corner = CGPoint.zero
     init(_ w: NSObject) { who = w }
@@ -162,7 +164,7 @@ final class AskedPiece: UIAccessibilityElement {
             t.label = (o.accessibilityLabel ?? "").replacingOccurrences(of: "\u{2060}", with: "")
             t.value = o.accessibilityValue.flatMap { $0.isEmpty ? nil : $0 }
         }
-        (t.placeholder, t.hasFocus) = (part?.placeholder, part?.hasFocus == true)
+        (t.placeholder, t.hasFocus, t.isFocused) = (part?.placeholder, part?.hasFocus == true, part?.isFocused == true)
         switch o {
         case let s as UISwitch: t.frame.size.width = max(63, s.bounds.width)
         case let f as UITextField where f.isSecureTextEntry: (t.placeholder, t.hasFocus, t.label) = (f.placeholder ?? f.attributedPlaceholder?.string, f.isFirstResponder, ""); t.value = (f.text ?? "").isEmpty ? nil : String(repeating: "•", count: f.text!.count)
@@ -173,6 +175,8 @@ final class AskedPiece: UIAccessibilityElement {
         case let l as UITableView: if t.label.isEmpty, l.isBare { t.label = String(system: "Empty list") }
         default: break
         }
+        // A field that somebody writes in has the focus too in a question of the system's, and nowhere else.
+        if t.hasFocus, let v = view, sequence(first: v, next: \.superview).contains(where: { $0 is QuestionView }) { t.isFocused = true }
         var over: [NSObject]?
         if Asked.seesBelow {} else if let w = view as? UIWindow, let i = w.subviews.lastIndex(where: { ($0 as? Stage)?.hidesBelow == true || ($0 as? MenuStage)?.isWhole == true || ($0.next as? UIViewController)?.hidesAll == true }) { over = Array(w.subviews[i...]) }
         // What an app says takes all of one's attention hides those beside it.
@@ -180,6 +184,8 @@ final class AskedPiece: UIAccessibilityElement {
         let inside = over ?? part?.inside ?? (reads && !(view is UITextField) ? (view is UIButton || view is UIScrollView ? view!.subviews.filter { !(view is UIButton && ($0 is UIActivityIndicatorView || ($0 as? UIImageView).map { $0.image?.symbolName == nil || (view as! UIButton).configuration == nil || (view as! UIButton).currentTitle == nil } == true)) } as [NSObject] : []) : (o.accessibilityElements as? [NSObject] ?? view?.subviews ?? []))
         // The words of a button that is off aren't.
         t.kids = inside.flatMap { of($0, t.isEnabled || enabled && (o is UIButton || (o as? UIResponder)?.standsFor is UIMenuElement)) }
+        // Measured: a second piece of glass in what stands on one, if it has a colour, and something as large as the window under all of it while a menu is open.
+        if let view, Asked.isOn, view.isDye || view is UIWindow && Menus.now?.isWhole == true && Menus.now?.superview === view { let low = Thing(UIApplication.shared); low.frame = t.frame; t.kids.insert(low, at: 0) }
         t.isTurned = part?.isTurned ?? (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
         if part?.byPlace ?? (view.map(isPlain) == true && !t.kids.contains { [.navigationBar, .tabBar, .toolbar].contains($0.kind) }) { sort(&t.kids, line: t.kind == .navigationBar ? 21 : view is UITableViewCell ? .infinity : 8); if part != nil, t.kids.contains(where: { $0.kind == .pageIndicator }) { t.kids = t.kids.filter { $0.kind != .pageIndicator } + t.kids.filter { $0.kind == .pageIndicator } } }
         // What comes over others has its colour in a view of its own, if it is UIKit's.
@@ -191,6 +197,7 @@ final class AskedPiece: UIAccessibilityElement {
         if let by = part?.aside, by != 0 { t.kids.forEach { $0.move(by) } }
         if let s = view as? UIScrollView, t.kind != .pickerWheel {
             if Asked.isDeep, !(s is UITableView || s is UITextView || s.delegate is UIPageViewController) { t.fades(s) }
+            if Asked.isDeep, let a = s as? UITextView, a.isFirstResponder { t.kids.insert(grips(a), at: 0) }
             t.bars(s)
         }
         if let after = part?.after { t.kids += after.flatMap { of($0, t.isEnabled) } }
@@ -312,7 +319,7 @@ final class AskedPiece: UIAccessibilityElement {
     func write(_ depth: Int, _ out: inout [UInt8], _ all: inout [Thing], inRow: Bool = false) {
         all.append(self)
         func n(_ v: CGFloat) -> String { "\(Double(v))" }
-        let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0)
+        let marks = (isEnabled ? 1 : 0) | (isSelected ? 2 : 0) | (hasFocus ? 4 : 0) | (isFocused ? 8 : 0)
         let words = ["\(depth)", "\(kind.rawValue)", "\(marks)", n(frame.minX), n(frame.minY), n(frame.width), n(frame.height), identifier, label, title, value.map { "s" + $0 } ?? "", placeholder.map { "s" + $0 } ?? "", "\(sizes(inRow: inRow))"]
         out += Array(words.joined(separator: "\u{1F}").utf8)
         out.append(0x1E)

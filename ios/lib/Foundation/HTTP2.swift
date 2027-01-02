@@ -192,6 +192,8 @@ final class Lane: Link {
     }
     /// All was sent, where nobody knew how much it would be.
     func endSending() { if !closed, wrong == nil { closed = true; around.sent += shared.say(0, 1, id, []) } }
+    /// What the next head says of how it went
+    var coming: Int? { heads.first?.0 }
     func head() -> (Int, [(String, String)], Int)? { heads.isEmpty ? nil : heads.removeFirst() }
     /// Nobody wants more of it.
     override func close() { if !isGone { isGone = true; if wrong == nil, !isOver { _ = shared.say(3, 0, id, Shared.four(ended ? 0 : 8)) }; shared.left(self) } }

@@ -128,6 +128,7 @@ pub fn StyleTables.new() StyleTables {
         least_font: 0.0,
         edges: [0.0, 0.0, 0.0, 0.0],
         in_app: false,
+        saves_ink: false,
         backgrounds: List<Backgrounds>.new(),
         border_images: List<BorderImage>.new(),
         shadows: List<Shadows>.new(),

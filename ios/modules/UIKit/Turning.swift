@@ -66,6 +66,9 @@ extension Phone {
         let old = Phone.way
         guard new != old else { return }
         PageFinger.stop()
+        func tells(_ n: Notification.Name, _ o: UIInterfaceOrientation) { NotificationCenter.default.post(name: n, object: UIApplication.shared, userInfo: [UIApplication.statusBarOrientationUserInfoKey: o.rawValue]) }
+        tells(UIApplication.willChangeStatusBarOrientationNotification, new)
+        defer { tells(UIApplication.didChangeStatusBarOrientationNotification, old) }
         let quarter = old.isLandscape != new.isLandscape, windows = UIWindow.seen, was = UIScreen.main.bounds
         Phone.way = new
         let screen = UIScreen.main.bounds, side: CGFloat = new == .landscapeRight || old == .landscapeLeft ? 1 : -1

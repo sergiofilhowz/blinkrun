@@ -42,7 +42,9 @@ import CoreGraphics
     open var dataSource: (any UICollectionViewDataSource)? { get { source } set { source = newValue; sourceSays = Says(newValue); if window != nil || counts != nil { reloadData() } } }
     open override var delegate: (any UICollectionViewDelegate)? { get { told } set { told = newValue; toldSays = Says(newValue); super.delegate = newValue; if hasMenu { _ = menus }; if plan is UICollectionViewFlowLayout { plan.invalidateLayout() } } }
     open weak var prefetchDataSource: (any UICollectionViewDataSourcePrefetching)?
-    open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, selfSizingInvalidation = SelfSizingInvalidation.enabled, reorderingCadence = ReorderingCadence.immediate
+    /// How fast items make room for the one that is carried
+    open var reorderingCadence = ReorderingCadence.immediate { didSet { if reorderingCadence != .immediate { unready("items that take their time to make room for one that is carried") as Void } } }
+    open var isPrefetchingEnabled = true, remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open weak var dragDelegate: (any UICollectionViewDragDelegate)? { didSet { docks() } }
     open weak var dropDelegate: (any UICollectionViewDropDelegate)? 
     open var dragInteractionEnabled = true { didSet { docks() } }
@@ -182,8 +184,10 @@ import CoreGraphics
             askedIndex = true
             index?.removeFromSuperview()
             let all = sourceSays.has("indexTitlesFor:") ? source?.indexTitles(for: self) ?? [] : []
-            index = all.isEmpty ? nil : SideIndex(all) { [weak self] t, i in
-                guard let self, let p = source?.collectionView(self, indexPathForIndexTitle: t, at: i), p.section < numberOfSections, p.item < numberOfItems(inSection: p.section) else { return }
+            // Where each leads to is asked at once, and not again.
+            let to = all.enumerated().map { source!.collectionView(self, indexPathForIndexTitle: $1, at: $0) }
+            index = all.isEmpty ? nil : SideIndex(all) { [weak self] _, i in
+                guard let self, case let p = to[i], p.section < numberOfSections, p.item < numberOfItems(inSection: p.section) else { return }
                 scrollToItem(at: p, at: .top, animated: false)
             }
         }
@@ -996,6 +1000,7 @@ extension UICollectionView: Menued {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { delegate?.collectionView(self, contextMenuConfigurationForItemsAt: [i], point: p) ?? delegate?.collectionView(self, contextMenuConfigurationForItemAt: i, point: p) }
     func rowsLetGo() { touchesCancelled([], with: nil) }
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, highlightPreviewForItemAt: i) }
+    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.collectionView(self, contextMenuConfiguration: c, dismissalPreviewForItemAt: i) }
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.collectionView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.collectionView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.collectionView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { guard sides?.open == nil, let c = cellForItem(at: i) as? UICollectionViewListCell, c.handlePlace?.contains(convert(p, to: c)) == true else { return false }; return canMove(i) }

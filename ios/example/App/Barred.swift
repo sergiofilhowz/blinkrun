@@ -20,6 +20,13 @@ struct BarredView: View {
         case "month": DatePicker("Day", selection: .constant(Date(timeIntervalSince1970: 1_800_000_000)), displayedComponents: .date).datePickerStyle(.graphical).frame(maxHeight: .infinity, alignment: .top)
         case "menu": OverAPlace().ignoresSafeArea()
         case "editor": TextEditor(text: .constant("Words"))
+        case "tabbed":
+            TabView {
+                NavigationStack { List(0..<60) { Text("Row \($0)") }.navigationTitle("Title").searchable(text: $words, placement: .navigationBarDrawer(displayMode: .always)) }.tabItem { Label("One", systemImage: "star") }
+                Text("Two").tabItem { Label("Two", systemImage: "heart") }
+            }
+        case "asks": Color.clear.alert("Who?", isPresented: $sheet) { TextField("Name", text: $words); Button("Done") {} }
+        case "kit": KitRows().ignoresSafeArea()
         case "pages":
             VStack(spacing: 0) {
                 TabView { ForEach(0..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
@@ -59,4 +66,32 @@ private struct OverAPlace: UIViewControllerRepresentable {
     }
     func makeUIViewController(context: Context) -> Shown { Shown() }
     func updateUIViewController(_ c: Shown, context: Context) {}
+}
+/// Rows that are moved, in a tab of UIKit's with something over the tabs, and cells that have a configuration.
+private struct KitRows: UIViewControllerRepresentable {
+    final class Rows: UITableViewController {
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            tableView.register(UITableViewCell.self, forCellReuseIdentifier: "c")
+            tableView.isEditing = true
+        }
+        override func tableView(_ t: UITableView, numberOfRowsInSection section: Int) -> Int { 4 }
+        override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+            let c = t.dequeueReusableCell(withIdentifier: "c", for: i)
+            if i.row > 1 { var l = c.defaultContentConfiguration(); l.text = "Set \(i.row)"; c.contentConfiguration = l } else { c.textLabel?.text = "Row \(i.row)" }
+            return c
+        }
+        override func tableView(_ t: UITableView, canMoveRowAt i: IndexPath) -> Bool { true }
+        override func tableView(_ t: UITableView, moveRowAt a: IndexPath, to b: IndexPath) {}
+    }
+    func makeUIViewController(context: Context) -> UITabBarController {
+        let c = UITabBarController(), rows = Rows(), other = UIViewController(), l = UILabel()
+        rows.tabBarItem = UITabBarItem(title: "Rows", image: UIImage(systemName: "star"), tag: 0)
+        other.tabBarItem = UITabBarItem(title: "Other", image: UIImage(systemName: "heart"), tag: 1)
+        c.viewControllers = [rows, other]
+        l.text = "Accessory"
+        c.setBottomAccessory(UITabAccessory(contentView: l), animated: false)
+        return c
+    }
+    func updateUIViewController(_ c: UITabBarController, context: Context) {}
 }

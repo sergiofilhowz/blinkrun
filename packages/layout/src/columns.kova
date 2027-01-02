@@ -336,6 +336,11 @@ fn (t: Tree).is_monolithic(b: BoxId, wd: u8) bool {
     )
 }
 
+// Whether a sheet of paper has all of it or nothing: a picture, a field, what scrolls.
+pub fn (t: Tree).is_whole(b: BoxId) bool {
+    return t.is_replaced(b) || t.has(b, CONTROL) || t.style(b).scroll_container
+}
+
 // Whether columns cut the box only where something inside it ends.
 fn (t: Tree).is_cut(b: BoxId, wd: u8) bool {
     return t.kind(b) == BoxKind.Block && !t.has(b, MULTICOL) && !t.is_monolithic(b, wd)

@@ -75,6 +75,8 @@ public struct LocalizedStringKey: Equatable, ExpressibleByStringInterpolation, @
         public mutating func appendInterpolation<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == AttributedString { pieces.append(.text(Text(format.format(v)))) }
     }
     private let pieces: [Piece]
+    /// The texts in it, of which some may go with the clock
+    var texts: [Text] { pieces.compactMap { if case .text(let t) = $0 { t } else { nil } } }
     /// Where its words are looked for.
     var table: String?, bundle: Bundle?
     /// One that knows itself where its words are.
@@ -193,7 +195,7 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public enum Case: Sendable { case uppercase, lowercase }
     public struct DateStyle: Hashable, Sendable { let own: Int; public static let time = Self(own: 0), date = Self(own: 1), relative = Self(own: 2), offset = Self(own: 3), timer = Self(own: 4) }
     public struct LineStyle: Hashable, Sendable { public struct Pattern: Hashable, Sendable { let own: Int; public static let solid = Self(own: 0), dot = Self(own: 1), dash = Self(own: 2), dashDot = Self(own: 3), dashDotDot = Self(own: 4) }; let pattern: Pattern, color: Color?; public init(pattern: Pattern = .solid, color: Color? = nil) { (self.pattern, self.color) = (pattern, color) }; public static let single = Self() }
-    indirect enum Own { case verbatim(String), key(LocalizedStringKey), formed(Formed), between(Date, Date), attributed(AttributedString), image(Image), date(Date, DateStyle), span(ClosedRange<Date>, Date?, Bool, Bool), both(Text, Text) }
+    indirect enum Own { case verbatim(String), key(LocalizedStringKey), formed(Formed), between(Date, Date), attributed(AttributedString), image(Image), live(Live), date(Date, DateStyle), span(ClosedRange<Date>, Date?, Bool, Bool), both(Text, Text) }
     let own: Own
     private(set) var looks: [(name: String, value: Any)] = []
     nonisolated init(_ o: Own) { own = o }
@@ -208,7 +210,7 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated init(_ i: DateInterval) { own = .between(i.start, i.end) }
     public nonisolated init(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { own = .span(r, pauseTime, countsDown, showsHours) }
     public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .formed(Formed(v, format)) }
-    nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(Whereabouts()); case .formed(let f): f.said; case .between(let a, let b): Self.say(a, b, Whereabouts()); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
+    nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(Whereabouts()); case .formed(let f): f.said; case .between(let a, let b): Self.say(a, b, Whereabouts()); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .live(let l): String(l.say(Date(), Whereabouts()).characters); case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
     /// The words that somebody wrote, which aren't those of a date.
     nonisolated var wrote: String { switch own { case .verbatim, .key: words; case .both(let a, let b): a.wrote + b.wrote; default: "" } }
     /// The same words with the same looks, in each of its parts.
@@ -222,6 +224,7 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
         case (.attributed(let x), .attributed(let y)): return x == y
         case (.image(let x), .image(let y)): return x == y
         case (.date(let x, let s), .date(let y, let t)): return x == y && s == t
+        case (.live(let x), .live(let y)): return x == y
         case (.span(let x, let p, let d, let h), .span(let y, let q, let e, let i)): return x == y && p == q && d == e && h == i
         case (.both(let x, let y), .both(let z, let w)): return x == z && y == w
         default: return false

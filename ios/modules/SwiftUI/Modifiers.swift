@@ -108,7 +108,7 @@ extension View {
     public nonisolated func hueRotation(_ a: Angle) -> some View { kept("hueRotation", a) }
     public nonisolated func blendMode(_ m: BlendMode) -> some View { kept("blendMode", m) }
     public nonisolated func compositingGroup() -> some View { kept("compositingGroup") }
-    public nonisolated func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { kept("drawingGroup") }
+    public nonisolated func drawingGroup(opaque: Bool = false, colorMode: ColorRenderingMode = .nonLinear) -> some View { kept("drawingGroup", opaque) }
     public nonisolated func scaleEffect(_ k: CGFloat, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", CGSize(width: k, height: k), anchor) }
     public nonisolated func scaleEffect(_ s: CGSize, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", s, anchor) }
     public nonisolated func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some View { kept("scaleEffect", CGSize(width: x, height: y), anchor) }
@@ -274,8 +274,8 @@ extension View {
     public nonisolated func sheet<I: Identifiable, V: View>(item: Binding<I?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (I) -> V) -> some View { kept("sheet", Presents(.sheet, item, onDismiss, content)) }
     public nonisolated func fullScreenCover<V: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> V) -> some View { kept("fullScreenCover", Presents(.full, isPresented, onDismiss, content)) }
     public nonisolated func fullScreenCover<I: Identifiable, V: View>(item: Binding<I?>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping (I) -> V) -> some View { kept("fullScreenCover", Presents(.full, item, onDismiss, content)) }
-    public nonisolated func popover<V: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> V) -> some View { kept("popover", Presents(.popover, isPresented, nil, content)) }
-    public nonisolated func popover<I: Identifiable, V: View>(item: Binding<I?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (I) -> V) -> some View { kept("popover", Presents(.popover, item, nil, content)) }
+    public nonisolated func popover<V: View>(isPresented: Binding<Bool>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping () -> V) -> some View { kept("popover", Presents(.popover, isPresented, nil, content).from(attachmentAnchor, arrowEdge)) }
+    public nonisolated func popover<I: Identifiable, V: View>(item: Binding<I?>, attachmentAnchor: PopoverAttachmentAnchor = .rect(.bounds), arrowEdge: Edge? = nil, @ViewBuilder content: @escaping (I) -> V) -> some View { kept("popover", Presents(.popover, item, nil, content).from(attachmentAnchor, arrowEdge)) }
     @_disfavoredOverload public nonisolated func alert<S: StringProtocol, A: View>(_ s: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View { kept("alert", Alerts(String(s), isPresented, actions(), nil)) }
     @_disfavoredOverload public nonisolated func alert<S: StringProtocol, A: View, M: View>(_ s: S, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A, @ViewBuilder message: () -> M) -> some View { kept("alert", Alerts(String(s), isPresented, actions(), message())) }
     public nonisolated func alert<A: View>(_ k: LocalizedStringKey, isPresented: Binding<Bool>, @ViewBuilder actions: () -> A) -> some View { kept("alert", Alerts(Text(k).words, isPresented, actions(), nil)) }

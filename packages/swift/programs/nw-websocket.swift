@@ -1,11 +1,11 @@
 // with Server Secure
 import Foundation
 import Network
-// What each side says is shown side by side, as the two don't wait for each other.
+// What each side says is shown side by side, as the two don't wait for each other; nor does the end of one for what is asked of it.
 let lock = NSLock()
 nonisolated(unsafe) var said: [(String, String)] = []
-func say(_ s: String) { let w = s.split(separator: " "); lock.withLock { said.append((w.count > 1 && ["udp", "ws", "tls"].contains(w[0]) ? "\(w[0]) \(w[1])" : String(w.first ?? ""), s)) } }
-func print(_ s: String) { Thread.sleep(forTimeInterval: 0.03); let all = lock.withLock { let a = said; said = []; return a }; for k in Set(all.map { $0.0 }).sorted() { for (_, l) in all.filter({ $0.0 == k }) { Swift.print(l) } }; Swift.print(s) }
+func say(_ s: String) { let w = s.split(separator: " "); lock.withLock { said.append((w.count > 1 && ["udp", "ws", "tls"].contains(w[0]) ? "\(w[0]) \(w[1])" : w.count > 1 && ["failed", "cancelled"].contains(w[1].prefix { $0 != "(" }) ? "\(w[0]) ends" : String(w.first ?? ""), s)) } }
+func print(_ s: String) { var n = -1; while n != lock.withLock({ said.count }) { n = lock.withLock { said.count }; Thread.sleep(forTimeInterval: 0.04) }; let all = lock.withLock { let a = said; said = []; return a }; for k in Set(all.map { $0.0 }).sorted() { for (_, l) in all.filter({ $0.0 == k }) { Swift.print(l) } }; Swift.print(s) }
 func show(_ all: Any...) { print(all.map { String(describing: $0) }.joined(separator: " ")) }
 let q = DispatchQueue(label: "q")
 func hold(_ body: (@escaping @Sendable () -> Void) -> Void) { let s = DispatchSemaphore(value: 0); body { s.signal() }; if s.wait(timeout: .now() + 0.4) != .success { show("   nothing came") } }
