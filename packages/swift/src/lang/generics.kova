@@ -536,6 +536,23 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
             )
             return
         }
+        if (
+            (w.types.kind(right) == Kd.Dynamic || w.types.kind(left) == Kd.Dynamic)
+            && !w.modules[usize(w.module_of(at.ctx))].library
+        ) {
+            // `Self` of a class is another one with each call: no one type is it.
+            var one: u32 = left
+            var self: u32 = right
+            if w.types.kind(left) == Kd.Dynamic {
+                one = right
+                self = left
+            }
+            let name: String = w->show_type(one)
+            let class: String = w->show_type(w.types.at(self).a)
+            let both = "both '${name} : ${class}' and '${name} == Self'"
+            w->problem(r.a, "no type for '${name}' can satisfy ${both}")
+            return
+        }
         w->require_same(g, left, w.repeated_in(right))
         if w.types.kind(left) == Kd.Param {
             w->follow_param(g, left, w.repeated_in(right))
