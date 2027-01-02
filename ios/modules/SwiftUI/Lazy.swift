@@ -243,7 +243,7 @@ final class RunBox: Box, Runs {
     let first: Box, late: LateBox, axis: Axis, gap: CGFloat
     /// How long one is that has never shown, where that doesn't go by those that have
     let long: ((Parts) -> CGFloat)?
-    private var lengths: (p: ProposedViewSize, all: Lengths, unseen: CGFloat)?
+    private var lengths: (p: ProposedViewSize, all: Lengths, unseen: CGFloat, one: CGFloat)?
     init(_ first: Box, _ late: LateBox, _ axis: Axis, _ gap: CGFloat, _ n: Node, long: ((Parts) -> CGFloat)? = nil) { (self.first, self.late, self.axis, self.gap, self.long) = (first, late, axis, gap, long); super.init(n); late.by = self }
     override var inside: [Box] { [first] }
     override var rims: ViewSpacing { first.rims }
@@ -258,10 +258,22 @@ final class RunBox: Box, Runs {
         func say(until k: Int) { if let own = late.own { while next < k { all.add(next, own[next].all == 0 ? -gap : length(own[next])); unseen += own[next].all; next += 1 } } }
         for r in late.rests where r.tally.count == 0 || alike(r.across, p[axis.other]) { let k = r.at - late.from; say(until: k); all.add(k, r.tally.count == 0 ? -gap : r.length); next = k + 1 }
         say(until: late.count)
-        lengths = (p, all, unseen + CGFloat(all.unknown) * late.each(p))
+        lengths = (p, all, unseen + CGFloat(all.unknown) * late.each(p), box)
         return all
     }
-    override func measure(_ p: ProposedViewSize) -> CGSize { var s = first.size(p); s[axis] = lengths(p).whole; return s }
+    override func measure(_ p: ProposedViewSize) -> CGSize {
+        var s = first.size(p)
+        s[axis] = lengths(p).whole
+        s[axis] += spare(p)
+        return s
+    }
+    /// What is a guess ends at a px: what comes after it is as sharp as where nothing was guessed. How long all is said to be doesn't change with that.
+    func spare(_ p: ProposedViewSize) -> CGFloat {
+        if long != nil { return 0 }
+        _ = lengths(p)
+        let k = max(1, env.displayScale), all = lengths!.unseen * lengths!.one
+        return (all * k).rounded() / k - all
+    }
     /// How many things nobody has seen are in it
     func unseen(_ p: ProposedViewSize) -> CGFloat { _ = lengths(p); return lengths!.unseen }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { first.line(id, p) }
@@ -331,7 +343,7 @@ extension Averaging {
         var long: CGFloat, whole: CGFloat, last: Box?, by: Box
         switch sequence(first: box, next: { $0.inside.first }).first(where: { $0 is LazyStack || $0 is Cells }) {
         case let s as LazyStack:
-            (long, last, by) = (s.own.size(s.inner(s.proposal))[axis] + mean.slid, s.own.all.last, s)
+            (long, last, by) = (s.long(s.proposal) + mean.slid, s.own.all.last, s)
             whole = long
             let far = mean.far
             for b in s.own.all { if let r = b as? RunBox { whole += r.unseen(r.proposal) * (now - used) } else if b.frame.origin[axis] >= far { whole += now - b.frame.size[axis] } }

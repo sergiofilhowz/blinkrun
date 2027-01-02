@@ -479,6 +479,11 @@ final class LazyStack: Box {
     override var inside: [Box] { [own] }
     private var averaging: (any Averaging)? { node as? any Averaging }
     func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(own.axis, nil, p[own.axis.other]) }
+    /// How long all in it is, by what those are taken for that nobody has seen
+    func long(_ p: ProposedViewSize) -> CGFloat {
+        let p = inner(p), all = own.size(p)[own.axis], spare = own.all.reduce(0) { $0 + (($1 as? RunBox)?.spare(p) ?? 0) }
+        return spare == 0 ? all : ((all - spare) * 1e6).rounded() / 1e6
+    }
     override func forget() { super.forget(); own.forget(); if node?.host?.isWaking != true { averaging?.unsaid() } }
     /// The same, of other lengths of what nobody has seen
     func again() { super.forget(); own.forget() }
@@ -492,6 +497,7 @@ final class LazyStack: Box {
             begins = own.all.contains { $0 is RunBox }
         }
         var s = own.size(inner(p))
+        s[axis] = long(p)
         // First of all it goes by the first two alone.
         if begins, let one = averaging?.mean.one { averaging!.mean.told = own.all.dropFirst(2).reduce(s[axis]) { $1 is RunBox ? $0 : $0 + one - $1.size(inner(p))[axis] } }
         if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told }
