@@ -25,7 +25,8 @@ extension UIScrollView {
     func glides(as a: Animation, to goal: @escaping () -> CGPoint?, done: @escaping () -> Void) {
         // Bars that go as it moves make no difference before it is there.
         let own = self as? HostingScrollView, was = own?.shown, to = { [weak own] in own?.reckoned = was; defer { own?.reckoned = nil }; return goal() }
-        if a == .default { glides(done: done, to: to) } else { glide(a.rests, along: a.value, to: to, done: done) }
+        // A list does it as a table, whatever is said of how.
+        if a == .default || own?.node is any Listing { glides(done: done, to: to) } else { glide(a.scrolls, along: a.value, to: to, done: done) }
     }
 }
 
@@ -204,7 +205,8 @@ class ScrollNode: OneNode, Scrolls {
     /// Somebody, or itself, moves it, or nobody any more.
     func went(_ from: UIScrollView.Going, _ to: UIScrollView.Going) {
         if to == .held { began = view.contentOffset }
-        guard !phases.isEmpty else { return }
+        // Of a list, and of pages, nobody hears them.
+        guard !phases.isEmpty, from == to || !(self is any Listing), !isPages else { return }
         func phase(_ g: UIScrollView.Going) -> ScrollPhase { switch g { case .stands: .idle; case .held: .interacting; case .coasts: .decelerating; case .glides: .animating } }
         for f in phases {
             if let f = f as? (ScrollPhase, ScrollPhase) -> Void { f(phase(from), phase(to)) }
@@ -696,7 +698,7 @@ final class ScrollTo<V: Hashable>: Doing {
             let began = was == nil
             was = .some(now)
             // Whoever watches the binding hears of it before it goes there.
-            if let now { let (a, m) = (h.scrolls.anchor ?? anchor, h.motion); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
+            if let now { let (a, m) = (h.scrolls.anchor ?? anchor, h.motion(for: s)); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return
@@ -736,7 +738,7 @@ final class ScrollAt: Doing {
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
         func to(_ e: Edge, _ m: Animation?) { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: m, along: e == .top || e == .bottom ? .vertical : .horizontal) }
         if was != now {
-            let began = was == nil, (m, aim) = (h.motion, h.scrolls.anchor ?? now.anchor ?? anchor)
+            let began = was == nil, (m, aim) = (h.motion(for: s), h.scrolls.anchor ?? now.anchor ?? anchor)
             if !began { h.asksLengths(in: v) }
             was = now
             func go() {
@@ -746,7 +748,8 @@ final class ScrollAt: Doing {
             }
             // Whoever watches it hears of it before it goes there.
             // A list doesn't go anywhere for it.
-            if !now.isPositionedByUser, !(s is any Listing) { if began { go() } else { h.settled(go) } }
+            // One that is on its way goes on, unless it has to be elsewhere at once.
+            if !now.isPositionedByUser, !(s is any Listing), m == nil || v.going != .glides { if began { go() } else { h.settled(go) } }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return

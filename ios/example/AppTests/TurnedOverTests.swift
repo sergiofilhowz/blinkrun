@@ -112,11 +112,12 @@ import XCTest
     func testADateAndATime() throws {
         let d = UIDatePicker(), c = UIViewController()
         d.preferredDatePickerStyle = .compact
+        d.date = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 10, minute: 7))!
         d.frame.origin = CGPoint(x: 100, y: 100)
         d.sizeToFit()
         c.view.addSubview(d)
         shows(c)
-        let all = Asked.tree().filter { $0.kind == .button && d.frame.contains($0.frame) && $0.frame.width < d.frame.width }.map(\.frame).sorted { $0.minX < $1.minX }
+        let all = Asked.tree().filter { $0.kind == .button && d.frame.contains($0.frame) && $0.frame.width < d.frame.width - 1 }.map(\.frame).sorted { $0.minX < $1.minX }
         XCTAssertEqual(all.count, 2)
         XCTAssertEqual([all[0].minX, all[1].maxX], [d.frame.minX, d.frame.maxX])
         // A time is shorter than a date.
