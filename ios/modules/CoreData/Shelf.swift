@@ -52,8 +52,9 @@ struct _Act {
 }
 /// What was saved together, for who asks what has happened
 public final class _Deed {
-    let number: Int, when: Date, author: String?, context: String?, process: String, bundle: String, acts: [_Act]
-    init(_ n: Int, _ w: Date, _ a: String?, _ c: String?, _ p: String, _ b: String, _ all: [_Act]) { (number, when, author, context, process, bundle, acts) = (n, w, a, c, p, b, all) }
+    /// `first` is the number of its first act among all that the store was ever told of.
+    let number: Int, first: Int, when: Date, author: String?, context: String?, process: String, bundle: String, acts: [_Act]
+    init(_ n: Int, first f: Int, _ w: Date, _ a: String?, _ c: String?, _ p: String, _ b: String, _ all: [_Act]) { (number, first, when, author, context, process, bundle, acts) = (n, f, w, a, c, p, b, all) }
 }
 
 public final class _Shelf {
@@ -67,7 +68,7 @@ public final class _Shelf {
     fileprivate(set) var model: [[String: Any]] = []
     private(set) var sorts: [_Sort] = [], tables: [_Table] = [], deeds: [_Deed] = []
     private var byName: [String: Int32] = [:]
-    private var saves = 0
+    private var saves = 0, told = 0
     /// Who belongs to whom, for relationships to many of which the other side has one: made when it is first asked for
     private var backs: [Int64: Known<Int64, [_Link]>] = [:]
     /// Which row has these values, for what there may be only one of
@@ -139,6 +140,7 @@ public final class _Shelf {
             case 2: self.readDeed(&r)
             case 3: let n = r.number(); self.deeds.removeAll { $0.number < n }
             case 4: let gone = Set((0..<r.number()).map { _ in r.number() }); self.deeds.removeAll { gone.contains($0.number) }
+            case 5: self.told = r.number()
             default: break
             }
         } && !model.isEmpty
@@ -165,7 +167,7 @@ public final class _Shelf {
             if how < 2 { apply(act) }
             if tracked { act.row = nil; acts.append(act) }
         }
-        if let a = about { deeds.append(_Deed(number, a.0, a.1, a.2, a.3, a.4, acts)) }
+        if let a = about { deeds.append(_Deed(number, first: told + 1, a.0, a.1, a.2, a.3, a.4, acts)); told += acts.count }
     }
     private func write(_ number: Int, _ acts: [_Act], _ d: _Deed?, past: Bool = false) throws {
         guard let file else { return }
@@ -196,12 +198,16 @@ public final class _Shelf {
             t.each { acts.append(_Act(kind: .insert, entity: $0.entity, pk: $0.pk, row: $0)) }
             try write(saves, acts, nil)
         }
-        for d in deeds { try write(d.number, d.acts, d, past: true) }
+        // Those that are forgotten have had their numbers too.
+        var at = 0
+        func skip(to n: Int) throws { if n != at { var w = _Writing(); w.number(n); try file?.add(5, w) }; at = n }
+        for d in deeds { try skip(to: d.first - 1); try write(d.number, d.acts, d, past: true); at += d.acts.count }
+        try skip(to: told)
         file = nil
         guard rename(aside, path) == 0 else { throw POSIXError(.EIO) }
         // The rows' large bytes are in the new file now.
         file = try _File(path, new: false, readOnly: false)
-        (tables, deeds) = ([], [])
+        (tables, deeds, told) = ([], [], 0)
         _ = catchUp()
     }
 
@@ -283,10 +289,10 @@ public final class _Shelf {
     /// All or nothing: the file has it first.
     func commit(_ acts: [_Act], author: String?, context: String?) throws {
         saves += 1
-        let d = tracks ? _Deed(saves, Date(), author, context, ProcessInfo.processInfo.processName, Bundle.main.bundleIdentifier ?? "", acts.map { a in var a = a; a.row = nil; return a }) : nil
+        let d = tracks ? _Deed(saves, first: told + 1, Date(), author, context, ProcessInfo.processInfo.processName, Bundle.main.bundleIdentifier ?? "", acts.map { a in var a = a; a.row = nil; return a }) : nil
         do { try write(saves, acts, d) } catch { saves -= 1; throw error }
         for a in acts { apply(a) }
-        if let d { deeds.append(d) }
+        if let d { deeds.append(d); told += acts.count }
     }
     func forgetDeeds(before n: Int) throws { deeds.removeAll { $0.number < n }; if let file { var w = _Writing(); w.number(n); try file.add(3, w) } }
     func forgetDeeds(_ gone: Set<Int>) throws { deeds.removeAll { gone.contains($0.number) }; if let file { var w = _Writing(); w.number(gone.count); for n in gone { w.number(n) }; try file.add(4, w) } }

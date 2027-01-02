@@ -19,9 +19,9 @@ enum _Caches { nonisolated(unsafe) static var deleted: [String: Int] = [:], all 
 open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObject, @unchecked Sendable {
     final class Section: NSObject, NSFetchedResultsSectionInfo {
         let name: String, all: [Any]
-        var title: String?
-        init(_ n: String, _ a: [Any]) { (name, all) = (n, a); super.init() }
-        var indexTitle: String? { title }
+        let title: () -> String?
+        init(_ n: String, _ a: [Any], _ t: @escaping () -> String? = { nil }) { (name, all, title) = (n, a, t); super.init() }
+        var indexTitle: String? { title() }
         var numberOfObjects: Int { all.count }
         var objects: [Any]? { all }
     }
@@ -85,7 +85,7 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
             let v = (o as? NSObject)?.value(forKeyPath: sectionNameKeyPath), n = v.map { "\($0)" } ?? ""
             if out.last?.0 == n { out[out.count - 1].1.append(o) } else { out.append((n, [o])) }
         }
-        return out.map { Section($0.0, $0.1) }
+        return out.map { n, all in Section(n, all) { [weak self] in self?.sectionIndexTitle(forSectionName: n) } }
     }
     private func changed(_ n: Notification) {
         guard let old = parts else { return }
@@ -124,13 +124,12 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         d.controllerWillChangeContent?(me)
         parts = new
         d.controller?(me, didChangeContentWith: CollectionDifference(ids(gone, was, old, come, now, new))!)
-        for (i, n) in names2.enumerated() where !names.contains(n) { d.controller?(me, didChange: new[i], atSectionIndex: i, for: .insert) }
         for o in gone { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .delete, newIndexPath: nil) }
+        for (i, n) in names2.enumerated() where !names.contains(n) { d.controller?(me, didChange: new[i], atSectionIndex: i, for: .insert) }
+        for (i, n) in names.enumerated() where !names2.contains(n) { d.controller?(me, didChange: old[i], atSectionIndex: i, for: .delete) }
         for o in come { d.controller?(me, didChange: o, at: nil, for: .insert, newIndexPath: now[ObjectIdentifier(o)]) }
         for o in keptNow where moved.contains(ObjectIdentifier(o)) { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .move, newIndexPath: now[ObjectIdentifier(o)]) }
         for o in updated { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .update, newIndexPath: now[ObjectIdentifier(o)]) }
-        // A section that goes is told after the objects that were in it.
-        for (i, n) in names.enumerated().reversed() where !names2.contains(n) { d.controller?(me, didChange: old[i], atSectionIndex: i, for: .delete) }
         d.controllerDidChangeContent?(me)
     }
     /// What a snapshot calls the section of a list that has none, as Apple's does
@@ -141,7 +140,7 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
     }
     private func tell(_ d: any NSFetchedResultsControllerDelegate, _ new: [Section], _ updated: [AnyObject]) {
         let s = NSDiffableDataSourceSnapshotReference()
-        s._sections = new.map { (sectionNameKeyPath == nil ? Self.only : $0.name, $0.all.compactMap { ($0 as? NSManagedObject)?._id ?? $0 as? NSManagedObjectID }) }
+        s._sections = new.map { ((sectionNameKeyPath == nil ? Self.only : $0.name) as NSString, $0.all.compactMap { ($0 as? NSManagedObject)?._id ?? $0 as? NSManagedObjectID }) }
         s._reloaded = updated.compactMap { ($0 as? NSManagedObject)?._id }
         d.controller?(_any, didChangeContentWith: s)
     }
