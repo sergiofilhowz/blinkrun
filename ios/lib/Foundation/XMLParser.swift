@@ -66,7 +66,13 @@ open class XMLParser: NSObject {
     private var failed = false, quiet = false, started = false
     private var heard: (any XMLParserDelegate)? { quiet ? nil : delegate }
     open var lineNumber: Int { !started ? 0 : 1 + text[..<min(at, text.count)].count { $0 == 10 } }
-    open var columnNumber: Int { guard started else { return 0 }; let t = text[..<min(at, text.count)]; return t.count - (t.lastIndex(of: 10).map { $0 + 1 } ?? 0) + 1 }
+    open var columnNumber: Int {
+        guard started else { return 0 }
+        let t = text[..<min(at, text.count)], line = t.lastIndex(of: 10).map { $0 + 1 } ?? 0
+        return t.count - line + 1 - missed.count { $0 >= line }
+    }
+    /// Where letters are that no column is counted for: what is after a `]]>` in a text
+    private var missed: [Int] = []
     open func abortParsing() { stopped = true; parserError = NSError(domain: XMLParser.errorDomain, code: ErrorCode.delegateAbortedParseError.rawValue) }
 
     private struct Wrong: Error { let code: ErrorCode }
@@ -253,7 +259,7 @@ open class XMLParser: NSObject {
                 if text[at] == 0x26 { at += 1; let s = try reference(); heard?.parser(self, foundCharacters: s); continue }
                 let from = at
                 while at < text.count, text[at] != 0x3C, text[at] != 0x26 {
-                    if next("]]>") { goOn(ErrorCode.misplacedCDATAEndStringError.rawValue) } else if text[at] < 32, !isSpace(text[at]) { goOn(ErrorCode.invalidCharacterError.rawValue) }
+                    if next("]]>") { goOn(ErrorCode.misplacedCDATAEndStringError.rawValue); missed.append(at) } else if text[at] < 32, !isSpace(text[at]) { goOn(ErrorCode.invalidCharacterError.rawValue) }
                     at += 1
                 }
                 let s = String(decoding: text[from..<at], as: UTF8.self)
