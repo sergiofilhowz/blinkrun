@@ -270,6 +270,8 @@ public final class CFRunLoopSource: @unchecked Sendable {
         if let keep = context.retain, let info = context.info { self.context.info = UnsafeMutableRawPointer(mutating: keep(info)) }
     }
     deinit { if let info = context.info { context.release?(info) } }
+    /// Something is there to be told of: the loops needn't wait for it.
+    func fire() { if isValid { isSignaled = true; for l in loops { l.object?.wake() } } }
 }
 public func CFRunLoopSourceCreate(_ allocator: CFAllocator!, _ order: CFIndex, _ context: UnsafeMutablePointer<CFRunLoopSourceContext>!) -> CFRunLoopSource! {
     if context.pointee.version != 0 { unready("CFRunLoopSourceCreate of a port") }

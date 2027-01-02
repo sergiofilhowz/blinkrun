@@ -247,7 +247,8 @@ fn (s: Sha224).sum(out: mut [64]u8) {
 }
 
 // `what`: 0 begins, 1 takes `count` bytes, 2 puts the hash at `out`. `kind`: 0 MD5, 1 SHA-1, 2
-// SHA-224, 3 SHA-256, 4 SHA-384, 5 SHA-512, 6 MD4, 7 MD2. What it gives is how long the hash is.
+// SHA-224, 3 SHA-256, 4 SHA-384, 5 SHA-512, 6 MD4, 7 MD2, 8 SHA3-256, 9 SHA3-384, 10 SHA3-512, 11
+// 96 bytes of SHAKE256. What it gives is how long the hash is.
 #c(never_blocks)
 c fn digest_step(kind: u64, what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
     match kind {
@@ -258,6 +259,10 @@ c fn digest_step(kind: u64, what: u64, state: u64, from: u64, count: u64, out: u
         4 => return step<Sha384>(what, state, from, count, out)
         5 => return step<Sha512>(what, state, from, count, out)
         6 => return old_step(what, state, from, count, out)
+        8 => return sponge_step(136, 32, what, state, from, count, out)
+        9 => return sponge_step(104, 48, what, state, from, count, out)
+        10 => return sponge_step(72, 64, what, state, from, count, out)
+        11 => return sponge_step(136, 96, what, state, from, count, out)
         _ => return older_step(what, state, from, count, out)
     }
 }
@@ -328,6 +333,50 @@ fn older_step(what: u64, state: u64, from: u64, count: u64, out: u64) u64 {
         raw::put(state, h.words())
     }
     return 16
+}
+
+// Its state is 26 words: the last is how many bytes of a block it has.
+fn sponge_step(
+    rate: usize,
+    long: usize,
+    what: u64,
+    state: u64,
+    from: u64,
+    count: u64,
+    out: u64,
+) u64 {
+    var words = [25]u64.filled(0)
+    var at: usize = 0
+    if what != 0 {
+        for i in 0..<25 {
+            words[i] = raw::get64(state + 8 * u64(i))
+        }
+        at = usize(raw::get64(state + 200))
+    }
+    var h = crypt::Sponge.kept(words, at, rate)
+    if what == 2 {
+        var sum = List<u8>.new()
+        if rate + 2 * long == 200 {
+            h->end(crypt::SHA3)
+        } else {
+            h->end(crypt::SHAKE)
+        }
+        h->give(mut sum, long)
+        raw::put(out, sum)
+        return u64(long)
+    }
+    var i: u64 = 0
+    for i < count {
+        var bytes = List<u8>.new()
+        raw::take(from + i, math::min(count - i, AT_ONCE), mut bytes)
+        h->take(bytes)
+        i += AT_ONCE
+    }
+    for k in 0..<25 {
+        raw::set64(state + 8 * u64(k), h.words[k])
+    }
+    raw::set64(state + 200, u64(h.at))
+    return u64(long)
 }
 
 // ---- codes that prove a message (RFC 2104), and keys made of passwords (RFC 8018) ----

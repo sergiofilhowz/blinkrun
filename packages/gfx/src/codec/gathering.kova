@@ -88,7 +88,7 @@ fn (g: mut Gathering)->close() {
 }
 
 // The same for a picture that is there already.
-fn (p: Picture).gathered(by: u32) Picture {
+pub fn (p: Picture).gathered(by: u32) Picture {
     var g = Gathering.new(p.width, p.height, by)
     let width: usize = usize(p.width)
     for y in 0..<usize(p.height) {

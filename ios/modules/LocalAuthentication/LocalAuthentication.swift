@@ -18,7 +18,7 @@ public struct LAError: _BridgedStoredNSError, @unchecked Sendable {
 @_foreign public enum LACredentialType: Int, Sendable { case applicationPassword = 0 }
 @_foreign public enum LAAccessControlOperation: Int, Sendable { case createItem, useItem, createKey, useKeySign, useKeyDecrypt, useKeyKeyExchange }
 public let LATouchIDAuthenticationMaximumAllowableReuseDuration: TimeInterval = 300
-open class LAContext: NSObject, @unchecked Sendable {
+open class LAContext: NSObject, _AuthenticationContext, @unchecked Sendable {
     open var localizedFallbackTitle: String?, localizedCancelTitle: String?, localizedReason = "", interactionNotAllowed = false, touchIDAuthenticationAllowableReuseDuration: TimeInterval = 0
     open private(set) var evaluatedPolicyDomainState: Data?
     /// What kind the phone has, known only once it was asked whether it can.

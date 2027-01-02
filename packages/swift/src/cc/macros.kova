@@ -565,6 +565,13 @@ fn (r: mut Reader)->include(at: u32, after: bool) {
     }
     let file: u32 = r->find_file(wanted.name, wanted.quoted, after)
     if file == NO_FILE {
+        // `Foundation/Foundation.h`: all that comes after the header of a framework is in that
+        // language.
+        let part: ?std::Cut = wanted.name.cut("/")
+        if !wanted.quoted && part != null && part.after == "${part.before}.h" {
+            r->fail(at, "`${wanted.name}` is Objective-C, which isn't compiled yet")
+            return
+        }
         r->fail(at, "there is no file `${wanted.name}`")
         return
     }

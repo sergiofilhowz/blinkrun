@@ -155,11 +155,15 @@ final class Load {
             if cancelled { while why == nil { _park() }; try check() }
             try pause()
             try prepare()
-            if let t = task as? URLSessionWebSocketTask { try converse(t) } else if let t = task as? URLSessionStreamTask { try stream(t) } else { while let next = try load() { request = next; task.currentRequest = next } }
+            if let t = task as? URLSessionWebSocketTask { try converse(t) } else if let t = task as? URLSessionStreamTask { try stream(t) } else {
+                do { while let next = try load() { request = next; task.currentRequest = next } } catch is Turned { try stream(task as! URLSessionStreamTask) }
+            }
             finish(nil)
         } catch { finish(error) }
         held = nil
     }
+    /// What was a request's goes on as a stream.
+    private struct Turned: Error {}
     private func prepare() throws {
         if let d = task as? URLSessionDownloadTask {
             if d.lost { throw failure(-3003) }
@@ -216,7 +220,8 @@ final class Load {
                 session.call { _ = _native_unlink(file) }
             }
             session.call { task.state = .completed; task.progressed() }
-            tell { $0.urlSession(session, task: task, didCompleteWithError: e) }
+            // Who has the streams of it hears no more of the task.
+            if (task as? URLSessionStreamTask)?.isCaptured != true { tell { $0.urlSession(session, task: task, didCompleteWithError: e) } }
         }
         after?()
         session.over(task)
@@ -299,7 +304,18 @@ final class Load {
                 switch how {
                 case .allow: break
                 case .cancel: throw failure(-999)
-                case .becomeStream: unready("URLSession.ResponseDisposition.becomeStream")
+                case .becomeStream:
+                    guard let link, link.lane == nil, now?.response != nil, let url = request.url else { unready("URLSession.ResponseDisposition.becomeStream of what didn't come over a connection of its own") }
+                    let t = URLSessionStreamTask()
+                    t.begin(task.originalRequest!)
+                    (t.currentRequest, t.response, t.session, t.load, t.state, t.taskIdentifier, t.delegate, t.host, t.port) = (task.currentRequest, r, session, self, .running, task.taskIdentifier, task.delegate, url.host()!, port(url))
+                    _ = hand()
+                    self.link = link
+                    tellData { $0.urlSession(session, dataTask: d, didBecome: t) }
+                    session.becomes(d, t)
+                    session.call { d.state = .completed }
+                    (held, task) = (t, t)
+                    throw Turned()
                 case .becomeDownload:
                     let t = URLSessionDownloadTask()
                     t.begin(task.originalRequest!)
@@ -441,7 +457,15 @@ final class Load {
                 try begin(r)
                 return nil
             case .cached(let c): try begin(c.response); try give(c.data.array); return nil
-            case .challenge: unready("a challenge from a URLProtocol")
+            case .challenge(let c):
+                let (what, with) = try asked(c), s = c.sender!
+                active = _now(0)
+                switch what {
+                case .useCredential: if let with { s.use(with, for: c) } else { s.continueWithoutCredential(for: c) }
+                case .performDefaultHandling: s.performDefaultHandling(for: c)
+                case .cancelAuthenticationChallenge: s.cancel(c)
+                case .rejectProtectionSpace: s.rejectProtectionSpaceAndContinue(with: c)
+                }
             case .failed(let e):
                 let n = e as NSError
                 throw NSError(domain: n.domain, code: n.code, userInfo: marked(n.userInfo))
@@ -639,12 +663,15 @@ final class Load {
     /// The connection goes to who needs one next, or is closed.
     private func letGo(_ good: Bool) {
         if let lane = link?.lane { link = nil; lane.close(); return }
-        guard let key else { return }
+        guard let key else { link?.close(); link = nil; return }
         self.key = nil
         let l = link
         link = nil
         if good, let l { session.pool.give(key, l) } else { l?.close(); session.pool.give(key, nil) }
     }
+    /// The connection goes to who isn't the session's any more.
+    func hand() -> Link? { let l = link; link = nil; if let key { self.key = nil; session.pool.give(key, nil) }; return l }
+    func has(_ l: Link) { link = l }
     func connect(_ url: URL, fresh: Bool) throws -> Bool {
         let secure = url.scheme!.lowercased() == "https", host = url.host()!, n = port(url), own = task is URLSessionWebSocketTask || task is URLSessionStreamTask, k = "\(own ? "own" : secure ? "s" : "p")|\(host.lowercased())|\(n)"
         now!.domainLookupStartDate = nil

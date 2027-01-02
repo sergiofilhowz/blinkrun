@@ -21,6 +21,36 @@ extension View {
     /// What a bar has without being asked for it.
     public nonisolated func toolbar(removing kind: ToolbarDefaultItemKind?) -> some View { kept("toolbarRemoving", kind as Any) }
 }
+/// The same menu, said among the buttons of the bar.
+nonisolated public struct ToolbarTitleMenu<Content: View>: CustomizableToolbarContent, Basic {
+    let content: Content?
+    public nonisolated init(@ViewBuilder content: () -> Content) { self.content = content() }
+}
+extension ToolbarTitleMenu where Content == EmptyView { public nonisolated init() { content = nil } }
+extension ToolbarTitleMenu: Made {
+    func made(_ n: Node) -> some View {
+        if content == nil { unready("a menu of the title that an app's commands fill") as Void }
+        return EmptyView().kept("toolbarTitleMenu", AnyView(content))
+    }
+}
+/// How a bar gets out of the way while somebody scrolls.
+public struct ToolbarMinimizationBehavior: Sendable { let own: Int; public static let automatic = Self(own: 0), never = Self(own: 1), onScrollDown = Self(own: 2), onScrollUp = Self(own: 3) }
+/// When it is back.
+public struct ToolbarMinimizationRestoration: Sendable { let own: Int; public static let automatic = Self(own: 0), atScrollEdge = Self(own: 1) }
+/// Whether what it had is free as it goes.
+public struct ToolbarMinimizationSafeAreaAdjustment: Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
+extension View {
+    /// Only the bar at the top can be told so.
+    @ViewBuilder public nonisolated func toolbarMinimizationBehavior(_ b: ToolbarMinimizationBehavior, for bars: ToolbarPlacement...) -> some View {
+        if bars.contains(where: { $0.own == 0 || $0.own == 3 }) { kept("toolbarMinimizationBehavior", b) } else { self }
+    }
+    @ViewBuilder public nonisolated func toolbarMinimizationRestoration(_ r: ToolbarMinimizationRestoration, for bars: ToolbarPlacement...) -> some View {
+        if bars.contains(where: { $0.own == 0 || $0.own == 3 }) { kept("toolbarMinimizationRestoration", r) } else { self }
+    }
+    @ViewBuilder public nonisolated func toolbarMinimizationSafeAreaAdjustment(_ a: ToolbarMinimizationSafeAreaAdjustment, for bars: ToolbarPlacement...) -> some View {
+        if bars.contains(where: { $0.own == 0 || $0.own == 3 }) { kept("toolbarMinimizationSafeAreaAdjustment", a) } else { self }
+    }
+}
 /// Asks for another name, of whatever is around it. In a menu it has no picture.
 public struct RenameButton<Label: View>: Basic {
     let label: Label

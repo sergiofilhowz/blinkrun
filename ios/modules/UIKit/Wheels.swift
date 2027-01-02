@@ -457,16 +457,18 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     private func placePlates() {
         if let month {
-            let h = month.high(bounds.width)
-            month.frame = CGRect(x: 0, y: 0, width: bounds.width, height: h)
-            if let time { time.frame = mirrored(CGRect(x: bounds.width - 5 / 3 - 8 - time.fit + 1 / 3, y: h - 4, width: time.fit, height: 36)) }
+            let h = month.high(min(394, bounds.width))
+            // It never gets wider than on a phone that stands, and is in the middle of what it has.
+            let wide = min(394, bounds.width)
+            month.frame = CGRect(x: (bounds.width - wide) / 2, y: 0, width: wide, height: h)
+            if let time { time.frame = mirrored(CGRect(x: month.frame.maxX - 5 / 3 - 8 - time.fit + 1 / 3, y: h - 4, width: time.fit, height: 36)) }
             return
         }
         // They end where it ends.
         var x = bounds.maxX
         for p in [time, day] { if let p { p.frame = mirrored(CGRect(x: x - p.fit, y: 0, width: p.fit, height: bounds.height)); x -= p.fit + 4 } }
     }
-    private func inlineHeight(_ w: CGFloat) -> CGFloat { (month?.high(w) ?? 0) + (datePickerMode == .date ? 0 : 42) }
+    private func inlineHeight(_ w: CGFloat) -> CGFloat { (month?.high(min(394, w)) ?? 0) + (datePickerMode == .date ? 0 : 42) }
     func pick(_ d: Date) {
         var d = d
         if let minimumDate { d = max(d, minimumDate) }
