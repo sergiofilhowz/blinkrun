@@ -87,6 +87,9 @@ public func CFUUIDCreate(_: CFAllocator?) -> CFUUID! { CFUUID(UUID()) }
 public func CFUUIDCreateString(_: CFAllocator?, _ u: CFUUID!) -> CFString! { u.id.uuidString as CFString }
 public func CFUUIDCreateFromString(_: CFAllocator?, _ s: CFString!) -> CFUUID! { UUID(uuidString: s as String).map(CFUUID.init) }
 
+public func CFStringUppercase(_ s: CFMutableString!, _ l: CFLocale!) { s.setString(Tongue.core(s as String, l as Locale?)) }
+public func CFStringLowercase(_ s: CFMutableString!, _ l: CFLocale!) { s.setString((s as String).lowercased(with: l as Locale?)) }
+public func CFStringCapitalize(_ s: CFMutableString!, _ l: CFLocale!) { s.setString(Tongue.coreTitle(s as String, l as Locale?)) }
 public func CFStringGetTypeID() -> CFTypeID { 7 }
 private func named(_ t: StringTransform) -> CFString? { t.rawValue as CFString }
 public let kCFStringTransformStripCombiningMarks = named(.stripCombiningMarks), kCFStringTransformStripDiacritics = named(.stripDiacritics), kCFStringTransformToLatin = named(.toLatin), kCFStringTransformMandarinLatin = named(.mandarinToLatin)
@@ -144,6 +147,7 @@ public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
     guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }
+public let kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan), kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity)
 public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
 @_foreign public enum CFNumberType: CFIndex, Sendable {
     case sInt8Type = 1, sInt16Type, sInt32Type, sInt64Type, float32Type, float64Type, charType, shortType, intType, longType, longLongType, floatType, doubleType, cfIndexType, nsIntegerType, cgFloatType
@@ -161,6 +165,7 @@ public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(Str
         }
     }
 }
+/// What it is kept as: one without a sign has room for it in the next larger type.
 public func CFNumberGetType(_ n: CFNumber!) -> CFNumberType {
     if n.isBool { return .charType }
     if n is NSDecimalNumber { return .doubleType }
@@ -212,8 +217,6 @@ public func CFNumberCreate(_ a: CFAllocator!, _ type: CFNumberType, _ from: Unsa
 }
 public enum CFComparisonResult: CFIndex, Sendable { case compareLessThan = -1, compareEqualTo, compareGreaterThan }
 public func CFNumberCompare(_ a: CFNumber!, _ b: CFNumber!, _ context: UnsafeMutableRawPointer!) -> CFComparisonResult { CFComparisonResult(rawValue: a.compare(b).rawValue)! }
-public let kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity), kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan)
-
 
 // MARK: Words, and what languages do with them
 

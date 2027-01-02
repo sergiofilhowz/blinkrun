@@ -168,7 +168,7 @@ pub fn (r: mut Runner)->run_main(
         return 86
     }
     raw::close_network(environment)
-    raw::mask_files()
+    raw::set_modes(environment)
     r->hang_doors()
     let top: u64 = r.stack + STACK_BYTES
     let at: u64 = Runner.put_arguments(args, environment)

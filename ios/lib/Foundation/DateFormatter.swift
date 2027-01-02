@@ -7,7 +7,11 @@ open class Formatter: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open func string(for v: Any?) -> String? { nil }
     open func editingString(for v: Any) -> String? { string(for: v) }
-    open func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
+    open func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+        _raise(.invalidArgumentException, "*** -getObjectValue:forString:errorDescription: only defined for abstract class.  Define -[\(NSStringFromClass(type(of: self))) getObjectValue:forString:errorDescription:]!")
+    }
+    /// For those that can't read what they write
+    func refuse(_ s: String, _ why: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { why?.pointee = "The value “\(s)” is invalid." as NSString; return false }
     /// Whether what is typed so far may go on
     open func isPartialStringValid(_ partialString: String, newEditingString: AutoreleasingUnsafeMutablePointer<NSString?>?, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { true }
     open func isPartialStringValid(_ partialStringPtr: AutoreleasingUnsafeMutablePointer<NSString>, proposedSelectedRange: NSRangePointer?, originalString: String, originalSelectedRange: NSRange, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
@@ -48,7 +52,10 @@ open class DateFormatter: Formatter, @unchecked Sendable {
 
     open var dateFormat: String! { get { said ?? spoken.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue)) } set { said = newValue ?? ""; ready = nil } }
     private var spoken: LocaleData { locale.held.dated(ownCalendar?.identifier ?? locale.held.calendar) }
-    open func setLocalizedDateFormatFromTemplate(_ t: String) { said = spoken.pattern(t) }
+    open func setLocalizedDateFormatFromTemplate(_ t: String) {
+        // The form is found for the calendar of the place, also where the formatter was given another.
+        said = Self.dateFormat(fromTemplate: t, options: 0, locale: locale)
+    }
     open class func dateFormat(fromTemplate t: String, options: Int, locale: Locale?) -> String? { let l = (locale ?? .current).held; return l.dated(l.calendar).pattern(t) }
     private var pattern: DatePattern {
         let now = dateFormat!
@@ -79,7 +86,7 @@ open class DateFormatter: Formatter, @unchecked Sendable {
         return s.utf8.dropFirst(end).allSatisfy { $0 == 32 || $0 == 10 || $0 == 9 } ? d : nil
     }
     open override func string(for v: Any?) -> String? { (v as? Date).map(string(from:)) }
-    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return false }; out?.pointee = d as NSDate; return true }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return refuse(s, errorDescription) }; out?.pointee = d as NSDate; return true }
     open class func localizedString(from d: Date, dateStyle: Style, timeStyle: Style) -> String { let f = DateFormatter(); (f.dateStyle, f.timeStyle) = (dateStyle, timeStyle); return f.string(from: d) }
     open override func copy(with zone: NSZone? = nil) -> Any {
         let f = DateFormatter()
@@ -126,7 +133,7 @@ open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
 
     open class func string(from d: Date, timeZone: TimeZone, formatOptions: Options = .withInternetDateTime) -> String { let f = ISO8601DateFormatter(); (f.timeZone, f.formatOptions) = (timeZone, formatOptions); return f.string(from: d) }
     open override func string(for v: Any?) -> String? { (v as? Date).map(string(from:)) }
-    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return false }; out?.pointee = d as NSDate; return true }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return refuse(s, errorDescription) }; out?.pointee = d as NSDate; return true }
     open func string(from d: Date) -> String { ISO8601DateFormatter.text(d, timeZone, formatOptions, strict: false) }
     /// `strict`: a year before the first has a minus, and isn't said as one of the other era.
     static func text(_ d: Date, _ timeZone: TimeZone, _ o: Options, strict: Bool) -> String {

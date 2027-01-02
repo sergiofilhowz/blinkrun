@@ -66,7 +66,7 @@ final class KeptNode<Content: View>: Node {
     override var begins: Bool { name == "popover" }
     override var kids: [Node] { let own = kid.map { [$0] } ?? []; return own + side + (shared.map { Array($0.more.values) } ?? []) + (doing?.others ?? []) }
 
-    private(set) var toldTurn = 0, toldIn = -1
+    private(set) var toldTurn = 0
     private weak var borrower: Node?
     override func lent() {
         guard side.contains(where: { $0.made == nil }), let n = borrower else { return }
@@ -83,7 +83,7 @@ final class KeptNode<Content: View>: Node {
         if name == "transaction", !first, let f = v.values.last as? (inout Transaction) -> Void, v.values.count == 1 || !equals(values[0], v.values[0]) { host?.change(under: self, f) }
         let other = !first && name != v.name
         (name, values, self.env) = (v.name, v.values, env)
-        if !same { toldTurn += 1; toldIn = first ? -1 : host?.turn ?? -1 }
+        if !same { toldTurn += 1 }
         if other { kid?.each { if $0 is any Sleeper { $0.reshaped() } } }
         if let doing { doing.node = self; doing.began(after: old); host?.watch(self) }
         var inner = env
@@ -182,7 +182,7 @@ extension KeptNode: Phased {
 /// Those whose values are somewhere between two while they change.
 private let onTheWay: Set<String> = [
     "opacity", "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "blur", "shadow", "brightness", "contrast", "saturation", "grayscale", "colorMultiply", "hueRotation",
-    "cornerRadius", "clipShape", "border", "background", "overlay",
+    "cornerRadius", "clipShape", "border", "background", "overlay", "visualEffect",
 ]
 extension KeptNode: Sided { func lends(to n: Node) { (borrower, isLent) = (n, true) }; var beside: [Box] { side.flatMap(\.boxes) }; var sides: [Node] { side }; var inner: Node? { kid } }
 extension KeptNode: Told { var toldName: String { name }; var toldValues: [Any] { values } }
@@ -240,6 +240,8 @@ private let forNext: Set<String> = ["defaultScrollAnchor", "onScrollPhaseChange"
         return
     }
     switch name {
+    // What is on a material takes its light from it.
+    case "background": if let m = (v[0] as? AnyShapeStyle)?.own as? Material ?? v[0] as? Material { e.backgroundMaterial = m }
     case "font": e.font = v[0] as? Font
     case "lineLimit":
         if v.count == 2 { e.lineLimit = v[0] as? Int; e[told: "leastLines"] = (v[1] as? Bool) == true ? [v[0]] : nil }
@@ -291,7 +293,7 @@ final class Marked: Around {
     }
 }
 private let marks: Set<String> = [
-    "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
+    "matchedTransitionSource", "navigationTransition", "tabRole", "labelled", "toggled", "badged", "glassed", "glassID", "geometryGroup", "glassPool", "glassUnion", "opens", "kind", "one", "gauge", "stepper", "choice", "pick", "along", "segment", "menu", "sign", "worth", "well", "sought", "token", "named", "menuPart", "menuTitle", "menuInside",
     "speaks", "opacity", "hidden", "border", "cornerRadius", "clipShape", "clipped", "mask", "shadow", "blur", "brightness", "contrast", "saturation", "grayscale", "colorInvert", "luminanceToAlpha", "colorMultiply", "hueRotation", "blendMode", "compositingGroup", "drawingGroup",
     "scaleEffect", "rotationEffect", "rotation3DEffect", "transformEffect", "projectionEffect", "visualEffect", "scrollTransition", "contentShape", "allowsHitTesting", "contextMenu", "onDrag", "onDrop", "tag", "id", "coordinateSpace", "containerShape",
     "gesture", "highPriorityGesture", "simultaneousGesture", "onTapGesture", "menuHeld", "onLongPressGesture", "onHover", "onContinuousHover", "hoverEffect", "onKeyPress", "keyboardShortcut", "focusable", "focused", "focusedValue", "focusedSceneValue", "defaultFocus", "focusSection", "focusScope",
@@ -304,7 +306,7 @@ private let marks: Set<String> = [
 /// Those that a row asleep goes by too, for how long it is.
 private let ofRows: Set<String> = ["listRowInsets", "listRowSeparator", "listRowSeparatorTint", "swipeActions", "onDelete", "onMove", "deleteDisabled", "moveDisabled"]
 /// They say nothing about what is inside: how it moves, what Xcode's canvas calls it.
-private let quiet: Set<String> = ["animation", "transaction", "holding", "geometryGroup", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
+private let quiet: Set<String> = ["animation", "transaction", "holding", "previewDisplayName", "redacted", "unredacted", "font", "lineLimit", "lineSpacing", "multilineTextAlignment", "minimumScaleFactor", "truncationMode", "dynamicTypeSize", "controlSize", "findNavigator", "findDisabled", "replaceDisabled", "scrollDisabled", "disabled", "onSubmit", "submitScope", "labelsVisibility", "presentationSizing", "inspectorColumnWidth"]
 
 @MainActor func wrap(_ name: String, _ v: [Any], _ b: Box, _ side: [Box], _ n: Node) -> Box {
     func number(_ i: Int) -> CGFloat? { v[i] as? CGFloat }

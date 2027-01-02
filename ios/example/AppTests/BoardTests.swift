@@ -59,6 +59,7 @@ final class BoardOwner: NSObject {
     @IBAction func tapped(_ g: UITapGestureRecognizer) { taps += 1 }
 }
 final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
+final class BoardTabbed: UIViewController { @IBOutlet weak var words: UILabel!; var found: String?; override func viewDidLoad() { super.viewDidLoad(); found = words?.text ?? "nothing" } }
 
 /// Storyboards and xibs: what comes out of them, when, and how it is tied
 @MainActor final class BoardTests: XCTestCase {
@@ -70,6 +71,15 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
     private func turn(_ s: Double = 0.05) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
     private func first() -> BoardFirst { board.instantiateViewController(withIdentifier: "first") as! BoardFirst }
 
+    /// The first tab is a controller with outlets of its own, and no navigation around it.
+    func testTabsFindTheirOutlets() throws {
+        let tabs = try XCTUnwrap(board.instantiateViewController(withIdentifier: "tabs") as? UITabBarController), all = try XCTUnwrap(tabs.viewControllers as? [BoardTabbed])
+        XCTAssertEqual(all.map { $0.tabBarItem.title }, ["One", "Two"])
+        XCTAssertEqual(tabs.selectedIndex, 0)
+        show(tabs)
+        XCTAssertEqual(all[0].found, "One")
+        XCTAssertNil(all[1].found)
+    }
     func testTheFirstController() throws {
         let nav = try XCTUnwrap(board.instantiateInitialViewController() as? UINavigationController), one = try XCTUnwrap(nav.topViewController as? BoardFirst)
         XCTAssert(nav.storyboard === board && one.storyboard === board)
@@ -221,6 +231,38 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
         XCTAssertEqual(table.cellForRow(at: IndexPath(row: 1, section: 0))?.accessoryType, .disclosureIndicator)
         XCTAssertEqual(table.dataSource?.tableView?(table, titleForHeaderInSection: 0), "Top")
         XCTAssertEqual(table.dataSource?.tableView?(table, titleForFooterInSection: 0), "Below")
+    }
+    /// What a file says and doesn't say, as Apple's takes it.
+    func testWhatAFileLeavesOut() throws {
+        let v = UINib(nibName: "BoardOdds", bundle: bundle).instantiate(withOwner: nil)[0] as! UIView
+        func at<V: UIView>(_ n: Int) -> V { v.viewWithTag(n) as! V }
+        let box: UIView = at(1), button: UIButton = at(2), label: UILabel = at(3), picture: UIImageView = at(4)
+        for one in [box, button, label, picture] {
+            XCTAssertEqual(one.autoresizingMask, [.flexibleRightMargin, .flexibleBottomMargin])
+            XCTAssertTrue(one.translatesAutoresizingMaskIntoConstraints, "a place of its own is enough")
+        }
+        v.frame.size = CGSize(width: 400, height: 500); v.layoutIfNeeded()
+        XCTAssertEqual(box.frame, CGRect(x: 10, y: 20, width: 40, height: 30))
+        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        box.backgroundColor?.getRed(&r, green: &g, blue: &b, alpha: &a)
+        for (one, apple) in [(r, 1.01), (g, 0.58), (b, 0.31)] { XCTAssertEqual(one, apple, accuracy: 0.006) }
+        XCTAssertEqual([button.titleLabel?.font.pointSize, label.font.pointSize], [17, 18])
+        XCTAssertFalse(label.isHighlighted)
+        XCTAssertEqual([picture.accessibilityIdentifier, picture.accessibilityLabel], ["star", "favorite"])
+        XCTAssertFalse(picture.isOpaque)
+    }
+    func testWhatAButtonSaysOfItself() {
+        XCTAssertEqual(UIButton(type: .custom).titleColor(for: .normal), .white)
+        let b = UIButton(type: .system); b.tintColor = .systemGreen
+        XCTAssertEqual(b.titleColor(for: .highlighted), .systemGreen)
+        for k in [UIButton.ButtonType.detailDisclosure, .infoLight, .infoDark, .contactAdd] { let b = UIButton(type: k); XCTAssertNil(b.titleLabel); XCTAssertNil(b.imageView); XCTAssertNotNil(b.image(for: .normal)) }
+    }
+    func testWhatIsAPlaceForOtherScreens() {
+        XCTAssertEqual([UIViewController(), UINavigationController(), UITabBarController()].map(\.definesPresentationContext), [false, true, true])
+        let t = UITabBarItem(tabBarSystemItem: .search, tag: 0)
+        XCTAssertNotNil(t.image)
+        let bar = UINavigationBar(); bar.items = [UINavigationItem(title: "Here")]
+        XCTAssertEqual([bar.accessibilityIdentifier, UIToolbar().accessibilityIdentifier], ["Here", "Toolbar"])
     }
     /// What the file has for a phone that lies on its side comes when it is turned, and goes again; what the app changed stays.
     func testWhatTheFileHasForAnotherSizeClass() throws {

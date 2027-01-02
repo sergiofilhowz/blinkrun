@@ -512,6 +512,8 @@ public struct ByteCountFormatStyle: FormatStyle, Sendable {
 }
 extension FormatStyle where Self == ByteCountFormatStyle { public static func byteCount(style: ByteCountFormatStyle.Style, allowedUnits: ByteCountFormatStyle.Units = .all, spellsOutZero: Bool = true, includesActualByteCount: Bool = false) -> Self { Self(style: style, allowedUnits: allowedUnits, spellsOutZero: spellsOutZero, includesActualByteCount: includesActualByteCount) } }
 open class ByteCountFormatter: Formatter, @unchecked Sendable {
+    /// Reads nothing back.
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSByteCountFormatterUnits") public struct Units: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -636,19 +638,21 @@ extension Duration {
         }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func format(_ v: Duration) -> String { text(v) }
-        func text(_ v: Duration, marks: Bool = false) -> String {
+        /// The units that are shown, how many there are of each, and how long a step of the last one is.
+        func split(_ v: Duration) -> (units: [Unit], values: [Int128], step: Int128) {
             var units = allowedUnits.sorted { $0.at < $1.at }
-            guard !units.isEmpty else { return "" }
-            let atoms = v.atoms, minus = atoms < 0, all = minus ? -atoms : atoms, l = locale.held, show = zeroValueUnitsDisplay.length > 0
-            var values: [Int128] = [], parts: Int128 = 1
+            guard !units.isEmpty else { return ([], [], 1) }
+            let atoms = v.atoms, minus = atoms < 0, all = minus ? -atoms : atoms, show = zeroValueUnitsDisplay.length > 0
+            var values: [Int128] = [], parts: Int128 = 1, step: Int128 = 1
             let digits = fractionalPartDisplay.maximumLength
             for _ in 0..<digits { parts *= 10 }
             // The last one is rounded, and may so make one more of those before it.
             func split(_ units: [Unit]) -> [Int128] {
                 let last = units.last!
-                var step = last.size / parts
+                step = last.size / parts
                 if let i = fractionalPartDisplay.roundingIncrement, i > 0 { step = Int128(Double(last.size) * i) }
-                var left = Duration.rounded(all, to: max(step, 1), fractionalPartDisplay.roundingRule, minus: minus) * max(step, 1), out: [Int128] = []
+                step = max(step, 1)
+                var left = Duration.rounded(all, to: step, fractionalPartDisplay.roundingRule, minus: minus) * step, out: [Int128] = []
                 for u in units.dropLast() { out.append(left / u.size); left %= u.size }
                 return out + [left * parts / last.size]
             }
@@ -658,6 +662,13 @@ extension Duration {
                 units = Array(units[from..<min(units.count, from + most)])
                 values = split(units)
             }
+            return (units, values, step)
+        }
+        func text(_ v: Duration, marks: Bool = false) -> String {
+            let (units, values, _) = split(v), minus = v.atoms < 0, l = locale.held, show = zeroValueUnitsDisplay.length > 0, digits = fractionalPartDisplay.maximumLength
+            if units.isEmpty { return "" }
+            var parts: Int128 = 1
+            for _ in 0..<digits { parts *= 10 }
             let key = ["uw", "us", "us", "un"][unitWidth.how]
             var out: [String] = []
             // The last one that is shown has the fraction, though it isn't the last that was asked for.

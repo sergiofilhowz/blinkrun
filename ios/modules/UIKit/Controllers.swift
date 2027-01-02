@@ -58,8 +58,8 @@ import CoreGraphics
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
     /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
-    open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
-    open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
+    @objc(viewWillTransitionToSize:withTransitionCoordinator:) open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
+    @objc(willTransitionToTraitCollection:withTransitionCoordinator:) open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
     /// What its view keeps free at the sides at least, unless it says that it doesn't want that. A phone that lies keeps what it keeps when it stands.
     open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let b = viewIfLoaded?.bounds.size ?? .zero, s = (viewIfLoaded?.window?.bounds ?? UIScreen.main.bounds).size, n: CGFloat = min(b.width, s.width, s.height) >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
@@ -178,7 +178,7 @@ import CoreGraphics
     open func contentScrollView(for e: NSDirectionalRectEdge) -> UIScrollView? { scrolled.first { $0.edge.contains(e) }?.view() }
     open var splitViewController: UISplitViewController? { sequence(first: self as UIViewController) { $0.parent }.dropFirst().lazy.compactMap { $0 as? UISplitViewController }.first { _ in true } }
     /// The nearest one that it is in and that has a way to show another one does it; else it lies over this one.
-    open func show(_ c: UIViewController, sender: Any?) {
+    @objc(showViewController:sender:) open func show(_ c: UIViewController, sender: Any?) {
         if let p = sequence(first: self as UIViewController, next: { $0.parent }).dropFirst().first(where: { $0 is UINavigationController || $0 is UISplitViewController }) { p.show(c, sender: sender) } else { present(c, animated: true) }
     }
     open func showDetailViewController(_ c: UIViewController, sender: Any?) { if let s = splitViewController { s.showDetailViewController(c, sender: sender) } else { present(c, animated: true) } }
@@ -199,7 +199,7 @@ import CoreGraphics
     /// Once nothing is over it any more, or what is there has come: who wants to show something looks again then.
     @_spi(Modules) public func whenFree(_ f: @escaping () -> Void) { if let c = covers { c.then.append(f) } else { f() } }
 
-    open func present(_ c: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
+    @objc(presentViewController:animated:completion:) open func present(_ c: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
         // It is over all that this one is in, unless it is to stay within one of them.
         let all = sequence(first: self) { $0.parent }, within = c.modalPresentationStyle == .currentContext || c.modalPresentationStyle == .overCurrentContext
         ((within ? all.first { $0.definesPresentationContext } : nil) ?? Array(all).last!).takes(c, by: self, animated, completion)
@@ -288,7 +288,7 @@ import CoreGraphics
     var fills: Bool { standing == .fullScreen || standing == .currentContext }
     private func passed() { let all = then; then = []; all.forEach { $0() } }
 
-    open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
+    @objc(dismissViewControllerAnimated:completion:) open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
         if covers == nil, let s = seeks ?? sequence(first: self as UIViewController, next: { $0.parent }).lazy.compactMap({ $0 as? UISearchController }).first(where: { _ in true }), s.isActive { return s.ends(atOnce: !animated, completion) }
         // What is over it, or else itself.
         guard let c = covers ?? presentingViewController?.over, let from = c.from else { completion?(); return }
@@ -360,7 +360,7 @@ import CoreGraphics
         default: unready("a screen that comes as a page that curls")
         }
     }
-    private var coverSwing: Swing { modalTransitionStyle == .flipHorizontal ? .turn : .sheet }
+    private var coverSwing: Swing { change == .flipHorizontal ? .turn : .sheet }
     /// Whether it is on a plate of glass, that its own ground would hide.
     @_spi(Modules) open func stands(onGlass: Bool, over ground: Bool) {}
     /// What a sheet has under this controller's view, in the place of the system's ground.
@@ -385,7 +385,10 @@ import CoreGraphics
     /// As it was told; `automatic` is said to be a form sheet.
     var toldStyle = UIModalPresentationStyle.automatic
     open var modalPresentationStyle: UIModalPresentationStyle { get { toldStyle == .automatic ? .formSheet : toldStyle } set { toldStyle = newValue } }
-    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
+    private var isPlace: Bool?
+    /// Those that have screens in them are a place for others unless they are told otherwise.
+    open var definesPresentationContext: Bool { get { isPlace ?? (self is UINavigationController || self is UITabBarController) } set { isPlace = newValue } }
+    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     /// What becomes of its style where there is as little room as on a phone, once it is presented
     var adapted: UIModalPresentationStyle?
     /// It comes in the place of another, and nobody is asked again.
@@ -498,7 +501,7 @@ import CoreGraphics
     func places(_ on: Bool) { placed = on ? placed ?? preferredSearchBarPlacement : nil }
     open var searchBarPlacement: SearchBarPlacement { searchController == nil || isStacked && !isSqueezed ? .stacked : .integrated }
     open var searchBarPlacementAllowsToolbarIntegration = true { didSet { changed() } }
-    open var searchBarPlacementAllowsExternalIntegration = false
+    open var searchBarPlacementAllowsExternalIntegration = false { didSet { if searchBarPlacementAllowsExternalIntegration { unready("the field of a search in somebody else's bar") as Void } } }
     /// Where the field is to be among the buttons at the bottom
     open private(set) lazy var searchBarPlacementBarButtonItem: UIBarButtonItem = { let i = UIBarButtonItem(); i.isSeat = true; return i }()
     /// Tabs at the bottom leave it no room there.

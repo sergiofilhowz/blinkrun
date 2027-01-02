@@ -108,7 +108,7 @@ fn (w: Program).only_for_ours(decl: u32, file: u32, here: u32, there: u32) bool 
 }
 
 // Whether other modules see a declaration. All of the standard library says nothing of it.
-fn (w: Program).is_public(decl: u32) bool {
+pub fn (w: Program).is_public(decl: u32) bool {
     let d: Decl = w.decl(decl)
     let module: u32 = w.files[usize(d.file)].module
     if module == w.core || w.modules[usize(module)].c != 0 {
@@ -1361,6 +1361,14 @@ fn (w: mut Program)->read_member(node: u32, n: Node, at: Where) u32 {
             if found != 0 {
                 return w->apply_name(node, found, 0, n.b, at)
             }
+        }
+    }
+    if outer.kind == Nk.TypeName && outer.a == W_BIG_SELF && outer.c == 0 {
+        let around: u32 = w.type_around(at.ctx)
+        if w.decl(around).kind.is_class() && !w.modules[usize(w.module_of(around))].library {
+            // That of whoever is called isn't known here. (As a value, `Self.Inner()`, it is.)
+            w->problem(node, "'${w.name_of(n.a)}' is not a member type of type 'Self'")
+            return T_ERROR
         }
     }
     var base: u32 = w->read_type(n.c, at)

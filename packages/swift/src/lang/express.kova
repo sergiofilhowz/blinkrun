@@ -1221,7 +1221,8 @@ fn (w: mut Program)->both_of(a: u32, b: u32) u32 {
 fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
     let of: Node = w.node(n.a)
     let file: u32 = w.decl(w.s.ctx).file
-    if of.kind == Nk.Name && w->type_named(of.a, w.s.ctx, file) == 0 {
+    let is_self: bool = of.kind == Nk.Name && of.a == W_BIG_SELF
+    if of.kind == Nk.Name && !is_self && w->type_named(of.a, w.s.ctx, file) == 0 {
         let m: u32 = w.module_seen(of.a, file)
         if m == 0xFFFFFFFF {
             return 0
@@ -1232,9 +1233,13 @@ fn (w: mut Program)->written_member(node: u32, n: Node, args: u32) u32 {
         }
         return w->named_as_type(node, found, 0, args)
     }
-    let base: u32 = w->as_written_type(n.a)
+    var base: u32 = w->as_written_type(n.a)
     if base == 0 {
         return 0
+    }
+    if w.types.kind(base) == Kd.Dynamic {
+        // `[Self.Inner]()`: what is in a class is the same for those below it.
+        base = w.types.at(base).a
     }
     if w.types.kind(base) != Kd.Nominal {
         return w->type_of_param(base, n.b)
@@ -2173,6 +2178,9 @@ fn (w: mut Program)->shape_key_path(v: u32, b: u32, node: u32) bool {
         if w.types.arity(into) != 1 {
             return false
         }
+        // Where another of the name takes a key path, that one is meant: `map(\\.name)` of
+        // Combine's `Just`, which has a `map` of its own for functions alone.
+        w->cost(SC_FUNCTION)
         w->close(source)
         w->bind(v, into)
         let thrown: u32 = w->head(w.types.thrown(into))
@@ -2994,8 +3002,13 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
             if w.node(only).kind == Nk.Return {
                 only = w.node(only).a
             }
+            let fails: u32 = w.s.fails
             let given: u32 = w->visit(only)
             w.s.scope = scope
+            if w.s.fails != fails {
+                // What is wrong as it stands is so whatever is asked of it: a name that isn't there
+                return false
+            }
             let con: Con = Program.plain(Ck.Give, given, c.b, 0, 0, only)
             w->add(con)
             return true
@@ -3147,11 +3160,11 @@ fn (w: mut Program)->run_body(c: Con, type: u32) bool {
         // goes to an `S?`, an `S??` in there would be a way like any other.
         w->cost(SC_OPTIONAL)
     }
+    for one in made.unfound {
+        w->fail_surely(one.node, one.text)
+    }
     if made.wrong.len() > 0 {
         w.s.spoilt = w.s.spoilt || made.follows
-        if made.wrong_sure {
-            return w->fail_surely(made.wrong_node, made.wrong)
-        }
         return w->fail_inside(made.wrong_node, made.wrong)
     }
     if w->is_lost(made.result) {

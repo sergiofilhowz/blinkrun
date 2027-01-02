@@ -35,6 +35,8 @@ struct Mean {
     var now: CGFloat? { count > 0 ? sum / count : nil }
     mutating func add(_ all: [CGFloat], _ times: CGFloat = 1) { sum += times * all.reduce(0, +); count += times * CGFloat(all.count) }
 }
+/// As wide, though one of them was added up of columns and isn't quite 402.
+func alike(_ a: CGFloat?, _ b: CGFloat?) -> Bool { if let a, let b { return a == b || abs(a - b) < 0.001 }; return a == nil && b == nil }
 /// What was in sight of a lazy container when it last looked and in the turn before, whose rows haven't all heard yet that they don't show any more.
 struct Looked {
     var turn: Int, seen: CGRect, before: CGRect
@@ -232,7 +234,7 @@ final class RunBox: Box, Runs {
         // Where most show nothing, those that aren't known still have a place each.
         var all = Lengths(late.count, max(length(late.guess(p).parts), 0.5 - gap), gap), next = 0, unseen: CGFloat = 0
         func say(until k: Int) { if let own = late.own { while next < k { all.add(next, own[next].all == 0 ? -gap : length(own[next])); unseen += own[next].all; next += 1 } } }
-        for r in late.rests where r.tally.count == 0 || r.across == p[axis.other] { let k = r.at - late.from; say(until: k); all.add(k, r.tally.count == 0 ? -gap : r.length); next = k + 1 }
+        for r in late.rests where r.tally.count == 0 || alike(r.across, p[axis.other]) { let k = r.at - late.from; say(until: k); all.add(k, r.tally.count == 0 ? -gap : r.length); next = k + 1 }
         say(until: late.count)
         lengths = (p, all, unseen + CGFloat(all.unknown) * late.each(p))
         return all

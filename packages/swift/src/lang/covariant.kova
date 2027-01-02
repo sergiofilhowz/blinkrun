@@ -1,9 +1,10 @@
 // Where a declaration may say `Self` if it is of a class, in which that is the class of whoever is
 // called: as what comes of a call or of a read, and not within something else or as what is given.
-// And where `inout` may be said of a type. Both as Apple's compiler answered.
+// And where `inout` and its like may be said of a type. All as Apple's compiler answered.
 
 const SAID_TOP: String = "covariant 'Self' or 'Self?' can only appear at the top level of"
 const SAID_ELSEWHERE: String = "covariant 'Self' or 'Self?' can only appear as the type of a property, subscript or method result"
+const SAID_STORED: String = "stored property cannot have covariant 'Self' type"
 
 fn (w: mut Program)->check_selves(modules: []u32) {
     for id in u32(1)..<u32(w.decls.len()) {
@@ -27,12 +28,36 @@ fn (w: mut Program)->check_selves(modules: []u32) {
     }
     for one in w.p.strays.clone() {
         if modules.contains(w.module_at(w.node(one[0]).at)) {
-            var of = "parameters"
-            if one[1] == STRAY_GIVEN {
-                of = "function or initializer parameters"
-            }
-            w->problem_at_start(one[0], "'inout' may only be used on ${of}")
+            w->problem_at_start(one[0], w.told_stray(one[0], one[1]))
         }
+    }
+}
+
+// What is wrong with `inout` or the like where it stands.
+fn (w: Program).told_stray(marked: u32, stray: u32) String {
+    let mods: Node = w.node(w.node(marked).b)
+    if (mods.a & MOD_KEPT) == 0 {
+        if (mods.a & MOD_SENDING) != 0 {
+            return "'sending' may only be used on parameters and results"
+        }
+        return "'isolated' may only be used on parameters"
+    }
+    var word = "consuming"
+    if (mods.a & MOD_INOUT) != 0 {
+        word = "inout"
+    } else if (mods.a & MOD_BORROWING) != 0 {
+        word = "borrowing"
+    }
+    for old in ["__owned", "__shared"] {
+        // As they were called before
+        if w.p.src[usize(mods.at)..].starts_with(old) {
+            word = old.clone()
+        }
+    }
+    match stray {
+        STRAY_GIVEN => return "'${word}' may only be used on function or initializer parameters"
+        STRAY_MANY => return "'${word}' must not be used on variadic parameters"
+        _ => return "'${word}' may only be used on parameters"
     }
 }
 
@@ -41,14 +66,28 @@ fn (w: mut Program)->check_self(id: u32, d: Decl) {
     match n.kind {
         Nk.Bind => {
             let pattern: Node = w.node(n.a)
-            if pattern.kind == Nk.PatternTyped && w.decl(id - 1).node != d.node {
-                w->check_self_read(d, pattern.b, "property", "property")
+            if w.decl(id - 1).node == d.node {
+                return
+            }
+            if pattern.kind == Nk.PatternTyped {
+                w->check_self_read(id, d, pattern.b, "property", "property")
+            }
+            if (d.flags & D_LAZY) == 0 {
+                w->check_self_used(n.b, "a stored property initializer")
+            }
+            if pattern.kind != Nk.PatternTyped && (d.flags & D_COMPUTED) == 0 {
+                let type: u32 = w->type_of(id)
+                if w.types.has(type, HAS_DYNAMIC) {
+                    w->problem_at_name(id, SAID_STORED)
+                }
             }
         }
-        Nk.TypeAlias => w->check_self_given(id, w.field(n.c, AL_TYPE))
+        Nk.TypeAlias => w->check_self_given(id, w.field(n.c, AL_TYPE), true)
         Nk.Function, Nk.Init, Nk.Subscript => {
             for one in w.p.tree.items(w.field(n.c, FN_PARAMETERS)).clone() {
-                w->check_self_given(id, w.field(w.node(one).c, PA_TYPE))
+                let given: u32 = w.node(one).c
+                w->check_self_given(id, w.field(given, PA_TYPE), false)
+                w->check_self_used(w.field(given, PA_DEFAULT), "a default argument expression")
             }
             let result: u32 = w.field(n.c, FN_RESULT)
             if n.kind == Nk.Function {
@@ -57,28 +96,53 @@ fn (w: mut Program)->check_self(id: u32, d: Decl) {
                     w->problem_at_start(found, "${SAID_TOP} method result type")
                 }
             } else if n.kind == Nk.Subscript {
-                w->check_self_read(d, result, "subscript", "subscript element")
+                w->check_self_read(id, d, result, "subscript", "subscript element")
             }
         }
         _ => {}
     }
 }
 
-fn (w: mut Program)->check_self_given(id: u32, type: u32) {
-    let found: u32 = w.self_said(type, false)
+// `all`: also if it is only what a function takes or gives
+fn (w: mut Program)->check_self_given(id: u32, type: u32, all: bool) {
+    var found: u32 = w.self_said(type, all)
+    if found == 0 {
+        found = w.self_before(type)
+    }
     if found != 0 {
         let name: String = w.name_of(w.decl(w.subject(w.holder(id))).name)
         w->problem_at_start(found, "${SAID_ELSEWHERE}; did you mean '${name}'?")
     }
 }
 
-fn (w: mut Program)->check_self_read(d: Decl, type: u32, what: String, of: String) {
+// A value that is made before there is anybody whose class it could be.
+fn (w: mut Program)->check_self_used(value: u32, where: String) {
+    if value == 0 {
+        return
+    }
+    let whole: Node = w.node(value)
+    // What is in it was read before it.
+    var one: u32 = value
+    for one > 0 && w.node(one).at >= whole.at && w.node(one).end <= whole.end {
+        let n: Node = w.node(one)
+        if (n.kind == Nk.Name || n.kind == Nk.TypeName) && n.a == W_BIG_SELF {
+            w->problem_at_start(one, "covariant 'Self' type cannot be referenced from ${where}")
+            return
+        }
+        one -= 1
+    }
+}
+
+fn (w: mut Program)->check_self_read(id: u32, d: Decl, type: u32, what: String, of: String) {
     let found: u32 = w.self_said(type, true)
     if found == 0 {
         return
     }
-    if what == "property" && (d.flags & D_COMPUTED) == 0 {
-        w->problem_at_start(found, "stored property cannot have covariant 'Self' type")
+    if what == "property" && w.self_said(type, false) == 0 {
+        // `(Self) -> Void`
+        w->check_self_given(id, type, true)
+    } else if what == "property" && (d.flags & D_COMPUTED) == 0 {
+        w->problem_at_start(found, SAID_STORED)
     } else if w.self_within(type) != 0 {
         w->problem_at_start(found, "${SAID_TOP} ${of} type")
     } else if (d.flags & D_SETTABLE) != 0 {
@@ -88,9 +152,9 @@ fn (w: mut Program)->check_self_read(d: Decl, type: u32, what: String, of: Strin
 
 // Where `Self` is said deeper than in `Self` and `Self?`, or 0
 fn (w: Program).self_within(type: u32) u32 {
-    var n: Node = w.node(type)
+    var n: Node = w.node(w.p.tree.out_of_brackets(type))
     if n.kind == Nk.TypeOptional || n.kind == Nk.TypeForced {
-        n = w.node(n.a)
+        n = w.node(w.p.tree.out_of_brackets(n.a))
     }
     if n.kind == Nk.TypeName && n.a == W_BIG_SELF && n.c == 0 {
         return 0
@@ -142,6 +206,20 @@ fn (w: Program).self_said(type: u32, all: bool) u32 {
         }
         _ => return 0
     }
+}
+
+// `Self` in `Self.Element`, or 0
+fn (w: Program).self_before(type: u32) u32 {
+    var n: Node = w.node(w.p.tree.out_of_brackets(type))
+    var before: u32 = 0
+    for n.kind == Nk.TypeName && n.c != 0 {
+        before = n.c
+        n = w.node(before)
+    }
+    if before != 0 && n.kind == Nk.TypeName && n.a == W_BIG_SELF {
+        return before
+    }
+    return 0
 }
 
 fn (w: Program).self_among(list: u32, all: bool) u32 {

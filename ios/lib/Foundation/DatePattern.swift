@@ -49,7 +49,8 @@ struct DatePattern {
 
     /// `told` hears which bytes each field is.
     func text(_ d: Date, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], context: Formatter.Context = .unknown, told: ((UInt8, Int, Int) -> Void)? = nil) -> String {
-        let l = locale.held.dated(cal.identifier), w = cal.wall(d), p = cal.parts(w.day), month = cal.month(p), leaps = cal.identifier == .hebrew && cal.length(p.year, 6) > 0
+        // Counted from 1970, as an iPhone writes them: of a moment less than that count can tell apart from the next second, it's that second.
+        let d = Date(timeIntervalSince1970: d.timeIntervalSince1970), l = locale.held.dated(cal.identifier), w = cal.wall(d), p = cal.parts(w.day), month = cal.month(p), leaps = cal.identifier == .hebrew && cal.length(p.year, 6) > 0
         var out: [UInt8] = []
         out.reserveCapacity(24)
         let digits = l.digits
@@ -121,8 +122,13 @@ struct DatePattern {
         }
         return String(decoding: out, as: UTF8.self)
     }
-    /// Of the second that it is, cut and not rounded.
-    private static func thousandths(_ d: Date) -> Int { let t = d.timeIntervalSinceReferenceDate; return Int(((t - t.rounded(.down)) * 1000 + 1e-4).rounded(.down)) }
+    /// Of the second that it is, cut and not rounded. Apple's counts them from 1970, and a date that was read from a text
+    /// with thousandths is a whole number of them only there.
+    private static func thousandths(_ d: Date) -> Int {
+        let ms = ((d.timeIntervalSinceReferenceDate + 978_307_200) * 1000).rounded(.down)
+        guard abs(ms) < 1e18 else { return 0 }
+        return min(max(Int(ms) - (d.seconds + 978_307_200) * 1000, 0), 999)
+    }
     /// The part of the day that an hour is in, as the language has them.
     private static func part(_ hour: Int, _ sharp: Bool, _ locale: Locale) -> String {
         for r in LocaleText.world("parts:" + (locale.languageCode ?? "en")) {
@@ -274,9 +280,10 @@ struct DatePattern {
             case 83:
                 let k = i
                 guard let v = number(min(most, 9)) else { ok = false; break }
-                fraction = Double(v)
-                for _ in k..<i { fraction /= 10 }
-                fraction = (fraction * 1000).rounded(.down) / 1000
+                // Cut to thousandths as whole numbers, so that `.878` is 878 of them.
+                var ms = v
+                if i - k > 3 { for _ in 3..<(i - k) { ms /= 10 } } else { for _ in (i - k)..<3 { ms *= 10 } }
+                fraction = Double(ms) / 1000
                 while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }
             case 97, 98, 66: if let k = named([list("aw"), list("an")]) { pm = k == 1 } else { ok = false }
             case 69, 99, 101:
@@ -607,11 +614,23 @@ extension LocaleData {
     func styled(date: Int, time: Int) -> String {
         let k = "#\(date)\(time)"
         if let p = formats[k] { return p }
-        let all = find("Da") ?? list("D"), t = time == 0 ? nil : clock(all[4 - time]), d = date == 0 ? nil : all[8 - date]
+        let all = find("Da") ?? list("D"), t = time == 0 ? nil : clock(all[4 - time]), d = date == 0 ? nil : inDigits(date, all[8 - date]) ?? all[8 - date]
         var out = d ?? t ?? ""
         if let d, let t { out = PatternFinder.text(PatternFinder.joined(self, date: DatePattern(d, quoted: true).pieces, time: DatePattern(t, quoted: true).pieces, width: 4 - date, at: true)) }
         formats[k] = out
         return out
+    }
+    /// A date in digits alone as the main language of the country has it, when this one has no form for that country: the short one, and the medium one where either of them has that in digits.
+    private func inDigits(_ date: Int, _ own: String) -> String? {
+        guard date < 3, let host, host.numbering == "latn" else { return nil }
+        func plain(_ p: String) -> String? {
+            // What goes from right to left keeps the marks for it.
+            let p = language == "he" || language == "fa" || language == "ur" ? p : String(String.UnicodeScalarView(p.unicodeScalars.filter { $0.value != 0x200E && $0.value != 0x200F }))
+            return DatePattern(p).pieces.allSatisfy { switch $0 { case let .field(c, n): "dMy".utf8.contains(c) && n != 3 && (c == 121 || n < 3); case let .text(t): !t.unicodeScalars.contains { $0.properties.isAlphabetic } } } ? p : nil
+        }
+        // What an iPhone has for the Maldives
+        let all = region == "MV" ? ["dd-MM-y", "d-M-yy"] : Array((host.find("Da") ?? host.list("D"))[6...7])
+        return date == 1 ? plain(all[1]) : plain(all[0]) ?? (plain(own) == nil ? nil : plain(all[1]))
     }
     /// A time as the language writes it, by the hours that the place or the user has.
     private func clock(_ p: String) -> String {
@@ -620,6 +639,8 @@ extension LocaleData {
         if c == want { return p }
         let twelve = want == 104 || want == 75
         if (c == 104 || c == 75) == twelve { var o = own; o[i] = .field(want, n); return PatternFinder.text(o) }
+        // The words of Korean for an hour and its minutes aren't for where it has no form of its own.
+        if !twelve, language == "ko", let region, region != "KR", region != "KP" { return PatternFinder.text(own.filter { if case .field(97, _) = $0 { false } else { true } }.map { if case let .field(f, _) = $0, f == c { .field(want, 2) } else { $0 } }).trimmingCharacters(in: .whitespaces) }
         var s = twelve ? "hm" : "Hm"
         for piece in own { if case let .field(f, k) = piece { if f == 115 { s += "s" } else if f == 122 || f == 118 { s += String(repeating: f == 122 ? "z" : "v", count: k) } } }
         return pattern(s)

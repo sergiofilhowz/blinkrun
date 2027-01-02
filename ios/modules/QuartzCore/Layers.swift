@@ -37,7 +37,7 @@ extension NSValue {
     public static let resize = Self(rawValue: "resize"), resizeAspect = Self(rawValue: "resizeAspect"), resizeAspectFill = Self(rawValue: "resizeAspectFill")
 }
 @_foreign public struct CALayerCornerCurve: NamedText, Hashable, Sendable { public let rawValue: String; public static let circular = Self(rawValue: "circular"), continuous = Self(rawValue: "continuous") }
-@_foreign public struct CALayerContentsFormat: NamedText, Hashable, Sendable { public let rawValue: String; public static let RGBA8Uint = Self(rawValue: "RGBA8"), RGBA16Float = Self(rawValue: "RGBAh"), automatic = Self(rawValue: "Automatic") }
+@_foreign public struct CALayerContentsFormat: NamedText, Hashable, Sendable { public let rawValue: String; public static let RGBA8Uint = Self(rawValue: "RGBA8"), RGBA16Float = Self(rawValue: "RGBAh"), gray8Uint = Self(rawValue: "Gray8"), automatic = Self(rawValue: "Automatic") }
 @_foreign public struct CALayerContentsFilter: NamedText, Hashable, Sendable { public let rawValue: String; public static let nearest = Self(rawValue: "nearest"), linear = Self(rawValue: "linear"), trilinear = Self(rawValue: "trilinear") }
 @_foreign public struct CACornerMask: OptionSet, Sendable {
     public let rawValue: UInt
@@ -83,6 +83,8 @@ extension CALayerDelegate {
     nonisolated(unsafe) private static var asked = false, last = 0.0
     nonisolated(unsafe) static var isPassing = false, laysOut = false
     nonisolated(unsafe) static var fresh: [(CALayer, CAAnimation)] = []
+    /// Those of which something moves that they draw themselves
+    nonisolated(unsafe) static var moving: [CALayer] = []
     /// Those on a screen that are to be drawn
     nonisolated(unsafe) static var due: [CALayer] = []
     /// Those that are on a screen for the first time: what is set while they are laid out and drawn is just so, and not moved to.
@@ -120,14 +122,19 @@ extension CALayerDelegate {
         // All is laid out before the first is drawn. Who draws may set others going, or ask for a layout, as Lottie's does.
         let all = due
         due = []
+        // What was set going since the last picture goes from this one on, all at once, and what is set going while it is drawn goes with it.
+        let t = Frame.time
+        func go() { for (layer, a) in fresh { a.beginTime = layer.clock(t) }; fresh = [] }
+        go()
         for one in all where one.isOut { one.displayIfNeeded() }
+        let some = moving
+        moving = []
+        for one in some { one.redrawMoving() }
         for one in new { one.isSeen = true }
         for one in all { one.sees() }
         new = []
-        // What was set going since the last picture goes from this one on, all at once.
-        let t = Frame.time
-        for (layer, a) in fresh { a.beginTime = layer.clock(t) }
-        (fresh, changed, swapped, held) = ([], [], [], [])
+        go()
+        (changed, swapped, held) = ([], [], [])
         isPassing = false
         let then = rest
         rest = []
@@ -369,6 +376,8 @@ extension CALayerDelegate {
     }
     /// Its superlayer writes it among other things, in their order, and not after them. How opaque it is has then been seen to.
     public final var isWrittenAbove = false
+    /// How much of its opacity is that of what writes it, which sees to it there.
+    public final var shareAbove: Float = 1
     /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
     open func paint(into list: DisplayList, scale: CGFloat) {
         let turned = !contentsAreFlipped() && (contents != nil || drawn != nil)
@@ -458,7 +467,7 @@ extension CALayerDelegate {
         if own.beginTime == 0 { own.beginTime = clock(now); if clock(now + 1) != own.beginTime { Frame.fresh.append((self, own)) } }
         var key = key
         if let t = own as? CATransition {
-            if ![.fade, .push, .moveIn, .reveal, .flip].contains(t.type) { unready("a CATransition of the type \(t.type.rawValue)") as Void }
+            if ![.fade, .push, .moveIn, .reveal, .flip, .curl, .uncurl].contains(t.type) { unready("a CATransition of the type \(t.type.rawValue)") as Void }
             key = kCATransition
             if t.before == nil { t.keeps(self) }
         }
@@ -499,7 +508,9 @@ extension CALayerDelegate {
         return (a as? CAPropertyAnimation)?.keyPath.map { [Self.base($0)] } ?? []
     }
     private var redrawn = false
-    private func redrawMoving() {
+    fileprivate func redrawMoving() {
+        // What was set going begins with this picture, so that is known before it is drawn.
+        if Frame.laysOut { Frame.moving.append(self); return }
         guard animations.contains(where: { redraws($0.animation) }) else {
             if redrawn { redrawn = false; displayIfNeeded() }
             return

@@ -47,8 +47,11 @@ final class Wire: @unchecked Sendable {
             task = session!.streamTask(withHostName: host, port: port)
             task!.name = rules[kCFStreamSSLPeerName as String] as? String
             task!.begun = { [weak self] e, all in self?.begun(e, all) }
+            let had = given != nil
             if let given { task!.given = given; self.given = nil } else if secure { task!.startSecureConnection() }
             task!.resume()
+            // What was a task's is open already.
+            if had { state = .open; s.connected() }
         case .open: s.connected(); read()
         case .error: s.broke(wrong!)
         default: break
@@ -113,6 +116,8 @@ final class Wire: @unchecked Sendable {
         guard isLeft.read, isLeft.write, state != .error, state != .closed else { return }
         state = .closed
         opened.callAll()
+        given?.close()
+        given = nil
         if isReady { write() } else { task?.cancel(); session?.finishTasksAndInvalidate() }
     }
     /// Something was written to who isn't there any more.

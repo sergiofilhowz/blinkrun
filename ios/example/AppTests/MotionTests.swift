@@ -70,6 +70,54 @@ import XCTest
 
     // MARK: Views on their way
 
+    /// A glass with a name comes out of the nearest one, and into it goes one that was near. One that is far away is pale and a little larger.
+    private struct Drops: View {
+        @ObservedObject var say: Say
+        let gap: CGFloat
+        @Namespace var space
+        var body: some View {
+            ZStack {
+                Color(white: 0.25)
+                GlassEffectContainer(spacing: 30) { HStack(spacing: gap) {
+                    Color.clear.frame(width: 70, height: 70).glassEffect().glassEffectID("a", in: space)
+                    if !say.on { Color.clear.frame(width: 70, height: 70).glassEffect().glassEffectID("b", in: space) }
+                } }
+            }
+        }
+    }
+    func testGlassComesOutOfGlass() {
+        // Where the left and the right edge are, in pt from the middle of 300, by a row of px
+        func edges(_ w: UIWindow) -> (CGFloat, CGFloat) {
+            let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+            let all = (0..<300).filter { p.at(CGFloat($0), 50)[0] > 114 }
+            return (CGFloat(all.first ?? 0) - 150, CGFloat(all.last ?? 0) + 1 - 150)
+        }
+        for gap in [10, 50] as [CGFloat] {
+            let say = Say(), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), c = UIHostingController(rootView: Drops(say: say, gap: gap))
+            c.safeAreaRegions = []
+            w.rootViewController = c
+            w.isHidden = false
+            Frame.stands = 1000
+            w.layoutIfNeeded()
+            let far = 35 + gap / 2
+            XCTAssertEqual(edges(w).0, -35, accuracy: 1)
+            withAnimation(.linear(duration: 1)) { say.on = false }
+            turn()
+            Frame.stands = 1000.75
+            // At three quarters it has four fifths of its size, and is as far on its way from the middle of the other.
+            XCTAssertEqual(edges(w).0, -35 - far * 0.75, accuracy: 1)
+            XCTAssertEqual(edges(w).1, far * 0.75 + 35 * 0.8, accuracy: 1)
+            Frame.stands = 1002
+            XCTAssertEqual(edges(w).1, far + 35, accuracy: 1)
+            withAnimation(.linear(duration: 1)) { say.on = true }
+            turn()
+            Frame.stands = 1002.25
+            XCTAssertEqual(edges(w).1, gap == 10 ? far * 0.75 + 35 * 0.8 : -far * 0.75 + 35, accuracy: 1, "far from the other it is too pale to count")
+            Frame.stands = 1004
+            XCTAssertEqual(edges(w).1, 35, accuracy: 1)
+            w.isHidden = true
+        }
+    }
     private final class Say: ObservableObject { @Published var x = 0.0; @Published var on = true }
     private struct Slides: View {
         @ObservedObject var say: Say
@@ -84,7 +132,8 @@ import XCTest
         w.layoutIfNeeded()
         return w
     }
-    private func seen(_ w: UIWindow) -> Pixels { Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }) }
+    /// In the screen's own px: made smaller, an edge lies between two of them.
+    private func seen(_ w: UIWindow) -> Pixels { Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 3))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }) }
     /// Where something dark begins on the line at the top.
     private func left(_ w: UIWindow) -> Int? { let p = seen(w); return (0..<300).first { p.at(Double($0) + 0.5, 5)[0] < 128 } }
     private func turn() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
@@ -112,38 +161,67 @@ import XCTest
             @ObservedObject var say: Say
             let own: Bool
             var body: some View {
-                let bar = Color.black.frame(width: 20, height: 20).offset(x: own ? say.x : 0)
+                let bar = Color.black.frame(width: 20, height: 20).opacity(own ? say.x / 100 : 1), part = own ? 1 : say.x / 100
                 Group {
-                    if say.on { bar.animation(.linear(duration: 1)) { $0.offset(x: own ? 0 : say.x) } } else { bar.transaction { t in t.animation = .linear(duration: 2) } body: { view in view.animation(nil) { $0 }.offset(x: own ? 0 : say.x) } }
+                    if say.on { bar.animation(.linear(duration: 1)) { $0.opacity(part) } } else { bar.transaction { t in t.animation = .linear(duration: 2) } body: { view in view.animation(nil) { $0 }.opacity(part) } }
                 }.frame(width: 300, height: 20, alignment: .topLeading)
             }
         }
-        for (on, half) in [(true, 50), (false, 25)] {
+        for (on, half) in [(true, 128), (false, 191)] {
             for own in [false, true] {
                 let say = Say()
                 say.on = on
                 let w = window(Parts(say: say, own: own))
                 Frame.stands = 1000
-                _ = seen(w)
+                XCTAssertEqual(seen(w).at(10, 5)[0], 255)
                 say.x = 100
                 turn()
                 Frame.stands = 1000.5
-                XCTAssertEqual(left(w), own ? 100 : half, "\(on) \(own)")
+                XCTAssertEqual(Int(seen(w).at(10, 5)[0]), own ? 0 : half, accuracy: 2, "\(on) \(own)")
+                Frame.stands = 1003
+                XCTAssertEqual(seen(w).at(10, 5)[0], 0)
+                w.isHidden = true
+            }
+        }
+    }
+    /// Where a view is goes by what is said for the view itself, also where an offset around its animation moves it, and where a closure of that animation does.
+    /// What `visualEffect` makes of it goes by what is said around that. All as Apple's simulator has it.
+    func testAPlaceGoesAsIsSaidForWhatIsThere() {
+        enum Kind: CaseIterable { case under, still, closure, group, grouped, effect }
+        struct Row: View {
+            @ObservedObject var say: Say
+            let kind: Kind
+            var body: some View {
+                let bar = Color.black.frame(width: 20, height: 20), own = Animation.linear(duration: 1), x = say.x
+                Group {
+                    switch kind {
+                    case .under: bar.animation(own, value: x).offset(x: x)
+                    case .still: bar.animation(nil, value: x).offset(x: x)
+                    case .closure: bar.animation(own) { $0.offset(x: x) }
+                    case .group: bar.geometryGroup().animation(own, value: x).offset(x: x)
+                    case .grouped: bar.animation(own, value: x).geometryGroup().offset(x: x)
+                    case .effect: bar.animation(own, value: x).visualEffect { c, _ in c.offset(x: x) }
+                    }
+                }.frame(width: 300, height: 20, alignment: .topLeading)
+            }
+        }
+        // After half a second, alone and in an animation of two seconds.
+        for (kind, alone, around) in [(Kind.under, 50, 50), (.still, 100, 100), (.closure, 100, 25), (.group, 50, 50), (.grouped, 100, 25), (.effect, 100, 25)] {
+            for inside in [false, true] {
+                let say = Say(), w = window(Row(say: say, kind: kind))
+                Frame.stands = 1000
+                _ = seen(w)
+                if inside { withAnimation(.linear(duration: 2)) { say.x = 100 } } else { say.x = 100 }
+                turn()
+                Frame.stands = 1000.5
+                XCTAssertEqual(left(w), inside ? around : alone, "\(kind) \(inside)")
                 Frame.stands = 1003
                 XCTAssertEqual(left(w), 100)
                 w.isHidden = true
             }
         }
-        // An offset isn't moved by what is said under it.
-        struct Under: View { @ObservedObject var say: Say; var body: some View { Color.black.frame(width: 20, height: 20).animation(.linear(duration: 1), value: say.x).offset(x: say.x).frame(width: 300, height: 20, alignment: .topLeading) } }
-        let say = Say(), w = window(Under(say: say))
-        Frame.stands = 1000
-        _ = seen(w)
-        say.x = 100
-        turn()
-        Frame.stands = 1000.5
-        XCTAssertEqual(left(w), 100)
-        w.isHidden = true
+    }
+    func testWhatAClosureMakesOfAViewHasItsSize() {
         let size = UIHostingController(rootView: Color.black.frame(width: 10, height: 10).transaction { _ in } body: { $0.padding(20).animation(.default) { $0.padding(5) } }).sizeThatFits(in: CGSize(width: 300, height: 300))
         XCTAssertEqual(size, CGSize(width: 60, height: 60))
     }
@@ -324,6 +402,33 @@ import XCTest
         for (t, apple) in [(0.25, [-60, 50, 220, 182, 159, 0]), (0.4, [-26, 20, 220, 172, 102, 0]), (0.6, [-21, 26, 172, 220, 0, 102]), (0.85, [-67, 76, 194, 220, 0, 198])] {
             XCTAssertLessThanOrEqual(zip(plate(t), apple).map { abs($0 - $1) }.max()!, 1, "\(t): \(plate(t))")
         }
+        w.isHidden = true
+    }
+    func testAPageCurls() {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), v = UIView(frame: CGRect(x: 65, y: 40, width: 170, height: 220))
+        w.backgroundColor = .white
+        w.addSubview(v)
+        w.isHidden = false
+        /// What is seen at a place on the page: the red one, the blue one, the back of a page, or the ground.
+        func at(_ t: Double, _ places: [(CGFloat, CGFloat)]) -> String {
+            Frame.stands = 1000 + t
+            let p = seen(w)
+            return places.map { x, y in let c = p.at(65 + x, 40 + y).map(Int.init); return c[0] > 2 * max(c[2], 20) ? "r" : c[2] > 2 * max(c[0], 20) ? "b" : min(c[0], c[1], c[2]) > 240 ? "-" : "p" }.joined()
+        }
+        func goes(_ o: UIView.AnimationOptions) { Frame.stands = 1000; UIView.transition(with: v, duration: 1, options: [o, .curveLinear]) { v.backgroundColor = UIColor(red: 0, green: 0, blue: 1, alpha: 1) } }
+        // The places are those of pictures of a phone: the lower left corner leaves the page, and at the end its back is seen.
+        v.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        goes(.transitionCurlUp)
+        XCTAssertEqual(at(0.4, [(20, 205), (-1, 208), (150, 183), (150, 200), (85, 100)]), "rrrbr")
+        XCTAssertEqual(at(0.6, [(-8, 167), (20, 155), (20, 185), (140, 118), (140, 140), (168, 40)]), "rrbrbb")
+        XCTAssertEqual(at(0.85, [(10, 10), (60, 22), (100, 5), (150, 0), (85, 60), (85, 200)]), "rpprbb")
+        XCTAssertEqual(at(1.01, [(10, 10), (160, 210), (-5, 100)]), "bb-")
+        // And the way back with the new one
+        v.layer.removeAllAnimations()
+        v.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        goes(.transitionCurlDown)
+        XCTAssertEqual(at(0.15, [(10, 10), (60, 22), (100, 5), (150, 0), (85, 60), (85, 200)]), "bppbrr")
+        XCTAssertEqual(at(0.6, [(20, 205), (-1, 208), (150, 183), (150, 200), (85, 100)]), "bbbrb")
         w.isHidden = true
     }
     func testAScreenComesByTurningOver() {

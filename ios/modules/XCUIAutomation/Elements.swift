@@ -51,6 +51,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     /// Which look at the app it is of, and its place there: what the app knows it by.
     let look: Int, at: Int
     var identifier = "", label = "", title = "", value: Any?, placeholderValue: String?, frame = CGRect.zero, elementType = XCUIElement.ElementType.other, isEnabled = true, isSelected = false, hasFocus = false, kids: [Seen] = []
+    /// What is typed goes to it, which isn't what `hasFocus` says.
+    var hasKeys = false
     /// Nothing was written in it: its value is what stands there instead, and a line about it doesn't tell of that.
     var isHollow = false
     /// Which process, of an app; the window that is the app's own.
@@ -76,7 +78,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
         case "elementType": return Int(elementType.rawValue)
         case "enabled", "isEnabled": return NSNumber(value: isEnabled)
         case "selected", "isSelected": return NSNumber(value: isSelected)
-        case "hasFocus", "hasKeyboardFocus": return NSNumber(value: hasFocus)
+        case "hasFocus": return NSNumber(value: hasFocus)
+        case "hasKeyboardFocus": return NSNumber(value: hasKeys)
         case "identifiers": return names.filter { !$0.isEmpty }
         case "exists": return true
         case "frame": return frame
@@ -105,7 +108,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
         }
         if !isEnabled { s += ", Disabled" }
         if isSelected { s += ", Selected" }
-        if hasFocus { s += ", Keyboard Focused, Focused" }
+        if hasKeys { s += ", Keyboard Focused" }
+        if hasFocus { s += ", Focused" }
         return s
     }
     private func lines(_ depth: Int, _ hollow: Bool) -> [String] { [(depth == 0 ? " →" : String(repeating: " ", count: depth * 2 + 2)) + line(place: true, hollow: hollow)] + kids.flatMap { $0.lines(depth + 1, hollow) } }
@@ -322,8 +326,6 @@ extension XCUIElementTypeQueryProvider {
     let app: XCUIApplication, way: Way, type: XCUIElement.ElementType
     init(_ a: XCUIApplication, _ w: Way, _ t: XCUIElement.ElementType) {
         (app, way, type) = (a, w, t)
-        // There is none yet, and a test that looks for its app there would only hear that it isn't.
-        if t == .icon, a.isBoard { unready("the icons of the home screen") }
     }
     private func with(_ w: Way) -> XCUIElementQuery { XCUIElementQuery(app, w, type) }
     private func one(_ w: Way) -> XCUIElement { XCUIElement(app, w) }
@@ -573,10 +575,10 @@ struct Trouble: Error {
     }
     /// Somebody writes in it, or in something that is in it.
     private func isWrittenIn(_ s: Seen) -> Bool {
-        if s.hasFocus { return true }
+        if s.hasKeys { return true }
         _step("Get number of matches for: Elements containing elements matching predicate 'hasKeyboardFocus == 1'")
         var does = false
-        s.walk { if $0.hasFocus { does = true } }
+        s.walk { if $0.hasKeys { does = true } }
         return does
     }
     open func typeText(_ text: String) {
@@ -626,7 +628,7 @@ struct Trouble: Error {
         }
     }
     public func screenshot() -> XCUIScreenshot {
-        if way.isApp { _step("Find the \(words)"); return app.picture("Screenshot of \(words)") }
+        if way.isApp { _step("Find the \(words)"); return app.picture("Screenshot of \(words)").app() }
         _step("Checking existence of `\(words)`")
         let all = app.picture("Screenshot of \(words)")
         return (try? find()).map { all.part($0.frame) } ?? all

@@ -858,6 +858,7 @@ fn (t: mut StyleTables)->take_environment(environment: Environment) {
     t->set_scale(environment.scale)
     t.least_font = f64(environment.least_font)
     t.in_app = environment.in_app
+    t.saves_ink = environment.saves_ink
     if t.edges != environment.edges {
         t.edges = environment.edges
         t.substituted->clear()

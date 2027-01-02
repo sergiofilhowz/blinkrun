@@ -48,7 +48,7 @@ open class XMLParser: NSObject {
 
     private let bytes: [UInt8]
     public init(data: Data) { bytes = [UInt8](data) }
-    public convenience init?(contentsOf url: URL) { guard let d = try? Data(contentsOf: url) else { return nil }; self.init(data: d) }
+    public convenience init?(contentsOf url: URL) { let d = try? Data(contentsOf: url); if d == nil, url.isFileURL { return nil }; self.init(data: d ?? Data()) }
     public convenience init(stream: InputStream) {
         var all = Data(), some = [UInt8](repeating: 0, count: 65536)
         stream.open()

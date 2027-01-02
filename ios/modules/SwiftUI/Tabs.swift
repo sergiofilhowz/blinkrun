@@ -52,12 +52,12 @@ final class BeginsNode<C: View>: OneNode, Beginning {
 }
 extension Node { var beginning: (any Beginning)? { self as? any Beginning ?? kids.lazy.compactMap(\.beginning).first } }
 
-public struct TabView<Selection: Hashable, Content: View>: Basic {
-    let selection: Binding<Selection>?, content: Content
-    public nonisolated init(selection: Binding<Selection>?, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
-    public nonisolated init(selection: Binding<Selection>, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
+public struct TabView<SelectionValue: Hashable, Content: View>: Basic {
+    let selection: Binding<SelectionValue>?, content: Content
+    public nonisolated init(selection: Binding<SelectionValue>?, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
+    public nonisolated init(selection: Binding<SelectionValue>, @ViewBuilder content: () -> Content) { (self.selection, self.content) = (selection, content()) }
 }
-extension TabView where Selection == Int { public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) } }
+extension TabView where SelectionValue == Int { public nonisolated init(@ViewBuilder content: () -> Content) { (selection, self.content) = (nil, content()) } }
 @MainActor @preconcurrency public protocol TabViewStyle {}
 nonisolated public struct DefaultTabViewStyle: TabViewStyle { public nonisolated init() {} }
 nonisolated public struct PageTabViewStyle: TabViewStyle {
@@ -70,7 +70,7 @@ extension TabViewStyle where Self == PageTabViewStyle { public nonisolated stati
 
 /// Has a row of tabs of its own.
 @MainActor protocol Tabbed: Node { var hasRow: Bool { get }; func isNamed(_ i: Int) -> Bool; /* Whether a screen is in the tab to search in, which stands apart from the others, and whether in the one that shows: both are asked as the screens are made. */ func hasApart(_ n: Node) -> Bool; func hasShown(_ n: Node) -> Bool }
-extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
+extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<SelectionValue, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
 struct TabFace: Equatable {
@@ -238,12 +238,17 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
             open(v)
         } else { accessory?.end(); accessory = nil }
         isSeeking = sought != nil
-        row = isSeeking && faces.indices.contains(before) ? grow(row, TabRow(faces: [faces[before]], at: nil, apart: nil, isSmall: true, isFull: false, tint: .primary) { [weak self] _ in self?.sought?.ends() }, e, self) : grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More", as: "tab"), picture: "ellipsis")] : []), at: inMore ? most : place(at), apart: apart.map(place), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: Stamps.tab(env.traits) ?? env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
+        row = isSeeking && faces.indices.contains(before) ? grow(row, TabRow(faces: [faces[before]], at: nil, apart: nil, isSmall: true, isFull: false, tint: .primary) { [weak self] _ in self?.goesBack() }, e, self) : grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More", as: "tab"), picture: "ellipsis")] : []), at: inMore ? most : place(at), apart: apart.map(place), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: Stamps.tab(env.traits) ?? env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
         if was != at || wasIn != inMore { passesOn(); reshaped() }
     }
     private func pick(_ i: Int) {
         // Small, it only gets large again.
-        if isSmall { (run, isDeaf) = (nil, true); return small(false) }
+        if isSmall {
+            (run, isDeaf) = (nil, true)
+            small(false)
+            // One that stands apart is chosen all the same.
+            if i >= order.prefix(most).count || order[i] != apart { return }
+        }
         let i = i < most ? order[i] : i
         if faces.count > 5 {
             // Pressed again, it goes back to the list.
@@ -314,25 +319,31 @@ final class TabsBox: Box {
     /// What is told when something in a tab changes that shows in another place of the tree
     private let lent: (() -> Void)?
     private var forgets = false
-    init(_ own: Box, lent: (() -> Void)? = nil, row: Box?, accessory: Box?, isSmall: Bool, isSeeking: Bool, isApart: Bool, hasSearch: Bool, _ n: Node) { (self.own, self.lent, self.row, self.accessory, self.isSmall, self.isSeeking, self.isApart, self.hasSearch) = (own, lent, row, isSeeking ? nil : accessory, isSmall, isSeeking, isApart, hasSearch); super.init(n) }
+    init(_ own: Box, lent: (() -> Void)? = nil, row: Box?, accessory: Box?, isSmall: Bool, isSeeking: Bool, isApart: Bool, hasSearch: Bool, _ n: Node) { (self.own, self.lent, self.row, self.accessory, self.isSmall, self.isSeeking, self.isApart, self.hasSearch) = (own, lent, row, accessory, isSmall, isSeeking, isApart, hasSearch); super.init(n) }
     override func forget() { super.forget(); if let lent, !forgets { forgets = true; lent(); forgets = false } }
     override var inside: [Box] { [own] + [accessory, row].compactMap { $0 } }
+    var lies: Bool { env.verticalSizeClass == .compact }
+    /// How much lower a small row is
+    var down: CGFloat { isSmall && !(lies && isApart) ? 7 : 0 }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
     override func place(_ g: Ground) {
         let end = g.whole.maxY > frame.maxY && abs(g.safe.maxY - frame.maxY) < 0.5 ? g.whole.maxY : frame.maxY
         // How much of the screen the row keeps, and what is over it
-        let lies = env.verticalSizeClass == .compact, high: CGFloat = lies ? 64 : 83, up = high + (accessory != nil && !isSmall ? 56 : 0)
+        let high: CGFloat = lies ? 64 : 83, up = high + (accessory != nil && (!isSmall || isSeeking) ? 56 : 0)
         var room = frame, g2 = g
         if row != nil { room.size.height = max(0, min(frame.maxY, end - up) - frame.minY); g2.safe.size.height = room.maxY - g.safe.minY; if g.own != nil { g2.own = max(room.maxY, end - up) } }
         let p = ProposedViewSize(room.size), s = own.size(p)
         own.put(CGPoint(x: room.midX - s.width / 2, y: room.midY - s.height / 2), p, g2, by: self)
         // What an app has over the row is beside it once that is small.
         if let row, isSmall {
-            let y = end - high + 7, p = ProposedViewSize(width: 48, height: 48)
-            row.put(CGPoint(x: frame.minX + 28, y: y), isApart && !isSeeking ? ProposedViewSize(width: max(0, frame.width - 56), height: 48) : p, g, by: self)
-            if !isSeeking { accessory?.put(CGPoint(x: frame.minX + 90, y: y), ProposedViewSize(width: max(0, frame.width - 118 - (isApart ? 62 : 0)), height: 48), g, by: self) }
+            // Beside one that stands apart it is at the edge of a phone on its side, and as high as all of them are there.
+            let wide: CGFloat = lies ? 44 : 48, y = end - high + down, p = ProposedViewSize(width: wide, height: wide), x = lies && isApart ? g.whole.minX + 38 : frame.minX + 28
+            row.put(CGPoint(x: x, y: y), isApart && !isSeeking ? ProposedViewSize(width: max(0, lies ? g.whole.width - 76 : frame.width - 56), height: wide) : p, g, by: self)
+            // While somebody searches the field is there, and this is over it.
+            if isSeeking { accessory?.put(CGPoint(x: frame.minX + 28, y: y - 56), ProposedViewSize(width: max(0, frame.width - 56), height: 48), g, by: self) }
+            else { accessory?.put(CGPoint(x: frame.minX + 90, y: y), ProposedViewSize(width: max(0, frame.width - 118 - (isApart ? 62 : 0)), height: 48), g, by: self) }
         } else {
-            if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - high), p, g, by: self) }
+            if let row { let p = ProposedViewSize(width: lies && isApart ? g.whole.width - 76 : frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - high), p, g, by: self) }
             accessory?.put(CGPoint(x: frame.minX + 21, y: end - (row == nil ? 62 : up)), ProposedViewSize(width: max(0, frame.width - 42), height: 48), g, by: self)
         }
     }
@@ -377,7 +388,7 @@ struct TabRow: View {
             HStack(spacing: 0) {
                 row(lies)
                 Spacer(minLength: 8)
-                circle(apart, isSmall ? 48 : lies ? 44 : 62)
+                circle(apart, lies ? 44 : isSmall ? 48 : 62)
             }
         } else { row(lies) }
     }
@@ -392,7 +403,7 @@ struct TabRow: View {
     @ViewBuilder private var small: some View {
         let i = at.flatMap { main.contains($0) ? $0 : nil } ?? main.first
         if let i {
-            Button { pick(i) } label: { TabPicture(face: faces[i]).foregroundStyle(i == at ? tint : Color(uiColor: .label)).frame(width: 48, height: 48).contentShape(Rectangle()) }
+            Button { pick(i) } label: { TabPicture(face: faces[i]).foregroundStyle(i == at ? tint : Color(uiColor: .label)).frame(width: tall == .compact ? 44 : 48, height: tall == .compact ? 44 : 48).contentShape(Rectangle()) }
                 .buttonStyle(QuietButtonStyle())
                 .accessibilityLabel(faces[i].words).accessibilityValue(String(system: "Collapsed")).accessibilityAddTraits(i == at ? .isSelected : [])
                 .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
@@ -412,7 +423,7 @@ struct TabRow: View {
         .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
     }
     @ViewBuilder private var standing: some View {
-        let main = main, (wide, over) = isFull && apart == nil && main.count < 4 ? Looks.fullTabs(main.count) : Looks.tabs(main.map { faces[$0].words }, in: apart == nil ? 352 : 282), dark = scheme == .dark
+        let main = main, (wide, over) = apart != nil ? Looks.tabsBeside(main.map { faces[$0].words }, full: isFull) : isFull && main.count < 4 ? Looks.fullTabs(main.count) : Looks.tabs(main.map { faces[$0].words }), dark = scheme == .dark
         HStack(spacing: -over) {
             ForEach(Array(main.enumerated()), id: \.element) { k, i in
                 Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: wide[k], height: 54).contentShape(Rectangle()) }

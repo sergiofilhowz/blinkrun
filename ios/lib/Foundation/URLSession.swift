@@ -81,6 +81,7 @@ open class URLSession: NSObject, @unchecked Sendable {
         if let d = delegate as? any URLSessionTaskDelegate { d.urlSession(self, didCreateTask: t) }
     }
     func begun(_ t: URLSessionTask) { running.append(t) }
+    func newIdentifier() -> Int { last += 1; return last }
     func becomes(_ t: URLSessionTask, _ new: URLSessionTask) { if let i = running.firstIndex(where: { $0 === t }) { running[i] = new } }
     func over(_ t: URLSessionTask) { running.removeAll { $0 === t }; if ending { end() } }
     private func end() {
@@ -115,7 +116,13 @@ open class URLSession: NSObject, @unchecked Sendable {
     open func uploadTask(with r: URLRequest, fromFile u: URL) -> URLSessionUploadTask { made(URLSessionUploadTask(), body(r, nil)) { $0.file = u } }
     open func uploadTask(with r: URLRequest, fromFile u: URL, completionHandler h: @escaping @Sendable (Data?, URLResponse?, (any Error)?) -> Void) -> URLSessionUploadTask { made(URLSessionUploadTask(), body(r, nil)) { $0.file = u; $0.handler = h } }
     open func uploadTask(withStreamedRequest r: URLRequest) -> URLSessionUploadTask { made(URLSessionUploadTask(), r) { $0.streams = true } }
-    open func uploadTask(withResumeData d: Data) -> URLSessionUploadTask { unready("URLSession.uploadTask(withResumeData:)") }
+    open func uploadTask(withResumeData d: Data) -> URLSessionUploadTask { taken(d) { _ in } }
+    open func uploadTask(withResumeData d: Data, completionHandler h: @escaping @Sendable (Data?, URLResponse?, (any Error)?) -> Void) -> URLSessionUploadTask { taken(d) { $0.handler = h } }
+    private func taken(_ d: Data, _ change: (URLSessionUploadTask) -> Void) -> URLSessionUploadTask {
+        // Out of what nobody knows comes one that never does anything nor ends, as Apple's.
+        guard let u = Upload(d) else { let t = URLSessionUploadTask(); add(t); (t.state, t.session) = (.running, nil); return t }
+        return made(URLSessionUploadTask(), body(u.request, u.bytes.map { Data($0) })) { ($0.again, $0.file) = (u, u.file.map { URL(fileURLWithPath: $0) }); change($0) }
+    }
     open func downloadTask(with r: URLRequest) -> URLSessionDownloadTask { made(URLSessionDownloadTask(), r) }
     open func downloadTask(with u: URL) -> URLSessionDownloadTask { downloadTask(with: plain(u)) }
     open func downloadTask(with r: URLRequest, completionHandler h: @escaping @Sendable (URL?, URLResponse?, (any Error)?) -> Void) -> URLSessionDownloadTask { made(URLSessionDownloadTask(), r) { $0.handler = h } }
@@ -261,7 +268,8 @@ open class URLSessionTask: NSObject, NSCopying, ProgressReporting, @unchecked Se
     open func suspend() { if state == .running { state = .suspended } }
     open func cancel() { stop([:]) }
     func stop(_ info: [String: Any]) {
-        guard let session, state == .running || state == .suspended else { return }
+        // One whose streams somebody has is over, but what feeds them isn't.
+        guard let session, state == .running || state == .suspended || (self as? URLSessionStreamTask)?.isCaptured ?? false && load != nil else { return }
         state = .canceling
         if load == nil { session.begun(self); load = Load(self, session); load!.start(cancelled: true) }
         load!.stop(load!.failure(-999, info: info))
@@ -278,9 +286,14 @@ open class URLSessionDataTask: URLSessionTask, @unchecked Sendable {
     open override var kindName: String { "DataTask" }
 }
 open class URLSessionUploadTask: URLSessionDataTask, @unchecked Sendable {
-    var file: URL?, streams = false
+    var file: URL?, streams = false, again: Upload?
     open override var kindName: String { "UploadTask" }
-    open func cancel(byProducingResumeData h: @escaping @Sendable (Data?) -> Void) { cancel(); session?.call { h(nil) } }
+    open func cancel(byProducingResumeData h: @escaping @Sendable (Data?) -> Void) {
+        let d = state == .running || state == .suspended ? load?.upload?.data : nil
+        stop(d.map { [NSURLSessionUploadTaskResumeData: $0] } ?? [:])
+        session?.call { h(d) }
+    }
+    public func cancelByProducingResumeData() async -> Data? { await withCheckedContinuation { k in cancel { k.resume(returning: $0) } } }
 }
 open class URLSessionDownloadTask: URLSessionTask, @unchecked Sendable {
     var handler: (@Sendable (URL?, URLResponse?, (any Error)?) -> Void)?, partial: Partial?, lost = false, keeps = false
@@ -307,6 +320,25 @@ struct Partial {
         var all: [String: Any] = ["NSURLSessionDownloadURL": request.url?.absoluteString ?? "", "NSURLSessionResumeInfoTempFileName": (file as NSString).lastPathComponent, "NSURLSessionResumeBytesReceived": size, "NSURLSessionResumeInfoVersion": 2, "NSURLSessionResumeFields": request.allHTTPHeaderFields ?? [:]]
         all[mark.hasPrefix("\"") || mark.hasPrefix("W/") ? "NSURLSessionResumeEntityTag" : "NSURLSessionResumeServerDownloadDate"] = mark
         return try? PropertyListSerialization.data(fromPropertyList: all, format: .xml, options: 0)
+    }
+}
+
+/// An upload that was cut off: what was asked for, where the rest of it goes, and what there is to send
+struct Upload {
+    var request: URLRequest, place: URL, bytes: [UInt8]?, file: String?
+    init(request r: URLRequest, place p: URL, bytes b: [UInt8]?, file f: String?) { (request, place, bytes, file) = (r, p, b, f) }
+    private static let mark = Array("upload 1\n".utf8)
+    init?(_ d: Data) {
+        guard d.starts(with: Self.mark), let all = (try? PropertyListSerialization.propertyList(from: Data(d.dropFirst(Self.mark.count)), format: nil)) as? [String: Any], let u = (all["url"] as? String).flatMap({ URL(string: $0) }), let p = (all["place"] as? String).flatMap({ URL(string: $0) }) else { return nil }
+        var r = URLRequest(url: u)
+        (r.httpMethod, r.allHTTPHeaderFields) = (all["method"] as? String, all["fields"] as? [String: String])
+        self.init(request: r, place: p, bytes: (all["bytes"] as? Data)?.array, file: all["file"] as? String)
+    }
+    var data: Data? {
+        var all: [String: Any] = ["url": request.url!.absoluteString, "place": place.absoluteString, "method": request.httpMethod ?? "GET", "fields": request.allHTTPHeaderFields ?? [:]]
+        if let bytes { all["bytes"] = Data(bytes) }
+        all["file"] = file
+        return (try? PropertyListSerialization.data(fromPropertyList: all, format: .binary, options: 0)).map { Data(Self.mark) + $0 }
     }
 }
 

@@ -18,7 +18,7 @@ extension PersistentModel {
     public var modelContext: ModelContext? { _$o.managedObjectContext?._owner as? ModelContext }
     public var hasChanges: Bool { let o = _$o; return o.managedObjectContext != nil && o.hasChanges }
     public var isDeleted: Bool { let o = _$o; if _isReading { o.seen(-2) }; return o.isDeleted }
-    public static var schemaMetadata: [Schema.PropertyMetadata] { _$model.all.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) } }
+    public static var schemaMetadata: [Schema.PropertyMetadata] { ((_$model.above?.type.schemaMetadata) ?? []) + _$model.written.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) } }
     public static func == (a: Self, b: Self) -> Bool { a === b }
     public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
     public func getValue<V>(forKey k: KeyPath<Self, V>) -> V { self[keyPath: k] }
@@ -195,14 +195,20 @@ protocol Maybe { static var inner: Any.Type { get } }
 extension Optional: Maybe { static var inner: Any.Type { Wrapped.self } }
 protocol Listed { static var inner: Any.Type { get } }
 extension Array: Listed { static var inner: Any.Type { Element.self } }
+/// Of what a list or a set is. Nothing for a table.
+protocol Gathered { static var each: Any.Type? { get } }
+extension Array: Gathered { static var each: Any.Type? { Element.self } }
+extension Set: Gathered { static var each: Any.Type? { Element.self } }
+extension Dictionary: Gathered { static var each: Any.Type? { nil } }
 
 /// One variable of a model
 public final class _Field {
-    let name: String, path: AnyKeyPath, type: Any.Type, first: Any?, said: [any SchemaProperty]
+    /// `place` is where the class says it among the others
+    let name: String, place: Int, path: AnyKeyPath, type: Any.Type, first: Any?, said: [any SchemaProperty]
     /// Without what may be nothing around it
     let bare: Any.Type, isOptional: Bool, target: (any PersistentModel.Type)?, isMany: Bool
-    public init<C: PersistentModel, V>(_ name: String, _ path: KeyPath<C, V>, _ first: V?, _ said: [any SchemaProperty]) {
-        (self.name, self.path, type, self.said) = (name, path, V.self, said)
+    public init<C: PersistentModel, V>(_ name: String, _ place: Int, _ path: KeyPath<C, V>, _ first: V?, _ said: [any SchemaProperty]) {
+        (self.name, self.place, self.path, type, self.said) = (name, place, path, V.self, said)
         self.first = first.flatMap { _bareValue($0) }
         bare = (V.self as? any Maybe.Type)?.inner ?? V.self
         isOptional = V.self is any Maybe.Type
@@ -214,12 +220,14 @@ public final class _Field {
 public final class _Model {
     /// Whether the entities of those that are in no context know the other sides of their relationships
     var isJoined = false
-    let type: any PersistentModel.Type, name: String, above: _Model?, fields: [_Field], unique: [[AnyKeyPath]], index: [[AnyKeyPath]]
+    let type: any PersistentModel.Type, name: String, above: _Model?, fields: [_Field], unique: [[AnyKeyPath]], index: [(kind: String, paths: [AnyKeyPath])]
     public init<C: PersistentModel>(_ t: C.Type, _ name: String, above: _Model? = nil, _ fields: [_Field], unique: [[PartialKeyPath<C>]] = [], index: [Schema.Index<C>.Types<C>] = []) {
-        (type, self.name, self.above, self.fields, self.unique, self.index) = (t, name, above, fields, unique, index.map(\.paths))
+        (type, self.name, self.above, self.fields, self.unique, self.index) = (t, name, above, fields, unique, index.map(\.parts))
     }
     /// Those of the classes above first
     private(set) lazy var all: [_Field] = (above?.all ?? []) + fields
+    /// As the class has them, one after the other
+    var written: [_Field] { fields.sorted { $0.place < $1.place } }
     public var count: Int { all.count }
     /// An entity for those that are in no context yet
     private(set) lazy var own: NSEntityDescription = {

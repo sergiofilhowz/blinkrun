@@ -200,12 +200,14 @@ extension UIView {
 
     func needTied() -> Tied { if let tied { return tied }; let t = Tied(); tied = t; return t }
     /// The view from which the places of those in this one are worked out: the nearest that has its own frame by itself and nothing in it tied to what is outside.
-    var ground: UIView { var v = self; while let up = v.superview, !v.translatesAutoresizingMaskIntoConstraints || v.tied?.crossed ?? 0 > 0 { v = up }; return v }
+    var ground: UIView { var v = self; while let up = v.superview, !v.translatesAutoresizingMaskIntoConstraints || v.tied?.crossed ?? 0 > 0 || v.fillsWhatIsTied { v = up }; return v }
+    /// What is in an effect's view is all of it, so that what it holds says how large the effect is.
+    var fillsWhatIsTied: Bool { guard let up = superview as? UIVisualEffectView, up.contentView === self else { return false }; return !up.translatesAutoresizingMaskIntoConstraints }
     /// Something that the places of the views in this one come from is another.
     func tiesChanged() { let g = ground; g.needTied().isOld = true; g.setNeedsLayout(); g.grew() }
 
     fileprivate func cross(_ c: NSLayoutConstraint, _ n: Int) {
-        Ties.inUse = true
+        useRules()
         let ends = c.ends
         for end in ends {
             let one = NSLayoutConstraint.view(end), isGuide = end is UILayoutGuide

@@ -20,15 +20,15 @@ struct Choice {
     private static func fits<V: Hashable>(_: V.Type) -> (Any) -> AnyHashable? { { v in type(of: v) is any ExpressibleByNilLiteral.Type && !(V.self is any ExpressibleByNilLiteral.Type) ? nil : (((v as? AnyHashable)?.base ?? v) as? V).map { AnyHashable($0) } } }
 }
 protocol Choosing { var choice: Choice? { get } }
-extension List where Selection: Hashable {
-    public nonisolated init(selection: Binding<Set<Selection>>?, @ViewBuilder content: () -> Content) { (choice, self.content) = (selection.map { Choice($0) }, content()) }
-    public nonisolated init(selection: Binding<Selection?>?, @ViewBuilder content: () -> Content) { (choice, self.content) = (selection.map { Choice($0) }, content()) }
-    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, selection: Binding<Set<Selection>>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, content: rowContent)) }
-    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, selection: Binding<Selection?>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, content: rowContent)) }
-    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, selection: Binding<Set<Selection>>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, id: id, content: rowContent)) }
-    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, selection: Binding<Selection?>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, id: id, content: rowContent)) }
-    public nonisolated init<R: View>(_ r: Range<Int>, selection: Binding<Set<Selection>>?, @ViewBuilder rowContent: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(r, content: rowContent)) }
-    public nonisolated init<R: View>(_ r: Range<Int>, selection: Binding<Selection?>?, @ViewBuilder rowContent: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(r, content: rowContent)) }
+extension List where SelectionValue: Hashable {
+    public nonisolated init(selection: Binding<Set<SelectionValue>>?, @ViewBuilder content: () -> Content) { (choice, self.content) = (selection.map { Choice($0) }, content()) }
+    public nonisolated init(selection: Binding<SelectionValue?>?, @ViewBuilder content: () -> Content) { (choice, self.content) = (selection.map { Choice($0) }, content()) }
+    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, selection: Binding<Set<SelectionValue>>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, content: rowContent)) }
+    public nonisolated init<D: RandomAccessCollection, R: View>(_ d: D, selection: Binding<SelectionValue?>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where D.Element: Identifiable, Content == ForEach<D, D.Element.ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, content: rowContent)) }
+    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, selection: Binding<Set<SelectionValue>>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, id: id, content: rowContent)) }
+    public nonisolated init<D: RandomAccessCollection, ID: Hashable, R: View>(_ d: D, id: KeyPath<D.Element, ID>, selection: Binding<SelectionValue?>?, @ViewBuilder rowContent: @escaping (D.Element) -> R) where Content == ForEach<D, ID, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(d, id: id, content: rowContent)) }
+    public nonisolated init<R: View>(_ r: Range<Int>, selection: Binding<Set<SelectionValue>>?, @ViewBuilder rowContent: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(r, content: rowContent)) }
+    public nonisolated init<R: View>(_ r: Range<Int>, selection: Binding<SelectionValue?>?, @ViewBuilder rowContent: @escaping (Int) -> R) where Content == ForEach<Range<Int>, Int, R> { (choice, content) = (selection.map { Choice($0) }, ForEach(r, content: rowContent)) }
 }
 extension View { public nonisolated func selectionDisabled(_ off: Bool = true) -> some View { kept("selectionDisabled", off) } }
 

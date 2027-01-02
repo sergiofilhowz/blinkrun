@@ -11,11 +11,23 @@ final class HostedBox: Box {
     var edge: (view: UIView, by: CGSize)?
     /// Told how large the view is before it goes in
     var fits: ((CGSize) -> Void)?
+    /// It scrolls and goes on under bars and the keyboard, as lists do. Under a large title it ends, since that wouldn't go away.
+    var bleeds = false
     /// Whether the view is where the box is, and not where the app has put it since
     var isHere: Bool { canvas?.isAway(view) != true }
     override func place(_ g: Ground) {
         if g.canvas.isAway(view) { return g.canvas.add(view, frame, g) }
         surround(view, g)
+        if bleeds, let s = view as? UIScrollView {
+            let room = bled(frame, g, env.told("largeTitle") == true ? .bottom : .vertical), k = max(1, env.displayScale)
+            let top = (room.minY * k).rounded() / k, i = UIEdgeInsets(top: room.minY < frame.minY ? frame.minY - top : 0, left: 0, bottom: max(0, room.maxY - frame.maxY), right: 0), was = s.contentInset
+            s.contentInsetAdjustmentBehavior = .never
+            if was != i {
+                s.contentInset = i
+                if s.contentOffset.y <= -was.top + 0.01 { s.contentOffset.y = -i.top }
+            }
+            return g.canvas.add(s, CGRect(x: (room.minX * k).rounded() / k, y: top, width: room.width, height: room.maxY - top), g)
+        }
         if let bare = g.bare {
             let clear = bare.intersection(g.safe)
             let e = UIEdgeInsets(top: max(0, clear.minY - frame.minY), left: max(0, clear.minX - frame.minX), bottom: max(0, frame.maxY - clear.maxY), right: max(0, frame.maxX - clear.maxX))
@@ -72,7 +84,11 @@ final class ViewNode<V: UIViewRepresentable>: Node {
     override func again() {
         guard var v = view else { return }
         ask(&v, &slots) { v in
-            if own == nil { coordinator = v.makeCoordinator(); own = v.makeUIView(context: context) }
+            if own == nil {
+                coordinator = v.makeCoordinator()
+                own = v.makeUIView(context: context)
+                own!.tellsOfSize { [weak self] in if let self, host?.isBusy == false { resize() } }
+            }
             v.updateUIView(own!, context: context)
         }
         view = v
@@ -88,7 +104,7 @@ final class ViewNode<V: UIViewRepresentable>: Node {
             return s
         }]
     }
-    override func ended() { if let own, let coordinator { V.dismantleUIView(own, coordinator: coordinator) }; (own, coordinator, view, slots) = (nil, nil, nil, []) }
+    override func ended() { own?.tellsOfSize(nil); if let own, let coordinator { V.dismantleUIView(own, coordinator: coordinator) }; (own, coordinator, view, slots) = (nil, nil, nil, []) }
 }
 extension UIViewControllerRepresentable { static func controllerNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ControllerNode<Self>(Self.self, up, host, env) } }
 final class ControllerNode<V: UIViewControllerRepresentable>: Node {
@@ -173,7 +189,9 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         field.borderStyle = (env.told("textFieldStyle") as RoundedBorderTextFieldStyle?) != nil ? .roundedRect : .none
         let f = env.words
         if !same(field.font, f) { field.font = f; resize() }
-        field.placeholder = given.prompt?.words ?? (given.label as? Text)?.words
+        let prompt = given.prompt ?? given.label as? Text
+        field.placeholder = prompt?.words
+        field.attributedPlaceholder = prompt?.attributed(env)
         (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, (given.label as? Text)?.words ?? given.prompt?.words, text)
         field.textAlignment = env.multilineTextAlignment == .center ? .center : env.multilineTextAlignment == .trailing ? .right : .natural
         telling = true
@@ -237,7 +255,7 @@ final class FieldOrArea<L: View>: OneNode {
             kid?.end()
             axis = t.axis
             kid = t.axis == .horizontal ? FieldNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt, label: t.label, secret: false, told: t.told) }
-                : AreaNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: (t.prompt ?? (t.label as? Text))?.words, grows: true) }
+                : AreaNode(TextField<L>.self, self, host, env) { let t = $0 as! TextField<L>; return .init(text: t.text, selection: t.selection, prompt: t.prompt ?? (t.label as? Text), grows: true) }
             reshaped()
         }
         kid!.take(v, env)
@@ -248,7 +266,7 @@ extension TextEditor: Grown { static func newNode(_ up: Node?, _ host: Host?, _ 
 
 /// Words over many lines: an editor, or a field that grows.
 final class AreaNode: Node {
-    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: String?, grows: Bool; var rich: RichWords? }
+    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, grows: Bool; var rich: RichWords? }
     private let area = UITextView(frame: .zero), of: (Any) -> Given
     private lazy var ear = AreaEar(self)
     private var given: Given!, telling = false, spaced: CGFloat = 0
@@ -259,7 +277,7 @@ final class AreaNode: Node {
         Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue; rich = given.rich.map { ($0.text.wrappedValue, $0.selection?.wrappedValue) } } onChange: { [weak self] in self?.changedFromAnywhere() } }
         dress(area, env)
         area.isEditable = env.isEnabled
-        (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt, text, given.grows)
+        (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt?.words, text, given.grows)
         if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
         area.showsHorizontalScrollIndicator = given.grows
         let f = env.words
@@ -279,6 +297,7 @@ final class AreaNode: Node {
         }
         if let r = picked?.range(in: text) ?? rich.flatMap({ r in r.at.map { RichWords.range($0, in: r.text) } }), area.selectedRange != r { area.selectedRange = r }
         if let rich { writes(rich.at ?? here(rich.text), rich.text) }
+        area.prompt = given.prompt.map { prompted($0, side) }
         telling = false
         if !given.grows { finds() }
     }
@@ -310,6 +329,13 @@ final class AreaNode: Node {
     func focus() { host?.view.setNeedsLayout() }
     /// On a field that grows, Return is "done" when somebody waits for that.
     func enters(_ s: String) -> Bool { if given.grows, s == "\n", env[told: "submitLabel"] != nil, env[told: "onSubmit"] != nil { submit(env); return true }; return false }
+    /// What an empty field shows, in its font and with what was said of these words alone; they stand as those of the field will.
+    private func prompted(_ t: Text, _ side: NSTextAlignment) -> NSAttributedString {
+        let m = NSMutableAttributedString(attributedString: t.attributed(env)), p = NSMutableParagraphStyle()
+        (p.lineSpacing, p.alignment) = (env.lineSpacing, side)
+        m.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: m.length))
+        return m
+    }
     private var around: UITextField?
     override func makeBoxes() -> [Box] {
         // The look with a border has it around the lines.
@@ -317,11 +343,13 @@ final class AreaNode: Node {
         if bordered { let b = around ?? UITextField(frame: .zero); (b.borderStyle, b.isUserInteractionEnabled, b.accessibilityElementsHidden, b.isEnabled) = (.roundedRect, false, true, env.isEnabled); around = b } else { around?.removeFromSuperview(); around = nil }
         let box = HostedBox(area, self) { [weak self] p in
             guard let self else { return .zero }
-            if !given.grows { return CGSize(width: p.width ?? 0, height: p.height ?? 10) }
+            // Where nobody says how high, as in a list, it is as high as its words.
+            if !given.grows { return CGSize(width: p.width ?? 0, height: p.height ?? area.sizeThatFits(CGSize(width: p.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).height) }
             let (s, least) = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
             return CGSize(width: p.width ?? s.width + 2 * by.width, height: max(least, min(s.height, (p.height ?? .infinity) - 2 * by.height)) + 2 * by.height)
         }
         box.edge = around.map { ($0, by) }
+        box.bleeds = !given.grows
         // What has more lines than there is room for scrolls.
         if given.grows { box.fits = { [weak self] s in self.map { n in n.area.isScrollEnabled = n.high(s.width, all: true).whole.height > s.height + 0.5 } } }
         return [box]
@@ -329,7 +357,7 @@ final class AreaNode: Node {
     /// How tall so many lines are, and how tall at least, whatever it is offered. Each has the space to the next one, the last one too, and it all
     /// ends at a whole point; but where lines are counted, the last one goes without, and nothing is rounded.
     private func high(_ width: CGFloat, all: Bool = false) -> (whole: CGSize, least: CGFloat) {
-        let f = env.words, shown: String = area.text.isEmpty ? given.prompt ?? "" : area.text
+        let f = env.words, shown: String = area.text.isEmpty ? given.prompt?.words ?? "" : area.text
         func lines(_ s: String, _ width: CGFloat) -> TextLines { NSAttributedString(string: s, attributes: [.font: f]).lines(width: width, font: f) }
         let s = lines(shown, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - one
         func counted(_ n: Int) -> CGFloat { one + CGFloat(n - 1) * (next + spaced) }

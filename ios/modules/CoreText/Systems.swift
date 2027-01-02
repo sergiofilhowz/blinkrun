@@ -88,8 +88,8 @@ extension CTFont {
             let one = all[CTFontDescriptor.near(w)], k = wide == 0 ? "" : wide < -0.25 ? "Compressed" : wide < -0.15 ? "Condensed" : wide < 0 ? "SemiCondensed" : wide < 0.15 ? "SemiExpanded" : wide < 0.25 ? "Expanded" : "ExtraExpanded", i = leans ? " Italic" : ""
             return (".SFUI-" + k + one.name + (leans ? "Italic" : ""), ".AppleSystemUIFont", "System Font " + (leans ? "Regular Italic " : "") + (k.isEmpty ? "" : k + " ") + one.name + i, one.style + i)
         case .serif:
-            let one = all[CTFontDescriptor.near(max(0, w))]
-            return (".NewYork-" + one.name, ".AppleSystemUIFontSerif", ".New York " + one.name, one.style)
+            let one = all[CTFontDescriptor.near(max(0, weight))], i = leans ? " Italic" : ""
+            return (".NewYork-" + one.name + (leans ? "Italic" : ""), ".AppleSystemUIFontSerif", ".New York " + one.name + i, one.style + i)
         case .rounded, .mono:
             let one = all[CTFontDescriptor.near(system == .mono ? max(-0.4, min(0.56, w)) : w)], family = ".AppleSystemUIFont" + (system == .mono ? "Monospaced" : "Rounded")
             return (family + "-" + one.name, family, family + "-" + one.name, one.style)
@@ -109,16 +109,16 @@ extension CTFont {
         (["ur", "ks"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.746),
         (["si", "hy"], [(0, 0), (100, 13.45)], 0.7512),
     ]
-    /// The language of the app, and the same if its letters need such room.
-    private static let language = Bundle.main.preferredLocalizations.first.flatMap { Locale(identifier: $0).language.languageCode?.identifier } ?? "en", spoken = needs.contains { $0.of.contains(language) } ? language : nil
+    /// The language of the phone, whatever the app is translated to, and the same if its letters need such room.
+    private static let language = Locale.preferredLanguages.first.flatMap { Locale(identifier: $0).language.languageCode?.identifier } ?? "en", spoken = needs.contains { $0.of.contains(language) } ? language : nil
     /// Sums that are a hair more than they should be in some languages, which a pixel more comes of where they are rounded up.
     private static let hair: [String: CGFloat] = {
         func all(_ styles: [String], _ v: CGFloat) -> [String: CGFloat] { Dictionary(uniqueKeysWithValues: styles.map { ($0, v) }) }
         return ["ja", "zh", "ko"].contains(language) ? all(["Body"], 0.0005) : language == "ar" ? all(["Title2"], 0.0005) : needs[1].of.contains(language) ? all(["Title0", "Title2", "Body", "Subhead", "Caption2"], 0.0001) : [:]
     }()
-    /// What the app's own language has a text style's lines higher by.
+    /// What the phone's language has a text style's lines higher by.
     func roomOfApp() -> (up: CGFloat, down: CGFloat) { Self.spoken.map { room(for: $0) } ?? (0, 0) }
-    /// The same for another language than the app's.
+    /// The same for another language than the phone's.
     @_spi(Modules) public func room(instead language: String) -> (up: CGFloat, down: CGFloat) { let (a, b) = (room(for: language), roomOfApp()); return (a.up - b.up, a.down - b.down) }
     /// How much higher and lower than usual a text style's letters stand in a line in some language.
     @_spi(Modules) public func room(for language: String) -> (up: CGFloat, down: CGFloat) {
@@ -127,8 +127,9 @@ extension CTFont {
         var high = up + down
         if let style, style.hasPrefix("ExtraLarge") { high = size * 2730 / 2048 } else {
             let s = style.flatMap { Self.styles[$0] } ?? (size, usual)
-            // All of a line is said, so nearer lines are higher. Loose ones are told a number of their own for the first of these languages.
-            high += (Self.between(s.size, n.most) + (k == 0 && by > 0 ? 7 : 0)) * usual / s.line - by
+            // All of a line is said, so nearer lines are higher, but not for the last of these languages. Loose ones of the first have a height of their own, all but a title's.
+            high += Self.between(s.size, n.most) * usual / s.line - (k < 4 ? by : 0)
+            if k == 0, by > 0, style != "Title1" { high = size * (weight < 0.3 ? 1.602 : 1.61) }
         }
         guard high > up + down else { return (0, 0) }
         // Bold letters stand a little lower.

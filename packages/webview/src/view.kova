@@ -285,6 +285,7 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SEEKS => v->seek(mut r)
         APP_SHOWS_FOUND => v->show_sought(r->word())
         APP_TAKES_PICTURE => v->give_picture(mut r)
+        APP_PRINTS => v->print(mut r)
         APP_FILLS => v->take_room(r->flag())
         APP_FILM => v->take_film(mut r)
         APP_FILMS => v->take_films(mut r)
@@ -380,11 +381,13 @@ fn (v: mut View)->reload(r: mut Reader) {
 
 fn (v: mut View)->take_size(r: mut Reader) {
     let size = web::Size{ width: r->real(), height: r->real() }
+    let screen = web::Size{ width: r->real(), height: r->real() }
+    let held: i32 = i32.wrap(r->word())
     v.screen_scale = r->real()
     v.is_opaque = r->flag()
     v.tab->take_edges(r->edges())
     if size.width > 0 && size.height > 0 {
-        v.tab->set_viewport(size)
+        v.tab->resize(size, screen, held)
     }
 }
 
@@ -399,13 +402,17 @@ fn (v: mut View)->take_scroll(r: mut Reader) {
     v.tab->scrolled_to(at)
     v.at = v.tab.page.scroll_offset(v.tab.page.document)
     // The phone's keys let the app scroll on where the page itself is at its end.
-    v.tab->shows_part(
-        web::SeenPart{
-            past: web::Point{ x: math::max(at.x - v.at.x, 0.0), y: math::max(at.y - v.at.y, 0.0) },
-            size: web::Size{ width: r->real(), height: r->real() },
-            scale: r->real(),
-        },
-    )
+    let part = web::SeenPart{
+        past: web::Point{ x: math::max(at.x - v.at.x, 0.0), y: math::max(at.y - v.at.y, 0.0) },
+        size: web::Size{ width: r->real(), height: r->real() },
+        scale: r->real(),
+    }
+    // As the page itself has it: then it knows better, and sooner, how much that is.
+    if r->flag() && part.past.x == 0.0 && part.past.y == 0.0 {
+        v.tab->shows_part(null)
+    } else {
+        v.tab->shows_part(part)
+    }
 }
 
 fn (v: mut View)->take_looks(r: mut Reader) {
@@ -891,6 +898,42 @@ fn (v: mut View)->give_picture(r: mut Reader) {
         return
     }
     v->hand_over(own note, own picture)
+}
+
+// How the page goes on sheets of paper, and some of them: as pictures, with their words.
+fn (v: mut View)->print(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    var made: web::PaperSheets = v.tab->on_paper(
+        web::PaperAsk{
+            width: r->real(),
+            height: r->real(),
+            has_grounds: r->flag(),
+            first: r->word(),
+            count: r->word(),
+            sharpness: r->real(),
+        },
+    )
+    note->real(made.scale)
+    note->word(u32(made.cuts.len()))
+    for y in made.cuts {
+        note->real(y)
+    }
+    note->word(u32(made.words.len()))
+    for it in made.words {
+        note->box(it.box)
+        note->text(it.words)
+    }
+    note->word(u32(made.pictures.len()))
+    var pictures = List<Moved>.new()
+    for let picture = made.pictures->pop_first() {
+        v.tiling.next += 1
+        note->word(v.tiling.next)
+        note->word(picture.width)
+        note->word(picture.height)
+        pictures->push(Moved{ number: v.tiling.next, picture: own picture })
+    }
+    v.shown->push(Shown{ note: own note, pictures: own pictures })
 }
 
 fn (v: mut View)->hand_over(note: own Note, picture: own gfx::Surface) {

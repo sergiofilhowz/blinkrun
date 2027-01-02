@@ -2,7 +2,7 @@ import Foundation
 import Native
 
 /// A server that connections go through, for a session's `proxyConfigurations` or those of a `PrivacyContext`. What is said to it is in
-/// Foundation's `Proxies.swift`. UNMEASURED
+/// Foundation's `Proxies.swift`.
 public struct ProxyConfiguration: Sendable, CustomDebugStringConvertible, _BetweenChoice {
     public struct RelayHop: Sendable, CustomDebugStringConvertible {
         let endpoint: NWEndpoint
@@ -38,7 +38,7 @@ public struct ProxyConfiguration: Sendable, CustomDebugStringConvertible, _Betwe
         guard case .hostPort(let h, let p) = endpoint else { unready("a proxy at \(endpoint)") }
         return _Between(kind, "\(h)", Int(p.rawValue), user: login?.user, password: login?.password)
     }
-    public var debugDescription: String { switch way { case .connect(let e, _): "HTTP CONNECT \(e)"; case .socks(let e): "SOCKSv5 \(e)"; case .relays(let all): "Relays \(all)"; case .oblivious(let r): "Oblivious \(r)" } }
+    public var debugDescription: String { switch way { case .connect(let e, _): "http_connect Proxy: \(e)"; case .socks(let e): "socksv5 Proxy: \(e)"; case .relays(let all): "Relays \(all)"; case .oblivious(let r): "Oblivious \(r)" } }
 }
 extension URLSessionConfiguration {
     /// Who stands between for this session's tasks; they count before `connectionProxyDictionary`.

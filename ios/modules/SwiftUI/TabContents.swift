@@ -40,8 +40,8 @@ extension ForEach: TabContent where Content: TabContent {
 }
 
 extension TabView {
-    public nonisolated init<C: TabContent>(selection: Binding<Selection>, @TabContentBuilder<Selection> content: () -> C) where Content == TabContentBuilder<Selection>.Content<C> { (self.selection, self.content) = (selection, Content(own: content())) }
-    public nonisolated init<C: TabContent>(@TabContentBuilder<Never> content: () -> C) where Selection == Never, Content == TabContentBuilder<Never>.Content<C> { (selection, self.content) = (nil, Content(own: content())) }
+    public nonisolated init<C: TabContent>(selection: Binding<SelectionValue>, @TabContentBuilder<SelectionValue> content: () -> C) where Content == TabContentBuilder<SelectionValue>.Content<C> { (self.selection, self.content) = (selection, Content(own: content())) }
+    public nonisolated init<C: TabContent>(@TabContentBuilder<Never> content: () -> C) where SelectionValue == Never, Content == TabContentBuilder<Never>.Content<C> { (selection, self.content) = (nil, Content(own: content())) }
 }
 
 /// Tabs that belong together: a sidebar shows them under a header, a row of tabs one after the other.

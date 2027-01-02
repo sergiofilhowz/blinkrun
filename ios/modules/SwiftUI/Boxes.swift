@@ -13,14 +13,25 @@
     func add(_ v: UIView, _ r: CGRect, _ g: Ground) {
         if isAway(v) { placed.append(v); return }
         if v.transform == .identity { if v.frame != r { v.frame = r } } else { v.bounds.size = r.size; v.center = CGPoint(x: r.midX, y: r.midY) }
-        if v.alpha != g.alpha { v.alpha = g.alpha }
+        fade(v, g.alpha)
         // The boxes write it, where it comes among them.
         v.layer.isWrittenAbove = true
         placed.append(v)
     }
+    /// How opaque a view is by itself, and what was made of it here: both count, as if there were a view around it.
+    private var fades: [ObjectIdentifier: (own: CGFloat, made: CGFloat)] = [:]
+    private func fade(_ v: UIView, _ k: CGFloat) {
+        let id = ObjectIdentifier(v), was = fades[id]
+        if k == 1, was == nil { return }
+        let own = was.map { $0.made == v.alpha ? $0.own : v.alpha } ?? v.alpha
+        fades[id] = k == 1 ? nil : (own, own * k)
+        v.layer.shareAbove = Float(k)
+        if v.alpha != own * k { v.alpha = own * k }
+    }
     func settle() {
         let view = view, ours = Set(placed.map(ObjectIdentifier.init))
-        for v in hosted where v.superview === view && !ours.contains(ObjectIdentifier(v)) { v.layer.isWrittenAbove = false; v.removeFromSuperview() }
+        if !fades.isEmpty { for id in fades.keys where !ours.contains(id) { fades[id] = nil } }
+        for v in hosted where v.superview === view && !ours.contains(ObjectIdentifier(v)) { v.layer.isWrittenAbove = false; v.layer.shareAbove = 1; v.removeFromSuperview() }
         let now = view.subviews.filter { ours.contains(ObjectIdentifier($0)) }
         if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) {
             // What was here and isn't any more was taken out by the app: it stays out until the app puts it back.
@@ -61,7 +72,8 @@ struct Ground {
     final var asPast: Past? { canvas == nil ? past : Past(spot, canvas, coming, going) }
     /// The view that it is around, if it is around one.
     final var core: Box { var at = self; while let a = at as? Around { at = a.own }; return at }
-    /// It is in another place than before the turn: it goes there, if anything is to move it. `by` is the offset around it that is another one now, which goes as is said for it and not for what it moves.
+    /// It is in another place than before the turn: it goes there, if anything is to move it. As is said for it, whoever moved it: an offset, a padding or a place that is said around an animation goes by that too.
+    /// `by`: the group around it that is in another place, which moves all in it as one.
     final func moved(_ host: Host, by: Node? = nil) {
         guard turn == host.turn, let was = before else { return }
         let now = spot
@@ -72,6 +84,7 @@ struct Ground {
         going!.flow.go(to: now.animatableData, a)
         if !going!.flow.isMoving { going = nil }
     }
+    final func isElsewhere(_ host: Host) -> Bool { turn == host.turn && before.map { $0 != spot } == true }
     /// Who put it, and the canvas that `frame` is of.
     final private(set) weak var over: Box?
     final private(set) weak var canvas: Board?
@@ -425,7 +438,7 @@ final class Cells: Arranged, Runs {
         var plan: Plan = (p, lanes, 0, [:], [:])
         defer { self.plan = plan }
         guard !lanes.isEmpty else { return (.zero, []) }
-        if let a = averaging, let w = p[across], w.isFinite, a.mean.across != w || a.mean.count == 0 {
+        if let a = averaging, let w = p[across], w.isFinite, !alike(a.mean.across, w) || a.mean.count == 0 {
             a.mean = Mean(across: w, begun: true)
             // The first two rows
             let first = all.prefix(2 * lanes.count).prefix { !($0.core is LateBox) }.enumerated().map { ($0 / lanes.count, $1.size(ProposedViewSize(axis, nil, lanes[$0 % lanes.count].length))[axis]) }
@@ -495,7 +508,7 @@ final class Cells: Arranged, Runs {
         if !row.isEmpty { end() }
         var size = CGSize.zero
         lengths = (max(0, pen - gap), unseen)
-        size[axis] = (mean.flatMap { $0.across == p[across] ? $0.told : nil } ?? lengths.whole).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
+        size[axis] = (mean.flatMap { alike($0.across, p[across]) ? $0.told : nil } ?? lengths.whole).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
         // It is as wide as it may be, and its columns are in there as it says.
         if let whole = p[across], whole.isFinite, whole > size[across] {
             var all = size

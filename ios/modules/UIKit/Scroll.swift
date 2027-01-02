@@ -75,11 +75,20 @@ extension UIScrollViewDelegate {
     /// The way that it is scrolled, however little is in it, where its content says so
     var mainWay: NSLayoutConstraint.Axis? { nil }
     private var restingInset: UIEdgeInsets {
-        // Only the ways it goes, but for a screen with bars, which are over it in any case.
-        let safe = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets, across = contentInsetAdjustmentBehavior == .always || contentSize.width > bounds.width || mainWay == .horizontal
-        let down = contentInsetAdjustmentBehavior == .always || contentSize.height > bounds.height || alwaysBounceVertical || mainWay == .vertical || contentInsetAdjustmentBehavior == .automatic && underBars
-        return UIEdgeInsets(top: contentInset.top + (down ? safe.top : 0), left: contentInset.left + (across ? safe.left : 0), bottom: contentInset.bottom + max(down ? safe.bottom : 0, covered), right: contentInset.right + (across ? safe.right : 0))
+        let safe = taken(of: safeAreaInsets)
+        return UIEdgeInsets(top: contentInset.top + safe.top, left: contentInset.left + safe.left, bottom: contentInset.bottom + max(safe.bottom, covered), right: contentInset.right + safe.right)
     }
+    /// What its content keeps clear of by itself: only the ways it goes, but for a screen with bars, which are over it in any case.
+    private func taken(of safe: UIEdgeInsets) -> UIEdgeInsets {
+        guard contentInsetAdjustmentBehavior != .never, safe != .zero else { return .zero }
+        let always = contentInsetAdjustmentBehavior == .always, across = always || contentSize.width > bounds.width || mainWay == .horizontal
+        let down = always || contentSize.height > bounds.height || alwaysBounceVertical || mainWay == .vertical || contentInsetAdjustmentBehavior == .automatic && underBars
+        return UIEdgeInsets(top: down ? safe.top : 0, left: across ? safe.left : 0, bottom: down ? safe.bottom : 0, right: across ? safe.right : 0)
+    }
+    override func hands(_ own: UIEdgeInsets) -> UIEdgeInsets { let t = taken(of: own); return UIEdgeInsets(top: own.top - t.top, left: own.left - t.left, bottom: own.bottom - t.bottom, right: own.right - t.right) }
+    /// What is in it lies elsewhere under what it has made no room for.
+    private func handsOn() { if let down = handed(to: self), down != .zero || wasHanded != down { wasHanded = down; for v in subviews { v.clears(of: down) } } }
+    private var wasHanded = UIEdgeInsets.zero
     /// What of it the keys are over, where it makes room for them by itself
     @_spi(Modules) public var covered: CGFloat = 0
     private var underBars: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController != nil } }; return false }
@@ -92,17 +101,21 @@ extension UIScrollViewDelegate {
     /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
     @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
     /// The bar over it has nothing in its row.
+    /// How high what has nothing in it is: the row, and a field that is under a large title.
+    @_spi(Modules) open var highOfFree: CGFloat { UINavigationBar.high }
     @_spi(Modules) open var isBarFree: Bool {
         for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController.map { !$0.isNavigationBarHidden && $0.navigationBar.isFree } == true } }
         return false
     }
     /// Whether what is under that edge fades, where it doesn't go by how far it has scrolled
-    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { nil }
+    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { said(e)?.isHidden == true ? false : nil }
     /// It goes only from side to side. Bars that are over it then count for nothing.
     @_spi(Modules) open var isAcross: Bool { mainWay == .horizontal || mainWay == nil && contentSize.width > bounds.width && contentSize.height <= bounds.height && !alwaysBounceVertical }
     /// Where its content begins, from its own top
     @_spi(Modules) open var contentTop: CGFloat { -contentOffset.y }
-    /// At the bottom of the screen lies a row of the system's over it: tabs, or buttons.
+    /// Tabs lie over it at the bottom of the screen, which stay there when keys come over them.
+    @_spi(Modules) open var isOverTabs: Bool { sequence(first: self as UIResponder, next: \.next).lazy.compactMap { $0 as? UIViewController }.first?.tabBarController?.tabBar.isHidden == false }
+    /// A row of the system's does: tabs, or buttons.
     @_spi(Modules) open var isOverRow: Bool {
         for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.tabBarController?.tabBar.isHidden == false || c.navigationController?.isToolbarHidden == false } }
         return false
@@ -123,6 +136,7 @@ extension UIScrollViewDelegate {
     /// What is at the top stays there when a bar comes or goes.
     open override func layoutSubviews() {
         super.layoutSubviews()
+        handsOn()
         if let edges, edges.veils.count > 0 { edges.veils.allObjects.forEach { $0.goes() } }
         let i = restingInset, was = wasInset
         refreshControl?.place(in: self, top: i.top - loose.top)
@@ -312,7 +326,7 @@ extension UIScrollViewDelegate {
 
 // MARK: Controls
 
-@MainActor @preconcurrency open class UIControl: UIView {
+@MainActor @preconcurrency open class UIControl: UIView, UIContextMenuInteractionDelegate {
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     public convenience init(frame: CGRect, primaryAction: UIAction?) { self.init(frame: frame); if let primaryAction { does(primaryAction) } }
@@ -349,7 +363,14 @@ extension UIScrollViewDelegate {
         let turned = effectiveUserInterfaceLayoutDirection == .rightToLeft
         return switch contentHorizontalAlignment { case .leading: turned ? .right : .left; case .trailing: turned ? .left : .right; default: contentHorizontalAlignment }
     }
-    open var showsMenuAsPrimaryAction = false, isContextMenuInteractionEnabled = false
+    open var showsMenuAsPrimaryAction = false
+    /// Whether a long press asks it for a menu. A button that is given one turns it on.
+    open var isContextMenuInteractionEnabled = false {
+        didSet {
+            guard isContextMenuInteractionEnabled != oldValue, let i = contextMenuInteraction else { return }
+            if isContextMenuInteractionEnabled { if i.view == nil { addInteraction(i) } } else { removeInteraction(i) }
+        }
+    }
     open var isSymbolAnimationEnabled = false
     /// What a pointer that rests on it is told. A phone has none.
     open var toolTip: String?
@@ -377,7 +398,7 @@ extension UIScrollViewDelegate {
         for (a, e) in actions { look(a, nil, e, &stop); if stop { return } }
     }
     open func sendAction(_ a: UIAction) { a.from = self; a.handler(a) }
-    open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
+    @objc(sendAction:to:forEvent:) open func sendAction(_ action: Selector, to target: Any?, for event: UIEvent?) { if let on = target ?? self.target(forAction: action, withSender: self) { action.send(to: on as AnyObject, self, event) } }
     open func sendActions(for events: Event) { tell(events, nil) }
     func tell(_ events: Event, _ event: UIEvent?) {
         for one in told where !one.events.isDisjoint(with: events) { sendAction(one.action, to: one.target, for: event) }
@@ -431,12 +452,23 @@ extension UIScrollViewDelegate {
         if self is UISegmentedControl { return tell(.primaryActionTriggered, event) }
         if let b = self as? UIButton, b.changesSelectionAsPrimaryAction, b.menu == nil { b.isSelected.toggle() }
         if let b = self as? UIButton, b.showsMenuAsPrimaryAction, let m = b.menu { sendActions(for: .menuActionTriggered); return Menus.open(m, at: b.bounds, of: b, by: b, fixed: b.preferredMenuElementOrder == .fixed) }
+        if showsMenuAsPrimaryAction, isContextMenuInteractionEnabled, let i = contextMenuInteraction, let c = contextMenuInteraction(i, configurationForMenuAtLocation: CGPoint(x: bounds.midX, y: bounds.midY)), let m = c.actionProvider?([]) {
+            sendActions(for: .menuActionTriggered)
+            contextMenuInteraction(i, willDisplayMenuFor: c, animator: nil)
+            return Menus.open(m, at: bounds, of: self, by: self, fixed: c.preferredMenuElementOrder == .fixed) { [weak self] in self?.contextMenuInteraction(i, willEndFor: c, animator: nil) }
+        }
         tell(.touchUpInside, event)
         if let s = self as? UISlider { s.says() } else { tell(.primaryActionTriggered, event) }
     }
     open override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; tapped(); return true }
     public func performPrimaryAction() { tapped() }
-    public private(set) lazy var contextMenuInteraction: UIContextMenuInteraction? = UIContextMenuInteraction(own: { [weak self] in (self as? UIButton).flatMap { $0.showsMenuAsPrimaryAction ? nil : $0.menu } })
+    public private(set) lazy var contextMenuInteraction: UIContextMenuInteraction? = UIContextMenuInteraction(own: { [weak self] in (self as? UIButton).flatMap { $0.showsMenuAsPrimaryAction ? nil : $0.menu } }, self)
+    // What a menu asks and tells is the control's own to answer.
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? { nil }
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {}
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration c: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
+    open func contextMenuInteraction(_ i: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration c: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
 }
 @MainActor @preconcurrency public protocol UIPickerViewDataSource: NSObjectProtocol { func numberOfComponents(in v: UIPickerView) -> Int; func pickerView(_ v: UIPickerView, numberOfRowsInComponent: Int) -> Int }
 @MainActor @preconcurrency public protocol UIPickerViewDelegate: NSObjectProtocol {

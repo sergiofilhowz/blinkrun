@@ -79,7 +79,7 @@ public final class Package {
             ("name", .text(name)),
             ("defaultLocalization", .maybe(defaultLocalization?.tag)),
             ("products", .list(products.map { $0.told })),
-            ("traits", .texts(traits.filter { $0.name == "default" }.flatMap { $0.enabledTraits }.sorted())),
+            ("traits", .list(traits.sorted { $0.name < $1.name }.map { .all([("name", .text($0.name)), ("on", .texts($0.enabledTraits.sorted()))]) })),
             ("dependencies", .list(dependencies.map { $0.told })),
             ("targets", .list(targets.map { $0.told })),
             ("languages", .texts(swiftLanguageModes?.map { $0.text })),
@@ -103,19 +103,19 @@ public final class Package {
             public static func upToNextMinor(from v: Version) -> Requirement { .rangeItem(v..<Version(v.major, v.minor + 1, 0)) }
         }
         public struct Trait: Hashable, ExpressibleByStringLiteral {
-            public let name: String
-            public init(name: String, condition: Condition? = nil) { self.name = name }
-            public init(stringLiteral s: String) { name = s }
-            public static func trait(name: String, condition: Condition? = nil) -> Trait { Trait(name: name) }
+            public let name: String, condition: Condition?
+            public init(name: String, condition: Condition? = nil) { (self.name, self.condition) = (name, condition) }
+            public init(stringLiteral s: String) { self.init(name: s) }
+            public static func trait(name: String, condition: Condition? = nil) -> Trait { Trait(name: name, condition: condition) }
             public static let defaults = Trait(name: "default")
-            public struct Condition: Hashable { public static func when(traits: Set<String>) -> Condition? { Condition() } }
+            public struct Condition: Hashable { let traits: Set<String>; public static func when(traits: Set<String>) -> Condition? { Condition(traits: traits) } }
         }
         public let kind: Kind, traits: Set<Trait>
         init(_ kind: Kind, _ traits: Set<Trait> = [.defaults]) { (self.kind, self.traits) = (kind, traits) }
 
         var told: Said {
             switch kind {
-            case .fileSystem(let name, let path): return .all([("name", .maybe(name)), ("path", .text(path))])
+            case .fileSystem(let name, let path): return .all([("name", .maybe(name)), ("path", .text(path)), asked])
             case .registry(let id, _): return .all([("registry", .text(id))])
             case .sourceControl(let name, let location, let requirement):
                 var how: [(String, Said)] = [("name", .maybe(name)), ("url", .text(location))]
@@ -125,9 +125,12 @@ public final class Package {
                 case .revision(let r): how.append(("revision", .text(r)))
                 case .branch(let b): how.append(("branch", .text(b)))
                 }
-                how.append(("traits", .texts(traits.map { $0.name }.sorted())))
-                return .all(how)
+                return .all(how + [asked])
             }
+        }
+        // What is asked for of the package, each with the traits of ours that it takes
+        private var asked: (String, Said) {
+            ("traits", .list(traits.sorted { $0.name < $1.name }.map { .all([("name", .text($0.name)), ("when", .texts($0.condition?.traits.sorted()))]) }))
         }
 
         private static func control(_ url: String, _ r: SourceControlRequirement, _ traits: Set<Trait> = [.defaults], name: String? = nil) -> Dependency { Dependency(.sourceControl(name: name, location: url, requirement: r), traits) }

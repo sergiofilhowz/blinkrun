@@ -34,7 +34,9 @@ extension Box {
                 // A picture of the app's own isn't told, and where a tab has one none goes by its picture.
                 // All there is of a small row is the picture, which a button usually goes by.
                 func only(_ b: Box) -> PictureBox? { b as? PictureBox ?? b.inside.lazy.compactMap(only).first }
-                let pictures = (b.isSmall ? only(row)?.spoken() ?? [] : t.more?.inside ?? []).filter { ($0 as? Voiced)?.more?.symbol != nil }
+                // So is one that stands apart.
+                func last(_ b: Box) -> PictureBox? { b as? PictureBox ?? b.inside.reversed().lazy.compactMap(last).first }
+                let pictures = ((b.isApart && !b.isSeeking && i == tabs.count - 1 ? last(row)?.spoken() : b.isSmall ? only(row)?.spoken() : t.more?.inside) ?? []).filter { ($0 as? Voiced)?.more?.symbol != nil }
                 var given: String?
                 for case let p as Voiced in pictures {
                     // Here it is as large as its room.
@@ -47,7 +49,7 @@ extension Box {
                 t.more = AskedPart(.button, pictures, symbol: b.isSmall || b.env.verticalSizeClass == .compact || (b.node as? any Tabbed)?.isNamed(i) == false ? nil : given)
             }
             var whole = frame
-            whole.origin.y = row.frame.minY - (b.isSmall ? 7 : 0)
+            whole.origin.y = row.frame.minY - b.down
             whole.size.height = b.env.verticalSizeClass == .compact ? 64 : 83
             if b.env.verticalSizeClass == .compact, let all = b.canvas?.view.bounds { (whole.origin.x, whole.size.width) = (all.minX, all.width) }
             // What an app has over the row comes before it, and after it where it is beside it.
@@ -85,7 +87,7 @@ extension Box {
             func move(_ o: NSObject) { if let v = o as? Voiced { v.more = v.more ?? AskedPart(); v.more!.frame = (v.more!.frame ?? v.accessibilityFrame).offsetBy(dx: by, dy: 0); v.more!.inside?.forEach(move) } }
             inside.forEach(move)
             let buttons = zip(side.buttons, side.places(b.frame)).map { one, r -> Voiced in
-                let size = NSAttributedString(string: one.title, attributes: [.font: RowSide.font]).lines(font: RowSide.font).size, p = piece(.button, one.title, name: one.symbol, at: seen(r), in: one.title.isEmpty ? [] : [piece(.staticText, one.title, at: seen(CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height)))])
+                let size = NSAttributedString(string: one.title, attributes: [.font: RowSide.font]).lines(font: RowSide.font).size, p = piece(.button, one.title, name: one.name ?? one.symbol, at: seen(r), in: one.title.isEmpty ? [] : [piece(.staticText, one.title, at: seen(CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height)))])
                 p.act = one.press
                 return p
             }
@@ -104,7 +106,7 @@ extension Box {
         func ring(_ label: String, _ name: String, _ x: CGFloat) -> NSObject { piece(.image, label, name: name, at: seen(CGRect(x: x - 12.833, y: mid - 13, width: 25.667, height: 25.667))) }
         if let h = b.handle {
             let r = CGRect(x: h.midX - 14.167, y: mid - 22, width: 27, height: 44)
-            out.append(piece(.button, String(system: "Reorder {0}", name), at: seen(r), in: [piece(.image, "drag", name: "line.horizontal.3", at: seen(CGRect(x: r.minX, y: mid - 7.5, width: 27, height: 15)))]))
+            out.append(piece(.button, String(system: "Reorder {0}", name), at: seen(r), in: [piece(.image, String(system: "drag"), name: "line.horizontal.3", at: seen(CGRect(x: r.minX, y: mid - 7.5, width: 27, height: 15)))]))
         }
         if let s = b.sign { out.append(ring("remove", "minus.circle.fill", s.midX)) }
         if let c = b.circle { out.append(ring(b.isChosen ? String(system: "selected") : String(system: "Circle"), b.isChosen ? "checkmark.circle.fill" : "circle", c.x)) }

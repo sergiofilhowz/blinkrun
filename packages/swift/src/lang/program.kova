@@ -316,7 +316,7 @@ pub struct Facts {
     all: List<Fact>,
 }
 
-const TOGETHER: usize = 64
+const TOGETHER: usize = 16
 
 fn Facts.new() Facts {
     return Facts{ count: 0, places: List<u32>.new(), all: List<Fact>.new() }
@@ -401,7 +401,13 @@ pub struct Pick {
     pub how: u8,
 }
 
-// A closure's body, checked for the types that it has in one place.
+// A closure's body, checked for the types that it has in one place. Something that is wrong
+// whatever the types are, such as a name that isn't there
+pub struct Unfound {
+    pub node: u32,
+    pub text: String,
+}
+
 pub struct Checked {
     pub type: u32,
     pub builder: u32,
@@ -412,7 +418,8 @@ pub struct Checked {
     pub wrong_node: u32,
     // It is only so because something else is.
     pub follows: bool,
-    pub wrong_sure: bool,
+    // What is wrong whatever it is asked for
+    pub unfound: List<Unfound>,
     // What one of its `return`s gives has to be made an optional for what is asked of it.
     pub wraps: bool,
     pub next: u32,
@@ -835,7 +842,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
             wrong: "",
             wrong_node: 0,
             follows: false,
-            wrong_sure: false,
+            unfound: List<Unfound>.new(),
             wraps: false,
             next: 0,
         },

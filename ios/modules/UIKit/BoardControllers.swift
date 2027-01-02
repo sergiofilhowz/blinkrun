@@ -48,7 +48,8 @@ extension BoardCoder {
         let to = controller(s["destination"] ?? "")
         switch (c, s["relationship"]) {
         case (let n as UINavigationController, _): n.viewControllers = [to]
-        case (let t as UITabBarController, _): t.viewControllers = (t.viewControllers ?? []) + [to]
+        // The first one's view is loaded at once, which has to find its outlets.
+        case (let t as UITabBarController, _): later.append { t.viewControllers = (t.viewControllers ?? []) + [to] }
         case (let p as UISplitViewController, let r):
             if p.style == .unspecified { p.viewControllers += [to] }
             else if let k = pick(r, ["masterViewController", "supplementaryViewController", "detailViewController", "compactViewController", "inspectorViewController"]) { p.setViewController(to, for: [.primary, .supplementary, .secondary, .compact, .inspector][k]) }
@@ -90,7 +91,7 @@ extension BoardCoder {
         if let b = at.kid("navigationBar"), let o = object(b) as? UINavigationBar { c.navigationBar = o }
         if let b = at.kid("toolbar"), let o = object(b) as? UIToolbar { c.toolbar = o }
     }
-    func read(_ c: UITabBarController) { if let b = at.kid("tabBar"), let o = object(b) as? UITabBar { c.tabBar = c.takes(o) } }
+    func read(_ c: UITabBarController) { if let b = at.kid("tabBar"), let o = object(b) as? UITabBar { c.tabBar = c.takes(o); if b.kid("tintColor") != nil { o.tintColor = nil } } }
     func read(_ c: UITableViewController) {
         if let b = at.bool("clearsSelectionOnViewWillAppear") { c.clearsSelectionOnViewWillAppear = b }
         seat?.refresh = at.kid("refreshControl")

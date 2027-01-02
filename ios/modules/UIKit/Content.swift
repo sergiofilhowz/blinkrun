@@ -89,8 +89,8 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     private var role = Role.cell
     /// How high a row is at least that shows it
     func least(_ t: UITraitCollection) -> CGFloat { switch role { case .cell, .value: let s = RowSizes(t); return s.isLarge ? 0 : s.one; case .side, .sideHead: return 44; case .head, .foot: return 0 } }
-    /// How high a picture is that stands in the first line of large words
-    fileprivate var lineHigh: CGFloat { role == .foot ? 16 : 22 }
+    /// How high a picture is that stands in the first line of large words: that goes by the phone, and not by where the words are.
+    @MainActor fileprivate var lineHigh: CGFloat { UIFontMetrics(forTextStyle: role == .foot ? .footnote : .body).scaledValue(for: role == .foot ? 18 : 22, compatibleWith: UIScreen.main.traitCollection) - (role == .foot ? 2 : 0) }
     /// Pictures have a column of their own, so that the words of all rows begin at the same place.
     fileprivate var hasColumn: Bool { imageToTextPadding != 10 }
     private init(_ r: Role, _ text: TextProperties, _ more: TextProperties) { (role, textProperties, secondaryTextProperties) = (r, text, more) }
@@ -160,7 +160,7 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
 @MainActor @preconcurrency open class UIListContentView: UIView, UIContentView {
     private var own: UIListContentConfiguration
     private let words = UILabel(), more = UILabel(), picture = UIImageView()
-    public init(configuration c: UIListContentConfiguration) { own = c; super.init(frame: .zero); show() }
+    public init(configuration c: UIListContentConfiguration) { own = c; super.init(frame: .zero); preservesSuperviewLayoutMargins = true; show() }
     public required init?(coder: NSCoder) { unready("a view out of a nib") }
     open var configuration: any UIContentConfiguration { get { own } set { guard let c = newValue as? UIListContentConfiguration else { return }; if c != own { own = c; show() } } }
     open func supports(_ c: any UIContentConfiguration) -> Bool { c is UIListContentConfiguration }
@@ -199,23 +199,28 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         invalidateIntrinsicContentSize()
     }
     var says: String { words.text ?? own.text ?? "" }
-    /// The room over its words and under them
+    /// The room over its words and under them, wherever it is
     var high: (CGFloat, CGFloat) { (own.directionalLayoutMargins.top, own.directionalLayoutMargins.bottom) }
-    private func margins() -> UIEdgeInsets {
-        let m = own.directionalLayoutMargins, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        var e = UIEdgeInsets(top: m.top, left: flip ? m.trailing : m.leading, bottom: m.bottom, right: flip ? m.leading : m.trailing)
-        if let s = superview, own.axesPreservingSuperviewLayoutMargins.contains(.horizontal) { let o = s.layoutMargins; (e.left, e.right) = (max(e.left, o.left - frame.minX), max(e.right, o.right - (s.bounds.width - frame.maxX))) }
-        return e
+    override var usualMargins: NSDirectionalEdgeInsets { own.directionalLayoutMargins }
+    /// Those of its configuration, and what isn't clear of it besides.
+    open override var layoutMargins: UIEdgeInsets {
+        get {
+            var e = super.layoutMargins
+            if let s = superview, own.axesPreservingSuperviewLayoutMargins.contains(.horizontal) { let o = s.layoutMargins; (e.left, e.right) = (max(e.left, o.left - frame.minX), max(e.right, o.right - (s.bounds.width - frame.maxX))) }
+            return e
+        }
+        set { super.layoutMargins = newValue }
     }
+    open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); setNeedsLayout(); invalidateIntrinsicContentSize(); superview?.grew() }
     private var inLine = false, size: UIContentSizeCategory?
     /// As high as a line of the usual size
     private func small() -> CGSize {
-        let s = picture.whole, k = s.height > own.lineHigh ? own.lineHigh / s.height : 1
+        let s = picture.whole, high = own.lineHigh, k = s.height > high ? high / s.height : 1
         return CGSize(width: (s.width * k * 3).rounded(.up) / 3, height: s.height * k)
     }
     /// Where each is in this width, and how high all is.
     private func places(_ width: CGFloat) -> (image: CGRect, text: CGRect, more: CGRect, high: CGFloat) {
-        let e = margins(), flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, lead = flip ? e.right : e.left
+        let e = layoutMargins, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft, lead = flip ? e.right : e.left
         var x = lead, image = CGRect.zero, column: CGFloat = 0
         if picture.superview != nil, !inLine {
             var s = picture.whole
@@ -263,9 +268,11 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
     }
     override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if words.superview != nil, size != traitCollection.preferredContentSizeCategory { show() } }
     open override func layoutMarginsDidChange() { super.layoutMarginsDidChange(); setNeedsLayout() }
-    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: places(bounds.width > 0 ? bounds.width : 320).high) }
-    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: places(s.width).high) }
-    open override func systemLayoutSizeFitting(_ target: CGSize, withHorizontalFittingPriority h: UILayoutPriority, verticalFittingPriority v: UILayoutPriority) -> CGSize { CGSize(width: target.width, height: places(target.width).high) }
+    /// No lower than a row of its kind, with all that isn't clear of it
+    private func tall(_ width: CGFloat) -> CGFloat { max(own.least(traitCollection), places(width).high) }
+    open override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: tall(bounds.width > 0 ? bounds.width : 320)) }
+    open override func sizeThatFits(_ s: CGSize) -> CGSize { CGSize(width: s.width, height: tall(s.width)) }
+    open override func systemLayoutSizeFitting(_ target: CGSize, withHorizontalFittingPriority h: UILayoutPriority, verticalFittingPriority v: UILayoutPriority) -> CGSize { CGSize(width: target.width, height: tall(target.width)) }
     /// Where the line under the cell begins
     var textStart: CGFloat? { words.superview != nil ? (effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.width - words.frame.maxX : words.frame.minX) : nil }
     private func edges(of v: UIView) -> UILayoutGuide? {

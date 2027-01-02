@@ -192,7 +192,7 @@ extension ShapeInked {
         under?.paint(r, e, pen)
         let line = line.map { pen.node?.now(2, $0) ?? $0 }
         let s = drawn(pen.node?.now(1, shape) ?? shape, line).lies(in: r, e.layoutDirection, by: pen.node?.boxes.first).outline, d = pen.dye(style, e)
-        if let line { pen.stroke(s, in: r, d, line, smooth: filled.isAntialiased) } else { pen.fill(s, in: r, d, e, rule: filled.isEOFilled ? .evenOdd : .winding, smooth: filled.isAntialiased) }
+        if let line { pen.stroke(s, in: r, d, line, e, smooth: filled.isAntialiased) } else { pen.fill(s, in: r, d, e, rule: filled.isEOFilled ? .evenOdd : .winding, smooth: filled.isAntialiased) }
     }
     func begins(_ n: Node, _ was: EnvironmentValues, to new: Self, _ e: EnvironmentValues) {
         n.set(0, from: style, was, to: new.style, e)

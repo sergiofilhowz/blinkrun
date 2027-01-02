@@ -38,6 +38,16 @@ import XCTest
         XCTAssertEqual(said("none", "en_US"), "")
         XCTAssertEqual(b.preferredLocalizations, ["en"])
     }
+    /// An app in one language may have its words beside the folders of the languages.
+    @MainActor func testWordsWithoutALanguage() throws {
+        let b = try made(["Localizable.strings": ["tab.first": "The first of them"]])
+        XCTAssertEqual(b.localizedString(forKey: "tab.first", value: nil, table: nil), "The first of them")
+        XCTAssertEqual(String(localized: "tab.first", bundle: b), "The first of them")
+        XCTAssertEqual(ImageRenderer(content: Text("tab.first", bundle: b)).uiImage?.size, ImageRenderer(content: Text(verbatim: "The first of them")).uiImage?.size)
+        let both = try made(["Localizable.strings": ["a": "nobody's"], "pt-BR.lproj/Localizable.strings": ["a": "Um a", "b": "Um b"]])
+        XCTAssertEqual(both.path(forResource: "Localizable", ofType: "strings", inDirectory: nil, forLocalization: "pt-BR"), both.bundlePath + "/Localizable.strings")
+        XCTAssertEqual(both.paths(forResourcesOfType: "strings", inDirectory: nil, forLocalization: "pt-BR").count, 1)
+    }
     func testWordsThatGoTheOtherWayAreKeptApart() throws {
         let b = try made(["en.lproj/Localizable.strings": ["Hello %@": "مرحبا %@", "%lld files": "%lld ملفات"]])
         XCTAssertEqual(String(localized: "Hello \("Ana")", bundle: b), "مرحبا \u{2068}Ana\u{2069}")

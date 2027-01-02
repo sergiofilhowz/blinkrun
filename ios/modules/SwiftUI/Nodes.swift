@@ -287,11 +287,11 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         let along = lazyAbove?.lazyAxis ?? .vertical
         var t = Tally(), k = 0, seen = 0
         for (i, one) in zip(awake, all) where seen < 60 {
-            while k < rested.count, rested[k].at < i, seen < 60 { if rested[k].tally.count == 0 || rested[k].across == p[along.other] { t.add(rested[k].tally); seen += 1 }; k += 1 }
+            while k < rested.count, rested[k].at < i, seen < 60 { if rested[k].tally.count == 0 || alike(rested[k].across, p[along.other]) { t.add(rested[k].tally); seen += 1 }; k += 1 }
             for b in one.boxes { t.add(b, p) }
             seen += 1
         }
-        while k < rested.count, seen < 60 { if rested[k].tally.count == 0 || rested[k].across == p[along.other] { t.add(rested[k].tally); seen += 1 }; k += 1 }
+        while k < rested.count, seen < 60 { if rested[k].tally.count == 0 || alike(rested[k].across, p[along.other]) { t.add(rested[k].tally); seen += 1 }; k += 1 }
         var size = t.widest
         // Some are known to have views, and none of those was seen: they are as high as things often are.
         if t.count > 0 { size[along] = t.sum[along] / t.count } else if varies(Content.self) { size = CGSize(width: 44, height: 44) }
@@ -446,14 +446,14 @@ final class LazyStack: Box {
     func again() { super.forget(); own.forget() }
     override func measure(_ p: ProposedViewSize) -> CGSize {
         let axis = own.axis, across = p[axis.other]
-        if let a = averaging, let across, across.isFinite, a.mean.across != across || a.mean.count == 0 {
+        if let a = averaging, let across, across.isFinite, !alike(a.mean.across, across) || a.mean.count == 0 {
             a.mean = Mean(across: across, begun: true)
             a.mean.add(firsts.map { $0.size(inner(p))[axis] })
             a.mean.one = a.mean.now
         }
         var s = own.size(inner(p))
         s[axis] = s[axis].rounded(.up)
-        if let m = averaging?.mean, let told = m.told, m.across == across { s[axis] = told.rounded(.up) }
+        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told.rounded(.up) }
         s[axis.other] = max(s[axis.other], (across ?? 0).plain)
         return s
     }
@@ -592,8 +592,21 @@ final class LeafNode<V: Leaf>: Node {
         if let view, !same || old != env.looks, isStirred || !same && v is Image { view.begins(self, self.env, to: v, env) }
         if old != env.looks || view == nil, let me = self as? LeafNode<Image> { me.move(view.map { _ in self.env }, env, (v as! Image).symbolName) }
         (view, self.env) = (v, env)
+        if let t = v as? Text { goOn(t) }
         if !same { if old != env.looks || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.looks { resize() }
     }
+    /// Rings when the words of a text that goes with the clock are others.
+    private var clock: Timer?
+    private func goOn(_ t: Text) {
+        clock?.invalidate(); clock = nil
+        let now = Date()
+        guard let next = t.changes(after: now, env.whereabouts) else { return }
+        // No oftener than the screen shows anything
+        let c = Timer(fire: max(next, now + 1 / 60), interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, let t = self.view as? Text { self.goOn(t); self.reshaped() } } }
+        clock = c
+        RunLoop.main.add(c, forMode: .common)
+    }
+    override func ended() { super.ended(); clock?.invalidate(); clock = nil }
     override func makeBoxes() -> [Box] { [view.box(self)] }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         guard K.self == Text.LayoutKey.self, let b = boxes.first as? TextBox, b.canvas != nil || b.over != nil else { return super.preference(key) }

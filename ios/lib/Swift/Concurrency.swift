@@ -1350,18 +1350,20 @@ final class _Stream<Element> {
     var onEnd: ((Bool) -> Void)?
     // What it was given to call, as it was given
     var onTermination: Any?
-    // Where nothing is put into it: what makes the next one, when that is asked for
+    // Where nothing is put into it: what makes the next one when that is asked for, until there is none or who asks is cancelled
     var produce: (() async throws -> Element?)?
-    init() {}
-    func produced(_ make: () async throws -> Element?) async throws -> Element? {
+    let unfolds: Bool
+    init() { unfolds = false }
+    // Nobody hears that such a one is let go of.
+    init(unfolding make: @escaping () async throws -> Element?, _ cancelled: (() -> Void)?) { (unfolds, ended, produce, onEnd) = (true, true, make, { _ in cancelled?() }) }
+    func produced() async throws -> Element? {
         return try await withTaskCancellationHandler {
-            if let one = try await make() { return one }
+            if let make = produce, let one = try await make() { return one }
             produce = nil
-            ended = true
             return nil
         } onCancel: {
             produce = nil
-            end(nil, true)
+            onEnd?(true)
         }
     }
     deinit { if !ended { onEnd?(true) } }
@@ -1450,9 +1452,7 @@ struct AsyncStream<Element>: AsyncSequence {
         build(Continuation(_stream: _Held(_stream)))
     }
     init(unfolding produce: @escaping () async -> Element?, onCancel: (@Sendable () -> Void)? = nil) {
-        _stream = _Stream<Element>()
-        _stream.produce = produce
-        _stream.onEnd = { if $0 { onCancel?() } }
+        _stream = _Stream(unfolding: produce, onCancel)
     }
     static func makeStream(of elementType: Element.Type = Element.self, bufferingPolicy limit: Continuation.BufferingPolicy = .unbounded) -> (stream: AsyncStream<Element>, continuation: Continuation) {
         var kept: Continuation?
@@ -1463,7 +1463,7 @@ struct AsyncStream<Element>: AsyncSequence {
         typealias Failure = Never
         let _stream: _Stream<Element>
         mutating func next() async -> Element? {
-            if let make = _stream.produce { return try! await _stream.produced(make) }
+            if _stream.unfolds { return try! await _stream.produced() }
             return try! _stream.next()
         }
         mutating func next(isolation actor: isolated (any Actor)?) async -> Element? { return await next() }
@@ -1511,7 +1511,7 @@ struct AsyncThrowingStream<Element, Failure: Error>: AsyncSequence {
     struct Iterator: AsyncIteratorProtocol {
         let _stream: _Stream<Element>
         mutating func next() async throws -> Element? {
-            if let make = _stream.produce { return try await _stream.produced(make) }
+            if _stream.unfolds { return try await _stream.produced() }
             return try _stream.next()
         }
         mutating func next(isolation actor: isolated (any Actor)?) async throws(Failure) -> Element? {
@@ -1532,8 +1532,7 @@ extension AsyncThrowingStream where Failure == any Error {
         build(Continuation(_stream: _Held(_stream)))
     }
     init(unfolding produce: @escaping () async throws -> Element?) where Failure == any Error {
-        _stream = _Stream<Element>()
-        _stream.produce = produce
+        _stream = _Stream(unfolding: produce, nil)
     }
     static func makeStream(of elementType: Element.Type = Element.self, throwing failureType: Failure.Type = Failure.self, bufferingPolicy limit: Continuation.BufferingPolicy = .unbounded) -> (stream: AsyncThrowingStream<Element, any Error>, continuation: Continuation) {
         var kept: Continuation?

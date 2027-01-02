@@ -300,7 +300,7 @@ extension UIView {
         guard view.window != nil, kind != 0 else { return Motion(d, 0, options).run(animations ?? {}, completion) }
         let t = CATransition()
         // 1 and 2 go around an axis from above to below, 6 and 7 around one that lies.
-        if let way = [1: CATransitionSubtype.fromLeft, 2: .fromRight, 6: .fromTop, 7: .fromBottom][kind] { (t.type, t.subtype) = (.flip, way) } else if kind != 5 { unready("a transition that curls a view away") as Void }
+        if let way = [1: CATransitionSubtype.fromLeft, 2: .fromRight, 6: .fromTop, 7: .fromBottom][kind] { (t.type, t.subtype) = (.flip, way) } else if kind != 5 { t.type = kind == 3 ? .curl : .uncurl }
         (t.duration, t.timingFunction) = (d, Motion.curve(options))
         view.layer.add(t, forKey: kCATransition)
         // What is changed in it is there at once, under the picture of what was.

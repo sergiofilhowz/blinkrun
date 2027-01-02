@@ -41,7 +41,8 @@ public enum UIBehavioralStyle: UInt, Sendable { case automatic, pad, mac }
 @MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
 @MainActor @preconcurrency public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
 public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat) }
-@MainActor @preconcurrency public final class UIPointerStyle: NSObject {
+@MainActor @preconcurrency public final class UIPointerStyle: NSObject, NSCopying {
+    public func copy(with zone: NSZone? = nil) -> Any { self }
     public let shape: UIPointerShape?, axes: UIAxis, hides: Bool
     private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (shape, axes, hides) = (s, a, h) }
     public convenience init(shape: UIPointerShape, constrainedAxes: UIAxis = []) { self.init(shape, constrainedAxes, false) }
@@ -176,10 +177,13 @@ extension UIEditMenuInteractionDelegate {
     public func updateVisibleMenuPosition(animated: Bool) { reloadVisibleMenu() }
     public func location(in v: UIView?) -> CGPoint { .zero }
 }
+public typealias UIContextMenuContentPreviewProvider = () -> UIViewController?
+public typealias UIContextMenuActionProvider = ([UIMenuElement]) -> UIMenu?
 @MainActor @preconcurrency public final class UIContextMenuConfiguration: NSObject {
     @_foreign("UIContextMenuConfigurationElementOrder") public nonisolated enum ElementOrder: Int, Sendable { case automatic, priority, fixed }
-    public var preferredMenuElementOrder = ElementOrder.automatic, badgeCount = 0
-    public var secondaryItemIdentifiers: Set<AnyHashable> = []
+    public var preferredMenuElementOrder = ElementOrder.automatic
+    public var badgeCount = 0 { didSet { if badgeCount != 0 { unready("the number beside what a menu is for") as Void } } }
+    public var secondaryItemIdentifiers: Set<AnyHashable> = [] { didSet { if !secondaryItemIdentifiers.isEmpty { unready("a menu for several items at once") as Void } } }
     public let identifier: any NSCopying, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
     public init(identifier: (any NSCopying)? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? NSUUID(), previewProvider, actionProvider) }
 }
@@ -208,7 +212,7 @@ extension UIContextMenuInteractionDelegate {
     public init(delegate: any UIContextMenuInteractionDelegate) { self.delegate = delegate; super.init() }
     /// A button's own menu, that a long press opens too.
     private var own: (() -> UIMenu?)?
-    init(own: @escaping () -> UIMenu?) { self.own = own; super.init() }
+    init(own: @escaping () -> UIMenu?, _ d: (any UIContextMenuInteractionDelegate)? = nil) { (self.own, delegate) = (own, d); super.init() }
     private lazy var hold: UILongPressGestureRecognizer = { let g = UILongPressGestureRecognizer(target: nil, action: nil); g.ear = { [weak self] in guard let self else { return }; if let takes { takes(hold) } else { held() } }; return g }()
     /// Who asks somebody else first what there is under the finger has it for itself, and says by `open` what comes of it.
     @_spi(Modules) public var takes: ((UILongPressGestureRecognizer) -> Void)?
@@ -223,23 +227,27 @@ extension UIContextMenuInteractionDelegate {
         // A page can stand there without a menu.
         let said = c.actionProvider?(usual), shown = c.shows()
         guard let m = said ?? (shown == nil ? nil : UIMenu()) else { return }
-        let moves = MenuMoves(shown)
+        // Apple's order: what is lifted, then that it comes.
+        let lifted = delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? .plain(view), moves = MenuMoves(shown)
         delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)
         moves.go()
-        Menus.open(m, of: delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? UITargetedPreview(view: view), by: view, shown: shown.map { s in s.onPlate { [weak self] in
+        let taps = { [weak self] in
             guard let self else { return }
-            let moves = MenuMoves(s)
+            let moves = MenuMoves(shown)
             delegate?.contextMenuInteraction(self, willPerformPreviewActionForMenuWith: c, animator: moves)
             Menus.close()
             moves.go()
-        } }) { [weak self] in
+        }
+        Menus.open(m, of: lifted, by: view, shown: shown.map { $0.onPlate(taps) }) { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated {
                 guard let self else { return }
                 let moves = MenuMoves(shown)
                 self.delegate?.contextMenuInteraction(self, willEndFor: c, animator: moves)
                 moves.go()
+                self.delegate?.contextMenuInteraction(self, configuration: c, dismissalPreviewForItemWithIdentifier: c.identifier)?.isBack(of: lifted)
             } }
         }
+        Menus.now?.taken = taps
     }
     public func dismissMenu() { if isOurs { Menus.close() } }
     /// Whether the menu that is open is of this interaction.

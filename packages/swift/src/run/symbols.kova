@@ -111,12 +111,7 @@ fn (s: mut Symbol)->keep_words(text: String) {
 // Where a function of this symbol begins: 0 if the program has none, 1 if that can't be told.
 fn (r: mut Runner)->symbol(name: String) u64 {
     if !name.starts_with("$s") {
-        // What is in C has the name that it has there.
-        let at: ?u64 = r.m.w.c->address_named(name)
-        if at == null || r.m.w.c->set_waiting() != null {
-            return 0
-        }
-        return at
+        return r->symbol_of_c(name)
     }
     var s = Symbol{ text: name.clone(), at: 2, words: List<String>.new() }
     let module: String = s->name()
@@ -180,6 +175,25 @@ fn (r: mut Runner)->symbol(name: String) u64 {
     let pack: u32 = r.m->empty_pack()
     let made: u32 = r.m->instance(make::Key.of(make::Ik.Body, found, pack))
     return r.m.entries[usize(made)]
+}
+
+// The same for a function or a variable in C. What is Apple's and isn't in C here can't be told.
+fn (r: mut Runner)->symbol_of_c(name: String) u64 {
+    let at: u64 = r.m.w.c->loaded(name) ?? 0
+    let wrong: ?String = r->after_making()
+    if wrong != null {
+        return 1
+    }
+    if at != 0 {
+        return at
+    }
+    let id: u32 = r.m.w.p.atoms->intern(name.bytes())
+    for i, m in r.m.w.modules {
+        if r.m.w.name_of(m.name) == "Darwin" && r.m.w.global_named(u32(i), id) != 0 {
+            return 1
+        }
+    }
+    return 0
 }
 
 fn (r: Runner).fits(decl: u32, labels: []String, bare: bool) bool {

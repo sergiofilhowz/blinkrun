@@ -112,6 +112,8 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     public convenience init?(cString: UnsafePointer<Int8>, encoding: UInt) { guard let s = String(cString: cString, encoding: .init(rawValue: encoding)) else { return nil }; self.init(string: s) }
     public convenience init?(utf8String: UnsafePointer<Int8>) { self.init(cString: utf8String, encoding: 4) }
     public convenience init(contentsOf url: URL, encoding: UInt) throws { self.init(string: try String(contentsOf: url, encoding: .init(rawValue: encoding))) }
+    public convenience init(contentsOf url: URL, usedEncoding e: UnsafeMutablePointer<UInt>?) throws { var used = String.Encoding.utf8; self.init(string: url.isFileURL ? try String(contentsOf: url, usedEncoding: &used) : try String.guessed(try Data(contentsOf: url), &used, [NSURLErrorKey: url])); e?.pointee = used.rawValue }
+    public convenience init(contentsOfFile path: String, usedEncoding e: UnsafeMutablePointer<UInt>?) throws { try self.init(contentsOf: URL(fileURLWithPath: path), usedEncoding: e) }
     public convenience init(contentsOfFile path: String, encoding: UInt) throws { self.init(string: try String(contentsOfFile: path, encoding: .init(rawValue: encoding))) }
     public required init?(coder: NSCoder) { guard let s = coder.decodeText("NS.string") else { return nil }; own = s }
     public func encode(with coder: NSCoder) { coder.encode(held, forKey: "NS.string") }
@@ -189,8 +191,8 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
     open func commonPrefix(with s: String, options: CompareOptions = []) -> String { held.commonPrefix(with: s, options: options) }
 
     @objc(uppercaseString) open var uppercased: String { held.uppercased() }
-    @objc(lowercaseString) open var lowercased: String { held.lowercased() }
-    @objc(capitalizedString) open var capitalized: String { held.capitalized }
+    @objc(lowercaseString) open var lowercased: String { held.lowercased(with: nil) }
+    @objc(capitalizedString) open var capitalized: String { held.finalSigmas(held.titled(.core)) }
     open var localizedUppercase: String { held.localizedUppercase }
     open var localizedLowercase: String { held.localizedLowercase }
     open var localizedCapitalized: String { held.localizedCapitalized }

@@ -152,9 +152,9 @@ open class FileManager: NSObject, @unchecked Sendable {
     open func url(forUbiquityContainerIdentifier id: String?) -> URL? { nil }
     // Nobody is signed in to a cloud: nothing is there.
     open func isUbiquitousItem(at url: URL) -> Bool { false }
-    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
-    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
-    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
+    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: url]) }
+    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
+    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(fileExists(atPath: to.path) ? .fileWriteFileExists : .ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
     open var ubiquityIdentityToken: (any NSCoding & NSCopying & NSObjectProtocol)? { nil }
 
     // MARK: What is there
@@ -167,7 +167,7 @@ open class FileManager: NSObject, @unchecked Sendable {
     }
     open func fileExists(atPath p: String, isDirectory: inout Bool) -> Bool { guard !p.isEmpty, let s = Files.stat(p) else { return false }; isDirectory = Files.type(s) == Files.folderBit; return true }
     open func isReadableFile(atPath p: String) -> Bool { _native_access(p, 4) == 0 }
-    open func isWritableFile(atPath p: String) -> Bool { _native_access(p, 2) == 0 }
+    open func isWritableFile(atPath p: String) -> Bool { _native_access(p, 2) == 0 && (Files.stat(p)?[16] ?? 0) & Files.locked == 0 }
     open func isExecutableFile(atPath p: String) -> Bool { _native_access(p, 1) == 0 }
     open func isDeletableFile(atPath p: String) -> Bool { _native_access(Paths.parent(p).isEmpty ? "." : Paths.parent(p), 2) == 0 }
     open func contents(atPath p: String) -> Data? { Files.read(p).map { Data($0) } }
@@ -189,7 +189,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         default: return x[1] == y[1] && Files.read(a) == Files.read(b)
         }
     }
-    open func displayName(atPath p: String) -> String { Paths.last(p) }
+    open func displayName(atPath p: String) -> String { Files.shown(p) }
     /// It is the pool's: good for as long as what runs now does.
     open func fileSystemRepresentation(withPath p: String) -> UnsafePointer<CChar> { NSString(string: p).fileSystemRepresentation }
     open func componentsToDisplay(forPath p: String) -> [String]? { fileExists(atPath: p) ? Paths.parts(p).map { $0 == "/" ? "/" : $0 } : nil }
@@ -213,7 +213,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         guard let s = Files.stat(p) else { throw CocoaError.file(_native_error(), p, reading: true) }
         guard Files.type(s) == Files.folderBit else { throw CocoaError.file(20, p, reading: true) }
         let base = URL(fileURLWithPath: p, isDirectory: true)
-        return try contentsOfDirectory(atPath: p).filter { !(options.contains(.skipsHiddenFiles) && $0.utf8.first == 46) }.map { name in
+        return try contentsOfDirectory(atPath: p).filter { !(options.contains(.skipsHiddenFiles) && Files.isHidden(p + "/" + $0)) }.map { name in
             let folder = Files.stat(p + "/" + name, follow: false).map { Files.type($0) == Files.folderBit } ?? false
             return options.contains(.producesRelativePathURLs) ? URL(fileURLWithPath: name, isDirectory: folder, relativeTo: base) : base.appendingPathComponent(name, isDirectory: folder)
         }
@@ -256,17 +256,17 @@ open class FileManager: NSObject, @unchecked Sendable {
             if into { into = false; enter(now) }
             while !done, let last = open.last {
                 guard let name = open[open.count - 1].names.popLast() else { open.removeLast(); continue }
-                if options.contains(.skipsHiddenFiles), name.utf8.first == 46 { continue }
                 now = last.folder.isEmpty ? name : "\(last.folder)/\(name)"
+                if options.contains(.skipsHiddenFiles), Files.isHidden("\(top)/\(now)") { continue }
                 let folder = Files.stat("\(top)/\(now)", follow: false).map { Files.type($0) == Files.folderBit } ?? false
-                into = folder && !options.contains(.skipsSubdirectoryDescendants) && !(options.contains(.skipsPackageDescendants) && FileManager.isPackage(name))
+                into = folder && !options.contains(.skipsSubdirectoryDescendants) && !(options.contains(.skipsPackageDescendants) && FileManager.isPackage("\(top)/\(now)"))
                 guard let base else { return now }
                 return options.contains(.producesRelativePathURLs) ? URL(fileURLWithPath: now, isDirectory: folder, relativeTo: base) : base.appendingPathComponent(now, isDirectory: folder)
             }
             return nil
         }
     }
-    static func isPackage(_ name: String) -> Bool { ["app", "bundle", "framework", "xcodeproj", "xcworkspace", "playground", "rtfd", "pages", "numbers", "key", "photoslibrary", "xcassets"].contains(Paths.ext(name)) }
+    static func isPackage(_ name: String) -> Bool { ["app", "bundle", "framework", "xcodeproj", "xcworkspace", "playground", "rtfd", "pages", "numbers", "key", "photoslibrary", "xcassets"].contains(Paths.ext(name)) || Files.finder(name) & Files.Finder.package != 0 }
     open func enumerator(atPath p: String) -> DirectoryEnumerator? { Files.isFolder(p) ? DirectoryEnumerator(p, nil, [], nil) : nil }
     open func enumerator(at url: URL, includingPropertiesForKeys keys: [URLResourceKey]?, options: DirectoryEnumerationOptions = [], errorHandler: ((URL, any Error) -> Bool)? = nil) -> DirectoryEnumerator? {
         DirectoryEnumerator(url.path, URL(fileURLWithPath: url.path, isDirectory: true), options, errorHandler)
@@ -274,6 +274,7 @@ open class FileManager: NSObject, @unchecked Sendable {
 
     open func createDirectory(atPath p: String, withIntermediateDirectories all: Bool, attributes: [FileAttributeKey: Any]? = nil) throws {
         let p = Paths.trimmed(p)
+        if Files.isShut(p), !Files.there(p) { throw CocoaError.file(1, p, reading: false) }
         var e = -_native_mkdir(p, 0o777)
         if e == 2, all { try createDirectory(atPath: Paths.parent(p), withIntermediateDirectories: true, attributes: attributes); e = -_native_mkdir(p, 0o777) }
         if e == 17, all, Files.isFolder(p) { return }
@@ -290,13 +291,13 @@ open class FileManager: NSObject, @unchecked Sendable {
 
     // MARK: Links
 
-    open func createSymbolicLink(atPath p: String, withDestinationPath to: String) throws { let e = _native_symlink(to, p); if e < 0 { throw CocoaError.file(-e, p, reading: false) } }
+    open func createSymbolicLink(atPath p: String, withDestinationPath to: String) throws { let e = Files.isShut(p) ? -1 : _native_symlink(to, p); if e < 0 { throw CocoaError.file(-e, p, reading: false) } }
     open func createSymbolicLink(at url: URL, withDestinationURL to: URL) throws { try createSymbolicLink(atPath: url.path, withDestinationPath: to.baseURL == nil ? to.path : to.relativePath) }
     open func destinationOfSymbolicLink(atPath p: String) throws -> String {
         guard let to = _native_readlink(p) else { throw CocoaError.file(Files.stat(p, follow: false) == nil ? _native_error() : 22, p, reading: true) }
         return to
     }
-    open func linkItem(atPath a: String, toPath b: String) throws { let e = _native_link(a, b); if e < 0 { throw CocoaError.file(-e, a, reading: false, how: "Link", to: b) } }
+    open func linkItem(atPath a: String, toPath b: String) throws { let e = Files.isShut(b) ? -1 : _native_link(a, b); if e < 0 { throw CocoaError.file(-e, a, reading: false, how: "Link", to: b) } }
     open func linkItem(at a: URL, to b: URL) throws { try linkItem(atPath: a.path, toPath: b.path) }
 
     // MARK: Copying, moving, removing
@@ -305,6 +306,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         guard delegate?.fileManager(self, shouldCopyItemAtPath: a, toPath: b) ?? true else { return }
         guard Files.stat(a, follow: false) != nil else { throw CocoaError.file(_native_error(), a, reading: true) }
         guard Files.stat(b, follow: false) == nil else { throw CocoaError.file(17, a, reading: false, how: "Copy", to: b) }
+        if Files.isShut(b) { throw CocoaError.file(1, a, reading: false, how: "Copy", to: b) }
         if let (e, at) = Files.copy(Paths.trimmed(a), Paths.trimmed(b)) { throw CocoaError.file(e, at.hasPrefix(b) ? a : at, reading: !at.hasPrefix(b) && e == 13, how: "Copy", to: b) }
     }
     open func copyItem(at a: URL, to b: URL) throws { try copyItem(atPath: try own(a, true), toPath: try own(b, false)) }
@@ -314,7 +316,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         guard let x = Files.stat(a, follow: false) else { throw CocoaError.file(_native_error(), a, reading: false, how: "Move", to: b) }
         // Only a change of its own letters' case is let through.
         if let y = Files.stat(b, follow: false), !(x[2] == y[2] && x[3] == y[3]) { throw CocoaError.file(17, a, reading: false, how: "Move", to: b) }
-        let e = -_native_rename(a, b)
+        let e = Files.isShut(a) || Files.isShut(b) ? 1 : -_native_rename(a, b)
         if e == 18 {
             if let (e, _) = Files.copy(a, b) { _ = Files.remove(b); throw CocoaError.file(e, a, reading: false, how: "Move", to: b) }
             _ = Files.remove(a)
@@ -370,18 +372,32 @@ open class FileManager: NSObject, @unchecked Sendable {
         if let n = Files.owner(s[5], "/etc/passwd") { out[.ownerAccountName] = n }
         if let n = Files.owner(s[6], "/etc/group") { out[.groupOwnerAccountName] = n }
         if type == .typeRegular || type == .typeDirectory {
-            out[.protectionKey] = FileProtectionType.completeUntilFirstUserAuthentication.rawValue as NSString
-            out[.extensionHidden] = NSNumber(value: false); out[.appendOnly] = NSNumber(value: false); out[.immutable] = NSNumber(value: false)
+            // How it is protected is not among these in a simulator, whatever was set.
+            out[.extensionHidden] = NSNumber(value: Files.finder(p) & Files.Finder.ending != 0); out[.appendOnly] = NSNumber(value: s[16] & Files.growing != 0); out[.immutable] = NSNumber(value: s[16] & Files.locked != 0)
         }
-        if type == .typeRegular { out[.hfsCreatorCode] = NSNumber(value: 0); out[.hfsTypeCode] = NSNumber(value: 0) }
         return out
     }
     open func setAttributes(_ attributes: [FileAttributeKey: Any], ofItemAtPath p: String) throws {
         if attributes.isEmpty { return }
         guard let s = Files.stat(p) else { throw CocoaError.file(_native_error(), p, reading: false) }
+        func date(_ k: FileAttributeKey) -> Date? {
+            guard let v = attributes[k] else { return nil }
+            guard let d = v as? Date else { _raise(.invalidArgumentException, "-[\(v as AnyObject is NSString ? "__NSCFString" : "\(type(of: v as AnyObject))") timeIntervalSinceReferenceDate]: unrecognized selector sent to instance") }
+            return d
+        }
+        func flag(_ k: FileAttributeKey) -> Bool? { (attributes[k] as? NSNumber)?.boolValue }
+        // What is locked has to be opened before anything else of it changes, and what is to be locked is that in the end.
+        var held = s[16] & (Files.locked | Files.growing)
+        for (k, bit) in [(FileAttributeKey.immutable, Files.locked), (.appendOnly, Files.growing)] where flag(k) == false && held & bit != 0 { Files.setFlag(p, bit, false); held &= ~bit }
+        let rest = attributes.keys.contains { ![.immutable, .appendOnly, .size, .type, .busy, .protectionKey, .hfsCreatorCode, .hfsTypeCode].contains($0) }
+        // Nobody gives a file away, or to a group that he isn't in.
+        func another(_ k: FileAttributeKey, _ own: Int) -> Bool { (attributes[k] as? NSNumber).map { $0.intValue != own } ?? false }
+        if held != 0 && rest || another(.ownerAccountID, s[5]) || another(.groupOwnerAccountID, s[6]) { throw CocoaError.file(1, p, reading: false) }
         if let mode = attributes[.posixPermissions] as? NSNumber { let e = -_native_chmod(p, mode.int32Value); if e != 0 { throw CocoaError.file(e, p, reading: false) } }
-        if let d = attributes[.creationDate] as? Date { Files.setMade(p, d) }
-        if let d = attributes[.modificationDate] as? Date { let e = -_native_utimes(p, s[8] * 1_000_000_000 + s[9], Files.nanoseconds(d)); if e != 0 { throw CocoaError.file(e, p, reading: false) } }
+        if let d = date(.creationDate) { Files.setMade(p, d) }
+        if let d = date(.modificationDate) { let e = -Files.setTimes(p, s, written: d); if e != 0 { throw CocoaError.file(e, p, reading: false) } }
+        if let on = flag(.extensionHidden) { Files.setFinder(p, Files.Finder.ending, on) }
+        for (k, bit) in [(FileAttributeKey.immutable, Files.locked), (.appendOnly, Files.growing)] where flag(k) == true { Files.setFlag(p, bit, true) }
     }
     open func attributesOfFileSystem(forPath p: String) throws -> [FileAttributeKey: Any] {
         let v = _native_volume(p)

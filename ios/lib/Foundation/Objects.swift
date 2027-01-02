@@ -510,7 +510,8 @@ open class NSNumber: NSValue, ExpressibleByIntegerLiteral, ExpressibleByFloatLit
         let v = doubleValue
         return v == v.rounded() && abs(v) < 0x1p62 ? Int(v) : v.hashValue
     }
-    open func description(withLocale locale: Locale?) -> String {
+    open func description(withLocale l: Any?) -> String {
+        let locale = l as? Locale
         if isBool { return bits != 0 ? "1" : "0" }
         if isDecimal { return locale?.decimalSeparator.map { decimal.description.replacingOccurrences(of: ".", with: $0) } ?? decimal.description }
         if let locale {

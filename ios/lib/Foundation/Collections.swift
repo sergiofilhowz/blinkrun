@@ -206,7 +206,7 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
         let at = "0x" + String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)
         return "<\(kind) \(at)>(\n" + held.map { (($0 as AnyObject) as? NSObject)?.debugDescription ?? "\($0)" }.joined(separator: ",\n") + "\n)\n"
     }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open func description(withLocale locale: Any?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
 }
 
 open class NSMutableArray: NSArray, @unchecked Sendable {
@@ -331,7 +331,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     }
     open override var hash: Int { count }
     open override var description: String { OldStyle.text(held, 0) }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open func description(withLocale locale: Any?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
     open var descriptionInStringsFileFormat: String { held.sorted { "\($0.key)" < "\($1.key)" }.map { "\(OldStyle.quoted("\($0.key)")) = \(OldStyle.quoted("\($0.value)"));\n" }.joined() }
 }
 
@@ -636,7 +636,9 @@ public struct NSPointerFunctions: Sendable {
     public struct Options: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let strongMemory: Options = [], weakMemory = Options(rawValue: 5), objectPersonality: Options = [], opaquePersonality = Options(rawValue: 256), objectPointerPersonality = Options(rawValue: 512), copyIn = Options(rawValue: 65536)
+        public static let strongMemory: Options = [], opaqueMemory = Options(rawValue: 2), mallocMemory = Options(rawValue: 3), machVirtualMemory = Options(rawValue: 4), weakMemory = Options(rawValue: 5)
+        public static let objectPersonality: Options = [], opaquePersonality = Options(rawValue: 256), objectPointerPersonality = Options(rawValue: 512), cStringPersonality = Options(rawValue: 768)
+        public static let structPersonality = Options(rawValue: 1024), integerPersonality = Options(rawValue: 1280), copyIn = Options(rawValue: 65536)
     }
 }
 /// An object as a key: by what it says of itself when it is an NSObject, by where it is otherwise or when asked to.

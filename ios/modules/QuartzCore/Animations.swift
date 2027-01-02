@@ -167,7 +167,7 @@ open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
 }
 @_foreign public struct CATransitionType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal")
     /// How UIKit turns a view over.
-    @_spi(Modules) public static let flip = Self(rawValue: "oglFlip")
+    @_spi(Modules) public static let flip = Self(rawValue: "oglFlip"), curl = Self(rawValue: "pageCurl"), uncurl = Self(rawValue: "pageUnCurl")
 }
 @_foreign public struct CATransitionSubtype: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
 public let kCATransition = "transition"
@@ -318,5 +318,5 @@ public final class CADisplayLink: NSObject, @unchecked Sendable {
         guard let o = o as? CAGradientLayer else { return }
         (colors, locations, startPoint, endPoint, type) = (o.colors, o.locations, o.startPoint, o.endPoint, o.type)
     }
-    open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintGradient(into: list) }
+    open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintGradient(into: list, scale) }
 }

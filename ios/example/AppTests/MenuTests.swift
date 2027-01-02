@@ -114,6 +114,42 @@ import XCTest
         XCTAssertEqual(Asked.tree().filter { $0.kind == .scrollView }.count, 1)
         XCTAssertEqual(find(.image, "remove")?.width, 12.67)
     }
+    /// One that goes up is turned over, unless the app says that its order stays.
+    func testAnOrderThatStays() async {
+        let m = UIMenu(children: (1...12).map { act("Row \($0)") })
+        for (fixed, y) in [(false, 530.0), (true, 72.0)] {
+            button.preferredMenuElementOrder = fixed ? .fixed : .automatic
+            await open(m, at: CGRect(x: 160, y: 430, width: 80, height: 30))
+            XCTAssertEqual(find(.button, "Row 1")?.minY, y, "\(fixed)")
+            tap(CGPoint(x: 5, y: 780))
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+    /// Few pictures have much room, six are all that is seen at once, and a finger brings the others.
+    func testHowWidePalettesAre() async {
+        func palette(_ n: Int) -> UIMenu { UIMenu(options: [.displayInline, .displayAsPalette], children: (0..<n).map { act("p\($0)", "star") }) }
+        for (n, x, w) in [(1, 138.67, 125), (2, 117.67, 83.33), (3, 107, 62.67), (4, 87.67, 56.67), (5, 94.33, 42.67), (6, 87, 38), (9, 87, 38)] as [(Int, Double, Double)] {
+            await open(UIMenu(children: [act("Before"), palette(n), act("Row")]), at: CGRect(x: 171, y: 120, width: 60, height: 40))
+            XCTAssertEqual([find(.button, "p0")?.minX, find(.button, "p0")?.width].map { Double($0 ?? 0) }, [x, w], "\(n)")
+            XCTAssertEqual(find(.button, "p0").map { $0.minY - (find(.button, "Before")?.maxY ?? 0) }, 10, "\(n)")
+            XCTAssertEqual(find(.button, "p8") == nil, true)
+            if n == 9 {
+                let f = Finger(CGPoint(x: 290, y: 205), in: window)
+                f.down(); for i in 1...10 { f.move(to: CGPoint(x: 290 - 20 * i, y: 205)) }; f.up()
+                await until { self.find(.button, "p8") != nil }
+                XCTAssertNotNil(find(.button, "p8"))
+            }
+            tap(CGPoint(x: 5, y: 780))
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+    }
+    /// Three of the middle size stand in a row, and the others are rows under them.
+    func testTilesThatThereIsNoRoomFor() async {
+        let m = UIMenu(options: .displayInline, children: (0..<5).map { act("m\($0)", "star", $0 == 0 ? .on : .off) })
+        m.preferredElementSize = .medium
+        await open(UIMenu(children: [m, act("Row")]), at: CGRect(x: 171, y: 120, width: 60, height: 40))
+        XCTAssertEqual(["m0", "m2", "m3", "m4", "Row"].map { find(.button, $0) }, [CGRect(x: 84, y: 120, width: 78, height: 77), CGRect(x: 240, y: 120, width: 78, height: 77), CGRect(x: 76, y: 197, width: 250, height: 42), CGRect(x: 76, y: 239, width: 250, height: 42), CGRect(x: 76, y: 302, width: 250, height: 42)])
+    }
     func testAClassOfItemsSaysItItself() {
         final class Named: UIBarButtonItem { override var accessibilityLabel: String? { get { "By itself" } set {} } }
         let bar = UINavigationBar(frame: CGRect(x: 0, y: 60, width: 402, height: 44)), item = UINavigationItem(title: "Here")
@@ -254,5 +290,18 @@ import XCTest
         try await middle(Parts(seen: seen), hold: true)
         XCTAssertEqual(seen.said, ["primary"])
         XCTAssertNotNil(find(.button, "One"))
+    }
+    /// A copy does the same, and can be called something else.
+    func testAnItemIsCopied() {
+        var n = 0
+        let one = UIAction(title: "One", attributes: .destructive, state: .on) { _ in n += 1 }, two = one.copy() as! UIAction
+        two.title = "Two"
+        two.handler(two)
+        XCTAssertEqual([one.title, two.title], ["One", "Two"])
+        XCTAssertEqual([two.attributes == .destructive, two.state == .on, two.identifier == one.identifier, n == 1], [true, true, true, true])
+        let menu = UIMenu(title: "All", options: .displayInline, children: [one]).copy() as! UIMenu
+        XCTAssertTrue(menu.title == "All" && menu.options == .displayInline && menu.children.first === one)
+        let key = UIKeyCommand(title: "Save", action: #selector(UIResponderStandardEditActions.copy(_:)), input: "s", modifierFlags: .command).copy() as! UIKeyCommand
+        XCTAssertEqual([key.title, key.input], ["Save", "s"])
     }
 }

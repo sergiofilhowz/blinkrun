@@ -57,6 +57,30 @@ struct NumberTests {
         #expect(vDSP.mean(x) == vDSP.sum(x) / 64 && abs(vDSP.mean(x) - 0.25) < 1e-5)
         #expect(vDSP.add(2, [1 as Float, 2]) == [3, 4] && vDSP.clip([-1 as Float, 0.5, 9], to: 0...1) == [0, 0.5, 1])
     }
+    /// The second half is the first one again, and half a window has nothing there. Numbers from Apple's.
+    @Test func windowsOfASound() {
+        func near(_ a: [Float], _ b: [Float]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 } }
+        #expect(near(vDSP.window(ofType: Float.self, usingSequence: .hanningNormalized, count: 8, isHalfWindow: false), [0, 0.23914634, 0.8164966, 1.3938469, 1.6329932, 1.3938469, 0.8164966, 0.23914634]))
+        #expect(near(vDSP.window(ofType: Float.self, usingSequence: .blackman, count: 8, isHalfWindow: true), [0, 0.0664466, 0.34, 0.7735534, 0, 0, 0, 0]))
+        #expect(near(vDSP.window(ofType: Float.self, usingSequence: .hamming, count: 8, isHalfWindow: true), [0.08, 0.2147309, 0.54, 0.8652691, 0, 0, 0, 0]))
+    }
+    @Test func aPictureTakesAllTheLightThereIs() throws {
+        // The third of each px goes from 3 to 253, and its four are there as often.
+        let v: [UInt8] = [3, 10, 128, 253]
+        var a = try filled(4, 1) { x, _ in [0, 0, v[x], 0] }, b = try vImage_Buffer(width: 4, height: 1, bitsPerPixel: 32)
+        defer { a.free(); b.free() }
+        #expect(vImageContrastStretch_ARGB8888(&a, &b, 0) == kvImageNoError)
+        #expect((0..<4).map { px(b, $0, 0)[2] } == [0, 7, 127, 255])
+        #expect(vImageEqualization_ARGB8888(&a, &b, 0) == kvImageNoError)
+        #expect((0..<4).map { px(b, $0, 0)[2] } == [64, 128, 191, 255])
+        // What is added at the end is all that rounds.
+        var m = [Int16](repeating: 0, count: 16)
+        m[10] = 128
+        #expect(vImageMatrixMultiply_ARGB8888(&a, &b, m, 256, nil, nil, 0) == kvImageNoError)
+        #expect((0..<4).map { px(b, $0, 0)[2] } == [2, 5, 64, 127])
+        #expect(vImageMatrixMultiply_ARGB8888(&a, &b, m, 256, nil, [0, 0, 0, 0], 0) == kvImageNoError)
+        #expect((0..<4).map { px(b, $0, 0)[2] } == [1, 5, 64, 126])
+    }
     /// As pictures of screens are compared: how far each px is from the other by eye, one number for each.
     @Test func howUnlikeTwoColoursAre() {
         let r = CGRect(x: 0, y: 0, width: 1, height: 1), context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])

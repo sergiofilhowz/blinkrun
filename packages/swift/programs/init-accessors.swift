@@ -72,3 +72,17 @@ struct Steady {
     init(_ n: Int) { self.n = n; self.n = n + 1 }
 }
 print(Steady(3).n)
+
+// In a class, `Self` is the one that is made.
+class Base {
+    class var step: Int { 1 }
+    var _n: Int
+    var n: Int {
+        @storageRestrictions(initializes: _n) init(x) { _n = x * Self.step }
+        get { _n } set { _n = newValue }
+    }
+    required init(_ n: Int) { self.n = n }
+    static func make(_ n: Int) -> Self { Self(n) }
+}
+final class Tens: Base { override class var step: Int { 10 } }
+print(Base(3).n, Tens(3).n, Tens.make(4).n, (Tens.self as Base.Type).init(5).n)
