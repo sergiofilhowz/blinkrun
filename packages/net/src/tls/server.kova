@@ -1,0 +1,636 @@
+// The server's half of the engine: a ClientHello read and answered, in TLS 1.3 or 1.2, and the
+// client's flight heard. It resumes no session, so it gives out no tickets, and takes no early
+// data. Its key shares are X25519's and P-256's: of ML-KEM's only a client's side is in
+// `std::crypto`, and a client that offers that one offers X25519 too.
+import std
+import std::crypto
+import std::random
+
+// What a server waits for.
+enum Turn implements std::Equality {
+    Hello,
+    Certificate,
+    // TLS 1.2's ClientKeyExchange.
+    Exchange,
+    Verify,
+    Finished,
+}
+
+// Begins with a client, that speaks first. `protocols` are what is spoken here, the best first, and
+// `asks` is for a certificate of the client's, without which it goes no further where it `needs`
+// one.
+pub fn Engine.server(
+    protocols: []String,
+    asked: []u16,
+    tls12: bool,
+    tls13: bool,
+    asks: bool,
+    needs: bool,
+) Engine {
+    let suites: List<Suite> = suites_for(asked, tls12, tls13)
+    let first: Suite = suites[0]
+    var shake = Shake.new()
+    shake.suites = own suites
+    shake.asks = asks
+    shake.needs = needs
+    for protocol in protocols {
+        shake.protocols->push(u8(protocol.len()))
+        shake.protocols->append(protocol)
+    }
+    var e = Engine.new(first, own shake)
+    e.serves = true
+    return e
+}
+
+// What a server takes from a ClientHello: each `bytes[at..<end]` of the message, empty where the
+// client says nothing of it.
+struct ClientHello {
+    version: u16,
+    random: Cursor,
+    session: Cursor,
+    suites: Cursor,
+    versions: Cursor,
+    name: Cursor,
+    protocols: Cursor,
+    groups: Cursor,
+    schemes: Cursor,
+    shares: Cursor,
+    extended_master_secret: bool,
+    renegotiates: bool,
+}
+
+// Reads the ClientHello `bytes` (RFC 8446, 4.1.2; RFC 5246, 7.4.1.2). What it doesn't know of is
+// passed over, as both ask of a server.
+fn read_client_hello(bytes: []u8) ClientHello!Alert {
+    let none = Cursor{ at: 0, end: 0 }
+    var r = Cursor.over(bytes)
+    try r->take(4)
+    let version: u16 = try r->uint16(bytes)
+    let random: Cursor = try r->take(32)
+    let session: Cursor = try r->vector8(bytes)
+    let suites: Cursor = try r->vector16(bytes)
+    let compressions: Cursor = try r->vector8(bytes)
+    var hello = ClientHello{
+        version: version,
+        random: random,
+        session: session,
+        suites: suites,
+        versions: none,
+        name: none,
+        protocols: none,
+        groups: none,
+        schemes: none,
+        shares: none,
+        extended_master_secret: false,
+        // TLS_EMPTY_RENEGOTIATION_INFO_SCSV says it too (RFC 5746, 3.3).
+        renegotiates: numbers(suites.rest(bytes)).contains(0x00ff),
+    }
+    if session.end - session.at > 32 || suites.empty() || (suites.end - suites.at) % 2 != 0 {
+        return Alert.DecodeError
+    }
+    if !compressions.rest(bytes).contains(0) {
+        return Alert.IllegalParameter
+    }
+    var extensions: Cursor = none
+    if !r.empty() {
+        extensions = try r->vector16(bytes)
+        try r.finish()
+    }
+    var seen = List<u16>.new()
+    for !extensions.empty() {
+        let kind: u16 = try extensions->uint16(bytes)
+        var data: Cursor = try extensions->vector16(bytes)
+        try note_extension(mut seen, kind)
+        if kind == SUPPORTED_VERSIONS {
+            hello.versions = try data->vector8(bytes)
+            try data.finish()
+        } else if kind == SERVER_NAME {
+            var names: Cursor = try data->vector16(bytes)
+            try data.finish()
+            let type: u8 = try names->byte(bytes)
+            let name: Cursor = try names->vector16(bytes)
+            try names.finish()
+            if type != 0 || name.empty() || name.rest(bytes).contains(0) {
+                return Alert.DecodeError
+            }
+            hello.name = name
+        } else if kind == PROTOCOLS {
+            hello.protocols = try data->vector16(bytes)
+            try data.finish()
+            var each: Cursor = hello.protocols
+            for !each.empty() {
+                let one: Cursor = try each->vector8(bytes)
+                if one.empty() {
+                    return Alert.DecodeError
+                }
+            }
+        } else if kind == SUPPORTED_GROUPS {
+            hello.groups = try data->vector16(bytes)
+            try data.finish()
+        } else if kind == SIGNATURE_ALGORITHMS {
+            hello.schemes = try data->vector16(bytes)
+            try data.finish()
+        } else if kind == KEY_SHARE {
+            hello.shares = try data->vector16(bytes)
+            try data.finish()
+        } else if kind == EXTENDED_MASTER_SECRET {
+            try data.finish()
+            hello.extended_master_secret = true
+        } else if kind == RENEGOTIATION_INFO {
+            let connection: Cursor = try data->vector8(bytes)
+            try data.finish()
+            if !connection.empty() {
+                return Alert.HandshakeFailure
+            }
+            hello.renegotiates = true
+        }
+    }
+    return hello
+}
+
+// One message of the client's, while hands are being shaken.
+fn (e: mut Engine)->attend(said: own List<u8>, io: std::Io) !Alert {
+    let kind: u8 = said[0]
+    match e.shake.turn {
+        Turn.Hello => {
+            if kind != CLIENT_HELLO {
+                return Alert.UnexpectedMessage
+            }
+            try e->greet(own said, io)
+            return
+        }
+        Turn.Certificate => {
+            if kind != CERTIFICATE {
+                return Alert.UnexpectedMessage
+            }
+            try e->hear_certificate(said)
+        }
+        Turn.Exchange => {
+            if kind != CLIENT_KEY_EXCHANGE {
+                return Alert.UnexpectedMessage
+            }
+            try e->hear_half(own said)
+            return
+        }
+        Turn.Verify => {
+            if kind != CERTIFICATE_VERIFY {
+                return Alert.UnexpectedMessage
+            }
+            let signed: CertificateVerify = try read_certificate_verify(said)
+            let signature: []u8 = signed.signature.rest(said)
+            if !offered_schemes().contains(signed.scheme) {
+                return Alert.IllegalParameter
+            }
+            if e.version == TLS13 {
+                try verify_signature(
+                    e.chain[0].public_key,
+                    signed.scheme,
+                    e.signed_content(CLIENT_SIGNATURE_CONTEXT),
+                    signature,
+                )
+            } else {
+                try verify_signature12(
+                    e.chain[0].public_key,
+                    signed.scheme,
+                    e.shake.transcript,
+                    signature,
+                )
+                e->turn_on()
+            }
+            e.shake.turn = Turn.Finished
+        }
+        Turn.Finished => {
+            if kind != FINISHED {
+                return Alert.UnexpectedMessage
+            }
+            try e.hear_finished(said)
+            try e.is_last()
+            e.shake.transcript->append(own said)
+            if e.chain.len() > 0 {
+                e.phase = Phase.Judging
+            } else {
+                e->admit()
+            }
+            return
+        }
+    }
+    e.shake.transcript->append(own said)
+}
+
+// Of the client's Certificate one with nothing in it says that it has none.
+fn (e: mut Engine)->hear_certificate(said: []u8) !Alert {
+    let bare: usize
+    if e.version == TLS13 {
+        bare = 8
+    } else {
+        bare = 7
+    }
+    if said.len() > bare {
+        if e.version == TLS13 {
+            e.chain = try read_certificate(said)
+        } else {
+            e.chain = try read_certificate12(said)
+        }
+    } else if e.shake.needs {
+        if e.version == TLS13 {
+            return Alert.CertificateRequired
+        }
+        return Alert.HandshakeFailure
+    }
+    if e.version == TLS12 {
+        e.shake.turn = Turn.Exchange
+    } else if e.chain.len() > 0 {
+        e.shake.turn = Turn.Verify
+    } else {
+        e.shake.turn = Turn.Finished
+    }
+}
+
+fn (e: Engine).hear_finished(said: []u8) !Alert {
+    if e.version == TLS13 {
+        if e.shake.traffic == null {
+            return Alert.UnexpectedMessage
+        }
+        let checked: !crypto::CryptoError = e.shake.traffic.check_finished(
+            Side.Client,
+            e.shake.transcript,
+            said[4..],
+        )
+        if checked.error != null {
+            return Alert.DecryptError
+        }
+        return
+    }
+    if e.read_clear || e.shake.master == null {
+        return Alert.UnexpectedMessage
+    }
+    let expected: crypto::Secret = verify_data(
+        e.suite.hash_algorithm(),
+        e.shake.master,
+        "client finished",
+        e.shake.transcript,
+    )
+    if !crypto::constant_time_equal(said[4..], expected.bytes()) {
+        return Alert.DecryptError
+    }
+}
+
+// The client has proven all there is to prove: what it sends now is for who reads here.
+fn (e: mut Engine)->admit() {
+    if e.keys == null {
+        return
+    }
+    if e.version == TLS13 {
+        if e.shake.later != null {
+            e.keys.read = RecordKey.new(e.suite, e.shake.later.of(Side.Client))
+        }
+    } else {
+        e->put(CHANGE_CIPHER_SPEC, [u8(1)])
+        e.write_clear = false
+        if e.shake.master == null {
+            return
+        }
+        let proof: crypto::Secret = verify_data(
+            e.suite.hash_algorithm(),
+            e.shake.master,
+            "server finished",
+            e.shake.transcript,
+        )
+        e->put(HANDSHAKE, message(FINISHED, proof.bytes()))
+    }
+    e->open()
+}
+
+// Answers a ClientHello, in the newest version that both speak.
+fn (e: mut Engine)->greet(said: own List<u8>, io: std::Io) !Alert {
+    let hello: ClientHello = try read_client_hello(said)
+    try e.is_last()
+    let versions: List<u16> = numbers(hello.versions.rest(said))
+    let new: bool = versions.contains(TLS13) && offers(e.shake.suites, false)
+    let old: bool = versions.contains(TLS12) || (versions.len() == 0 && hello.version >= TLS12)
+    e.asked_name = hello.name.rest(said).clone()
+    e.shake.schemes = numbers(hello.schemes.rest(said))
+    // Who has only keys from before has nothing to show in TLS 1.3, where they are another thing.
+    if new && (e.shake.identity != null || !old || e.shake.psks.len() == 0) {
+        try e->greet13(hello, own said, io)
+    } else if old && offers(e.shake.suites, true) && !e.shake.retried {
+        try e->greet12(hello, own said, io)
+    } else {
+        return Alert.ProtocolVersion
+    }
+}
+
+// The first of this side's protocols that the client speaks too. None is no reason to go.
+fn (e: mut Engine)->choose_protocol(offered: []u8) !Alert {
+    var mine = Cursor.over(e.shake.protocols)
+    for !mine.empty() {
+        let one: Cursor = try mine->vector8(e.shake.protocols)
+        var theirs = Cursor.over(offered)
+        for !theirs.empty() {
+            let other: Cursor = try theirs->vector8(offered)
+            if other.rest(offered) == one.rest(e.shake.protocols) {
+                e.protocol = other.rest(offered).clone()
+                return
+            }
+        }
+    }
+}
+
+fn (e: Engine).protocol_extension(out: mut List<u8>) {
+    if e.protocol.len() > 0 {
+        var names = List<u8>.new()
+        put16(mut names, u16(e.protocol.len() + 1))
+        names->push(u8(e.protocol.len()))
+        names->append(e.protocol[0..])
+        put_extension(mut out, PROTOCOLS, names)
+    }
+}
+
+// A ServerHello, or a HelloRetryRequest, which is one of a certain random.
+fn hello_to_client(random: []u8, session: []u8, suite: Suite, extensions: []u8) List<u8> {
+    var body = List<u8>.new()
+    put16(mut body, LEGACY_VERSION)
+    body->append(random)
+    body->push(u8(session.len()))
+    body->append(session)
+    put16(mut body, suite.code())
+    body->push(0)
+    if extensions.len() > 0 {
+        put_vector16(mut body, extensions)
+    }
+    return message(SERVER_HELLO, body)
+}
+
+fn (e: mut Engine)->greet13(hello: ClientHello, said: own List<u8>, io: std::Io) !Alert {
+    e.version = TLS13
+    var chosen: ?Suite = null
+    for code in numbers(hello.suites.rest(said)) {
+        let suite: ?Suite = suite_of(e.shake.suites, code)
+        if chosen == null && suite != null && !suite.tls12() {
+            chosen = suite
+        }
+    }
+    if chosen == null {
+        return Alert.HandshakeFailure
+    }
+    if e.shake.retried && chosen != e.suite {
+        return Alert.IllegalParameter
+    }
+    e.suite = chosen
+    if hello.groups.empty() || hello.schemes.empty() {
+        return Alert.MissingExtension
+    }
+    let scheme: ?u16 = e.own_scheme()
+    if scheme == null {
+        return Alert.HandshakeFailure
+    }
+    var theirs: List<u8> = List<u8>.new()
+    var group: ?Group = null
+    for one in [Group.X25519, Group.Secp256r1] {
+        var shares: Cursor = hello.shares
+        for group == null && !shares.empty() {
+            let code: u16 = try shares->uint16(said)
+            let key: Cursor = try shares->vector16(said)
+            if code == one.code() {
+                group = one
+                theirs = key.rest(said).clone()
+            }
+        }
+    }
+    let session: List<u8> = hello.session.rest(said).clone()
+    var extensions = List<u8>.new()
+    put_extension(mut extensions, SUPPORTED_VERSIONS, u16.to_big_endian(TLS13))
+    if group == null {
+        if e.shake.retried {
+            return Alert.IllegalParameter
+        }
+        try e->ask_again(hello, own said, session, own extensions)
+        return
+    }
+    try e->choose_protocol(hello.protocols.rest(said))
+    let share = KeyShare.new(group, io)
+    let shared: crypto::Secret = try share.agree(theirs)
+    var mine = List<u8>.new()
+    put16(mut mine, group.code())
+    put_vector16(mut mine, share.public)
+    put_extension(mut extensions, KEY_SHARE, mine)
+    var drawn = List<u8>.filled(32, 0)
+    random::fill(mut drawn, io)
+    e.shake.transcript->append(own said)
+    e->say(hello_to_client(drawn, session, e.suite, extensions))
+    if !e.shake.retried && session.len() > 0 {
+        e->put(CHANGE_CIPHER_SPEC, [u8(1)])
+    }
+    var schedule = Schedule.new(e.suite)
+    schedule->handshake(shared)
+    let traffic: Traffic = schedule.traffic(e.shake.transcript)
+    e.keys = traffic.keys(Side.Server)
+    e.shake.schedule = own schedule
+    e.shake.traffic = own traffic
+    var spoken = List<u8>.new()
+    e.protocol_extension(mut spoken)
+    var encrypted = List<u8>.new()
+    put_vector16(mut encrypted, spoken)
+    e->say(message(ENCRYPTED_EXTENSIONS, encrypted))
+    if e.shake.asks {
+        var taken = List<u8>.new()
+        put_extension(mut taken, SIGNATURE_ALGORITHMS, scheme_list())
+        // Nothing to tell this request from others by.
+        var request = List<u8>.from([u8(0)])
+        put_vector16(mut request, taken)
+        e->say(message(CERTIFICATE_REQUEST, request))
+        e.requested = true
+    }
+    e->show_certificates(true)
+    e->ask_to_sign(scheme, e.signed_content(SERVER_SIGNATURE_CONTEXT))
+}
+
+// The client sent no share of a group that both know: it is asked for one (RFC 8446, 4.1.4).
+fn (e: mut Engine)->ask_again(
+    hello: ClientHello,
+    said: own List<u8>,
+    session: []u8,
+    extensions: own List<u8>,
+) !Alert {
+    let theirs: List<u16> = numbers(hello.groups.rest(said))
+    var group: ?Group = null
+    for one in [Group.Secp256r1, Group.X25519] {
+        if theirs.contains(one.code()) {
+            group = one
+        }
+    }
+    if group == null {
+        return Alert.HandshakeFailure
+    }
+    put_extension(mut extensions, KEY_SHARE, u16.to_big_endian(group.code()))
+    // The first hello stands in the transcript as its hash (4.4.1).
+    e.shake.transcript = message(MESSAGE_HASH, e.suite.hash_algorithm().digest(said))
+    e->say(hello_to_client(HELLO_RETRY_REQUEST, session, e.suite, extensions))
+    if session.len() > 0 {
+        e->put(CHANGE_CIPHER_SPEC, [u8(1)])
+    }
+    e.shake.retried = true
+}
+
+// The end of a TLS 1.3 server's flight, after its CertificateVerify: from here on it may write.
+fn (e: mut Engine)->end_flight() {
+    if e.shake.traffic == null {
+        return
+    }
+    let finished: List<u8> = e.shake.traffic.finished(Side.Server, e.shake.transcript)
+    e->say(message(FINISHED, finished))
+    if e.shake.schedule == null || e.keys == null {
+        return
+    }
+    e.shake.schedule->master()
+    let later: Traffic = e.shake.schedule.traffic(e.shake.transcript)
+    e.keys.write = RecordKey.new(e.suite, later.of(Side.Server))
+    e.shake.later = own later
+    if e.shake.asks {
+        e.shake.turn = Turn.Certificate
+    } else {
+        e.shake.turn = Turn.Finished
+    }
+}
+
+fn (e: mut Engine)->greet12(hello: ClientHello, said: own List<u8>, io: std::Io) !Alert {
+    e.version = TLS12
+    let scheme: ?u16 = e.own_scheme()
+    // Who names no groups has to take the one that everybody has (RFC 8422, 4).
+    let theirs: List<u16> = numbers(hello.groups.rest(said))
+    var group: ?Group = null
+    if theirs.len() == 0 || theirs.contains(Group.Secp256r1.code()) {
+        group = Group.Secp256r1
+    }
+    if theirs.contains(Group.X25519.code()) {
+        group = Group.X25519
+    }
+    var chosen: ?Suite = null
+    for code in numbers(hello.suites.rest(said)) {
+        let suite: ?Suite = suite_of(e.shake.suites, code)
+        if chosen != null || suite == null || !suite.tls12() {
+            continue
+        }
+        if suite.psk() {
+            if e.shake.psks.len() > 0 {
+                chosen = suite
+            }
+        } else if e.shake.identity != null && scheme != null && group != null {
+            if suite.ecdsa() == (e.shake.identity.key != KeyKind.Rsa) {
+                chosen = suite
+            }
+        }
+    }
+    if chosen == null {
+        return Alert.HandshakeFailure
+    }
+    e.suite = chosen
+    try e->choose_protocol(hello.protocols.rest(said))
+    e.shake.random = hello.random.rest(said).clone()
+    e.shake.extended = hello.extended_master_secret
+    var drawn = List<u8>.filled(32, 0)
+    random::fill(mut drawn, io)
+    if offers(e.shake.suites, false) && e.shake.identity != null {
+        // For a client that speaks TLS 1.3: nobody has taken that out of its offer but itself. Who
+        // has only keys from before can't speak it.
+        drawn[24..] = DOWNGRADE_TLS12
+    }
+    var extensions = List<u8>.new()
+    if hello.renegotiates {
+        put_extension(mut extensions, RENEGOTIATION_INFO, [u8(0)])
+    }
+    if e.shake.extended {
+        put_extension(mut extensions, EXTENDED_MASTER_SECRET, "")
+    }
+    e.protocol_extension(mut extensions)
+    e.shake.transcript->append(own said)
+    e->say(hello_to_client(drawn, "", e.suite, extensions))
+    e.shake.server_random = own drawn
+    if e.suite.psk() {
+        e->say(message(SERVER_HELLO_DONE, ""))
+        e.shake.turn = Turn.Exchange
+        return
+    }
+    if group == null || scheme == null {
+        return Alert.HandshakeFailure
+    }
+    e->show_certificates(true)
+    let share = KeyShare.new(group, io)
+    var half = List<u8>.new()
+    half->push(NAMED_CURVE)
+    put16(mut half, group.code())
+    half->push(u8(share.public.len()))
+    half->append(share.public[0..])
+    var content: List<u8> = e.shake.random.clone()
+    content->append(e.shake.server_random[0..])
+    content->append(half[0..])
+    e.shake.share = own share
+    // It goes with its signature.
+    e.shake.half = own half
+    e->ask_to_sign(scheme, own content)
+}
+
+// The end of a TLS 1.2 server's flight, from its signed half of the key on.
+fn (e: mut Engine)->end_flight12(signature: []u8) {
+    var exchange: List<u8> = e.shake.half.clone()
+    put16(mut exchange, e.scheme)
+    put_vector16(mut exchange, signature)
+    e->say(message(SERVER_KEY_EXCHANGE, exchange))
+    if e.shake.asks {
+        // rsa_sign and ecdsa_sign (RFC 8422, 5.5), and no names of who should have signed it.
+        var request = List<u8>.from([u8(2), 1, 64])
+        request->append(scheme_list())
+        put16(mut request, 0)
+        e->say(message(CERTIFICATE_REQUEST, request))
+        e.requested = true
+        e.shake.turn = Turn.Certificate
+    } else {
+        e.shake.turn = Turn.Exchange
+    }
+    e->say(message(SERVER_HELLO_DONE, ""))
+}
+
+// The client's half of TLS 1.2's key, or the name of a key that it thinks is known here.
+fn (e: mut Engine)->hear_half(said: own List<u8>) !Alert {
+    var r = Cursor.over(said)
+    try r->take(4)
+    if e.suite.psk() {
+        let name: Cursor = try r->vector16(said)
+        try r.finish()
+        for i, one in e.shake.psks {
+            if e.shake.premaster == null && one.name == name.rest(said) {
+                e.shake.premaster = e.premaster_of(i)
+            }
+        }
+        if e.shake.premaster == null {
+            return Alert.UnknownPskIdentity
+        }
+    } else {
+        let point: Cursor = try r->vector8(said)
+        try r.finish()
+        if e.shake.share == null {
+            return Alert.InternalError
+        }
+        e.shake.premaster = try e.shake.share.agree(point.rest(said))
+    }
+    e.shake.transcript->append(own said)
+    e->derive12()
+    if e.chain.len() > 0 {
+        e.shake.turn = Turn.Verify
+    } else {
+        e->turn_on()
+        e.shake.turn = Turn.Finished
+    }
+}
+
+// TLS 1.2's keys are there; each side's is used from its change_cipher_spec on.
+fn (e: mut Engine)->turn_on() {
+    if e.shake.master == null {
+        return
+    }
+    let keys: RecordKeys = e.suite.key_block(e.shake.master, e.shake.random, e.shake.server_random)
+    e.keys = RecordKeys{ write: own keys.read, read: own keys.write }
+    e.read_clear = true
+    e.write_clear = true
+    e.awaited = Awaited.Finished12
+}

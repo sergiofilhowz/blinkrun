@@ -329,24 +329,29 @@ final class FocusCell<V: Hashable> {
 }
 @propertyWrapper public struct Namespace: DynamicProperty { public struct ID: Hashable, Sendable { let own: UUID }; var id = ID(own: UUID()); public init() {}; public var wrappedValue: ID { id } }
 @propertyWrapper public struct AppStorage<Value>: DynamicProperty {
-    let read: () -> Value
-    private let write: (Value) -> Void
-    private init(_ r: @escaping () -> Value, _ w: @escaping (Value) -> Void) { (read, write) = (r, w) }
-    public var wrappedValue: Value { get { read() } nonmutating set { write(newValue) } }
-    public var projectedValue: Binding<Value> { Binding(get: read, set: write) }
+    /// The one that it was made with. Else it is the one that is said to the views around, or that of the app.
+    let named: UserDefaults?
+    var given: UserDefaults?
+    private let read: (UserDefaults) -> Value, write: (UserDefaults, Value) -> Void
+    private init(_ s: UserDefaults?, _ r: @escaping (UserDefaults) -> Value, _ w: @escaping (UserDefaults, Value) -> Void) { (named, read, write) = (s, r, w) }
+    var store: UserDefaults { named ?? given ?? .standard }
+    /// Reads it anew each time.
+    var reader: () -> Value { { [store, read] in read(store) } }
+    public var wrappedValue: Value { get { read(store) } nonmutating set { write(store, newValue) } }
+    public var projectedValue: Binding<Value> { Binding(get: reader, set: { [store, write] in write(store, $0) }) }
     /// What is kept as something else is read as `UserDefaults` reads it: "YES" is true, and 2.5 the number 2.
-    private static func plain(_ usual: Value, _ key: String, _ store: UserDefaults?, _ read: ((UserDefaults) -> Value)? = nil) -> Self { let s = store ?? .standard; return Self({ let o = s.object(forKey: key); return o as? Value ?? (o == nil ? nil : read?(s)) ?? usual }, { s.set($0, forKey: key) }) }
+    private static func plain(_ usual: Value, _ key: String, _ store: UserDefaults?, _ read: ((UserDefaults) -> Value)? = nil) -> Self { Self(store, { let o = $0.object(forKey: key); return o as? Value ?? (o == nil ? nil : read?($0)) ?? usual }, { $0.set($1, forKey: key) }) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Bool { self = Self.plain(wrappedValue, key, store) { $0.bool(forKey: key) } }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Int { self = Self.plain(wrappedValue, key, store) { $0.integer(forKey: key) } }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Double { self = Self.plain(wrappedValue, key, store) { $0.double(forKey: key) } }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == String { self = Self.plain(wrappedValue, key, store) { $0.string(forKey: key) ?? wrappedValue } }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Data { self = Self.plain(wrappedValue, key, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { let s = store ?? .standard; self.init({ s.string(forKey: key).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { let s = store ?? .standard; self.init({ (s.object(forKey: key) as? Int).flatMap(Value.init) ?? wrappedValue }, { s.set($0.rawValue, forKey: key) }) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == String { self.init(store, { $0.string(forKey: key).flatMap(Value.init) ?? wrappedValue }, { $0.set($1.rawValue, forKey: key) }) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { self.init(store, { ($0.object(forKey: key) as? Int).flatMap(Value.init) ?? wrappedValue }, { $0.set($1.rawValue, forKey: key) }) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Date { self = Self.plain(wrappedValue, key, store) }
-    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { let s = store ?? .standard; self.init({ s.url(forKey: key) ?? wrappedValue }, { s.set($0, forKey: key) }) }
+    public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { self.init(store, { $0.url(forKey: key) ?? wrappedValue }, { $0.set($1, forKey: key) }) }
     /// What isn't there is nil, and nil takes it away.
-    private static func maybe<T>(_ key: String, _ store: UserDefaults?, _ read: @escaping (UserDefaults) -> T?) -> Self where Value == T? { let s = store ?? .standard; return Self({ read(s) }, { s.set($0, forKey: key) }) }
+    private static func maybe<T>(_ key: String, _ store: UserDefaults?, _ read: @escaping (UserDefaults) -> T?) -> Self where Value == T? { Self(store, read, { $0.set($1, forKey: key) }) }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.bool(forKey: key) } }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Int? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.integer(forKey: key) } }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Double? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.double(forKey: key) } }
@@ -354,8 +359,12 @@ final class FocusCell<V: Hashable> {
     public init(_ key: String, store: UserDefaults? = nil) where Value == Data? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Data } }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Date? { self = Self.maybe(key, store) { $0.object(forKey: key) as? Date } }
     public init(_ key: String, store: UserDefaults? = nil) where Value == URL? { self = Self.maybe(key, store) { $0.url(forKey: key) } }
-    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == String { let s = store ?? .standard; self.init({ s.string(forKey: key).flatMap(R.init) }, { s.set($0?.rawValue, forKey: key) }) }
-    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == Int { let s = store ?? .standard; self.init({ (s.object(forKey: key) as? Int).flatMap(R.init) }, { s.set($0?.rawValue, forKey: key) }) }
+    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == String { self.init(store, { $0.string(forKey: key).flatMap(R.init) }, { $0.set($1?.rawValue, forKey: key) }) }
+    public init<R: RawRepresentable>(_ key: String, store: UserDefaults? = nil) where Value == R?, R.RawValue == Int { self.init(store, { ($0.object(forKey: key) as? Int).flatMap(R.init) }, { $0.set($1?.rawValue, forKey: key) }) }
+}
+extension View {
+    /// Where the `@AppStorage`s inside keep what they have, if they don't say it themselves
+    public nonisolated func defaultAppStorage(_ s: UserDefaults) -> some View { kept("defaultAppStorage", s) }
 }
 /// What the scene keeps: views that name the same key have the same value, and who comes back finds it. It isn't kept for the next launch.
 @propertyWrapper public struct SceneStorage<Value>: DynamicProperty {

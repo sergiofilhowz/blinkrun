@@ -1,4 +1,4 @@
-import Foundation
+@_spi(Modules) import Foundation
 @_spi(Modules) import CoreGraphics
 
 /// What a symbol is called, by who reads the screen. The parts of a name say what most look like: `lock.circle.fill` is a padlock in a filled
@@ -25,7 +25,7 @@ import Foundation
         if n.hasPrefix("/") { return Symbol(n).title }
         guard Symbol.isKnown(n) else { return n }
         if let w = lock.withLock({ known[n] }) { return w[keyPath: which] }
-        let low = sentence(n[...]), w = (low.localizedCapitalized, low)
+        let low = sentence(n[...]), high = low.capitalized(with: Locale(identifier: "en")), own = String(system: high), w = own == high ? (high, low) : (own, own)
         lock.withLock { known[n] = w }
         return w[keyPath: which]
     }

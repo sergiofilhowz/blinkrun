@@ -3,6 +3,7 @@ import std
 import std::json
 import std::serde
 import std::time
+import swiftc::raw
 import swiftc::run
 
 // Apps that a test opens and drives from outside. The test asks for one in a line, `launch` and
@@ -29,6 +30,8 @@ fn (app: mut Driven)->give(out: mut String) {
 
 struct Driven {
     worker: workers::Worker,
+    // Its place in the hour of the test
+    place: u32,
     // It was asked to end, and is made to then.
     ends: ?std::Instant,
     socket: String,
@@ -71,6 +74,8 @@ fn (o: Order).launch(
     }
     let home: String = "${round.running[at].home}/app"
     let lesson: ?run::Lesson = round->next_lesson(io)
+    let hour: raw::Hour = round.running[at].hour
+    let place: u32 = hour.join()
     let begun: workers::Begun = workers::begin("/")
     match begun {
         workers::Begun.Here => {
@@ -78,6 +83,7 @@ fn (o: Order).launch(
             round.running[at].apps->push(
                 Driven{
                     worker: begun.worker,
+                    place: place,
                     ends: null,
                     socket: read.socket.clone(),
                     told: List<u8>.new(),
@@ -91,6 +97,7 @@ fn (o: Order).launch(
             r.arguments->push(b.executable.clone())
             r.arguments->append(own read.arguments)
             r.environment = o.app_surroundings(b, home, round, io)
+            o.share_hour(hour, place, true, r.environment, round)
             r.says_where = "The app"
             r.environment->push("BLINKRUN_STAGE=asked")
             r.environment->push("BLINKRUN_ASKS=${read.socket}")
@@ -178,6 +185,7 @@ fn (round: mut Round)->tend(at: usize, io: std::Io) !Failure {
         var gone: Driven = round.running[at].apps->remove_at(i)
         round->end_lead(gone.worker.pid)
         let end: workers::End = gone.worker.end()
+        round.running[at].hour.leave(gone.place)
         round->count(end)
         // The test that waits for it waits no more.
         try write_whole("${gone.socket}.over", "${end.code}\n${tail_of(gone.printed)}".bytes(), io)
@@ -211,5 +219,6 @@ fn (round: mut Round)->close_apps(at: usize) {
         one.worker.kill()
         round->end_lead(one.worker.pid)
         round->count(one.worker.end())
+        round.running[at].hour.leave(one.place)
     }
 }

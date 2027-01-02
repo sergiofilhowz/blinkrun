@@ -91,6 +91,13 @@ pub struct View {
     is_cut: bool = false,
     // The app looks at servers' certificates: see logins.kova.
     judges: bool = false,
+    // The frame that a finger has chosen something in, 0 for none, and what the app knows of it.
+    chosen_in: u32 = 0,
+    chosen: List<u8> = List<u8>.new(),
+    // Whether the app has heard that an element fills the window.
+    is_filled: bool = false,
+    // What was copied last that both sides know of.
+    copied: u32 = 0,
 }
 
 fn (v: View).say(note: Note) {
@@ -139,9 +146,7 @@ const MOST_ROUNDS: u32 = 64
 // all.
 fn (v: mut View)->turn(template: web::Tab) {
     v.tab->know_template(template)
-    for let event = v.inbound->pop_first() {
-        v.tab->finish(own event)
-    }
+    v->take_what_came()
     if v.letters.len() > 0 {
         v.tab->receive(v.letters)
         v.letters->clear()
@@ -175,7 +180,16 @@ fn (v: mut View)->turn(template: web::Tab) {
     v->tell_scroll()
     v->tell_parts()
     v->tell_focus()
+    v->tell_chosen()
+    v->tell_copied()
+    v->tell_lacking()
     v->paint()
+}
+
+fn (v: mut View)->take_what_came() {
+    for let event = v.inbound->pop_first() {
+        v.tab->finish(own event)
+    }
 }
 
 // What the page has said and asked for since the last look.
@@ -201,7 +215,7 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SCROLLS => v->take_scroll(mut r)
         APP_LOOKS => v->take_looks(mut r)
         APP_WAYS => {
-            v.tab->behave(r->text(), r->real())
+            v.tab->behave(r->text(), r->real(), r->flag())
             v.judges = r->flag()
         }
         APP_LOADS => v->load(mut r)
@@ -232,6 +246,10 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SCROLLS_PART => v->scroll_part(mut r)
         APP_PANS => v->answer_pan(mut r)
         APP_CHOOSES => v->take_choice(mut r)
+        APP_HOLDS => v->answer_hold(mut r)
+        APP_PICKS => v->pick(mut r)
+        APP_EDITS => v->edit(r->text())
+        APP_HAS_COPIED => v->take_copied(mut r)
         APP_SNAPS => v->snap(mut r)
         APP_FINDS => v->find(mut r)
         APP_READS => v->read_aloud(r->word())
@@ -356,6 +374,9 @@ fn (v: mut View)->take_looks(r: mut Reader) {
         media.contrast = web::Contrast.NoPreference
     }
     v.tab->set_media(media)
+    v.tab->color_choice(
+        gfx::Color{ r: f32(r->real()), g: f32(r->real()), b: f32(r->real()), a: f32(r->real()) },
+    )
 }
 
 // All of them, for the documents to come.
@@ -466,7 +487,13 @@ fn (v: mut View)->hear(event: own web::PageEvent) {
                 }
             }
         }
-        web::PageEvent.Loaded => v.is_read = v.is_read || event.frame == web::MAIN_FRAME
+        web::PageEvent.Loaded => {
+            if event.frame == web::MAIN_FRAME {
+                v.is_read = true
+                // Who hears that it is there knows also where it stands.
+                v->tell_scroll()
+            }
+        }
         web::PageEvent.Choosing => v->offer(event.frame, event.node)
         _ => {}
     }
@@ -728,10 +755,19 @@ fn (v: mut View)->tell_focus() {
         note->text(field.enter)
         note->text(field.capitals)
         note->flag(field.corrects)
-        note->flag(field.has_text)
-        note->rect(field.box, v.corner_of(now[0]))
     }
     v.say(note)
+}
+
+// What the phone would do outside of the web view, and nobody does yet.
+fn (v: mut View)->tell_lacking() {
+    let is_filled: bool = v.tab.is_filled()
+    if is_filled && !v.is_filled {
+        var note: Note = Note.new(SAYS_LACKS, v.id)
+        note->text("element over the whole screen")
+        v.say(note)
+    }
+    v.is_filled = is_filled
 }
 
 // ---- the picture -------------------------------------------------------------------------------

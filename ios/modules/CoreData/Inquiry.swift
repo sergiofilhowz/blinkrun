@@ -150,7 +150,15 @@ final class _Inquiry {
             case "/": return (number({ $1 == 0 ? 0 : $0 / $1 }, /), parts[0].1)
             case "%": return (number({ $1 == 0 ? 0 : $0 % $1 }) { $0.truncatingRemainder(dividingBy: $1) }, parts[0].1)
             case "??": return ({ let x = a($0); return Self.isNone(x) ? b($0) : x }, parts[0].1)
+            case "..<":
+                print("CoreData: a #Predicate that makes a half-open range ends the app on iOS when a store is asked. Say `x >= a && x < b` instead of `(a..<b).contains(x)`")
+                _raise(.invalidArgumentException, "-[__NSCFNumber constantValue]: unrecognized selector sent to instance 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))")
             case "contains":
+                // Apple's takes the bytes of the first row that has some for a text, and ends without a word.
+                if case .value(.transformableAttributeType) = parts[0].1 {
+                    let what = "\(all[0])"
+                    return ({ if Self.isNone(a($0)) { return .kept(.none) }; fatalError("A #Predicate that looks into a collection of plain values (\(what)) ends the app on iOS when a store is asked. Keep them as models of their own, or look through what was fetched") }, truth)
+                }
                 if case .value(let v) = all[0], let m = Self.plain(v), case .many(let list) = m {
                     // Whole and broken numbers may be equal without being in one place of a set.
                     let set = Set(list), mixed = list.contains { if case .whole = $0 { return false }; if case .text = $0 { return false }; if case .pair = $0 { return false }; return true }

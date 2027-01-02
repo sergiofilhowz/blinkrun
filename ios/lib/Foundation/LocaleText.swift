@@ -3,7 +3,7 @@ import Native
 /// What is said in every language, and what is so whatever is spoken: the lines of `packages/text/data/locales.bin`, whose maker `tools/locale_table.py` says what
 /// each key is. A part of a language is unpacked when something of it is first asked for, and what is in it is found by halves.
 final class LocaleText: @unchecked Sendable {
-    enum Part: Int { case core, relative, units, languages, regions, money, zones, calendars, intervals, words, people, times, coins }
+    enum Part: Int { case core, relative, units, languages, regions, money, zones, calendars, intervals, words, people, times, coins, system }
     private let bytes: [UInt8]
     /// Where the lines of each place that says something of its own begin and end.
     private var places: [String: Range<Int>] = [:]

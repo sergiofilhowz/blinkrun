@@ -67,7 +67,7 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     @_spi(Modules) public var reach = Reach.going
     /// It begins with the value that there was, though another movement hasn't got there yet.
     @_spi(Modules) public var jumps = false
-    public required override init() { super.init() }
+    public override init() { super.init() }
     public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
     /// A layer keeps a copy, as it does on an iPhone.
     func copied() -> CAAnimation { let new = Self(); fill(new); return new }

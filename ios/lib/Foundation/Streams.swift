@@ -24,7 +24,12 @@ open class Stream: NSObject, @unchecked Sendable {
     fileprivate var isHeard: Bool { queue != nil || !loops.isEmpty }
     open weak var delegate: (any StreamDelegate)?
     public override init() {}
-    deinit { if file >= 0 { _ = _native_close(file) } }
+    deinit { shut() }
+    /// A socket that was there before, which both of a pair stand on. It is closed only if somebody says so, when both are.
+    final class Socket { let file: Int32; var closes = false, users = 0; init(_ f: Int32) { file = f }; func leave() { users -= 1; if users == 0, closes { _ = _native_close(file) } } }
+    fileprivate var socket: Socket?
+    private func shut() { if file >= 0 { if let socket { socket.leave() } else { _ = _native_close(file) }; file = -1 } }
+    final class func pair(ofSocket f: Int32) -> (InputStream, OutputStream) { let s = Socket(f); return (InputStream(s), OutputStream(s)) }
 
     open var streamStatus: Status { state }
     open var streamError: (any Error)? { wrong }
@@ -35,13 +40,29 @@ open class Stream: NSObject, @unchecked Sendable {
     open func close() {
         (loops, queue) = ([], nil)
         if watcher != 0 { _wake(watcher) }
-        if file >= 0 { _ = _native_close(file); file = -1 }
+        shut()
         if state != .error { state = .closed }
     }
     fileprivate func begin() {}
     fileprivate func fail(_ code: Int) { state = .error; wrong = NSError(domain: NSPOSIXErrorDomain, code: code); tell(.errorOccurred) }
-    open func property(forKey k: PropertyKey) -> Any? { k == .fileCurrentOffsetKey && file >= 0 && !waits ? NSNumber(value: _native_seek(file, 0, 1)) : nil }
+    open func property(forKey k: PropertyKey) -> Any? {
+        if let socket {
+            let peer = _peerAddress(socket.file)
+            switch k.rawValue {
+            case "kCFStreamPropertySocketNativeHandle": var f = socket.file; return Data(bytes: &f, count: 4)
+            case "kCFStreamPropertySocketRemoteHostName": return peer.flatMap { $0.family == 2 || $0.isV6 ? $0.text as NSString : nil }
+            case "kCFStreamPropertySocketRemotePortNumber": return peer.flatMap { $0.family == 2 || $0.isV6 ? NSNumber(value: Int($0.port)) : nil }
+            default: return nil
+            }
+        }
+        return k == .fileCurrentOffsetKey && file >= 0 && !waits ? NSNumber(value: _native_seek(file, 0, 1)) : nil
+    }
     open func setProperty(_ v: Any?, forKey k: PropertyKey) -> Bool {
+        if let socket {
+            if k.rawValue == "kCFStreamPropertyShouldCloseNativeSocket" { socket.closes = (v as? NSNumber)?.boolValue ?? false; return true }
+            if k == .socketSecurityLevelKey || k.rawValue == "kCFStreamPropertySSLSettings" { unready("\(k.rawValue) of a stream on a socket of one's own") }
+            return false
+        }
         guard k == .fileCurrentOffsetKey, file >= 0, !waits, let n = v as? Int else { return false }
         return _native_seek(file, n, 0) >= 0
     }
@@ -101,10 +122,11 @@ open class Stream: NSObject, @unchecked Sendable {
         o?.pointee = OutputStream(pipe)
     }
     open class func getStreamsToHost(withName host: String, port: Int, inputStream i: UnsafeMutablePointer<InputStream?>?, outputStream o: UnsafeMutablePointer<OutputStream?>?) {
-        let wire = Wire(host, port)
-        i?.pointee = InputStream(wire.come, wire)
-        o?.pointee = OutputStream(wire.go, wire)
+        let (a, b) = pair(Wire(host, port))
+        i?.pointee = a
+        o?.pointee = b
     }
+    final class func pair(_ w: Wire) -> (InputStream, OutputStream) { (InputStream(w.come, w), OutputStream(w.go, w)) }
 }
 public protocol StreamDelegate: NSObjectProtocol { func stream(_ s: Stream, handle e: Stream.Event) }
 extension StreamDelegate { public func stream(_ s: Stream, handle e: Stream.Event) {} }
@@ -127,8 +149,10 @@ open class InputStream: Stream, @unchecked Sendable {
     public init?(fileAtPath p: String) { path = p; super.init() }
     public init?(url: URL) { guard url.isFileURL else { return nil }; path = url.path; super.init() }
     fileprivate init(_ p: Pair, _ w: Wire? = nil) { (pair, wire) = (p, w); super.init(); p.input = self }
+    fileprivate init(_ s: Socket) { super.init(); socket = s }
     fileprivate override func begin() {
         if let wire { state = .opening; return wire.open(self) }
+        if let socket { socket.users += 1; (file, waits) = (socket.file, true); return }
         guard let path else { return }
         file = _native_open(path, 0o2000000, 0)
         if file < 0 { fail(Int(-file)); return }
@@ -150,7 +174,7 @@ open class InputStream: Stream, @unchecked Sendable {
             pair.writes.callAll()
             pair.output?.stirred()
             pair.taken?()
-        } else if path != nil {
+        } else if path != nil || socket != nil {
             if waits { _ = _waitFile(file, 1) }
             got = _native_read(file, to, n)
             if got < 0 { fail(-got); return -1 }
@@ -168,7 +192,7 @@ open class InputStream: Stream, @unchecked Sendable {
     open var hasBytesAvailable: Bool {
         guard state == .open else { return false }
         if let pair { return !pair.held.isEmpty || pair.over && (isBound || !emptied) }
-        return path != nil ? !waits || _look([(file, 1)])[0] != 0 : at < bytes.count
+        return path != nil || socket != nil ? !waits || _look([(file, 1)])[0] != 0 : at < bytes.count
     }
     fileprivate override var next: Event? {
         // That the other end has ended is read, as all else: nothing comes, and that is the end.
@@ -189,7 +213,7 @@ open class InputStream: Stream, @unchecked Sendable {
 }
 
 open class OutputStream: Stream, @unchecked Sendable {
-    private enum Goal { case memory, buffer(UnsafeMutablePointer<UInt8>, Int), path(String, Bool), pair(Pair) }
+    private enum Goal { case memory, buffer(UnsafeMutablePointer<UInt8>, Int), path(String, Bool), pair(Pair), socket }
     private let goal: Goal, wire: Wire?
     private var held: [UInt8] = [], count = 0
     fileprivate override var isBound: Bool { if case .pair = goal { wire == nil } else { false } }
@@ -198,9 +222,11 @@ open class OutputStream: Stream, @unchecked Sendable {
     public init?(toFileAtPath p: String, append: Bool) { (goal, wire) = (.path(p, append), nil); super.init() }
     public init?(url: URL, append: Bool) { guard url.isFileURL else { return nil }; (goal, wire) = (.path(url.path, append), nil); super.init() }
     fileprivate init(_ p: Pair, _ w: Wire? = nil) { (goal, wire) = (.pair(p), w); super.init(); p.output = self }
+    fileprivate init(_ s: Socket) { (goal, wire) = (.socket, nil); super.init(); socket = s }
     open class func toMemory() -> Self { self.init(toMemory: ()) }
     fileprivate override func begin() {
         if let wire { state = .opening; return wire.open(self) }
+        if let socket { socket.users += 1; (file, waits) = (socket.file, true); return }
         guard case let .path(p, append) = goal else { return }
         file = _native_open(p, 0o2000101 | (append ? 0o2000 : 0o1000), 0o666)
         if file < 0 { fail(Int(-file)) }
@@ -216,6 +242,13 @@ open class OutputStream: Stream, @unchecked Sendable {
             UnsafeMutableRawPointer(to + count).copyMemory(from: from, byteCount: n)
             count += n
             return n
+        case .socket:
+            while true {
+                let r = _send(file, from, n)
+                if r == -35 { _ = _waitFile(file, 4); continue }
+                if r < 0 { fail(-r); return -1 }
+                return r
+            }
         case .path:
             let r = _native_write(file, from, n)
             if r < 0 { fail(-r); return -1 }
@@ -237,6 +270,7 @@ open class OutputStream: Stream, @unchecked Sendable {
         guard state == .open else { return false }
         switch goal {
         case .buffer(_, let room): return count < room
+        case .socket: return _look([(file, 4)])[0] != 0
         case .pair(let p): return p.held.count < p.room && (isBound || !p.over && wire!.isReady)
         default: return true
         }

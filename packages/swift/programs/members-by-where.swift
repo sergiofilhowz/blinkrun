@@ -25,7 +25,7 @@ extension Optional where Wrapped: RawRepresentable, Wrapped.RawValue: Equatable 
 enum Season: String { case summer, winter }
 let season = Season.summer, text = "summer"
 let maybe: String? = "summer", cold: Season? = .winter
-print(season == text, text == season, season == maybe, maybe == cold, season == .summer, cold == nil)
+print(season == text, text == season, season == maybe, maybe == cold, season == .summer)
 
 extension Collection where Element: BinaryInteger {
     func average() -> Double { Double(reduce(.zero, +)) / Double(count) }

@@ -273,7 +273,7 @@ final class TextBox: Box {
             if k == 1, env.lineSpacing > 0 { let p = NSMutableParagraphStyle(); (p.lineSpacing, p.lineBreakStrategy) = (env.lineSpacing, .standard); m.addAttribute(.paragraphStyle, value: p, range: all) }
             t = m
         }
-        if k == 1, let f = env.segmentFont { t = NSAttributedString(string: t.string, attributes: [.font: f, .foregroundColor: UIColor.label.resolvedColor(with: env.traits)]) }
+        if k == 1, let f = env.segmentFont { t = NSAttributedString(string: t.string, attributes: [.font: f, .foregroundColor: env.segmentInk]) }
         if k == 1, env.isTakenOut, t.length > 0 { t = blank(t) }
         if words.count > 8 { words.removeSubrange(1..<5) }
         words.append((k, t))
@@ -401,7 +401,7 @@ final class TextBox: Box {
             guard let one = all.first, let last = all.last else { return nil }
             return (one.baseline * k).rounded() / k + (id == VerticalAlignment.firstTextBaseline.id ? 0 : ((last.baseline - one.baseline) * k - 0.0002).rounded(.up) / k)
         }
-        if id == FirstMiddle.self { return laid(p).lines.first.map { $0.top + $0.height / 2 } }
+        if id == FirstMiddle.self, string.length > 0 { return guide(VerticalAlignment.firstTextBaseline.id, p).map { $0 - ((string.attribute(.font, at: 0, effectiveRange: nil) as? UIFont) ?? env.words).capHeight / 2 } }
         return nil
     }
 }
@@ -447,8 +447,9 @@ final class PictureBox: Box {
     /// 3 under one of the body's size and 2 over it; a title's is a third of a point more for each.
     override var rims: ViewSpacing { guard image.symbolName != nil, !image.stretches else { return ViewSpacing() }; let s = env.words.pointSize; return ViewSpacing(all: [.symbol(over: s > 22 ? 3.333 : 2, under: s > 22 ? 4.333 : 3)]) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? {
-        guard id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id else { return nil }
+        guard id == VerticalAlignment.firstTextBaseline.id || id == VerticalAlignment.lastTextBaseline.id || id == FirstMiddle.self else { return nil }
         guard !image.stretches, let s = image.sign(env) else { return nil }
-        return size(p).height - s.baseline(env.symbolLook)
+        // A symbol's capital letters are as high as whole px are.
+        return size(p).height - s.baseline(env.symbolLook) - (id == FirstMiddle.self ? (UIFont.systemFont(ofSize: env.symbolLook.size).capHeight * 3).rounded() / 6 : 0)
     }
 }

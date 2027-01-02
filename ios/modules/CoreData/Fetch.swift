@@ -28,7 +28,14 @@ open class NSFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRe
     open var fetchLimit = 0, fetchOffset = 0, fetchBatchSize = 0
     open var resultType = NSFetchRequestResultType.managedObjectResultType { didSet { if !resultType.isDisjoint(with: [.dictionaryResultType]) { includesPendingChanges = false } } }
     open var includesSubentities = true, includesPropertyValues = true, returnsObjectsAsFaults = true, includesPendingChanges = true, returnsDistinctResults = false, shouldRefreshRefetchedObjects = false
-    open var relationshipKeyPathsForPrefetching: [String]?, propertiesToFetch: [Any]?, propertiesToGroupBy: [Any]?, havingPredicate: NSPredicate?
+    open var relationshipKeyPathsForPrefetching: [String]?, havingPredicate: NSPredicate?
+    /// Names become what the entity has under them, once it is known.
+    open var propertiesToFetch: [Any]? { didSet { described(&propertiesToFetch) } }
+    open var propertiesToGroupBy: [Any]? { didSet { described(&propertiesToGroupBy) } }
+    private func described(_ all: inout [Any]?) {
+        guard let e = _entity, let was = all, was.contains(where: { $0 is String }) else { return }
+        all = was.map { ($0 as? String).flatMap { e.propertiesByName[$0] } ?? $0 }
+    }
     public override init() { super.init() }
     public convenience init(entityName: String) { self.init(); _name = entityName }
     public override func copy(with zone: NSZone? = nil) -> Any {
@@ -253,7 +260,7 @@ private struct _Table2 {
         columns = (what ?? e._all.filter { $0 is NSAttributeDescription }).map { x in
             if let d = x as? NSExpressionDescription, let ex = d.expression {
                 if _Table2.sums(ex) { return Column(name: d.name, value: { who in _Table2.sum(ex, who, q, e).flatMap { _Table2.typed($0, d.expressionResultType) } }, isWhole: true) }
-                return Column(name: d.name, value: { who in who.first.flatMap { w in let v = q.ask(ex, e, [:], nil).read(w); if case .one(let k) = v { return k.plain(d.expressionResultType) ?? k.loose }; return nil } }, isWhole: false)
+                return Column(name: d.name, value: { who in who.first.flatMap { w in let a = q.ask(ex, e, [:], nil); if case .one(let k) = a.read(w) { return (a.type == .objectIDAttributeType ? c._idOf(k) : nil) ?? k.plain(d.expressionResultType) ?? k.loose }; return nil } }, isWhole: false)
             }
             let p = q.path(name(x).split(separator: ".").map(String.init), e)
             return Column(name: name(x), value: { $0.first.flatMap { w in let k = p.one(w); return p.isObject ? c._idOf(k) : k.plain(p.type) } }, isWhole: false)

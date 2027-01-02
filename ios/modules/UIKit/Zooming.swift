@@ -11,6 +11,7 @@ import QuartzCore
     /// Where that was last, from the corner of what is seen.
     var last = CGPoint.zero
     /// Whether fingers have it, whether it does what they say, and how many steps it let pass before that.
+    var animates = false
     var held = false, goes = false, waited = 0, ready = false
     /// It goes back to where it may be.
     var back = false
@@ -19,6 +20,7 @@ import QuartzCore
 extension UIScrollView {
     open var zoomScale: CGFloat { get { zoom?.scale ?? 1 } set { setZoomScale(newValue, animated: false) } }
     open var isZooming: Bool { zoom?.held ?? false }
+    open var isZoomAnimating: Bool { zoom?.animates ?? false }
     open var isZoomBouncing: Bool { zoom?.back ?? false }
     /// Whether two fingers zoom it at all.
     var zooms: Bool { minimumZoomScale < maximumZoomScale && isScrollEnabled }
@@ -45,7 +47,8 @@ extension UIScrollView {
         guard let v = zoomed, to != zoomScale else { return }
         guard seconds > 0, window != nil, UIView.areAnimationsEnabled else { return settle(to, p, v) }
         delegate?.scrollViewWillBeginZooming(self, with: v)
-        UIView.animate(withDuration: seconds, delay: 0, options: .curveEaseInOut, animations: { self.settle(to, p, v) }) { _ in self.delegate?.scrollViewDidEndZooming(self, with: v, atScale: self.zoomScale) }
+        known().animates = true
+        UIView.animate(withDuration: seconds, delay: 0, options: .curveEaseInOut, animations: { self.settle(to, p, v) }) { _ in self.zoom?.animates = false; self.delegate?.scrollViewDidEndZooming(self, with: v, atScale: self.zoomScale) }
     }
     /// So large, and as near to `p` as it may be.
     private func settle(_ to: CGFloat, _ p: CGPoint, _ v: UIView) {

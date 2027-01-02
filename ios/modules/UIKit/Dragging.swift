@@ -63,6 +63,17 @@ extension UIDropSession {
     func dragInteraction(_ i: UIDragInteraction, sessionDidMove: any UIDragSession)
     func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, willEndWith: UIDropOperation)
     func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, didEndWith: UIDropOperation)
+    func dragInteraction(_ i: UIDragInteraction, willAnimateLiftWith: any UIDragAnimating, session: any UIDragSession)
+    func dragInteraction(_ i: UIDragInteraction, sessionAllowsMoveOperation: any UIDragSession) -> Bool
+    func dragInteraction(_ i: UIDragInteraction, sessionIsRestrictedToDraggingApplication: any UIDragSession) -> Bool
+    func dragInteraction(_ i: UIDragInteraction, prefersFullSizePreviewsFor: any UIDragSession) -> Bool
+    func dragInteraction(_ i: UIDragInteraction, sessionDidTransferItems: any UIDragSession)
+    func dragInteraction(_ i: UIDragInteraction, previewForCancelling: UIDragItem, withDefault: UITargetedDragPreview) -> UITargetedDragPreview?
+    func dragInteraction(_ i: UIDragInteraction, item: UIDragItem, willAnimateCancelWith: any UIDragAnimating)
+    /// More items are added with another finger, and there is only one here.
+    func dragInteraction(_ i: UIDragInteraction, itemsForAddingTo: any UIDragSession, withTouchAt: CGPoint) -> [UIDragItem]
+    func dragInteraction(_ i: UIDragInteraction, sessionForAddingItems: [any UIDragSession], withTouchAt: CGPoint) -> (any UIDragSession)?
+    func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, willAdd: [UIDragItem], for: UIDragInteraction)
 }
 extension UIDragInteractionDelegate {
     public func dragInteraction(_ i: UIDragInteraction, previewForLifting: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview? { nil }
@@ -70,6 +81,16 @@ extension UIDragInteractionDelegate {
     public func dragInteraction(_ i: UIDragInteraction, sessionDidMove: any UIDragSession) {}
     public func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, willEndWith: UIDropOperation) {}
     public func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, didEndWith: UIDropOperation) {}
+    public func dragInteraction(_ i: UIDragInteraction, willAnimateLiftWith: any UIDragAnimating, session: any UIDragSession) {}
+    public func dragInteraction(_ i: UIDragInteraction, sessionAllowsMoveOperation: any UIDragSession) -> Bool { true }
+    public func dragInteraction(_ i: UIDragInteraction, sessionIsRestrictedToDraggingApplication: any UIDragSession) -> Bool { false }
+    public func dragInteraction(_ i: UIDragInteraction, prefersFullSizePreviewsFor: any UIDragSession) -> Bool { false }
+    public func dragInteraction(_ i: UIDragInteraction, sessionDidTransferItems: any UIDragSession) {}
+    public func dragInteraction(_ i: UIDragInteraction, previewForCancelling: UIDragItem, withDefault d: UITargetedDragPreview) -> UITargetedDragPreview? { d }
+    public func dragInteraction(_ i: UIDragInteraction, item: UIDragItem, willAnimateCancelWith: any UIDragAnimating) {}
+    public func dragInteraction(_ i: UIDragInteraction, itemsForAddingTo: any UIDragSession, withTouchAt: CGPoint) -> [UIDragItem] { [] }
+    public func dragInteraction(_ i: UIDragInteraction, sessionForAddingItems: [any UIDragSession], withTouchAt: CGPoint) -> (any UIDragSession)? { nil }
+    public func dragInteraction(_ i: UIDragInteraction, session: any UIDragSession, willAdd: [UIDragItem], for: UIDragInteraction) {}
 }
 @MainActor @preconcurrency public final class UIDragInteraction: Interaction {
     public weak var delegate: (any UIDragInteractionDelegate)?
@@ -95,14 +116,29 @@ extension UIDragInteractionDelegate {
             d.room = CGRect(origin: shown.convert(part.origin, to: nil), size: d.picture.size)
         }
         if let own = first.previewProvider { d.preview = { own().map { DragPicture($0.view, $0.parameters) } } }
+        d.lifts = { [weak self] in if let self { delegate.dragInteraction(self, willAnimateLiftWith: DropMoves(), session: d) } }
         d.tell = { [weak self] what in
             guard let self, let delegate = self.delegate else { return }
             switch what {
-            case .begins: delegate.dragInteraction(self, sessionWillBegin: d)
+            case .begins:
+                delegate.dragInteraction(self, sessionWillBegin: d)
+                d.allowsMoveOperation = delegate.dragInteraction(self, sessionAllowsMoveOperation: d)
+                d.isRestrictedToDraggingApplication = delegate.dragInteraction(self, sessionIsRestrictedToDraggingApplication: d)
+                // A picture is as large on its way as where it was, whatever is said.
+                _ = delegate.dragInteraction(self, prefersFullSizePreviewsFor: d)
             case .moved: delegate.dragInteraction(self, sessionDidMove: d)
-            case .ends(let o): delegate.dragInteraction(self, session: d, willEndWith: o)
+            case .ends(let o):
+                delegate.dragInteraction(self, session: d, willEndWith: o)
+                guard o == .cancel || o == .forbidden else { break }
+                for (i, one) in d.items.enumerated() {
+                    let back = delegate.dragInteraction(self, previewForCancelling: one, withDefault: seen ?? UITargetedDragPreview(view: shown))
+                    if i == 0 { d.returns = back.flatMap { $0 === seen || $0.view === shown && $0.target.center == shown.center ? nil : $0.place } }
+                    delegate.dragInteraction(self, item: one, willAnimateCancelWith: DropMoves())
+                }
             case .given: break
-            case .ended(let o): delegate.dragInteraction(self, session: d, didEndWith: o)
+            case .ended(let o):
+                delegate.dragInteraction(self, session: d, didEndWith: o)
+                if o == .copy || o == .move { delegate.dragInteraction(self, sessionDidTransferItems: d) }
             }
         }
         return d
@@ -117,6 +153,8 @@ extension UIDragInteractionDelegate {
     func dropInteraction(_ i: UIDropInteraction, performDrop: any UIDropSession)
     func dropInteraction(_ i: UIDropInteraction, concludeDrop: any UIDropSession)
     func dropInteraction(_ i: UIDropInteraction, sessionDidEnd: any UIDropSession)
+    func dropInteraction(_ i: UIDropInteraction, previewForDropping: UIDragItem, withDefault: UITargetedDragPreview) -> UITargetedDragPreview?
+    func dropInteraction(_ i: UIDropInteraction, item: UIDragItem, willAnimateDropWith: any UIDragAnimating)
 }
 extension UIDropInteractionDelegate {
     public func dropInteraction(_ i: UIDropInteraction, canHandle: any UIDropSession) -> Bool { true }
@@ -126,6 +164,8 @@ extension UIDropInteractionDelegate {
     public func dropInteraction(_ i: UIDropInteraction, performDrop: any UIDropSession) {}
     public func dropInteraction(_ i: UIDropInteraction, concludeDrop: any UIDropSession) {}
     public func dropInteraction(_ i: UIDropInteraction, sessionDidEnd: any UIDropSession) {}
+    public func dropInteraction(_ i: UIDropInteraction, previewForDropping: UIDragItem, withDefault d: UITargetedDragPreview) -> UITargetedDragPreview? { d }
+    public func dropInteraction(_ i: UIDropInteraction, item: UIDragItem, willAnimateDropWith: any UIDragAnimating) {}
 }
 @MainActor @preconcurrency public final class UIDropInteraction: Interaction, DropPlace {
     public weak var delegate: (any UIDropInteractionDelegate)?
@@ -135,11 +175,24 @@ extension UIDropInteractionDelegate {
     @_spi(Modules) public func entered(_ d: Dragging) { delegate?.dropInteraction(self, sessionDidEnter: d) }
     @_spi(Modules) public func goes(_ d: Dragging) -> UIDropOperation { delegate?.dropInteraction(self, sessionDidUpdate: d).operation ?? .cancel }
     @_spi(Modules) public func left(_ d: Dragging) { delegate?.dropInteraction(self, sessionDidExit: d) }
-    @_spi(Modules) public func gets(_ d: Dragging) { delegate?.dropInteraction(self, performDrop: d) }
+    @_spi(Modules) public func gets(_ d: Dragging) {
+        delegate?.dropInteraction(self, performDrop: d)
+        guard let delegate, let view else { return }
+        for (i, one) in d.items.enumerated() {
+            // Where it would come to rest by itself: where it was let go.
+            let it = d.shownView ?? view, usual = UITargetedDragPreview(view: it, parameters: UIPreviewParameters(), target: UIDragPreviewTarget(container: view, center: d.location(in: view))), to = delegate.dropInteraction(self, previewForDropping: one, withDefault: usual)
+            if i == 0, let to, to !== usual { d.figure?.rests(on: to.place) }
+            delegate.dropInteraction(self, item: one, willAnimateDropWith: DropMoves())
+        }
+    }
     @_spi(Modules) public func concludes(_ d: Dragging) { delegate?.dropInteraction(self, concludeDrop: d) }
     @_spi(Modules) public func over(_ d: Dragging) { delegate?.dropInteraction(self, sessionDidEnd: d) }
 }
 
+extension UITargetedPreview {
+    /// Where it is, in the window
+    var place: CGRect { let s = size, k = target.transform, at = target.container.convert(target.center, to: nil), w = s.width * hypot(k.a, k.b), h = s.height * hypot(k.c, k.d); return CGRect(x: at.x - w / 2, y: at.y - h / 2, width: w, height: h) }
+}
 extension DragPicture {
     /// A view, or what its parameters leave of it, turned or scaled by `by`.
     @MainActor init(_ v: UIView, _ how: UIPreviewParameters?, by: CGAffineTransform = .identity) {
@@ -218,6 +271,9 @@ extension DragPicture {
     public var menu: (() -> Void)?
     /// It was let go before it went anywhere.
     var undone: (() -> Void)?
+    /// It is taken up. Where it goes back to if nobody has it and the app says so, in the window; the view that it is a picture of.
+    var lifts: (() -> Void)?, returns: CGRect?
+    var shownView: UIView? { from }
     public internal(set) var allowsMoveOperation = true, isRestrictedToDraggingApplication = false
     func at(_ p: CGPoint) { at = p }
     /// The text whose words they are, and which of them; not any more once they are at another place of it.
@@ -234,6 +290,7 @@ extension DragPicture {
     public func lift(at p: CGPoint) {
         (Self.now, start, at) = (self, p, p)
         figure = DragFigure(picture, room, p, (window ?? from)?.traitCollection ?? .current)
+        lifts?()
         guard menu != nil else { return }
         Frame.after(0.57) { [weak self] in
             guard let self, !self.begun, !self.done else { return }
@@ -312,7 +369,7 @@ extension DragPicture {
         // A text has done with what it doesn't get before the picture is back.
         for one in visited where one is TextDrop { one.over(self) }
         visited.removeAll { $0 is TextDrop }
-        figure?.returns()
+        if let returns { figure?.sinks(); figure?.rests(on: returns) } else { figure?.returns() }
         lands {}
         end()
     }
