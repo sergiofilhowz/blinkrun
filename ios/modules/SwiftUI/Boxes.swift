@@ -167,6 +167,9 @@ struct Ground {
     var priority: Double { 0 }
     var depth: Double { 0 }
     var isSpacer: Bool { false }
+    /// Whether it draws what is in it larger, turned or moved, and how.
+    var turns: Bool { false }
+    var turning3: CATransform3D? { nil }
     /// What is at its edges, for the distance to others.
     var rims: ViewSpacing { ViewSpacing() }
     /// The way of the stack it is in: a spacer and a divider ask for it.

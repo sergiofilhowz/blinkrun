@@ -279,12 +279,16 @@ private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScroll
 // MARK: The boxes they put
 
 /// What it says doesn't change where anything is: the look, the voice and the touch of what is inside. Found by name.
+private let turners: Set<String> = ["scaleEffect", "rotationEffect", "transformEffect", "rotation3DEffect", "projectionEffect", "visualEffect", "scrollTransition", "flipsForRightToLeftLayoutDirection", "layoutDirectionBehavior"]
 final class Marked: Around {
-    override func inner(_ p: CGPoint) -> CGPoint? { beforeTurning(p) }
+    override func inner(_ p: CGPoint) -> CGPoint? { turns ? beforeTurning(p) : p }
     let name: String, values: [Any]
+    override var turns: Bool { isTurning }
+    private let isTurning: Bool
+    override var turning3: CATransform3D? { asTurned }
     /// How far a background that goes on under the edges of the screen reaches.
     private(set) var wide: CGRect?
-    init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values) = (name, values); super.init(own, n) }
+    init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values, isTurning) = (name, values, turners.contains(name)); super.init(own, n) }
     override func place(_ g: Ground) {
         var g = g
         if name == "opacity" { g.alpha *= CGFloat(max(0, min(1, values[0] as! Double))) } else if name == "hidden" { g.alpha = 0; g.hidden = true }

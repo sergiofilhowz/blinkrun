@@ -111,10 +111,16 @@ public struct GeometryProxy: Sendable {
         let own = own
         return MainActor.assumeIsolated {
             // Of a view that was made anew meanwhile: where it last was. Who asks is asked again once the new one is in its place.
-            let r = own.box.map { me in a.spot.box?.converted(to: me) ?? { a.at.offsetBy(dx: -$0.minX, dy: -$0.minY) }(me.frame(in: .global)) } ?? a.at
-            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: r.minX + x, y: r.minY + y) }
-            let v = a.source.values
-            return UnsafeGiven(v: a.source.name == "bounds" ? r as! T : a.source.name == "rect" ? (v[0] as! CGRect).offsetBy(dx: r.minX, dy: r.minY) as! T : a.source.name == "point" ? point((v[0] as! CGPoint).x, (v[0] as! CGPoint).y) as! T : point((v[0] as! UnitPoint).x * r.width, (v[0] as! UnitPoint).y * r.height) as! T)
+            let v = a.source.values, me = own.box
+            func part(_ r: CGRect) -> CGRect {
+                guard let me else { return r.offsetBy(dx: a.at.minX, dy: a.at.minY) }
+                if let b = a.spot.box { return b.converted(r.offsetBy(dx: b.frame.minX, dy: b.frame.minY), to: me) }
+                let here = me.frame(in: .global)
+                return r.offsetBy(dx: a.at.minX - here.minX, dy: a.at.minY - here.minY)
+            }
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { part(CGRect(x: x, y: y, width: 0, height: 0)).origin }
+            let size = a.spot.box?.frame.size ?? a.at.size
+            return UnsafeGiven(v: a.source.name == "bounds" ? part(CGRect(origin: .zero, size: size)) as! T : a.source.name == "rect" ? part(v[0] as! CGRect) as! T : a.source.name == "point" ? point((v[0] as! CGPoint).x, (v[0] as! CGPoint).y) as! T : point((v[0] as! UnitPoint).x * size.width, (v[0] as! UnitPoint).y * size.height) as! T)
         }.v
     }
     public func reservedRegions(kind: ReservedRegion.Kind, options: ReservedRegion.QueryOptions = [], layoutDirectionBehavior: LayoutDirectionBehavior = .mirrors) -> [ReservedRegion] { [] }

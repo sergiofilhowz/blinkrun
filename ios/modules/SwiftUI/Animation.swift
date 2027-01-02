@@ -40,6 +40,8 @@ extension AnimatablePair: Sendable where First: Sendable, Second: Sendable {}
 @MainActor @preconcurrency public protocol GeometryEffect: Animatable, ViewModifier where Body == Never { func effectValue(size: CGSize) -> ProjectionTransform }
 extension GeometryEffect { public nonisolated func ignoredByLayout() -> _IgnoredByLayoutEffect<Self> { _IgnoredByLayoutEffect(base: self) } }
 /// It is seen, and who asks where a view is hears nothing of it.
+protocol Unheard {}
+extension _IgnoredByLayoutEffect: Unheard {}
 public struct _IgnoredByLayoutEffect<Base: GeometryEffect>: GeometryEffect {
     public var base: Base
     public nonisolated var animatableData: Base.AnimatableData { get { base.animatableData } set { base.animatableData = newValue } }
