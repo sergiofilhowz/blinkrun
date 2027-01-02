@@ -611,7 +611,7 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
 
 // MARK: Taps of the motor: felt by nobody
 
-@MainActor @preconcurrency open class UIFeedbackGenerator: NSObject { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
+@MainActor @preconcurrency open class UIFeedbackGenerator: Interaction { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
 public typealias UIGraphicsDrawingActions = (UIGraphicsRendererContext) -> Void
 @MainActor @preconcurrency open class UIImpactFeedbackGenerator: UIFeedbackGenerator {
     @_foreign("UIImpactFeedbackStyle") public nonisolated enum FeedbackStyle: Int, Sendable { case light, medium, heavy, soft, rigid }

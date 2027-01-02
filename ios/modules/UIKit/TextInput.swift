@@ -66,7 +66,7 @@ extension UITextInputTraits {
 
 @_foreign public nonisolated enum UITextLayoutDirection: Int, Sendable { case right = 2, left, up, down }
 @_foreign public nonisolated enum UITextStorageDirection: Int, Sendable { case forward, backward }
-@_foreign public nonisolated struct UITextDirection: Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static func storage(_ d: UITextStorageDirection) -> Self { Self(rawValue: d.rawValue) }; public static func layout(_ d: UITextLayoutDirection) -> Self { Self(rawValue: d.rawValue) } }
+@_foreign public nonisolated struct UITextDirection: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static func storage(_ d: UITextStorageDirection) -> Self { Self(rawValue: d.rawValue) }; public static func layout(_ d: UITextLayoutDirection) -> Self { Self(rawValue: d.rawValue) } }
 @_foreign public nonisolated enum UITextGranularity: Int, Sendable { case character, word, sentence, paragraph, line, document }
 @MainActor @preconcurrency open class UITextPosition: NSObject { @MainActor public override init() { super.init() } }
 @MainActor @preconcurrency open class UITextRange: NSObject { @MainActor public override init() { super.init() }; open var start: UITextPosition { UITextPosition() }; open var end: UITextPosition { UITextPosition() }; open var isEmpty: Bool { true } }

@@ -31,7 +31,7 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UIKey: NSObject {
-    public init?(coder: NSCoder) { unready("a key out of an archive") }
+    public required init?(coder: NSCoder) { unready("a key out of an archive") }
     private let own: (code: UIKeyboardHIDUsage, letters: String, plain: String, held: UIKeyModifierFlags)
     public init(keyCode: UIKeyboardHIDUsage, characters: String, charactersIgnoringModifiers: String, modifierFlags: UIKeyModifierFlags) { own = (keyCode, characters, charactersIgnoringModifiers, modifierFlags) }
     @MainActor public override convenience init() { self.init(keyCode: UIKeyboardHIDUsage(rawValue: 0), characters: "", charactersIgnoringModifiers: "", modifierFlags: []) }

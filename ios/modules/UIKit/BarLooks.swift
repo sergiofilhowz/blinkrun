@@ -4,7 +4,7 @@ import CoreGraphics
 // How an app dresses a bar: what lies under it, the line where it ends, its words and its buttons, in appearances and in the ways there were before them.
 
 @MainActor @preconcurrency open class UIBarAppearance: NSObject, NSCopying {
-    public init(coder: NSCoder) { unready("how a bar looks out of an archive") }
+    public required init(coder: NSCoder) { unready("how a bar looks out of an archive") }
     enum Ground { case usual, clear, solid }
     var ground = Ground.usual
     open var backgroundColor: UIColor?, backgroundEffect: UIBlurEffect?, backgroundImage: UIImage?, backgroundImageContentMode = UIView.ContentMode.scaleToFill

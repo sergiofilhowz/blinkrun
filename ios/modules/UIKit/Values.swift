@@ -664,6 +664,7 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     public class Configuration: NSObject, NSCopying, @unchecked Sendable {
         public internal(set) var traitCollection: UITraitCollection?, locale: Locale?
         public override init() { super.init() }
+        public required init?(coder: NSCoder) { unready("how a picture is drawn out of an archive") }
         public convenience init(traitCollection t: UITraitCollection) { self.init(); traitCollection = t }
         public convenience init(locale l: Locale?) { self.init(); locale = l }
         /// What the other one says, and for the rest what this one does
@@ -677,6 +678,7 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
+        public required init?(coder: NSCoder) { unready("how a symbol is drawn out of an archive") }
         public init(pointSize: CGFloat, weight: SymbolWeight = .unspecified, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
         public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: Self.scale(scale)); isOfStyle = true }
         /// Beside very large words it isn't larger than they are, and beside the largest it is smaller.

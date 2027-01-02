@@ -19,7 +19,7 @@ public let UISceneErrorDomain = "UISceneErrorDomain"
 }
 
 /// Which scene is to come to the front, or what a new one is to show
-public struct UISceneSessionActivationRequest {
+public struct UISceneSessionActivationRequest: Hashable {
     public var role: UISceneSession.Role, session: UISceneSession?, userActivity: NSUserActivity?, options: UIScene.ActivationRequestOptions?
     public init(role: UISceneSession.Role = .windowApplication, userActivity: NSUserActivity? = nil, options: UIScene.ActivationRequestOptions? = nil) { (self.role, self.userActivity, self.options) = (role, userActivity, options) }
     @MainActor public init(session: UISceneSession, userActivity: NSUserActivity? = nil, options: UIScene.ActivationRequestOptions? = nil) { (role, self.session, self.userActivity, self.options) = (session.role, session, userActivity, options) }
@@ -72,7 +72,7 @@ extension UIApplication.OpenExternalURLOptionsKey { public static let eventAttri
 @MainActor @preconcurrency open class UISceneActivationConditions: NSObject {
     open var canActivateForTargetContentIdentifierPredicate = NSPredicate(value: true), prefersToActivateForTargetContentIdentifierPredicate = NSPredicate(value: false)
     public override init() { super.init() }
-    public init?(coder: NSCoder) { unready("a scene's conditions out of an archive") }
+    public required init?(coder: NSCoder) { unready("a scene's conditions out of an archive") }
 }
 extension UIScene {
     public struct DestructionCondition: Hashable, Sendable {
@@ -103,7 +103,7 @@ extension UISceneSession.Role {
 // MARK: A scene with windows
 
 /// Where a new window goes beside those that are there
-@MainActor @preconcurrency public protocol UIWindowScenePlacement {}
+@MainActor @preconcurrency public protocol UIWindowScenePlacement: Hashable {}
 @MainActor @preconcurrency public struct UIWindowSceneStandardPlacement: UIWindowScenePlacement { public init() {} }
 @MainActor @preconcurrency public struct UIWindowSceneProminentPlacement: UIWindowScenePlacement { public init() {} }
 @MainActor @preconcurrency public struct UIWindowScenePushPlacement: UIWindowScenePlacement { let onto: UISceneSession; public init(target: UISceneSession) { onto = target } }

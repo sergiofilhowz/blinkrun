@@ -33,7 +33,7 @@ extension UIViewImplicitlyAnimating {
 
 // MARK: How fast when
 
-public protocol UITimingCurveProvider: NSCopying {
+public protocol UITimingCurveProvider: NSCoding, NSCopying {
     var timingCurveType: UITimingCurveType { get }
     var cubicTimingParameters: UICubicTimingParameters? { get }
     var springTimingParameters: UISpringTimingParameters? { get }
@@ -105,7 +105,7 @@ extension UITimingCurveProvider {
         override func lost() { MainActor.assumeIsolated { animator?.loses() } }
     }
     public let timingParameters: (any UITimingCurveProvider)?, delay: TimeInterval = 0
-    private let given: Double
+    let given: Double
     open var duration: TimeInterval { timing.law(given).lasts }
     open var isInterruptible = true, isUserInteractionEnabled = true, isManualHitTestingEnabled = false, pausesOnCompletion = false
     /// Whether a finger moves it evenly, whatever its way of going is

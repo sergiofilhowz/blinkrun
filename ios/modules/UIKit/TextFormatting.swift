@@ -50,7 +50,7 @@ import Foundation
         open func copy(with zone: NSZone? = nil) -> Any { self }
     }
     /// A style that an app gives a name, as "Title".
-    public struct FormattingStyle {
+    public struct FormattingStyle: Equatable {
         public let styleKey: String, title: LocalizedStringResource, attributes: AttributeContainer
         public init(styleKey: String, title: LocalizedStringResource, attributes: AttributeContainer) { (self.styleKey, self.title, self.attributes) = (styleKey, title, attributes) }
         public init(styleKey: String, title: LocalizedStringResource, attributes: [NSAttributedString.Key: Any]) { self.init(styleKey: styleKey, title: title, attributes: AttributeContainer(attributes)) }

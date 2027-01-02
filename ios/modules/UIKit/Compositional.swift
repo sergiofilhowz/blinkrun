@@ -520,7 +520,7 @@ struct Cluster {
 
 // MARK: Lists
 
-public struct UIListSeparatorConfiguration: @unchecked Sendable {
+public struct UIListSeparatorConfiguration: Hashable, @unchecked Sendable {
     public nonisolated enum Visibility: Sendable { case automatic, visible, hidden }
     public static let automaticInsets = NSDirectionalEdgeInsets(top: .greatestFiniteMagnitude, leading: .greatestFiniteMagnitude, bottom: .greatestFiniteMagnitude, trailing: .greatestFiniteMagnitude)
     public var topSeparatorVisibility = Visibility.automatic, bottomSeparatorVisibility = Visibility.automatic, topSeparatorInsets = Self.automaticInsets, bottomSeparatorInsets = Self.automaticInsets, color = UIColor.separator, multipleSelectionColor = UIColor.separator

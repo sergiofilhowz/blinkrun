@@ -779,6 +779,7 @@ import CoreGraphics
     }
     /// The one that stands for something that hasn't come yet
     private var stand: (who: Standing, cell: UITableViewCell)?
+    var standing: IndexPath? { stand?.who.at }
     /// What an app says while something is let go shows at once: all have made room already.
     private(set) var isLanding = false
 

@@ -47,3 +47,10 @@ extension UIBarButtonItem {
         return nil
     }
 }
+extension UITabBarItem {
+    var stand: UIView? {
+        func find(_ v: UIView) -> UIView? { if v.standsFor === self { return v }; for k in v.subviews { if let f = find(k) { return f } }; return nil }
+        for w in UIWindow.seen { if let v = find(w) { return v } }
+        return nil
+    }
+}

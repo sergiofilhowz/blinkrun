@@ -4,7 +4,7 @@ import CoreGraphics
 // Printing: what puts words and views on pages, which an app also uses to make a PDF of them, and the screen that chooses a printer.
 // There is no printer on this phone, as there is none at Apple's simulator, so nothing is ever printed from that screen.
 
-@MainActor @preconcurrency open class UIPrintInfo: NSObject, NSCopying {
+@MainActor @preconcurrency open class UIPrintInfo: NSObject, NSCopying, NSCoding {
     @_foreign public nonisolated enum OutputType: Int, Sendable { case general, photo, grayscale, photoGrayscale }
     @_foreign public nonisolated enum Orientation: Int, Sendable { case portrait, landscape }
     @_foreign public nonisolated enum Duplex: Int, Sendable { case none, longEdge, shortEdge }

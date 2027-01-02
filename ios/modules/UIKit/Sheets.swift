@@ -525,6 +525,7 @@ extension UIViewController {
         // What is asked for from then on is the other one. Its own delegate is asked no more.
         (other.adapted, other.modalPresentationStyle) = (nil, adapted ?? .automatic)
         other.isStandIn = true
+        other.settlesHow()
         if other.presentationController?.delegate == nil { other.presentationController?.delegate = d }
         return other
     }
@@ -552,7 +553,7 @@ extension UIPopoverPresentationController {
     /// of SwiftUI's is in the middle then. As measured for 264 places on a phone.
     func place(_ size: CGSize, in s: UIView, safe: UIEdgeInsets, end: CGFloat) -> (CGRect, tip: CGPoint?) {
         let m = popoverLayoutMargins, (most, least) = (max(10, m.left), max(10, m.right)), high = safe.top + max(0, m.top - 10), all = CGRect(x: 0, y: high, width: s.bounds.width, height: end - high - max(0, m.bottom - 10)), (left, right, arrow) = (safe.left + most, all.maxX - safe.right - least, Self.arrow)
-        let from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), (x, y) = (from.midX, from.midY)
+        let from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? (sourceItem ?? barButtonItem)?.frame(in: s) ?? all).intersection(all), (x, y) = (from.midX, from.midY)
         var best: (r: CGRect, tip: CGPoint, to: UIPopoverArrowDirection, far: CGFloat, half: CGFloat)?
         /// Where a side begins that is that long, which is whole points from where what it comes from does, and how far that is from where it would be: 1 is as far as its arrow can go.
         func along(_ start: CGFloat, _ high: CGFloat, _ long: CGFloat, _ from: CGFloat, _ to: CGFloat) -> (at: CGFloat, far: CGFloat) { let mid = start + high / 2, at = min(max(start + ((high - long) / 2 + 1e-4).rounded(.down), from), to - long); return (at, abs(min(max(mid - long / 2, from), to - long) + long / 2 - mid) / max(1, long / 2 - arrow)) }

@@ -69,7 +69,9 @@ extension UITextField {
 /// A button that pastes without the phone asking first. It is on while there is something that its target takes.
 @MainActor @preconcurrency public final class UIPasteControl: UIControl {
     @_foreign public nonisolated enum DisplayMode: UInt, Sendable { case iconAndLabel, iconOnly, labelOnly, arrowAndLabel }
-    public final class Configuration: NSObject, NSCopying {
+    public final class Configuration: NSObject, NSCopying, NSCoding {
+        public init?(coder: NSCoder) { unready("a button that pastes out of an archive") }
+        public func encode(with c: NSCoder) { unready("a button that pastes in an archive") }
         public var displayMode = DisplayMode.iconAndLabel, cornerStyle = UIButton.Configuration.CornerStyle.dynamic, cornerRadius: CGFloat = -1
         public var baseForegroundColor: UIColor?, baseBackgroundColor: UIColor?, imagePlacement = NSDirectionalRectEdge.leading
         public override init() { super.init() }

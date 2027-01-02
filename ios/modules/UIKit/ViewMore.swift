@@ -157,12 +157,13 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
 
 // MARK: Motion, hover, large words
 
-@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; public init?(coder: NSCoder) { unready("a motion effect out of an archive") }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil } }
+@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; public required init?(coder: NSCoder) { unready("a motion effect out of an archive") }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil } }
 @MainActor @preconcurrency open class UIInterpolatingMotionEffect: UIMotionEffect {
     @_foreign("UIInterpolatingMotionEffectType") public nonisolated enum EffectType: Int, Sendable { case tiltAlongHorizontalAxis, tiltAlongVerticalAxis }
     public let keyPath: String, type: EffectType
     open var minimumRelativeValue: Any?, maximumRelativeValue: Any?
     public init(keyPath k: String, type t: EffectType) { (keyPath, type) = (k, t); super.init() }
+    public required init?(coder: NSCoder) { (keyPath, type) = ("", .tiltAlongHorizontalAxis); super.init(coder: coder) }
     open override func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? {
         guard let a = number(minimumRelativeValue), let b = number(maximumRelativeValue) else { return nil }
         let at = Double(type == .tiltAlongHorizontalAxis ? o.horizontal : o.vertical)
@@ -173,7 +174,7 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
     open var motionEffects: [UIMotionEffect]?
     open override func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { motionEffects?.reduce(into: [:]) { $0.merge($1.keyPathsAndRelativeValues(forViewerOffset: o) ?? [:]) { a, _ in a } } }
 }
-@MainActor @preconcurrency public final class UIHoverStyle: NSObject {
+@MainActor @preconcurrency open class UIHoverStyle: NSObject {
     public var effect: (any UIHoverEffect)?, shape: UIShape?, isEnabled = true
     public init(effect e: (any UIHoverEffect)? = UIHoverAutomaticEffect(), shape s: UIShape? = nil) { (effect, shape) = (e, s) }
     public convenience init(shape s: UIShape?) { self.init(effect: UIHoverAutomaticEffect(), shape: s) }

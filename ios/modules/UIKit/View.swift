@@ -988,7 +988,7 @@ extension UIFont {
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial, systemUltraThinMaterialLight, systemThinMaterialLight, systemMaterialLight, systemThickMaterialLight, systemChromeMaterialLight, systemUltraThinMaterialDark, systemThinMaterialDark, systemMaterialDark, systemThickMaterialDark, systemChromeMaterialDark }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject, NSCopying {
     public override init() { super.init() }
-    public init?(coder: NSCoder) { unready("an effect out of an archive") }
+    public required init?(coder: NSCoder) { unready("an effect out of an archive") }
     public func copy(with zone: NSZone? = nil) -> Any { twin() }
     func twin() -> UIVisualEffect { self }
     /// What it makes of all that is under a shape.
@@ -997,12 +997,14 @@ extension UIFont {
 /// One colour, and nothing of what is behind it
 @MainActor @preconcurrency open class UIColorEffect: UIVisualEffect {
     let color: UIColor?
+    public required init?(coder: NSCoder) { color = nil; super.init(coder: coder) }
     public init(color c: UIColor?) { color = c; super.init() }
     override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { if let color { list.fill(s, .color(Looks.ink(color, t))) } }
 }
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect {
     public typealias Style = UIBlurEffectStyle
     public let style: Style
+    public required init?(coder: NSCoder) { style = .regular; super.init(coder: coder) }
     public init(style: Style) { self.style = style; super.init() }
     /// Which material, and its look: those of the system go by the light around them, unless their name says which one.
     func look(dark: Bool) -> (level: Int, dark: Bool) {
@@ -1018,6 +1020,7 @@ extension UIFont {
     @_foreign public nonisolated enum Style: Int, Sendable { case regular, clear }
     public let style: Style
     open var tintColor: UIColor?, isInteractive = false
+    public required init?(coder: NSCoder) { style = .regular; super.init(coder: coder) }
     public init(style: Style = .regular) { self.style = style; super.init() }
     override func twin() -> UIVisualEffect { let g = UIGlassEffect(style: style); (g.tintColor, g.isInteractive) = (tintColor, isInteractive); return g }
     override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { Looks.glass(into: list, s, clear: style == .clear, tint: tintColor?.resolvedColor(with: t).cgColor, dark: t.userInterfaceStyle == .dark) }
@@ -1028,6 +1031,7 @@ extension UIFont {
     let blur: UIBlurEffect, style: UIVibrancyEffectStyle
     /// The old one, which has no style: what is below much brighter or darker in its own colour.
     private let isOld: Bool
+    public required init?(coder: NSCoder) { (blur, style, isOld) = (UIBlurEffect(style: .regular), .label, false); super.init(coder: coder) }
     public init(blurEffect: UIBlurEffect) { (blur, style, isOld) = (blurEffect, .label, blurEffect.style.rawValue < UIBlurEffectStyle.systemUltraThinMaterial.rawValue); super.init() }
     public init(blurEffect: UIBlurEffect, style: UIVibrancyEffectStyle) { (blur, self.style, isOld) = (blurEffect, style, false); super.init() }
     /// Made of what lies below.
@@ -1039,7 +1043,7 @@ extension UIFont {
     override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { list.fill(s, ink(t, s.bounds)) }
 }
 /// Glasses that lie near each other, as one.
-@MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() }; override func twin() -> UIVisualEffect { let g = UIGlassContainerEffect(); g.spacing = spacing; return g } }
+@MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() }; public required init?(coder: NSCoder) { super.init(coder: coder) }; override func twin() -> UIVisualEffect { let g = UIGlassContainerEffect(); g.spacing = spacing; return g } }
 @MainActor @preconcurrency open class UIVisualEffectView: UIView {
     open var effect: UIVisualEffect? { didSet { setNeedsDisplay(); tell() } }
     private func tell() {

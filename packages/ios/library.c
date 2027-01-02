@@ -36,17 +36,26 @@ IN_A_ROW modules__Metal_SpriteKit_Renderer_swift[] = {
 IN_A_ROW modules__Intents_UserNotifications_Messages_swift[] = {
 #embed "../../ios/modules/_Intents_UserNotifications/Messages.swift" suffix(,)
 10};
+IN_A_ROW modules__GameController_UIKit_Opens_swift[] = {
+#embed "../../ios/modules/_GameController_UIKit/Opens.swift" suffix(,)
+10};
 IN_A_ROW modules__EventKit_MapKit_Locations_swift[] = {
 #embed "../../ios/modules/_EventKit_MapKit/Locations.swift" suffix(,)
 10};
 IN_A_ROW modules__CoreSpotlight_FoundationModels_Tool_swift[] = {
 #embed "../../ios/modules/_CoreSpotlight_FoundationModels/Tool.swift" suffix(,)
 10};
+IN_A_ROW modules__CoreNFC_UIKit_Opens_swift[] = {
+#embed "../../ios/modules/_CoreNFC_UIKit/Opens.swift" suffix(,)
+10};
 IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
 #embed "../../ios/modules/_CoreML_Vision/Models.swift" suffix(,)
 10};
 IN_A_ROW modules__CoreLocation_UserNotifications_Places_swift[] = {
 #embed "../../ios/modules/_CoreLocation_UserNotifications/Places.swift" suffix(,)
+10};
+IN_A_ROW modules__CoreLocation_UIKit_Headings_swift[] = {
+#embed "../../ios/modules/_CoreLocation_UIKit/Headings.swift" suffix(,)
 10};
 IN_A_ROW modules__CoreData_UIKit_ManagedDocument_swift[] = {
 #embed "../../ios/modules/_CoreData_UIKit/ManagedDocument.swift" suffix(,)
@@ -623,6 +632,9 @@ IN_A_ROW modules_UIKit_Content_swift[] = {
 10};
 IN_A_ROW modules_UIKit_Constraints_swift[] = {
 #embed "../../ios/modules/UIKit/Constraints.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Conforms_swift[] = {
+#embed "../../ios/modules/UIKit/Conforms.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Compositional_swift[] = {
 #embed "../../ios/modules/UIKit/Compositional.swift" suffix(,)
@@ -4950,6 +4962,7 @@ static const struct {
     {"modules/UIKit/CollectionTold.swift", modules_UIKit_CollectionTold_swift, sizeof modules_UIKit_CollectionTold_swift - 1},
     {"modules/UIKit/ColorPicker.swift", modules_UIKit_ColorPicker_swift, sizeof modules_UIKit_ColorPicker_swift - 1},
     {"modules/UIKit/Compositional.swift", modules_UIKit_Compositional_swift, sizeof modules_UIKit_Compositional_swift - 1},
+    {"modules/UIKit/Conforms.swift", modules_UIKit_Conforms_swift, sizeof modules_UIKit_Conforms_swift - 1},
     {"modules/UIKit/Constraints.swift", modules_UIKit_Constraints_swift, sizeof modules_UIKit_Constraints_swift - 1},
     {"modules/UIKit/Content.swift", modules_UIKit_Content_swift, sizeof modules_UIKit_Content_swift - 1},
     {"modules/UIKit/Controllers.swift", modules_UIKit_Controllers_swift, sizeof modules_UIKit_Controllers_swift - 1},
@@ -5142,10 +5155,13 @@ static const struct {
     {"modules/_CoreData_CoreSpotlight/Exporter.swift", modules__CoreData_CoreSpotlight_Exporter_swift, sizeof modules__CoreData_CoreSpotlight_Exporter_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
     {"modules/_CoreData_UIKit/ManagedDocument.swift", modules__CoreData_UIKit_ManagedDocument_swift, sizeof modules__CoreData_UIKit_ManagedDocument_swift - 1},
+    {"modules/_CoreLocation_UIKit/Headings.swift", modules__CoreLocation_UIKit_Headings_swift, sizeof modules__CoreLocation_UIKit_Headings_swift - 1},
     {"modules/_CoreLocation_UserNotifications/Places.swift", modules__CoreLocation_UserNotifications_Places_swift, sizeof modules__CoreLocation_UserNotifications_Places_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
+    {"modules/_CoreNFC_UIKit/Opens.swift", modules__CoreNFC_UIKit_Opens_swift, sizeof modules__CoreNFC_UIKit_Opens_swift - 1},
     {"modules/_CoreSpotlight_FoundationModels/Tool.swift", modules__CoreSpotlight_FoundationModels_Tool_swift, sizeof modules__CoreSpotlight_FoundationModels_Tool_swift - 1},
     {"modules/_EventKit_MapKit/Locations.swift", modules__EventKit_MapKit_Locations_swift, sizeof modules__EventKit_MapKit_Locations_swift - 1},
+    {"modules/_GameController_UIKit/Opens.swift", modules__GameController_UIKit_Opens_swift, sizeof modules__GameController_UIKit_Opens_swift - 1},
     {"modules/_Intents_UserNotifications/Messages.swift", modules__Intents_UserNotifications_Messages_swift, sizeof modules__Intents_UserNotifications_Messages_swift - 1},
     {"modules/_Metal_SpriteKit/Renderer.swift", modules__Metal_SpriteKit_Renderer_swift, sizeof modules__Metal_SpriteKit_Renderer_swift - 1},
     {"modules/_ModelIO_SceneKit/Bridges.swift", modules__ModelIO_SceneKit_Bridges_swift, sizeof modules__ModelIO_SceneKit_Bridges_swift - 1},

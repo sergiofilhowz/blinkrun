@@ -61,6 +61,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UITabBarItemStateAppearance: NSObject {
     func says(as o: UITabBarItemStateAppearance) -> Bool { titlePositionAdjustment == o.titlePositionAdjustment && iconColor == o.iconColor && badgeBackgroundColor == o.badgeBackgroundColor && Stamps.same(titleTextAttributes, o.titleTextAttributes) && Stamps.same(badgeTextAttributes, o.badgeTextAttributes) }
     open var titleTextAttributes: [NSAttributedString.Key: Any] = [:], titlePositionAdjustment = UIOffset.zero, iconColor: UIColor?, badgePositionAdjustment = UIOffset.zero, badgeBackgroundColor: UIColor?, badgeTextAttributes: [NSAttributedString.Key: Any] = [:], badgeTitlePositionAdjustment = UIOffset.zero
+    func take(_ o: UITabBarItemStateAppearance) { (titleTextAttributes, titlePositionAdjustment, iconColor, badgePositionAdjustment, badgeBackgroundColor, badgeTextAttributes, badgeTitlePositionAdjustment) = (o.titleTextAttributes, o.titlePositionAdjustment, o.iconColor, o.badgePositionAdjustment, o.badgeBackgroundColor, o.badgeTextAttributes, o.badgeTitlePositionAdjustment) }
 }
 @MainActor @preconcurrency open class UITabBarItemAppearance: NSObject {
     public required init(coder: NSCoder) { unready("how the tabs of a bar look out of an archive") }
@@ -70,11 +71,20 @@ import CoreGraphics
     public convenience override init() { self.init(style: .stacked) }
     open func configureWithDefault(for s: Style) {}
     public let normal = UITabBarItemStateAppearance(), selected = UITabBarItemStateAppearance(), disabled = UITabBarItemStateAppearance(), focused = UITabBarItemStateAppearance()
+    func take(_ o: UITabBarItemAppearance) { normal.take(o.normal); selected.take(o.selected); disabled.take(o.disabled); focused.take(o.focused) }
+    var copied: UITabBarItemAppearance { copy(with: nil) as! UITabBarItemAppearance }
 }
 @MainActor @preconcurrency open class UITabBarAppearance: UIBarAppearance {
-    open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITabBarAppearance, super.isEqual(o) else { return false }; return o === self || stackedLayoutAppearance === o.stackedLayoutAppearance || stackedLayoutAppearance.says(as: o.stackedLayoutAppearance) }
+    open override func isEqual(_ o: Any?) -> Bool { guard let o = o as? UITabBarAppearance, super.isEqual(o) else { return false }; return o === self || zip(all, o.all).allSatisfy { $0 === $1 || $0.says(as: $1) } && selectionIndicatorTintColor == o.selectionIndicatorTintColor && selectionIndicatorImage == o.selectionIndicatorImage && stackedItemPositioning == o.stackedItemPositioning && stackedItemWidth == o.stackedItemWidth && stackedItemSpacing == o.stackedItemSpacing }
+    private var all: [UITabBarItemAppearance] { [stackedLayoutAppearance, inlineLayoutAppearance, compactInlineLayoutAppearance] }
     open var stackedLayoutAppearance = UITabBarItemAppearance(), inlineLayoutAppearance = UITabBarItemAppearance(style: .inline), compactInlineLayoutAppearance = UITabBarItemAppearance(style: .compactInline)
     open var selectionIndicatorTintColor: UIColor?, selectionIndicatorImage: UIImage?, stackedItemPositioning = UITabBar.ItemPositioning.automatic, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
+    override func take(_ o: UIBarAppearance) {
+        super.take(o)
+        guard let o = o as? UITabBarAppearance else { return }
+        (stackedLayoutAppearance, inlineLayoutAppearance, compactInlineLayoutAppearance) = (o.stackedLayoutAppearance.copied, o.inlineLayoutAppearance.copied, o.compactInlineLayoutAppearance.copied)
+        (selectionIndicatorTintColor, selectionIndicatorImage, stackedItemPositioning, stackedItemWidth, stackedItemSpacing) = (o.selectionIndicatorTintColor, o.selectionIndicatorImage, o.stackedItemPositioning, o.stackedItemWidth, o.stackedItemSpacing)
+    }
 }
 @MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol {
     func tabBar(_ b: UITabBar, didSelect i: UITabBarItem)

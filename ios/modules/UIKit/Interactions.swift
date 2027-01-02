@@ -40,14 +40,14 @@ extension UIToolTipInteractionDelegate { public func toolTipInteraction(_ i: UIT
 @MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public var latchingAxes: UIAxis = []; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
 @MainActor @preconcurrency public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
 public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat); public static let defaultCornerRadius: CGFloat = 8 }
-@MainActor @preconcurrency public final class UIPointerStyle: NSObject, NSCopying {
-    public func copy(with zone: NSZone? = nil) -> Any { self }
-    public let shape: UIPointerShape?, axes: UIAxis, hides: Bool
-    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (shape, axes, hides) = (s, a, h) }
+@MainActor @preconcurrency public final class UIPointerStyle: UIHoverStyle {
+    public override func copy(with zone: NSZone? = nil) -> Any { let s = UIPointerStyle(form, axes, hides); (s.own, s.accessories) = (own, accessories); return s }
+    private let form: UIPointerShape?, axes: UIAxis, hides: Bool
+    private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (form, axes, hides) = (s, a, h); super.init(effect: nil) }
     public convenience init(shape: UIPointerShape, constrainedAxes: UIAxis = []) { self.init(shape, constrainedAxes, false) }
-    public private(set) var effect: UIPointerEffect?
+    private var own: UIPointerEffect?
     public var accessories: [UIPointerAccessory] = []
-    public convenience init(effect: UIPointerEffect, shape: UIPointerShape? = nil) { self.init(shape, [], false); self.effect = effect }
+    public convenience init(effect: UIPointerEffect, shape: UIPointerShape? = nil) { self.init(shape, [], false); own = effect }
     public class func hidden() -> UIPointerStyle { UIPointerStyle(nil, [], true) }
     public class func system() -> UIPointerStyle { UIPointerStyle(nil, [], false) }
 }
@@ -81,13 +81,13 @@ extension UIPointerInteractionDelegate {
 
 // MARK: The same in a text
 @MainActor @preconcurrency public protocol UITextDraggable: UITextInput { var isTextDragActive: Bool { get }; var textDragOptions: UITextDragOptions { get set }; var textDragDelegate: (any UITextDragDelegate)? { get set }; var textDragInteraction: UIDragInteraction? { get } }
-@MainActor @preconcurrency public protocol UITextDroppable: UITextInput { var isTextDropActive: Bool { get }; var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
+@MainActor @preconcurrency public protocol UITextDroppable: UITextInput, UITextPasteConfigurationSupporting { var isTextDropActive: Bool { get }; var textDropDelegate: (any UITextDropDelegate)? { get set }; var textDropInteraction: UIDropInteraction? { get } }
 @_foreign public nonisolated struct UITextDragOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let stripTextColorFromPreviews = Self(rawValue: 1) }
 /// Whether a text that nobody can write in takes words that are let go over it, and can be written in after that.
 @_foreign public nonisolated enum UITextDropEditability: UInt, Sendable { case no, temporary, yes }
 @MainActor @preconcurrency public protocol UITextDragRequest: NSObjectProtocol { var dragRange: UITextRange { get }; var suggestedItems: [UIDragItem] { get }; var existingItems: [UIDragItem] { get }; var isSelected: Bool { get }; var dragSession: any UIDragSession { get } }
 @MainActor @preconcurrency public protocol UITextDropRequest: NSObjectProtocol { var dropPosition: UITextPosition { get }; var suggestedProposal: UITextDropProposal { get }; var isSameView: Bool { get }; var dropSession: any UIDropSession { get } }
-@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { @_foreign("UITextDropAction") public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; @_foreign("UITextDropPerformer") public enum Performer: Int, Sendable { case view, delegate }; @_foreign("UITextDropProgressMode") public enum ProgressMode: UInt, Sendable { case system, custom }; public var dropProgressMode = ProgressMode.system, dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false }
+@MainActor @preconcurrency public final class UITextDropProposal: UIDropProposal { @_foreign("UITextDropAction") public enum Action: Int, Sendable { case insert, replaceSelection, replaceAll }; @_foreign("UITextDropPerformer") public enum Performer: Int, Sendable { case view, delegate }; @_foreign("UITextDropProgressMode") public enum ProgressMode: UInt, Sendable { case system, custom }; public var dropProgressMode = ProgressMode.system, dropPerformer = Performer.view, dropAction = Action.insert, useFastSameViewOperations = false; override func another() -> UIDropProposal { let p = UITextDropProposal(operation: operation); (p.dropProgressMode, p.dropPerformer, p.dropAction, p.useFastSameViewOperations) = (dropProgressMode, dropPerformer, dropAction, useFastSameViewOperations); return p } }
 @MainActor @preconcurrency public protocol UITextDragDelegate: NSObjectProtocol {
     func textDraggableView(_ v: UIView & UITextDraggable, itemsForDrag: any UITextDragRequest) -> [UIDragItem]
     func textDraggableView(_ v: UIView & UITextDraggable, dragPreviewForLiftingItem: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview?
