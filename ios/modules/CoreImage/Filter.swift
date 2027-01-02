@@ -74,7 +74,9 @@ open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
     open override func setValue(_ v: Any?, forKey k: String) { if let other { other.setValue(v, forKey: k) } else if takes(k) { self[k] = v } else { super.setValue(v, forKey: k) } }
     open override func value(forKey k: String) -> Any? { if let other { return other.value(forKey: k) }; if takes(k) { return held[k] }; return k == "outputImage" ? outputImage : k == "outputCGImage" && isCode ? outputImage.flatMap { CIContext().createCGImage($0, from: $0.extent) } : super.value(forKey: k) }
 
-    func number(_ k: String) -> Double { CoreGraphics.number(held[k]) ?? (held[k] as? Bool).map { $0 ? 1 : 0 } ?? 0 }
+    /// What is of a kind that isn't known here must not pass for what it isn't: two pictures that differ would look alike to who compares them.
+    private func wrong<T>(_ k: String) -> T { unready("\(held[k].map { "\(type(of: $0))" } ?? "nothing") for the \(k) of \(name)") }
+    func number(_ k: String) -> Double { held[k] == nil ? 0 : CoreGraphics.number(held[k]) ?? (held[k] as? Bool).map { $0 ? 1 : 0 } ?? wrong(k) }
     /// A room and a point may be given as such.
     func vector(_ k: String) -> CIVector {
         switch held[k] {
@@ -82,11 +84,12 @@ open class CIFilter: NSObject, NSSecureCoding, NSCopying, @unchecked Sendable {
         case let v as CIVector: v
         case let r as CGRect: CIVector(cgRect: r)
         case let p as CGPoint: CIVector(cgPoint: p)
-        case let other?: unready("\(type(of: other)) for the \(k) of \(name)")
+        default: wrong(k)
         }
     }
-    func color(_ k: String) -> CIColor { held[k].map { $0 as? CIColor ?? unready("\(type(of: $0)) for the \(k) of \(name)") } ?? .clear }
-    func turn(_ k: String) -> CGAffineTransform { (held[k] as? NSValue)?.cgAffineTransformValue ?? (held[k] as? CGAffineTransform) ?? .identity }
+    func color(_ k: String) -> CIColor { held[k].map { $0 as? CIColor ?? wrong(k) } ?? .clear }
+    func turn(_ k: String) -> CGAffineTransform { held[k].map { ($0 as? NSValue)?.cgAffineTransformValue ?? $0 as? CGAffineTransform ?? wrong(k) } ?? .identity }
+    func picture(_ k: String) -> CIImage { held[k].map { $0 as? CIImage ?? wrong(k) } ?? CIImage() }
     func space(_ k: String) -> CGColorSpace? { (held[k] as AnyObject?) as? CGColorSpace }
 
     open var outputImage: CIImage? {

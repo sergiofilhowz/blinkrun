@@ -5,8 +5,8 @@ import CoreGraphics
 /// What a filter was told.
 struct Given {
     let f: CIFilter
-    var image: CIImage { f["inputImage"] as! CIImage }
-    func other(_ k: String) -> CIImage { f["input" + k] as? CIImage ?? CIImage() }
+    var image: CIImage { f.picture("inputImage") }
+    func other(_ k: String) -> CIImage { f.picture("input" + k) }
     func number(_ k: String) -> Float { Float(f.number("input" + k)) }
     func vector(_ k: String) -> CIVector { f.vector("input" + k) }
     func point(_ k: String) -> Two { let v = vector(k); return Two(Float(v.x), Float(v.y)) }
