@@ -286,7 +286,9 @@ fn (w: mut Program)->said(all: mut Question, node: u32) String {
             return ".input(${which})"
         }
     }
-    if n.kind != Nk.If && n.kind != Nk.Block && !w.is_about(all, node) {
+    // A store has to be told that a range is made in there.
+    let half: bool = n.kind == Nk.Infix && w.name_of(n.c) == "..<"
+    if n.kind != Nk.If && n.kind != Nk.Block && !half && !w.is_about(all, node) {
         if w.is_written_out(node) {
             return ".value(${w.text_of(node)})"
         }

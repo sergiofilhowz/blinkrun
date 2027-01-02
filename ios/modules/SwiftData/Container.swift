@@ -3,6 +3,7 @@ import CoreData
 public struct SwiftDataError: Error, Hashable, Sendable {
     enum _Error: Hashable { case backwardMigration, configurationFileNameContainsInvalidCharacters, configurationFileNameTooLong, configurationSchemaNotFoundInContainerSchema, duplicateConfiguration, historyTokenExpired, includePendingChangesWithBatchSize, invalidTransactionFetchRequest, loadIssueModelContainer, missingModelContext, modelValidationFailure, sortingPendingChangesWithIdentifiers, unknownSchema, unsupportedKeyPath, unsupportedPredicate, unsupportedSortDescriptor }
     let _error: _Error
+    var _explanation: String?, _underlyingCocoaError: CocoaError?
     public static let backwardMigration = Self(_error: .backwardMigration), configurationFileNameContainsInvalidCharacters = Self(_error: .configurationFileNameContainsInvalidCharacters), configurationFileNameTooLong = Self(_error: .configurationFileNameTooLong)
     public static let configurationSchemaNotFoundInContainerSchema = Self(_error: .configurationSchemaNotFoundInContainerSchema), duplicateConfiguration = Self(_error: .duplicateConfiguration), historyTokenExpired = Self(_error: .historyTokenExpired)
     public static let includePendingChangesWithBatchSize = Self(_error: .includePendingChangesWithBatchSize), invalidTransactionFetchRequest = Self(_error: .invalidTransactionFetchRequest), loadIssueModelContainer = Self(_error: .loadIssueModelContainer)
@@ -71,12 +72,13 @@ public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unc
                 try Self.open(coordinator, c.url, memory: c.isStoredInMemoryOnly, readOnly: !c.allowsSave, name: c.schema != nil && all.count > 1 ? "\(i)" : nil)
             } catch let e as SwiftDataError { throw e } catch {
                 print("SwiftData: \(error)")
-                throw SwiftDataError.loadIssueModelContainer
+                throw SwiftDataError(_error: .loadIssueModelContainer, _explanation: "Unresolved Cocoa Error loading container", _underlyingCocoaError: CocoaError(_nsError: error as NSError))
             }
         }
         Self.all.removeAll { $0() == nil }
         Self.all.append { [weak self] in self }
     }
+    deinit { main?.end() }
     static func open(_ c: NSPersistentStoreCoordinator, _ u: URL, memory: Bool = false, readOnly: Bool = false, name: String? = nil) throws {
         try c.addPersistentStore(ofType: memory ? NSInMemoryStoreType : NSSQLiteStoreType, configurationName: name, at: memory ? nil : u, options: [NSMigratePersistentStoresAutomaticallyOption: true, NSInferMappingModelAutomaticallyOption: true, NSPersistentHistoryTrackingKey: true, NSReadOnlyPersistentStoreOption: readOnly])
     }

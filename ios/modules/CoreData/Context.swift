@@ -90,7 +90,9 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     final var _changing: [ObjectIdentifier: [Int: [NSManagedObject]]] = [:]
     /// Objects that had another name until they were saved, for the contexts below
     private final var moved: [_Key: NSManagedObjectID] = [:]
-    private final var planned = false, processing = false
+    private final var planned = false, processing = false, isSaving = false
+    /// SwiftData's: one that was deleted before it was ever saved is among the new and among the deleted ones until something is saved.
+    public final var _showsAll = false
 
     open var registeredObjects: Set<NSManagedObject> { Set(known.values.map { $0.takeUnretainedValue() }) }
     open var insertedObjects: Set<NSManagedObject> { Set(_inserted.list) }
@@ -213,7 +215,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         o.prepareForDeletion()
         if o._before == nil { o._before = .init(values: o._values, state: o._state, marks: o._marks) }
         o._state.insert(.deleted)
-        o._willChange(-1)
+        o._willChange(-2)
         _deleted.add(o)
         unspread.append(o)
         removed.add(o)
@@ -240,7 +242,14 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         }
         unspread = []
         // What was never saved needn't be deleted.
+        if _showsAll, !isSaving { return }
         for o in _deleted.list where o._state.contains(.inserted) { _inserted.remove(o, ordered: true); _updated.remove(o, ordered: true); _deleted.remove(o, ordered: true); if fresh.place(o) != nil { fresh.remove(o, ordered: true); removed.remove(o, ordered: true) } else { removed.add(o) }; out(o) }
+    }
+    /// Nothing of it is to be saved.
+    final func _unlist(_ o: NSManagedObject) {
+        for m in [_inserted, _updated, waiting, fresh] { m.remove(o, ordered: true) }
+        o._state.subtract([.inserted, .updated])
+        (o._marks, o._held) = (_Marks(), nil)
     }
     /// It isn't of this context any more.
     private final func out(_ o: NSManagedObject) { _forget(o); (o._context, o._held) = (nil, nil); o._state.subtract([.inserted, .updated, .deleted]); o._state.insert(.gone) }
@@ -418,6 +427,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
             guard let own else { fatalError("This NSPersistentStoreCoordinator has no persistent stores.  It cannot perform a save operation.") }
             if own.persistentStores.isEmpty, hasChanges { fatalError("This NSPersistentStoreCoordinator has no persistent stores\(own._unopened).  It cannot perform a save operation.") }
         }
+        isSaving = true
+        defer { isSaving = false }
         spread()
         processPendingChanges()
         NotificationCenter.default.post(name: .NSManagedObjectContextWillSave, object: self)
