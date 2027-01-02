@@ -448,6 +448,8 @@ open class NSLayoutManager: NSObject {
     var overlay: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { painted = nil } }
     /// How a text view has its links.
     var links: [NSAttributedString.Key: Any] = [:] { didSet { if !(links as NSDictionary).isEqual(oldValue as NSDictionary) { painted = nil } } }
+    /// What a text view found in its text, which looks like a link.
+    var finds: [NSRange] = [] { didSet { if finds != oldValue { painted = nil } } }
     private var painted: NSTextStorage?
     var folds: [NSRange] = []
     private var looks: NSTextStorage? {
@@ -456,6 +458,7 @@ open class NSLayoutManager: NSObject {
         let whole = NSRange(location: 0, length: s.length)
         var at: [NSRange] = []
         if !links.isEmpty { s.enumerateAttribute(.link, in: whole) { v, r, _ in if v != nil { at.append(r) } } }
+        if !links.isEmpty { at += finds.map { NSIntersectionRange($0, whole) } }
         if overlay.isEmpty, at.isEmpty { painted = s; return s }
         let all = NSTextStorage(attributedString: s)
         for r in at { all.addAttributes(links, range: r) }

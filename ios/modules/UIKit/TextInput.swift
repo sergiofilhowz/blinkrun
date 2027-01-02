@@ -341,7 +341,7 @@ extension UITextViewDelegate {
     public func textView(_ v: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool { true }
     public func textView(_ v: UITextView, shouldInteractWith textAttachment: NSTextAttachment, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool { true }
 }
-@_foreign public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), all = Self(rawValue: .max) }
+@_foreign public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), address = Self(rawValue: 4), calendarEvent = Self(rawValue: 8), shipmentTrackingNumber = Self(rawValue: 16), flightNumber = Self(rawValue: 32), lookupSuggestion = Self(rawValue: 64), money = Self(rawValue: 128), physicalValue = Self(rawValue: 256), all = Self(rawValue: .max) }
 
 /// The words, the lines, the caret and the calls to its delegate are real.
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
@@ -350,6 +350,9 @@ extension UITextViewDelegate {
     public let textStorage: NSTextStorage, textContainer: NSTextContainer
     let laying: NSLayoutManager
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
+    open var dataDetectorTypes: UIDataDetectorTypes = [] { didSet { if oldValue != dataDetectorTypes { setNeedsDisplay() } } }
+    /// What was found last, and in which text
+    var finds: (text: String, types: UIDataDetectorTypes, all: [Detected])?
     /// Where it is only read, each paragraph is found by itself.
     override open var part: AskedPart? {
         guard Asked.isOn, !isEditable, !isField, textStorage.length > 0 else { return super.part }
@@ -362,7 +365,7 @@ extension UITextViewDelegate {
             if own.length > 0 {
                 // A link over several lines is tapped on its first one.
                 var links: [NSObject] = []
-                if isSelectable { textStorage.enumerateAttribute(.link, in: own) { v, r, _ in if v != nil, let one = parts(r).first { links.append(AskedPiece(self, .link, all.substring(with: r), parts(r).reduce(.null) { $0.union($1) }, point: convert(CGPoint(x: one.midX, y: one.midY), to: nil))) } } }
+                if isSelectable { for r in linked(in: own) { if let one = parts(r).first { links.append(AskedPiece(self, .link, all.substring(with: r), parts(r).reduce(.null) { $0.union($1) }, point: convert(CGPoint(x: one.midX, y: one.midY), to: nil))) } } }
                 pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top), in: links))
             }
             at = end
@@ -488,7 +491,7 @@ extension UITextViewDelegate {
     private var ownLinks: [NSAttributedString.Key: Any]?
     /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
     open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor as Any] } set { ownLinks = newValue; setNeedsDisplay() } }
-    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
+    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none, roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
@@ -578,7 +581,7 @@ extension UITextViewDelegate {
             list.fill(.path(p), .color(Looks.choice(self)))
         }
         laying.links = linkTextAttributes
-        if !isEditable, !dataDetectorTypes.isEmpty, textStorage.length > 0 { unready("finding links, numbers and dates in a text view by itself: dataDetectorTypes") as Void }
+        laying.finds = detected.map(\.range)
         let all = laying.glyphRange(forBoundingRect: bounds.offsetBy(dx: -corner.x, dy: -corner.y), in: textContainer)
         if all.length > 0 {
             // By the layout manager, which may be an app's own.
