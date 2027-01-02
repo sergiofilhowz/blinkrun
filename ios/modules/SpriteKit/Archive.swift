@@ -20,7 +20,7 @@ final class Blank: NSCoder {
             guard type is SKNode.Type else { return nil }
             defer { isTop = false }
             if let n = (c.decodeObject(forKey: "_info") as? NSDictionary)?["_PB_previewSKNodeCustomClassName"] as? String, !n.isEmpty {
-                if let own = NSClassFromString(n) ?? NSClassFromString("." + n) { return own }
+                if let own = NSClassFromString(n) ?? _classNamed("." + n) { return own }
             }
             return isTop && asked.isSubclass(of: type) ? asked : nil
         }

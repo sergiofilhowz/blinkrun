@@ -498,7 +498,8 @@ final class LocaleData: @unchecked Sendable {
         return like(start)
     }
     private func like(_ start: String) -> [String] { var all: Set<String> = []; for p in places { all.formUnion(part(p, start).keys(start, p)) }; return all.sorted().filter { look($0) != nil } }
-    func pairs(_ key: String) -> [(String, String)] { list(key).map { let kv = $0.split(separator: "~", maxSplits: 1, omittingEmptySubsequences: false); return kv.count == 2 ? (String(kv[0]), String(kv[1])) : ("", $0) } }
+    func pairs(_ key: String) -> [(String, String)] { pairs(list(key)) }
+    private func pairs(_ all: [String]) -> [(String, String)] { all.map { let kv = $0.split(separator: "~", maxSplits: 1, omittingEmptySubsequences: false); return kv.count == 2 ? (String(kv[0]), String(kv[1])) : ("", $0) } }
     func name(_ key: String, _ of: String) -> String? {
         for p in places { let one = part(p, key).name(key, of, p); if one.found { return one.1 } }
         return nil
@@ -529,6 +530,18 @@ final class LocaleData: @unchecked Sendable {
         let there = LocaleData.of(id)
         return there.language == language && there.script == script ? nil : there
     }()
+    /// The patterns of dates of that country's main language in this calendar, when it has any of its own for it.
+    var hosted: [(String, String)] {
+        guard let almanac else { return host?.numbering == "latn" ? host!.pairs("S") : [] }
+        guard let there = LocaleData.of(said).host, there.numbering == "latn", let all = there.look("y\(almanac):S") else { return [] }
+        return there.pairs(all)
+    }
+    /// From one day to another, by the letter of what differs: with the month in digits as in that language, otherwise as in its own.
+    func spans(_ key: String) -> [String] {
+        let own = list("i:" + key)
+        guard !key.contains("MMM"), key.contains("M"), let there = almanac == nil ? host : LocaleData.of(said).host, let theirs = almanac == nil ? there.find("i:" + key) : there.look("i\(almanac!):" + key) else { return own }
+        return theirs.map(unmarked) + own.filter { o in !theirs.contains { $0.prefix(2) == o.prefix(2) } }
+    }
     private static let written = LocaleText.names.union(LocaleText.world("available"))
     /// Decimal, thousands, percent, plus, minus, exponent, infinity, not a number, how few digits are still grouped, and the patterns: plain, percent, money, money in books.
     lazy var symbols: [String] = {
@@ -576,6 +589,8 @@ final class LocaleData: @unchecked Sendable {
         if code == money, let known = ["ERN": "Nfk", "GYD": "$", "PYG": "₲"][code] { one.symbol = known; return one }
         let there = host.currency(code).symbol
         if there != code, code != "WST", isRead(there) { one.symbol = there }
+        // The Swiss write the letters even where there is little room.
+        if region == "CH", code == "EUR" { one.narrow = code }
         return one
     }
     /// Whether its letters are Latin, or those that the language is written in.
@@ -587,6 +602,19 @@ final class LocaleData: @unchecked Sendable {
         let usual = LocaleText.world("narrow", code)
         guard let c = find("c" + code) else { return (code, usual ?? code, code, code) }
         return (c[0], c.count > 1 && !c[1].isEmpty ? c[1] : usual ?? c[0], c.count > 2 ? c[2] : code, c.count > 3 && !c[3].isEmpty ? c[3] : c.count > 2 ? c[2] : code)
+    }
+    /// Where an iPhone has a way of their own for euros in the English of countries that speak something else: their sign stands beside their name too, as that of all money does where euros are their own.
+    private lazy var euros: Bool = language == "en" && variant == nil && " AL AT BE BG CH CV CZ DE DK EE ES FI FR GE GR HU IT LT LV NL NO PL PT RO RU SA SE SI UA 150 ".contains(" \(region ?? "-") ")
+    func signBesideName(_ code: String) -> Bool { euros && (code == "EUR" || money == "EUR" || region == "SA") }
+    /// The pattern of a money, and in books. In some of those countries the sign of euros comes first and that of other money last.
+    func moneyPattern(_ code: String?, books: Bool) -> String {
+        code == "EUR" && euros && " AL CZ HU NO PL RU SE UA ".contains(" \(region ?? "-") ") ? "¤#,##0.00" : symbols[books ? 12 : 11]
+    }
+    /// What stands before the cents of a money and between its thousands.
+    func moneySigns(_ code: String?) -> (point: String, group: String) {
+        let s = symbols
+        if code == "EUR", euros, let own = ["CH": (".", "’"), "GE": (",", "."), "PL": (",", "\u{a0}"), "150": (",", ".")][region!] { return own }
+        return (s.count > 13 ? s[13] : s[0], s.count > 14 ? s[14] : s[1])
     }
     lazy var money: String? = {
         let r = place

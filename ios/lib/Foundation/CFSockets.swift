@@ -131,7 +131,7 @@ public final class CFSocket: _CFKind, @unchecked Sendable {
         context.info = nil
     }
 }
-public func CFSocketGetTypeID() -> CFTypeID { 81 }
+public func CFSocketGetTypeID() -> CFTypeID { 61 }
 public func CFSocketCreate(_ a: CFAllocator!, _ family: Int32, _ type: Int32, _ proto: Int32, _ kinds: CFOptionFlags, _ f: CFSocketCallBack!, _ c: UnsafePointer<CFSocketContext>!) -> CFSocket! {
     let family = family <= 0 ? PF_INET : family, type = family == PF_INET && type <= 0 ? SOCK_STREAM : type, proto = family == PF_INET && proto <= 0 ? (type == SOCK_STREAM ? IPPROTO_TCP : type == SOCK_DGRAM ? IPPROTO_UDP : proto) : proto
     let s = socket(family, type, proto)

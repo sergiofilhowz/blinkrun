@@ -111,8 +111,8 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open var decimalSeparator: String! { get { text("point", 0) } set { said.texts["point"] = newValue } }
     open var groupingSeparator: String! { get { text("group", 1) } set { said.texts["group"] = newValue } }
     open var thousandSeparator: String! { get { groupingSeparator } set { groupingSeparator = newValue } }
-    open var currencyDecimalSeparator: String! { get { text("cpoint", locale.held.symbols.count > 13 ? 13 : 0) } set { said.texts["cpoint"] = newValue } }
-    open var currencyGroupingSeparator: String! { get { text("cgroup", locale.held.symbols.count > 14 ? 14 : 1) } set { said.texts["cgroup"] = newValue } }
+    open var currencyDecimalSeparator: String! { get { said.texts["cpoint"] ?? (silent ? nil : locale.held.moneySigns(currencyCode).point) } set { said.texts["cpoint"] = newValue } }
+    open var currencyGroupingSeparator: String! { get { said.texts["cgroup"] ?? (silent ? nil : locale.held.moneySigns(currencyCode).group) } set { said.texts["cgroup"] = newValue } }
     open var percentSymbol: String! { get { text("percent", 2) } set { said.texts["percent"] = newValue } }
     open var perMillSymbol: String! { get { said.texts["mille"] ?? (silent ? nil : "‰") } set { said.texts["mille"] = newValue } }
     open var plusSign: String! { get { text("plus", 3) } set { said.texts["plus"] = newValue } }

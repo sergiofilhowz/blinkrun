@@ -55,7 +55,7 @@ check("weeks from Monday", "1997-08-05", .weekly(calendar: calendar(first: 2), i
 check("weeks from Sunday", "1997-08-05", .weekly(calendar: c, interval: 2, end: .afterOccurrences(4), weekdays: [.every(.tuesday), .every(.sunday)]), year(1997, "Aug 5,Aug 17,Aug 19,Aug 31"))
 check("a day that February hasn't", "2007-01-15", .monthly(calendar: c, end: .afterOccurrences(5), daysOfTheMonth: [15, 30]), year(2007, "Jan 15,Jan 30,Feb 15,Mar 15,Mar 30"))
 
-// A part of them: what came before it counts as well.
+// A part of them: only what is in it counts, as an iPhone counts.
 let some = Rule.daily(calendar: c, end: .afterOccurrences(5)).recurrences(of: at(september), in: at("1997-09-04 00:00")..<at("1997-09-20"))
 says.dateFormat = "MMM d"
 print(some.map(says.string(from:)), wrong)

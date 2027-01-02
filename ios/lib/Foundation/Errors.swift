@@ -107,7 +107,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
     open var localizedFailureReason: String? { value(NSLocalizedFailureReasonErrorKey) as? String ?? spoken?.failureReason ?? ownReason }
     open var localizedRecoverySuggestion: String? { value(NSLocalizedRecoverySuggestionErrorKey) as? String ?? spoken?.recoverySuggestion ?? ownSuggestion }
     open var localizedRecoveryOptions: [String]? { value(NSLocalizedRecoveryOptionsErrorKey) as? [String] ?? (origin as? any RecoverableError)?.recoveryOptions }
-    open var recoveryAttempter: Any? { value(NSRecoveryAttempterErrorKey) }
+    open var recoveryAttempter: Any? { value(NSRecoveryAttempterErrorKey) ?? (origin as? any RecoverableError).map { _Recovery($0) } }
     open var helpAnchor: String? { value(NSHelpAnchorErrorKey) as? String ?? spoken?.helpAnchor }
     open var underlyingErrors: [any Error] {
         // Core Data keeps its several ones under a key of its own.
