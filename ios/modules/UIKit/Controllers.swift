@@ -379,6 +379,7 @@ import CoreGraphics
     }
     /// A finger took its sheet away.
     func leftByHand() {}
+    final var zoomHand: ZoomHand?
     /// How it comes, if the older word for that says too little
     open var preferredTransition: Transition?
     /// Who asked for it, which needn't be the one that it lies over

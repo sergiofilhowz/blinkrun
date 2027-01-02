@@ -334,7 +334,7 @@ extension UIViewController: UIContentContainer {
     func ownWay(back under: UIViewController, _ animated: Bool, in window: UIWindow) -> Passing? {
         let d = transitioningDelegate, mover = animated ? d?.animationController(forDismissed: self) ?? grower(goes: true, over: wanted ?? under) : nil
         guard ownHow != nil || mover != nil else { return nil }
-        let hand = mover.flatMap { d?.interactionControllerForDismissal(using: $0) }
+        let hand = mover.flatMap { d?.interactionControllerForDismissal(using: $0) } ?? (mover as? Grower)?.hand
         let room: UIView = ownHow?.room ?? stage ?? { let how = UIPresentationController(presentedViewController: self, presenting: under), r = UITransitionView(how, in: window); (ownHow, how.room) = (how, r); return r }()
         return Passing(in: room, from: self, to: under, style: standing, mover: animated ? mover ?? Cover(change, goes: true) : nil, hand: hand)
     }

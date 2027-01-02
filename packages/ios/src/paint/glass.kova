@@ -5,6 +5,7 @@ import c
 import gfx
 import gfx::raster
 import std::math
+import std::mem
 
 pub struct Glass {
     // Two blurs, a wide one and a narrow one, and how much the narrow one counts.
@@ -12,7 +13,7 @@ pub struct Glass {
     pub narrow: f32,
     pub share: f32,
     // How bright the glass is over something of a brightness, and how much of its colour is seen:
-    // less of a strong one than of a pale one, if `soft` isn't 0. Then what is added in the end.
+    // less by `soft` the brighter it is. Then what is added in the end.
     pub chroma: f32,
     pub soft: f32,
     pub curve: [4]f32,
@@ -28,6 +29,14 @@ pub struct Glass {
     pub cap: f32,
     // Whether what lies next to it shows in it too, not only what it covers.
     pub open: bool,
+    // 0 where the lens bends all that is seen. Otherwise it bends the narrow blur alone, and shows
+    // only what is lighter there than without it (1), or darker (-1).
+    pub picks: f32,
+    // The blurs of the colours where these aren't those of the brightness, which the first is 0
+    // for: a wide and a narrow one, and how much the narrow one counts.
+    pub hue_wide: f32,
+    pub hue_narrow: f32,
+    pub hue_share: f32,
 }
 
 // How far the light glows, how wide the bright line and the dark hair are, in points.
@@ -384,9 +393,11 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
     let place: usize = lenses->find(words, here)
     // What is around it shows in an open one: to look at all of that takes as long as the blur.
     let sum: u64 = lenses.ground_of(ground.pixels, g.open)
+    var near = gfx::Surface.new(0, 0)
     if !lenses.kept[place].has_body(sum) {
-        let made: gfx::Surface = h.body(ground, area, inside, scale, g)
-        lenses.kept[place]->take_body(own made, sum)
+        var made: Body = h.body(ground, area, inside, scale, g)
+        lenses.kept[place]->take_body(made->take(), sum)
+        near = own made.near
     }
     var out: gfx::Surface = own ground
     if alone {
@@ -394,7 +405,7 @@ fn (h: mut Hand)->glass(shape: Shape, g: Glass, words: []u32, lenses: mut Lenses
             p.* = 0
         }
     }
-    lenses->lay(place, here, g, alone, mut out.pixels)
+    lenses->lay(place, here, g, near, alone, mut out.pixels)
     h.painter->save()
     h.painter->set_matrix(raster::Matrix{ .. })
     let to = raster::Rect{
@@ -432,14 +443,16 @@ struct Span {
     bent: bool,
 }
 
-// A px that an edge is near to: where in the glass it is seen from, the light on it, and how much
-// of it the glass covers, of 255.
+// A px that an edge is near to: how far from it, in parts of a px, lies what is seen there, the
+// light on it, of 65535, and how much of it the glass covers, of 255. There are many.
 struct Bent {
-    x: f32,
-    y: f32,
-    shine: f32,
-    cover: u32,
+    x: i16,
+    y: i16,
+    shine: u16,
+    cover: u8,
 }
+
+const PARTS: f32 = 16.0
 
 // What a pane does to each px, whatever lies below it.
 struct Lens {
@@ -472,7 +485,7 @@ pub struct Lenses {
 
 // For so many pictures one is kept that isn't seen, and so many spots of all together.
 const KEPT_FOR: u64 = 20
-const MOST_SPOTS: usize = 1 << 18
+const MOST_SPOTS: usize = 1 << 19
 
 fn Lenses.new() Lenses {
     return Lenses{ kept: List<Lens>.new(), lives: false, turn: 0 }
@@ -550,20 +563,29 @@ fn (l: mut Lenses)->find(words: []u32, here: Pane) usize {
 }
 
 // Puts the pane on `out`, which has what lies below it, or nothing if it is `alone`.
-fn (l: mut Lenses)->lay(place: usize, here: Pane, g: Glass, alone: bool, out: mut []u32) {
+fn (l: mut Lenses)->lay(
+    place: usize,
+    here: Pane,
+    g: Glass,
+    near: gfx::Surface,
+    alone: bool,
+    out: mut []u32,
+) {
     let one: mut Lens = mut l.kept[place]
     if !one.made {
         for band in 0..<((here.height + BAND - 1) / BAND) {
             one->grind(here, g, band * BAND)
             if !one.known {
-                one.lay(alone, mut out)
+                one->pick(g, near)
+                one.lay(g, alone, mut out)
                 one->clear()
             }
         }
         one.made = one.known
     }
     if one.made {
-        one.lay(alone, mut out)
+        one->pick(g, near)
+        one.lay(g, alone, mut out)
     }
     if !one.stays {
         one.body = gfx::Surface.new(0, 0)
@@ -635,22 +657,14 @@ fn (l: mut Lens)->grind(here: Pane, g: Glass, first: usize) {
             for x in side[0]..<side[1] {
                 let cover: u32 = mask.pixels[(y - from) * width + x] >> 24
                 let near: ?Side = edge.side(x - left_end, y - from, cover > 0)
-                l->add(g, near, x, y, cover, y * width + x, here.scale)
+                l->add(g, near, cover, y * width + x, here.scale)
             }
         }
     }
 }
 
 // A px of the glass or beside it
-fn (l: mut Lens)->add(
-    g: Glass,
-    side: ?Side,
-    x: usize,
-    y: usize,
-    cover: u32,
-    at: usize,
-    scale: f32,
-) {
+fn (l: mut Lens)->add(g: Glass, side: ?Side, cover: u32, at: usize, scale: f32) {
     if side == null {
         if cover != 0 {
             l->goes_on(at, false)
@@ -667,17 +681,18 @@ fn (l: mut Lens)->add(
     }
     let nx: f32 = side.x
     let ny: f32 = side.y
-    var spot = Bent{ x: f32(x), y: f32(y), shine: 0.0, cover: cover }
+    var spot = Bent{ x: 0, y: 0, shine: 0, cover: u8(cover) }
     if g.reach > 0.0 && d < g.reach && d > -1.0 {
         let t: f32 = math::clamp((g.reach - d) / g.reach, 0.0, 1.0)
         let bend: f32 = g.bend * (1.0 - math::sqrt(math::max(1.0 - t * t, 0.0))) * scale
-        spot.x = f32(x) + nx * bend
-        spot.y = f32(y) + ny * bend
+        spot.x = i16(math::clamp(math::round(nx * bend * PARTS), -32000.0, 32000.0))
+        spot.y = i16(math::clamp(math::round(ny * bend * PARTS), -32000.0, 32000.0))
     }
     let light: f32 = ny * ny
     let near: f32 = math::max(d, 0.0)
     let line: f32 = g.line * math::max(0.0, 1.0 - near / LINE)
-    spot.shine = light * (line + g.glow * f32(math::exp(f64(-near / GLOW))))
+    let shine: f32 = light * (line + g.glow * f32(math::exp(f64(-near / GLOW))))
+    spot.shine = u16(math::clamp(shine, 0.0, 1.0) * 65535.0)
     if cover < 255 {
         var dark: f32 = 0.0
         if d > -HAIR - 0.2 {
@@ -700,8 +715,63 @@ fn (l: mut Lens)->goes_on(at: usize, bent: bool) {
     l.spans->push(Span{ at: u32(at), count: 1, bent: bent })
 }
 
+// Lays what the lens shows of the narrow blur `near` on the glass where that picks it. Nothing is
+// to be done where there is none: the glass was there before.
+fn (l: mut Lens)->pick(g: Glass, near: gfx::Surface) {
+    if near.pixels.len() == 0 {
+        return
+    }
+    let c: [4]f32 = g.curve
+    let width: usize = usize(near.width)
+    var next: usize = 0
+    for s in l.spans {
+        if !s.bent {
+            continue
+        }
+        for at in usize(s.at)..<(usize(s.at) + usize(s.count)) {
+            let spot: Bent = l.spots[next]
+            next += 1
+            if spot.cover == 0 || (spot.x == 0 && spot.y == 0) {
+                continue
+            }
+            let here: Light3 = light_of(near.pixels[at])
+            let there: Light3 = sample(
+                near,
+                f32(at % width) + f32(spot.x) / PARTS,
+                f32(at / width) + f32(spot.y) / PARTS,
+            )
+            let red: f32 = there.r - here.r
+            let green: f32 = there.g - here.g
+            let blue: f32 = there.b - here.b
+            let y: f32 = (here.grey() + there.grey()) / 2.0
+            let chroma: f32 = g.chroma - g.soft * y
+            let slope: f32 = c[1] + y * (2.0 * c[2] + y * 3.0 * c[3])
+            let grey: f32 = (slope - chroma) * (0.2126 * red + 0.7152 * green + 0.0722 * blue)
+            let was: Light3 = light_of(l.body.pixels[at])
+            l.body.pixels[at] = gfx::pack(
+                byte_of(g.picked(was.r, was.r + g.share * (grey + chroma * red))),
+                byte_of(g.picked(was.g, was.g + g.share * (grey + chroma * green))),
+                byte_of(g.picked(was.b, was.b + g.share * (grey + chroma * blue))),
+                255,
+            )
+        }
+    }
+}
+
+fn (g: Glass).picked(was: f32, seen: f32) f32 {
+    if g.picks < 0.0 {
+        return math::min(was, seen)
+    }
+    return math::max(was, seen)
+}
+
+fn (c: Light3).grey() f32 {
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
 // The glass over what is in `out`
-fn (l: Lens).lay(alone: bool, out: mut []u32) {
+fn (l: Lens).lay(g: Glass, alone: bool, out: mut []u32) {
+    let width: usize = usize(l.body.width)
     var next: usize = 0
     var next_dark: usize = 0
     for s in l.spans {
@@ -727,14 +797,24 @@ fn (l: Lens).lay(alone: bool, out: mut []u32) {
                     continue
                 }
             }
-            let ink: Light3 = sample(l.body, spot.x, spot.y)
+            var ink = Light3{ r: 0.0, g: 0.0, b: 0.0 }
+            if g.picks != 0.0 || (spot.x == 0 && spot.y == 0) {
+                ink = light_of(l.body.pixels[at])
+            } else {
+                ink = sample(
+                    l.body,
+                    f32(at % width) + f32(spot.x) / PARTS,
+                    f32(at / width) + f32(spot.y) / PARTS,
+                )
+            }
+            let shine: f32 = f32(spot.shine) / 65535.0
             let p: u32 = gfx::pack(
-                byte_of(ink.r + spot.shine),
-                byte_of(ink.g + spot.shine),
-                byte_of(ink.b + spot.shine),
+                byte_of(ink.r + shine),
+                byte_of(ink.g + shine),
+                byte_of(ink.b + shine),
                 255,
             )
-            out[at] = mixed(p, under, spot.cover)
+            out[at] = mixed(p, under, u32(spot.cover))
         }
     }
 }
@@ -779,6 +859,31 @@ fn plain_columns(mask: gfx::Surface) [2]usize {
     return [low, high]
 }
 
+// The glass as it is where no edge is near, and the narrow blur if its lens needs that.
+struct Body {
+    whole: gfx::Surface,
+    near: gfx::Surface,
+}
+
+fn (b: mut Body)->take() gfx::Surface {
+    return mem::replace(mut b.whole, gfx::Surface.new(0, 0))
+}
+
+fn (h: Hand).blurred(
+    ground: gfx::Surface,
+    area: raster::Region,
+    inside: raster::Region,
+    sigma: f32,
+    open: bool,
+) gfx::Surface {
+    if open {
+        return h.spread(area, sigma)
+    }
+    var out: gfx::Surface = ground.clone()
+    out->blur_mirrored(inside, sigma)
+    return out
+}
+
 // The plain middle: both blurs together, in the glass's own tone.
 fn (h: Hand).body(
     ground: gfx::Surface,
@@ -786,32 +891,40 @@ fn (h: Hand).body(
     inside: raster::Region,
     scale: f32,
     g: Glass,
-) gfx::Surface {
-    var wide = gfx::Surface.new(0, 0)
-    if g.open {
-        wide = h.spread(area, g.wide * scale)
-    } else {
-        wide = ground.clone()
-        wide->blur_mirrored(inside, g.wide * scale)
+) Body {
+    let none: gfx::Surface = gfx::Surface.new(0, 0)
+    // First the colours, to have few pictures at a time
+    var hue = gfx::Surface.new(0, 0)
+    if g.hue_wide > 0.0 {
+        hue = h.blurred(ground, area, inside, g.hue_wide * scale, g.open)
+        let narrow: gfx::Surface = h.blurred(ground, area, inside, g.hue_narrow * scale, g.open)
+        let share: u32 = byte_of(g.hue_share)
+        for i in 0..<hue.pixels.len() {
+            hue.pixels[i] = mixed(narrow.pixels[i], hue.pixels[i], share)
+        }
     }
+    var wide: gfx::Surface = h.blurred(ground, area, inside, g.wide * scale, g.open)
     if g.share == 0.0 {
         var tones = Tones.new()
         for i in 0..<wide.pixels.len() {
             wide.pixels[i] = tones->of(wide.pixels[i], g)
         }
-        return wide
+        return Body{ whole: own wide, near: own none }
     }
-    var narrow = gfx::Surface.new(0, 0)
-    if g.open {
-        narrow = h.spread(area, g.narrow * scale)
+    let narrow: gfx::Surface = h.blurred(ground, area, inside, g.narrow * scale, g.open)
+    if hue.pixels.len() > 0 {
+        for i in 0..<wide.pixels.len() {
+            wide.pixels[i] = g.toned(narrow.pixels[i], wide.pixels[i], hue.pixels[i])
+        }
     } else {
-        narrow = ground.clone()
-        narrow->blur_mirrored(inside, g.narrow * scale)
+        for i in 0..<wide.pixels.len() {
+            wide.pixels[i] = g.toned(narrow.pixels[i], wide.pixels[i], 0)
+        }
     }
-    for i in 0..<narrow.pixels.len() {
-        narrow.pixels[i] = g.toned(narrow.pixels[i], wide.pixels[i])
+    if g.picks != 0.0 {
+        return Body{ whole: own wide, near: own narrow }
     }
-    return narrow
+    return Body{ whole: own wide, near: own none }
 }
 
 // The tones of px that were seen not long ago, as there are few colours next to each other.
@@ -832,7 +945,7 @@ fn (t: mut Tones)->of(p: u32, g: Glass) u32 {
     let at: usize = usize((p *% 2654435769) >> (32 - TONE_BITS))
     if t.from[at] != p {
         t.from[at] = p
-        t.to[at] = g.toned(p, p)
+        t.to[at] = g.toned(p, p, 0)
     }
     return t.to[at]
 }
@@ -840,8 +953,12 @@ fn (t: mut Tones)->of(p: u32, g: Glass) u32 {
 // By how many rows its px may lie from those that say what colour they get
 fn (g: Glass).reach_of(scale: f32) f32 {
     let edges: f32 = math::max(g.reach, GLOW * 6.0) * scale + 8.0
-    let soft: f32 = math::max(g.wide, g.narrow) * scale * 3.0
+    let soft: f32 = g.widest() * scale * 3.0
     return math::max(edges, soft) + math::abs(g.bend) * scale + 4.0
+}
+
+fn (g: Glass).widest() f32 {
+    return math::max(math::max(g.wide, g.narrow), math::max(g.hue_wide, g.hue_narrow))
 }
 
 // Further in than this the glass is as in its middle.
@@ -856,24 +973,27 @@ fn (g: Glass).edge() f32 {
     return far
 }
 
-fn (g: Glass).toned(near: u32, far: u32) u32 {
+// `hue`: where the colours come from, or 0 for the same as the brightness
+fn (g: Glass).toned(near: u32, far: u32, hue: u32) u32 {
     let a: Light3 = light_of(near)
     let b: Light3 = light_of(far)
-    let red: f32 = b.r + (a.r - b.r) * g.share
-    let green: f32 = b.g + (a.g - b.g) * g.share
-    let blue: f32 = b.b + (a.b - b.b) * g.share
-    let y: f32 = 0.2126 * red + 0.7152 * green + 0.0722 * blue
-    var chroma: f32 = g.chroma
-    if g.soft > 0.0 {
-        let all: f32 = (red - y) * (red - y) + (green - y) * (green - y) + (blue - y) * (blue - y)
-        chroma /= math::sqrt(1.0 + g.soft * g.soft * all)
+    var ink = Light3{
+        r: b.r + (a.r - b.r) * g.share,
+        g: b.g + (a.g - b.g) * g.share,
+        b: b.b + (a.b - b.b) * g.share,
     }
+    let y: f32 = ink.grey()
+    let chroma: f32 = g.chroma - g.soft * y
     let c: [4]f32 = g.curve
-    let grey: f32 = c[0] + y * (c[1] + y * (c[2] + y * c[3])) - chroma * y
+    var grey: f32 = c[0] + y * (c[1] + y * (c[2] + y * c[3])) - chroma * y
+    if hue != 0 {
+        ink = light_of(hue)
+        grey += chroma * (y - ink.grey())
+    }
     return gfx::pack(
-        byte_of(grey + chroma * red + g.add[0]),
-        byte_of(grey + chroma * green + g.add[1]),
-        byte_of(grey + chroma * blue + g.add[2]),
+        byte_of(grey + chroma * ink.r + g.add[0]),
+        byte_of(grey + chroma * ink.g + g.add[1]),
+        byte_of(grey + chroma * ink.b + g.add[2]),
         255,
     )
 }

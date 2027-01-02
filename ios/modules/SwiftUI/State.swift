@@ -399,7 +399,7 @@ extension View {
 @MainActor var sceneKept: [String: AnyObject] = [:]
 public protocol ContainerValueKey { associatedtype Value; static var defaultValue: Value { get } }
 /// What a view says to the container that it is in, which reads it of a `Subview`.
-public struct ContainerValues { var tagged: Any?, named: AnyHashable?; private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
+public struct ContainerValues { var tagged: Any?, isExact = false, named: AnyHashable?; private var own: [ObjectIdentifier: Any] = [:]; public subscript<K: ContainerValueKey>(key: K.Type) -> K.Value { get { own[ObjectIdentifier(key)] as? K.Value ?? K.defaultValue } set { own[ObjectIdentifier(key)] = newValue } } }
 @MainActor @propertyWrapper public struct UIApplicationDelegateAdaptor<DelegateType: NSObject & UIApplicationDelegate>: DynamicProperty { public let wrappedValue: DelegateType
     public init(_ type: DelegateType.Type = DelegateType.self) { wrappedValue = type.init(); UIApplication.shared.own = wrappedValue } }
 extension UIApplicationDelegateAdaptor where DelegateType: ObservableObject { public var projectedValue: ObservedObject<DelegateType>.Wrapper { ObservedObject(wrappedValue: wrappedValue).projectedValue } }

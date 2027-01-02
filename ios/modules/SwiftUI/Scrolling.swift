@@ -4,9 +4,11 @@
 
 @MainActor protocol Scrolls: Node { var axes_: Axis.Set { get }; var scroll: UIScrollView? { get }; func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint? }
 extension Scrolls {
-    /// Has `r` in view, or at `anchor` of it: at once, or along an animation.
-    func show(_ r: CGRect, _ anchor: UnitPoint?, with a: Animation? = nil) {
-        guard let v = scroll, let to = spot(r, anchor), to != v.contentOffset else { return }
+    /// Has `r` in view, or at `anchor` of it: at once, or along an animation. `along`: the only way it goes, if it is but one.
+    func show(_ r: CGRect, _ anchor: UnitPoint?, with a: Animation? = nil, along: Axis? = nil) {
+        guard let v = scroll, var to = spot(r, anchor) else { return }
+        if let along { to[along.other] = v.contentOffset[along.other] }
+        guard to != v.contentOffset else { return }
         if let a { v.glide(a.rests, along: a.value) { to } } else { if host?.scrolls.keepsPace != true { v.stops() }; v.contentOffset = to }
     }
     /// A place in what is seen, which is said from the leading edge, as it is counted from the left.
@@ -147,6 +149,8 @@ class ScrollNode: OneNode, Scrolls {
         view.isPagingEnabled = behavior is PagingScrollTargetBehavior
         view.decelerationRate = behavior?.properties(context: ScrollTargetBehaviorPropertiesContext(environment: env, axes: axes)).limitsScrolls == true ? .fast : .normal
         phases = (env[told: "onScrollPhaseChange"] ?? []).compactMap { ($0 as? [Any])?.first }
+        // Who waits for it is told at first that it stands.
+        if !phases.isEmpty, !saidPhase { saidPhase = true; host?.settled { [weak self] in self?.went(.stands, .stands) } }
         wants = (env[told: "defaultScrollAnchor"] ?? []).compactMap { $0 as? [Any] }.map { ($0.count > 1 ? $0[1] as? ScrollAnchorRole : nil, $0[0] as? UnitPoint) }
         refresh = env[told: "refreshable"]?.first as? @Sendable () async -> Void
         if refresh == nil { view.refreshControl = nil }
@@ -170,7 +174,7 @@ class ScrollNode: OneNode, Scrolls {
         }
         kid = growAny(kid, of(v), inner)
     }
-    private var margins = EdgeInsets(), ofBars = EdgeInsets(), refresh: (@Sendable () async -> Void)?, phases: [Any] = [], behavior: (any ScrollTargetBehavior)?
+    private var margins = EdgeInsets(), ofBars = EdgeInsets(), refresh: (@Sendable () async -> Void)?, phases: [Any] = [], saidPhase = false, behavior: (any ScrollTargetBehavior)?
     /// Somebody, or itself, moves it, or nobody any more.
     func went(_ from: UIScrollView.Going, _ to: UIScrollView.Going) {
         guard !phases.isEmpty else { return }
@@ -485,6 +489,9 @@ extension Node {
     }
 }
 @MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get }; /* how often it was said anew */ var toldTurn: Int { get } }
+/// What a tag stands for among those of one kind. One that says so isn't a value that may be nothing where it can't be.
+func tagged<S>(_ v: [Any], _: S.Type) -> S? { guard let one = v.first, v.count == 1 || type(of: one) == S.self else { return nil }; return one as? S }
+extension Told { func tagged<S>(_: S.Type) -> S? { SwiftUI.tagged(toldValues, S.self) } }
 
 extension ScrollViewReader: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, n in v.content(ScrollViewProxy(node: WeakNode(node: n))) } } }
 extension ScrollGeometry {
@@ -655,8 +662,10 @@ final class ScrollTo<V: Hashable>: Doing {
         let now = reading { place.wrappedValue }
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
         if was != .some(now) {
+            let began = was == nil
             was = .some(now)
-            if let now { node.scrollTo(AnyHashable(now), h.scrolls.anchor ?? anchor, with: h.motion) }
+            // Whoever watches the binding hears of it before it goes there.
+            if let now { let (a, m) = (h.scrolls.anchor ?? anchor, h.motion); if began { node.scrollTo(AnyHashable(now), a, with: m) } else { h.settled { [weak node] in node?.scrollTo(AnyHashable(now), a, with: m) } } }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return
@@ -694,15 +703,18 @@ final class ScrollAt: Doing {
     override func settle(_ h: Host) {
         let now = reading { place.wrappedValue }
         guard let node, let s = node.firstScroll, let v = s.scroll, v.bounds.width > 0 else { return }
-        func to(_ e: Edge, _ m: Animation?) { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: m) }
+        func to(_ e: Edge, _ m: Animation?) { s.show(CGRect(origin: .zero, size: v.contentSize), e == .top ? .top : e == .bottom ? .bottom : e == .leading ? .leading : .trailing, with: m, along: e == .top || e == .bottom ? .vertical : .horizontal) }
         if was != now {
-            if was != nil { h.asksLengths(in: v) }
+            let began = was == nil, (m, aim) = (h.motion, h.scrolls.anchor ?? now.anchor ?? anchor)
+            if !began { h.asksLengths(in: v) }
             was = now
-            if !now.isPositionedByUser {
-                if let id = now.name { node.scrollTo(id, h.scrolls.anchor ?? now.anchor ?? anchor, with: h.motion) }
-                else if let p = now.point { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading, with: h.motion) }
-                else if let e = now.edge { to(e, h.motion) }
+            func go() {
+                if let id = now.name { node.scrollTo(id, aim, with: m) }
+                else if let p = now.goal(from: CGPoint(x: v.contentOffset.x + v.adjustedContentInset.left, y: v.contentOffset.y + v.adjustedContentInset.top)) { s.show(CGRect(x: p.x, y: p.y, width: 0, height: 0), .topLeading, with: m) }
+                else if let e = now.edge { to(e, m) }
             }
+            // Whoever watches it hears of it before it goes there.
+            if !now.isPositionedByUser { if began { go() } else { h.settled(go) } }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return
@@ -736,7 +748,9 @@ final class Crossing: Doing {
         let scroll = b.node?.ups().dropFirst().lazy.compactMap({ $0 as? any Scrolls }).first(where: { _ in true })
         let a = axis ?? (scroll?.axes_ == .horizontal ? .horizontal : .vertical), size = b.frame.size[a], long = room.size[a]
         // How far in it is from each end; where it is in farther than asked from both it looks like itself.
-        func out(_ inside: CGFloat, _ c: ScrollTransitionConfiguration) -> Double { let d = c.from.depth(size, long); return inside >= d - 0.01 ? 0 : d <= 0 ? 1 : Double(min(1, (d - inside) / d)) }
+        func out(_ inside: CGFloat, _ c: ScrollTransitionConfiguration) -> Double { let d = c.from.depth(size, long); return inside >= d - 0.01 ? 0 : Double(min(1, (d - inside) / d)) }
+        // What has to be in by nothing or less never comes in, at Apple's: it is beyond the end wherever it is.
+        if min(leading.from.depth(size, long), trailing.from.depth(size, long)) <= 0 { return (1, trailing) }
         let first = out(size - room.origin[a], leading), last = out(room.origin[a] + long, trailing)
         return first > last ? (-first, leading) : (last, trailing)
     }
@@ -744,9 +758,13 @@ final class Crossing: Doing {
         let (v, c) = gone(b), own = make(.identity)
         switch c.way {
         case .none: return own
-        case .along(let curve):
-            part = nil
-            return v == 0 ? own : Mixed.of(own, make(v < 0 ? .topLeading : .bottomTrailing), CGFloat(curve.value(at: abs(v))))
+        case .along(let curve, let lag):
+            // The curve is that of the way in.
+            let to = v == 0 ? 0 : (v < 0 ? -1 : 1) * (1 - curve.value(at: 1 - abs(v)))
+            guard let lag else { part = nil; return to == 0 ? own : Mixed.of(own, make(to < 0 ? .topLeading : .bottomTrailing), CGFloat(abs(to))) }
+            if part == nil { part = Flow(to) } else { part!.go(to: to, lag) }
+            let now = part!.now()
+            return now == 0 ? own : Mixed.of(own, make(now < 0 ? .topLeading : .bottomTrailing), CGFloat(abs(now)))
         case .moved(let a):
             let to = v == 0 ? 0.0 : v < 0 ? -1 : 1
             if part == nil { part = Flow(to) } else { part!.go(to: to, a) }

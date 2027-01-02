@@ -1,7 +1,9 @@
-@_spi(Modules) import UIKit
+@_spi(Modules) import QuartzCore
+import SwiftUI
+@_spi(Modules) @_spi(Fingers) import UIKit
 import XCTest
 
-/// Screens that grow out of a view. Nothing of it is measured yet but what an app is asked.
+/// Screens that grow out of a view, and go back into it, also with a finger.
 @MainActor final class ZoomTurnTests: XCTestCase {
     private final class Near: UIViewController { let small = UIView(frame: CGRect(x: 40, y: 200, width: 120, height: 90)); override func viewDidLoad() { super.viewDidLoad(); small.backgroundColor = .systemBlue; small.layer.cornerRadius = 16; view.addSubview(small) } }
     private func turn(_ s: TimeInterval = 0.7) { RunLoop.current.run(until: Date() + s) }
@@ -79,5 +81,130 @@ import XCTest
         XCTAssertLessThan(p.at(10, 860)[0], 200)
         turn()
         XCTAssertNotNil(far.view.window)
+    }
+    override func tearDown() async throws { Frame.stands = nil; window?.isHidden = true; window = nil }
+    private var window: UIWindow!
+    private func show(_ c: UIViewController) { window = .ofThePhone(); window.rootViewController = c; window.makeKeyAndVisible(); window.layoutIfNeeded() }
+    /// Where the piece of the large screen is that is orange all over, by what is on the screen: its sides in the middle of its height, and its ends in the middle of its width.
+    private func piece(x: CGFloat, y: CGFloat) -> [CGFloat] {
+        let p = Pixels(UIGraphicsImageRenderer(size: window.bounds.size).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }), k: CGFloat = 3
+        func isIn(_ x: Int, _ y: Int) -> Bool { let c = p.at(CGFloat(x) / k, CGFloat(y) / k); return Int(c[0]) - Int(c[2]) > 40 }
+        var (a, b, top, end) = (Int(x * k), Int(x * k), Int(y * k), Int(y * k))
+        let (wide, high) = (Int(window.bounds.width * k), Int(window.bounds.height * k)), (mx, my) = (a, top)
+        while a > 0, isIn(a - 1, my) { a -= 1 }
+        while b < wide - 1, isIn(b + 1, my) { b += 1 }
+        while top > 0, isIn(mx, top - 1) { top -= 1 }
+        while end < high - 1, isIn(mx, end + 1) { end += 1 }
+        return [a, top, b + 1, end + 1].map { CGFloat($0) / k }
+    }
+    private func near(_ a: [CGFloat], _ b: [CGFloat], _ by: CGFloat = 1.2, line: UInt = #line) { XCTAssertTrue(zip(a, b).allSatisfy { abs($0 - $1) <= by }, "\(a) isn't \(b)", line: line) }
+    private final class Orange: UIViewController { var shown = 0, gone = 0; override func viewDidLoad() { super.viewDidLoad(); view.backgroundColor = .systemOrange }; override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); shown += 1 }; override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); gone += 1 } }
+    /// So many seconds after it began, by Apple's simulator
+    func testWhereItIsOnItsWay() {
+        let near = UIViewController(), small = UIView(frame: CGRect(x: 141, y: 168, width: 120, height: 90)), far = Orange(), nav = UINavigationController(rootViewController: near)
+        small.backgroundColor = .systemOrange
+        near.view.backgroundColor = .white
+        near.view.addSubview(small)
+        show(nav)
+        far.preferredTransition = .zoom { _ in small }
+        Frame.stands = 1000
+        nav.pushViewController(far, animated: true)
+        window.layoutIfNeeded()
+        for (t, x, y, w, h) in [(0.0786, 79.4, 144, 243.2, 333.7), (0.1286, 42.7, 93.3, 316.5, 551.6), (0.2286, 10.3, 25.8, 381.5, 789.8)] as [(Double, CGFloat, CGFloat, CGFloat, CGFloat)] {
+            Frame.stands = 1000 + t
+            self.near(piece(x: 201, y: y + h / 2), [x, y, x + w, y + h], 2.5)
+        }
+        Frame.stands = 1001
+        turn(0.8)
+        nav.popViewController(animated: true)
+        window.layoutIfNeeded()
+        for (t, x, y, w, h) in [(0.0731, 58.1, 80.6, 285.8, 551), (0.1231, 98.6, 123.3, 204.8, 325.7)] as [(Double, CGFloat, CGFloat, CGFloat, CGFloat)] {
+            Frame.stands = 1001 + t
+            self.near(piece(x: 201, y: y + h / 2), [x, y, x + w, y + h], 2)
+        }
+    }
+    private func pull(_ d: CGPoint, from a: CGPoint = CGPoint(x: 120.6, y: 437), then: () throws -> Void = {}) async throws {
+        let f = Finger(a, in: window)
+        f.down()
+        for i in 1...20 { f.move(to: CGPoint(x: a.x + d.x * CGFloat(i) / 20, y: a.y + d.y * CGFloat(i) / 20)); try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 1...5 { try await Task.sleep(for: .milliseconds(20)); f.move(to: CGPoint(x: a.x + d.x, y: a.y + d.y)) }
+        window.layoutIfNeeded()
+        try then()
+        f.up()
+        try await Task.sleep(for: .milliseconds(1000))
+        window.layoutIfNeeded()
+    }
+    /// It gets smaller as a finger draws it down or to the right, goes along with that, and back into its place if that went far enough.
+    func testAFingerTakesItBack() async throws {
+        let near = UIViewController(), small = UIView(frame: CGRect(x: 141, y: 168, width: 120, height: 90)), far = Orange(), nav = UINavigationController(rootViewController: near)
+        small.backgroundColor = .systemBlue
+        near.view.backgroundColor = .white
+        near.view.addSubview(small)
+        show(nav)
+        nav.isNavigationBarHidden = true
+        nav.interactivePopGestureRecognizer?.isEnabled = true
+        for (d, place, goes) in [(CGPoint(x: 0, y: 80), [6.2, 89.1, 387.5, 872.6], false), (CGPoint(x: 0, y: 160), [13.8, 195, 369.8, 867.4], true), (CGPoint(x: 160, y: 0), [183.4, 108.7, 402, 765.3], true), (CGPoint(x: 140, y: 140), [0, 0, 402, 874], false)] as [(CGPoint, [CGFloat], Bool)] {
+            far.preferredTransition = .zoom { _ in small }
+            nav.setViewControllers([near, far], animated: false)
+            window.layoutIfNeeded()
+            (far.shown, far.gone) = (0, 0)
+            try await pull(d) { self.near(piece(x: 300, y: 500), place, 4) }
+            XCTAssertEqual(nav.viewControllers.count == 1, goes, "\(d)")
+            XCTAssertEqual(far.view.window == nil, goes, "\(d)")
+            XCTAssertEqual(far.gone, goes ? 1 : 0, "\(d)")
+            self.near(goes ? [CGFloat(window.subviews.count)] : piece(x: 300, y: 500), goes ? [1] : [0, 0, 402, 874], 0.1)
+        }
+    }
+    /// The app may say when.
+    func testTheAppSaysWhetherAFingerMay() async throws {
+        let near = Near(), far = Orange(), o = UIViewController.Transition.ZoomOptions()
+        show(near)
+        far.modalPresentationStyle = .fullScreen
+        far.preferredTransition = .zoom(options: o) { _ in near.small }
+        near.present(far, animated: true)
+        turn()
+        var asked: [Bool] = [], may = false
+        o.interactiveDismissShouldBegin = { c in asked.append(c.willBegin); return may }
+        try await pull(CGPoint(x: 0, y: 200))
+        XCTAssertEqual(asked, [true])
+        XCTAssertTrue(near.presentedViewController === far)
+        may = true
+        try await pull(CGPoint(x: 0, y: 60))
+        XCTAssertTrue(near.presentedViewController === far)
+        XCTAssertNotNil(far.view.window)
+        try await pull(CGPoint(x: 0, y: 200))
+        XCTAssertNil(near.presentedViewController)
+        XCTAssertNil(far.view.window)
+        XCTAssertEqual(asked.count, 3)
+    }
+    private struct Pages: View {
+        let cover: Bool, long: Bool, told: (String) -> Void
+        @Namespace private var space
+        @State private var path = [Int]()
+        @State private var on = false
+        private var far: some View { ScrollView { Color.orange.frame(height: long ? 3000 : 700) }.ignoresSafeArea().onDisappear { told("gone") }.navigationTransition(.zoom(sourceID: 1, in: space)) }
+        private var source: some View { Color.blue.frame(width: 120, height: 90).matchedTransitionSource(id: 1, in: space) }
+        var body: some View {
+            if cover { VStack { source; Spacer() }.fullScreenCover(isPresented: $on) { far }.onAppear { on = true }.onChange(of: on) { told("on \(on)") } }
+            else { NavigationStack(path: $path) { VStack { source; Spacer() }.navigationDestination(for: Int.self) { _ in far } }.onAppear { path = [1] }.onChange(of: path) { told("path \(path)") } }
+        }
+    }
+    /// In SwiftUI too, pushed and as a cover; and what scrolls goes first as long as it isn't at its start.
+    func testAFingerTakesItBackInSwiftUI() async throws {
+        for cover in [false, true] {
+            var said: [String] = []
+            show(UIHostingController(rootView: Pages(cover: cover, long: true) { said.append($0) }))
+            turn(1.2)
+            said = []
+            try await pull(CGPoint(x: 0, y: -200))
+            try await pull(CGPoint(x: 0, y: 160))
+            XCTAssertEqual(said, [], "\(cover)")
+            try await pull(CGPoint(x: 0, y: 300))
+            try await pull(CGPoint(x: 0, y: 70))
+            XCTAssertEqual(said, [], "\(cover)")
+            try await pull(CGPoint(x: 0, y: 200))
+            turn(0.5)
+            XCTAssertEqual(said.sorted(), ["gone", cover ? "on false" : "path []"], "\(cover)")
+        }
     }
 }
