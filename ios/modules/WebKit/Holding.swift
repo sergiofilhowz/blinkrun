@@ -158,10 +158,9 @@ struct UnderFinger {
         if now.isWritten { now.field = r.rect() }
         now.lines = (0 ..< r.word()).map { _ in r.rect() }
         shows()
-        if now.before != was.before || now.hasText != was.hasText {
-            Keyboard.looks()
-            if was.field.minY == now.field.minY, page.isFirstResponder { web.keepsSeen(now.caret) }
-        }
+        if now.before != was.before || now.hasText != was.hasText { Keyboard.looks() }
+        // By where it is, not by what was written: nothing stands before it in any empty line. A finger may scroll it away.
+        if was.caret != now.caret, was.field.minY == now.field.minY, page.isFirstResponder, !web.isMoving { web.keepsSeen(now.caret) }
         if CACurrentMediaTime() < wants, !now.box.isNull { wants = 0; offers() } else if was.box != now.box { closes() }
     }
     /// The caret and the handles are there while somebody has the use of them.

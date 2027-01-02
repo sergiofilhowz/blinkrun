@@ -238,9 +238,11 @@ struct Stand {
     }
     private func wears() { scroll.backgroundColor = under ?? (isOpaque ? base ?? .systemBackground : .clear) }
     private var seen = (CGRect.zero, CGFloat(0))
-    /// Nothing is painted of a page that is in no window.
     /// Whether something of it still moves after the finger has left
     var isCoasting: Bool { scroll.isDecelerating || content.parts.values.contains { $0.isDecelerating } }
+    /// And whether one moves it
+    var isMoving: Bool { isCoasting || scroll.isDragging || content.parts.values.contains { $0.isDragging } }
+    /// Nothing is painted of a page that is in no window.
     func looksElsewhere() {
         content.holds.shows()
         guard isOpen, !isResizing else { return }

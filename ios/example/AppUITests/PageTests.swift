@@ -299,6 +299,9 @@ final class PageTests: XCTestCase {
         grows.tap()
         for _ in 0 ..< 10 { grows.typeText("more\n") }
         rests(grows, over: done)
+        // Nothing stands before the caret of an empty line, as little as before.
+        for _ in 0 ..< 4 { grows.typeText("\n") }
+        rests(grows, over: done)
         done.tap()
         XCTAssertTrue(page.staticTexts["whole"].waitForExistence(timeout: 5))
         // One in a frame gets the keys too.
