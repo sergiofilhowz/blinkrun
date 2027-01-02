@@ -328,7 +328,11 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
         return false
     }
     // Of generic ones each has parameters of its own, of the same names here.
-    return w.part_of(x.node, FN_GENERICS) != "" && w->show_type(one) == w->show_type(other)
+    return (
+        w.part_of(x.node, FN_GENERICS) != ""
+        && w->show_type(one) == w->show_type(other)
+        && w->told_type(one) == w->told_type(other)
+    )
 }
 
 // Whether only what they give sets two functions apart, and that is a `some P` of both.

@@ -653,6 +653,17 @@ fn (p: Parser).names() bool {
 
 // The name of what is declared: `what` is its word, `struct`.
 fn (p: mut Parser)->name_of(what: String) u32 {
+    if p.mends && (p.is(Tk.Int) || p.is(Tk.Float)) {
+        // Its name all the same, for what follows
+        p->mind(
+            p.tok.at,
+            "${what} name can only start with a letter or underscore, not a number",
+            false,
+        )
+        let atom: u32 = p->intern_range(usize(p.tok.at), usize(p.tok.end))
+        p->next()
+        return atom
+    }
     return p->name("expected identifier in ${what} declaration")
 }
 

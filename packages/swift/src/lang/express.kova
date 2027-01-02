@@ -110,23 +110,28 @@ pub fn (w: Program).has_chain(node: u32) bool {
 }
 
 // `a?.n = 1` does nothing where there is no `a`; in parentheses or in a tuple it is an optional, and
-// no place.
+// no place. Each such part is told.
 fn (w: mut Program)->may_be_put(node: u32, inside: bool) bool {
     let n: Node = w.node(node)
     match n.kind {
         Nk.Paren => return w->may_be_put(n.a, true)
         Nk.Tuple => {
+            var all = true
             for i in 0..<w.p.tree.count(n.a) {
-                if !w->may_be_put(w.node(w.p.tree.item(n.a, i)).b, true) {
-                    return false
-                }
+                all = w->may_be_put(w.node(w.p.tree.item(n.a, i)).b, true) && all
             }
-            return true
+            return all
         }
         _ => {}
     }
     if inside && w.has_chain(node) {
-        return w->fail(node, "what `?` leads to can't be set from within parentheses")
+        let told: usize = w.problems.len()
+        let type: u32 = w->solve(node, 0, w.s.scope)
+        if type != T_ERROR && w.problems.len() == told {
+            let text = "cannot assign to immutable expression of type '${w->told_type(type)}'"
+            w->problem(node, text)
+        }
+        return false
     }
     return true
 }

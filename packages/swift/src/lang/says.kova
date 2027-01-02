@@ -138,7 +138,38 @@ fn (w: Program).place_of_absent(node: u32) u32 {
 
 // Where a declaration has its name, or what stands for it: the word `extension`
 fn (w: Program).place_of_decl(decl: u32) u32 {
-    return w.place_of_node(w.decl(decl).node)
+    let d: Decl = w.decl(decl)
+    let n: Node = w.node(d.node)
+    if n.kind == Nk.Bind {
+        let named: u32 = w.named_in(n.a, d.name)
+        if named != 0 {
+            return w.node(named).at
+        }
+    }
+    return w.place_of_node(d.node)
+}
+
+// The part of a pattern that gives something this name, or 0
+fn (w: Program).named_in(pattern: u32, name: u32) u32 {
+    let n: Node = w.node(pattern)
+    match n.kind {
+        Nk.PatternName => {
+            if n.a == name {
+                return pattern
+            }
+        }
+        Nk.PatternTyped => return w.named_in(n.a, name)
+        Nk.PatternTuple => {
+            for one in w.p.tree.items(n.a) {
+                let found: u32 = w.named_in(w.node(one).b, name)
+                if found != 0 {
+                    return found
+                }
+            }
+        }
+        _ => {}
+    }
+    return 0
 }
 
 fn (w: Program).place_of_node(node: u32) u32 {

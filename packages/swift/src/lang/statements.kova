@@ -94,13 +94,13 @@ pub fn (p: mut Parser)->statement() u32 {
                     (!p.tok.fresh && !p.is(Tk.RightBrace) && !p.is(Tk.Semi) && !p.is(Tk.End))
                     || p.value_on_next_line()
                 ) {
-                    value = p->expression()
+                    value = p->expression_after("expected expression in 'return' statement")
                 }
                 return p->node(Nk.Return, at, value, 0, 0)
             }
             W_THROW => {
                 p->next()
-                let value: u32 = p->expression()
+                let value: u32 = p->expression_after("expected expression in 'throw' statement")
                 return p->node(Nk.Throw, at, value, 0, 0)
             }
             W_BREAK, W_CONTINUE => {
@@ -140,7 +140,9 @@ pub fn (p: mut Parser)->statement() u32 {
                     p->next()
                     let block: u32 = p->block("expected '{' after 'repeat'")
                     p->want_word(W_WHILE, "expected 'while' after body of 'repeat' statement")
-                    let when: u32 = p->expression()
+                    let when: u32 = p->expression_after(
+                        "expected expression in 'repeat-while' condition",
+                    )
                     return p->node(Nk.Repeat, at, block, when, 0)
                 }
             }
@@ -155,7 +157,7 @@ pub fn (p: mut Parser)->statement() u32 {
             W_YIELD => {
                 if p->yields() {
                     p->next()
-                    let value: u32 = p->expression()
+                    let value: u32 = p->expression_after("expected expression in 'yield' statement")
                     return p->node(Nk.Yield, at, value, 0, 0)
                 }
             }
@@ -287,7 +289,7 @@ fn (p: mut Parser)->condition() u32 {
         let pattern: u32 = p->pattern_typed()
         var value: u32 = 0
         if p->take(Tk.Assign) {
-            value = p->expression()
+            value = p->expression_after("expected expression after '=' in conditional binding")
         }
         return p->node(Nk.ConditionLet, at, pattern, value, changes)
     }
@@ -295,7 +297,7 @@ fn (p: mut Parser)->condition() u32 {
         p->next()
         let pattern: u32 = p->matching_pattern()
         p->want(Tk.Assign, "variable binding in a condition requires an initializer")
-        let value: u32 = p->expression()
+        let value: u32 = p->expression_after("expected expression after '=' in conditional binding")
         return p->node(Nk.ConditionCase, at, pattern, value, 0)
     }
     return p->expression()
@@ -389,10 +391,10 @@ fn (p: mut Parser)->for_statement() u32 {
     p->want_word(W_IN, "expected 'in' after for-each pattern")
     let plain: bool = p.plain
     p.plain = true
-    let over: u32 = p->expression()
+    let over: u32 = p->expression_after("expected Sequence expression for for-each loop")
     var when: u32 = 0
     if p->take_word(W_WHERE) {
-        when = p->expression()
+        when = p->expression_after("expected expression in 'where' guard of 'for/in'")
     }
     p.plain = plain
     let block: u32 = p->block("expected '{' to start the body of for-each loop")
@@ -405,7 +407,7 @@ fn (p: mut Parser)->switch_statement() u32 {
     p->next()
     let plain: bool = p.plain
     p.plain = true
-    let subject: u32 = p->expression()
+    let subject: u32 = p->expression_after("expected expression in 'switch' statement")
     p.plain = false
     p->want_last(Tk.LeftBrace, "expected '{' after 'switch' subject expression")
     var cases = List<u32>.new()
@@ -452,7 +454,7 @@ fn (p: mut Parser)->case_items() u32 {
         }
         var when: u32 = 0
         if p->take_word(W_WHERE) {
-            when = p->expression()
+            when = p->expression_after("expected expression for 'where' guard of 'case'")
         }
         out->push(p->node(Nk.CaseItem, at, pattern, when, 0))
         if !p->take(Tk.Comma) {

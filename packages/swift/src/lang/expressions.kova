@@ -14,6 +14,7 @@ pub fn (p: mut Parser)->expression() u32 {
     parts->push(first)
     for p.goes_on() {
         let here: u32 = p.tok.at
+        var lacks = "expected expression after operator"
         if p.is(Tk.Name) {
             if p->take_word(W_IS) {
                 let type: u32 = p->type_whole()
@@ -32,20 +33,26 @@ pub fn (p: mut Parser)->expression() u32 {
             continue
         }
         if p->take(Tk.Assign) {
+            lacks = "expected expression in assignment"
             parts->push(p->node(Nk.OpAssign, here, 0, 0, 0))
         } else if p.tok.atom == W_OP_QUESTION {
             p->next()
             let plain: bool = p.plain
-            let middle: u32 = p->expression()
+            let middle: u32 = p->expression_or(
+                "expected expression after '?' in ternary expression",
+            )
             p.plain = plain
             p->want(Tk.Colon, "expected ':' after '? ...' in ternary expression")
+            lacks = "expected expression after '? ... :' in ternary expression"
             parts->push(p->node(Nk.OpChoose, here, middle, 0, 0))
         } else {
             let atom: u32 = p.tok.atom
             p->next()
             parts->push(p->node(Nk.Op, here, atom, 0, 0))
         }
+        let next: u32 = p.tok.at
         parts->push(p->operand())
+        p->say_lack(next, next, lacks)
     }
     let list: u32 = p.tree->list(parts)
     return p->node(Nk.Sequence, at, list, 0, 0)
@@ -85,14 +92,14 @@ fn (p: mut Parser)->operand() u32 {
                     }
                     W_AWAIT => {
                         p->next()
-                        let inner: u32 = p->expression()
+                        let inner: u32 = p->expression_or("expected expression after 'await'")
                         return p->node(Nk.Await, at, inner, 0, 0)
                     }
                     W_REPEAT => {
                         p->next()
                         let before: u32 = p.eaches
                         p.repeats += 1
-                        let inner: u32 = p->expression()
+                        let inner: u32 = p->expression_or("expected expression after 'repeat'")
                         p.repeats -= 1
                         return p->node(Nk.Marked, at, W_REPEAT, inner, u32(p.eaches == before))
                     }
@@ -611,12 +618,30 @@ fn (p: mut Parser)->argument() u32 {
 fn (p: mut Parser)->expression_or(text: String) u32 {
     let at: u32 = p.tok.at
     let one: u32 = p->expression()
+    p->say_lack(at, at, text)
+    return one
+}
+
+// The same, where the lack is told at the end of the line before if the next begins with no
+// expression.
+fn (p: mut Parser)->expression_after(text: String) u32 {
+    let at: u32 = p.tok.at
+    var told: u32 = at
+    if p.tok.fresh {
+        told = p.last_end
+    }
+    let one: u32 = p->expression()
+    p->say_lack(at, told, text)
+    return one
+}
+
+// Says in other words that there is no expression at `at`, where that is what is wrong.
+fn (p: mut Parser)->say_lack(at: u32, told: u32, text: String) {
     let bad: ?Failure = p.failure.clone()
     if bad != null && bad.at == at && bad.said() == "expected expression" {
         p.failure = null
-        p->fail_saying(at, text)
+        p->fail_saying(told, text)
     }
-    return one
 }
 
 // `()`, `(a)`, `(a, b)`, or a type of the same form.
@@ -1164,7 +1189,7 @@ fn (p: mut Parser)->captures() u32 {
         p->next()
         var value: u32 = 0
         if p->take(Tk.Assign) {
-            value = p->expression()
+            value = p->expression_or("expected initializer for closure capture specifier")
         }
         out->push(p->node(Nk.Capture, at, name, value, how))
         if !p->take(Tk.Comma) {

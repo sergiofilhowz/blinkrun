@@ -1063,6 +1063,8 @@ fn (w: mut Program)->take(var_type: u32, c: Choice, node: u32, call: u32) bool {
         return w->relate(T_ERROR, into, Ck.Equal, node)
     }
     if w.has_lost_part(type) {
+        // Takes anything: one of its name that is whole comes first.
+        w->cost(SC_BARRED)
         w->lose()
     }
     // `f<Int>(…)`

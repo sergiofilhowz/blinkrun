@@ -490,7 +490,7 @@ fn (p: mut Parser)->variables(at: u32, mods: u32, fixed: bool, member: bool) u32
         let pattern: u32 = p->pattern_typed()
         var value: u32 = 0
         if p->take(Tk.Assign) {
-            value = p->expression()
+            value = p->expression_after("expected initial value after '='")
         }
         var accessors: u32 = 0
         if p.is(Tk.LeftBrace) {
@@ -734,7 +734,7 @@ pub fn (p: mut Parser)->parameters(text: String) u32 {
             }
         }
         if p->take(Tk.Assign) {
-            value = p->expression()
+            value = p->expression_after("expected initial value after '='")
         }
         let record: u32 = p.tree->list([type, value, mods, more])
         out->push(p->node(Nk.Parameter, at, first, second, record))
@@ -854,14 +854,19 @@ fn (p: mut Parser)->enum_cases(at: u32, mods: u32) u32 {
     var out = List<u32>.new()
     for {
         let here: u32 = p.tok.at
-        let name: u32 = p->member_name()
+        var name: u32 = 0
+        if p.is(Tk.Int) || p.is(Tk.Float) {
+            name = p->name_of("enum 'case'")
+        } else {
+            name = p->member_name()
+        }
         var from: u32 = 0
         if p.is(Tk.LeftParen) && !p.tok.fresh {
             from = p->enum_parameters()
         }
         var value: u32 = 0
         if p->take(Tk.Assign) {
-            value = p->expression()
+            value = p->expression_after("expected expression after '=' in 'case'")
         }
         out->push(p->node(Nk.EnumItem, here, name, from, value))
         if !p->take(Tk.Comma) {
@@ -893,7 +898,7 @@ fn (p: mut Parser)->enum_parameters() u32 {
         let type: u32 = p->type_whole()
         var value: u32 = 0
         if p->take(Tk.Assign) {
-            value = p->expression()
+            value = p->expression_after("expected initial value after '='")
         }
         let record: u32 = p.tree->list([type, value, 0, 0])
         out->push(p->node(Nk.Parameter, at, label, 0, record))

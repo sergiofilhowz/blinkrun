@@ -4,7 +4,7 @@ struct A {
     let list = [1, 2 // refused: expected ']' in container literal expression
     let x: Int = "no" // refused: cannot convert value of type 'String' to specified type 'Int'
     func f() -> Int {
-        let y = ) // refused: expected expression
+        let y = ) // refused: expected initial value after '='
         return "text" // refused: cannot convert return expression of type 'String' to return type 'Int'
     }
     var g: Int { 1 } var h: Int { 2 } // refused: consecutive declarations on a line must be separated by ';'
@@ -21,7 +21,7 @@ func (x: Int) {} // refused: expected identifier in function declaration
 enum E {
     case one,
     two
-    struct 1 {} // refused: identifier can only start with a letter or underscore, not a number
+    struct 1 {} // refused: struct name can only start with a letter or underscore, not a number
     case three
 }
 

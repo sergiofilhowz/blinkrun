@@ -1779,9 +1779,18 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
             if out == T_ERROR && f.only == node && f.result == T_VOID && w.nobody_said(told) {
                 // `{ _ in fatal("no") }` that gives nothing, of a `func fatal<T>() -> T`: that is
                 // what its `T` is.
+                let from: usize = w->said_in(told, node)
+                let problems: List<Problem> = w.problems[from..].clone()
+                let notes: List<Note> = w.log[logged..].clone()
                 w.log->keep_first(logged)
-                w->forget(told, node)
-                w->solve(node, T_VOID, scope)
+                w.problems->keep_first(from)
+                if w->solve(node, T_VOID, scope) == T_ERROR {
+                    // Something else is wrong, and was told rightly the first time.
+                    w.log->keep_first(logged)
+                    w.log->append(own notes)
+                    w->forget(from, node)
+                    w.problems->append(own problems)
+                }
             }
         }
     }
