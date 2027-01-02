@@ -227,6 +227,42 @@ import Network
         w.isHidden = true
     }
 
+    /// The phone's own bar finds words in a page, in its frames too, and goes from one to the next.
+    @Test func wordsThatTheBarFinds() async throws {
+        let e = Ears(), host = UIViewController(), w = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+        w.rootViewController = host
+        w.makeKeyAndVisible()
+        host.view.addSubview(e.web)
+        e.web.frame = host.view.bounds
+        #expect(e.web.findInteraction == nil)
+        e.web.isFindInteractionEnabled = true
+        let i = try #require(e.web.findInteraction)
+        await e.show("<meta name=viewport content='width=device-width'><p>One one</p><p style='margin-top: 2000px'>alone</p><iframe srcdoc='<p>one more'></iframe>")
+        i.presentFindNavigator(showingReplace: true)
+        #expect(i.isFindNavigatorVisible)
+        let s = try #require(i.activeFindSession as? UITextSearchingFindSession)
+        #expect(!s.supportsReplacement)
+        func finds(_ q: String, _ n: Int) async throws -> Bool {
+            s.performSearch(query: q, options: nil)
+            for _ in 0 ..< 400 where s.resultCount != n { try await Task.sleep(for: .milliseconds(5)) }
+            return s.resultCount == n
+        }
+        #expect(try await finds("one", 4) && s.highlightedResultIndex == 0)
+        #expect(e.web.scrollView.contentOffset.y <= 0)
+        i.findNext()
+        i.findNext()
+        for _ in 0 ..< 400 where e.web.scrollView.contentOffset.y < 1000 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(s.highlightedResultIndex == 2 && e.web.scrollView.contentOffset.y > 1000)
+        #expect(try await finds("nowhere", 0) && s.highlightedResultIndex == NSNotFound)
+        // Another page ends it.
+        #expect(try await finds("more", 1))
+        await e.show("<p>one")
+        #expect(!i.isFindNavigatorVisible && i.activeFindSession == nil)
+        e.web.isFindInteractionEnabled = false
+        #expect(e.web.findInteraction == nil)
+        w.isHidden = true
+    }
+
     /// The app's own bars: the page's window is what they leave, and the scroll view stays as the app has it.
     @Test func barsOfTheApp() async throws {
         let e = Ears()

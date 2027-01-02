@@ -248,4 +248,25 @@ final class PageTests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["canceled"].waitForExistence(timeout: 5))
     }
+
+    /// The phone's own bar finds words in a page that SwiftUI shows, and what it goes to is above the keys.
+    func testTheBarFindsWords() {
+        let app = XCUIApplication(), page = app.webViews
+        app.launchArguments = ["-screen", "finding"]
+        app.launch()
+        XCTAssertTrue(page.staticTexts["Nobody else"].waitForExistence(timeout: 10))
+        app.buttons["Find"].tap()
+        let field = app.textFields["Find"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("fox")
+        XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout: 5))
+        app.buttons["Previous"].tap()
+        XCTAssertTrue(app.staticTexts["3 of 3"].waitForExistence(timeout: 5))
+        let last = page.staticTexts["The last"]
+        for _ in 0 ..< 50 where last.frame.maxY > field.frame.minY { Thread.sleep(forTimeInterval: 0.1) }
+        XCTAssertLessThan(last.frame.maxY, field.frame.minY)
+        app.buttons["Done"].tap()
+        // The app hears that it is gone.
+        XCTAssertTrue(app.buttons["Find"].waitForExistence(timeout: 5))
+    }
 }

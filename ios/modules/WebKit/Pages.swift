@@ -1,4 +1,5 @@
-import SwiftUI
+@_spi(Modules) import SwiftUI
+@_spi(Modules) import UIKit
 import Observation
 
 // A page and its view in SwiftUI: a `WKWebView` that nobody sees, and what it says for whoever watches.
@@ -287,6 +288,8 @@ public struct WebView: View {
             v.allowsLinkPreview = r.previews ?? true
             v.allowsChoice = r.selects
             if let f = r.fills, f != v.configuration.preferences.isElementFullscreenEnabled { v.configuration.preferences.isElementFullscreenEnabled = f }
+            v.isFindInteractionEnabled = c.environment.canFind
+            c.environment.finds(with: v.findInteraction) { [weak v] in v?.window != nil }
             s.isScrollEnabled = c.environment.isScrollEnabled
             s.pinchGestureRecognizer?.isEnabled = r.zooms ?? true
             if v.isOpaque != r.hasGround { v.isOpaque = r.hasGround; if !r.hasGround { v.backgroundColor = .clear } }

@@ -76,7 +76,7 @@ extension WKWebView {
         super.viewDidLoad()
         view.backgroundColor = .black
         close.setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
-        close.accessibilityLabel = "Done"
+        close.accessibilityLabel = String(system: "Done")
         close.tintColor = .white
         close.backgroundColor = UIColor(white: 0.16, alpha: 0.72)
         close.layer.cornerRadius = 22

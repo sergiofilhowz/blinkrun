@@ -93,6 +93,22 @@ struct AuditedView: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ c: UIViewController, context: Context) {}
 }
+/// A page whose words the phone's own bar finds
+struct FindingView: View {
+    @State private var page = WebPage()
+    @State private var finds = false
+    var body: some View {
+        NavigationStack {
+            WebView(page)
+                .findNavigator(isPresented: $finds)
+                .navigationTitle("Finding")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button(finds ? "Finding" : "Find") { finds.toggle() } }
+        }
+        .task { page.load(html: "<meta name=viewport content='width=device-width'><body style='font: 20px -apple-system'><p>A fox and another fox</p><p>Nobody else</p><p style='margin-top: 900px'>The last <b>fo</b>x</p>", baseURL: URL(string: "about:blank")!) }
+    }
+}
+
 /// A page with a form, and another behind a link.
 struct PageView: UIViewRepresentable {
     final class Pages: NSObject, WKURLSchemeHandler, WKUIDelegate {

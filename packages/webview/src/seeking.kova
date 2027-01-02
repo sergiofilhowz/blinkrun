@@ -1,0 +1,70 @@
+import web
+
+// What the phone's own bar looks for in a page. The page says where all of it stands, and again
+// whenever that has changed; the app marks it over the page's picture.
+
+struct Sought {
+    // The app's number for this search.
+    number: u32,
+    words: String,
+    ask: web::FindAsk,
+    // What the app knows of it.
+    said: List<u8> = List<u8>.new(),
+    // The one that was brought into view last, plus one, until the app has heard where it is now.
+    shown: u32 = 0,
+}
+
+const MINDS_CASE: u8 = 1
+const FROM_STARTS: u8 = 2
+const WHOLE: u8 = 4
+
+// No words: nobody looks for anything any more.
+fn (v: mut View)->seek(r: mut Reader) {
+    let number: u32 = r->word()
+    let words: String = r->text()
+    let marks: u8 = r->byte()
+    if words == "" {
+        v.sought = null
+        return
+    }
+    v.sought = Sought{
+        number: number,
+        words: own words,
+        ask: web::FindAsk{
+            minds_case: (marks & MINDS_CASE) != 0,
+            from_starts: (marks & FROM_STARTS) != 0,
+            whole: (marks & WHOLE) != 0,
+            ..
+        },
+        ..
+    }
+}
+
+fn (v: mut View)->show_sought(number: u32) {
+    if v.sought == null {
+        return
+    }
+    v.tab->show_word(v.sought.words, v.sought.ask, number)
+    v.sought.shown = number + 1
+}
+
+fn (v: mut View)->tell_found() {
+    if v.sought == null {
+        return
+    }
+    let now: web::FoundWords = v.tab->find_all(v.sought.words, v.sought.ask)
+    var note: Note = Note.new(SAYS_FOUND, v.id)
+    note->word(v.sought.number)
+    note->word(now.next)
+    note->word(u32(now.places.len()))
+    for place in now.places {
+        note->boxes(place)
+    }
+    if note.bytes == v.sought.said && v.sought.shown == 0 {
+        return
+    }
+    v.sought.said = note.bytes.clone()
+    note->word(v.sought.shown)
+    v.sought.shown = 0
+    v.say(note)
+}

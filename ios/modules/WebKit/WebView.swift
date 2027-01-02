@@ -30,7 +30,16 @@ struct Stand {
     /// What the app's own bars take of the page's window; until it says so, those of the phone do.
     open var obscuredContentInsets = UIEdgeInsets.zero { didSet { hasBars = true; if obscuredContentInsets != oldValue { measures(); looksElsewhere() } } }
     private var hasBars = false
-    open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false
+    open var allowsLinkPreview = true, isInspectable = false
+    /// The bar over the keys that finds words
+    open var isFindInteractionEnabled = false {
+        didSet {
+            guard isFindInteractionEnabled != oldValue else { return }
+            if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: finds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
+        }
+    }
+    open private(set) var findInteraction: UIFindInteraction?
+    private(set) lazy var finds = PageFinds(self)
     open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
     /// How much larger the page is laid out than it says itself, in the same room
     open var pageZoom: CGFloat = 1 { didSet { if pageZoom != oldValue { measures() } } }
@@ -338,6 +347,7 @@ struct Stand {
             let id = r.word(), t = trip(id), to = r.text()
             trips[id] = nil
             here = t
+            if isFindInteractionEnabled { finds.ends() }
             (isRead, begun) = (false, .now)
             turns { s in s.url = to; s.step = .committed; if hasAnswer { s.progress = max(s.progress, 0.5) } }
             navigationDelegate?.webView(self, didCommit: t)
@@ -386,6 +396,7 @@ struct Stand {
         case .chooses: Choice.begins(&r, in: self)
         case .chosen: content.holds.chose(&r)
         case .copied: takesCopied(&r)
+        case .found: finds.hears(&r)
         case .film: PageFilm.hears(&r, in: self)
         case .fills: fills(r.flag())
         case .goesWithin: asksToMove(&r)

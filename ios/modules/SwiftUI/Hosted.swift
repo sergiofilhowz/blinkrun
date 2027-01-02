@@ -269,19 +269,10 @@ final class AreaNode: Node {
         telling = false
         if !given.grows { finds() }
     }
-    /// The bar that finds words comes and goes as the app says, which hears it when somebody puts it away.
     private func finds() {
-        area.isFindInteractionEnabled = env[told: "findDisabled"] == nil
+        area.isFindInteractionEnabled = env.canFind
         area.keepsWords = env[told: "replaceDisabled"] != nil
-        guard let shown: Binding<Bool> = env.told("findNavigator") else { return }
-        var wants = false
-        reading { wants = shown.wrappedValue }
-        area.findInteraction?.turned = { now in if shown.wrappedValue != now { shown.wrappedValue = now } }
-        guard let i = area.findInteraction, wants != i.isFindNavigatorVisible else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard self?.gone == false, shown.wrappedValue == wants else { return }
-            if wants { i.presentFindNavigator(showingReplace: false) } else { i.dismissFindNavigator() }
-        }
+        reading { env.finds(with: area.findInteraction) { [weak self] in self?.gone == false } }
     }
     /// What is chosen in the editor, as a selection in an attributed text
     private func here(_ t: AttributedString) -> AttributedTextSelection { Range(area.selectedRange, in: t).map { AttributedTextSelection(range: $0) } ?? AttributedTextSelection() }

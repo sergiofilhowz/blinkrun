@@ -174,6 +174,8 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
   the frame along.
 - **How large a page's window is.** What the phone's bars and corners leave, or the app's own once it has said `obscuredContentInsets`. A page with `viewport-fit=cover` goes on under them, and hears how much they take
   (`env(safe-area-inset-top)`), unless the app has said itself how the scroll view adjusts. A page as on a Mac is 980 points wide on a phone, whatever it says of its viewport, and is told of a Mac (`navigator.userAgent`, `platform`).
+- **Finding words.** The phone's own bar (`findInteraction`, `findNavigator` in SwiftUI) asks the page where all of them stand, in its frames too, and hears of it again whenever that has changed. They are marked over the page's picture,
+  not in it: what a script sees of the page stays as it was.
 - **Safely.** With `preferredHTTPSNavigationPolicy` a page is asked for over HTTPS once the app has let it go, and without it after that where the policy allows it. What the Info.plist says of plain HTTP (`NSAppTransportSecurity`) holds for
   pages, what they load and their sockets, and `NSAllowsArbitraryLoadsInWebContent` goes before `NSAllowsArbitraryLoads`. A view that stays with the app's own domains (`WKAppBoundDomains`) fails elsewhere; one that doesn't say so goes
   there, but the app has no scripts and no ears there.
@@ -192,6 +194,7 @@ What differs from an iPhone's, and is known:
 - A PDF has no text to find and no links.
 - A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. The camera, proxies, links for what is
   found in plain text (`dataDetectorTypes`) and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+- How the words that the bar has found are marked, and that another page puts the bar away, is from what is known of WebKit. `find(_:configuration:)` looks only in the page itself, not in its frames. Neither looks in what stands in a field.
 - `upgradeKnownHostsToHTTPS` changes nothing: WebKit has a list of such hosts, we have none. Who a page as on a Mac says that it is, and what fails for want of HTTPS, is from what is known of WebKit too.
 - Nothing of a film is decoded, in a page as little as in a player: it is black, and goes by the clock. What it looks like with its controls, and in which order its events come, is from what is known of WebKit, not yet from Apple's answers.
 

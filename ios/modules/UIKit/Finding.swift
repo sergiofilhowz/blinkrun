@@ -108,6 +108,8 @@ extension UITextSearching {
     open override func performSearch(query q: String, options o: UITextSearchOptions?) {
         (query, options) = (q, o ?? UITextSearchOptions())
         guard !q.isEmpty else { return invalidateFoundResults() }
+        // Who is searched may need a while, and until then it is at none.
+        at = nil
         hands.search(q, options)
     }
     private func found() {
