@@ -17,7 +17,6 @@ public typealias CFDate = NSDate
 public typealias CFNumber = NSNumber
 public typealias CFBoolean = NSNumber
 public typealias CFTypeRef = AnyObject
-public typealias CFPropertyList = CFTypeRef
 public typealias CFError = NSError
 public typealias CFTypeID = UInt
 public typealias CFHashCode = UInt

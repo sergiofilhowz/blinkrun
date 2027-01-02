@@ -563,13 +563,16 @@ import XCTest
 
     /// A number that is made a transform goes round as often as it says, which two transforms wouldn't.
     func testANumberIsMadeATransform() {
+        let w = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 100, height: 100))
+        w.isHidden = false
         func at(_ name: CAValueFunctionName, _ from: Any, _ to: Any) -> CATransform3D {
             let l = CALayer(), a = CABasicAnimation(keyPath: "transform")
             (a.valueFunction, a.fromValue, a.toValue, a.duration) = (CAValueFunction(name: name), from, to, 4)
             a.beginTime = 1e-9
             (l.speed, l.timeOffset) = (0, 1)
             l.add(a, forKey: nil)
-            UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 10)).layer.addSublayer(l)
+            w.layer.addSublayer(l)
+            CATransaction.flush()
             return l.presentation()?.transform ?? l.transform
         }
         let round = at(.rotateZ, 0, 3 * Double.pi)

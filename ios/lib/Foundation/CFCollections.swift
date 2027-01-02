@@ -23,7 +23,7 @@ public final class CFAllocator: _CFKind, @unchecked Sendable {
     public var _cfType: CFTypeID { CFAllocatorGetTypeID() }
     fileprivate let context: CFAllocatorContext?, none: Bool
     fileprivate nonisolated(unsafe) static var usual: CFAllocator = kCFAllocatorSystemDefault
-    init(_ c: CFAllocatorContext? = nil, none: Bool = false) {
+    @_spi(Modules) public init(_ c: CFAllocatorContext? = nil, none: Bool = false) {
         var c = c
         if let keep = c?.retain, let info = c?.info { c?.info = UnsafeMutableRawPointer(mutating: keep(info)) }
         (context, self.none) = (c, none)
