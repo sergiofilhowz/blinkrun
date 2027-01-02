@@ -186,6 +186,7 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
 
     /// What a new object begins with
     private var _fresh: [_Kept]?
+    final var _nothing: [_Kept] { _all.map { ($0 as? NSRelationshipDescription)?.isToMany ?? false ? .many(nil) : .none } }
     final var _beginning: [_Kept] {
         if let _fresh { return _fresh }
         let all = _all.map { p -> _Kept in (p as? NSAttributeDescription)?._first ?? ((p as? NSRelationshipDescription)?.isToMany == true ? .many(nil) : .none) }

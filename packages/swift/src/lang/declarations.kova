@@ -274,7 +274,9 @@ pub fn (p: mut Parser)->attribute() u32 {
     // `@autoclosure() -> Bool`: these take nothing, and a function's type begins right behind.
     let text: String = p.atoms.name(name)
     let bare: bool = ["autoclosure", "escaping", "Sendable"].contains(text)
-    if p.touches(Tk.LeftParen) && !bare {
+    // `@available (*, deprecated)`, which Swift 6 wants without the blank
+    let apart: bool = (name == W_AVAILABLE || name == W_OBJC) && p.is(Tk.LeftParen) && !p.tok.fresh
+    if (p.touches(Tk.LeftParen) || apart) && !bare {
         var raw = false
         match name {
             W_AVAILABLE, W_OBJC, W_ISOLATED => raw = true

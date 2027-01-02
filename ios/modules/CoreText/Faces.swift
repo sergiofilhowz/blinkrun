@@ -103,6 +103,7 @@ extension CTFont {
     /// What it is called.
     public var names: (postScript: String, family: String, full: String, style: String) {
         if let file { return (file.postScript, file.family, file.full, file.subfamily) }
+        if let lentName { let parts = lentName.split(separator: "-").map(String.init), style = parts.count > 1 ? parts[1] : "Regular"; return (lentName, parts[0], parts[0] + " " + style, style) }
         if let face { return (face.postScript, face.family, face.full, face.style) }
         return ownNames
     }
@@ -152,7 +153,7 @@ public func CTFontCopyName(_ f: CTFont, _ key: CFString) -> CFString? {
 public func CTFontCopyDefaultCascadeListForLanguages(_ f: CTFont, _ languages: CFArray?) -> CFArray? { Faces.others(of: f.face).compactMap { Faces.usual($0) }.map { CTFontDescriptor([kCTFontNameAttribute: $0.postScript]) } as NSArray }
 public func CTFontCopyDisplayName(_ f: CTFont) -> CFString { f.names.full as CFString }
 public func CTFontCopyLocalizedName(_ f: CTFont, _ key: CFString, _ language: UnsafeMutablePointer<Unmanaged<CFString>?>?) -> CFString? { CTFontCopyName(f, key) }
-public func CTFontGetSymbolicTraits(_ f: CTFont) -> CTFontSymbolicTraits { CTFontSymbolicTraits(rawValue: f.descriptor.signs) }
+public func CTFontGetSymbolicTraits(_ f: CTFont) -> CTFontSymbolicTraits { CTFontSymbolicTraits(rawValue: f.lentName == Writers.pictures ? 0xC000_2000 : f.descriptor.signs) }
 public func CTFontCopyTraits(_ f: CTFont) -> CFDictionary { [kCTFontSymbolicTrait: f.descriptor.signs, kCTFontWeightTrait: f.weight, kCTFontWidthTrait: f.width, kCTFontSlantTrait: f.face?.lean ?? (f.descriptor.signs & 1 != 0 ? 0.07 : 0)] as [NSString: Any] as CFDictionary }
 public func CTFontGetUnitsPerEm(_ f: CTFont) -> UInt32 { UInt32(f.file?.unitsPerEm ?? f.face?.unitsPerEm ?? 2048) }
 public func CTFontGetSlantAngle(_ f: CTFont) -> CGFloat { f.file.map { CGFloat($0.italicAngle) } ?? f.face?.angle ?? (f.descriptor.signs & 1 != 0 ? -10 : 0) }

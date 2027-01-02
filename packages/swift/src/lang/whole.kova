@@ -255,6 +255,16 @@ fn (w: mut Program)->repeats(a: u32, b: u32) bool {
         let left: String = w.holds_for(a)
         let right: String = w.holds_for(b)
         if left != right {
+            // `extension Days`, those being a `ClosedRange<Day>`
+            for one in [x.parent, y.parent] {
+                let e: Decl = w.decl(one)
+                if (
+                    e.kind == Dk.Extension
+                    && w->says_which(w.field(w.node(e.node).c, TY_SUBJECT), e.file)
+                ) {
+                    return false
+                }
+            }
             // `extension [Point]`, `extension Box<Int>`, `extension Int?`: for some of them
             for one in ["where", "<", "[", "?"] {
                 if left.contains(one) || right.contains(one) {

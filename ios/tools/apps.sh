@@ -100,6 +100,44 @@ classic-38 | twostraws/HackingWithSwift | e33c441213883dceb93c33f35744d45f3663a7
 simple-news | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleNews/SimpleNews.xcodeproj |
 simple-scores | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleScores/SimpleScores.xcodeproj |
 simple-todo | twostraws/simple-swiftui | e24d0442acf4a1ad7d624e4653bca75485296a10 | SimpleToDo/SimpleToDo.xcodeproj |
+alamofire | Alamofire/Alamofire | e2b7fd322870326a017e5612c99d66862e4256d2 | Alamofire.xcworkspace | iOS Example
+rxexample | ReactiveX/RxSwift | 3e33f90c1bcd3cdea25bdb49bd4a594a50c3ab84 | Rx.xcworkspace | RxExample-iOS
+snapkit | SnapKit/SnapKit | 250529bec615066185ff328984855101820fcbee | Example-iOS/Example-iOS.xcodeproj |
+kingfisher | onevcat/Kingfisher | a8614e55f96601a3ab51efb94006fc8f1e9ea31b | Kingfisher.xcworkspace | Kingfisher-Demo
+lottie | airbnb/lottie-ios | a68408ea8ead3c41b123a06c0b07a750b1d8ceea | Example/Example.xcodeproj |
+dgcharts | ChartsOrg/Charts | 1bad5469f57628782110b05996d4fa00473abf06 | Charts.xcworkspace | ChartsDemo-iOS-Swift
+eureka | xmartlabs/Eureka | 028ef8e3191a256b8f6b8bb6b9496efcb0762dbc | Example.xcodeproj | Example
+panel-samples | scenee/FloatingPanel | de51f81e938d0a04a073582c69f13eaae10dc7cb | FloatingPanel.xcworkspace | Samples
+panel-maps | scenee/FloatingPanel | de51f81e938d0a04a073582c69f13eaae10dc7cb | FloatingPanel.xcworkspace | Maps
+panel-maps-swiftui | scenee/FloatingPanel | de51f81e938d0a04a073582c69f13eaae10dc7cb | FloatingPanel.xcworkspace | Maps-SwiftUI
+panel-stocks | scenee/FloatingPanel | de51f81e938d0a04a073582c69f13eaae10dc7cb | FloatingPanel.xcworkspace | Stocks
+panel-swiftui | scenee/FloatingPanel | de51f81e938d0a04a073582c69f13eaae10dc7cb | FloatingPanel.xcworkspace | SamplesSwiftUI
+messagekit | MessageKit/MessageKit | 305fb9ccfb80829951db13562a1e665ae2e7bed5 | Example/ChatExample.xcodeproj | ChatExample
+skeleton | Juanpe/SkeletonView | 30c92f0992888e7b249e788405ac31e2103f5c69 | SkeletonVIew.xcworkspace | iOS Example
+swiftmessages | SwiftKickMobile/SwiftMessages | c0ff6c65bfc00e6a707957cb7069988c5cde2a30 | Demo/Demo.xcodeproj |
+swiftmessages-ui | SwiftKickMobile/SwiftMessages | c0ff6c65bfc00e6a707957cb7069988c5cde2a30 | SwiftUIDemo/SwiftUIDemo.xcodeproj |
+horizon | airbnb/HorizonCalendar | 6f8494b88c49cf82055a1d072a76a7f5e6fd5206 | Example/HorizonCalendarExample.xcworkspace |
+tca-todos | pointfreeco/swift-composable-architecture | e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06 | Examples/Examples.xcodeproj | Todos
+tca-studies | pointfreeco/swift-composable-architecture | e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06 | Examples/Examples.xcodeproj | SwiftUICaseStudies
+tca-uikit | pointfreeco/swift-composable-architecture | e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06 | Examples/Examples.xcodeproj | UIKitCaseStudies
+tca-search | pointfreeco/swift-composable-architecture | e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06 | Examples/Examples.xcodeproj | Search
+tca-memos | pointfreeco/swift-composable-architecture | e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06 | Examples/Examples.xcodeproj | VoiceMemos
+tca-speech | pointfreeco/swift-composable-architecture | e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06 | Examples/Examples.xcodeproj | SpeechRecognition
+tca-tictactoe | pointfreeco/swift-composable-architecture | e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06 | Examples/Examples.xcodeproj | TicTacToe
+tca-syncups | pointfreeco/swift-composable-architecture | e8f70e576f5cd4ab6031ad0f5ef4364606ebdc06 | Examples/Examples.xcodeproj | SyncUps
+nuke | kean/Nuke | 47dd2d081fad169f46e99615c9a0a81aba1d4423 | Nuke.xcodeproj | NukeDemo
+pulse | kean/Pulse | 37b4702fced8a829d5af29a13f9e48666885ea52 | Demo/Pulse.xcodeproj | Pulse Demo iOS
+vortex | twostraws/Vortex | 6c01f073c48bc718fed1a97e859eee7bd9914cb8 | Sandbox/Sandbox.xcodeproj |
+netnewswire | Ranchero-Software/NetNewsWire | 0a1d250688ee7bb25c4c1bc3c6a2222a3138267a | NetNewsWire.xcodeproj | NetNewsWire-iOS
+movies | Dimillian/MovieSwiftUI | 72eb4ae7117fbf893be533c9a277c47a7287d87e | MovieSwift/MovieSwift.xcodeproj | MovieSwift
+syncups | pointfreeco/syncups | 170bc1ad7b0ec1e64606d7c45c54456a0f26b04c | SyncUps.xcodeproj | SyncUps
+introspect | siteline/swiftui-introspect | 44764c65c92dbe558c3cdcd5ad94bb5818e7fd75 | SwiftUIIntrospect.xcworkspace | Showcase
+popup | exyte/PopupView | 59e78e1a15f9cb00e325e4dd9df654a480d21b44 | PopupExample/PopupExample.xcodeproj |
+reactorkit-swiftui | ReactorKit/ReactorKit | 1b234e51b5158b425580fb71a41750d3e2623681 | Examples/SwiftUICounter/SwiftUICounter.xcodeproj |
+differencekit | ra1028/DifferenceKit | 02ca1968b10305d4d6771f4005a7ce2c507a8539 | DifferenceKit.xcworkspace |
+deckkit | danielsaidi/DeckKit | b047760fd863ddd3218670627ebeb3f84dcc472c | Demo/Demo.xcodeproj |
+calendarkit | richardtop/CalendarKit | d9fb304409e9bc9888068b58827b14adcdfca851 | CalendarKitDemo/CalendarApp.xcodeproj |
+markdown | gonzalezreal/swift-markdown-ui | 8371aeb32f35795a9e559029fb08613355733626 | Examples/Demo/Demo.xcodeproj |
 '
 
 trim() { sed 's/^ *//; s/ *$//' <<<"$1"; }

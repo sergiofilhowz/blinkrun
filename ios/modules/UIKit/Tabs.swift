@@ -32,8 +32,8 @@ import CoreGraphics
     public override init() { kind = nil; super.init() }
     public init(title: String?, image: UIImage?, tag: Int) { kind = nil; super.init(); (self.title, self.image, self.tag) = (title, image, tag) }
     public init(title: String?, image: UIImage?, selectedImage: UIImage?) { kind = nil; super.init(); (self.title, self.image, self.selectedImage) = (title, image, selectedImage) }
-    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = String(system: Self.names[k.rawValue]) }
-    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = String(system: Self.names[k.rawValue]) }; coder.nib?.read(self) }
+    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = String(system: Self.names[k.rawValue], as: "tab") }
+    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = String(system: Self.names[k.rawValue], as: "tab") }; coder.nib?.read(self) }
     open var selectedImage: UIImage? { didSet { changed() } }
     open var badgeValue: String? { didSet { changed() } }
     open var badgeColor: UIColor? { didSet { changed() } }
@@ -49,7 +49,7 @@ import CoreGraphics
     var fills = false
     /// The picture, a symbol as large as those of tabs are.
     func picture(_ on: Bool) -> UIImage? {
-        let own = (on ? selectedImage : nil) ?? image ?? kind.map { UIImage(systemName: ["ellipsis", "star", "star", "star", "clock", "person.crop.circle", "clock", "book", "magnifyingglass", "arrow.down.circle", "clock", "list.number"][$0.rawValue])! }
+        let own = (on ? selectedImage : nil) ?? image ?? kind.map { UIImage(systemName: ["ellipsis", "star.fill", "star.fill", "star.fill", "clock.fill", "person.crop.circle.fill", "clock.fill", "book.fill", "magnifyingglass", "square.and.arrow.down.fill", "clock.fill", "list.number"][$0.rawValue])! }
         let it = own.flatMap { i in fills ? i.symbolName.flatMap { Symbol.isKnown($0 + ".fill") ? UIImage(systemName: $0 + ".fill")!.with(i.renderingMode, look: i.symbolLook) : nil } : nil } ?? own
         // Only the shape of a picture counts, unless it says otherwise.
         return it.map { $0.symbolName == nil ? $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 : $0.symbolLook == Symbol.Look() ? $0.with(look: Phone.current.isLying ? Looks.tabPictureLying : Looks.tabPicture) : $0 }
@@ -184,7 +184,11 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     func pressed(_ i: UITabBarItem) { if asks?(i) ?? true { selectedItem = i; delegate?.tabBar(self, didSelect: i) } }
     /// What is under it gets the fingers that miss its glass.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { super.hitTest(p, with: event).flatMap { $0 === self && !plate.contains(p) ? nil : $0 } }
-    override open var part: AskedPart? { AskedPart(.tabBar, isSmall ? ones.filter { $0.item === selectedItem } : ones) }
+    override open var part: AskedPart? {
+        let ones = isSmall ? ones.filter { $0.item === selectedItem } : ones
+        guard Asked.isDeep, !ones.isEmpty else { return AskedPart(.tabBar, ones) }
+        return AskedPart(.tabBar, Shells.tabs(ones, ones.map(\.frame), on: ones.firstIndex { $0.item === selectedItem }) { AskedPiece(self, .other, $0, in: $1) })
+    }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? (String(system: "Tab Bar"), nil, []) : nil }
 }
 
@@ -234,7 +238,7 @@ extension UITabBarControllerDelegate {
     func dressed() -> UITabBarItem { item.fills = true; dress(); return item }
 }
 @MainActor @preconcurrency open class UISearchTab: UITab {
-    public init(title: String = String(system: "Search"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
+    public init(title: String = String(system: "Search", as: "tab"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
 }
 
 @MainActor @preconcurrency open class UITabBarController: UIViewController, UITabBarDelegate {
@@ -324,7 +328,7 @@ extension UITabBarControllerDelegate {
     private var count: Int { own.isEmpty ? all.count : shown.count - left }
     /// The last of five tabs leads to those that have no room.
     private var most: Int { count > 5 ? 4 : count }
-    private lazy var more: UINavigationController = { let n = UINavigationController(rootViewController: MoreTabs(self)); n.title = String(system: "More"); return n }()
+    private lazy var more: UINavigationController = { let n = UINavigationController(rootViewController: MoreTabs(self)); n.title = String(system: "More", as: "tab"); return n }()
     open var moreNavigationController: UINavigationController { more }
     private func controller(_ i: Int) -> UIViewController? { own.isEmpty ? all.indices.contains(i) ? all[i] : nil : shown.indices.contains(i) ? shown[i].stands : nil }
     fileprivate var rest: [UIViewController] { (most..<max(most, count)).compactMap(controller) }
@@ -417,6 +421,11 @@ extension UITabBarControllerDelegate {
             return CGRect(x: 21, y: end - (hasBar ? BarSize.tabs + safeAreaInsets.bottom + 56 : 62), width: max(0, bounds.width - 42), height: 48)
         }
         required init?(coder: NSCoder) { unready() }
+        override var part: AskedPart? {
+            guard Asked.isDeep else { return super.part }
+            func box(_ r: CGRect, _ all: [NSObject]) -> NSObject { AskedPiece(self, .other, r, in: all) }
+            return AskedPart(.other, subviews.map { $0 === room ? box(bounds, [$0]) : $0 === own.tabBar && !$0.isHidden ? Shells.row([$0], $0.frame, bounds, box) : $0 })
+        }
         /// `first`: the new one is told before the one that goes.
         func show(_ c: UIViewController?, first: Bool, _ told: (() -> Void)?) {
             guard shown !== c || c?.viewIfLoaded?.superview !== room else { told?(); return }
@@ -498,7 +507,7 @@ extension UITabBarControllerDelegate {
 @_spi(Modules) public final class MoreTabs: UITableViewController {
     private let all: () -> [UITabBarItem], pick: (Int) -> Void
     private var canMove: () -> Bool = { false }
-    public init(_ all: @escaping () -> [UITabBarItem], _ pick: @escaping (Int) -> Void) { (self.all, self.pick) = (all, pick); super.init(style: .plain); title = String(system: "More") }
+    public init(_ all: @escaping () -> [UITabBarItem], _ pick: @escaping (Int) -> Void) { (self.all, self.pick) = (all, pick); super.init(style: .plain); title = String(system: "More", as: "tab") }
     fileprivate convenience init(_ t: UITabBarController) {
         self.init({ [weak t] in t?.rest.map { $0.tabBarItem! } ?? [] }) { [weak t] in if let t { t.moreNavigationController.pushViewController(t.rest[$0], animated: true) } }
         canMove = { [weak t] in t?.customizableViewControllers?.isEmpty == false }

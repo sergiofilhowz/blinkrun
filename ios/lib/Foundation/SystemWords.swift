@@ -15,6 +15,7 @@ struct SystemWords {
         rules = l.counts
     }
     func said(_ english: String) -> String { words[english] ?? english }
+    func said(_ english: String, as use: String) -> String { words["\(english), \(use)"] ?? said(english) }
     /// Some have their forms for how many there are, `one:{0} page;other:{0} pages`.
     func said(_ english: String, for n: Int) -> String {
         guard let all = words[english]?.split(separator: ";").map({ $0.split(separator: ":", maxSplits: 1).map(String.init) }) else { return english }
@@ -25,6 +26,8 @@ struct SystemWords {
 extension String {
     /// `Cancel`, `Cancelar`, `إلغاء`
     @_spi(Modules) public init(system english: String) { self = SystemWords.here?.said(english) ?? english }
+    /// What says one thing on a button and another as the name of a tab, `Rechercher` and `Recherche`
+    @_spi(Modules) public init(system english: String, as use: String) { self = SystemWords.here?.said(english, as: use) ?? english }
     /// `page {0} of {1}`, with what stands there
     @_spi(Modules) public init(system english: String, _ values: String...) { self.init(SystemWords.here?.said(english) ?? english, values) }
     @_spi(Modules) public init(system english: String, _ values: Int...) { self.init(SystemWords.here?.said(english) ?? english, values.map { SystemWords.here == nil ? "\($0)" : $0.formatted() }) }
