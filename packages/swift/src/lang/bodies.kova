@@ -3088,6 +3088,23 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
     return 0
 }
 
+// Whether `self` is a `Self` there, and not only one of the class around it: so it is in a member
+// of a class that gives one.
+fn (w: mut Program)->gives_own(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Function && d.kind != Dk.Var && d.kind != Dk.Subscript {
+        return false
+    }
+    if w.decl(w.type_around(decl)).kind != Dk.Class {
+        return false
+    }
+    var type: u32 = w->type_of(decl)
+    if w.types.kind(type) == Kd.Function && d.kind != Dk.Var {
+        type = w.types.result(type)
+    }
+    return w.types.has(type, HAS_DYNAMIC)
+}
+
 // `self` and the parameters
 fn (w: mut Program)->entry_scope(decl: u32) u32 {
     let d: Decl = w.decl(decl)
@@ -3130,6 +3147,9 @@ pub fn (w: mut Program)->self_scope(decl: u32) u32 {
     let d: Decl = w.decl(decl)
     let own_id: u32 = w->self_type(decl)
     var type: u32 = w->reduce(own_id, w->generics_of(decl))
+    if w->gives_own(decl) {
+        type = w.types->make(Kd.Dynamic, type, [])
+    }
     if (d.flags & D_STATIC) != 0 {
         type = w.types->make(Kd.Meta, type, [])
     }

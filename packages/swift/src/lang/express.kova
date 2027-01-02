@@ -549,6 +549,15 @@ fn (w: mut Program)->self_here() u32 {
     return w->reduce(self, w.env)
 }
 
+// The same as it is where it is named: in a class it may be one below that.
+fn (w: mut Program)->self_named() u32 {
+    let self: u32 = w->self_here()
+    if w.decl(w.type_around(w.s.ctx)).kind == Dk.Class {
+        return w.types->make(Kd.Dynamic, self, [])
+    }
+    return self
+}
+
 fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
     let n: Node = w.node(inner)
     let first: u32 = w->begin_choices()
@@ -569,7 +578,7 @@ fn (w: mut Program)->name(node: u32, inner: u32, call: u32) u32 {
             return above
         }
         W_BIG_SELF => {
-            let self: u32 = w->self_here()
+            let self: u32 = w->self_named()
             return w.types->make(Kd.Meta, self, [])
         }
         W_BIG_ANY => return w.types->make(Kd.Meta, T_ANY, [])
@@ -1026,7 +1035,7 @@ fn (w: mut Program)->as_written_type(node: u32) u32 {
                 return 0
             }
             if n.a == W_BIG_SELF {
-                return w->self_here()
+                return w->self_named()
             }
             if n.a == W_BIG_ANY {
                 return T_ANY

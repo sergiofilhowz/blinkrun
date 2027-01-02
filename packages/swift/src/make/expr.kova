@@ -593,8 +593,9 @@ fn (m: mut Maker)->local_computed(decl: u32) Val {
     let list: [_]u32 = [m->local_context(decl)]
     var all = List<u32>.new()
     all->append(list)
-    let id: u32 = m->instance(Key.of(Ik.Getter, decl, m.frames[m.at].pack))
-    let t = Target{ kind: Tk.Entry, at: id, cell: 0, word: 0 }
+    var key: Key = Key.of(Ik.Getter, decl, m.frames[m.at].pack)
+    key.called = m.frames[m.at].called
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
     return m->finish_call(m->emit_call(t, own all, type, m->getter_how(decl)), mark)
 }
 
