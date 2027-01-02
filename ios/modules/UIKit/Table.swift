@@ -722,9 +722,9 @@ import CoreGraphics
         if edits, let s = c.signPlace, !allowsMultipleSelectionDuringEditing, c.sign != .none, s.insetBy(dx: -14, dy: -16).contains(convert(p, to: c)) { sign = i; return }
         guard picks, c.sign == .none || edits else { return }
         (down, downAt) = (i, contentOffset)
-        waits?.invalidate()
-        // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) } else if self.toldSays.has("tableView:shouldShowMenuForRowAt:") { self.menus.old = i }; self.light() } }
+        // The table has kept a finger that scrolls to itself: this one rests. Its menu is asked for a little later.
+        light()
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) } else if self.toldSays.has("tableView:shouldShowMenuForRowAt:") { self.menus.old = i } } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -734,7 +734,6 @@ import CoreGraphics
     private weak var shuts: Aside?
     private func putBack() -> Bool { guard let a = shuts else { return false }; shuts = nil; sides.shut(a); return true }
     private func light() {
-        waits?.invalidate(); waits = nil
         guard let i = down, !isLit else { return }
         guard told?.tableView(self, shouldHighlightRowAt: i) != false else { down = nil; return }
         isLit = true
@@ -754,14 +753,15 @@ import CoreGraphics
     open override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
         if putBack() { return }
         if let i = sign { sign = nil; return pressed(i) }
-        guard down != nil else { return super.touchesEnded(t, with: e) }
-        light()
-        guard let i = down else { return }
+        let i = down
         dim(animated: false)
+        guard let i else { return super.touchesEnded(t, with: e) }
         // Rows that went from under the finger, as a bar went that it tapped away, aren't chosen.
         if contentOffset == downAt { choose(i) }
     }
     open override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { _ = putBack(); sign = nil; dim(animated: true) }
+    /// The row goes dark as soon as somebody wants its finger, whatever comes of that.
+    open override func touchesShouldCancel(in v: UIView) -> Bool { if down != nil { dim(animated: true) }; return super.touchesShouldCancel(in: v) }
     /// The sign at the start of an edited row
     private func pressed(_ i: IndexPath) {
         guard let c = cells[i] else { return }

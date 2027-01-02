@@ -243,7 +243,8 @@ import XCTest
         wait(0.1)
         let before = picture()
         let f = Finger(CGPoint(x: 200, y: 500), in: window)
-        f.down(); wait(0.05)
+        // What scrolls keeps the finger to itself for a moment: then the row shows it.
+        f.down(); wait(0.2)
         for y in stride(from: 490, through: 300, by: -10) { f.move(to: CGPoint(x: 200, y: y)); wait(0.01) }
         for y in stride(from: 310, through: 510, by: 10) { f.move(to: CGPoint(x: 200, y: y)); wait(0.01) }
         f.up(); wait(1.2)

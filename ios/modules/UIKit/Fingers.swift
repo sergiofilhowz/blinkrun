@@ -8,8 +8,8 @@ import CoreGraphics
     let touch: UITouch, view: UIView, start: CGPoint, began: TimeInterval
     var recognizers: [UIGestureRecognizer], taken = false, landed = false, last: CGPoint, lastTime: TimeInterval
     init(_ t: UITouch, _ v: UIView, _ g: [UIGestureRecognizer], _ p: CGPoint) { (touch, view, recognizers, start, last, began, lastTime) = (t, v, g, p, p, t.timestamp, t.timestamp) }
-    /// The scroll view that it is in, until when that keeps the finger to itself, and whether it let the view have it.
-    weak var box: UIScrollView?
+    /// The scroll views that it is in, the outermost first, until when they keep the finger to themselves, and whether they let the view have it.
+    private(set) lazy var boxes: [UIScrollView] = sequence(first: view, next: \.superview).dropFirst().compactMap { ($0 as? UIScrollView).flatMap { $0.isScrollEnabled ? $0 : nil } }.reversed()
     var wait: Timer?, asked = false, event: UIEvent?
     /// A recognizer wants the view to hear nothing before it knows.
     var isHeldBack: Bool { recognizers.contains { $0.delaysTouchesBegan && $0.state == .possible && ($0.isPending || $0.fingers.contains { $0 === touch }) } }
@@ -77,11 +77,11 @@ extension UIWindow {
     }
     /// How long a scroll view waits for a finger to go somewhere before what is in it hears of it
     private static let hold = 0.15
-    /// Whether the scroll view lets what is in it have this finger.
+    /// Whether the scroll views let what is in them have this finger: all are asked, those further out first.
     private func asks(_ h: Hold) -> Bool {
-        guard !h.asked, let box = h.box else { return !h.taken }
+        guard !h.asked else { return !h.taken }
         h.asked = true
-        if !box.touchesShouldBegin([h.touch], with: h.event, in: h.view) { h.taken = true }
+        for box in h.boxes where !box.touchesShouldBegin([h.touch], with: h.event, in: h.view) { h.taken = true }
         return !h.taken
     }
     /// The view hears of fingers that came a while ago.
@@ -210,15 +210,21 @@ extension UIWindow {
             g.together(.began, h.map(\.touch))
         }
         for h in new {
-            (h.box, h.event) = (h.view.nearest(UIScrollView.self), event)
-            guard !h.taken, let box = h.box, box.holdsBack(h.view) else { continue }
+            h.event = event
+            // The second of two quick taps is known for what it is: nobody waits, and nobody is asked.
+            if h.touch.taps > 1 { h.asked = true }
+            guard !h.taken, !h.asked, h.boxes.contains(where: { $0.holdsBack(h.view) }) else { continue }
             h.wait = Timer.inAnyMode(withTimeInterval: Self.hold, repeats: false) { [weak self, weak h] _ in MainActor.assumeIsolated { if let self, let h { self.reaches(h) } } }
         }
         let now = new.filter { $0.wait == nil && asks($0) && !$0.isHeldBack }
         if !now.isEmpty { begins(now) }
     }
     private func move(_ moved: [Hold], _ event: UIEvent) {
-        for h in moved { (h.last, h.lastTime) = (h.touch.location(in: self), h.touch.timestamp) }
+        for h in moved {
+            (h.last, h.lastTime) = (h.touch.location(in: self), h.touch.timestamp)
+            // What went away is no tap either.
+            if hypot(h.last.x - h.start.x, h.last.y - h.start.y) > 45 { h.touch.taps = 0 }
+        }
         show(moved, event) { g, h in
             guard g.state != .failed else { return }
             g.touchesMoved(Set(h.map(\.touch)), with: event)
@@ -229,6 +235,8 @@ extension UIWindow {
     private func lift(_ up: [Hold], _ event: UIEvent, cancelled: Bool) {
         // What lasts is no tap.
         for h in up where h.touch.timestamp - h.began > 0.75 { h.touch.taps = 0 }
+        // One that is gone before the scroll views knew is asked for now, also where a recognizer takes it then.
+        if !cancelled { for h in up where h.wait != nil && !h.taken { _ = asks(h) } }
         show(up, event) { g, h in
             guard g.state != .failed else { return }
             let all = Set(h.map(\.touch))

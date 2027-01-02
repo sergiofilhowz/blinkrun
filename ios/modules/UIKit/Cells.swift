@@ -30,8 +30,8 @@ final class Hairline: UIView {
         public static let showingEditControl = Self(rawValue: 1), showingDeleteConfirmation = Self(rawValue: 2)
     }
     /// Says when what is in it may need another height.
-    final class Room: UIView { weak var cell: UITableViewCell?; override func grew() { cell?.sizes() } }
-    private let room = Room()
+    final class ContentView: UIView { weak var cell: UITableViewCell?; override func grew() { cell?.sizes() } }
+    private let room = ContentView()
     public internal(set) var reuseIdentifier: String?
     public var contentView: UIView { room }
     private let style: CellStyle

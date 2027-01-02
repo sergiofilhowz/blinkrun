@@ -837,8 +837,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 @_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }
 @_foreign public nonisolated enum UILabelVibrancy: Int, Sendable { case none, automatic }
 @MainActor @preconcurrency open class UILabel: UIView {
-    public override init(frame: CGRect) { super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
+    /// It lets fingers through to what is behind it until an app says otherwise.
+    public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+    public required init?(coder: NSCoder) { super.init(coder: coder); if coder.nib != nil { isUserInteractionEnabled = false }; coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
     var isRich: Bool { rich != nil }
