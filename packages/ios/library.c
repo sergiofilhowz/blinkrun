@@ -99,6 +99,12 @@ IN_A_ROW modules_WebKit_Holding_swift[] = {
 IN_A_ROW modules_WebKit_Heard_swift[] = {
 #embed "../../ios/modules/WebKit/Heard.swift" suffix(,)
 10};
+IN_A_ROW modules_WebKit_Films_swift[] = {
+#embed "../../ios/modules/WebKit/Films.swift" suffix(,)
+10};
+IN_A_ROW modules_WebKit_Filling_swift[] = {
+#embed "../../ios/modules/WebKit/Filling.swift" suffix(,)
+10};
 IN_A_ROW modules_WebKit_Downloads_swift[] = {
 #embed "../../ios/modules/WebKit/Downloads.swift" suffix(,)
 10};
@@ -3985,6 +3991,8 @@ static const struct {
     {"modules/WebKit/Challenges.swift", modules_WebKit_Challenges_swift, sizeof modules_WebKit_Challenges_swift - 1},
     {"modules/WebKit/Choices.swift", modules_WebKit_Choices_swift, sizeof modules_WebKit_Choices_swift - 1},
     {"modules/WebKit/Downloads.swift", modules_WebKit_Downloads_swift, sizeof modules_WebKit_Downloads_swift - 1},
+    {"modules/WebKit/Filling.swift", modules_WebKit_Filling_swift, sizeof modules_WebKit_Filling_swift - 1},
+    {"modules/WebKit/Films.swift", modules_WebKit_Films_swift, sizeof modules_WebKit_Films_swift - 1},
     {"modules/WebKit/Heard.swift", modules_WebKit_Heard_swift, sizeof modules_WebKit_Heard_swift - 1},
     {"modules/WebKit/Holding.swift", modules_WebKit_Holding_swift, sizeof modules_WebKit_Holding_swift - 1},
     {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift - 1},

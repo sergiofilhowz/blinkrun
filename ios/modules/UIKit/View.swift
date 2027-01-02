@@ -148,6 +148,7 @@ import CoreGraphics
         if let first = window?.first, first === self || (first as? UIView)?.isDescendant(of: self) == true { first.resignFirstResponder() }
         from.subviews.removeAll { $0 === self }
         layer.removeFromSuperlayer()
+        layer.isWrittenAbove = false
         superview = nil
         enter(nil)
         didMoveToSuperview()

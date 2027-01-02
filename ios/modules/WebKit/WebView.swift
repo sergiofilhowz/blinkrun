@@ -23,6 +23,10 @@ struct Stand {
     open weak var uiDelegate: (any WKUIDelegate)?
     open var allowsBackForwardNavigationGestures = false { didSet { if allowsBackForwardNavigationGestures != oldValue { swipe?.ends(); swipe = allowsBackForwardNavigationGestures ? PageSwipe(self) : nil } } }
     private var swipe: PageSwipe?
+    /// The one of the page that plays over the whole screen
+    var film: PageFilm?
+    /// Where it is while an element of the page fills the screen
+    var room: PageRoom?
     open var obscuredContentInsets = UIEdgeInsets.zero { didSet { if obscuredContentInsets != .zero, obscuredContentInsets != oldValue { unready("a web page that is told of bars over it (`obscuredContentInsets`)") as Void } } }
     open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false
     open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
@@ -92,7 +96,7 @@ struct Stand {
     /// How its pages are to be
     private var ways: Note {
         var n = Note()
-        let size = room, screen = UIScreen.main.bounds.size
+        let size = windowSize, screen = UIScreen.main.bounds.size
         for x in [size.width / pageZoom, size.height / pageZoom, screen.width, screen.height, pixels] { n.real(x) }
         n.text(agent)
         n.text(Locale.preferredLanguages.first ?? "en-US")
@@ -102,9 +106,10 @@ struct Stand {
         n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
         n.real(configuration.preferences.minimumFontSize)
         n.flag(configuration.preferences.isElementFullscreenEnabled)
+        n.byte(configuration.films)
         return n
     }
-    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize); n.flag(configuration.preferences.isElementFullscreenEnabled); n.flag(judges) } } }
+    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize); n.flag(configuration.preferences.isElementFullscreenEnabled); n.byte(configuration.films); n.flag(judges) } } }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
@@ -165,17 +170,17 @@ struct Stand {
 
     private var pixels: CGFloat { let s = traitCollection.displayScale; return s > 0 ? s : UIScreen.main.scale }
     /// What the page calls its window: without what bars and the phone's corners take, unless it wants to be under them too.
-    private var room: CGSize { let i = scroll.contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
+    private var windowSize: CGSize { let i = scroll.contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
     private var told: (CGSize, CGFloat, Bool, CGFloat)?
     open override func layoutSubviews() { super.layoutSubviews(); measures() }
     open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); measures() }
     open override func didMoveToWindow() { super.didMoveToWindow(); measures(); looksElsewhere() }
     open override var isOpaque: Bool { didSet { measures(); wears() } }
     func measures() {
-        guard isOpen, told == nil || told! != (room, pixels, isOpaque, pageZoom) else { return }
+        guard isOpen, told == nil || told! != (windowSize, pixels, isOpaque, pageZoom) else { return }
         if let told, told.3 != pageZoom { seen = (.zero, 0) }
-        told = (room, pixels, isOpaque, pageZoom)
-        tells(.sizes) { n in n.long(room.width); n.long(room.height); n.real(pixels); n.flag(isOpaque) }
+        told = (windowSize, pixels, isOpaque, pageZoom)
+        tells(.sizes) { n in n.long(windowSize.width); n.long(windowSize.height); n.real(pixels); n.flag(isOpaque) }
         looksElsewhere()
     }
     private func dresses() {
@@ -208,7 +213,7 @@ struct Stand {
         let least = configuration.ignoresViewportScaleLimits ? min(told.least, 1) : told.least, most = configuration.ignoresViewportScaleLimits ? max(told.most, 5) : told.most
         let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         // Where the page couldn't go yet when it was told, it can now perhaps.
-        let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - room.height / was) || seen.0.minX > max(0, before.width - room.width / was)
+        let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - windowSize.height / was) || seen.0.minX > max(0, before.width - windowSize.width / was)
         self.scale = scale
         isResizing = true
         let k = stays ? max(least, min(was, most)) : scale
@@ -221,7 +226,7 @@ struct Stand {
         content.center = .zero
         scroll.contentSize = CGSize(width: size.width * k, height: size.height * k)
         // At another scale of its own the page shows the same corner as before, not the same middle.
-        if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - room.width)) - i.left, y: max(0, min(corner.y * k, scroll.contentSize.height - room.height)) - i.top) }
+        if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - windowSize.width)) - i.left, y: max(0, min(corner.y * k, scroll.contentSize.height - windowSize.height)) - i.top) }
         if isShort { seen = (.zero, 0) }
         isResizing = false
         looksElsewhere()
@@ -349,8 +354,9 @@ struct Stand {
         case .chooses: Choice.begins(&r, in: self)
         case .chosen: content.holds.chose(&r)
         case .copied: takesCopied(&r)
+        case .film: PageFilm.hears(&r, in: self)
+        case .fills: fills(r.flag())
         case .goesWithin: asksToMove(&r)
-        case .lacks: unready("a page's \(r.text())") as Void
         case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved, .challenge: break
         }
     }
@@ -624,9 +630,6 @@ struct Stand {
 
     open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { try await paper(configuration) }
     open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { Task { do { completionHandler(.success(try await paper(configuration))) } catch { completionHandler(.failure(error)) } } }
-    open func closeAllMediaPresentations(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
-    open func setAllMediaPlaybackSuspended(_ on: Bool, completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
-    open func pauseAllMediaPlayback(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
     public class func handlesURLScheme(_ s: String) -> Bool { ["http", "https", "file", "about", "data", "blob", "ftp"].contains(s.lowercased()) }
 }
 

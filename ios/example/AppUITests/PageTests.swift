@@ -6,8 +6,8 @@ final class PageTests: XCTestCase {
     private var page: XCUIElement { app.webViews.firstMatch }
 
     override func setUp() { continueAfterFailure = false }
-    private func open(_ name: String, _ first: String) {
-        app.launchArguments = ["-screen", "page", "-page", name]
+    private func open(_ name: String, _ first: String, _ more: String...) {
+        app.launchArguments = ["-screen", "page", "-page", name] + more
         app.launch()
         XCTAssertTrue(page.staticTexts[first].waitForExistence(timeout: 10))
     }
@@ -189,6 +189,31 @@ final class PageTests: XCTestCase {
         XCTAssertTrue(app.menuItems["Paste"].waitForExistence(timeout: 2))
         app.menuItems["Paste"].tap()
         XCTAssertEqual(page.textFields["Field"].value as? String, "from a script")
+    }
+
+    func testAFilmPlaysWhereItIs() {
+        open("films", "said", "-inline", "YES")
+        page.buttons["Play"].firstMatch.tap()
+        XCTAssertTrue(page.staticTexts["said play"].waitForExistence(timeout: 2))
+        XCTAssertTrue(page.buttons["Enter Full Screen"].exists && page.buttons["Mute"].exists && page.sliders["Current Time"].exists)
+        page.buttons["Pause"].firstMatch.tap()
+        XCTAssertTrue(page.staticTexts["said play pause"].waitForExistence(timeout: 2))
+    }
+    func testAFilmThatMayNotPlayWhereItIs() {
+        open("films", "said")
+        page.buttons["Play"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5) || { app.tap(); return app.buttons["Close"].waitForExistence(timeout: 2) }())
+        app.buttons["Close"].tap()
+        XCTAssertTrue(page.staticTexts["said play beginfullscreen pause endfullscreen"].waitForExistence(timeout: 5))
+    }
+    func testAPartOfAPageFillsTheScreen() {
+        open("films", "said")
+        page.buttons["Fill"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.webViews.firstMatch.frame, app.frame)
+        XCTAssertFalse(page.staticTexts["said"].exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(page.staticTexts["said filled true filled false"].waitForExistence(timeout: 5))
     }
 
     private func browses(_ button: String) {

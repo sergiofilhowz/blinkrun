@@ -97,6 +97,12 @@ struct AuditedView: UIViewControllerRepresentable {
 struct PageView: UIViewRepresentable {
     final class Pages: NSObject, WKURLSchemeHandler, WKUIDelegate {
         func webView(_ web: WKWebView, start task: any WKURLSchemeTask) {
+            if task.request.url!.pathExtension == "mp4" {
+                let film = SmallFilm.bytes(heard: true)
+                task.didReceive(HTTPURLResponse(url: task.request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "video/mp4", "Content-Length": "\(film.count)"])!)
+                task.didReceive(film)
+                return task.didFinish()
+            }
             task.didReceive(URLResponse(url: task.request.url!, mimeType: "text/html", expectedContentLength: -1, textEncodingName: "utf-8"))
             let isLast = task.request.url!.path == "/last"
             task.didReceive(Data((isLast ? "<title>Last</title><p>The last page</p>" : "<title>Other</title><p>Another page</p><p><a href=last>On</a></p><p><button onclick=\"navigator.clipboard.writeText('from a script').then(() => said.textContent = 'written')\">Write</button></p><p id=said></p><p><input aria-label=Field></p>").utf8))
@@ -116,10 +122,12 @@ struct PageView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let c = WKWebViewConfiguration()
         c.setURLSchemeHandler(context.coordinator, forURLScheme: "pages")
+        c.allowsInlineMediaPlayback = UserDefaults.standard.bool(forKey: "inline")
+        c.preferences.isElementFullscreenEnabled = true
         let web = WKWebView(frame: .zero, configuration: c)
         web.allowsBackForwardNavigationGestures = true
         web.uiDelegate = context.coordinator
-        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: nil)
+        web.loadHTMLString(["parts": Self.parts, "choices": Self.choices, "holds": Self.holds, "films": Self.films][UserDefaults.standard.string(forKey: "page") ?? ""] ?? Self.form, baseURL: URL(string: "pages://app/"))
         return web
     }
     func updateUIView(_ web: WKWebView, context: Context) {}
@@ -161,6 +169,17 @@ struct PageView: UIViewRepresentable {
         <script>
         const tell = t => said.textContent += ' ' + t
         document.addEventListener('copy', () => tell('copy'))
+        </script>
+        """
+    /// What plays, and what fills the screen
+    private static let films = """
+        <title>Films</title><meta name=viewport content="width=device-width">
+        <p id=said>said</p>
+        <video id=film aria-label=Film src="pages://app/small.mp4" controls playsinline loop style="width: 100%"></video>
+        <div id=piece style="background: teal; color: white"><p>A part</p><button onclick="piece.requestFullscreen()">Fill</button></div>
+        <script>
+        const tell = t => said.textContent += ' ' + t
+        for (const n of ['play', 'pause', 'webkitbeginfullscreen', 'webkitendfullscreen', 'fullscreenchange']) document.addEventListener(n, e => tell(n == 'fullscreenchange' ? 'filled ' + !!document.fullscreenElement : n.replace('webkit', '')), true)
         </script>
         """
     private static let form = """

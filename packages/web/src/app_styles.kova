@@ -26,20 +26,30 @@ fn (p: mut Page)->hide_all(selector: String) {
     p->styles_changed()
 }
 
-// Another name for the browser, from now on, how small letters may be, and whether elements may
-// fill the window.
-pub fn (t: mut Tab)->behave(agent: String, least_font: f64, fills_window: bool) {
-    t.page->behave(agent, least_font, fills_window)
+// What an app may change of its pages while they are there.
+pub struct AppWays {
+    // The name of the browser.
+    pub user_agent: String,
+    // How small letters may be.
+    pub least_font: f64,
+    // Whether elements may fill the window.
+    pub fills_window: bool,
+    pub films: FilmWays,
 }
 
-fn (p: mut Page)->behave(agent: String, least_font: f64, fills_window: bool) {
-    p.options.user_agent = agent.clone()
-    p.options.fills_window = fills_window
-    if p.options.least_font != least_font {
-        p.options.least_font = least_font
+pub fn (t: mut Tab)->behave(ways: AppWays) {
+    t.page->behave(ways)
+}
+
+fn (p: mut Page)->behave(ways: AppWays) {
+    p.options.user_agent = ways.user_agent.clone()
+    p.options.fills_window = ways.fills_window
+    p.options.films = ways.films
+    if p.options.least_font != ways.least_font {
+        p.options.least_font = ways.least_font
         p->styles_changed()
     }
     for child in mut p.children {
-        child.tab.page->behave(agent, least_font, fills_window)
+        child.tab.page->behave(ways)
     }
 }

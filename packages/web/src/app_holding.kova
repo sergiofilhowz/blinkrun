@@ -445,6 +445,7 @@ fn (p: Page).marks_now() u64 {
             all = mixed_range(all, p.ranges.slab.at(range))
         }
     }
+    all = p.mixed_films(all)
     for child in p.children {
         all = (all *% MIXES) +% child.tab.page.marks_now()
     }

@@ -427,6 +427,7 @@ fn (r: mut Reader)->tab_options() web::TabOptions {
         blocks_popups: r->flag(),
         least_font: r->real(),
         fills_window: r->flag(),
+        films: r->film_ways(),
         ..
     }
 }

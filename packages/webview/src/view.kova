@@ -94,10 +94,14 @@ pub struct View {
     // The frame that a finger has chosen something in, 0 for none, and what the app knows of it.
     chosen_in: u32 = 0,
     chosen: List<u8> = List<u8>.new(),
-    // Whether the app has heard that an element fills the window.
+    // The app has been asked for room for an element, and has made it.
+    awaits_room: bool = false,
     is_filled: bool = false,
     // What was copied last that both sides know of.
     copied: u32 = 0,
+    // The film over the screen that the app knows of, and since when.
+    film: ?web::OverFilm = null,
+    film_at: f64 = 0,
 }
 
 fn (v: View).say(note: Note) {
@@ -184,7 +188,8 @@ fn (v: mut View)->turn(template: web::Tab) {
     v->tell_focus()
     v->tell_chosen()
     v->tell_copied()
-    v->tell_lacking()
+    v->tell_filling()
+    v->tell_film()
     v->paint()
 }
 
@@ -211,7 +216,14 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SCROLLS => v->take_scroll(mut r)
         APP_LOOKS => v->take_looks(mut r)
         APP_WAYS => {
-            v.tab->behave(r->text(), r->real(), r->flag())
+            v.tab->behave(
+                web::AppWays{
+                    user_agent: r->text(),
+                    least_font: r->real(),
+                    fills_window: r->flag(),
+                    films: r->film_ways(),
+                },
+            )
             v.judges = r->flag()
         }
         APP_LOADS => v->load(mut r)
@@ -249,6 +261,9 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_SNAPS => v->snap(mut r)
         APP_FINDS => v->find(mut r)
         APP_READS => v->read_aloud(r->word())
+        APP_FILLS => v->take_room(r->flag())
+        APP_FILM => v->take_film(mut r)
+        APP_FILMS => v->take_films(mut r)
         _ => {}
     }
 }
@@ -755,15 +770,30 @@ fn (v: mut View)->tell_focus() {
     v.say(note)
 }
 
-// What the phone would do outside of the web view, and nobody does yet.
-fn (v: mut View)->tell_lacking() {
-    let is_filled: bool = v.tab.is_filled()
-    if is_filled && !v.is_filled {
-        var note: Note = Note.new(SAYS_LACKS, v.id)
-        note->text("element over the whole screen")
-        v.say(note)
+// An element is to fill the window, or does so no more: the app makes room, and takes it back.
+fn (v: mut View)->tell_filling() {
+    let wants: bool = v.tab.needs_room()
+    if wants && v.is_filled {
+        v.tab->have_room()
+        return
     }
-    v.is_filled = is_filled
+    if (wants && !v.awaits_room) || (v.is_filled && !v.tab.is_filled()) {
+        var note: Note = Note.new(SAYS_FILLS, v.id)
+        note->flag(wants)
+        v.say(note)
+        v.awaits_room = wants
+        v.is_filled = false
+    }
+}
+
+fn (v: mut View)->take_room(has: bool) {
+    v.awaits_room = false
+    v.is_filled = has
+    if has {
+        v.tab->have_room()
+    } else {
+        v.tab->leave_window()
+    }
 }
 
 // ---- the picture -------------------------------------------------------------------------------

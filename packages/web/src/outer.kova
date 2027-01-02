@@ -115,6 +115,8 @@ pub struct TabOptions {
     pub least_font: f64 = 0,
     // Whether elements may fill the window: an app allows it or doesn't.
     pub fills_window: bool = true,
+    // What may play, and where.
+    pub films: FilmWays = FilmWays{ .. },
     // What is chosen has this ground in an app, null for the browser's own colours.
     pub chosen_ground: ?gfx::Color = null,
     // What is in `window.webkit.messageHandlers`.
