@@ -313,7 +313,7 @@ enum Files {
     static func icns(_ all: [Shown]) -> Data? {
         var out: [UInt8] = []
         for s in all {
-            guard s.image.width == s.image.height, let name = [16: "icp4", 32: "icp5", 64: "icp6", 128: "ic07", 256: "ic08", 512: "ic09", 1024: "ic10"][s.image.width] else { continue }
+            guard s.image.width == s.image.height, let name = [16: "icp4", 32: "icp5", 64: "icp6", 128: "ic07", 256: "ic08", 512: "ic09"][s.image.width] else { continue }
             let f = [UInt8](png([s], [:]))
             out += Array(name.utf8) + big(f.count + 8) + f
         }

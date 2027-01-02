@@ -249,21 +249,27 @@ extension UIView {
     }
     /// Where a picture of a size goes, as `contentMode` says.
     func place(_ s: CGSize) -> CGRect {
-        let g: CALayerContentsGravity = switch contentMode {
+        let r = CALayer.place(s, in: bounds, contentMode.gravity)
+        return CGRect(x: r.minX, y: bounds.minY + bounds.maxY - r.maxY, width: r.width, height: r.height)
+    }
+}
+extension UIView.ContentMode {
+    /// What it is to a layer, to which y goes up: its top is what one sees below.
+    nonisolated var gravity: CALayerContentsGravity {
+        switch self {
         case .scaleToFill, .redraw: .resize
         case .scaleAspectFit: .resizeAspect
         case .scaleAspectFill: .resizeAspectFill
         case .center: .center
-        case .top: .top
-        case .bottom: .bottom
+        case .top: .bottom
+        case .bottom: .top
         case .left: .left
         case .right: .right
-        case .topLeft: .topLeft
-        case .topRight: .topRight
-        case .bottomLeft: .bottomLeft
-        case .bottomRight: .bottomRight
+        case .topLeft: .bottomLeft
+        case .topRight: .bottomRight
+        case .bottomLeft: .topLeft
+        case .bottomRight: .topRight
         }
-        return CALayer.place(s, in: bounds, g)
     }
 }
 

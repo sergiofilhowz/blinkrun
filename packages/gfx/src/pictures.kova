@@ -57,9 +57,10 @@ pub fn (s: Surface).encode_png() List<u8> {
     return codec::encode_png(s.width, s.height, s.pixels)
 }
 
-// The same in seven passes, from a coarse picture to the whole one.
-pub fn (s: Surface).encode_interlaced_png() List<u8> {
-    return codec::encode_interlaced_png(s.width, s.height, s.pixels)
+// In seven passes, from a coarse picture to the whole one, if it's `interlaced`; `keeps_alpha`
+// where all px are opaque too.
+pub fn (s: Surface).encode_png_as(interlaced: bool, keeps_alpha: bool) List<u8> {
+    return codec::encode_png_as(s.width, s.height, s.pixels, interlaced, keeps_alpha)
 }
 
 // `quality` goes from 0 to 100; canvases use 92 when nobody says. Transparent px become black.
