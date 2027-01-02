@@ -593,7 +593,11 @@ extension UITextViewDelegate {
     private var ownLinks: [NSAttributedString.Key: Any]?, ownMarks: [NSAttributedString.Key: Any]?
     /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
     open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor!] } set { ownLinks = newValue; laying.links = linkTextAttributes; setNeedsDisplay() } }
-    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
+    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), allowsEditingTextAttributes = false, usesStandardTextScaling = false
+    /// All of it is chosen, and it has the keys, as soon as it says so and is on a screen; a finger chooses all of it again. What is written first takes its place.
+    open var clearsOnInsertion = false { didSet { if clearsOnInsertion != oldValue { clears() } } }
+    private func clears() { if clearsOnInsertion, window != nil { selectAll(nil); becomeFirstResponder() } }
+    open override func didMoveToWindow() { super.didMoveToWindow(); clears() }
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none; @available(iOS, unavailable) case roundedRect }
     open var isFindInteractionEnabled = false { didSet {
         guard isFindInteractionEnabled != oldValue else { return }
@@ -1222,7 +1226,9 @@ extension UITextFieldDelegate {
     open var placeholder: String? { get { holder?.string } set { holder = newValue.map { NSAttributedString(string: $0) } } }
     open var attributedPlaceholder: NSAttributedString? { get { holder } set { holder = newValue } }
     private var holder: NSAttributedString?
-    open var textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
+    open var textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false
+    /// Before it has the keys it means nothing: whoever taps puts the caret somewhere, and writes on from there.
+    open var clearsOnInsertion = false { didSet { if clearsOnInsertion, !oldValue, isFirstResponder { selectAll(nil) } } }
     open var borderStyle = BorderStyle.none { didSet { if borderStyle != oldValue { grounds(); setNeedsDisplay() } } }
     /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
     private func dressed(_ shown: String, _ room: CGFloat? = nil) -> NSAttributedString {
@@ -1276,6 +1282,7 @@ extension UITextFieldDelegate {
     @discardableResult open override func becomeFirstResponder() -> Bool {
         if isFirstResponder { return true }
         guard delegate?.textFieldShouldBeginEditing(self) != false, super.becomeFirstResponder() else { return false }
+        if clearsOnBeginEditing, !words.isEmpty, delegate?.textFieldShouldClear(self) != false { text = "" }
         follows()
         choosing.comes()
         setNeedsLayout()

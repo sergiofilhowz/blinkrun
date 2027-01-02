@@ -1044,9 +1044,9 @@ final class ScreenBox: Box, Drawn {
             for c in p.cells {
                 let s = c.size(.unspecified), w = wide(c, alone: p.cells.count == 1, high), r = CGRect(x: at, y: y, width: w, height: high)
                 p.rooms.append(r)
-                // A sign becomes an item's picture: what it is lined up by is in the middle, and not all of it.
-                let out = c === back ? nil : Self.picture(c).flatMap { i in i.image.stretches ? nil : i.image.sign(i.env)?.insets(i.env.symbolLook) }
-                c.put(CGPoint(x: r.midX - s.width / 2, y: out.map { (((r.midY - s.height / 2 + ($0.bottom - $0.top) / 2) * 3) + 0.01).rounded() / 3 } ?? r.midY - s.height / 2), .unspecified, g, by: self)
+                let top = r.midY - s.height / 2
+                if c !== back, let i = Self.picture(c), !i.image.stretches, let out = i.image.sign(i.env)?.insets(i.env.symbolLook) { i.nudge = ((top + (out.bottom - out.top) / 2) * 3 + 0.01).rounded() / 3 - top }
+                c.put(CGPoint(x: r.midX - s.width / 2, y: top), .unspecified, g, by: self)
                 at = r.maxX + (deep ? 16 : 14)
             }
             p.frame = CGRect(x: x, y: y, width: width(p, high), height: high)

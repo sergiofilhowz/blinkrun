@@ -114,6 +114,7 @@ extension Choosable {
             if let t = own as? UITextView, let i = t.item(at: p) { return t.takes(i) }
             guard own.takesCaret else { return own.chosen.length > 0 && inside(p) ? turn() : clear() }
             if !own.keeper.isFirstResponder, !own.keeper.becomeFirstResponder() { return }
+            if (own as? UITextView)?.clearsOnInsertion == true { own.chosen = NSRange(location: 0, length: own.whole.length); return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
             let to = stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }

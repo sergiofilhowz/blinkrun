@@ -443,8 +443,9 @@ final class Hairline: UIView {
         defer { if isInLine, !only, let p = picture { var r = inLine; r.origin.y = (words!.frame.minY + sizes.middle(words!.font.lineHeight) - r.height / 2).rounded(.down); put(p, r) } }
         let wide = max(0, w - x - right)
         func fit(_ l: UILabel?, _ w: CGFloat) -> CGSize { guard has(l) else { return .zero }; let s = l!.sizeThatFits(CGSize(width: w, height: 0)); return CGSize(width: min(s.width, w), height: s.height) }
-        /// Words of more than one line, or of an app's own font, have less around them than one line of the usual ones has.
-        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > 0 ? ceil(high + RowSizes.fold(p) - (stacks || high > 1.4 * p ? 0.01 : 0.5)) + extra : 0 }
+        /// Words of more than one line, or of an app's own font, have less around them than one line of the usual ones has. (Of one
+        /// that only the table makes large, as the phone's words aren't, nothing is known.)
+        func folded(_ high: CGFloat, _ l: UILabel?) -> CGFloat { let p = l?.font.pointSize ?? 17; return high > (stacks || !sizes.isLarge ? 0 : 1.4 * p) ? ceil(high + RowSizes.fold(p) - (stacks || high > 1.4 * p ? 0.01 : 0.5)) + extra : 0 }
         let a = fit(words, style == .value2 && !stacks ? 91 : wide)
         if stacks, style == .value1 || style == .value2 {
             let b = fit(more, wide), all = a.height + b.height, y = ceil((h - all) / 2)

@@ -748,7 +748,7 @@ extension PictureBox {
     func paint(_ pen: Pen) {
         var pen = pen
         pen.node = node
-        let r = pen.snap(frame)
+        let r = pen.snap(nudge == 0 ? frame : frame.offsetBy(dx: 0, dy: nudge))
         pen.moving = (node as? LeafNode<Image>)?.moving
         func put(_ i: Image, _ r: CGRect, _ e: EnvironmentValues, _ pen: Pen) { let (l, t) = i.sides(e); i.paint(CGRect(x: r.minX - l, y: r.minY, width: r.width + l + t, height: r.height), e, pen) }
         guard let w = node?.ways?[3] as? MovesPicture else { return put(image, r, env, pen) }

@@ -112,7 +112,7 @@ extension UISearchBarDelegate {
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         // On glass the prompt is made of what is under it.
-        vibrance = bed == .glass ? traitCollection.userInterfaceStyle == .dark ? 0.35 : 0.44 : nil
+        vibrance = bed == .glass || bar?.place == .low ? traitCollection.userInterfaceStyle == .dark ? 0.35 : 0.44 : nil
         if clear < 1 { list.layer(opacity: clear) }
         super.paint(layer, into: list, scale: scale)
         if clear < 1 { list.restore() }
@@ -293,7 +293,9 @@ final class EndButton: UIControl {
     // MARK: Where all is
     /// By itself; in a bar with a title; or nowhere, its field being at the bottom of the screen.
     enum Place { case own, bar, low }
-    var place = Place.own { didSet { if place != oldValue { if oldValue == .low { addSubview(searchTextField) }; setNeedsLayout(); setNeedsDisplay() } } }
+    var place = Place.own { didSet { if place != oldValue { if oldValue == .low { addSubview(searchTextField); scopes.removeFromSuperview() }; if place == .low { frame.size.height = BarSize.field }; setNeedsLayout(); setNeedsDisplay() } } }
+    /// Those of a field at the bottom are in the bar at the top.
+    var lowScopes: UISegmentedControl? { place == .low && hasScopes ? scopes : nil }
     var hasScopes: Bool { showsScopeBar && scopes.numberOfSegments > 0 }
     /// In a bar: how much of the field's room there is, and how high the whole is.
     var open_: CGFloat = 54 { didSet { if open_ != oldValue { setNeedsLayout() } } }
@@ -482,8 +484,9 @@ extension UISearchControllerDelegate {
         delegate?.willPresentSearchController(self)
         on = true
         let there = enters()
-        moves { dresses() } _: { [weak self] in there(); guard let self, on else { return }; delegate?.didPresentSearchController(self) }
+        // The first time it is asked before there are scopes.
         updates()
+        moves { dresses() } _: { [weak self] in there(); guard let self, on else { return }; delegate?.didPresentSearchController(self) }
     }
     func ends(atOnce: Bool = false, _ completion: (() -> Void)? = nil) {
         guard on else { completion?(); return }
@@ -494,7 +497,7 @@ extension UISearchControllerDelegate {
         // So often does Apple's say it.
         if !atOnce { for _ in 0..<(searchBar.place == .low ? 3 : 2) { updates() } }
         let gone = parts(isMoving)
-        moves { _ = searchBar.searchTextField.resignFirstResponder(); dresses(); updates() } _: { [weak self] in
+        moves { _ = searchBar.searchTextField.resignFirstResponder(); updates(); dresses() } _: { [weak self] in
             if let self, !on {
                 viewIfLoaded?.removeFromSuperview()
                 gone()

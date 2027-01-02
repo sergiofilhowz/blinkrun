@@ -145,9 +145,9 @@ final class BarButton: UIControl {
             list.transform(CGAffineTransform(translationX: frame.minX, y: frame.minY))
             if faint < 1 { list.layer(opacity: faint) }
             if item.isSelected, !isLoud { list.fill(Looks.capsule(bounds.insetBy(dx: 0, dy: deep ? 4 : 5)), .color(Looks.ink(item.tintColor ?? tintColor, traitCollection))) }
-            let said = looks?()?.of(state_), moved = item.titlePositionAdjustment(for: .default)
+            let said = looks?()?.of(state_), moved = item.titlePositionAdjustment(for: .default).horizontal // on glass only across: measured
             if let i = item.backgroundImage(for: state_, barMetrics: .default) ?? item.backgroundImage(for: .normal, barMetrics: .default) ?? said?.compactMap(\.backgroundImage).first, i.size.width > 0 { i.write(into: list, in: CGRect(x: r.minX - 4, y: (bounds.height - i.size.height) / 2, width: r.width + 8, height: i.size.height), tint: nil) }
-            if let (a, l) = text { a.write(l, at: CGPoint(x: r.midX - l.size.width / 2 + moved.horizontal, y: r.minY + moved.vertical), font: font, color: ink, into: list) }
+            if let (a, l) = text { a.write(l, at: CGPoint(x: r.midX - l.size.width / 2 + moved, y: r.minY), font: font, color: ink, into: list) }
             else if let sign, sign.symbolName == nil || sign.symbolLook != Symbol.Look() { if turns(sign) { list.mirror(in: r) }; sign.write(into: list, in: r, tint: ink); if turns(sign) { list.mirror(in: r) } }
             else if let symbol = sign?.symbolName ?? symbol { Symbol(symbol).write(into: list, in: r, look: look, .one(.color(ink)), turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, moving: item.moving) }
             else if let i = item.image { if turns(i) { list.mirror(in: r) }; i.write(into: list, in: r, tint: ink, moving: item.moving); if turns(i) { list.mirror(in: r) } }
@@ -227,12 +227,14 @@ final class BarButton: UIControl {
     open var scrollEdgeAppearance: UINavigationBarAppearance? { didSet { changed() } }
     open var compactAppearance: UINavigationBarAppearance? { didSet { changed() } }
     open var compactScrollEdgeAppearance: UINavigationBarAppearance? { didSet { changed() } }
+    private var ownGround: UIColor?
+    open override var backgroundColor: UIColor? { get { ownGround } set { ownGround = newValue; changed() } }
     /// What was said without an appearance
     var old = OldLook()
     /// How it is dressed once something is under it, and before: what the screen says itself, and then what the bar does.
     func look(scrolled: Bool) -> UINavigationBarAppearance {
         let low = traitCollection.verticalSizeClass == .compact, i = topItem?.more
-        if !scrolled, let a = (low ? i?.lowEdge : nil) ?? i?.edge ?? (i?.standard == nil ? (low ? compactScrollEdgeAppearance : nil) ?? scrollEdgeAppearance : nil) { return a }
+        if !scrolled, let a = (low ? i?.lowEdge : nil) ?? i?.edge ?? (low ? compactScrollEdgeAppearance : nil) ?? scrollEdgeAppearance { return a }
         let own = (low ? i?.low : nil) ?? i?.standard ?? (low ? compactAppearance : nil)
         if scrolled { return own ?? (old.isEmpty && isTranslucent ? standardAppearance : old.dress(standardAppearance, tint: isTranslucent ? nil : barTintColor, solid: !isTranslucent, compact: low)) }
         // With nothing under it there is no ground, of whatever kind, if only the other is said: its words and buttons alone.
@@ -265,9 +267,11 @@ final class BarButton: UIControl {
     private var seeker: UISearchController? { topItem?.searchController }
     /// The field is under the title, and while one searches in its place.
     var isStacked: Bool { topItem?.isStacked == true }
-    var isAway: Bool { isSought || !isStacked && searches }
+    var isAway: Bool { isSought || !isStacked && searches && lowScopes == nil }
+    /// The scopes of a search whose field is at the bottom stand here by themselves.
+    private var lowScopes: UISegmentedControl? { searches && !isStacked ? seeker?.searchBar.lowScopes : nil }
     private var searches: Bool { seeker?.isActive == true && seeker?.hidesNavigationBarDuringPresentation == true }
-    private var inPlace: Bool { isStacked && searches }
+    private var inPlace: Bool { isStacked && searches || lowScopes != nil }
     private var lead: [BarPiece] = [], trail: [BarPiece] = [], dressed = false, at: CGPoint?
     static var high: CGFloat { BarSize.top }
     private var big: CGFloat { BarSize.large(traitCollection) }
@@ -296,7 +300,7 @@ final class BarButton: UIControl {
         return (items ?? []).last { $0.largeTitleDisplayMode != .automatic }?.largeTitleDisplayMode != .never
     }
     var full: CGFloat {
-        let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : 0
+        let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : lowScopes == nil ? 0 : BarSize.scopes
         return inPlace ? field : head + (isLarge ? tall : 0) + field
     }
     func changed() { dressed = false; setNeedsLayout(); stack?.viewIfLoaded?.setNeedsLayout() }
@@ -366,8 +370,9 @@ final class BarButton: UIControl {
 
     private func dress() {
         dressed = true
-        let field = isStacked ? seeker?.searchBar : nil
-        for v in subviews where v !== field && v !== naming { v.removeFromSuperview() }
+        let field = isStacked ? seeker?.searchBar : nil, scopes = lowScopes
+        for v in subviews where v !== field && v !== naming && v !== scopes { v.removeFromSuperview() }
+        if let scopes, scopes.superview !== self { addSubview(scopes) }
         if let field { field.place = .bar; if field.superview !== self { addSubview(field) } }
         guard let i = topItem, !inPlace else { (lead, trail) = ([], []); return }
         // Those that an app put in groups are on a piece of glass for each.
@@ -442,7 +447,7 @@ final class BarButton: UIControl {
                 all.append(AskedPiece(self, .staticText, l.0.string, isBig ? mirrored(CGRect(origin: p, size: l.1.size)) : CGRect(origin: p, size: l.1.size)))
             }
         }
-        if isStacked, let b = seeker?.searchBar, !b.isHidden { all += b.subviews }
+        if isStacked, let b = seeker?.searchBar, !b.isHidden { all += b.subviews } else if let s = lowScopes { all.append(s) }
         return AskedPart(.navigationBar, all, byPlace: true, symbol: title ?? stack?.topViewController.map(Self.name) ?? "")
     }
     /// What a bar without a title is called: by the class of its screen, as far as "Controller".
@@ -483,6 +488,7 @@ final class BarButton: UIControl {
             if b.searchTextField.bed != .none { b.searchTextField.bed = !inPlace && (folds.field > 0 || isLarge && up < 36) ? .flat : .glass }
             b.frame = CGRect(x: 0, y: stands + over - h, width: bounds.width, height: h)
         }
+        lowScopes?.frame = CGRect(x: 16, y: 0, width: bounds.width - 32, height: BarSize.scopes)
         // A field of a search takes all of it, and reaches under it.
         if let b = topItem?.titleView as? UISearchBar, !inPlace { b.beside = (lead.isEmpty ? x : x - 4, trail.isEmpty ? bounds.width - right : bounds.width - right - 4); b.frame = CGRect(x: 0, y: ask, width: bounds.width, height: 64); at = nil }
         else if inPlace { at = nil } else if let naming { naming.frame = mirrored(CGRect(x: x, y: ask + 5, width: max(0, right - x), height: 34)); at = nil } else if let v = topItem?.titleView { let s = v.bounds.size == .zero ? v.sizeThatFits(CGSize(width: right - x, height: 44)) : v.bounds.size; v.frame = mirrored(CGRect(origin: middle(s), size: s)); at = nil } else if right - x >= 60, let l = words(right - x) {
@@ -536,6 +542,8 @@ final class BarButton: UIControl {
             let said = page?.said(.top)
             if said?.isHidden == true {} else if said?.style === UIScrollEdgeEffect.Style.soft { list.softened(under: CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head), far: 2000, dark: dark) } else { list.scrolled(under: r, share, dark: dark, scale: scale) }
         }
+        // Its own ground is over that.
+        if let c = ownGround { list.fill(.rect(bounds), .color(Looks.ink(c, traitCollection))) }
         let ink = Looks.ink(.label, traitCollection)
         if let (s, l, r) = asks { s.write(l, at: r.origin, font: .own(.footnote), color: ink, into: list) }
         if large, up < tall, let title = topItem?.largeTitle ?? title {
@@ -588,7 +596,10 @@ final class BarButton: UIControl {
     open var compactScrollEdgeAppearance: UIToolbarAppearance? { didSet { setNeedsDisplay() } }
     open weak var delegate: (any UIToolbarDelegate)?
     open override var accessibilityIdentifier: String? { get { super.accessibilityIdentifier ?? "Toolbar" } set { super.accessibilityIdentifier = newValue } }
-    open var barStyle = UIBarStyle.default { didSet { overrideUserInterfaceStyle = barStyle == .black ? .dark : .unspecified } }
+    /// Neither this nor a ground is to be seen: there are pieces of glass and no bar.
+    open var barStyle = UIBarStyle.default
+    private var ownGround: UIColor?
+    open override var backgroundColor: UIColor? { get { ownGround } set { ownGround = newValue } }
     private var grounds: [Int: UIImage] = [:], lines: [Int: UIImage] = [:]
     open func setBackgroundImage(_ i: UIImage?, forToolbarPosition p: UIBarPosition, barMetrics m: UIBarMetrics) { grounds[m.rawValue] = i; setNeedsDisplay() }
     open func backgroundImage(forToolbarPosition p: UIBarPosition, barMetrics m: UIBarMetrics) -> UIImage? { grounds[m.rawValue] }
@@ -1024,9 +1035,11 @@ extension UINavigationControllerDelegate {
             var i = safeAreaInsets
             if hasBar, !own.navigationBar.isAway { i.top = max(safeAreaInsets.top + roomOverBar, BarSize.drop) + own.navigationBar.stands }
             // A bar without anything in it takes no room from what goes on under it. A screen that ends over the tools keeps what they take besides the phone's own room.
-            if hasTools { i.bottom = BarSize.toolsRoom + (shown.map { $0.goesUnder(.bottom, clear: own.toolbar.isTranslucent) ? 0 : BarSize.tools - safeAreaInsets.bottom } ?? 0) }
+            if overKeys > 0 { i.bottom = overKeys } else if hasTools { i.bottom = BarSize.toolsRoom + (shown.map { $0.goesUnder(.bottom, clear: own.toolbar.isTranslucent) ? 0 : BarSize.tools - safeAreaInsets.bottom } ?? 0) }
             return i
         }
+        /// What a field over the keys takes of the screen with them
+        private var overKeys: CGFloat = 0
         private var hasBar: Bool { !own.isNavigationBarHidden && own.outer == nil }
         private var hasTools: Bool { own.toolbar.seat != nil || !own.isToolbarHidden && own.toolbar.items?.isEmpty == false }
         /// Where the view of a screen goes: up to the bars, if it doesn't go on under them
@@ -1097,6 +1110,7 @@ extension UINavigationControllerDelegate {
             // The field goes up with the keys.
             let keys = window.map { convert(CGPoint(x: 0, y: Keyboard.top(in: $0)), from: $0).y } ?? bounds.height
             low.isOverKeys = seeker?.isActive == true && keys < bounds.height
+            overKeys = low.isOverKeys ? bounds.height - keys + BarSize.toolsOverKeys + 10 : 0
             low.frame = CGRect(x: 0, y: low.isOverKeys ? keys - BarSize.toolsOverKeys : bounds.height - BarSize.toolsUp, width: bounds.width, height: BarSize.tools)
             if own.outer == nil, !hasBar { bar.frame.origin.y = lifted.map { bar.frame.minY + $0 } ?? out(bar) }
             if slider === low, own.isToolbarHidden, low.seat == nil { low.frame.origin.y = out(low) }
