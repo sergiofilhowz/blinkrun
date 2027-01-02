@@ -945,7 +945,14 @@ fn (w: Program).names_among(list: u32, decl: u32) bool {
 // ---- closures ----
 
 fn (w: mut Program)->cross_closure(node: u32, n: Node, called: u32, c: mut Crosser) {
+    // What is called for what it captures is given to others.
+    let given_to: u32 = c.given
+    let kept_by: Lasts = c.kept
+    let freed_by: bool = c.frees
     w->cross_all(w.field(n.a, CL_CAPTURES), mut c)
+    c.given = given_to
+    c.kept = kept_by
+    c.frees = freed_by
     let type: u32 = w.facts.at(node).type
     var flags: u32 = 0
     if w.types.kind(type) == Kd.Function {

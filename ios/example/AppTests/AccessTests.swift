@@ -137,4 +137,43 @@ final class AskedEachTimeTests: XCTestCase {
         XCTAssertTrue(UIView().accessibilityRespondsToUserInteraction)
         XCTAssertNil(UIView().automationElements)
     }
+
+    // MARK: What a class of an app says itself
+
+    private class Said: NSObject {
+        var place = CGRect(x: 1, y: 2, width: 3, height: 4)
+        override var accessibilityFrame: CGRect { get { place } set { place = newValue.insetBy(dx: 1, dy: 1) } }
+        override var accessibilityLabel: String? { get { (super.accessibilityLabel ?? "no") + " label" } set { super.accessibilityLabel = newValue } }
+        override func accessibilityActivate() -> Bool { true }
+    }
+    /// Who asks an object of it hears that, also where nothing is known of its class.
+    @MainActor func testAnObjectOfAnAppSaysWhereItIs() {
+        let o: NSObject = Said()
+        XCTAssertEqual(o.accessibilityFrame, CGRect(x: 1, y: 2, width: 3, height: 4))
+        o.accessibilityFrame = CGRect(x: 0, y: 0, width: 10, height: 10)
+        XCTAssertEqual(o.accessibilityFrame, CGRect(x: 1, y: 1, width: 8, height: 8))
+        XCTAssertEqual(o.accessibilityLabel, "no label")
+        o.accessibilityLabel = "own"
+        XCTAssertEqual(o.accessibilityLabel, "own label")
+        XCTAssertTrue(o.accessibilityActivate())
+        let plain = NSObject()
+        plain.accessibilityFrame = CGRect(x: 5, y: 5, width: 5, height: 5)
+        XCTAssertEqual(plain.accessibilityFrame.minX, 5)
+        XCTAssertFalse(plain.accessibilityActivate())
+    }
+
+    // MARK: A view with much said of it
+
+    private struct Grounds: View {
+        @State var on = true
+        var body: some View {
+            Text("all")
+                .background { if on { Color.red } }.background { Color.blue }.background { Text("a") }
+                .background { if on { Color.red } }.background { Color.blue }.background { Text("b") }
+                .background { if on { Color.red } }.background { Color.blue }.background { Text("c") }
+                .background { if on { Color.red } }.background { Color.blue }.background { Text("d") }
+                .onChange(of: on) { _, now in if now { on = false } }
+        }
+    }
+    @MainActor func testManyGroundsUnderAView() { XCTAssertEqual(Set(elements(Grounds()).compactMap(\.accessibilityLabel)), ["all", "a", "b", "c", "d"]) }
 }

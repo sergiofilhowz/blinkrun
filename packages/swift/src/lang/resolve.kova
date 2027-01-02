@@ -58,7 +58,12 @@ pub fn (w: Program).visible(decl: u32, file: u32) bool {
     if d.file == file {
         return true
     }
-    if u32(d.access) == ACCESS_PRIVATE || u32(d.access) == ACCESS_FILE {
+    var access: u32 = u32(d.access)
+    if access == 0 && d.parent != 0 && w.decl(d.parent).kind == Dk.Extension {
+        // `private extension`
+        access = u32(w.decl(d.parent).access)
+    }
+    if access == ACCESS_PRIVATE || access == ACCESS_FILE {
         return false
     }
     let here: u32 = w.files[usize(file)].module

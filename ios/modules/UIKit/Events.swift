@@ -257,36 +257,36 @@ import CoreGraphics
     final var heardAs: Told?
     final func hear<T>(_ k: KeyPath<Told, Word<T>>) -> T? { heardAs?[keyPath: k].now }
     final func say<T>(_ k: ReferenceWritableKeyPath<Told, Word<T>>, _ v: T?) { if heardAs == nil { if v == nil { return }; heardAs = Told() }; heardAs![keyPath: k].said = v }
-    open var isAccessibilityElement: Bool { get { hear(\.isRead) ?? (speech != nil) } set { say(\.isRead, newValue) } }
-    open var accessibilityLabel: String? { get { hear(\.label)?.string ?? standsFor?.accessibilityLabel ?? speech?.label } set { say(\.label, newValue?.spoken) } }
-    open var accessibilityAttributedLabel: NSAttributedString? { get { hear(\.label) ?? accessibilityLabel?.spoken } set { say(\.label, newValue) } }
-    open var accessibilityValue: String? { get { hear(\.value)?.string ?? standsFor?.accessibilityValue ?? speech?.value } set { say(\.value, newValue?.spoken) } }
-    open var accessibilityAttributedValue: NSAttributedString? { get { hear(\.value) ?? accessibilityValue?.spoken } set { say(\.value, newValue) } }
-    open var accessibilityHint: String? { get { hear(\.hint)?.string ?? standsFor?.accessibilityHint } set { say(\.hint, newValue?.spoken) } }
-    open var accessibilityAttributedHint: NSAttributedString? { get { hear(\.hint) ?? accessibilityHint?.spoken } set { say(\.hint, newValue) } }
+    open override var isAccessibilityElement: Bool { get { hear(\.isRead) ?? (speech != nil) } set { say(\.isRead, newValue) } }
+    open override var accessibilityLabel: String? { get { hear(\.label)?.string ?? standsFor?.accessibilityLabel ?? speech?.label } set { say(\.label, newValue?.spoken) } }
+    open override var accessibilityAttributedLabel: NSAttributedString? { get { hear(\.label) ?? accessibilityLabel?.spoken } set { say(\.label, newValue) } }
+    open override var accessibilityValue: String? { get { hear(\.value)?.string ?? standsFor?.accessibilityValue ?? speech?.value } set { say(\.value, newValue?.spoken) } }
+    open override var accessibilityAttributedValue: NSAttributedString? { get { hear(\.value) ?? accessibilityValue?.spoken } set { say(\.value, newValue) } }
+    open override var accessibilityHint: String? { get { hear(\.hint)?.string ?? standsFor?.accessibilityHint } set { say(\.hint, newValue?.spoken) } }
+    open override var accessibilityAttributedHint: NSAttributedString? { get { hear(\.hint) ?? accessibilityHint?.spoken } set { say(\.hint, newValue) } }
     open var accessibilityIdentifier: String? { get { hear(\.name) ?? (standsFor as? any UIAccessibilityIdentification)?.accessibilityIdentifier } set { say(\.name, newValue) } }
-    open var accessibilityTraits: UIAccessibilityTraits { get { hear(\.traits) ?? standsFor.flatMap { Told.of($0)?.traits.now } ?? speech?.traits ?? [] } set { say(\.traits, newValue) } }
-    open var accessibilityFrame: CGRect { get { hear(\.frame) ?? .zero } set { say(\.frame, newValue) } }
-    open var accessibilityActivationPoint: CGPoint { get { hear(\.point) ?? CGPoint(x: accessibilityFrame.midX, y: accessibilityFrame.midY) } set { say(\.point, newValue) } }
-    open var accessibilityPath: UIBezierPath? { get { hear(\.path) } set { say(\.path, newValue) } }
-    open var accessibilityElements: [Any]? { get { hear(\.elements) } set { say(\.elements, newValue) } }
-    open var accessibilityHeaderElements: [Any]? { get { hear(\.heads) } set { say(\.heads, newValue) } }
+    open override var accessibilityTraits: UIAccessibilityTraits { get { hear(\.traits) ?? standsFor.flatMap { Told.of($0)?.traits.now } ?? speech?.traits ?? [] } set { say(\.traits, newValue) } }
+    open override var accessibilityFrame: CGRect { get { hear(\.frame) ?? .zero } set { say(\.frame, newValue) } }
+    open override var accessibilityActivationPoint: CGPoint { get { hear(\.point) ?? CGPoint(x: accessibilityFrame.midX, y: accessibilityFrame.midY) } set { say(\.point, newValue) } }
+    open override var accessibilityPath: UIBezierPath? { get { hear(\.path) } set { say(\.path, newValue) } }
+    open override var accessibilityElements: [Any]? { get { hear(\.elements) } set { say(\.elements, newValue) } }
+    open override var accessibilityHeaderElements: [Any]? { get { hear(\.heads) } set { say(\.heads, newValue) } }
     /// What tests find in it, where that isn't what is read
-    open var automationElements: [Any]? { get { hear(\.tested) } set { say(\.tested, newValue) } }
-    open var accessibilityElementsHidden: Bool { get { hear(\.isHidden) ?? false } set { say(\.isHidden, newValue) } }
-    open var accessibilityViewIsModal: Bool { get { hear(\.isModal) ?? false } set { say(\.isModal, newValue) } }
-    open var shouldGroupAccessibilityChildren: Bool { get { hear(\.isGroup) ?? false } set { say(\.isGroup, newValue) } }
-    open var accessibilityRespondsToUserInteraction: Bool { get { hear(\.answers) ?? true } set { say(\.answers, newValue) } }
-    open var accessibilityContainerType: UIAccessibilityContainerType { get { hear(\.kind) ?? .none } set { say(\.kind, newValue) } }
-    open var accessibilityNavigationStyle: UIAccessibilityNavigationStyle { get { hear(\.style) ?? .automatic } set { say(\.style, newValue) } }
-    open var accessibilityExpandedStatus: UIAccessibility.ExpandedStatus { get { hear(\.opened) ?? .unsupported } set { say(\.opened, newValue) } }
-    open var accessibilityLanguage: String? { get { hear(\.language) } set { say(\.language, newValue) } }
-    open var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { hear(\.touches) ?? [] } set { say(\.touches, newValue) } }
-    open var accessibilityTextualContext: UIAccessibilityTextualContext? { get { hear(\.context) } set { say(\.context, newValue) } }
-    open var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { hear(\.actions) } set { say(\.actions, newValue) } }
-    open var accessibilityCustomRotors: [UIAccessibilityCustomRotor]? { get { hear(\.rotors) } set { say(\.rotors, newValue) } }
-    open var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { hear(\.spoken) } set { say(\.spoken, newValue) } }
-    open var accessibilityUserInputLabels: [String]! { get { hear(\.spoken)?.map(\.string) } set { say(\.spoken, newValue?.map(\.spoken)) } }
+    open override var automationElements: [Any]? { get { hear(\.tested) } set { say(\.tested, newValue) } }
+    open override var accessibilityElementsHidden: Bool { get { hear(\.isHidden) ?? false } set { say(\.isHidden, newValue) } }
+    open override var accessibilityViewIsModal: Bool { get { hear(\.isModal) ?? false } set { say(\.isModal, newValue) } }
+    open override var shouldGroupAccessibilityChildren: Bool { get { hear(\.isGroup) ?? false } set { say(\.isGroup, newValue) } }
+    open override var accessibilityRespondsToUserInteraction: Bool { get { hear(\.answers) ?? true } set { say(\.answers, newValue) } }
+    open override var accessibilityContainerType: UIAccessibilityContainerType { get { hear(\.kind) ?? .none } set { say(\.kind, newValue) } }
+    open override var accessibilityNavigationStyle: UIAccessibilityNavigationStyle { get { hear(\.style) ?? .automatic } set { say(\.style, newValue) } }
+    open override var accessibilityExpandedStatus: UIAccessibility.ExpandedStatus { get { hear(\.opened) ?? .unsupported } set { say(\.opened, newValue) } }
+    open override var accessibilityLanguage: String? { get { hear(\.language) } set { say(\.language, newValue) } }
+    open override var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { hear(\.touches) ?? [] } set { say(\.touches, newValue) } }
+    open override var accessibilityTextualContext: UIAccessibilityTextualContext? { get { hear(\.context) } set { say(\.context, newValue) } }
+    open override var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { hear(\.actions) } set { say(\.actions, newValue) } }
+    open override var accessibilityCustomRotors: [UIAccessibilityCustomRotor]? { get { hear(\.rotors) } set { say(\.rotors, newValue) } }
+    open override var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { hear(\.spoken) } set { say(\.spoken, newValue) } }
+    open override var accessibilityUserInputLabels: [String]! { get { hear(\.spoken)?.map(\.string) } set { say(\.spoken, newValue?.map(\.spoken)) } }
     open var accessibilityIgnoresInvertColors: Bool { get { heardAs?.keepsColours ?? false } set { if newValue || heardAs != nil { if heardAs == nil { heardAs = Told() }; heardAs!.keepsColours = newValue } } }
     open var accessibilityNextTextNavigationElement: Any? { get { hear(\.after) } set { say(\.after, newValue) } }
     open var accessibilityPreviousTextNavigationElement: Any? { get { hear(\.before) } set { say(\.before, newValue) } }
@@ -295,18 +295,18 @@ import CoreGraphics
     open var accessibilityTextInputResponder: (any UITextInput)? { get { heardAs.flatMap { $0.writesAsked?() ?? $0.writes } } set { if heardAs == nil { heardAs = Told() }; heardAs!.writes = newValue } }
     open func accessibilityZoomIn(at point: CGPoint) -> Bool { false }
     open func accessibilityZoomOut(at point: CGPoint) -> Bool { false }
-    open func accessibilityActivate() -> Bool { heardAs?.whenActed?() ?? false }
-    open func accessibilityIncrement() { heardAs?.up?() }
-    open func accessibilityDecrement() { heardAs?.down?() }
-    open func accessibilityScroll(_ way: UIAccessibilityScrollDirection) -> Bool { false }
-    open func accessibilityPerformEscape() -> Bool { heardAs?.escape?() ?? false }
+    open override func accessibilityActivate() -> Bool { heardAs?.whenActed?() ?? false }
+    open override func accessibilityIncrement() { heardAs?.up?() }
+    open override func accessibilityDecrement() { heardAs?.down?() }
+    open override func accessibilityScroll(_ way: UIAccessibilityScrollDirection) -> Bool { false }
+    open override func accessibilityPerformEscape() -> Bool { heardAs?.escape?() ?? false }
     open func accessibilityPerformMagicTap() -> Bool { heardAs?.magic?() ?? false }
-    open func accessibilityElementCount() -> Int { accessibilityElements?.count ?? 0 }
-    open func accessibilityElement(at i: Int) -> Any? { accessibilityElements.flatMap { $0.indices.contains(i) ? $0[i] : nil } }
-    open func index(ofAccessibilityElement e: Any) -> Int { accessibilityElements?.firstIndex { $0 as AnyObject === e as AnyObject } ?? NSNotFound }
-    open func accessibilityElementDidBecomeFocused() {}
+    open override func accessibilityElementCount() -> Int { accessibilityElements?.count ?? 0 }
+    open override func accessibilityElement(at i: Int) -> Any? { accessibilityElements.flatMap { $0.indices.contains(i) ? $0[i] : nil } }
+    open override func index(ofAccessibilityElement e: Any) -> Int { accessibilityElements?.firstIndex { $0 as AnyObject === e as AnyObject } ?? NSNotFound }
+    open override func accessibilityElementDidBecomeFocused() {}
     open func accessibilityElementDidLoseFocus() {}
-    open func accessibilityElementIsFocused() -> Bool { false }
+    open override func accessibilityElementIsFocused() -> Bool { false }
 }
 
 /// The names of the actions that the system sends. Every responder has them; only the ones that edit do something.

@@ -1771,6 +1771,22 @@ fn (w: mut Program)->gives_function(decl: u32) bool {
     }
 }
 
+// Whether a protocol or a class is asked of what goes there, which no function is: the closure of
+// `.background { … }` isn't the `some Shape` of `background(in:)`.
+fn (w: mut Program)->takes_no_function(type: u32, g: u32) bool {
+    let all: u32 = w->bound(type, g)
+    if w.types.kind(all) != Kd.Any {
+        return false
+    }
+    for i in 0..<(usize(w.types.at(all).count) / 2) {
+        if !w.is_marker(w.types.part(all, 2 * i)) {
+            return true
+        }
+    }
+    let above: u32 = w.types.at(all).a
+    return above != 0 && w.types.kind(above) == Kd.Nominal
+}
+
 // Whether a value of type `a` can go where `b`, as its declaration has it, is wanted. Yes when it
 // can't be said.
 fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
@@ -1813,7 +1829,7 @@ fn (w: mut Program)->may_go(a: u32, b: u32, g: u32) bool {
                 }
                 return w->closure_fits_type(v.node, b)
             }
-            return y.kind == Kd.Param || y.kind == Kd.Any
+            return (y.kind == Kd.Param || y.kind == Kd.Any) && !w->takes_no_function(b, g)
         }
         if v.kind == V_LITERAL {
             if y.kind == Kd.Function || y.kind == Kd.Tuple || y.kind == Kd.Meta {
@@ -3459,6 +3475,9 @@ fn (w: mut Program)->run_operator(con: u32, c: Con, now: bool) bool {
     if whole != 0 && w.s.choices.len() > usize(first) && !w.has_base(usize(first), whole) {
         w->look_in(whole, c.c, true, file)
     }
+    if c.c == W_OP_ELLIPSIS || c.c == W_OP_HALF_OPEN {
+        w->look_by_range(usize(first), c, file)
+    }
     if now && (c.c == W_OP_ELLIPSIS || c.c == W_OP_HALF_OPEN) {
         if others == 0 && literal != 0 {
             // `(0x41...0x5A).contains(x)`: the range is of what `x` is, if not of what it would be.
@@ -3755,6 +3774,25 @@ fn (w: mut Program)->name_of_class(a: u32, b: u32, node: u32) {
     }
     if w.types.kind(inner) == Kd.Nominal && w->superclass(inner, NO_GENERICS) != 0 {
         w->equal(name, type, node)
+    }
+}
+
+// `a...b` of two `CGFloat`s where a `ClosedRange<Double>` is wanted, or the other way around: each
+// of the two becomes what is wanted.
+fn (w: mut Program)->look_by_range(first: usize, c: Con, file: u32) {
+    var of: u32 = 0
+    for x in w.s.choices[first..] {
+        if x.base != 0 && w.is_float(x.base) {
+            of = x.base
+        }
+    }
+    let goal: u32 = w->result_goal(c.b, 0)
+    if of == 0 || w.types.kind(goal) != Kd.Nominal || w.types.at(goal).count != 1 {
+        return
+    }
+    let wanted: u32 = w->head(w.types.part(goal, 0))
+    if w.is_float(wanted) && !w.has_base(first, wanted) {
+        w->look_in(wanted, c.c, true, file)
     }
 }
 
@@ -4696,6 +4734,10 @@ fn (w: mut Program)->join_open(v: u32, other: u32) u32 {
         if w.unwrapped(other) != 0 {
             return other
         }
+        if w.types.kind(other) == Kd.Var && u32(w.info(other).lit) == LIT_NIL {
+            // `[("a", nil), ("b", nil), ("c", text)]`: two of them are no more than one.
+            return other
+        }
         return w->optional(other)
     }
     if w.types.kind(other) == Kd.Var && w.info(other).kind == V_LITERAL {
@@ -4867,6 +4909,11 @@ fn (w: mut Program)->next_step() Step {
                     // `OneOf { … }` in a `Parse(input: Substring.self) { … }`: that it goes there
                     // says what the builder of its parts is of.
                     after = 290
+                }
+                if c.d == 1 && after == 100 && best.rank > after && w->gives_nameless(c) {
+                    // `known ?? ["all": .list(names.map { …; return .one($0) })]`: that the whole
+                    // is a `Tree` says it.
+                    after = 291
                 }
                 if c.d == 1 && best.rank > after {
                     best = Step{ kind: Sk.Body, at: u32(i), rank: after }
@@ -5340,6 +5387,47 @@ fn (w: mut Program)->next_step() Step {
     return best
 }
 
+// Whether what a closure gives is a `.x`, and nothing says yet what that is of.
+fn (w: mut Program)->gives_nameless(c: Con) bool {
+    let n: Node = w.node(c.node)
+    let type: u32 = w->head(c.a)
+    if n.kind != Nk.Closure || w.types.kind(type) != Kd.Function {
+        return false
+    }
+    return w->whole_goal(w.types.result(type), 0) == 0 && w.returns_implied(w.field(n.a, CL_BLOCK))
+}
+
+// Whether a `return .x` is among the statements of a body.
+fn (w: Program).returns_implied(node: u32) bool {
+    if node == 0 {
+        return false
+    }
+    let n: Node = w.node(node)
+    match n.kind {
+        Nk.Return => return n.a != 0 && w.leaves_implied(n.a)
+        Nk.Block => {
+            for x in w.p.tree.items(n.a) {
+                if w.returns_implied(x) {
+                    return true
+                }
+            }
+        }
+        Nk.If => return w.returns_implied(n.b) || w.returns_implied(n.c)
+        Nk.Guard, Nk.While, Nk.Labeled => return w.returns_implied(n.b)
+        Nk.Do, Nk.Repeat => return w.returns_implied(n.a)
+        Nk.Switch => {
+            for x in w.p.tree.items(n.b) {
+                if w.returns_implied(w.node(x).b) {
+                    return true
+                }
+            }
+        }
+        Nk.For => return w.returns_implied(w.field(n.a, FOR_BLOCK))
+        _ => {}
+    }
+    return false
+}
+
 // Whether there is a `.x` that waits for what it is a member of.
 fn (w: mut Program)->has_implicit() bool {
     for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
@@ -5763,6 +5851,7 @@ fn (w: mut Program)->goes_to_unknown(type: u32, depth: usize) bool {
 // its condition + 1, or 0.
 fn (w: mut Program)->body_that_says(c: Con) u32 {
     let call: CallInfo = w.s.calls[usize(c.d)]
+    let beside: u32 = w->goes_to_open(c.b)
     for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
         let i: usize = w.s.cons_in.at(place)
         let one: Con = w.s.cons[i]
@@ -5778,6 +5867,33 @@ fn (w: mut Program)->body_that_says(c: Con) u32 {
             if w.types.kind(given) == Kd.Var && w.mentions(closure, given) {
                 return u32(i) + 1
             }
+        }
+        if beside != 0 && w.types.kind(closure) == Kd.Function {
+            // `same(all.reduce(0) { $0 + $1.width }, 3 * 4)`
+            let gives: u32 = w->head(w.types.result(closure))
+            if gives != beside && w->goes_to_open(gives) == beside {
+                return u32(i) + 1
+            }
+        }
+    }
+    return 0
+}
+
+// What isn't known yet that a value goes to, which isn't known either; or 0
+fn (w: mut Program)->goes_to_open(type: u32) u32 {
+    let from: u32 = w->head(type)
+    if w.types.kind(from) != Kd.Var {
+        return 0
+    }
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[w.s.cons_in.at(place)]
+        let goes: bool = c.kind == Ck.Convert || c.kind == Ck.Argument || c.kind == Ck.Give
+        if c.done || !goes || w->head(c.a) != from {
+            continue
+        }
+        let to: u32 = w->head(c.b)
+        if w.types.kind(to) == Kd.Var && to != from {
+            return to
         }
     }
     return 0
@@ -6271,6 +6387,34 @@ fn (w: mut Program)->asked_list(v: u32) u32 {
     return 0
 }
 
+// Whether it is a part of what goes to a call, of which it isn't known yet what is called:
+// `.list(names.map { isOld($0) ? ["a": 1] : ["a": 1, "b": 2] })`
+fn (w: mut Program)->is_in_nameless(v: u32) bool {
+    for i in 0..<w.s.cons.len() {
+        let c: Con = w.s.cons[i]
+        if c.done {
+            continue
+        }
+        var call: u32 = 0
+        match c.kind {
+            Ck.Implicit => call = c.d
+            Ck.Pick => call = c.b
+            _ => {}
+        }
+        if call == 0 {
+            continue
+        }
+        let info: CallInfo = w.s.calls[usize(call) - 1]
+        for k in 0..<usize(info.count) {
+            let given: u32 = w->head(w.s.args[usize(info.first) + k].type)
+            if w.types.kind(given) == Kd.Nominal && w.occurs(v, given) {
+                return true
+            }
+        }
+    }
+    return false
+}
+
 // Whether nothing that isn't chosen yet may say what a part of a literal is: what is in
 // `f(["a": ["b": 1]])` may be a type of `f`'s that is written so.
 fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
@@ -6280,6 +6424,7 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
         || w->is_told_member(v)
         || w->is_told_beside(v)
         || w->is_told_by_method(v)
+        || w->is_in_nameless(v)
     ) {
         return false
     }
@@ -6295,7 +6440,8 @@ fn (w: mut Program)->stands_alone(v: u32, depth: usize) bool {
                     continue
                 }
             }
-            Ck.Convert, Ck.Argument => {
+            // `Give`: what a closure gives, as in `names.map { isOld($0) ? [1] : [2] }`
+            Ck.Convert, Ck.Argument, Ck.Give => {
                 if w->head(c.a) != v {
                     continue
                 }
@@ -7230,6 +7376,17 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
     let info: VarInfo = w.info(v)
     var ways = List<u32>.new()
     if info.kind == V_PLAIN && b.is_of_lists() {
+        var kind: u32 = LIT_ARRAY
+        if b.tables != 0 {
+            kind = LIT_DICTIONARY
+        }
+        let goal: u32 = w->result_goal(v, 0)
+        if (
+            goal != 0 && w.types.kind(goal) == Kd.Nominal && w->takes_literal(goal, kind, info.node)
+        ) {
+            // `.list(all.map { $0.isOld ? ["a": 1] : ["a": 1, "b": 2] })`, where a `JSON` is wanted
+            ways->push(goal)
+        }
         let first: u32 = w->new_var(info.node)
         if b.tables == 0 {
             ways->push(w->array(first))
@@ -7317,6 +7474,13 @@ fn (w: mut Program)->try_each_type(v: u32) bool {
             for inner != 0 && w.types.kind(inner) != Kd.Var {
                 ways->push(inner)
                 inner = w.unwrapped(inner)
+            }
+            if b.literals != 0 && w.is_pointer(ways[ways.len() - 1]) {
+                // `setenv("A", on ? "1" : "0", 1)`: a text, and that goes to a pointer.
+                let plain: u32 = w->type_of_literals(b.literals)
+                if plain != 0 {
+                    ways->insert_at(0, plain)
+                }
             }
         }
     } else if b.literals != 0 {

@@ -13,9 +13,9 @@ import CoreGraphics
     open var isEnabled = true { didSet { changed() } }
     open var tag = 0, landscapeImagePhone: UIImage?, largeContentSizeImage: UIImage?, imageInsets = UIEdgeInsets.zero, landscapeImagePhoneInsets = UIEdgeInsets.zero, largeContentSizeImageInsets = UIEdgeInsets.zero
     /// It is no view, but what shows it says these for it. Its own, so that a class may answer them by itself.
-    open var accessibilityLabel: String? { get { Told.of(self)?.label.now?.string ?? (self as? UIBarButtonItem)?.said ?? (self as? UITabBarItem)?.title } set { Told.say(self) { $0.label.said = newValue?.spoken } } }
-    open var accessibilityHint: String? { get { Told.of(self)?.hint.now?.string } set { Told.say(self) { $0.hint.said = newValue?.spoken } } }
-    open var accessibilityValue: String? { get { Told.of(self)?.value.now?.string } set { Told.say(self) { $0.value.said = newValue?.spoken } } }
+    open override var accessibilityLabel: String? { get { Told.of(self)?.label.now?.string ?? (self as? UIBarButtonItem)?.said ?? (self as? UITabBarItem)?.title } set { Told.say(self) { $0.label.said = newValue?.spoken } } }
+    open override var accessibilityHint: String? { get { Told.of(self)?.hint.now?.string } set { Told.say(self) { $0.hint.said = newValue?.spoken } } }
+    open override var accessibilityValue: String? { get { Told.of(self)?.value.now?.string } set { Told.say(self) { $0.value.said = newValue?.spoken } } }
     open var accessibilityIdentifier: String? { get { Told.of(self)?.name.now } set { Told.say(self) { $0.name.said = newValue } } }
     /// Whoever shows it looks again.
     var shows: [() -> Void] = []

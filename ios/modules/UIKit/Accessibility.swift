@@ -37,45 +37,48 @@ extension UIAlertAction: UIAccessibilityIdentification { public var accessibilit
 /// What every object of an app answers to VoiceOver. Views and elements have these as their own, which a class may change.
 extension NSObjectProtocol {
     @MainActor private var heard: UIResponder? { self as? UIResponder }
-    @MainActor public var isAccessibilityElement: Bool { get { if let heard { return heard.isAccessibilityElement }; return Told.of(self)?.isRead.now ?? (self is UIBarButtonItem) } set { if let heard { heard.isAccessibilityElement = newValue } else { Told.say(self) { $0.isRead.said = newValue } } } }
-    @MainActor public var accessibilityLabel: String? { get { if let heard { return heard.accessibilityLabel }; if let i = self as? UIBarItem { return i.accessibilityLabel }; return Told.of(self)?.label.now?.string } set { if let heard { heard.accessibilityLabel = newValue } else if let i = self as? UIBarItem { i.accessibilityLabel = newValue } else { Told.say(self) { $0.label.said = newValue?.spoken } } } }
-    @MainActor public var accessibilityAttributedLabel: NSAttributedString? { get { if let heard { return heard.accessibilityAttributedLabel }; return Told.of(self)?.label.now } set { if let heard { heard.accessibilityAttributedLabel = newValue } else { Told.say(self) { $0.label.said = newValue } } } }
-    @MainActor public var accessibilityHint: String? { get { if let heard { return heard.accessibilityHint }; if let i = self as? UIBarItem { return i.accessibilityHint }; return Told.of(self)?.hint.now?.string } set { if let heard { heard.accessibilityHint = newValue } else if let i = self as? UIBarItem { i.accessibilityHint = newValue } else { Told.say(self) { $0.hint.said = newValue?.spoken } } } }
-    @MainActor public var accessibilityAttributedHint: NSAttributedString? { get { if let heard { return heard.accessibilityAttributedHint }; return Told.of(self)?.hint.now } set { if let heard { heard.accessibilityAttributedHint = newValue } else { Told.say(self) { $0.hint.said = newValue } } } }
-    @MainActor public var accessibilityValue: String? { get { if let heard { return heard.accessibilityValue }; if let i = self as? UIBarItem { return i.accessibilityValue }; return Told.of(self)?.value.now?.string } set { if let heard { heard.accessibilityValue = newValue } else if let i = self as? UIBarItem { i.accessibilityValue = newValue } else { Told.say(self) { $0.value.said = newValue?.spoken } } } }
-    @MainActor public var accessibilityAttributedValue: NSAttributedString? { get { if let heard { return heard.accessibilityAttributedValue }; return Told.of(self)?.value.now } set { if let heard { heard.accessibilityAttributedValue = newValue } else { Told.say(self) { $0.value.said = newValue } } } }
     @MainActor public var accessibilityIdentifier: String? { heard?.accessibilityIdentifier }
-    @MainActor public var accessibilityTraits: UIAccessibilityTraits { get { if let heard { return heard.accessibilityTraits }; return (Told.of(self)?.traits.now ?? []).union(self is UIBarButtonItem ? .button : []) } set { if let heard { heard.accessibilityTraits = newValue } else { Told.say(self) { $0.traits.said = newValue } } } }
-    @MainActor public var accessibilityFrame: CGRect { get { if let heard { return heard.accessibilityFrame }; return Told.of(self)?.frame.now ?? .zero } set { if let heard { heard.accessibilityFrame = newValue } else { Told.say(self) { $0.frame.said = newValue } } } }
-    @MainActor public var accessibilityActivationPoint: CGPoint { get { if let heard { return heard.accessibilityActivationPoint }; return Told.of(self)?.point.now ?? .zero } set { if let heard { heard.accessibilityActivationPoint = newValue } else { Told.say(self) { $0.point.said = newValue } } } }
-    @MainActor public var accessibilityPath: UIBezierPath? { get { if let heard { return heard.accessibilityPath }; return Told.of(self)?.path.now } set { if let heard { heard.accessibilityPath = newValue } else { Told.say(self) { $0.path.said = newValue } } } }
-    @MainActor public var accessibilityElements: [Any]? { get { if let heard { return heard.accessibilityElements }; return Told.of(self)?.elements.now } set { if let heard { heard.accessibilityElements = newValue } else { Told.say(self) { $0.elements.said = newValue } } } }
-    @MainActor public var accessibilityHeaderElements: [Any]? { get { if let heard { return heard.accessibilityHeaderElements }; return Told.of(self)?.heads.now } set { if let heard { heard.accessibilityHeaderElements = newValue } else { Told.say(self) { $0.heads.said = newValue } } } }
-    @MainActor public var automationElements: [Any]? { get { if let heard { return heard.automationElements }; return Told.of(self)?.tested.now } set { if let heard { heard.automationElements = newValue } else { Told.say(self) { $0.tested.said = newValue } } } }
-    @MainActor public var accessibilityElementsHidden: Bool { get { if let heard { return heard.accessibilityElementsHidden }; return Told.of(self)?.isHidden.now ?? false } set { if let heard { heard.accessibilityElementsHidden = newValue } else { Told.say(self) { $0.isHidden.said = newValue } } } }
-    @MainActor public var accessibilityViewIsModal: Bool { get { if let heard { return heard.accessibilityViewIsModal }; return Told.of(self)?.isModal.now ?? false } set { if let heard { heard.accessibilityViewIsModal = newValue } else { Told.say(self) { $0.isModal.said = newValue } } } }
-    @MainActor public var shouldGroupAccessibilityChildren: Bool { get { if let heard { return heard.shouldGroupAccessibilityChildren }; return Told.of(self)?.isGroup.now ?? false } set { if let heard { heard.shouldGroupAccessibilityChildren = newValue } else { Told.say(self) { $0.isGroup.said = newValue } } } }
-    @MainActor public var accessibilityRespondsToUserInteraction: Bool { get { if let heard { return heard.accessibilityRespondsToUserInteraction }; return Told.of(self)?.answers.now ?? true } set { if let heard { heard.accessibilityRespondsToUserInteraction = newValue } else { Told.say(self) { $0.answers.said = newValue } } } }
-    @MainActor public var accessibilityContainerType: UIAccessibilityContainerType { get { if let heard { return heard.accessibilityContainerType }; return Told.of(self)?.kind.now ?? .none } set { if let heard { heard.accessibilityContainerType = newValue } else { Told.say(self) { $0.kind.said = newValue } } } }
-    @MainActor public var accessibilityNavigationStyle: UIAccessibilityNavigationStyle { get { if let heard { return heard.accessibilityNavigationStyle }; return Told.of(self)?.style.now ?? .automatic } set { if let heard { heard.accessibilityNavigationStyle = newValue } else { Told.say(self) { $0.style.said = newValue } } } }
-    @MainActor public var accessibilityExpandedStatus: UIAccessibility.ExpandedStatus { get { if let heard { return heard.accessibilityExpandedStatus }; return Told.of(self)?.opened.now ?? .unsupported } set { if let heard { heard.accessibilityExpandedStatus = newValue } else { Told.say(self) { $0.opened.said = newValue } } } }
-    @MainActor public var accessibilityLanguage: String? { get { if let heard { return heard.accessibilityLanguage }; return Told.of(self)?.language.now } set { if let heard { heard.accessibilityLanguage = newValue } else { Told.say(self) { $0.language.said = newValue } } } }
-    @MainActor public var accessibilityTextualContext: UIAccessibilityTextualContext? { get { if let heard { return heard.accessibilityTextualContext }; return Told.of(self)?.context.now } set { if let heard { heard.accessibilityTextualContext = newValue } else { Told.say(self) { $0.context.said = newValue } } } }
-    @MainActor public var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { if let heard { return heard.accessibilityDirectTouchOptions }; return Told.of(self)?.touches.now ?? [] } set { if let heard { heard.accessibilityDirectTouchOptions = newValue } else { Told.say(self) { $0.touches.said = newValue } } } }
-    @MainActor public var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { if let heard { return heard.accessibilityCustomActions }; return Told.of(self)?.actions.now } set { if let heard { heard.accessibilityCustomActions = newValue } else { Told.say(self) { $0.actions.said = newValue } } } }
-    @MainActor public var accessibilityCustomRotors: [UIAccessibilityCustomRotor]? { get { if let heard { return heard.accessibilityCustomRotors }; return Told.of(self)?.rotors.now } set { if let heard { heard.accessibilityCustomRotors = newValue } else { Told.say(self) { $0.rotors.said = newValue } } } }
-    @MainActor public var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { if let heard { return heard.accessibilityAttributedUserInputLabels }; return Told.of(self)?.spoken.now } set { if let heard { heard.accessibilityAttributedUserInputLabels = newValue } else { Told.say(self) { $0.spoken.said = newValue } } } }
-    @MainActor public var accessibilityUserInputLabels: [String]! { get { if let heard { return heard.accessibilityUserInputLabels }; return Told.of(self)?.spoken.now?.map(\.string) } set { if let heard { heard.accessibilityUserInputLabels = newValue } else { Told.say(self) { $0.spoken.said = newValue?.map(\.spoken) } } } }
-    @MainActor public func accessibilityElementCount() -> Int { heard?.accessibilityElementCount() ?? 0 }
-    @MainActor public func accessibilityElement(at i: Int) -> Any? { heard?.accessibilityElement(at: i) }
-    @MainActor public func index(ofAccessibilityElement e: Any) -> Int { heard?.index(ofAccessibilityElement: e) ?? NSNotFound }
-    @MainActor @discardableResult public func accessibilityActivate() -> Bool { heard?.accessibilityActivate() ?? false }
-    @MainActor public func accessibilityIncrement() { heard?.accessibilityIncrement() }
-    @MainActor public func accessibilityDecrement() { heard?.accessibilityDecrement() }
-    @MainActor @discardableResult public func accessibilityScroll(_ way: UIAccessibilityScrollDirection) -> Bool { heard?.accessibilityScroll(way) ?? false }
-    @MainActor @discardableResult public func accessibilityPerformEscape() -> Bool { heard?.accessibilityPerformEscape() ?? false }
-    @MainActor public func accessibilityElementDidBecomeFocused() { heard?.accessibilityElementDidBecomeFocused() }
-    @MainActor public func accessibilityElementIsFocused() -> Bool { heard?.accessibilityElementIsFocused() ?? false }
+}
+/// As a class of an app may say them otherwise.
+extension NSObject {
+    @MainActor @objc open var isAccessibilityElement: Bool { get { Told.of(self)?.isRead.now ?? (self is UIBarButtonItem) } set { Told.say(self) { $0.isRead.said = newValue } } }
+    @MainActor @objc open var accessibilityLabel: String? { get { Told.of(self)?.label.now?.string } set { Told.say(self) { $0.label.said = newValue?.spoken } } }
+    @MainActor @objc open var accessibilityAttributedLabel: NSAttributedString? { get { Told.of(self)?.label.now } set { Told.say(self) { $0.label.said = newValue } } }
+    @MainActor @objc open var accessibilityHint: String? { get { Told.of(self)?.hint.now?.string } set { Told.say(self) { $0.hint.said = newValue?.spoken } } }
+    @MainActor @objc open var accessibilityAttributedHint: NSAttributedString? { get { Told.of(self)?.hint.now } set { Told.say(self) { $0.hint.said = newValue } } }
+    @MainActor @objc open var accessibilityValue: String? { get { Told.of(self)?.value.now?.string } set { Told.say(self) { $0.value.said = newValue?.spoken } } }
+    @MainActor @objc open var accessibilityAttributedValue: NSAttributedString? { get { Told.of(self)?.value.now } set { Told.say(self) { $0.value.said = newValue } } }
+    @MainActor @objc open var accessibilityTraits: UIAccessibilityTraits { get { (Told.of(self)?.traits.now ?? []).union(self is UIBarButtonItem ? .button : []) } set { Told.say(self) { $0.traits.said = newValue } } }
+    @MainActor @objc open var accessibilityFrame: CGRect { get { Told.of(self)?.frame.now ?? .zero } set { Told.say(self) { $0.frame.said = newValue } } }
+    @MainActor @objc open var accessibilityActivationPoint: CGPoint { get { Told.of(self)?.point.now ?? .zero } set { Told.say(self) { $0.point.said = newValue } } }
+    @MainActor @objc open var accessibilityPath: UIBezierPath? { get { Told.of(self)?.path.now } set { Told.say(self) { $0.path.said = newValue } } }
+    @MainActor @objc open var accessibilityElements: [Any]? { get { Told.of(self)?.elements.now } set { Told.say(self) { $0.elements.said = newValue } } }
+    @MainActor @objc open var accessibilityHeaderElements: [Any]? { get { Told.of(self)?.heads.now } set { Told.say(self) { $0.heads.said = newValue } } }
+    @MainActor @objc open var automationElements: [Any]? { get { Told.of(self)?.tested.now } set { Told.say(self) { $0.tested.said = newValue } } }
+    @MainActor @objc open var accessibilityElementsHidden: Bool { get { Told.of(self)?.isHidden.now ?? false } set { Told.say(self) { $0.isHidden.said = newValue } } }
+    @MainActor @objc open var accessibilityViewIsModal: Bool { get { Told.of(self)?.isModal.now ?? false } set { Told.say(self) { $0.isModal.said = newValue } } }
+    @MainActor @objc open var shouldGroupAccessibilityChildren: Bool { get { Told.of(self)?.isGroup.now ?? false } set { Told.say(self) { $0.isGroup.said = newValue } } }
+    @MainActor @objc open var accessibilityRespondsToUserInteraction: Bool { get { Told.of(self)?.answers.now ?? true } set { Told.say(self) { $0.answers.said = newValue } } }
+    @MainActor @objc open var accessibilityContainerType: UIAccessibilityContainerType { get { Told.of(self)?.kind.now ?? .none } set { Told.say(self) { $0.kind.said = newValue } } }
+    @MainActor @objc open var accessibilityNavigationStyle: UIAccessibilityNavigationStyle { get { Told.of(self)?.style.now ?? .automatic } set { Told.say(self) { $0.style.said = newValue } } }
+    @MainActor @objc open var accessibilityExpandedStatus: UIAccessibility.ExpandedStatus { get { Told.of(self)?.opened.now ?? .unsupported } set { Told.say(self) { $0.opened.said = newValue } } }
+    @MainActor @objc open var accessibilityLanguage: String? { get { Told.of(self)?.language.now } set { Told.say(self) { $0.language.said = newValue } } }
+    @MainActor @objc open var accessibilityTextualContext: UIAccessibilityTextualContext? { get { Told.of(self)?.context.now } set { Told.say(self) { $0.context.said = newValue } } }
+    @MainActor @objc open var accessibilityDirectTouchOptions: UIAccessibility.DirectTouchOptions { get { Told.of(self)?.touches.now ?? [] } set { Told.say(self) { $0.touches.said = newValue } } }
+    @MainActor @objc open var accessibilityCustomActions: [UIAccessibilityCustomAction]? { get { Told.of(self)?.actions.now } set { Told.say(self) { $0.actions.said = newValue } } }
+    @MainActor @objc open var accessibilityCustomRotors: [UIAccessibilityCustomRotor]? { get { Told.of(self)?.rotors.now } set { Told.say(self) { $0.rotors.said = newValue } } }
+    @MainActor @objc open var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { Told.of(self)?.spoken.now } set { Told.say(self) { $0.spoken.said = newValue } } }
+    @MainActor @objc open var accessibilityUserInputLabels: [String]! { get { Told.of(self)?.spoken.now?.map(\.string) } set { Told.say(self) { $0.spoken.said = newValue?.map(\.spoken) } } }
+    @MainActor @objc open func accessibilityElementCount() -> Int { 0 }
+    @MainActor @objc open func accessibilityElement(at i: Int) -> Any? { nil }
+    @MainActor @objc open func index(ofAccessibilityElement e: Any) -> Int { NSNotFound }
+    @MainActor @discardableResult @objc open func accessibilityActivate() -> Bool { false }
+    @MainActor @objc open func accessibilityIncrement() {}
+    @MainActor @objc open func accessibilityDecrement() {}
+    @MainActor @discardableResult @objc open func accessibilityScroll(_ way: UIAccessibilityScrollDirection) -> Bool { false }
+    @MainActor @discardableResult @objc open func accessibilityPerformEscape() -> Bool { false }
+    @MainActor @objc open func accessibilityElementDidBecomeFocused() {}
+    @MainActor @objc open func accessibilityElementIsFocused() -> Bool { false }
 }
 
 @MainActor @preconcurrency open class UIAccessibilityElement: UIResponder, UIAccessibilityIdentification {

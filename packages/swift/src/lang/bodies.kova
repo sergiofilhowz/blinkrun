@@ -3970,6 +3970,9 @@ fn (w: mut Program)->type_of_value(decl: u32, node: u32, written: u32) u32 {
     w.catching = false
     w.s.ctx = decl
     w.env = w->generics_of(d.parent)
+    // `init() { … name.count … }` of a `lazy var name = load()`: that `init` has a `self` of its
+    // own.
+    let entry_self: u32 = w.entry_self
     var scope: u32 = 0
     if (d.flags & D_LAZY) != 0 {
         scope = w->self_scope(decl)
@@ -3982,6 +3985,7 @@ fn (w: mut Program)->type_of_value(decl: u32, node: u32, written: u32) u32 {
     } else {
         type = w->solve_for(w.node(d.node).a, node, 0, scope)
     }
+    w.entry_self = entry_self
     w.catching = catching
     w.log = own log
     w.env = env

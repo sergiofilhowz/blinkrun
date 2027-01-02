@@ -59,7 +59,7 @@ extension UIImage {
 
     // MARK: What is said of it
     /// A symbol of the system has words for it, and an app's own has none.
-    @MainActor public var accessibilityLabel: String? { get { more?.label ?? symbolName.flatMap { $0.hasPrefix("/") ? nil : SymbolWords.low($0) } } set { var m = more ?? More(); m.label = newValue; more = m } }
+    @MainActor open override var accessibilityLabel: String? { get { more?.label ?? symbolName.flatMap { $0.hasPrefix("/") ? nil : SymbolWords.low($0) } } set { var m = more ?? More(); m.label = newValue; more = m } }
     @MainActor public var accessibilityIdentifier: String? { get { more?.sign ?? symbolName.map { Symbol($0).title } ?? named?.name } set { var m = more ?? More(); m.sign = newValue; more = m } }
 
     // MARK: Made ready
