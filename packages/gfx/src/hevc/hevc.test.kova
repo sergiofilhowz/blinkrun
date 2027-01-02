@@ -4,7 +4,6 @@
 // hashes in the order in which the pictures are shown, what holds for all of them as HEIC has it,
 // and the pictures in the order in which they are packed.
 
-import gfx::codec
 import std
 import std::fs
 import std::testing
