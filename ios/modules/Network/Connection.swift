@@ -81,7 +81,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     private static var waiting: [ObjectIdentifier: NWConnection] = [:]
     static func networkIsBack() { for c in waiting.values { c.restart() } }
 
-    public init(to e: NWEndpoint, using p: NWParameters) { (endpoint, parameters, listened) = (e, p, false); NWConnection.made += 1; number = NWConnection.made }
+    public init(to e: NWEndpoint, using p: NWParameters) { (endpoint, parameters, listened) = (e.plain, p, false); NWConnection.made += 1; number = NWConnection.made }
     public convenience init(host: NWEndpoint.Host, port: NWEndpoint.Port, using p: NWParameters) { self.init(to: .hostPort(host: host, port: port), using: p) }
     init(_ w: Wire, _ p: NWParameters) { (endpoint, parameters, given, listened) = (Network.endpoint(w.other!), p, w, true); NWConnection.made += 1; number = NWConnection.made }
 
@@ -188,6 +188,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             case .service(let n, let t, _, _):
                 guard let o = _Nearby.find(n, t, until: until, stopped: { self.cancels }) else { try check(); throw posix(60) }
                 (name, port) = ("127.0.0.1", o.port)
+            case .opaque: break
             }
             if try !through(name, port) { try straight(name, port, path) }
         }
@@ -361,6 +362,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     /// Something was sent after the last of it, which whoever reads the end is told too.
     private var broken: NWError?
     private func tell(_ c: SendCompletion, _ e: NWError?) { if case .contentProcessed(let f) = c { (queue ?? .global()).async { f(e) } } }
+    public func send<Content: DataProtocol>(content: Content?, contentContext x: ContentContext = .defaultMessage, isComplete: Bool = true, completion: SendCompletion) { send(content: content.map { Data($0) }, contentContext: x, isComplete: isComplete, completion: completion) }
     public func send(content: Data?, contentContext: ContentContext = .defaultMessage, isComplete: Bool = true, completion: SendCompletion) {
         switch state {
         case .cancelled: tell(completion, posix(89))

@@ -10,13 +10,18 @@ extension HashFunction {
     public mutating func update(bytes: RawSpan) { bytes.withUnsafeBytes { update(bufferPointer: $0) } }
     public static func hash(bytes: RawSpan) -> Digest { var h = Self(); h.update(bytes: bytes); return h.finalize() }
 }
-extension HMAC { public mutating func update(bytes: RawSpan) { bytes.withUnsafeBytes { update(data: $0) } } }
+extension HMAC {
+    public mutating func update(bytes: RawSpan) { bytes.withUnsafeBytes { update(data: $0) } }
+    public static func authenticationCode(for data: RawSpan, using key: SymmetricKey) -> MAC { var h = HMAC(key: key); h.update(bytes: data); return h.finalize() }
+}
 extension HKDF {
+    public static func extract(inputKeyMaterial: SymmetricKey, salt: RawSpan?) -> HashedAuthenticationCode<H> { return .init(bytes: extract(inputKeyMaterial.sb.bytes, array(salt))) }
     /// As much as there is room for
     public static func deriveKey(inputKeyMaterial: SymmetricKey, salt: RawSpan? = nil, info: RawSpan? = nil, output: inout OutputRawSpan) { output.add(expand(extract(inputKeyMaterial.sb.bytes, array(salt)), array(info), output.freeCapacity)) }
     public static func expand(pseudoRandomKey: RawSpan, info: RawSpan?, into output: inout OutputRawSpan) { output.add(expand(array(pseudoRandomKey), array(info), output.freeCapacity)) }
 }
 extension SymmetricKey {
+    public var bytes: RawSpan { sb.bytes.span.bytes }
     public init(copying bytes: RawSpan) { self.init(array(bytes)) }
     public init(copyingWithZeroing bytes: inout MutableRawSpan) {
         self.init(array(bytes.bytes))
@@ -47,13 +52,13 @@ extension _Cipher {
 }
 extension AES.GCM.Nonce { public init(copying bytes: RawSpan) throws { try self.init(data: array(bytes)) } }
 extension AES.GCM {
-    public static func seal(inPlace m: inout MutableRawSpan, using key: SymmetricKey, nonce: Nonce, authenticating also: RawSpan? = nil, tag: inout OutputRawSpan) throws { try AES.check(key); _Cipher.seal(&m, key, nonce.bytes, also, &tag, chacha: false) }
-    public static func open(inPlace m: inout MutableRawSpan, using key: SymmetricKey, nonce: Nonce, authenticating also: RawSpan? = nil, tag: RawSpan) throws { try AES.check(key); try _Cipher.open(&m, key, nonce.bytes, also, tag, chacha: false) }
+    public static func seal(inPlace m: inout MutableRawSpan, using key: SymmetricKey, nonce: Nonce, authenticating also: RawSpan? = nil, tag: inout OutputRawSpan) throws { try AES.check(key); _Cipher.seal(&m, key, nonce.own, also, &tag, chacha: false) }
+    public static func open(inPlace m: inout MutableRawSpan, using key: SymmetricKey, nonce: Nonce, authenticating also: RawSpan? = nil, tag: RawSpan) throws { try AES.check(key); try _Cipher.open(&m, key, nonce.own, also, tag, chacha: false) }
 }
 extension ChaChaPoly.Nonce { public init(copying bytes: RawSpan) throws { try self.init(data: array(bytes)) } }
 extension ChaChaPoly {
-    public static func seal(inPlace m: inout MutableRawSpan, using key: SymmetricKey, nonce: Nonce, authenticating also: RawSpan? = nil, tag: inout OutputRawSpan) throws { try ChaChaPoly.check(key); _Cipher.seal(&m, key, nonce.bytes, also, &tag, chacha: true) }
-    public static func open(inPlace m: inout MutableRawSpan, using key: SymmetricKey, nonce: Nonce, authenticating also: RawSpan? = nil, tag: RawSpan) throws { try ChaChaPoly.check(key); try _Cipher.open(&m, key, nonce.bytes, also, tag, chacha: true) }
+    public static func seal(inPlace m: inout MutableRawSpan, using key: SymmetricKey, nonce: Nonce, authenticating also: RawSpan? = nil, tag: inout OutputRawSpan) throws { try ChaChaPoly.check(key); _Cipher.seal(&m, key, nonce.own, also, &tag, chacha: true) }
+    public static func open(inPlace m: inout MutableRawSpan, using key: SymmetricKey, nonce: Nonce, authenticating also: RawSpan? = nil, tag: RawSpan) throws { try ChaChaPoly.check(key); try _Cipher.open(&m, key, nonce.own, also, tag, chacha: true) }
 }
 
 public typealias CryptoKitMetaError = any Error

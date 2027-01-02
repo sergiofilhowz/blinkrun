@@ -279,6 +279,7 @@ public struct Framer<T: FramerProtocol>: MessageProtocol {
 // MARK: What a connection is to be like
 
 public protocol NWParametersProvider { var parameters: NWParameters { get } }
+extension NWParameters { public var parameters: NWParameters { self } }
 extension NWParametersProvider {
     private func but(_ change: (NWParameters) -> Void) -> Self { change(parameters); return self }
     public func constrainedPathsProhibited(_ b: Bool) -> Self { but { $0.prohibitConstrainedPaths = b } }

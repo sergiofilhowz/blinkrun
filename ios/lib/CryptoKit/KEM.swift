@@ -117,8 +117,8 @@ public enum XWingMLKEM768X25519: Sendable {
         public typealias HPKEEphemeralPrivateKey = XWingMLKEM768X25519.PrivateKey
         let bytes: [UInt8]
         fileprivate init(_ b: [UInt8]) { bytes = b }
-        public init<D: DataProtocol>(rawRepresentation: D) throws {
-            let b = Array(rawRepresentation)
+        public init<D: ContiguousBytes>(rawRepresentation: D) throws {
+            let b = array(rawRepresentation)
             if b.count != 1216 { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
             bytes = b
         }

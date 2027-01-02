@@ -1,5 +1,7 @@
 @_exported import Foundation
+import Combine
 import CryptoKit
+import Observation
 
 // Who holds the phone. As in Apple's simulator on which nobody has said that there is a face: biometry has nobody enrolled, the phone's
 // owner may be asked for, and what asks for the owner before a key or a right is used fails, as there is nobody to ask.
@@ -23,7 +25,7 @@ private func problem(_ code: Int, _ said: String, _ why: String) -> NSError { NS
 /// What an app compares to hear that somebody else may open the phone by now; here nobody ever does.
 private let owners = Data(SHA256.hash(data: Data("Blinkrun's owners".utf8)))
 
-open class LAContext: NSObject, _AuthenticationContext, @unchecked Sendable {
+open class LAContext: NSObject, Observable, ObservableObject, _AuthenticationContext, @unchecked Sendable {
     open var localizedFallbackTitle: String?, localizedCancelTitle: String?, localizedReason = "", interactionNotAllowed = false, touchIDAuthenticationAllowableReuseDuration: TimeInterval = 0
     open private(set) var evaluatedPolicyDomainState: Data?
     open var biometryType: LABiometryType { .faceID }

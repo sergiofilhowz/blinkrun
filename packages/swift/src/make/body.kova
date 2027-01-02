@@ -399,7 +399,8 @@ fn (m: mut Maker)->body_elsewhere(decl: u32) Val {
     if a != 0 {
         let name = "_${m.attribute_text(a)}"
         let word: u32 = m.w.p.atoms->intern(name.bytes())
-        there = m.w.global_named(m.w.core_module(), word)
+        let core: u32 = m.w.core_module()
+        there = m.w->global_named(core, word)
     }
     var type: u32 = 0
     if there != 0 {
