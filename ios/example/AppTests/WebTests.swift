@@ -520,6 +520,13 @@ import Network
             let ours = (words as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: CGFloat(size), weight: weight)]).width
             #expect(abs(try await wide("\(css) \(size)px -apple-system") - ours) < 1, "\(size) \(css)")
         }
+        // Those of Times are as wide as in an app, which aren't on every machine.
+        for (css, name) in [("", "TimesNewRomanPSMT"), ("bold", "TimesNewRomanPS-BoldMT"), ("italic", "TimesNewRomanPS-ItalicMT"), ("italic bold", "TimesNewRomanPS-BoldItalicMT")] {
+            let ours = (words as NSString).size(withAttributes: [.font: UIFont(name: name, size: 20)!]).width
+            #expect(abs(try await wide("\(css) 20px serif") - ours) < 2, "\(name)")
+        }
+        #expect(try await wide("16px Georgia") > wide("16px serif"))
+        #expect(try await wide("16px ui-serif") != wide("16px ui-sans-serif"))
         #expect(try await wide("16px nobody") == wide("16px Times"))
         #expect(try await wide("16px Inter, Helvetica") == wide("16px Arial"))
         #expect(try await wide("16px Courier") > wide("16px Helvetica"))

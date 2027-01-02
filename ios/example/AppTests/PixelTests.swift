@@ -67,6 +67,22 @@ import XCTest
         for q in [CGInterpolationQuality.default, .high] { for (a, b) in zip(try row(16..<17, of: 64, to: 16, q)[2..<7], [0, 10, 56, 0, 0]) { XCTAssertEqual(Double(a), Double(b), accuracy: 1) } }
     }
 
+    /// Edges are smooth where they are both allowed and asked for.
+    func testEdgesAreSmoothIfBothWantIt() throws {
+        func edge(_ set: (CGContext) -> Void) throws -> UInt8 {
+            let c = try XCTUnwrap(CGContext(data: nil, width: 4, height: 1, bitsPerComponent: 8, bytesPerRow: 16, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            set(c)
+            c.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            c.fill(CGRect(x: 0, y: 0, width: 1.5, height: 1))
+            return try XCTUnwrap(c.data).assumingMemoryBound(to: UInt8.self)[7]
+        }
+        func isHard(_ v: UInt8) -> Bool { v == 0 || v == 255 }
+        XCTAssertEqual(Double(try edge { _ in }), 128, accuracy: 1)
+        XCTAssertTrue(isHard(try edge { $0.setShouldAntialias(false) }))
+        XCTAssertTrue(isHard(try edge { $0.setAllowsAntialiasing(false); $0.setShouldAntialias(true) }))
+        XCTAssertEqual(Double(try edge { $0.setAllowsAntialiasing(true); $0.setShouldAntialias(true) }), 128, accuracy: 1)
+    }
+
     /// And as tiles.
     func testTilesOfAPictureAreDrawnLarger() throws {
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), last = CGImageAlphaInfo.premultipliedLast.rawValue
