@@ -32,6 +32,8 @@ nonisolated struct SymbolPiece {
     var path: CGPath
     /// How thick its line is; 0 where it is only filled.
     var line: CGFloat, filled: Bool, cut = Cut.no, rank = 0, colour: UInt8 = 0, counts = true
+    /// What is read, or is a tick, and the middle that it is turned over about where all else is: it stays as it was.
+    var reads: (mid: CGFloat, tick: Bool)?
     /// It is lit by a variable value above this.
     var from: CGFloat?
     /// A colour that an app's symbol has for it, and how strong it is
@@ -44,7 +46,7 @@ extension CGPath { nonisolated var isClosed: Bool { steps.last == .close } }
 /// Reads a drawing and puts it into a box.
 nonisolated struct SymbolSketch {
     /// What is painted, in the drawing's own unit: `line` is in lines of the symbol, `grown` in the unit.
-    struct Mark { var path: CGMutablePath, line: CGFloat = 0, grown: CGFloat = 0, filled = false, cut = SymbolPiece.Cut.no, rim = false, rank = 0, colour: UInt8 = 0, step: (at: Int, of: Int)?, counts = true, other: (name: String, box: CGRect)? }
+    struct Mark { var path: CGMutablePath, line: CGFloat = 0, grown: CGFloat = 0, filled = false, cut = SymbolPiece.Cut.no, rim = false, rank = 0, colour: UInt8 = 0, step: (at: Int, of: Int)?, counts = true, other: (name: String, box: CGRect)?, reads = false }
     var marks: [Mark] = []
     /// Where something else may be, in parts of the whole.
     var inside: CGRect?
@@ -69,7 +71,7 @@ nonisolated struct SymbolSketch {
     }
     /// Where its digits start, if it writes them as another language does.
     init(_ text: [UInt8], weight: CGFloat, zero: UInt32 = 0) {
-        var i = 0, path = CGMutablePath(), now = CGPoint.zero, rank = 0, colour: UInt8 = 0, step: (at: Int, of: Int)?, counts = true
+        var i = 0, path = CGMutablePath(), now = CGPoint.zero, rank = 0, colour: UInt8 = 0, step: (at: Int, of: Int)?, counts = true, reads = false
         func blanks() { while i < text.count, text[i] == 32 || text[i] == 44 { i += 1 } }
         func isNumber() -> Bool { blanks(); return i < text.count && (text[i] >= 48 && text[i] <= 57 || text[i] == 45 || text[i] == 46) }
         func n() -> CGFloat {
@@ -86,8 +88,8 @@ nonisolated struct SymbolSketch {
         func at() -> CGPoint { let x = n(); return CGPoint(x: x, y: n()) }
         func word() -> String { let from = i; while i < text.count, text[i] != 32 { i += 1 }; return String(decoding: text[from..<i], as: UTF8.self) }
         func end(_ line: CGFloat = 0, grown: CGFloat = 0, filled: Bool = false, cut: SymbolPiece.Cut = .no) {
-            marks.append(Mark(path: path, line: line, grown: grown, filled: filled, cut: cut, rank: rank, colour: colour, step: step, counts: counts && cut != .always))
-            path = CGMutablePath()
+            marks.append(Mark(path: path, line: line, grown: grown, filled: filled, cut: cut, rank: rank, colour: colour, step: step, counts: counts && cut != .always, reads: reads))
+            (path, reads) = (CGMutablePath(), false)
         }
         while true {
             blanks()
@@ -114,6 +116,7 @@ nonisolated struct SymbolSketch {
                 let m = at()
                 if zero > 0 { w = String(String.UnicodeScalarView(w.unicodeScalars.map { $0.value >= 48 && $0.value <= 57 ? Unicode.Scalar($0.value - 48 + zero)! : $0 })) }
                 Self.letters(w, m, n(), weight, into: path)
+                reads = true
             case UInt8(ascii: "s"): end(1)
             case UInt8(ascii: "t"): end(0.8)
             case UInt8(ascii: "w"): end(n())
@@ -207,7 +210,7 @@ nonisolated struct SymbolSketch {
             }
             let p = CGMutablePath()
             p.addPath(m.path, transform: t)
-            out.append(SymbolPiece(path: p, line: m.rim ? 2.4 * line : m.line * line + m.grown * k, filled: m.filled, cut: m.cut, rank: m.rank, colour: m.colour, counts: m.counts, from: m.step.map(Self.above)))
+            out.append(SymbolPiece(path: p, line: m.rim ? 2.4 * line : m.line * line + m.grown * k, filled: m.filled, cut: m.cut, rank: m.rank, colour: m.colour, counts: m.counts, reads: m.reads ? (p.boundingBoxOfPath.midX, false) : nil, from: m.step.map(Self.above)))
         }
         return out
     }

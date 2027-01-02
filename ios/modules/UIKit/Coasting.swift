@@ -264,8 +264,8 @@ extension UIScrollView {
         return (UIEdgeInsets(top: max(past(i.top, safe.top), clear(high, over, back ? left : right), camera) + own.top, left: back ? past(i.left, safe.left) + own.left : 0, bottom: max(bottom, clear(low, under, back ? left : right)) + own.bottom, right: side),
                 UIEdgeInsets(top: 0, left: max(past(i.left, safe.left), clear(low, left, under)) + across.left, bottom: bottom + across.bottom, right: max(past(i.right, safe.right), clear(low, right, under)) + across.right))
     }
-    /// It is where a line ends. A space that is turned over itself has it there by that.
-    final var hasBarAtLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft && !layer.isMirrored }
+    /// It is where a line ends. In a collection that is turned over as a whole that is turned over too, and so it is at the right there: measured.
+    final var hasBarAtLeft: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// Tools at the bottom float over what scrolls.
     @_spi(Modules) open var hasTools: Bool { isUnderTools }
     private var isUnderTools: Bool { for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.navigationController?.toolbar.isHidden == false } }; return false }

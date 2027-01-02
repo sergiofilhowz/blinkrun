@@ -67,7 +67,6 @@ import CoreGraphics
     }
     public class func activate(_ c: [NSLayoutConstraint]) { for one in c { one.isActive = true } }
     public class func deactivate(_ c: [NSLayoutConstraint]) { for one in c { one.isActive = false } }
-    public class func constraints(withVisualFormat: String, options: FormatOptions = [], metrics: [String: Any]?, views: [String: Any]) -> [NSLayoutConstraint] { unready("constraints in the visual format") }
     @_foreign public nonisolated struct FormatOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }

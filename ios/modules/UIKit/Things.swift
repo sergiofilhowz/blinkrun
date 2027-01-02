@@ -261,10 +261,10 @@ final class AskedPiece: UIAccessibilityElement {
             if s.showsVerticalScrollIndicator, size.height > 0 || s is UITableView, (s as? UITextView)?.isField != true {
                 let w = min(30 * k, r.width / 2), y = r.minY + beside.top * k
                 // All of it is as far to the left of the bar as ever, be that outside of what it belongs to; that of a text is there altogether.
-                let x = turned ? r.minX + ((s.layer.isMirrored ? beside.right : beside.left) + (s is UITextView ? -6 : 3)) * k : r.maxX - (beside.right + 6) * k
+                let over = s.layer.isMirrored, x = over ? r.maxX - (beside.left + 6) * k : turned ? r.minX + (beside.left + (s is UITextView ? -6 : 3)) * k : r.maxX - (beside.right + 6) * k
                 // That of rows that begin below the top of the screen doesn't heed the corners yet.
                 let past = (s.isRows || s is UICollectionView) && s.convert(s.bounds, to: nil).minY > 0.5 ? max(0, beside.bottom - i.bottom) * k : 0
-                bar(String(system: "Vertical scroll bar"), size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: x + 3 * k - w, y: y, width: w, height: r.height - (beside.top + beside.bottom) * k), { CGRect(x: x, y: y + $0, width: 3 * k, height: $1) }, past: past)
+                bar(String(system: "Vertical scroll bar"), size.height / room.height, size.height + r.height - room.height, r.height, s.contentOffset.y + i.top, CGRect(x: over ? x : x + 3 * k - w, y: y, width: w, height: r.height - (beside.top + beside.bottom) * k), { CGRect(x: x, y: y + $0, width: 3 * k, height: $1) }, past: past)
             }
             if s.showsHorizontalScrollIndicator, size.width > 0 {
                 let short: CGFloat = under.right == 0 && s.showsVerticalScrollIndicator && (size.height > room.height || !(s is UITextView)) ? 3 : 0, x = r.minX + under.left * k, y = r.maxY - under.bottom * k

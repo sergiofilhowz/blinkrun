@@ -28,13 +28,17 @@ import CoreGraphics
     open func loadViewIfNeeded() { _ = view }
     open func viewDidLoad() {}
     /// Whether what it shows is edited
-    open var isEditing = false
-    open func setEditing(_ e: Bool, animated: Bool) { isEditing = e; if let b = edits { (b.title, b.style) = (e ? String(system: "Done") : String(system: "Edit"), e ? .done : .plain) } }
+    open var isEditing: Bool { get { isEdited } set { setEditing(newValue, animated: false) } }
+    private var isEdited = false
+    open func setEditing(_ e: Bool, animated: Bool) { isEdited = e; if let b = edits { says(b) } }
+    /// While it is edited it is the system's button that ends that, a tick.
+    private func says(_ b: UIBarButtonItem) { (b.kind, b.title, b.style) = isEditing ? (.done, String(system: "Done"), .done) : (nil, String(system: "Edit"), .plain) }
     private var edits: UIBarButtonItem?
     /// The button that says "Edit", and "Done" while it is
     open var editButtonItem: UIBarButtonItem {
         if let edits { return edits }
-        let b = UIBarButtonItem(title: isEditing ? String(system: "Done") : String(system: "Edit"), style: isEditing ? .done : .plain, target: nil, action: nil)
+        let b = UIBarButtonItem()
+        says(b)
         b.primaryAction = UIAction(title: b.title ?? "") { [weak self] _ in self.map { $0.setEditing(!$0.isEditing, animated: true) } }
         edits = b
         return b
@@ -536,7 +540,7 @@ import CoreGraphics
     open var width: CGFloat = 0 { didSet { if width != oldValue { changed() } } }
     var more: More?, stands: UIMenuElement?, moving: SymbolMoving?
     /// What the system calls it, and whether it is only a space.
-    let kind: SystemItem?
+    fileprivate(set) var kind: SystemItem?
     /// It only says where a search field goes.
     var isSeat = false
     public override init() { kind = nil; super.init() }

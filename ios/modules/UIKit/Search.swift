@@ -181,7 +181,8 @@ final class EndButton: UIControl {
         scopes.isScopes = true
         scopes.accessibilityIdentifier = "scopeBar"
         scopes.addAction(UIAction { [weak self] _ in guard let self else { return }; delegate?.searchBar(self, selectedScopeButtonIndexDidChange: scopes.selectedSegmentIndex); seeker?.updates() }, for: .valueChanged)
-        asks.font = .systemFont(ofSize: 15)
+        // The blue of bars of long ago, on a light ground.
+        (asks.font, asks.textColor) = (.systemFont(ofSize: 14), UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(red: 43 / 255, green: 62 / 255, blue: 90 / 255, alpha: 1) })
         asks.textAlignment = .center
     }
     private func icon(_ n: String, _ name: String, _ tap: @escaping () -> Void) -> UIButton {
@@ -256,7 +257,7 @@ final class EndButton: UIControl {
         searchTextField.setNeedsLayout()
         searchTextField.setNeedsDisplay()
     }
-    var rightEnd: CGFloat { showsSearchResultsButton ? 8 : 16 }
+    var rightEnd: CGFloat { showsSearchResultsButton ? 8 : showsBookmarkButton ? 18 : 16 }
     open var scopeButtonTitles: [String]? {
         didSet {
             guard scopeButtonTitles != oldValue else { return }
@@ -308,7 +309,7 @@ final class EndButton: UIControl {
         if prompt != nil, !bar {
             if asks.superview !== self { addSubview(asks) }
             let s = asks.intrinsicContentSize
-            asks.frame = CGRect(x: ((w - 16 - s.width) / 2).rounded(.down), y: 8, width: s.width, height: s.height)
+            asks.frame = CGRect(x: (w - 16 - s.width) / 2, y: 8, width: s.width, height: s.height)
         } else { asks.removeFromSuperview() }
     }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {

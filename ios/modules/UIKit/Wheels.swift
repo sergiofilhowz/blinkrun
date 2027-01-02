@@ -162,8 +162,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     @_spi(Modules) public var isOne = false
     /// How wide an app wants them
     private var given: [CGFloat] = []
-    /// Where a wheel is: what goes round reaches over what is seen of it.
-    private func span(_ c: Int) -> (x: CGFloat, wide: CGFloat) {
+    /// Where a wheel is: what goes round reaches over what is seen of it. The first is where one begins to read.
+    private func span(_ c: Int) -> (x: CGFloat, wide: CGFloat) { let s = along(c), r = mirrored(CGRect(x: s.x, y: 0, width: s.wide, height: 1)); return (r.minX, s.wide) }
+    private func along(_ c: Int) -> (x: CGFloat, wide: CGFloat) {
         let n = CGFloat(max(1, columns.count))
         let widths = draws == nil ? given : widths
         guard widths.count == columns.count, !widths.isEmpty else { let wide = ((bounds.width - 18 - 5 * (n - 1)) / n).rounded(.down); return (9 + CGFloat(c) * (wide + 5), wide) }
@@ -189,7 +190,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     @_spi(Modules) public var draws: ((DisplayList, Int, Int, CGRect, Bool, CGFloat) -> Void)?
     /// The height of the band in the middle, and where columns are that aren't as wide as each other.
     @_spi(Modules) public var band: CGFloat = 34
-    private func room(_ c: Int, _ n: Int) -> CGRect { if draws == nil, given.count == n, n > 0 { let s = span(c); return CGRect(x: s.x, y: 0, width: s.wide, height: 32) }; if hasViews { let s = span(c); return CGRect(x: s.x, y: 0, width: s.wide, height: 32) }; let w = (bounds.width - 18) / CGFloat(n); return CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32) }
+    private func room(_ c: Int, _ n: Int) -> CGRect { if draws == nil, given.count == n, n > 0 { let s = span(c); return CGRect(x: s.x, y: 0, width: s.wide, height: 32) }; if hasViews { let s = span(c); return CGRect(x: s.x, y: 0, width: s.wide, height: 32) }; let w = (bounds.width - 18) / CGFloat(n); return mirrored(CGRect(x: 9 + CGFloat(c) * w, y: 0, width: w, height: 32)) }
     private func row(_ list: DisplayList, _ r: Int, _ c: Int, _ room: CGRect, _ mid: Bool, _ scale: CGFloat) {
         if let draws { return draws(list, r, c, room, mid, scale) }
         if hasViews {
@@ -259,7 +260,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         let all = fill(), wide = bounds.width / CGFloat(max(1, all.count))
         for (c, column) in all.enumerated() {
             let high = column[0].tall
-            let x = CGFloat(c) * wide, y = (bounds.height - high) / 2
+            let x = mirrored(CGRect(x: CGFloat(c) * wide, y: 0, width: wide, height: 1)).minX, y = (bounds.height - high) / 2
             column[0].frame = CGRect(x: x, y: y, width: wide, height: high)
             column[1].frame = CGRect(x: x, y: 0, width: wide, height: max(0, y))
             column[2].frame = CGRect(x: x, y: y + high, width: wide, height: max(0, y))
@@ -323,8 +324,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         guard hasWheels else { view?.removeFromSuperview(); view = nil; show(animated: false); setNeedsLayout(); return }
         halves = Self.halves(own.locale ?? .current)
         (zero, wasTurned) = (nil, isTurned)
-        // From right to left a time is written as ever, and what half of the day it is stands at its other side.
-        let time: [Part] = !halves ? [.hour, .minute] : isTurned ? [.half, .hour, .minute] : [.hour, .minute, .half]
+        // From right to left the first is at the right, but a time is written as ever, and what half of the day it is stands at its other side.
+        let time: [Part] = (isTurned ? [.minute, .hour] : [.hour, .minute]) + (halves ? [.half] : [])
         switch datePickerMode {
         case .time: wheels.parts = time
         case .date:
@@ -343,7 +344,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     private var wasTurned = false
     override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); if hasWheels, isTurned != wasTurned { build() } }
-    private var isTurned: Bool { datePickerMode == .time && effectiveUserInterfaceLayoutDirection == .rightToLeft }
+    private var isTurned: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     /// The first digit of its language, which the others follow
     private var zero: UInt32?
     private func number(_ n: Int, pads: Bool = false) -> String {
@@ -362,8 +363,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         case .day: 135
         case .hours: 80
         case .minute where datePickerMode == .countDownTimer: 80
-        case .hour: isTurned ? 49 : alone ? 55 : 45
-        case .half: isTurned ? 57 : alone ? 65 : 51
+        case .hour: alone ? isTurned ? 49 : 55 : 45
+        case .half: alone ? isTurned ? 57 : 65 : 51
         default: 50
         }
     }
@@ -410,14 +411,22 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     /// Where a wheel's words stand, from the middle of all: 0 what they start at, 0.5 their middle, 1 their end; and the same for the pale ones.
     private func place(_ p: Part) -> (line: CGFloat, mid: CGFloat, pale: CGFloat) {
+        guard isTurned else { return along(p) }
+        // Measured is a time by itself. The rest is turned over, as its wheels are, and a time beside a day is as far from there as ever.
+        let more: CGFloat = datePickerMode == .time ? 0 : 1, short: CGFloat = halves ? 0 : 1
+        switch (datePickerMode, p) {
+        case (.time, .hour), (.dateAndTime, .hour): return (1, 6 - 72 * more - 26 * short, 2.3 - 72 * more - 26 * short)
+        case (.time, .minute), (.dateAndTime, .minute): return (0.5, 57.7 - 72 * more - 26 * short, 57.5 - 72 * more - 26 * short)
+        case (.time, .half), (.dateAndTime, .half): return (0.5, -54.7 - 65 * more, -54.5 - 65 * more)
+        default: let a = along(p); return (1 - a.line, -a.mid, -a.pale)
+        }
+    }
+    private func along(_ p: Part) -> (line: CGFloat, mid: CGFloat, pale: CGFloat) {
         let short: CGFloat = halves ? 0 : 1
         switch (datePickerMode, p) {
         case (.date, .month): return wheels.parts.first == .month ? (0, -133, -126.3) : (0, -79, -75)
         case (.date, .dayOfMonth): return wheels.parts.first == .month ? (1, 34, 30.7) : (1, -104, -100.7)
         case (.date, .year): return wheels.parts.first == .year ? (0.5, -106, -106) : (0.5, 96.2, 96.2)
-        case (.time, .hour) where isTurned: return (1, 6, 2.3)
-        case (.time, .minute) where isTurned: return (0.5, 57.7, 57.5)
-        case (.time, .half) where isTurned: return (0.5, -54.7, -54.5)
         case (.time, .hour): return (1, -61 + 26 * short, -64.7 + 26 * short)
         case (.time, .minute): return (0.5, -4.5 + 30 * short, -5.3 + 30 * short)
         case (.time, _): return (0.5, 57.5, 57.7)
@@ -437,7 +446,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         // What a timer counts stands still beside its wheels.
         if mid, datePickerMode == .countDownTimer, let view, r == view.selectedRow(inComponent: c) {
             let f = UIFont.systemFont(ofSize: 17, weight: .semibold), hours = wheels.parts[c] == .hours, s = NSAttributedString(string: hours ? r == 1 ? "hour" : "hours" : "min", attributes: [.font: f]), l = s.lines(font: f)
-            s.write(l, at: CGPoint(x: bounds.midX + (hours ? -47 : 37.5), y: bounds.midY - l.size.height / 2), font: f, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+            s.write(l, at: CGPoint(x: bounds.midX + (isTurned ? (hours ? 47 : -37.5) - l.size.width : hours ? -47 : 37.5), y: bounds.midY - l.size.height / 2), font: f, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
         }
         let p = wheels.parts[c], at = place(p), font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
         s.write(l, at: CGPoint(x: bounds.midX + (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)

@@ -27,6 +27,10 @@ nonisolated struct SymbolMaker {
 
     /// `outer` is the outline that the box of what is covered lies in, if that is known: it has room for what is cut out around a badge.
     func pieces(_ name: String, in box: CGRect, outer: CGRect? = nil, depth: Int = 0) -> [SymbolPiece]? {
+        let all = made(name, in: box, outer: outer, depth: depth)
+        return name == "questionmark" || name == "checkmark" ? all?.map { var p = $0; p.reads = (box.midX, name == "checkmark"); return p } : all
+    }
+    private func made(_ name: String, in box: CGRect, outer: CGRect?, depth: Int) -> [SymbolPiece]? {
         guard depth < 6, !name.isEmpty else { return nil }
         func part(_ n: String, _ b: CGRect) -> [SymbolPiece]? { pieces(n, in: b, depth: depth + 1) }
         func put(_ s: SymbolSketch) -> [SymbolPiece] { s.pieces(in: box, line: line, part) }
@@ -59,7 +63,7 @@ nonisolated struct SymbolMaker {
         return halved(words, box, depth) ?? pair(name, box, outer ?? box, depth) ?? neighbours(words, box, depth)
     }
     private static func mirror(_ all: [SymbolPiece]) -> [SymbolPiece] {
-        all.map { p in let q = CGMutablePath(); q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0)); var p = p; p.path = q; return p }
+        all.map { p in let q = CGMutablePath(); q.addPath(p.path, transform: CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 0, ty: 0)); var p = p; p.path = q; if let r = p.reads { p.reads = (-r.mid, r.tick) }; return p }
     }
     /// The first letters of a language, as the forms of `character` and of a book show them, and where its digits start.
     private static let scripts: [Substring: (letters: String, zero: UInt32)] = [
@@ -260,7 +264,7 @@ nonisolated struct SymbolMaker {
                 if x > 0.97 { return all }
             }
             var t = CGAffineTransform(a: x, b: 0, c: 0, d: y, tx: box.midX - r.midX * x, ty: box.midY - r.midY * y)
-            for i in all.indices { if let p = all[i].path.copy(using: &t) { all[i].path = p } }
+            for i in all.indices { if let p = all[i].path.copy(using: &t) { all[i].path = p }; if let r = all[i].reads { all[i].reads = (r.mid * x + t.tx, r.tick) } }
         }
         return all
     }
