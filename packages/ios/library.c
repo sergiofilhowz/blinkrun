@@ -1350,6 +1350,9 @@ IN_A_ROW modules_CoreVideo_CoreVideo_swift[] = {
 IN_A_ROW modules_CoreTransferable_CoreTransferable_swift[] = {
 #embed "../../ios/modules/CoreTransferable/CoreTransferable.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreText_Writers_swift[] = {
+#embed "../../ios/modules/CoreText/Writers.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreText_Widths_swift[] = {
 #embed "../../ios/modules/CoreText/Widths.swift" suffix(,)
 10};
@@ -1385,6 +1388,9 @@ IN_A_ROW modules_CoreText_Forms_swift[] = {
 10};
 IN_A_ROW modules_CoreText_Font_swift[] = {
 #embed "../../ios/modules/CoreText/Font.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreText_Features_swift[] = {
+#embed "../../ios/modules/CoreText/Features.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreText_Faces_swift[] = {
 #embed "../../ios/modules/CoreText/Faces.swift" suffix(,)
@@ -3868,6 +3874,7 @@ static const struct {
     {"modules/CoreText/Drawing.swift", modules_CoreText_Drawing_swift, sizeof modules_CoreText_Drawing_swift - 1},
     {"modules/CoreText/FaceTables.swift", modules_CoreText_FaceTables_swift, sizeof modules_CoreText_FaceTables_swift - 1},
     {"modules/CoreText/Faces.swift", modules_CoreText_Faces_swift, sizeof modules_CoreText_Faces_swift - 1},
+    {"modules/CoreText/Features.swift", modules_CoreText_Features_swift, sizeof modules_CoreText_Features_swift - 1},
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift - 1},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift - 1},
     {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift - 1},
@@ -3880,6 +3887,7 @@ static const struct {
     {"modules/CoreText/Systems.swift", modules_CoreText_Systems_swift, sizeof modules_CoreText_Systems_swift - 1},
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift - 1},
     {"modules/CoreText/Widths.swift", modules_CoreText_Widths_swift, sizeof modules_CoreText_Widths_swift - 1},
+    {"modules/CoreText/Writers.swift", modules_CoreText_Writers_swift, sizeof modules_CoreText_Writers_swift - 1},
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift - 1},
     {"modules/CoreVideo/CoreVideo.swift", modules_CoreVideo_CoreVideo_swift, sizeof modules_CoreVideo_CoreVideo_swift - 1},
     {"modules/DataDetection/DataDetection.swift", modules_DataDetection_DataDetection_swift, sizeof modules_DataDetection_DataDetection_swift - 1},

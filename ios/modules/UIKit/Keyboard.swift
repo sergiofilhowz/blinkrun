@@ -53,7 +53,7 @@ import CoreGraphics
         let high = stand.place()
         if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole) } else if room != nil { go(to: nil, from: whole) }
     }
-    /// One lets the focus go. Who has the bar that a field was in takes it again then, so that the bar stays.
+    /// One lets the focus go. Who has the bar that a field was in takes it again then, so that the bar stays. (That it stays is known; who has the focus then is a guess.)
     static func left(by r: UIResponder, _ goes: () -> Void) {
         guard moves == 0, let v = r as? UIView, let bar = stand.over, v.isDescendant(of: bar), let giver = stand.giver, giver !== bar, giver.canBecomeFirstResponder else { return goes() }
         moves += 1
