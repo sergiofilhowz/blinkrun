@@ -50,12 +50,9 @@ struct _KemKey: Sendable {
         return SymmetricKey(kind.decapsulated(t, secret.bytes))
     }
 }
-private func encapsulated(_ k: _Kem, _ open: [UInt8]) -> KEM.EncapsulationResult { let r = k.encapsulated(open, _chance(32)); return .init(sharedSecret: SymmetricKey(r.key), encapsulated: Data(r.text)) }
-private func opened(_ k: _Kem, _ b: [UInt8]) throws -> [UInt8] {
-    if b.count != k.openSize { throw CryptoKitError.incorrectKeySize }
-    if !k.has(b) { throw CryptoKitError.invalidParameter }
-    return b
-}
+private func encapsulated(_ k: _Kem, _ open: [UInt8]) throws -> KEM.EncapsulationResult { if !k.has(open) { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }; let r = k.encapsulated(open, _chance(32)); return .init(sharedSecret: SymmetricKey(r.key), encapsulated: Data(r.text)) }
+/// Only its length is looked at here: whether its numbers are any is seen when it is used.
+private func opened(_ k: _Kem, _ b: [UInt8]) throws -> [UInt8] { if b.count != k.openSize { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }; return b }
 
 public enum MLKEM768: Sendable {
     public struct PublicKey: KEMPublicKey, Sendable {
@@ -63,7 +60,7 @@ public enum MLKEM768: Sendable {
         fileprivate init(_ b: [UInt8]) { bytes = b }
         public init<D: DataProtocol>(rawRepresentation: D) throws { bytes = try opened(.small, Array(rawRepresentation)) }
         public var rawRepresentation: Data { Data(bytes) }
-        public func encapsulate() throws -> KEM.EncapsulationResult { encapsulated(.small, bytes) }
+        public func encapsulate() throws -> KEM.EncapsulationResult { try encapsulated(.small, bytes) }
     }
     public struct PrivateKey: KEMPrivateKey, Sendable {
         let key: _KemKey
@@ -90,7 +87,7 @@ public enum MLKEM1024: Sendable {
         fileprivate init(_ b: [UInt8]) { bytes = b }
         public init<D: DataProtocol>(rawRepresentation: D) throws { bytes = try opened(.large, Array(rawRepresentation)) }
         public var rawRepresentation: Data { Data(bytes) }
-        public func encapsulate() throws -> KEM.EncapsulationResult { encapsulated(.large, bytes) }
+        public func encapsulate() throws -> KEM.EncapsulationResult { try encapsulated(.large, bytes) }
     }
     public struct PrivateKey: KEMPrivateKey, Sendable {
         let key: _KemKey
@@ -122,14 +119,14 @@ public enum XWingMLKEM768X25519: Sendable {
         fileprivate init(_ b: [UInt8]) { bytes = b }
         public init<D: DataProtocol>(rawRepresentation: D) throws {
             let b = Array(rawRepresentation)
-            if b.count != 1216 { throw CryptoKitError.incorrectKeySize }
-            _ = try opened(.small, Array(b[..<1184]))
+            if b.count != 1216 { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
             bytes = b
         }
         public var rawRepresentation: Data { Data(bytes) }
         public init<D: ContiguousBytes>(_ serialization: D, kem: HPKE.KEM) throws { if kem != .XWingMLKEM768X25519 { throw HPKE.Errors.inconsistentCiphersuiteAndKey }; try self.init(rawRepresentation: Data(array(serialization))) }
         public func hpkeRepresentation(kem: HPKE.KEM) throws -> Data { if kem != .XWingMLKEM768X25519 { throw HPKE.Errors.inconsistentCiphersuiteAndKey }; return rawRepresentation }
         public func encapsulate() throws -> KEM.EncapsulationResult {
+            if !_Kem.small.has(Array(bytes[..<1184])) { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
             let m = _Kem.small.encapsulated(Array(bytes[..<1184]), _chance(32)), once = Curve25519.KeyAgreement.PrivateKey(), to = Array(bytes[1184...])
             let x = array(try once.sharedSecretFromKeyAgreement(with: .init(rawRepresentation: to))), text = Array(once.publicKey.rawRepresentation)
             return .init(sharedSecret: both(m.key, x, text, to), encapsulated: Data(m.text + text))

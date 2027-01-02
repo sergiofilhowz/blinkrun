@@ -56,6 +56,9 @@ pub struct Sources {
     targets: List<Target>,
     // The files of a module of the library, for when somebody imports it
     files_of: ?fn(String) List<File>,
+    // The library is read as an app reads it even where it's what is asked for: each type only once
+    // somebody wants what it has.
+    pub late: bool,
 }
 
 // A target in C. It may have several modules, those in its module map.
@@ -93,6 +96,7 @@ pub fn Sources.new() Sources {
         expansions: Map<String, lang::Expansion>.new(),
         targets: List<Target>.new(),
         files_of: null,
+        late: false,
     }
 }
 
@@ -471,7 +475,8 @@ fn (s: mut Sources)->show_library(order: List<usize>) {
     }
 }
 
-// The program of these modules and all that they import.
+// The program of these modules and all that they import. Of what comes with blinkrun and isn't
+// among them, most types stay unread.
 pub fn (s: mut Sources)->program(names: []String) lang::Program {
     var atoms: lang::Atoms = lang::Atoms.new()
     var config = lang::Config{ .. }
@@ -522,6 +527,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
             }
         }
         w.modules[usize(module)].library = s.modules[i].ways.library
+        w.p.leaves = s.modules[i].ways.library && (s.late || !names.contains(s.modules[i].name))
         w.modules[usize(module)].package = s.modules[i].ways.package
         if s.modules[i].name == "XCTest" {
             w.notes_throws = true
@@ -564,6 +570,7 @@ pub fn (s: mut Sources)->program(names: []String) lang::Program {
             }
         }
     }
+    w.p.leaves = false
     w.p->share_held()
     for one in s.c.problems {
         w.problems->push(

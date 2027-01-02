@@ -182,3 +182,47 @@ test "a bracket too many is said" {
     // What is skipped and what is shut again isn't nested.
     testing::expect(!outline("@a(b) func c() { (1) }\n".repeat(300)).contains("nesting"))
 }
+
+// Types as a library has them, and how many of them are left unread at first.
+const TYPES: [22][2]String = [
+    ["struct A { var a = 1; func b() { c { d } } }", "1"],
+    ["public struct A {}", "0"],
+    ["class A: B { struct C { enum D { case e } }; var c: C { C() }; typealias F = C.D }", "3"],
+    [
+        "class A { class func a() {}; class var b: Int { 1 }; class nonisolated var c: Int { 2 } }",
+        "1",
+    ],
+    ["class A { class override func a() {}; class subscript(_ i: Int) -> Int { i } }", "1"],
+    ["enum A { @B(c: \"}\") public indirect enum D { case e(D) }; case f }", "2"],
+    ["enum A { case `struct`, enum_; var b: [C.Type] { [A.self, B.class] } }", "1"],
+    [
+        "struct A { let b = \"struct C { \\(d { \"}\" }) }\"; let e = #\"\\(\"}\"#; struct F {} }",
+        "1",
+    ],
+    ["struct A { /* struct B { */ let c = 1 // enum D {\n/* /* } */ */ enum E {} }", "1"],
+    ["struct A { let b = /}[}]/; let c = 4 / 2; let d = a / b }", "1"],
+    ["struct A { static func + (a: A, b: A) -> A { a }; static func b() {} }", "1"],
+    ["struct A { init?(b: Int = { 1 }(), struct c: Int) {}; deinit {} }", "1"],
+    ["class A { override func b() { class C { override func d() {} } } }", "2"],
+    ["struct A { #if DEBUG\nstruct B {}\n#else\nstruct C {}\n#endif\nvar d = 1 }", "0"],
+    ["struct A { #if DEBUG\nvar b = 1\n#endif\nvar c = 1 }", "1"],
+    ["struct A { struct\nB {}; var c = 1 }", "0"],
+    ["protocol A { associatedtype B: C where B.D == Int; var e: B { get }; func f() -> B }", "1"],
+    ["extension A where B == C { struct D {}; public private(set) var e: D { get { D() } } }", "1"],
+    ["struct A { @B var c: D; @E(.f, { g }) final class H {}; @I @J func k() {} }", "1"],
+    ["actor A { nonisolated struct B: Sendable {}; nonisolated let c = 1 }", "1"],
+    [
+        "struct A { var b: Int { didSet { } }\n\n  fileprivate\n  enum C {}\n  let d = (struct: 1, [1]) }",
+        "1",
+    ],
+    ["struct A { var type = 1; func extension_() {}; func actor() {}; let b = actor }", "1"],
+]
+
+test "what is read later is what is there" {
+    for one in TYPES {
+        let whole: Outline = outline_of(one[0], false)
+        let late: Outline = outline_of(one[0], true)
+        testing::expect(late.text == whole.text)
+        testing::expect("${late.left}" == one[1])
+    }
+}

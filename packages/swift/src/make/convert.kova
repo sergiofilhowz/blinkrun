@@ -710,7 +710,10 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
         return m->map_optional_to(made, to, out)
     }
     if m.is_class(from) && m.is_class(to) {
-        if m.w->as_type(from, m.decl_of(to), lang::NO_GENERICS) == to {
+        let d: u32 = m.decl_of(to)
+        let there: u32 = m.w->as_type(from, d, lang::NO_GENERICS)
+        // Objective-C forgets what a class of its own is generic over.
+        if there == to || (there != 0 && m.w.attribute_of(m.w.decl(d).mods, lang::W_OBJC) != 0) {
             return m->some(v.as_type(to))
         }
         let error: u32 = m.w.core_type(lang::W_BIG_ERROR)

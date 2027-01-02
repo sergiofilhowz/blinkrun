@@ -29,7 +29,7 @@ extension Curve25519.KeyAgreement.PublicKey: HPKEDiffieHellmanPublicKey {
 extension Curve25519.KeyAgreement.PrivateKey: HPKEDiffieHellmanPrivateKeyGeneration {}
 
 public enum HPKE: Sendable {
-    public enum Errors: Error { case inconsistentParameters, inconsistentCiphersuiteAndKey, exportOnlyMode, inconsistentPSKInputs, expectedPSK, unexpectedPSK, outOfRangeSequenceNumber }
+    public enum Errors: Error { case inconsistentParameters, inconsistentCiphersuiteAndKey, exportOnlyMode, inconsistentPSKInputs, expectedPSK, unexpectedPSK, outOfRangeSequenceNumber, ciphertextTooShort }
     public enum KEM: CaseIterable, Hashable, Sendable {
         case P256_HKDF_SHA256, P384_HKDF_SHA384, P521_HKDF_SHA512, Curve25519_HKDF_SHA256, XWingMLKEM768X25519
         fileprivate var id: Int { switch self { case .P256_HKDF_SHA256: 0x10; case .P384_HKDF_SHA384: 0x11; case .P521_HKDF_SHA512: 0x12; case .Curve25519_HKDF_SHA256: 0x20; case .XWingMLKEM768X25519: 0x647A } }
@@ -138,6 +138,7 @@ public enum HPKE: Sendable {
         }
         public mutating func open<C: DataProtocol, A: DataProtocol>(_ ciphertext: C, authenticating aad: A) throws -> Data {
             try context.check()
+            if ciphertext.count < 16 { throw Errors.expectedPSK }
             guard let d = _Cipher.open(Array(ciphertext), key: context.key, nonce: context.nonce, also: Array(aad), chacha: context.suite.aead == .chaChaPoly) else { throw CryptoKitError.authenticationFailure }
             context.turn += 1
             return Data(d)

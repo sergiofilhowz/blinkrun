@@ -336,6 +336,58 @@ test "glass is made in bands that nobody sees" (sim: testing::World) {
     testing::expect(s.pixel(1, 100) == 0xFF0000FF)
 }
 
+// A pane that is bright in the middle at the left and at its ends at the right, with a lens that
+// bends all (0), what is lighter (2) or what is darker (4)
+fn paned(ways: u32, bend: f32, io: std::Io) gfx::Surface {
+    var m = Maker.new(60, 120, 1.0)
+    m->red_box(0.0, 52.0, 30.0, 36.0)
+    m->red_box(30.0, 0.0, 30.0, 52.0)
+    m->red_box(30.0, 88.0, 30.0, 32.0)
+    m->begin(14)
+    m->words([n(6.0), n(2.0), n(0.5), n(1.0), 0, n(0.1), n(0.8), 0, 0, 0, 0, 0])
+    m->words([n(20.0), n(bend), 0, 0, 0, 0, ways | 8, n(9.0), n(4.0), n(0.5)])
+    m->words([1, n(4.0), n(40.0), n(52.0), n(60.0), n(9.0), n(9.0), n(9.0), n(9.0), 0])
+    m->end()
+    return m.painted(io)
+}
+
+test "a lens that picks what is lighter or darker never does the opposite" (sim: testing::World) {
+    let plain: gfx::Surface = paned(1, 0.0, sim.io())
+    let lighter: gfx::Surface = paned(3, 40.0, sim.io())
+    let darker: gfx::Surface = paned(5, 40.0, sim.io())
+    var more: usize = 0
+    var less: usize = 0
+    for y in u32(42)..<98 {
+        for x in u32(8)..<52 {
+            let was: u32 = plain.pixel(x, y) & 0xFF
+            let up: u32 = lighter.pixel(x, y) & 0xFF
+            let down: u32 = darker.pixel(x, y) & 0xFF
+            testing::expect(up >= was && down <= was)
+            if up > was + 8 {
+                more += 1
+            }
+            if down + 8 < was {
+                less += 1
+            }
+        }
+    }
+    testing::expect(more > 50 && less > 50)
+}
+
+test "what falls into a hole is dark around it" (sim: testing::World) {
+    var m = Maker.new(60, 60, 1.0)
+    m->begin(10)
+    m->words([0, 0, n(3.0), 0, 0, 0, n(1.0), 2, 0])
+    m->words([1, n(20.0), n(20.0), n(20.0), n(20.0), n(4.0), n(4.0), n(4.0), n(4.0), 0])
+    m->end()
+    let s: gfx::Surface = m.painted(sim.io())
+    testing::expect((s.pixel(30, 30) >> 24) < 4)
+    testing::expect((s.pixel(30, 11) >> 24) > 250)
+    testing::expect((s.pixel(30, 20) >> 24) > 90 && (s.pixel(30, 20) >> 24) < 160)
+    // As far as four sigmas
+    testing::expect((s.pixel(30, 6) >> 24) == 0)
+}
+
 test "glass that stays where it is looks the same each time" (sim: testing::World) {
     var easel: Easel!std::IoError = Easel.open([], "", sim.io())
     if easel.error != null {

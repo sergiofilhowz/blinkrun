@@ -6,6 +6,7 @@
     public private(set) var rootItems: [Item] = []
     private var kids: [Item: [Item]] = [:], ups: [Item: Item] = [:], open: Set<Item> = [], all: Set<Item> = []
     public init() {}
+    public init(_ other: Self) { self = other }
     private func walk(_ i: [Item], _ seen: Bool, _ out: inout [Item]) { for one in i { out.append(one); if let k = kids[one], !seen || open.contains(one) { walk(k, seen, &out) } } }
     /// Each before those under it
     public var items: [Item] { var out: [Item] = []; walk(rootItems, false, &out); return out }

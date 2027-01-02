@@ -1060,6 +1060,12 @@ fn (m: mut Maker)->is_below(one: u32, above: u32) bool {
     return false
 }
 
+fn (m: mut Maker)->add_overrider(name: u32, class: u32) {
+    var list: List<u32> = m.overriders->remove(name) ?? List<u32>.new()
+    list->push(class)
+    m.overriders->put(name, own list)
+}
+
 fn (m: mut Maker)->learn_overrides() {
     if m.know_overrides {
         return
@@ -1071,7 +1077,14 @@ fn (m: mut Maker)->learn_overrides() {
         if d.kind == lang::Dk.Class && d.node != 0 {
             let list: u32 = m.w.field(m.w.node(d.node).c, lang::TY_INHERITS)
             if m.w.p.tree.count(list) > 0 {
-                m.w->open(i)
+                let names: ?List<u32> = m.w->overrides_unopened(i)
+                if names == null {
+                    m.w->open(i)
+                } else {
+                    for name in names {
+                        m->add_overrider(name, i)
+                    }
+                }
             }
         }
         i += 1
@@ -1083,9 +1096,7 @@ fn (m: mut Maker)->learn_overrides() {
             if holder == 0 {
                 continue
             }
-            var list: List<u32> = m.overriders->remove(d.name) ?? List<u32>.new()
-            list->push(m.w.subject(holder))
-            m.overriders->put(d.name, own list)
+            m->add_overrider(d.name, m.w.subject(holder))
         }
     }
     // Those of a class that is declared in a function: it is read when the function is made.

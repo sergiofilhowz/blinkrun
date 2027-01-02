@@ -10,14 +10,19 @@ These modules are written from Apple's documentation. Nothing of them has been c
 | AppClip, SafetyKit, VideoSubscriberAccount, WorkoutKit | "not available", plans can be made | the numbers of the errors; a plan as a file says `unready` |
 | ARKit | `isSupported` is false, `run` fails with `unsupportedConfiguration`; `ARSCNView` draws its scene on black | the words of the errors |
 | CarPlay | all templates hold what they are given | nobody opens the scene; the largest sizes and counts |
-| CFNetwork | messages of HTTP are read and written, proxies are empty | streams (`CFReadStreamCreateForHTTPRequest`) are missing |
+| CFNetwork | messages of HTTP are read and written, proxies are empty, services are announced and looked for over this machine alone | streams of `CFReadStreamCreateForHTTPRequest` are missing; the order in which a `CFNetService` tells what it finds; what a service that is let go says |
 | ClassKit | contexts and activities | nothing is kept after the app ends |
 | CoreAudioKit, CoreMIDI | sources and goals of the app's own hear each other | no instruments; the newer packets (`MIDIEventList`) are missing |
 | CoreNFC | messages and their bytes | no reading; the words of the error |
 | DeviceActivity, FamilyControls, ManagedSettings | settings are kept while the app runs | which error comes when somebody asks |
 | ExternalAccessory, NearbyInteraction, PushToTalk, ReplayKit, SharedWithYou | nothing is near, nothing is recorded | the errors |
+| AccessorySetupKit, ExtensionFoundation | sessions, items, descriptors and points of extensions are kept and told; no accessory is near and no extension is there | the numbers of all enums and options, the words of errors, what a session says first (asked: `accessories`) |
+| AuthenticationServices | passkeys, security keys, providers of passwords, their exchange: what an app says is kept, and refused as without the entitlement | descriptions, defaults, archives and errors of what came with iOS 16 to 27 (asked: `sign-in`) |
+| LocalAuthentication | policies, rights and their states | the code's screen and `LAEnvironment`'s states (asked: `la-2`) |
+| Network | connections, listeners, browsers, groups and framers go over the net; the same as C has it (`C.swift`) | the numbers of C's states and what its contexts, groups and descriptors print (asked: `nw-c`); QUIC only keeps what it is told; text records of an endpoint; a copy of a `unix` endpoint prints `AF_UNIX:"…"` there |
+| Foundation, its networking | | an upload by a stream that is cut off and whose delegate gives nothing (−1021), the async name of `needNewBodyStreamFrom`, `NSURLQueryItem`'s keys in an archive, `allowsUltraConstrainedNetworkAccess` (false) (asked: `url-rest`); `SecQWACTLSBindingError`'s numbers |
 | FileProvider | | the errors without an entitlement |
-| NetworkExtension | what an app sets up is kept, told, copied, archived, and refused as without the entitlement | the names of algorithms and the order in descriptions of EAP and Passpoint; what saving a filter, a DNS proxy, a relay or push says; three names of notifications; providers' own calls say `unready` |
+| NetworkExtension | what an app sets up is kept, told, copied, archived, and refused as without the entitlement | the names of algorithms and the order in descriptions of EAP and Passpoint; what saving a filter, a DNS proxy, a relay or push says; three names of notifications; providers' own calls say `unready`; the defaults and errors of `NEURLFilterManager`, `NEHotspotManager` and of a relay's clients (asked: `accessories`) |
 | GLKit | all sums | `GLKView` says `unready`: there is no OpenGL |
 | GroupActivities, LiveCommunicationKit | no groups; calls are kept and their delegate hears of them | the system's page of a call isn't drawn |
 | HomeKit | asks, keeps houses, rooms and scenes while the app runs | there are no accessories; which scenes a new house has |

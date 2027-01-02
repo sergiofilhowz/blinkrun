@@ -11,16 +11,11 @@ public func _unlocked() -> SecAccessControl { SecAccessControlCreateWithFlags(ni
 
 public enum SecureEnclave: Sendable {
     public static var isAvailable: Bool { return true }
-    private static let own = SHA256.of(Array("Blinkrun's enclave".utf8))
     fileprivate static func check(_ a: SecAccessControl) throws { if a._asks(key: true) { throw _nobodyToAsk() } }
-    /// As long as Apple's: both parts of the key and 52 bytes
-    fileprivate static func blob(_ secret: [UInt8], _ both: Int = 91) -> Data {
-        let once = _chance(12)
-        return Data(once + _Cipher.seal(secret + [UInt8](repeating: 0, count: both + 24 - secret.count), key: own, nonce: once, also: [], chacha: true))
-    }
+    fileprivate static func blob(_ secret: [UInt8], _ both: Int = 91) -> Data { _enclaveBlob(secret, both) }
     fileprivate static func secret(_ blob: some ContiguousBytes, _ both: Int = 91, _ count: Int = 32) throws -> [UInt8] {
         let b = array(blob)
-        guard b.count == both + 52, let s = _Cipher.open(Array(b[12...]), key: own, nonce: Array(b[..<12]), also: [], chacha: true) else {
+        guard b.count == both + 52, let s = _Cipher.open(Array(b[12...]), key: _enclaveKey, nonce: Array(b[..<12]), also: [], chacha: true) else {
             throw NSError(domain: "CryptoTokenKit", code: -3, userInfo: [NSLocalizedDescriptionKey: "corrupted objectID detected"])
         }
         return Array(s[..<count])

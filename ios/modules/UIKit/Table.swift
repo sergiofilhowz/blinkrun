@@ -9,7 +9,6 @@ import CoreGraphics
     @_foreign public nonisolated enum Style: Int, Sendable { case plain, grouped, insetGrouped }
     @_foreign public nonisolated enum ScrollPosition: Int, Sendable { case none, top, middle, bottom }
     @_foreign public nonisolated enum RowAnimation: Int, Sendable { case fade, right, left, top, bottom, none, middle, automatic = 100 }
-    @_foreign("UITableViewCellSeparatorStyle") public nonisolated enum SeparatorStyle: Int, Sendable { case none, singleLine, singleLineEtched }
     @_foreign public nonisolated enum SeparatorInsetReference: Int, Sendable { case fromCellEdges, fromAutomaticInsets }
     @_foreign public nonisolated enum SelfSizingInvalidation: Int, Sendable { case disabled, enabled, enabledIncludingConstraints }
     public static let automaticDimension: CGFloat = -1, indexSearch = "{search}"
@@ -86,7 +85,7 @@ import CoreGraphics
     private var inset: UIEdgeInsets?
     open var separatorInset: UIEdgeInsets { get { inset ?? UIEdgeInsets(top: 0, left: style == .insetGrouped ? 20 : 16, bottom: 0, right: 0) } set { inset = newValue; isInsetGiven = true; redress() } }
     open var separatorInsetReference = SeparatorInsetReference.fromCellEdges
-    open var separatorStyle = SeparatorStyle.singleLine { didSet { redress() } }
+    open var separatorStyle = UITableViewCell.SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
     open var separatorEffect: UIVisualEffect? { didSet { redress() } }
     open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout(); (Array(cells.values) as [UIView] + Array(heads.values) + Array(feet.values)).forEach { $0.setNeedsLayout() } } } }

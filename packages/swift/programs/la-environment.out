@@ -1,0 +1,3 @@
+true ["Face ID faceid false", "Passcode lock false"] false false true []
+2 com.apple.LocalAuthentication LAPolicy 2
+exit 0

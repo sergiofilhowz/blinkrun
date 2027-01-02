@@ -1142,7 +1142,7 @@ fn (m: mut Maker)->prepare_node(node: u32) {
 }
 
 // The pattern of a `Bind`, without its type
-fn (m: Maker).name_pattern(bind: u32) u32 {
+pub fn (m: Maker).name_pattern(bind: u32) u32 {
     let n: lang::Node = m.w.node(bind)
     if n.kind != lang::Nk.Bind {
         return 0
@@ -2528,6 +2528,10 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
         }
         for k in 0..<m.w.p.tree.count(n.a) {
             let bind: u32 = m.w.p.tree.item(n.a, k)
+            if n.b != 0 && (m.w.node(n.b).a & lang::MOD_ASYNC) != 0 {
+                m->later_globals(bind)
+                continue
+            }
             let before: u32 = m.mark()
             m.whole_of = 0
             if m.w.declared_by(bind).len() == 0 {
@@ -2553,6 +2557,33 @@ fn (m: mut Maker)->make_main(id: u32, key: Key) {
     }
     m->close(0)
     m.c->give([])
+}
+
+// `async let` among the statements of the program: as in a body, but the names are everyone's.
+fn (m: mut Maker)->later_globals(bind: u32) {
+    let all: List<u32> = m.w.declared_by(bind).clone()
+    if all.len() == 0 {
+        m->unready("`async let` without a name in the program's first file")
+        return
+    }
+    let at: usize = m.at
+    let node: u32 = m.node
+    m->first_frame(all[0], 0)
+    let none: u32 = m->empty_pack()
+    let kept: u32 = m->kept_type(all[0], lang::NO_GENERICS, none)
+    let whole: u32 = m.w.types.part(kept, 1)
+    let object: Val = m->later_task(m.w.node(bind).b, whole)
+    m.at = at
+    m.node = node
+    if m.c.ended() {
+        return
+    }
+    for decl in all {
+        let place: Val = m->global_place(decl)
+        // The name doesn't hold it: it ends with the program's statements.
+        m->store_bits(object.as_type(place.type), place.base, place.at)
+    }
+    m->end_later(object, whole)
 }
 
 fn (m: mut Maker)->serve(key: Key) {

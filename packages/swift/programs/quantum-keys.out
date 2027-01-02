@@ -15,7 +15,7 @@ x-wing ["1216 c9a3565ffde4f72b51661be3", "02ed14d55121ca47e2aa279a7fdba9867f7d9b
 a text that isn't one a0d824e8f8b9bbd46fc89c8da910d3ec94c53bf9d87a39e1d0ed19c79e5d448b
 one time true
 another's key error publicKeyMismatchDuringInitialization
-a key too large error invalidParameter
+a key too large error underlyingCoreCryptoError(error: -7)
 65 ["1952 d666806e11cee19a7c989f74", "1800725067e388d837d911fe4f66101cc1961b1bb755030dc574272cfb00013f", "3309", "true true false false"]
 87 ["2592 91dc389cfaa01470b7f66eee", "e6cf50a9c2fa5234f59949ff61f8161db4d629532127f4aefa8bb10811ecfb1e", "4627", "false"]
 sealed [1120, "one", "two"]

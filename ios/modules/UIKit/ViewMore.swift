@@ -11,7 +11,7 @@ import CoreGraphics
     var touchOptions: UIAccessibility.DirectTouchOptions = []
     var restores: String?, group: String?, groupPriority = UIFocusGroupPriority.ignored
 }
-@_foreign public nonisolated struct UIFocusGroupPriority: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let ignored = Self(rawValue: 0), previouslyFocused = Self(rawValue: 1000), prioritized = Self(rawValue: 2000), currentlyFocused = Self(rawValue: Int.max) }
+@_foreign public nonisolated struct UIFocusGroupPriority: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public init(_ raw: Int) { rawValue = raw }; public static let ignored = Self(rawValue: 0), previouslyFocused = Self(rawValue: 1000), prioritized = Self(rawValue: 2000), currentlyFocused = Self(rawValue: Int.max) }
 
 extension UIView {
     private func rarely<T>(_ k: ReferenceWritableKeyPath<Rare, T>, _ v: T) { if rare == nil { rare = Rare() }; rare![keyPath: k] = v }
@@ -156,7 +156,7 @@ public nonisolated struct UICornerConfiguration: Hashable, Sendable {
 
 // MARK: Motion, hover, large words
 
-@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil } }
+@MainActor @preconcurrency open class UIMotionEffect: NSObject { public override init() { super.init() }; public init?(coder: NSCoder) { unready("a motion effect out of an archive") }; open func keyPathsAndRelativeValues(forViewerOffset o: UIOffset) -> [String: Any]? { nil } }
 @MainActor @preconcurrency open class UIInterpolatingMotionEffect: UIMotionEffect {
     @_foreign("UIInterpolatingMotionEffectType") public nonisolated enum EffectType: Int, Sendable { case tiltAlongHorizontalAxis, tiltAlongVerticalAxis }
     public let keyPath: String, type: EffectType
