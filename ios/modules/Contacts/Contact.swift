@@ -75,7 +75,7 @@ public final class CNLabeledValue<ValueType: NSObject>: NSObject, NSCopying, @un
 /// Everything of somebody; a contact that came out of a store knows only what was asked for.
 struct Person: Codable, Equatable {
     struct Labeled: Codable, Equatable { var id: String, label: String?, value: [String: String] }
-    var id = UUID().uuidString, type = CNContactType.person, words: [String: String] = [:], birthday: DateComponents?, other: DateComponents?, image: Data?, thumbnail: Data?, lists: [String: [Labeled]] = [:], dates: [String: [String]] = [:]
+    var id = UUID().uuidString + ":ABPerson", type = CNContactType.person, words: [String: String] = [:], birthday: DateComponents?, other: DateComponents?, image: Data?, thumbnail: Data?, lists: [String: [Labeled]] = [:], dates: [String: [String]] = [:]
 }
 open class CNContact: NSObject, NSCopying, NSMutableCopying, @unchecked Sendable {
     var own = Person(), keys: Set<String>?

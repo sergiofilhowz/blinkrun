@@ -197,32 +197,40 @@ public func _expectedGap(_ source: String) { let s = source.components(separated
 func _notes(_ s: String) -> [Comment] { s.isEmpty ? [] : s.components(separatedBy: "\u{1}").map { Comment(rawValue: $0) } }
 
 public func _macro_expect(_ c: Bool, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) {
+    looked()
     if !c { failed(text, false, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column)) }
 }
 public func _macro_require(_ c: Bool, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) throws {
+    looked()
     if !c { throw failed(text, false, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true) }
 }
 public func _macro_require<T>(_ v: T?, _ comment: @autoclosure () -> Comment? = nil, sourceLocation: SourceLocation? = nil, text: String = #_sourceText, notes: String = #_sourceNotes, file: String = #filePath, id: String = #fileID, line: Int = #line, column: Int = #column) throws -> T {
+    looked()
     if let v { return v }
     throw failed(text, v as Any, notes, comment(), sourceLocation ?? SourceLocation(fileID: id, filePath: file, line: line, column: column), required: true)
 }
 
+/// A condition was looked at.
+private func looked() { if _Looks.areCounted { (Around.now.looks ?? _Looks.here).add() } }
 private func words(_ e: any Error) -> String { let s = "\"\(String(describingForTest: e))\"", t = "\(type(of: e))"; return s.contains(t) ? s : "\(s) of type \(t)" }
 private func none<R>(_ r: R) -> String { "an error was expected but none was thrown" + (R.self == Void.self ? "" : " and \"\(r)\" was returned") }
 /// Why what came of it isn't what was wanted, where it isn't
 private func judge<E: Error, R>(_ type: E.Type, _ r: Result<R, any Error>) -> String? {
-    switch r {
+    looked()
+    return switch r {
     case .success(let v): E.self == Never.self ? nil : none(v)
     case .failure(let e): E.self == Never.self ? "an error was thrown when none was expected: \(words(e))" : e is E ? nil : "expected error of type \(E.self), but \(words(e)) was thrown instead"
     }
 }
 private func judge<E: Error & Equatable, R>(_ wanted: E, _ r: Result<R, any Error>) -> String? {
-    switch r {
+    looked()
+    return switch r {
     case .success(let v): none(v)
     case .failure(let e): e as? E == wanted ? nil : "expected error \(words(wanted)), but \(words(e)) was thrown instead"
     }
 }
 private func judge<R>(_ f: (any Error) throws -> Bool, _ r: Result<R, any Error>) -> String? {
+    looked()
     switch r {
     case .success(let v): return none(v)
     case .failure(let e): do { return try f(e) ? nil : "unexpected error \(words(e)) was thrown" } catch { Issue(kind: .errorCaught(error), comments: []).record(); return "a second error \(words(error)) was thrown when checking error \(words(e))" }
@@ -307,6 +315,7 @@ public func confirmation<R>(_ comment: Comment? = nil, expectedCount: Int = 1, i
 }
 public func confirmation<R>(_ comment: Comment? = nil, expectedCount: some RangeExpression<Int> & Sequence<Int> & Sendable, isolation: isolated (any Actor)? = #isolation, sourceLocation l: SourceLocation = #_sourceLocation, _ body: (Confirmation) async throws -> sending R) async rethrows -> R {
     let c = Confirmation()
+    looked()
     defer { if !expectedCount.contains(c.times) { Issue(kind: .confirmationMiscounted(actual: c.times, expected: expectedCount), comments: [comment].compactMap { $0 }, sourceLocation: l).record() } }
     return try await body(c)
 }

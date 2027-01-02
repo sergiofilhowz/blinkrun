@@ -809,7 +809,7 @@ import Network
     /// Addresses and telephone numbers that a page has as text only become links where an app wants them; what is a link, or no text to read, stays as it is.
     @Test func textThatBecomesLinks() async {
         let some = "<p>Call (415) 555-0132, or see www.<b>example</b>.org.</p><a href='about:x'>www.example.org</a><button>www.example.org</button><pre>jane@example.com</pre><iframe srcdoc='<p>https://example.com/a?b=c</p>'></iframe>"
-        for (kinds, links) in [(.all, ["about:x", "https://www.example.org", "https://www.example.org", "https://www.example.org", "https://example.com/a?b=c", "mailto:jane@example.com", "tel:4155550132"]), (.phoneNumber, ["about:x", "tel:4155550132"]), ([], ["about:x"])] as [(WKDataDetectorTypes, [String])] {
+        for (kinds, links) in [(.all, ["about:x", "https://example.com/a?b=c", "https://www.example.org", "https://www.example.org", "https://www.example.org", "mailto:jane@example.com", "tel:4155550132"]), (.phoneNumber, ["about:x", "tel:4155550132"]), ([], ["about:x"])] as [(WKDataDetectorTypes, [String])] {
             let e = Ears { c, _ in c.dataDetectorTypes = kinds }
             await e.show(some)
             let all = "[...document.links, ...frames[0].document.links].map(a => a.getAttribute('href')).sort()"

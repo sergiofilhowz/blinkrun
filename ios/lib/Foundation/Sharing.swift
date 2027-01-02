@@ -27,10 +27,10 @@ public final class NSFileCoordinator: NSObject {
         Self.held.remove(at: Self.held.lastIndex { $0.path == path && $0.stack == me }!)
         Self.line.callAll()
     }
-    public func coordinate(readingItemAt url: URL, options: ReadingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor read: (URL) -> Void) { hold(url, false, read) }
-    public func coordinate(writingItemAt url: URL, options: WritingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor write: (URL) -> Void) { hold(url, true, write); tells(url) { $0.presentedItemDidChange() } }
-    public func coordinate(readingItemAt a: URL, options: ReadingOptions = [], writingItemAt b: URL, options o: WritingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor f: (URL, URL) -> Void) { hold(a, false) { a in hold(b, true) { f(a, $0) } }; tells(b) { $0.presentedItemDidChange() } }
-    public func coordinate(writingItemAt a: URL, options: WritingOptions = [], writingItemAt b: URL, options o: WritingOptions = [], error: UnsafeMutablePointer<NSError?>?, byAccessor f: (URL, URL) -> Void) { hold(a, true) { a in hold(b, true) { f(a, $0) } }; for u in [a, b] { tells(u) { $0.presentedItemDidChange() } } }
+    public func coordinate(readingItemAt url: URL, options: ReadingOptions = [], error: AutoreleasingUnsafeMutablePointer<NSError?>?, byAccessor read: (URL) -> Void) { hold(url, false, read) }
+    public func coordinate(writingItemAt url: URL, options: WritingOptions = [], error: AutoreleasingUnsafeMutablePointer<NSError?>?, byAccessor write: (URL) -> Void) { hold(url, true, write); tells(url) { $0.presentedItemDidChange() } }
+    public func coordinate(readingItemAt a: URL, options: ReadingOptions = [], writingItemAt b: URL, options o: WritingOptions = [], error: AutoreleasingUnsafeMutablePointer<NSError?>?, byAccessor f: (URL, URL) -> Void) { hold(a, false) { a in hold(b, true) { f(a, $0) } }; tells(b) { $0.presentedItemDidChange() } }
+    public func coordinate(writingItemAt a: URL, options: WritingOptions = [], writingItemAt b: URL, options o: WritingOptions = [], error: AutoreleasingUnsafeMutablePointer<NSError?>?, byAccessor f: (URL, URL) -> Void) { hold(a, true) { a in hold(b, true) { f(a, $0) } }; for u in [a, b] { tells(u) { $0.presentedItemDidChange() } } }
     public var purposeIdentifier = UUID().uuidString
     public func cancel() {}
     public func item(at a: URL, willMoveTo b: URL) {}

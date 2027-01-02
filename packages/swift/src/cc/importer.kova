@@ -233,6 +233,23 @@ fn (w: World).swift_name(d: Decl) String {
     return as_name(w.r.names.name(d.name))
 }
 
+fn (w: World).record_name(id: u32) String {
+    let r: Record = w.t.records[usize(id)]
+    if r.swift != 0 {
+        return String.over(w.r.src[usize(r.swift)..<usize(r.swift_to)]).clone()
+    }
+    return as_name(w.r.names.name(r.name))
+}
+
+// `typedef struct Lock { … } SWIFT_NAME(_Lock) Lock`: the two are one in Swift.
+fn (w: World).typedef_name(d: Decl) String {
+    let of: Ty = w.t.at(d.type)
+    if d.swift == 0 && of.kind == Kd.Record && w.t.records[usize(of.a)].name == d.name {
+        return w.record_name(of.a)
+    }
+    return w.swift_name(d)
+}
+
 // Names that Swift has types of its own for
 fn swift_type_of(name: String) String {
     match name {
@@ -296,7 +313,7 @@ fn (w: World).swift_type(s: Shown, type: u32) String {
             if w.t.kind(one.plain) == Kd.Function || w.swift_type(s, d.type).len() == 0 {
                 return w.swift_type(s, d.type)
             }
-            return w.swift_name(d)
+            return w.typedef_name(d)
         }
         Kd.Pointer => return w.swift_pointer(s, one.a)
         Kd.Array => {
@@ -345,7 +362,7 @@ fn (w: World).swift_type(s: Shown, type: u32) String {
                 return ""
             }
             if r.name != 0 {
-                return as_name(w.r.names.name(r.name))
+                return w.record_name(one.a)
             }
             return (s.records.get(one.a) ?? "").clone()
         }
@@ -426,7 +443,7 @@ fn (w: mut World)->show_tag(s: mut Shown, one: Seen) {
     if of.kind == Kd.Record {
         let r: Record = w.t.records[usize(of.a)]
         if r.complete && w.is_mine(s, r.at) {
-            w->show_record(mut s, of.a, as_name(w.r.names.name(r.name)), "", "")
+            w->show_record(mut s, of.a, w.record_name(of.a), "", "")
         }
         return
     }
@@ -872,7 +889,7 @@ fn (w: mut World)->show_decl(s: mut Shown, id: u32) {
 }
 
 fn (w: mut World)->show_typedef(s: mut Shown, d: Decl) {
-    let name: String = w.swift_name(d)
+    let name: String = w.typedef_name(d)
     let of: Ty = w.t.at(d.type)
     // The one that a struct without a name is called by
     if of.kind == Kd.Record && w.t.records[usize(of.a)].name == 0 {

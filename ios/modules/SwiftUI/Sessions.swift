@@ -1,0 +1,121 @@
+@_spi(Modules) import UIKit
+
+// What both ends of a drag are told on its way, and what they say of it: which operations there may be, and which of a container's
+// things go along.
+
+public struct DragConfiguration: CustomDebugStringConvertible {
+    public struct OperationsWithinApp: Sendable { var move: Bool; public init(allowMove: Bool = false) { move = allowMove } }
+    public struct OperationsOutsideApp: Sendable { var copy: Bool; public init(allowCopy: Bool = true) { copy = allowCopy } }
+    public var operationsWithinApp: OperationsWithinApp, operationsOutsideApp: OperationsOutsideApp
+    public init(operationsWithinApp: OperationsWithinApp = .init(), operationsOutsideApp: OperationsOutsideApp = .init()) { (self.operationsWithinApp, self.operationsOutsideApp) = (operationsWithinApp, operationsOutsideApp) }
+    public init(allowMove: Bool) { self.init(operationsWithinApp: .init(allowMove: allowMove)) }
+    public var debugDescription: String { "DragConfiguration(operationsWithinApp: \(operationsWithinApp), operationsOutsideApp: \(operationsOutsideApp))" }
+}
+public struct DropConfiguration { public let operation: DropOperation; public init(operation: DropOperation) { self.operation = operation } }
+
+public struct DragSession: Identifiable {
+    public struct ID: Hashable, Sendable { let own: ObjectIdentifier }
+    public enum Phase: Hashable, Sendable { case initial, active, ended(DropOperation), dataTransferCompleted }
+    public let id: ID, phase: Phase
+    public var location: CGPoint
+    public var draggedItemIndex: Int { 0 }
+    let ids: [AnyHashable]
+    /// Those of them that are of this type
+    public func draggedItemIDs<ItemID: Hashable>(for: ItemID.Type) -> [ItemID] { ids.compactMap { $0.base as? ItemID } }
+}
+public struct DropSession: Identifiable, CustomDebugStringConvertible {
+    public struct ID: Hashable, Sendable { let own: ObjectIdentifier }
+    public enum Phase: Hashable, Sendable { case entering, active, exiting, ended(DropOperation), dataTransferCompleted }
+    public struct LocalSession { let ids: [AnyHashable]; public func draggedItemIDs<ItemID: Hashable>(for: ItemID.Type) -> [ItemID] { ids.compactMap { $0.base as? ItemID } } }
+    public let id: ID, phase: Phase
+    public var location: CGPoint, itemsCount: Int, suggestedOperations: DropOperation.Set, localSession: LocalSession?
+    public var debugDescription: String { "DropSession(phase: \(phase), location: \(location), itemsCount: \(itemsCount), suggestedOperations: \(suggestedOperations))" }
+}
+extension DropOperation {
+    public struct Set: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let copy = Self(rawValue: 1), move = Self(rawValue: 2), forbidden = Self(rawValue: 4), cancel = Self(rawValue: 8) }
+    init(_ o: UIDropOperation) { self = switch o { case .copy: .copy; case .move: .move; case .forbidden: .forbidden; default: .cancel } }
+    var kit: UIDropOperation { switch self { case .copy: .copy; case .move, .delete: .move; case .forbidden: .forbidden; case .cancel: .cancel } }
+}
+
+// MARK: What goes along
+
+/// What a view gives to who takes it up.
+struct Gift { var items: [NSItemProvider], ids: [AnyHashable] = [] }
+/// What a view of SwiftUI's has taken up, beside what UIKit knows of it.
+final class Luggage { let ids: [AnyHashable], may: DropOperation.Set; init(_ ids: [AnyHashable], _ may: DropOperation.Set) { (self.ids, self.may) = (ids, may) } }
+/// Around views that may be taken up together: it says what some of them are. And which of them are chosen.
+struct Crate { let of: Any.Type, space: Namespace.ID?, gives: @MainActor ([AnyHashable]) -> Gift }
+struct Crated { let of: Any.Type, space: Namespace.ID?, ids: @MainActor () -> [AnyHashable] }
+
+func carried<T: Transferable>(_ v: T) -> NSItemProvider { let p = NSItemProvider(); p.register(v); return p }
+/// Who one is, if it says so
+func own<T>(_ v: T) -> [AnyHashable] { (v as? any Identifiable).map { [AnyHashable($0.id as any Hashable)] } ?? [] }
+
+extension View {
+    nonisolated func gives(in space: Namespace.ID? = nil, preview: (any View)? = nil, _ f: @escaping @MainActor () -> Gift?) -> Kept<Self> { kept("onDrag", Offer(gives: f, preview: preview, space: space)) }
+
+    // The identity of what is carried goes with it: to whom it is let go over in this app, and to a container around it.
+    public nonisolated func draggable<Item: Transferable & Identifiable>(_ t: Item.Type = Item.self, containerNamespace: Namespace.ID? = nil, _ item: @escaping () -> Item?) -> some View where Item.ID: Sendable { draggable(t, id: \.id, containerNamespace: containerNamespace, item) }
+    public nonisolated func draggable<Item: Transferable & Identifiable>(_ t: Item.Type = Item.self, item: @autoclosure @escaping () -> Item?, containerNamespace: Namespace.ID? = nil) -> some View where Item.ID: Sendable { draggable(t, id: \.id, containerNamespace: containerNamespace, item) }
+    public nonisolated func draggable<Item: Transferable, ItemID: Hashable & Sendable>(_ t: Item.Type = Item.self, id: KeyPath<Item, ItemID>, item: @autoclosure @escaping () -> Item?, containerNamespace: Namespace.ID? = nil) -> some View { draggable(t, id: id, containerNamespace: containerNamespace, item) }
+    public nonisolated func draggable<Item: Transferable, ItemID: Hashable & Sendable>(_ t: Item.Type = Item.self, id: KeyPath<Item, ItemID>, containerNamespace: Namespace.ID? = nil, _ payload: @escaping () -> Item?) -> some View { gives(in: containerNamespace) { payload().map { Gift(items: [carried($0)], ids: [$0[keyPath: id]]) } } }
+    /// The container has what goes by this name.
+    public nonisolated func draggable<ItemID: Hashable & Sendable>(containerItemID: ItemID, containerNamespace: Namespace.ID? = nil) -> some View { gives(in: containerNamespace) { Gift(items: [], ids: [containerItemID]) } }
+
+    public nonisolated func dragContainer<Item: Transferable & Identifiable, Data: Collection<Item>>(for t: Item.Type = Item.self, in space: Namespace.ID? = nil, _ payload: @escaping ([Item.ID]) -> Data) -> some View where Item.ID: Sendable { dragContainer(for: t, itemID: \.id, in: space, payload) }
+    public nonisolated func dragContainer<ItemID: Hashable & Sendable, Item: Transferable, Data: Collection<Item>>(for: Item.Type = Item.self, itemID: KeyPath<Item, ItemID>, in space: Namespace.ID? = nil, _ payload: @escaping ([ItemID]) -> Data) -> some View {
+        kept("dragContainer", Crate(of: ItemID.self, space: space) { let all = payload($0.compactMap { $0.base as? ItemID }); return Gift(items: all.map(carried), ids: all.map { $0[keyPath: itemID] }) })
+    }
+    public nonisolated func dragContainerSelection<ItemID: Hashable & Sendable>(_ all: @autoclosure @escaping () -> [ItemID], containerNamespace: Namespace.ID? = nil) -> some View { kept("dragContainerSelection", Crated(of: ItemID.self, space: containerNamespace) { all() }) }
+
+    public nonisolated func dragConfiguration(_ c: DragConfiguration) -> some View { kept("dragConfiguration", c) }
+    public nonisolated func dropConfiguration(_ f: @escaping (DropSession) -> DropConfiguration) -> some View { kept("dropConfiguration", f) }
+    public nonisolated func onDragSessionUpdated(_ f: @escaping (DragSession) -> Void) -> some View { kept("onDragSessionUpdated", f) }
+    public nonisolated func onDropSessionUpdated(_ f: @escaping (DropSession) -> Void) -> some View { kept("onDropSessionUpdated", f) }
+    public nonisolated func dropDestination<T: Transferable>(for: T.Type = T.self, isEnabled: Bool = true, action: @escaping ([T], DropSession) -> Void) -> some View {
+        kept("onDrop", T.importedTypes, Simple(near: { _ in }) { info in let s = info.session(.ended(.copy)); Loading(info.providers.filter { $0.carries(T.self) }) { all in action(all, s) }.start(); return true }, isEnabled)
+    }
+}
+
+extension Reached {
+    /// The modifier as it is now: the one that was there at first may have been told of a state that is no more.
+    var now: Marked { box.node?.boxes.lazy.compactMap { $0 as? Marked }.first { $0.name == box.name } ?? box }
+    /// The finger's place in it
+    func place(_ d: Dragging) -> CGPoint { let b = now, p = b.canvas.map { b.brought(d.location(in: $0.view)) } ?? .zero; return CGPoint(x: p.x - b.frame.minX, y: p.y - b.frame.minY) }
+}
+extension Offer {
+    /// What is taken up with this view, by the containers among those around it, from the inside out.
+    @MainActor func all(_ around: [Reached]) -> Gift? {
+        guard let own = gives() else { return nil }
+        guard let id = own.ids.first else { return own.items.isEmpty ? nil : own }
+        let of = type(of: id.base)
+        guard let k = around.firstIndex(where: { $0.box.name == "dragContainer" && ($0.box.values[0] as? Crate).map { $0.of == of && $0.space == space } == true }) else { return own.items.isEmpty ? nil : own }
+        let chosen = around[k...].lazy.compactMap { $0.box.name == "dragContainerSelection" ? $0.box.values[0] as? Crated : nil }.first { $0.of == of && $0.space == space }?.ids() ?? []
+        let all = (around[k].box.values[0] as! Crate).gives(chosen.contains(id) ? chosen : [id])
+        return all.items.isEmpty ? nil : all
+    }
+    /// What the views around it say of how it may end, and who of them is told of its way.
+    @MainActor static func watched(_ d: Dragging, _ ids: [AnyHashable], _ around: [Reached]) {
+        let how = around.first { $0.box.name == "dragConfiguration" }?.box.values[0] as? DragConfiguration ?? DragConfiguration()
+        d.localContext = Luggage(ids, how.operationsWithinApp.move ? [.copy, .move] : .copy)
+        let who = around.filter { $0.box.name == "onDragSessionUpdated" }, then = d.tell
+        if who.isEmpty { return }
+        func say(_ p: DragSession.Phase) { for one in who { (one.now.values[0] as? (DragSession) -> Void)?(DragSession(id: .init(own: ObjectIdentifier(d)), phase: p, location: one.place(d), ids: ids)) } }
+        d.tell = { what in
+            then(what)
+            switch what {
+            case .begins: say(.initial)
+            case .moved: say(.active)
+            case .ends(let o): say(.ended(DropOperation(o)))
+            case .ended(let o): if o == .copy || o == .move { say(.dataTransferCompleted) }
+            case .given: break
+            }
+        }
+    }
+}
+extension Dragging {
+    func session(_ p: DropSession.Phase, at: CGPoint) -> DropSession {
+        let own = localContext as? Luggage
+        return DropSession(id: .init(own: ObjectIdentifier(self)), phase: p, location: at, itemsCount: items.count, suggestedOperations: own?.may ?? (allowsMoveOperation ? [.copy, .move] : .copy), localSession: .init(ids: own?.ids ?? []))
+    }
+}

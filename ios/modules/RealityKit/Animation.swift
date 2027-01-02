@@ -96,6 +96,10 @@ public struct FromToByAnimation<Value: AnimatableData>: Course {
             let a = from ?? (to != nil && by != nil ? to! : was), z = to ?? by.map { a.added($0) } ?? was
             var v = a.blended(z, timing(Float(span > 0 ? t / span : 1)))
             if isAdditive { v = was.added(v) }
+            if !(isScaleAnimated && isRotationAnimated && isTranslationAnimated), var t = v as? Transform, let w = was as? Transform {
+                if !isScaleAnimated { t.scale = w.scale }; if !isRotationAnimated { t.rotation = w.rotation }; if !isTranslationAnimated { t.translation = w.translation }
+                v = t as! B
+            }
             e.show(share < 1 ? was.blended(v, share) : v, at: b)
         }
         go(was)

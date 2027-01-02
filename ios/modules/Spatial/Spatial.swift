@@ -190,8 +190,7 @@ public struct Rect3D: Hashable, Primitive3D, Translatable3D, Rotatable3D, Scalab
     public func union(_ r: Rect3D) -> Rect3D { isNull ? r : r.isNull ? self : Rect3D(points: [min, max, r.min, r.max]) }
     public mutating func formUnion(_ r: Rect3D) { self = union(r) }
     public mutating func formIntersection(_ r: Rect3D) -> Bool { if let i = intersection(r) { self = i; return true }; return false }
-    public func insetBy(dXYZ d: Size3D) -> Rect3D { Rect3D(origin: origin + d, size: size - d * 2) }
-    public func insetBy(dx: Double, dy: Double, dz: Double) -> Rect3D { insetBy(dXYZ: Size3D(width: dx, height: dy, depth: dz)) }
+    public func inset(by d: Size3D) -> Rect3D { Rect3D(origin: origin + d, size: size - d * 2) }
     public func offsetBy(dXYZ d: Vector3D) -> Rect3D { Rect3D(origin: origin + d, size: size) }
     public func offsetBy(dx: Double, dy: Double, dz: Double) -> Rect3D { offsetBy(dXYZ: Vector3D(x: dx, y: dy, z: dz)) }
     public func applying(_ t: AffineTransform3D) -> Rect3D { Rect3D(points: cornerPoints.map { $0.applying(t) }) }

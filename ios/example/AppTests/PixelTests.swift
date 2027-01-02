@@ -284,6 +284,48 @@ import XCTest
         XCTAssertEqual(p.at(11, 1), [0, 0, 0, 0], "a corner that the circle leaves free")
         XCTAssertEqual(Int(p.at(35, 10)[3]), 128, accuracy: 2)
     }
+    /// One that is opaque has edges, and nothing comes in from beyond them.
+    func testABlurThatIsOpaqueHasEdges() throws {
+        func seen(_ opaque: Bool) throws -> Pixels { try picture(HStack(spacing: 0) { Color(red: 1, green: 0, blue: 0); Color(red: 0, green: 0, blue: 1) }.frame(width: 20, height: 20).blur(radius: 4, opaque: opaque).padding(10).background(.white)) }
+        let hard = try seen(true), soft = try seen(false)
+        XCTAssertEqual(hard.at(8, 20), [255, 255, 255, 255])
+        XCTAssertEqual(hard.at(10.5, 20)[1], 0)
+        XCTAssertEqual(Int(hard.at(19.5, 11)[0]), 134, accuracy: 12)
+        XCTAssertLessThan(soft.at(8, 20)[1], 240)
+        XCTAssertGreaterThan(soft.at(10.5, 20)[1], 60)
+    }
+    /// A style's own shadows are seen on all that is drawn with it, not on shapes alone.
+    func testAStyleBringsItsShadows() throws {
+        let red = Color(red: 1, green: 0, blue: 0), heavy = Font.system(size: 60, weight: .black)
+        func seen(_ v: some View) throws -> Pixels { try picture(v.font(heavy).frame(width: 60, height: 80)) }
+        /// Whether there is red that is darker than it was said, and something that is black and thin.
+        func has(_ p: Pixels) -> (inner: Bool, drop: Bool) {
+            var (inner, drop) = (false, false)
+            for x in 0..<60 { for y in 0..<80 {
+                let c = p.at(Double(x), Double(y))
+                if c[3] == 255, c[0] < 200, c[1] < 8 { inner = true }
+                if c[0] < 8, c[3] > 30, c[3] < 250 { drop = true }
+            } }
+            return (inner, drop)
+        }
+        let inner = red.shadow(.inner(color: .black, radius: 2, x: 3, y: 3)), drop = red.shadow(.drop(color: .black.opacity(0.5), radius: 2, x: 5, y: 5))
+        func both(_ name: String, _ make: (AnyShapeStyle) -> AnyView) throws {
+            let (a, b, plain) = (has(try seen(make(AnyShapeStyle(inner)))), has(try seen(make(AnyShapeStyle(drop)))), has(try seen(make(AnyShapeStyle(red)))))
+            XCTAssertTrue(a.inner, name); XCTAssertTrue(b.drop, name)
+            XCTAssertFalse(plain.inner || plain.drop, name)
+        }
+        try both("words around") { AnyView(Text("I").foregroundStyle($0)) }
+        try both("words themselves") { AnyView(Text("I").foregroundStyle($0) + Text(verbatim: "")) }
+        try both("a sign") { AnyView(Image(systemName: "heart.fill").foregroundStyle($0)) }
+        try both("a line") { AnyView(Circle().stroke($0, lineWidth: 12).padding(14)) }
+        try both("a canvas") { s in AnyView(Canvas { c, _ in c.fill(Path(CGRect(x: 10, y: 10, width: 30, height: 30)), with: .style(s)) }) }
+    }
+    /// A sign among words is painted with what they are painted with, also where that is no single colour.
+    func testASignAmongWordsHasTheirInk() throws {
+        let p = try picture(Text(Image(systemName: "square.fill")).font(.system(size: 60)).foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0, blue: 0), Color(red: 0, green: 0, blue: 1)], startPoint: .top, endPoint: .bottom)).frame(width: 80, height: 80))
+        XCTAssertGreaterThan(p.at(40, 20)[0], p.at(40, 60)[0])
+        XCTAssertLessThan(p.at(40, 20)[2], p.at(40, 60)[2])
+    }
     func testAGroupFadesEachPartByItselfUnlessItIsMadeOne() throws {
         let two = ZStack { Color.black; Color.black }.frame(width: 10, height: 10)
         XCTAssertEqual(Int(try picture(two.opacity(0.5)).at(5, 5)[3]), 191, accuracy: 2)
@@ -379,6 +421,38 @@ import XCTest
         XCTAssertEqual(Int(p.at(5, 5)[3]), 128, accuracy: 2)
         XCTAssertEqual(p.at(12, 5), [0, 0, 255, 255])
         XCTAssertEqual(p.at(17, 5), [0, 0, 0, 0])
+    }
+    /// The layer of a picture's view says which part of it there is to see, and how its px are mixed.
+    func testAPartOfAPicture() {
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        let four = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4), format: f).image { c in
+            for (i, k) in [UIColor(red: 1, green: 0, blue: 0, alpha: 1), UIColor(red: 0, green: 1, blue: 0, alpha: 1), UIColor(red: 0, green: 0, blue: 1, alpha: 1), .black].enumerated() { k.setFill(); c.fill(CGRect(x: i % 2 * 2, y: i / 2 * 2, width: 2, height: 2)) }
+        }
+        let v = UIImageView(image: four), room = UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+        room.backgroundColor = .white
+        room.addSubview(v)
+        // In a picture as sharp as the screen, since a less sharp one mixes what is seen.
+        func seen() -> Pixels { Pixels(UIGraphicsImageRenderer(size: room.bounds.size).image { _ in room.drawHierarchy(in: room.bounds, afterScreenUpdates: true) }) }
+        v.frame = CGRect(x: 10, y: 10, width: 40, height: 20)
+        v.layer.magnificationFilter = .nearest
+        v.layer.contentsRect = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        var p = seen()
+        XCTAssertEqual([p.at(11, 19), p.at(48, 19), p.at(11, 21), p.at(9, 15), p.at(51, 15)], [[0, 255, 0, 255], [0, 255, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255]])
+        v.contentMode = .scaleAspectFit
+        p = seen()
+        XCTAssertEqual([p.at(24, 15), p.at(26, 15), p.at(34, 25), p.at(36, 25)], [[255, 255, 255, 255], [0, 255, 0, 255], [0, 0, 0, 255], [255, 255, 255, 255]])
+    }
+
+    /// Once around is a whole circle, whichever way one goes: a hole in what is filled.
+    func testAWholeTurnBackwards() {
+        let p = UIBezierPath(rect: CGRect(x: 0, y: 0, width: 40, height: 40))
+        p.append(UIBezierPath(arcCenter: CGPoint(x: 20, y: 20), radius: 10, startAngle: 0, endAngle: 2 * .pi, clockwise: false))
+        XCTAssertFalse(p.contains(CGPoint(x: 20, y: 20)))
+        XCTAssertTrue(p.contains(CGPoint(x: 5, y: 5)))
+        let spins = UIActivityIndicatorView(style: .large)
+        spins.color = nil
+        XCTAssertEqual(spins.color, .secondaryLabel)
     }
 }
 

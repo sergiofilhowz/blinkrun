@@ -1,0 +1,13 @@
+by a function
+WayOf<Shelf, Int>
+by a value
+WayOf<Shelf, ()>
+book(3) empty
+by a way
+by a way
+ByWay<Shelf, WayOf<Shelf, Int>> book(4) ByWay<Shelf, WayOf<Shelf, ()>> empty
+by a function
+by a way
+ByWay<Shelf, WayOf<Shelf, Int>>
+WayOf<Shelf, Int> book(5) book(6)
+exit 0

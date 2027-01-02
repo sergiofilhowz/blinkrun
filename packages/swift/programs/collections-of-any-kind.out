@@ -1,0 +1,8 @@
+é 5 5 true false AnyIndex
+[3, 2, 1] Optional(3) 3 2
+3 [6, 8] Optional(4)
+true true false
+5 hé false true
+false false false false
+[1, 2, 3] [0, 1, 2, 3, 4] Optional([1, 2, 3])
+exit 0

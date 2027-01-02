@@ -185,7 +185,32 @@ import XCTest
     func testOnlySomeLettersCanBePictures() {
         for s in ["1", "#", "©"] { XCTAssertEqual(wide(s + "\u{FE0F}", .systemFont(ofSize: 20)), 25, accuracy: 0.01, s) }
         for s in ["x", "א", "ab"] { XCTAssertEqual(wide(s + "\u{FE0F}"), wide(s), accuracy: 0.01, s) }
+        // And what is a picture by itself a letter, if there is one.
+        let fonts = [UIFont.systemFont(ofSize: 17), .systemFont(ofSize: 17).serifs, .monospacedSystemFont(ofSize: 17, weight: .regular), UIFont(name: "Helvetica", size: 17)!]
+        for (s, all) in [("\u{2708}", [(16.302, 16.302), (22, 10.235), (10.235, 10.235), (22, 10.235)]), ("\u{231A}", [(23, 9.828), (23, 9.828), (23, 9.828), (22, 9.828)]), ("\u{203C}", [(23, 9.452), (9.737, 9.737), (10.235, 10.235), (9.446, 9.446)]), ("\u{2194}", [(15.863, 15.863), (17, 17), (10.509, 10.509), (22, 15.572)]), ("\u{1F321}", [(23, 23), (22, 23), (22, 23), (22, 22)])] as [(String, [(CGFloat, CGFloat)])] {
+            for (f, (bare, letter)) in zip(fonts, all) {
+                XCTAssertEqual(wide(s, f), bare, accuracy: 0.01, "\(s) \(f.fontName)")
+                XCTAssertEqual(wide(s + "\u{FE0E}", f), letter, accuracy: 0.01, "\(s) as a letter \(f.fontName)")
+            }
+        }
         for c in ["\u{115F}", "\u{1160}", "\u{3164}", "\u{FFF9}"] { XCTAssertEqual(wide("a\(c)b"), wide("ab"), accuracy: 0.01) }
+    }
+    /// A 1 that has the room of any other digit is drawn as narrow as ever.
+    func testAnEvenOneIsNoWiderThanAnother() {
+        func ink(_ s: String, _ f: UIFont) -> (from: Int, to: Int) {
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+            let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 150, height: 150), format: format).image { c in UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 150, height: 150)); (s as NSString).draw(at: CGPoint(x: 10, y: 10), withAttributes: [.font: f]) })
+            let all = (0..<150).filter { x in (0..<150).contains { p.at(Double(x) + 0.5, Double($0) + 0.5)[0] < 128 } }
+            return (all.first ?? 0, all.last ?? 0)
+        }
+        for w in [UIFont.Weight.regular, .bold] {
+            let even = UIFont.monospacedDigitSystemFont(ofSize: 100, weight: w), own = UIFont.systemFont(ofSize: 100, weight: w), one = ink("1", even), other = ink("1", own)
+            XCTAssertEqual(wide("1", even), wide("0", even), accuracy: 0.01)
+            XCTAssertEqual(Double(one.to - one.from), Double(other.to - other.from), accuracy: 3)
+            // With room on both sides of it
+            XCTAssertGreaterThan(one.from, other.from + 2)
+            XCTAssertLessThan(Double(one.to), 10 + wide("1", even) - 8)
+        }
     }
     /// Consonants that a sign makes one, vowels that stand around their letter and words of Arabic are as wide as a simulator says, not as their letters are together.
     func testLettersThatAreJoinedAreAsWideAsWhatTheyBecome() {
@@ -237,5 +262,29 @@ import XCTest
         XCTAssertEqual(wide("1111", kNumberSpacingType, kMonospacedNumbersSelector), wide("0000", kNumberSpacingType, kMonospacedNumbersSelector), accuracy: 0.001)
         XCTAssertEqual(wide("1111", kNumberSpacingType, kProportionalNumbersSelector), wide("1111", nil), accuracy: 0.001)
         XCTAssertEqual([kStylisticAltSixOnSelector, kStylisticAltTwentyOffSelector, kUpperCaseSmallCapsSelector, kContextualAlternatesOffSelector], [12, 41, 1, 1])
+    }
+}
+private extension UIFont { var serifs: UIFont { UIFont(descriptor: fontDescriptor.withDesign(.serif)!, size: 0) } }
+
+// Packages add to these by the names that their type parameters have.
+private extension AnimatablePair where First == CGFloat, Second == CGFloat { var sum: CGFloat { first + second } }
+private extension List where SelectionValue == Never { var chooses: Bool { false } }
+private extension Picker where SelectionValue == Int, Label == Text { var what: String { "numbers" } }
+private extension TabView where SelectionValue == Int { var what: String { "tabs" } }
+private extension ProgressView where CurrentValueLabel == EmptyView { var what: String { "bar" } }
+private extension Slider where ValueLabel == EmptyView { var what: String { "slider" } }
+private extension ContentUnavailableView where Description == EmptyView, Actions == EmptyView { var what: String { "nothing" } }
+private extension SequenceGesture where First == LongPressGesture, Second == DragGesture { var what: String { "after" } }
+private extension UIViewRepresentableContext { typealias It = Representable }
+final class TypeNameTests: XCTestCase {
+    @MainActor func testTypeParametersHaveTheirNames() {
+        XCTAssertEqual(AnimatablePair<CGFloat, CGFloat>(1, 2).sum, 3)
+        XCTAssertFalse(List { Text("a") }.chooses)
+        XCTAssertEqual(Picker("a", selection: .constant(1)) { Text("b").tag(1) }.what, "numbers")
+        XCTAssertEqual(TabView(selection: .constant(1)) { Text("b").tag(1) }.what, "tabs")
+        XCTAssertEqual(ProgressView(value: 0.5).what, "bar")
+        XCTAssertEqual(Slider(value: .constant(0.5)) { Text("a") }.what, "slider")
+        XCTAssertEqual(ContentUnavailableView { Text("a") }.what, "nothing")
+        XCTAssertEqual(LongPressGesture().sequenced(before: DragGesture()).what, "after")
     }
 }

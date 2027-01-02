@@ -6,11 +6,11 @@
 
 /// What the modifiers say can be done to a row.
 @MainActor struct Deeds {
-    var swipes: [(edge: HorizontalEdge, full: Bool, view: any View, node: Node)] = [], delete: ((IndexSet) -> Void)?, move: ((IndexSet, Int) -> Void)?
+    var swipes: [(edge: HorizontalEdge, full: Bool, view: any View, node: Node, told: ((Bool) -> Void)?)] = [], delete: ((IndexSet) -> Void)?, move: ((IndexSet, Int) -> Void)?
     private var still = false, stays = false
     mutating func read(_ m: Marked) {
         switch m.name {
-        case "swipeActions": if let n = m.node, let v = m.values[2] as? any View { swipes.insert((m.values[0] as! HorizontalEdge, m.values[1] as! Bool, v, n), at: 0) }
+        case "swipeActions": if let n = m.node, let v = m.values[2] as? any View { swipes.insert((m.values[0] as! HorizontalEdge, m.values[1] as! Bool, v, n, m.values.count > 3 ? m.values[3] as? (Bool) -> Void : nil), at: 0) }
         case "onDelete": if delete == nil { delete = (m.values[0] as? RowDeed)?.delete }
         case "onMove": if move == nil { move = (m.values[0] as? RowDeed)?.move }
         case "deleteDisabled": if m.values[0] as? Bool == true { stays = true }
@@ -67,9 +67,9 @@ final class SidePan: UIPanGestureRecognizer {
         guard !gone.isEmpty else { return }
         all.removeAll { s in gone.contains { $0 === s } }
         // The one who presses may still be asking its views.
-        DispatchQueue.main.async { MainActor.assumeIsolated { gone.forEach { $0.end() } } }
+        DispatchQueue.main.async { MainActor.assumeIsolated { gone.forEach { $0.isOpen = false; $0.end() } } }
     }
-    func close(but one: RowSide? = nil) { for s in all where s !== one { s.held = false; s.aside.go(0) }; paints() }
+    func close(but one: RowSide? = nil) { for s in all where s !== one { s.held = false; s.aside.go(0); s.isOpen = false }; paints() }
 
     func make(_ row: RowBox, _ edge: HorizontalEdge) -> RowSide? {
         var buttons: [RowSide.Button] = [], nodes: [Node] = [], full = true, hard = false
@@ -96,6 +96,8 @@ final class SidePan: UIPanGestureRecognizer {
         guard !buttons.isEmpty else { nodes.forEach { $0.end() }; return nil }
         let side = RowSide(row.key, right: (edge == .trailing) != row.turned, full: full, buttons) { nodes.forEach { $0.end() } }
         side.isHard = hard
+        let told = row.deeds.swipes.filter { $0.edge == edge }.compactMap(\.told)
+        if !told.isEmpty { side.shows = { on in told.forEach { $0(on) } } }
         return side
     }
     /// Opens it by itself, as the sign of an edited row does.
@@ -106,6 +108,7 @@ final class SidePan: UIPanGestureRecognizer {
         s.aside.go(s.total(row.frame))
         s.aim(row.frame)
         all.append(s)
+        s.isOpen = true
         paints()
     }
 
@@ -122,6 +125,7 @@ final class SidePan: UIPanGestureRecognizer {
         guard !list.edits, let s = make(row, (d.x < 0) != row.turned ? .trailing : .leading) else { return false }
         close()
         all.append(s)
+        s.isOpen = true
         s.held = true
         return true
     }
@@ -140,7 +144,7 @@ final class SidePan: UIPanGestureRecognizer {
             if g.state == .ended, goes {
                 s.aside.go(r.width + 10, speed: max(0, speed))
                 press(s, 0)
-            } else { s.aside.go(g.state == .ended && d + speed * 0.1 > all / 2 ? all : 0, speed: speed) }
+            } else { s.aside.go(g.state == .ended && d + speed * 0.1 > all / 2 ? all : 0, speed: speed); s.isOpen = s.aside.to > 0 }
         }
         s.aim(r)
         paints()
@@ -153,6 +157,7 @@ final class SidePan: UIPanGestureRecognizer {
         list?.host?.settled { [weak self, weak s] in
             guard let self, let s, self.row(s) != nil, self.list?.many == was else { return }
             s.aside.go(0)
+            s.isOpen = false
             self.paints()
         }
     }
@@ -188,20 +193,19 @@ nonisolated public struct EditButton: View {
 private struct EditSwitch: Made {
     func made(_ n: Node) -> some View {
         let mode = n.env.editMode, on = mode?.wrappedValue.isEditing == true, sign = on && n.env.told["inBar"] != nil
-        Button(role: sign ? .confirm : nil, action: { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }) { if sign { Image(systemName: "checkmark").accessibilityLabel(String(system: "Done")).accessibilityRemoveTraits(.isSelected) } else { Text(on ? String(system: "Done") : String(system: "Edit")) } }.kept("edits")
+        Button(role: sign ? .confirm : nil, action: { withAnimation { mode?.wrappedValue = on ? .inactive : .active } }) { if sign { Image(systemName: "checkmark").accessibilityLabel(String(system: "Done")).accessibilityRemoveTraits(.isSelected) } else { Text(on ? String(system: "Done") : String(system: "Edit", as: "button")) } }.kept("edits")
     }
 }
 // What `onDelete` and `onMove` are answered with.
-extension RangeReplaceableCollection where Self: MutableCollection, Index == Int {
+extension RangeReplaceableCollection {
     public mutating func remove(atOffsets all: IndexSet) { for i in all.reversed() { remove(at: index(startIndex, offsetBy: i)) } }
 }
-extension MutableCollection where Index == Int {
+extension MutableCollection {
     /// The place they go to is counted with all of them still where they were.
     public mutating func move(fromOffsets all: IndexSet, toOffset to: Int) {
-        var before: [Element] = [], taken: [Element] = [], after: [Element] = [], at = 0
+        var before: [Element] = [], taken: [Element] = [], after: [Element] = [], at = 0, place = startIndex
         for x in self { if all.contains(at) { taken.append(x) } else if at < to { before.append(x) } else { after.append(x) }; at += 1 }
         precondition(to <= at && (all.last ?? -1) < at, "Index out of range")
-        at = startIndex
-        for x in before + taken + after { self[at] = x; formIndex(after: &at) }
+        for x in before + taken + after { self[place] = x; formIndex(after: &place) }
     }
 }

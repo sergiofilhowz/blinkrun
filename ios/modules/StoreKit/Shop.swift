@@ -41,6 +41,19 @@ struct ShopFile: Decodable {
     private static let place = NSHomeDirectory() + "/Library/.sales"
     /// What a test wants of whoever buys: that it fails, or that somebody is asked who isn't here
     public var fails = false, asks = false
+    /// What a purchase fails with, when it does
+    public var failure: any Error = SKError(.unknown)
+    /// What is wanted and not allowed yet
+    public struct Wish: Sendable { public let id: UInt64, product: String, many: Int, token: UUID?, at: Date }
+    private var wishes: [Wish] = []
+    public var wanted: [Wish] { lock.withLock { wishes } }
+    func wish(_ p: Product, many: Int = 1, token: UUID? = nil) { lock.withLock { wishes.append(Wish(id: next, product: p.id, many: many, token: token, at: Date())); next += 1 } }
+    /// Somebody said yes, and the app hears of the purchase, or no.
+    public func answer(_ id: UInt64, _ yes: Bool) -> Bool {
+        guard let w = lock.withLock({ () -> Wish? in let i = wishes.firstIndex { $0.id == id }; return i.map { wishes.remove(at: $0) } }) else { return false }
+        if yes, let p = goods.first(where: { $0.id == w.product }) { tell(sells(p, many: w.many, token: w.token)) }
+        return true
+    }
     private init() {
         file = FileManager.default.contents(atPath: Bundle.main.bundlePath + "/.storekit").flatMap { try? JSONDecoder().decode(ShopFile.self, from: $0) }
         sales = FileManager.default.contents(atPath: Self.place).flatMap { try? JSONDecoder().decode([Sale].self, from: $0) } ?? []
@@ -48,7 +61,7 @@ struct ShopFile: Decodable {
         fill()
     }
     /// Another file's goods, and nothing sold.
-    public func open(_ d: Data) throws { let f = try JSONDecoder().decode(ShopFile.self, from: d); lock.withLock { (file, sales, next, fails, asks) = (f, [], 0, false, false); keep(); fill() } }
+    public func open(_ d: Data) throws { let f = try JSONDecoder().decode(ShopFile.self, from: d); lock.withLock { (file, sales, next, fails, asks, wishes) = (f, [], 0, false, false, []); keep(); fill() } }
     private func fill() {
         guard let file else { return }
         goods = (file.products ?? []).map { Product($0, nil, self) } + (file.nonRenewingSubscriptions ?? []).map { Product($0, nil, self) } + (file.subscriptionGroups ?? []).flatMap { g in (g.subscriptions ?? []).map { Product($0, g, self) } }
@@ -78,7 +91,7 @@ struct ShopFile: Decodable {
     }
     public func change(_ id: UInt64, _ f: (inout Sale) -> Void) { lock.withLock { if let i = sales.firstIndex(where: { $0.id == id }) { f(&sales[i]); keep() } } }
     public func drop(_ id: UInt64) { lock.withLock { sales.removeAll { $0.id == id }; keep() } }
-    public func forget() { lock.withLock { sales = []; keep() } }
+    public func forget() { lock.withLock { (sales, wishes) = ([], []); keep() } }
     /// What still counts: everything that lasts, and the subscriptions that go on.
     var holds: [Sale] {
         let now = Date()

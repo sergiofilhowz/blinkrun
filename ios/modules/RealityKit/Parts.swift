@@ -74,10 +74,12 @@ extension HasPhysics {
     public func applyLinearImpulse(_ i: SIMD3<Float>, relativeTo e: Entity?) { let v = e?.convert(direction: i, to: nil) ?? i; push { $0.linearVelocity += v / $1.mass } }
     public func applyAngularImpulse(_ i: SIMD3<Float>, relativeTo e: Entity?) { let v = e?.convert(direction: i, to: nil) ?? i; push { $0.angularVelocity += v / $1.inertia } }
     public func applyImpulse(_ i: SIMD3<Float>, at p: SIMD3<Float>, relativeTo e: Entity?) { applyLinearImpulse(i, relativeTo: e); applyAngularImpulse(simd_cross((e?.convert(position: p, to: nil) ?? p) - position(relativeTo: nil), e?.convert(direction: i, to: nil) ?? i), relativeTo: nil) }
-    public func addForce(_ f: SIMD3<Float>, relativeTo e: Entity?) { applyLinearImpulse(f * Float(Scene.beat), relativeTo: e) }
-    public func addTorque(_ f: SIMD3<Float>, relativeTo e: Entity?) { applyAngularImpulse(f * Float(Scene.beat), relativeTo: e) }
-    public func addForce(_ f: SIMD3<Float>, at p: SIMD3<Float>, relativeTo e: Entity?) { applyImpulse(f * Float(Scene.beat), at: p, relativeTo: e) }
-    public func clearForcesAndTorques() {}
+    /// A force acts for the next beat; until then it can be taken back.
+    private func force(_ f: () -> Void) { let was = physicsMotion ?? PhysicsMotionComponent(); f(); guard let now = physicsMotion else { return }; let p = pushed ?? PhysicsMotionComponent(); pushed = PhysicsMotionComponent(linearVelocity: p.linearVelocity + now.linearVelocity - was.linearVelocity, angularVelocity: p.angularVelocity + now.angularVelocity - was.angularVelocity) }
+    public func addForce(_ f: SIMD3<Float>, relativeTo e: Entity?) { force { applyLinearImpulse(f * Float(Scene.beat), relativeTo: e) } }
+    public func addTorque(_ f: SIMD3<Float>, relativeTo e: Entity?) { force { applyAngularImpulse(f * Float(Scene.beat), relativeTo: e) } }
+    public func addForce(_ f: SIMD3<Float>, at p: SIMD3<Float>, relativeTo e: Entity?) { force { applyImpulse(f * Float(Scene.beat), at: p, relativeTo: e) } }
+    public func clearForcesAndTorques() { guard let p = pushed, var m = physicsMotion else { return }; m.linearVelocity -= p.linearVelocity; m.angularVelocity -= p.angularVelocity; (physicsMotion, pushed) = (m, nil) }
     public func resetPhysicsTransform(_ t: Transform = .identity, recursive: Bool = false) { transform = t; physicsMotion = PhysicsMotionComponent() }
 }
 
@@ -204,6 +206,18 @@ public struct PortalComponent: Component { public var target: Entity; public ini
 public struct PortalCrossingComponent: Component { public init() {} }
 public struct BlendShapeWeightsComponent: Component { public var weights: BlendShapeWeights; public init(weights: BlendShapeWeights = BlendShapeWeights()) { self.weights = weights } }
 public struct SceneUnderstandingComponent: Component { public enum EntityType: Hashable, Sendable { case face, meshChunk }; public var entityType: EntityType?; public init(entityType: EntityType? = nil) { self.entityType = entityType } }
+
+// MARK: What isn't done yet
+
+/// A part of an entity that a phone would show and we don't: it is refused when somebody puts it on.
+@MainActor protocol Undone: Component { func refuse() }
+extension BlendShapeWeightsComponent: Undone { func refuse() { unready("a mesh of RealityKit that is bent by weights (BlendShapeWeightsComponent)") } }
+extension EnvironmentLightingConfigurationComponent: Undone { func refuse() { if environmentLightingWeight != 1 { unready("less light of the room on one entity (EnvironmentLightingConfigurationComponent)") } } }
+extension GroundingShadowComponent: Undone { func refuse() { if castsShadow { _noted("RealityKit: the shadow that an entity has on the ground without a light (GroundingShadowComponent) isn't drawn") } } }
+extension ModelDebugOptionsComponent: Undone { func refuse() { if visualizationMode != .none { unready("a model of RealityKit shown as its normals or another part of it (ModelDebugOptionsComponent)") } } }
+extension ProjectiveTransformCameraComponent: Undone { func refuse() { unready("a camera of RealityKit with a matrix of its own (ProjectiveTransformCameraComponent)") } }
+extension WorldComponent: Undone { func refuse() { unready("a world behind a portal of RealityKit") } }
+extension ImageBasedLightComponent: Undone { func refuse() { if inheritsRotation { unready("light of a room that turns with its entity (ImageBasedLightComponent)") }; if case .blend = source { unready("light of two rooms mixed (ImageBasedLightComponent)") } } }
 
 // MARK: Who walks
 

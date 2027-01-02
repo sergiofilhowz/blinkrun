@@ -7,11 +7,11 @@ open class Formatter: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open func string(for v: Any?) -> String? { nil }
     open func editingString(for v: Any) -> String? { string(for: v) }
-    open func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool {
+    open func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
         _raise(.invalidArgumentException, "*** -getObjectValue:forString:errorDescription: only defined for abstract class.  Define -[\(NSStringFromClass(type(of: self))) getObjectValue:forString:errorDescription:]!")
     }
     /// For those that can't read what they write
-    func refuse(_ s: String, _ why: UnsafeMutablePointer<NSString?>?) -> Bool { why?.pointee = "The value “\(s)” is invalid." as NSString; return false }
+    func refuse(_ s: String, _ why: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { why?.pointee = "The value “\(s)” is invalid." as NSString; return false }
     /// Whether what is typed so far may go on
     open func isPartialStringValid(_ partialString: String, newEditingString: AutoreleasingUnsafeMutablePointer<NSString?>?, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { true }
     open func isPartialStringValid(_ partialStringPtr: AutoreleasingUnsafeMutablePointer<NSString>, proposedSelectedRange: NSRangePointer?, originalString: String, originalSelectedRange: NSRange, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
@@ -65,8 +65,10 @@ open class DateFormatter: Formatter, @unchecked Sendable {
         return p
     }
 
-    open func string(from d: Date) -> String {
-        guard d.timeIntervalSinceReferenceDate.isFinite else { return "" }
+    open func string(from date: Date) -> String {
+        guard date.timeIntervalSinceReferenceDate.isFinite else { return "" }
+        // Of the nearest thousandth of a second, as Apple's has it, though the styles of a date cut them.
+        let d = DatePattern.nearest(date)
         if doesRelativeDateFormatting, said == nil, dateStyle != .none, let day = relative(d) {
             guard timeStyle != .none else { return day }
             let l = spoken
@@ -86,7 +88,7 @@ open class DateFormatter: Formatter, @unchecked Sendable {
         return s.utf8.dropFirst(end).allSatisfy { $0 == 32 || $0 == 10 || $0 == 9 } ? d : nil
     }
     open override func string(for v: Any?) -> String? { (v as? Date).map(string(from:)) }
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return refuse(s, errorDescription) }; out?.pointee = d as NSDate; return true }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return refuse(s, errorDescription) }; out?.pointee = d as NSDate; return true }
     open class func localizedString(from d: Date, dateStyle: Style, timeStyle: Style) -> String { let f = DateFormatter(); (f.dateStyle, f.timeStyle) = (dateStyle, timeStyle); return f.string(from: d) }
     open override func copy(with zone: NSZone? = nil) -> Any {
         let f = DateFormatter()
@@ -133,14 +135,14 @@ open class ISO8601DateFormatter: Formatter, @unchecked Sendable {
 
     open class func string(from d: Date, timeZone: TimeZone, formatOptions: Options = .withInternetDateTime) -> String { let f = ISO8601DateFormatter(); (f.timeZone, f.formatOptions) = (timeZone, formatOptions); return f.string(from: d) }
     open override func string(for v: Any?) -> String? { (v as? Date).map(string(from:)) }
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return refuse(s, errorDescription) }; out?.pointee = d as NSDate; return true }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { guard let d = date(from: s) else { return refuse(s, errorDescription) }; out?.pointee = d as NSDate; return true }
     open func string(from d: Date) -> String { ISO8601DateFormatter.text(d, timeZone, formatOptions, strict: false) }
     /// `strict`: a year before the first has a minus, and isn't said as one of the other era.
     static func text(_ d: Date, _ timeZone: TimeZone, _ o: Options, strict: Bool) -> String {
         guard d.timeIntervalSinceReferenceDate.isFinite else { return "" }
         let dash = o.contains(.withDashSeparatorInDate), t = d.timeIntervalSinceReferenceDate
-        // Thousandths are rounded, and may so make the next second.
-        let ms = o.contains(.withFractionalSeconds) ? Int((t * 1000).rounded()) : d.seconds * 1000, s = Civil.floor(ms, 1000), zone = timeZone.zone.at(s).offset, day = Civil.floor(s + zone, 86400), left = s + zone - day * 86400
+        // Thousandths are rounded, and may so make the next second; a style cuts them.
+        let ms = !o.contains(.withFractionalSeconds) ? d.seconds * 1000 : strict ? d.seconds * 1000 + Int((t - Double(d.seconds)) * 1000) : Int(((t + 978_307_200) * 1000 + 0.5).rounded(.down)) - 978_307_200_000, s = Civil.floor(ms, 1000), zone = timeZone.zone.at(s).offset, day = Civil.floor(s + zone, 86400), left = s + zone - day * 86400
         let (y, m, dd) = Civil.date(day, julian: true)
         var out: [UInt8] = []
         func sep() { if dash, !out.isEmpty { out.append(45) } }

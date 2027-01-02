@@ -118,15 +118,15 @@ final class Texture {
 struct Source {
     var color = V4(1, 1, 1, 1), texture: Texture?, how = Texture.How(), matrix: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)?, channel = 0, strength: Float = 1, only: Int?
     /// Nil where the property says nothing at all.
-    /// `plain`: it is numbers and not colours; `raw`: the px of its picture are.
+    /// `plain`: it is numbers and not colours; `raw`: as they are, how much light goes through, and one number is all of it.
     init?(_ p: SCNMaterialProperty, plain: Bool = false, raw: Bool = false) {
         strength = Float(p.intensity)
         channel = p.mappingChannel
-        if let c = tint(p.contents, raw: plain) { let l = plain ? c : Tone.linear(c); color = V4(l.xyz * l.w, l.w); return }
+        if let c = tint(p.contents, raw: plain) { let l = plain ? c : Tone.linear(c); color = raw ? c : V4(l.xyz * l.w, l.w); return }
         switch p.contents {
         case nil: return nil
-        case let n as NSNumber: color = V4(repeating: n.floatValue); color.w = 1; return
-        case let n? where number(n) != nil: color = V4(repeating: Float(number(n)!)); color.w = 1; return
+        case let n as NSNumber: color = V4(repeating: n.floatValue); if !raw { color.w = 1 }; return
+        case let n? where number(n) != nil: color = V4(repeating: Float(number(n)!)); if !raw { color.w = 1 }; return
         default: break
         }
         if p.picture == nil { guard let i = Source.image(p.contents!) else { return nil }; p.picture = Texture(i, mips: p.mipFilter != .none) }

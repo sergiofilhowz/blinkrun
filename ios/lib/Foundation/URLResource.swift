@@ -44,7 +44,7 @@
     public static let namedPipe = Self(rawValue: "NSURLFileResourceTypeNamedPipe"), characterSpecial = Self(rawValue: "NSURLFileResourceTypeCharacterSpecial"), directory = Self(rawValue: "NSURLFileResourceTypeDirectory"), blockSpecial = Self(rawValue: "NSURLFileResourceTypeBlockSpecial")
     public static let regular = Self(rawValue: "NSURLFileResourceTypeRegular"), symbolicLink = Self(rawValue: "NSURLFileResourceTypeSymbolicLink"), socket = Self(rawValue: "NSURLFileResourceTypeSocket"), unknown = Self(rawValue: "NSURLFileResourceTypeUnknown")
 }
-public struct URLUbiquitousItemDownloadingStatus: RawRepresentable, Hashable, Sendable {
+public struct URLUbiquitousItemDownloadingStatus: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let current = Self(rawValue: "NSURLUbiquitousItemDownloadingStatusCurrent"), downloaded = Self(rawValue: "NSURLUbiquitousItemDownloadingStatusDownloaded"), notDownloaded = Self(rawValue: "NSURLUbiquitousItemDownloadingStatusNotDownloaded")

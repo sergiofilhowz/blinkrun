@@ -155,7 +155,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     // MARK: Writing
 
     open class func localizedString(from n: NSNumber, number style: Style) -> String { let f = NumberFormatter(); f.numberStyle = style; return f.string(from: n) ?? "" }
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool {
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
         if s.isEmpty { out?.pointee = nil; return true }
         if let n = number(from: s) { out?.pointee = n; return true }
         let (low, high) = (minimum, maximum)
@@ -170,7 +170,12 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         let all = s as NSString, part = range.map { all.substring(with: $0.pointee) } ?? s
         var end = part.endIndex
         while true {
-            if let n = number(from: String(part[..<end])) { out?.pointee = n; range?.pointee.length = part[..<end].utf16.count; return }
+            if let n = number(from: String(part[..<end])) { out?.pointee = n; 
+                // Room behind it isn't a part of it, and that before it is.
+                while end > part.startIndex, part[part.index(before: end)].isWhitespace { end = part.index(before: end) }
+                range?.pointee.length = part[..<end].utf16.count
+                return
+            }
             guard end > part.startIndex else { throw CocoaError(.formatting, userInfo: [NSLocalizedDescriptionKey: "The value “\(s)” is invalid."]) }
             end = part.index(before: end)
         }

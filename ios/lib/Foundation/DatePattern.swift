@@ -173,8 +173,19 @@ struct DatePattern {
         }
         return v == 0 ? nil : (last > 0 && v == last * 1000 ? last : v, long)
     }
-    /// Of the second that it is, cut and not rounded.
-    private static func thousandths(_ d: Date) -> Int { let t = d.timeIntervalSinceReferenceDate; return Int(((t - t.rounded(.down)) * 1000 + 1e-4).rounded(.down)) }
+    /// Of the second that it is, cut and not rounded. Apple's counts them from 1970, and a date that was read from a text
+    /// with thousandths is a whole number of them only there.
+    private static func thousandths(_ d: Date) -> Int {
+        let ms = ((d.timeIntervalSinceReferenceDate + 978_307_200) * 1000).rounded(.down)
+        guard abs(ms) < 1e18 else { return 0 }
+        return min(max(Int(ms) - (d.seconds + 978_307_200) * 1000, 0), 999)
+    }
+    /// The nearest thousandth of a second, which may be in the next one.
+    static func nearest(_ d: Date) -> Date {
+        let t = d.timeIntervalSinceReferenceDate
+        guard t != t.rounded(.down), abs(t) < 1e12 else { return d }
+        return Date(timeIntervalSinceReferenceDate: ((t + 978_307_200) * 1000 + 0.5).rounded(.down) / 1000 - 978_307_200)
+    }
     /// The part of the day that an hour is in, as the language has them.
     private static func part(_ hour: Int, _ sharp: Bool, _ locale: Locale) -> String {
         for r in LocaleText.world("parts:" + (locale.languageCode ?? "en")) {
@@ -354,9 +365,10 @@ struct DatePattern {
             case 83:
                 let k = i
                 guard let v = number(min(most, 9)) else { ok = false; break }
-                fraction = Double(v)
-                for _ in k..<i { fraction /= 10 }
-                fraction = (fraction * 1000).rounded(.down) / 1000
+                // Cut to thousandths as whole numbers, so that `.878` is 878 of them.
+                var ms = v
+                if i - k > 3 { for _ in 3..<(i - k) { ms /= 10 } } else { for _ in (i - k)..<3 { ms *= 10 } }
+                fraction = Double(ms) / 1000
                 while i < b.count, b[i] >= 48, b[i] <= 57 { i += 1 }
             case 97, 98, 66: if let k = named([list("aw"), list("an")]) { pm = k == 1 } else { ok = false }
             case 69, 99, 101:

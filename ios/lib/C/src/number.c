@@ -139,8 +139,10 @@ static double real(const char *s, char **end, int single) {
             const char *from = s;
             int some = 0;
             while (isdigit((unsigned char)*s)) s++, some = 1;
-            if (*s == '.') {
-                s++;
+            const char *point = __numbers()->point, *dot = 0;
+            if (!strncmp(s, point, strlen(point))) {
+                dot = s;
+                s += strlen(point);
                 while (isdigit((unsigned char)*s)) s++, some = 1;
             }
             if (!some) {
@@ -156,7 +158,17 @@ static double real(const char *s, char **end, int single) {
                 }
             }
             union { unsigned long bits; double x; float f; } u;
-            u.bits = __native_parse(from, s - from, single);
+            if (dot && *point != '.') {
+                char *plain = malloc(s - from + 1);
+                long before = dot - from, after = s - dot - strlen(point);
+                memcpy(plain, from, before);
+                plain[before] = '.';
+                memcpy(plain + before + 1, dot + strlen(point), after);
+                u.bits = __native_parse(plain, before + 1 + after, single);
+                free(plain);
+            } else {
+                u.bits = __native_parse(from, s - from, single);
+            }
             x = single ? u.f : u.x;
             if (x == HUGE_VAL || x < (single ? FLT_MIN : DBL_MIN)) {
                 // Whether it was a zero: no digit of it is another one

@@ -94,7 +94,7 @@ extension _Kept {
         case .integer16AttributeType: guard let n = v as? NSNumber else { wrong() }; self = .whole(Int64(n.int16Value))
         case .integer32AttributeType: guard let n = v as? NSNumber else { wrong() }; self = .whole(Int64(n.int32Value))
         case .integer64AttributeType: guard let n = v as? NSNumber else { wrong() }; self = .whole(n.int64Value)
-        case .booleanAttributeType: guard let n = v as? NSNumber else { wrong() }; self = .whole(n.boolValue ? 1 : 0)
+        case .booleanAttributeType: guard let n = v as? NSNumber else { wrong() }; let i = n.int64Value; self = .whole(i == 0 && n.boolValue ? 1 : i)
         case .doubleAttributeType: guard let n = v as? NSNumber else { wrong() }; self = .real(n.doubleValue)
         case .floatAttributeType: guard let n = v as? NSNumber else { wrong() }; self = .real(Double(n.floatValue))
         case .decimalAttributeType:
@@ -119,7 +119,8 @@ extension _Kept {
         switch self {
         case .whole(let n):
             switch t {
-            case .booleanAttributeType: NSNumber(value: n != 0)
+            // A number that is neither is kept as it is.
+            case .booleanAttributeType: n == 0 || n == 1 ? NSNumber(value: n != 0) : NSNumber(value: n)
             case .integer16AttributeType: NSNumber(value: Int16(truncatingIfNeeded: n))
             case .integer32AttributeType: NSNumber(value: Int32(truncatingIfNeeded: n))
             default: NSNumber(value: n)

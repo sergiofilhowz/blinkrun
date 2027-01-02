@@ -1,0 +1,29 @@
+GET /c%20d?e=f HTTP/1.1|| Optional(http://a.b/c%20d?e=f#g) true true
+GET / HTTP/1.1|| Optional(https://a.b:81) true true
+GET /x/ HTTP/1.1|| Optional(ws://u:p@a.b/x/) true true
+POST /c HTTP/1.0|Host: a.b|x-two: 3|Accept: x||body
+Accept=x;Host=a.b;x-two=3
+Optional(a.b) true
+Optional(POST) HTTP/1.0 200
+HTTP/1.1 101 Switching Protocols|| Optional(HTTP/1.1 101 Switching Protocols)
+HTTP/1.1 200 OK|| Optional(HTTP/1.1 200 OK)
+HTTP/1.1 404 Not Found|| Optional(HTTP/1.1 404 Not Found)
+HTTP/1.1 413 Request Entity Too Large|| Optional(HTTP/1.1 413 Request Entity Too Large)
+HTTP/1.1 418 Bad Request|| Optional(HTTP/1.1 418 Bad Request)
+HTTP/1.1 999 Internal Server Error|| Optional(HTTP/1.1 999 Internal Server Error)
+HTTP/1.1 200 Fine||
+true false
+true false
+true true
+true true
+  Upgrade=websocket;a=b, c 101 nil rest more
+true true
+  Host=a.b 200 Optional(GET) no body
+true true
+  A=b 200 nil body
+true true
+   200 nil nothing of it||
+true true
+   200 nil no body
+7 Optional(D)
+exit 0

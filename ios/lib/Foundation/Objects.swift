@@ -64,6 +64,11 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     /// Who is asked for what this one hasn't
     open func forwardingTarget(for selector: Selector!) -> Any? { nil }
     open class func responds(to selector: Selector!) -> Bool { _classMessage(self, selector.name) != nil }
+    /// What a class itself has: `sharedApplication` of a `UIApplication` that only an app may ask for
+    @discardableResult open class func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
+        guard let call = _classMessage(self, selector.name) else { _raise(.invalidArgumentException, "+[\(className(self)) \(selector.name)]: unrecognized selector sent to class \(Unmanaged.passUnretained(self as AnyObject).toOpaque())") }
+        return call(self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
+    }
     open class func instancesRespond(to selector: Selector!) -> Bool { _answers(self, selector.name) }
     open func value(forKey key: String) -> Any? { key == "self" ? self : (_message(self, key, 1) ?? _message(self, "is" + key.prefix(1).uppercased() + key.dropFirst(), 1)).map { $0(self, nil, nil).map { $0 as AnyObject } } ?? value(forUndefinedKey: key) }
     /// Who watches the key hears of it, also if it isn't `dynamic`.
@@ -74,6 +79,7 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     }
     /// A number is cut to the kind that the variable has.
     private static func fit(_ n: NSNumber, _ now: Any?) -> Any {
+        if now is NSNumber, type(of: now!) is AnyClass { return n }
         switch now {
         case is CGFloat: return CGFloat(n.doubleValue)
         case is Double: return n.doubleValue
@@ -215,6 +221,9 @@ open class NSNull: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
 private let null = NSNull(only: ())
 func _nullObject() -> AnyObject { null }
 
+/// Whether the two are one and the same object, of whatever class.
+func isOne(_ a: Any, _ b: Any) -> Bool { type(of: a) is AnyClass && type(of: b) is AnyClass && a as AnyObject === b as AnyObject }
+
 /// A Swift value that no class of Apple's stands for, where only an object will do.
 final class SwiftValue: NSObject, NSCopying {
     let held: Any
@@ -222,10 +231,10 @@ final class SwiftValue: NSObject, NSCopying {
     func copy(with zone: NSZone?) -> Any { self }
     override func isEqual(_ object: Any?) -> Bool {
         let other = (object as? SwiftValue)?.held ?? object
-        guard let a = held as? AnyHashable, let b = other as? AnyHashable else { return self === object as AnyObject? }
+        guard let a = held as? AnyHashable, let b = other as? AnyHashable else { return self === object as AnyObject? || other.map { isOne(held, $0) } ?? false }
         return a == b
     }
-    override var hash: Int { (held as? AnyHashable)?.hashValue ?? super.hash }
+    override var hash: Int { (held as? AnyHashable)?.hashValue ?? (type(of: held) is AnyClass ? ObjectIdentifier(held as AnyObject).hashValue : super.hash) }
     override var description: String { String(reflecting: held) }
 }
 
@@ -324,8 +333,15 @@ open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         }
     }
     open override func isEqual(_ object: Any?) -> Bool {
-        guard let other = object as? NSValue, let a = held as? AnyHashable, let b = other.held as? AnyHashable else { return self === object as AnyObject? }
-        return a == b
+        guard let other = object as? NSValue, other !== self else { return self === object as AnyObject? }
+        if let a = held as? AnyHashable, let b = other.held as? AnyHashable { return a == b }
+        if type(of: held) is AnyClass { return isOne(held, other.held) }
+        return _openExistential(held) { isSame($0, other.held) }
+    }
+    /// What no `==` is known of is the same where its bytes are.
+    private func isSame<T>(_ a: T, _ b: Any) -> Bool {
+        guard let b = b as? T else { return false }
+        return withUnsafeBytes(of: a) { a in withUnsafeBytes(of: b) { memcmp(a.baseAddress!, $0.baseAddress!, a.count) == 0 } }
     }
     open override var hash: Int { (held as? AnyHashable)?.hashValue ?? 0 }
     open override var description: String {

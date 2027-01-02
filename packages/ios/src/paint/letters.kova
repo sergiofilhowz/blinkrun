@@ -122,7 +122,7 @@ fn (e: mut Easel)->letters(h: mut Hand, r: mut Reader, io: std::Io) !ListError {
         if (flags & 1) != 0 {
             advance = look.drawn(c.advance, size)
         }
-        whole->add_path(letter.path, fit(letter.advance, grow, look.slant, advance, c.x, c.y))
+        whole->add_path(letter.path, letter.fit(word, grow, look.slant, advance, c.x, c.y))
     }
     if whole.is_empty() {
         return
@@ -186,14 +186,29 @@ fn (f: mut Fonts)->set_of(
     return found
 }
 
+// A 1 that has the room of any other digit is no wider for it. So much of what it leaves is before
+// it.
+const EVEN_ONE: f32 = 1.2
+const BEFORE_ONE: f32 = 0.37
+
 // Where a letter goes at a place, and how wide: as wide as `advance`, unless that is 0.
-fn fit(natural: f32, grow: f32, slant: f32, advance: f32, x: f32, y: f32) raster::Matrix {
-    let now: f32 = natural * grow
+fn (l: Letter).fit(
+    word: String,
+    grow: f32,
+    slant: f32,
+    advance: f32,
+    x: f32,
+    y: f32,
+) raster::Matrix {
+    let now: f32 = l.advance * grow
     var wide: f32 = 1.0
     var shift: f32 = 0.0
     if now > 0.0 && advance > 0.0 {
         wide = advance / now
-        if wide < NARROWEST || wide > WIDEST {
+        if wide > EVEN_ONE && word == "1" {
+            wide = 1.0
+            shift = (advance - now) * BEFORE_ONE
+        } else if wide < NARROWEST || wide > WIDEST {
             wide = math::clamp(wide, NARROWEST, WIDEST)
             shift = (advance - now * wide) / 2.0
         }
@@ -319,7 +334,7 @@ pub fn (e: mut Easel)->outlines(
     var out = List<u32>.new()
     for i in 0..<(asked.len() / words) {
         var shape = raster::Path.new()
-        var m: raster::Matrix = fit(0.0, grow, look.slant, 0.0, 0.0, 0.0)
+        var m = raster::Matrix{ a: grow, b: 0.0, c: -look.slant * grow, d: grow, e: 0.0, f: 0.0 }
         if words == 1 {
             shape = e.fonts->glyph(set, asked[i])
         } else {
@@ -328,8 +343,8 @@ pub fn (e: mut Easel)->outlines(
             let here: gfx::FontSet = try e.fonts->set_of(text, mut set, font, size, io)
             let letter: Letter = e.fonts->letter(here, look.lifted(), text)
             shape->add_path(letter.path, raster::Matrix.translation(0.0, 0.0))
-            m = fit(
-                letter.advance,
+            m = letter.fit(
+                text,
                 grow,
                 look.slant,
                 look.drawn(f32.from_bits(asked[i * 2 + 1]), size),
@@ -402,7 +417,7 @@ pub fn (e: mut Easel)->cluster_shapes(
         shape->add_path(letter.path, raster::Matrix.translation(0.0, 0.0))
         say_shape(
             shape,
-            fit(letter.advance, grow, look.slant, look.drawn(advance, size), 0.0, 0.0),
+            letter.fit(word, grow, look.slant, look.drawn(advance, size), 0.0, 0.0),
             mut out,
         )
     }
