@@ -32,3 +32,4 @@ public func ExtAudioFileRead(_ f: ExtAudioFileRef, _ frames: UnsafeMutablePointe
 public typealias SystemSoundID = UInt32
 public let kSystemSoundID_Vibrate: SystemSoundID = 4095
 public func AudioServicesPlaySystemSound(_ s: SystemSoundID) {}
+public func AudioServicesPlayAlertSound(_ s: SystemSoundID) {}

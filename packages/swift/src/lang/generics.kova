@@ -112,6 +112,9 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
             w->ask_before(g, w.field(w.node(p).c, PA_TYPE), at)
         }
         w->ask_before(g, w.field(n.c, FN_RESULT), at)
+    }
+    if params != 0 && d.kind != Dk.Alias {
+        // `where Cell.Value == Set<T>`: that is a set says that a `T` is `Hashable`.
         for r in w.p.tree.items(requirements).clone() {
             if w.node(r).c != 0 {
                 w->ask_before(g, w.node(r).a, at)

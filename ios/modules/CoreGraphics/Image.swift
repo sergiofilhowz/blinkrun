@@ -12,6 +12,7 @@ import Foundation
 @_foreign public struct CGBitmapInfo: OptionSet, Sendable, CustomStringConvertible {
     public let rawValue: UInt32
     public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let byteOrderDefault = Self()
     public static let alphaInfoMask = Self(rawValue: 0x1F), floatComponents = Self(rawValue: 0x100), byteOrderMask = Self(rawValue: 0x7000)
     public static let byteOrder16Little = Self(rawValue: 0x1000), byteOrder32Little = Self(rawValue: 0x2000), byteOrder16Big = Self(rawValue: 0x3000), byteOrder32Big = Self(rawValue: 0x4000)
     public var description: String {
@@ -45,6 +46,7 @@ public final class CGDataProvider: @unchecked Sendable {
 /// and so does what was drawn once: this has its number there.
 public final class CGImage: Hashable, @unchecked Sendable {
     public let width: Int, height: Int
+    public var contentHeadroom: Float { unready("CGImage.contentHeadroom") }
     private var known: PixelKind?, row: Int
     /// What a file says of its px is read once somebody asks.
     var kind: PixelKind {

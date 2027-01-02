@@ -9,6 +9,9 @@ import swiftc::lang
 // function is in an object of its own, and they share that; other closures get its address, and
 // what they hold is on the stack.
 
+// In a list of what is seen, with the number of `self`: only which class the object is of.
+pub const ONLY_CLASS: u32 = 0x8000_0000
+
 enum Cap implements std::Equality {
     Value,
     Box,
@@ -77,6 +80,10 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
         var called = List<u32>.new()
         for k in 0..<usize(m.lists[usize(list)]) {
             let one: u32 = m.lists[usize(list) + 1 + k]
+            if (one & ONLY_CLASS) != 0 {
+                out->push(one)
+                continue
+            }
             let d: lang::Decl = m.w.decl(one)
             let runs: bool = d.kind == lang::Dk.Function || (d.flags & lang::D_COMPUTED) != 0
             if !runs && !m.is_of_part(d.node, parts[i], inside, i == 0) {
@@ -105,8 +112,12 @@ fn (m: mut Maker)->seen_by(node: u32) u32 {
                 }
                 let theirs: List<u32> = all[j].clone()
                 for one in theirs {
-                    let at: u32 = m.w.decl(one).node
-                    if !all[k].contains(one) && !m.is_of_part(at, parts[k], inside, k == 0) {
+                    let at: u32 = m.w.decl(one & ~ONLY_CLASS).node
+                    let apart: bool = (one & ONLY_CLASS) != 0
+                    if (
+                        !all[k].contains(one)
+                        && (apart || !m.is_of_part(at, parts[k], inside, k == 0))
+                    ) {
                         all[k]->push(one)
                         more = true
                     }
@@ -190,8 +201,8 @@ fn (m: mut Maker)->see(out: mut List<u32>, node: u32, whole: lang::Node) {
             if n.a == lang::W_BIG_SELF {
                 // It is what the object is.
                 let self: u32 = m->self_of_class()
-                if self != 0 {
-                    m.see_decl(mut out, self, whole)
+                if self != 0 && !out.contains(self | ONLY_CLASS) {
+                    out->push(self | ONLY_CLASS)
                 }
             }
         }
@@ -383,6 +394,9 @@ fn (m: mut Maker)->let_stay(node: u32) {
     let list: u32 = m->seen_by(node)
     for i in 0..<usize(m.lists[usize(list)]) {
         let one: u32 = m.lists[usize(list) + 1 + i]
+        if (one & ONLY_CLASS) != 0 {
+            continue
+        }
         let d: lang::Decl = m.w.decl(one)
         if (d.flags & (lang::D_LET | lang::D_ARGUMENT)) == 0 || m->is_sole_name(one) {
             m.boxed->put(one, true)
@@ -515,6 +529,13 @@ pub fn (m: mut Maker)->local_type(decl: u32) u32 {
 }
 
 fn (m: mut Maker)->capture_type(decl: u32) u32 {
+    if (decl & ONLY_CLASS) != 0 {
+        let object: u32 = m->local_type(decl & ~ONLY_CLASS)
+        if m.is_class(object) {
+            return m.w.types->make(lang::Kd.Meta, object, [])
+        }
+        return object
+    }
     let type: u32 = m->local_type(decl)
     if m.is_class(type) && m.w.decl(decl).name == lang::W_SELF {
         return type
@@ -536,6 +557,9 @@ fn (m: mut Maker)->context_type(list: u32) u32 {
 
 // What a closure holds of a name, to be put into its object.
 fn (m: mut Maker)->captured(decl: u32, type: u32) Val {
+    if (decl & ONLY_CLASS) != 0 {
+        return m->self_meta(type)
+    }
     let found: ?Bind = m.find(decl)
     if found == null {
         m->say("`${m.w.name_of(m.w.decl(decl).name)}` isn't there for a closure")

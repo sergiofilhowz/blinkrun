@@ -92,79 +92,74 @@ extension ClosedRange: CustomStringConvertible, CustomDebugStringConvertible {
     var description: String { return "\(lowerBound)...\(upperBound)" }
     var debugDescription: String { return "ClosedRange(\(String(reflecting: lowerBound))...\(String(reflecting: upperBound)))" }
 }
-enum _ClosedIndex<Bound: Comparable>: Comparable {
-    case inside(Bound)
-    case past
-    static func == (a: _ClosedIndex<Bound>, b: _ClosedIndex<Bound>) -> Bool {
-        switch (a, b) {
-        case (.inside(let x), .inside(let y)): return x == y
-        case (.past, .past): return true
-        default: return false
+extension ClosedRange where Bound: Strideable, Bound.Stride: SignedInteger {
+    @frozen enum Index: Comparable {
+        case pastEnd
+        case inRange(Bound)
+        static func == (a: Index, b: Index) -> Bool {
+            switch (a, b) {
+            case (.inRange(let x), .inRange(let y)): return x == y
+            case (.pastEnd, .pastEnd): return true
+            default: return false
+            }
         }
-    }
-    static func < (a: _ClosedIndex<Bound>, b: _ClosedIndex<Bound>) -> Bool {
-        switch (a, b) {
-        case (.inside(let x), .inside(let y)): return x < y
-        case (.inside, .past): return true
-        default: return false
+        static func < (a: Index, b: Index) -> Bool {
+            switch (a, b) {
+            case (.inRange(let x), .inRange(let y)): return x < y
+            case (.inRange, .pastEnd): return true
+            default: return false
+            }
         }
     }
 }
-extension _ClosedIndex: Hashable where Bound: Hashable {}
-struct _ClosedRangeIterator<Bound: Strideable>: IteratorProtocol where Bound.Stride: SignedInteger {
-    typealias Element = Bound
-    var _next: Bound
-    let _last: Bound
-    var _done: Bool
-    @inline(__always) mutating func next() -> Bound? {
-        if _done { return nil }
-        let one = _next
-        if one == _last { _done = true } else { _next = one.advanced(by: 1) }
-        return one
-    }
-}
+extension ClosedRange.Index: Hashable where Bound: Hashable {}
+extension ClosedRange.Index: Sendable where Bound: Sendable {}
 extension ClosedRange: Sequence, Collection, BidirectionalCollection, RandomAccessCollection where Bound: Strideable, Bound.Stride: SignedInteger {
     typealias Element = Bound
-    typealias Index = _ClosedIndex<Bound>
     typealias SubSequence = Slice<ClosedRange<Bound>>
-    typealias Iterator = _ClosedRangeIterator<Bound>
+    typealias Iterator = IndexingIterator<ClosedRange<Bound>>
     typealias Indices = DefaultIndices<ClosedRange<Bound>>
     init(_ other: Range<Bound>) { self.init(uncheckedBounds: (lower: other.lowerBound, upper: other.upperBound.advanced(by: -1))) }
-    @inline(__always) func makeIterator() -> _ClosedRangeIterator<Bound> { return _ClosedRangeIterator(_next: lowerBound, _last: upperBound, _done: false) }
-    var startIndex: _ClosedIndex<Bound> { return .inside(lowerBound) }
-    var endIndex: _ClosedIndex<Bound> { return .past }
-    func index(after i: _ClosedIndex<Bound>) -> _ClosedIndex<Bound> {
+    @inline(__always) func makeIterator() -> IndexingIterator<ClosedRange<Bound>> { return IndexingIterator(_elements: self) }
+    @inline(__always) func _step(_ at: inout Index) -> Bound? {
+        guard case .inRange(let x) = at else { return nil }
+        at = x == upperBound ? .pastEnd : .inRange(x.advanced(by: 1))
+        return x
+    }
+    var startIndex: Index { return .inRange(lowerBound) }
+    var endIndex: Index { return .pastEnd }
+    func index(after i: Index) -> Index {
         switch i {
-        case .inside(let x): return x == upperBound ? .past : .inside(x.advanced(by: 1))
-        case .past: fatalError("Range index out of bounds")
+        case .inRange(let x): return x == upperBound ? .pastEnd : .inRange(x.advanced(by: 1))
+        case .pastEnd: fatalError("Range index out of bounds")
         }
     }
-    func index(before i: _ClosedIndex<Bound>) -> _ClosedIndex<Bound> {
+    func index(before i: Index) -> Index {
         switch i {
-        case .inside(let x): return .inside(x.advanced(by: -1))
-        case .past: return .inside(upperBound)
+        case .inRange(let x): return .inRange(x.advanced(by: -1))
+        case .pastEnd: return .inRange(upperBound)
         }
     }
-    func index(_ i: _ClosedIndex<Bound>, offsetBy n: Int) -> _ClosedIndex<Bound> {
+    func index(_ i: Index, offsetBy n: Int) -> Index {
         let at = distance(from: startIndex, to: i) + n
-        if at == count { return .past }
-        return .inside(lowerBound.advanced(by: Bound.Stride(at)))
+        if at == count { return .pastEnd }
+        return .inRange(lowerBound.advanced(by: Bound.Stride(at)))
     }
-    func distance(from a: _ClosedIndex<Bound>, to b: _ClosedIndex<Bound>) -> Int { return _place(b) - _place(a) }
-    func _place(_ i: _ClosedIndex<Bound>) -> Int {
+    func distance(from a: Index, to b: Index) -> Int { return _place(b) - _place(a) }
+    func _place(_ i: Index) -> Int {
         switch i {
-        case .inside(let x): return Int(lowerBound.distance(to: x))
-        case .past: return count
+        case .inRange(let x): return Int(lowerBound.distance(to: x))
+        case .pastEnd: return count
         }
     }
     var count: Int { return Int(lowerBound.distance(to: upperBound)) + 1 }
-    subscript(position: _ClosedIndex<Bound>) -> Bound {
+    subscript(position: Index) -> Bound {
         switch position {
-        case .inside(let x): return x
-        case .past: fatalError("Range index out of bounds")
+        case .inRange(let x): return x
+        case .pastEnd: fatalError("Range index out of bounds")
         }
     }
-    subscript(bounds: Range<_ClosedIndex<Bound>>) -> Slice<ClosedRange<Bound>> { return Slice(base: self, bounds: bounds) }
+    subscript(bounds: Range<Index>) -> Slice<ClosedRange<Bound>> { return Slice(base: self, bounds: bounds) }
     func _customContainsEquatableElement(_ element: Bound) -> Bool? { return lowerBound <= element && element <= upperBound }
 }
 

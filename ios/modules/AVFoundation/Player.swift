@@ -29,7 +29,18 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     open var preferredForwardBufferDuration: TimeInterval = 0
     open var audioTimePitchAlgorithm = AVAudioTimePitchAlgorithm.timeDomain
     var hasPicture: Bool { film?.tracks.contains { $0.type == .video } ?? false }
-    open func currentTime() -> CMTime { MainActor.assumeIsolated { player?.currentItem === self ? player!.currentTime() : .zero } }
+    open func currentTime() -> CMTime { MainActor.assumeIsolated { player?.currentItem === self ? player!.currentTime() : from } }
+    /// Where it is to begin once a player has it.
+    @MainActor fileprivate var from = CMTime.zero
+    @MainActor open func seek(to t: CMTime, completionHandler: ((Bool) -> Void)?) {
+        if let player, player.currentItem === self { return player.seek(to: t) { completionHandler?($0) } }
+        from = t
+        if let completionHandler { RunLoop.main.perform(inModes: [.common]) { completionHandler(true) } }
+    }
+    @MainActor open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime, completionHandler: ((Bool) -> Void)?) { seek(to: t, completionHandler: completionHandler) }
+    @MainActor @discardableResult open func seek(to t: CMTime) async -> Bool { await withCheckedContinuation { c in seek(to: t) { c.resume(returning: $0) } } }
+    @MainActor @discardableResult open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) async -> Bool { await seek(to: t) }
+    @MainActor open func cancelPendingSeeks() {}
     open func errorLog() -> AVPlayerItemErrorLog? { nil }
     /// Reads what it is made of, once a player has it.
     @MainActor func start() {
@@ -70,7 +81,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     open func replaceCurrentItem(with i: AVPlayerItem?) {
         guard i !== currentItem else { return }
         currentItem?.player = nil
-        (place, since) = (0, 0)
+        (place, since) = (i?.from.seconds ?? 0, 0)
         currentItem = i
         i?.player = self
         i?.start()
@@ -125,11 +136,15 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
         RunLoop.main.add(t, forMode: .common)
         return t
     }
+    /// Whether another item comes after this one, and what goes to it
+    fileprivate var hasNext: Bool { false }
+    fileprivate func advance() {}
     private func end() {
         guard let item = currentItem else { return }
         (place, since) = (speed > 0 ? length : 0, Self.now())
-        if actionAtItemEnd != .none { rate = 0 }
+        if actionAtItemEnd == .pause || !hasNext && actionAtItemEnd == .advance { rate = 0 }
         if place > 0 { NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: item) }
+        if actionAtItemEnd == .advance { advance() }
     }
     open func seek(to t: CMTime) { seek(to: t, completionHandler: { _ in }) }
     open func seek(to t: CMTime, toleranceBefore: CMTime, toleranceAfter: CMTime) { seek(to: t) }
@@ -154,6 +169,27 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
         let t = currentTime()
         for w in watches where only == nil || w === only { let f = w.tell; w.queue.async { f(t) } }
     }
+}
+
+/// Plays one item after the other.
+@MainActor open class AVQueuePlayer: AVPlayer {
+    private var line: [AVPlayerItem] = []
+    public init(items: [AVPlayerItem]) { super.init(playerItem: items.first); line = items; actionAtItemEnd = .advance }
+    public override init(playerItem: AVPlayerItem?) { super.init(playerItem: playerItem); line = playerItem.map { [$0] } ?? []; actionAtItemEnd = .advance }
+    public override init() { super.init(); actionAtItemEnd = .advance }
+    fileprivate override var hasNext: Bool { line.count > 1 }
+    fileprivate override func advance() { advanceToNextItem() }
+    open func items() -> [AVPlayerItem] { line }
+    open func advanceToNextItem() { if !line.isEmpty { line.removeFirst() }; super.replaceCurrentItem(with: line.first) }
+    open func canInsert(_ item: AVPlayerItem, after other: AVPlayerItem?) -> Bool { !line.contains { $0 === item } && (other == nil || line.contains { $0 === other }) }
+    open func insert(_ item: AVPlayerItem, after other: AVPlayerItem?) {
+        guard canInsert(item, after: other) else { return }
+        line.insert(item, at: line.firstIndex { $0 === other }.map { $0 + 1 } ?? line.endIndex)
+        if line.count == 1 { super.replaceCurrentItem(with: item) }
+    }
+    open func remove(_ item: AVPlayerItem) { if item === line.first { advanceToNextItem() } else { line.removeAll { $0 === item } } }
+    open func removeAllItems() { line = []; super.replaceCurrentItem(with: nil) }
+    open override func replaceCurrentItem(with item: AVPlayerItem?) { line = (item.map { [$0] } ?? []) + line.dropFirst(); super.replaceCurrentItem(with: item) }
 }
 
 @MainActor @preconcurrency open class AVPlayerLayer: CALayer, @unchecked Sendable {

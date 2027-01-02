@@ -15,6 +15,12 @@ unsigned long __native_divide(
     unsigned long high, unsigned long low, unsigned long by, unsigned long *left);
 unsigned long __native_math(long what, unsigned long a, unsigned long b, unsigned long c);
 
+// How a language writes numbers: its point, what stands between thousands, and how many digits are between those
+struct numbers { const char *names, *point, *by, *sizes; };
+// That of the locale; while `__in_c` isn't 0, that of "C"
+const struct numbers *__numbers(void);
+extern _Thread_local int __in_c;
+
 // One of the kernel's calls as C has them: -1, and why in `errno`
 long __call(long n, long a, long b, long c, long d, long e, long f);
 #define CALL0(n) __call(SYS_##n, 0, 0, 0, 0, 0, 0)

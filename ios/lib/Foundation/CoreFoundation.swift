@@ -132,6 +132,62 @@ public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
     return n as CFString
 }
 public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
+public enum CFNumberType: CFIndex, Sendable {
+    case sInt8Type = 1, sInt16Type, sInt32Type, sInt64Type, float32Type, float64Type, charType, shortType, intType, longType, longLongType, floatType, doubleType, cfIndexType, nsIntegerType, cgFloatType
+    public static var maxType: CFNumberType { .cgFloatType }
+    /// The one of those with a width that it is the same as
+    fileprivate var plain: CFNumberType {
+        switch self {
+        case .charType: .sInt8Type
+        case .shortType: .sInt16Type
+        case .intType: .sInt32Type
+        case .longType, .longLongType, .cfIndexType, .nsIntegerType: .sInt64Type
+        case .floatType: .float32Type
+        case .doubleType, .cgFloatType: .float64Type
+        default: self
+        }
+    }
+}
+public func CFNumberGetType(_ n: CFNumber!) -> CFNumberType {
+    switch String(cString: n.objCType) {
+    case "c": .sInt8Type
+    case "s", "C": .sInt16Type
+    case "i", "S": .sInt32Type
+    case "f": .float32Type
+    case "d": .float64Type
+    default: .sInt64Type
+    }
+}
+public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { [1, 2, 4, 8, 4, 8][CFNumberGetType(n).rawValue - 1] }
+public func CFNumberCreate(_ a: CFAllocator!, _ type: CFNumberType, _ from: UnsafeRawPointer!) -> CFNumber! {
+    switch type.plain {
+    case .sInt8Type: NSNumber(value: from.loadUnaligned(as: Int8.self))
+    case .sInt16Type: NSNumber(value: from.loadUnaligned(as: Int16.self))
+    case .sInt32Type: NSNumber(value: from.loadUnaligned(as: Int32.self))
+    case .float32Type: NSNumber(value: from.loadUnaligned(as: Float.self))
+    case .float64Type: NSNumber(value: from.loadUnaligned(as: Double.self))
+    default: NSNumber(value: from.loadUnaligned(as: Int64.self))
+    }
+}
+/// Whether the number is the same in the type that is asked for
+@discardableResult public func CFNumberGetValue(_ n: CFNumber!, _ type: CFNumberType, _ to: UnsafeMutableRawPointer!) -> Bool {
+    func put<T: Equatable>(_ x: T, _ back: NSNumber) -> Bool { to.copyMemory(from: [x], byteCount: MemoryLayout<T>.size); return back == n }
+    return switch type.plain {
+    case .sInt8Type: put(n.int8Value, NSNumber(value: n.int8Value))
+    case .sInt16Type: put(n.int16Value, NSNumber(value: n.int16Value))
+    case .sInt32Type: put(n.int32Value, NSNumber(value: n.int32Value))
+    case .float32Type: put(n.floatValue, NSNumber(value: n.floatValue))
+    case .float64Type: put(n.doubleValue, NSNumber(value: n.doubleValue))
+    default: put(n.int64Value, NSNumber(value: n.int64Value))
+    }
+}
+public enum CFComparisonResult: CFIndex, Sendable { case compareLessThan = -1, compareEqualTo, compareGreaterThan }
+public func CFNumberCompare(_ a: CFNumber!, _ b: CFNumber!, _ context: UnsafeMutableRawPointer!) -> CFComparisonResult { CFComparisonResult(rawValue: a.compare(b).rawValue)! }
+public let kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity), kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan)
+
+public let kCFBundleInfoDictionaryVersionKey: CFString! = "CFBundleInfoDictionaryVersion" as CFString, kCFBundleExecutableKey: CFString! = "CFBundleExecutable" as CFString
+public let kCFBundleIdentifierKey: CFString! = "CFBundleIdentifier" as CFString, kCFBundleVersionKey: CFString! = "CFBundleVersion" as CFString, kCFBundleNameKey: CFString! = "CFBundleName" as CFString
+public let kCFBundleDevelopmentRegionKey: CFString! = "CFBundleDevelopmentRegion" as CFString, kCFBundleLocalizationsKey: CFString! = "CFBundleLocalizations" as CFString
 
 // MARK: Words, and what languages do with them
 

@@ -1167,6 +1167,7 @@ fn (w: mut Program)->run(con: u32) bool {
                 w.s.cons[usize(con)].done = false
                 w.s.cons[usize(con)].queued = true
                 w.s.work->insert_at(0, con)
+                w->wait_on(con, a)
                 return true
             }
             if w.types.kind(a) == Kd.Var && w.types.kind(b) == Kd.Var && w.info(a).kind == V_PLAIN {

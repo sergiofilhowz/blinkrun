@@ -5,6 +5,10 @@ import CoreGraphics
     public init(_ v: Float) { rawValue = v }
     public init(rawValue: Float) { self.rawValue = rawValue }
     public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50)
+    public static func + (p: Self, by: Float) -> Self { Self(p.rawValue + by) }
+    public static func - (p: Self, by: Float) -> Self { Self(p.rawValue - by) }
+    public static func += (p: inout Self, by: Float) { p = p + by }
+    public static func -= (p: inout Self, by: Float) { p = p - by }
 }
 @_foreign("UILayoutConstraintAxis") public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
 @MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {

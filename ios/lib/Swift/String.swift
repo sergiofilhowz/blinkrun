@@ -293,7 +293,7 @@ extension StringProtocol {
         return try body(UnsafePointer(_address: at))
     }
     func write<T: TextOutputStream>(to target: inout T) { target.write(_whole) }
-    var utf8CString: [CChar] { return _cText(_whole) }
+    var utf8CString: ContiguousArray<CChar> { return ContiguousArray(_all: _cText(_whole)) }
 }
 // A text as C has it, for as long as somebody keeps the list
 func _cText(_ s: String) -> [CChar] {

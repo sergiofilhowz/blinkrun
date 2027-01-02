@@ -1879,6 +1879,11 @@ pub fn (w: mut Program)->refine(decl: u32) {
     if above != 0 {
         w.nominals[info].superclass = above
     }
+    if d.kind == Dk.Protocol && w.attribute_of(d.mods, W_OBJC) != 0 {
+        // Only objects are of a protocol that Objective-C knows.
+        found->push(w.core_type(W_BIG_ANY_OBJECT))
+        found->push(0)
+    }
     for i in 0..<(found.len() / 2) {
         let one: u32 = found[2 * i]
         if one == decl || w.nominal(one).lineage == S_BUSY {

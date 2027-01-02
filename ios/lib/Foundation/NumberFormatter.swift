@@ -143,6 +143,11 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     // MARK: Writing
 
     open class func localizedString(from n: NSNumber, number style: Style) -> String { let f = NumberFormatter(); f.numberStyle = style; return f.string(from: n) ?? "" }
+    open func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, range: UnsafeMutablePointer<NSRange>?) throws {
+        let part = range.map { (s as NSString).substring(with: $0.pointee) } ?? s
+        guard let n = number(from: part) else { unready("NumberFormatter.getObjectValue(_:for:range:) of a text that only begins with a number, or doesn't") }
+        out?.pointee = n
+    }
     open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { guard let n = number(from: s) else { return false }; out?.pointee = n; return true }
     open override func string(for v: Any?) -> String? { (v as? NSNumber ?? v.flatMap(boxed) as? NSNumber).flatMap(string(from:)) }
     /// Measures have all the digits that tell a number from its neighbours, and not 15 at most.

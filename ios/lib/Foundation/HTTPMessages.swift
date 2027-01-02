@@ -16,10 +16,23 @@ public final class CFHTTPMessage: @unchecked Sendable {
     fileprivate func read(_ more: Data) -> Bool {
         if isWhole { body = (body ?? Data()) + more; return true }
         bytes.append(more)
-        guard let end = bytes.range(of: Data("\r\n\r\n".utf8)) else { return true }
-        let lines = String(decoding: bytes[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
-        line = lines[0]
-        guard isRequest ? part(2)?.hasPrefix("HTTP/") == true : line.hasPrefix("HTTP/") else { return false }
+        // A line ends with "\n", and may have "\r" before it.
+        var end = bytes.startIndex, lines: [String] = [], isEnded = false
+        while !isEnded, let stop = bytes[end...].firstIndex(of: 10) {
+            let one = bytes[end..<stop]
+            lines.append(String(decoding: one.last == 13 ? one.dropLast() : one, as: UTF8.self))
+            end = stop + 1
+            isEnded = lines.last == ""
+        }
+        guard isEnded else { return true }
+        lines.removeLast()
+        line = lines.first ?? ""
+        guard isRequest ? part(2)?.hasPrefix("HTTP/") == true : line.hasPrefix("HTTP/") else {
+            // An answer without a header is its body alone.
+            if !isRequest { body = bytes }
+            (line, isWhole, bytes) = ("", true, Data())
+            return true
+        }
         for one in lines.dropFirst() {
             if let first = one.first, first == " " || first == "\t", !fields.isEmpty {
                 fields[fields.count - 1].value += " " + one.trimmingCharacters(in: .whitespaces)
@@ -27,10 +40,10 @@ public final class CFHTTPMessage: @unchecked Sendable {
             }
             guard let colon = one.firstIndex(of: ":") else { return false }
             let name = String(one[..<colon]), value = one[one.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if let i = place(name) { fields[i].value += ", " + value } else { fields.append((name, value)) }
+            if let i = place(name) { fields[i] = (HeaderName.plain(name), fields[i].value + ", " + value) } else { fields.append((HeaderName.plain(name), value)) }
         }
         isWhole = true
-        if end.upperBound < bytes.endIndex { body = Data(bytes[end.upperBound...]) }
+        if end < bytes.endIndex { body = Data(bytes[end...]) }
         bytes = Data()
         return true
     }
@@ -55,7 +68,7 @@ public func CFHTTPMessageCreateRequest(_ a: CFAllocator?, _ method: CFString, _ 
 }
 public func CFHTTPMessageCreateResponse(_ a: CFAllocator?, _ code: CFIndex, _ said: CFString?, _ version: CFString) -> Unmanaged<CFHTTPMessage> {
     let made = CFHTTPMessage(isRequest: false, isWhole: true)
-    made.line = "\(version) \(code) \(said.map { $0 as String } ?? phrases[code] ?? "")"
+    made.line = "\(version) \(code) \(said.map { $0 as String } ?? phrases[code] ?? phrases[code / 100 * 100] ?? phrases[500]!)"
     return .passRetained(made)
 }
 public func CFHTTPMessageCreateEmpty(_ a: CFAllocator?, _ isRequest: Bool) -> Unmanaged<CFHTTPMessage> { .passRetained(CFHTTPMessage(isRequest: isRequest, isWhole: false)) }
@@ -72,7 +85,8 @@ public func CFHTTPMessageCopyBody(_ m: CFHTTPMessage) -> Unmanaged<CFData>? { m.
 public func CFHTTPMessageSetHeaderFieldValue(_ m: CFHTTPMessage, _ name: CFString, _ value: CFString?) {
     let i = m.place(name as String)
     guard let value else { if let i { m.fields.remove(at: i) }; return }
-    if let i { m.fields[i].value = value as String } else { m.fields.append((name as String, value as String)) }
+    let one = (name: HeaderName.plain(name as String), value: value as String)
+    if let i { m.fields[i] = one } else if one.name == "Host" { m.fields.insert(one, at: 0) } else { m.fields.append(one) }
 }
 public func CFHTTPMessageCopyHeaderFieldValue(_ m: CFHTTPMessage, _ name: CFString) -> Unmanaged<CFString>? { m.place(name as String).map { .passRetained(m.fields[$0].value as CFString) } }
 public func CFHTTPMessageCopyAllHeaderFields(_ m: CFHTTPMessage) -> Unmanaged<CFDictionary>? {
@@ -85,7 +99,7 @@ public func CFHTTPMessageCopyRequestURL(_ m: CFHTTPMessage) -> Unmanaged<CFURL>?
     guard m.isRequest else { return nil }
     return (m.url ?? m.part(1).flatMap { URL(string: $0) }).map { .passRetained($0 as CFURL) }
 }
-public func CFHTTPMessageGetResponseStatusCode(_ m: CFHTTPMessage) -> CFIndex { m.isRequest ? 0 : m.part(1).flatMap { Int($0) } ?? 0 }
+public func CFHTTPMessageGetResponseStatusCode(_ m: CFHTTPMessage) -> CFIndex { m.isRequest || (m.isWhole && m.line.isEmpty) ? 200 : m.part(1).flatMap { Int($0) } ?? 0 }
 public func CFHTTPMessageCopyResponseStatusLine(_ m: CFHTTPMessage) -> Unmanaged<CFString>? { m.isRequest || m.line.isEmpty ? nil : .passRetained(m.line as CFString) }
 public func CFHTTPMessageCopySerializedMessage(_ m: CFHTTPMessage) -> Unmanaged<CFData>? {
     guard !m.line.isEmpty else { return nil }

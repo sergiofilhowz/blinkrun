@@ -791,14 +791,17 @@ pub fn (m: mut Maker)->self_of_class() u32 {
 }
 
 // `Self`: of an object, its own class
-fn (m: mut Maker)->self_meta(type: u32) Val {
+pub fn (m: mut Maker)->self_meta(type: u32) Val {
     let of: u32 = m.w.types.at(type).a
     if !m.is_class(of) {
         return m->meta(of)
     }
     let name: u32 = m->self_of_class()
     if name != 0 {
-        let found: ?Bind = m.find(name)
+        var found: ?Bind = m.find(name)
+        if found == null {
+            found = m.find(name | ONLY_CLASS)
+        }
         if found != null {
             let v: Val = m->loaded(found.val)
             if m.is_class(v.type) && v.n == 1 {
@@ -1647,6 +1650,40 @@ fn (m: mut Maker)->keep_list(list: []u32) u32 {
     return at
 }
 
+// Whether each argument is of just its parameter's type, where that of any number is a list: then
+// Apple's hands over the list as it is, where else it would be one of its elements: `f(list)` of
+// `func f(_ all: Any...)`.
+fn (m: mut Maker)->is_list_itself(type: u32, list: u32, fits: u32) bool {
+    let arity: usize = m.w.types.arity(type)
+    if m.w.p.tree.count(list) != arity {
+        return false
+    }
+    for i in 0..<arity {
+        let flags: u32 = m.w.types.param_flags(type, i)
+        if (
+            usize(m.lists[usize(fits) + 1 + i]) != i
+            || (flags & (lang::ARG_PACK | lang::ARG_AUTOCLOSURE)) != 0
+        ) {
+            return false
+        }
+        var to: u32 = m.w.types.param(type, i)
+        if (flags & lang::ARG_VARIADIC) != 0 {
+            to = m.w->array(to)
+        }
+        let node: u32 = m.w.node(m.w.p.tree.item(list, i)).b
+        if (
+            (flags & lang::ARG_VARIADIC) != 0
+            && m.w.types.has(m.w.facts.at(node).type, lang::HAS_PARAM)
+        ) {
+            return false
+        }
+        if m->type_of_node(node) != to {
+            return false
+        }
+    }
+    return true
+}
+
 fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u32) List<Val> {
     let count: usize = m.w.p.tree.count(list)
     let arity: usize = m.w.types.arity(type)
@@ -1672,6 +1709,12 @@ fn (m: mut Maker)->given_to(r: Request, type: u32, list: u32, fits: u32, node: u
         let p: usize = usize(m.lists[usize(fits) + 1 + i])
         let to: u32 = m.w.types.param(type, p)
         let flags: u32 = m.w.types.param_flags(type, p)
+        if (flags & lang::ARG_VARIADIC) != 0 && m->is_list_itself(type, list, fits) {
+            values[p] = m->argument(m.w.node(m.w.p.tree.item(list, i)).b, m.w->array(to), 0)
+            set[p] = true
+            i += 1
+            continue
+        }
         if (flags & mask) != 0 {
             // All that go to it, as one array
             var nodes = List<u32>.new()

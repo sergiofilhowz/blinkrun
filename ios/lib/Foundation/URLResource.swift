@@ -72,6 +72,8 @@ public struct URLResourceValues: @unchecked Sendable {
     public var isUbiquitousItem: Bool? { held(.isUbiquitousItemKey) }
     public var hasHiddenExtension: Bool? { get { held(.hasHiddenExtensionKey) } set { set(.hasHiddenExtensionKey, newValue) } }
     public var isExcludedFromBackup: Bool? { get { held(.isExcludedFromBackupKey) } set { set(.isExcludedFromBackupKey, newValue) } }
+    public var isUserImmutable: Bool? { get { held(.isUserImmutableKey) } set { set(.isUserImmutableKey, newValue) } }
+    public var isSystemImmutable: Bool? { held(.isSystemImmutableKey) }
     public var creationDate: Date? { get { held(.creationDateKey) } set { set(.creationDateKey, newValue) } }
     public var contentAccessDate: Date? { get { held(.contentAccessDateKey) } set { set(.contentAccessDateKey, newValue) } }
     public var contentModificationDate: Date? { get { held(.contentModificationDateKey) } set { set(.contentModificationDateKey, newValue) } }
@@ -185,6 +187,7 @@ extension URL {
         for k in values.changed {
             switch k {
             case .isExcludedFromBackupKey: _ = _native_set_mark(p, URL.backup, values.isExcludedFromBackup ?? false ? [1] : nil)
+            case .isUserImmutableKey: if values.isUserImmutable ?? false { unready("a file that nobody may change") }
             case .contentModificationDateKey: if let d = values.contentModificationDate { written = Files.nanoseconds(d); times = true }
             case .contentAccessDateKey: if let d = values.contentAccessDate { read = Files.nanoseconds(d); times = true }
             case .nameKey: if let n = values.name { let to = deletingLastPathComponent().appendingPathComponent(n); try FileManager.default.moveItem(atPath: p, toPath: to.path); self = to }

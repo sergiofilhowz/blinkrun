@@ -28,6 +28,7 @@ public enum Mark: @unchecked Sendable {
 
 /// Keeps what is drawn, in order, until somebody wants the pixels: those of a context without memory of its own are only made then.
 public final class CGContext: @unchecked Sendable {
+    public func setEDRTargetHeadroom(_ headroom: Float) -> Bool { unready("CGContext.setEDRTargetHeadroom") }
     public let width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int, colorSpace: CGColorSpace?, bitmapInfo: CGBitmapInfo
     public private(set) var marks: [(mark: Mark, pen: Pen)] = []
     public private(set) var pen = Pen()

@@ -1242,6 +1242,9 @@ IN_A_ROW modules_CoreText_Forms_swift[] = {
 IN_A_ROW modules_CoreText_Font_swift[] = {
 #embed "../../ios/modules/CoreText/Font.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreText_Features_swift[] = {
+#embed "../../ios/modules/CoreText/Features.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreText_Faces_swift[] = {
 #embed "../../ios/modules/CoreText/Faces.swift" suffix(,)
 10};
@@ -3612,6 +3615,7 @@ static const struct {
     {"modules/CoreText/Drawing.swift", modules_CoreText_Drawing_swift, sizeof modules_CoreText_Drawing_swift - 1},
     {"modules/CoreText/FaceTables.swift", modules_CoreText_FaceTables_swift, sizeof modules_CoreText_FaceTables_swift - 1},
     {"modules/CoreText/Faces.swift", modules_CoreText_Faces_swift, sizeof modules_CoreText_Faces_swift - 1},
+    {"modules/CoreText/Features.swift", modules_CoreText_Features_swift, sizeof modules_CoreText_Features_swift - 1},
     {"modules/CoreText/Font.swift", modules_CoreText_Font_swift, sizeof modules_CoreText_Font_swift - 1},
     {"modules/CoreText/Forms.swift", modules_CoreText_Forms_swift, sizeof modules_CoreText_Forms_swift - 1},
     {"modules/CoreText/Frames.swift", modules_CoreText_Frames_swift, sizeof modules_CoreText_Frames_swift - 1},

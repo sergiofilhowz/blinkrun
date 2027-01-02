@@ -1,0 +1,11 @@
+one 2 Int, String | 0 | 2 Int, String | 1 Array<Int> | 1 Array<Optional<Any>> | 1 Array<Array<Any>> | 2 Int, String | 1 Array<Any> | 1 Optional<Array<Any>> | 2 Int, String | 4 Int, String, Int, String | 2 Array<Any>, Array<Any> | 1 Array<Array<Any>>
+two 1 Array<Any> | 2 Int, String | after 2 Int, String | labelled 2 Int, String | closure 2 Int, String
+made 2 Int, String | 2 Int, String | 2 Int, String | 2 Int, String
+T 1 Array<Any> | 1 Array<Int> | maybe 2 Optional<Any>, Optional<Any> | 1 Optional<Any> | 1 Optional<Any> | objects 1 | hashed 2 | 1
+[1, "a"]
+[1, "a"] [1, "a"]
+[1, "a"]
+[]
+1 2
+["2 Int, String"]
+exit 0

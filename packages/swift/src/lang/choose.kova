@@ -2464,6 +2464,7 @@ fn (w: mut Program)->give_all(c: Con, f: u32) bool {
     if call.count > 1 {
         w->widen_lists(call, f, fits)
     }
+    w->widen_by_goal(c, call, f, fits)
     for i in 0..<usize(call.count) {
         let arg: ArgInfo = w.s.args[usize(call.first) + i]
         let p: usize = usize(fits[i])
@@ -2631,6 +2632,117 @@ fn (w: mut Program)->widen_lists(call: CallInfo, f: u32, fits: []u32) {
         }
         open->push([inside, has])
     }
+}
+
+// `let all: [Any] = twice(texts)`, where a function takes an `[V]` and gives one: the `V` is what
+// is wanted, and what is given becomes that.
+fn (w: mut Program)->widen_by_goal(c: Con, call: CallInfo, f: u32, fits: []u32) {
+    let made: u32 = w->head(w.types.result(f))
+    if !w.types.has(made, HAS_VAR) || w.types.kind(made) != Kd.Nominal || !w.goes_as_parts(made) {
+        return
+    }
+    let goal: u32 = w->whole_goal(c.b, 0)
+    if (
+        goal == 0
+        || w->goes_to_cast(c.b, 0)
+        || w.types.has(goal, HAS_VAR)
+        || w.types.kind(goal) != Kd.Nominal
+        || w.types.at(goal).a != w.types.at(made).a
+    ) {
+        return
+    }
+    for i in 0..<usize(w.types.at(made).count) {
+        let v: u32 = w->head(w.types.part(made, i))
+        let to: u32 = w.types.part(goal, i)
+        if w.types.kind(v) == Kd.Var && w->all_become(v, to, call, f, fits) && w->meets(v, to) {
+            w->relate(v, to, Ck.Equal, c.node)
+        }
+    }
+}
+
+// Whether it is a list or an optional, which goes where what is in it goes.
+fn (w: Program).goes_as_parts(type: u32) bool {
+    return (
+        w.unwrapped(type) != 0
+        || w.is_core(type, W_BIG_ARRAY)
+        || w.is_core(type, W_BIG_SET)
+        || w.is_core(type, W_BIG_DICTIONARY)
+    )
+}
+
+// Whether a value goes to an `as`, where it is what it is by itself first.
+fn (w: mut Program)->goes_to_cast(type: u32, depth: usize) bool {
+    let at: u32 = w->head(type)
+    if w.types.kind(at) != Kd.Var || depth > 8 {
+        return false
+    }
+    var one: u32 = w.info(at).wait
+    for one != 0 {
+        let wait: Wait = w.s.waits[usize(one)]
+        one = wait.next
+        let c: Con = w.s.cons[usize(wait.con)]
+        if c.done || c.kind != Ck.Convert || w->head(c.a) != at || w->head(c.b) == at {
+            continue
+        }
+        if c.c == OF_A_CAST || w->goes_to_cast(c.b, depth + 1) {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether all that is given for a `V`, by itself or in lists, is known and becomes a `to`, and not
+// all of it is one already.
+fn (w: mut Program)->all_become(v: u32, to: u32, call: CallInfo, f: u32, fits: []u32) bool {
+    var some = false
+    for i in 0..<usize(call.count) {
+        var place: u32 = w->clear(w.types.param(f, usize(fits[i])))
+        if !w.occurs(v, place) {
+            continue
+        }
+        var given: u32 = w->clear(w.s.args[usize(call.first) + i].type)
+        if w.types.kind(given) == Kd.Var && w.info(given).kind == V_LITERAL {
+            continue
+        }
+        if w.types.has(given, HAS_VAR) {
+            return false
+        }
+        if w.unwrapped(place) != 0 {
+            place = w.unwrapped(place)
+            if w.unwrapped(given) != 0 {
+                given = w.unwrapped(given)
+            }
+        }
+        if place == v {
+            if given != to {
+                if !w->may_go(given, to, NO_GENERICS) || (w.is_float(given) && w.is_float(to)) {
+                    return false
+                }
+                some = true
+            }
+            continue
+        }
+        if (
+            w.types.kind(place) != Kd.Nominal
+            || w.types.kind(given) != Kd.Nominal
+            || w.types.at(place).a != w.types.at(given).a
+            || !w.goes_as_parts(place)
+        ) {
+            return false
+        }
+        for k in 0..<usize(w.types.at(place).count) {
+            let inside: u32 = w.types.part(place, k)
+            if !w.occurs(v, inside) {
+                continue
+            }
+            let has: u32 = w.types.part(given, k)
+            if inside != v || (has != to && !w->may_go(has, to, NO_GENERICS)) {
+                return false
+            }
+            some = some || has != to
+        }
+    }
+    return some
 }
 
 // A function of C's: of a module of theirs, or one that our library has in its place, whose
@@ -6259,7 +6371,18 @@ fn (w: mut Program)->search() bool {
     if w.s.steps > MOST_STEPS {
         return w->fail(w.s.wrong_node, TOO_MUCH)
     }
-    let step: Step = w->next_step()
+    var step: Step = w->next_step()
+    for _ in 0..<8 {
+        if w.s.work.len() == 0 {
+            break
+        }
+        // What was asked about associated types on the way waits for nothing yet, and would be
+        // forgotten with the first way that fails.
+        if !w->settle() {
+            return false
+        }
+        step = w->next_step()
+    }
     if step.rank != 0 && step.kind != Sk.Done && step.kind != Sk.Made {
         // `.font(.title)` may be of a `Font?` or a `Font`: the rest isn't solved once for each.
         let each: ?bool = w->search_apart(step)

@@ -186,7 +186,7 @@ out = [MADE + 'import Darwin\n']
 for c, t, q in ('float', 'Float', 'simd_quatf'), ('double', 'Double', 'simd_quatd'):
     v3, v4 = f'SIMD3<{t}>', f'SIMD4<{t}>'
     out.append(f"""/// A turn in space, as four numbers: `ix`, `iy`, `iz` and the real one last
-@frozen public struct {q}: Equatable, CustomDebugStringConvertible, Sendable {{
+@frozen public struct {q}: Hashable, CustomDebugStringConvertible, Sendable {{
     public var vector: {v4}
     public init() {{ vector = {v4}() }}
     public init(vector: {v4}) {{ self.vector = vector }}
