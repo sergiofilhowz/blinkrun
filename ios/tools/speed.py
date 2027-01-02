@@ -316,7 +316,8 @@ def main():
             sys.exit(f'there is no {one}: --list says what there is')
     programs = [o.ios] + ([o.against] if o.against else [])
     all_, grown = {}, []
-    for name in o.names or whats:
+    # The packages are code of others, which doesn't run on every machine: only who names them gets them.
+    for name in o.names or [k for k in whats if k not in ('algorithms', 'collections')]:
         got = measure(name, programs[:1] if name == 'build' else programs, o.runs)
         if got is None:
             print(f'{name}: not fetched yet, tools/suites.sh of packages/swift does that')
