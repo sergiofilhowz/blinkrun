@@ -14,8 +14,16 @@ fn (w: mut Program)->is_form_meant(c: Choice, call: u32) bool {
     let right: u32 = w->head(w.s.args[first + 1].type)
     var meant = true
     if w->is_never_nil(right) {
-        // A `T` goes wherever a `T?` does, but for what is asked of the optional itself.
-        meant = !maybe || w->is_asked_as_optional(w.given_by(call), 0)
+        // A `T` goes wherever a `T?` does, but for what is asked of the optional itself. Where a
+        // `T?` is wanted and nobody knows yet what is on the left, that `T?` could be taken for the
+        // `T` of the form for a `T`: the left would be wrapped once more, and never be `nil`.
+        let given: u32 = w.given_by(call)
+        let left: u32 = w->head(w.s.args[first].type)
+        meant = (
+            !maybe
+            || w->is_asked_as_optional(given, 0)
+            || (w.types.has(left, HAS_VAR) && w->goes_to_optional(given, 0))
+        )
     } else if w->may_be_nil(right) {
         // What is on the left, if that is known, is wrapped once more by the form for a `T`.
         let left: u32 = w->head(w.s.args[first].type)
@@ -116,6 +124,38 @@ fn (w: mut Program)->is_asked_as_optional(type: u32, depth: usize) bool {
         }
     }
     return false
+}
+
+// Whether a value goes where an optional is wanted, or where nobody knows yet what is: into a list
+// that is written.
+fn (w: mut Program)->goes_to_optional(type: u32, depth: usize) bool {
+    let v: u32 = w->head(type)
+    if v == 0 || w.types.kind(v) != Kd.Var {
+        return w.unwrapped(v) != 0
+    }
+    if depth > 6 {
+        return true
+    }
+    var goes = false
+    var at: u32 = w.info(v).wait
+    for at != 0 {
+        let one: Wait = w.s.waits[usize(at)]
+        at = one.next
+        let c: Con = w.s.cons[usize(one.con)]
+        if c.done || w->head(c.b) == v {
+            continue
+        }
+        goes = true
+        match c.kind {
+            Ck.Convert, Ck.Argument, Ck.Give, Ck.Element, Ck.Wrap => {
+                if w->head(c.a) == v && w->goes_to_optional(c.b, depth + 1) {
+                    return true
+                }
+            }
+            _ => {}
+        }
+    }
+    return !goes
 }
 
 // Of the form for a `T`, where the left is a known `X?` and the right is an `X` too: `T` is that,

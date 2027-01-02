@@ -7,7 +7,21 @@ import Foundation
     public var text: String, font: PDFFont, size: CGFloat
     /// From the letter's own space, where its foot is at 0 and it is so wide, to the page.
     public var way: CGAffineTransform, wide: CGFloat
+    /// In which colour it is, and which glyph shows it.
+    public var ink: CGColor?, glyph: CGGlyph?
     public var box: CGRect { CGRect(x: 0, y: font.descent / 1000 * size, width: wide, height: (font.ascent - font.descent) / 1000 * size).applying(way) }
+    /// Where the ink of each is; what is blank has none.
+    public static func inks(_ all: [PDFLetter]) -> [CGRect?] {
+        var out = [CGRect?](repeating: nil, count: all.count), kinds: [String: [Int]] = [:]
+        for (i, l) in all.enumerated() where !l.text.allSatisfy(\.isWhitespace) { kinds["\(ObjectIdentifier(l.font).hashValue) \(l.size)", default: []].append(i) }
+        for k in kinds.values {
+            let f = all[k[0]].font, size = abs(all[k[0]].size), face = f.face.sized(size)
+            guard f.drawings == nil, size > 0 else { continue }
+            let shapes = f.isStand ? DisplayList.outlines(face, size: size, k.map { CGGlyph(truncatingIfNeeded: all[$0].text.utf16.first ?? 32) }, wide: k.map { abs(all[$0].wide) }) : DisplayList.outlines(face, size: size, k.map { all[$0].glyph ?? 0 })
+            for (i, p) in zip(k, shapes) where !p.isEmpty { out[i] = p.boundingBoxOfPath.applying(all[i].way) }
+        }
+        return out
+    }
 }
 
 @_spi(Modules) public final class PDFDrawer {
@@ -40,8 +54,12 @@ import Foundation
     /// A page, whose space is that of the context as it is now.
     public func draw(page: PDFDict) {
         guard let b = Self.content(page) else { return }
+        let has = page.dict("Resources"), alone = Self.mixes(has)
         fresh()
-        run(b, page.dict("Resources"))
+        // What a page mixes, it mixes with itself: what it lies on only shines through.
+        if alone { ctx?.beginTransparencyLayer(auxiliaryInfo: nil) }
+        run(b, has)
+        if alone { ctx?.endTransparencyLayer() }
         ctx?.restoreGState()
     }
     /// Begins as every page does, whatever the context was made to do before.
@@ -80,7 +98,7 @@ import Foundation
         deep += 1
         let (from, was, old) = (start, path, level)
         level = kept.count
-        start = ctx?.ctm ?? s.way
+        start = ctx?.pen.transform ?? s.way
         path = CGMutablePath()
         Self.words(b, has, file) { w, held in
             if w == "EI", case .stream(let x)? = held.last { image(x, has) } else { does(w, held, has) }
@@ -218,6 +236,7 @@ import Foundation
         let way = (d.matrix("Matrix") ?? .identity).concatenating(start), key = "\(ObjectIdentifier(d)) \(tint?.description ?? "")"
         if let (c, w) = patterns[key], w == way { return c }
         let made: CGPattern
+        var tint = tint
         if d.whole("PatternType") == 2 {
             guard let t = d["Shading"], let g = shading(t, has) else { return nil }
             made = CGPattern(.shading(g), way, whole: true)
@@ -225,6 +244,8 @@ import Foundation
             guard case .stream(let x) = t, let b = x.bytes, let box = d.box("BBox"), box.width > 0, box.height > 0 else { return nil }
             let dx = abs(d.number("XStep") ?? box.width), dy = abs(d.number("YStep") ?? box.height), plain = d.whole("PaintType") == 2, file = file, own = d.dict("Resources") ?? has
             guard !(plain && tint == nil) else { return nil }
+            // One without colours of its own begins as every drawing does, and so it is black whatever colour is said for it (measured).
+            if plain { tint = .black }
             let (now, fonts) = (deep, fonts)
             made = CGPattern(.cells(box, dx == 0 ? box.width : dx, dy == 0 ? box.height : dy, colored: !plain) { c in
                 let one = PDFDrawer(file, c)
@@ -351,7 +372,7 @@ import Foundation
                 let gap = s.spacing + (one.count == 1 && one.code == 32 ? s.words : 0)
                 var at = CGPoint(x: x, y: y + s.rise)
                 if let d = one.down { at.x -= d.1 / 1000 * size * s.wide; at.y -= d.2 / 1000 * size }
-                if onText != nil, hidden == 0, let words = one.text { said.append(PDFLetter(text: words, font: f, size: size, way: CGAffineTransform(a: s.wide, b: 0, c: 0, d: 1, tx: at.x, ty: at.y).concatenating(text).concatenating(s.way), wide: w)) }
+                if onText != nil, hidden == 0, let words = one.text { said.append(PDFLetter(text: words, font: f, size: size, way: CGAffineTransform(a: s.wide, b: 0, c: 0, d: 1, tx: at.x, ty: at.y).concatenating(text).concatenating(s.way), wide: w, ink: s.ink, glyph: one.glyph)) }
                 if let g = f.drawing(one.code), f.drawings != nil { draw(g, f, CGAffineTransform(a: size * s.wide, b: 0, c: 0, d: size, tx: at.x, ty: at.y), has) }
                 else if f.isStand { if let t = one.text, f.drawings == nil { letters.append(ListLetter(t, x: at.x / s.wide, y: -at.y, advance: w)) } }
                 else if let g = one.glyph { if let t = one.text, ctx?.pages != nil { told[g] = t }; glyphs.append((g, CGPoint(x: at.x / s.wide, y: at.y))) }
@@ -386,7 +407,7 @@ import Foundation
             }
         }
         if mode == 1 || mode == 2 { ctx.setAlpha(s.strokeAlpha); ctx.add(.stroke(shapes())) }
-        if s.mode >= 4 { if textCut == nil { textCut = CGMutablePath() }; textCut!.addPath(shapes(), transform: ctx.ctm) }
+        if s.mode >= 4 { if textCut == nil { textCut = CGMutablePath() }; textCut!.addPath(shapes(), transform: ctx.pen.transform) }
     }
     /// A glyph that is a drawing.
     private func draw(_ g: PDFStream, _ f: PDFFont, _ at: CGAffineTransform, _ has: PDFDict?) {
@@ -411,7 +432,7 @@ import Foundation
         save()
         concat(d.matrix("Matrix") ?? .identity)
         if let box = d.box("BBox"), let ctx { ctx.clip(to: box) }
-        let (t, l, cutting) = (text, line, textCut), alone = group != nil && ctx != nil && (s.fillAlpha < 1 || s.blend != .normal || s.veil != nil || group?.bool("I") == true && Self.mixes(own))
+        let (t, l, cutting) = (text, line, textCut), alone = group != nil && ctx != nil && (s.fillAlpha < 1 || s.blend != .normal || s.veil != nil || Self.mixes(own))
         if alone {
             ctx!.setAlpha(s.fillAlpha)
             ctx!.beginTransparencyLayer(auxiliaryInfo: nil)
@@ -501,7 +522,7 @@ import Foundation
     private func image(_ x: PDFStream, _ has: PDFDict?) {
         guard let ctx, hidden == 0 else { return }
         // A picture is a unit wide and high.
-        let t = ctx.ctm, room = CGSize(width: hypot(t.a, t.b), height: hypot(t.c, t.d)), key = "\(ObjectIdentifier(x)) \(Int(room.width)) \(Int(room.height))"
+        let t = ctx.pen.transform, room = CGSize(width: hypot(t.a, t.b), height: hypot(t.c, t.d)), key = "\(ObjectIdentifier(x)) \(Int(room.width)) \(Int(room.height))"
         guard let i = pictures[key]?.image ?? PDFPicture.make(x, has, room: room) else { return }
         pictures[key] = (i, x)
         ctx.setAlpha(s.fillAlpha)
@@ -514,6 +535,6 @@ extension PDFSpace {
 }
 extension CGContext {
     /// An empty one in the same place, for what this one is drawn through.
-    convenience init(like c: CGContext) { self.init(marksIn: CGSize(width: c.width, height: c.height)); base = c.base; concatenate(c.ctm) }
+    convenience init(like c: CGContext) { self.init(marksIn: CGSize(width: c.width, height: c.height)); base = c.base; concatenate(c.pen.transform) }
     func keepMasks(_ n: Int, and one: Veil?) { limitMasks(n); if let one { clip(by: one) } }
 }

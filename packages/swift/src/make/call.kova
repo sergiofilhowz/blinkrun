@@ -178,6 +178,112 @@ pub fn (m: mut Maker)->self_of(decl: u32, pack: u32) u32 {
     return m.w.types->make(lang::Kd.Nominal, subject, list[0..<count])
 }
 
+// ---- one for each class ----
+
+// `Self` in a class is the class of whoever was called. Where it is only named, or a value is cast
+// to it, that is asked while running. A member that gives it to something generic, as `[Self]()` or
+// `f()` with an `f<T>() -> T`, is made once for each class that it is called of: `Self` is that one
+// in all of it. Callers know nothing of this: what they call is made for the class around it, and
+// hands on to the others. Whether `decl` is such a member
+fn (m: mut Maker)->is_by_class(decl: u32) bool {
+    let known: ?bool = m.by_class.get(decl)
+    if known != null {
+        return known
+    }
+    let d: lang::Decl = m.w.decl(decl)
+    let holder: u32 = m.w.holder(decl)
+    var yes = false
+    if holder != 0 && d.node != 0 && (d.flags & lang::D_SYNTHETIC) == 0 {
+        let class: lang::Decl = m.w.decl(m.w.subject(holder))
+        if class.kind == lang::Dk.Class && (class.flags & lang::D_FINAL) == 0 {
+            m->check(decl)
+            yes = m->gives_self(d.node)
+        }
+    }
+    m.by_class->put(decl, yes)
+    return yes
+}
+
+// Whether `Self` of a class is a type argument somewhere in it
+fn (m: mut Maker)->gives_self(node: u32) bool {
+    if node == 0 {
+        return false
+    }
+    let n: lang::Node = m.w.node(node)
+    match n.kind {
+        lang::Nk.Struct, lang::Nk.Class, lang::Nk.Enum, lang::Nk.Actor => return false
+        _ => {}
+    }
+    if usize(node) < m.w.facts.len() {
+        if m.is_given_self(m.w.facts.at(node).type) {
+            return true
+        }
+        var at: u32 = m.w.facts.at(node).pick
+        for at != 0 {
+            let p: lang::Pick = m.w.picks[usize(at)]
+            if p.pack != 0 && m.w.types.has(p.pack, lang::HAS_DYNAMIC) {
+                // What an optional can do is the same for all classes.
+                let holder: u32 = m.w.holder(p.decl)
+                let of: u32 = m.w.core_type(lang::W_BIG_OPTIONAL)
+                if holder == 0 || m.w.subject(holder) != of {
+                    return true
+                }
+            }
+            at = p.next
+        }
+    }
+    let parts: String = n.kind.parts_of()
+    return (
+        m->part_gives_self(n.kind, parts[0], n.a)
+        || m->part_gives_self(n.kind, parts[1], n.b)
+        || m->part_gives_self(n.kind, parts[2], n.c)
+    )
+}
+
+fn (m: mut Maker)->part_gives_self(kind: lang::Nk, what: u8, value: u32) bool {
+    if value == 0 {
+        return false
+    }
+    match what {
+        'n' => return m->gives_self(value)
+        'l' => {
+            for i in 0..<m.w.p.tree.count(value) {
+                if m->gives_self(m.w.p.tree.item(value, i)) {
+                    return true
+                }
+            }
+        }
+        'r' => {
+            let fields: String = kind.record_of()
+            for i in 0..<m.w.p.tree.count(value) {
+                if m->part_gives_self(kind, fields[i], m.w.p.tree.item(value, i)) {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return false
+}
+
+// `[Self]` and the like: `Self` by itself, its type and an optional of it are the same words
+// whatever class it is.
+fn (m: Maker).is_given_self(type: u32) bool {
+    if !m.w.types.has(type, lang::HAS_DYNAMIC) {
+        return false
+    }
+    let t: lang::Ty = m.w.types.at(type)
+    let inner: u32 = m.w.unwrapped(type)
+    if inner != 0 {
+        return m.is_given_self(inner)
+    }
+    match t.kind {
+        lang::Kd.Dynamic, lang::Kd.Function, lang::Kd.Tuple => return false
+        lang::Kd.Meta, lang::Kd.Inout, lang::Kd.Stored => return m.is_given_self(t.a)
+        _ => return true
+    }
+}
+
 // What a call is given.
 pub struct Request {
     pub decl: u32,
@@ -342,8 +448,9 @@ fn (m: mut Maker)->call_body(
                 m->pass(mut list, a)
             }
             list->push(m->local_context(r.decl))
-            let id: u32 = m->instance(Key.of(Ik.Body, r.decl, r.pack))
-            let t = Target{ kind: Tk.Entry, at: id, cell: 0, word: 0 }
+            var key: Key = Key.of(Ik.Body, r.decl, r.pack)
+            key.called = m.frames[m.at].called
+            let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
             return m->finish_call(m->emit_call(t, own list, result, how), r.mark)
         }
     }
@@ -1004,6 +1111,9 @@ fn (m: mut Maker)->wants_inline(decl: u32) bool {
         // It ends there, and says why.
         return false
     }
+    if m->is_by_class(decl) {
+        return false
+    }
     let block: u32 = m->block_of(body)
     let list: u32 = m.w.node(block).a
     if m.w.p.tree.count(list) != 1 {
@@ -1116,7 +1226,7 @@ fn (m: mut Maker)->bind_self(decl: u32, self: Val) {
 // ---- what a type has for what a protocol asks ----
 
 pub fn (m: mut Maker)->witness(decl: u32, pack: u32, type: u32) Found {
-    let key = Key{ kind: Ik.Witness, decl: decl, node: 0, pack: pack, type: type, b: 0 }
+    let key = Key{ kind: Ik.Witness, decl: decl, node: 0, pack: pack, type: type, b: 0, called: 0 }
     let known: ?Found = m.witnesses.get(key)
     if known != null {
         return known

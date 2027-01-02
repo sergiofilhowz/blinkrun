@@ -30,3 +30,12 @@ These modules are written from Apple's documentation. Nothing of them has been c
 | ShazamKit | signatures hold the length of the sound | no sound is ever known; the bytes are our own |
 | SoundAnalysis | a model of the app's own | Apple's model isn't here: `unready` |
 | UserNotificationsUI, DataDetection | the types | |
+
+## Measured in part
+
+| Framework | Measured | Guessed |
+| --- | --- | --- |
+| AVFAudio, its engine | nothing yet (asked) | how a mixer and a player share the clock, the size of a tap's buffers, the words of its errors; effects are textbook filters, a voice has no sound, and its words take as long as they are long |
+| Charts | ticks, scales, legends, bars, lines, notes, and most places, in about 130 pictures | corners of signs, names of numbers below a thousandth or above a billion, notes beside moments |
+| CoreML | each kind of model but those with memory, pictures stretched to a model's size, the words of errors | the edge of a picture that is cropped or fitted (up to one point of the model's size off) |
+| Vision with a model | labels, values and pictures, both ways to ask | things that are found |

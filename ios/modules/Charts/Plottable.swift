@@ -175,7 +175,7 @@ extension NumberBins where Value: BinaryFloatingPoint {
     }
     public init(range: ClosedRange<Value>, count: Int) { thresholds = (0...Swift.max(1, count)).map { range.lowerBound + (range.upperBound - range.lowerBound) * Value($0) / Value(Swift.max(1, count)) } }
     public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 0) {
-        thresholds = Ticks.numbers(Double(range.lowerBound), Double(range.upperBound), about: desiredCount, least: Double(minimumStride), outside: true).map { Value($0) }
+        thresholds = Ticks.numbers(Double(range.lowerBound), Double(range.upperBound), about: desiredCount, least: Double(minimumStride)).map { Value($0) }
     }
     public init(data: some Sequence<Value>, desiredCount: Int? = nil, minimumStride: Value = 0) {
         let all = Array(data), low = all.min() ?? 0, high = all.max() ?? 1
@@ -192,7 +192,7 @@ extension NumberBins where Value: BinaryInteger {
     }
     public init(range: ClosedRange<Value>, count: Int) { thresholds = (0...Swift.max(1, count)).map { range.lowerBound + (range.upperBound - range.lowerBound) * Value($0) / Value(Swift.max(1, count)) } }
     public init(range: ClosedRange<Value>, desiredCount: Int = 10, minimumStride: Value = 1) {
-        thresholds = Ticks.numbers(Double(range.lowerBound), Double(range.upperBound), about: desiredCount, least: Swift.max(1, Double(minimumStride)), outside: true).map { Value($0) }
+        thresholds = Ticks.numbers(Double(range.lowerBound), Double(range.upperBound), about: desiredCount, least: Swift.max(1, Double(minimumStride))).map { Value($0) }
     }
     public init(data: some Sequence<Value>, desiredCount: Int? = nil, minimumStride: Value = 1) {
         let all = Array(data), low = all.min() ?? 0, high = all.max() ?? 1

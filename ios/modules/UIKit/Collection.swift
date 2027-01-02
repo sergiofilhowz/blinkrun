@@ -67,6 +67,8 @@ import CoreGraphics
         known()
         if plan.isStale {
             plan.isStale = false
+            let over = plan.flipsHorizontallyInOppositeLayoutDirection && effectiveUserInterfaceLayoutDirection != plan.developmentLayoutDirection
+            if layer.isMirrored != over { layer.isMirrored = over; for a in aisles.values { a.layer.isMirrored = over } }
             plan.prepare()
         }
         let s = source == nil ? .zero : plan.collectionViewContentSize
@@ -363,6 +365,7 @@ import CoreGraphics
         for s in seen where aisles[s] == nil {
             guard let shape = plan.aisle(s) else { continue }
             let a = Aisle(self, s)
+            a.layer.isMirrored = layer.isMirrored
             aisles[s] = a
             insertSubview(a, at: (backgroundView?.superview === self ? 1 : 0) + (refreshControl == nil ? 0 : 1) + subviews.filter { ($0 as? UICollectionReusableView).map { $0.key?.isPlate == true } == true }.count)
             a.fit(shape, at: aisleAt[s])

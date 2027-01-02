@@ -279,6 +279,7 @@ final class Hairline: UIView {
     }
     private var signPart = Chase(0)
     var hasHandle: Bool { edits && moves && (showsReorderControl || table?.isMovable == true) }
+    private var indent: CGFloat { CGFloat(indentationLevel) * indentationWidth }
     /// Measured: on a phone that lies on its side all begins four points nearer to what is kept clear than to the edge of one that stands.
     private var start: CGFloat { edits && (chooses || sign != .none || indents) ? 20 + RowSizes(traitCollection).room - near : 0 }
     /// What of that lies within the content: nothing, unless the table says that its content goes to the edge. What is in it is where it would be all the same.
@@ -289,7 +290,7 @@ final class Hairline: UIView {
     private var clear: (lead: CGFloat, end: CGFloat) { let e = table?.free ?? (0, 0); return flips ? (e.right, e.left) : (e.left, e.right) }
     /// Where the sign and the handle are.
     var signPlace: CGRect? { edits && (chooses || sign != .none) ? {
-        let z = RowSizes(traitCollection), s = z.ring, x = clear.lead - near + 20 + (z.room - s) / 2
+        let z = RowSizes(traitCollection), s = z.ring, x = clear.lead - near + 20 + (z.room - s) / 2 + indent
         return CGRect(x: flips ? bounds.width - x - s : x, y: bounds.midY - s / 2 - 1 / 6, width: s, height: s)
     }() : nil }
     var handlePlace: CGRect? { hasHandle ? { let w = 25 + RowSizes(traitCollection).handle; return CGRect(x: flips ? clear.end : bounds.width - clear.end - w, y: 0, width: w, height: bounds.height) }() : nil }
@@ -321,8 +322,9 @@ final class Hairline: UIView {
     override var madeFor: UIView? { table }
     private var isGrouped: Bool { table.map { $0.style != .plain } ?? false }
     private var inset: UIEdgeInsets?
+    /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
-        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
+        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
         set { inset = newValue; setNeedsLayout() }
     }
     /// Where the words begin that come after a picture.
@@ -388,7 +390,7 @@ final class Hairline: UIView {
         let lead = start, m = side, x = free.lead - within.lead + lead
         if !held { end += within.end }
         put(contentView, CGRect(x: x, y: 0, width: max(0, end - x), height: h))
-        let first = lead > 0 ? 16 : m, last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
+        let first = (lead > 0 ? 16 : m) + indent, last = held ? 8 : m, margins = UIEdgeInsets(top: 15, left: flip ? last : first, bottom: 15, right: flip ? first : last)
         if contentView.layoutMargins != margins { contentView.layoutMargins = margins }
         if let shown { shown.frame = contentView.bounds; if (content as? UIListContentConfiguration)?.image != nil { shown.layoutIfNeeded() } } else { place(contentView.bounds.size, held) }
     }
@@ -400,7 +402,7 @@ final class Hairline: UIView {
         guard words != nil || more != nil || picture != nil else { return one }
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        let indent = CGFloat(indentationLevel) * indentationWidth + within.lead, lead = (start > 0 ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
+        let indent = indent + within.lead, lead = (start > 0 ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
         var x = lead
         // Large words need more where a switch is.
         let extra = stacks ? ((edits ? editingAccessoryView : accessoryView) as? UISwitch)?.bounds.height ?? 0 : 0

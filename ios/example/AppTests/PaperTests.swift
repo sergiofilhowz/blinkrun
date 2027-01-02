@@ -152,6 +152,47 @@ import UIKit
         #expect(q.permissionsStatus == .owner)
     }
 
+    /// A file by hand: one page of 100 by 100, and what else it has.
+    private func file(_ says: String, _ has: String, more: [String] = []) -> Data {
+        var out = "%PDF-1.7\n", at: [Int] = []
+        let all = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]/Contents 4 0 R/Resources<<\(has)>>>>", "<</Length \(says.utf8.count)>>\nstream\n\(says)\nendstream"] + more
+        for (i, o) in all.enumerated() { at.append(out.utf8.count); out += "\(i + 1) 0 obj\n\(o)\nendobj\n" }
+        let end = out.utf8.count
+        out += "xref\n0 \(all.count + 1)\n0000000000 65535 f \n" + at.map { String(repeating: "0", count: 10 - String($0).count) + "\($0) 00000 n \n" }.joined()
+        return Data((out + "trailer\n<</Size \(all.count + 1)/Root 1 0 R>>\nstartxref\n\(end)\n%%EOF").utf8)
+    }
+    private func shown(_ d: Data) throws -> UIImage {
+        let page = try #require(CGPDFDocument(CGDataProvider(data: d as CFData)!)?.page(at: 1)), f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 100, height: 100), format: f).image { c in
+            UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+            c.cgContext.translateBy(x: 0, y: 100); c.cgContext.scaleBy(x: 1, y: -1); c.cgContext.drawPDFPage(page)
+        }
+    }
+    /// Patterns and masks lie as the page does, whose y goes up; a page is mixed with itself before it lies on what is there.
+    @Test func whatIsPaintedThroughLiesAsThePage() throws {
+        let slope = "/Pattern<</P<</PatternType 2/Shading<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 0 100]/Function<</FunctionType 2/Domain[0 1]/C0[1 0 0]/C1[0 0 1]/N 1>>>>>>>>"
+        let a = try shown(file("/Pattern cs /P scn 0 0 100 100 re f", slope)), low = dots(a, 50, 95), high = dots(a, 50, 5)
+        #expect(low[0] > 200 && low[2] < 60 && high[0] < 60 && high[2] > 200, "\(low) \(high)")
+        let hole = "<</Type/XObject/Subtype/Form/BBox[0 0 100 100]/Group<</S/Transparency/CS/DeviceGray>>/Resources<<>>/Length 18>>\nstream\n1 g 0 0 50 50 re f\nendstream"
+        let b = try shown(file("/G gs 0 0 1 rg 0 0 100 100 re f", "/ExtGState<</G<</SMask<</S/Luminosity/G 5 0 R>>>>>>", more: [hole]))
+        #expect(Array(dots(b, 25, 75)) == [0, 0, 255, 255] && Array(dots(b, 25, 25)) == [255, 255, 255, 255] && Array(dots(b, 75, 75)) == [255, 255, 255, 255])
+        let c = try shown(file("/M gs 1 1 0 rg 0 0 60 100 re f 0 1 1 rg 40 0 60 100 re f", "/ExtGState<</M<</BM/Screen>>>>"))
+        #expect(Array(dots(c, 10, 50)) == [255, 255, 0, 255] && Array(dots(c, 50, 50)) == [255, 255, 255, 255] && Array(dots(c, 90, 50)) == [0, 255, 255, 255])
+    }
+    /// A page is read in the order in which it is written, and a line that is selected to its end has that end.
+    @Test func aPageIsReadAsItIsWritten() throws {
+        let d = try #require(PDFDocument(data: file("BT /F 10 Tf 10 80 Td (left one) Tj 0 -12 Td (left two) Tj ET BT /F 10 Tf 55 80 Td (right) Tj ET", "/Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>>>"))), p = d.page(at: 0)!
+        #expect(p.string == "left one\nleft two\nright")
+        let one = try #require(d.findString("one", withOptions: []).first), b = one.bounds(for: p)
+        #expect(one.string == "one" && one.range(at: 0, on: p) == NSRange(location: 5, length: 4))
+        #expect(abs(b.minY - 77.7) < 0.01 && abs(b.height - 10) < 0.01, "\(b)")
+        #expect(d.findString("one left", withOptions: []).isEmpty)
+        // Letters are counted without the ends of lines.
+        #expect(p.characterIndex(at: CGPoint(x: 11, y: 70)) == 8 && abs(p.characterBounds(at: 8).minX - 10.6) < 0.5)
+        #expect(p.selection(for: CGRect(x: 0, y: 0, width: 5, height: 5))?.string == "")
+        #expect(p.selectionForWord(at: CGPoint(x: 95, y: 82))?.string == "right")
+    }
     @Test func annotationsHaveWhatTheirKindNeeds() throws {
         let page = PDFPage(), d = PDFDocument()
         #expect(page.string == nil)

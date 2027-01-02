@@ -8,16 +8,16 @@ extension String {
     public static func localizedStringWithFormat(_ format: String, _ args: any CVarArg...) -> String { Formatted.text(format, args, .current) }
 }
 // On an iPhone these go to `%@` as the objects that they bridge to.
-extension String: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
-extension NSObject: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
-extension Data: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
-extension Date: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
-extension URL: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
-extension UUID: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
-extension Decimal: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension String: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension NSObject: CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Data: CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Date: CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension URL: CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension UUID: CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Decimal: CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
 extension CGFloat: CVarArg { public var _cVarArgEncoding: [Int] { [] } }
-extension Array: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
-extension Dictionary: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Array: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
+extension Dictionary: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] }; public var _varArg: (Int, UInt64) { lentWord(self) } }
 private func lentWord(_ v: Any) -> (Int, UInt64) {
     guard let object = boxed(v) else { unready("\(type(of: v)) as an argument of C's") }
     _Lent.add(object)
