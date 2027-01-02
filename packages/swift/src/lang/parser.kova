@@ -1,3 +1,4 @@
+import std
 import std::stack
 import swiftc::raw
 
@@ -41,6 +42,8 @@ pub struct Failure {
     pub deep: bool,
     // `wanted` is all there is to say.
     pub whole: bool = false,
+    // Only an error in the language mode of Swift 6
+    pub six: bool = false,
 }
 
 pub fn (f: Failure).said() String {
@@ -81,6 +84,13 @@ pub struct Parser {
     repeats: u32,
     eaches: u32,
     pub failure: ?Failure,
+    // Whether what follows a mistake is read: what people wrote is, what is made here isn't.
+    mends: bool,
+    // The mistakes after which it was read on
+    pub failures: List<Failure>,
+    // What was left out for them: from where to where, and every name in it
+    pub gaps: List<[2]u32>,
+    pub lost: Set<u32>,
     // Where `override` is said in the body of a function: in a class that is declared there
     pub overrides: List<u32>,
     // Where a macro or the attributes of a declaration begin, if a comment may be before it: where
@@ -120,6 +130,10 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         repeats: 0,
         eaches: 0,
         failure: null,
+        mends: false,
+        failures: List<Failure>.new(),
+        gaps: List<[2]u32>.new(),
+        lost: Set<u32>.new(),
         overrides: List<u32>.new(),
         notes: Map<u32, u32>.new(),
         grafts: List<[3]u32>.new(),
@@ -204,6 +218,7 @@ pub fn (p: mut Parser)->file() u32 {
 pub fn (p: mut Parser)->file_at(from: u32, to: u32) u32 {
     p->begin(from, to)
     p.inside = false
+    p.mends = true
     if p.byte(p.at) == '#' && p.byte(p.at + 1) == '!' {
         for p.at < p.limit && p.src[p.at] != '\n' {
             p.at += 1
@@ -212,7 +227,7 @@ pub fn (p: mut Parser)->file_at(from: u32, to: u32) u32 {
     p->next()
     let block: u32 = p->block_items(from)
     if p.failure == null && p.is(Tk.RightBrace) {
-        p->fail(p.tok.at, "a declaration or a statement")
+        p->expected("extraneous '}' at top level")
     }
     return block
 }
@@ -229,6 +244,7 @@ fn (p: mut Parser)->begin(from: u32, to: u32) {
     p.depth = 0
     p.plain = false
     p.matching = false
+    p.mends = false
 }
 
 // Members of a type that nobody wrote: a list of declarations.
@@ -256,7 +272,7 @@ pub fn (p: mut Parser)->accessors_at(from: u32, to: u32) u32 {
 pub fn (p: mut Parser)->body_at(from: u32, to: u32) u32 {
     p->begin(from, to)
     p->next()
-    return p->later_body()
+    return p->later_body("expected '{'")
 }
 
 // `#name(…)` that is written there, looked at ahead of its time
@@ -280,6 +296,7 @@ pub fn (p: mut Parser)->body(node: u32) u32 {
         return body.c
     }
     p->begin(body.a, body.b)
+    p.mends = true
     p->next()
     let block: u32 = p->block_items(body.a)
     p.tree->set_end(block, body.b + 1)
@@ -299,7 +316,7 @@ pub fn (p: mut Parser)->fail(at: u32, wanted: String) {
 // The same where more is known than what is wanted
 fn (p: mut Parser)->fail_saying(at: u32, text: String) {
     if p.failure == null {
-        p.failure = Failure{ at: at, wanted: text.clone(), deep: false, whole: true }
+        p.failure = Failure{ at: at, wanted: text.clone(), deep: false, whole: true, .. }
     }
     p->fail(at, "")
 }
@@ -309,6 +326,143 @@ fn (p: mut Parser)->fail_deep() {
         p.failure = Failure{ at: p.tok.at, wanted: "", deep: true, .. }
     }
     p->fail(p.tok.at, "")
+}
+
+// A mistake that needn't keep anything from being read
+fn (p: mut Parser)->mind(at: u32, text: String, six: bool) {
+    if p.mends {
+        p.failures->push(
+            Failure{ at: at, wanted: text.clone(), deep: false, whole: true, six: six },
+        )
+    }
+}
+
+// How a list of declarations or statements is read, for what follows a mistake in it
+struct Stand {
+    limit: usize,
+    depth: u32,
+    plain: bool,
+    matching: bool,
+}
+
+fn (p: Parser).stand() Stand {
+    return Stand{ limit: p.limit, depth: p.depth, plain: p.plain, matching: p.matching }
+}
+
+enum After implements std::Equality {
+    Statements,
+    Members,
+    Cases,
+}
+
+// So many mistakes of a file are told.
+const MOST_MISTAKES: usize = 200
+
+// What began at `from` in a list can't be read: goes to where the next of the list begins, or to
+// the end of the list. Gives whether there is anything to go on with. What is left out is nowhere
+// in the tree.
+fn (p: mut Parser)->mends_at(from: u32, stand: Stand, after: After) bool {
+    let bad: ?Failure = p.failure.clone()
+    if bad == null || bad.deep || !p.mends || p.failures.len() >= MOST_MISTAKES {
+        return false
+    }
+    p.failure = null
+    p.failures->push(bad.clone())
+    p.limit = stand.limit
+    p.plain = stand.plain
+    p.matching = stand.matching
+    p.depth = stand.depth
+    p->restart(from)
+    var braces: u32 = 0
+    var others: u32 = 0
+    for !p.is(Tk.End) || p.failure != null {
+        if p.failure != null {
+            // A text without an end, or what is no Swift at all: the rest of its line goes.
+            let at: u32 = p.failure.at
+            p.failure = null
+            p.limit = stand.limit
+            p->restart(p.line_after(at))
+            continue
+        }
+        if braces == 0 {
+            if p.is(Tk.RightBrace) {
+                break
+            }
+            let past: bool = p.tok.at >= bad.at && p.tok.at > from
+            if past && (p.is(Tk.Semi) || p->may_begin(after, others == 0)) {
+                break
+            }
+        }
+        match p.tok.kind {
+            Tk.LeftBrace => braces += 1
+            Tk.RightBrace => braces -= 1
+            Tk.LeftParen, Tk.LeftBracket => others += 1
+            Tk.RightParen, Tk.RightBracket => {
+                if others > 0 {
+                    others -= 1
+                }
+            }
+            Tk.Name => p.lost->add(p.tok.atom)
+            _ => {}
+        }
+        p->next()
+    }
+    p.depth = stand.depth
+    p.gaps->push([from, p.tok.at])
+    return true
+}
+
+fn (p: mut Parser)->restart(at: u32) {
+    p.at = usize(at)
+    p.tok = NO_TOKEN
+    p.tok.end = at
+    p->next()
+}
+
+fn (p: Parser).line_after(at: u32) u32 {
+    var i: usize = usize(at)
+    for i < p.src.len() && p.src[i] != '\n' {
+        i += 1
+    }
+    return u32(i)
+}
+
+// Whether a declaration or a statement begins at the token. `closed`: no bracket is open before it
+fn (p: mut Parser)->may_begin(after: After, closed: bool) bool {
+    if after == After.Cases {
+        return p.word(W_CASE) || p.word(W_DEFAULT) || p.is(Tk.At)
+    }
+    if p->declares(after == After.Members) {
+        return true
+    }
+    if after == After.Members {
+        return false
+    }
+    if p.is(Tk.Name) && !p.tok.quoted {
+        match p.tok.atom {
+            W_RETURN, W_THROW, W_BREAK, W_CONTINUE, W_FALLTHROUGH, W_IF, W_GUARD => return true
+            W_WHILE, W_REPEAT, W_FOR, W_SWITCH, W_DO, W_DEFER => return true
+            W_ELSE, W_CATCH, W_IN, W_WHERE, W_AS, W_IS => return false
+            _ => {}
+        }
+    }
+    if !p.tok.fresh || !closed || p.labels_next() {
+        return false
+    }
+    match p.tok.kind {
+        Tk.Name, Tk.Dollar, Tk.Pound, Tk.Int, Tk.Float, Tk.Str => return true
+        _ => return false
+    }
+}
+
+// Whether something was left out between two places.
+pub fn (p: Parser).is_torn(from: u32, to: u32) bool {
+    for gap in p.gaps {
+        if gap[0] >= from && gap[0] < to {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether the stack is running out: then nothing more is read. Asked by all that is read by itself
@@ -334,6 +488,8 @@ struct Place {
     nodes: usize,
     wide: usize,
     lists: usize,
+    failures: usize,
+    gaps: usize,
 }
 
 fn (p: Parser).place() Place {
@@ -348,6 +504,8 @@ fn (p: Parser).place() Place {
         nodes: p.tree.len(),
         wide: p.tree.count_wide(),
         lists: p.tree.lists.len(),
+        failures: p.failures.len(),
+        gaps: p.gaps.len(),
     }
 }
 
@@ -360,6 +518,8 @@ fn (p: mut Parser)->back(to: Place) {
     p.repeats = to.repeats
     p.depth = to.depth
     p.tree->keep_first(to.nodes, to.wide, to.lists)
+    p.failures->keep_first(to.failures)
+    p.gaps->keep_first(to.gaps)
 }
 
 fn (p: mut Parser)->node(kind: Nk, at: u32, a: u32, b: u32, c: u32) u32 {
@@ -406,18 +566,72 @@ fn (p: mut Parser)->take_word(atom: u32) bool {
     return true
 }
 
-fn (p: mut Parser)->want(kind: Tk, what: String) {
+// `text` is what Apple's compiler says where there is something else.
+fn (p: mut Parser)->want(kind: Tk, text: String) {
     if p.tok.kind != kind {
-        p->fail(p.tok.at, what)
+        p->expected(text)
         return
     }
     p->next()
 }
 
-fn (p: mut Parser)->want_word(atom: u32) {
+// The same said of what is before, where the token begins a line
+fn (p: mut Parser)->want_last(kind: Tk, text: String) {
+    if p.tok.kind != kind {
+        p->expected_last(text)
+        return
+    }
+    p->next()
+}
+
+fn (p: mut Parser)->expected(text: String) {
+    p->fail_saying(p.tok.at, text)
+}
+
+fn (p: mut Parser)->expected_last(text: String) {
+    var at: u32 = p.tok.at
+    if p.tok.fresh {
+        at = p.last_end
+    }
+    p->fail_saying(at, text)
+}
+
+// What closes a list that began long before: a file that ends without it is read as if it were
+// there.
+fn (p: mut Parser)->close(kind: Tk, text: String) {
+    if p.is(Tk.End) && p.failure == null && p.mends {
+        p->mind(p.tok.at, text, false)
+        return
+    }
+    p->want(kind, text)
+}
+
+// After one of a list in brackets: whether another follows. Without a comma between the two it is
+// read as if there were one.
+fn (p: mut Parser)->has_more(end: Tk) bool {
+    if p->take(Tk.Comma) {
+        return true
+    }
+    if !p.mends || p.is(end) || p.is(Tk.End) || p.is(Tk.RightBrace) || p.is(Tk.Semi) {
+        return false
+    }
+    if p.is(Tk.RightParen) || p.is(Tk.RightBracket) || p.is(Tk.Arrow) {
+        return false
+    }
+    if p.tok.fresh && p->may_begin(After.Statements, false) {
+        return false
+    }
+    var at: u32 = p.tok.at
+    if p.tok.fresh {
+        at = p.last_end
+    }
+    p->mind(at, "expected ',' separator", false)
+    return true
+}
+
+fn (p: mut Parser)->want_word(atom: u32, text: String) {
     if !p.word(atom) {
-        let name: String = p.atoms.name(atom).clone()
-        p->fail(p.tok.at, "`${name}`")
+        p->expected(text)
         return
     }
     p->next()
@@ -437,9 +651,23 @@ fn (p: Parser).names() bool {
     return p.tok.kind == Tk.Name && (p.tok.quoted || p.tok.atom > LAST_RESERVED)
 }
 
-fn (p: mut Parser)->name(what: String) u32 {
+// The name of what is declared: `what` is its word, `struct`.
+fn (p: mut Parser)->name_of(what: String) u32 {
+    return p->name("expected identifier in ${what} declaration")
+}
+
+fn (p: mut Parser)->name(text: String) u32 {
+    if p.is(Tk.Name) && !p.names() {
+        let word: String = p.atoms.name(p.tok.atom).clone()
+        p->expected("keyword '${word}' cannot be used as an identifier here")
+        return 0
+    }
+    if p.is(Tk.Int) || p.is(Tk.Float) {
+        p->expected("identifier can only start with a letter or underscore, not a number")
+        return 0
+    }
     if !p.names() {
-        p->fail(p.tok.at, what)
+        p->expected(text)
         return 0
     }
     let atom: u32 = p.tok.atom
@@ -487,7 +715,7 @@ fn (p: mut Parser)->labels() u32 {
     for !p.is(Tk.RightParen) && !p.is(Tk.End) {
         out->push(p.tok.atom)
         p->next()
-        p->want(Tk.Colon, "`:`")
+        p->want(Tk.Colon, "expected ':'")
     }
     p->next()
     return p.tree->list(out)

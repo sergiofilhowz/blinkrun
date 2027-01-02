@@ -3,13 +3,25 @@
 // All up to the end or to a closing brace, which stays. Gives a `Block`.
 fn (p: mut Parser)->block_items(at: u32) u32 {
     var out = List<u32>.new()
+    let stand: Stand = p.stand()
     for {
         for p->take(Tk.Semi) {}
+        if p.is(Tk.RightBrace) && p.mends && !p.inside && p.depth == 0 {
+            p->mind(p.tok.at, "extraneous '}' at top level", false)
+            p->next()
+            continue
+        }
         if p.is(Tk.End) || p.is(Tk.RightBrace) {
             break
         }
-        out->push(p->statement())
-        p->ends_statement()
+        let from: u32 = p.tok.at
+        let one: u32 = p->statement()
+        if p.failure == null {
+            out->push(one)
+            p->ends_statement()
+        } else if !p->mends_at(from, stand, After.Statements) {
+            break
+        }
     }
     let list: u32 = p.tree->list(out)
     return p->node(Nk.Block, at, list, 0, 0)
@@ -17,41 +29,48 @@ fn (p: mut Parser)->block_items(at: u32) u32 {
 
 // Two statements on a line have a `;` between them.
 fn (p: mut Parser)->ends_statement() {
-    if (
-        p.failure == null && !p.tok.fresh && !p.is(Tk.Semi) && !p.is(Tk.RightBrace) && !p.is(Tk.End)
-    ) {
-        p->fail(p.tok.at, "`;` or a new line")
+    if !p.tok.fresh && !p.is(Tk.Semi) && !p.is(Tk.RightBrace) && !p.is(Tk.End) {
+        p->unended("statements")
     }
 }
 
-fn (p: mut Parser)->block() u32 {
+fn (p: mut Parser)->unended(what: String) {
+    let text = "consecutive ${what} on a line must be separated by ';'"
+    if p.mends {
+        p->mind(p.last_end, text, false)
+    } else {
+        p->fail_saying(p.last_end, text)
+    }
+}
+
+fn (p: mut Parser)->block(text: String) u32 {
     let at: u32 = p.tok.at
     let plain: bool = p.plain
     let matching: bool = p.matching
     p.plain = false
     p.matching = false
-    p->want(Tk.LeftBrace, "`{`")
+    p->want_last(Tk.LeftBrace, text)
     let id: u32 = p->block_items(at + 1)
     p.plain = plain
     p.matching = matching
-    p->want(Tk.RightBrace, "`}`")
+    p->close(Tk.RightBrace, "expected '}' at end of brace statement")
     // To the brace that closes it, that included
     p.tree->set_end(id, p.last_end)
     return id
 }
 
 // The body of a function: skipped, and read by `body` when it is asked for.
-fn (p: mut Parser)->later_body() u32 {
+fn (p: mut Parser)->later_body(text: String) u32 {
     let at: u32 = p.tok.at
     if !p.is(Tk.LeftBrace) {
-        p->fail(at, "`{`")
+        p->expected_last(text)
         return 0
     }
     var overrides = List<u32>.new()
     let past: usize = p.past_group_noting(usize(at), mut overrides)
     p.overrides->append(own overrides)
     if p.byte(past - 1) != '}' {
-        p->fail(at, "the end of what this opens")
+        p->fail_saying(at, "expected '}' at end of brace statement")
         return 0
     }
     p->close_at(past)
@@ -105,22 +124,22 @@ pub fn (p: mut Parser)->statement() u32 {
             W_GUARD => {
                 p->next()
                 let conditions: u32 = p->conditions()
-                p->want_word(W_ELSE)
-                let block: u32 = p->block()
+                p->want_word(W_ELSE, "expected 'else' after 'guard' condition")
+                let block: u32 = p->block("expected '{' after 'guard' else")
                 return p->node(Nk.Guard, at, conditions, block, 0)
             }
             W_WHILE => {
                 p->next()
                 let conditions: u32 = p->conditions()
-                let block: u32 = p->block()
+                let block: u32 = p->block("expected '{' after 'while' condition")
                 return p->node(Nk.While, at, conditions, block, 0)
             }
             W_REPEAT => {
                 let ahead: Token = p->peek()
                 if ahead.kind == Tk.LeftBrace {
                     p->next()
-                    let block: u32 = p->block()
-                    p->want_word(W_WHILE)
+                    let block: u32 = p->block("expected '{' after 'repeat'")
+                    p->want_word(W_WHILE, "expected 'while' after body of 'repeat' statement")
                     let when: u32 = p->expression()
                     return p->node(Nk.Repeat, at, block, when, 0)
                 }
@@ -130,7 +149,7 @@ pub fn (p: mut Parser)->statement() u32 {
             W_DO => return p->do_statement()
             W_DEFER => {
                 p->next()
-                let block: u32 = p->block()
+                let block: u32 = p->block("expected '{' after 'defer'")
                 return p->node(Nk.Defer, at, block, 0, 0)
             }
             W_YIELD => {
@@ -234,13 +253,13 @@ fn (p: mut Parser)->if_statement() u32 {
     let at: u32 = p.tok.at
     p->next()
     let conditions: u32 = p->conditions()
-    let block: u32 = p->block()
+    let block: u32 = p->block("expected '{' after 'if' condition")
     var other: u32 = 0
     if p->take_word(W_ELSE) {
         if p.word(W_IF) {
             other = p->if_statement()
         } else {
-            other = p->block()
+            other = p->block("expected '{' or 'if' after 'else'")
         }
     }
     return p->node(Nk.If, at, conditions, block, other)
@@ -275,7 +294,7 @@ fn (p: mut Parser)->condition() u32 {
     if p.word(W_CASE) {
         p->next()
         let pattern: u32 = p->matching_pattern()
-        p->want(Tk.Assign, "`=`")
+        p->want(Tk.Assign, "variable binding in a condition requires an initializer")
         let value: u32 = p->expression()
         return p->node(Nk.ConditionCase, at, pattern, value, 0)
     }
@@ -288,7 +307,7 @@ const THIS_IOS: u32 = 27 * 65536 + 2 * 256
 // `(iOS 17, macOS 14.2, *)`. The third says whether it holds, `not` included.
 fn (p: mut Parser)->available(at: u32, not: u32) u32 {
     var later = false
-    p->want(Tk.LeftParen, "`(`")
+    p->want(Tk.LeftParen, "expected '(' after '#available'")
     var out = List<u32>.new()
     for !p.is(Tk.RightParen) && !p.is(Tk.End) {
         if p.is(Tk.Name) {
@@ -309,7 +328,7 @@ fn (p: mut Parser)->available(at: u32, not: u32) u32 {
             p->next()
         }
     }
-    p->want(Tk.RightParen, "`)`")
+    p->want(Tk.RightParen, "expected ')' in availability query")
     let list: u32 = p.tree->list(out)
     return p->node(Nk.Available, at, list, not, u32(later == (not != 0)))
 }
@@ -367,7 +386,7 @@ fn (p: mut Parser)->for_statement() u32 {
         }
         pattern = p->pattern_typed()
     }
-    p->want_word(W_IN)
+    p->want_word(W_IN, "expected 'in' after for-each pattern")
     let plain: bool = p.plain
     p.plain = true
     let over: u32 = p->expression()
@@ -376,7 +395,7 @@ fn (p: mut Parser)->for_statement() u32 {
         when = p->expression()
     }
     p.plain = plain
-    let block: u32 = p->block()
+    let block: u32 = p->block("expected '{' to start the body of for-each loop")
     let record: u32 = p.tree->list([pattern, over, when, block, flags])
     return p->node(Nk.For, at, record, 0, 0)
 }
@@ -388,8 +407,9 @@ fn (p: mut Parser)->switch_statement() u32 {
     p.plain = true
     let subject: u32 = p->expression()
     p.plain = false
-    p->want(Tk.LeftBrace, "`{`")
+    p->want_last(Tk.LeftBrace, "expected '{' after 'switch' subject expression")
     var cases = List<u32>.new()
+    let stand: Stand = p.stand()
     for !p.is(Tk.RightBrace) && !p.is(Tk.End) {
         let here: u32 = p.tok.at
         var unknown: u32 = 0
@@ -398,16 +418,25 @@ fn (p: mut Parser)->switch_statement() u32 {
             p->next()
         }
         var items: u32 = 0
+        var word = "default"
         if !p->take_word(W_DEFAULT) {
-            p->want_word(W_CASE)
+            word = "case"
+            p->want_word(
+                W_CASE,
+                "all statements inside a switch must be covered by a 'case' or 'default'",
+            )
             items = p->case_items()
         }
-        p->want(Tk.Colon, "`:`")
+        p->want(Tk.Colon, "expected ':' after '${word}'")
         let block: u32 = p->case_block()
-        cases->push(p->node(Nk.Case, here, items, block, unknown))
+        if p.failure == null {
+            cases->push(p->node(Nk.Case, here, items, block, unknown))
+        } else if !p->mends_at(here, stand, After.Cases) {
+            break
+        }
     }
     p.plain = plain
-    p->want(Tk.RightBrace, "`}`")
+    p->close(Tk.RightBrace, "expected '}' at end of 'switch' statement")
     let list: u32 = p.tree->list(cases)
     return p->node(Nk.Switch, at, subject, list, 0)
 }
@@ -438,6 +467,7 @@ fn (p: mut Parser)->case_block() u32 {
     let matching: bool = p.matching
     p.matching = false
     var out = List<u32>.new()
+    let stand: Stand = p.stand()
     for {
         for p->take(Tk.Semi) {}
         if p.is(Tk.End) || p.is(Tk.RightBrace) || p.word(W_CASE) || p.word(W_DEFAULT) {
@@ -449,9 +479,15 @@ fn (p: mut Parser)->case_block() u32 {
                 break
             }
         }
-        out->push(p->statement())
-        if !p.word(W_CASE) && !p.word(W_DEFAULT) {
-            p->ends_statement()
+        let from: u32 = p.tok.at
+        let one: u32 = p->statement()
+        if p.failure == null {
+            out->push(one)
+            if !p.word(W_CASE) && !p.word(W_DEFAULT) {
+                p->ends_statement()
+            }
+        } else if !p->mends_at(from, stand, After.Statements) {
+            break
         }
     }
     p.matching = matching
@@ -463,7 +499,7 @@ fn (p: mut Parser)->do_statement() u32 {
     let at: u32 = p.tok.at
     p->next()
     let e: Effects = p->effects()
-    let block: u32 = p->block()
+    let block: u32 = p->block("expected '{' after 'do'")
     var catches = List<u32>.new()
     for p.word(W_CATCH) {
         let here: u32 = p.tok.at
@@ -475,7 +511,7 @@ fn (p: mut Parser)->do_statement() u32 {
             items = p->case_items()
             p.plain = plain
         }
-        let inner: u32 = p->block()
+        let inner: u32 = p->block("expected '{' after 'catch' pattern")
         catches->push(p->node(Nk.Catch, here, items, inner, 0))
     }
     let list: u32 = p.tree->list(catches)
@@ -530,11 +566,11 @@ fn (p: mut Parser)->pattern() u32 {
             }
             let inner: u32 = p->pattern()
             out->push(p->node(Nk.PatternItem, here, label, inner, changes))
-            if !p->take(Tk.Comma) {
+            if !p->has_more(Tk.RightParen) {
                 break
             }
         }
-        p->want(Tk.RightParen, "`)`")
+        p->want(Tk.RightParen, "expected ')' at end of tuple pattern")
         let list: u32 = p.tree->list(out)
         return p->node(Nk.PatternTuple, at, list, 0, 0)
     }
@@ -542,6 +578,6 @@ fn (p: mut Parser)->pattern() u32 {
     if p->take_word(W_SELF) {
         return p->node(Nk.PatternName, at, W_SELF, 0, 0)
     }
-    let name: u32 = p->name("a name")
+    let name: u32 = p->name("expected pattern")
     return p->node(Nk.PatternName, at, name, 0, 0)
 }

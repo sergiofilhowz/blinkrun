@@ -23,8 +23,7 @@ fn (w: mut Program)->declare_managed(decl: u32, holder: u32) {
 fn (w: mut Program)->give_accessors(node: u32, text: String) {
     let range: [2]u32 = w.p->add("var x: Any { ${text} }")
     let read: u32 = w.p->members_at(range[0], range[1])
-    if w.p.failure != null {
-        w->say_failure()
+    if w->say_failure() {
         return
     }
     let made: u32 = w.p.tree.item(w.node(w.p.tree.item(read, 0)).a, 0)
@@ -49,8 +48,7 @@ fn (w: mut Program)->give_managed_body(node: u32) {
     let text = "func x() { _managedDo(\"${w.name_of(n.a)}\", [${given}]) }"
     let range: [2]u32 = w.p->add(text)
     let read: u32 = w.p->members_at(range[0], range[1])
-    if w.p.failure != null {
-        w->say_failure()
+    if w->say_failure() {
         return
     }
     let body: u32 = w.field(w.node(w.p.tree.item(read, 0)).c, FN_BODY)

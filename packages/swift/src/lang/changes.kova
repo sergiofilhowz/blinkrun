@@ -197,6 +197,10 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         }
         return "'${name}' is a get-only property"
     }
+    if d.mods != 0 && (w.node(d.mods).a & MOD_OPTIONAL) != 0 {
+        // What a class may leave out can only be asked for, whatever the protocol says of it.
+        return "'${name}' is a get-only property"
+    }
     if !w.can_set(main.decl) {
         return "'${name}' setter is inaccessible"
     }

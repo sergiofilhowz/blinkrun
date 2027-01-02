@@ -8,6 +8,11 @@ pub fn (w: Program).module_of(decl: u32) u32 {
 pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     var count: usize = 0
     w.whole = true
+    for one in w.early.clone() {
+        if modules.contains(w.module_at(one.at)) {
+            w->refuse_at(0, one.at, one.said(), How.Six)
+        }
+    }
     var ours = List<u32>.new()
     for m in modules {
         if w.modules[usize(m)].library {
@@ -67,6 +72,7 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
     w->check_since(modules)
     w->check_attributes(modules)
     w->check_beginnings(modules)
+    w->check_sights(modules)
     w->drop_followers()
     w->tell_late()
     return count

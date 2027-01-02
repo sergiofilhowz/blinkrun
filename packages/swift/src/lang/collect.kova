@@ -51,8 +51,6 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32, held:
         range = w.p->add(text)
     }
     let block: u32 = w.p->file_at(range[0], range[1])
-    w->say_failure()
-    w->note_plugins(w.node(block).a)
     w.files->push(
         SourceFile{
             path: path.clone(),
@@ -68,16 +66,29 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32, held:
         },
     )
     let file: u32 = u32(w.files.len()) - 1
+    w->say_failure()
+    w->note_plugins(w.node(block).a)
     w->expand_file(block, module, path, range[0], range[1])
     w->collect(file)
 }
 
-fn (w: mut Program)->say_failure() {
+// Says what couldn't be read. Gives whether nothing came of it.
+fn (w: mut Program)->say_failure() bool {
+    for one in w.p.failures.clone() {
+        if one.six {
+            // Whether warnings are asked for isn't known yet.
+            w.early->push(one.clone())
+        } else {
+            w.problems->push(Problem{ node: 0, at: one.at, text: one.said(), .. })
+        }
+    }
+    w.p.failures->clear()
     let bad: ?Failure = w.p.failure.clone()
     if bad != null {
         w.problems->push(Problem{ node: 0, at: bad.at, text: bad.said(), .. })
         w.p.failure = null
     }
+    return bad != null
 }
 
 fn (w: mut Program)->collect(file: u32) {
