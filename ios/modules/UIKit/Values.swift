@@ -441,6 +441,7 @@ extension CTFontDescriptor {
     @_foreign("UIFontDescriptorFeatureKey") public nonisolated struct FeatureKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         public static let type = Self(rawValue: "CTFeatureTypeIdentifier"), selector = Self(rawValue: "CTFeatureSelectorIdentifier"), featureIdentifier = type, typeIdentifier = selector
     }
     /// Traits and features may be named by UIKit's own keys: here they are all CoreText's.
@@ -455,6 +456,7 @@ extension CTFontDescriptor {
         return out
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Self.plain(a)) }
+    public nonisolated convenience init(name: String, matrix: CGAffineTransform) { self.init([kCTFontNameAttribute: name, kCTFontMatrixAttribute: NSValue(cgAffineTransform: matrix)]) }
     public nonisolated convenience init(name: String, size: CGFloat) { self.init([kCTFontNameAttribute: name, kCTFontSizeAttribute: size]) }
     @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024)
         public static let traitVertical = Self(rawValue: 1 << 11), traitUIOptimized = Self(rawValue: 1 << 12), traitTightLeading = Self(rawValue: 1 << 15), traitLooseLeading = Self(rawValue: 1 << 16)
@@ -496,7 +498,7 @@ extension CTFontDescriptor {
     }
     public nonisolated func matchingFontDescriptors(withMandatoryKeys keys: Set<AttributeName>?) -> [CTFontDescriptor] { found }
     public nonisolated func withMatrix(_ m: CGAffineTransform) -> CTFontDescriptor { adding([kCTFontMatrixAttribute: NSValue(holding: m)]) }
-    public nonisolated func addingAttributes(_ a: [AttributeName: Any]) -> CTFontDescriptor { adding(Self.plain(a)) }
+    public nonisolated func addingAttributes(_ a: [AttributeName: Any] = [:]) -> CTFontDescriptor { adding(Self.plain(a)) }
 }
 public nonisolated final class UIFontMetrics: NSObject, @unchecked Sendable {
     let style: UIFont.TextStyle

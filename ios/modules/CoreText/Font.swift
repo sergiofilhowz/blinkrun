@@ -233,8 +233,8 @@ public final class CTFont: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     public lazy var ascentOfFile: CGFloat = bare.up + roomOfApp().up
     /// Of these Core Text says that they stand lower than UIKit does, and its frames and text layers put them lower still: 15 and 5 hundredths of their height.
     private var isOld: Bool { face.map { ["Helvetica", "Courier", "Times"].contains($0.family) } ?? false }
-    public var ascentOfCore: CGFloat { isOld ? ascentOfFile - (ascentOfFile + descentOfFile) * 15 / 115 : ascentOfFile }
-    public var ascentOfFrames: CGFloat { isOld ? ascentOfFile + (ascentOfFile + descentOfFile) * 5 / 115 : ascentOfFile }
+    public var ascentOfCore: CGFloat { face?.family == "Helvetica" ? ascentOfFile - (ascentOfFile + descentOfFile) * 15 / 115 : ascentOfFile }
+    public var ascentOfFrames: CGFloat { isOld ? ascentOfCore + (ascentOfCore + descentOfFile) / 5 : ascentOfFile }
     public lazy var descentOfFile: CGFloat = bare.down + roomOfApp().down
     /// The room between two lines. A font of the system has none, but for those of a text style and those that are told how much.
     public lazy var leadingOfFile: CGFloat = isSystem ? number(descriptor.attributes[Self.leadingKey]).map { CGFloat($0) * size + nearer } ?? ownLeading : scaled(0, \.lead) { $0.lineGap }

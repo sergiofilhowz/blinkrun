@@ -119,7 +119,7 @@ open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @uncheck
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open func encode(with c: NSCoder) { c.encode(markerFormat.rawValue, forKey: "NSMarkerFormat"); c.encode(listOptions.rawValue, forKey: "NSOptions"); c.encode(startingItemNumber, forKey: "NSStartingItemNumber") }
     public required init?(coder c: NSCoder) {
-        (markerFormat, listOptions) = (MarkerFormat(c.decodeObject(forKey: "NSMarkerFormat") as? String ?? ""), Options(rawValue: c.decodeInteger(forKey: "NSOptions")))
+        (markerFormat, listOptions) = (MarkerFormat(c.decodeObject(forKey: "NSMarkerFormat") as? String ?? ""), Options(rawValue: UInt(bitPattern: c.decodeInteger(forKey: "NSOptions"))))
         super.init()
         if c.containsValue(forKey: "NSStartingItemNumber") { startingItemNumber = c.decodeInteger(forKey: "NSStartingItemNumber") }
     }
@@ -130,11 +130,11 @@ open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @uncheck
         public static let box = Self("{box}"), check = Self("{check}"), circle = Self("{circle}"), diamond = Self("{diamond}"), disc = Self("{disc}"), hyphen = Self("{hyphen}"), square = Self("{square}"), lowercaseHexadecimal = Self("{lower-hexadecimal}"), uppercaseHexadecimal = Self("{upper-hexadecimal}"), octal = Self("{octal}")
         public static let lowercaseAlpha = Self("{lower-alpha}"), uppercaseAlpha = Self("{upper-alpha}"), lowercaseLatin = Self("{lower-latin}"), uppercaseLatin = Self("{upper-latin}"), lowercaseRoman = Self("{lower-roman}"), uppercaseRoman = Self("{upper-roman}"), decimal = Self("{decimal}")
     }
-    @_foreign("NSTextListOptions") public struct Options: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let prependEnclosingMarker = Self(rawValue: 1) }
+    @_foreign("NSTextListOptions") public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let prependEnclosingMarker = Self(rawValue: 1) }
     public let markerFormat: MarkerFormat, listOptions: Options
     open var startingItemNumber = 1
     public init(markerFormat f: MarkerFormat, options: Options = [], startingItemNumber n: Int) { (markerFormat, listOptions, startingItemNumber) = (f, options, n) }
-    public convenience init(markerFormat f: MarkerFormat, options: Int) { self.init(markerFormat: f, options: Options(rawValue: options), startingItemNumber: 1) }
+    public convenience init(markerFormat f: MarkerFormat, options: Int) { self.init(markerFormat: f, options: Options(rawValue: UInt(bitPattern: options)), startingItemNumber: 1) }
     /// Whether the signs are in the text itself: a list's own words are all there is.
     open class var includesTextListMarkers: Bool { false }
     public override func isEqual(_ o: Any?) -> Bool { (o as? NSTextList).map { $0.markerFormat == markerFormat && $0.listOptions == listOptions && $0.startingItemNumber == startingItemNumber } ?? false }
@@ -184,7 +184,7 @@ public protocol NSTextAttachmentContainer: NSObjectProtocol {
     func attachmentBounds(for: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect
 }
 public protocol NSTextAttachmentLayout: NSObjectProtocol {
-    func image(for b: CGRect, attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer: NSTextContainer?) -> UIImage?
+    func image(for b: CGRect, attributes: [NSAttributedString.Key: Any] = [:], location: any NSTextLocation, textContainer: NSTextContainer?) -> UIImage?
     func attachmentBounds(for: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer: NSTextContainer?, proposedLineFragment: CGRect, position: CGPoint) -> CGRect
     func viewProvider(for parent: UIView?, location: any NSTextLocation, textContainer: NSTextContainer?) -> NSTextAttachmentViewProvider?
 }
@@ -1202,7 +1202,7 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
         }
         ctx.add(.list(list))
     }
-    open func showCGGlyphs(_ g: UnsafePointer<CGGlyph>, positions p: UnsafePointer<CGPoint>, count: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any], in ctx: CGContext) { CTFontDrawGlyphs(font, g, p, count, ctx) }
+    open func showCGGlyphs(_ g: UnsafePointer<CGGlyph>, positions p: UnsafePointer<CGPoint>, count: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any] = [:], in ctx: CGContext) { CTFontDrawGlyphs(font, g, p, count, ctx) }
     open func setTemporaryAttributes(_ a: [NSAttributedString.Key: Any], forCharacterRange: NSRange) {}
 
     // MARK: What an app asks of one letter, or says of it

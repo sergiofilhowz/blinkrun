@@ -138,7 +138,7 @@ import XCTest
         d.roundsToMinuteInterval = false
         d.date = at
         XCTAssertEqual(d.date, at)
-        XCTAssertEqual(d.frame.width, 204.333, accuracy: 0.01, "as large as it wants to be from the beginning")
+        XCTAssertEqual(d.frame.width, UIDatePicker().sizeThatFits(.zero).width, accuracy: 0.01, "as large as it wants to be from the beginning, for the day and hour it was then")
         d.preferredDatePickerStyle = .compact
         XCTAssertEqual(d.frame.height, 36)
         XCTAssertGreaterThan(d.frame.width, 100)
