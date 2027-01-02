@@ -313,7 +313,14 @@ pub fn info_xml(info: Map<String, plist::Value>) String {
 
 // The project in a folder, or the one that is named: a `.xcodeproj`, or a `.xcworkspace` that has
 // one. Without one, a package, which its `Package.swift` names where there is a project beside it.
-pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan!ProjectError {
+// `traits` are those that a package of itself is asked for, null for those that are on.
+pub fn open(
+    at: String,
+    wanted: String,
+    configuration: String,
+    traits: ?List<String>,
+    io: std::Io,
+) Plan!ProjectError {
     let here: String!std::IoError = fs::cwd(io)
     if here.error != null {
         return wrong("this folder: ${here.error}")
@@ -323,14 +330,14 @@ pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan
         return try read_xcode(whole, wanted, configuration, io)
     }
     if whole.ends_with(".xcworkspace") {
-        return try read_workspace(whole, wanted, configuration, io)
+        return try read_workspace(whole, wanted, configuration, traits, io)
     }
     if whole.ends_with("/Package.swift") && is_file(whole, io) {
-        return try read_package(path::dirname(whole), io)
+        return try read_package(path::dirname(whole), traits, io)
     }
     let workspace: String = workspace_in(whole, io)
     if workspace != "" {
-        return try read_workspace(workspace, wanted, configuration, io)
+        return try read_workspace(workspace, wanted, configuration, traits, io)
     }
     var found = List<String>.new()
     for one in entries(whole, io) {
@@ -348,7 +355,7 @@ pub fn open(at: String, wanted: String, configuration: String, io: std::Io) Plan
         if wanted != "" {
             return wrong("${whole} is a package: it has no app that --target could name")
         }
-        return try read_package(whole, io)
+        return try read_package(whole, traits, io)
     }
     return wrong("${whole} has no .xcodeproj and no Package.swift")
 }

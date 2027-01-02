@@ -41,9 +41,7 @@ enum _Main {
     // Who has lent the thread to the one after it
     static var lenders: [Int] = []
     static var hasWork: Bool { return first < entries.count && !serving }
-    // Where a program may put what takes the pool's work to do elsewhere, which then is the main thread
-    static var hook: UnsafeMutableRawPointer? = nil
-    static var hasHook: Bool { if let hook { return hook.load(as: Int.self) != 0 }; return false }
+    static var hasHook: Bool { return _Hook.isThere && _Hook.isMain }
     // Whether the one that has the thread does the pool's work there
     static var pooled = false
     static func add(_ entry: @escaping () -> Void) {
@@ -81,7 +79,33 @@ enum _Main {
         pooled = was
     }
 }
-public func _setPoolHook(_ place: UnsafeMutableRawPointer) { _Main.hook = place }
+// Where a program may put a function that is given the pool's work instead of the pool: `swift_task_enqueueGlobal_hook`
+@_native("rt.pool_hook") public func _poolHook() -> Int
+enum _Hook {
+    typealias Given = @convention(thin) (UnownedJob, @convention(thin) (UnownedJob) -> Void) -> Void
+    static let place = UnsafePointer<Int>(bitPattern: _poolHook())!
+    static var known = 0, asks = false
+    // Whether all that it does is to have the main thread do it. It is found out with a job that is nothing.
+    static var isMain = false
+    static var isThere: Bool {
+        let now = place.pointee
+        if now == 0 { return false }
+        if now != known {
+            (known, isMain, asks) = (now, false, true)
+            give(UnownedJob(_run: {}))
+            asks = false
+            if !isMain { _Tasks.chosen = true }
+        }
+        return true
+    }
+    static var pool: _Pool? { return isThere && !isMain ? _Pool.shared : nil }
+    static func give(_ job: UnownedJob) { unsafeBitCast(place.pointee, to: Given.self)(job, { job in _ = _spawn { job._run() } }) }
+}
+// The pool, for what is put in its place
+final class _Pool: TaskExecutor {
+    static let shared = _Pool()
+    func enqueue(_ job: UnownedJob) { if _Hook.isThere { _Hook.give(job) } else { _ = _spawn { job._run() } } }
+}
 func _enterMain() {
     if _onMain() {
         if !_Main.pooled { return }
@@ -99,6 +123,13 @@ func _lineUp() {
 }
 // What isn't for the main actor begins, or goes on.
 func _leaveMain() {
+    if let pool = _Hook.pool, _currentJob()?.executor == nil {
+        // Who isn't where only some may be goes on there.
+        let host = _Actors.hosts[_serial()]
+        if host?.isOfTask ?? !_onMain() { return _giveActor() }
+        _giveMain()
+        return _Tasks.go(pool)
+    }
     _giveActor()
     if _Tasks.chosen, let to = _currentJob()?.executor {
         if _Actors.hosts[_serial()]?.executor === to { return }
@@ -153,7 +184,7 @@ enum _Actors {
     // Which stack is in which, and which ones wait for it
     static var holders: [Int: Int] = [:]
     static var waiting: [Int: [Int]] = [:]
-    // Of each type of actor whether it says itself who runs what it does
+    // Of each type of actor whether it says itself who runs what it does, which may be another actor
     static var hasOwn: [ObjectIdentifier: Bool] = [:]
     // By the serial number of a stack that is in such an actor, the one that its executor gave it
     static var hosts: [Int: _Host] = [:]
@@ -161,8 +192,14 @@ enum _Actors {
         let type = ObjectIdentifier(Swift.type(of: actor)), has = hasOwn[type]
         if has == false { return nil }
         let one = (actor as? any Actor)?.unownedExecutor._executor
-        if has == nil { hasOwn[type] = one != nil }
+        if has == nil { hasOwn[type] = one != nil && one !== actor }
         return one as? any SerialExecutor
+    }
+    // The actor in whose place this one is, if not its own
+    static func host(_ actor: AnyObject) -> AnyObject? {
+        if hasOwn[ObjectIdentifier(Swift.type(of: actor))] == false { return nil }
+        let one = (actor as? any Actor)?.unownedExecutor._executor
+        return one === actor || one is any SerialExecutor || !(one is any Actor) ? nil : one
     }
 }
 // A stack of an executor's, in whose place another one is: it waits until that leaves. What its queue is, is that one's too.
@@ -263,8 +300,9 @@ func _enterActor(_ actor: AnyObject) {
     if _actorHere() == it { return }
     if actor is MainActor { return _enterMain() }
     if let executor = _Actors.executor(actor) { return _goTo(executor, actor) }
+    if let host = _Actors.host(actor) { return _enterActor(host) }
     // Who is in the pool's place goes on there, if nobody is in the actor.
-    let stays = _onMain() && _Main.pooled && _Actors.holders[it] == nil
+    let stays = _Actors.holders[it] == nil && (_onMain() ? _Main.pooled : _Tasks.chosen && _Actors.hosts[_serial()]?.isOfTask == true)
     if stays { _giveActor() } else { _giveMain() }
     let me = _currentStack()
     if _Actors.holders[it] == nil { _Actors.holders[it] = me } else {
@@ -406,7 +444,7 @@ final class _Work<Success>: _Job {
         if let one = priority { work.priority = one }
         // Who is for the main actor has a place in its line from now on, and a stack when its turn comes.
         if !_isMain(operation) {
-            if let executor { _Tasks.begin(executor) { work.run(operation) } } else if _Main.hasHook { _Main.add { _Main.lend(_spawn { _Main.pooled = true; work.run(operation) }, parked: false) } } else { _ = _spawn { work.run(operation) } }
+            if let executor = executor ?? _Hook.pool { _Tasks.begin(executor) { work.run(operation) } } else if _Main.hasHook { _Main.add { _Main.lend(_spawn { _Main.pooled = true; work.run(operation) }, parked: false) } } else { _ = _spawn { work.run(operation) } }
         } else if now && _onMain() { _Main.lend(_spawn { work.run(operation) }, parked: false) } else {
             _Main.add { _Main.lend(_spawn { work.run(operation) }, parked: false) }
         }
@@ -500,7 +538,7 @@ extension Task where Success == Never, Failure == Never {
     static var currentPriority: TaskPriority { return _currentJob()?.priority ?? .userInitiated }
     static var basePriority: TaskPriority? { return _currentJob()?.priority }
     static func checkCancellation() throws { if _currentJob()?.cancelled ?? false { throw CancellationError() } }
-    static func yield() async { if _Tasks.chosen && _Tasks.takeTurns() { _ = _Tasks.takeTurns(); return }; _giveMain(); _yieldStack(); _goOn() }
+    static func yield() async { if _Tasks.chosen && _Tasks.takeTurns() { if _Hook.pool == nil { _ = _Tasks.takeTurns() }; return }; _giveMain(); _yieldStack(); _goOn() }
     static func sleep(nanoseconds duration: UInt64) async throws { try _sleep(_now(0) + duration) }
     static func sleep(_ duration: UInt64) async { try? _sleep(_now(0) + duration) }
     static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C = ContinuousClock()) async throws { try await clock.sleep(until: deadline, tolerance: tolerance) }
@@ -830,9 +868,12 @@ struct JobPriority: RawRepresentable, Sendable, Equatable, Hashable, Comparable 
     static func < (a: JobPriority, b: JobPriority) -> Bool { return a.rawValue < b.rawValue }
 }
 struct UnownedJob: @unchecked Sendable, CustomStringConvertible {
-    let _run: () -> Void
-    init(_run: @escaping () -> Void) { self._run = _run }
-    init(_ job: consuming ExecutorJob) { _run = job._run }
+    final class Work { let run: () -> Void; init(_ run: @escaping () -> Void) { self.run = run } }
+    // Nobody but who runs it lets it go: a program may keep it as a pointer.
+    let _work: Unmanaged<Work>
+    init(_run: @escaping () -> Void) { _work = .passRetained(Work(_run)) }
+    init(_ job: consuming ExecutorJob) { _work = job._job._work }
+    func _run() { _work.takeRetainedValue().run() }
     var priority: JobPriority { return JobPriority(rawValue: 25) }
     var description: String { return "UnownedJob" }
     func runSynchronously(on executor: UnownedSerialExecutor) { _run() }
@@ -841,14 +882,15 @@ struct UnownedJob: @unchecked Sendable, CustomStringConvertible {
     func _runSynchronously(on executor: UnownedSerialExecutor) { _run() }
 }
 struct ExecutorJob: Sendable, ~Copyable {
-    let _run: () -> Void
-    init(_ job: UnownedJob) { _run = job._run }
+    let _job: UnownedJob
+    init(_ job: UnownedJob) { _job = job }
     var priority: JobPriority { return JobPriority(rawValue: 25) }
     var description: String { return "ExecutorJob" }
-    consuming func runSynchronously(on executor: UnownedSerialExecutor) { _run() }
-    consuming func runSynchronously(on executor: UnownedTaskExecutor) { _run() }
-    consuming func runSynchronously(isolatedTo serialExecutor: UnownedSerialExecutor, taskExecutor: UnownedTaskExecutor) { _run() }
+    consuming func runSynchronously(on executor: UnownedSerialExecutor) { _job._run() }
+    consuming func runSynchronously(on executor: UnownedTaskExecutor) { _job._run() }
+    consuming func runSynchronously(isolatedTo serialExecutor: UnownedSerialExecutor, taskExecutor: UnownedTaskExecutor) { _job._run() }
 }
+@_silgen_name("swift_job_run") func _runJob(_ job: UnownedJob, _ executor: UnownedSerialExecutor) { job._run() }
 typealias Job = ExecutorJob
 
 protocol Executor: AnyObject, Sendable {
@@ -884,6 +926,7 @@ extension TaskExecutor {
 struct UnownedSerialExecutor: Sendable {
     unowned(unsafe) let _executor: AnyObject?
     init() { _executor = nil }
+    init(_of actor: AnyObject) { _executor = actor }
     init<E: SerialExecutor>(ordinary executor: E) { _executor = executor }
     init<E: SerialExecutor>(complexEquality executor: E) { _executor = executor }
 }
@@ -894,7 +937,7 @@ struct UnownedTaskExecutor: Sendable {
 }
 protocol Actor: AnyObject, Sendable { nonisolated var unownedExecutor: UnownedSerialExecutor { get } }
 extension Actor {
-    nonisolated var unownedExecutor: UnownedSerialExecutor { return UnownedSerialExecutor() }
+    nonisolated var unownedExecutor: UnownedSerialExecutor { return UnownedSerialExecutor(_of: self) }
     nonisolated func assumeIsolated<T>(_ operation: (isolated Self) throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T {
         // Who asks knows that it is there; the type of what it gives doesn't.
         _isHere()
@@ -905,6 +948,7 @@ extension Actor {
     // An executor of its own says it: that of a queue knows who is on the queue without having come to the actor.
     nonisolated func _isHere() {
         if _actorHere() == unsafeBitCast(self, to: Int.self) || self is MainActor && _onMain() { return }
+        if let host = _Actors.host(self) as? any Actor { return host._isHere() }
         guard let e = _Actors.executor(self) else { fatalError("Incorrect actor executor assumption; Expected same executor as \(self).") }
         if _Actors.hosts[_serial()]?.executor !== e, e.isIsolatingCurrentContext() != true { e.checkIsolated() }
     }
@@ -921,7 +965,10 @@ extension GlobalActor {
 @globalActor final actor MainActor: GlobalActor {
     static let shared = MainActor()
     init() {}
-    nonisolated func enqueue(_ job: UnownedJob) { Task { @MainActor in job._run() } }
+    nonisolated func enqueue(_ job: UnownedJob) {
+        if _Hook.asks { _Hook.isMain = true; return }
+        Task { @MainActor in job._run() }
+    }
     nonisolated static func run<T: Sendable>(resultType: T.Type = T.self, body: @MainActor @Sendable () throws -> T) async rethrows -> T { _giveMain(); return try await body() }
     nonisolated static func assumeIsolated<T: Sendable>(_ operation: @MainActor () throws -> T, file: StaticString = #fileID, line: UInt = #line) rethrows -> T {
         if !_onMain() { fatalError("Incorrect actor executor assumption; expected 'MainActor' executor.", file: file, line: line) }

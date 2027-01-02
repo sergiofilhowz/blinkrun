@@ -290,7 +290,7 @@ private extension UIButton.ButtonType {
     /// It is as large as it is, whatever it is told.
     open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(origin: newValue.origin, size: Looks.switchSize) } }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    open var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
+    open dynamic var isOn = false { didSet { if oldValue != isOn { swing = nil }; setNeedsDisplay() } }
     private var swing: Swing?
     open var onTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var thumbTintColor: UIColor? { didSet { setNeedsDisplay() } }

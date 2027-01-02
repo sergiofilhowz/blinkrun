@@ -469,11 +469,11 @@ extension UITextViewDelegate {
     }
     /// What stood where somebody is putting letters together: all of that is undone at once.
     private var beneath: NSAttributedString?
-    open var text: String! {
+    open dynamic var text: String! {
         get { textStorage.string }
         set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); (marked, beneath) = (nil, nil); typingAttributes = look; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)) }
     }
-    open var attributedText: NSAttributedString! {
+    open dynamic var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
         set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: newValue ?? NSAttributedString(string: "")); (marked, beneath) = (nil, nil); changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); learn()
             // From then on the view's own looks are those of the first letter.
@@ -909,7 +909,7 @@ extension UITextFieldDelegate {
     @_foreign("UITextFieldDidEndEditingReason") public nonisolated enum DidEndEditingReason: Int, Sendable { case committed }
     open weak var delegate: (any UITextFieldDelegate)?
     private var words = "", marked: NSRange?, picked = NSRange(location: 0, length: 0)
-    open var text: String? { get { plain } set { looks = nil; holds(newValue ?? "") } }
+    open dynamic var text: String? { get { plain } set { looks = nil; holds(newValue ?? "") } }
     private func holds(_ s: String) { words = String(repeating: "\u{FFFC}", count: heads.count) + s; marked = nil; redo(); move(to: NSRange(location: words.utf16.count, length: 0)); follows() }
     /// What stands before all letters, one letter each, and isn't told of: the tokens of a search field.
     private(set) final var heads: [NSTextAttachment] = []
@@ -919,7 +919,7 @@ extension UITextFieldDelegate {
     var keepsHeads: Bool { false }
     /// The same words with what some of them look like by themselves; nothing if they all look as the field says.
     private var looks: NSMutableAttributedString?
-    open var attributedText: NSAttributedString? {
+    open dynamic var attributedText: NSAttributedString? {
         get { let t = NSMutableAttributedString(string: plain, attributes: defaultTextAttributes); looks?.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in t.addAttributes(a, range: r) }; return t }
         set { looks = newValue.flatMap { $0.length == 0 ? nil : NSMutableAttributedString(attributedString: $0) }; holds(newValue?.string ?? "") }
     }

@@ -148,8 +148,8 @@ final class Hairline: UIView {
     open var selectionStyle = SelectionStyle.default { didSet { setNeedsDisplay() } }
     open var focusStyle = FocusStyle.default
     private var marks = (selected: false, down: false)
-    open var isSelected: Bool { get { marks.selected } set { setSelected(newValue, animated: false) } }
-    open var isHighlighted: Bool { get { marks.down } set { setHighlighted(newValue, animated: false) } }
+    open dynamic var isSelected: Bool { get { marks.selected } set { setSelected(newValue, animated: false) } }
+    open dynamic var isHighlighted: Bool { get { marks.down } set { setHighlighted(newValue, animated: false) } }
     open func setSelected(_ s: Bool, animated: Bool) { guard s != marks.selected else { return }; marks.selected = s; marked(animated) }
     open func setHighlighted(_ h: Bool, animated: Bool) { guard h != marks.down else { return }; marks.down = h; marked(animated) }
     private func marked(_ animated: Bool) {

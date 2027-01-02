@@ -74,7 +74,7 @@ import CoreGraphics
     open func contentOffsetForSegment(at i: Int) -> CGSize { at(i)?.off ?? .zero }
     open func setEnabled(_ on: Bool, forSegmentAt i: Int) { at(i)?.isOn = on; changed() }
     open func isEnabledForSegment(at i: Int) -> Bool { at(i)?.isOn ?? false }
-    open var selectedSegmentIndex: Int { get { chosen } set { choose(newValue < ones.count && newValue >= 0 ? newValue : Self.noSegment) } }
+    open dynamic var selectedSegmentIndex: Int { get { chosen } set { choose(newValue < ones.count && newValue >= 0 ? newValue : Self.noSegment) } }
     open var isMomentary = false { didSet { if isMomentary { chosen = Self.noSegment; changed() } } }
     open var apportionsSegmentWidthsByContent = false { didSet { changed() } }
     open var isSpringLoaded = false

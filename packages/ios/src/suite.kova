@@ -16,6 +16,8 @@ pub struct Order {
     pub project: String,
     pub target: String,
     pub configuration: String,
+    // Of a package, null for those that are on by themselves
+    pub traits: ?List<String>,
     // "BasketTests", "BasketTests/testOne"; none is all.
     pub wanted: List<String>,
     pub pattern: String,
@@ -838,6 +840,7 @@ fn (o: Order).read_plan(io: std::Io) project::Plan!Failure {
         o.project,
         o.target,
         o.configuration,
+        o.traits,
         io,
     )
     if plan.error != null {

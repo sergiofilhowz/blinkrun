@@ -441,6 +441,10 @@ c fn actor_here(_: u64) u64 {
     return kept(ACTOR)
 }
 
+c fn pool_hook(_: u64) u64 {
+    return raw::here() + POOL_HOOK
+}
+
 c fn set_actor(actor: u64) u64 {
     set_kept(ACTOR, actor)
     return 0
@@ -625,6 +629,7 @@ fn (r: mut Runner)->name_functions() {
     r->name("rt.co_job", raw::at1(co_job))
     r->name("rt.co_set_job", raw::at1(co_set_job))
     r->name("rt.actor", raw::at1(actor_here))
+    r->name("rt.pool_hook", raw::at1(pool_hook))
     r->name("rt.set_actor", raw::at1(set_actor))
     for i, name in ASKS {
         var next: u64 = r.next

@@ -68,7 +68,7 @@ extension UIScrollViewDelegate {
         if window != nil, let c = sequence(first: self as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first(where: { _ in true }) { c.navigationController?.outermost.viewIfLoaded?.setNeedsLayout() }
     }
     open var contentSize = CGSize.zero { didSet { changed(\UIScrollView.contentSize, from: oldValue, to: contentSize); bars?.place() } }
-    open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { if Keyboard.place != nil { wasTouched = true }; insetsChanged() } } }
+    open dynamic var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { if Keyboard.place != nil { wasTouched = true }; insetsChanged() } } }
     open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// Without the room that a refresh control takes for as long as it turns.

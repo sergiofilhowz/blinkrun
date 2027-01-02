@@ -362,10 +362,53 @@ pub fn is_static(d: lang::Decl) bool {
     return (d.flags & lang::D_STATIC) != 0
 }
 
+// The function of the library that has the symbol which `@_silgen_name("f")` says of one without a
+// body, or 0.
+fn (m: mut Maker)->said_elsewhere(decl: u32) u32 {
+    let own_one: lang::Decl = m.w.decl(decl)
+    if own_one.kind != lang::Dk.Function || own_one.mods == 0 || own_one.node == 0 {
+        return 0
+    }
+    if m.w.field(m.w.node(own_one.node).c, lang::FN_BODY) != 0 {
+        return 0
+    }
+    let word: u32 = m.w.p.atoms->intern("_silgen_name".bytes())
+    let said: u32 = m.w.attribute_of(own_one.mods, word)
+    if said == 0 {
+        return 0
+    }
+    let name: String = m.attribute_text(said)
+    for i in 1..<m.w.decls.len() {
+        let d: lang::Decl = m.w.decl(u32(i))
+        if (
+            d.kind != lang::Dk.Function
+            || d.mods == 0
+            || !m.w.modules[usize(m.w.module_of(u32(i)))].library
+        ) {
+            continue
+        }
+        let other: u32 = m.w.attribute_of(d.mods, word)
+        if other == 0 || m.attribute_text(other) != name {
+            continue
+        }
+        m.w->type_of(u32(i))
+        if m.w.decl(u32(i)).count == own_one.count {
+            return u32(i)
+        }
+    }
+    return 0
+}
+
 // Calls a function, a subscript's getter, a case or an `init`. `args` are values of the parameters'
 // types, `self` the value, or the place of it where it may be changed.
 pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     let d: lang::Decl = m.w.decl(r.decl)
+    let other: u32 = m->said_elsewhere(r.decl)
+    if other != 0 {
+        var there: Request = r
+        there.decl = other
+        return m->call(there, own args, self)
+    }
     let way: u8 = m->crossing(r.decl)
     if way != 0 {
         m->go_across(way, r.decl, self, args)

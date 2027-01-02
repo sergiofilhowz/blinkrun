@@ -776,7 +776,12 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
             self = w->head(w.types.at(self).a)
         }
         if w.decl(subject).kind == Dk.Protocol {
-            args->push(self)
+            var whose: u32 = self
+            if w.types.kind(self) == Kd.Any && w.types.has(type, HAS_MEMBER) {
+                // `kind.live` of an `any P.Type`: of what is in it
+                whose = w.types->make(Kd.Opened, self, [w.s.opened])
+            }
+            args->push(whose)
         } else {
             let as_it: u32 = w->as_type(w->clear(self), subject, w.env)
             if as_it != 0 {

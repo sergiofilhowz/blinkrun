@@ -1738,7 +1738,9 @@ fn (m: mut Maker)->append_to(array: Val, v: Val) {
     for one in m.w->members_of(decl, lang::W_APPEND) {
         m.w->type_of(one)
         let d: lang::Decl = m.w.decl(one)
-        if d.count == 1 && m.w.params[usize(d.info)].label == 0 {
+        // (Others may give arrays one more.)
+        let core: bool = m.w.module_of(one) == m.w.core_module()
+        if core && d.count == 1 && m.w.params[usize(d.info)].label == 0 {
             var place: Val = array
             place.shaky = true
             let r: Request = Request.of(one, m->pack_of(array.type), array.type, mark)

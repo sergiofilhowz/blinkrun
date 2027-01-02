@@ -68,6 +68,9 @@ pub const EACH_ROOM: u64 = 64 << 10
 
 pub const AT_STACK: u64 = 168
 
+// The variable `swift_task_enqueueGlobal_hook` of Apple's, from `raw::here()`
+pub const AT_POOL_HOOK: u64 = 368
+
 // Where a local is
 struct Home {
     // In variables of the instructions, one for each of its words

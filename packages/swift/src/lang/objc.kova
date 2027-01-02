@@ -418,7 +418,7 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool, s
                 (d.kind == Dk.Function || d.kind == Dk.Var)
                 && ((d.flags & D_STATIC) != 0) == statics
             ) {
-                if w.objc_name(one) == name {
+                if w.objc_name(one) == name && !w.has_attribute(d.mods, W_NONOBJC) {
                     return one
                 }
             }

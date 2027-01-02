@@ -101,9 +101,9 @@ import CoreGraphics
     private var now: Float = 0
     private var long: Float { maximumValue - minimumValue }
     private var share: CGFloat { long > 0 ? CGFloat((now - minimumValue) / long) : 0 }
-    open var value: Float { get { now } set { setValue(newValue, animated: false) } }
-    open var minimumValue: Float = 0 { didSet { if maximumValue < minimumValue { maximumValue = minimumValue }; held() } }
-    open var maximumValue: Float = 1 { didSet { if minimumValue > maximumValue { minimumValue = maximumValue }; held() } }
+    open dynamic var value: Float { get { now } set { setValue(newValue, animated: false) } }
+    open dynamic var minimumValue: Float = 0 { didSet { if maximumValue < minimumValue { maximumValue = minimumValue }; held() } }
+    open dynamic var maximumValue: Float = 1 { didSet { if minimumValue > maximumValue { minimumValue = maximumValue }; held() } }
     private func held() { now = max(minimumValue, min(maximumValue, now)); changes() }
     open var isContinuous = true
     /// Ticks, a value that is neither more nor less, and the part that may be used. Measured: a value goes to the nearest tick, one beyond the part

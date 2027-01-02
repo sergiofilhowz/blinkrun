@@ -47,6 +47,7 @@ const HELP: String = """
     Options of all that open the app:
       --target <name>                  the app, where the project has several
       --configuration <name>           (default: Debug)
+      --traits <a,b|all>               the traits of a package that are on (default: those that it says)
       --output <folder>                the app's folder, and what comes of tests (default: test-results/ios)
       --system-font <file>             the file of San Francisco, for who has it: letters are then Apple's own
                                        (default: Inter, as wide as it)
@@ -107,6 +108,7 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
             project: ".",
             target: "",
             configuration: "Debug",
+            traits: null,
             wanted: List<String>.new(),
             pattern: "",
             inner: false,
@@ -179,6 +181,14 @@ fn read_words(args: []String, cpu: std::Cpu) Words!Failure {
                     "--home" => w.order.home = try value_of(mut parser)
                     "--target" => w.order.target = try value_of(mut parser)
                     "--configuration" => w.order.configuration = try value_of(mut parser)
+                    "--traits" => {
+                        let names: String = try value_of(mut parser)
+                        var all = List<String>.new()
+                        for one in names.split(",") {
+                            all->push(one.clone())
+                        }
+                        w.order.traits = own all
+                    }
                     "-e" => w.order.variables->push(try value_of(mut parser))
                     _ => return bad_words("unknown option '${given.name}'")
                 }

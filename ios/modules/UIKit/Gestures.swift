@@ -104,7 +104,7 @@ extension UIGestureRecognizerDelegate {
         for g in all where g.state != .failed && g.state != .possible { g.tells() }
     }
     open weak var delegate: (any UIGestureRecognizerDelegate)?
-    open var isEnabled = true { didSet { if !isEnabled, [.began, .changed].contains(state) { state = .cancelled; reset() } } }
+    open dynamic var isEnabled = true { didSet { if !isEnabled, [.began, .changed].contains(state) { state = .cancelled; reset() } } }
     open var view: UIView? { on }
     open var cancelsTouchesInView = true, delaysTouchesBegan = false, delaysTouchesEnded = true, requiresExclusiveTouchType = true, name: String?
     open var allowedTouchTypes: [NSNumber] = [0, 1, 2, 3], allowedPressTypes: [NSNumber] = []

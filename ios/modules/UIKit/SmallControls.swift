@@ -10,11 +10,11 @@ import CoreGraphics
     /// It is as large as it is, whatever it is told.
     open override var frame: CGRect { get { super.frame } set { super.frame = CGRect(origin: newValue.origin, size: Looks.stepperSize) } }
     private var now = 0.0, least = 0.0, most = 100.0
-    open var value: Double { get { now } set { set(newValue) } }
+    open dynamic var value: Double { get { now } set { set(newValue) } }
     private func set(_ v: Double) { let v = max(least, min(most, v)); if v != now { now = v; setNeedsDisplay() } }
     /// One edge takes the other along.
-    open var minimumValue: Double { get { least } set { least = newValue; most = max(most, newValue); set(now); setNeedsDisplay() } }
-    open var maximumValue: Double { get { most } set { most = newValue; least = min(least, newValue); set(now); setNeedsDisplay() } }
+    open dynamic var minimumValue: Double { get { least } set { least = newValue; most = max(most, newValue); set(now); setNeedsDisplay() } }
+    open dynamic var maximumValue: Double { get { most } set { most = newValue; least = min(least, newValue); set(now); setNeedsDisplay() } }
     open var stepValue = 1.0, isContinuous = true, autorepeat = true
     open var wraps = false { didSet { setNeedsDisplay() } }
     private var less: Bool { wraps || now > least }
@@ -91,7 +91,7 @@ import CoreGraphics
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     open var progressViewStyle = Style.default { didSet { if progressViewStyle != oldValue { let f = frame; frame = f; invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
     private var part_: Float = 0, chase = Chase(0, 16)
-    open var progress: Float { get { part_ } set { setProgress(newValue, animated: false) } }
+    open dynamic var progress: Float { get { part_ } set { setProgress(newValue, animated: false) } }
     open func setProgress(_ p: Float, animated: Bool) {
         part_ = max(0, min(1, p))
         if animated, window != nil, UIView.areAnimationsEnabled { chase.go(CGFloat(part_)) } else { chase.put(CGFloat(part_)) }
@@ -133,7 +133,7 @@ import CoreGraphics
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     open var title: String?, supportsAlpha = true
-    open var selectedColor: UIColor? { didSet { setNeedsDisplay() } }
+    open dynamic var selectedColor: UIColor? { didSet { setNeedsDisplay() } }
     open override var intrinsicContentSize: CGSize { CGSize(width: 28, height: 28) }
     open override func sizeThatFits(_ s: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { Looks.well(into: list, in: bounds, selectedColor.map { Looks.ink($0, traitCollection) }) }
@@ -159,8 +159,8 @@ import CoreGraphics
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     private var many = 0, now = 0, first = 0, own: [Int: UIImage] = [:], ownNow: [Int: UIImage] = [:]
-    open var numberOfPages: Int { get { many } set { many = max(0, newValue); now = max(0, min(many - 1, now)); hides(); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
-    open var currentPage: Int { get { now } set { let old = now; now = max(0, min(many - 1, newValue)); setNeedsDisplay(); if now != old { progress?.turned(to: now) } } }
+    open dynamic var numberOfPages: Int { get { many } set { many = max(0, newValue); now = max(0, min(many - 1, now)); hides(); invalidateIntrinsicContentSize(); setNeedsDisplay() } }
+    open dynamic var currentPage: Int { get { now } set { let old = now; now = max(0, min(many - 1, newValue)); setNeedsDisplay(); if now != old { progress?.turned(to: now) } } }
     open var hidesForSinglePage = false { didSet { hides() } }
     private func hides() { let h = hidesForSinglePage && many < 2; if h || oldHides { isHidden = h }; oldHides = h; setNeedsDisplay() }
     private var oldHides = false

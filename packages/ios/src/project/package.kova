@@ -164,6 +164,9 @@ fn (m: Manifest).product(name: String) ?List<String> {
 // The name of the trait that stands for those that are on where nobody says which
 const DEFAULTS: String = "default"
 
+// What `--traits` says for every one of them
+const ALL_TRAITS: String = "all"
+
 // The traits that are on when these are asked for: one may turn on others.
 fn (m: Manifest).traits(asked: Set<String>) Set<String> {
     var out = Set<String>.new()
@@ -180,10 +183,13 @@ fn (m: Manifest).traits(asked: Set<String>) Set<String> {
         for one in items_at(m.says, "traits") {
             if text_at(one, "name") == name {
                 left->append(texts_at(one, "on"))
+            } else if name == ALL_TRAITS {
+                left->push(text_at(one, "name"))
             }
         }
     }
     out->remove(DEFAULTS)
+    out->remove(ALL_TRAITS)
     return out
 }
 
@@ -712,10 +718,12 @@ fn (g: mut Graph)->take_whole(io: std::Io) bool!ProjectError {
 }
 
 // A project that is a package: its libraries and their tests, without an app around them.
-fn read_package(folder: String, io: std::Io) Plan!ProjectError {
+fn read_package(folder: String, traits: ?List<String>, io: std::Io) Plan!ProjectError {
     var plan: Plan = Plan.new()
     plan.is_package = true
-    plan.packages->push(Package{ folder: folder.clone(), address: "", need: Need.Any, .. })
+    plan.packages->push(
+        Package{ folder: folder.clone(), address: "", need: Need.Any, traits: traits.clone() },
+    )
     try plan->add_packages(folder, "${folder}/Package.resolved", io)
     return plan
 }

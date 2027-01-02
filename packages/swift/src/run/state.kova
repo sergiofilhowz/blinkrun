@@ -109,6 +109,9 @@ pub const LEAVES: u64 = 352
 
 pub const LEFT: u64 = 360
 
+// Where a program may put who is given the work of tasks instead of the pool: `cc::AT_POOL_HOOK`
+pub const POOL_HOOK: u64 = 368
+
 // From 512 to 672 are the texts that are shown, `SHOWN` in `text.kova`.
 
 // From 16384 to 16640: whether the program has a network, in `raw/flight.kova`: only it uses it.

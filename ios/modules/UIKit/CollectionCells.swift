@@ -62,8 +62,8 @@ import CoreGraphics
     var leads: BoardSegue?
 
     // MARK: What it is in
-    open var isSelected = false { didSet { if isSelected != oldValue { marked() } } }
-    open var isHighlighted = false { didSet { if isHighlighted != oldValue { marked() } } }
+    open dynamic var isSelected = false { didSet { if isSelected != oldValue { marked() } } }
+    open dynamic var isHighlighted = false { didSet { if isHighlighted != oldValue { marked() } } }
     private func marked() { setNeedsUpdateConfiguration(); dress(); collection?.lines(around: self) }
     var isMarked: Bool { isSelected || isHighlighted }
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0) }; setNeedsLayout(); setNeedsDisplay() } }

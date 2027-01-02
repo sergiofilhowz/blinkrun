@@ -264,7 +264,7 @@ extension UITabBarControllerDelegate {
         shown = all + own.filter { t in !all.contains { $0 === t } }
     }
 
-    open var viewControllers: [UIViewController]? { get { all } set { setViewControllers(newValue, animated: false) } }
+    open dynamic var viewControllers: [UIViewController]? { get { all } set { setViewControllers(newValue, animated: false) } }
     open func setViewControllers(_ c: [UIViewController]?, animated: Bool) {
         let was = selectedViewController
         if overMore != nil { more.viewControllers = Array(more.viewControllers.prefix(1)) }
@@ -299,7 +299,7 @@ extension UITabBarControllerDelegate {
     }
     func again() { dress() }
     open func tab(forIdentifier n: String) -> UITab? { own.lazy.compactMap { $0.named(n) }.first }
-    open var selectedTab: UITab? {
+    open dynamic var selectedTab: UITab? {
         get { shown.indices.contains(selectedIndex) ? shown[selectedIndex].leaf : nil }
         set {
             guard let new = newValue, new !== selectedTab, let top = sequence(first: new, next: { $0.parent }).first(where: { t in shown.contains { $0 === t } }), let i = shown.firstIndex(where: { $0 === top }) else { return }
@@ -337,7 +337,7 @@ extension UITabBarControllerDelegate {
     private var inMore = false
     /// The one that lies over their list
     private var overMore: UIViewController? { more.viewControllers.count > 1 ? more.viewControllers[1] : nil }
-    open var selectedIndex: Int {
+    open dynamic var selectedIndex: Int {
         get { inMore ? overMore.flatMap { c in (most..<count).first { controller($0) === c } } ?? NSNotFound : now }
         set {
             guard newValue >= 0, newValue < count + left, newValue != selectedIndex else { return }
@@ -350,7 +350,7 @@ extension UITabBarControllerDelegate {
         }
     }
     fileprivate func comesBack(to c: UIViewController) { guard let i = (0..<count).first(where: { controller($0) === c }) else { return }; (inMore, now) = (i >= most, i < most ? i : now); tabBar.selectedItem = inMore ? moreItem : item(now) }
-    open var selectedViewController: UIViewController? {
+    open dynamic var selectedViewController: UIViewController? {
         get { inMore ? overMore ?? more : count + left == 0 ? seat?.shown : controller(now) }
         set { if newValue === more, count > 5 { inMore = true; shows() } else if let i = (0..<count).first(where: { controller($0) === newValue }) { selectedIndex = i } }
     }
