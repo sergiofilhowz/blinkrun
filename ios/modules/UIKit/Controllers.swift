@@ -444,6 +444,10 @@ import CoreGraphics
         set { guard tabItem !== newValue else { return }; tabItem = newValue; tabBarController?.again() }
     }
     open var hidesBottomBarWhenPushed = false
+    /// It said so as it was pushed: what it says later changes nothing, measured.
+    final var wantsNoBar = false
+    /// It is on its way out, and hears no more of what is clear in the room that it leaves.
+    final var isLeaving = false
     open func setToolbarItems(_ all: [UIBarButtonItem]?, animated: Bool) { toolbarItems = all }
     open internal(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }

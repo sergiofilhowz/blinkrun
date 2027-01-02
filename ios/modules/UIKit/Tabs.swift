@@ -163,9 +163,32 @@ extension UITabBarDelegate {
     /// Small there is only the tab that shows, without its name; full the row is as wide as what an app has over it.
     var isSmall = false { didSet { if isSmall != oldValue { setNeedsLayout(); setNeedsDisplay(); ones.forEach { $0.setNeedsDisplay() } } } }
     var isFull = false { didSet { if isFull != oldValue { setNeedsLayout() } } }
+    /// It says that it is hidden as soon as it goes, and for a moment its glass is still seen, without what is on it.
+    private var leaves = false { didSet { if leaves != oldValue { setNeedsLayout() } } }
+    open override var isHidden: Bool { get { leaves || super.isHidden } set { leaves = false; super.isHidden = newValue } }
+    /// Goes or comes back, with a screen that is pushed or popped or because the app says so, which then makes it see-through too: measured.
+    fileprivate func goes(_ away: Bool, by screen: Bool, moves: Bool) {
+        let moves = moves && window != nil && UIView.areAnimationsEnabled
+        if away {
+            guard moves, !isHidden else { isHidden = true; alpha = screen ? 1 : 0; return }
+            leaves = true
+            layoutIfNeeded()
+            UIView.animate(springDuration: Self.fades, animations: { self.alpha = 0 }) { [weak self] _ in
+                guard let self, leaves else { return }
+                isHidden = true
+                if screen { alpha = 1 }
+            }
+        } else {
+            isHidden = false
+            layoutIfNeeded()
+            if moves, screen { UIView.performWithoutAnimation { alpha = 1; glass.alpha = 0 } }
+            if moves { UIView.animate(springDuration: Self.fades) { self.alpha = 1; self.glass.alpha = 1 } } else { alpha = 1 }
+        }
+    }
+    private static let fades = 0.207
     open override func layoutSubviews() {
         super.layoutSubviews()
-        for o in ones { o.alpha = !isSmall || o.item === selectedItem ? 1 : 0 }
+        for o in ones { o.alpha = !leaves && (!isSmall || o.item === selectedItem) ? 1 : 0 }
         if isSmall {
             glass.frame = CGRect(x: effectiveUserInterfaceLayoutDirection == .rightToLeft ? bounds.width - 76 : 28, y: 7, width: 48, height: 48)
             for o in ones { o.frame = glass.frame }
@@ -190,8 +213,13 @@ extension UITabBarDelegate {
         // Measured: no ground and no line, whatever an appearance says.
         let t = traitCollection, dark = t.userInterfaceStyle == .dark
         // On a ground of the app's own there is no glass, only the plate of the tab that shows.
-        if backgroundColor == nil { Looks.glass(into: list, Looks.capsule((glass.layer.presentation() ?? glass.layer).frame), dark: dark) }
-        guard !isSmall, let on = ones.first(where: { $0.item === selectedItem }) else { return }
+        if backgroundColor == nil {
+            let g = glass.layer.presentation() ?? glass.layer, comes = g.opacity < 1
+            if comes { list.layer(opacity: CGFloat(g.opacity)); Frame.moves = true }
+            Looks.glass(into: list, Looks.capsule(g.frame), dark: dark)
+            if comes { list.restore() }
+        }
+        guard !isSmall, !leaves, let on = ones.first(where: { $0.item === selectedItem }) else { return }
         Looks.tabOn(into: list, CGRect(x: chase.now(), y: 4, width: on.bounds.width, height: on.bounds.height), dark: dark)
         if moves { Frame.moves = true }
     }
@@ -390,16 +418,29 @@ extension UITabBarControllerDelegate {
     open var customizationIdentifier: String?, customizableViewControllers: [UIViewController]?
     open var isTabBarHidden: Bool { get { hides } set { setTabBarHidden(newValue, animated: false) } }
     private var hides = false
-    /// A screen that was pushed doesn't want the bar, which is hidden as soon as that is said, and back as soon as it is gone.
-    /// What the app says of the bar in between stays.
-    fileprivate var isPushedAway = false { didSet { if oldValue != isPushedAway { tabBar.isHidden = isPushedAway } } }
-    func clears() { isPushedAway = ((inMore ? more : controller(now)) as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
+    /// A screen that was pushed doesn't want the bar: that leaves the room when the screen has heard that it appears, and hides at once if it moves,
+    /// otherwise when the screen is there. It is back as soon as that is gone. What the app says of the bar in between stays.
+    fileprivate private(set) var isPushedAway = false
+    fileprivate private(set) var isGone = false
+    fileprivate var wantsAway: Bool { ((inMore ? more : controller(now)) as? UINavigationController)?.viewControllers.contains(where: \.wantsNoBar) == true }
+    /// Whether the screens on top now want another room than is there
+    var turnsBar: Bool { isPushedAway != wantsAway }
+    /// Whether it changed anything
+    func clears() -> Bool { guard turnsBar else { return false }; isPushedAway.toggle(); seat?.clears(); return true }
+    func hidesBar(_ moves: Bool) { guard isGone != isPushedAway else { return }; isGone = isPushedAway; if hides { tabBar.alpha = 1 } else { tabBar.goes(isGone, by: true, moves: moves) } }
     private func seeks(_ t: UITab, from was: UITab?) {
         guard let s = t as? UISearchTab, s.automaticallyActivatesSearch, let c = s.viewController, let seeker = ((c as? UINavigationController)?.topViewController ?? c).navigationItem.searchController else { return }
         seeker.whenOver = { [weak self, weak was, weak t] c in c.whenOver = nil; if let self, let was, selectedTab === t { selectedTab = was } }
         DispatchQueue.main.async { seeker.isActive = true; seeker.searchBar.searchTextField.becomeFirstResponder() }
     }
-    open func setTabBarHidden(_ h: Bool, animated: Bool) { hides = h; viewIfLoaded?.setNeedsLayout() }
+    /// The screens have their new room at once.
+    open func setTabBarHidden(_ h: Bool, animated: Bool) {
+        guard h != hides else { return }
+        hides = h
+        if !isPushedAway { tabBar.goes(h, by: false, moves: animated) }
+        seat?.clears()
+        viewIfLoaded?.layoutIfNeeded()
+    }
 
     // MARK: Which one shows
     private var count: Int { own.isEmpty ? all.count : shown.count - left }
@@ -439,12 +480,13 @@ extension UITabBarControllerDelegate {
     private var seat: Seat? { viewIfLoaded as? Seat }
     var hasBar: Bool { seat?.hasBar ?? false }
     private func shows() {
-        clears()
         tabBar.selectedItem = inMore ? moreItem : now < most ? item(now) : nil
         let told = said
         said = nil
         // Without any tab the last one stays.
         if count + left > 0, let seat { seat.show(inMore ? more : controller(now), first: !inMore, told) } else { told?() }
+        _ = clears()
+        hidesBar(false)
     }
     private func may(_ i: UITabBarItem) -> Bool {
         guard let at = tabBar.items?.firstIndex(where: { $0 === i }) else { return false }
@@ -565,7 +607,7 @@ extension UITabBarControllerDelegate {
         private var clear: UIEdgeInsets { var i = safeAreaInsets; if hasBar, own.tabBar.isTranslucent || shown?.goesUnder(.bottom, clear: false) != true { i.bottom = high }; if plate != nil, !(hasBar && own.tabBar.isSmall) { i.bottom = hasBar ? i.bottom + 56 : 62 }; return i }
         /// As high where it ends above the screen's edge as it is there, and whatever a window of the app's own says is clear: measured.
         private var high: CGFloat { BarSize.tabs + Phone.current.safeArea.bottom }
-        var hasBar: Bool { !away && !own.tabBar.isHidden }
+        var hasBar: Bool { !away && (own.isGone || !own.tabBar.isHidden) }
         /// Where the view of a screen goes: up to the bar, if it doesn't go on under it
         private func place(_ c: UIViewController) -> CGRect {
             var r = room.bounds
@@ -574,8 +616,9 @@ extension UITabBarControllerDelegate {
             return r
         }
         override func layoutSubviews() { super.layoutSubviews(); lay() }
+        func clears() { setNeedsLayout(); if window != nil { lay() } }
         private func lay() {
-            own.tabBar.frame = CGRect(x: 0, y: away ? bounds.height : bounds.height - high, width: bounds.width, height: high)
+            own.tabBar.frame = CGRect(x: 0, y: bounds.height - high, width: bounds.width, height: high)
             if let plate { plate.frame = over; plate.stands = hasBar && own.tabBar.isSmall ? .inline : .regular }
             room.frame = bounds
             room.safe = clear

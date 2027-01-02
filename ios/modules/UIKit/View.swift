@@ -472,7 +472,8 @@ import CoreGraphics
     /// The part of what is kept clear at the edges of who it is in that falls on this view: never more than that, wherever it lies.
     open var safeAreaInsets: UIEdgeInsets { clearHere ?? .zero }
     /// Nothing as long as it is in no window.
-    final var clearHere: UIEdgeInsets? { guard let all = (superview ?? madeFor)?.handed(to: self) else { return nil }; return kept(of: all) }
+    /// The view of a controller that is taken away keeps what it was told last: measured.
+    final var clearHere: UIEdgeInsets? { guard let up = superview ?? madeFor else { return controller == nil || edges == .zero ? nil : edges }; return up.handed(to: self).map { kept(of: $0) } }
     func handed(to v: UIView) -> UIEdgeInsets? { clearHere.map { hands($0) } }
     /// What those in it are told, of what it keeps clear of itself: a view that scrolls has made room for some of it.
     func hands(_ own: UIEdgeInsets) -> UIEdgeInsets { own }
@@ -521,7 +522,7 @@ import CoreGraphics
         return Self.kinds[id] ?? { let n = String(reflecting: kind), w = !n.hasPrefix("UIKit.") && !n.hasPrefix("SwiftUI.") || self is UICollectionView || self is UIListContentView || n.contains("Host"); Self.kinds[id] = w; return w }()
     }
     private func hearsOfEdges() {
-        guard inWindow != nil, wantsEdges else { return }
+        guard inWindow != nil, wantsEdges, controller?.isLeaving != true else { return }
         let now = safeAreaInsets
         if now != edges { tells(now) }
     }

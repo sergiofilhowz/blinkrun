@@ -723,11 +723,12 @@ extension UINavigationControllerDelegate {
                 // One that goes at once has no stack any more when it hears that; one that moves away has it until it is away.
                 if v?.shown !== c { c.viewIfLoaded?.removeFromSuperview(); c.moved() } else if v?.host.kept == nil { v?.last = c; c.quits() }
             }
-            for c in all where c.parent !== self { takesIn(c); c.moving = true; if c !== all.last { c.moved() } }
+            for c in all where c.parent !== self { c.wantsNoBar = c.hidesBottomBarWhenPushed && c !== all.first; takesIn(c); c.moving = true; if c !== all.last { c.moved() } }
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
             if let outer { outer.names() }
-            tabBarController?.clears()
+            // Where nobody sees it there is no screen that hears of it first.
+            if v?.window == nil, let t = tabBarController { _ = t.clears(); t.hidesBar(false) }
         }
     }
     /// One stack within another, as the columns of a UISplitViewController are on a phone: there is only the bar of the outer one, which has
@@ -796,6 +797,8 @@ extension UINavigationControllerDelegate {
             else { going = Coordinator(v.host, lasts: 0.35, from: from, to: to, pull: pull, after: going) }
         }
         columns?.turned(back: back)
+        // A bar of tabs that goes or comes without a motion does so before the app goes on, and the screens hear all of it: measured.
+        if !animated, viewIfLoaded?.window != nil, let t = tabBarController, t.turnsBar { viewIfLoaded?.layoutIfNeeded() }
     }
     @discardableResult open func popViewController(animated: Bool) -> UIViewController? { guard all.count > 1 else { return nil }; var last: UIViewController?; turn(animated, back: true) { last = all.removeLast() }; return last }
     @discardableResult open func popToRootViewController(animated: Bool) -> [UIViewController]? { guard all.count > 1 else { return nil }; let gone = Array(all.dropFirst()); turn(animated, back: true) { all = [all[0]] }; return gone }
@@ -901,7 +904,8 @@ extension UINavigationControllerDelegate {
             defer { last = nil }
             guard shown !== c else { return }
             // A bar of tabs may make room, or come back.
-            own.tabBarController?.viewIfLoaded?.setNeedsLayout()
+            let tabs = own.tabBarController
+            tabs?.viewIfLoaded?.setNeedsLayout()
             // It is made before the other one is told.
             c?.loadViewIfNeeded()
             let was = shown, k = traitCollection.displayScale
@@ -917,26 +921,31 @@ extension UINavigationControllerDelegate {
             if let c {
                 c.view.frame = place(c)
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                if told { there = c.coming(moves) { own.delegate?.navigationController(own, willShow: c, animated: moves); room.addSubview(c.view); was?.leavesItsPlace() }; c.givesFocusBack() } else { room.addSubview(c.view) }
+                if told { there = c.coming(moves) { own.delegate?.navigationController(own, willShow: c, animated: moves); if moves { was?.isLeaving = true; if tabs?.clears() == true { lay() }; tabs?.hidesBar(true) }; room.addSubview(c.view); was?.leavesItsPlace() }; c.givesFocusBack() } else { room.addSubview(c.view) }
                 c.navigationItem.searchController?.isBack()
                 // A stack offers the focus to who is on top, when nobody has it.
                 if let t = there { there = { t(); if c.canBecomeFirstResponder, let w = c.viewIfLoaded?.window, w.first == nil { c.becomeFirstResponder() } } }
             }
             if was?.viewIfLoaded?.superview === room { was?.leavesItsPlace() }
+            if tabs?.clears() == true { lay() }
             func done() {
+                was?.isLeaving = false
                 // Who is away has no stack any more, and hears of that last.
                 if was?.moving == false { was?.quits() }
                 left?()
                 if was?.moving == false { was?.moved() }
                 // The first one is there when the stack itself is.
                 if was == nil, let there, own.arriving != nil { own.arriving!.append(there) } else { there?() }
+                tabs?.hidesBar(false)
                 if let c, told { own.delegate?.navigationController(own, didShow: c, animated: moves) }
             }
             /// The finger let it come back: all is as it was.
             func comesBack() {
                 guard let was, let c else { return }
-                was.moving = true
+                (was.moving, was.isLeaving) = (true, false)
                 own.comesBack(was)
+                _ = tabs?.clears()
+                tabs?.hidesBar(true)
                 let left = c.parts(true)
                 c.leavesItsPlace()
                 shown = was
