@@ -28,6 +28,16 @@ fn (p: Page).focused_frame_below() u32 {
     return 0
 }
 
+// The frame that has the focus and its element, 0 for none.
+pub fn (t: Tab).focused_place() [2]u32 {
+    let frame: u32 = t.page.focused_frame_below()
+    let page: ?Page = t.frame(frame)
+    if page == null {
+        return [MAIN_FRAME, t.page.input.focus.node]
+    }
+    return [frame, page.input.focus.node]
+}
+
 // The focus of the tab goes to a frame, at once, whoever runs: the element that had it, the window
 // around that and the other window hear of it, in their own realms. 0 takes it from all. False when
 // a listener moved it elsewhere.

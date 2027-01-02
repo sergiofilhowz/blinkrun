@@ -36,8 +36,10 @@ pub struct Order {
     pub all: bool,
     // Each process says where its time went, in `profile` of the output's folder.
     pub profiles: bool,
-    // What tests and apps wait for with nothing to do is passed over: see `raw/leap.kova`.
+    // What tests and apps wait for with nothing to do is passed over: see `raw/leap.kova`. So it is
+    // without a network, unless who runs them has it otherwise.
     pub skips: bool,
+    pub waits: bool,
     // Of `shot`: the picture, the hour at the top of the screen, and whether it is dark
     pub file: String,
     pub hour: String,

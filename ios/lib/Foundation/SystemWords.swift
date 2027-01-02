@@ -31,9 +31,9 @@ extension String {
     /// `page {0} of {1}`, with what stands there
     @_spi(Modules) public init(system english: String, _ values: String...) { self.init(SystemWords.here?.said(english) ?? english, values) }
     @_spi(Modules) public init(system english: String, _ values: Int...) { self.init(SystemWords.here?.said(english) ?? english, values.map { SystemWords.here == nil ? "\($0)" : $0.formatted() }) }
-    /// `{0} pages`, and in English `{0} page` for one
-    @_spi(Modules) public init(system english: String, one: String, _ n: Int) {
-        if let here = SystemWords.here { self.init(here.said(english, for: n), [n.formatted()]) } else { self.init(n == 1 ? one : english, ["\(n)"]) }
+    /// `{0} pages`, and in English `{0} page` for one; `written` is the number where it isn't written as ever, `00 minutes`.
+    @_spi(Modules) public init(system english: String, one: String, _ n: Int, written: String? = nil) {
+        if let here = SystemWords.here { self.init(here.said(english, for: n), [written ?? n.formatted()]) } else { self.init(n == 1 ? one : english, [written ?? "\(n)"]) }
     }
     /// `25%`, as a voice says where something stands; the bare one has nothing around what the language writes.
     @_spi(Modules) public init(systemPercent n: Int, bare: Bool = false) {

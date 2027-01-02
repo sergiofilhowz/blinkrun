@@ -10,13 +10,16 @@ import std::mem
 // one over another comes and goes in a microtask. Events come with the next frame, before its
 // callbacks. `Escape` is the window's to handle, and there is none.
 //
-// An element in a frame fills its frame only; Chromium shows the frame over the whole page.
+// An element in a frame fills its frame, and the frame its page, up to the top one. In an app the
+// window is the app's: it is asked first, and makes the page as large as the screen.
 
 // An element that fills the page, or is to.
 pub struct FullElement {
     pub node: u32,
     // Asked for by the name with `webkit`: its events have it too.
     pub old: bool,
+    // A frame, for something in it fills it.
+    pub for_child: bool = false,
 }
 
 pub struct FullscreenAsk {
@@ -40,6 +43,8 @@ pub struct FullscreenState {
     pub around: List<u32> = List<u32>.new(),
     pub asks: List<FullscreenAsk> = List<FullscreenAsk>.new(),
     pub events: List<FullscreenEvent> = List<FullscreenEvent>.new(),
+    // Those who ask wait for the app, which makes room.
+    pub needs_room: bool = false,
 }
 
 pub const STEP_FULLSCREEN: u32 = 3020
@@ -59,13 +64,14 @@ fn (p: Page).fullscreen_node() u32 {
     return top.node
 }
 
-// Whether an element fills the window, of this page or of one in it.
+// Whether an element fills the window, of this page or of one in it, or is about to.
 pub fn (t: Tab).is_filled() bool {
     return t.page.is_filled()
 }
 
 fn (p: Page).is_filled() bool {
-    if p.fullscreen_node() != 0 {
+    let state: FullscreenState = p.graphics.fullscreen
+    if state.stack.len() > 0 || (state.asks.len() > 0 && !state.needs_room) {
         return true
     }
     for child in p.children {
@@ -74,6 +80,83 @@ fn (p: Page).is_filled() bool {
         }
     }
     return false
+}
+
+// Whether an element is to fill the window of an app, which hasn't made room for it yet.
+pub fn (t: Tab).needs_room() bool {
+    return t.page.needs_room()
+}
+
+fn (p: Page).needs_room() bool {
+    if p.graphics.fullscreen.needs_room {
+        return true
+    }
+    for child in p.children {
+        if child.tab.page.needs_room() {
+            return true
+        }
+    }
+    return false
+}
+
+// There is room now.
+pub fn (t: mut Tab)->have_room() {
+    t.page->have_room()
+}
+
+fn (p: mut Page)->have_room() {
+    if p.graphics.fullscreen.needs_room {
+        p.graphics.fullscreen.needs_room = false
+        p->post(STEP_FULLSCREEN, 0, 0, jsvm::UNDEFINED)
+    }
+    for child in mut p.children {
+        child.tab.page->have_room()
+    }
+}
+
+// Somebody has had enough of it: whatever fills the window goes back to its place.
+pub fn (t: mut Tab)->leave_window() {
+    for one in t.frames() {
+        if !t->enter(one.id) {
+            continue
+        }
+        let tab: ?mut Tab = mut t->frame_tab_mut(one.id)
+        if tab != null {
+            for tab.page.graphics.fullscreen.stack.len() > 0 {
+                tab.page->leave_fullscreen(mut tab.vm, jsvm::UNDEFINED)
+            }
+            tab.page->after_task(mut tab.vm)
+        }
+        t->leave(one.id)
+    }
+    t.page->hear_from_all(mut t.vm)
+}
+
+// What is in a frame has come to fill it or fills it no more: the frame goes along.
+fn (p: mut Page)->share_fullscreen(vm: mut jsvm::Vm, child: usize) {
+    let owner: u32 = p.children[child].owner
+    let inner: u32 = p.children[child].tab.page.fullscreen_node()
+    let at: ?usize = p.graphics.fullscreen.stack.index_where(fn(it: FullElement) bool {
+        return it.node == owner
+    })
+    if inner != 0 && at == null && owner != 0 {
+        p->fill_with(mut vm, FullElement{ node: owner, old: false, for_child: true })
+    } else if inner == 0 && at != null && p.graphics.fullscreen.stack[at].for_child {
+        let gone: FullElement = p.graphics.fullscreen.stack->remove_at(at)
+        p->end_fullscreen_of(owner)
+        p->tell_fullscreen(gone, true)
+    }
+}
+
+// What fills a frame that goes back itself goes back too.
+fn (p: mut Page)->empty_child(vm: mut jsvm::Vm, owner: u32) {
+    for i in 0..<p.children.len() {
+        if p.children[i].owner == owner {
+            for p.children[i].tab.page.graphics.fullscreen.stack.len() > 0 {
+                p.children[i].tab.page->leave_fullscreen(mut vm, jsvm::UNDEFINED)
+            }
+        }
+    }
 }
 
 // ---- into it --------------------------------------------------------------------------------------------------------------
@@ -106,7 +189,7 @@ pub fn (p: mut Page)->element_webkit_request_full_screen(
 
 fn (p: mut Page)->ask_for_fullscreen(vm: mut jsvm::Vm, node: u32, promise: jsvm::Value, old: bool) {
     var ask = FullscreenAsk{
-        element: FullElement{ node: node, old: old },
+        element: FullElement{ node: node, old: old, .. },
         promise: promise,
         granted: false,
     }
@@ -119,6 +202,8 @@ fn (p: mut Page)->ask_for_fullscreen(vm: mut jsvm::Vm, node: u32, promise: jsvm:
     p.graphics.fullscreen.asks->push(ask)
     if ask.granted && p.graphics.fullscreen.stack.len() > 0 {
         vm->queue_job(p->graphics_function(mut vm, INTERNAL_FULLSCREEN), jsvm::UNDEFINED)
+    } else if ask.granted && p.options.in_app {
+        p.graphics.fullscreen.needs_room = true
     } else {
         p->post(STEP_FULLSCREEN, 0, 0, jsvm::UNDEFINED)
     }
@@ -171,21 +256,26 @@ fn (p: mut Page)->enter_fullscreen(vm: mut jsvm::Vm) {
             continue
         }
         if p.fullscreen_node() != node {
-            p->hide_popovers_until(mut vm, p.popover_around_dialog(node), false, false)
-            p.graphics.fullscreen.stack->keep_where(fn(it: FullElement) bool {
-                return it.node != node
-            })
-            p.graphics.fullscreen.stack->push(ask.element)
-            p.node_states->set(node, css::STATE_FULLSCREEN, true)
-            p->enter_top_layer(node)
-            p->mark_around_fullscreen()
-            p->doubt_focus()
-            p->tell_fullscreen(ask.element, true)
+            p->fill_with(mut vm, ask.element)
         }
         if !ask.promise.is_undefined() {
             p->settle_with(mut vm, ask.promise, jsvm::UNDEFINED)
         }
     }
+}
+
+fn (p: mut Page)->fill_with(vm: mut jsvm::Vm, it: FullElement) {
+    let node: u32 = it.node
+    p->hide_popovers_until(mut vm, p.popover_around_dialog(node), false, false)
+    p.graphics.fullscreen.stack->keep_where(fn(one: FullElement) bool {
+        return one.node != node
+    })
+    p.graphics.fullscreen.stack->push(it)
+    p.node_states->set(node, css::STATE_FULLSCREEN, true)
+    p->enter_top_layer(node)
+    p->mark_around_fullscreen()
+    p->doubt_focus()
+    p->tell_fullscreen(it, true)
 }
 
 // ---- out of it ------------------------------------------------------------------------------------------------------------
@@ -225,6 +315,9 @@ fn (p: mut Page)->leave_fullscreen(vm: mut jsvm::Vm, promise: jsvm::Value) {
     if top != null {
         p->end_fullscreen_of(top.node)
         p->tell_fullscreen(top, true)
+        if top.for_child {
+            p->empty_child(mut vm, top.node)
+        }
     }
     if !promise.is_undefined() {
         p->settle_with(mut vm, promise, jsvm::UNDEFINED)

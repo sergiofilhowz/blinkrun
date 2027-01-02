@@ -1,7 +1,7 @@
 @_exported import Metal
 @_exported import UIKit
 
-// Metal in a view. There is no device here (see `Metal`), so a view of it stays empty, and has its delegate draw only when it is told to.
+// Metal in a view, which has its delegate draw for each picture of the screen, or when it is told to.
 
 @MainActor @preconcurrency public protocol MTKViewDelegate: NSObjectProtocol {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize)
@@ -10,18 +10,44 @@
 @MainActor @preconcurrency open class MTKView: UIView {
     open override class var layerClass: AnyClass { CAMetalLayer.self }
     public weak var delegate: (any MTKViewDelegate)?
-    public var device: (any MTLDevice)?
-    public var colorPixelFormat = MTLPixelFormat.bgra8Unorm, depthStencilPixelFormat = MTLPixelFormat.invalid, sampleCount = 1
-    public var clearColor = MTLClearColor(), framebufferOnly = true, autoResizeDrawable = true, presentsWithTransaction = false
-    public var preferredFramesPerSecond = 60, enableSetNeedsDisplay = false
+    private var sheet: CAMetalLayer { layer as! CAMetalLayer }
+    public var device: (any MTLDevice)? { get { sheet.device } set { sheet.device = newValue } }
+    public var colorPixelFormat: MTLPixelFormat { get { sheet.pixelFormat } set { sheet.pixelFormat = newValue } }
+    public var framebufferOnly: Bool { get { sheet.framebufferOnly } set { sheet.framebufferOnly = newValue } }
+    public var presentsWithTransaction: Bool { get { sheet.presentsWithTransaction } set { sheet.presentsWithTransaction = newValue } }
+    public var depthStencilPixelFormat = MTLPixelFormat.invalid, sampleCount = 1, clearColor = MTLClearColor(), autoResizeDrawable = true
+    public var preferredFramesPerSecond = 60 { didSet { link?.preferredFramesPerSecond = preferredFramesPerSecond } }
+    /// It draws only when it is told to, as a view that draws by itself does.
+    public var enableSetNeedsDisplay = false
     public var isPaused = false
-    public var drawableSize = CGSize.zero
-    public var currentDrawable: (any CAMetalDrawable)? { nil }
-    public var currentRenderPassDescriptor: MTLRenderPassDescriptor? { nil }
-    public init(frame: CGRect, device: (any MTLDevice)?) { self.device = device; super.init(frame: frame) }
-    public required init?(coder: NSCoder) { super.init(coder: coder) }
-    open func draw() { delegate?.draw(in: self) }
-    open func releaseDrawables() {}
+    public var drawableSize: CGSize { get { sheet.drawableSize } set { sheet.drawableSize = newValue } }
+    private var drawable: (any CAMetalDrawable)?
+    /// The same one until it has been drawn.
+    public var currentDrawable: (any CAMetalDrawable)? { if drawable == nil { drawable = sheet.nextDrawable() }; return drawable }
+    public var currentRenderPassDescriptor: MTLRenderPassDescriptor? {
+        guard let t = currentDrawable?.texture else { return nil }
+        let d = MTLRenderPassDescriptor(), a = d.colorAttachments[0]!
+        (a.texture, a.loadAction, a.clearColor) = (t, .clear, clearColor)
+        return d
+    }
+    private var link: CADisplayLink?
+    public init(frame: CGRect, device: (any MTLDevice)?) { super.init(frame: frame); self.device = device; isOpaque = true }
+    public required init?(coder: NSCoder) { super.init(coder: coder); isOpaque = true }
+    open func draw() { if let delegate { delegate.draw(in: self) } else { draw(bounds) }; drawable = nil }
+    open func releaseDrawables() { drawable = nil }
+    open override func setNeedsDisplay() { if enableSetNeedsDisplay { DispatchQueue.main.async { self.draw() } } }
+    open override func didMoveToWindow() {
+        super.didMoveToWindow()
+        link?.invalidate()
+        link = nil
+        guard window != nil else { return }
+        let l = CADisplayLink(target: self, selector: #selector(next))
+        l.preferredFramesPerSecond = preferredFramesPerSecond
+        l.add(to: .main, forMode: .common)
+        link = l
+        setNeedsDisplay()
+    }
+    @objc private func next() { if !isPaused, !enableSetNeedsDisplay, device != nil { draw() } }
     open override func layoutSubviews() {
         super.layoutSubviews()
         let k = traitCollection.displayScale, now = CGSize(width: bounds.width * k, height: bounds.height * k)

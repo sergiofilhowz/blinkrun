@@ -105,7 +105,7 @@ extension Box {
             let inside = p.own.spoken()
             return [voice { v in Self.merge(inside, into: v, under: true); v.accessibilityTraits.insert(.button); v.accessibilityTraits.remove(inside.count == 1 && (inside[0] as? Voiced)?.isOfLabel != true ? [.staticText, .image] : [.staticText, .image, .selected]); let n = p.pressed; v.act = { [weak n] in n?.fire() }; v.more = p.pressing(inside) }]
         case _ where Asked.isOn && told != nil: return told!
-        case let h as HostedBox: return [h.view]
+        case let h as HostedBox: return h.isHere ? [h.view] : []
         case let m as Marked: return m.marked()
         case let s as ScrollNode.ScrollBox: return (s.node as? ScrollNode)?.scroll.map { [$0] } ?? []
         default:
@@ -250,7 +250,7 @@ extension Marked {
         }
     }
 }
-@MainActor protocol Sided: Node { var beside: [Box] { get }; var sides: [Node] { get }; var inner: Node? { get } }
+@MainActor protocol Sided: Node { func lends(to n: Node); var beside: [Box] { get }; var sides: [Node] { get }; var inner: Node? { get } }
 extension Text {
     /// Words said in place of the ones written.
     var spoken: String? { looks.last { $0.name == "accessibilityLabel" }.flatMap { ($0.value as? Text)?.words } }

@@ -206,6 +206,7 @@ fn (p: mut Page)->shown_things(area: Rect, hides_caret: bool) Shown {
     p->show_images(mut out, area)
     p->show_canvases(mut out, area)
     p.show_videos(mut out, area)
+    p->show_film_controls(mut out, area)
     p->show_frames(mut out, area)
     p.show_controls(mut out.state)
     p->show_highlights(mut out.state)

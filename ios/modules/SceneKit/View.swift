@@ -243,7 +243,7 @@ extension SCNNode {
     open var debugOptions: SCNDebugOptions = [] { didSet { if !debugOptions.isEmpty { unready("the debug options of an SCNView") } } }
     public private(set) lazy var defaultCameraController = SCNCameraController(self)
     open var currentViewport: CGRect { CGRect(origin: .zero, size: bounds.size) }
-    open var device: (any MTLDevice)? { nil }
+    open var device: (any MTLDevice)? { MTLCreateSystemDefaultDevice() }
     open func play(_ sender: Any?) { isPlaying = true }
     open func pause(_ sender: Any?) { isPlaying = false }
     open func stop(_ sender: Any?) { isPlaying = false; stage.clock = 0 }

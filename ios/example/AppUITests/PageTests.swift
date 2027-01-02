@@ -6,8 +6,8 @@ final class PageTests: XCTestCase {
     private var page: XCUIElement { app.webViews.firstMatch }
 
     override func setUp() { continueAfterFailure = false }
-    private func open(_ name: String, _ first: String) {
-        app.launchArguments = ["-screen", "page", "-page", name]
+    private func open(_ name: String, _ first: String, _ more: String...) {
+        app.launchArguments = ["-screen", "page", "-page", name] + more
         app.launch()
         XCTAssertTrue(page.staticTexts[first].waitForExistence(timeout: 10))
     }
@@ -146,6 +146,19 @@ final class PageTests: XCTestCase {
         page.links["Kept"].press(forDuration: 1)
         XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'kept'")).firstMatch.waitForExistence(timeout: 2))
     }
+    /// As large as its file says, not as the page shows it; in a frame too.
+    func testAPictureThatIsHeldIsCopied() {
+        open("holds", "said")
+        page.images["Blue"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Save to Photos"].waitForExistence(timeout: 2))
+        app.buttons["Copy"].tap()
+        let said = { (t: String) in self.page.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", t)).firstMatch.waitForExistence(timeout: 2) }
+        XCTAssertTrue(said("40 by 20 ends") || said("ends 40 by 20"))
+        page.images["Inner"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Share…"].waitForExistence(timeout: 2))
+        app.buttons["Copy"].tap()
+        XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label MATCHES '.*40 by 20.*40 by 20.*'")).firstMatch.waitForExistence(timeout: 2))
+    }
     func testAWordIsChosenAndCopied() {
         open("holds", "said")
         page.staticTexts["word"].press(forDuration: 1)
@@ -191,6 +204,31 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(page.textFields["Field"].value as? String, "from a script")
     }
 
+    func testAFilmPlaysWhereItIs() {
+        open("films", "said", "-inline", "YES")
+        page.buttons["Play"].firstMatch.tap()
+        XCTAssertTrue(page.staticTexts["said play"].waitForExistence(timeout: 2))
+        XCTAssertTrue(page.buttons["Enter Full Screen"].exists && page.buttons["Mute"].exists && page.sliders["Current Time"].exists)
+        page.buttons["Pause"].firstMatch.tap()
+        XCTAssertTrue(page.staticTexts["said play pause"].waitForExistence(timeout: 2))
+    }
+    func testAFilmThatMayNotPlayWhereItIs() {
+        open("films", "said")
+        page.buttons["Play"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5) || { app.tap(); return app.buttons["Close"].waitForExistence(timeout: 2) }())
+        app.buttons["Close"].tap()
+        XCTAssertTrue(page.staticTexts["said play beginfullscreen pause endfullscreen"].waitForExistence(timeout: 5))
+    }
+    func testAPartOfAPageFillsTheScreen() {
+        open("films", "said")
+        page.buttons["Fill"].tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.webViews.firstMatch.frame, app.frame)
+        XCTAssertFalse(page.staticTexts["said"].exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(page.staticTexts["said filled true filled false"].waitForExistence(timeout: 5))
+    }
+
     private func browses(_ button: String) {
         app.launchArguments = ["-screen", "browsing"]
         app.launch()
@@ -222,5 +260,65 @@ final class PageTests: XCTestCase {
         XCTAssertTrue(page.links["It is me"].waitForExistence(timeout: 10))
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["canceled"].waitForExistence(timeout: 5))
+    }
+
+    /// The phone's own bar finds words in a page that SwiftUI shows, and what it goes to is above the keys.
+    func testTheBarFindsWords() {
+        let app = XCUIApplication(), page = app.webViews
+        app.launchArguments = ["-screen", "finding"]
+        app.launch()
+        XCTAssertTrue(page.staticTexts["Nobody else"].waitForExistence(timeout: 10))
+        app.buttons["Find"].tap()
+        let field = app.textFields["Find"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("fox")
+        XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout: 5))
+        app.buttons["Previous"].tap()
+        XCTAssertTrue(app.staticTexts["3 of 3"].waitForExistence(timeout: 5))
+        let last = page.staticTexts["The last"]
+        for _ in 0 ..< 50 where last.frame.maxY > field.frame.minY { Thread.sleep(forTimeInterval: 0.1) }
+        XCTAssertLessThan(last.frame.maxY, field.frame.minY)
+        app.buttons["Done"].tap()
+        // The app hears that it is gone.
+        XCTAssertTrue(app.buttons["Find"].waitForExistence(timeout: 5))
+    }
+
+    /// A page makes room for the phone's keys: what is written into is over them, small letters are made larger, and the page hears how much of it is left.
+    func testFieldsAreOverTheKeys() {
+        open("keys", "whole")
+        func rests(_ e: XCUIElement, over keys: XCUIElement) {
+            for _ in 0 ..< 50 where e.frame.maxY > keys.frame.minY { Thread.sleep(forTimeInterval: 0.1) }
+            XCTAssertLessThan(e.frame.maxY, keys.frame.minY)
+        }
+        let low = page.textFields["Low"], small = page.textFields["Small"], grows = page.textViews["Grows"], done = app.toolbars.buttons["Done"], was = (low.frame, small.frame)
+        low.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        rests(low, over: done)
+        XCTAssertTrue(page.staticTexts["less"].waitForExistence(timeout: 5))
+        XCTAssertEqual(low.frame.width, was.0.width, accuracy: 1)
+        grows.tap()
+        for _ in 0 ..< 10 { grows.typeText("more\n") }
+        rests(grows, over: done)
+        // Nothing stands before the caret of an empty line, as little as before.
+        for _ in 0 ..< 4 { grows.typeText("\n") }
+        rests(grows, over: done)
+        done.tap()
+        XCTAssertTrue(page.staticTexts["whole"].waitForExistence(timeout: 5))
+        // One in a frame gets the keys too.
+        let inner = page.textFields["Inner"]
+        inner.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        rests(inner, over: done)
+        inner.typeText("within")
+        XCTAssertEqual(inner.value as? String, "within")
+        done.tap()
+        XCTAssertTrue(page.staticTexts["whole"].waitForExistence(timeout: 5))
+        small.tap()
+        XCTAssertTrue(page.staticTexts["less and larger"].waitForExistence(timeout: 5))
+        XCTAssertEqual(small.frame.width, was.1.width * 1.6, accuracy: 2)
+        app.toolbars.buttons["Previous"].tap()
+        XCTAssertTrue(page.staticTexts["less"].waitForExistence(timeout: 5))
+        app.typeText("up")
+        XCTAssertEqual(low.value as? String, "up")
     }
 }
