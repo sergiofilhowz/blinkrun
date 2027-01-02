@@ -1050,6 +1050,9 @@ IN_A_ROW modules_NotificationCenter_NotificationCenter_swift[] = {
 IN_A_ROW modules_Network_WebSocket_swift[] = {
 #embed "../../ios/modules/Network/WebSocket.swift" suffix(,)
 10};
+IN_A_ROW modules_Network_TXTRecordDecoder_swift[] = {
+#embed "../../ios/modules/Network/TXTRecordDecoder.swift" suffix(,)
+10};
 IN_A_ROW modules_Network_TLS_swift[] = {
 #embed "../../ios/modules/Network/TLS.swift" suffix(,)
 10};
@@ -1058,6 +1061,9 @@ IN_A_ROW modules_Network_Stacks_swift[] = {
 10};
 IN_A_ROW modules_Network_Reports_swift[] = {
 #embed "../../ios/modules/Network/Reports.swift" suffix(,)
+10};
+IN_A_ROW modules_Network_Proxies_swift[] = {
+#embed "../../ios/modules/Network/Proxies.swift" suffix(,)
 10};
 IN_A_ROW modules_Network_Network_swift[] = {
 #embed "../../ios/modules/Network/Network.swift" suffix(,)
@@ -1901,6 +1907,9 @@ IN_A_ROW lib_Foundation_URLProtocol_swift[] = {
 10};
 IN_A_ROW lib_Foundation_URLParts_swift[] = {
 #embed "../../ios/lib/Foundation/URLParts.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_URLConnection_swift[] = {
+#embed "../../ios/lib/Foundation/URLConnection.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_URLCache_swift[] = {
 #embed "../../ios/lib/Foundation/URLCache.swift" suffix(,)
@@ -3504,6 +3513,7 @@ static const struct {
     {"lib/Foundation/Trust.swift", lib_Foundation_Trust_swift, sizeof lib_Foundation_Trust_swift - 1},
     {"lib/Foundation/URL.swift", lib_Foundation_URL_swift, sizeof lib_Foundation_URL_swift - 1},
     {"lib/Foundation/URLCache.swift", lib_Foundation_URLCache_swift, sizeof lib_Foundation_URLCache_swift - 1},
+    {"lib/Foundation/URLConnection.swift", lib_Foundation_URLConnection_swift, sizeof lib_Foundation_URLConnection_swift - 1},
     {"lib/Foundation/URLParts.swift", lib_Foundation_URLParts_swift, sizeof lib_Foundation_URLParts_swift - 1},
     {"lib/Foundation/URLProtocol.swift", lib_Foundation_URLProtocol_swift, sizeof lib_Foundation_URLProtocol_swift - 1},
     {"lib/Foundation/URLResource.swift", lib_Foundation_URLResource_swift, sizeof lib_Foundation_URLResource_swift - 1},
@@ -3785,9 +3795,11 @@ static const struct {
     {"modules/Network/Connection.swift", modules_Network_Connection_swift, sizeof modules_Network_Connection_swift - 1},
     {"modules/Network/Framer.swift", modules_Network_Framer_swift, sizeof modules_Network_Framer_swift - 1},
     {"modules/Network/Network.swift", modules_Network_Network_swift, sizeof modules_Network_Network_swift - 1},
+    {"modules/Network/Proxies.swift", modules_Network_Proxies_swift, sizeof modules_Network_Proxies_swift - 1},
     {"modules/Network/Reports.swift", modules_Network_Reports_swift, sizeof modules_Network_Reports_swift - 1},
     {"modules/Network/Stacks.swift", modules_Network_Stacks_swift, sizeof modules_Network_Stacks_swift - 1},
     {"modules/Network/TLS.swift", modules_Network_TLS_swift, sizeof modules_Network_TLS_swift - 1},
+    {"modules/Network/TXTRecordDecoder.swift", modules_Network_TXTRecordDecoder_swift, sizeof modules_Network_TXTRecordDecoder_swift - 1},
     {"modules/Network/WebSocket.swift", modules_Network_WebSocket_swift, sizeof modules_Network_WebSocket_swift - 1},
     {"modules/NotificationCenter/NotificationCenter.swift", modules_NotificationCenter_NotificationCenter_swift, sizeof modules_NotificationCenter_NotificationCenter_swift - 1},
     {"modules/PDFKit/Annotation.swift", modules_PDFKit_Annotation_swift, sizeof modules_PDFKit_Annotation_swift - 1},

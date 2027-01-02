@@ -23,6 +23,17 @@ final class Wire: @unchecked Sendable {
     /// Of a connection that a task had before
     convenience init(_ l: Link, _ host: String, _ port: Int) { self.init(host, port); (given, secure) = (l, l.secure != nil) }
     private var given: Link?
+    private var between: One?
+    /// The server of SOCKS that it goes by way of, as the property has it. UNMEASURED
+    private struct One: _BetweenChoice {
+        let way: _Between?
+        init(_ d: [String: Any]) {
+            let old = ((d["kCFStreamPropertySOCKSVersion"] as? StreamSOCKSProxyVersion)?.rawValue ?? d["kCFStreamPropertySOCKSVersion"] as? String) == "kCFStreamSocketSOCKSVersion4"
+            way = (d["SOCKSProxy"] as? String).map { _Between(old ? .socks4 : .socks, $0, (d["SOCKSPort"] as? NSNumber)?.intValue ?? 1080, user: d["kCFStreamPropertySOCKSUser"] as? String, password: d["kCFStreamPropertySOCKSPassword"] as? String) }
+        }
+        func _way(to: String) -> _Between? { way }
+        var _isOptional: Bool { false }
+    }
     deinit { task?.cancel(); session?.finishTasksAndInvalidate() }
 
     func open(_ s: Stream) {
@@ -31,6 +42,7 @@ final class Wire: @unchecked Sendable {
             state = .opening
             let c = URLSessionConfiguration.ephemeral
             c.timeoutIntervalForRequest = 1e9
+            if let between { c._proxies = [between] }
             session = URLSession(configuration: c, delegate: Judge(self), delegateQueue: nil)
             task = session!.streamTask(withHostName: host, port: port)
             task!.name = rules[kCFStreamSSLPeerName as String] as? String
@@ -153,7 +165,12 @@ final class Wire: @unchecked Sendable {
             task?.name = d[kCFStreamSSLPeerName as String] as? String
             becomeSecure()
             return true
-        case "kCFStreamPropertySOCKSProxy": unready("a stream through a SOCKS proxy")
+        case "kCFStreamPropertySOCKSProxy":
+            guard state == .notOpen, let d = v as? [AnyHashable: Any] else { return false }
+            var all: [String: Any] = [:]
+            for (k, v) in d { all["\((k.base as? StreamSOCKSProxyConfiguration)?.rawValue ?? k.base)"] = v }
+            between = One(all)
+            return true
         case "kCFStreamNetworkServiceType", "kCFStreamPropertyShouldCloseNativeSocket", "kCFStreamPropertyNoCellular", "kCFStreamPropertyConnectionIsCellular": return true
         default: return false
         }
@@ -170,6 +187,19 @@ private final class Judge: NSObject, URLSessionTaskDelegate, @unchecked Sendable
     }
 }
 
+/// Which server of SOCKS a connection goes by way of: the keys of what `.socksProxyConfigurationKey` is set to
+public struct StreamSOCKSProxyConfiguration: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue s: String) { rawValue = s }
+    init(_ s: String) { rawValue = s }
+    public static let hostKey = Self("SOCKSProxy"), portKey = Self("SOCKSPort"), versionKey = Self("kCFStreamPropertySOCKSVersion"), userKey = Self("kCFStreamPropertySOCKSUser"), passwordKey = Self("kCFStreamPropertySOCKSPassword")
+}
+public struct StreamSOCKSProxyVersion: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue s: String) { rawValue = s }
+    init(_ s: String) { rawValue = s }
+    public static let version4 = Self("kCFStreamSocketSOCKSVersion4"), version5 = Self("kCFStreamSocketSOCKSVersion5")
+}
 public struct StreamSocketSecurityLevel: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
@@ -193,6 +223,7 @@ public typealias CFWriteStream = OutputStream
     public static let dataWritten = Self("kCFStreamPropertyDataWritten" as CFString), fileCurrentOffset = Self("kCFStreamPropertyFileCurrentOffset" as CFString), socketNativeHandle = Self("kCFStreamPropertySocketNativeHandle" as CFString), socketRemoteHostName = Self("kCFStreamPropertySocketRemoteHostName" as CFString), socketRemotePortNumber = Self("kCFStreamPropertySocketRemotePortNumber" as CFString)
 }
 public let kCFStreamPropertySocketSecurityLevel = "kCFStreamPropertySocketSecurityLevel" as CFString, kCFStreamPropertySSLSettings = "kCFStreamPropertySSLSettings" as CFString, kCFStreamPropertySSLPeerTrust = "kCFStreamPropertySSLPeerTrust" as CFString, kCFStreamPropertyShouldCloseNativeSocket = "kCFStreamPropertyShouldCloseNativeSocket" as CFString, kCFStreamPropertySOCKSProxy = "kCFStreamPropertySOCKSProxy" as CFString, kCFStreamNetworkServiceType = "kCFStreamNetworkServiceType" as CFString, kCFStreamNetworkServiceTypeVoIP = "kCFStreamNetworkServiceTypeVoIP" as CFString
+public let kCFStreamPropertySOCKSProxyHost = "SOCKSProxy" as CFString, kCFStreamPropertySOCKSProxyPort = "SOCKSPort" as CFString, kCFStreamPropertySOCKSVersion = "kCFStreamPropertySOCKSVersion" as CFString, kCFStreamPropertySOCKSUser = "kCFStreamPropertySOCKSUser" as CFString, kCFStreamPropertySOCKSPassword = "kCFStreamPropertySOCKSPassword" as CFString, kCFStreamSocketSOCKSVersion4 = "kCFStreamSocketSOCKSVersion4" as CFString, kCFStreamSocketSOCKSVersion5 = "kCFStreamSocketSOCKSVersion5" as CFString
 public let kCFStreamSocketSecurityLevelNone = "kCFStreamSocketSecurityLevelNone" as CFString, kCFStreamSocketSecurityLevelTLSv1 = "kCFStreamSocketSecurityLevelTLSv1" as CFString, kCFStreamSocketSecurityLevelNegotiatedSSL = "kCFStreamSocketSecurityLevelNegotiatedSSL" as CFString
 public let kCFStreamSSLLevel = "kCFStreamSSLLevel" as CFString, kCFStreamSSLValidatesCertificateChain = "kCFStreamSSLValidatesCertificateChain" as CFString, kCFStreamSSLPeerName = "kCFStreamSSLPeerName" as CFString, kCFStreamSSLCertificates = "kCFStreamSSLCertificates" as CFString, kCFStreamSSLIsServer = "kCFStreamSSLIsServer" as CFString
 

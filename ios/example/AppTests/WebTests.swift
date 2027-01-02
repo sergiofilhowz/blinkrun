@@ -427,11 +427,11 @@ import Network
         d.heard = []
         await waits { e.web.evaluateJavaScript("b.click()") }
         #expect(d.heard == ["action blob", "to blob.txt 9", "finishes of a blob 9 true"])
-        // An answer that is no page
+        // An answer that is no page: the way there ends before the file begins.
         d.heard = []
         e.kind = "application/octet-stream"
         await waits { e.web.evaluateJavaScript("c.click()") }
-        #expect(Set(d.heard) == ["response application/octet-stream", "fails 102", "to letter.bin 8", "finishes Dear all 8 true"])
+        #expect(d.heard == ["response application/octet-stream", "fails 102", "to letter.bin 8", "finishes Dear all 8 true"])
         // The app's own wish, and what goes wrong
         d.heard = []
         let own = await e.web.startDownload(using: URLRequest(url: URL(string: "app://x/letter.bin")!))
