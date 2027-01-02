@@ -47,7 +47,7 @@ enum _Caches { nonisolated(unsafe) static var deleted: [String: Int] = [:], all 
     private func keep() {
         guard let cacheName else { return }
         let times = _Caches.all + _Caches.deleted[cacheName, default: 0]
-        let asked = "\(fetchRequest.entityName ?? "") \(fetchRequest.predicate.map { $0.predicateFormat } ?? "") \((fetchRequest.sortDescriptors ?? []).map { "\($0.key ?? "") \($0.ascending)" })"
+        let asked = "\(fetchRequest.entityName ?? "") \(fetchRequest.predicate.map { $0.predicateFormat } ?? "")"
         if let kept, kept.times == times, kept.asked != asked {
             _raise(.internalInconsistencyException, "FATAL ERROR: The persistent cache of section information does not match the current configuration.  You have illegally mutated the NSFetchedResultsController's fetch request, its predicate, or its sort descriptor without either disabling caching or using +deleteCacheWithName:")
         }

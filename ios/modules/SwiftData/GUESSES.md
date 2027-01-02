@@ -73,6 +73,9 @@ came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more`, `-rest` (
   `NSDetailedErrorsKey`, which is another word than the one the errors are kept under; ~~what CloudKit's and Core Data's objects and StoreKit's states
   say of themselves~~ [`ios-store-words`]. Still ours: the words for what came after iOS 18 (bundles, suites, offers that keep somebody), and a fetch
   request that says more than its limit, size of a batch and kind
+- Two coordinators of one file, in Core Data: ~~a row is the newest at any time~~ a coordinator gives what it has read until the row is fetched again or
+  `stalenessInterval` is over, and a conflict tells of both [stale, fresh of `ios-store-coredata-silent`; twice of `-coredata-three`]. What
+  `shouldRefreshRefetchedObjects` changes, a batch and a merge of another coordinator's notice, and when the store's own metadata is written [`ios-store-others`]
 - Migration by a mapping: what comes after the objects are made [whole, removed, inferred of `ios-store-mapping`]; ~~its progress goes on when an entity is
   done~~ once it has begun; ~~what is removed is passed over~~ it is made like any other if somebody fetches it, which fails; ~~the new store is another
   one~~ it is the same, with all that an app wrote beside its objects

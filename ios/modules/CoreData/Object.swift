@@ -60,6 +60,8 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     final var _values: [_Kept] = []
     /// What the store, or the context above, had when it was last asked
     final var _row: _Row?
+    /// The same of a fault: nothing of it is there, but its store knows that somebody goes by this row
+    final var _seen: _Row?
     final var _state: State = []
     final var _marks = _Marks()
     final var _before: Before?
@@ -173,9 +175,9 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
             // As long as it is a fault its keys have nothing.
             _values = entity._nothing
             _state.remove(.fault)
-            _tells { (_row, _values) = (r, r.values) }
+            _tells { (_row, _seen, _values) = (r, nil, r.values) }
         } else {
-            (_row, _values) = (r, r.values)
+            (_row, _seen, _values) = (r, nil, r.values)
             _state.remove(.fault)
         }
         _quietly { awakeFromFetch() }

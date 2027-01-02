@@ -25,8 +25,20 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
     open var type: String { _type }
     final var _type: String
     open var isReadOnly: Bool
-    open var metadata: [String: Any]! { get { _shelf.map { _about($0) } ?? [:] } set { if let _shelf { _shelf.metadata = (newValue ?? [:]).filter { ![NSStoreTypeKey, NSStoreUUIDKey].contains($0.key) }; if let id = newValue?[NSStoreUUIDKey] as? String, id != identifier { identifier = id } else { try? _shelf.writeMeta() } } } }
+    /// What an app says of a file is in it after the next save that writes something, and with that.
+    open var metadata: [String: Any]! {
+        get { _shelf.map { _about($0) } ?? [:] }
+        set {
+            guard let _shelf else { return }
+            let new = (newValue ?? [:]).filter { ![NSStoreTypeKey, NSStoreUUIDKey].contains($0.key) }
+            if _shelf.isMemory { _shelf.metadata = new } else { _untold = new }
+            if let id = newValue?[NSStoreUUIDKey] as? String, id != identifier { identifier = id }
+        }
+    }
+    final var _untold: [String: Any]?
     final var _shelf: _Shelf?
+    final let _older = _Older()
+    private(set) final var _bit: UInt32 = 0
     final let _base: Int32
     /// The entities of the model by their numbers in the store
     final let _entities: [NSEntityDescription?]
@@ -70,16 +82,17 @@ open class NSPersistentStore: NSObject, @unchecked Sendable {
         super.init()
         if url == nil, _isMemory { url = URL(string: "memory://\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))") }
         if _isOn(o?[NSPersistentHistoryTrackingKey]) { s.tracks = true }
+        _bit = s.joins(self)
     }
-    final func _about(_ s: _Shelf) -> [String: Any] { Self._about(s, type) }
+    final func _about(_ s: _Shelf) -> [String: Any] { Self._about(s, type, _untold) }
     /// Inside of what is Objective-C's all of it is so.
-    static func _about(_ s: _Shelf, _ type: String) -> [String: Any] {
-        var all = s.metadata
+    static func _about(_ s: _Shelf, _ type: String, _ untold: [String: Any]? = nil) -> [String: Any] {
+        var all = untold ?? s.metadata
         (all[NSStoreTypeKey], all[NSStoreUUIDKey]) = (type, s.identifier)
         if let h = all[NSStoreModelVersionHashesKey] as? [String: Data] { all[NSStoreModelVersionHashesKey] = NSDictionary(dictionary: h.mapValues { NSData(data: $0) }) }
         return all
     }
-    open func loadMetadata() throws {}
+    open func loadMetadata() throws { _untold = nil }
     /// For one of an app's own class: where that keeps what it says of itself is its own affair.
     open class func metadataForPersistentStore(with u: URL) throws -> [String: Any] { _raise(.invalidArgumentException, "*** +metadataForPersistentStoreWithURL:error: only defined for abstract class.  Define +[\(NSStringFromClass(self)) metadataForPersistentStoreWithURL:error:]!") }
     open class func setMetadata(_ m: [String: Any]?, forPersistentStoreAt u: URL) throws { _raise(.invalidArgumentException, "*** +setMetadata:forPersistentStoreWithURL:error: only defined for abstract class.  Define +[\(NSStringFromClass(self)) setMetadata:forPersistentStoreWithURL:error:]!") }

@@ -14,7 +14,7 @@ extension NSManagedObjectContext {
         for s in r.affectedStores ?? persistentStoreCoordinator?.persistentStores ?? [] where s.type != NSSQLiteStoreType { _raise(.internalInconsistencyException, "Unknown command type \(r)") }
         return (persistentStoreCoordinator?.persistentStores ?? []).filter { s in r.affectedStores?.contains { $0 === s } ?? true }.compactMap { s in s._shelf.flatMap { f in f.entity(e.name ?? "").map { (s, f, $0) } } }
     }
-    fileprivate final func commit(_ s: NSPersistentStore, _ f: _Shelf, _ acts: [_Act]) throws { if acts.isEmpty { return }; try f.commit(acts, author: transactionAuthor, context: name); persistentStoreCoordinator?._saved(by: self) }
+    fileprivate final func commit(_ s: NSPersistentStore, _ f: _Shelf, _ acts: [_Act]) throws { if acts.isEmpty { return }; try f.commit(acts, author: transactionAuthor, context: name, by: s); persistentStoreCoordinator?._saved(by: self) }
 }
 
 open class NSBatchInsertRequest: NSPersistentStoreRequest, @unchecked Sendable {
