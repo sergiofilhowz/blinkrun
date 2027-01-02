@@ -3,7 +3,7 @@
 
 // Several screens of which one shows: chosen from a row of glass at the bottom, or by turning pages.
 
-public struct TabRole: Hashable, Sendable { let own: Int; public static let search = Self(own: 0) }
+public struct TabRole: Hashable, Sendable { let own: Int; public static let search = Self(own: 0); public static var prominent: Self { Self(own: 1) } }
 nonisolated public struct Tab<Value: Hashable, Content: View, Label: View>: TabContent, Basic {
     public typealias TabValue = Value
     let value: Value?, role: TabRole?, content: Content, label: Label

@@ -74,6 +74,7 @@
         guard !late.isEmpty else { return false }
         changes += 1
         (motion, isStill, overrides, calm, scrolls) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [], late[0].how?.scrolls ?? ScrollSaid())
+        (saying, changed) = (late[0].how?.said ?? Transaction(), [:])
         turn += 1
         var turns = 0, all: [Node] = []
         while !late[0].nodes.isEmpty, turns < 10_000 {
@@ -109,13 +110,24 @@
         if !overrides.isEmpty, let a = n.told({ overrides[ObjectIdentifier($0)] }) { return a }
         return motion
     }
+    /// All that is said of this change, and what `transaction` makes of it for those under it
+    private var saying = Transaction(), changed: [ObjectIdentifier: Transaction] = [:]
+    func transaction(for n: Node) -> Transaction {
+        guard busy else { return Transaction() }
+        var t = (changed.isEmpty ? nil : n.told { changed[ObjectIdentifier($0)] }) ?? saying
+        (t.animation, t.disablesAnimations) = (motion(for: n), isStill(for: n))
+        return t
+    }
     func moves(under n: Node, _ a: Animation?) { if busy, !isStill { overrides[ObjectIdentifier(n)] = .some(a) } }
     func change(under n: Node, _ f: (inout Transaction) -> Void) {
         guard busy else { return }
-        var t = Transaction(animation: motion(for: n))
+        var t = transaction(for: n)
         t.disablesAnimations = isStill
         let was = t.animation
         f(&t)
+        for (isAway, end) in t.ends { Frame.after((isAway ? t.animation?.rests : t.animation?.lasts) ?? 0, end) }
+        t.ends = []
+        if !t.isPlain || !saying.isPlain { changed[ObjectIdentifier(n)] = t }
         if t.disablesAnimations { calm.insert(ObjectIdentifier(n)) }
         let now = t.disablesAnimations && !isStill ? nil : t.animation
         if now != was { overrides[ObjectIdentifier(n)] = .some(now) }
@@ -248,7 +260,7 @@
     private func go() {
         guard !busy else { return }
         busy = true
-        defer { busy = false; (motion, overrides, calm, isStill, scrolls) = (nil, [:], [], false, ScrollSaid()) }
+        defer { busy = false; (motion, overrides, calm, isStill, scrolls) = (nil, [:], [], false, ScrollSaid()); (saying, changed) = (Transaction(), [:]) }
         turn += 1
         sway()
         // A menu that is open says what has changed too.
@@ -560,9 +572,9 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
         if on.overrideUserInterfaceStyle != want, want != .unspecified || wanted { on.overrideUserInterfaceStyle = want; wanted = want != .unspecified }
     }
     private var wanted = false
-    open override var prefersStatusBarHidden: Bool { (isViewLoaded ? own.host.said(["statusBarHidden"])["statusBarHidden"]?.first as? Bool : nil) ?? super.prefersStatusBarHidden }
+    open override var prefersStatusBarHidden: Bool { (isViewLoaded ? own.host.statusBar.hidden : nil) ?? super.prefersStatusBarHidden }
     open override var prefersHomeIndicatorAutoHidden: Bool { (isViewLoaded ? own.host.said(["persistentSystemOverlays"])["persistentSystemOverlays"]?.first as? Visibility : nil).map { $0 == .hidden } ?? super.prefersHomeIndicatorAutoHidden }
-    open override var preferredStatusBarStyle: UIStatusBarStyle { (isViewLoaded ? own.host.hour : nil) ?? super.preferredStatusBarStyle }
+    open override var preferredStatusBarStyle: UIStatusBarStyle { (isViewLoaded ? own.host.statusBar.style ?? own.host.hour : nil) ?? super.preferredStatusBarStyle }
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []
@@ -613,7 +625,7 @@ final class HostContent: UIView, UIContentView, LineStarts {
 @MainActor protocol Showing { func shown(_ margins: EdgeInsets, _ least: CGFloat) -> any View }
 extension UIHostingConfiguration: Showing {
     func shown(_ margins: EdgeInsets, _ low: CGFloat) -> any View {
-        ZStack(alignment: .leading) { under; content.padding(EdgeInsets(top: top ?? margins.top, leading: leading ?? margins.leading, bottom: bottom ?? margins.bottom, trailing: trailing ?? margins.trailing)).frame(minWidth: least.width, minHeight: least.height ?? low, alignment: .leading) }
+        ZStack(alignment: .leading) { under.ignoresSafeArea(); content.padding(EdgeInsets(top: top ?? margins.top, leading: leading ?? margins.leading, bottom: bottom ?? margins.bottom, trailing: trailing ?? margins.trailing)).frame(minWidth: least.width, minHeight: least.height ?? low, alignment: .leading) }
     }
 }
 

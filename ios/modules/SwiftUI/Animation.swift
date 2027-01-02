@@ -50,6 +50,24 @@ extension ProjectionTransform {
     public var isIdentity: Bool { self == ProjectionTransform() }
     /// Whether what is parallel stays so
     public var isAffine: Bool { m13 == 0 && m23 == 0 && m33 == 1 }
+    /// Whether it could be: what has no way back stays as it is
+    @discardableResult public mutating func invert() -> Bool {
+        let a = m22 * m33 - m23 * m32, b = m23 * m31 - m21 * m33, c = m21 * m32 - m22 * m31, d = m11 * a + m12 * b + m13 * c
+        guard d != 0 else { return false }
+        let t = self
+        (m11, m12, m13) = (a / d, (t.m13 * t.m32 - t.m12 * t.m33) / d, (t.m12 * t.m23 - t.m13 * t.m22) / d)
+        (m21, m22, m23) = (b / d, (t.m11 * t.m33 - t.m13 * t.m31) / d, (t.m13 * t.m21 - t.m11 * t.m23) / d)
+        (m31, m32, m33) = (c / d, (t.m12 * t.m31 - t.m11 * t.m32) / d, (t.m11 * t.m22 - t.m12 * t.m21) / d)
+        return true
+    }
+    public func inverted() -> ProjectionTransform { var t = self; t.invert(); return t }
+    public func concatenating(_ o: ProjectionTransform) -> ProjectionTransform {
+        var t = self
+        (t.m11, t.m12, t.m13) = (m11 * o.m11 + m12 * o.m21 + m13 * o.m31, m11 * o.m12 + m12 * o.m22 + m13 * o.m32, m11 * o.m13 + m12 * o.m23 + m13 * o.m33)
+        (t.m21, t.m22, t.m23) = (m21 * o.m11 + m22 * o.m21 + m23 * o.m31, m21 * o.m12 + m22 * o.m22 + m23 * o.m32, m21 * o.m13 + m22 * o.m23 + m23 * o.m33)
+        (t.m31, t.m32, t.m33) = (m31 * o.m11 + m32 * o.m21 + m33 * o.m31, m31 * o.m12 + m32 * o.m22 + m33 * o.m32, m31 * o.m13 + m32 * o.m23 + m33 * o.m33)
+        return t
+    }
 }
 
 public struct Animation: Equatable, Hashable, Sendable {
@@ -93,6 +111,8 @@ public struct Transaction {
     /// Whether who scrolls on goes on from where the app puts it, and whether an end that is held on to is, as what scrolls gets longer.
     public var scrollPositionUpdatePreservesVelocity = false, scrollContentOffsetAdjustmentBehavior = ScrollContentOffsetAdjustmentBehavior.automatic
     private var own: [ObjectIdentifier: Any] = [:]
+    /// Nothing is said but how it moves
+    var isPlain: Bool { own.isEmpty && !isContinuous && !tracksVelocity }
     var ends: [(isAway: Bool, done: () -> Void)] = []
     public init() {}
     public init(animation: Animation?) { self.animation = animation }
@@ -112,16 +132,20 @@ final class Moving {
     /// Nothing under it is to move either, whatever it says.
     let isStill: Bool
     let scrolls: ScrollSaid
-    init(_ a: Animation?, still: Bool = false, scrolls: ScrollSaid = ScrollSaid()) { (animation, isStill, self.scrolls) = (a, still, scrolls) }
+    /// All that was said with it, but who hears of the end
+    let said: Transaction
+    init(_ a: Animation?, still: Bool = false, scrolls: ScrollSaid = ScrollSaid(), said: Transaction? = nil) { (animation, isStill, self.scrolls, self.said) = (a, still, scrolls, said ?? Transaction(animation: a)) }
     /// Whether changes of both can go together.
-    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) && (a?.scrolls ?? ScrollSaid()) == (b?.scrolls ?? ScrollSaid()) }
+    static func alike(_ a: Moving?, _ b: Moving?) -> Bool { a === b || a?.said.isPlain != false && b?.said.isPlain != false && a?.animation == b?.animation && (a?.isStill ?? false) == (b?.isStill ?? false) && (a?.scrolls ?? ScrollSaid()) == (b?.scrolls ?? ScrollSaid()) }
 }
 /// What a transaction says of scrolling: where what is scrolled to is to stand, whatever whoever names it says; whether who scrolls on goes on from
 /// there; and whether an end that is held on to is left as the whole gets longer.
 struct ScrollSaid: Equatable { var anchor: UnitPoint?, keepsPace = false, staysPut = false }
 public func withTransaction<R>(_ t: Transaction, _ body: () throws -> R) rethrows -> R {
     let said = ScrollSaid(anchor: t.scrollTargetAnchor, keepsPace: t.scrollPositionUpdatePreservesVelocity, staysPut: t.scrollContentOffsetAdjustmentBehavior == .disabled)
-    let m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, scrolls: said)
+    var told = t
+    told.ends = []
+    let m = Moving(t.disablesAnimations ? nil : t.animation, still: t.disablesAnimations, scrolls: said, said: told)
     guard Thread.isMainThread else {
         let was = Moving.elsewhere
         Moving.elsewhere = m
@@ -263,6 +287,13 @@ public struct TimelineViewDefaultContext: Sendable { public enum Cadence: Compar
 public struct TimelineView<Schedule: TimelineSchedule, Content> { public typealias Context = TimelineViewDefaultContext; let schedule: Schedule, content: (Context) -> Content }
 extension TimelineView: View where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a TimelineView") }; public nonisolated init(_ schedule: Schedule, @ViewBuilder content: @escaping (TimelineViewDefaultContext) -> Content) { (self.schedule, self.content) = (schedule, content) } }
 
+/// What a modifier changes moves as it says, and what it is around doesn't for that.
+public struct TimedModifier<M: ViewModifier>: ViewModifier { let own: M, by: Animation?; public func body(content: Content) -> some View { content.animation(by) { $0.modifier(own) } } }
+public struct ToldModifier<M: ViewModifier>: ViewModifier { let own: M, change: (inout Transaction) -> Void; public func body(content: Content) -> some View { content.transaction(change) { $0.modifier(own) } } }
+extension ViewModifier {
+    public func animation(_ a: Animation?) -> some ViewModifier { TimedModifier(own: self, by: a) }
+    public nonisolated func transaction(_ change: @escaping (inout Transaction) -> Void) -> some ViewModifier { ToldModifier(own: self, change: change) }
+}
 extension View {
     public nonisolated func animation(_ a: Animation?) -> some View { kept("animation", a as Any) }
     public nonisolated func animation<V: Equatable>(_ a: Animation?, value: V) -> some View { kept("animation", a as Any, value) }

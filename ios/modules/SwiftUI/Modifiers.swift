@@ -14,6 +14,8 @@ extension VisualEffect {
     private nonisolated func with(_ n: String, _ v: any Sendable...) -> ChangedEffect<Self> { ChangedEffect(own: self, name: n, values: v) }
     public nonisolated func offset(x: CGFloat = 0, y: CGFloat = 0) -> some VisualEffect { with("offset", CGSize(width: x, height: y)) }
     public nonisolated func offset(_ s: CGSize) -> some VisualEffect { with("offset", s) }
+    public nonisolated func transformEffect(_ t: CGAffineTransform) -> some VisualEffect { with("transformEffect", t) }
+    public nonisolated func blendMode(_ m: BlendMode) -> some VisualEffect { with("blendMode", m) }
     public nonisolated func opacity(_ o: Double) -> some VisualEffect { with("opacity", o) }
     public nonisolated func scaleEffect(_ k: CGFloat, anchor: UnitPoint = .center) -> some VisualEffect { with("scaleEffect", k, anchor) }
     public nonisolated func scaleEffect(x: CGFloat = 1, y: CGFloat = 1, anchor: UnitPoint = .center) -> some VisualEffect { with("scaleEffect", x, y, anchor) }
@@ -107,7 +109,7 @@ extension View {
     public nonisolated func colorInvert() -> some View { kept("colorInvert") }
     public nonisolated func luminanceToAlpha() -> some View { kept("luminanceToAlpha") }
     /// Windows that aren't in use have duller materials on a Mac; an iPhone's are always in use.
-    public nonisolated func materialActiveAppearance(_ a: MaterialActiveAppearance) -> some View { self }
+    public nonisolated func materialActiveAppearance(_ a: MaterialActiveAppearance) -> some View { environment(\.materialActiveAppearance, a) }
     public nonisolated func colorMultiply(_ c: Color) -> some View { kept("colorMultiply", c) }
     public nonisolated func hueRotation(_ a: Angle) -> some View { kept("hueRotation", a) }
     public nonisolated func blendMode(_ m: BlendMode) -> some View { kept("blendMode", m) }
@@ -327,7 +329,7 @@ extension View {
 }
 public struct NavigationBarItem: Sendable { public enum TitleDisplayMode: Sendable { case automatic, inline, large } }
 public struct ToolbarTitleDisplayMode: Sendable { let own: NavigationBarItem.TitleDisplayMode; public static let automatic = Self(own: .automatic), inline = Self(own: .inline), large = Self(own: .large), inlineLarge = Self(own: .large) }
-public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3) }
+public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3); public static var statusBar: Self { Self(own: 4) } }
 public struct ButtonRepeatBehavior: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), enabled = Self(own: 1), disabled = Self(own: 2) }
 public struct ContentShapeKinds: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let interaction = Self(rawValue: 1), dragPreview = Self(rawValue: 2), contextMenuPreview = Self(rawValue: 4), hoverEffect = Self(rawValue: 8), accessibility = Self(rawValue: 16) }
 public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(UnitPoint) }

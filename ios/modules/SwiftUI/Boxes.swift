@@ -371,6 +371,7 @@ final class Custom<L: Layout>: Arranged {
         func value(_ k: ObjectIdentifier) -> Any? { box.value(k) }
         var priority: Double { box.priority }
         var spacing: ViewSpacing { box.rims }
+        var said: ContainerValues { box.said }
     }
     private lazy var hands = all.map(Hand.init)
     private var subviews: LayoutSubviews { LayoutSubviews(all: hands.map { LayoutSubview(own: $0) }, layoutDirection: env.layoutDirection) }
@@ -940,7 +941,8 @@ final class Filling: Box {
 }
 /// The parts of a `Section`.
 final class SectionBox: Box {
-    let header: [Box], rows: [Box], footer: [Box]
-    init(_ h: [Box], _ r: [Box], _ f: [Box], _ n: Node) { (header, rows, footer) = (h, r, f); super.init(n) }
+    let header: [Box], content: [Box], actions: [Box], footer: [Box]
+    var rows: [Box] { actions.isEmpty ? content : content + actions }
+    init(_ h: [Box], _ r: [Box], _ a: [Box], _ f: [Box], _ n: Node) { (header, content, actions, footer) = (h, r, a, f); super.init(n) }
     override var section: SectionBox? { self }
 }

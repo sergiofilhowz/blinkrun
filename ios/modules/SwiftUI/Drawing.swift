@@ -646,6 +646,8 @@ extension Marked {
         switch c.affects.name {
         case "offset": let s = v[0] as! CGSize; turn(CGAffineTransform(translationX: s.width, y: s.height), .zero)
         case "opacity": let o = max(0, min(1, number(0))); if o > 0 { var p = pen; p.fade *= o; seen(c.inner, p) }
+        case "transformEffect": turn(v[0] as! CGAffineTransform, frame.origin)
+        case "blendMode": pen.layer(blend: (v[0] as! BlendMode).core) { seen(c.inner, $0) }
         case "scaleEffect": let two = v.count == 3, x = number(0), y = two ? number(1) : x; if x != 0, y != 0 { turn(CGAffineTransform(scaleX: x, y: y), frame.at(v[two ? 2 : 1] as! UnitPoint)) }
         case "rotationEffect": turn(CGAffineTransform(rotationAngle: (v[0] as! Angle).radians), frame.at(v[1] as! UnitPoint))
         case "rotation3DEffect": if let t = space(v[0] as! Turn3) { turn3(t, pen) { seen(c.inner, pen) } } else { seen(c.inner, pen) }
@@ -1011,6 +1013,8 @@ extension GraphicsContext {
                 let (all, from, to) = again(stops, at.min()!, at.max()!, how)
                 return .linear(all, CGPoint(x: a.x + d.x * from, y: a.y + d.y * from), CGPoint(x: a.x + d.x * to, y: a.y + d.y * to))
             }) }()
+        case .circles(let g, let c, let a, let d, let b, let how):
+            { let stops = how.isEmpty ? e.stops(g) : stops(g.shown(e), how, e); return how.again ? unready("a gradient between two circles that goes on beyond them") : Dye(own: .room { _ in .radial(stops, c, a, d, b) }) }()
         case .radial(let g, let c, let a, let b, let how):
             { let stops = stops(g, how, e); return Dye(own: .room { r in
                 guard how.again, b > a else { return .radial(stops, c, a, c, b) }
@@ -1043,10 +1047,21 @@ extension ListFilter {
 
 /// A picture of a view.
 @MainActor public final class ImageRenderer<Content: View>: ObservableObject {
-    public var content: Content, proposedSize = ProposedViewSize.unspecified, scale: CGFloat = 1, isOpaque = false, colorMode = ColorRenderingMode.nonLinear
+    public let objectWillChange = PassthroughSubject<Void, Never>()
+    public var content: Content { willSet { objectWillChange.send() } }
+    public var proposedSize = ProposedViewSize.unspecified { willSet { objectWillChange.send() } }
+    public var scale: CGFloat = 1 { willSet { objectWillChange.send() } }
+    public var isOpaque = false { willSet { objectWillChange.send() } }
+    public var colorMode = ColorRenderingMode.nonLinear { willSet { objectWillChange.send() } }
+    /// Whether who listens hears too that something which the last picture read is another.
+    public var isObservationEnabled = false
     public init(content: Content) { self.content = content }
-    /// The view by itself, in no window: it is as if it had just appeared.
     private func drawn() -> (list: DisplayList, size: CGSize) {
+        guard isObservationEnabled else { return taken() }
+        return withObservationTracking(taken) { [weak self] in DispatchQueue.main.async { MainActor.assumeIsolated { self?.objectWillChange.send() } } }
+    }
+    /// The view by itself, in no window: it is as if it had just appeared.
+    private func taken() -> (list: DisplayList, size: CGSize) {
         let v = HostView(frame: .zero), k = scale
         v.host.still = true
         v.host.more = { e in e.displayScale = k; e.colorScheme = .light }

@@ -34,6 +34,8 @@ struct Offer {
 extension View {
     public nonisolated func draggable<T: Transferable>(_ v: @autoclosure @escaping () -> T) -> some View { gives { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
     public nonisolated func draggable<T: Transferable, V: View>(_ v: @autoclosure @escaping () -> T, @ViewBuilder preview: () -> V) -> some View { gives(preview: preview()) { let v = v(); return Gift(items: [carried(v)], ids: own(v)) } }
+    /// What was said of a row before `onDrag` was: where there is nothing to give, it isn't lifted.
+    public nonisolated func itemProvider(_ f: (() -> NSItemProvider?)?) -> some View { gives { Gift(items: f?().map { [$0] } ?? []) } }
     public nonisolated func onDrag(_ f: @escaping () -> NSItemProvider) -> some View { gives { Gift(items: [f()]) } }
     public nonisolated func onDrag<V: View>(_ f: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> V) -> some View { gives(preview: preview()) { Gift(items: [f()]) } }
 
