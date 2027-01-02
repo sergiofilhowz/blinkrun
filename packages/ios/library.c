@@ -2166,6 +2166,9 @@ IN_A_ROW lib_Foundation_RegularExpression_swift[] = {
 IN_A_ROW lib_Foundation_RegexParts_swift[] = {
 #embed "../../ios/lib/Foundation/RegexParts.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_RecurrenceRule_swift[] = {
+#embed "../../ios/lib/Foundation/RecurrenceRule.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Ranges_swift[] = {
 #embed "../../ios/lib/Foundation/Ranges.swift" suffix(,)
 10};
@@ -3680,6 +3683,7 @@ static const struct {
     {"lib/Foundation/PropertyListCoders.swift", lib_Foundation_PropertyListCoders_swift, sizeof lib_Foundation_PropertyListCoders_swift - 1},
     {"lib/Foundation/Proxies.swift", lib_Foundation_Proxies_swift, sizeof lib_Foundation_Proxies_swift - 1},
     {"lib/Foundation/Ranges.swift", lib_Foundation_Ranges_swift, sizeof lib_Foundation_Ranges_swift - 1},
+    {"lib/Foundation/RecurrenceRule.swift", lib_Foundation_RecurrenceRule_swift, sizeof lib_Foundation_RecurrenceRule_swift - 1},
     {"lib/Foundation/RegexParts.swift", lib_Foundation_RegexParts_swift, sizeof lib_Foundation_RegexParts_swift - 1},
     {"lib/Foundation/RegularExpression.swift", lib_Foundation_RegularExpression_swift, sizeof lib_Foundation_RegularExpression_swift - 1},
     {"lib/Foundation/Requests.swift", lib_Foundation_Requests_swift, sizeof lib_Foundation_Requests_swift - 1},

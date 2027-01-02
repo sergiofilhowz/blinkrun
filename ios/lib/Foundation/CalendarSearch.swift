@@ -90,7 +90,7 @@ extension Calendar {
     private func noon(_ day: Int) -> Date { Date(timeIntervalSinceReferenceDate: Double(day * 86400 + 43200 - timeZone.zone.at(day * 86400).offset)) }
 
     /// The moments of a day that have the wanted time.
-    private func times(_ day: Int, _ want: DateComponents, _ policy: MatchingPolicy, _ last: Bool, missing: Bool) -> [(Date, Bool)] {
+    func times(_ day: Int, _ want: DateComponents, _ policy: MatchingPolicy, _ last: Bool, missing: Bool) -> [(Date, Bool)] {
         let zone = timeZone.zone
         if missing {
             switch policy {
