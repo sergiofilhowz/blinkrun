@@ -171,7 +171,12 @@ private struct BoxGround: ViewModifier {
 }
 extension GroupBoxStyle where Self == DefaultGroupBoxStyle { public nonisolated static var automatic: Self { Self() } }
 extension GroupBox: Made {
-    func made(_ n: Node) -> some View { let s = n.env[told: "groupBoxStyle"]?.first as? any GroupBoxStyle ?? DefaultGroupBoxStyle(); return AnyView(erased(s, GroupBoxStyleConfiguration(label: Given(label), content: Given(content)))) }
+    func made(_ n: Node) -> some View {
+        let s = n.env[told: "groupBoxStyle"]?.first as? any GroupBoxStyle ?? DefaultGroupBoxStyle()
+        // It is heard as one place, and a title of several things in it as one.
+        let title = Label.self == Text.self || Label.self == EmptyView.self ? Given(label) : Given(label.accessibilityElement(children: .combine))
+        return AnyView(erased(s, GroupBoxStyleConfiguration(label: title, content: Given(content)))).accessibilityElement(children: .contain)
+    }
     private func erased<S: GroupBoxStyle>(_ s: S, _ c: GroupBoxStyleConfiguration) -> any View { s.makeBody(configuration: c) }
 }
 
