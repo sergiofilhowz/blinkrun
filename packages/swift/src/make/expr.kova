@@ -325,15 +325,14 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return m->owed(home)
         }
         lang::Nk.Cast => {
-            let to: u32 = m->type_of_node(n.b)
             let v: Val = m->expr(n.a)
             m.node = node
             match n.c {
                 0 => return m->convert(v, type)
-                1 => return m->cast(v, to)
-                2 => return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+                1 => return m->cast_to(v, n.b)
+                2 => return m->unwrap(m->cast_to(v, n.b), code::TRAP_CAST)
                 _ => {
-                    let made: Val = m->cast(v, to)
+                    let made: Val = m->cast_to(v, n.b)
                     return m->has_some(made)
                 }
             }
@@ -784,6 +783,11 @@ fn (m: mut Maker)->self_meta(type: u32) Val {
     if !m.is_class(of) {
         return m->meta(of)
     }
+    // A closure has it from where it was made.
+    let kept: ?Bind = m.find(m.decl_of(of))
+    if kept != null {
+        return kept.val.as_type(type)
+    }
     var ctx: u32 = m.frames[m.at].decl
     for ctx != 0 && m.w.holder(ctx) == 0 {
         ctx = m.w.decl(ctx).parent
@@ -961,8 +965,13 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
         m.c->put(no)
         m->close(mark)
     }
-    m->settle(m->nil(type), home)
-    m.c->jump(done)
+    if m.w->is_of_every_object(decl) {
+        let name: String = m.w.name_of(m.w.decl(decl).name)
+        m->unready("`${name}` asked of an `AnyObject` whose class isn't below NSObject")
+    } else {
+        m->settle(m->nil(type), home)
+        m.c->jump(done)
+    }
     m.c->put(done)
     return m->owed(home)
 }
