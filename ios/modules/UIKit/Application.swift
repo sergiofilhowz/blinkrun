@@ -486,7 +486,8 @@ extension UIApplication {
             // A window that hides tells its controllers nothing, and neither does one that shows again.
             if !isHidden { traitsMayHaveChanged(deep: false); if let there = stands() { tells(there) } }
             Self.shown = Self.shown.filter { $0.window != nil && $0.window !== self } + (isHidden ? [] : [Shown(window: self)])
-            Frame.pass = { for one in Self.shown { one.window?.passes() } }
+            // What is laid out in one window may ask for a layout in another, which had its turn: all is in its place before anybody else has the thread.
+            Frame.pass = { for n in 0..<100 { for one in Self.shown { if let w = one.window, n == 0 || w.layer.asksAgain { w.passes() } }; if !Self.shown.contains(where: { $0.window?.layer.asksAgain == true }) { break } } }
             screens()
             setNeedsLayout()
             if first != nil { Keyboard.update(again: true) }

@@ -197,6 +197,32 @@ import XCTest
         XCTAssertEqual(goes(at: nil) { $0.insert(40, at: 0) }, [0, 0])
         XCTAssertEqual(goes(at: 30, isTarget: false) { $0.insert(40, at: 0) }, [0, 0])
     }
+    /// What one window changes while it is laid out is in its place in another one before anybody else has the thread.
+    func testAnotherWindowGoesAlong() {
+        @Observable @MainActor final class Both { var all: [Int] = []; var on = false }
+        var log: [String] = []
+        struct Shows: View { let both: Both, name: String, say: (String) -> Void; var body: some View { ZStack { ForEach(both.all, id: \.self) { _ in Color.red.onAppear { say(name) } } } } }
+        struct Asks: View {
+            let both: Both, say: (String) -> Void
+            var body: some View {
+                ZStack { Color.clear.onChange(of: both.on) { both.all.append(both.all.count); DispatchQueue.main.async { say("block") } }; Shows(both: both, name: "asker", say: say) }
+            }
+        }
+        for isLower in [true, false] {
+            let both = Both(), other = UIWindow(frame: window.frame)
+            other.windowLevel = isLower ? .normal - 1 : .normal + 1
+            other.rootViewController = UIHostingController(rootView: Shows(both: both, name: "other", say: { log.append($0) }))
+            window.rootViewController = UIHostingController(rootView: Asks(both: both, say: { log.append($0) }))
+            other.isHidden = false
+            wait()
+            log = []
+            both.on.toggle()
+            wait()
+            XCTAssertEqual(log.last, "block")
+            XCTAssertEqual(Set(log), ["asker", "other", "block"])
+            other.isHidden = true
+        }
+    }
     /// The page that is named goes, and another takes its place: who is asked for then comes.
     func testAnotherPageComesAfterTheNamedOneWent() {
         @Observable @MainActor final class Lanes { var all = [2, 3, 4]; var at: Int? = 3 }

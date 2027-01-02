@@ -494,7 +494,7 @@ extension CALayerDelegate {
         // Who is laid out may ask for a layout of what is around it, or beside it, which had its turn: it goes on until nobody does.
         for _ in 0..<100 { let was = Self.asks; layoutDown(draws); if Self.asks == was || !asksAgain { break } }
     }
-    private var asksAgain: Bool { layout_ && !isLaying || (sublayers ?? []).contains { $0.asksAgain } }
+    @_spi(Modules) public final var asksAgain: Bool { layout_ && !isLaying || (sublayers ?? []).contains { $0.asksAgain } }
     /// What its view has to do in its turn, even if there is nothing to lay out
     @_spi(Modules) public final var isDue = false { didSet { if isDue { Frame.ask() } } }
     /// It is laying out what is in it: who of those asks for a layout gets its own, and not this one again.
