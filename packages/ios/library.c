@@ -768,6 +768,9 @@ IN_A_ROW modules_SwiftUI_Pressing_swift[] = {
 IN_A_ROW modules_SwiftUI_Presenting_swift[] = {
 #embed "../../ios/modules/SwiftUI/Presenting.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Pinning_swift[] = {
+#embed "../../ios/modules/SwiftUI/Pinning.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Picked_swift[] = {
 #embed "../../ios/modules/SwiftUI/Picked.swift" suffix(,)
 10};
@@ -4282,6 +4285,7 @@ static const struct {
     {"modules/SwiftUI/Parts.swift", modules_SwiftUI_Parts_swift, sizeof modules_SwiftUI_Parts_swift - 1},
     {"modules/SwiftUI/Phases.swift", modules_SwiftUI_Phases_swift, sizeof modules_SwiftUI_Phases_swift - 1},
     {"modules/SwiftUI/Picked.swift", modules_SwiftUI_Picked_swift, sizeof modules_SwiftUI_Picked_swift - 1},
+    {"modules/SwiftUI/Pinning.swift", modules_SwiftUI_Pinning_swift, sizeof modules_SwiftUI_Pinning_swift - 1},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift - 1},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift - 1},
     {"modules/SwiftUI/Recognizers.swift", modules_SwiftUI_Recognizers_swift, sizeof modules_SwiftUI_Recognizers_swift - 1},

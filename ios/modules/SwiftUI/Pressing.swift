@@ -130,14 +130,16 @@ extension Link: Made { func made(_ n: Node) -> some View { let open = n.env.open
 extension ShareLink: Made {
     func made(_ n: Node) -> some View {
         Button(action: { [weak n] in
-            let all: [Any] = items.map { i in
-                switch i {
-                case is String, is URL: return i
-                case let s as AttributedString: return NSAttributedString(s)
-                default: unready("sharing a value of the app's own")
-                }
+            let all: [Any] = items.compactMap { i in
+                guard i.title == nil else { return nil }
+                return switch i.it { case is String, is URL: i.it; case let s as AttributedString: NSAttributedString(s); default: nil }
             }
-            UIActivityViewController(activityItems: all, applicationActivities: nil).opens(in: n?.host?.view.window)
+            guard all.count != items.count else { return UIActivityViewController(activityItems: all, applicationActivities: nil).opens(in: n?.host?.view.window) }
+            // What a type of its own becomes, and what the app shows of it, comes once it is made.
+            let c = UIActivityItemsConfiguration(itemProviders: items.map { $0.carried() }), titles = items.map { i in n.flatMap { n in i.title?.attributed(n.env).string } }, pictures = items.map(\.picture)
+            c.perItemMetadataProvider = { $1 == .title ? titles[$0] : nil }
+            c.previewProvider = { i, _, _ in pictures[i]?() }
+            UIActivityViewController(activityItemsConfiguration: c).opens(in: n?.host?.view.window)
         }) { label }
     }
 }
