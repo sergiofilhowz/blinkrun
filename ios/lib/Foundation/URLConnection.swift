@@ -38,6 +38,12 @@ open class NSURLConnection: NSObject, @unchecked Sendable {
         if let e = all.2 { throw e }
         return all.0 ?? Data()
     }
+    /// What is at an address, with this stack waiting for it. Whatever went wrong, it couldn't be opened.
+    class func contents(_ u: URL) throws -> (Data, URLResponse?) {
+        var a: URLResponse?
+        guard let d = try? sendSynchronousRequest(URLRequest(url: u), returning: &a), (a as? HTTPURLResponse).map({ $0.statusCode < 400 }) ?? true else { throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: u]) }
+        return (d, a)
+    }
     open class func sendAsynchronousRequest(_ r: URLRequest, queue: OperationQueue, completionHandler done: @escaping (URLResponse?, Data?, (any Error)?) -> Void) {
         load(r) { d, a, e in queue.addOperation { done(a, d, e) } }
     }

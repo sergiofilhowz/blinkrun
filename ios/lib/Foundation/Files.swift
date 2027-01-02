@@ -138,8 +138,7 @@ extension Data {
     }
     public init(contentsOf url: URL, options: ReadingOptions = []) throws {
         if url.scheme?.lowercased() == "data" { self = try Data.inside(url); return }
-        guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme, userInfo: [NSURLErrorKey: url]) }
-        self.init(try Files.load(url.path))
+        if url.isFileURL { self.init(try Files.load(url.path)) } else { self = try NSURLConnection.contents(url).0 }
     }
     /// `data:text/plain;base64,aGk=`
     static func inside(_ url: URL) throws -> Data {
