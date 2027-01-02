@@ -130,6 +130,8 @@ pub struct Package {
     pub folder: String,
     pub address: String,
     need: Need,
+    // The traits that are asked for, null for those that are on by themselves
+    traits: ?List<String> = null,
 }
 
 // Why a project can't be read, in words for who asked.
