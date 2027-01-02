@@ -421,12 +421,12 @@ fn (w: mut Program)->link_extension(id: u32, last: bool) bool {
         w->trace_part(subject, id)
     }
     // Its types are its subject's.
-    let members: u32 = w.field(record, TY_MEMBERS)
-    w->declare_nested(members, id, subject, d.file)
+    w->declare_nested(w.types_in(d.node), id, subject, d.file)
     if w.nominals[info].opened != S_NEW {
+        let members: u32 = w->members_in(d.node)
         w->open_part(id, subject, members)
         if w.nominals[info].opened == S_KNOWN {
-            for one in w.wrapped_statics(subject, id) {
+            for one in w->wrapped_statics(subject, id) {
                 w->declare_storage(subject, one)
             }
         }
@@ -729,7 +729,7 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
         )
     }
     if n.b != 0 && n.kind != Nk.Protocol && w.has_attribute(n.b, W_BIG_MODEL) {
-        w->check_as_model(n)
+        w->check_as_model(node)
     }
     w.decls[usize(id)].info = u32(w.nominals.len())
     w.nominals->push(empty_nominal(id))
@@ -738,7 +738,7 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
     } else if w.has_attribute(n.b, W_DYNAMIC_MEMBER_LOOKUP) {
         w.dynamic->push(id)
     }
-    w->declare_nested(w.field(n.c, TY_MEMBERS), id, id, file)
+    w->declare_nested(w.types_in(node), id, id, file)
     if (
         w.decl(parent).kind == Dk.Missing
         && w.files[usize(file)].module == w.core
@@ -1104,7 +1104,8 @@ fn (w: Program).is_elsewhere(mods: u32) bool {
 }
 
 // What Apple's `@Model` says of what it stands at.
-fn (w: mut Program)->check_as_model(n: Node) {
+fn (w: mut Program)->check_as_model(node: u32) {
+    let n: Node = w.node(node)
     let a: u32 = w.attribute_of(n.b, W_BIG_MODEL)
     let name: String = w.name_of(n.a).clone()
     if n.kind != Nk.Class {
@@ -1116,7 +1117,8 @@ fn (w: mut Program)->check_as_model(n: Node) {
     if w.p.tree.count(w.field(n.c, TY_INHERITS)) > 0 {
         return
     }
-    for one in w.p.tree.items(w.field(n.c, TY_MEMBERS)) {
+    let members: u32 = w->members_in(node)
+    for one in w.p.tree.items(members) {
         // What is behind an `#if` or a macro isn't looked through.
         match w.node(one).kind {
             Nk.Init => return
@@ -1513,11 +1515,12 @@ pub fn (w: mut Program)->open(decl: u32) {
         return
     }
     w.nominals[info].opened = S_BUSY
-    let d: Decl = w.decl(decl)
-    w->open_part(decl, decl, w.field(w.node(d.node).c, TY_MEMBERS))
+    let members: u32 = w->members_in(w.decl(decl).node)
+    w->open_part(decl, decl, members)
     for i in 0..<w.nominals[info].extensions.len() {
         let x: u32 = w.nominals[info].extensions[i]
-        w->open_part(x, decl, w.field(w.node(w.decl(x).node).c, TY_MEMBERS))
+        let more: u32 = w->members_in(w.decl(x).node)
+        w->open_part(x, decl, more)
     }
     w.nominals[info].opened = S_KNOWN
     w->synthesize(decl)

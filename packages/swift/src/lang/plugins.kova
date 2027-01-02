@@ -543,7 +543,7 @@ fn (w: mut Program)->expand_at(
         heads->append(around.heads.clone())
         let within = Around{ node: item, name: own name, heads: own heads, deep: around.deep }
         let record: u32 = w.node(item).c
-        let members: u32 = w.field(record, TY_MEMBERS)
+        let members: u32 = w->members_in(item)
         let all: List<u32> = w->expand_list(members, within, mut late, module, path)
         if !w.is_list(members, all) {
             let list: u32 = w.p.tree->list(all)
@@ -599,7 +599,8 @@ fn (w: mut Program)->say_local_plugins(item: u32) {
     }
     match w.node(item).kind {
         Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor => {
-            for x in List<u32>.from(w.p.tree.items(w.field(w.node(item).c, TY_MEMBERS))) {
+            let members: u32 = w->members_in(item)
+            for x in List<u32>.from(w.p.tree.items(members)) {
                 w->say_local_plugins(x)
             }
         }
@@ -631,7 +632,8 @@ fn (w: mut Program)->add_members(item: u32, more: List<u32>) {
         return
     }
     let record: u32 = w.node(item).c
-    var all: List<u32> = List<u32>.from(w.p.tree.items(w.field(record, TY_MEMBERS)))
+    let members: u32 = w->members_in(item)
+    var all: List<u32> = List<u32>.from(w.p.tree.items(members))
     all->append(more)
     let list: u32 = w.p.tree->list(all)
     w.p.tree.lists[usize(record) + 1 + TY_MEMBERS] = list
@@ -703,7 +705,8 @@ fn (w: mut Program)->add_body(wish: Wish, use: u32, item: u32) bool {
 
 // The attributes that a macro gives each member
 fn (w: mut Program)->add_attributes(wish: Wish, use: u32, item: u32) {
-    for member in List<u32>.from(w.p.tree.items(w.field(w.node(item).c, TY_MEMBERS))) {
+    let members: u32 = w->members_in(item)
+    for member in List<u32>.from(w.p.tree.items(members)) {
         if w.node(member).kind == Nk.MacroUse {
             continue
         }

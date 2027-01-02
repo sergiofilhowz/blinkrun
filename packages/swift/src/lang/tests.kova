@@ -241,7 +241,7 @@ fn (w: mut Program)->written_functions(decl: u32) List<u32> {
     parts->append(w.nominal(decl).extensions)
     var out = List<u32>.new()
     for part in parts {
-        let members: u32 = w.field(w.node(w.decl(part).node).c, TY_MEMBERS)
+        let members: u32 = w->members_in(w.decl(part).node)
         for i in 0..<w.p.tree.count(members) {
             let item: u32 = w.p.tree.item(members, i)
             let n: Node = w.node(item)
@@ -350,7 +350,7 @@ fn (w: Program).case_at(d: Decl, name: String, group: String, new: bool) TestCas
 // The tests that a type or an extension has, in a static function of its own.
 fn (w: mut Program)->write_suite(place: u32, t: mut Testing) {
     let d: Decl = w.decl(place)
-    let members: u32 = w.field(w.node(d.node).c, TY_MEMBERS)
+    let members: u32 = w->members_in(d.node)
     var some = false
     for i in 0..<w.p.tree.count(members) {
         let n: Node = w.node(w.p.tree.item(members, i))
