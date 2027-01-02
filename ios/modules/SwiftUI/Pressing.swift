@@ -4,7 +4,7 @@
 // Buttons, switches and the other controls: what they are made of, by the style that the environment has.
 
 /// What a finger does something to. The box says where, the node says what.
-@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var opensMenu: Bool { get }; var role: ButtonRole? { get }; var isMarked: Bool { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
+@MainActor protocol Pressed: Node { var isOff: Bool { get }; var isApart: Bool { get }; var opensMenu: Bool { get }; var role: ButtonRole? { get }; var mark: CGFloat { get }; var lift: Looks.Lift { get }; func press(_ down: Bool); func fire() }
 final class PressBox: Around, Drawn {
     var pressed: (any Pressed)? { node as? any Pressed }
     /// It is the row of the list that it is in: that hears the finger, and shows it.
@@ -24,7 +24,7 @@ extension Button: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env:
 final class ButtonNode<L: View>: OneNode, Pressed {
     private(set) var view: Button<L>?
     private var slots: [AnyObject?] = [], down = false, byStyle = false
-    var isMarked: Bool { down || view?.open?() == true }
+    var mark: CGFloat { down ? 1 : view?.open?() ?? 0 }
     let lift = Looks.Lift()
     var isOff: Bool { !env.isEnabled || byStyle }
     var isApart: Bool { view?.isApart == true }
@@ -62,7 +62,9 @@ final class ButtonNode<L: View>: OneNode, Pressed {
             inner[told: "buttonStyle"] = env.told["buttonStyle"]
             inner.step(out: "buttonStyle")
             kid = growAny(kid, styled(s, PrimitiveButtonStyleConfiguration(role: view.role, label: label, run: view.action)), inner)
-        default: plate(env.told["inBar"] != nil ? .inBar(env, view.role, words: view.label is Text, down: down) : .bare(env, view.role, down: down && (env.told["inList"] == nil || view.isApart || env.told["buttonStyle"]?.first is BorderlessButtonStyle)))
+        default:
+            if let at: ToolbarItemPlacement.Own = env.told("inBar"), view.role == .confirm || at == .confirm, inner.font == env.barFont { inner.font = .system(size: env.barWords, weight: .semibold) }
+            plate(env.told["inBar"] != nil ? .inBar(env, view.role, words: view.label is Text, down: down) : .bare(env, view.role, down: down && (env.told["inList"] == nil || view.isApart || env.told["buttonStyle"]?.first is BorderlessButtonStyle)))
         }
         if was != byStyle { reshaped() }
     }
@@ -178,7 +180,7 @@ extension NavigationLink: Made {
             if let to { stack.go(from: n, nil) { [weak n] in ((n as? any MadeOf)?.held as? Self)?.to ?? to } } else { stack.go(from: n, value, nil) }
         }
         let _ = to != nil && kept == nil ? stack()?.looksAgain(n) : nil
-        let open: @MainActor () -> Bool = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } == true }
+        let open: @MainActor () -> CGFloat = { [weak n] in n.flatMap { stack()?.leads($0, to == nil ? value : nil) } ?? 0 }
         Group { if n.inList { Button(action: go) { HStack { label; Spacer(minLength: n.env.told("linkSign") != Visibility.hidden ? 12 : 0); if n.env.told("linkSign") != Visibility.hidden { Chevron() } }.contentShape(Rectangle()) }.opened(open).buttonStyle(RowButtonStyle()).disabled(still).kept("leads", value as Any) } else { Button(action: go) { label }.disabled(still) } }
             .modifier(Led(open: kept, to: to))
     }
@@ -512,7 +514,7 @@ extension DatePicker: Made {
             if !hidden, !month { label; Spacer() }
             if style is WheelDatePickerStyle { DateWheels(selection: selection, from: from, to: to, shown: shown).kept("kind", Kind.datePicker, label) }
             else if month { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .inline).kept("kind", Kind.datePicker, label).padding(.leading, hidden ? 0 : 8) }
-            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? nil : 34.333 + UIFont.room(.body)).padding(.vertical, n.inList ? 0.1667 : 0) }
+            else { DateWheels(selection: selection, from: from, to: to, shown: shown, style: .compact, high: both ? nil : 34.333 + UIFont.room(.body)).padding(.top, n.inList ? 0.1665 : 0).padding(.bottom, n.inList ? 0.1668 : 0) }
         }.kept("ofControl"))
     }
     private func erased<S: DatePickerStyle>(_ s: S, _ c: DatePickerStyleConfiguration) -> any View { Styled(kind: "datePickerStyle", style: s) { $0.makeBody(configuration: c) } }

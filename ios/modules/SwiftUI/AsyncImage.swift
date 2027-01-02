@@ -43,7 +43,7 @@ extension AsyncImage {
     }
 }
 /// A grey field until the picture is there, and where it can't be had.
-private struct Usual: View { let phase: AsyncImagePhase; var body: some View { if let image = phase.image { image } else { Color(uiColor: .secondarySystemFill) } } }
+private struct Usual: View { let phase: AsyncImagePhase; var body: some View { if let image = phase.image { image } else { Color.primary.opacity(0.16) } } }
 extension AsyncImage where Content == Image {
     public nonisolated init(url: URL?, scale: CGFloat = 1) { self.init(request: url.map { URLRequest(url: $0) }, scale: scale) }
     public nonisolated init(request: URLRequest?, scale: CGFloat = 1) { self.init(request: request, scale: scale) { $0.image ?? Image(uiImage: UIImage()) }; isUsual = true }

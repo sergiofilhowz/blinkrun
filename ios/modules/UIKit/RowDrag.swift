@@ -45,6 +45,7 @@ extension UITableViewDropDelegate {
     public let intent: Intent
     public init(operation: UIDropOperation, intent: Intent) { self.intent = intent; super.init(operation: operation) }
     public override convenience init(operation: UIDropOperation) { self.init(operation: operation, intent: .unspecified) }
+    override func another() -> UIDropProposal { UITableViewDropProposal(operation: operation, intent: intent) }
 }
 @MainActor @preconcurrency public protocol UITableViewDropItem: NSObjectProtocol { var dragItem: UIDragItem { get }; var sourceIndexPath: IndexPath? { get }; var previewSize: CGSize { get } }
 @MainActor @preconcurrency public protocol UITableViewDropCoordinator: NSObjectProtocol {
@@ -109,6 +110,7 @@ extension UICollectionViewDropDelegate {
     public let intent: Intent
     public init(operation: UIDropOperation, intent: Intent) { self.intent = intent; super.init(operation: operation) }
     public override convenience init(operation: UIDropOperation) { self.init(operation: operation, intent: .unspecified) }
+    override func another() -> UIDropProposal { UICollectionViewDropProposal(operation: operation, intent: intent) }
 }
 @MainActor @preconcurrency public protocol UICollectionViewDropItem: NSObjectProtocol { var dragItem: UIDragItem { get }; var sourceIndexPath: IndexPath? { get }; var previewSize: CGSize { get } }
 @MainActor @preconcurrency public protocol UICollectionViewDropCoordinator: NSObjectProtocol {

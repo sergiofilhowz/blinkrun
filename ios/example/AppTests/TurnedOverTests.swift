@@ -116,7 +116,7 @@ import XCTest
         d.sizeToFit()
         c.view.addSubview(d)
         shows(c)
-        let all = Asked.tree().filter { $0.kind == .button && d.frame.contains($0.frame) && $0.frame.width < d.frame.width }.map(\.frame).sorted { $0.minX < $1.minX }
+        let all = Asked.tree().filter { $0.kind == .button && d.frame.contains($0.frame) && $0.frame.width < d.frame.width - 1 }.map(\.frame).sorted { $0.minX < $1.minX }
         XCTAssertEqual(all.count, 2)
         XCTAssertEqual([all[0].minX, all[1].maxX], [d.frame.minX, d.frame.maxX])
         // A time is shorter than a date.
@@ -170,7 +170,7 @@ import XCTest
             NSLayoutConstraint.activate(NSLayoutConstraint.constraints(withVisualFormat: "V:|-100-[a(20)]", metrics: nil, views: all) + NSLayoutConstraint.constraints(withVisualFormat: "V:|-100-[b(==a)]", metrics: nil, views: all))
             return [all["a"]!, all["b"]!]
         }
-        let all = [two("H:|-side-[a(60)]-[b(40)]"), two("|-25-[a(60)]-[b(40)]", .directionLeftToRight), two("H:|-25-[a(60)]-[b(40)]", .directionRightToLeft), two("H:|-[a(60)]-12-[b(==a)]"), two("H:[a(60)]-8-[b(40)]-|"), two("H:|-10-[a(>=60,60@20)]-(>=30,<=30)-[b(==a/2+5)]")]
+        let all = [two("H:|-side-[a(60)]-[b(40)]"), two("|-25-[a(60)]-[b(40)]", .directionLeftToRight), two("H:|-25-[a(60)]-[b(40)]", .directionRightToLeft), two("H:|-[a(60)]-12-[b(==a)]"), two("H:[a(60)]-8-[b(40)]-|"), two("H:|-10-[a(>=60,60@20)]-(>=30,<=30)-[b(<=35,90@20)]")]
         shows(c)
         let w = v.bounds.width
         XCTAssertEqual(all.map { $0.map { $0.frame.minX } }, [[w - 85, w - 133], [25, 93], [w - 85, w - 133], [w - 76, w - 148], [64, 16], [w - 70, w - 135]])

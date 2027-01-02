@@ -130,7 +130,8 @@ extension Choosable {
             }
             if (own as? UITextView)?.clearsOnInsertion == true { own.chosen = NSRange(location: 0, length: own.whole.length); return }
             if had, own.chosen.length > 0, inside(p) { return turn() }
-            let to = stop(p)
+            // On a token it goes before all of them.
+            let heads = (own as? UITextField)?.heads.count ?? 0, to = heads > 0 && own.parts(NSRange(location: 0, length: heads)).contains { $0.minX <= p.x && p.x < $0.maxX } ? 0 : stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }
             close()
             own.chosen = NSRange(location: to, length: 0)
@@ -210,17 +211,12 @@ extension Choosable {
     func open() {
         guard own.field.window != nil else { return }
         close()
-        func can(_ title: String, _ symbol: String, _ s: Selector) -> UIMenuElement? { own.keeper.canPerformAction(s, withSender: nil) ? UICommand(title: title, image: UIImage(systemName: symbol), action: s) : nil }
-        func later(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { Menus.later(title, symbol, what) }
-        func inner(_ title: String, _ symbol: String, _ what: String) -> UIMenuElement { UIMenu(title: title, image: UIImage(systemName: symbol), children: [later(title, symbol, what)]) }
         let some = own.chosen.length > 0, word = some && own is UITextView && word(own.chosen.location) == own.chosen
-        var edits = [can(String(system: "Cut"), "scissors", Selector("cut:")), can(String(system: "Copy"), "doc.on.doc", Selector("copy:"))]
-        if UIPasteboard.general.hasStrings { edits.append(can(String(system: "Paste"), "doc.on.clipboard", Selector("paste:"))) }
-        if !some { edits += [can(String(system: "Select"), "character.cursor.ibeam", Selector("select:")), can(String(system: "Select All"), "character.textbox", Selector("selectAll:"))] }
-        var groups = [edits.compactMap { $0 }]
-        if own.takesCaret { groups.append((word ? [inner(String(system: "Replace…"), "character.cursor.ibeam", "other words for a chosen one")] : []) + [inner(String(system: "AutoFill"), "rectangle.and.pencil.and.ellipsis", "filling in by the system")]) }
-        if some { groups += Menus.aboutWords }
-        let all = MenuMaker.asked(own.keeper, Menus.inline(groups))
+        var offers: Set<String> = some ? ["_define:", "_translate:", "_searchWeb:", "share:"] : []
+        if word, own.takesCaret { offers.insert("promptForReplace:") }
+        var but: Set<String> = some ? ["select:", "selectAll:"] : []
+        if !UIPasteboard.general.hasStrings { but.insert("paste:") }
+        let all = MenuMaker.asked(own.keeper, EditMenu.words(fills: own.takesCaret), offers: offers, but: but)
         guard let m = own.menu(all), !m.children.isEmpty else { return }
         var r = some ? own.parts(own.chosen).reduce(CGRect.null) { $0.union($1) } : own.edge(own.chosen.location)
         r = r.intersection(own.field.bounds)

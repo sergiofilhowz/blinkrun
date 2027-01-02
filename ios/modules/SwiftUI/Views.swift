@@ -52,7 +52,8 @@ public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
 }
 extension ForEach: View, DynamicViewContent where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a ForEach") } }
 extension ForEach where Content: View {
-    // A binding of a list is a list too, of bindings: the two below that take one as what it is go first.
+    // A binding of a list is a list too, of bindings: the two below that take one as what it is go first. All others stand in one
+    // line behind them, those for tabs, rows and rotors too: each that goes before these has the whole content looked at once more.
     @_disfavoredOverload public nonisolated init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
     @_disfavoredOverload public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
     public nonisolated init<C>(_ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content) where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, C: MutableCollection & RandomAccessCollection, C.Element: Identifiable, C.Index: Hashable, ID == C.Element.ID {

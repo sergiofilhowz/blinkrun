@@ -14,11 +14,12 @@ extension UIPencilInteractionDelegate {
     public func pencilInteraction(_ i: UIPencilInteraction, didReceiveTap: UIPencilInteraction.Tap) {}
     public func pencilInteraction(_ i: UIPencilInteraction, didReceiveSqueeze: UIPencilInteraction.Squeeze) {}
 }
-@_foreign public nonisolated struct UIPencilHoverPose: Sendable { public let location: CGPoint, zOffset: CGFloat, azimuthAngle: CGFloat, altitudeAngle: CGFloat, rollAngle: CGFloat; public var azimuthUnitVector: CGVector { CGVector(dx: cos(azimuthAngle), dy: sin(azimuthAngle)) } }
+/// No pencil touches or hovers over this phone, and so nobody gets one of these three.
+@MainActor @preconcurrency public final class UIPencilHoverPose: NSObject { public let location = CGPoint.zero, zOffset: CGFloat = 0, azimuthAngle: CGFloat = 0, altitudeAngle: CGFloat = 0, rollAngle: CGFloat = 0; override init() { super.init() }; public var azimuthUnitVector: CGVector { CGVector(dx: cos(azimuthAngle), dy: sin(azimuthAngle)) } }
 @MainActor @preconcurrency public final class UIPencilInteraction: Interaction {
     @_foreign public nonisolated enum Phase: UInt, Sendable { case began, changed, ended, cancelled }
-    public struct Tap: Sendable { public let timestamp: TimeInterval, hoverPose: UIPencilHoverPose? }
-    public struct Squeeze: Sendable { public let phase: Phase, timestamp: TimeInterval, hoverPose: UIPencilHoverPose? }
+    @MainActor @preconcurrency public final class Tap: NSObject { public let timestamp: TimeInterval = 0, hoverPose: UIPencilHoverPose? = nil; override init() { super.init() } }
+    @MainActor @preconcurrency public final class Squeeze: NSObject { public let phase = Phase.ended, timestamp: TimeInterval = 0, hoverPose: UIPencilHoverPose? = nil; override init() { super.init() } }
     public class var preferredTapAction: UIPencilPreferredAction { .switchEraser }
     public class var preferredSqueezeAction: UIPencilPreferredAction { .showContextualPalette }
     public class var prefersPencilOnlyDrawing: Bool { false }

@@ -26,7 +26,6 @@ UIKit UIGestureRecognizer.requiresExclusiveTouchType: a finger and a pencil in o
 UIKit UILabel.enablesMarqueeWhenAncestorFocused: for a TV's focus
 UIKit UIPanGestureRecognizer.allowedScrollTypesMask: for a trackpad or a wheel
 UIKit UIScrollView.allowsKeyboardScrolling: for a keyboard that is plugged in
-UIKit UITableView.allowsFocusDuringEditing: a keyboard's focus
 UIKit UITableViewCell.focusStyle: a keyboard's focus
 UIKit UITapGestureRecognizer.buttonMaskRequired: the buttons of a mouse
 UIKit UIViewController.restoresFocusAfterTransition: a keyboard's focus
@@ -65,9 +64,10 @@ SwiftUI View.inspectorColumnWidth: an inspector is a sheet on a phone
 SwiftUI View.navigationSplitViewColumnWidth: one column shows at a time on a phone
 SwiftUI View.presentationSizing: measured (ios-stage-1-edges): a sheet of a phone is the same with every one
 SwiftUI View.handlesExternalEvents: which of several windows gets them; a phone has one
-UIKit UIBarButtonItemGroup.alwaysAvailable: whether a bar that its user can change may lose it, which an iPad's can be
 UIKit UIKeyboardLayoutGuide.followsUndockedKeyboard: a phone's keyboard can't be taken from its place
 UIKit UIScene.requestingScene: which of several windows asked for another; a phone has one
+UIKit UIScene.extendStateRestoration(): the picture from before stays while a window is filled: the first one here is taken when it is full
+UIKit UIScene.completeStateRestoration(): see extendStateRestoration
 UIKit UISceneWindowingBehaviors.*: the buttons of a window
 UIKit UISplitViewController.displayModeButtonVisibility: one column shows at a time on a phone
 UIKit UISplitViewController.maximumInspectorColumnWidth: an inspector is a sheet on a phone

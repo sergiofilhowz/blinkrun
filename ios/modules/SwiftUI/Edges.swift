@@ -27,15 +27,30 @@ extension Inset {
         guard edge == .top || edge == .bottom, let s = own.node?.firstScroll, let v = s.scroll, let whole = canvas?.view.bounds else { return }
         let gone = edge == .top ? v.contentOffset.y + v.contentInset.top : v.contentSize.height + v.contentInset.bottom - v.contentOffset.y - v.bounds.height, share = max(0, min(1, gone / 16)), low = edge == .bottom
         guard share > 0 else { return }
-        let at = pen.snap(ends), r = low ? CGRect(x: frame.minX, y: at, width: frame.width, height: max(0, whole.maxY - at)) : CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: max(0, at - whole.minY)), dark = env.colorScheme == .dark
+        // One in which nothing is ever seen is none.
+        guard bar.contains(where: { !$0.inked.isNull }) else { if !low { (s.boxes.first as? ScrollNode.ScrollBox)?.fades(pen, isAlone: true) }; return }
+        let at = pen.snap(ends), r = low ? CGRect(x: frame.minX, y: at, width: frame.width, height: max(0, whole.maxY - at)) : CGRect(x: frame.minX, y: whole.minY, width: frame.width, height: max(0, at - whole.minY)), dark = env.colorScheme == .dark, safe = canvas?.view.window.map { low ? $0.safeAreaInsets.bottom : $0.safeAreaInsets.top } ?? 0
         switch s.env.edges[low ? .bottom : .top] {
         case .hidden: break
-        case .soft: pen.list.softened(under: r, far: 40, dark: dark, low: low)
-        default: pen.list.scrolled(under: CGRect(x: r.minX - 2, y: low ? r.minY : r.minY - 40, width: r.width + 4, height: r.height + 40), share, dark: dark, low: low, scale: pen.scale)
+        case .soft:
+            // It goes by what is seen in the bar, not by the room around that.
+            let seen = bar.reduce(CGRect.null) { $0.union($1.inked) }, to = pen.snap(low ? seen.minY : seen.maxY)
+            pen.list.softened(under: low ? CGRect(x: r.minX, y: to, width: r.width, height: max(0, r.maxY - to)) : CGRect(x: r.minX, y: r.minY, width: r.width, height: max(0, to - r.minY)), dark: dark, low: low, by: .words, ground: s.veilGround, safe: safe)
+        case .hard: pen.list.scrolled(under: r, 1, dark: dark, low: low, ground: s.veilGround, safe: safe, scale: pen.scale)
+        default: pen.list.scrolled(under: r, share, dark: dark, low: low, ground: s.veilGround, safe: safe, scale: pen.scale)
         }
     }
 }
 extension Box {
+    /// Where there is something to see in it: all but clear colours, and the room that is around the rest
+    fileprivate var inked: CGRect {
+        switch self {
+        case let f as Filling: f.clear ? .null : frame
+        case is SpacerBox: .null
+        case is Fixed, is Flexible, is Padded, is SafePadded, is Said, is Arranged: inside.reduce(.null) { $0.union($1.inked) }
+        default: frame.isEmpty ? .null : frame
+        }
+    }
     /// Whether a bar of the app's begins where the system's ends: both are over the page as one.
     static func goesOn(_ own: [Box], _ end: CGFloat) -> Bool {
         func has(_ b: Box) -> Bool { if let i = b as? Inset, i.isBar, i.edge == .top, i.frame.minY <= end + 0.5 { return true }; return !(b is ScrollNode.ScrollBox) && b.inside.contains { has($0) } }
@@ -52,24 +67,8 @@ final class EchoBox: Around, Drawn {
         super.place(g)
     }
     func look(_ pen: Pen) {
-        let r = frame
-        func echo(_ to: CGRect, _ t: CGAffineTransform, _ a: CGPoint, _ b: CGPoint) {
-            func own() { pen.list.save(); pen.list.transform(t); self.own.write(pen); pen.list.restore() }
-            pen.list.save()
-            pen.list.clip(.rect(to))
-            own()
-            pen.list.layer(bounds: to)
-            pen.list.layer(bounds: to, filters: [.firmBlur(7)])
-            own()
-            pen.list.restore()
-            pen.list.fill(.rect(to), .linear([(CGColor(gray: 0, alpha: 0), 0), (CGColor(gray: 0, alpha: 1), 1)], a, b), blend: .destinationIn)
-            pen.list.restore()
-            pen.list.restore()
-        }
-        if past_.top > 0 { echo(CGRect(x: r.minX, y: r.minY - past_.top, width: r.width, height: past_.top), CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 2 * r.minY), CGPoint(x: 0, y: r.minY), CGPoint(x: 0, y: r.minY - past_.top)) }
-        if past_.bottom > 0 { echo(CGRect(x: r.minX, y: r.maxY, width: r.width, height: past_.bottom), CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 2 * r.maxY), CGPoint(x: 0, y: r.maxY), CGPoint(x: 0, y: r.maxY + past_.bottom)) }
-        if past_.left > 0 { echo(CGRect(x: r.minX - past_.left, y: r.minY, width: past_.left, height: r.height), CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * r.minX, ty: 0), CGPoint(x: r.minX, y: 0), CGPoint(x: r.minX - past_.left, y: 0)) }
-        if past_.right > 0 { echo(CGRect(x: r.maxX, y: r.minY, width: past_.right, height: r.height), CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * r.maxX, ty: 0), CGPoint(x: r.maxX, y: 0), CGPoint(x: r.maxX + past_.right, y: 0)) }
+        let r = frame, all = CGRect(x: r.minX - past_.left, y: r.minY - past_.top, width: r.width + past_.left + past_.right, height: r.height + past_.top + past_.bottom)
+        if all != r { pen.list.echoes(r, over: all) { self.own.write(pen) } }
         own.write(pen)
     }
 }

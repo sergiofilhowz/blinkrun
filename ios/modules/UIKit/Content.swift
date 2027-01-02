@@ -373,13 +373,16 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         if b!.frame != r { b!.frame = r }
         if own.frame != b!.bounds { own.frame = b!.bounds }
         (b!.layer.cornerRadius, b!.layer.cornerCurve, b!.clipsToBounds) = (g.cornerRadius, .continuous, g.cornerRadius > 0)
+        // An edge of its own goes around the corners too.
+        if g.cornerRadius > 0 { (own.layer.cornerRadius, own.layer.cornerCurve) = (g.cornerRadius, .continuous) }
     }
     /// Writes its colour, picture and edge into what a view paints.
     func write(into list: DisplayList, _ whole: CGRect, _ v: UIView) {
         let r = room(whole, v), n = min(cornerRadius, r.width / 2, r.height / 2), t = v.traitCollection
         func shape(_ r: CGRect, _ n: CGFloat) -> Outline { n > 0 ? .rounded(r, n, smooth: true) : .rect(r) }
         shadowProperties.write(into: list, shape(r, n), r, t)
-        visualEffect?.draw(into: list, shape(r, n), t)
+        // Glass has no corners here but the glass' own, which are none, and there is nothing that could be vibrant.
+        if let e = visualEffect, !(e is UIVibrancyEffect) { e.draw(into: list, e is UIGlassEffect ? .rect(r) : shape(r, n), t) }
         let c = Looks.ink(resolvedBackgroundColor(for: v.tintColor), t)
         if c.alpha > 0 { list.fill(shape(r, n), .color(c)) }
         if let image { list.save(); list.clip(shape(r, n)); image.write(into: list, in: imageContentMode.place(image.size, in: r), tint: Looks.ink(v.tintColor, t)); list.restore() }

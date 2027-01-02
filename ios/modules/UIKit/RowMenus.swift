@@ -77,6 +77,9 @@ extension Menued {
         hold.ear = { [weak self] in self?.held() }
         t.addGestureRecognizer(hold)
     }
+    /// What an app closes or changes the open one by
+    private(set) lazy var interaction = UIContextMenuInteraction(rows: self, hold)
+    var view: UIView? { table as? UIView }
     /// A finger rests on it: what has a menu is known before the row lights up.
     func touched(_ i: IndexPath, at p: CGPoint) { asked = table.rowMenu(i, at: p).map { (i, $0) } }
     func left() { if open == nil { asked = nil } }

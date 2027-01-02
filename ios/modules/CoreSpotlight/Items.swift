@@ -288,3 +288,12 @@ open class CSSearchableItem: NSObject, NSCopying, NSSecureCoding, @unchecked Sen
     func copied(_ s: CSSearchableItemAttributeSet? = nil) -> CSSearchableItem { let i = CSSearchableItem(uniqueIdentifier: uniqueIdentifier, domainIdentifier: domainIdentifier, attributeSet: s ?? attributeSet.copy() as! CSSearchableItemAttributeSet); (i.expirationDate, i.isUpdate, i.updateListenerOptions, i.rank) = (expirationDate, isUpdate, updateListenerOptions, rank); return i }
     public func copy(with: NSZone? = nil) -> Any { copied() }
 }
+
+private nonisolated(unsafe) let told = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+extension NSUserActivity {
+    /// What a search shows of it: a copy, so what is changed afterwards of the one that was given isn't told. Nobody opens the system's search here.
+    @objc open var contentAttributeSet: CSSearchableItemAttributeSet? {
+        get { objc_getAssociatedObject(self, told) as? CSSearchableItemAttributeSet }
+        set { objc_setAssociatedObject(self, told, newValue?.copy(), .OBJC_ASSOCIATION_RETAIN) }
+    }
+}

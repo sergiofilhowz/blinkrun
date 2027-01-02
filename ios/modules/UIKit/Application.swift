@@ -191,6 +191,8 @@ extension UIApplicationDelegate {
 }
 
 @MainActor @preconcurrency open class UIApplication: UIResponder {
+    /// What nobody in the windows knows of is asked of the app at last, and of its delegate.
+    open override var next: UIResponder? { let d = delegate as? UIResponder; return d === self ? nil : d }
     @_foreign public nonisolated enum State: Int, Sendable { case active, inactive, background }
     @_foreign public nonisolated struct LaunchOptionsKey: NamedText, Hashable, Sendable {
         public let rawValue: String
@@ -259,7 +261,7 @@ extension UIApplicationDelegate {
     open func sendEvent(_ event: UIEvent) { for one in windows { one.sendEvent(event) } }
     @discardableResult @objc(sendAction:to:from:forEvent:) open func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
         guard let on = target ?? keyWindow?.first?.target(forAction: action, withSender: sender) else { return false }
-        action.send(to: on as AnyObject, sender)
+        action.send(to: on as AnyObject, sender, event)
         return true
     }
     open func setAlternateIconName(_ n: String?) async throws { alternateIconName = n }
@@ -360,6 +362,7 @@ extension UIApplication {
 }
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
+    open override var next: UIResponder? { UIApplication.shared }
     @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
     @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem?, notificationResponse: UNNotificationResponse? }
     @MainActor @preconcurrency open class ActivationRequestOptions: NSObject { open var requestingScene: UIScene? }
@@ -368,7 +371,7 @@ extension UIApplication {
     public init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }
-@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.front?.prefersStatusBarHidden == true }; public var statusBarStyle = UIStatusBarStyle.default }
+@MainActor @preconcurrency public final class UIStatusBarManager: NSObject { public var statusBarFrame: CGRect { CGRect(x: 0, y: 0, width: UIScreen.main.bounds.width, height: isStatusBarHidden ? 0 : Phone.current.statusBar) }; public var isStatusBarHidden: Bool { Phone.current.isLying || UIApplication.shared.keyWindow?.front?.prefersStatusBarHidden == true }; public var statusBarStyle = UIStatusBarStyle.default }
 @MainActor @preconcurrency open class UIWindowScene: UIScene, UITraitEnvironment {
     public class GeometryPreferences: NSObject { public final class iOS: GeometryPreferences { public var interfaceOrientations: UIInterfaceOrientationMask?; public override init() { super.init() }; public init(interfaceOrientations: UIInterfaceOrientationMask) { self.interfaceOrientations = interfaceOrientations; super.init() } } }
     public final class Geometry: NSObject { private let was: UIInterfaceOrientation?; init(_ w: UIInterfaceOrientation? = nil) { was = w }; public var interfaceOrientation: UIInterfaceOrientation { was ?? Phone.way }; public var coordinateSpace: any UICoordinateSpace { UIScreen.main.coordinateSpace }; public var isInteractivelyResizing: Bool { false } }
@@ -611,7 +614,7 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
 
 // MARK: Taps of the motor: felt by nobody
 
-@MainActor @preconcurrency open class UIFeedbackGenerator: NSObject { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
+@MainActor @preconcurrency open class UIFeedbackGenerator: Interaction { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
 public typealias UIGraphicsDrawingActions = (UIGraphicsRendererContext) -> Void
 @MainActor @preconcurrency open class UIImpactFeedbackGenerator: UIFeedbackGenerator {
     @_foreign("UIImpactFeedbackStyle") public nonisolated enum FeedbackStyle: Int, Sendable { case light, medium, heavy, soft, rigid }

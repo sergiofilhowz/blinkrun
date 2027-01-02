@@ -445,6 +445,13 @@ pub struct Clock {
     told: f64 = 0.0,
 }
 
+// From now on the clocks of all pages are so many milliseconds ahead of the machine's: who runs
+// them passes over what they only wait for.
+#c(never_blocks)
+pub fn set_clocks_ahead(by: f64) {
+    c::blinkrun_set_clock_ahead(by)
+}
+
 pub fn Clock.new() Clock {
     return Clock{ offset: 0.0, origin: 0.0, .. }
 }

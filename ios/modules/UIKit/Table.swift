@@ -33,6 +33,7 @@ import CoreGraphics
     private var headPools: [String: [UITableViewHeaderFooterView]] = [:], headNibs: [String: UINib] = [:], headKinds: [String: UITableViewHeaderFooterView.Type] = [:]
     private(set) lazy var sides = Asides(self)
     private lazy var menus = RowMenus(self)
+    open var contextMenuInteraction: UIContextMenuInteraction? { toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") ? menus.interaction : nil }
     private(set) lazy var carrier = Carrier(self)
     private var laidWidth: CGFloat = 0
 
@@ -113,7 +114,7 @@ import CoreGraphics
     open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
-    open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
+    open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView); if !isPlain, (oldValue == nil) != (tableHeaderView == nil) { renew() } } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }
     private func swap(_ old: UIView?, _ new: UIView?) { if old !== new { old?.removeFromSuperview() }; if let new { addSubview(new) }; sure = 0; setNeedsLayout() }
     open var sectionIndexMinimumDisplayRowCount = 0 { didSet { setNeedsLayout() } }
@@ -133,6 +134,8 @@ import CoreGraphics
     /// How wide a row is, and where it starts.
     var rowSpan: (x: CGFloat, wide: CGFloat) { let e = contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return style == .insetGrouped ? (side + e.left, max(0, bounds.width - 2 * side - e.left - e.right)) : (0, bounds.width) }
     private var pad: CGFloat { sectionHeaderTopPadding < 0 ? 22 : sectionHeaderTopPadding }
+    /// Under a large title, or a view of the app's, there is room enough over the first section.
+    private var hasRoom: Bool { isUnderLarge || tableHeaderView != nil }
     private static let row: CGFloat = 52
     /// What is thought of rows that nobody has seen.
     private var guess: CGFloat {
@@ -165,12 +168,12 @@ import CoreGraphics
         (p.headIsSure, p.footIsSure, p.gap) = (true, true, 0)
         if h >= 0 { p.head = p.title != nil || p.asksHead || !isPlain ? h : 0 }
         // How many lines a title has is seen when it is.
-        else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : line(.headline) + (s == 0 ? isUnderLarge ? 53 / 3.0 : 35 : p.under != nil ? 25 : 53 / 3.0), isPlain) }
+        else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : line(.headline) + (s == 0 ? hasRoom ? 53 / 3.0 : 35 : p.under != nil ? 25 : 53 / 3.0), isPlain) }
         else if p.asksHead { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, false) }
         else if isPlain { p.head = 0 }
-        // Under a large title there is room enough.
-        else if s == 0 { (p.head, p.gap) = (0, isUnderLarge ? 0 : 35) } else { p.head = 53 / 3.0 }
-        if isPlain, p.head > 0 { p.gap = pad }
+        else if s == 0 { (p.head, p.gap) = (0, hasRoom ? 0 : 35) } else { p.head = 53 / 3.0 }
+        // One that is said to be of no height still has the room that is over all of them.
+        if isPlain, p.head > 0 || h >= 0 && (p.asksHead || p.title != nil) { p.gap = pad }
         if f >= 0 { p.foot = p.under != nil || p.asksFoot || !isPlain ? f : 0 }
         else if p.under != nil { (p.foot, p.footIsSure) = (isPlain ? 28 : line(.footnote) + 43 / 3.0, isPlain) }
         else if p.asksFoot { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, false) }
@@ -531,9 +534,8 @@ import CoreGraphics
     }
     /// How high it says it is, if it does: one of an app's by what it ties in it, one of the table's by its words.
     private func fit(_ v: UIView, _ s: Int) -> CGFloat? {
-        guard let h = v as? UITableViewHeaderFooterView else { return nil }
-        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? isUnderLarge ? 53 / 3.0 : 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
-        let t = h.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
+        if let h = v as? UITableViewHeaderFooterView, h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? hasRoom ? 53 / 3.0 : 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
+        let t = v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         return t > 0 ? snap(t) : nil
     }
     private func head(_ s: Int) -> Bool {
@@ -777,6 +779,7 @@ import CoreGraphics
     }
     /// The one that stands for something that hasn't come yet
     private var stand: (who: Standing, cell: UITableViewCell)?
+    var standing: IndexPath? { stand?.who.at }
     /// What an app says while something is let go shows at once: all have made room already.
     private(set) var isLanding = false
 
@@ -1001,7 +1004,7 @@ extension UITableView {
     open var refreshControl: UIRefreshControl? { didSet { tableView.refreshControl = refreshControl } }
     open override func loadView() {
         if boards() { return }
-        let t = UITableView(frame: UIScreen.main.bounds, style: look)
+        let t = UITableView(frame: UIScreen.main.bounds, style: look).follows()
         (t.dataSource, t.delegate) = (self, self)
         view = t
     }

@@ -136,5 +136,7 @@ final class CoreDataNamesTests: XCTestCase {
         XCTAssertEqual(NSManagedObjectContext(.mainQueue).concurrencyType, .mainQueueConcurrencyType)
         let e = NSFetchRequestExpression.expression(forFetch: NSExpression(forConstantValue: NSFetchRequest<NSManagedObject>(entityName: "A")), context: NSExpression(forConstantValue: nil), countOnly: true)
         XCTAssertEqual((e.copy() as? NSFetchRequestExpression)?.isCountOnlyRequest, true)
+        XCTAssertFalse(e.copy() as AnyObject === e)
+        XCTAssertEqual("\(NSDeleteRule.cascadeDeleteRule)", "NSDeleteRule(rawValue: 2)")
     }
 }
