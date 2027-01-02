@@ -2624,7 +2624,7 @@ fn (w: mut Program)->matched_as(v: u32, type: u32, node: u32) u32 {
     }
     let file: u32 = w.decl(w.s.ctx).file
     for one in w->all_matchers() {
-        let f: u32 = w->type_of(one)
+        let f: u32 = w->matcher_of(one, type)
         if (
             w.types.kind(f) != Kd.Function
             || w.types.arity(f) != 2
@@ -2644,6 +2644,19 @@ fn (w: mut Program)->matched_as(v: u32, type: u32, node: u32) u32 {
     return 0
 }
 
+// The type of a `~=`, one of any `T` being that of this type.
+fn (w: mut Program)->matcher_of(one: u32, type: u32) u32 {
+    let f: u32 = w->type_of(one)
+    if w.types.kind(f) != Kd.Function || w.types.arity(f) != 2 {
+        return f
+    }
+    let g: u32 = w->generics_of(one)
+    if w.types.kind(w.types.param(f, 1)) != Kd.Param || w.generics[usize(g)].all.len() != 1 {
+        return f
+    }
+    return w->substitute(f, g, w.types->make(Kd.Pack, 0, [type]), w.env)
+}
+
 fn (w: mut Program)->may_stand_as(type: u32, name: u32, lit: u32, node: u32) bool {
     if name != 0 {
         return w->has_named(w.types->make(Kd.Meta, type, []), name)
@@ -2658,7 +2671,16 @@ fn (w: mut Program)->all_matchers() List<u32> {
     var out = List<u32>.new()
     for i in 1..<w.decls.len() {
         let d: Decl = w.decls[i]
-        if d.node == 0 || (d.kind != Dk.Extension && !d.kind.is_type()) || d.info == 0 {
+        if d.node == 0 {
+            continue
+        }
+        if d.kind == Dk.Function && d.name == W_OP_MATCH && d.parent == 0 {
+            if !w.modules[usize(w.module_of(u32(i)))].library {
+                out->push(u32(i))
+            }
+            continue
+        }
+        if (d.kind != Dk.Extension && !d.kind.is_type()) || d.info == 0 {
             continue
         }
         if w.modules[usize(w.module_of(u32(i)))].library {
@@ -3195,11 +3217,11 @@ fn (w: Program).has_return(list: u32) bool {
 }
 
 fn (w: mut Program)->check_accessors(decl: u32) {
-    let d: Decl = w.decl(decl)
-    if d.node == 0 {
+    if w.decl(decl).node == 0 {
         return
     }
     let type: u32 = w->type_of(decl)
+    let d: Decl = w.decl(decl)
     let n: Node = w.node(d.node)
     var value: u32 = type
     var list: u32 = 0

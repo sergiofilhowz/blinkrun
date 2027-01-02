@@ -605,6 +605,9 @@ fn (m: Manifest).language() [2]u32 {
     if m.tools[0] >= 6 {
         return [6, 0]
     }
+    if m.tools[0] == 4 {
+        return m.tools
+    }
     return [5, 0]
 }
 

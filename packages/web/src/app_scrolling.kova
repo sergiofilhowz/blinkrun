@@ -68,8 +68,7 @@ fn (p: Page).list_scrollers(corner: Point, outer_frame: u32, outer: u32, out: mu
         if place.width == 0.0 || place.height == 0.0 {
             continue
         }
-        let inset: Point = p.point_in_frame(child.owner, Point{ x: place.x, y: place.y })
-        let at = Point{ x: corner.x + place.x - inset.x, y: corner.y + place.y - inset.y }
+        let at: Point = p.inner_corner(child.owner, corner)
         let around: u32 = p.scroller_over(child.owner)
         if around == 0 {
             child.tab.page.list_scrollers(at, outer_frame, outer, mut out)

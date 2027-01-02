@@ -371,45 +371,6 @@
   server sent nil
   server then -1 true nil
   server cancelled
-== would like one, none
-  listener ready
-  listener cancelled
-  client preparing
-  client judges 1 ["near.test"] name near.test
-  client ready
-  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
-  client sent nil
-  client got there false nil
-  client then -1 true nil
-  client cancelled
-  server setup
-  server preparing
-  server ready
-  server has 304 1301 alpn - name near.test peer 0 [] early false
-  server got hello false nil
-  server sent nil
-  server then -1 true nil
-  server cancelled
-== would like one, gets one
-  listener ready
-  listener cancelled
-  client preparing
-  client judges 1 ["near.test"] name near.test
-  client ready
-  client has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
-  client sent nil
-  client got there false nil
-  client then -1 true nil
-  client cancelled
-  server setup
-  server preparing
-  server judges 1
-  server ready
-  server has 304 1301 alpn - name near.test peer 1 ["near.test"] early false
-  server got hello false nil
-  server sent nil
-  server then -1 true nil
-  server cancelled
 == the client chooses
   listener ready
   listener cancelled

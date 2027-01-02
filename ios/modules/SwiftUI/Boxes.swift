@@ -54,13 +54,13 @@ struct Ground {
     final var asPast: Past? { canvas == nil ? past : Past(spot, canvas, coming, going) }
     /// The view that it is around, if it is around one.
     final var core: Box { var at = self; while let a = at as? Around { at = a.own }; return at }
-    /// It is in another place than before the turn: it goes there, if anything is to move it.
-    final func moved(_ host: Host) {
+    /// It is in another place than before the turn: it goes there, if anything is to move it. `by` is the offset around it that is another one now, which goes as is said for it and not for what it moves.
+    final func moved(_ host: Host, by: Node? = nil) {
         guard turn == host.turn, let was = before else { return }
         let now = spot
         before = now
         guard was != now, let node else { return }
-        let a = host.motion(for: node)
+        let a = host.motion(for: by ?? node)
         if going == nil { guard a != nil else { return }; going = Going(was) }
         going!.flow.go(to: now.animatableData, a)
         if !going!.flow.isMoving { going = nil }
@@ -719,7 +719,7 @@ final class Aspect: Around {
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize {
         let r = ratio ?? { let s = own.size(.unspecified); return s.height > 0 ? s.width / s.height : 1 }()
         switch (p.width, p.height) {
-        case (nil, nil): if ratio == nil { return p }; let s = own.size(p); return s.width > 0 && s.height > 0 ? fit(s, r) : p
+        case (nil, nil): return p
         case (let w?, nil): return ProposedViewSize(width: w, height: w / r)
         case (nil, let h?): return ProposedViewSize(width: h * r, height: h)
         case (let w?, let h?): return fit(CGSize(width: w, height: h), r)

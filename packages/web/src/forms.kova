@@ -64,6 +64,7 @@ pub fn (p: Page).control(node: u32) ?Control in p {
 // The control's own state, made if it was as its attributes say.
 fn (p: mut Page)->touch(node: u32) mut Control in p {
     p->note(node)
+    p.input.looks +%= 1
     if !p.input.controls.contains(node) {
         var made = Control{ .. }
         if p.is_option(node) {

@@ -171,7 +171,6 @@ extension NWError: CustomNSError, CustomDebugStringConvertible {
     public var errorUserInfo: [String: Any] { ["NSDescription": words] }
     public var debugDescription: String { if case .posix(let c) = self { return "POSIXErrorCode(rawValue: \(c.rawValue)): \(words)" }; return "\(errorCode): \(words)" }
 }
-public struct ProxyConfiguration: Sendable { public let endpoint: NWEndpoint; public var matchDomains: [String] = [], excludedDomains: [String] = [], allowFailover = false; public init(httpCONNECTProxy e: NWEndpoint, tlsOptions: NWProtocolTLS.Options? = nil) { endpoint = e }; public init(socksv5Proxy e: NWEndpoint) { endpoint = e } }
 
 // MARK: Protocols
 
@@ -257,10 +256,11 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
         public init(description d: String) { debugDescription = d }
         public func disableLogging() {}
         public func flushCache() {}
-        public var proxyConfigurations: [ProxyConfiguration] = [] { didSet { if !proxyConfigurations.isEmpty { unready("proxies of an NWParameters.PrivacyContext") } } }
+        public var proxyConfigurations: [ProxyConfiguration] = []
         public func requireEncryptedNameResolution(_ must: Bool, fallbackResolver: ResolverConfiguration?) { if must { unready("encrypted name resolution") } }
     }
-    public func setPrivacyContext(_ c: PrivacyContext) {}
+    private(set) var privacy = PrivacyContext.default
+    public func setPrivacyContext(_ c: PrivacyContext) { privacy = c }
     public class func quic(alpn: [String]) -> NWParameters { unready("QUIC") }
     public class func quicDatagram(alpn: [String]) -> NWParameters { unready("QUIC") }
     public class var applicationService: NWParameters { unready("NWParameters.applicationService") }
@@ -280,7 +280,7 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
         (p.defaultProtocolStack.applicationProtocols, p.defaultProtocolStack.transportProtocol) = (defaultProtocolStack.applicationProtocols, defaultProtocolStack.transportProtocol)
         (p.allowLocalEndpointReuse, p.requiredLocalEndpoint, p.requiredInterfaceType, p.requiredInterface, p.includePeerToPeer, p.acceptLocalOnly, p.preferNoProxies) = (allowLocalEndpointReuse, requiredLocalEndpoint, requiredInterfaceType, requiredInterface, includePeerToPeer, acceptLocalOnly, preferNoProxies)
         (p.prohibitExpensivePaths, p.prohibitConstrainedPaths, p.prohibitedInterfaceTypes, p.prohibitedInterfaces) = (prohibitExpensivePaths, prohibitConstrainedPaths, prohibitedInterfaceTypes, prohibitedInterfaces)
-        (p.serviceClass, p.multipathServiceType, p.expiredDNSBehavior, p.allowFastOpen, p.attribution, p.allowUltraConstrainedPaths, p.requiresDNSSECValidation) = (serviceClass, multipathServiceType, expiredDNSBehavior, allowFastOpen, attribution, allowUltraConstrainedPaths, requiresDNSSECValidation)
+        (p.serviceClass, p.multipathServiceType, p.expiredDNSBehavior, p.allowFastOpen, p.attribution, p.allowUltraConstrainedPaths, p.requiresDNSSECValidation, p.privacy) = (serviceClass, multipathServiceType, expiredDNSBehavior, allowFastOpen, attribution, allowUltraConstrainedPaths, requiresDNSSECValidation, privacy)
         return p
     }
     public var debugDescription: String {

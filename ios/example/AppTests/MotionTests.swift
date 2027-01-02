@@ -99,6 +99,47 @@ import XCTest
         XCTAssertEqual(left(w), 200)
         w.isHidden = true
     }
+    /// An animation that has a closure is for what that makes of the view alone: the view itself changes as all around it does.
+    func testAnAnimationWithABodyIsForWhatItsBodySays() {
+        struct Parts: View {
+            @ObservedObject var say: Say
+            let own: Bool
+            var body: some View {
+                let bar = Color.black.frame(width: 20, height: 20).offset(x: own ? say.x : 0)
+                Group {
+                    if say.on { bar.animation(.linear(duration: 1)) { $0.offset(x: own ? 0 : say.x) } } else { bar.transaction { t in t.animation = .linear(duration: 2) } body: { view in view.animation(nil) { $0 }.offset(x: own ? 0 : say.x) } }
+                }.frame(width: 300, height: 20, alignment: .topLeading)
+            }
+        }
+        for (on, half) in [(true, 50), (false, 25)] {
+            for own in [false, true] {
+                let say = Say()
+                say.on = on
+                let w = window(Parts(say: say, own: own))
+                Frame.stands = 1000
+                _ = seen(w)
+                say.x = 100
+                turn()
+                Frame.stands = 1000.5
+                XCTAssertEqual(left(w), own ? 100 : half, "\(on) \(own)")
+                Frame.stands = 1003
+                XCTAssertEqual(left(w), 100)
+                w.isHidden = true
+            }
+        }
+        // An offset isn't moved by what is said under it.
+        struct Under: View { @ObservedObject var say: Say; var body: some View { Color.black.frame(width: 20, height: 20).animation(.linear(duration: 1), value: say.x).offset(x: say.x).frame(width: 300, height: 20, alignment: .topLeading) } }
+        let say = Say(), w = window(Under(say: say))
+        Frame.stands = 1000
+        _ = seen(w)
+        say.x = 100
+        turn()
+        Frame.stands = 1000.5
+        XCTAssertEqual(left(w), 100)
+        w.isHidden = true
+        let size = UIHostingController(rootView: Color.black.frame(width: 10, height: 10).transaction { _ in } body: { $0.padding(20).animation(.default) { $0.padding(5) } }).sizeThatFits(in: CGSize(width: 300, height: 300))
+        XCTAssertEqual(size, CGSize(width: 60, height: 60))
+    }
     /// Digits that stay go as everything else does; new ones are where they are to be at once.
     func testDigitsThatRoll() throws {
         struct Count: View {

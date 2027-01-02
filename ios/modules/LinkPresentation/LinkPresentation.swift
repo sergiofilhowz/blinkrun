@@ -1,4 +1,4 @@
-import UIKit
+@_spi(Modules) import UIKit
 import UniformTypeIdentifiers
 
 // What a link leads to: its title and picture, read from the page itself, and a card that shows them. How the card looks wasn't compared
@@ -24,6 +24,7 @@ open class LPLinkMetadata: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     }
     public func copy(with: NSZone? = nil) -> Any { let m = LPLinkMetadata(); (m.originalURL, m.url, m.title, m.iconProvider, m.imageProvider, m.videoProvider, m.remoteVideoURL) = (originalURL, url, title, iconProvider, imageProvider, videoProvider, remoteVideoURL); return m }
 }
+extension LPLinkMetadata: Introduces { @_spi(Modules) public var introduced: (title: String?, from: URL?, icon: NSItemProvider?, picture: NSItemProvider?) { (title, originalURL ?? url, iconProvider, imageProvider) } }
 /// Good for one page.
 open class LPMetadataProvider: NSObject, @unchecked Sendable {
     open var shouldFetchSubresources = true, timeout: TimeInterval = 30

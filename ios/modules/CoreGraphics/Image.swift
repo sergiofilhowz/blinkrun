@@ -61,6 +61,8 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var bitmapInfo: CGBitmapInfo { kind.info }
     public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
+    /// Has the painter keep it under a number, in the colours of a screen or, if that is wanted, as its numbers are; false when it can't be read.
+    private var kept: ((UInt32, Bool) -> Bool)?
     public let encoded: Data?
     /// What kind of file it was read from.
     @_spi(Modules) public var from: String?
@@ -90,13 +92,25 @@ public final class CGImage: Hashable, @unchecked Sendable {
         (self.width, self.height, row, known, encoded) = (width, height, k.row(width), k, nil)
         (isMask, shouldInterpolate, renderingIntent, self.number, isThere) = (false, true, .defaultIntent, number, true)
     }
+    /// What the painter reads in its own way once it is drawn.
+    init(width: Int, height: Int, _ k: PixelKind, kept: @escaping (UInt32, Bool) -> Bool) {
+        (self.width, self.height, row, known, encoded) = (width, height, (width * k.each + 7) / 8, k, nil)
+        (isMask, shouldInterpolate, renderingIntent, self.kept) = (false, true, .defaultIntent, kept)
+    }
     /// What a list shows, painted when somebody asks for its px.
     @_spi(Modules) public convenience init(width: Int, height: Int, drawn: @escaping () -> DisplayList) { self.init(painted: Painter.nextImage(), width: width, height: height); (self.drawn, isThere) = (drawn, false) }
     /// The picture in a file, with each side so many times shorter if that is asked for: the whole of it is never in memory then. Nil when it has none.
     public init?(file: Data, times: Int = 1) {
         guard let h = Painter.header(file) else {
             // The painter has no use for it: its px are made here.
-            guard let f = PictureFile(file), let one = f.frames.first, let p = f.pixels(0) else { return nil }
+            guard let f = PictureFile(file), let one = f.frames.first else { return nil }
+            if PictureFile.isPacked(f.type) {
+                let g = f.photo(f.primary, times: times)
+                (width, height, row, known, kept, encoded) = (g.width, g.height, g.row, g.known, g.kept, nil)
+                (isMask, shouldInterpolate, renderingIntent) = (false, true, .defaultIntent)
+                return
+            }
+            guard let p = f.pixels(0) else { return nil }
             (width, height, row, known, given, encoded) = (one.width, one.height, one.width * one.kind!.each / 8, one.kind, p, nil)
             (isMask, shouldInterpolate, renderingIntent) = (false, true, .defaultIntent)
             return
@@ -122,6 +136,15 @@ public final class CGImage: Hashable, @unchecked Sendable {
     }
     /// What only the file has: 16 bits for each part, or colours that aren't those of the screen.
     private func own() -> Data? {
+        if let kept, kind.bits == 8, kind.space?.model == .rgb, kind.space?.name != CGColorSpace.sRGB {
+            let id = Painter.nextImage()
+            guard kept(id, true) else { return nil }
+            defer { Painter.forget(id) }
+            var k = kind, d = Data(count: bytesPerRow * height)
+            k.space = .rgb
+            d.withUnsafeMutableBytes { k.write(Painter.pixels(id, width, height), to: $0.baseAddress!.assumingMemoryBound(to: UInt8.self), width, height, row: bytesPerRow) }
+            return d
+        }
         guard let encoded, times == 1, kind.bits == 16 || kind.space?.model == .rgb && kind.space?.name != CGColorSpace.sRGB, let f = PictureFile(encoded) else { return nil }
         if kind.bits == 16 { return f.deepPixels() }
         guard let plain = f.unsaid(), let b = CGImage(file: plain)?.pixels, b.count == width * height * 4 else { return nil }
@@ -154,6 +177,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
             guard !isThere else { return }
             let id = listNumber
             if let drawn { _ = Painter.paint(drawn(), width, height, 1, false, as: id); self.drawn = nil }
+            else if given == nil, let kept { if !kept(id, false) { Painter.keep(id, width, height, [UInt8](repeating: 0, count: width * height * 4)) } }
             else if given == nil, let encoded { if !Painter.keep(id, file: encoded, times: times) { Painter.keep(id, width, height, [UInt8](repeating: 0, count: width * height * 4)) } }
             else if Painter.isHere, let k = kind.packed { (given!.data! as Data).withUnsafeBytes { Painter.keep(id, width, height, $0.baseAddress!, row: bytesPerRow, k) } }
             else { Painter.keep(id, width, height, converted()) }

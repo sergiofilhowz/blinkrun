@@ -290,9 +290,11 @@ fn (w: mut Program)->said(all: mut Question, node: u32) String {
             return ".input(${which})"
         }
     }
+    // A store has to be told that a range is made in there.
+    let half: bool = n.kind == Nk.Infix && w.name_of(n.c) == "..<"
     // The `?` of `names?.contains($0.name)` stays with what comes after it.
     let apart: bool = n.kind == Nk.If || n.kind == Nk.Block || n.kind == Nk.Chain
-    if !apart && !w.is_about(all, node) {
+    if !apart && !half && !w.is_about(all, node) {
         if w.is_written_out(node) {
             return ".value(${w.text_of(node)})"
         }

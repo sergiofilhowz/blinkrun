@@ -112,8 +112,38 @@ extension _AppendKeyPath {
     func appending<Root, Other, More>(path: ReferenceWritableKeyPath<Other, More>) -> ReferenceWritableKeyPath<Root, More>? where Self == PartialKeyPath<Root> { return _joined(path) as? ReferenceWritableKeyPath<Root, More> }
 }
 
+// ---- by key ----
+
+// What has a raw value is that for Objective-C, as an enum is a number.
+func _unkeyed<T>(_ x: T) -> Any? { return (x as? any RawRepresentable).map { _rawOf($0) } }
+func _rawOf<T: RawRepresentable>(_ x: T) -> Any { return x.rawValue }
+func _ofRaw<T: RawRepresentable>(_ type: T.Type, _ v: Any) -> Any? { return _keyedOrNil(v, T.RawValue.self).flatMap { type.init(rawValue: $0) } }
+func _whole<T: FixedWidthInteger>(_ type: T.Type, _ v: Any) -> Any? {
+    if let n = v as? Int { return T(truncatingIfNeeded: n) }
+    return ((v as? Double).map { $0.isFinite ? Int($0) : 0 } ?? (v as? Bool).map { $0 ? 1 : 0 }).map { T(truncatingIfNeeded: $0) }
+}
+func _real<T: BinaryFloatingPoint>(_ type: T.Type, _ v: Any) -> Any? { return ((v as? Double) ?? (v as? Int).map { Double($0) } ?? (v as? Bool).map { $0 ? 1 : 0 }).map { T($0) } }
+protocol _MayBe { static var _inner: Any.Type { get } }
+extension Optional: _MayBe { static var _inner: Any.Type { return Wrapped.self } }
+// A number is whatever kind of number the variable is.
+func _keyedOrNil<T>(_ v: Any, _ type: T.Type) -> T? {
+    if let one = v as? T { return one }
+    let to: Any.Type = (T.self as? any _MayBe.Type)?._inner ?? T.self
+    if let raw = to as? any RawRepresentable.Type { return _ofRaw(raw, v) as? T }
+    if to == Bool.self { return ((v as? Int).map { $0 != 0 } ?? (v as? Double).map { $0 != 0 }) as? T }
+    if let whole = to as? any FixedWidthInteger.Type { return _whole(whole, v) as? T }
+    if let real = to as? any BinaryFloatingPoint.Type { return _real(real, v) as? T }
+    return nil
+}
+// A value for a variable that is set by its key
+func _keyed<T>(_ v: Any?) -> T {
+    if let v { if let one = _keyedOrNil(v, T.self) { return one } } else if let none = v as? T { return none }
+    fatalError("Could not cast value to that type")
+}
+
 // ---- watched ----
 
-// Who is told of a new value of a `dynamic` variable; nobody, until somebody watches one.
-var _dynamicTold: ((AnyObject, String, Any, Any) -> Void)? = nil
-func _dynamicSet<T>(_ object: AnyObject, _ name: String, _ old: T, _ new: T) { if let told = _dynamicTold { told(object, name, old, new) } }
+// Who is told before and after a `dynamic` variable is set; nobody, until somebody watches one.
+var _dynamicTold: ((AnyObject, String, Bool) -> Void)? = nil
+func _dynamicWill(_ object: AnyObject, _ name: String) { if let told = _dynamicTold { told(object, name, true) } }
+func _dynamicDid(_ object: AnyObject, _ name: String) { if let told = _dynamicTold { told(object, name, false) } }

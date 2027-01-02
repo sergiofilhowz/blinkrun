@@ -80,4 +80,43 @@ final class BarredTests: XCTestCase {
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         check(copy.frame, 87.333, 338, 68, 44)
     }
+    /// Pages end where their view does, and are turned by as much as that is wide.
+    func testPagesOnItsSide() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        check(bar("pages"), 779, 0, 30, 182)
+        XCTAssertTrue(app.staticTexts["Page 0"].exists)
+        let pages = app.collectionViews.firstMatch
+        check(pages.frame, 62, 0, 750, 182)
+        pages.swipeLeft()
+        let second = app.staticTexts["Page 1"]
+        XCTAssertTrue(second.waitForExistence(timeout: 2))
+        XCTAssertEqual(second.frame.midX, 437, accuracy: 1)
+    }
+    /// A month is never wider than on a phone that stands.
+    func testAMonthOnItsSide() {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launchArguments = ["-screen", "barred", "-barred", "month"]
+        app.launch()
+        let ahead = app.buttons["Next Month"]
+        XCTAssertTrue(ahead.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.datePickers.firstMatch.frame.width, 742, accuracy: 20)
+        check(app.datePickers.collectionViews.firstMatch.frame, 245.667, app.datePickers.collectionViews.firstMatch.frame.minY, 391, 281.333)
+        XCTAssertEqual(ahead.frame.minX, 599.333, accuracy: 0.34)
+        XCTAssertEqual(app.buttons["Previous Month"].frame.minX, 556, accuracy: 0.34)
+    }
+    func testTheTabToSearchInBeginsTheSearch() {
+        app.launchArguments = ["-screen", "barred", "-barred", "linked"]
+        app.launch()
+        app.tabBars.buttons["Two"].tap()
+        XCTAssertTrue(app.staticTexts["Second"].waitForExistence(timeout: 2))
+        app.tabBars.buttons["Search"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 2))
+        app.buttons["close"].tap()
+        XCTAssertTrue(app.staticTexts["Second"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.tabBars.buttons["Two"].isSelected)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        // Chosen once more it begins again.
+        app.tabBars.buttons["Search"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 2))
+    }
 }
