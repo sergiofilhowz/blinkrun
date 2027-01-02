@@ -7,7 +7,7 @@ import Foundation
 @_foreign public nonisolated struct UIFocusHeading: OptionSet, Sendable {
     public let rawValue: UInt
     public init(rawValue: UInt) { self.rawValue = rawValue }
-    public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), next = Self(rawValue: 16), previous = Self(rawValue: 32), first = Self(rawValue: 64), last = Self(rawValue: 128)
+    public static let up = Self(rawValue: 1), down = Self(rawValue: 2), left = Self(rawValue: 4), right = Self(rawValue: 8), next = Self(rawValue: 16), previous = Self(rawValue: 32), first = Self(rawValue: 256), last = Self(rawValue: 512)
 }
 @MainActor @preconcurrency open class UIFocusUpdateContext: NSObject {
     public internal(set) weak var previouslyFocusedItem: (any UIFocusItem)?, nextFocusedItem: (any UIFocusItem)?

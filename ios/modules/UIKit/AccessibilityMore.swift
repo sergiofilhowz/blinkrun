@@ -100,7 +100,7 @@ extension UIAccessibility {
 
     @_foreign("UIAccessibilityExpandedStatus") public nonisolated enum ExpandedStatus: Int, Sendable { case unsupported, expanded, collapsed }
 
-    public nonisolated static let guidedAccessErrorDomain = "UIAccessibilityGuidedAccessErrorDomain"
+    public nonisolated static let guidedAccessErrorDomain = "UIGuidedAccessErrorDomain"
     @_foreign("UIGuidedAccessError") public struct GuidedAccessError: _BridgedStoredNSError, @unchecked Sendable {
         public let _nsError: NSError
         public init(_nsError e: NSError) { _nsError = e }
@@ -112,7 +112,7 @@ extension UIAccessibility {
     }
 }
 extension UIAccessibility.AssistiveTechnologyIdentifier { public static let notificationSwitchControl = Self(rawValue: "UIAccessibilityNotificationSwitchControlIdentifier") }
-extension UIAccessibilityTraits { public static let supportsZoom = Self(rawValue: 1 << 17) }
+extension UIAccessibilityTraits { public static let supportsZoom = Self(rawValue: 1 << 46) }
 /// How much a thing that is said matters among others
 @_foreign public nonisolated struct UIAccessibilityPriority: RawRepresentable, Hashable, Sendable {
     public let rawValue: String
@@ -123,11 +123,13 @@ extension UIAccessibilityTraits { public static let supportsZoom = Self(rawValue
 // MARK: Its news
 
 extension UIAccessibility {
+    // Some are still called what they were at first.
+    private nonisolated static func old(_ s: String) -> Foundation.Notification.Name { Foundation.Notification.Name("UIAccessibility" + s + "Changed") }
     private nonisolated static func news(_ s: String) -> Foundation.Notification.Name { Foundation.Notification.Name("UIAccessibility" + s + "Notification") }
     public nonisolated static let switchControlStatusDidChangeNotification = news("SwitchControlStatusDidChange"), assistiveTouchStatusDidChangeNotification = news("AssistiveTouchStatusDidChange"), videoAutoplayStatusDidChangeNotification = news("VideoAutoplayStatusDidChange")
-    public nonisolated static let closedCaptioningStatusDidChangeNotification = news("ClosedCaptioningStatusDidChange"), prefersCrossFadeTransitionsStatusDidChange = news("PrefersCrossFadeTransitionsStatusDidChange"), differentiateWithoutColorDidChangeNotification = news("ShouldDifferentiateWithoutColorDidChange")
-    public nonisolated static let grayscaleStatusDidChangeNotification = news("GrayscaleStatusDidChange"), guidedAccessStatusDidChangeNotification = news("GuidedAccessStatusDidChange"), hearingDevicePairedEarDidChangeNotification = news("HearingDevicePairedEarDidChange")
-    public nonisolated static let darkerSystemColorsStatusDidChangeNotification = news("DarkerSystemColorsStatusDidChange"), invertColorsStatusDidChangeNotification = news("InvertColorsStatusDidChange"), monoAudioStatusDidChangeNotification = news("MonoAudioStatusDidChange")
+    public nonisolated static let closedCaptioningStatusDidChangeNotification = old("ClosedCaptioning"), prefersCrossFadeTransitionsStatusDidChange = news("PrefersCrossFadeTransitionsStatusDidChange"), differentiateWithoutColorDidChangeNotification = news("ShouldDifferentiateWithoutColorDidChange")
+    public nonisolated static let grayscaleStatusDidChangeNotification = news("GrayscaleStatusDidChange"), guidedAccessStatusDidChangeNotification = old("GuidedAccessState"), hearingDevicePairedEarDidChangeNotification = news("HearingDevicePairedEarDidChange")
+    public nonisolated static let darkerSystemColorsStatusDidChangeNotification = news("DarkerSystemColorsStatusDidChange"), invertColorsStatusDidChangeNotification = old("InvertColors"), monoAudioStatusDidChangeNotification = old("MonoAudioStatus")
     public nonisolated static let onOffSwitchLabelsDidChangeNotification = news("OnOffSwitchLabelsDidChange"), reduceTransparencyStatusDidChangeNotification = news("ReduceTransparencyStatusDidChange"), shakeToUndoDidChangeNotification = news("ShakeToUndoDidChange")
     public nonisolated static let speakScreenStatusDidChangeNotification = news("SpeakScreenStatusDidChange"), speakSelectionStatusDidChangeNotification = news("SpeakSelectionStatusDidChange"), buttonShapesEnabledStatusDidChangeNotification = news("ButtonShapesEnabledStatusDidChange")
 }

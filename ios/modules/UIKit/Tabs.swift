@@ -3,7 +3,7 @@ import CoreGraphics
 
 // A bar of tabs, and the controller that shows one of its screens over it. Measured on Apple's simulator (iOS 27.2).
 
-@_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black }
+@_foreign public nonisolated enum UIBarStyle: Int, Sendable { case `default`, black, blackTranslucent }
 /// What a button of a bar and a tab have in common.
 @MainActor @preconcurrency open class UIBarItem: NSObject, UIAccessibilityIdentification {
     public required init?(coder: NSCoder) { unready("something of a bar out of an archive") }
@@ -132,10 +132,15 @@ extension UITabBarDelegate {
     open var isCustomizing: Bool { false }
     open var barTintColor: UIColor? { didSet { setNeedsDisplay() } }
     open var unselectedItemTintColor: UIColor? { didSet { ones.forEach { $0.setNeedsDisplay() } } }
-    open var isTranslucent = true { didSet { if isTranslucent != oldValue { superview?.setNeedsLayout() } } }
+    private var through: Bool?
+    /// A picture that one can't see through makes it one where nothing goes on below.
+    open var isTranslucent: Bool { get { through ?? (backgroundImage?.coversAll != true) } set { if newValue != isTranslucent { superview?.setNeedsLayout() }; through = newValue } }
     open var barStyle = UIBarStyle.default, itemPositioning = ItemPositioning.automatic, itemWidth: CGFloat = 0, itemSpacing: CGFloat = 0
-    open var backgroundImage: UIImage?, shadowImage: UIImage?, selectionIndicatorImage: UIImage?
-    open var standardAppearance = UITabBarAppearance() { didSet { ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } }
+    open var backgroundImage: UIImage? { didSet { superview?.setNeedsLayout() } }
+    open var shadowImage: UIImage?, selectionIndicatorImage: UIImage?
+    /// What an app has said of it, if it has
+    private var dressed: UITabBarAppearance?
+    open var standardAppearance = UITabBarAppearance() { didSet { dressed = standardAppearance; ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } }
     open var scrollEdgeAppearance: UITabBarAppearance? { didSet { ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } }
     open override func tintColorDidChange() { super.tintColorDidChange(); ones.forEach { $0.setNeedsDisplay() } }
 
@@ -181,10 +186,15 @@ extension UITabBarDelegate {
         if moves { Frame.moves = true }
     }
     private func paint(_ o: One, into list: DisplayList, scale: CGFloat) {
-        let i = o.item, on = i === selectedItem, t = traitCollection, look = (i.scrollEdgeAppearance ?? i.standardAppearance ?? scrollEdgeAppearance ?? standardAppearance).stackedLayoutAppearance, s = on ? look.selected : i.isEnabled ? look.normal : look.disabled
-        let said = s.titleTextAttributes.merging(i.looks[on ? .selected : i.isEnabled ? .normal : .disabled] ?? i.looks[.normal] ?? [:]) { $1 }
-        let usual: UIColor = on ? tintColor : i.isEnabled ? unselectedItemTintColor ?? .label : .tertiaryLabel
-        Looks.tab(into: list, in: o.bounds, i.picture(on), turned: o.turns(i.picture(on)), flip: o.effectiveUserInterfaceLayoutDirection == .rightToLeft, isSmall ? "" : i.words, badge: isSmall ? nil : i.badgeValue, on: on, ink: Looks.ink(s.iconColor ?? usual, t), words: Looks.ink(said[.foregroundColor] as? UIColor ?? usual, t), font: said[.font] as? UIFont, badge: Looks.ink(i.badgeColor ?? s.badgeBackgroundColor ?? .systemRed, t), scale: scale)
+        let i = o.item, on = i === selectedItem, t = traitCollection, lies = Phone.current.isLying
+        // Measured: on glass only the chosen one has colours of an app's, its words that of its picture unless they say another. The others have the system's, and of their words' looks the font;
+        // `unselectedItemTintColor` and what is said of an item's own words show nothing.
+        let dress = i.scrollEdgeAppearance ?? i.standardAppearance ?? scrollEdgeAppearance ?? dressed, look = dress.map { lies ? $0.compactInlineLayoutAppearance : $0.stackedLayoutAppearance }, s = look.map { on ? $0.selected : i.isEnabled ? $0.normal : $0.disabled }
+        let own = on ? i.looks[.selected] ?? [:] : [:], said = (s?.titleTextAttributes ?? [:]).merging(own) { $1 }, ink: UIColor = on ? s?.iconColor ?? tintColor : i.isEnabled ? .label : .tertiaryLabel
+        var badge = Looks.Badge(words: isSmall ? nil : i.badgeValue, ground: Looks.ink(s?.badgeBackgroundColor ?? (dress == nil ? i.badgeColor : nil) ?? .systemRed, t))
+        // That of a bar with an appearance is a little larger, and goes the other way from what it is told from side to side.
+        if let s { (badge.font, badge.ink, badge.by, badge.wordsBy) = (s.badgeTextAttributes[.font] as? UIFont ?? .systemFont(ofSize: lies ? 10 : 13), (s.badgeTextAttributes[.foregroundColor] as? UIColor).map { Looks.ink($0, t) } ?? badge.ink, UIOffset(horizontal: -s.badgePositionAdjustment.horizontal, vertical: s.badgePositionAdjustment.vertical), s.badgeTitlePositionAdjustment) }
+        Looks.tab(into: list, in: o.bounds, i.picture(on), turned: o.turns(i.picture(on)), flip: o.effectiveUserInterfaceLayoutDirection == .rightToLeft, isSmall ? "" : i.words, badge: badge, on: on, ink: Looks.ink(ink, t), words: Looks.ink(on ? said[.foregroundColor] as? UIColor ?? ink : ink, t), font: (said[.font] ?? look?.normal.titleTextAttributes[.font]) as? UIFont, by: s?.titlePositionAdjustment ?? .zero, scale: scale)
     }
 
     // MARK: Fingers
@@ -263,7 +273,8 @@ extension UITabBarControllerDelegate {
     open var image: UIImage? { didSet { dress() } }
     /// Another picture while it is the one that shows
     open var selectedImage: UIImage? { didSet { dress() } }
-    open var subtitle: String?, userInfo: Any?, isHidden = false, preferredPlacement = Placement.automatic, allowsHiding = false, isHiddenByDefault = false
+    open var subtitle: String?, userInfo: Any?, isHidden = false, allowsHiding = false, isHiddenByDefault = false
+    open var preferredPlacement = Placement.automatic { didSet { if preferredPlacement != oldValue { tabBarController?.placed() } } }
     /// The group that it is in
     public internal(set) weak var parent: UITabGroup?
     open var badgeValue: String? { didSet { dress() } }
@@ -296,13 +307,17 @@ extension UITabBarControllerDelegate {
     /// On a phone those that say that they are hidden are there too. Where an app says which ones a narrow screen has, the others come last, without a place in the bar.
     private var shown: [UITab] = []
     /// The names of those that a narrow screen has
-    open var compactTabIdentifiers: [String]? { didSet { let was = shown.indices.contains(now) ? shown[now] : nil; lines(); if let was, let i = shown.firstIndex(where: { $0 === was }) { now = i }; dress() } }
+    open var compactTabIdentifiers: [String]? { didSet { placed() } }
     private var left = 0
     private func lines() {
         let all = compactTabIdentifiers.map { n in n.compactMap { n in own.first { $0.identifier == n } } } ?? own
         left = own.count - all.count
-        shown = all + own.filter { t in !all.contains { $0 === t } }
+        // Pinned ones stand last in the bar, also where the others go on under "More".
+        let pins = all.filter { $0.preferredPlacement == .pinned }, loose = all.filter { $0.preferredPlacement != .pinned }, room = max(0, (all.count > 5 ? 4 : all.count) - pins.count)
+        shown = loose.prefix(room) + pins + loose.dropFirst(room) + own.filter { t in !all.contains { $0 === t } }
     }
+    func has(_ t: UITab) -> Bool { let top = sequence(first: t, next: { $0.parent }).reversed()[0]; return shown.prefix(count).contains { $0 === top } }
+    func placed() { let was = shown.indices.contains(now) ? shown[now] : nil; lines(); if let was, let i = shown.firstIndex(where: { $0 === was }) { now = i }; dress() }
 
     open var viewControllers: [UIViewController]? { get { all } set { setViewControllers(newValue, animated: false) } }
     open func setViewControllers(_ c: [UIViewController]?, animated: Bool) {

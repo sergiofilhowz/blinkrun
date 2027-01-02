@@ -69,7 +69,6 @@ UIKit UIBarButtonItemGroup.alwaysAvailable: whether a bar that its user can chan
 UIKit UIKeyboardLayoutGuide.followsUndockedKeyboard: a phone's keyboard can't be taken from its place
 UIKit UIScene.requestingScene: which of several windows asked for another; a phone has one
 UIKit UISceneWindowingBehaviors.*: the buttons of a window
-UIKit UISearchBar.isLookToDictateEnabled: for a headset
 UIKit UISplitViewController.displayModeButtonVisibility: one column shows at a time on a phone
 UIKit UISplitViewController.maximumInspectorColumnWidth: an inspector is a sheet on a phone
 UIKit UISplitViewController.maximumPrimaryColumnWidth: one column shows at a time on a phone
@@ -202,8 +201,9 @@ QuartzCore CALayer.drawsAsynchronously: on which thread it is drawn
 QuartzCore CALayer.wantsExtendedDynamicRangeContent: brighter than white, which a picture of the screen doesn't have
 QuartzCore CAMetalLayer.allowsNextDrawableTimeout: how long a frame is waited for
 QuartzCore CAMetalLayer.maximumDrawableCount: how many frames are on their way at once
+QuartzCore CALayer.contentsFormat: measured: what is drawn is the same
+QuartzCore CATextLayer.allowsFontSubpixelQuantization: measured: its letters move by a pixel at the most
 UIKit NSLayoutManager.allowsNonContiguousLayout: when a text is laid out, not where
-UIKit UIApplication.applicationIconBadgeNumber: on the app's icon; the home screen isn't there
 UIKit UIApplication.isIdleTimerDisabled: a simulator doesn't fall asleep
 UIKit UIDocumentProperties.*: what has one says `unready` itself
 UIKit UIBarMinimization.*: a bar that is to get small says `unready` itself
@@ -213,7 +213,6 @@ UIKit UIDocumentBrowserTransitionController.*: of a screen that says `unready` i
 UIKit UIDocumentBrowserAction.*: of a screen that says `unready` itself
 UIKit UITextFormattingViewController.*: the screen says `unready` itself
 UIKit UIVideoEditorController.videoPath: the screen says `unready` itself
-UIKit UIImageView.preferredImageDynamicRange: brighter than white, which a picture of the screen doesn't have
 UIKit UIInputViewController.hasDictationKey: of keyboards that are apps, for the system's row beneath them
 UIKit UITextDropProposal.useFastSameViewOperations: how quickly words that stay in their field move, not where to
 UIKit UITextInputContext.*: what an app expects next, so that the system gets ready
@@ -233,7 +232,6 @@ UIKit UIDevice.playInputClick(): a click that is heard
 UIKit UIImpactFeedbackGenerator.impactOccurred(): felt, not seen; a simulator does nothing
 UIKit UICanvasFeedbackGenerator.alignmentOccurred(): felt, not seen; a simulator does nothing
 UIKit NSObject.prepareForInterfaceBuilder(): called by Xcode's canvas
-UIKit NSExtensionContext.cancelRequest(): of an app that runs inside of another
 UIKit UIInputViewController.advanceToNextInputMode(): of keyboards that are apps
 UIKit UIInputViewController.handleInputModeList(): of keyboards that are apps
 UIKit UIResponder.clearTextInputContextIdentifier(): which of several keyboards was used there last; it has one
@@ -256,6 +254,21 @@ UIKit UISwitch.onImage: without effect since iOS 7
 # It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
 UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
 UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while another finger carries it
+UIKit UIViewController.providesPresentationContextTransitionStyle: measured: who is presented says how it comes, whatever the context has
+UIKit UISheetPresentationController.widthFollowsPreferredContentSizeWhenEdgeAttached: measured on a phone on its side: a large sheet is as wide with it as without
+UIKit UITableView.cellLayoutMarginsFollowReadableWidth: measured upright and on its side: a phone is as narrow as what reads well
+UIKit UIBarItem.landscapeImagePhoneInsets: measured: a bar on glass has the same picture on its side
+UIKit UITabBarAppearance.inlineLayoutAppearance: of a bar on a wide screen; a phone's has the stacked one and the compact one
+UIKit UITabBarAppearance.selectionIndicatorTintColor: measured: a bar on glass shows none of it
+UIKit UITabBarAppearance.stackedItemPositioning: measured: a bar on glass places its tabs by itself
+UIKit UITabBarAppearance.stackedItemWidth: measured: a bar on glass places its tabs by itself
+UIKit UITabBarAppearance.stackedItemSpacing: measured: a bar on glass places its tabs by itself
+UIKit UITabBar.itemWidth: measured: a bar on glass places its tabs by itself
+UIKit UITabBar.itemSpacing: measured: a bar on glass places its tabs by itself
+UIKit UITab.allowsHiding: for its user in a sidebar
+UIKit UITab.isHiddenByDefault: measured: a phone has it in its bar all the same; it is for its user in a sidebar
+UIKit UILabel.preferredVibrancy: measured: its words on a blur are the same with it
+UIKit UITextView.usesStandardTextScaling: measured: what is seen is the same, for a phone's text has that scale anyway
 
 # What only changes how fast a store answers, or is the store's own.
 CoreData NSPropertyDescription.isIndexed: an index changes how fast a store finds, and nothing that it finds

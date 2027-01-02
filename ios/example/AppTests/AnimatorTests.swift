@@ -6,7 +6,7 @@ import XCTest
 @MainActor final class AnimatorTests: XCTestCase {
     private var window: UIWindow!, v: UIView!
     override func setUp() async throws {
-        window = UIWindow(frame: UIScreen.main.bounds)
+        window = UIWindow.ofThePhone(UIScreen.main.bounds)
         window.rootViewController = UIViewController()
         window.isHidden = false
         v = UIView(frame: CGRect(x: 0, y: 200, width: 50, height: 50))

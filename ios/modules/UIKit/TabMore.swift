@@ -70,8 +70,8 @@ final class TabAccessoryPlate: UIView {
 // MARK: Tabs in groups
 
 extension UITab {
-    /// Whether it has a place in the bar: one that is hidden has it too on a phone, and one of a narrow screen's rest has none.
-    public var hasVisiblePlacement: Bool { tabBarController?.tabBar.items?.contains { $0 === item } ?? false }
+    /// Measured on a phone: it goes by what it asks for, not by whether it is in the bar; where an app says which ones a narrow screen has, the rest have none.
+    public var hasVisiblePlacement: Bool { tabBarController?.has(self) == true && preferredPlacement != .optional && preferredPlacement != .sidebarOnly }
     @_foreign("UITabPlacement") public nonisolated enum Placement: Int, Sendable { case automatic, `default`, optional, movable, pinned, fixed, sidebarOnly }
     /// The one in it that shows, or itself
     var leaf: UITab { (self as? UITabGroup)?.selectedChild?.leaf ?? self }
