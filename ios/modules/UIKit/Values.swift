@@ -21,7 +21,7 @@
 @_foreign public nonisolated enum UITraitEnvironmentLayoutDirection: Int, Sendable { case unspecified = -1, leftToRight, rightToLeft; init(_ d: UIUserInterfaceLayoutDirection) { self = d == .rightToLeft ? .rightToLeft : .leftToRight } }
 @_foreign public nonisolated enum UIAccessibilityContrast: Int, Sendable { case unspecified = -1, normal, high }
 /// What kind of list something is in
-@_foreign public nonisolated enum UIListEnvironment: Int, Sendable { case unspecified = -1, none, plain, grouped, insetGrouped, sidebar, sidebarPlain }
+@_foreign public nonisolated enum UIListEnvironment: Int, Sendable { case unspecified, none, plain, grouped, insetGrouped, sidebar, sidebarPlain }
 @_foreign public nonisolated enum UIUserInterfaceLevel: Int, Sendable { case unspecified = -1, base, elevated }
 @_foreign public nonisolated enum UILegibilityWeight: Int, Sendable { case unspecified = -1, regular, bold }
 @_foreign public nonisolated enum UIDisplayGamut: Int, Sendable { case unspecified = -1, SRGB, P3 }

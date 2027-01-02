@@ -79,12 +79,29 @@ import CoreGraphics
     open var sectionFooterHeight = automaticDimension { didSet { if sectionFooterHeight != oldValue { renew() } } }
     open var estimatedRowHeight = automaticDimension { didSet { if estimatedRowHeight != oldValue { renew() } } }
     open var estimatedSectionHeaderHeight = automaticDimension, estimatedSectionFooterHeight = automaticDimension
-    open var fillerRowHeight: CGFloat = 0
+    /// How far apart the lines are that fill a table that is shorter than it has room for. One of groups has none, whatever it is told.
+    open var fillerRowHeight: CGFloat = 0 { didSet { if style != .plain { fillerRowHeight = 0 } else if fillerRowHeight != oldValue { setNeedsLayout() } } }
+    private var fillers: [Hairline] = []
+    private func fills() {
+        let high = fillerRowHeight == Self.automaticDimension ? guess : fillerRowHeight, i = separatorInset, flip = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let n = high > 0 && separatorStyle != .none && all < bounds.maxY ? Int(((bounds.maxY - all) / high).rounded(.up)) : 0
+        while fillers.count > n { fillers.removeLast().removeFromSuperview() }
+        while fillers.count < n { let l = Hairline(); fillers.append(l); insertSubview(l, at: 0) }
+        for (k, l) in fillers.enumerated() {
+            let r = CGRect(x: flip ? i.right : i.left, y: all + CGFloat(k + 1) * high - 1, width: max(0, bounds.width - i.left - i.right), height: 1)
+            if l.frame != r { l.frame = r }
+            let c = separatorColor ?? .clear
+            if l.color != c || l.effect !== separatorEffect { (l.color, l.effect) = (c, separatorEffect); l.setNeedsDisplay() }
+        }
+    }
     open var sectionHeaderTopPadding = automaticDimension { didSet { if sectionHeaderTopPadding != oldValue { renew() } } }
     private(set) var isInsetGiven = false
     private var inset: UIEdgeInsets?
     open var separatorInset: UIEdgeInsets { get { inset ?? UIEdgeInsets(top: 0, left: style == .insetGrouped ? 20 : 16, bottom: 0, right: 0) } set { inset = newValue; isInsetGiven = true; redress() } }
-    open var separatorInsetReference = SeparatorInsetReference.fromCellEdges
+    /// Whether what the app says is from the edges, or from where its lines are by themselves.
+    open var separatorInsetReference = SeparatorInsetReference.fromCellEdges { didSet { redress() } }
+    /// What an app gave, from the edges
+    func fromEdges(_ i: UIEdgeInsets) -> UIEdgeInsets { guard separatorInsetReference == .fromAutomaticInsets else { return i }; let m: CGFloat = style == .insetGrouped ? 20 : 16; return UIEdgeInsets(top: i.top, left: i.left + m, bottom: i.bottom, right: i.right + m) }
     open var separatorStyle = UITableViewCell.SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
     open var separatorEffect: UIVisualEffect? { didSet { redress() } }
@@ -108,7 +125,7 @@ import CoreGraphics
     private var index: SideIndex?, askedIndex = false
     /// How much the letters at its side take of its rows.
     var sideRoom: CGFloat { style == .insetGrouped || index?.superview !== self ? 0 : index!.wide }
-    private func redress() { for c in cells.values { c.setNeedsLayout() } }
+    private func redress() { for c in cells.values { c.setNeedsLayout() }; if fillerRowHeight != 0 { setNeedsLayout() } }
 
     // MARK: Heights
     private var isPlain: Bool { style == .plain }
@@ -411,6 +428,7 @@ import CoreGraphics
         }
         if let stand { stand.cell.frame = opening }
         ends()
+        if fillerRowHeight != 0 || !fillers.isEmpty { fills() }
         prefetch()
     }
     private func show(_ c: UITableViewCell, _ i: IndexPath) {
@@ -445,6 +463,11 @@ import CoreGraphics
         super.adjustedContentInsetDidChange()
         if style == .plain, let c = cells[IndexPath(row: 0, section: 0)] { lines(of: c) }
     }
+    /// Whether a bar is over it: what only the clock is over, or what has room from the app, isn't.
+    private var isUnderBar: Bool {
+        guard adjustedContentInset.top > 0, let n = (sequence(first: self as UIResponder) { $0.next }.first { $0 is UIViewController } as? UIViewController)?.navigationController else { return false }
+        return !n.isNavigationBarHidden
+    }
     /// The lines of a row, which depend on where it is and on the one after it.
     func lines(of c: UITableViewCell) {
         guard let i = indexPath(for: c) ?? nil, let p = parts?[i.section] else { return c.lines(top: false, bottom: false, whole: false) }
@@ -453,7 +476,7 @@ import CoreGraphics
         c.isLast = last
         switch style {
         // The very first has one over it too, if the table goes on under a bar and nothing else comes first.
-        case .plain: c.lines(top: i == IndexPath(row: 0, section: 0) && p.head == 0 && tableHeaderView == nil && adjustedContentInset.top > 0 && !c.isMarked, bottom: !bare && !(last && p.foot > 0), whole: false)
+        case .plain: c.lines(top: i == IndexPath(row: 0, section: 0) && p.head == 0 && tableHeaderView == nil && isUnderBar && !c.isMarked, bottom: !bare && !(last && p.foot > 0), whole: false)
         case .grouped: c.lines(top: i.row == 0 && !c.isMarked, bottom: !bare, whole: last)
         case .insetGrouped: c.lines(top: false, bottom: !bare && !last, whole: false)
         }
@@ -856,7 +879,8 @@ extension UITableView: Laden, DropPlaces {
         s.allowsMoveOperation = d.tableView(self, dragSessionAllowsMoveOperation: s)
         d.tableView(self, dragSessionWillBegin: s)
     }
-    func cargoState(_ i: IndexPath, _ on: Int) { cells[i]?.dragStateDidChange(.init(rawValue: on)!) }
+    func cargoState(_ i: IndexPath, _ on: Int) { guard let c = cells[i] else { return }; c.drags = on == 0 ? .none : on == 1 ? .lifting : .dragging; c.dragStateDidChange(.init(rawValue: on)!) }
+    func aims(_ i: IndexPath?, _ on: Bool) { for (k, c) in cells { c.aimed = !on ? .none : k == i ? .targeted : .notTargeted } }
     var rowMenus: RowMenus { menus }
     func cargoMoves(_ i: IndexPath) -> Bool { sourceSays.has("tableView:moveRowAt:to:") && source?.tableView(self, canMoveRowAt: i) == true }
     var isDock: Bool { dropDelegate != nil }

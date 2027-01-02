@@ -32,7 +32,7 @@ extension UIToolTipInteractionDelegate { public func toolTipInteraction(_ i: UIT
     public static func highlight(_ p: UITargetedPreview) -> UIPointerEffect { UIPointerHighlightEffect(preview: p) }
     public static func lift(_ p: UITargetedPreview) -> UIPointerEffect { UIPointerLiftEffect(preview: p) }
     public static func hover(_ p: UITargetedPreview, preferredTintMode t: TintMode = .overlay, prefersShadow: Bool = false, prefersScaledContent: Bool = true) -> UIPointerEffect { let e = UIPointerHoverEffect(preview: p); (e.preferredTintMode, e.prefersShadow, e.prefersScaledContent) = (t, prefersShadow, prefersScaledContent); return e }
-    @_foreign("UIPointerEffectTintMode") public nonisolated enum TintMode: Int, Sendable { case none, overlay, underlay }
+    public nonisolated enum TintMode: Sendable { case none, overlay, underlay }
 }
 @MainActor @preconcurrency public final class UIPointerHighlightEffect: UIPointerEffect {}
 @MainActor @preconcurrency public final class UIPointerLiftEffect: UIPointerEffect {}
@@ -54,9 +54,9 @@ public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius
 @MainActor @preconcurrency public final class UIPointerAccessory: NSObject {
     public struct Position: Hashable, Sendable {
         public var offset: CGFloat, angle: CGFloat
-        public static let defaultOffset: CGFloat = 20
+        public static let defaultOffset: CGFloat = 14
         public init(offset: CGFloat, angle: CGFloat) { (self.offset, self.angle) = (offset, angle) }
-        private static func at(_ n: CGFloat) -> Position { Position(offset: 20, angle: n * .pi / 4) }
+        private static func at(_ n: CGFloat) -> Position { Position(offset: defaultOffset, angle: n * .pi / 4) }
         public static let top = at(0), topRight = at(1), right = at(2), bottomRight = at(3), bottom = at(4), bottomLeft = at(5), left = at(6), topLeft = at(7)
     }
     public let shape: UIPointerShape, position: Position
@@ -205,8 +205,9 @@ public typealias UIContextMenuActionProvider = ([UIMenuElement]) -> UIMenu?
     public var preferredMenuElementOrder = ElementOrder.automatic
     /// Whether keys choose by the first letters of what an element says: here as in every menu.
     public var allowsTypeSelect = true
-    public var badgeCount = 0 { didSet { if badgeCount != 0 { unready("the number beside what a menu is for") as Void } } }
-    public var secondaryItemIdentifiers: Set<AnyHashable> = [] { didSet { if !secondaryItemIdentifiers.isEmpty { unready("a menu for several items at once") as Void } } }
+    /// The number at what is lifted, where that is for several; one alone has none.
+    public var badgeCount = 0
+    public var secondaryItemIdentifiers: Set<AnyHashable> = []
     public let identifier: any NSCopying, previewProvider: (() -> UIViewController?)?, actionProvider: (([UIMenuElement]) -> UIMenu?)?
     public init(identifier: (any NSCopying)? = nil, previewProvider: (() -> UIViewController?)? = nil, actionProvider: (([UIMenuElement]) -> UIMenu?)? = nil) { (self.identifier, self.previewProvider, self.actionProvider) = (identifier ?? NSUUID(), previewProvider, actionProvider) }
 }

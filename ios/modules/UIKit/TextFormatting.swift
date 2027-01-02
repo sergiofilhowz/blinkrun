@@ -6,26 +6,26 @@ import Foundation
     public nonisolated struct ComponentKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let formattingStyles = Self(rawValue: "formattingStyles"), fontAttributes = Self(rawValue: "fontAttributes"), fontPicker = Self(rawValue: "fontPicker"), fontSize = Self(rawValue: "fontSize"), fontPointSize = Self(rawValue: "fontPointSize"), lineHeight = Self(rawValue: "lineHeight")
-        public static let listStyles = Self(rawValue: "listStyles"), textAlignment = Self(rawValue: "textAlignment"), textAlignmentAndJustification = Self(rawValue: "textAlignmentAndJustification"), textIndentation = Self(rawValue: "textIndentation"), textColor = Self(rawValue: "textColor"), highlight = Self(rawValue: "highlight"), highlightPicker = Self(rawValue: "highlightPicker")
+        public static let formattingStyles = Self(rawValue: "UITextFormattingViewControllerFormattingStylesComponent"), fontAttributes = Self(rawValue: "UITextFormattingViewControllerFontAttributesComponent"), fontPicker = Self(rawValue: "UITextFormattingViewControllerFontPickerComponent"), fontSize = Self(rawValue: "UITextFormattingViewControllerFontSizeComponent"), fontPointSize = Self(rawValue: "UITextFormattingViewControllerFontPointSizeComponent"), lineHeight = Self(rawValue: "UITextFormattingViewControllerLineHeightComponent")
+        public static let listStyles = Self(rawValue: "UITextFormattingViewControllerListStylesComponent"), textAlignment = Self(rawValue: "UITextFormattingViewControllerTextAlignmentComponent"), textAlignmentAndJustification = Self(rawValue: "UITextFormattingViewControllerTextAlignmentAndJustificationComponent"), textIndentation = Self(rawValue: "UITextFormattingViewControllerTextIndentationComponent"), textColor = Self(rawValue: "UITextFormattingViewControllerTextColorComponent"), highlight = Self(rawValue: "UITextFormattingViewControllerHighlightComponent"), highlightPicker = Self(rawValue: "UITextFormattingViewControllerHighlightPickerComponent")
     }
     @_foreign public nonisolated enum ComponentSize: Int, Sendable { case automatic, mini, small, regular, large, extraLarge }
     public nonisolated struct Highlight: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let `default` = Self(rawValue: "default"), purple = Self(rawValue: "purple"), pink = Self(rawValue: "pink"), orange = Self(rawValue: "orange"), mint = Self(rawValue: "mint"), blue = Self(rawValue: "blue")
+        public static let `default` = Self(rawValue: "UITextFormattingViewControllerHighlightDefault"), purple = Self(rawValue: "UITextFormattingViewControllerHighlightPurple"), pink = Self(rawValue: "UITextFormattingViewControllerHighlightPink"), orange = Self(rawValue: "UITextFormattingViewControllerHighlightOrange"), mint = Self(rawValue: "UITextFormattingViewControllerHighlightMint"), blue = Self(rawValue: "UITextFormattingViewControllerHighlightBlue")
     }
     public nonisolated struct TextAlignment: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let left = Self(rawValue: "left"), center = Self(rawValue: "center"), right = Self(rawValue: "right"), justified = Self(rawValue: "justified"), natural = Self(rawValue: "natural")
+        public static let left = Self(rawValue: "UITextFormattingViewControllerTextAlignmentLeft"), center = Self(rawValue: "UITextFormattingViewControllerTextAlignmentCenter"), right = Self(rawValue: "UITextFormattingViewControllerTextAlignmentRight"), justified = Self(rawValue: "UITextFormattingViewControllerTextAlignmentJustified"), natural = Self(rawValue: "UITextFormattingViewControllerTextAlignmentNatural")
         public init(nsTextAlignment a: NSTextAlignment) { self = switch a { case .left: .left; case .center: .center; case .right: .right; case .justified: .justified; default: .natural } }
         public var nsTextAlignment: NSTextAlignment { switch self { case .left: .left; case .center: .center; case .right: .right; case .justified: .justified; default: .natural } }
     }
     public nonisolated struct TextList: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let disc = Self(rawValue: "disc"), hyphen = Self(rawValue: "hyphen"), decimal = Self(rawValue: "decimal"), other = Self(rawValue: "other")
+        public static let disc = Self(rawValue: "UITextFormattingViewControllerTextListDisc"), hyphen = Self(rawValue: "UITextFormattingViewControllerTextListHyphen"), decimal = Self(rawValue: "UITextFormattingViewControllerTextListDecimal"), other = Self(rawValue: "UITextFormattingViewControllerTextListOther")
     }
     @MainActor @preconcurrency public final class Component: NSObject, NSCopying {
         public let componentKey: ComponentKey, preferredSize: ComponentSize

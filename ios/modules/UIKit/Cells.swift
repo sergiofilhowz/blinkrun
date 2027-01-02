@@ -122,6 +122,7 @@ final class Hairline: UIView {
     open var configurationState: UICellConfigurationState {
         var s = UICellConfigurationState(traitCollection: traitCollection)
         (s.isSelected, s.isHighlighted, s.isEditing, s.isSwiped, s.isReordering, s.isDisabled) = (isSelected, isHighlighted, isEditing, isSwiped, isCarried, !isUserInteractionEnabled)
+        (s.cellDragState, s.cellDropState) = (drags, aimed)
         return s
     }
     public typealias ConfigurationUpdateHandler = (UITableViewCell, UICellConfigurationState) -> Void
@@ -327,9 +328,12 @@ final class Hairline: UIView {
     private var inset: UIEdgeInsets?
     /// In groups that are edited the line begins with the words where one reads from the right, and further out where one reads from the left: both measured.
     open var separatorInset: UIEdgeInsets {
-        get { inset ?? table.map { t in t.isInsetGiven ? t.separatorInset : UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; if table?.isInsetGiven != true { e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end }; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
+        get { told ?? table.map { t in UIEdgeInsets(top: 0, left: t.style == .insetGrouped ? edits && start > 0 ? flips ? 16 + start + indent : 16 : 20 : 20, bottom: 0, right: t.style == .insetGrouped ? 20 : max(16, t.sideRoom)) }.map { var e = $0; e.left = pictureEnd ?? e.left - near + clear.lead; e.right += clear.end; return e } ?? UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0) }
         set { inset = newValue; setNeedsLayout() }
     }
+    /// What the app gave it or its table, and that from its edges: its words begin there too, or after its picture.
+    private var told: UIEdgeInsets? { inset ?? (table?.isInsetGiven == true ? table!.separatorInset : nil) }
+    private var edges: UIEdgeInsets? { told.map { table?.fromEdges($0) ?? $0 } }
     /// Where the words begin that come after a picture.
     private var pictureEnd: CGFloat? {
         let off = flips ? bounds.width - contentView.frame.maxX : contentView.frame.minX
@@ -352,7 +356,7 @@ final class Hairline: UIView {
         put(&over, top, table?.style == .plain ? CGRect(origin: CGPoint(x: line.minX, y: 0), size: line.size) : CGRect(x: 0, y: 0, width: bounds.width, height: 1))
         put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
     }
-    private var line: CGRect { let i = table == nil && inset == nil ? UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8) : separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
+    private var line: CGRect { let i = table == nil && inset == nil ? UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8) : edges ?? separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
     /// Of its section
     var isLast = false
     /// The margins that the table has for its rows.
@@ -412,7 +416,7 @@ final class Hairline: UIView {
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         // Of one that is in no table, as measured, the words begin four points earlier.
-        let indent = indent + within.lead, lead = (start > 0 || table == nil ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
+        let indent = indent + within.lead, given = start > 0 || table == nil ? nil : edges?.left, lead = given.map { $0 + indent } ?? (start > 0 || table == nil ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
         var x = lead
         // Large words need more where a switch is.
         let extra = stacks ? ((edits ? editingAccessoryView : accessoryView) as? UISwitch)?.bounds.height ?? 0 : 0
@@ -429,7 +433,7 @@ final class Hairline: UIView {
                 r.origin.y = stacks ? ceil((h - r.height) / 2) : (r.minY * px - 0.01).rounded() / px
                 // Large words begin after it in their first line, if it isn't higher than that.
                 isInLine = stacks && has(words) && s.height <= words!.font.lineHeight
-                if isInLine { (inLine, words!.lead) = (r, s.width + 20) } else { put(p, r); if !only { words?.lead = 0 }; x = max(left + column, at + s.width) + 15; if stacks { tall = max(tall, ceil(s.height + RowSizes.fold(words?.font.pointSize ?? 17) - 0.01)) } }
+                if isInLine { (inLine, words!.lead) = (r, s.width + 20) } else { put(p, r); if !only { words?.lead = 0 }; x = given.map { max($0 + indent, at + s.width + 15) } ?? max(left + column, at + s.width) + 15; if stacks { tall = max(tall, ceil(s.height + RowSizes.fold(words?.font.pointSize ?? 17) - 0.01)) } }
             } else { put(p, .zero); isInLine = false; words?.lead = 0 }
         } else if isInLine { isInLine = false; words?.lead = 0 }
         defer { if isInLine, !only, let p = picture { var r = inLine; r.origin.y = (words!.frame.minY + sizes.middle(words!.font.lineHeight) - r.height / 2).rounded(.down); put(p, r) } }
@@ -492,6 +496,9 @@ final class Hairline: UIView {
     open override func invalidateIntrinsicContentSize() { super.invalidateIntrinsicContentSize(); sizes() }
 
     open func dragStateDidChange(_ s: DragState) {}
+    /// It is on its way; something else is over the table, or would go into this one.
+    var drags = UICellConfigurationState.DragState.none { didSet { if drags != oldValue { setNeedsUpdateConfiguration() } } }
+    var aimed = UICellConfigurationState.DropState.none { didSet { if aimed != oldValue { setNeedsUpdateConfiguration() } } }
     open var userInteractionEnabledWhileDragging = false
 
     // MARK: Who asks

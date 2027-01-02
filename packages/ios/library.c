@@ -702,6 +702,9 @@ IN_A_ROW modules_UIKit_AskedApp_swift[] = {
 IN_A_ROW modules_UIKit_Around_swift[] = {
 #embed "../../ios/modules/UIKit/Around.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Archives_swift[] = {
+#embed "../../ios/modules/UIKit/Archives.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Application_swift[] = {
 #embed "../../ios/modules/UIKit/Application.swift" suffix(,)
 10};
@@ -4736,6 +4739,7 @@ static const struct {
     {"modules/UIKit/Animators.swift", modules_UIKit_Animators_swift, sizeof modules_UIKit_Animators_swift - 1},
     {"modules/UIKit/Appearing.swift", modules_UIKit_Appearing_swift, sizeof modules_UIKit_Appearing_swift - 1},
     {"modules/UIKit/Application.swift", modules_UIKit_Application_swift, sizeof modules_UIKit_Application_swift - 1},
+    {"modules/UIKit/Archives.swift", modules_UIKit_Archives_swift, sizeof modules_UIKit_Archives_swift - 1},
     {"modules/UIKit/Around.swift", modules_UIKit_Around_swift, sizeof modules_UIKit_Around_swift - 1},
     {"modules/UIKit/AskedApp.swift", modules_UIKit_AskedApp_swift, sizeof modules_UIKit_AskedApp_swift - 1},
     {"modules/UIKit/Audits.swift", modules_UIKit_Audits_swift, sizeof modules_UIKit_Audits_swift - 1},

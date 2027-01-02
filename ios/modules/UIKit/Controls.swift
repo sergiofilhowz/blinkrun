@@ -112,6 +112,22 @@ private extension UIButton.ButtonType {
     }
     public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { does(primaryAction) } }
     override func does(_ a: UIAction) { titles[.normal] = a.title; images[.normal] = a.image; super.does(a) }
+    /// What it says in each of its states, for an archive
+    func writes(_ c: NSCoder) {
+        if look != nil { unready("a button with a configuration in an archive") }
+        func put(_ k: String, _ all: [State: some NSObject]) { if !all.isEmpty { c.encode(Dictionary(uniqueKeysWithValues: all.map { (NSNumber(value: $0.key.rawValue), $0.value as NSObject) }) as NSDictionary, forKey: k) } }
+        c.encode(buttonType.rawValue, forKey: "UIButtonType")
+        put("UITitles", titles.mapValues { $0 as NSString }); put("UIAttributedTitles", words); put("UIImages", images); put("UIBackgroundImages", grounds); put("UITitleColors", colors); put("UITitleShadowColors", shades)
+        c.encode(plainLabel.font, forKey: "UIFont")
+    }
+    func reads(_ c: NSCoder) {
+        func got<V: NSObject>(_ k: String, _ d: V.Type) -> [State: V] { Dictionary(uniqueKeysWithValues: (c.decodeObject(forKey: k) as? [NSNumber: NSObject] ?? [:]).compactMap { n, v in (v as? V).map { (State(rawValue: n.uintValue), $0) } }) }
+        if let t = ButtonType(rawValue: c.decodeInteger(forKey: "UIButtonType")) { takes(t) }
+        titles = got("UITitles", NSString.self).mapValues { $0 as String }
+        (words, images, grounds, colors, shades) = (got("UIAttributedTitles", NSAttributedString.self), got("UIImages", UIImage.self), got("UIBackgroundImages", UIImage.self), got("UITitleColors", UIColor.self), got("UITitleShadowColors", UIColor.self))
+        if let f = c.decodeObject(forKey: "UIFont") as? UIFont { plainLabel.font = f }
+        changed()
+    }
     private func changed() { carry(); placed = nil; if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
     open func setTitle(_ t: String?, for s: State) { titles[s] = t; changed() }
     open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { words[s] = t; changed() }

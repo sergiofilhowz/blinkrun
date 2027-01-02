@@ -502,6 +502,7 @@ extension UIViewController {
         guard [.automatic, .popover, .pageSheet, .formSheet].contains(toldStyle), !(self is UIAlertController), let how = presentationController, let d = how.delegate else { adapted = nil; return nil }
         let said = d.adaptivePresentationStyle(for: how, traitCollection: t), floats = modalPresentationStyle == .popover
         adapted = said == .none ? (floats ? .popover : nil) : said == .automatic || said == .popover ? nil : said
+        if floats, said != .none { d.presentationController(how, prepare: [nil, .formSheet, .pageSheet].contains(adapted) ? sheet : UIPresentationController(presentedViewController: self, presenting: nil)) }
         guard said != .none, let other = d.presentationController(how, viewControllerForAdaptivePresentationStyle: adapted ?? .formSheet), other !== self else { return nil }
         // What is asked for from then on is the other one. Its own delegate is asked no more.
         (other.adapted, other.modalPresentationStyle) = (nil, adapted ?? .automatic)
@@ -512,9 +513,10 @@ extension UIViewController {
     /// Says how it comes, just before it does.
     func tellsHow() {
         guard !(self is UIAlertController), let how = presentationController, let d = how.delegate else { return }
-        if let p = how as? UIPopoverPresentationController, adapted == .popover { (d as? any UIPopoverPresentationControllerDelegate)?.prepareForPopoverPresentation(p) }
-        d.presentationController(how, willPresentWithAdaptiveStyle: adapted == .popover ? .none : adapted ?? (modalPresentationStyle == .popover ? .formSheet : .none), transitionCoordinator: transitionCoordinator)
+        d.presentationController(how, willPresentWithAdaptiveStyle: adapted == .popover ? .none : adapted ?? (isStandIn || modalPresentationStyle == .popover ? .formSheet : .none), transitionCoordinator: transitionCoordinator)
     }
+    /// A popover is asked for the last things as it comes.
+    func tellsPopover() { if adapted == .popover, let p = popoverPresentationController { (p.delegate as? any UIPopoverPresentationControllerDelegate)?.prepareForPopoverPresentation(p) } }
 }
 extension UISheetPresentationController {
     /// The detent that it stands at.
@@ -529,7 +531,7 @@ extension UIPopoverPresentationController {
     /// that of what it comes from, and then to the side where its own middle is nearer. What has no room at all begins in the corner, without an arrow; a question
     /// of SwiftUI's is in the middle then. As measured for 264 places on a phone.
     func place(_ size: CGSize, in s: UIView, safe: UIEdgeInsets, end: CGFloat) -> (CGRect, tip: CGPoint?) {
-        let m = popoverLayoutMargins, high = safe.top + max(0, m.top - 10), all = CGRect(x: 0, y: high, width: s.bounds.width, height: end - high - max(0, m.bottom - 10)), (left, right, arrow) = (safe.left + m.left, all.maxX - safe.right - m.right, Self.arrow)
+        let m = popoverLayoutMargins, (most, least) = (max(10, m.left), max(10, m.right)), high = safe.top + max(0, m.top - 10), all = CGRect(x: 0, y: high, width: s.bounds.width, height: end - high - max(0, m.bottom - 10)), (left, right, arrow) = (safe.left + most, all.maxX - safe.right - least, Self.arrow)
         let from = (sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all).intersection(all), (x, y) = (from.midX, from.midY)
         var best: (r: CGRect, tip: CGPoint, to: UIPopoverArrowDirection, far: CGFloat, half: CGFloat)?
         /// Where a side begins that is that long, and how far that is from where it would be: 1 is as far as its arrow can go.

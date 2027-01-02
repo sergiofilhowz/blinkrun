@@ -41,7 +41,7 @@ import LinkPresentation
 
     func testAPopoverThatStaysOneIsPrepared() {
         let d = Says(.none), c = present(d)
-        XCTAssertEqual(d.said, ["prepares", "as -1"])
+        XCTAssertEqual(d.said, ["as -1", "prepares"])
         XCTAssertEqual(place(c.view).size, CGSize(width: 120, height: 90))
     }
     func testAPopoverMayCoverTheScreen() {

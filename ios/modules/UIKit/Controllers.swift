@@ -223,6 +223,7 @@ import CoreGraphics
     }
     private func enters(_ c: UIViewController, _ own: Passing?, _ moves: Bool, _ completion: (() -> Void)?) {
         let window = view.window
+        c.tellsPopover()
         if let own, let window {
             c.hadFocus = window.first
             return c.enters(own, in: window, over: self) { ok in
@@ -241,7 +242,7 @@ import CoreGraphics
         let left = c.fills ? parts(moves) : {}
         let there = c.coming(moves) {
             guard let window else { return }
-            if let way = c.stageWay { _ = c.view; let s = Stage(c, way, in: window); s.place(); window.addSubview(s); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
+            if let way = c.stageWay { _ = c.view; if way == .popover { c.popoverPresentationController?.repositions() }; let s = Stage(c, way, in: window); s.place(); window.addSubview(s); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
             else {
                 c.view.frame = window.bounds
                 c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -551,7 +552,7 @@ import CoreGraphics
 }
 @MainActor @preconcurrency open class UIBarButtonItem: UIBarItem {
     @_foreign("UIBarButtonSystemItem") public nonisolated enum SystemItem: Int, Sendable { case done, cancel, edit, save, add, flexibleSpace, fixedSpace, compose, reply, action, organize, bookmarks, search, refresh, stop, camera, trash, play, pause, rewind, fastForward, undo, redo, pageCurl, close, writingTools }
-    @_foreign public nonisolated enum Style: Int, Sendable { case plain, done = 2, prominent = 3 }
+    @_foreign public nonisolated enum Style: Int, Sendable { case plain, prominent = 2; public static let done = Self.prominent }
     open var isHidden = false { didSet { changed() } }
     open var tintColor: UIColor? { didSet { changed() } }
     open var style = Style.plain { didSet { if style != oldValue { changed() } } }
@@ -621,7 +622,18 @@ extension UIPopoverPresentationControllerDelegate {
     open internal(set) var arrowDirection = UIPopoverArrowDirection(rawValue: .max)
     /// Views that hear of fingers although it is over them
     open var passthroughViews: [UIView]?
-    open var popoverLayoutMargins = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10), canOverlapSourceViewRect = false
+    /// It stays 10 points off the edges by itself, without saying so.
+    open var popoverLayoutMargins = UIEdgeInsets.zero, canOverlapSourceViewRect = false
+    open override var adaptivePresentationStyle: UIModalPresentationStyle { .formSheet }
+    /// Where it is about to hang, which who hears of it may change
+    func repositions() {
+        guard let d = delegate as? any UIPopoverPresentationControllerDelegate, var v = sourceView else { return }
+        let was = v, from = sourceRect.isNull ? v.bounds : sourceRect
+        var r = from
+        d.popoverPresentationController(self, willRepositionPopoverTo: &r, in: &v)
+        if r != from { sourceRect = r }
+        if v !== was { sourceView = v }
+    }
     open var backgroundColor: UIColor? { didSet { containerView?.setNeedsDisplay() } }
     /// The sheet that it is where there is too little room for an arrow.
     open var adaptiveSheetPresentationController: UISheetPresentationController { presentedViewController.sheet }
@@ -656,7 +668,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
         @_spi(Modules) public func height(_ most: CGFloat, in t: UITraitCollection? = nil) -> CGFloat { own(Most(most, t ?? UIScreen.main.traitCollection)) ?? 0 }
     }
     open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?, prefersEdgeAttachedInCompactHeight = false, widthFollowsPreferredContentSizeWhenEdgeAttached = false
-    @_foreign("UISheetPresentationControllerPlacement") public nonisolated enum Placement: Int, Sendable { case automatic, center, leading, trailing }
+    @_foreign("UISheetPresentationControllerPlacement") public nonisolated enum Placement: Int, Sendable { case automatic, leading, center, trailing }
     // Where it floats on a large screen. On a phone it is at the lower edge, as wide as that.
     open weak var sourceView: UIView? { didSet { if sourceView != nil, Phone.current.idiom == .pad { unready("a sheet over a view: sourceView") as Void } } }
     open var preferredPlacement = Placement.automatic { didSet { if preferredPlacement != .automatic, Phone.current.idiom == .pad { unready("a sheet at a side: preferredPlacement") as Void } } }

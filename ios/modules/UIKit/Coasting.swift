@@ -107,11 +107,18 @@ extension UIScrollView {
 
     // MARK: A finger
 
-    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) }
+    func follows(_ d: CGPoint) -> Bool { isScrollEnabled && (abs(d.x) > abs(d.y) ? goes.x : goes.y) && !isOthers(d) && !isSheets(d) && !isParents(d) }
     /// The sheet that it is in takes the finger: to another height of it, or away from the start of what scrolls.
     private func isSheets(_ d: CGPoint) -> Bool {
         guard abs(d.y) > abs(d.x), !(self is Wheel), d.y < 0 || refreshControl == nil, let s = sheet else { return false }
         return s.takes(d.y, from: self)
+    }
+    /// Whether it can go on with the finger, and isn't at that end yet.
+    private func goesOn(_ d: CGPoint) -> Bool { let e = ends, o = contentOffset; return abs(d.x) > abs(d.y) ? d.x > 0 ? o.x > e.x.lowerBound + 0.5 : o.x < e.x.upperBound - 0.5 : d.y > 0 ? o.y > e.y.lowerBound + 0.5 : o.y < e.y.upperBound - 0.5 }
+    /// At its end it leaves a new finger to one around it that can go on.
+    private func isParents(_ d: CGPoint) -> Bool {
+        guard abs(d.x) > abs(d.y) ? transfersHorizontalScrollingToParent : transfersVerticalScrollingToParent, !goesOn(own(d)) else { return false }
+        return sequence(first: self as UIView, next: \.superview).dropFirst().contains { v in (v as? UIScrollView).map { $0.isScrollEnabled && $0.goesOn($0.own(d)) } ?? false }
     }
     private var sheet: Stage? { sequence(first: self as UIView, next: \.superview).first(where: { $0 is Stage }) as? Stage }
     var isInSheet: Bool { !(self is Wheel) && sheet?.way == .sheet }
@@ -129,13 +136,16 @@ extension UIScrollView {
         // What rests past its end, where a title that got small left it, gives way at once as if the finger had pulled it that far.
         if rests { let e = ends; pulled.y = contentOffset.y > e.y.upperBound + 0.5 ? contentOffset.y : pulled.y }
         hand = true
+        // One that keeps to one direction does so if the finger began more that way than across.
+        let d = isDirectionalLockEnabled ? panGestureRecognizer.whole : .zero
+        lane = abs(d.x) > 2 * abs(d.y) ? .horizontal : abs(d.y) > 2 * abs(d.x) ? .vertical : []
         delegate?.scrollViewWillBeginDragging(self)
         if keyboardDismissMode == .onDrag { _ = window?.first?.resignFirstResponder() }
     }
     func dragged(by d: CGPoint) {
         // Two fingers that make it larger move it by that too.
         if isZooming { return }
-        pulled.x -= d.x; pulled.y -= d.y
+        pulled.x -= lane == .vertical ? 0 : d.x; pulled.y -= lane == .horizontal ? 0 : d.y
         let e = ends, g = gives, waits = refreshControl.map { !$0.isRefreshing } ?? false
         let to = snap(CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y, free: waits ? UIRefreshControl.room : 0)))
         if to != contentOffset { contentOffset = to }
@@ -150,7 +160,7 @@ extension UIScrollView {
         // What a refresh control let it go further isn't so any more.
         let from = CGPoint(x: Self.give(pulled.x, e.x, bounds.width, g.x), y: Self.give(pulled.y, e.y, bounds.height, g.y))
         func left(_ v: CGFloat, _ on: Bool, _ from: CGFloat, _ e: ClosedRange<CGFloat>) -> CGFloat { on && abs(v) >= (isPagingEnabled || e.contains(from) ? 300 : 0) ? -v : 0 }
-        let v = CGPoint(x: left(speed.x, way.x, from.x, e.x), y: left(speed.y, way.y, from.y, e.y))
+        let v = CGPoint(x: lane == .vertical ? 0 : left(speed.x, way.x, from.x, e.x), y: lane == .horizontal ? 0 : left(speed.y, way.y, from.y, e.y))
         func goal(_ from: CGFloat, _ v: CGFloat, _ e: ClosedRange<CGFloat>, _ page: CGFloat) -> CGFloat {
             var to = Coast.rest(from, v, rate)
             if isPagingEnabled, page > 0 { let n = from / page; to = page * (v > 0 ? n.rounded(.up) : v < 0 ? n.rounded(.down) : n.rounded()) }

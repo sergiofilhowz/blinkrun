@@ -153,10 +153,6 @@ extension UIVideoEditorControllerDelegate {
     open class func contentViewInsets() -> UIEdgeInsets { .zero }
 }
 extension UIPopoverArrowDirection { public static let unknown = Self(rawValue: .max) }
-extension UIImagePickerController {
-    /// Of a camera, which this phone doesn't have: an app that asks for one has ended before.
-    public var cameraViewTransform: CGAffineTransform { get { .identity } set {} }
-}
 @MainActor @preconcurrency public protocol NSExtensionRequestHandling: NSObjectProtocol { func beginRequest(with context: NSExtensionContext) }
 
 extension CTTextAlignment {

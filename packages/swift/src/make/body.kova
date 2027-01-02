@@ -2856,6 +2856,8 @@ pub fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
     let own_type: u32 = m->plain_type(m->self_of(decl, pack))
     // One that takes more than is asked for, which stands for it where none takes just that
     var wider = Found{ decl: decl, pack: pack, type: own_type }
+    let access: u32 = u32(d.access)
+    let hidden: bool = access == lang::ACCESS_PRIVATE || access == lang::ACCESS_FILE
     var at: u32 = type
     for at != 0 && at != own_type {
         for one in m.w->members_of(m.decl_of(at), d.name) {
@@ -2868,6 +2870,10 @@ pub fn (m: mut Maker)->nearest(decl: u32, pack: u32, type: u32) Found {
                     continue
                 }
             } else if (o.flags & lang::D_OVERRIDE) == 0 {
+                continue
+            }
+            // What the other can't see it doesn't stand for, whatever its name.
+            if hidden && !m.w.is_seen_by(decl, one) {
                 continue
             }
             if d.kind == lang::Dk.Var {

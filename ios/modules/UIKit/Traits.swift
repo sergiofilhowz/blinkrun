@@ -5,7 +5,7 @@ import CoreGraphics
 @_foreign public nonisolated enum UIForceTouchCapability: Int, Sendable { case unknown, unavailable, available }
 @_foreign public nonisolated enum UIUserInterfaceActiveAppearance: Int, Sendable { case unspecified = -1, inactive, active }
 @_foreign public nonisolated enum UISceneCaptureState: Int, Sendable { case unspecified = -1, inactive, active }
-@_foreign public nonisolated enum UINSToolbarItemPresentationSize: Int, Sendable { case unspecified = -1, regular, small, large }
+@_foreign public nonisolated enum UINSToolbarItemPresentationSize: Int, Sendable { case unspecified = -1, regular, small, large = 3 }
 
 public nonisolated enum UITraitDisplayGamut: UITraitDefinition { public static let defaultValue = UIDisplayGamut.P3 }
 public nonisolated enum UITraitForceTouchCapability: UITraitDefinition { public static let defaultValue = UIForceTouchCapability.unavailable }
@@ -15,9 +15,9 @@ public nonisolated enum UITraitToolbarItemPresentationSize: UITraitDefinition { 
 public nonisolated enum UITraitTypesettingLanguage: UITraitDefinition { public static let defaultValue: Locale.Language? = nil }
 public nonisolated enum UITraitImageDynamicRange: UITraitDefinition { public static let defaultValue = UIImage.DynamicRange.standard }
 /// How much brighter than white something may shine
-@_foreign public nonisolated enum UIHDRHeadroomUsageLimit: Int, Sendable { case unspecified = -1, inactive, active }
+@_foreign public nonisolated enum UIHDRHeadroomUsageLimit: Int, Sendable { case unspecified = -1, active, inactive }
 /// Beside which edge a phone that folds has its bar
-@_foreign public nonisolated enum UIVerticalBarEdge: Int, Sendable { case unspecified = -1, leading, trailing }
+@_foreign public nonisolated enum UIVerticalBarEdge: Int, Sendable { case unspecified, leading, trailing }
 public typealias UITrait = any UITraitDefinition.Type
 public nonisolated enum UITraitHDRHeadroomUsageLimit: UITraitDefinition { public static let defaultValue = UIHDRHeadroomUsageLimit.unspecified }
 public nonisolated enum UITraitResolvesNaturalAlignmentWithBaseWritingDirection: UITraitDefinition { public static let defaultValue = false }

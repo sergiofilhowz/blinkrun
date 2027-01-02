@@ -46,6 +46,8 @@ extension UITargetedPreview {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration?
     /// The one that is lit by a finger isn't any more.
     func rowsLetGo()
+    /// Those that the menu of this one is for
+    func rowsChosen(with i: IndexPath) -> [IndexPath]
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview?
     /// What it goes back into
     func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview?
@@ -53,6 +55,7 @@ extension UITargetedPreview {
     /// What the app shows over the menu was tapped.
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves)
 }
+extension Menued { func rowsChosen(with i: IndexPath) -> [IndexPath] { [i] } }
 @MainActor final class RowMenus: NSObject, UIGestureRecognizerDelegate {
     private unowned let table: any Menued
     private let hold = UILongPressGestureRecognizer(target: nil, action: nil)
@@ -92,7 +95,7 @@ extension UITargetedPreview {
             Menus.close()
             moves.go()
         }
-        Menus.open(m, of: shown, by: shown.view, shown: own.map { $0.onPlate(taps) }) { [weak self] in
+        let gone = { [weak self] () -> Void in
             self?.open = nil
             // What was chosen happens first.
             DispatchQueue.main.async { MainActor.assumeIsolated {
@@ -102,6 +105,10 @@ extension UITargetedPreview {
                 moves.go()
                 self.table.rowLeaves(i, c)?.isBack(of: shown)
             } }
+        }
+        let others = own == nil ? table.rowsChosen(with: i).filter { $0 != i }.sorted() : []
+        if others.isEmpty { Menus.open(m, of: shown, by: shown.view, shown: own.map { $0.onPlate(taps) }, gone: gone) } else {
+            Menus.open(m, of: shown, with: others.compactMap { o in table.rowPreview(o, c) ?? table.rowFace(o).map { UITargetedPreview(view: $0) } }, number: c.badgeCount > 0 ? c.badgeCount : others.count + 1, by: shown.view, gone: gone)
         }
         Menus.now?.taken = taps
     }

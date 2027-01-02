@@ -161,6 +161,8 @@ class DropMoves: NSObject, UIDragAnimating {
     func cargoTold(_ s: Dragging, begins: Bool)
     /// It puts what it moves itself in its new place, and asks where that is, also if somebody gets what is let go: a table does.
     var sorts: Bool { get }
+    /// Which cell something would go into, and whether anything is over it at all
+    func aims(_ i: IndexPath?, _ on: Bool)
     /// How a cell is told that it is on its way
     func cargoState(_ i: IndexPath, _ on: Int)
     /// Whether the source itself lets it go to another place.
@@ -276,6 +278,7 @@ class DropMoves: NSObject, UIDragAnimating {
         // An item that has made its way is what is under the finger there.
         let s = list.dockSays(d, own && !twice && !list.sorts && goal == to && to != from ? from : goal)
         says = s
+        list.aims(s.intent == 2 && s.proposal.operation != .cancel && s.proposal.operation != .forbidden ? list.rowPath(at: p) : nil, true)
         let o = s.proposal.operation, opens = (s.intent == 1 || s.intent == 3) && (o == .move || o == .copy)
         if own, !list.sorts, opens, o == .copy, goal != from || twice { doubles(goal); shade(.half); return o }
         if own, twice { list.opens(nil); (twice, to) = (false, from) }
@@ -299,6 +302,7 @@ class DropMoves: NSObject, UIDragAnimating {
     }
     func left(_ d: Dragging) {
         (isOver, says) = (false, nil)
+        list.aims(nil, false)
         quiet()
         shift(nil)
         if from != nil { list.closes(); twice = false; to = from; shade(.half) }
@@ -306,6 +310,7 @@ class DropMoves: NSObject, UIDragAnimating {
     }
     func gets(_ d: Dragging) {
         isOver = false
+        list.aims(nil, false)
         quiet()
         let own = isOwn, goal = to, s = says
         says = nil

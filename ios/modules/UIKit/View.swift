@@ -1,6 +1,6 @@
 import CoreGraphics
 
-@_foreign public nonisolated struct UILayoutPriority: Hashable, Sendable {
+@_foreign public nonisolated struct UILayoutPriority: RawRepresentable, Hashable, Sendable {
     public let rawValue: Float
     public init(_ v: Float) { rawValue = v }
     public init(rawValue: Float) { self.rawValue = rawValue }
@@ -38,7 +38,7 @@ import CoreGraphics
         public static let transitionFlipFromLeft = Self(rawValue: 1 << 20), transitionFlipFromRight = Self(rawValue: 2 << 20), transitionCurlUp = Self(rawValue: 3 << 20), transitionCurlDown = Self(rawValue: 4 << 20), transitionCrossDissolve = Self(rawValue: 5 << 20)
         public static let transitionFlipFromTop = Self(rawValue: 6 << 20), transitionFlipFromBottom = Self(rawValue: 7 << 20), preferredFramesPerSecond60 = Self(rawValue: 3 << 24), preferredFramesPerSecond30 = Self(rawValue: 7 << 24)
         /// What is due is done before a change goes in and before it is over.
-        public static let flushUpdates = Self(rawValue: 1 << 29)
+        public static let flushUpdates = Self(rawValue: 1 << 28)
     }
     /// The seventh has no name: what the keyboard goes by, and a hand that lets go.
     @_foreign public nonisolated enum AnimationCurve: Int, Sendable { case easeInOut, easeIn, easeOut, linear, _keys = 7 }
@@ -63,7 +63,7 @@ import CoreGraphics
         layer = (Self.layerClass as! CALayer.Type).init()
         super.init()
         begins(.zero)
-        coder.nib?.read(self)
+        if let n = coder.nib { n.read(self) } else if coder.allowsKeyedCoding, coder.containsValue(forKey: "UIBounds") { unpacks(coder) }
     }
 
     // MARK: Place
@@ -279,14 +279,14 @@ import CoreGraphics
     open func layoutSublayers(of layer: CALayer) {
         guard layer === self.layer else { return }
         seen {
-            begins()
+            beginsTurn()
             guard looksAtModels else { return lays() }
             hears(.layout, { $0.setNeedsLayout() }, lays)
         }
     }
-    open func turns(_ layer: CALayer) { if layer === self.layer { seen { begins() } } }
+    open func turns(_ layer: CALayer) { if layer === self.layer { seen { beginsTurn() } } }
     /// The first thing in its turn, before it lays out what is in it: measured, each view does all of this before those in it do any.
-    private func begins() {
+    private func beginsTurn() {
         hearsOfEdges()
         if saysProperties { bringOwnProperties() }
         controller?.appears()
@@ -803,6 +803,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
+    var isRich: Bool { rich != nil }
     open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; remembers(); (plain, rich) = (newValue, nil); resized() } }
     open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); resized() } }
     /// How it was, for a transition that is added once it is another.
