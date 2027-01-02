@@ -171,9 +171,9 @@ extension PressBox {
             let one = inside[0] as? Voiced, kind = one?.more
             return AskedPart(.button, kind?.kind == .button ? inside : [], frame: circle, symbol: one?.isOfLabel == true && env.told["inBar"] != nil ? nil : kind?.symbol)
         }
-        // A label's words are as large as a button that has a shape.
+        // A label's words are as large as the button, but in a row of a list.
         let words = inside.compactMap { $0 as? Voiced }.filter { $0.isOfLabel && !$0.accessibilityTraits.contains(.image) }
-        if node?.inList != true, words.count == 1, (words[0].more?.frame ?? frame).width < frame.width - 4, inside.allSatisfy({ ($0 as? Voiced)?.isOfLabel == true }) { words[0].more = AskedPart(frame: seen(frame)) }
+        if node?.inList != true, words.count == 1, (words[0].more?.frame ?? frame).width < frame.width - 0.01, inside.allSatisfy({ ($0 as? Voiced)?.isOfLabel == true }) { words[0].more = AskedPart(frame: seen(whole(frame))) }
         // Where they begin at one place the picture is first here.
         return AskedPart(.button, words.count == 1 ? inside.filter { $0.accessibilityTraits.contains(.image) } + inside.filter { !$0.accessibilityTraits.contains(.image) } : inside, byPlace: true)
     }

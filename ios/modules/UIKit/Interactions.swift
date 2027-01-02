@@ -159,9 +159,10 @@ extension UIEditMenuInteractionDelegate {
     public init(delegate: (any UIEditMenuInteractionDelegate)?) { self.delegate = delegate; super.init() }
     public func presentEditMenu(with c: UIEditMenuConfiguration) {
         config = c
-        let usual = usual
-        open = delegate.map { $0.editMenuInteraction(self, menuFor: c, suggestedActions: usual) } ?? UIMenu(children: usual)
-        guard let open, let view, !open.children.isEmpty else { return }
+        guard let view else { return }
+        let usual = Self.usual(view)
+        open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: usual) ?? UIMenu(children: usual)
+        guard let open, !open.children.isEmpty else { return }
         let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null
         Menus.words(open, at: r.isNull ? CGRect(origin: c.sourcePoint, size: .zero) : r, of: view, by: view, over: c.preferredArrowDirection == .down ? true : c.preferredArrowDirection == .up ? false : nil) { [weak self] in
             guard let self else { return }
@@ -171,14 +172,17 @@ extension UIEditMenuInteractionDelegate {
             a.all.forEach { $0() }
         }
     }
-    /// What the phone offers by itself, as far as the view says that it can do that.
-    private var usual: [UIMenuElement] {
-        func can(_ title: String, _ symbol: String, _ s: String) -> UIMenuElement? { view?.canPerformAction(Selector(s), withSender: nil) == true ? UICommand(title: String(system: title), image: UIImage(systemName: symbol), action: Selector(s)) : nil }
-        let edits = [can("Cut", "scissors", "cut:"), can("Copy", "doc.on.doc", "copy:"), can("Paste", "doc.on.clipboard", "paste:"), can("Delete", "trash", "delete:"), can("Select", "character.cursor.ibeam", "select:"), can("Select All", "character.textbox", "selectAll:")]
-        let looks = [can("Bold", "bold", "toggleBoldface:"), can("Italic", "italic", "toggleItalics:"), can("Underline", "underline", "toggleUnderline:")].compactMap { $0 }, isEnglish = Bundle.main.preferredLocalizations.first?.hasPrefix("en") != false
+    /// What the system suggests by itself: all that it knows and that somebody from this view on says to be able to do
+    private static func usual(_ v: UIView) -> [UIMenuElement] {
+        func can(_ all: (String, String, String)...) -> [UIMenuElement] {
+            all.compactMap { title, symbol, name in v.target(forAction: Selector(name), withSender: nil) == nil ? nil : UICommand(title: title, image: UIImage(systemName: symbol), action: Selector(name)) }
+        }
+        let edits = can((String(system: "Cut"), "scissors", "cut:"), (String(system: "Copy"), "doc.on.doc", "copy:"), (String(system: "Paste"), "doc.on.clipboard", "paste:"), (String(system: "Delete"), "trash", "delete:"),
+            (String(system: "Select"), "character.cursor.ibeam", "select:"), (String(system: "Select All"), "character.textbox", "selectAll:"))
+        let styles = can((String(system: "Bold"), "bold", "toggleBoldface:"), (String(system: "Italic"), "italic", "toggleItalics:"), (String(system: "Underline"), "underline", "toggleUnderline:"))
         // In other languages these aren't known yet.
-        let inside = isEnglish ? looks : [UIDeferredMenuElement { _ in unready("bold and italic words in a menu, in this language") as Void }]
-        return Menus.inline([edits.compactMap { $0 }, looks.isEmpty ? [] : [UIMenu(title: String(system: "Format"), image: UIImage(systemName: "bold.italic.underline"), children: inside)]])
+        let inside = Bundle.main.preferredLocalizations.first?.hasPrefix("en") != false ? styles : [UIDeferredMenuElement { _ in unready("bold and italic words in a menu, in this language") as Void }]
+        return Menus.inline([edits, styles.isEmpty ? [] : [UIMenu(title: String(system: "Format"), image: UIImage(systemName: "bold.italic.underline"), children: inside)]])
     }
     private final class After: NSObject, UIEditMenuInteractionAnimating { var all: [() -> Void] = []; func addCompletion(_ c: @escaping () -> Void) { all.append(c) }; func addAnimations(_ a: @escaping () -> Void) { a() } }
     public func dismissMenu() { if open != nil { Menus.close() }; open = nil }

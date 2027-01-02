@@ -267,8 +267,6 @@ extension View {
     public nonisolated func onContinueUserActivity(_ t: String, perform: @escaping (NSUserActivity) -> Void) -> some View { kept("onContinueUserActivity", t, perform) }
     public nonisolated func userActivity(_ t: String, isActive: Bool = true, _ f: @escaping (NSUserActivity) -> Void) -> some View { kept("userActivity", t, isActive, f) }
     public nonisolated func handlesExternalEvents(preferring: Set<String>, allowing: Set<String>) -> some View { kept("handlesExternalEvents", preferring, allowing) }
-    /// The hinge of a phone that folds: told of when it moves.
-    public nonisolated func onHingeChange(_ f: @escaping (HingeContext, HingeContext) -> Void) -> some View { kept("onHingeChange", f) }
 
     // MARK: What comes over it
     public nonisolated func sheet<V: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> V) -> some View { kept("sheet", Presents(.sheet, isPresented, onDismiss, content)) }
@@ -312,7 +310,6 @@ extension View {
     public nonisolated func toolbarColorScheme(_ s: ColorScheme?, for all: ToolbarPlacement...) -> some View { kept("toolbarColorScheme", s as Any, all) }
     public nonisolated func toolbarTitleDisplayMode(_ m: ToolbarTitleDisplayMode) -> some View { kept("navigationBarTitleDisplayMode", m.own) }
 }
-public struct HingeContext: Equatable, Sendable { public struct Hinge: Equatable, Sendable { public enum Status: Sendable { case closed, partiallyOpen, open }; public let status: Status, angle: Angle }; public let hinge: Hinge? }
 public struct NavigationBarItem: Sendable { public enum TitleDisplayMode: Sendable { case automatic, inline, large } }
 public struct ToolbarTitleDisplayMode: Sendable { let own: NavigationBarItem.TitleDisplayMode; public static let automatic = Self(own: .automatic), inline = Self(own: .inline), large = Self(own: .large), inlineLarge = Self(own: .large) }
 public struct ToolbarPlacement: Equatable, Sendable { let own: Int; public static let navigationBar = Self(own: 0), tabBar = Self(own: 1), bottomBar = Self(own: 2), automatic = Self(own: 3) }

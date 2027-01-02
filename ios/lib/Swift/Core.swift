@@ -559,6 +559,7 @@ public enum _Lent {
     nonisolated(unsafe) static var all: [AnyObject] = []
     public static var count: Int { return all.count }
     public static func add(_ one: AnyObject) { all.append(one) }
+    public static func has(_ one: AnyObject, at n: Int) -> Bool { return n < all.count && all[n] === one }
     public static func keepFirst(_ n: Int) { if all.count > n { let gone = Array(all[n...]); all.removeLast(all.count - n); _keep(gone) } }
 }
 public func autoreleasepool<R>(invoking body: () throws -> R) rethrows -> R {

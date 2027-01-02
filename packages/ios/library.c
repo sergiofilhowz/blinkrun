@@ -603,6 +603,9 @@ IN_A_ROW modules_UIKit_BoardControllers_swift[] = {
 IN_A_ROW modules_UIKit_BoardCells_swift[] = {
 #embed "../../ios/modules/UIKit/BoardCells.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Between_swift[] = {
+#embed "../../ios/modules/UIKit/Between.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_BarsHiding_swift[] = {
 #embed "../../ios/modules/UIKit/BarsHiding.swift" suffix(,)
 10};
@@ -759,6 +762,9 @@ IN_A_ROW modules_SwiftUI_Shells_swift[] = {
 IN_A_ROW modules_SwiftUI_Shapes_swift[] = {
 #embed "../../ios/modules/SwiftUI/Shapes.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Sessions_swift[] = {
+#embed "../../ios/modules/SwiftUI/Sessions.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Searching_swift[] = {
 #embed "../../ios/modules/SwiftUI/Searching.swift" suffix(,)
 10};
@@ -846,6 +852,9 @@ IN_A_ROW modules_SwiftUI_Keys_swift[] = {
 IN_A_ROW modules_SwiftUI_Keeping_swift[] = {
 #embed "../../ios/modules/SwiftUI/Keeping.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Inputs_swift[] = {
+#embed "../../ios/modules/SwiftUI/Inputs.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Hosted_swift[] = {
 #embed "../../ios/modules/SwiftUI/Hosted.swift" suffix(,)
 10};
@@ -917,6 +926,9 @@ IN_A_ROW modules_SwiftUI_AsyncImage_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Asking_swift[] = {
 #embed "../../ios/modules/SwiftUI/Asking.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Arranged_swift[] = {
+#embed "../../ios/modules/SwiftUI/Arranged.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Animation_swift[] = {
 #embed "../../ios/modules/SwiftUI/Animation.swift" suffix(,)
@@ -4348,6 +4360,7 @@ static const struct {
     {"modules/SwiftUI/Accessibility.swift", modules_SwiftUI_Accessibility_swift, sizeof modules_SwiftUI_Accessibility_swift - 1},
     {"modules/SwiftUI/Alerting.swift", modules_SwiftUI_Alerting_swift, sizeof modules_SwiftUI_Alerting_swift - 1},
     {"modules/SwiftUI/Animation.swift", modules_SwiftUI_Animation_swift, sizeof modules_SwiftUI_Animation_swift - 1},
+    {"modules/SwiftUI/Arranged.swift", modules_SwiftUI_Arranged_swift, sizeof modules_SwiftUI_Arranged_swift - 1},
     {"modules/SwiftUI/Asking.swift", modules_SwiftUI_Asking_swift, sizeof modules_SwiftUI_Asking_swift - 1},
     {"modules/SwiftUI/AsyncImage.swift", modules_SwiftUI_AsyncImage_swift, sizeof modules_SwiftUI_AsyncImage_swift - 1},
     {"modules/SwiftUI/Bars.swift", modules_SwiftUI_Bars_swift, sizeof modules_SwiftUI_Bars_swift - 1},
@@ -4372,6 +4385,7 @@ static const struct {
     {"modules/SwiftUI/Graphics.swift", modules_SwiftUI_Graphics_swift, sizeof modules_SwiftUI_Graphics_swift - 1},
     {"modules/SwiftUI/Host.swift", modules_SwiftUI_Host_swift, sizeof modules_SwiftUI_Host_swift - 1},
     {"modules/SwiftUI/Hosted.swift", modules_SwiftUI_Hosted_swift, sizeof modules_SwiftUI_Hosted_swift - 1},
+    {"modules/SwiftUI/Inputs.swift", modules_SwiftUI_Inputs_swift, sizeof modules_SwiftUI_Inputs_swift - 1},
     {"modules/SwiftUI/Keeping.swift", modules_SwiftUI_Keeping_swift, sizeof modules_SwiftUI_Keeping_swift - 1},
     {"modules/SwiftUI/Keys.swift", modules_SwiftUI_Keys_swift, sizeof modules_SwiftUI_Keys_swift - 1},
     {"modules/SwiftUI/Layout.swift", modules_SwiftUI_Layout_swift, sizeof modules_SwiftUI_Layout_swift - 1},
@@ -4401,6 +4415,7 @@ static const struct {
     {"modules/SwiftUI/Rows.swift", modules_SwiftUI_Rows_swift, sizeof modules_SwiftUI_Rows_swift - 1},
     {"modules/SwiftUI/Scrolling.swift", modules_SwiftUI_Scrolling_swift, sizeof modules_SwiftUI_Scrolling_swift - 1},
     {"modules/SwiftUI/Searching.swift", modules_SwiftUI_Searching_swift, sizeof modules_SwiftUI_Searching_swift - 1},
+    {"modules/SwiftUI/Sessions.swift", modules_SwiftUI_Sessions_swift, sizeof modules_SwiftUI_Sessions_swift - 1},
     {"modules/SwiftUI/Shapes.swift", modules_SwiftUI_Shapes_swift, sizeof modules_SwiftUI_Shapes_swift - 1},
     {"modules/SwiftUI/Shells.swift", modules_SwiftUI_Shells_swift, sizeof modules_SwiftUI_Shells_swift - 1},
     {"modules/SwiftUI/Sides.swift", modules_SwiftUI_Sides_swift, sizeof modules_SwiftUI_Sides_swift - 1},
@@ -4453,6 +4468,7 @@ static const struct {
     {"modules/UIKit/BarLooks.swift", modules_UIKit_BarLooks_swift, sizeof modules_UIKit_BarLooks_swift - 1},
     {"modules/UIKit/Bars.swift", modules_UIKit_Bars_swift, sizeof modules_UIKit_Bars_swift - 1},
     {"modules/UIKit/BarsHiding.swift", modules_UIKit_BarsHiding_swift, sizeof modules_UIKit_BarsHiding_swift - 1},
+    {"modules/UIKit/Between.swift", modules_UIKit_Between_swift, sizeof modules_UIKit_Between_swift - 1},
     {"modules/UIKit/BoardCells.swift", modules_UIKit_BoardCells_swift, sizeof modules_UIKit_BoardCells_swift - 1},
     {"modules/UIKit/BoardControllers.swift", modules_UIKit_BoardControllers_swift, sizeof modules_UIKit_BoardControllers_swift - 1},
     {"modules/UIKit/BoardControls.swift", modules_UIKit_BoardControls_swift, sizeof modules_UIKit_BoardControls_swift - 1},

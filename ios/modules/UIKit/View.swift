@@ -726,15 +726,19 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let i = now ?? shown else { return }
         // Symbols keep their proportions unless they are to fill the view.
-        let r = place(i.size)
+        let part = layer.contentsRect, isPart = part != CGRect(x: 0, y: 0, width: 1, height: 1), (smaller, larger) = layer.sampling
+        var r = place(CGSize(width: i.size.width * part.width, height: i.size.height * part.height))
+        // Of a part of it the rest lies outside.
+        if isPart { guard !part.isEmpty else { return }; list.save(); list.clip(.rect(r)); r = CGRect(x: r.minX - part.minX * r.width / part.width, y: r.minY - part.minY * r.height / part.height, width: r.width / part.width, height: r.height / part.height) }
         if swap?.way.isOver == true { swap = nil }
         if let (old, way) = swap { old.write(into: list, in: place(old.size), tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: way.goes, smooth: layer.isSmooth, beyond: layer.holds(place(old.size))) }
         let turned = turns(i)
         if turned { list.save(); list.mirror(in: r) }
         if let shade { list.layer(filters: [.colors(Looks.darker(shade))]) }
-        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, moving: swap?.way.comes ?? moving, smooth: layer.isSmooth, beyond: layer.holds(r)) }
+        seen { i.write(into: list, in: r, tint: tintColor.resolvedColor(with: traitCollection).cgColor, by: smaller, larger: larger, moving: swap?.way.comes ?? moving, smooth: layer.isSmooth, beyond: !isPart && layer.holds(r)) }
         if shade != nil { list.restore() }
         if turned { list.restore() }
+        if isPart { list.restore() }
     }
 }
 @_foreign public nonisolated enum UIBaselineAdjustment: Int, Sendable { case alignBaselines, alignCenters, none }
@@ -789,10 +793,14 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         return CGSize(width: (min(s.width, room) * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
     }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let s = words(numberOfLines == 1 ? 0 : size.width)
-        // The shadow of several lines has no more room than they have.
-        return numberOfLines != 1 && size.width > 0 ? CGSize(width: min(s.width, max(size.width, words(size.width, shaded: false).width)), height: s.height) : s
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { asked(numberOfLines == 1 ? 0 : size.width, .fits) }
+    private enum Asks { case place, own, fits }
+    private var asks = Asks.place
+    /// One of an app's own may want room around its words, which it says for a room without an end as well.
+    private func asked(_ width: CGFloat, _ a: Asks) -> CGSize {
+        asks = a
+        defer { asks = .place }
+        return textRect(forBounds: CGRect(x: 0, y: 0, width: width > 0 ? width : 1e7, height: 1e7), limitedToNumberOfLines: numberOfLines).size
     }
     /// How wide its one line is where there is only so much room
     func cut(to room: CGFloat) -> CGFloat {
@@ -808,7 +816,9 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let s = words(b.width, most: n), up = min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3)
         // The words are in the middle of what they and their shadow take.
         let shade = rich == nil && shadowColor != nil ? (abs(shadowOffset.height) / 2 * 3).rounded(.up) / 3 : 0
-        return CGRect(x: b.minX, y: b.minY + up + shade, width: min(b.width, s.width), height: min(b.height, s.height))
+        // The shadow of several lines has no more room than they have, unless they say by themselves how large they are.
+        let most = asks == .own ? s.width : asks == .fits && n != 1 ? max(b.width, words(b.width, most: n, shaded: false).width) : b.width
+        return CGRect(x: b.minX, y: b.minY + up + shade, width: min(most, s.width), height: min(b.height, s.height))
     }
     open func drawText(in r: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
@@ -877,7 +887,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open override func draw(_ rect: CGRect) { drawText(in: rect) }
     private var room: CGFloat?
     override var roomGiven: CGFloat? { get { room } set { room = newValue } }
-    open override var intrinsicContentSize: CGSize { words(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : room ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width)) }
+    open override var intrinsicContentSize: CGSize { asked(numberOfLines == 1 ? 0 : preferredMaxLayoutWidth > 0 ? preferredMaxLayoutWidth : room ?? (translatesAutoresizingMaskIntoConstraints ? 0 : bounds.width), .own) }
     override var wrapsWords: Bool { numberOfLines != 1 && preferredMaxLayoutWidth <= 0 }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) {
@@ -897,7 +907,12 @@ extension UIFont {
     }
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial, systemUltraThinMaterialLight, systemThinMaterialLight, systemMaterialLight, systemThickMaterialLight, systemChromeMaterialLight, systemUltraThinMaterialDark, systemThinMaterialDark, systemMaterialDark, systemThickMaterialDark, systemChromeMaterialDark }
-@MainActor @preconcurrency open class UIVisualEffect: NSObject, NSCopying { public func copy(with zone: NSZone? = nil) -> Any { twin() }; func twin() -> UIVisualEffect { self } }
+@MainActor @preconcurrency open class UIVisualEffect: NSObject, NSCopying {
+    public func copy(with zone: NSZone? = nil) -> Any { twin() }
+    func twin() -> UIVisualEffect { self }
+    /// What it makes of all that is under a shape.
+    func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) {}
+}
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect {
     public typealias Style = UIBlurEffectStyle
     public let style: Style
@@ -909,6 +924,7 @@ extension UIFont {
         default: { n in ([0, 1, 2, 3, 5][n % 5], n < 5 ? dark : n >= 10) }(style.rawValue - UIBlurEffectStyle.systemUltraThinMaterial.rawValue)
         }
     }
+    override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { let (level, dark) = look(dark: t.userInterfaceStyle == .dark); list.backdrop(Looks.material(level, dark: dark), in: s) }
 }
 /// The glass of the system's bars and buttons.
 @MainActor @preconcurrency open class UIGlassEffect: UIVisualEffect {
@@ -917,6 +933,7 @@ extension UIFont {
     open var tintColor: UIColor?, isInteractive = false
     public init(style: Style = .regular) { self.style = style; super.init() }
     override func twin() -> UIVisualEffect { let g = UIGlassEffect(style: style); (g.tintColor, g.isInteractive) = (tintColor, isInteractive); return g }
+    override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { Looks.glass(into: list, s, clear: style == .clear, tint: tintColor?.resolvedColor(with: t).cgColor, dark: t.userInterfaceStyle == .dark) }
 }
 @_foreign public nonisolated enum UIVibrancyEffectStyle: Int, Sendable { case label, secondaryLabel, tertiaryLabel, quaternaryLabel, fill, secondaryFill, tertiaryFill, separator }
 /// What is in it has one ink, whatever its own colours are.
@@ -932,6 +949,7 @@ extension UIFont {
         if isOld { let k: CGFloat = dark ? 2.77 : 1.664, less: CGFloat = dark ? 0 : -0.664; return .below([.colors([k, 0, 0, 0, less, 0, k, 0, 0, less, 0, 0, k, 0, less, 0, 0, 0, 1, 0])], r) }
         return .below(Looks.lit([Looks.Lit.label, .second, .third, .fourth, .fill, .secondFill, .thirdFill, .line][style.rawValue], on: level, dark: dark), r)
     }
+    override func draw(into list: DisplayList, _ s: Outline, _ t: UITraitCollection) { list.fill(s, ink(t, s.bounds)) }
 }
 /// Glasses that lie near each other, as one.
 @MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() }; override func twin() -> UIVisualEffect { let g = UIGlassContainerEffect(); g.spacing = spacing; return g } }
@@ -954,12 +972,11 @@ extension UIFont {
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         tell()
-        let dark = traitCollection.userInterfaceStyle == .dark, radii = [UIRectCorner.topLeft, .topRight, .bottomRight, .bottomLeft].map { min(effectiveRadius(corner: $0), bounds.width / 2, bounds.height / 2) }
+        // A vibrancy is for what is in it.
+        guard let effect, !(effect is UIVibrancyEffect) else { return }
+        let radii = [UIRectCorner.topLeft, .topRight, .bottomRight, .bottomLeft].map { min(effectiveRadius(corner: $0), bounds.width / 2, bounds.height / 2) }
         // Glass is made in the shape of its corners. A blur is there in all of the room, and only what cuts the view cuts it too.
         let shape: Outline = effect is UIGlassEffect && radii.contains { $0 > 0 } ? .rounded(bounds, radii, smooth: layer.cornerCurve == .continuous) : .rect(bounds)
-        if let e = effect as? UIBlurEffect {
-            let (level, dark) = e.look(dark: dark)
-            list.backdrop(Looks.material(level, dark: dark), in: shape)
-        } else if let e = effect as? UIGlassEffect { Looks.glass(into: list, shape, clear: e.style == .clear, tint: e.tintColor?.resolvedColor(with: traitCollection).cgColor, dark: dark) }
+        effect.draw(into: list, shape, traitCollection)
     }
 }

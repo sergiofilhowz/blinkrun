@@ -126,13 +126,6 @@ struct DatePattern {
         }
         return String(decoding: out, as: UTF8.self)
     }
-    /// Of the second that it is, cut and not rounded. Apple's counts them from 1970, and a date that was read from a text
-    /// with thousandths is a whole number of them only there.
-    private static func thousandths(_ d: Date) -> Int {
-        let ms = ((d.timeIntervalSinceReferenceDate + 978_307_200) * 1000).rounded(.down)
-        guard abs(ms) < 1e18 else { return 0 }
-        return min(max(Int(ms) - (d.seconds + 978_307_200) * 1000, 0), 999)
-    }
     /// A day of the Chinese month as its calendars have it: 初一, 廿三.
     static func moonDay(_ n: Int) -> String {
         let all = Array("一二三四五六七八九十")
@@ -179,6 +172,13 @@ struct DatePattern {
             if ends { return (v, long) }
         }
         return v == 0 ? nil : (last > 0 && v == last * 1000 ? last : v, long)
+    }
+    /// Of the second that it is, cut and not rounded. Apple's counts them from 1970, and a date that was read from a text
+    /// with thousandths is a whole number of them only there.
+    private static func thousandths(_ d: Date) -> Int {
+        let ms = ((d.timeIntervalSinceReferenceDate + 978_307_200) * 1000).rounded(.down)
+        guard abs(ms) < 1e18 else { return 0 }
+        return min(max(Int(ms) - (d.seconds + 978_307_200) * 1000, 0), 999)
     }
     /// The nearest thousandth of a second, which may be in the next one.
     static func nearest(_ d: Date) -> Date {
