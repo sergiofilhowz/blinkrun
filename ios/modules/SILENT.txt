@@ -426,7 +426,6 @@ StoreKit SKOverlay.userDismissible: the card comes from the App Store, and an ap
 StoreKit SKOverlay.adAttributionReengagementURL: the card comes from the App Store, and an app is told that it didn't
 StoreKit SKOverlay.appImpression: the card comes from the App Store, and an app is told that it didn't
 StoreKit SKAdNetwork.registerAppForAdNetworkAttribution(): an app that no ad has brought has nobody to tell
-StoreKit SKDownload.deleteContent(): no good in a `.storekit` file has files at Apple's
 StoreKit SKPaymentQueue.showPriceConsentIfNeeded(): no price goes up by itself here, so nobody has to agree
 BackgroundTasks BGHealthResearchTaskRequest.protectionTypeOfRequiredData: a simulator gives no time in the background and says so to who asks for some
 BackgroundTasks BGTaskScheduler.cancelAllTaskRequests(): none was ever taken, and who asked was told

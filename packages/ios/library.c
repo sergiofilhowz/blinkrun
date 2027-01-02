@@ -39,6 +39,9 @@ IN_A_ROW modules__Intents_UserNotifications_Messages_swift[] = {
 IN_A_ROW modules__EventKit_MapKit_Locations_swift[] = {
 #embed "../../ios/modules/_EventKit_MapKit/Locations.swift" suffix(,)
 10};
+IN_A_ROW modules__CoreSpotlight_FoundationModels_Tool_swift[] = {
+#embed "../../ios/modules/_CoreSpotlight_FoundationModels/Tool.swift" suffix(,)
+10};
 IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
 #embed "../../ios/modules/_CoreML_Vision/Models.swift" suffix(,)
 10};
@@ -5057,6 +5060,7 @@ static const struct {
     {"modules/_CoreData_UIKit/ManagedDocument.swift", modules__CoreData_UIKit_ManagedDocument_swift, sizeof modules__CoreData_UIKit_ManagedDocument_swift - 1},
     {"modules/_CoreLocation_UserNotifications/Places.swift", modules__CoreLocation_UserNotifications_Places_swift, sizeof modules__CoreLocation_UserNotifications_Places_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
+    {"modules/_CoreSpotlight_FoundationModels/Tool.swift", modules__CoreSpotlight_FoundationModels_Tool_swift, sizeof modules__CoreSpotlight_FoundationModels_Tool_swift - 1},
     {"modules/_EventKit_MapKit/Locations.swift", modules__EventKit_MapKit_Locations_swift, sizeof modules__EventKit_MapKit_Locations_swift - 1},
     {"modules/_Intents_UserNotifications/Messages.swift", modules__Intents_UserNotifications_Messages_swift, sizeof modules__Intents_UserNotifications_Messages_swift - 1},
     {"modules/_Metal_SpriteKit/Renderer.swift", modules__Metal_SpriteKit_Renderer_swift, sizeof modules__Metal_SpriteKit_Renderer_swift - 1},
