@@ -678,6 +678,9 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
     w->keep_labelled(usize(first), node)
     if call == 0 && w.s.places.contains(node) {
         w->keep_variables(usize(first))
+        if w.node(node).kind == Nk.Member {
+            w->keep_settable(usize(first), node)
+        }
     }
     if call != 0 {
         // What can't take these arguments isn't meant.
@@ -4146,6 +4149,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
     var first: u32 = 0xFFFFFFFF
     var wished: u32 = 0
     var chained: u32 = 0
+    var unthrown: u32 = 0
     var guard: usize = 0
     for at != 0 && guard < 5000 {
         guard += 1
@@ -4160,6 +4164,10 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                 let a: u32 = w->head(c.a)
                 let b: u32 = w->head(c.b)
                 if a == v && b == v {
+                    continue
+                }
+                if b == v && c.c == OF_NO_ERROR {
+                    unthrown = w->clear(a)
                     continue
                 }
                 if b == v {
@@ -4283,6 +4291,9 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
         }
         out.lower = w.types->make(Kd.Tuple, 0, list)
     }
+    if out.lower == 0 {
+        out.lower = unthrown
+    }
     if out.upper == 0 && out.lower == 0 {
         // `let all: Names? = list?.reduce(into: [:]) { … }`
         out.upper = chained
@@ -4391,13 +4402,22 @@ fn (w: mut Program)->nearer(a: u32, b: u32) u32 {
 }
 
 // Of one class twice, whether nothing that is known says that they are of other things: a `Box<A>`
-// is no `Box<B>`, whatever an `A` goes to.
+// is no `Box<B>`, whatever an `A` goes to. The `V` of a declaration may be anything.
 fn (w: mut Program)->is_of_the_same(a: u32, b: u32) bool {
     for i in 0..<usize(w.types.at(a).count) {
         let p: u32 = w->head(w.types.part(a, i))
         let q: u32 = w->head(w.types.part(b, i))
-        let known: bool = !w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR)
-        if p != q && known && w.is_plain(p) && w.is_plain(q) {
+        if p == q || !w.is_plain(p) || !w.is_plain(q) {
+            continue
+        }
+        let inner: bool = w.types.kind(p) == Kd.Nominal && w.types.kind(q) == Kd.Nominal
+        if inner && w.types.at(p).a == w.types.at(q).a {
+            if !w->is_of_the_same(p, q) {
+                return false
+            }
+            continue
+        }
+        if !w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) {
             return false
         }
     }
@@ -5039,6 +5059,17 @@ fn (w: mut Program)->next_step() Step {
         }
         if (
             info.kind == V_PLAIN
+            && rank == 120
+            && b.literals == 0
+            && w.types.kind(b.upper) == Kd.Nominal
+            && !w.types.has(b.upper, HAS_VAR)
+            && w->takes_implicit(v)
+        ) {
+            // `on ? .none : .all(list.map { … })`: where the whole goes says what both are of.
+            rank = 26
+        }
+        if (
+            info.kind == V_PLAIN
             && rank > 205
             && b.lower == 0
             && b.literals != 0
@@ -5207,6 +5238,27 @@ fn (w: mut Program)->has_implicit() bool {
         if c.kind == Ck.Implicit && !c.done {
             let base: u32 = w->head(c.a)
             if w.types.kind(base) == Kd.Var {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether a `.x` of which nothing else says what it is of goes there as it is.
+fn (w: mut Program)->takes_implicit(v: u32) bool {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[w.s.cons_in.at(place)]
+        if c.kind != Ck.Implicit || c.done {
+            continue
+        }
+        var at: u32 = w->head(c.a)
+        for _ in 0..<4 {
+            if at == 0 || w.types.kind(at) != Kd.Var {
+                break
+            }
+            at = w->goes_between(at, 0)
+            if at == v {
                 return true
             }
         }

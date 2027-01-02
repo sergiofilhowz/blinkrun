@@ -2725,14 +2725,14 @@ fn (w: mut Program)->open_closure(node: u32, v: u32, into: u32, scope: u32) bool
     if list[1] != 0 {
         let thrown: u32 = w->head(list[1])
         if w.types.kind(thrown) == Kd.Var {
-            var of: u32 = w->core_of(W_BIG_NEVER, [])
             let said: u32 = w.field(record, CL_THROWS)
             if said != 0 {
-                of = w->written(said)
+                w->bind(thrown, w->written(said))
             } else if shape.throws {
-                of = w->any_error()
+                w->bind(thrown, w->any_error())
+            } else {
+                w->throws_nothing(thrown, node)
             }
-            w->bind(thrown, of)
         }
     }
     let type: u32 = w.types->make(Kd.Function, w.types.at(into).a, list)

@@ -875,9 +875,17 @@ extension UITextFieldDelegate {
     open var adjustsFontSizeToFitWidth = false { didSet { redo() } }
     open var minimumFontSize: CGFloat = 0 { didSet { redo() } }
     /// The same words, with a look of their own or without.
-    open var placeholder: String? { get { holder?.string } set { holder = newValue.map { NSAttributedString(string: $0) } } }
-    open var attributedPlaceholder: NSAttributedString? { get { holder } set { holder = newValue } }
-    private var holder: NSAttributedString?
+    open var placeholder: String? { get { holder?.string } set { (holder, isPlainHolder) = (newValue.map { NSAttributedString(string: $0) }, true) } }
+    open var attributedPlaceholder: NSAttributedString? {
+        get {
+            guard isPlainHolder, let holder else { return holder }
+            let p = NSMutableParagraphStyle()
+            (p.alignment, p.lineBreakMode) = (textAlignment, .byTruncatingTail)
+            return NSAttributedString(string: holder.string, attributes: [.font: font ?? .systemFont(ofSize: 17), .foregroundColor: UIColor.placeholderText, .paragraphStyle: p, .shadow: NSShadow()])
+        }
+        set { (holder, isPlainHolder) = (newValue, false) }
+    }
+    private var holder: NSAttributedString?, isPlainHolder = false
     open var textAlignment = NSTextAlignment.natural, clearsOnBeginEditing = false, allowsEditingTextAttributes = false, clearsOnInsertion = false
     open var borderStyle = BorderStyle.none { didSet { if borderStyle != oldValue { grounds(); setNeedsDisplay() } } }
     /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
@@ -1184,7 +1192,7 @@ extension UITextFieldDelegate {
     private func letters(into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, font = font ?? .systemFont(ofSize: 17), empty = words.isEmpty, box = empty ? placeholderRect(forBounds: bounds) : self.box
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
-        let shown = empty ? attributedPlaceholder ?? NSAttributedString() : laying().text
+        let shown = empty ? holder ?? NSAttributedString() : laying().text
         if isSecureTextEntry, !empty {
             let size = font.pointSize, d = Self.dot.size * size
             for i in 0..<words.count { list.fill(.ellipse(CGRect(x: ((pen(0) + (CGFloat(i) * Self.dot.step + Self.dot.start) * size) * scale).rounded() / scale, y: ((box.midY - d / 2) * scale).rounded() / scale, width: d, height: d)), .color(ink(textColor ?? .label))) }

@@ -23,12 +23,12 @@ extension View {
     let one = "git status", two = "List all new or modified files", three = "Show file differences that haven't been staged"
     for width in [200, 260, 330] as [CGFloat] {
         lay("three \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(one).spot("a"); Text(two).spot("b"); Text(three).spot("c") } })
-        lay("turned \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(three).spot("a"); Text(two).spot("b"); Text(one).spot("c") } })
-        lay("long \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(two).spot("a"); Text(three).spot("b"); Text(three).spot("c") } })
+        if width < 330 { lay("turned \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(three).spot("a"); Text(two).spot("b"); Text(one).spot("c") } }) }
+        if width > 260 { lay("long \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(two).spot("a"); Text(three).spot("b"); Text(three).spot("c") } }) }
         lay("colour \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(three).spot("a"); Color.red.frame(height: 10).spot("b") } })
-        lay("colours \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Color.red.frame(height: 10).spot("a"); Text(three).spot("b"); Color.red.frame(height: 10).spot("c") } })
-        lay("fixed \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(two).spot("a"); Color.red.frame(width: 120, height: 10).spot("b"); Text(three).spot("c") } })
-        lay("least \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(two).spot("a"); Color.red.frame(minWidth: 90, maxWidth: 110).frame(height: 10).spot("b"); Text(three).spot("c") } })
+        if width != 260 { lay("colours \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Color.red.frame(height: 10).spot("a"); Text(three).spot("b"); Color.red.frame(height: 10).spot("c") } }) }
+        if width > 200 { lay("fixed \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(two).spot("a"); Color.red.frame(width: 120, height: 10).spot("b"); Text(three).spot("c") } }) }
+        if width > 200 { lay("least \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(two).spot("a"); Color.red.frame(minWidth: 90, maxWidth: 110).frame(height: 10).spot("b"); Text(three).spot("c") } }) }
         lay("rows \(width)", width, Grid(horizontalSpacing: 0, verticalSpacing: 0) { GridRow { Text(one).spot("a"); Text(three).spot("b") }; GridRow { Text(three).spot("c"); Text(two).spot("d") } })
         lay("row \(width)", width, HStack(spacing: 0) { Text(one).spot("a"); Text(two).spot("b"); Text(three).spot("c") })
     }

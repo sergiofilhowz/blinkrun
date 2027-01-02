@@ -532,7 +532,6 @@ public nonisolated final class UIBezierPath: NSObject, NSCopying, @unchecked Sen
         guard let o = o as? UIBezierPath else { return false }
         return o === self || own == o.own && lineWidth == o.lineWidth && lineCapStyle == o.lineCapStyle && lineJoinStyle == o.lineJoinStyle && miterLimit == o.miterLimit && usesEvenOddFillRule == o.usesEvenOddFillRule && flatness == o.flatness && dash == o.dash
     }
-    public override var hash: Int { own.hashValue }
     public var lineWidth: CGFloat = 1, lineCapStyle = CGLineCap.butt, lineJoinStyle = CGLineJoin.miter, miterLimit: CGFloat = 10, usesEvenOddFillRule = false, flatness: CGFloat = 0.6
     private var dash: (lengths: [CGFloat], phase: CGFloat) = ([], 0)
     public override init() { super.init() }

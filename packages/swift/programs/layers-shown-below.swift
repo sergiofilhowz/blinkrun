@@ -18,6 +18,7 @@ import UIKit
     add(shape, "fillColor", UIColor.red.cgColor, UIColor.red.cgColor)
     add(shape, "path", CGPath(rect: CGRect(x: 0, y: 0, width: 10, height: 10), transform: nil), CGPath(rect: CGRect(x: 0, y: 0, width: 30, height: 30), transform: nil))
     root.speed = 0
+    w.windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
     w.addSubview(v)
     w.isHidden = false
     CATransaction.flush()

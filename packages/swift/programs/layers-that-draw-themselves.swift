@@ -8,6 +8,7 @@ final class Own: CALayer {
     let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200)), v = UIView(frame: w.bounds), o = Own()
     o.frame = v.bounds; o.setNeedsDisplay(); print("asked", o.needsDisplay())
     CATransaction.flush(); print("alone", o.n)
+    w.windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
     v.layer.addSublayer(o); w.addSubview(v); w.isHidden = false
     CATransaction.flush(); print("in a window", o.n, o.needsDisplay())
     CATransaction.flush(); print("again", o.n)

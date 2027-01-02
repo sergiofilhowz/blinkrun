@@ -2312,7 +2312,7 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
             if b.b == 0 {
                 flags |= D_LATER
             }
-        } else {
+        } else if (w.accessor_flags(b.c) & D_COMPUTED) == 0 {
             flags |= D_SETTABLE
         }
         if type == 0 && b.b == 0 {
@@ -3171,7 +3171,12 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
     w->trace(subject)
     let info: usize = usize(w.decl(subject).info)
     let count: usize = w.nominals[info].conforms.len()
+    var asked = false
     for i in 0..<(3 * count) {
+        if asked && i == 2 * count {
+            // It is what one beside it asks for, and not one that is said elsewhere.
+            return 0
+        }
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i % count])]
         let beside: bool = c.place == holder
         let named: bool = beside && c.by == c.protocol
@@ -3184,6 +3189,7 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
         for at != 0 {
             let a: Decl = w.decl(at)
             if (a.flags & D_REQUIREMENT) != 0 && a.kind == d.kind {
+                asked = true
                 let found: u32 = w->builder_in(a.mods, at)
                 if found != 0 {
                     // `@Build<Self>`: as this type answers it

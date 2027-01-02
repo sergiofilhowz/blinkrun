@@ -157,7 +157,7 @@ class Around: Box {
     let own: Box
     init(_ own: Box, _ node: Node) { self.own = own; super.init(node) }
     override var inside: [Box] { [own] }
-    override var priority: Double { own.priority == -.infinity && !isSpacer ? 0 : own.priority }
+    override var priority: Double { own.priority }
     override var depth: Double { own.depth }
     override var isSpacer: Bool { own.isSpacer }
     override var rims: ViewSpacing { own.rims }
@@ -231,6 +231,8 @@ final class Stack: Arranged {
         super.init(all, node)
         for one in all { one.along = axis }
     }
+    /// One of spacers alone is given room as late as they are.
+    override var priority: Double { !all.isEmpty && all.allSatisfy { $0.priority == -.infinity } ? -.infinity : 0 }
     override var rims: ViewSpacing {
         // One of spacers alone has nothing only at the ends, where they are.
         if !all.isEmpty, all.allSatisfy(\.isSpacer) { var s = ViewSpacing(); if axis == .vertical { (s.top, s.bottom) = ([], []) } else { (s.leading, s.trailing) = ([], []) }; return s }
@@ -287,7 +289,7 @@ final class Pile: Arranged {
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         guard !all.isEmpty else { return (.zero, []) }
         // Those of the highest priority say how large it is; the others are offered that.
-        let ranks = all.map { max(0, $0.priority) == 0 && $0.isSpacer ? 0 : $0.priority }, top = ranks.max()!, first = ranks.map { $0 == top }
+        let ranks = all.map(\.priority), top = ranks.max()!, first = ranks.map { $0 == top }
         func union(_ q: ProposedViewSize, _ which: (Int) -> Bool) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
             var (l, r, t, b) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), any = false
             for i in all.indices where which(i) { let d = all[i].dimensions(q), x = d[alignment.horizontal.id], y = d[alignment.vertical.id]; if any { l = max(l, x); r = max(r, d.width - x); t = max(t, y); b = max(b, d.height - y) } else { (l, r, t, b, any) = (x, d.width - x, y, d.height - y, true) } }
@@ -543,15 +545,14 @@ final class GridBox: Arranged {
         let columns = (0..<count).map { i in inner.filter { $0.column == i && $0.span == 1 && !$0.unsized.contains(.horizontal) }.map(\.box) }
         var wide = [CGFloat](repeating: 0, count: count)
         if let whole = p.width {
-            var left = whole - gapX * CGFloat(count - 1)
+            var left = whole - gapX * CGFloat(count - 1), waiting = count
             func most(_ i: Int) -> CGFloat { columns[i].map { $0.size(ProposedViewSize(width: .infinity, height: nil)).width }.max() ?? 0 }
             func least(_ i: Int) -> CGFloat { columns[i].map { $0.size(ProposedViewSize(width: 0, height: nil)).width }.max() ?? 0 }
-            // All are offered the same. What is left by those that don't want as much is for the others, and only that: who wraps its words takes no more.
-            var open = Array(0..<count)
-            while !open.isEmpty {
-                let offer = max(0, left / CGFloat(open.count)), sure = open.filter { most($0) <= offer || least($0) >= offer }, now = sure.isEmpty ? open : sure
-                for i in now { wide[i] = columns[i].map { $0.size(ProposedViewSize(width: offer, height: nil)).width }.max() ?? 0; left -= wide[i] }
-                open.removeAll(where: now.contains)
+            // Who gives way least is asked first, as in a stack; those that give way as much as each other are offered the same.
+            let gives = (0..<count).map { most($0) - least($0) }
+            for give in Set(gives).sorted() {
+                let offer = max(0, left / CGFloat(waiting))
+                for i in 0..<count where gives[i] == give { wide[i] = columns[i].map { $0.size(ProposedViewSize(width: offer, height: nil)).width }.max() ?? 0; left -= wide[i]; waiting -= 1 }
             }
         } else { for i in 0..<count { wide[i] = columns[i].map { $0.size(.unspecified).width }.max() ?? 0 } }
         func room(_ c: Cell) -> CGFloat { wide[c.column..<c.column + c.span].reduce(0, +) + gapX * CGFloat(c.span - 1) }
@@ -594,6 +595,7 @@ final class Fixed: Around {
     init(_ w: CGFloat?, _ h: CGFloat?, _ a: Alignment, _ own: Box, _ n: Node) { (self.w, self.h, alignment) = (w.map { max(0, $0) }, h.map { max(0, $0) }, a); super.init(own, n) }
     private func inner(_ p: ProposedViewSize) -> ProposedViewSize { ProposedViewSize(width: w ?? p.width, height: h ?? p.height) }
     override var isSpacer: Bool { false }
+    override var priority: Double { own.priority == -.infinity ? 0 : own.priority }
     override var rims: ViewSpacing { own.rims.plain(h == nil ? .horizontal : .all) }
     override func measure(_ p: ProposedViewSize) -> CGSize { let s = w != nil && h != nil ? .zero : own.size(inner(p)); return CGSize(width: w ?? s.width, height: h ?? s.height) }
     override func guide(_ id: any AlignmentID.Type, _ p: ProposedViewSize) -> CGFloat? { let q = inner(p); return own.line(id, q).map { $0 + (isAcross(id) ? shift(q, size(p)).x : shift(q, size(p)).y) } }
@@ -611,6 +613,7 @@ final class Flexible: Around {
     let x: Way, y: Way, alignment: Alignment
     init(_ x: Way, _ y: Way, _ a: Alignment, _ own: Box, _ n: Node) { (self.x, self.y, alignment) = (x, y, a); super.init(own, n) }
     override var isSpacer: Bool { false }
+    override var priority: Double { own.priority == -.infinity ? 0 : own.priority }
     override var rims: ViewSpacing { own.rims.plain(y.least == nil && y.ideal == nil && y.most == nil ? .horizontal : .all) }
     private func offer(_ p: CGFloat?, _ w: Way) -> CGFloat? { guard let v = p ?? w.ideal else { return nil }; return min(w.most ?? .infinity, max(w.least ?? 0, v)) }
     private func result(_ child: CGFloat, _ p: CGFloat?, _ w: Way) -> CGFloat {
@@ -634,6 +637,7 @@ class Padded: Around {
     var by: EdgeInsets { given }
     init(_ by: EdgeInsets, _ own: Box, _ n: Node) { given = by; super.init(own, n) }
     override var isSpacer: Bool { false }
+    override var priority: Double { own.priority == -.infinity ? 0 : own.priority }
     override var rims: ViewSpacing { own.rims.plain([by.top == 0 ? [] : .top, by.bottom == 0 ? [] : .bottom, .horizontal]) }
     private var x: CGFloat { by.leading + by.trailing }
     private var y: CGFloat { by.top + by.bottom }

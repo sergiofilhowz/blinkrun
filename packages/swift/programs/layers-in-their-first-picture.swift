@@ -11,6 +11,7 @@ import UIKit
     }
     let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), d = Draws(), l = Lays()
     l.addSublayer(l.inner); d.addSublayer(d.inner)
+    w.windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene
     w.rootViewController = UIViewController(); w.isHidden = false
     d.frame = w.bounds; l.frame = w.bounds; d.setNeedsDisplay()
     w.layer.addSublayer(d); w.layer.addSublayer(l)

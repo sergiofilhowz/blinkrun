@@ -554,6 +554,10 @@ fn (w: mut Program)->require_one(g: u32, list: u32, i: usize, done: mut List<boo
             return
         }
         w->require_same(g, left, w.repeated_in(right))
+        let asked: u32 = w->bound(left, g)
+        for k in 0..<(usize(w.types.at(asked).count) / 2) {
+            w->ask_within(g, w.repeated_in(right), w.types.part(asked, 2 * k))
+        }
         if w.types.kind(left) == Kd.Param {
             w->follow_param(g, left, w.repeated_in(right))
         }
@@ -622,6 +626,36 @@ fn (w: Program).is_same_path(a: u32, b: u32) bool {
 fn (w: Program).is_plain_bound(requirement: Node) bool {
     let subject: Node = w.node(requirement.a)
     return requirement.c == 0 && subject.kind == Nk.TypeName && subject.c == 0
+}
+
+// Asks of what is in a type what it takes for the type to conform: where the `Content` of a
+// `Stack<Content: View>` is an `Either<A, B>`, `A` and `B` are a `View`.
+fn (w: mut Program)->ask_within(g: u32, type: u32, protocol: u32) {
+    if w.types.kind(type) != Kd.Nominal || !w.types.has(type, HAS_PARAM) {
+        return
+    }
+    let found: u32 = w->conformance_of(w.types.at(type).a, protocol)
+    if found < 2 {
+        return
+    }
+    let place: u32 = w.conformances[usize(found - 2)].place
+    if !w.is_conditional(place) {
+        return
+    }
+    let of: u32 = w->generics_of(place)
+    let pack: u32 = w.types->make(Kd.Pack, 0, w.types.list_of(type).clone())
+    for i in 0..<w.generics[usize(of)].requirements.len() {
+        let r: Requirement = w.generics[usize(of)].requirements[i]
+        if r.kind != Rk.Conforms {
+            continue
+        }
+        let part: u32 = w->substitute(r.a, of, pack, g)
+        if !w.is_open(part) {
+            w->ask_within(g, part, r.b)
+        } else if !w->satisfies(part, r.b, g) {
+            w->ask_one(g, part, r.b)
+        }
+    }
 }
 
 // `subject: node`, a protocol, a class or several of them.
@@ -2079,6 +2113,17 @@ fn (w: mut Program)->named_as_asked(decl: u32, name: u32, param: u32, asker: u32
     if w.modules[usize(w.module_of(decl))].library {
         return type
     }
+    // `struct Changed<Body: Reducer>: Reducer` without a `body`: that it has from where `Body` is
+    // `Never`, and it is the name that says nothing.
+    for i in 0..<w.nominals[info].conforms.len() {
+        let c: u32 = w.conformances[usize(w.nominals[info].conforms[i])].protocol
+        if w->asks_as(c, name, asker) {
+            let found: u32 = w->infer_from_all(decl, c, name)
+            if found != 0 {
+                return found
+            }
+        }
+    }
     // `struct Line<Priority, Element>: Sequence` that goes over pairs: what the iterator gives says
     // more than the name does.
     for i in 0..<w.nominals[info].conforms.len() {
@@ -2091,6 +2136,29 @@ fn (w: mut Program)->named_as_asked(decl: u32, name: u32, param: u32, asker: u32
         }
     }
     return type
+}
+
+// What the extensions of protocols say of it that have for everyone what this type has no member
+// for
+fn (w: mut Program)->infer_from_all(decl: u32, protocol: u32, name: u32) u32 {
+    let info: usize = usize(w.decl(protocol).info)
+    let self: u32 = w.types->make(Kd.Param, protocol, [])
+    let wanted: u32 = w.types->make(Kd.Member, self, [name])
+    for i in 0..<w.nominals[info].asks.len() {
+        let ask: u32 = w.nominals[info].asks[i]
+        let pattern: u32 = w->type_of(ask)
+        if !w.mentions(pattern, wanted) || w.members.contains(pair(decl, w.decl(ask).name)) {
+            continue
+        }
+        for c in w->finest_first(decl) {
+            w->open(c)
+            let found: u32 = w->infer_from(decl, c, ask, pattern, wanted)
+            if found != 0 {
+                return found
+            }
+        }
+    }
+    return 0
 }
 
 fn (w: mut Program)->same_witness(decl: u32, protocol: u32, name: u32) u32 {
