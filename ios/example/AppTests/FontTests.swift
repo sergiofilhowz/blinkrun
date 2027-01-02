@@ -30,7 +30,7 @@ final class FontTests: XCTestCase {
         } }
         XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .paragraphSpacingBefore, 8, &more))
         XCTAssertEqual(more, 7)
-        XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .lineSpacing, 8, &more))
+        XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, CTParagraphStyleSpecifier(rawValue: 10)!, 8, &more))
         XCTAssertEqual(more, 0)
         XCTAssertTrue(CTParagraphStyleGetValueForSpecifier(p, .alignment, MemoryLayout<CTTextAlignment>.size, &width))
         XCTAssertEqual(width, .right)

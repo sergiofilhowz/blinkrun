@@ -226,9 +226,12 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             guard let self else { return .zero }
             let f = env.words, px = env.displayScale, up = { (v: CGFloat) in (v * px - 0.002).rounded(.up) / px }, more: CGFloat = field.borderStyle == .roundedRect ? 1 : 0
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
+            let third = { (v: CGFloat) in (v * px).rounded() / px }, line = up(f.lineHeight), empty = field.text?.isEmpty ?? true
             // No lower than a line of its style, and than UIKit's field
-            let h = field.text?.isEmpty ?? true ? field.empty : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
-            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + (field.text?.isEmpty ?? true || given.secret ? 8 : 25 / 3) * more))
+            let own = empty ? field.empty : given.secret ? line : third(line + 5 / 3), h = empty || given.secret ? own : max(up(f.lineHeight + max(0, f.leading)), own)
+            // A border takes eight points more. The sum is a hair too large at some sizes, which makes a pixel of it, as with Apple's.
+            let high = more == 0 ? h : max(34, third(h + 8), empty || given.secret ? 0 : h + 8)
+            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) + 28 * more : third(up(words) + 28 * more)), height: high)
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -391,7 +394,7 @@ final class AreaNode: Node {
     private func high(_ width: CGFloat, all: Bool = false) -> (whole: CGSize, least: CGFloat) {
         let f = env.words
         func lines(_ s: String, _ width: CGFloat) -> TextLines { NSAttributedString(string: s, attributes: [.font: f]).lines(width: width, font: f) }
-        let s = lines(area.text, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - one
+        let s = lines(area.text, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = max(f.lineHeight, lines("x\nx", .infinity).size.height - one)
         func counted(_ n: Int) -> CGFloat { one + CGFloat(n - 1) * (next + spaced) }
         var h = (count * next + (count - 1) * spaced - 0.001).rounded(.up)
         let least: Int? = env.told("leastLines")

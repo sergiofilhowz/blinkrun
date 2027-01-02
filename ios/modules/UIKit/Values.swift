@@ -352,7 +352,7 @@ extension CTFont {
     public nonisolated class func monospacedSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { CTFont(.system(weight.rawValue, mono: true), size: size) }
     public nonisolated class func monospacedDigitSystemFont(ofSize size: CGFloat, weight: Weight) -> CTFont { system(size, weight).withEvenDigits }
     /// This font with digits as wide as each other.
-    public nonisolated var withEvenDigits: CTFont { let had = descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? []; return CTFont(descriptor.adding([kCTFontFeatureSettingsAttribute: had + [[AnyHashable(kCTFontOpenTypeFeatureTag): "tnum", AnyHashable(kCTFontOpenTypeFeatureValue): 1]]]), size: size, matrix: matrix) }
+    public nonisolated var withEvenDigits: CTFont { let had = descriptor.attributes[kCTFontFeatureSettingsAttribute] as? [[AnyHashable: Any]] ?? []; return CTFont(descriptor.adding([kCTFontFeatureSettingsAttribute: had + [[AnyHashable(kCTFontFeatureTypeIdentifierKey): 6, AnyHashable(kCTFontFeatureSelectorIdentifierKey): 0]]]), size: size, matrix: matrix) }
     /// This font at another weight, if its file has them all.
     public nonisolated func atWeight(_ w: CGFloat) -> CTFont {
         if let face { return Faces.like(face, weight: w, traits: face.traits).map { $0 === face ? self : CTFont(CTFontDescriptor([kCTFontNameAttribute: $0.postScript]), size: size, matrix: matrix) } ?? self }
@@ -371,7 +371,7 @@ extension CTFont {
         let c = (traits ?? .current).preferredContentSizeCategory, size = style.points(c)
         // Each text asks for its own again and again, and from any thread. Two categories may have letters of one size, and not lines.
         if let f = asking.withLock({ preferred[style] }), f.category == c { return f.font }
-        let usual = CTFont(CTFontDescriptor([CTFontDescriptor.usage: style.rawValue]), size: size), f = (c == .large ? usual : usual.leaded(style, c)).grown(style.rawValue, style.points())
+        let usual = CTFont(CTFontDescriptor([CTFontDescriptor.usage: style.rawValue, CTFontDescriptor.category: c.place]), size: size), f = (c == .large ? usual : usual.leaded(style, c)).grown(style.rawValue, style.points())
         asking.withLock { preferred[style] = (c, f) }
         return f
     }
@@ -384,7 +384,7 @@ extension CTFont {
     nonisolated func again(_ t: UITraitCollection) -> CTFont? {
         guard let g = grows else { return nil }
         let s = TextStyle(rawValue: g.style), c = t.preferredContentSizeCategory
-        if isOfStyle { return s.points(c) == size ? nil : withSize(s.points(c)).leaded(s, c).grown(g.style, g.from) }
+        if isOfStyle { return s.points(c) == size ? nil : CTFont(descriptor.adding([CTFontDescriptor.category: c.place]), size: s.points(c)).leaded(s, c).grown(g.style, g.from) }
         let to = min(g.most, UIFontMetrics(forTextStyle: s).scaledValue(for: g.from, compatibleWith: t))
         return to == size ? nil : withSize(to)
     }
@@ -441,7 +441,7 @@ extension CTFontDescriptor {
     @_foreign("UIFontDescriptorFeatureKey") public nonisolated struct FeatureKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public init(_ r: String) { rawValue = r }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         public static let type = Self(rawValue: "CTFeatureTypeIdentifier"), selector = Self(rawValue: "CTFeatureSelectorIdentifier"), featureIdentifier = type, typeIdentifier = selector
     }
     /// Traits and features may be named by UIKit's own keys: here they are all CoreText's.
@@ -456,6 +456,7 @@ extension CTFontDescriptor {
         return out
     }
     public nonisolated convenience init(fontAttributes a: [AttributeName: Any]) { self.init(Self.plain(a)) }
+    public nonisolated convenience init(name: String, matrix: CGAffineTransform) { self.init([kCTFontNameAttribute: name, kCTFontMatrixAttribute: NSValue(cgAffineTransform: matrix)]) }
     public nonisolated convenience init(name: String, size: CGFloat) { self.init([kCTFontNameAttribute: name, kCTFontSizeAttribute: size]) }
     @_foreign("UIFontDescriptorSymbolicTraits") public nonisolated struct SymbolicTraits: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let traitItalic = Self(rawValue: 1), traitBold = Self(rawValue: 2), traitExpanded = Self(rawValue: 32), traitCondensed = Self(rawValue: 64), traitMonoSpace = Self(rawValue: 1024)
         public static let traitVertical = Self(rawValue: 1 << 11), traitUIOptimized = Self(rawValue: 1 << 12), traitTightLeading = Self(rawValue: 1 << 15), traitLooseLeading = Self(rawValue: 1 << 16)
@@ -894,7 +895,7 @@ public func _macro_imageLiteral(resourceName n: String) -> UIImage { guard let i
 
 /// Points, sizes and the like as texts, as an archive has them
 extension NSCoder {
-    private class func text(_ all: [CGFloat]) -> String { all.map { String(format: "%.17g", Double($0)) == String(format: "%.0f", Double($0)) ? String(format: "%.0f", Double($0)) : "\(Double($0))" }.joined(separator: ", ") }
+    private class func text(_ all: [CGFloat]) -> String { all.map { String(format: "%.17g", Double($0)) }.joined(separator: ", ") }
     public class func string(for p: CGPoint) -> String { "{\(text([p.x, p.y]))}" }
     public class func string(for s: CGSize) -> String { "{\(text([s.width, s.height]))}" }
     public class func string(for v: CGVector) -> String { "{\(text([v.dx, v.dy]))}" }

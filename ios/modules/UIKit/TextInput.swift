@@ -346,7 +346,7 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
 extension UIResponder { public var inputAssistantItem: UITextInputAssistantItem { UITextInputAssistantItem() } }
 
 /// A place in one of the module's own texts, counted in UTF-16.
-final class Place: UITextPosition { nonisolated let at: Int; init(_ at: Int) { self.at = at; super.init() }; nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Place)?.at == at }; nonisolated override var hash: Int { at } }
+final class Place: UITextPosition { nonisolated let at: Int; init(_ at: Int) { self.at = at; super.init() }; nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Place)?.at == at }; nonisolated override var hash: Int { at }; nonisolated override var description: String { "<_UITextKitTextPosition: \(whereabouts(self))> (\(at)F)" } }
 final class Span: UITextRange {
     nonisolated let range: NSRange
     init(_ r: NSRange) { range = r; super.init() }
@@ -355,6 +355,7 @@ final class Span: UITextRange {
     override var isEmpty: Bool { range.length == 0 }
     nonisolated override func isEqual(_ o: Any?) -> Bool { (o as? Span)?.range == range }
     nonisolated override var hash: Int { range.hashValue }
+    nonisolated override var description: String { "<_UITextKitTextRange: \(whereabouts(self))> (\(range.location), \(range.length)) 1 textKit2 ranges" }
 }
 
 /// A piece of what is chosen.
@@ -365,6 +366,7 @@ private final class Picked: UITextSelectionRect {
     override var rect: CGRect { own }
     override var containsStart: Bool { first }
     override var containsEnd: Bool { last }
+    nonisolated override var description: String { nonisolated(unsafe) let own = self; return MainActor.assumeIsolated { "<_UIMutableTextSelectionRect: \(whereabouts(own)); rect = \(NSCoder.string(for: own.own))>" } }
 }
 
 // MARK: The text view
@@ -594,14 +596,20 @@ extension UIView {
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }
-        set { takes(newValue ?? NSAttributedString(string: "")) }
+        set { if newValue == nil, textStorage.length == 0 { saysNothing() }; takes(newValue ?? NSAttributedString(string: "")) }
     }
+    private func saysNothing() { textStorage.edited([.editedCharacters, .editedAttributes], range: NSRange(location: 0, length: 0), changeInLength: 0) }
     /// Other words for all of them. One writes on after the last of them, and where there are none any more as the first of the old ones looked.
     private func takes(_ t: NSAttributedString) {
         let was = picked, now = NSRange(location: t.length, length: 0)
         if t.length == 0, textStorage.length > 0, was != now { held = now; marked = nil; learn() }
-        // Nothing in place of nothing is no change, of which nobody hears.
-        if textStorage.length + t.length > 0 { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: t) }
+        // The same in place of the same is no change, of which nobody hears.
+        if !textStorage.isEqual(to: t) {
+            textStorage.beginEditing()
+            textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: t)
+            if t.length == 0 { saysNothing() }
+            textStorage.endEditing()
+        }
         (marked, beneath) = (nil, nil)
         changes.removeAllActions()
         step = nil
@@ -1143,9 +1151,11 @@ extension UIView {
         let high = textStorage.length == 0 ? font.map { $0.lineHeight + (laying.usesFontLeading ? max(0, $0.leading) : 0) } ?? used.height : laying.startsParagraphsApart ? used.maxY : used.height
         return CGSize(width: textStorage.length == 0 ? 0 : ((min(used.width, textContainer.size.width) + i.left + i.right) * px - 0.001).rounded(.up) / px + 0, height: ((high + i.top + i.bottom) * px - 0.001).rounded(.up) / px)
     }
-    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : fits(CGSize(width: room ?? 0, height: 0)) }
+    open override var intrinsicContentSize: CGSize { isScrollEnabled ? CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) : fits(CGSize(width: room ?? laid ?? 0, height: 0)) }
     private var room: CGFloat?
-    override var roomGiven: CGFloat? { get { room } set { room = newValue } }
+    /// The width that it was given last by what ties it, for which it says its size from then on.
+    private var laid: CGFloat?
+    override var roomGiven: CGFloat? { get { room } set { if let newValue { laid = newValue }; room = newValue } }
     override var wrapsWords: Bool { !isScrollEnabled }
 
     open var conversationContext: UIConversationContext?, allowsNumberPadPopover = true, grammarCheckingType = UITextGrammarCheckingType.default
@@ -1672,7 +1682,7 @@ extension UITextFieldDelegate {
     /// How high it is with nothing in it.
     @_spi(Modules) public var empty: CGFloat {
         let own = (font?.lineHeight ?? 0).rounded(.up), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
-        guard let p = attributedPlaceholder, p.length > 0 else { return max(22, own) }
+        guard let p = attributedPlaceholder, p.length > 0 else { return isSecureTextEntry ? own : max(22, own) }
         return max(isSecureTextEntry ? own : max(22, own), ((p.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? font ?? .systemFont(ofSize: 17)).lineHeight * px - 0.002).rounded(.up) / px)
     }
     open override var intrinsicContentSize: CGSize { sizeThatFits(.zero) }

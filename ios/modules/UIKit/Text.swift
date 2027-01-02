@@ -12,8 +12,12 @@ extension CTTextAlignment { public nonisolated init(_ a: NSTextAlignment) { self
 /// How much smaller words may be drawn than they are where there is too little room, and what came of it.
 open nonisolated class NSStringDrawingContext: NSObject {
     open var minimumScaleFactor: CGFloat = 0
-    open fileprivate(set) var actualScaleFactor: CGFloat = 1, totalBounds = CGRect.zero
+    open fileprivate(set) var actualScaleFactor: CGFloat = 0, totalBounds = CGRect.zero
+    open override var description: String { "<NSStringDrawingContext: \(whereabouts(self))>\n" + [("minimumScaleFactor", minimumScaleFactor), ("minimumTrackingAdjustment", 0), ("actualScaleFactor", actualScaleFactor), ("actualTrackingAdjustment", 0)].map { String(format: "\($0):%f ", Double($1)) }.joined() + "totalBounds:\(NSCoder.string(for: totalBounds))" }
 }
+/// Where an object is, as descriptions have it.
+nonisolated func whereabouts(_ o: AnyObject) -> String { "0x" + String(UInt(bitPattern: ObjectIdentifier(o)), radix: 16) }
+nonisolated func short(_ v: CGFloat) -> String { String(format: "%g", Double(v)) }
 
 extension NSAttributedString.Key {
     public nonisolated static let font = Self(rawValue: "NSFont"), foregroundColor = Self(rawValue: "NSColor"), backgroundColor = Self(rawValue: "NSBackgroundColor"), paragraphStyle = Self(rawValue: "NSParagraphStyle"), attachment = Self(rawValue: "NSAttachment"), link = Self(rawValue: "NSLink"), kern = Self(rawValue: "NSKern"), tracking = Self(rawValue: "CTTracking")
@@ -94,6 +98,13 @@ public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying
     public var textBlocks: [NSTextBlock] { get { own.blocks } set { own.blocks = newValue } }
     var cells: [NSTextTableBlock] { own.blocks.map(\.cell) }
     public var allowsDefaultTighteningForTruncation: Bool { get { own.tightens } set { own.tightens = newValue } }
+    public override var description: String {
+        let side = switch own.alignment { case .left: "Left"; case .center: "Center"; case .right: "Right"; case .justified: "Justified"; default: "Natural" }
+        let wrap = switch own.wrap { case .byCharWrapping: "CharWrapping"; case .byClipping: "Clipping"; case .byTruncatingHead: "TruncatingHead"; case .byTruncatingTail: "TruncatingTail"; case .byTruncatingMiddle: "TruncatingMiddle"; default: "WordWrapping" }
+        let way = switch own.direction { case .leftToRight: "LeftToRight"; case .rightToLeft: "RightToLeft"; default: "Natural" }
+        let sizes = [("LineSpacing", own.spacing), ("ParagraphSpacing", own.after), ("ParagraphSpacingBefore", own.before), ("HeadIndent", own.head), ("TailIndent", own.tail), ("FirstLineHeadIndent", own.first)].map { "\($0) \(short($1))" }.joined(separator: ", ")
+        return "Alignment \(side), \(sizes), LineHeight \(short(own.least))/\(short(own.most)), LineHeightMultiple \(short(own.multiple)) LineBreakMode \(wrap), Tabs \(tabStops! as NSArray), DefaultTabInterval \(short(own.tab)), Blocks \(own.blocks as NSArray), Lists \(own.lists as NSArray), BaseWritingDirection \(way), HyphenationFactor \(short(CGFloat(own.hyphens))), TighteningForTruncation \(own.tightens ? "YES" : "NO"), HeaderLevel 0 LineBreakStrategy \(own.strategy.rawValue)\(own.usual ? ", UsesDefaultHyphenation YES" : "") PresentationIntents (\n) ListIntentOrdinal 0 CodeBlockIntentLanguageHint ''"
+    }
 }
 public nonisolated final class NSMutableParagraphStyle: NSParagraphStyle, @unchecked Sendable {
     public func setParagraphStyle(_ s: NSParagraphStyle) { own = s.own }
@@ -112,14 +123,19 @@ public nonisolated final class NSTextTab: NSObject, NSCopying, NSSecureCoding, @
     public class func columnTerminators(for l: Locale?) -> CharacterSet { CharacterSet(charactersIn: l?.decimalSeparator ?? ".") }
     public override func isEqual(_ o: Any?) -> Bool { (o as? NSTextTab).map { $0.alignment == alignment && $0.location == location } ?? false }
     public override var hash: Int { location.hashValue }
+    public override var description: String {
+        let side = switch alignment { case .left: "L"; case .center: "C"; case .right: "R"; case .justified: "J"; default: "N" }
+        return short(location) + side + (options.isEmpty ? "" : "\(Dictionary(uniqueKeysWithValues: options.map { ($0.key.rawValue, $0.value) }) as NSDictionary)")
+    }
 }
 /// How the paragraphs of a list are marked.
 open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open class var supportsSecureCoding: Bool { true }
+    open override var description: String { "NSTextList \(whereabouts(self)) format <\(markerFormat.rawValue)>" + (listOptions.isEmpty ? "" : " options 0x\(String(listOptions.rawValue, radix: 16))") + (startingItemNumber == 1 ? "" : " start at \(startingItemNumber)") }
     open func copy(with zone: NSZone? = nil) -> Any { self }
     open func encode(with c: NSCoder) { c.encode(markerFormat.rawValue, forKey: "NSMarkerFormat"); c.encode(listOptions.rawValue, forKey: "NSOptions"); c.encode(startingItemNumber, forKey: "NSStartingItemNumber") }
     public required init?(coder c: NSCoder) {
-        (markerFormat, listOptions) = (MarkerFormat(c.decodeObject(forKey: "NSMarkerFormat") as? String ?? ""), Options(rawValue: c.decodeInteger(forKey: "NSOptions")))
+        (markerFormat, listOptions) = (MarkerFormat(c.decodeObject(forKey: "NSMarkerFormat") as? String ?? ""), Options(rawValue: UInt(bitPattern: c.decodeInteger(forKey: "NSOptions"))))
         super.init()
         if c.containsValue(forKey: "NSStartingItemNumber") { startingItemNumber = c.decodeInteger(forKey: "NSStartingItemNumber") }
     }
@@ -130,11 +146,11 @@ open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @uncheck
         public static let box = Self("{box}"), check = Self("{check}"), circle = Self("{circle}"), diamond = Self("{diamond}"), disc = Self("{disc}"), hyphen = Self("{hyphen}"), square = Self("{square}"), lowercaseHexadecimal = Self("{lower-hexadecimal}"), uppercaseHexadecimal = Self("{upper-hexadecimal}"), octal = Self("{octal}")
         public static let lowercaseAlpha = Self("{lower-alpha}"), uppercaseAlpha = Self("{upper-alpha}"), lowercaseLatin = Self("{lower-latin}"), uppercaseLatin = Self("{upper-latin}"), lowercaseRoman = Self("{lower-roman}"), uppercaseRoman = Self("{upper-roman}"), decimal = Self("{decimal}")
     }
-    @_foreign("NSTextListOptions") public struct Options: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let prependEnclosingMarker = Self(rawValue: 1) }
+    @_foreign("NSTextListOptions") public struct Options: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let prependEnclosingMarker = Self(rawValue: 1) }
     public let markerFormat: MarkerFormat, listOptions: Options
     open var startingItemNumber = 1
     public init(markerFormat f: MarkerFormat, options: Options = [], startingItemNumber n: Int) { (markerFormat, listOptions, startingItemNumber) = (f, options, n) }
-    public convenience init(markerFormat f: MarkerFormat, options: Int) { self.init(markerFormat: f, options: Options(rawValue: options), startingItemNumber: 1) }
+    public convenience init(markerFormat f: MarkerFormat, options: Int) { self.init(markerFormat: f, options: Options(rawValue: UInt(bitPattern: options)), startingItemNumber: 1) }
     /// Whether the signs are in the text itself: a list's own words are all there is.
     open class var includesTextListMarkers: Bool { false }
     public override func isEqual(_ o: Any?) -> Bool { (o as? NSTextList).map { $0.markerFormat == markerFormat && $0.listOptions == listOptions && $0.startingItemNumber == startingItemNumber } ?? false }
@@ -168,7 +184,7 @@ open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @uncheck
 }
 public nonisolated final class NSShadow: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public var shadowOffset = CGSize.zero, shadowBlurRadius: CGFloat = 0, shadowColor: Any?
-    public override var description: String { func n(_ x: CGFloat) -> String { String(format: "%g", Double(x)) }; return "NSShadow {\(n(shadowOffset.width)), \(n(shadowOffset.height))} blur = \(n(shadowBlurRadius)) color = {\(shadowColor.map { "\($0)" } ?? "null")}" }
+    public override var description: String { "NSShadow {\(short(shadowOffset.width)), \(short(shadowOffset.height))}" + (shadowBlurRadius == 0 && shadowColor == nil ? "" : " blur = \(short(shadowBlurRadius)) color = {\(shadowColor.map { "\($0)" } ?? "null")}") }
     public override init() { super.init() }
     public static var supportsSecureCoding: Bool { true }
     public func copy(with zone: NSZone? = nil) -> Any { let s = NSShadow(); (s.shadowOffset, s.shadowBlurRadius, s.shadowColor) = (shadowOffset, shadowBlurRadius, shadowColor); return s }
@@ -184,7 +200,7 @@ public protocol NSTextAttachmentContainer: NSObjectProtocol {
     func attachmentBounds(for: NSTextContainer?, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect
 }
 public protocol NSTextAttachmentLayout: NSObjectProtocol {
-    func image(for b: CGRect, attributes: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer: NSTextContainer?) -> UIImage?
+    func image(for b: CGRect, attributes: [NSAttributedString.Key: Any] = [:], location: any NSTextLocation, textContainer: NSTextContainer?) -> UIImage?
     func attachmentBounds(for: [NSAttributedString.Key: Any], location: any NSTextLocation, textContainer: NSTextContainer?, proposedLineFragment: CGRect, position: CGPoint) -> CGRect
     func viewProvider(for parent: UIView?, location: any NSTextLocation, textContainer: NSTextContainer?) -> NSTextAttachmentViewProvider?
 }
@@ -496,6 +512,10 @@ open class NSTextContainer: NSObject, NSSecureCoding, NSTextLayoutOrientationPro
     }
     public init(size: CGSize) { self.size = size }
     @MainActor public override convenience init() { self.init(size: .zero) }
+    open nonisolated override var description: String {
+        nonisolated(unsafe) let own = self
+        return MainActor.assumeIsolated { "<NSTextContainer: \(whereabouts(own)) size = (\(String(format: "%f,%f", Double(own.size.width), Double(own.size.height)))); widthTracksTextView = \(own.widthTracksTextView ? "YES" : "NO"); heightTracksTextView = \(own.heightTracksTextView ? "YES" : "NO")>; exclusionPaths = \(whereabouts(own.exclusionPaths as NSArray)); lineBreakMode = \(own.lineBreakMode.rawValue)" }
+    }
     open nonisolated class var supportsSecureCoding: Bool { true }
     open nonisolated func encode(with c: NSCoder) {
         nonisolated(unsafe) let (c, own) = (c, self)
@@ -869,7 +889,17 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
         return from..<(l.text.lines[from...].firstIndex { $0.page != page } ?? l.text.lines.count)
     }
     /// Where the letter at `i` starts, across the container: its right end if it is read from there.
-    func pen(_ i: Int) -> CGFloat { let l = lines; guard !l.rects.isEmpty else { return pad }; let n = line(of: i, l), one = l.text.lines[n]; return pad(n, l) + one.x + l.text.caret(whole(i), in: one) }
+    func pen(_ i: Int) -> CGFloat { let l = lines; guard !l.rects.isEmpty else { return pad }; let n = line(of: i, l), one = l.text.lines[n]; return pad(n, l) + one.x + edge(i, l, one) }
+    /// Where a letter of a line begins. In the newer layout two that come nearer to each other each give half of that.
+    private func edge(_ i: Int, _ l: Laid, _ line: TextLines.Line) -> CGFloat {
+        let x = l.text.caret(whole(i), in: line)
+        guard startsParagraphsApart, i > line.range.lowerBound, i < line.range.upperBound, line.gone.map({ i < $0.lowerBound || i > $0.upperBound }) ?? true, let s = textStorage, i < s.length else { return x }
+        let units = s.mutableString, (a, b) = (units.character(at: i - 1), units.character(at: i))
+        guard a > 0x20, b > 0x20, a < 0x590, b < 0x590, l.text.ways.map({ !$0.isLeftward(i) && !$0.isLeftward(i - 1) }) ?? true else { return x }
+        let looks = s.attributes(at: i, effectiveRange: nil), f = looks[.font] as? UIFont ?? .bare, before = s.attribute(.font, at: i - 1, effectiveRange: nil) as? UIFont ?? .bare
+        guard f === before || f == before, looks[.tracking] != nil || (looks[.kern] as? NSNumber)?.doubleValue != 0 else { return x }
+        return x - f.kern(UInt32(a), UInt32(b)) / 2
+    }
     /// In the newer layout a place in the middle of a letter is where that begins.
     private func whole(_ i: Int) -> Int {
         let s = (textStorage?.string ?? "") as NSString
@@ -896,10 +926,10 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
         let l = lines, some = own(c, l)
         guard !some.isEmpty else { return l.rects.isEmpty ? 0 : l.text.unlaid }
         let n = line(at: p.y, l, some, x: p.x), one = l.text.lines[n], x = p.x - pad(n, l) - one.x
-        var i = one.range.lowerBound, best = i, far = abs(l.text.caret(i, in: one) - x)
+        var i = one.range.lowerBound, best = i, far = abs(edge(i, l, one) - x)
         // Beside the line it is where the line begins or ends.
         if let ways = l.text.ways, !one.range.isEmpty, x < 0 || x > one.width { let end = one.range.upperBound; return (x < 0) == (ways.level(ofParagraphAt: i) & 1 == 1) ? ends(end - 1) ? end - 1 : end : i }
-        while i < one.range.upperBound, !ends(i) { i = min(one.range.upperBound, i + units(i)); let d = abs(l.text.caret(whole(i), in: one) - x); if d < far { (best, far) = (i, d) } }
+        while i < one.range.upperBound, !ends(i) { i = min(one.range.upperBound, i + units(i)); let d = abs(edge(i, l, one) - x); if d < far { (best, far) = (i, d) } }
         return best
     }
     /// The same for who asks for a place and not for a letter: under the text is its end, and a line ends after its blanks.
@@ -1014,8 +1044,6 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     open func boundingRect(forGlyphRange r: NSRange, in c: NSTextContainer) -> CGRect {
         let l = lines, some = own(c, l), all = pieces(r, in: c)
         var out = all.dropFirst().reduce(all.first ?? .zero) { $0.union($1) }
-        // One that hangs under the letters' feet is said to stand as much lower than its line: an editor's tests go by it.
-        if r.length == 1, !startsParagraphsApart, let b = room(r.location) { out.origin.y -= b.minY }
         guard !all.isEmpty, r.length > 0, let storage = textStorage else { return out }
         for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where some.contains(n) {
             let one = l.text.lines[n], at = l.rects[n], pad = pad(n, l)
@@ -1052,7 +1080,14 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
         // Those that no container had room for stand in one row.
         if isLeftOut(i, l, nil) { return CGPoint(x: l.text.advances[l.text.unlaid..<min(i, l.text.advances.count)].reduce(0, +), y: 0) }
         let n = line(of: i, l)
-        return CGPoint(x: (l.text.ways == nil ? pen(i) : pad(n, l) + l.text.lines[n].x + l.text.pens[min(i, l.text.pens.count - 1)]) - l.rects[n].minX, y: l.bases[n])
+        return CGPoint(x: (l.text.ways == nil ? pen(i) : pad(n, l) + l.text.lines[n].x + l.text.pens[min(i, l.text.pens.count - 1)]) - l.rects[n].minX, y: l.bases[n] - feet(i))
+    }
+    /// How far over its line a letter that is raised stands, or an attachment's lower edge.
+    private func feet(_ i: Int) -> CGFloat {
+        guard !startsParagraphsApart, let s = textStorage, i < s.length else { return 0 }
+        if let b = room(i) { return b.minY }
+        let a = s.attributes(at: i, effectiveRange: nil)
+        return a[.baselineOffset] == nil && a[.superscript] == nil ? 0 : NSAttributedString.Key.lift(a, a[.font] as? UIFont ?? .systemFont(ofSize: 12))
     }
     open func glyphIndexForCharacter(at i: Int) -> Int { i }
     open func characterIndexForGlyph(at i: Int) -> Int { i }
@@ -1202,7 +1237,7 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
         }
         ctx.add(.list(list))
     }
-    open func showCGGlyphs(_ g: UnsafePointer<CGGlyph>, positions p: UnsafePointer<CGPoint>, count: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any], in ctx: CGContext) { CTFontDrawGlyphs(font, g, p, count, ctx) }
+    open func showCGGlyphs(_ g: UnsafePointer<CGGlyph>, positions p: UnsafePointer<CGPoint>, count: Int, font: UIFont, textMatrix: CGAffineTransform, attributes: [NSAttributedString.Key: Any] = [:], in ctx: CGContext) { CTFontDrawGlyphs(font, g, p, count, ctx) }
     open func setTemporaryAttributes(_ a: [NSAttributedString.Key: Any], forCharacterRange: NSRange) {}
 
     // MARK: What an app asks of one letter, or says of it
@@ -1226,7 +1261,7 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     open func drawsOutsideLineFragment(forGlyphAt i: Int) -> Bool { outside.contains(i) }
     open func setDrawsOutsideLineFragment(_ b: Bool, forGlyphAt i: Int) { if b { outside.insert(i) } else { outside.remove(i) } }
     /// Less than nothing for what is no attachment.
-    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return a[.attachment] is NSTextAttachment ? room(i)?.size ?? .zero : CGSize(width: -1, height: -1) }
+    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return (a[.attachment] is NSTextAttachment ? room(i)?.size : nil).flatMap { $0 == .zero ? nil : $0 } ?? CGSize(width: -1, height: -1) }
     open func fractionOfDistanceThroughGlyph(for p: CGPoint, in c: NSTextContainer) -> CGFloat { var part: CGFloat = 0; _ = glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: &part); return part }
     open func firstUnlaidGlyphIndex() -> Int { firstUnlaidCharacterIndex() }
     /// Each place in a letter's line that a caret may be at, and where that is from the line's left end.

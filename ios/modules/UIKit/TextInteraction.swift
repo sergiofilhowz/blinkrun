@@ -25,6 +25,7 @@ extension UITextInteractionDelegate {
     open var gesturesForFailureRequirements: [UIGestureRecognizer] { choosing?.gestures ?? [] }
     private var guest: Guest?, choosing: Choosing?, display: UITextSelectionDisplayInteraction?
     public init(for mode: UITextInteractionMode) { textInteractionMode = mode; super.init() }
+    public convenience init(forMode mode: UITextInteractionMode) { self.init(for: mode) }
     open func willMove(to v: UIView?) { if v == nil { end() } }
     open func didMove(to v: UIView?) { view = v; if v != nil { begin() } }
 
@@ -129,7 +130,7 @@ extension UITextInteractionDelegate {
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) { for r in selectionRects where !r.rect.isEmpty { list.fill(.rect(r.rect), .color(Looks.choice(self))) } }
 }
 @MainActor @preconcurrency open class UIStandardTextSelectionHandleView: UIView, UITextSelectionHandleView {
-    public var direction: NSDirectionalRectEdge { didSet { setNeedsDisplay() } }
+    open var direction: NSDirectionalRectEdge { didSet { setNeedsDisplay() } }
     open var isVertical = false { didSet { setNeedsDisplay() } }
     open var customShape: UIBezierPath? { didSet { setNeedsDisplay() } }
     public init(direction: NSDirectionalRectEdge) { self.direction = direction; super.init(frame: .zero); isOpaque = false; isUserInteractionEnabled = false }

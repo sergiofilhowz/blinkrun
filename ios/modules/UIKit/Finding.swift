@@ -30,19 +30,19 @@ import CoreGraphics
 /// What can be searched.
 @MainActor @preconcurrency public protocol UITextSearching<DocumentIdentifier>: NSObjectProtocol {
     associatedtype DocumentIdentifier: Hashable = AnyHashable?
-    var supportsTextReplacement: Bool { get }
+    @_alwaysThere var supportsTextReplacement: Bool { get }
     var selectedTextRange: UITextRange? { get }
-    var selectedTextSearchDocument: DocumentIdentifier? { get }
+    @_alwaysThere var selectedTextSearchDocument: DocumentIdentifier? { get }
     func compare(_ foundRange: UITextRange, toRange: UITextRange, document: DocumentIdentifier?) -> ComparisonResult
-    func compare(document: DocumentIdentifier, toDocument: DocumentIdentifier) -> ComparisonResult
+    @_alwaysThere func compare(document: DocumentIdentifier, toDocument: DocumentIdentifier) -> ComparisonResult
     func performTextSearch(queryString: String, options: UITextSearchOptions, resultAggregator: UITextSearchAggregator<DocumentIdentifier>)
     func decorate(foundTextRange: UITextRange, document: DocumentIdentifier?, usingStyle: UITextSearchFoundTextStyle)
     func clearAllDecoratedFoundText()
-    func willHighlight(foundTextRange: UITextRange, document: DocumentIdentifier?)
-    func scrollRangeToVisible(_ range: UITextRange, inDocument: DocumentIdentifier?)
-    func shouldReplace(foundTextRange: UITextRange, document: DocumentIdentifier?, withText: String) -> Bool
-    func replace(foundTextRange: UITextRange, document: DocumentIdentifier?, withText: String)
-    func replaceAll(queryString: String, options: UITextSearchOptions, withText: String)
+    @_alwaysThere func willHighlight(foundTextRange: UITextRange, document: DocumentIdentifier?)
+    @_alwaysThere func scrollRangeToVisible(_ range: UITextRange, inDocument: DocumentIdentifier?)
+    @_alwaysThere func shouldReplace(foundTextRange: UITextRange, document: DocumentIdentifier?, withText: String) -> Bool
+    @_alwaysThere func replace(foundTextRange: UITextRange, document: DocumentIdentifier?, withText: String)
+    @_alwaysThere func replaceAll(queryString: String, options: UITextSearchOptions, withText: String)
 }
 extension UITextSearching {
     public var supportsTextReplacement: Bool { false }

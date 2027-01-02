@@ -33,11 +33,11 @@ public struct AttributedTextSelection: Equatable, Hashable, Sendable {
         return at < text.endIndex ? text.runs[at].attributes : AttributeContainer()
     }
     /// All looks that are in it
-    public func attributes(in text: AttributedString) -> Attributes {
+    public func attributes(in text: AttributedString) -> Attributes<AttributedString> {
         guard case .ranges(let r) = indices(in: text) else { return Attributes(all: [typingAttributes(in: text)]) }
         return Attributes(all: r.ranges.flatMap { text[$0].runs.map(\.attributes) })
     }
-    public struct Attributes: Sequence, Sendable {
+    public struct Attributes<Text>: Sequence, Sendable {
         let all: [AttributeContainer]
         public func makeIterator() -> IndexingIterator<[AttributeContainer]> { all.makeIterator() }
         public subscript<K: AttributedStringKey>(_: KeyPath<AttributeDynamicLookup, K>) -> [K.Value?] { all.map { $0[K.self] } }

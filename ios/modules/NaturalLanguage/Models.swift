@@ -32,6 +32,7 @@ open class NLGazetteer: NSObject, @unchecked Sendable {
         try self.init(held: h)
     }
     public convenience init(contentsOf u: URL) throws { try self.init(data: try Data(contentsOf: u)) }
+    public convenience init(contentsOfURL u: URL) throws { try self.init(contentsOf: u) }
     open class func write(_ d: [String: [String]], language l: NLLanguage?, to u: URL) throws { try NLGazetteer(dictionary: d, language: l).data.write(to: u) }
     open func label(for s: String) -> String? { labels[Self.plain(s)] }
 }
@@ -55,6 +56,7 @@ open class NLEmbedding: NSObject, @unchecked Sendable {
     open class func supportedSentenceEmbeddingRevisions(for l: NLLanguage) -> IndexSet { known.contains(l) ? [1] : [] }
     open class func currentSentenceEmbeddingRevision(for l: NLLanguage) -> Int { known.contains(l) ? 1 : 0 }
     /// One that was written here; Create ML has a form of its own.
+    public convenience init(contentsOfURL u: URL) throws { try self.init(contentsOf: u) }
     public convenience init(contentsOf u: URL) throws {
         guard let d = try? Data(contentsOf: u) else { throw wrong(1, "Could not find embedding file") }
         guard let h = try? JSONDecoder().decode(Held.self, from: d) else { throw refused(d, "a table of how near words are to each other, made by Create ML") }
@@ -172,6 +174,7 @@ open class NLModel: NSObject, @unchecked Sendable {
     @_foreign("NLModelType") public enum ModelType: Int, Sendable { case classifier, sequence }
     public init(mlModel: MLModel) throws { unready("a model of Create ML's that gives labels to texts or words (NLModel)") }
     public convenience init(contentsOf u: URL) throws { try self.init(mlModel: try MLModel(contentsOf: u)) }
+    public convenience init(contentsOfURL u: URL) throws { try self.init(contentsOf: u) }
     public let configuration: NLModelConfiguration
     open func predictedLabel(for s: String) -> String? { predictedLabelHypotheses(for: s, maximumCount: 1).first?.key }
     open func predictedLabels(forTokens t: [String]) -> [String] { predictedLabelHypotheses(forTokens: t, maximumCount: 1).map { $0.first?.key ?? "" } }
