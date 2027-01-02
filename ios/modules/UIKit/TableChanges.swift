@@ -160,7 +160,7 @@ extension UITableView {
             if let done { DispatchQueue.main.async { done(true) } }
             return
         }
-        for (v, _, how, _) in gone where how == .automatic || how == .top || how == .middle { sendSubviewToBack(v) }
+        for (v, _, how, _) in gone where how == .automatic || how == .top || how == .middle { v.superview?.sendSubviewToBack(v) }
         if let backgroundView { sendSubviewToBack(backgroundView) }
         _ = starts
         starts = [:]
