@@ -26,9 +26,9 @@ open class Stream: NSObject, @unchecked Sendable {
     public override init() {}
     deinit { shut() }
     /// A socket that was there before, which both of a pair stand on. It is closed only if somebody says so, when both are.
-    final class Socket { let file: Int32; var closes = false, users = 0; init(_ f: Int32) { file = f }; func leave() { users -= 1; if users == 0, closes { _ = _native_close(file) } } }
+    final class Socket { let file: Int32; var closes = false, users = 0; init(_ f: Int32) { file = f }; func leave() { users -= 1; if users == 0, closes { leaveFile(file) } } }
     fileprivate var socket: Socket?
-    private func shut() { if file >= 0 { if let socket { socket.leave() } else { _ = _native_close(file) }; file = -1 } }
+    private func shut() { if file >= 0 { if let socket { socket.leave() } else { leaveFile(file) }; file = -1 } }
     final class func pair(ofSocket f: Int32) -> (InputStream, OutputStream) { let s = Socket(f); return (InputStream(s), OutputStream(s)) }
 
     open var streamStatus: Status { state }
@@ -110,7 +110,7 @@ open class Stream: NSObject, @unchecked Sendable {
         guard waits, !said, watcher == 0 else { return }
         let events: UInt16 = self is InputStream ? 1 : 4, file = file
         watcher = _spawn { [weak self] in
-            while let s = self, s.state == .open, s.isHeard, _look([(file, events)])[0] == 0 { _ = _waitFiles([(file, events)]) }
+            while let s = self, s.state == .open, s.isHeard, _look([(file, events)])[0] == 0 { if _waitFiles([(file, events)])[0] & 32 != 0 { s.watcher = 0; return } }
             self?.watcher = 0
             self?.tell([])
         }
@@ -126,6 +126,7 @@ open class Stream: NSObject, @unchecked Sendable {
         i?.pointee = a
         o?.pointee = b
     }
+    final class func pair(_ come: Pair, _ go: Pair) -> (InputStream, OutputStream) { (InputStream(come), OutputStream(go)) }
     final class func pair(_ w: Wire) -> (InputStream, OutputStream) { (InputStream(w.come, w), OutputStream(w.go, w)) }
 }
 public protocol StreamDelegate: NSObjectProtocol { func stream(_ s: Stream, handle e: Stream.Event) }
@@ -135,6 +136,8 @@ extension StreamDelegate { public func stream(_ s: Stream, handle e: Stream.Even
 final class Pair {
     let room: Int
     var held: [UInt8] = [], over = false
+    /// Whether the end is said at once, without bytes that turn out to be none
+    var endsAtOnce = false
     let reads = _Line(), writes = _Line()
     weak var input: InputStream?, output: OutputStream?
     /// Where one of the ends is another computer: what there is to do once something was taken out or put in
@@ -196,7 +199,7 @@ open class InputStream: Stream, @unchecked Sendable {
     }
     fileprivate override var next: Event? {
         // That the other end has ended is read, as all else: nothing comes, and that is the end.
-        if let pair { return !pair.held.isEmpty || pair.over && state == .open && !hasEnded ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
+        if let pair { return !pair.held.isEmpty || pair.over && state == .open && !hasEnded && !pair.endsAtOnce ? .hasBytesAvailable : pair.over ? .endEncountered : nil }
         return hasBytesAvailable ? .hasBytesAvailable : waits ? nil : .endEncountered
     }
     open override func close() {

@@ -114,12 +114,18 @@ open class NetService: NSObject, @unchecked Sendable {
     /// Each is its length and `key=value`; without a `=` it is only there.
     open class func dictionary(fromTXTRecord d: Data) -> [String: Data] {
         var out: [String: Data] = [:]
-        for p in _textParts(d.array) { let i = p.firstIndex(of: 61) ?? p.count; if i > 0, let k = String(validating: p[..<i], as: UTF8.self), out[k] == nil { out[k] = Data(p[min(i + 1, p.count)...]) } }
+        for p in _textParts(d.array) {
+            let i = p.firstIndex(of: 61) ?? p.count
+            guard i > 0, let k = String(validating: p[..<i], as: UTF8.self), out[k] == nil else { continue }
+            // One without a `=` has nothing there, not even no bytes, and a dictionary of data can't hold that: it is the end of the program on Apple's too.
+            if i == p.count { fatalError("Could not cast value of type 'NSNull' to 'NSData'.") }
+            out[k] = Data(p[(i + 1)...])
+        }
         return out
     }
     open class func data(fromTXTRecord all: [String: Data]) -> Data {
         var out: [UInt8] = []
-        for (k, v) in all { let one = Array(k.utf8) + [61] + v.array; if one.count < 256 { out += [UInt8(one.count)] + one } }
+        for (k, v) in all { let one = Array(k.utf8) + (v.isEmpty ? [] : [61] + v.array); if one.count < 256 { out += [UInt8(one.count)] + one } }
         return Data(out)
     }
 }

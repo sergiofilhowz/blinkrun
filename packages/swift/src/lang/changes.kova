@@ -195,6 +195,9 @@ fn (w: mut Program)->why_stays(node: u32, first: bool) String {
         if d.kind == Dk.Subscript {
             return "subscript is get-only"
         }
+        if first && w.decl(w.s.ctx).kind == Dk.Init && w.init_accessor(main.decl) != 0 {
+            return ""
+        }
         return "'${name}' is a get-only property"
     }
     if d.mods != 0 && (w.node(d.mods).a & MOD_OPTIONAL) != 0 {
@@ -448,7 +451,9 @@ fn (w: Program).waits_for_value(decl: u32, n: Node) bool {
         return true
     }
     let here: Decl = w.decl(w.s.ctx)
-    if (d.flags & D_STATIC) != 0 || here.kind != Dk.Init || here.parent == 0 {
+    // In the `init` of a variable, which is the one of its accessors where that is asked
+    let started: bool = w.self_changes && w.started_by(w.s.ctx).contains(decl)
+    if (d.flags & D_STATIC) != 0 || (here.kind != Dk.Init && !started) || here.parent == 0 {
         return false
     }
     if w.subject(here.parent) != w.subject(holder) {

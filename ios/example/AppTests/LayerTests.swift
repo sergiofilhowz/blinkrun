@@ -1,6 +1,7 @@
 import CoreText
 import SwiftUI
 import UIKit
+@_spi(Modules) import QuartzCore
 import XCTest
 
 /// The kinds of layers that do more than to hold a picture, and lines and columns as CoreText breaks them.
@@ -264,6 +265,43 @@ import XCTest
         XCTAssertEqual(shot { ($0.beginTime, $0.duration) = (now - 5, 20) }, red)
         XCTAssertEqual(shot { $0.beginTime = now + 50 }, none)
         XCTAssertEqual(shot { ($0.beginTime, $0.fillMode) = (now + 50, .backwards) }, red)
+        XCTAssertEqual(shot { ($0.beginTime, $0.speed) = (now + 50, 0) }, none, "one that stands hasn't begun either")
+        XCTAssertEqual(shot { ($0.duration, $0.speed, $0.timeOffset) = (5, 0, 7) }, red, "and has no end")
+        XCTAssertEqual(shot { let m = CALayer(); (m.frame, m.backgroundColor, m.duration) = ($0.bounds, UIColor.black.cgColor, 0.01); $0.mask = m }, red, "a mask is always there")
+    }
+    /// What a layer makes of cells while time goes: where a clock is ahead or behind, and what is changed once it is seen.
+    func testParticlesWhileTimeGoes() {
+        defer { Frame.stands = nil }
+        // One a second, which goes 10 pt in that time: how old those are that are seen after 4.5 s, in tenths.
+        func ages(_ how: (CAEmitterLayer, CAEmitterCell) -> Void, then: ((CAEmitterLayer, CAEmitterCell) -> Void)? = nil) -> [Int] {
+            Frame.stands = 1000
+            let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 10)), l = CAEmitterLayer(), c = CAEmitterCell()
+            w.backgroundColor = .white
+            (l.frame, l.beginTime, l.emitterPosition) = (w.bounds, 1000, CGPoint(x: 1, y: 5))
+            (c.contents, c.contentsScale, c.birthRate, c.lifetime, c.velocity) = (UIGraphicsImageRenderer(size: CGSize(width: 2, height: 10)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 2, height: 10)) }.cgImage, UIScreen.main.scale, 1, 20, 10)
+            how(l, c)
+            l.emitterCells = [c]
+            w.layer.addSublayer(l)
+            w.isHidden = false
+            func seen() -> [Int] {
+                let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+                return (0..<99).filter { p.at(CGFloat($0), 5)[1] < 128 && ($0 == 0 || p.at(CGFloat($0) - 1, 5)[1] >= 128) }
+            }
+            Frame.stands = 1001.25
+            _ = seen()
+            then?(l, c)
+            Frame.stands = 1004.5
+            defer { w.isHidden = true }
+            return seen()
+        }
+        XCTAssertEqual(ages({ _, _ in }), [5, 15, 25, 35])
+        XCTAssertEqual(ages({ _, c in c.timeOffset = 0.3 }), [], "ahead, nobody is born yet")
+        XCTAssertEqual(ages({ _, c in c.timeOffset = -1 }), [15, 25, 35], "behind, each comes later and is as old")
+        XCTAssertEqual(ages({ _, c in (c.timeOffset, c.beginTime) = (1, 1) }), [35], "the one of the beginning")
+        XCTAssertEqual(ages({ _, _ in }, then: { l, _ in l.emitterCells = nil }), [])
+        XCTAssertEqual(ages({ _, _ in }, then: { l, c in l.emitterCells = [c.copy() as! CAEmitterCell] }), [5, 15, 25, 35], "a copy is the same cell")
+        XCTAssertEqual(ages({ _, _ in }, then: { _, c in c.velocity = 20 }), [5, 15, 25, 35], "a cell that is seen isn't asked again")
+        XCTAssertEqual(ages({ l, _ in l.birthRate = 0 }, then: { l, _ in l.birthRate = 1 }), [5, 15, 25, 35], "as if it always had")
     }
     /// The same seed gives the same picture, whenever it is asked for.
     func testChanceIsTheSameEachTime() {

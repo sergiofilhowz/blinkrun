@@ -44,7 +44,12 @@ extension UIViewController {
         }
     }
     /// Its own word counts for more than the older one.
-    var change: UIModalTransitionStyle { if case .plain(let s) = preferredTransition?.way { return s }; return modalTransitionStyle }
+    var change: UIModalTransitionStyle {
+        if case .plain(let s) = preferredTransition?.way { return s }
+        // Who it stays within may say it for all that it shows.
+        if let from = presentingViewController, from.definesPresentationContext, from.providesPresentationContextTransitionStyle, modalPresentationStyle == .currentContext || modalPresentationStyle == .overCurrentContext { return from.modalTransitionStyle }
+        return modalTransitionStyle
+    }
     /// Who makes it grow, if it is to
     func grower(goes: Bool, over near: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { if case .zoom = preferredTransition?.way { return Grower(goes, near) }; return nil }
 }

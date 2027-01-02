@@ -255,11 +255,13 @@ final class DatePlate: UIControl {
     private var font: UIFont { let f = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection); return isDay ? f : f.withEvenDigits }
     private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: font]); return (s, s.lines(font: font)) }
     var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 24 }
+    /// The digits of some languages need more room.
+    private var isTall: Bool { text.1.size.height > font.lineHeight + 0.25 }
     /// As high as its letters; beside a time never less than two lines of the usual size are apart.
     var high: CGFloat {
-        func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.001).rounded(.up) / 3 }
+        func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.01).rounded(.up) / 3 }
         let usual = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
-        return max(up(font.lineHeight), picker.datePickerMode == .date ? 0 : up(usual.lineHeight + usual.leading)) + 14
+        return max(up(font.lineHeight), isDay ? 0 : up(usual.lineHeight + usual.leading)) + (isTall ? 16 : 14)
     }
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
@@ -365,7 +367,7 @@ extension MonthView {
             guard let day = day as? AskedPiece, let number = day.part?.inside else { continue }
             let low: CGFloat = picker.hasMarks ? 52 / 3 : 0, r = c.bounds, top = CGRect(x: 0, y: 0, width: r.width, height: r.height - low)
             let round = CGRect(x: ((r.width - 44) * 3 / 2).rounded() / 3, y: ((top.height - 44) * 3 / 2).rounded() / 3, width: 44, height: 44)
-            _ = day.holds([box(c, r, [box(c, top, [box(c, round)] + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews)] : []))])
+            _ = day.holds([box(c, r, [box(c, top, (day.accessibilityTraits.contains(.notEnabled) ? [] : [box(c, round)]) + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews)] : []))])
         }
         return whole([all[0], box(self, names), all[1]])
     }

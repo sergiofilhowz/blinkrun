@@ -151,6 +151,7 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         let up = Set(awake)
         return (0..<held.count).first { !up.contains($0) && has(view.content(held[$0]), id, said: true) }
     }
+    var isOpen: Bool { SwiftUI.isOpen(Content.self) }
     /// The numbers of a range that never changes are no names.
     var isNamed: Bool { view?.unnamed != true }
     override func take(_ v: Any, _ env: EnvironmentValues) {
@@ -461,6 +462,7 @@ final class LazyStack: Box {
         var at = frame.origin
         let room = ViewDimensions(width: frame.width, height: frame.height, own: { _ in nil })
         at[across] += max(0, room[own.guide_] - (own.line(own.guide_, q) ?? own.guide_.defaultValue(in: d)))
+        if let a = averaging, a.mean.slid != 0 { if own.all.contains(where: { $0 is RunBox }) { at[own.axis] += a.mean.slid } else { a.mean.slid = 0 } }
         own.put(at, q, g, by: self)
     }
 }
@@ -590,8 +592,21 @@ final class LeafNode<V: Leaf>: Node {
         if let view, !same || old != env.looks, isStirred || !same && v is Image { view.begins(self, self.env, to: v, env) }
         if old != env.looks || view == nil, let me = self as? LeafNode<Image> { me.move(view.map { _ in self.env }, env, (v as! Image).symbolName) }
         (view, self.env) = (v, env)
+        if let t = v as? Text { goOn(t) }
         if !same { if old != env.looks || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.looks { resize() }
     }
+    /// Rings when the words of a text that goes with the clock are others.
+    private var clock: Timer?
+    private func goOn(_ t: Text) {
+        clock?.invalidate(); clock = nil
+        let now = Date()
+        guard let next = t.changes(after: now, env.whereabouts) else { return }
+        // No oftener than the screen shows anything
+        let c = Timer(fire: max(next, now + 1 / 60), interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, let t = self.view as? Text { self.goOn(t); self.reshaped() } } }
+        clock = c
+        RunLoop.main.add(c, forMode: .common)
+    }
+    override func ended() { super.ended(); clock?.invalidate(); clock = nil }
     override func makeBoxes() -> [Box] { [view.box(self)] }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         guard K.self == Text.LayoutKey.self, let b = boxes.first as? TextBox, b.canvas != nil || b.over != nil else { return super.preference(key) }

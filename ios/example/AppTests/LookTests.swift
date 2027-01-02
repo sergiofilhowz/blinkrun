@@ -89,7 +89,7 @@ import XCTest
         check(p, 40, y + 100, all, "a symbol")
         check(p, 40, y + 75, all, "a symbol's edge, which is a line of its own")
         check(p, 110, y + 100, all, "one that is turned in space")
-        check(p, 180, y + 100, [0, 0, 0], "what is vibrant has one ink")
+        check(p, 180, y + 100, [0, 2, 7], "what is vibrant is made of what lies below")
         XCTAssertTrue(stride(from: y - 40, to: y + 40, by: 1).contains { zip(p.at(350, $0), all).allSatisfy { abs(Int($0) - $1) <= 1 } }, "words")
     }
     /// Glasses of a container grow together where they are nearer than its spacing, and those of a union wherever they are.
@@ -126,7 +126,33 @@ import XCTest
         XCTAssertTrue(isGlass(201, 350) && isGlass(201, 325), "one piece")
         XCTAssertFalse(isGlass(201, 450), "without a container")
         XCTAssertTrue(isGlass(201, 550), "UIKit's")
-        XCTAssertFalse(isGlass(141, 522), "glass has round ends by itself")
+        XCTAssertTrue(isGlass(141, 522), "UIKit's glass has corners until somebody says how round they are")
+    }
+    /// Levels of ink on a material take their light from it: words one way, shapes another. What the app says stays.
+    func testLevelsOnAMaterialAreMadeOfIt() {
+        struct Half: UIViewRepresentable {
+            func makeUIView(context: Context) -> UIView { let v = UIView(); v.backgroundColor = .black; v.alpha = 0.5; return v }
+            func updateUIView(_ v: UIView, context: Context) {}
+        }
+        func at(_ x: CGFloat, _ y: CGFloat, _ v: some View) -> some View { v.frame(width: 40, height: 40).padding(10).background(.regularMaterial).position(x: x, y: y) }
+        show(ZStack {
+            Color(red: 0, green: 0.2, blue: 0.6)
+            at(50, 200, Color.clear)
+            at(130, 200, Image(systemName: "square.fill").resizable().foregroundStyle(.secondary))
+            at(210, 200, Rectangle().fill(.secondary))
+            at(290, 200, Rectangle().fill(Color(.secondaryLabel)))
+            at(50, 300, Rectangle().fill(.red))
+            Half().frame(width: 40, height: 40).position(x: 130, y: 300)
+            Half().frame(width: 40, height: 40).opacity(0.5).position(x: 210, y: 300)
+        }.ignoresSafeArea(), dark: false)
+        let p = screen(), all = p.at(50, 200).prefix(3).map { Double($0) }, light = 0.2126 * all[0] + 0.7152 * all[1] + 0.0722 * all[2]
+        func made(_ from: Double, _ by: Double, _ chroma: Double) -> [Int] { all.map { Int((from + by * light + chroma * ($0 - light)).rounded()) } }
+        check(p, 130, 200, made(20.6, 0.46, 2.1), "a symbol, as words are")
+        check(p, 210, 200, made(1.2, 0.844, 1.4), "a shape")
+        check(p, 290, 200, zip(all, [60.0, 60, 67]).map { Int(($0 * 0.4 + $1 * 0.6).rounded()) }, "a colour of the app's")
+        check(p, 50, 300, [255, 56, 60], "red")
+        check(p, 130, 300, [0, 25, 76], "a view that is pale by itself")
+        check(p, 210, 300, [0, 38, 115], "and in what is pale")
     }
     /// The styles that have a name, and the levels below them.
     func testStylesByName() throws {
@@ -160,6 +186,17 @@ import XCTest
             try same(Color.red.secondary, .systemRed.withAlphaComponent(0.5), "a level below a colour")
         }
     }
+    /// What a `Text` says of its own level is a paler first style, where anything else takes the second of two.
+    func testWordsPaleByThemselves() throws {
+        func ink(_ v: some View) throws -> [UInt8] {
+            let p = Pixels(try XCTUnwrap(ImageRenderer(content: v.font(.system(size: 80, weight: .black)).frame(width: 60, height: 60).foregroundStyle(.green, .purple)).uiImage)); return p.at(30, 30)
+        }
+        func alike(_ a: [UInt8], _ b: UIColor, _ what: String) throws { XCTAssertEqual(a, try ink(Rectangle().fill(Color(uiColor: b))), what) }
+        try alike(ink(Text("I").foregroundStyle(.secondary)), .systemGreen.withAlphaComponent(0.5), "said to the words")
+        try alike(ink(Text("I").foregroundStyle(.placeholder)), .systemGreen.withAlphaComponent(0.5), "a hint too")
+        try alike(ink(Text("I").foregroundStyle(.primary)), .systemGreen, "the first")
+        try alike(ink(Rectangle().fill(.secondary)), .systemPurple, "a shape")
+    }
     func testAListOfCards() {
         for dark in [false, true] {
             show(List(0..<3) { i in HStack(spacing: 0) { Text("Row \(i)"); Rectangle().fill(.secondary).frame(width: 10, height: 10); Rectangle().fill(Color.secondary).frame(width: 10, height: 10) }.frame(width: 300, alignment: .trailing) }, dark: dark)
@@ -168,6 +205,15 @@ import XCTest
             check(p, 331, 123, dark ? [152, 152, 159] : [138, 138, 142], "and that of the colour")
             check(p, 5, 300, dark ? [0, 0, 0] : [242, 242, 247], "the ground")
             check(p, 200, 125, dark ? [28, 28, 30] : [255, 255, 255], "a card")
+        }
+    }
+    /// A bar over a list: a hard edge is there before anything has gone under it, any other isn't.
+    func testAHardEdgeIsThereFromTheBeginning() {
+        for hard in [true, false] {
+            show(NavigationStack { List(0..<40) { Text("Row \($0)") }.navigationTitle("Title").navigationBarTitleDisplayMode(.inline).scrollEdgeEffectStyle(hard ? .hard : .automatic, for: .all) }, dark: false)
+            let p = screen()
+            check(p, 20, 100, hard ? [251, 251, 255] : [242, 242, 247], "under the title")
+            check(p, 20, 120, [242, 242, 247], "below the bar")
         }
     }
     func testASheetDarkensWhatIsBelow() {

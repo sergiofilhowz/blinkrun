@@ -1,0 +1,22 @@
+requests stay
+streams of a session and web sockets stay
+the old ways stay
+connections stay
+listeners stay
+files and pipes stay
+sockets by hand stay
+sockets and streams of CoreFoundation stay
+services stay
+who waits while it is closed stay
+read -1 Socket is not connected
+recv -1 Socket is not connected
+write -1 Socket is not connected
+connect to nothing -1 No such file or directory
+bind 0 
+connect to one that doesn't listen -1 Connection refused
+listen 0 
+read of who listens -1 Socket is not connected
+read of a kqueue -1 Device not configured
+one too many -1 Connection refused
+connect twice -1 Socket is already connected
+exit 0

@@ -80,12 +80,14 @@ final class SidePan: UIPanGestureRecognizer {
             let n = me.growOther(nil, s.view, e)
             full = full && s.full
             nodes.append(n)
-            n.each { k in
-                guard let p = k as? any Pressed else { return }
+            func look(_ k: Node, _ name: String?) { // `name`: what the app calls what is around it
+                let name = (k as? any Told).flatMap { $0.toldName == "accessibilityIdentifier" ? $0.toldValues.first as? String : nil } ?? name
+                guard let p = k as? any Pressed else { return k.kids.forEach { look($0, name) } }
                 let says = MenuReader.says(p), tint = p.env.ownTint.flatMap { p.env.dye($0).color }, red = p.role == .destructive
                 if buttons.isEmpty { hard = red }
-                buttons.append(RowSide.Button(title: says.title, symbol: says.image?.symbolName.map { Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0 }, ground: tint ?? Looks.ink(red ? .systemRed : .systemGray3, p.env.traits), press: { [weak p] in withAnimation(red ? .default : nil) { p?.fire() } }))
+                buttons.append(RowSide.Button(title: says.title, symbol: says.image?.symbolName.map { Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0 }, ground: tint ?? Looks.ink(red ? .systemRed : .systemGray3, p.env.traits), name: name, press: { [weak p] in withAnimation(red ? .default : nil) { p?.fire() } }))
             }
+            look(n, nil)
         }
         if edge == .trailing, buttons.isEmpty, row.deeds.deletes {
             hard = true

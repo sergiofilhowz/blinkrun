@@ -255,6 +255,9 @@ fn (w: mut Program)->is_lost_type(node: u32, ctx: u32, file: u32) bool {
             if n.c != 0 {
                 return w->is_lost_type(n.c, ctx, file)
             }
+            if n.a == W_BIG_SELF || n.a == W_BIG_ANY {
+                return false
+            }
             return w.module_seen(n.a, file) == NO_FILE && w->type_named(n.a, ctx, file) == 0
         }
         _ => return false

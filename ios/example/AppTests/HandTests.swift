@@ -183,6 +183,16 @@ import XCTest
         func pickerView(_ v: UIPickerView, titleForRow r: Int, forComponent c: Int) -> String? { "\(r)" }
         func pickerView(_ v: UIPickerView, didSelectRow r: Int, inComponent c: Int) { picked.append(r) }
     }
+    /// One that is lower than wheels always were has lower rows.
+    func testALowWheelHasLowRows() {
+        for (h, row) in [(80, 24), (120, 24), (162, 24), (216, 32)] as [(CGFloat, CGFloat)] {
+            let v = UIPickerView(frame: CGRect(x: 40, y: 100, width: 300, height: h)), all = Numbers()
+            (v.dataSource, v.delegate) = (all, all)
+            window.addSubview(v); v.layoutIfNeeded()
+            XCTAssertEqual(v.rowSize(forComponent: 0), CGSize(width: 282, height: row), "\(h)")
+            v.removeFromSuperview()
+        }
+    }
     /// A finger anywhere on it turns it, and it stands at a row in the end. A tap brings a row to the middle.
     func testAWheelComesToRestAtARow() async throws {
         let v = UIPickerView(frame: CGRect(x: 0, y: 100, width: 402, height: 216)), all = Numbers()

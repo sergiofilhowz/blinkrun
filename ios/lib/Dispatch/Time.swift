@@ -256,6 +256,8 @@ final class FileSource: DispatchSource, DispatchSourceRead, DispatchSourceWrite,
             while !isCancelled {
                 let came = _waitFiles([(Int32(handle), events)])[0]
                 if came == 0 { continue }
+                // Who closes the file first hears nothing any more.
+                if came & 32 != 0 { break }
                 waits = false
                 kept = events == 1 ? UInt(max(1, _native_waiting(Int32(handle)))) : 1
                 say()

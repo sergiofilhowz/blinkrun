@@ -89,9 +89,10 @@ import CoreGraphics
     open var separatorStyle = SeparatorStyle.singleLine { didSet { redress() } }
     open var separatorColor: UIColor? = .separator { didSet { redress() } }
     open var separatorEffect: UIVisualEffect? { didSet { if separatorEffect != nil { unready("the effect of a table's lines") as Void } } }
-    open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout() } } }
+    open var insetsContentViewsToSafeArea = true { didSet { if insetsContentViewsToSafeArea != oldValue { setNeedsLayout(); (Array(cells.values) as [UIView] + Array(heads.values) + Array(feet.values)).forEach { $0.setNeedsLayout() } } } }
     /// What its rows leave free at their sides for the corners and the camera of a phone that lies on its side: what is in them, that is. They themselves are as wide as it is, but for those with round corners.
-    var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return insetsContentViewsToSafeArea && style != .insetGrouped ? (e.left, e.right) : (0, 0) }
+    var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return style != .insetGrouped ? (e.left, e.right) : (0, 0) }
+    /// That, and what the letters at the side take
     private var wasFree: (left: CGFloat, right: CGFloat) = (0, 0)
     open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
     open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false
@@ -105,8 +106,9 @@ import CoreGraphics
     open var sectionIndexTrackingBackgroundColor: UIColor? { didSet { index?.colours = indexColours } }
     private var indexColours: (UIColor?, UIColor?, UIColor?) { (sectionIndexColor, sectionIndexBackgroundColor, sectionIndexTrackingBackgroundColor) }
     /// The letters at its side; whether its source was asked for them
-    private(set) var index: SideIndex?
-    private var askedIndex = false
+    private var index: SideIndex?, askedIndex = false
+    /// How much the letters at its side take of its rows.
+    var sideRoom: CGFloat { style == .insetGrouped || index?.superview !== self ? 0 : index!.wide }
     private func redress() { for c in cells.values { c.setNeedsLayout() } }
 
     // MARK: Heights
@@ -132,12 +134,14 @@ import CoreGraphics
         else if toldSays.has("tableView:estimatedHeightForRowAt:") { for r in 0..<p.rows.count { let h = told!.tableView(self, estimatedHeightForRowAt: IndexPath(row: r, section: s)); if h >= 0, h != p.rows.each { p.rows.think(r, h) } } }
         return p
     }
+    /// What Interface Builder writes into every table with groups is no wish: words there take the room that they need.
+    private func usual(_ h: CGFloat) -> CGFloat { !isPlain && h == 18 ? Self.automaticDimension : h }
     /// The room of a header and a footer.
     func dress(_ p: inout Part, _ s: Int) {
         p.asksHead = toldSays.has("tableView:viewForHeaderInSection:")
         p.asksFoot = toldSays.has("tableView:viewForFooterInSection:")
-        let h = toldSays.has("tableView:heightForHeaderInSection:") ? told!.tableView(self, heightForHeaderInSection: s) : sectionHeaderHeight
-        let f = toldSays.has("tableView:heightForFooterInSection:") ? told!.tableView(self, heightForFooterInSection: s) : sectionFooterHeight
+        let h = toldSays.has("tableView:heightForHeaderInSection:") ? told!.tableView(self, heightForHeaderInSection: s) : usual(sectionHeaderHeight)
+        let f = toldSays.has("tableView:heightForFooterInSection:") ? told!.tableView(self, heightForFooterInSection: s) : usual(sectionFooterHeight)
         (p.headIsSure, p.footIsSure, p.gap) = (true, true, 0)
         if h >= 0 { p.head = p.title != nil || p.asksHead || !isPlain ? h : 0 }
         // How many lines a title has is seen when it is.
@@ -343,13 +347,15 @@ import CoreGraphics
     /// Where a row comes from that is seen by a change, and how much of it is seen there
     var entering: ((IndexPath) -> (CGRect, CGFloat))?
     override var tilesItself: Bool { true }
+    override var usualMargins: NSDirectionalEdgeInsets { NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16) }
     @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); keysCame() }
     open override func layoutSubviews() {
         super.layoutSubviews()
         guard !isTiling else { return }
         backgroundView?.frame = bounds
         known()
-        let free = free
+        indexed()
+        let free = (left: free.left, right: free.right + sideRoom)
         if free != wasFree { for c in cells.values { c.setNeedsLayout() }; for h in Array(heads.values) + Array(feet.values) { h.setNeedsLayout() } }
         if bounds.width != laidWidth || free != wasFree { (laidWidth, wasFree) = (bounds.width, free); for s in parts!.indices { parts![s].rows.doubt(); dress(&parts![s], s) }; sure = 0 }
         tile()
@@ -494,7 +500,9 @@ import CoreGraphics
         line()
         var p = parts![s]
         let more = room(s, head: false)
-        func at() -> CGFloat { p.top + p.high - p.foot + more }
+        // In a plain table it stays at the lower end as its header does at the upper, for as long as rows of its section are there.
+        let low = bounds.maxY - adjustedContentInset.bottom
+        func at() -> CGFloat { let y = p.top + p.high - p.foot + more; return isPlain ? min(y, max(low - p.foot, p.top + p.gap + p.head + room(s, head: true))) : y }
         guard at() < bounds.maxY, at() + p.foot > bounds.minY else { return false }
         let v = feet[s] ?? face(s, head: false)
         guard let v else { return false }
@@ -788,6 +796,7 @@ extension UITableView: Menued {
     func rowMenu(_ i: IndexPath, at p: CGPoint) -> UIContextMenuConfiguration? { edits ? nil : delegate?.tableView(self, contextMenuConfigurationForRowAt: i, point: p) }
     func rowsLetGo() { dim(animated: false) }
     func rowPreview(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForHighlightingContextMenuWithConfiguration: c) }
+    func rowLeaves(_ i: IndexPath, _ c: UIContextMenuConfiguration) -> UITargetedPreview? { delegate?.tableView(self, previewForDismissingContextMenuWithConfiguration: c) }
     func rowMenu(_ c: UIContextMenuConfiguration, tapped a: MenuMoves) { delegate?.tableView(self, willPerformPreviewActionForMenuWith: c, animator: a) }
     func rowMenu(_ c: UIContextMenuConfiguration, comes: Bool, _ a: MenuMoves) { if comes { delegate?.tableView(self, willDisplayContextMenu: c, animator: a) } else { delegate?.tableView(self, willEndContextMenuInteraction: c, animator: a) } }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool { isEditing && sides.open == nil && cells[i].map { c in c.handlePlace?.contains(convert(p, to: c)) == true } == true }

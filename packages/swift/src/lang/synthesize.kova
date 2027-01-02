@@ -765,7 +765,7 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
         if w.nominals[info].superclass != 0 {
             return
         }
-        for one in w.nominals[info].fields.clone() {
+        for one in w.given_in(info) {
             if !w->starts_alone(one) {
                 return
             }
@@ -780,8 +780,7 @@ fn (w: mut Program)->declare_member_inits(decl: u32, file: u32) {
     // `init` without it then, for who doesn't see it.
     var apart = true
     var more = false
-    let fields: List<u32> = w.nominals[info].fields.clone()
-    for one in fields {
+    for one in w.given_in(info) {
         let f: Decl = w.decl(one)
         if (f.flags & D_LAZY) != 0 {
             continue
@@ -840,6 +839,9 @@ fn (w: mut Program)->starts_alone(field: u32) bool {
     if (f.flags & D_LAZY) != 0 || w.has_value(field) || w->wraps_nothing(field) {
         return true
     }
+    if w.is_started(field) {
+        return true
+    }
     if (f.flags & D_WRAPPED) == 0 {
         return false
     }
@@ -873,8 +875,7 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
     }
     var read = List<ParamInfo>.new()
     let info: usize = usize(w.decl(d.parent).info)
-    for i in 0..<w.nominals[info].fields.len() {
-        let one: u32 = w.nominals[info].fields[i]
+    for one in w.given_in(info) {
         let f: Decl = w.decl(one)
         let bind: Node = w.node(f.node)
         if (f.flags & D_LAZY) != 0 || ((f.flags & D_LET) != 0 && bind.b != 0) {

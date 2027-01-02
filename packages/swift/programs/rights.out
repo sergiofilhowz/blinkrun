@@ -1,0 +1,132 @@
+2 2 true nil 2 32 bytes
+1 2 false NSError com.apple.LocalAuthentication -7 | Biometry is not enrolled. | ["NSDebugDescription", "NSLocalizedDescription"] | No identities are enrolled. | nil 2 nil
+false nil nil "" 0.0 300.0
+32 bytes 32 bytes 2 nil []
+access none 0 -> true nil [other]
+access none 1 -> true nil [other]
+access none 3 -> true nil [other]
+access use 0 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access use 1 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access use 3 -> true nil [other]
+access presence 0 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access presence 1 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access presence 3 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access any 0 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access any 1 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access any 3 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access code 0 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access code 1 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access code 3 -> false NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+access password 0 -> true nil [other]
+access password 1 -> true nil [other]
+access password 3 -> true nil [other]
+false false false false
+false NSError com.apple.LocalAuthentication -10 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | Invalid context. | nil false
+default 0 0
+default can -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+default state 1 false
+default state 3 false
+default authorize -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+default then 3
+default deauthorize -> done [other]
+default last 3
+biometry 0 0
+biometry can -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+biometry state 1 false
+biometry state 3 false
+biometry authorize -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+biometry then 3
+biometry deauthorize -> done [other]
+biometry last 3
+current 0 0
+current can -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+current state 1 false
+current state 3 false
+current authorize -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+current then 3
+current deauthorize -> done [other]
+current last 3
+fallback 0 0
+fallback can -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+fallback state 1 false
+fallback state 3 false
+fallback authorize -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+fallback then 3
+fallback deauthorize -> done [other]
+fallback last 3
+fallback default 0 0
+fallback default can -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+fallback default state 1 false
+fallback default state 3 false
+fallback default authorize -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+fallback default then 3
+fallback default deauthorize -> done [other]
+fallback default last 3
+async NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil
+true
+none -> nil NSError com.apple.LocalAuthentication -1019 | Biometric accessory is not connected. | ["NSLocalizedDescription", "NSUnderlyingError"] | - | Error Domain=com.apple.LocalAuthentication Code=-1019 "No results for query {
+    atag = {length = 50, bytes = 0x636f6d2e 6170706c 652e4c6f 63616c41 ... 6e3a6e6f 626f6479 };
+    class = keys;
+    crtr = APLA;
+    kcls = 1;
+    labl = "com.apple.LocalAuthentication:Authorization:nobody:akey";
+    "m_Limit" = "m_LimitOne";
+    nleg = 1;
+    "r_Attributes" = 1;
+    "r_Ref" = 1;
+    tkid = "com.apple.setoken:aks";
+}" UserInfo={NSDebugDescription=No results for query {
+    atag = {length = 50, bytes = 0x636f6d2e 6170706c 652e4c6f 63616c41 ... 6e3a6e6f 626f6479 };
+    class = keys;
+    crtr = APLA;
+    kcls = 1;
+    labl = "com.apple.LocalAuthentication:Authorization:nobody:akey";
+    "m_Limit" = "m_LimitOne";
+    nleg = 1;
+    "r_Attributes" = 1;
+    "r_Ref" = 1;
+    tkid = "com.apple.setoken:aks";
+}, NSLocalizedDescription=Biometric accessory is not connected.} [other]
+remove none -> nil [other]
+save default -> one 0 0 nil [other]
+save default with a secret -> one 0 nil [other]
+find default -> one 0 nil [other]
+save biometry -> one 0 0 nil [other]
+save biometry with a secret -> one 0 nil [other]
+find biometry -> one 0 nil [other]
+secret -> 6 bytes nil [other]
+public -> 65 bytes 4 nil [other]
+algid:sign:ECDSA:message-X962:SHA256 true false false true false
+algid:sign:ECDSA:digest-X962:SHA256 true false false true false
+algid:keyexchange:ECDH false false true false false
+algid:encrypt:ECIES:ECDHC:KDFX963:SHA256:AESGCM false true false false true
+algid:sign:RSA:message-PKCS1v15:SHA256 false false false false false
+sign before -> some nil [other]
+authorize -> NSError com.apple.LocalAuthentication -1020 | Authentication failure. | ["NSDebugDescription", "NSLocalizedDescription"] | This call is not supported on iOS Simulator. | nil [other]
+sign -> some nil [other]
+verify -> nil [other]
+verify another -> NSError NSOSStatusErrorDomain -67808 | The operation couldn’t be completed. (OSStatus error -67808 - EC signature verification failed, no match) | ["NSDescription", "numberOfErrorsDeep"] | - | nil [other]
+encrypt -> 82 bytes nil [other]
+decrypt -> m nil [other]
+secret after -> secret nil [other]
+remove -> nil [other]
+remove again -> nil [other]
+remove all -> nil [other]
+[0, 1, 2, 3] [0, 1, 2, 4] [0, 1, 2, 3, 4, 5] 0 -3
+-14 The operation couldn’t be completed. (com.apple.LocalAuthentication error -14.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -14.) [:]
+-13 The operation couldn’t be completed. (com.apple.LocalAuthentication error -13.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -13.) [:]
+-12 The operation couldn’t be completed. (com.apple.LocalAuthentication error -12.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -12.) [:]
+-11 The operation couldn’t be completed. (com.apple.LocalAuthentication error -11.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -11.) [:]
+-10 The operation couldn’t be completed. (com.apple.LocalAuthentication error -10.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -10.) [:]
+-9 The operation couldn’t be completed. (com.apple.LocalAuthentication error -9.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -9.) [:]
+-8 The operation couldn’t be completed. (com.apple.LocalAuthentication error -8.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -8.) [:]
+-7 The operation couldn’t be completed. (com.apple.LocalAuthentication error -7.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -7.) [:]
+-6 The operation couldn’t be completed. (com.apple.LocalAuthentication error -6.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -6.) [:]
+-5 The operation couldn’t be completed. (com.apple.LocalAuthentication error -5.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -5.) [:]
+-4 The operation couldn’t be completed. (com.apple.LocalAuthentication error -4.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -4.) [:]
+-3 The operation couldn’t be completed. (com.apple.LocalAuthentication error -3.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -3.) [:]
+-2 The operation couldn’t be completed. (com.apple.LocalAuthentication error -2.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -2.) [:]
+-1 The operation couldn’t be completed. (com.apple.LocalAuthentication error -1.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error -1.) [:]
+0 The operation couldn’t be completed. (com.apple.LocalAuthentication error 0.) | The operation couldn’t be completed. (com.apple.LocalAuthentication error 0.) [:]
+The operation couldn’t be completed. (com.apple.LocalAuthentication error -1004.) -1004
+exit 0

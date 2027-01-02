@@ -1,0 +1,37 @@
+import std::math
+
+// What WebKit does to an element that is printed without the grounds of the page: a colour or a
+// picture behind it becomes white, which still hides what is under it, and letters that nobody
+// could read on white become darker. Scripts are told what the page has said.
+
+// How far from white a colour has to be, squared, of 255 for each channel.
+const LEGIBLE: f64 = 65025.0
+
+fn (s: mut Style)->save_ink() {
+    if s.background_color.a > 0.0 || s.background != 0 {
+        s.background = 0
+        s.background_color = Color{
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+            a: 1.0,
+            space: ColorSpace.Legacy,
+            exact: 0,
+        }
+    }
+    let ink: Color = s.text_fill_color
+    let white: f64 = away_from(ink.r, 1.0) + away_from(ink.g, 1.0) + away_from(ink.b, 1.0)
+    if white > LEGIBLE {
+        return
+    }
+    let most = f64(math::max(ink.r, math::max(ink.g, ink.b)))
+    let darker = f32(math::max(0.0, (most - 0.33) / math::max(most, 0.33)))
+    s.text_fill_color.r = ink.r * darker
+    s.text_fill_color.g = ink.g * darker
+    s.text_fill_color.b = ink.b * darker
+}
+
+fn away_from(channel: f32, from: f32) f64 {
+    let away: f64 = f64(channel - from) * 255.0
+    return away * away
+}

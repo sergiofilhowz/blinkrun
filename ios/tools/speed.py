@@ -67,18 +67,20 @@ def below(pid):
 
 
 def memory_of(pid):
-    """What a process and its children have of memory, each page counted once: in MB."""
-    total = 0
+    """What a process and its children have of memory, each page counted once, in MB: what nobody but they can have, and with
+    it the pages of files. How many of those are there is for the system to say, and differs by tens of MB for one program."""
+    own = total = 0
     for one in below(pid):
         try:
             with open(f'/proc/{one}/smaps_rollup') as f:
                 for line in f:
                     if line.startswith('Pss:'):
                         total += int(line.split()[1])
-                        break
+                    elif line.startswith(('Pss_Anon:', 'Pss_Shmem:')):
+                        own += int(line.split()[1])
         except OSError:
             pass
-    return total / 1024
+    return own / 1024, total / 1024
 
 
 class Watch(threading.Thread):
@@ -86,12 +88,17 @@ class Watch(threading.Thread):
 
     def __init__(self, pid):
         super().__init__(daemon=True)
-        self.pid, self.most, self.over = pid, 0, False
+        self.pid, self.most, self.over = pid, (0, 0), False
         self.start()
+
+    def end(self):
+        self.over = True
+        self.join()
+        return {'memory MB': self.most[0], 'with files MB': self.most[1]}
 
     def run(self):
         while not self.over:
-            self.most = max(self.most, memory_of(self.pid))
+            self.most = tuple(map(max, self.most, memory_of(self.pid)))
             time.sleep(0.01)
 
 
@@ -115,9 +122,7 @@ def command(program, name, watched):
         if p.returncode != 0:
             sys.exit(f'{name}: {program} ended with {p.returncode}\n{said[-3000:]}')
         if watch:
-            watch.over = True
-            watch.join()
-            return {'memory MB': watch.most}
+            return watch.end()
         return {'processor s': use.ru_utime + use.ru_stime, 'wall s': wall}
 
 
@@ -228,9 +233,7 @@ def look(program, name, watched):
             {'scroll': scroll, 'type': write, None: lambda v, s: time.sleep(s)}[doing](v, seconds)
             after = used(p.pid)
             if watch:
-                watch.over = True
-                watch.join()
-                return {'memory MB': watch.most}
+                return watch.end()
             out = {'processor ms': after[0] - before[0], 'pictures': v.pictures - pictures}
             if name == 'idle':
                 out['woken'] = after[1] - before[1]
@@ -316,7 +319,8 @@ def main():
             sys.exit(f'there is no {one}: --list says what there is')
     programs = [o.ios] + ([o.against] if o.against else [])
     all_, grown = {}, []
-    for name in o.names or whats:
+    # The packages are code of others, which doesn't run on every machine: only who names them gets them.
+    for name in o.names or [k for k in whats if k not in ('algorithms', 'collections')]:
         got = measure(name, programs[:1] if name == 'build' else programs, o.runs)
         if got is None:
             print(f'{name}: not fetched yet, tools/suites.sh of packages/swift does that')
@@ -329,7 +333,7 @@ def main():
                 was = statistics.median(got[1][key])
                 line = f'  was {was:9.2f}  {100 * (now - was) / was if was else 0:+6.1f} %'
                 # Another program's work makes both the usual and the least run longer only if it is always there.
-                if key != 'pictures' and all(a > b * (1 + MOST) and a - b > LEAST[unit_of(key)] for a, b in ((now, was), (min(values), min(got[1][key])))):
+                if key not in ('pictures', 'with files MB') and all(a > b * (1 + MOST) and a - b > LEAST[unit_of(key)] for a, b in ((now, was), (min(values), min(got[1][key])))):
                     grown.append(f'{name}, {key}: {was:.2f} is {now:.2f} now')
                     line += '  <- grown'
             print(f'  {key:16} {now:9.2f}{line}', flush=True)

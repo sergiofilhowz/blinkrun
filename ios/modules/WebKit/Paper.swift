@@ -39,18 +39,70 @@ extension WKWebView {
                 let sheet = CGRect(x: whole.minX, y: top, width: whole.width, height: min(Self.highest, whole.maxY - top)), ctx = to.cgContext
                 to.beginPage(withBounds: sheet, pageInfo: [:])
                 for (part, picture) in pictures where part.intersects(sheet) { UIImage(cgImage: picture).draw(in: part) }
-                ctx.setTextDrawingMode(.invisible)
                 for w in words {
-                    let n = w.prefix(4).map { ($0 as? Double ?? 0) * pageZoom }, text = w[4] as? String ?? ""
-                    guard sheet.contains(CGPoint(x: n[0], y: n[1] + n[3] / 2)) else { continue }
-                    let font = UIFont.systemFont(ofSize: max(1, n[3] * 0.8)), wide = (text as NSString).size(withAttributes: [.font: font]).width
-                    ctx.saveGState()
-                    ctx.translateBy(x: n[0], y: n[1])
-                    ctx.scaleBy(x: wide > 0 ? n[2] / wide : 1, y: 1)
-                    (text as NSString).draw(at: .zero, withAttributes: [.font: font])
-                    ctx.restoreGState()
+                    let n = w.prefix(4).map { ($0 as? Double ?? 0) * pageZoom }, box = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
+                    if sheet.contains(CGPoint(x: box.minX, y: box.midY)) { ctx.lays(w[4] as? String ?? "", box) }
                 }
             }
         }
+    }
+}
+
+extension CGContext {
+    /// Words without ink
+    fileprivate func lays(_ text: String, _ box: CGRect) {
+        let font = UIFont.systemFont(ofSize: max(1, box.height * 0.8)), wide = (text as NSString).size(withAttributes: [.font: font]).width
+        saveGState()
+        translateBy(x: box.minX, y: box.minY)
+        scaleBy(x: wide > 0 ? box.width / wide : 1, y: 1)
+        (text as NSString).draw(at: .zero, withAttributes: [.font: font, .foregroundColor: UIColor.clear])
+        restoreGState()
+    }
+}
+
+/// A page on sheets of paper. It is laid out for them whenever somebody asks how many there are or draws one, and is as it was afterwards.
+final class PageOnPaper: UIViewPrintFormatter {
+    private struct Sheets {
+        let room: CGSize, first: Int
+        /// Px of the page for each point, where each sheet begins in them and the last one ends
+        let scale: CGFloat, cuts: [CGFloat], words: [(box: CGRect, text: String)], pictures: [CGImage]
+    }
+    /// The last ones that were asked for, for as long as nobody can have changed the page
+    private var last: Sheets?
+    /// All sheets have the room that the smallest has: the space over the first line is there once.
+    private var room: CGSize { let a = rectForPage(at: startPage), b = rectForPage(at: startPage + 1); return CGSize(width: min(a.width, b.width), height: min(a.height, b.height)) }
+    private func sheets(with i: Int? = nil) -> Sheets? {
+        let room = room
+        guard room.width >= 1, room.height >= 1, let web = view as? WKWebView else { return nil }
+        if let last, last.room == room, i == nil || last.pictures.indices.contains(i! - last.first) { return last }
+        guard var r = web.onPaper(room, from: i ?? 0, i == nil ? 0 : 4) else { return nil }
+        let scale = r.real(), cuts = (0 ..< r.word()).map { _ in CGFloat(r.real()) }, words = (0 ..< r.word()).map { _ in (r.rect(), r.text()) }
+        last = Sheets(room: room, first: i ?? 0, scale: scale, cuts: cuts, words: words, pictures: (0 ..< r.word()).map { _ in CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word())) })
+        DispatchQueue.main.async { [weak self] in self?.last = nil }
+        return last
+    }
+    override var pageCount: Int { sheets().map { $0.cuts.count - 1 } ?? 0 }
+    override func draw(in r: CGRect, forPageAt i: Int) {
+        let n = i - startPage
+        guard n >= 0, let s = sheets(with: n), s.pictures.indices.contains(n - s.first), let c = UIGraphicsGetCurrentContext() else { return }
+        let from = s.cuts[n], to = s.cuts[n + 1]
+        UIImage(cgImage: s.pictures[n - s.first]).draw(in: CGRect(x: r.minX, y: r.minY, width: s.room.width, height: (to - from) / s.scale))
+        for w in s.words where w.box.midY >= from && w.box.midY < to { c.lays(w.text, CGRect(x: r.minX + w.box.minX / s.scale, y: r.minY + (w.box.minY - from) / s.scale, width: w.box.width / s.scale, height: w.box.height / s.scale)) }
+    }
+}
+extension WKWebView {
+    fileprivate func onPaper(_ room: CGSize, from i: Int, _ count: Int) -> Reader? {
+        opens()
+        measures()
+        let number = Pages.number()
+        var n = Note(.prints, id)
+        n.word(number)
+        n.real(room.width)
+        n.real(room.height)
+        n.flag(configuration.preferences.shouldPrintBackgrounds)
+        n.word(UInt32(i))
+        n.word(UInt32(count))
+        n.real(2)
+        return Pages.ask(n, number, within: 20)
     }
 }

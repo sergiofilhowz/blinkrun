@@ -8,10 +8,13 @@ import CoreGraphics
     var ground = Ground.usual
     open var backgroundColor: UIColor?, backgroundEffect: UIBlurEffect?, backgroundImage: UIImage?, backgroundImageContentMode = UIView.ContentMode.scaleToFill
     /// The line where it ends. No colour is no line; a picture takes its place and may be higher.
-    open var shadowColor: UIColor? = UIBarAppearance.line, shadowImage: UIImage?
+    open var shadowColor: UIColor?, shadowImage: UIImage?
+    /// What a bar that says nothing has: one at the bottom is a material with a line, one at the top neither.
+    private static let material = UIBlurEffect(style: .systemChromeMaterial)
+    private func usual() { if !(self is UINavigationBarAppearance) { (backgroundEffect, shadowColor) = (Self.material, Self.line) } }
     static let line = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.15) : UIColor(white: 0, alpha: 0.3) }
-    public override init() { super.init() }
-    public init(idiom: UIUserInterfaceIdiom) { super.init() }
+    public override init() { super.init(); usual() }
+    public init(idiom: UIUserInterfaceIdiom) { super.init(); usual() }
     public init(barAppearance o: UIBarAppearance) { super.init(); take(o) }
     public required init(like o: UIBarAppearance) { super.init(); take(o) }
     func take(_ o: UIBarAppearance) { (ground, backgroundColor, backgroundEffect, backgroundImage, backgroundImageContentMode, shadowColor, shadowImage) = (o.ground, o.backgroundColor, o.backgroundEffect, o.backgroundImage, o.backgroundImageContentMode, o.shadowColor, o.shadowImage) }
@@ -23,14 +26,14 @@ import CoreGraphics
         return o === self || ground == o.ground && backgroundColor == o.backgroundColor && shadowColor == o.shadowColor && backgroundEffect === o.backgroundEffect && backgroundImage === o.backgroundImage && shadowImage === o.shadowImage
     }
     private func fresh(_ g: Ground, _ c: UIColor?, _ l: UIColor?) { (ground, backgroundColor, shadowColor, backgroundEffect, backgroundImage, shadowImage) = (g, c, l, nil, nil, nil) }
-    open func configureWithDefaultBackground() { fresh(.usual, nil, Self.line) }
+    open func configureWithDefaultBackground() { fresh(.usual, nil, nil); usual() }
     open func configureWithTransparentBackground() { fresh(.clear, nil, nil) }
     open func configureWithOpaqueBackground() { fresh(.solid, .systemBackground, Self.line) }
 
     /// It has a ground of its own, and not the system's or none.
     var isDressed: Bool { ground == .solid || backgroundColor != nil || backgroundImage != nil }
-    /// What lies under a bar, over all of `r`; and the line at the end of it, which is over its end for bars at the bottom.
-    func paint(into list: DisplayList, _ r: CGRect, _ t: UITraitCollection, low: Bool = false) {
+    /// What lies under a bar at the top, over all of `r`, and the line beneath it. Those at the bottom have nothing of it: measured.
+    func paint(into list: DisplayList, _ r: CGRect, _ t: UITraitCollection) {
         if ground == .solid || backgroundColor != nil { list.fill(.rect(r), .color(Looks.ink(backgroundColor ?? .systemBackground, t))) }
         if let i = backgroundImage, i.size.width > 0 {
             list.save()
@@ -47,13 +50,13 @@ import CoreGraphics
             }
             list.restore()
         }
-        // The system's own line isn't drawn: whether it is there on this system isn't measured.
-        if let i = shadowImage { if i.size.height > 0 { i.write(into: list, in: CGRect(x: r.minX, y: low ? r.minY - i.size.height : r.maxY, width: r.width, height: i.size.height), tint: shadowColor.flatMap { $0 === Self.line ? nil : Looks.ink($0, t) }) } }
-        else if let c = shadowColor, c !== Self.line, ground != .clear { list.fill(.rect(CGRect(x: r.minX, y: low ? r.minY - 1 / 3 : r.maxY, width: r.width, height: 1 / 3)), .color(Looks.ink(c, t))) }
+        if let i = shadowImage { if i.size.height > 0 { i.write(into: list, in: CGRect(x: r.minX, y: r.maxY, width: r.width, height: i.size.height), tint: shadowColor.flatMap { $0 === Self.line ? nil : Looks.ink($0, t) }) } }
+        else if let c = shadowColor, ground != .clear { list.fill(.rect(CGRect(x: r.minX, y: r.maxY, width: r.width, height: 1 / 3)), .color(Looks.ink(c, t))) }
     }
 }
 @MainActor @preconcurrency open class UINavigationBarAppearance: UIBarAppearance {
     open var titleTextAttributes: [NSAttributedString.Key: Any] = [:], largeTitleTextAttributes: [NSAttributedString.Key: Any] = [:], subtitleTextAttributes: [NSAttributedString.Key: Any] = [:], largeSubtitleTextAttributes: [NSAttributedString.Key: Any] = [:]
+    /// Of no effect on a title: measured.
     open var titlePositionAdjustment = UIOffset.zero
     open var buttonAppearance = UIBarButtonItemAppearance(), prominentButtonAppearance = UIBarButtonItemAppearance(style: .prominent), backButtonAppearance = UIBarButtonItemAppearance()
     open var doneButtonAppearance: UIBarButtonItemAppearance { get { prominentButtonAppearance } set { prominentButtonAppearance = newValue } }
@@ -87,16 +90,22 @@ extension UIBarButtonItemAppearance { var copied: UIBarButtonItemAppearance { co
 /// What an app said of a bar without an appearance
 struct OldLook {
     var grounds: [Int: UIImage] = [:], line: UIImage?, back: UIImage?, mask: UIImage?, lifts: [Int: CGFloat] = [:], style = UIBarStyle.default
-    var isEmpty: Bool { grounds.isEmpty && line == nil && back == nil && lifts.isEmpty }
-    /// The appearance that says the same. An empty picture leaves a bar without a ground, or without a line.
+    /// Whether nothing is seen through the picture under it
+    var covers = false
+    var isEmpty: Bool { grounds.isEmpty && line == nil && back == nil }
+    /// The appearance that says the same. A picture is laid side by side from the corner, and so is the line; an empty one leaves a bar without a ground, or without a line.
     @MainActor func dress(_ a: UINavigationBarAppearance, tint: UIColor?, solid: Bool, compact: Bool) -> UINavigationBarAppearance {
         let a = a.copy()
+        func side(_ i: UIImage) -> UIImage { i.size.width > 0 && i.edges == nil ? i.resizableImage(withCapInsets: .zero) : i }
         if solid { a.ground = .solid }
         if let tint { a.backgroundColor = tint }
-        if let g = (compact ? grounds[UIBarMetrics.compact.rawValue] : nil) ?? grounds[UIBarMetrics.default.rawValue] { if g.size.width > 0 { a.backgroundImage = g } else { (a.ground, a.backgroundColor) = (.clear, nil) } }
-        if let line { a.shadowImage = line }
+        if let g = (compact ? grounds[UIBarMetrics.compact.rawValue] : nil) ?? grounds[UIBarMetrics.default.rawValue] { if g.size.width > 0 { a.backgroundImage = side(g) } else { (a.ground, a.backgroundColor) = (.clear, nil) } }
+        if let line { a.shadowImage = side(line) }
+        return sign(a)
+    }
+    /// With the picture that leads back alone
+    @MainActor func sign(_ a: UINavigationBarAppearance) -> UINavigationBarAppearance {
         if back != nil { a.setBackIndicatorImage(back, transitionMaskImage: mask ?? back) }
-        if let y = (compact ? lifts[UIBarMetrics.compact.rawValue] : nil) ?? lifts[UIBarMetrics.default.rawValue] { a.titlePositionAdjustment.vertical = y }
         return a
     }
 }
@@ -105,7 +114,7 @@ extension UINavigationBar {
     open var shadowImage: UIImage? { get { old.line } set { old.line = newValue; changed() } }
     open var backIndicatorImage: UIImage? { get { old.back } set { old.back = newValue; changed() } }
     open var backIndicatorTransitionMaskImage: UIImage? { get { old.mask } set { old.mask = newValue; changed() } }
-    open func setBackgroundImage(_ i: UIImage?, for m: UIBarMetrics) { old.grounds[m.rawValue] = i; changed() }
+    open func setBackgroundImage(_ i: UIImage?, for m: UIBarMetrics) { old.grounds[m.rawValue] = i; if m == .default { old.covers = i?.coversAll == true; superview?.setNeedsLayout() }; changed() }
     open func setBackgroundImage(_ i: UIImage?, for p: UIBarPosition, barMetrics m: UIBarMetrics) { setBackgroundImage(i, for: m) }
     open func backgroundImage(for m: UIBarMetrics) -> UIImage? { old.grounds[m.rawValue] }
     open func backgroundImage(for p: UIBarPosition, barMetrics m: UIBarMetrics) -> UIImage? { old.grounds[m.rawValue] }
@@ -162,4 +171,15 @@ final class TitleField: UITextField, UITextFieldDelegate {
     required init?(coder: NSCoder) { nil }
     func textFieldShouldReturn(_ t: UITextField) -> Bool { resignFirstResponder(); return true }
     func textFieldDidEndEditing(_ t: UITextField) { let f = wrote; wrote = nil; f?(t.text ?? "") }
+}
+extension UIImage {
+    /// Whether nothing is seen through it anywhere
+    var coversAll: Bool {
+        guard let i = cgImage, i.width > 0, i.height > 0 else { return false }
+        if [.none, .noneSkipFirst, .noneSkipLast].contains(i.alphaInfo) { return true }
+        guard let c = CGContext(data: nil, width: i.width, height: i.height, bitsPerComponent: 8, bytesPerRow: i.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+        guard let p = c.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        return stride(from: 3, to: i.width * i.height * 4, by: 4).allSatisfy { p[$0] == 255 }
+    }
 }
