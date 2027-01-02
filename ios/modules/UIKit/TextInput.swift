@@ -693,11 +693,8 @@ extension UITextViewDelegate {
     private var corner: CGPoint { CGPoint(x: textContainerInset.left, y: textContainerInset.top - laying.head) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         fit()
-        for one in found {
-            let p = CGMutablePath()
-            for r in parts(one.range) where r.intersects(bounds) { p.addRoundedRect(in: r, cornerWidth: 3, cornerHeight: 3) }
-            list.fill(.path(p), .color(Looks.ink(one.isNow ? .systemYellow : .systemYellow.withAlphaComponent(0.3), traitCollection)))
-        }
+        let holes = found.isEmpty ? [] : found.flatMap { parts($0.range) }.filter { $0.intersects(bounds) }.map { $0.insetBy(dx: -2 / 3.0, dy: 0) }, isDark = traitCollection.userInterfaceStyle == .dark
+        for r in holes { list.fill(.rounded(r, 5.5), .color(UIColor(white: isDark ? 0.2 : 1, alpha: 1).cgColor)) }
         if isFirstResponder, picked.length > 0, !choosing.isQuiet {
             // One shape, since the pieces of two lines touch.
             let p = CGMutablePath()
@@ -725,7 +722,29 @@ extension UITextViewDelegate {
             }
             ctx.write(into: list)
         }
+        if !found.isEmpty { veil(holes, isDark, into: list) }
         if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
+    }
+    /// While words are found all else is darker, and the one that it is at stands over it in yellow.
+    private func veil(_ holes: [CGRect], _ isDark: Bool, into list: DisplayList) {
+        list.layer(opacity: isDark ? 0.48 : 0.2)
+        list.fill(.rect(bounds), .color(.black))
+        for r in holes { list.fill(.rounded(r, 5.5), .color(.black), blend: .destinationOut) }
+        list.restore()
+        for one in found where one.isNow {
+            for r in parts(one.range) where r.intersects(bounds) {
+                let r = r.insetBy(dx: -4, dy: -3), ground = Outline.rounded(r, 6)
+                list.shadow(ground, .zero, sigma: 6, UIColor(white: 0, alpha: 0.15).cgColor)
+                list.fill(ground, .color(UIColor(displayP3Red: 1, green: 221 / 255.0, blue: 0, alpha: 1).cgColor))
+            }
+            let ctx = CGContext(marksIn: bounds.size), was = laying.marks
+            laying.marks = was + [(one.range, [.foregroundColor: UIColor.black])]
+            seen { UIGraphicsPushContext(ctx); laying.drawGlyphs(forGlyphRange: one.range, at: corner); UIGraphicsPopContext() }
+            laying.marks = was
+            list.layer(opacity: 0.75)
+            ctx.write(into: list)
+            list.restore()
+        }
     }
     // MARK: Words marked as with a pen
     /// How those look that have no colours by name
@@ -764,7 +783,7 @@ extension UITextViewDelegate {
         weak var of: UITextView?
         override func undoNestedGroup() {
             of?.back = nil
-            super.undoNestedGroup()
+            if let of { of.looksOnce { super.undoNestedGroup() } } else { super.undoNestedGroup() }
             if let of, let (r, n) = of.back, n > 1 { of.move(to: r) }
             of?.back = nil
         }
@@ -853,7 +872,16 @@ extension UITextViewDelegate {
         moves(to: NSRange(location: NSMaxRange(new), length: 0))
         setNeedsLayout()
     }
-    private func said() { setNeedsLayout(); told?.textViewDidChange(self); NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: self) }
+    private func said() { setNeedsLayout(); told?.textViewDidChange(self); NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: self); findsAnew() }
+    /// Where somebody looks for words, those of another text are others. Of several changes in a row only the last one counts.
+    private var looks = (holds: 0, again: false)
+    private func findsAnew() { if looks.holds > 0 { looks.again = true } else { findInteraction?.changed() } }
+    final func looksOnce(_ f: () -> Void) {
+        looks.holds += 1
+        f()
+        looks.holds -= 1
+        if looks.holds == 0, looks.again { looks.again = false; findsAnew() }
+    }
     open var hasText: Bool { textStorage.length > 0 }
     /// Words that are taken away take the blank before them along, where another would be left beside it.
     private func alone(_ r: NSRange) -> NSRange {
