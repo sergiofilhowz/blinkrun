@@ -247,8 +247,11 @@ final class Effected: Around, Drawn {
     init(_ e: any GeometryEffect, _ own: Box, _ n: Node) { of = e; super.init(own, n) }
     private var solid: CATransform3D {
         func now<E: GeometryEffect>(_ e: E) -> ProjectionTransform { (node?.now(0, e) ?? e).effectValue(size: frame.size) }
-        return CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then(now(of).solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0))
+        let o = onPixels.origin
+        return CATransform3DMakeTranslation(-o.x, -o.y, 0).then(now(of).solid).then(CATransform3DMakeTranslation(o.x, o.y, 0))
     }
+    override func place(_ g: Ground) { own.put(onPixels.origin, proposal, g, by: self) }
+    override var isBending: Bool { node?.ways?.values.contains { $0.isMoving } == true }
     func look(_ pen: Pen) { turn3(solid, pen) }
     override func inner(_ p: CGPoint) -> CGPoint? { p.before(mirrored(solid)) }
     override var turns: Bool { !(of is any Unheard) }
@@ -383,9 +386,23 @@ final class Coming {
     /// One that was on its way in goes out from where it is, and the other way round.
     init(back old: Coming, _ a: Animation?) { goes = !old.goes; let to = goes ? 0.0 : 1; parts = old.parts.map { var f = $0.flow; f.go(to: to, a); return ($0.how, f) } }
     var isMoving: Bool { parts.contains { $0.flow.isMoving } }
+    /// It makes it larger, or smaller, and is under way.
+    var bends: Bool { parts.contains { if case .scale = $0.how { true } else { false } } && isMoving }
+    /// How it lies on the plane now.
+    @MainActor func way(_ b: Box) -> CGAffineTransform { var p = Pen?.none; return lies(b, &p) }
     var glass: GlassWay? { for p in parts { if case .glass(let g) = p.how { return g } }; return nil }
     @MainActor func look(_ b: Box, _ pen: Pen, _ body: (Pen) -> Void) {
-        var pen = pen, t = CGAffineTransform.identity
+        var own = Optional(pen)
+        let t = lies(b, &own), pen = own!
+        guard pen.fade > 0, abs(t.a) > 1e-4 else { return }
+        if t == .identity { return body(pen) }
+        pen.list.save()
+        pen.list.transform(t)
+        body(pen)
+        pen.list.restore()
+    }
+    @MainActor private func lies(_ b: Box, _ pen: inout Pen?) -> CGAffineTransform {
+        var t = CGAffineTransform.identity
         let r = b.frame
         func move(_ e: Edge, _ k: CGFloat) {
             let left = e == .leading && !b.turned || e == .trailing && b.turned
@@ -394,27 +411,22 @@ final class Coming {
         for i in parts.indices {
             let p = CGFloat(parts[i].flow.now()), left = 1 - p
             switch parts[i].how {
-            case .opacity: pen.fade *= max(0, min(1, p))
+            case .opacity: pen?.fade *= max(0, min(1, p))
             case .scale(let s, let at): let k = s + (1 - s) * p, o = r.at(at); t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: o.x * (1 - k), ty: o.y * (1 - k)))
             case .move(let e): move(e, left)
             case .slide: move(goes ? .trailing : .leading, left)
-            case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen.fade *= max(0, min(1, p))
+            case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen?.fade *= max(0, min(1, p))
             case .offset(let s): t = t.concatenating(CGAffineTransform(translationX: s.width * left, y: s.height * left))
             case .glass(let g):
                 // Out of another it comes from a fifth of its size, and only what lies on it is pale. Out of nothing all of it is, and a little larger.
                 let k = g.isNear ? 0.2 + 0.8 * p : 1 + 0.2 * left
                 t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX * (1 - k) + g.way.width * left, ty: r.midY * (1 - k) + g.way.height * left))
-                if !g.isNear { pen.fade *= max(0, min(1, p * p * p)) }
-                pen.onGlass = (g.isNear ? max(0, min(1, p)) : 1, max(0, 9 * left))
+                if !g.isNear { pen?.fade *= max(0, min(1, p * p * p)) }
+                pen?.onGlass = (g.isNear ? max(0, min(1, p)) : 1, max(0, 9 * left))
             default: break
             }
         }
-        guard pen.fade > 0, abs(t.a) > 1e-4 else { return }
-        if t == .identity { return body(pen) }
-        pen.list.save()
-        pen.list.transform(t)
-        body(pen)
-        pen.list.restore()
+        return t
     }
 }
 /// A view that isn't in the tree any more, and is seen until it is away.
