@@ -291,10 +291,16 @@ final class BarButton: UIControl {
     /// How high a large title is, with the line under it
     private var tall: CGFloat { big + (topItem?.more.map { $0.largeSubtitle ?? $0.subtitle ?? $0.richLargeUnder.map { String($0.characters) } ?? "" }?.isEmpty == false ? BarSize.moreRoom(traitCollection) : 0) }
     var isLarge: Bool {
-        guard !inPlace, prefersLargeTitles, traitCollection.verticalSizeClass != .compact else { return false }
+        guard !inPlace, prefersLargeTitles, !isInRow, traitCollection.verticalSizeClass != .compact else { return false }
         // One that says nothing is as the one before it.
         return (items ?? []).last { $0.largeTitleDisplayMode != .automatic }?.largeTitleDisplayMode != .never
     }
+    /// Its large title stands in the row of the buttons, and those are all at the far end. Beside one that leads back it is under that, as others are.
+    private var isInRow: Bool { topItem?.largeTitleDisplayMode == .inline && !inPlace && prefersLargeTitles && title?.isEmpty == false && topItem?.titleView == nil && (items?.count ?? 0 < 2 || topItem?.hidesBackButton == true) && traitCollection.verticalSizeClass != .compact }
+    /// How much room there is between the buttons
+    private var room: CGFloat = 0
+    /// Whether the large title is there, for who touches it or asks
+    private var isHigh: Bool { isInRow ? !isOver : isLarge && up < tall - 10 }
     var full: CGFloat {
         let field = isStacked ? seeker?.searchBar.barHigh ?? 0 : lowScopes == nil ? 0 : BarSize.scopes
         return inPlace ? field : head + (isLarge ? tall : 0) + field
@@ -401,6 +407,7 @@ final class BarButton: UIControl {
         let pinned = i.pinnedTrailingGroup.map { [$0] } ?? []
         trail = i.more?.trailing.map { groups($0 + pinned) } ?? BarPiece.of((i.rightBarButtonItems ?? []).reversed(), deep: true) + groups(pinned)
         spills(i)
+        if isInRow { (lead, trail) = ([], lead + trail) }
         for b in (i.leftBarButtonItems ?? []) + (i.rightBarButtonItems ?? []) { b.shows = [{ [weak self] in self?.changed() }] }
         for c in (lead + trail).flatMap(\.cells) {
             c.looks = { [weak self, weak c] in guard let self, let c else { return nil }; let a = look(scrolled: isOver); return c.isBack ? a.backButtonAppearance : c.isLoud ? a.prominentButtonAppearance : a.buttonAppearance }
@@ -435,18 +442,18 @@ final class BarButton: UIControl {
     }
     private var fitted: CGFloat = 0
     /// There is nothing in its row: no button, and no title, which may be under it.
-    var isFree: Bool { !inPlace && lead.isEmpty && trail.isEmpty && naming == nil && topItem?.titleView == nil && (isLarge && up < tall - 10 || title?.isEmpty != false) }
+    var isFree: Bool { !inPlace && lead.isEmpty && trail.isEmpty && naming == nil && topItem?.titleView == nil && (isHigh || title?.isEmpty != false) }
     override open var part: AskedPart? {
         var all: [NSObject] = (lead + trail).flatMap(\.cells).map { $0.item.customView ?? $0 }
         if let (s, _, r) = asks { all.append(AskedPiece(self, .staticText, s.string, r)) }
-        if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !(isLarge && up < tall - 10) { all.append(hint) } else if let title = (isLarge && up < tall - 10 ? topItem?.largeTitle : nil) ?? title, !title.isEmpty, at != nil || isLarge && up < tall - 10 {
-            let isBig = isLarge && up < tall - 10, s = isBig ? NSAttributedString(string: title, attributes: [.font: UIFont.own(.largeTitle, .bold, size: BarSize.title(traitCollection))]).size() : words()?.1.size ?? .zero
-            let r = isBig ? mirrored(CGRect(x: 16, y: head + (tall > big ? BarSize.leadOfTwo(traitCollection) : BarSize.lead(traitCollection)) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
+        if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !isHigh { all.append(hint) } else if let title = (isHigh ? topItem?.largeTitle : nil) ?? title, !title.isEmpty, at != nil || isHigh {
+            let isBig = isHigh, inRow = isBig && isInRow ? rowWords() : nil, s = isBig ? NSAttributedString(string: title, attributes: [.font: UIFont.own(.largeTitle, .bold, size: BarSize.title(traitCollection))]).size() : words()?.1.size ?? .zero
+            let r = inRow.map { mirrored(CGRect(x: 16, y: ask + 22 - ($0.1.size.height + ($0.under?.1.size.height ?? 0)) / 2, width: min(room, $0.1.size.width), height: $0.1.size.height)) } ?? (isBig ? mirrored(CGRect(x: 16, y: head + (tall > big ? BarSize.leadOfTwo(traitCollection) : BarSize.lead(traitCollection)) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s)), px = max(1, traitCollection.displayScale)
             // Whole pixels around it, as a label has
             let wide = (r.width * px).rounded(.up) / px, x = isBig || abs(r.minX * px - (r.minX * px).rounded()) < 0.01 ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
             if let l = isBig ? bigUnder : under(.infinity) {
-                let p = isBig ? CGPoint(x: 16, y: head + big - 7 - up) : CGPoint(x: (at?.x ?? 0) + (s.width - l.1.size.width) / 2, y: (at?.y ?? 0) + s.height)
+                let p = inRow != nil ? CGPoint(x: 16, y: r.maxY) : isBig ? CGPoint(x: 16, y: head + big - 7 - up) : CGPoint(x: (at?.x ?? 0) + (s.width - l.1.size.width) / 2, y: (at?.y ?? 0) + s.height)
                 all.append(AskedPiece(self, .staticText, l.0.string, isBig ? mirrored(CGRect(origin: p, size: l.1.size)) : CGRect(origin: p, size: l.1.size)))
             }
         }
@@ -460,7 +467,7 @@ final class BarButton: UIControl {
     /// How the titles of the screen that is there change places.
     private var titles: (of: ObjectIdentifier, hand: Handover)?
     private func handover() -> Handover.Shares {
-        guard isLarge, let topItem else { titles = nil; return (1, 0) }
+        guard isLarge || isInRow, let topItem else { titles = nil; return (1, 0) }
         if titles?.of != ObjectIdentifier(topItem) { titles = (ObjectIdentifier(topItem), Handover()) }
         return titles!.hand.at(isOver, moves: layer.isShown && UIView.areAnimationsEnabled)
     }
@@ -489,7 +496,8 @@ final class BarButton: UIControl {
         var x = BarSize.side, right = bounds.width - BarSize.side
         for i in lead.indices { lead[i].lay(x, ask, deep: true); x = lead[i].frame.maxX + 12 }
         for i in trail.indices.reversed() { right -= trail[i].width(true); trail[i].lay(right, ask, deep: true); right -= 12 }
-        func middle(_ s: CGSize) -> CGPoint { var at = topItem?.more.map { $0.style != .navigator } == true ? x : bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty ? max(x, right - s.width) : x }; return CGPoint(x: at, y: ask + 22 - s.height / 2) }
+        room = max(0, right - x)
+        func middle(_ s: CGSize) -> CGPoint { var at = topItem?.more.map { $0.style != .navigator } == true ? x : bounds.midX - s.width / 2; if at < x || at + s.width > right { at = lead.isEmpty && !isInRow ? max(x, right - s.width) : x }; return CGPoint(x: at, y: ask + 22 - s.height / 2) }
         if isStacked, let b = seeker?.searchBar {
             let away = min(folded, folds.field), h = b.barHigh - away
             b.open_ = BarSize.field - min(away, BarSize.field)
@@ -506,7 +514,7 @@ final class BarButton: UIControl {
             // Where there is a line under it they stand as one, and a chevron stands after them.
             let u = under(right - x)?.1.size, more = hint == nil ? 0 : TitleTap.room, wide = max(hint == nil ? l.1.size.width : (l.1.size.width * 3 - 0.01).rounded(.up) / 3, u?.width ?? 0) + more, p = middle(CGSize(width: wide, height: l.1.size.height + (u?.height ?? 0)))
             at = mirrored(CGRect(origin: CGPoint(x: p.x + (wide - more - l.1.size.width) / 2, y: p.y), size: l.1.size)).origin
-            if let hint { hint.words = title ?? ""; hint.frame = mirrored(CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height)); hint.isHidden = isLarge && !isOver }
+            if let hint { hint.words = title ?? ""; hint.frame = mirrored(CGRect(x: p.x, y: p.y, width: wide, height: l.1.size.height)); hint.isHidden = (isLarge || isInRow) && !isOver }
         } else { at = nil }
         for i in lead.indices { lead[i].settle(in: self) }
         for i in trail.indices { trail[i].settle(in: self) }
@@ -544,10 +552,26 @@ final class BarButton: UIControl {
         }
     }
     /// Whether words stand large under the bar now.
-    var hasLarge: Bool { isLarge && !isOver && (topItem?.largeTitle ?? title)?.isEmpty == false }
+    var hasLarge: Bool { (isLarge || isInRow) && !isOver && (topItem?.largeTitle ?? title)?.isEmpty == false }
+    /// Those in the row of the buttons: smaller with a line under them, and as small as need be where there is no room.
+    private func rowWords() -> (NSAttributedString, TextLines, UIFont, under: (NSAttributedString, TextLines, UIFont)?)? {
+        guard let title = topItem?.largeTitle ?? title else { return nil }
+        let said = look(scrolled: false).largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, under = bigUnder, own = said[.font] as? UIFont ?? .own(.largeTitle, .bold, size: BarSize.title(traitCollection) * (under == nil ? 1 : 22 / 34))
+        func made(_ f: UIFont) -> NSAttributedString { NSAttributedString(string: title, attributes: said.merging([.font: f]) { _, b in b }) }
+        let all = made(own).lines(width: .infinity, atMost: 1, font: own).size.width, f = all > room + 0.34 ? own.withSize(own.pointSize * max(0.6, room / all)) : own, s = made(f)
+        return (s, s.lines(width: room + 0.5, atMost: 1, font: f), f, under)
+    }
     /// Those alone.
     func paintLarge(into list: DisplayList, scale: CGFloat) {
         let hand = handover()
+        if isInRow {
+            guard hand.large > 0, let (s, l, f, under) = rowWords() else { return }
+            let y = ask + 22 - (l.size.height + (under?.1.size.height ?? 0)) / 2
+            if hand.large < 1 { list.layer(opacity: hand.large) } else { list.save() }
+            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: (y * scale).rounded() / scale), size: l.size)).origin, font: f, color: Looks.ink(.label, traitCollection), into: list)
+            if let (s, u, f) = under { s.write(u, at: mirrored(CGRect(origin: CGPoint(x: 16, y: ((y + l.size.height) * scale).rounded() / scale), size: u.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+            return list.restore()
+        }
         guard hand.large > 0, let title = topItem?.largeTitle ?? title else { return }
         let gone = (passed * scale).rounded() / scale, look = look(scrolled: isLarge ? hand.small > 0 : isOver), ink = Looks.ink(.label, traitCollection)
         let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .own(.largeTitle, .bold, size: BarSize.title(traitCollection)), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
@@ -560,7 +584,7 @@ final class BarButton: UIControl {
     }
     func paint(into list: DisplayList, scale: CGFloat, buttons: Bool, large shows: Bool = true) {
         let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, hand = handover(), over = convert(CGPoint.zero, to: window).y, safe = window?.safeAreaInsets.top ?? 0, r = CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head)
-        let share = isLarge ? hand.small : max(0, min(1, gone / 16)), look = look(scrolled: share > 0)
+        let share = isLarge || isInRow ? hand.small : max(0, min(1, gone / 16)), look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
         if look.isDressed || look.shadowImage != nil || look.shadowColor != nil { look.paint(into: list, CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + max(head, stands + max(0, self.over))), traitCollection) }
         if look.isDressed {} else if share > 0, look.ground != .solid {

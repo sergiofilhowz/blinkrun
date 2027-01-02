@@ -204,6 +204,58 @@ import XCTest
         let c = UIHostingController(rootView: HStack(spacing: 0) { Text("A name"); TextField("x", text: .constant("")) })
         XCTAssertEqual(c.sizeThatFits(in: CGSize(width: 300, height: 100)).width, 300)
     }
+    /// It stands in the row of the buttons, which are all at the far end then, and gives way to a small one with the first step.
+    func testALargeTitleInTheRowOfTheButtons() throws {
+        func scroll(in v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
+        show(NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Library").toolbarTitleDisplayMode(.inlineLarge).toolbar { ToolbarItem(placement: .topBarLeading) { Button("Edit") {} }; ToolbarItem(placement: .topBarTrailing) { Button("Add") {} } } })
+        func at(_ s: String) throws -> CGRect { try XCTUnwrap(find(s), s).accessibilityFrame }
+        XCTAssertEqual(try at("Library").minX, 16, accuracy: 0.5); XCTAssertEqual(try at("Library").minY, 63.7, accuracy: 0.5); XCTAssertEqual(try at("Library").height, 40.7, accuracy: 0.5)
+        XCTAssertGreaterThan(try at("Edit").minX, 201); XCTAssertLessThan(try at("Edit").maxX, try at("Add").minX)
+        // No more room than a bar with a small title has
+        let first = try at("Row 0").midY
+        XCTAssertEqual(first, 177, accuracy: 1)
+        let list = try XCTUnwrap(scroll(in: window)), rest = list.contentOffset.y
+        list.contentOffset.y = rest + 15
+        window.layoutIfNeeded()
+        XCTAssertEqual(try at("Library").height, 20.3, accuracy: 1)
+        list.contentOffset.y = rest
+        window.layoutIfNeeded()
+        XCTAssertEqual(try at("Library").height, 40.7, accuracy: 0.5)
+        show(NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Library").navigationSubtitle("All of it").toolbarTitleDisplayMode(.inlineLarge) })
+        XCTAssertEqual(try at("Library").height, 26.7, accuracy: 0.5); XCTAssertEqual(try at("All of it").minY, 90.3, accuracy: 0.5); XCTAssertEqual(try at("All of it").minX, 16, accuracy: 0.5)
+    }
+    func testALargeTitleInTheRowOfUIKitsButtons() throws {
+        final class Page: UIViewController {
+            let all = UIScrollView()
+            override func viewDidLoad() {
+                super.viewDidLoad()
+                all.frame = view.bounds
+                all.contentSize = CGSize(width: 402, height: 3000)
+                view.addSubview(all)
+                (title, navigationItem.largeTitleDisplayMode) = ("Library", .inline)
+                navigationItem.leftBarButtonItem = UIBarButtonItem(title: "Edit", primaryAction: nil)
+                navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Add", primaryAction: nil)
+            }
+        }
+        let page = Page(), stack = UINavigationController(rootViewController: page)
+        stack.navigationBar.prefersLargeTitles = true
+        window.rootViewController = stack
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        XCTAssertEqual(stack.navigationBar.bounds.height, 54, accuracy: 0.5)
+        func darkest(_ r: CGRect) -> Int {
+            let p = Pixels(window.screen.picture())
+            return stride(from: r.minY, to: r.maxY, by: 1 / 3.0).flatMap { y in stride(from: r.minX, to: r.maxX, by: 1 / 3.0).map { Int(p.at($0, y)[1]) } }.min() ?? 255
+        }
+        let large = CGRect(x: 16, y: 64, width: 90, height: 40), small = CGRect(x: 180, y: 70, width: 42, height: 30)
+        Frame.stands = CACurrentMediaTime() + 1
+        XCTAssertLessThan(darkest(large), 20); XCTAssertGreaterThan(darkest(small), 230)
+        page.all.contentOffset.y += 20
+        window.layoutIfNeeded()
+        _ = window.screen.picture()
+        Frame.stands! += 1
+        XCTAssertGreaterThan(darkest(large), 230); XCTAssertLessThan(darkest(small), 20)
+    }
     /// It goes on under the bar, and once it is all there the small one takes its place in a time of its own: nobody has to scroll for it.
     func testALargeTitleGivesWay() throws {
         func scroll(in v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
