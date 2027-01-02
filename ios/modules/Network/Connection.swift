@@ -286,14 +286,17 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
     private func secure(_ o: sec_protocol_options_t, _ host: String) throws {
         let w = wire!, name = o.name ?? host
-        let s = _Secure(w.file, name, o.protocols, suites: o.suites, old: o.least.rawValue < 0x304, new: o.most == .TLSv13, serves: listened, asks: o.asks ?? false, needs: o.needs)
+        // A key that both have is for TLS 1.2 and for one suite, whatever else was said.
+        let shares = !o.known.isEmpty
+        if shares && !listened && o.least == .TLSv13 || o.least.rawValue > o.most.rawValue { throw NWError.tls(-9858) }
+        let s = _Secure(w.file, name, o.protocols, suites: shares ? [0xa8] : o.suites, old: shares || o.least.rawValue < 0x304, new: o.most == .TLSv13 && !shares, serves: listened, asks: o.asks ?? false, needs: o.needs)
         if let i = o.identity { i.identity._show(s, i.others) }
         for k in o.known { s.share(k.name, k.key) }
         w.secure = s
         /// What was agreed on, as far as it is known
         func agreed() -> [SecCertificate] {
             let chain = s.certificates.compactMap { SecCertificateCreateWithData(nil, Data($0) as CFData) }, name = listened ? s.host : name
-            tls = NWProtocolTLS.Metadata(.init(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite)!, chain, s.protocol, name.isEmpty || (IPv4Address(name) ?? IPv6Address(name) as (any IPAddress)?) != nil ? nil : name))
+            tls = NWProtocolTLS.Metadata(.init(tls_protocol_version_t(rawValue: s.version)!, tls_ciphersuite_t(rawValue: s.suite)!, chain, s.protocol, name.isEmpty ? nil : name))
             return chain
         }
         /// Waits for the app's word.
@@ -316,9 +319,13 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 var t: SecTrust?
                 guard !chain.isEmpty, SecTrustCreateWithCertificates(chain as CFArray, SecPolicyCreateSSL(!listened, listened ? nil : name as CFString), &t) == errSecSuccess else { throw NWError.tls(-9808) }
                 var problem: OSStatus = 0
-                if let (judge, on) = o.judge { if try !asked(on, { judge(m, OS_sec_trust(t!), $0) }) { problem = -9808 } } else if o.asks ?? true, !SecTrustEvaluateWithError(t!, nil) { problem = -9813 }
-                if problem == 0, !listened, s.isAsked, let (choose, on) = o.choose, let i = try asked(on, { choose(m, $0) }) { i.identity._show(s, i.others) }
-                s.trust(problem == 0, asked: o.judge != nil)
+                if let (judge, on) = o.judge { if try !asked(on, { judge(m, OS_sec_trust(t!), $0) }) { problem = -9808 } } else if o.asks ?? true, !SecTrustEvaluateWithError(t!, nil) { problem = -9808 }
+                // Who has shown one isn't asked, who hasn't is so twice.
+                if problem == 0, !listened, s.isAsked, o.identity == nil, let (choose, on) = o.choose {
+                    _ = try asked(on, { choose(m, $0) })
+                    if let i = try asked(on, { choose(m, $0) }) { i.identity._show(s, i.others) }
+                }
+                s.trust(problem == 0, asked: listened || o.judge != nil)
                 if problem != 0 { _ = s.flush(); throw NWError.tls(problem) }
             case .open:
                 while s.owes { let n = s.flush(); if n < 0 { if n != -35 { throw posix(-n) }; try wait(4) } }
@@ -329,10 +336,13 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         }
     }
 
+    /// Why no more goes or comes: what the system says, or what the other end had against this one once hands were shaken
+    private func wrong(_ n: Int) -> NWError { n == -_Secure.broken ? .tls(OSStatus(wire!.secure!.problem)) : posix(-n) }
+
     // MARK: What is sent
 
-    private struct Out { var bytes: [UInt8], at = 0, framed = false; let context: ContentContext, whole: Bool, done: SendCompletion }
-    private var outs: [Out] = [], begun: ContentContext?, shut = false, parts: [UInt8] = []
+    private struct Out { var bytes: [UInt8], at = 0, framed = false; let number: Int, context: ContentContext, whole: Bool, done: SendCompletion }
+    private var outs: [Out] = [], count = 0, sent: [(Int, SendCompletion, NWError?)] = [], begun: ContentContext?, shut = false, parts: [UInt8] = []
     /// Something was sent after the last of it, which whoever reads the end is told too.
     private var broken: NWError?
     private func tell(_ c: SendCompletion, _ e: NWError?) { if case .contentProcessed(let f) = c { (queue ?? .global()).async { f(e) } } }
@@ -341,7 +351,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         case .cancelled: tell(completion, posix(89))
         case .failed: tell(completion, posix(57))
         default:
-            outs.append(Out(bytes: content.map { [UInt8]($0) } ?? [], context: contentContext, whole: isComplete, done: completion))
+            count += 1
+            outs.append(Out(bytes: content.map { [UInt8]($0) } ?? [], number: count, context: contentContext, whole: isComplete, done: completion))
             if state == .ready { wake() }
         }
     }
@@ -349,11 +360,14 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
     /// Sends what goes, each message whole before the next: one that isn't complete holds up those of other contexts.
     private func push() -> NWError? {
         if framers != nil { return give() }
+        // Who sent them hears in the order that they were given in, not in the one that they went in.
+        defer { for s in sent.sorted(by: { $0.0 < $1.0 }) { self.tell(s.1, s.2) }; sent = [] }
+        func tell(_ o: Out, _ e: NWError?) { sent.append((o.number, o.done, e)) }
         let w = wire!
-        if w.owes { let n = w.secure!.flush(); if n < 0, n != -35 { return posix(-n) } }
+        if w.owes { let n = w.secure!.flush(); if n < 0, n != -35 { return wrong(n) } }
         while !w.owes, let i = begun == nil ? (outs.isEmpty ? nil : 0) : outs.firstIndex(where: { $0.context === begun }) {
             let o = outs[i]
-            if shut { outs.remove(at: i); broken = posix(32); tell(o.done, broken); continue }
+            if shut { outs.remove(at: i); broken = posix(32); tell(o, broken); continue }
             if frames != nil || w.datagrams, !o.framed {
                 // A message goes as one, when all of it is there.
                 parts += o.bytes
@@ -361,7 +375,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 outs[i].bytes = []
                 if o.whole {
                     if frames != nil {
-                        guard let m = o.context.protocolMetadata.lazy.compactMap({ $0 as? NWProtocolWebSocket.Metadata }).first else { outs.remove(at: i); tell(o.done, posix(5)); return posix(5) }
+                        guard let m = o.context.protocolMetadata.lazy.compactMap({ $0 as? NWProtocolWebSocket.Metadata }).first else { outs.remove(at: i); tell(o, posix(5)); return posix(5) }
                         if m.opcode == .ping { pings.append(m) }
                         if m.opcode == .close { said = true; if m.closeCode != .protocolCode(.noStatusReceived) { let n = m.closeCode.number; parts = [UInt8(n >> 8), UInt8(n & 255)] + parts } }
                         outs[i].bytes = frames!.frame(m.opcode.rawValue, parts)
@@ -372,7 +386,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                     let b = outs.remove(at: i).bytes, n = refused != 0 ? -refused : b.withUnsafeBytes { w.give($0.baseAddress ?? UnsafeRawPointer(bitPattern: 1)!, b.count) }
                     refused = 0
                     (begun, parts) = (nil, [])
-                    tell(o.done, n < 0 ? posix(-n) : nil)
+                    tell(o, n < 0 ? wrong(n) : nil)
                     continue
                 }
             }
@@ -381,11 +395,11 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             while outs[i].at < outs[i].bytes.count {
                 let n = outs[i].bytes.withUnsafeBytes { w.give($0.baseAddress! + outs[i].at, $0.count - outs[i].at) }
                 if n == -35 { return nil }
-                if n < 0 { tell(outs.remove(at: i).done, posix(-n)); return posix(-n) }
+                if n < 0 { outs.remove(at: i); tell(o, wrong(n)); return wrong(n) }
                 outs[i].at += n
             }
             outs.remove(at: i)
-            tell(o.done, nil)
+            tell(o, nil)
             begun = o.whole ? nil : o.context
             if last { shut = true; w.finish() }
         }
@@ -455,7 +469,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 if n < NWConnection.size { if last || _look([(wire!.file, 0x2000)])[0] & 0x2000 == 0 { break }; last = true }
                 n = fill()
             }
-            if n < 0, n != -35 { return posix(-n) }
+            if n < 0, n != -35 { return wrong(n) }
         }
         return nil
     }
@@ -505,7 +519,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             }
             let n = fill()
             if n == -35 { return nil }
-            if n < 0 { return posix(-n) }
+            if n < 0 { return wrong(n) }
         }
     }
     /// Sends something between messages: what there is no room for doesn't go.
@@ -546,7 +560,8 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
         framers = nil
         for o in outs { tell(o.done, e) }
         (asked, outs, got) = ([], [], [])
-        if !early { become(.failed(e)) }
+        // Who was answered may ask again before the state says so.
+        if !early { state = .failed(e); queue!.async { self.queue!.async { self.stateUpdateHandler?(.failed(e)) } } }
         while !cancels { _park() }
         end()
     }
@@ -593,13 +608,13 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             f.work()
             if let e = f.problem ?? give() { throw e }
             let n = fill()
-            if n > 0 { f.take(got, end: false); got = [] } else if n == 0 { throw posix(54) } else if n != -35 { throw posix(-n) } else { try wait(f.owes ? 5 : 1) }
+            if n > 0 { f.take(got, end: false); got = [] } else if n == 0 { throw posix(54) } else if n != -35 { throw wrong(n) } else { try wait(f.owes ? 5 : 1) }
         }
     }
     /// What goes is what the framers make of it: messages go to them as long as the net takes what they give.
     private func give() -> NWError? {
         let w = wire!, f = framers!
-        if w.owes { let n = w.secure!.flush(); if n < 0, n != -35 { return posix(-n) } }
+        if w.owes { let n = w.secure!.flush(); if n < 0, n != -35 { return wrong(n) } }
         while !w.owes {
             while f.owed < 1 << 16, let i = begun == nil ? (outs.isEmpty ? nil : 0) : outs.firstIndex(where: { $0.context === begun }) {
                 let o = outs.remove(at: i)
@@ -615,7 +630,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             if shut, f.sent == 0 { w.holdLast() }
             let n = f.out.withUnsafeBytes { w.give($0.baseAddress! + f.sent, $0.count - f.sent) }
             if n == -35 { return nil }
-            if n < 0 { return posix(-n) }
+            if n < 0 { return wrong(n) }
             f.went(n)
         }
         if shut, !finished, !f.owes, !w.owes { finished = true; w.finish() }
@@ -632,7 +647,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
             if ended || held > 1 << 20 { return nil }
             let n = fill()
             if n == -35 { return nil }
-            if n < 0 { return posix(-n) }
+            if n < 0 { return wrong(n) }
             f.take(got, end: n == 0)
             got = []
         }
@@ -640,7 +655,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
 
     // MARK: WebSocket's greeting
 
-    private func sendAll(_ text: String) throws { var b = Array(text.utf8); while !b.isEmpty { let n = b.withUnsafeBytes { wire!.give($0.baseAddress!, b.count) }; if n > 0 { b.removeFirst(n) } else if n == -35 { try wait(4) } else { throw posix(-n) } }; while wire!.owes { let n = wire!.secure!.flush(); if n < 0 { if n != -35 { throw posix(-n) }; try wait(4) } } }
+    private func sendAll(_ text: String) throws { var b = Array(text.utf8); while !b.isEmpty { let n = b.withUnsafeBytes { wire!.give($0.baseAddress!, b.count) }; if n > 0 { b.removeFirst(n) } else if n == -35 { try wait(4) } else { throw wrong(n) } }; while wire!.owes { let n = wire!.secure!.flush(); if n < 0 { if n != -35 { throw wrong(n) }; try wait(4) } } }
     private func head() throws -> (String, [(name: String, value: String)]) {
         while true {
             if let h = frames!.greeting() { return h }
@@ -652,7 +667,7 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 left = true
                 while true { try check(); _park() }
             }
-            if n == -35 { try wait(1) } else if n < 0 { throw posix(-n) }
+            if n == -35 { try wait(1) } else if n < 0 { throw wrong(n) }
         }
     }
     private func greet(_ o: NWProtocolWebSocket.Options, _ host: String, _ path: String) throws {

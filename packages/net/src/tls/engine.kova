@@ -176,8 +176,15 @@ fn phone_suites() List<Suite> {
 fn suites_for(asked: []u16, tls12: bool, tls13: bool) List<Suite> {
     var all: List<Suite> = phone_suites()
     var suites = List<Suite>.new()
+    // Who names some of TLS 1.3 gets those of it, and who names none all of them.
+    var some = false
     for suite in all {
-        if (suite.tls12() && tls12 && asked.len() == 0) || (!suite.tls12() && tls13) {
+        some = some || (!suite.tls12() && asked.contains(suite.code()))
+    }
+    for suite in all {
+        if suite.tls12() && tls12 && asked.len() == 0 {
+            suites->push(suite)
+        } else if !suite.tls12() && tls13 && (!some || asked.contains(suite.code())) {
             suites->push(suite)
         }
     }

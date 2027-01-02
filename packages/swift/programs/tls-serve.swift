@@ -1,4 +1,4 @@
-// A server of TLS with NWListener, and a client of it: who shows what, which version and suite come of it, and how each end hears that it came to nothing
+// An NWListener with TLS and a client of it in this program: versions, suites, names, certificates asked for and refused, keys that both have; the output is Apple's
 import Foundation
 import Network
 import Security
@@ -16,11 +16,10 @@ let files: [String: String] = [
     "ec-clear": "MIIDUAIBAzCCA0kGCSqGSIb3DQEHAaCCAzoEggM2MIIDMjCCAlMGCSqGSIb3DQEHAaCCAkQEggJAMIICPDCCAjgGCyqGSIb3DQEMCgEDoIICADCCAfwGCiqGSIb3DQEJFgGgggHsBIIB6DCCAeQwggGLoAMCAQICFGxTooJ0KhfJaNeUgM84vJyk4LPxMAoGCCqGSM49BAMCMCQxEjAQBgNVBAMMCW5lYXIudGVzdDEOMAwGA1UECgwFVGVzdHMwHhcNMjcwMTAxMjI0NzExWhcNMzYxMjI5MjI0NzExWjAkMRIwEAYDVQQDDAluZWFyLnRlc3QxDjAMBgNVBAoMBVRlc3RzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6xbT42NffH3KGELFQwzkuCNkGxZieDy3bJ3s7QINiIFrseHrm0FphbT98dIeKD0HeA4xkqR91UxXmf8gQE+rW6OBmjCBlzAdBgNVHQ4EFgQUU3SkhJbH93ExAuUZNugUUzYPqdYwHwYDVR0jBBgwFoAUU3SkhJbH93ExAuUZNugUUzYPqdYwDwYDVR0TAQH/BAUwAwEB/zAlBgNVHREEHjAcggluZWFyLnRlc3SCCWxvY2FsaG9zdIcEfwAAATAdBgNVHSUEFjAUBggrBgEFBQcDAQYIKwYBBQUHAwIwCgYIKoZIzj0EAwIDRwAwRAIgHED8oUubxr7+bUIBXCS52i5JTDoClyIQOu8rYCI+zY8CIBckCvB5fYuxFTDwp6456d27/3nUYGtpr10FiN0eIkqcMSUwIwYJKoZIhvcNAQkVMRYEFPZ3O6dx7/4kIvvhhzB9roO4CZoiMIHYBgkqhkiG9w0BBwGggcoEgccwgcQwgcEGCyqGSIb3DQEMCgEBoIGKMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgcMlh6bE0MEoIvK02h3m+wNWPg0/fuFRqeINMBdmBx8KhRANCAATrFtPjY198fcoYQsVDDOS4I2QbFmJ4PLdsneztAg2IgWux4eubQWmFtP3x0h4oPQd4DjGSpH3VTFeZ/yBAT6tbMSUwIwYJKoZIhvcNAQkVMRYEFPZ3O6dx7/4kIvvhhzB9roO4CZoi",
 ]
 func identity(_ n: String, _ w: String = "secret") -> (SecIdentity, [SecCertificate]) { var all: CFArray?; _ = SecPKCS12Import(Data(base64Encoded: files[n]!)! as CFData, [kSecImportExportPassphrase as String: w] as CFDictionary, &all); let d = (all as! [[String: Any]])[0]; return (d["identity"] as! SecIdentity, d["chain"] as! [SecCertificate]) }
-final class Log: @unchecked Sendable { let l = NSLock(); var all: [String] = []; func add(_ s: String) { l.lock(); all.append(s); l.unlock() }; func has(_ any: [String]) -> Bool { l.lock(); defer { l.unlock() }; return all.contains { x in any.contains { x.hasPrefix($0) } } }; func taken() -> [String] { l.lock(); defer { all = []; l.unlock() }; return all } }
+final class Log: @unchecked Sendable { let l = NSLock(); var all: [String] = []; func add(_ s: String) { l.lock(); all.append(s); l.unlock() }; func taken() -> [String] { l.lock(); defer { all = []; l.unlock() }; return all } }
 struct Way { var id: String? = "ec-new", chain = false, serverNames: [String] = [], clientNames: [String] = [], sMin: tls_protocol_version_t? = nil, sMax: tls_protocol_version_t? = nil, cMin: tls_protocol_version_t? = nil, cMax: tls_protocol_version_t? = nil, auth = false, clientID: String? = nil, name: String? = "near.test", trusts = true, suites: [tls_ciphersuite_t] = [], serverJudges: Bool? = nil, serverSuites: [tls_ciphersuite_t] = [], serverKeys: [(String, String)] = [], clientKeys: [(String, String)] = [], chooses: String? = nil }
 let psk = tls_ciphersuite_t(rawValue: TLS_PSK_WITH_AES_128_GCM_SHA256)!, psk2 = tls_ciphersuite_t(rawValue: TLS_PSK_WITH_AES_256_GCM_SHA384)!
-func code(_ e: NWError) -> String { if case .tls(let n) = e { return "tls \(n)" }; return "\(e)" }
-func state(_ s: NWConnection.State) -> String { switch s { case .failed(let e): "failed(\(code(e)))"; case .waiting(let e): "waiting(\(code(e)))"; default: "\(s)" } }
+func state(_ s: NWConnection.State) -> String { switch s { case .failed(let e): "failed(\(e))"; case .waiting(let e): "waiting(\(e))"; default: "\(s)" } }
 func told(_ c: NWConnection) -> String {
     guard let m = c.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata else { return "nothing" }
     let s = m.securityProtocolMetadata
@@ -55,19 +54,16 @@ func goes(_ what: String, _ w: Way) async {
         log.add("listener \(x)")
         if x == .ready, client == nil {
             let k = NWConnection(host: "127.0.0.1", port: l.port!, using: NWParameters(tls: co)); client = k
-            k.stateUpdateHandler = { log.add("client \(state($0))"); if $0 == .ready { log.add("client has \(told(k))"); k.send(content: Data("hello".utf8), completion: .contentProcessed { log.add("client sent \($0 as Any)") }); k.receive(minimumIncompleteLength: 5, maximumLength: 9) { d, _, end, e in log.add("client got \(d.map { String(decoding: $0, as: UTF8.self) } ?? "-") \(end) \(e.map { code($0) } ?? "nil")"); k.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in }); k.receive(minimumIncompleteLength: 1, maximumLength: 9) { d, _, end, e in log.add("client then \(d?.count ?? -1) \(end) \(e.map { code($0) } ?? "nil")") } } } }
+            k.stateUpdateHandler = { log.add("client \(state($0))"); if $0 == .ready { log.add("client has \(told(k))"); k.send(content: Data("hello".utf8), completion: .contentProcessed { log.add("client sent \($0 as Any)") }); k.receive(minimumIncompleteLength: 5, maximumLength: 9) { d, _, end, e in log.add("client got \(d.map { String(decoding: $0, as: UTF8.self) } ?? "-") \(end) \(e as Any)"); k.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in }); k.receive(minimumIncompleteLength: 1, maximumLength: 9) { d, _, end, e in log.add("client then \(d?.count ?? -1) \(end) \(e as Any)") } } } }
             k.start(queue: q)
         }
     }
     l.newConnectionHandler = { k in
         server = k; log.add("server \(state(k.state))")
-        k.stateUpdateHandler = { log.add("server \(state($0))"); if $0 == .ready { log.add("server has \(told(k))"); k.receive(minimumIncompleteLength: 5, maximumLength: 9) { d, _, end, e in log.add("server got \(d.map { String(decoding: $0, as: UTF8.self) } ?? "-") \(end) \(e.map { code($0) } ?? "nil")"); k.send(content: Data("there".utf8), completion: .contentProcessed { log.add("server sent \($0 as Any)") }); k.receive(minimumIncompleteLength: 1, maximumLength: 9) { d, _, end, e in log.add("server then \(d?.count ?? -1) \(end) \(e.map { code($0) } ?? "nil")"); k.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in }) } } } }
+        k.stateUpdateHandler = { log.add("server \(state($0))"); if $0 == .ready { log.add("server has \(told(k))"); k.receive(minimumIncompleteLength: 5, maximumLength: 9) { d, _, end, e in log.add("server got \(d.map { String(decoding: $0, as: UTF8.self) } ?? "-") \(end) \(e as Any)"); k.send(content: Data("there".utf8), completion: .contentProcessed { log.add("server sent \($0 as Any)") }); k.receive(minimumIncompleteLength: 1, maximumLength: 9) { d, _, end, e in log.add("server then \(d?.count ?? -1) \(end) \(e as Any)"); k.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in }) } } } }
         k.start(queue: q)
     }
-    l.start(queue: q)
-    func waits(_ said: [[String]]) async { for _ in 0..<4000 where !said.allSatisfy({ log.has($0) }) { try? await Task.sleep(for: .milliseconds(2)) } }
-    await waits([["client then", "client waiting", "client failed"], ["server then", "server failed"]]); q.sync { client?.cancel(); server?.cancel(); l.cancel() }
-    await waits([["listener cancelled"], ["client cancelled"], ["server cancelled", "server failed"]])
+    l.start(queue: q); try? await Task.sleep(for: .milliseconds(900)); q.sync { client?.cancel(); server?.cancel(); l.cancel() }; try? await Task.sleep(for: .milliseconds(100))
     let all = log.taken(); print("== \(what)"); for who in ["listener", "client", "server"] { for x in all where x.hasPrefix(who) { print("  " + x) } }
 }
 func asks() async throws {
@@ -83,4 +79,5 @@ func asks() async throws {
     await part("keys") { await goes("keys", Way(id: nil, suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: k)); await goes("keys, 1.2 said", Way(id: nil, sMax: .TLSv12, cMax: .TLSv12, suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: k)); await goes("keys, longer ones", Way(id: nil, suites: [psk2], serverSuites: [psk, psk2], serverKeys: k, clientKeys: k)); await goes("keys, no suites", Way(id: nil, serverKeys: k, clientKeys: k)) }
     await part("keys2") { await goes("keys, 1.3 only", Way(id: nil, sMin: .TLSv13, cMin: .TLSv13, serverKeys: k, clientKeys: k)); await goes("another key", Way(id: nil, suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: [("one", "another key of thirty-two bytes")])); await goes("another name", Way(id: nil, suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: [("two", k[0].1)])); await goes("keys and an identity", Way(suites: [psk], serverSuites: [psk], serverKeys: k, clientKeys: k)); await goes("only the server has keys", Way(serverSuites: [psk], serverKeys: k)); await goes("two keys", Way(id: nil, suites: [psk], serverSuites: [psk], serverKeys: [("zero", "0")] + k, clientKeys: k)) }
 }
-try await asks()
+func question() async throws { try await asks() }
+try await question()
