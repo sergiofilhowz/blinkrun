@@ -123,11 +123,12 @@ open class NSKeyedArchiver: NSCoder {
     }
     private func add(_ v: Any?) -> ArchiveID {
         guard let v = (v as? any OptionalValue)?.inner ?? v else { return ArchiveID(index: 0) }
-        if let s = v as? String { if let at = texts[s] { return ArchiveID(index: at) }; texts[s] = objects.count; objects.append(s); return ArchiveID(index: objects.count - 1) }
+        if delegate == nil, let s = v as? String { return text(s) }
         if let a = v as? [Any], !(v is NSArray) { return listed(a, "NS.objects", NSArray()) }
         guard let given = boxed(v) else { fail(v); return ArchiveID(index: 0) }
         guard let o = replaced(given) else { return ArchiveID(index: 0) }
         defer { delegate?.archiver(self, didEncode: o) }
+        if let s = o as? NSString, !(s is NSMutableString) { return text(s as String) }
         if let at = known[ObjectIdentifier(o)] { return ArchiveID(index: at) }
         if let n = o as? NSNumber, !(n is NSDecimalNumber) { objects.append(n); return ArchiveID(index: objects.count - 1) }
         if let d = o as? NSData, !(d is NSMutableData) { known[ObjectIdentifier(o)] = objects.count; kept.append(o); objects.append(Data(referencing: d)); return ArchiveID(index: objects.count - 1) }
@@ -143,6 +144,7 @@ open class NSKeyedArchiver: NSCoder {
         objects[at] = fields
         return ArchiveID(index: at)
     }
+    private func text(_ s: String) -> ArchiveID { if let at = texts[s] { return ArchiveID(index: at) }; texts[s] = objects.count; objects.append(s); return ArchiveID(index: objects.count - 1) }
     private func listed(_ a: [Any], _ k: String, _ of: NSObject) -> ArchiveID {
         let at = objects.count
         objects.append("")
@@ -220,7 +222,7 @@ open class NSKeyedUnarchiver: NSCoder {
         if let v = made[n] { return v }
         guard n < objects.count else { return nil }
         let v = objects[n]
-        guard let d = v as? [String: Any], let id = (d["$class"] as? ArchiveID)?.index, id < objects.count, let of = objects[id] as? [String: Any], let name = of["$classname"] as? String else { made[n] = v; return v }
+        guard let d = v as? [String: Any], let id = (d["$class"] as? ArchiveID)?.index, id < objects.count, let of = objects[id] as? [String: Any], let name = of["$classname"] as? String else { let o = delegate == nil ? v : heard(boxed(v)).map(unboxed); made[n] = o; return o }
         let all = of["$classes"] as? [String] ?? [name]
         guard let type = all.lazy.compactMap({ self.type($0) }).first ?? delegate?.unarchiver(self, cannotDecodeObjectOfClassName: name, originalClasses: all) else { fail("cannot decode object of class (\(name)) for key (\(NSKeyedArchiveRootObjectKey)); the class may be defined in source code or a library that is not linked"); return nil }
         if secure, let allowed = allowed.last, !allowed.contains(where: { NSKeyedUnarchiver.isKind(type, of: $0) }), !NSKeyedUnarchiver.plain.contains(where: { $0 == type }) {
@@ -231,8 +233,7 @@ open class NSKeyedUnarchiver: NSCoder {
         guard let coding = (_chooses?(type, self) ?? type) as? any NSCoding.Type else { fail("class '\(name)' does not adopt NSCoding"); return nil }
         var o = coding.init(coder: self) as? NSObject
         if let first = o {
-            var new = first.awakeAfter(using: self) as? NSObject
-            if let delegate { new = delegate.unarchiver(self, didDecode: new).flatMap { ($0 as? any OptionalValue)?.inner ?? $0 }.flatMap(boxed) }
+            let new = heard(first.awakeAfter(using: self) as? NSObject)
             if let new, new !== first { delegate?.unarchiver(self, willReplace: first, with: new) }
             o = new
         }
@@ -240,6 +241,8 @@ open class NSKeyedUnarchiver: NSCoder {
         made[n] = plain
         return plain
     }
+    /// What the delegate makes of it
+    private func heard(_ o: NSObject?) -> NSObject? { guard let delegate else { return o }; return delegate.unarchiver(self, didDecode: o).flatMap { ($0 as? any OptionalValue)?.inner ?? $0 }.flatMap(boxed) }
     private static let plain: [AnyClass] = [NSString.self, NSNumber.self, NSNull.self]
     static func isKind(_ a: AnyClass, of b: AnyClass) -> Bool { var c: AnyClass? = a; while let k = c { if k == b { return true }; c = _native_superclass(k) }; return false }
     private func type(_ name: String) -> AnyClass? {

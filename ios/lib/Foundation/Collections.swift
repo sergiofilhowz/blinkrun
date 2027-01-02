@@ -19,7 +19,9 @@ func plainKey(_ key: Any) -> AnyHashable {
 }
 
 /// What Objective-C's `for … in` goes through
-public protocol NSFastEnumeration {}
+/// What a loop of Objective-C goes over
+public protocol NSFastEnumeration { func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int }
+extension NSFastEnumeration { public func countByEnumerating(with state: UnsafeMutablePointer<NSFastEnumerationState>, objects buffer: AutoreleasingUnsafeMutablePointer<AnyObject?>, count n: Int) -> Int { unready("a loop of Objective-C's over a collection (countByEnumerating)") } }
 extension NSArray: NSFastEnumeration {}
 extension NSSet: NSFastEnumeration {}
 extension NSDictionary: NSFastEnumeration {}

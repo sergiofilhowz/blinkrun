@@ -4,6 +4,12 @@
 // MARK: Several keys at a time
 
 extension AttributedString.Runs {
+    /// What a text is cut into by the values of one key or several
+    public typealias AttributesSlice1<T: AttributedStringKey> = [(T.Value?, Range<AttributedString.Index>)]
+    public typealias AttributesSlice2<T: AttributedStringKey, U: AttributedStringKey> = [(T.Value?, U.Value?, Range<AttributedString.Index>)]
+    public typealias AttributesSlice3<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey> = [(T.Value?, U.Value?, V.Value?, Range<AttributedString.Index>)]
+    public typealias AttributesSlice4<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey> = [(T.Value?, U.Value?, V.Value?, W.Value?, Range<AttributedString.Index>)]
+    public typealias AttributesSlice5<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey, X: AttributedStringKey> = [(T.Value?, U.Value?, V.Value?, W.Value?, X.Value?, Range<AttributedString.Index>)]
     /// Stretches in which all of some keys have the same values
     private func alike(_ names: [String]) -> [(look: AttributeContainer, range: Range<AttributedString.Index>)] {
         var out: [(look: AttributeContainer, range: Range<AttributedString.Index>)] = []
@@ -129,4 +135,17 @@ extension AttributedString {
         public let startLine: Int, startColumn: Int, endLine: Int, endColumn: Int
         public init(startLine: Int, startColumn: Int, endLine: Int, endColumn: Int) { (self.startLine, self.startColumn, self.endLine, self.endColumn) = (startLine, startColumn, endLine, endColumn) }
     }
+}
+
+extension AttributedString.UTF8View { public typealias Subsequence = AttributedString.UTF8View }
+extension AttributedString.UTF16View { public typealias Subsequence = AttributedString.UTF16View }
+extension AttributedString {
+    /// Which way a paragraph is read, where its letters don't say it
+    @frozen public enum WritingDirection: Hashable, Codable, Sendable, CaseIterable { case leftToRight, rightToLeft }
+}
+extension AttributeScopes.FoundationAttributes {
+    @frozen public enum WritingDirectionAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.WritingDirection; public static let name = "Foundation.WritingDirectionAttribute" }
+    public var writingDirection: WritingDirectionAttribute { unsafeBitCast((), to: WritingDirectionAttribute.self) }
+    public var agreementArgument: AgreementArgumentAttribute { agreeWithArgument }
+    public var agreementConcept: AgreementConceptAttribute { agreeWithConcept }
 }

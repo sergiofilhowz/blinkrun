@@ -387,6 +387,7 @@ extension Data {
 public protocol ContiguousBytes {
     func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R
 }
+extension ContiguousBytes { public func withBytes<R, E: Error>(_ body: (RawSpan) throws(E) -> R) throws(E) -> R { do { return try withUnsafeBytes { try body(RawSpan(_unsafeBytes: $0)) } } catch let e as E { throw e } catch { fatalError() } } }
 extension Array: ContiguousBytes where Element == UInt8 {}
 extension ArraySlice: ContiguousBytes where Element == UInt8 {}
 extension ContiguousArray: ContiguousBytes where Element == UInt8 {}
