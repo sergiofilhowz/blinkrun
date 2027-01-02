@@ -10,7 +10,8 @@ import CoreGraphics
 @MainActor @preconcurrency public final class UITextSearchOptions: NSObject {
     @_foreign public nonisolated enum WordMatchMethod: Int, Sendable { case contains, startsWith, fullWord }
     public let wordMatchMethod: WordMatchMethod, stringCompareOptions: NSString.CompareOptions
-    init(_ m: WordMatchMethod = .contains, _ o: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]) { (wordMatchMethod, stringCompareOptions) = (m, o); super.init() }
+    public override convenience init() { self.init(.contains) }
+    init(_ m: WordMatchMethod, _ o: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]) { (wordMatchMethod, stringCompareOptions) = (m, o); super.init() }
 }
 /// Gathers what is found, at once or by and by.
 @MainActor @preconcurrency public final class UITextSearchAggregator<DocumentIdentifier: Hashable>: NSObject {

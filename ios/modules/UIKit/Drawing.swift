@@ -22,14 +22,15 @@ extension NSAttributedString {
         guard length > 0 else { return }
         let units = Array(string.utf16)
         HeldInk.room = CGRect(origin: p, size: t.size)
+        let shorn = t.lines.last.flatMap { $0.isShorn ? $0 : nil }
+        if let shorn { list.save(); list.clip(.rect(CGRect(x: p.x + shorn.x, y: p.y - t.size.height, width: shorn.width, height: 3 * t.size.height))) }
         for (n, line) in t.lines.enumerated() where !line.range.isEmpty {
             let k = scale ?? max(1, UITraitCollection.current.displayScale), x = p.x + line.x, top = apart ? (line.top * k - 0.01).rounded(.up) / k : line.top, y = ((p.y + line.baseline - line.top + top) * k).rounded() / k
             mark(t, line, CGPoint(x: x, y: y), usual, color, into: list)
             if line.gone != nil { cut(t, line, CGPoint(x: x, y: y), usual, color, tint, into: list); continue }
-            if line.isShorn { list.save(); list.clip(.rect(CGRect(x: x, y: y - line.ascent - line.height, width: line.width, height: 3 * line.height))) }
             write(units, line.range, t, end: line.width, x, y, usual, color, tint, line, into: list)
-            if line.isShorn { list.restore() }
         }
+        if shorn != nil { list.restore() }
     }
     /// What stands before an item of a list, which looks as its first letter does.
     @MainActor func mark(_ t: TextLines, _ line: TextLines.Line, _ p: CGPoint, _ usual: UIFont, _ color: Ink, into list: DisplayList) {
