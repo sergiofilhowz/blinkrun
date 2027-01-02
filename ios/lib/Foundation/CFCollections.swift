@@ -19,7 +19,8 @@ public struct CFAllocatorContext {
     }
 }
 /// Objects themselves are made by Swift, whoever is named; the bytes that an app asks for, and those it hands over to be freed, go through these.
-public final class CFAllocator: @unchecked Sendable {
+public final class CFAllocator: _CFKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { CFAllocatorGetTypeID() }
     fileprivate let context: CFAllocatorContext?, none: Bool
     fileprivate nonisolated(unsafe) static var usual: CFAllocator = kCFAllocatorSystemDefault
     init(_ c: CFAllocatorContext? = nil, none: Bool = false) {
@@ -27,6 +28,7 @@ public final class CFAllocator: @unchecked Sendable {
         if let keep = c?.retain, let info = c?.info { c?.info = UnsafeMutableRawPointer(mutating: keep(info)) }
         (context, self.none) = (c, none)
     }
+    var info: UnsafeMutableRawPointer? { context?.info }
     deinit { if let info = context?.info { context?.release?(info) } }
     func allocate(_ n: Int, _ hint: CFOptionFlags) -> UnsafeMutableRawPointer? {
         if none || n <= 0 { return nil }
@@ -108,7 +110,7 @@ final class _Pointed: NSObject, @unchecked Sendable {
     deinit { if !lent { ways.release?(kCFAllocatorSystemDefault, at) } }
     override func isEqual(_ o: Any?) -> Bool { (o as? _Pointed).map { at == $0.at || ways.equal?(at, $0.at).boolValue ?? false } ?? false }
     override var hash: Int { Int(bitPattern: ways.hash?(at) ?? UInt(bitPattern: at)) }
-    override var description: String { ways.describe?(at)?.takeRetainedValue() as String? ?? "<\(at.debugDescription)>" }
+    override var description: String { ways.describe?(at)?.takeRetainedValue() as String? ?? "<\(_cfPlace(at))>" }
 }
 private protocol WithWays: AnyObject { var ways: _Ways { get } }
 final class _CFArray: NSMutableArray, WithWays, @unchecked Sendable {
@@ -516,3 +518,21 @@ public func CFBitVectorFlipBits(_ bv: CFMutableBitVector!, _ range: CFRange) { f
 public func CFBitVectorSetBitAtIndex(_ bv: CFMutableBitVector!, _ idx: CFIndex, _ value: CFBit) { bv.bits[idx] = value != 0 }
 public func CFBitVectorSetBits(_ bv: CFMutableBitVector!, _ range: CFRange, _ value: CFBit) { for i in range.all { bv.bits[i] = value != 0 } }
 public func CFBitVectorSetAllBits(_ bv: CFMutableBitVector!, _ value: CFBit) { for i in bv.bits.indices { bv.bits[i] = value != 0 } }
+
+// MARK: What a collection says of itself, where Foundation doesn't say it
+
+/// Of lists only those whose things are no objects
+func _cfHeld(_ x: AnyObject) -> String? {
+    func hashed(_ kind: String, _ all: [String]) -> String { "{type = immutable \(kind), count = \(all.count),\nentries =>\n" + all.enumerated().map { "\t\($0) : \($1)\n" }.joined() + "}\n" }
+    func listed(_ all: [String]) -> String { "(\n" + all.enumerated().map { "\t\($0) : \($1)\n" }.joined() + ")" }
+    switch x {
+    case let a as _CFArray where !a.ways.isOfObjects: return "{type = immutable, count = \(a.count), values = \(listed(a.map { "\($0)" }))}"
+    case let s as _CFSet where !s.ways.isOfObjects: return hashed("set", s.map { "\($0)" })
+    case let d as _CFDictionary where !d.ways.isOfObjects: return hashed("dict", d.map { "\($0.key) = \($0.value)" })
+    case let b as CFBag: return hashed("multiset", b.all.map { "\($0.key) (\($0.value))" })
+    case let h as CFBinaryHeap: return "{count = \(h.all.count), capacity = \(max(4, h.all.count)), objects = \(listed(h.all.reversed().map(\.description)))}"
+    case let t as CFTree: return "{children = \(t.children.count), context = <CFTree context \(_cfPlace(t.context.info))>}"
+    case let b as CFBitVector: return "{count = \(b.bits.count), capacity = \((b.bits.count + 63) / 64 * 64), objects = \(listed([b.bits.map { $0 ? "1" : "0" }.joined()]))}"
+    default: return nil
+    }
+}

@@ -98,29 +98,29 @@ extension CGAffineTransform {
 
 // MARK: The number of each type
 
-// An iPhone gives most of these out as they are first asked for, and so nobody knows a number beforehand.
-public func CFBagGetTypeID() -> CFTypeID { 900 }
-public func CFBinaryHeapGetTypeID() -> CFTypeID { 901 }
-public func CFBitVectorGetTypeID() -> CFTypeID { 902 }
-public func CFBundleGetTypeID() -> CFTypeID { 903 }
-public func CFCalendarGetTypeID() -> CFTypeID { 904 }
-public func CFCharacterSetGetTypeID() -> CFTypeID { 905 }
-public func CFDateFormatterGetTypeID() -> CFTypeID { 906 }
-public func CFFileDescriptorGetTypeID() -> CFTypeID { 907 }
-public func CFFileSecurityGetTypeID() -> CFTypeID { 908 }
-public func CFMachPortGetTypeID() -> CFTypeID { 909 }
-public func CFMessagePortGetTypeID() -> CFTypeID { 910 }
-public func CFNotificationCenterGetTypeID() -> CFTypeID { 911 }
-public func CFNumberFormatterGetTypeID() -> CFTypeID { 912 }
-public func CFPlugInGetTypeID() -> CFTypeID { 913 }
-public func CFRunLoopGetTypeID() -> CFTypeID { 914 }
-public func CFRunLoopObserverGetTypeID() -> CFTypeID { 915 }
-public func CFRunLoopSourceGetTypeID() -> CFTypeID { 916 }
-public func CFRunLoopTimerGetTypeID() -> CFTypeID { 917 }
-public func CFTimeZoneGetTypeID() -> CFTypeID { 918 }
-public func CFTreeGetTypeID() -> CFTypeID { 919 }
-public func CFURLEnumeratorGetTypeID() -> CFTypeID { 920 }
-public func CFUUIDGetTypeID() -> CFTypeID { 921 }
+// Those of an iPhone. What stands on this library gets its numbers as they are first asked for, and so nobody knows one of them beforehand.
+public func CFBagGetTypeID() -> CFTypeID { 4 }
+public func CFBinaryHeapGetTypeID() -> CFTypeID { 23 }
+public func CFBitVectorGetTypeID() -> CFTypeID { 24 }
+public func CFBundleGetTypeID() -> CFTypeID { 31 }
+public func CFCalendarGetTypeID() -> CFTypeID { 49 }
+public func CFCharacterSetGetTypeID() -> CFTypeID { 25 }
+public func CFDateFormatterGetTypeID() -> CFTypeID { 56 }
+public func CFFileDescriptorGetTypeID() -> CFTypeID { 60 }
+public func CFFileSecurityGetTypeID() -> CFTypeID { 64 }
+public func CFMachPortGetTypeID() -> CFTypeID { 36 }
+public func CFMessagePortGetTypeID() -> CFTypeID { 35 }
+public func CFNotificationCenterGetTypeID() -> CFTypeID { 52 }
+public func CFNumberFormatterGetTypeID() -> CFTypeID { 57 }
+public func CFPlugInGetTypeID() -> CFTypeID { 31 }
+public func CFRunLoopGetTypeID() -> CFTypeID { 43 }
+public func CFRunLoopObserverGetTypeID() -> CFTypeID { 45 }
+public func CFRunLoopSourceGetTypeID() -> CFTypeID { 46 }
+public func CFRunLoopTimerGetTypeID() -> CFTypeID { 47 }
+public func CFTimeZoneGetTypeID() -> CFTypeID { 48 }
+public func CFTreeGetTypeID() -> CFTypeID { 28 }
+public func CFURLEnumeratorGetTypeID() -> CFTypeID { 111 }
+public func CFUUIDGetTypeID() -> CFTypeID { 34 }
 extension NSCalendar: _CFKind { public var _cfType: CFTypeID { CFCalendarGetTypeID() } }
 extension NSCharacterSet: _CFKind { public var _cfType: CFTypeID { CFCharacterSetGetTypeID() } }
 extension CFNotificationCenter: _CFKind { public var _cfType: CFTypeID { CFNotificationCenterGetTypeID() } }
@@ -134,9 +134,34 @@ extension NSLocale: _CFKind { public var _cfType: CFTypeID { CFLocaleGetTypeID()
 extension NSAttributedString: _CFKind { public var _cfType: CFTypeID { CFAttributedStringGetTypeID() } }
 extension CFStringTokenizer: _CFKind { public var _cfType: CFTypeID { CFStringTokenizerGetTypeID() } }
 /// The names of these numbers, without their `CF`
-let _cfNames = [900: "Bag", 901: "BinaryHeap", 902: "BitVector", 903: "Bundle", 904: "Calendar", 905: "CharacterSet", 906: "DateFormatter", 907: "FileDescriptor", 908: "FileSecurity", 909: "MachPort", 910: "MessagePort", 911: "NotificationCenter", 912: "NumberFormatter", 913: "PlugIn", 914: "RunLoop", 915: "RunLoopObserver", 916: "RunLoopSource", 917: "RunLoopTimer", 918: "TimeZone", 919: "Tree", 920: "URLEnumerator", 921: "UUID", 1: "Type", 2: "Allocator", 55: "Locale", 62: "AttributedString", 78: "HTTPMessage", 79: "HTTPAuthentication", 313: "StringTokenizer"] as [CFTypeID: String]
-/// What a debugger says of an object
-public func CFCopyDescription(_ cf: CFTypeRef!) -> CFString! { cf.map { "\($0)" as CFString } }
+let _cfNames = [1: "Type", 2: "Allocator", 4: "Bag", 7: "String", 16: "Null", 17: "Set", 18: "Dictionary", 19: "Array", 20: "Data", 21: "Boolean", 22: "Number", 23: "BinaryHeap", 24: "BitVector", 25: "CharacterSet", 27: "Error", 28: "Tree", 29: "URL", 31: "Bundle", 34: "UUID", 35: "MessagePort", 36: "MachPort", 38: "ReadStream", 39: "WriteStream", 40: "StringTokenizer", 42: "Date", 43: "RunLoop", 45: "RunLoopObserver", 46: "RunLoopSource", 47: "RunLoopTimer", 48: "TimeZone", 49: "Calendar", 52: "NotificationCenter", 55: "Locale", 56: "DateFormatter", 57: "NumberFormatter", 60: "FileDescriptor", 61: "Socket", 62: "AttributedString", 64: "FileSecurity", 78: "HTTPMessage", 79: "HTTPAuthentication", 80: "Host", 84: "NetService", 85: "NetServiceBrowser", 86: "NetServiceMonitor", 111: "URLEnumerator"] as [CFTypeID: String]
+/// What a debugger says of an object: of most the same as Foundation, of those that only C has what is in them
+public func CFCopyDescription(_ cf: CFTypeRef!) -> CFString! { cf.map { _cfSaid($0) as CFString } }
+func _cfPlace(_ p: UnsafeRawPointer?) -> String { "0x" + String(UInt(bitPattern: p), radix: 16) }
+func _cfSaid(_ x: CFTypeRef) -> String {
+    func place(_ o: AnyObject) -> String { _cfPlace(Unmanaged.passUnretained(o).toOpaque()) }
+    // What is found by its hash is of one kind within, whatever it's called.
+    let id = CFGetTypeID(x), head = "<CF\([4, 17, 18].contains(id) ? "BasicHash" : _cfNames[id] ?? "Type") \(place(x)) [\(place(kCFAllocatorSystemDefault))]>"
+    switch x {
+    case let n as NSNumber:
+        if n.isBool { return head + "{value = \(n.boolValue)}" }
+        let t = CFNumberGetType(n), v = n.doubleValue
+        switch t {
+        case .float32Type, .floatType, .float64Type, .doubleType: return head + "{value = \(v.isFinite ? String(format: t == .float32Type || t == .floatType ? "%+.10f" : "%+.20f", v) : "\(v)"), type = kCFNumber\(t == .float32Type || t == .floatType ? "Float32" : "Float64")Type}"
+        default: return head + "{value = \(n.int64Value < 0 ? "" : "+")\(n.int64Value), type = kCFNumberSInt\(CFNumberGetByteSize(n) * 8)Type}"
+        }
+    case let s as NSString: return s is NSMutableString || s.length == 0 ? head + "{contents = \"\(s)\"}" : s as String
+    case let u as NSURL:
+        let base = CFURLGetBaseURL(u).map { "\n\tbase = \(_cfSaid($0))" } ?? ", base = (null)"
+        return head + "{string = \(CFURLGetString(u) as String), encoding = 134217984\(base)}"
+    case let u as CFUUID: return "<CFUUID \(place(x))> \(u.id.uuidString)"
+    case let a as CFAllocator: return head + "{info = \(_cfPlace(a.info))}"
+    case is NSNull, is CFNumberFormatter, is CFDateFormatter: return head
+    case let t as Timer: return head + "{valid = \(t.isValid ? "Yes" : "No"), firing = No, interval = \(String(format: "%g", t.timeInterval)), tolerance = \(String(format: "%g", t.tolerance)), next fire date = \(String(format: "%g", CFRunLoopTimerGetNextFireDate(t)))}"
+    case let o as CFRunLoopObserver: return head + "{valid = \(o.isValid ? "Yes" : "No"), activities = 0x\(String(o.activities.rawValue, radix: 16)), repeats = \(o.repeats ? "Yes" : "No"), order = \(o.order)}"
+    default: return _cfHeld(x).map { head + $0 } ?? "\(x)"
+    }
+}
 public func CFAllocatorGetTypeID() -> CFTypeID { 2 }
 
 // MARK: What encodings are called

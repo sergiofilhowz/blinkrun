@@ -2913,6 +2913,9 @@ IN_A_ROW lib_Foundation_CFParts_swift[] = {
 IN_A_ROW lib_Foundation_CFNetServices_swift[] = {
 #embed "../../ios/lib/Foundation/CFNetServices.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_CFNames_swift[] = {
+#embed "../../ios/lib/Foundation/CFNames.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_CFHosts_swift[] = {
 #embed "../../ios/lib/Foundation/CFHosts.swift" suffix(,)
 10};
@@ -4147,6 +4150,7 @@ static const struct {
     {"lib/Foundation/CFErrors.swift", lib_Foundation_CFErrors_swift, sizeof lib_Foundation_CFErrors_swift - 1},
     {"lib/Foundation/CFFiles.swift", lib_Foundation_CFFiles_swift, sizeof lib_Foundation_CFFiles_swift - 1},
     {"lib/Foundation/CFHosts.swift", lib_Foundation_CFHosts_swift, sizeof lib_Foundation_CFHosts_swift - 1},
+    {"lib/Foundation/CFNames.swift", lib_Foundation_CFNames_swift, sizeof lib_Foundation_CFNames_swift - 1},
     {"lib/Foundation/CFNetServices.swift", lib_Foundation_CFNetServices_swift, sizeof lib_Foundation_CFNetServices_swift - 1},
     {"lib/Foundation/CFParts.swift", lib_Foundation_CFParts_swift, sizeof lib_Foundation_CFParts_swift - 1},
     {"lib/Foundation/CFPorts.swift", lib_Foundation_CFPorts_swift, sizeof lib_Foundation_CFPorts_swift - 1},

@@ -190,6 +190,8 @@ open class Timer: NSObject, @unchecked Sendable {
     private var told: ((Timer) -> Void)?
     /// By the runtime's clock
     fileprivate var due: UInt64
+    /// The time that it was given, also one that is past, until it rings
+    private var set: Date?
     fileprivate var loops: [Weak<RunLoop>] = []
     public private(set) var timeInterval: TimeInterval
     fileprivate let repeats: Bool
@@ -201,11 +203,11 @@ open class Timer: NSObject, @unchecked Sendable {
     open private(set) var userInfo: Any?
     open var isValid: Bool { told != nil }
     open var fireDate: Date {
-        get { Date(timeIntervalSinceNow: (Double(due) - Double(_now(0))) / 1e9) }
-        set { due = _uptime(after: newValue.timeIntervalSinceNow); for one in loops { one.object?.wake() } }
+        get { set ?? Date(timeIntervalSinceNow: (Double(due) - Double(_now(0))) / 1e9) }
+        set { due = _uptime(after: newValue.timeIntervalSinceNow); set = newValue; for one in loops { one.object?.wake() } }
     }
     init(_ date: Date, _ interval: TimeInterval, _ repeats: Bool, _ userInfo: Any?, _ told: @escaping (Timer) -> Void) {
-        due = _uptime(after: date.timeIntervalSinceNow)
+        (due, set) = (_uptime(after: date.timeIntervalSinceNow), date)
         (timeInterval, self.repeats, self.userInfo, self.told) = (repeats ? max(interval, 0.0001) : 0, repeats, userInfo, told)
     }
     /// One that is over before it began, which a property has until its real one is there.
@@ -219,6 +221,7 @@ open class Timer: NSObject, @unchecked Sendable {
     }
     /// Its time has come: the next one is a whole number of times later, however late this one is.
     fileprivate func ring() {
+        set = nil
         if repeats {
             let every = UInt64(timeInterval * 1e9), now = _now(0)
             due += every

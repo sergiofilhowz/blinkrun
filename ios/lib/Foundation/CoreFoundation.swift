@@ -149,8 +149,7 @@ public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
     CFIndex(UnsafeRawPointer(Unmanaged.passUnretained(cf!).toOpaque()).load(fromByteOffset: 8, as: UInt32.self))
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
-    let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 31: "CFReadStream", 32: "CFWriteStream", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability", 80: "CFHost", 81: "CFSocket", 84: "CFNetService", 85: "CFNetServiceBrowser", 86: "CFNetServiceMonitor"]
-    guard let n = names[id] ?? _cfNames[id].map({ "CF" + $0 }) else { unready("CFCopyTypeIDDescription of \(id)") }
+    guard let n = _cfNames[id].map({ "CF" + $0 }) ?? [72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 77: "SecIdentity", 87: "SCNetworkReachability"][id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }
 public let kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan), kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity)
@@ -276,7 +275,7 @@ public final class CFStringTokenizer: NSObject {
     }
     fileprivate var type: CFStringTokenizerTokenType { tokens.indices.contains(at) ? .normal : [] }
 }
-public func CFStringTokenizerGetTypeID() -> CFTypeID { 313 }
+public func CFStringTokenizerGetTypeID() -> CFTypeID { 40 }
 public func CFStringTokenizerCreate(_ a: CFAllocator!, _ s: CFString!, _ r: CFRange, _ options: CFOptionFlags, _ l: CFLocale!) -> CFStringTokenizer! { CFStringTokenizer(s, r, options, l) }
 public func CFStringTokenizerSetString(_ t: CFStringTokenizer!, _ s: CFString!, _ r: CFRange) { t.set(s, r) }
 @discardableResult public func CFStringTokenizerAdvanceToNextToken(_ t: CFStringTokenizer!) -> CFStringTokenizerTokenType { t.at = min(t.at + 1, t.tokens.count); return t.type }
@@ -290,6 +289,13 @@ public enum CFStringEncodings: CFIndex, Sendable {
     case dosJapanese = 0x420, dosChineseSimplif, dosKorean, dosChineseTrad, windowsLatin2 = 0x501, windowsCyrillic, windowsGreek, windowsLatin5, windowsHebrew, windowsArabic, windowsBalticRim, windowsVietnamese
     case isoLatin2 = 0x202, isoLatin3, isoLatin4, isoLatinCyrillic, isoLatinArabic, isoLatinGreek, isoLatinHebrew, isoLatin5, isoLatin6, isoLatinThai
     case GB_2312_80 = 0x630, GBK_95, GB_18030_2000, ISO_2022_JP = 0x820, EUC_JP = 0x920, EUC_CN = 0x930, EUC_TW, EUC_KR = 0x940, shiftJIS = 0xA01, KOI8_R, big5, macRomanLatin1, HZ_GB_2312, big5_HKSCS_1999, VISCII, KOI8_U, big5_E
+    // Those that seldom meet a text.
+    case macJapanese = 0x1, macChineseTrad, macKorean, macArabic, macHebrew, macGreek, macCyrillic, macDevanagari = 0x9, macGurmukhi, macGujarati, macOriya, macBengali
+    case macTamil = 0xe, macTelugu, macKannada, macMalayalam, macSinhalese, macBurmese, macKhmer, macThai, macLaotian, macGeorgian, macArmenian, macChineseSimp
+    case macTibetan = 0x1a, macMongolian, macEthiopic, macCentralEurRoman, macVietnamese, macExtArabic, macSymbol = 0x21, macDingbats, macTurkish, macCroatian, macIcelandic, macRomanian
+    case macCeltic = 0x27, macGaelic, macFarsi = 0x8c, macUkrainian = 0x98, macInuit = 0xec, macVT100 = 0xfc, macHFS = 0xff, isoLatin7 = 0x20d, isoLatin8, isoLatin9, isoLatin10, windowsKoreanJohab = 0x510
+    case ANSEL = 0x601, JIS_X0201_76 = 0x620, JIS_X0208_83, JIS_X0208_90, JIS_X0212_90, JIS_C6226_78, shiftJIS_X0213 = 0x628, shiftJIS_X0213_MenKuTen, KSC_5601_87 = 0x640, ksc_5601_92_Johab, CNS_11643_92_P1 = 0x651, CNS_11643_92_P2
+    case CNS_11643_92_P3 = 0x653, ISO_2022_JP_2 = 0x821, ISO_2022_JP_1, ISO_2022_JP_3, ISO_2022_CN = 0x830, ISO_2022_CN_EXT, ISO_2022_KR = 0x840, UTF7_IMAP = 0xa10, nextStepJapanese = 0xb02, EBCDIC_US = 0xc01, EBCDIC_CP037, UTF7 = 0x4000100
 }
 /// Those that Foundation has a number of its own for.
 private let encodings: [(CFStringEncoding, UInt)] = [(0, 30), (0x500, 12), (0x201, 5), (0xB01, 2), (0x600, 1), (0x08000100, 4), (0xBFF, 7), (0x100, 10), (0x202, 9), (0x920, 3), (0x420, 8), (0x501, 15), (0x502, 11), (0x503, 13), (0x504, 14), (0x820, 21), (0x21, 6)]

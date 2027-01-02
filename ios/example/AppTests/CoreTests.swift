@@ -105,4 +105,27 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(count.n, 3)
         XCTAssertFalse(CFRunLoopTimerIsValid(timer))
     }
+    /// What a debugger says of things, their numbers and the values of names, as an iPhone has them.
+    func testWhatTheySayOfThemselves() {
+        func said(_ x: CFTypeRef) -> String { (CFCopyDescription(x) as String).replacingOccurrences(of: "0x[0-9a-f]+", with: "0x…", options: .regularExpression) }
+        XCTAssertEqual(said(5 as CFNumber), "<CFNumber 0x… [0x…]>{value = +5, type = kCFNumberSInt64Type}")
+        XCTAssertEqual(said(1.5 as CFNumber), "<CFNumber 0x… [0x…]>{value = +1.50000000000000000000, type = kCFNumberFloat64Type}")
+        XCTAssertEqual(said(kCFBooleanTrue), "<CFBoolean 0x… [0x…]>{value = true}")
+        XCTAssertEqual(said(CFStringCreateMutableCopy(nil, 0, "abc" as CFString)), "<CFString 0x… [0x…]>{contents = \"abc\"}")
+        XCTAssertEqual(said(URL(string: "https://a.b/c")! as CFURL), "<CFURL 0x… [0x…]>{string = https://a.b/c, encoding = 134217984, base = (null)}")
+        XCTAssertEqual(said(CFTimeZoneCreateWithName(nil, "America/Sao_Paulo" as CFString, true)), "America/Sao_Paulo (GMT-3) offset -10800")
+        var bytes: [UInt8] = [0b1010_0101, 0xF0]
+        XCTAssertEqual(said(CFBitVectorCreate(nil, &bytes, 12)), "<CFBitVector 0x… [0x…]>{count = 12, capacity = 64, objects = (\n\t0 : 101001011111\n)}")
+        var two: [UnsafeRawPointer?] = [UnsafeRawPointer(bitPattern: 16), UnsafeRawPointer(bitPattern: 32)]
+        XCTAssertEqual(said(CFArrayCreate(nil, &two, 2, nil)), "<CFArray 0x… [0x…]>{type = immutable, count = 2, values = (\n\t0 : <0x…>\n\t1 : <0x…>\n)}")
+        XCTAssertEqual([CFRunLoopGetTypeID(), CFBundleGetTypeID(), CFReadStreamGetTypeID(), CFTreeGetTypeID(), CFUUIDGetTypeID()], [43, 31, 38, 28, 34])
+        XCTAssertEqual([kCFURLNameKey, kCFURLPathKey, kCFErrorDomainPOSIX, kCFErrorDescriptionKey, kCFSocketCommandKey].map { $0! as String }, ["NSURLNameKey", "_NSURLPathKey", "NSPOSIXErrorDomain", "NSDescription", "Command"])
+        XCTAssertEqual(CFStringEncodings.shiftJIS_X0213.rawValue, 1576)
+        XCTAssertEqual(kCFCoreFoundationVersionNumber_iOS_9_0, 1240.1)
+    }
+    /// A timer keeps the time that it was given, also one that is past, until it rings.
+    func testATimerWhoseTimeIsPast() {
+        let past = Date(timeIntervalSinceReferenceDate: 100)
+        XCTAssertEqual(Timer(fire: past, interval: 5, repeats: true) { _ in }.fireDate, past)
+    }
 }
