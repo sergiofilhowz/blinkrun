@@ -91,4 +91,17 @@ final class CoreDataNamesTests: XCTestCase {
         options.databaseScope = .shared
         XCTAssertEqual(options.databaseScope, .shared)
     }
+    /// What a request is to call is there to be called, for whatever kind of result.
+    @MainActor func testWhatARequestCalls() throws {
+        let c = try container(), f = NSFetchRequest<NSManagedObject>(entityName: "Note")
+        var heard = 0
+        let r = NSAsynchronousFetchRequest(fetchRequest: f) { heard += 1 + ($0.finalResult?.count ?? 0) }
+        let out = try XCTUnwrap(c.viewContext.execute(r) as? NSAsynchronousFetchResult<NSManagedObject>)
+        XCTAssertNotNil(r.completionBlock)
+        XCTAssertNil(NSAsynchronousFetchRequest(fetchRequest: f).completionBlock)
+        XCTAssertTrue(out.fetchRequest === r)
+        let end = Date(timeIntervalSinceNow: 5)
+        while heard == 0, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        XCTAssertEqual(heard, 1)
+    }
 }

@@ -111,4 +111,18 @@ import XCTest
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertEqual(heard.asked.count, 1); XCTAssertEqual(heard.ended, heard.asked); XCTAssertEqual(heard.signedIn, 1)
     }
+    /// As Apple's simulator has them: they stand in receipts, in an app's own files and in what it sends.
+    func testWhatIsWrittenForValues() {
+        XCTAssertEqual([Product.SubscriptionOffer.OfferType.introductory, .promotional, .winBack].map(\.rawValue), ["IntroOffer", "AdhocOffer", "Winback"])
+        XCTAssertEqual([Message.Reason.generic, .priceIncreaseConsent, .billingIssue, .winBackOffer].map(\.rawValue), [1, 2, 4, 5])
+        XCTAssertEqual([Product.PromotionInfo.Visibility.appStoreConnectDefault, .visible, .hidden].map(\.rawValue), [0, 1, 2])
+        XCTAssertEqual([SKStoreProductParameterITunesItemIdentifier, SKStoreProductParameterProductIdentifier], ["id", "offerName"])
+    }
+    func testWhatAStateHas() {
+        XCTAssertNil(EntitlementTaskState<VerificationResult<StoreKit.Transaction>?>.loading.transaction)
+        XCTAssertNil(EntitlementTaskState<VerificationResult<StoreKit.Transaction>?>.success(nil).transaction)
+        XCTAssertNotNil(ProductIconPhase.failure(StoreKitError.unknown).error)
+        XCTAssertNil(ProductIconPhase.loading.error)
+        XCTAssertEqual(SKError.privacyAcknowledgementRequired.rawValue, 9)
+    }
 }

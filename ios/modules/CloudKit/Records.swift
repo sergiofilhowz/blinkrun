@@ -4,7 +4,7 @@
 // What is kept in iCloud: records, zones, references and files. They are made, filled and read here as anywhere; only the way to the
 // servers is missing (`Databases.swift`).
 
-public let CKErrorDomain = "CKErrorDomain", CKPartialErrorsByItemIDKey = "CKPartialErrors", CKRecordChangedErrorAncestorRecordKey = "AncestorRecord", CKRecordChangedErrorServerRecordKey = "ServerRecord", CKRecordChangedErrorClientRecordKey = "ClientRecord", CKErrorRetryAfterKey = "CKRetryAfter", CKErrorUserDidResetEncryptedDataKey = "CKErrorUserDidResetEncryptedDataKey"
+public let CKErrorDomain = "CKErrorDomain", CKPartialErrorsByItemIDKey = "CKPartialErrors", CKRecordChangedErrorAncestorRecordKey = "AncestorRecord", CKRecordChangedErrorServerRecordKey = "ServerRecord", CKRecordChangedErrorClientRecordKey = "ClientRecord", CKErrorRetryAfterKey = "CKRetryAfter", CKErrorUserDidResetEncryptedDataKey = "CKUserDidResetEncryptedData"
 public struct CKError: _BridgedStoredNSError, @unchecked Sendable {
     public let _nsError: NSError
     public init(_nsError e: NSError) { _nsError = e }
@@ -63,7 +63,7 @@ open class CKRecordZone: NSObject, NSCopying, NSSecureCoding, @unchecked Sendabl
         public func copy(with: NSZone? = nil) -> Any { self }
         open override func isEqual(_ o: Any?) -> Bool { (o as? ID).map { $0.zoneName == zoneName && $0.ownerName == ownerName } ?? false }
         open override var hash: Int { zoneName.hash ^ ownerName.hash }
-        open override var description: String { "<CKRecordZoneID: \(zoneName):\(ownerName)>" }
+        open override var description: String { "<CKRecordZoneID: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)); zoneName=\(zoneName), ownerName=\(ownerName)>" }
     }
     public struct Capabilities: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let fetchChanges = Self(rawValue: 1), atomic = Self(rawValue: 2), sharing = Self(rawValue: 4), zoneWideSharing = Self(rawValue: 8) }
     public let zoneID: ID

@@ -8,7 +8,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
     public struct ProductType: RawRepresentable, Hashable, Codable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
-        public static let consumable = Self(rawValue: "Consumable"), nonConsumable = Self(rawValue: "Non-Consumable"), nonRenewable = Self(rawValue: "Non-Renewing Subscription"), autoRenewable = Self(rawValue: "Auto-Renewable Subscription"), subscriptionBundle = Self(rawValue: "Auto-Renewable Subscription Bundle"), subscriptionSuite = Self(rawValue: "Auto-Renewable Subscription Suite")
+        public static let consumable = Self(rawValue: "Consumable"), nonConsumable = Self(rawValue: "Non-Consumable"), nonRenewable = Self(rawValue: "Non-Renewing Subscription"), autoRenewable = Self(rawValue: "Auto-Renewable Subscription"), subscriptionBundle = Self(rawValue: "Subscription Bundle"), subscriptionSuite = Self(rawValue: "Subscription Suite")
         public var localizedDescription: String { rawValue }
     }
     public let id: String, type: ProductType, displayName: String, description: String, price: Decimal, isFamilyShareable: Bool, subscription: SubscriptionInfo?
@@ -24,7 +24,7 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         let w = Shop.said(g.localizations), cost = Decimal(string: g.displayPrice ?? "0") ?? 0
         (id, displayName, description, price, isFamilyShareable) = (g.productID, w?.displayName ?? g.referenceName ?? "", w?.description ?? "", cost, g.familyShareable ?? false)
         type = switch g.type { case "Consumable": .consumable; case "NonConsumable": .nonConsumable; case "RecurringSubscription": .autoRenewable; default: .nonRenewable }
-        subscription = group.flatMap { o in SubscriptionPeriod(g.recurringSubscriptionPeriod ?? "P1M").map { SubscriptionInfo(productID: g.productID, subscriptionGroupID: o.id, groupDisplayName: Shop.said(o.localizations)?.displayName ?? o.name ?? "", groupLevel: g.groupNumber ?? 1, subscriptionPeriod: $0, introductoryOffer: g.introductoryOffer.map { SubscriptionOffer($0, .introductory) }, promotionalOffers: (g.adHocOffers ?? []).map { SubscriptionOffer($0, .promotional) }, winBackOffers: (g.winbackOffers ?? []).map { SubscriptionOffer($0, .winBack) }, price: cost, codes: (g.codeOffers ?? []).map { SubscriptionOffer($0, .init(rawValue: 3)) }) } }
+        subscription = group.flatMap { o in SubscriptionPeriod(g.recurringSubscriptionPeriod ?? "P1M").map { SubscriptionInfo(productID: g.productID, subscriptionGroupID: o.id, groupDisplayName: Shop.said(o.localizations)?.displayName ?? o.name ?? "", groupLevel: g.groupNumber ?? 1, subscriptionPeriod: $0, introductoryOffer: g.introductoryOffer.map { SubscriptionOffer($0, .introductory) }, promotionalOffers: (g.adHocOffers ?? []).map { SubscriptionOffer($0, .promotional) }, winBackOffers: (g.winbackOffers ?? []).map { SubscriptionOffer($0, .winBack) }, price: cost, codes: (g.codeOffers ?? []).map { SubscriptionOffer($0, .init(rawValue: "CodeOffer")) }) } }
     }
 
     /// Those of the names that are sold; of a name that isn't, nothing is said. Without a file there is no shop and nothing in it.
@@ -127,8 +127,15 @@ public struct Product: Identifiable, Hashable, @unchecked Sendable {
         public func dateRange(referenceDate d: Date = .now) -> Range<Date> { d..<after(d) }
     }
     public struct SubscriptionOffer: Hashable, @unchecked Sendable {
-        public struct OfferType: RawRepresentable, Hashable, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let introductory = Self(rawValue: 1), promotional = Self(rawValue: 2), winBack = Self(rawValue: 4); public var localizedDescription: String { [1: "Introductory", 2: "Promotional", 3: "Code", 4: "Win-back"][rawValue] ?? "" } }
-        public struct PaymentMode: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let freeTrial = Self(rawValue: "FreeTrial"), payAsYouGo = Self(rawValue: "PayAsYouGo"), payUpFront = Self(rawValue: "PayUpFront") }
+        public struct OfferType: RawRepresentable, Hashable, Sendable {
+            public let rawValue: String
+            public init(rawValue: String) { self.rawValue = rawValue }
+            public static let introductory = Self(rawValue: "IntroOffer"), promotional = Self(rawValue: "AdhocOffer"), winBack = Self(rawValue: "Winback")
+            /// The same, as a transaction says it
+            var bought: Transaction.OfferType { [Self.introductory: .introductory, .promotional: .promotional, .winBack: .winBack][self] ?? .code }
+            public var localizedDescription: String { self == .introductory || self == .promotional || self == .winBack ? bought.localizedDescription : "" }
+        }
+        public struct PaymentMode: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let freeTrial = Self(rawValue: "FreeTrial"), payAsYouGo = Self(rawValue: "PayAsYouGo"), payUpFront = Self(rawValue: "PayUpFront"); public var localizedDescription: String { [Self.freeTrial: "Free Trial", .payAsYouGo: "Pay as You Go", .payUpFront: "Pay Up Front"][self] ?? "" } }
         public let id: String?, type: OfferType, price: Decimal, period: SubscriptionPeriod, periodCount: Int, paymentMode: PaymentMode
         public var displayPrice: String { price.formatted(Product.money) }
         /// What a server says that an offer may be had: nobody here looks whether it is right.
@@ -367,7 +374,7 @@ public struct Storefront: Hashable, Sendable {
 }
 public enum AppStore {
     public struct Environment: RawRepresentable, Hashable, Codable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let production = Self(rawValue: "Production"), sandbox = Self(rawValue: "Sandbox"), xcode = Self(rawValue: "Xcode") }
-    public struct Platform: RawRepresentable, Hashable, Codable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let iOS = Self(rawValue: "iOS"), macOS = Self(rawValue: "macOS"), tvOS = Self(rawValue: "tvOS"), visionOS = Self(rawValue: "visionOS"), managed = Self(rawValue: "managed") }
+    public struct Platform: RawRepresentable, Hashable, Codable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let iOS = Self(rawValue: "iOS"), macOS = Self(rawValue: "macOS"), tvOS = Self(rawValue: "tvOS"), visionOS = Self(rawValue: "visionOS"), managed = Self(rawValue: "MANAGED") }
     /// Xcode's own shop has no page of the app, and so no age that it is for.
     public static var ageRatingCode: Int? { get async { nil } }
     public static var canMakePayments: Bool { true }

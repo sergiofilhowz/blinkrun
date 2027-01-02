@@ -59,8 +59,9 @@ open class NSPersistentStoreRequest: NSObject, NSCopying, @unchecked Sendable {
 @objc open class NSAsynchronousFetchRequest<ResultType: NSFetchRequestResult>: NSPersistentStoreRequest, @unchecked Sendable {
     public let fetchRequest: NSFetchRequest<ResultType>
     open var estimatedResultCount = 0
-    let completionBlock: ((NSAsynchronousFetchResult<ResultType>) -> Void)?
-    public init(fetchRequest r: NSFetchRequest<ResultType>, completionBlock f: ((NSAsynchronousFetchResult<ResultType>) -> Void)? = nil) { (fetchRequest, completionBlock) = (r, f) }
+    let _tells: ((NSAsynchronousFetchResult<ResultType>) -> Void)?
+    open var completionBlock: NSPersistentStoreAsynchronousFetchResultCompletionBlock? { _tells.map { f in { f($0 as AnyObject as! NSAsynchronousFetchResult<ResultType>) } } }
+    public init(fetchRequest r: NSFetchRequest<ResultType>, completionBlock f: ((NSAsynchronousFetchResult<ResultType>) -> Void)? = nil) { (fetchRequest, _tells) = (r, f) }
 }
 public typealias NSPersistentStoreAsynchronousFetchResultCompletionBlock = (NSAsynchronousFetchResult<any NSFetchRequestResult>) -> Void
 open class NSPersistentStoreResult: NSObject, @unchecked Sendable {}
@@ -263,7 +264,7 @@ extension NSAsynchronousFetchRequest: _Waiting {
         if let p = Progress.current() { out.progress = Progress(totalUnitCount: Int64(estimatedResultCount), parent: p, pendingUnitCount: 1) }
         c.perform { [self] in
             do { out.finalResult = try c.fetch(fetchRequest) } catch { out.operationError = error }
-            completionBlock?(out)
+            _tells?(out)
         }
         return out
     }
