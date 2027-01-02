@@ -1,5 +1,5 @@
 @_spi(Modules) import CoreGraphics
-import Metal
+@_spi(Modules) import Metal
 @_spi(Modules) import QuartzCore
 import UIKit
 
@@ -358,7 +358,28 @@ open class SCNRenderer: NSObject, SCNSceneRenderer {
     open var loops = true, isJitteringEnabled = false, isTemporalAntialiasingEnabled = false, showsStatistics = false, debugOptions: SCNDebugOptions = [], usesReverseZ = true
     open var currentViewport: CGRect { CGRect(origin: .zero, size: stage.size) }
     open func update(atTime t: CFTimeInterval) { stage.step(t) }
-    open func render(atTime t: CFTimeInterval, viewport: CGRect, commandBuffer: any MTLCommandBuffer, passDescriptor: MTLRenderPassDescriptor) { unready("a scene drawn into a texture of Metal") }
+    open func render(atTime t: CFTimeInterval, viewport: CGRect, commandBuffer: any MTLCommandBuffer, passDescriptor: MTLRenderPassDescriptor) {
+        guard let b = commandBuffer as? MetalWork, let to = passDescriptor.colorAttachments[0].texture as? MetalPicture, [.rgba8Unorm, .rgba8Unorm_srgb, .bgra8Unorm, .bgra8Unorm_srgb].contains(to.pixelFormat) else { unready("a scene drawn into a texture of Metal that hasn't four bytes for each px") }
+        stage.size = viewport.size
+        stage.step(t)
+        let (w, h, x, y) = (Int(viewport.width), Int(viewport.height), Int(viewport.minX), Int(viewport.minY)), px = stage.picture(w, h, ground: nil, samples: to.textureType == .type2DMultisample ? 4 : 1)
+        let a = passDescriptor.colorAttachments[0]!, c = a.clearColor, first = a.loadAction == .clear ? SIMD4<Float>(Float(c.red), Float(c.green), Float(c.blue), Float(c.alpha)) : nil
+        let isTurned = to.pixelFormat == .bgra8Unorm || to.pixelFormat == .bgra8Unorm_srgb, isLight = to.pixelFormat == .rgba8Unorm_srgb || to.pixelFormat == .bgra8Unorm_srgb
+        b.then {
+            func coded(_ v: Float) -> Float { !isLight ? v : v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055 }
+            func put(_ at: UnsafeMutablePointer<UInt8>, _ v: SIMD4<Float>) { let v = (v.clamped(lowerBound: SIMD4(), upperBound: SIMD4(repeating: 1)) * 255 + 0.5); (at[isTurned ? 2 : 0], at[1], at[isTurned ? 0 : 2], at[3]) = (UInt8(v.x), UInt8(v.y), UInt8(v.z), UInt8(v.w)) }
+            let all = to.room.assumingMemoryBound(to: UInt8.self)
+            if let first { let v = SIMD4(coded(first.x), coded(first.y), coded(first.z), first.w); for r in 0..<to.height { for k in 0..<to.width { put(all + r * to.bytesPerRow + 4 * k, v) } } }
+            px.withUnsafeBytes { p in
+                for r in max(0, -y)..<max(max(0, -y), min(h, to.height - y)) { for k in max(0, -x)..<max(max(0, -x), min(w, to.width - x)) {
+                    let i = 4 * (r * w + k), at = all + (r + y) * to.bytesPerRow + 4 * (k + x), clear = 1 - Float(p[i + 3]) / 255
+                    guard clear < 1 else { continue }
+                    let under = SIMD4(Float(at[isTurned ? 2 : 0]), Float(at[1]), Float(at[isTurned ? 0 : 2]), Float(at[3])) / 255
+                    put(at, SIMD4(Float(p[i]), Float(p[i + 1]), Float(p[i + 2]), Float(p[i + 3])) / 255 + under * clear)
+                } }
+            }
+        }
+    }
     open func snapshot(atTime t: CFTimeInterval, with size: CGSize, antialiasingMode: SCNAntialiasingMode) -> UIImage {
         stage.size = size
         stage.step(t)

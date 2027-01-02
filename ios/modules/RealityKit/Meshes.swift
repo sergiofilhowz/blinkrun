@@ -155,6 +155,8 @@ public struct MeshDescriptor: Sendable {
     static func drawn(_ p: CGPath, _ o: ShapeExtrusionOptions) -> MeshResource {
         guard case .linear(let d) = o.extrusionMethod else { unready("an outline of RealityKit's that is drawn along a way") }
         if o.chamferRadius > 0 { unready("an outline of RealityKit's with cut edges") }
+        let m = o.materialAssignment
+        if [m.front, m.back, m.extrusion, m.frontChamfer, m.backChamfer].contains(where: { $0 != 0 }) { unready("an outline of RealityKit's with several materials") }
         return MeshResource(SCNShape(path: UIBezierPath(cgPath: p), extrusionDepth: CGFloat(d)))
     }
     // MARK: Its numbers

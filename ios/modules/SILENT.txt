@@ -98,3 +98,19 @@ SpriteKit SKTileSet.defaultTileSize: what Xcode's editor makes a new map of
 # What belongs to a palette that isn't drawn: showing it says so on the console.
 PencilKit PKToolPicker.*: how the palette looks and where it is remembered
 PencilKit PKToolPickerCustomItem.*: how a tool looks in the palette
+
+# RealityKit and Model I/O
+RealityKit AnimationLibraryComponent.defaultKey: a name that the app itself asks for; nothing plays by itself
+RealityKit PhysicallyBasedMaterial.anisotropyAngle: which way the sheen runs of a material with an anisotropyLevel, which says `unready`
+RealityKit ModelComponent.boundsMargin: when something beside the glass need not be drawn; here all is asked for
+RealityKit AccessibilityComponent.customActions: VoiceOver offers them; a test can't
+RealityKit AccessibilityComponent.systemActions: VoiceOver does them; a test can't
+RealityKit CharacterControllerComponent.slopeLimitBehavior: moveCharacter says `unready`
+RealityKit RealityRenderer.isToneMappingEnabled: no tones are mapped here, neither in this nor on the glass, which GUESSES.md says
+RealityKit ARView.renderOptions: they turn off what only a camera's picture has, and blur that isn't drawn here
+ModelIO MDLTextureFilter.rWrapMode: for a texture with a depth, which a file can't have
+ModelIO MDLSubmeshTopology.*: creases and holes are for a mesh made finer, which says `unready`
+ModelIO MDLCamera.*: the numbers of a lens, for who draws; Model I/O only keeps them
+ModelIO MDLAreaLight.*: the form of a light, for who draws; Model I/O only keeps it
+_AVFoundation_RealityKit VideoPlaybackController.preferredViewingMode: a phone has one eye's picture
+_AVFoundation_RealityKit VideoPlayerComponent.*: it can't be made, which it says

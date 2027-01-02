@@ -14,7 +14,7 @@ import SceneKit
         let k = ObjectIdentifier(e), s = all[k] ?? Shown()
         all[k] = s
         s.seen = round
-        s.node.simdTransform = e.transform.matrix
+        s.node.simdTransform = e.part(BillboardComponent.self).map { turned(e, $0) } ?? e.transform.matrix
         let isThere = e.home == nil || e.isActive
         s.node.isHidden = !e.isEnabled || !isThere
         s.node.opacity = CGFloat(e.part(OpacityComponent.self)?.opacity ?? 1)
@@ -27,6 +27,8 @@ import SceneKit
     /// What an entity's parts make of its node
     private func dress(_ e: Entity, _ s: Shown) {
         s.node.geometry = nil
+        s.node.castsShadow = e.part(DynamicLightShadowComponent.self)?.castsShadow ?? true
+        s.node.renderingOrder = Int(e.part(ModelSortGroupComponent.self)?.order ?? 0)
         if let m = e.part(ModelComponent.self), !m.materials.isEmpty || m.mesh.expectedMaterialCount > 0 {
             let g = m.mesh.shape.copy() as! SCNGeometry
             g.materials = m.materials.isEmpty ? [Self.none] : m.materials.map(Self.made)
@@ -86,7 +88,16 @@ import SceneKit
         if let l = light { room.lightingEnvironment.contents = l } else if room.lightingEnvironment.contents == nil { room.lightingEnvironment.contents = Self.studio }
     }
     /// The picture of a room that an app gave for its light
-    private var light: CGImage? { var out: CGImage?; scene.visit { if let c = $0.part(ImageBasedLightComponent.self), case .single(let r) = c.source { out = r.image } }; return out ?? given }
+    private var light: CGImage? {
+        var out: CGImage?, lit = 0, all = 0
+        scene.visit {
+            guard $0.part(ModelComponent.self) != nil else { return }
+            all += 1
+            if let l = $0.part(ImageBasedLightReceiverComponent.self)?.imageBasedLight.part(ImageBasedLightComponent.self), case .single(let r) = l.source { lit += 1; if let out, let i = r.image, out !== i { unready("light of several rooms in one scene of RealityKit") }; out = r.image }
+        }
+        if lit > 0, lit < all { unready("light of a room on some entities and not on others (ImageBasedLightReceiverComponent)") }
+        return out ?? given
+    }
     var given: CGImage?
     /// A plain room, brighter above: ours, not Apple's
     private static let studio: CGImage = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 16)).image { c in
@@ -101,11 +112,23 @@ import SceneKit
     /// An entity that looks, and through which lens
     weak var chosen: Entity?
     public var camera: Entity? { if let chosen { return chosen }; var out: Entity?; scene.visit { if out == nil, $0.isActive, $0.components.has(PerspectiveCameraComponent.self) || $0.components.has(OrthographicCameraComponent.self) { out = $0 } }; return out }
+    /// One that turns to who looks: about all axes, or only about its own one
+    private func turned(_ e: Entity, _ b: BillboardComponent) -> simd_float4x4 {
+        let from = camera.map { $0.position(relativeTo: nil) } ?? stand.translation, own = e.transform, above = e.parent?.orientation(relativeTo: nil) ?? simd_quatf(angle: 0, axis: [0, 1, 0])
+        var to = above.inverse.act(from - e.position(relativeTo: nil)), up = b.upDirection
+        if case .constrained(let a) = b.rotationAxis { up = simd_normalize(a); to -= up * simd_dot(to, up) }
+        guard length(to) > 1e-5 else { return own.matrix }
+        func frame(_ z: SIMD3<Float>, _ y: SIMD3<Float>) -> simd_quatf? { let x = simd_cross(y, z); guard length(x) > 1e-5 else { return nil }; let u = simd_normalize(x); return simd_quatf(simd_float3x3(u, simd_cross(z, u), z)) }
+        guard let a = frame(simd_normalize(b.forwardDirection), up), let z = frame(simd_normalize(to), up) else { return own.matrix }
+        var t = own
+        t.rotation = simd_slerp(own.rotation, z * a.inverse, b.blendFactor)
+        return t.matrix
+    }
     private func look() {
         if eye.parent == nil { room.rootNode.addChildNode(eye) }
         let e = camera, c = eye.camera!
         eye.simdTransform = e.map { var t = Transform(matrix: $0.world); t.scale = SIMD3(1, 1, 1); return t.matrix } ?? stand.matrix
-        if let o = e?.part(OrthographicCameraComponent.self) { (c.usesOrthographicProjection, c.orthographicScale, c.zNear, c.zFar) = (true, Double(o.scale), Double(o.near), Double(o.far.isFinite ? o.far : 1000)); return }
+        if let o = e?.part(OrthographicCameraComponent.self) { (c.usesOrthographicProjection, c.orthographicScale, c.projectionDirection, c.zNear, c.zFar) = (true, Double(o.scale), o.scaleDirection == .vertical ? .vertical : .horizontal, Double(o.near), Double(o.far.isFinite ? o.far : 1000)); return }
         let p = e?.part(PerspectiveCameraComponent.self) ?? PerspectiveCameraComponent()
         (c.usesOrthographicProjection, c.fieldOfView, c.projectionDirection) = (false, CGFloat(p.fieldOfViewInDegrees), p.fieldOfViewOrientation == .vertical ? .vertical : .horizontal)
         (c.zNear, c.zFar) = (Double(p.near), Double(p.far.isFinite ? p.far : 1000))

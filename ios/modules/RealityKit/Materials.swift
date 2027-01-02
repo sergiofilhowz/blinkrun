@@ -154,7 +154,8 @@ public struct PhysicallyBasedMaterial: Material {
     public var sheen: SheenColor? { didSet { if sheen != nil { unready("sheen of a material of RealityKit's") } } }
     public var anisotropyLevel = AnisotropyLevel(scale: 0) { didSet { if anisotropyLevel.scale != 0 { unready("anisotropy of a material of RealityKit's") } } }
     public var anisotropyAngle = AnisotropyAngle(scale: 0), blending = Blending.opaque, opacityThreshold: Float?, faceCulling = FaceCulling.back, triangleFillMode = TriangleFillMode.fill
-    public var textureCoordinateTransform = TextureCoordinateTransform(), secondaryTextureCoordinateTransform = TextureCoordinateTransform(), writesDepth = true, readsDepth = true
+    public var textureCoordinateTransform = TextureCoordinateTransform(), writesDepth = true, readsDepth = true
+    public var secondaryTextureCoordinateTransform = TextureCoordinateTransform() { didSet { if secondaryTextureCoordinateTransform != TextureCoordinateTransform() { unready("a second set of places in a picture for a material of RealityKit's") } } }
     public init() {}
     public init(program: Program) {}
 }
@@ -199,9 +200,13 @@ public struct UnlitMaterial: Material {
 public struct OcclusionMaterial: Material { public var name: String?, readsDepth = true, writesDepth = true, receivesDynamicLighting: Bool; public init() { receivesDynamicLighting = false }; public init(receivesDynamicLighting: Bool) { self.receivesDynamicLighting = receivesDynamicLighting } }
 public struct PortalMaterial: Material { public var faceCulling = MaterialParameterTypes.FaceCulling.back, triangleFillMode = MaterialParameterTypes.TriangleFillMode.fill; public init() {} }
 /// A film on a surface; what plays it comes with AVFoundation.
-public struct VideoMaterial: Material {
+public struct VideoMaterial: Material, Showing {
     public var faceCulling = MaterialParameterTypes.FaceCulling.back, triangleFillMode = MaterialParameterTypes.TriangleFillMode.fill, readsDepth = true, writesDepth = true
-    private init() {}
+    /// Who plays it, and how: what AVFoundation has
+    @_spi(Modules) nonisolated(unsafe) public var source: AnyObject?, ways: AnyObject?
+    @_spi(Modules) public init(source: AnyObject) { self.source = source }
+    /// A film's picture isn't made here, which the overlay says.
+    @_spi(Modules) public var shown: Any { UIColor.black }
 }
 
 /// Shaders that an app wrote itself

@@ -41,7 +41,7 @@ open class SCNSceneSource: NSObject {
         if d.starts(with: [0x1f, 0x8b]), let all = d.withUnsafeBytes({ _Unpacker("gzip").push($0) }) { d = Data(all) }
         guard d.starts(with: Array("bplist".utf8)) else {
             if let url, ["obj", "stl", "ply"].contains(url.pathExtension.lowercased()) { guard let p = SCNScene.porter else { unready("a scene in a file like \(url.lastPathComponent), for an app that doesn't import ModelIO") }; if let s = try p.read(url) { return s } }
-            unready("a scene in a file like \(url?.lastPathComponent ?? "this") (only .scn is read)") }
+            unready("a scene in a file like \(url?.lastPathComponent ?? "this") (.scn, and with ModelIO .obj, .stl and .ply, are read)") }
         From.folder = url?.deletingLastPathComponent()
         let u = try NSKeyedUnarchiver(forReadingFrom: d)
         u.requiresSecureCoding = false

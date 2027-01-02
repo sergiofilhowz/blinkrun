@@ -108,7 +108,7 @@ open class MDLCheckerboardTexture: _MadeTexture {
 open class MDLColorSwatchTexture: _MadeTexture {
     private let ends: (SIMD4<Float>, SIMD4<Float>)
     public init(colorGradientFrom a: CGColor, to b: CGColor, name: String?, textureDimensions d: vector_int2) { ends = (four(a), four(b)); super.init(); (self.name, size) = (name ?? "", d) }
-    public init(colorTemperatureGradientFrom a: Float, to b: Float, name: String?, textureDimensions: vector_int2) { unready("a texture of Model I/O from warm to cold") }
+    public init(colorTemperatureGradientFrom a: Float, toColorTemperature b: Float, name: String?, textureDimensions: vector_int2) { unready("a texture of Model I/O from warm to cold") }
     fileprivate override func color(_ x: Int, _ y: Int) -> SIMD4<Float> { ends.0 + (ends.1 - ends.0) * (Float(y) / Float(max(1, size.y - 1))) }
 }
 open class MDLNoiseTexture: MDLTexture {
@@ -180,6 +180,7 @@ open class MDLMaterial: NSObject, MDLNamed, Sequence {
     public let scatteringFunction: MDLScatteringFunction
     private var all: [MDLMaterialProperty] = []
     public init(name: String, scatteringFunction: MDLScatteringFunction) { (self.name, self.scatteringFunction) = (name, scatteringFunction) }
+    public convenience override init() { self.init(name: "", scatteringFunction: MDLScatteringFunction()) }
     /// One of the same name is no more there.
     open func setProperty(_ p: MDLMaterialProperty) { if let i = all.firstIndex(where: { $0.name == p.name }) { all[i] = p } else { all.append(p) } }
     open func remove(_ p: MDLMaterialProperty) { all.removeAll { $0 === p } }

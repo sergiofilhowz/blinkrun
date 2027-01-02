@@ -7,13 +7,13 @@ import UIKit
 
 @MainActor @preconcurrency public final class RealityRenderer {
     public struct EntityCollection: @preconcurrency RealityKit.EntityCollection {
-        fileprivate let holder: RealityRenderer
+        fileprivate let scene: Scene
         public var startIndex: Int { 0 }
-        public var endIndex: Int { holder.all.count }
-        public subscript(i: Int) -> Entity { holder.all[i] }
-        public func append(_ e: Entity) { holder.ground.addChild(e); holder.all.append(e) }
-        public func remove(_ e: Entity) { guard let i = holder.all.firstIndex(of: e) else { return }; holder.all.remove(at: i); holder.ground.removeChild(e) }
-        public func removeAll() { for e in holder.all { remove(e) } }
+        public var endIndex: Int { scene.entities.count }
+        public subscript(i: Int) -> Entity { scene.entities[i] }
+        public func append(_ e: Entity) { scene.put(e) }
+        public func remove(_ e: Entity) { if scene.entities.contains(where: { $0 === e }) { e.removeFromParent() } }
+        public func removeAll() { for e in scene.entities { e.removeFromParent() } }
     }
     public struct CameraSettings: Sendable {
         public struct ColorBackground: @unchecked Sendable {
@@ -30,11 +30,10 @@ import UIKit
         public var colorTextures: [any MTLTexture]
         public init(_ d: Descriptor) throws { colorTextures = [d.color] }
     }
-    private let stage = Scene(), ground = AnchorEntity(world: matrix_identity_float4x4)
+    private let stage = Scene()
     private lazy var glass = SceneGlass(stage, frame: .zero)
-    private var all: [Entity] = []
-    public init() throws { stage.addAnchor(ground) }
-    public var entities: EntityCollection { get { EntityCollection(holder: self) } set {} }
+    public init() throws {}
+    public var entities: EntityCollection { get { EntityCollection(scene: stage) } set {} }
     /// Who looks, if several could
     public weak var activeCamera: Entity? { didSet { glass.painter.chosen = activeCamera; stage.isStale = true } }
     public var cameraSettings = CameraSettings()
