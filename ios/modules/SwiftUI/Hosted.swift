@@ -254,7 +254,7 @@ final class AreaNode: Node {
         var text = "", picked: TextSelection?, rich: (text: AttributedString, at: AttributedTextSelection?)?
         Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue; rich = given.rich.map { ($0.text.wrappedValue, $0.selection?.wrappedValue) } } onChange: { [weak self] in self?.changedFromAnywhere() } }
         dress(area, env)
-        area.isEditable = env.isEnabled
+        (area.isEditable, area.allowsEditingTextAttributes) = (env.isEnabled, given.rich != nil)
         // An editor has a ground of its own, but for a plain one.
         let isBare = given.grows || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
         area.backgroundColor = isBare ? .clear : .systemBackground
@@ -311,8 +311,37 @@ final class AreaNode: Node {
     }
     private func typed(_ r: RichWords) {
         let old = r.text.wrappedValue, now = area.text ?? ""
-        if String(old.characters) != now { r.text.wrappedValue = RichWords.written(now, in: old, (r.selection?.wrappedValue ?? AttributedTextSelection(insertionPoint: old.endIndex)).typingAttributes(in: old)); if String(r.text.wrappedValue.characters) != now { changed() } }
+        var new = String(old.characters) == now ? old : RichWords.written(now, in: old, (r.selection?.wrappedValue ?? AttributedTextSelection(insertionPoint: old.endIndex)).typingAttributes(in: old))
+        new = dressed(new)
+        if new != old {
+            // With the first change by hand all of the text gets looks that it may have here.
+            if let b: Bounds = env.told("attributedTextFormattingDefinition") { new = new.held(by: b) }
+            r.text.wrappedValue = new
+            if String(r.text.wrappedValue.characters) != now { changed() }
+        }
         resize()
+    }
+    /// A text with what somebody did to its looks in the editor: bold letters, leaning ones, lines under them, other sizes.
+    private func dressed(_ t: AttributedString) -> AttributedString {
+        let want = looks(t), has = area.attributedText!, whole = NSRange(location: 0, length: want.length)
+        guard whole.length > 0, has.length == want.length else { return t }
+        var out = t
+        has.enumerateAttributes(in: whole) { a, r, _ in
+            want.enumerateAttributes(in: r) { b, r, _ in
+                guard let f = a[.font] as? UIFont, let g = b[.font] as? UIFont, let at = Range(r, in: t) else { return }
+                let now = f.fontDescriptor.symbolicTraits, was = g.fontDescriptor.symbolicTraits
+                func lined(_ k: NSAttributedString.Key) -> Text.LineStyle?? { let n = a[k] as? Int ?? 0; return n == b[k] as? Int ?? 0 ? nil : .some(n == 0 ? nil : .init(nsUnderlineStyle: NSUnderlineStyle(rawValue: n))) }
+                var font = t[at].font ?? env.font ?? .default, isOther = false
+                if now.contains(.traitBold) != was.contains(.traitBold) { (font, isOther) = (font.bold(now.contains(.traitBold)), true) }
+                if now.contains(.traitItalic) != was.contains(.traitItalic) { (font, isOther) = (font.italic(now.contains(.traitItalic)), true) }
+                if f.pointSize != g.pointSize { (font, isOther) = (font.pointSize(f.pointSize), true) }
+                if isOther { out[at].font = font }
+                if let l = lined(.underlineStyle) { out[at].underlineStyle = l }
+                if let l = lined(.strikethroughStyle) { out[at].strikethroughStyle = l }
+                if let p = (a[.paragraphStyle] as? NSParagraphStyle)?.alignment, p != (b[.paragraphStyle] as? NSParagraphStyle)?.alignment { out[at][AttributeScopes.CoreTextAttributes.TextAlignmentAttribute.self] = p == .left ? .left : p == .right ? .right : p == .center ? .center : nil }
+            }
+        }
+        return out
     }
     func typed() { guard !telling else { return }; if let r = given.rich { return typed(r) }; let now = area.text ?? ""; if given.text.wrappedValue != now { given.text.wrappedValue = now; if given.text.wrappedValue != now { changed() } }; resize() }
     func picked() {

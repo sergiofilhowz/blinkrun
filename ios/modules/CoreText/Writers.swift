@@ -59,6 +59,14 @@ extension CTFont {
         if has.file == nil, has.isPicture(c, then: next ?? 0) { return Writers.pictures }
         return Writers.name(of: c).map { $0.isEmpty && has !== self ? ".SFUI" : $0 }
     }
+    /// SwiftUI calls some of its fonts otherwise than UIKit does: those of a style whose letters are all as wide, and narrow ones that lean.
+    @_spi(Modules) public func renamed() -> CTFont {
+        let own = ownNames.postScript, name = system == .mono ? own.replacingOccurrences(of: ".AppleSystemUIFontMonospaced", with: ".SFUIMono") + (descriptor.signs & 1 != 0 ? "Italic" : "") : width != 0 && own.hasSuffix("Italic") ? String(own.dropLast(6)) : own
+        if name == own { return self }
+        let one = CTFont(descriptor, size: size, matrix: matrix)
+        one.lentName = name
+        return one
+    }
     /// This font under the name of the one that writes some letters for it.
     func lent(as name: String) -> CTFont {
         guard isSystem, !name.isEmpty, name.first != "?" else { return self }
