@@ -301,6 +301,8 @@ extension DragPicture {
             self.menu?()
         }
     }
+    /// From when it is let go until it is over for both ends
+    var whole = 0.5
     /// How far the finger goes before anything is carried.
     private static let least: CGFloat = 10
     public func go(to p: CGPoint) {
@@ -366,9 +368,9 @@ extension DragPicture {
         if told { place?.left(self) }
         (place, operation) = (nil, .cancel)
         if begun { tell(.ends(.cancel)) }
-        // A text has done with what it doesn't get before the picture is back.
-        for one in visited where one is TextDrop { one.over(self) }
-        visited.removeAll { $0 is TextDrop }
+        // A text and a list have done with what they don't get before the picture is back.
+        for one in visited where one is TextDrop || one is Dock { one.over(self) }
+        visited.removeAll { $0 is TextDrop || $0 is Dock }
         if let returns { figure?.sinks(); figure?.rests(on: returns) } else { figure?.returns() }
         lands {}
         end()
@@ -376,7 +378,7 @@ extension DragPicture {
     /// It is over for both ends when the picture has come to rest.
     private func lands(_ then: @escaping () -> Void) {
         let (begun, all) = (begun, visited)
-        Frame.after(0.5) {
+        Frame.after(whole) {
             then()
             if begun { self.tell(.ended(self.operation)) } else { self.undone?() }
             for one in all { one.over(self) }

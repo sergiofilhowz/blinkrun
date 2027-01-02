@@ -31,7 +31,9 @@ extension UITableViewCell: Face {}
     var rowsAreEdited: Bool { get }
     func rowMoves(_ i: IndexPath, at p: CGPoint) -> Bool
     /// Where it may go that is over this place; nil: back to where it was.
-    func rowGoal(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath
+    /// Where one that is taken along would go, and what is left of that once the app is asked
+    func rowFinds(_ from: IndexPath, over p: CGPoint, now: IndexPath) -> IndexPath
+    func rowAsks(_ from: IndexPath, _ goal: IndexPath, now: IndexPath) -> IndexPath
     /// The others make room for it.
     func rowsPart(_ from: IndexPath, to: IndexPath)
     /// It is let go over the last place.
@@ -225,7 +227,7 @@ final class RowGrip: UILongPressGestureRecognizer {
     private func move() {
         guard let from, let cell else { return }
         cell.frame.origin.y = finger + table.contentOffset.y - hold
-        let goal = table.rowGoal(from, over: CGPoint(x: cell.frame.midX, y: cell.frame.midY), now: to)
+        let found = table.rowFinds(from, over: CGPoint(x: cell.frame.midX, y: cell.frame.midY), now: to), goal = found == to ? to : table.rowAsks(from, found, now: to)
         guard goal != to else { return }
         to = goal
         table.rowsPart(from, to: goal)
