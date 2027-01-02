@@ -12,3 +12,4 @@ extension
 14
 v set 3
 v set 4
+exit 0
