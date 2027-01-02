@@ -117,6 +117,8 @@ open class NSExpression: NSObject, @unchecked Sendable {
             case "FUNCTION":
                 guard let o = given[0] else { return nil }
                 return Selector(given[1] as? String ?? "").send(to: o as AnyObject, given.count > 2 ? given[2] : nil, given.count > 3 ? given[3] : nil)
+            // A request and a context of Core Data's, which knows how
+            case "FETCH": return given.count > 1 ? given[1].flatMap { Selector("_fetched:countOnly:").send(to: $0 as AnyObject, given[0], given.count > 2 ? given[2] : nil) } : nil
             default: fatalError("the function \(name) of a predicate isn't here yet")
             }
         case .block(let f, let with): return f(object, (with ?? []).map { $0.value(object, bound) ?? NSNull() }, nil)

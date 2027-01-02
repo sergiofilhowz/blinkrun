@@ -17,7 +17,7 @@ at these versions, runs their tests and compares how many pass with what is writ
 | [DifferenceKit](https://github.com/ra1028/DifferenceKit) | 1.3.0 | 40 | 40 | 0 | |
 | [Expression](https://github.com/nicklockwood/Expression) | 1.13.11 | 664 | 664 | 0 | |
 | [Files](https://github.com/JohnSundell/Files) | 4.3.0 | 65 | 64 | 1 | It writes in the folder that the program runs in, which is `/` for an app, in Apple's simulator too |
-| [GRDB.swift](https://github.com/groue/GRDB.swift) | v7.12.1 | 2902 | 2871 | 0 | 31 skip themselves, nearly all since they want the package built with an SQLite of its own |
+| [GRDB.swift](https://github.com/groue/GRDB.swift) | v7.12.1 | 2902 | 2871 | 0 | `testReadBlockIsolationStartingWithWrite` fails now and then: GRDB's `read` asks for the schema's version before the test has it wait, which is when it is settled what it sees, so a row has to be written before that. 31 skip themselves, nearly all since they want the package built with an SQLite of its own |
 | [Hero](https://github.com/HeroTransitions/Hero) | 1.6.4 | 5 | 5 | 0 | |
 | [Ink](https://github.com/JohnSundell/Ink) | 0.6.0 | 116 | 116 | 0 | |
 | [ObjectMapper](https://github.com/tristanhimmelman/ObjectMapper) | 4.4.3 | 178 | 176 | 2 | Two fail with Apple's as well: in Swift 5 `try? mapper.map(JSON:)` takes the one that gives an optional, and that one raises an exception in a debug build |

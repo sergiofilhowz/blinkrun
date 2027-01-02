@@ -1695,6 +1695,9 @@ IN_A_ROW modules_CoreData_Migration_swift[] = {
 IN_A_ROW modules_CoreData_Merge_swift[] = {
 #embed "../../ios/modules/CoreData/Merge.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreData_Mapping_swift[] = {
+#embed "../../ios/modules/CoreData/Mapping.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreData_Managed_swift[] = {
 #embed "../../ios/modules/CoreData/Managed.swift" suffix(,)
 10};
@@ -3905,6 +3908,7 @@ static const struct {
     {"modules/CoreData/File.swift", modules_CoreData_File_swift, sizeof modules_CoreData_File_swift - 1},
     {"modules/CoreData/Inquiry.swift", modules_CoreData_Inquiry_swift, sizeof modules_CoreData_Inquiry_swift - 1},
     {"modules/CoreData/Managed.swift", modules_CoreData_Managed_swift, sizeof modules_CoreData_Managed_swift - 1},
+    {"modules/CoreData/Mapping.swift", modules_CoreData_Mapping_swift, sizeof modules_CoreData_Mapping_swift - 1},
     {"modules/CoreData/Merge.swift", modules_CoreData_Merge_swift, sizeof modules_CoreData_Merge_swift - 1},
     {"modules/CoreData/Migration.swift", modules_CoreData_Migration_swift, sizeof modules_CoreData_Migration_swift - 1},
     {"modules/CoreData/Model.swift", modules_CoreData_Model_swift, sizeof modules_CoreData_Model_swift - 1},
