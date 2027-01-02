@@ -38,6 +38,7 @@ import XCTest
     func testWheelsOfADayWithItsTime() {
         XCTAssertEqual(wheels(.dateAndTime, "en_US"), ["Tue, Nov 14 135", "10 o’clock 45", "13 minutes 50", "PM 51"])
         XCTAssertEqual(wheels(.dateAndTime, "de_DE"), ["Di., 14. Nov. 140", "22 o’clock 49", "13 minutes 50"])
+        XCTAssertEqual(["fr_FR", "it_IT", "es_ES", "pt_BR", "ru_RU", "he_IL"].map { Int(wheels(.dateAndTime, $0)[0].split(separator: " ").last!) }, [147, 138, 138, 173, 140, 160])
         // The half of the day is before the hour, or a time before its day.
         XCTAssertEqual(wheels(.dateAndTime, "ko_KR"), ["11월 14일, 화 131", "오후 57", "10 o’clock 45", "13 minutes 50"])
         XCTAssertEqual(wheels(.dateAndTime, "vi_VN").map { $0.split(separator: " ")[0] }, ["22", "13", "Thứ"])

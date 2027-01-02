@@ -477,7 +477,7 @@ public final class DisplayList: @unchecked Sendable {
         return id
     }
     /// A picture that is a letter, in the middle of a square a fifth larger than `size`.
-    func pictures(_ font: any ListFont, _ text: String, _ size: CGFloat) { letters(font, size, [ListLetter(text, x: size / 10, y: size * 1.1, advance: size)], .color(.black), nil, true, .normal, 1) }
+    func pictures(_ font: any ListFont, _ text: String, _ size: CGFloat) { letters(font, size, [ListLetter(text, x: size / 10, y: size * 1.1, advance: size)], .color(.black), nil, true, .normal, 1, true) }
     /// The shapes of letters as they are drawn, y up, each as wide as it says unless that is 0; nothing for one that is a picture.
     static func clusters(_ font: any ListFont, size: CGFloat, _ all: [(text: String, wide: CGFloat)]) -> [CGPath?] {
         var problem = ""

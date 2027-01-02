@@ -180,7 +180,7 @@ public enum FontShelf {
     public static var widths: [UInt16] { Letters.system }
     /// At every quarter of a point, where what comes to a letter is known.
     public static var sizes: [(size: CGFloat, large: CGFloat, more: CGFloat)] { (stride(from: 6, to: 40, by: 0.25) + [40, 44, 48, 60, 72, 80, 96, 120]).map { let p = Letters.placed($0, Letters.systemSizes); return ($0, p.large, p.more) } }
-    public static var pairs: [UInt32: [Int16]] { Pairs.system.latin }
+    public static var pairs: [UInt32: [Int16]] { Pairs.system.latin.merging([0x2C_0020, 0x2E_0020].map { ($0, [0, -100, 0, -120]) }) { a, _ in a } }
 }
 
 /// A font at a size. UIKit's `UIFont` is this same class: on an iPhone each is taken for the other.
