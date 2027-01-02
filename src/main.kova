@@ -6,7 +6,7 @@ import std
 // `blinkrun test`, `blinkrun show-report`, `blinkrun --version`…, with `web` before them or
 // without, and `blinkrun android …`.
 
-const VERSION: String = "0.2.0"
+const VERSION: String = "0.2.1"
 
 fn main(args: []String, io: std::Io) u8 {
     if args.len() > 1 && args[1] == "android" {
