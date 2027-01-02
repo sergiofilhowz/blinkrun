@@ -217,6 +217,8 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
             let name = id(old![i])
             return names[name] == i ? places[name] : nil
         }
+        // Rows of a stack or a grid that are in no section: of others nobody has asked yet.
+        if late, old != nil, let host, !host.isWaking, m != n || head < n, !varies(Content.self), let l = lazyAbove, !ups().prefix(while: { $0 !== l }).contains(where: { $0 is any Sectioned }) { l.keeps(host) }
         held = new
         var had: [Int: Node] = [:], lost: [(at: Int, node: Node)] = [], left: [Resting] = []
         for (i, node) in zip(awake, all) { if let k = now(i) { had[k] = node } else { lost.append((i, node)) } }

@@ -42,6 +42,10 @@ struct Looked {
     var turn: Int, seen: CGRect, before: CGRect
     /// The first thing there, and where it begins: it is to stay there while others get their view.
     var first = WeakNode(node: nil), at: CGFloat = 0
+    /// The turn in which others came or went before it: it stays until that is over, as what the others are taken for may change.
+    var along = -1
+    /// All that was there before, and where
+    var there: [(node: WeakNode, at: CGFloat)] = []
 }
 /// A node that has elements without boxes.
 @MainActor protocol Sleeper: Named {
@@ -431,17 +435,59 @@ extension Lazy {
         if let first { looked!.first.node = first.of.node(at: first.at) }
         if woke, let me = self as? any Averaging { (me.mean.one, me.mean.grew) = (me.mean.now, true) } else if self is any Averaging, looked != nil, let seen { counts(after: seen, h) }
     }
+    /// Elements are about to come, go or change places: where all stands that is in sight.
+    func keeps(_ h: Host) {
+        let turn = h.isBusy ? h.turn : h.turn + 1
+        guard looked != nil, looked!.along != turn, !(self is ListNode), let laid, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView else { return }
+        let axis = lazyAxis, least = axis == .horizontal ? -scroll.adjustedContentInset.left : -scroll.adjustedContentInset.top
+        guard scroll.contentOffset[axis] > least + 0.01 else { return }
+        let zero = zero(laid.all)
+        looked!.along = turn
+        looked!.there = laid.all.compactMap { b in
+            guard b.canvas === canvas, !(b is RunBox), !(b.core is LateBox), shows(b.frame, in: scroll.bounds), let n = sequence(first: b, next: { $0.inside.first }).first(where: { $0.node !== self })?.core.node else { return nil }
+            return (WeakNode(node: n), start(b.frame, b) - zero)
+        }
+        h.follows = true
+    }
+    /// What is first in sight stays there, and the scroll view goes along with it, before anything is sent on its way: what stays doesn't move then, and the
+    /// others go as they look. It is the first one that goes on being before the next one that was in sight, and of those the one that goes the least
+    /// way: one that is taken elsewhere goes alone. Where of no two beside each other both are left nobody stays.
+    func follow(_ h: Host) {
+        guard looked?.along == h.turn, let laid, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView else { return }
+        let zero = zero(laid.all)
+        let all = looked!.there.map { one in one.node.node.flatMap { n in n.gone ? nil : n.made?.first.flatMap { outer($0, laid.by, canvas) }.map { (node: n, was: one.at, at: start($0.frame, $0) - zero) } } }
+        looked!.there = []
+        let back = lazyAxis == .horizontal && laid.by.turned
+        let here = all.compactMap { $0 }, stay = here.indices.filter { $0 + 1 == here.count || (back ? here[$0].at > here[$0 + 1].at : here[$0].at < here[$0 + 1].at) }
+        guard all.count == 1 || stay.count > 1 && zip(all, all.dropFirst()).contains(where: { $0 != nil && $1 != nil }),
+              let k = stay.min(by: { abs(here[$0].at - here[$0].was) < abs(here[$1].at - here[$1].was) - 0.01 }) else { (looked!.along, looked!.first.node) = (-1, nil); return }
+        (looked!.first.node, looked!.at) = (here[k].node, here[k].was)
+        let was = scroll.contentOffset[lazyAxis]
+        holds(scroll, canvas, h, goes: true)
+        let by = scroll.contentOffset[lazyAxis] - was
+        guard by != 0, h.stirs, let outermost = sequence(first: lazyBox!, next: \.over).reversed().first(where: { $0.canvas === canvas }) else { return }
+        func visit(_ b: Box) { b.counts(from: lazyAxis, by, h); for one in b.inside { visit(one) } }
+        visit(outermost)
+    }
     /// What is in sight stays there, however long what is before it turns out to be, and so does the scroll view: all of the stack stands by so much
-    /// further on. Only near its beginning, which has to be where it belongs, the scroll view goes along.
-    private func holds(_ scroll: UIScrollView, _ canvas: Board, _ h: Host) {
+    /// further on. Only near its beginning, which has to be where it belongs, the scroll view goes along, and if it `goes` anyhow.
+    private func holds(_ scroll: UIScrollView, _ canvas: Board, _ h: Host, goes: Bool = false) {
+        let stays = looked?.along == h.turn
+        // Who stayed in a turn that is over doesn't any more.
+        if !stays, looked != nil, looked!.along >= 0 { (looked!.along, looked!.first.node) = (-1, nil) }
         let node = looked?.first.node, stack = self as? any Averaging, slid = stack?.mean.slid ?? 0
-        looked?.first.node = nil
+        if !stays { looked?.first.node = nil }
         guard let laid, node != nil || slid != 0 else { return }
         let axis = lazyAxis
         var by: CGFloat = 0, at: Box?
         if let node, let b = node.made?.first.flatMap({ outer($0, laid.by, canvas) }) { (at, by) = (b, start(row(b).frame, b) - zero(laid.all) - looked!.at) }
         else if slid != 0 { at = laid.all.first { $0.canvas === canvas && shows($0.frame, in: scroll.bounds) } }
         guard let at else { return }
+        if stays { looked!.at += by }
+        if goes {
+            if abs(by) > 0.01 { scroll.contentOffset[axis] += by }
+            return
+        }
         if let stack, laid.by is Stack, !(axis == .horizontal && at.turned), scroll.bounds.origin[axis] > laid.by.frame.origin[axis] - slid + scroll.bounds.size[axis] {
             guard abs(by) > 0.01 else { return }
             stack.mean.slid -= by
@@ -507,6 +553,7 @@ extension Lazy {
     /// What is given back is the first thing in sight, if it has no view yet.
     private func look(_ canvas: Board, _ all: [any Sleeper]) -> (of: any Sleeper, at: Int)? {
         guard let laid else { return nil }
+        looked!.along = -1
         let axis = lazyAxis, seen = looked!.seen, page = seen.size[axis], near = looked!.before.union(seen)
         var first: (of: any Sleeper, at: Int)?
         find: for b in laid.all where b.canvas === canvas && shows(b.frame, in: seen) {

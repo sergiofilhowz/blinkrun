@@ -260,7 +260,7 @@
             let all = CGRect(x: whole.minX + i.left, y: whole.minY + i.top, width: max(0, whole.width - i.left - i.right), height: max(0, whole.height - i.top - i.bottom))
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
-            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
+            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); follow(); stir() }
             watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts || $0.isTold) } }
             // The rows that come into sight are made before anybody hears of how far it scrolled.
@@ -286,6 +286,13 @@
         }
         // Sizes that never come to rest are no reason to leave a canvas empty.
         draw()
+    }
+    /// Elements of a lazy container come or go before what is in sight of it.
+    var follows = false
+    private func follow() {
+        guard follows else { return }
+        follows = false
+        for one in watching { if let n = one.node as? any Lazy, !n.gone { n.follow(self) } }
     }
     /// A lazy container scrolled, or its rows got their views, since anybody was told.
     var rouses = false
