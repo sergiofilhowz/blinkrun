@@ -185,7 +185,32 @@ struct Side {
         if r == .lessThanOrEqual { sum.scale(-1) }
         rules.append(Rule(axis: s.axis, weight: p, sum: sum, equal: r == .equal, from: from))
     }
+    /// The way from one line to another is as long as something else, or as another way.
+    private func tieWays(_ c: NSLayoutConstraint, _ axis: Int) {
+        guard Side(c.firstAttribute).axis == axis else { return }
+        var sum = Sum(-c.constant)
+        func add(_ way: Stretch?, _ one: AnyObject?, _ a: NSLayoutAttribute, _ k: Double) -> Bool {
+            guard let way else {
+                let s = Side(a)
+                guard s.kind != .none else { return true }
+                guard let (i, g) = item(one, other: nil, s) else { return false }
+                self.add(i, s, g, k, into: &sum)
+                return true
+            }
+            let turned = (NSLayoutConstraint.view(way.from)?.superview ?? root).effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let s = Side(way.starts, turned: turned), t = Side(way.ends, turned: turned), k = turned && way.starts.readsAlong ? -k : k
+            guard let (i, gi) = item(way.from, other: way.to, s), let (j, gj) = item(way.to, other: way.from, t) else { return false }
+            let same = common(items[i].space, items[j].space)
+            self.add(j, t, gj, k, into: &sum); lift(&sum, s.axis, k, from: items[j].space, to: same)
+            self.add(i, s, gi, -k, into: &sum); lift(&sum, s.axis, -k, from: items[i].space, to: same)
+            return true
+        }
+        guard add(c.span, c.firstItem, c.firstAttribute, 1), add(c.other, c.secondItem, c.secondAttribute, -c.multiplier) else { return }
+        if c.relation == .lessThanOrEqual { sum.scale(-1) }
+        rules.append(Rule(axis: axis, weight: c.priority.rawValue, sum: sum, equal: c.relation == .equal, from: c))
+    }
     private func tie(_ c: NSLayoutConstraint, _ axis: Int) {
+        if c.span != nil || c.other != nil { return tieWays(c, axis) }
         let turned = (root === c.firstItem ? root : NSLayoutConstraint.view(c.firstItem)?.superview ?? root).effectiveUserInterfaceLayoutDirection == .rightToLeft
         let s = Side(c.firstAttribute, turned: turned), t = Side(c.secondAttribute, turned: turned)
         guard s.axis == axis, let (i, gi) = item(c.firstItem, other: c.secondItem, s) else { return }

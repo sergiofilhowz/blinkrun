@@ -112,6 +112,9 @@ pub fn (w: mut Program)->generics_of(decl: u32) u32 {
             w->ask_before(g, w.field(w.node(p).c, PA_TYPE), at)
         }
         w->ask_before(g, w.field(n.c, FN_RESULT), at)
+    }
+    if params != 0 && d.kind != Dk.Alias {
+        // `class Many<T, C: Cell> where C.Value == Set<T>`, too
         for r in w.p.tree.items(requirements).clone() {
             if w.node(r).c != 0 {
                 w->ask_before(g, w.node(r).a, at)
@@ -2312,10 +2315,14 @@ fn (w: mut Program)->infer_from(decl: u32, holder: u32, ask: u32, pattern: u32, 
     var at: u32 = w.members.get(pair(holder, a.name)) ?? 0
     for at != 0 {
         let d: Decl = w.decl(at)
+        // `case one(String)` is what a `static func one(_: Item) -> Self` asks for.
+        let is_case: bool = d.kind == Dk.Case && a.kind == Dk.Function && (a.flags & D_STATIC) != 0
+        if is_case && d.state != S_BUSY {
+            w->type_of(at)
+        }
         if (
-            d.kind == a.kind
+            (is_case || (d.kind == a.kind && ((d.flags ^ a.flags) & D_STATIC) == 0))
             && (d.flags & D_REQUIREMENT) == 0
-            && ((d.flags ^ a.flags) & D_STATIC) == 0
             && d.state != S_BUSY
             && w.same_labels(at, ask)
             && (holder == decl || w->is_for(d.parent, decl, holder, wanted))

@@ -7,11 +7,19 @@ import CoreGraphics
     /// Where it is on the screen depends on the way one reads.
     var readsAlong: Bool { switch self { case .leading, .trailing, .leadingMargin, .trailingMargin: true; default: false } }
 }
+/// The way from one line to another, as `anchorWithOffset(to:)` says it: along the way that one reads where the lines go by that.
+@MainActor final class Stretch {
+    weak var from: AnyObject?
+    weak var to: AnyObject?
+    let starts: NSLayoutAttribute, ends: NSLayoutAttribute
+    init(_ f: AnyObject?, _ s: NSLayoutAttribute, _ t: AnyObject?, _ e: NSLayoutAttribute) { (from, starts, to, ends) = (f, s, t, e) }
+}
 @MainActor @preconcurrency open class NSLayoutAnchor<AnchorType: AnyObject>: NSObject {
-    let what: NSLayoutAttribute
+    let what: NSLayoutAttribute, span: Stretch?
     public private(set) weak var item: AnyObject?
-    init(_ i: NSObject, _ w: NSLayoutAttribute) { (item, what) = (i, w) }
-    fileprivate func bind(_ r: NSLayoutConstraint.Relation, _ o: NSLayoutAnchor?, _ c: CGFloat, _ m: CGFloat = 1) -> NSLayoutConstraint { NSLayoutConstraint(item, what, r, o?.item, o?.what ?? .notAnAttribute, o == nil ? 0 : m, c) }
+    init(_ i: NSObject, _ w: NSLayoutAttribute) { (item, what, span) = (i, w, nil) }
+    init(_ s: Stretch, _ w: NSLayoutAttribute) { (item, what, span) = (s.from, w, s) }
+    fileprivate func bind(_ r: NSLayoutConstraint.Relation, _ o: NSLayoutAnchor?, _ c: CGFloat, _ m: CGFloat = 1) -> NSLayoutConstraint { NSLayoutConstraint(item, what, r, o?.item, o?.what ?? .notAnAttribute, o == nil ? 0 : m, c, span, o?.span) }
     public func constraint(equalTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.equal, a, c) }
     public func constraint(greaterThanOrEqualTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, c) }
     public func constraint(lessThanOrEqualTo a: NSLayoutAnchor<AnchorType>, constant c: CGFloat = 0) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, c) }
@@ -19,11 +27,13 @@ import CoreGraphics
     fileprivate static var space: CGFloat { 8 }
 }
 @MainActor @preconcurrency public final class NSLayoutXAxisAnchor: NSLayoutAnchor<NSLayoutXAxisAnchor> {
+    public func anchorWithOffset(to a: NSLayoutXAxisAnchor) -> NSLayoutDimension { .init(Stretch(item, what, a.item, a.what), .width) }
     public func constraint(equalToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.equal, a, Self.space * m) }
     public func constraint(greaterThanOrEqualToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, Self.space * m) }
     public func constraint(lessThanOrEqualToSystemSpacingAfter a: NSLayoutXAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, Self.space * m) }
 }
 @MainActor @preconcurrency public final class NSLayoutYAxisAnchor: NSLayoutAnchor<NSLayoutYAxisAnchor> {
+    public func anchorWithOffset(to a: NSLayoutYAxisAnchor) -> NSLayoutDimension { .init(Stretch(item, what, a.item, a.what), .height) }
     public func constraint(equalToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.equal, a, Self.space * m) }
     public func constraint(greaterThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.greaterThanOrEqual, a, Self.space * m) }
     public func constraint(lessThanOrEqualToSystemSpacingBelow a: NSLayoutYAxisAnchor, multiplier m: CGFloat) -> NSLayoutConstraint { bind(.lessThanOrEqual, a, Self.space * m) }
@@ -48,18 +58,22 @@ import CoreGraphics
     open var identifier: String?
     /// The view that keeps it: the nearest that both ends are in, or are.
     private weak var holder: UIView?
-    init(_ a: AnyObject?, _ of: Attribute, _ r: Relation, _ b: AnyObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat) { (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, constant) = (a, of, r, b, to, m, c) }
+    /// An end that is no length of a thing, but the way from one line to another
+    let span: Stretch?, other: Stretch?
+    init(_ a: AnyObject?, _ of: Attribute, _ r: Relation, _ b: AnyObject?, _ to: Attribute, _ m: CGFloat, _ c: CGFloat, _ s: Stretch? = nil, _ o: Stretch? = nil) { (span, other) = (s, o); (firstItem, firstAttribute, relation, secondItem, secondAttribute, multiplier, constant) = (a, of, r, b, to, m, c) }
     public convenience override init() { self.init(nil, .notAnAttribute, .equal, nil, .notAnAttribute, 1, 0) }
     public convenience init(item a: Any, attribute: Attribute, relatedBy: Relation, toItem b: Any?, attribute to: Attribute, multiplier: CGFloat, constant: CGFloat) { self.init(a as AnyObject, attribute, relatedBy, b as AnyObject?, b == nil ? .notAnAttribute : to, b == nil ? 1 : multiplier, constant) }
+    /// All that it has to do with
+    var items: [AnyObject] { [firstItem, secondItem, span?.to, other?.to].compactMap { $0 } }
     static func view(_ i: AnyObject?) -> UIView? { i as? UIView ?? (i as? UILayoutGuide)?.owningView }
     open var isActive = false {
         didSet {
             guard isActive != oldValue else { return }
             guard isActive else { holder?.drop(self); holder = nil; return }
             guard let a = Self.view(firstItem) else { isActive = false; return }
-            let b = Self.view(secondItem)
-            guard let both = b == nil || b === a ? a : sequence(first: a, next: \.superview).first(where: { b!.isDescendant(of: $0) }) else {
-                fatalError("Unable to activate constraint with anchors \(a) and \(b!) because they have no common ancestor.  Does the constraint or its anchors reference items in different view hierarchies?  That's illegal.")
+            let all = items.compactMap(Self.view)
+            guard let both = sequence(first: a, next: \.superview).first(where: { up in all.allSatisfy { $0 === up || $0.isDescendant(of: up) } }) else {
+                fatalError("Unable to activate constraint with anchors \(a) and \(all.last { $0 !== a }!) because they have no common ancestor.  Does the constraint or its anchors reference items in different view hierarchies?  That's illegal.")
             }
             holder = both
             both.keep(self)
@@ -179,17 +193,18 @@ extension UIView {
 
     fileprivate func cross(_ c: NSLayoutConstraint, _ n: Int) {
         Ties.inUse = true
-        for (one, isGuide) in [(NSLayoutConstraint.view(c.firstItem), c.firstItem is UILayoutGuide), (NSLayoutConstraint.view(c.secondItem), c.secondItem is UILayoutGuide)] {
+        for end in c.items {
+            let one = NSLayoutConstraint.view(end)
             if let one, one !== self { one.needTied().ends += n }
             // A guide of a view's own is as good as its edges, but one that an app added lies in it.
-            var v = isGuide && one?.tied?.guides.contains { $0 === c.firstItem || $0 === c.secondItem } == true ? one : one === self ? self : one?.superview
+            var v = end is UILayoutGuide && one?.tied?.guides.contains { $0 === end } == true ? one : one === self ? self : one?.superview
             while let up = v, up !== self { up.needTied().crossed += n; v = up.superview }
         }
     }
     fileprivate func keep(_ c: NSLayoutConstraint) { needTied().held.append(c); cross(c, 1); tiesChanged() }
     fileprivate func drop(_ c: NSLayoutConstraint) { tied?.held.removeAll { $0 === c }; tiesChanged(); cross(c, -1) }
     /// Ends the constraints with something that isn't here any more.
-    fileprivate func letGo(_ gone: (AnyObject) -> Bool) { for c in sequence(first: self, next: \.superview).flatMap(\.constraints) where c.firstItem.map(gone) == true || c.secondItem.map(gone) == true { c.isActive = false } }
+    fileprivate func letGo(_ gone: (AnyObject) -> Bool) { for c in sequence(first: self, next: \.superview).flatMap(\.constraints) where c.items.contains(where: gone) { c.isActive = false } }
     /// It goes out of the view it is in: what ties it, or something in it, to what stays is over.
     func untie() {
         guard let up = superview, tied != nil || !translatesAutoresizingMaskIntoConstraints else { return }

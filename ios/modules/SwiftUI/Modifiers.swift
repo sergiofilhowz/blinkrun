@@ -313,3 +313,10 @@ public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(Un
 public struct PresentationDetent: Hashable, Sendable { let own: Int, value: CGFloat; public static let medium = Self(own: 0, value: 0), large = Self(own: 1, value: 0); public static func fraction(_ f: CGFloat) -> Self { Self(own: 2, value: f) }; public static func height(_ h: CGFloat) -> Self { Self(own: 3, value: h) } }
 public struct PresentationAdaptation: Sendable { let own: Int; public static let automatic = Self(own: 0), none = Self(own: 1), popover = Self(own: 2), sheet = Self(own: 3), fullScreenCover = Self(own: 4) }
 public struct SensoryFeedback: Equatable, Sendable { let name: String, strength: Double; init(_ n: String, _ s: Double = 1) { (name, strength) = (n, s) }; public enum Flexibility: Sendable { case rigid, solid, soft }; public enum Weight: Sendable { case light, medium, heavy }; public static let success = Self("success"), warning = Self("warning"), error = Self("error"), selection = Self("selection"), increase = Self("increase"), decrease = Self("decrease"), start = Self("start"), stop = Self("stop"), alignment = Self("alignment"), levelChange = Self("levelChange"), impact = Self("impact"); public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self("impact \(weight)", intensity) }; public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { Self("impact \(flexibility)", intensity) } }
+
+/// A view that hears a publisher.
+public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {
+    public var content: Content, publisher: PublisherType, action: (PublisherType.Output) -> Void
+    public nonisolated init(content: Content, publisher: PublisherType, action: @escaping (PublisherType.Output) -> Void) { (self.content, self.publisher, self.action) = (content, publisher, action) }
+    public var body: some View { content.onReceive(publisher, perform: action) }
+}

@@ -449,7 +449,8 @@ fn (r: mut Runner)->meta_of(info: u64) u64 {
 
 // Puts the method of an object that has this name at `out`, as a function
 // `(AnyObject, Any?, Any?) -> Any?`: 0 a method, 1 reads a variable, 2 writes it, 3 a method that
-// is given one more, 4 one that may throw. Whether there is one.
+// is given one more, 4 one that may throw, 5 a method of the class itself, 6 a variable of it.
+// Whether there is one.
 fn (r: mut Runner)->message(out: u64, object: u64, name: String, what: u64) u64 {
     let made: u64 = r->message_of(raw::get64(object), name, what)
     if made == 0 {
@@ -468,7 +469,8 @@ fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
     }
     var at: u32 = r.m.info_types.get(info) ?? 0
     for at != 0 {
-        let decl: u32 = r.m.w->objc_member(r.m.decl_of(at), name, what == 1 || what == 2)
+        let variable: bool = what == 1 || what == 2 || what == 6
+        let decl: u32 = r.m.w->objc_member(r.m.decl_of(at), name, variable, what >= 5)
         if decl != 0 {
             let any: u32 = r.m.w->optional(lang::T_ANY)
             let object_type: u32 = r.m.w->any_of(r.m.w.core_type(lang::W_BIG_ANY_OBJECT))
@@ -529,7 +531,7 @@ fn (r: mut Runner)->written_name(info: u64, index: u64) String {
 fn (r: mut Runner)->message_holder(info: u64, name: String) u64 {
     var at: u32 = r.m.info_types.get(info) ?? 0
     for at != 0 {
-        if r.m.w->objc_member(r.m.decl_of(at), name, false) != 0 {
+        if r.m.w->objc_member(r.m.decl_of(at), name, false, false) != 0 {
             return r.m->info(at)
         }
         at = r.m.w->superclass(at, lang::NO_GENERICS)

@@ -1879,6 +1879,11 @@ pub fn (w: mut Program)->refine(decl: u32) {
             w.nominals[info].superclass = w.nominals[deeper].superclass
         }
     }
+    // Only objects are what Objective-C's protocols speak of.
+    let object: u32 = w.core_type(W_BIG_ANY_OBJECT)
+    if w.attribute_of(d.mods, W_OBJC) != 0 && !w.nominals[info].refines.contains(object) {
+        w.nominals[info].refines->push(object)
+    }
     w.nominals[info].lineage = S_KNOWN
 }
 

@@ -39,14 +39,7 @@ final class Hairline: UIView {
         addSubview(room)
         isOpaque = false
     }
-    public override init(frame: CGRect) {
-        (style, reuseIdentifier) = (.default, nil)
-        super.init(frame: frame)
-        room.cell = self
-        room.frame = bounds
-        addSubview(room)
-        isOpaque = false
-    }
+    public override convenience init(frame: CGRect) { self.init(style: .default, reuseIdentifier: nil); self.frame = frame }
     public required init?(coder: NSCoder) {
         (style, reuseIdentifier) = (coder.nib?.cellStyle ?? .default, coder.nib?.at["reuseIdentifier"])
         super.init(coder: coder)
@@ -530,6 +523,7 @@ extension Looks {
         addSubview(contentView)
         isOpaque = false
     }
+    public convenience override init(frame: CGRect) { self.init(reuseIdentifier: nil); self.frame = frame }
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); sendSubviewToBack(contentView); isOpaque = false }
     open func prepareForReuse() {}
     weak var table: UITableView?

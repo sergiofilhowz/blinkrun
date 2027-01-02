@@ -1,0 +1,17 @@
+[6, 6] false true
+true false 1
+9
+4
+Two<Int, String>(a: 1, b: "x")
+true false
+1 2 3 
+1 IndexingIterator<ClosedRange<Int>>
+Day(n: 30)...Day(n: 60) Month(n: 31)...Month(n: 32)
+10 20
+calm
+binding 5
+none
+two 1 5
+String
+no ()
+exit 0

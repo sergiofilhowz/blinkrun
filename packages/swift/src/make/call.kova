@@ -799,7 +799,10 @@ pub fn (m: mut Maker)->as_unknown(r: mut Request, self: Val) Val {
 pub fn (m: mut Maker)->asks_for(r: Request, self: Val) u32 {
     let one: Val = m->loaded(self)
     var word: u32 = one.v[0]
+    // A class may say itself what it has, of this object.
+    var object: u32 = m.c->number(0)
     if m.kind_of(self.type) != lang::Kd.Meta {
+        object = one.v[0]
         word = one.v[1]
     }
     let q: u32 = m->question(
@@ -807,7 +810,7 @@ pub fn (m: mut Maker)->asks_for(r: Request, self: Val) u32 {
     )
     let bare: u32 = m.c->operate(code::Op.And, code::AS_64, word, m.c->number(-2), 0)
     let t = Target{ kind: Tk.Cell, at: 0, cell: m->cell(q), word: bare }
-    return m->emit_call(t, List<u32>.new(), m.ids.truth, 0).v[0]
+    return m->emit_call(t, List<u32>.from([object]), m.ids.truth, 0).v[0]
 }
 
 // Whether a member changes the value it is of.

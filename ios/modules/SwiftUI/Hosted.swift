@@ -77,7 +77,13 @@ final class ViewNode<V: UIViewRepresentable>: Node {
     }
     override func makeBoxes() -> [Box] {
         guard let own else { return [] }
-        return [HostedBox(own, self) { [weak self, own] p in self.flatMap { n in n.view?.sizeThatFits(p, uiView: own, context: n.context) } ?? own.taken(p) }]
+        return [HostedBox(own, self) { [weak self, own] p in
+            guard let self, let view = self.view else { return own.taken(p) }
+            if let s = view.sizeThatFits(p, uiView: own, context: self.context) { return s }
+            var s = own.taken(p)
+            view._overrideSizeThatFits(&s, in: _ProposedSize(width: p.width, height: p.height), uiView: own)
+            return s
+        }]
     }
     override func ended() { if let own, let coordinator { V.dismantleUIView(own, coordinator: coordinator) }; (own, coordinator, view, slots) = (nil, nil, nil, []) }
 }

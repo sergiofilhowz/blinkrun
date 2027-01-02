@@ -1,5 +1,6 @@
 import ios::plist
 import std
+import std::fs
 import std::path
 
 // An Xcode project: which targets there are, what each is made of and how it is compiled.
@@ -252,6 +253,15 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
     let o: plist::Value = x.object(t.id)
     for phase in o.texts_at("buildPhases") {
         let p: plist::Value = x.object(phase)
+        if p.text_at("isa") == "PBXHeadersBuildPhase" {
+            for id in p.texts_at("files") {
+                let at: String = x.place_of(x.object(id).text_at("fileRef"))
+                if path::basename(at) == "${m.name}.h" {
+                    try m->show(at, io)
+                }
+            }
+            continue
+        }
         if (
             p.text_at("isa") != "PBXSourcesBuildPhase"
             && p.text_at("isa") != "PBXResourcesBuildPhase"
@@ -271,6 +281,13 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
             return wrong("${t.name}: there is no folder ${folder}")
         }
         m->take_folder(folder, "", x.exceptions(id, t.id, true), io)
+        if t.kind.contains("framework") {
+            try m->show("${folder}/${m.name}.h", io)
+        }
+    }
+    let bridge: String = t.settings.get("SWIFT_OBJC_BRIDGING_HEADER")
+    if bridge != "" {
+        try m->show(path::resolve(bridge, x.folder), io)
     }
     // What other targets' folders lend it
     for e in x.objects.entries() {
@@ -292,6 +309,55 @@ fn (x: Xcode).module(t: Target, io: std::Io) Module!ProjectError {
         m.resources[i].from = as_it_is(m.resources[i].from, io)
     }
     return m
+}
+
+// Takes what a header imports of the system's: `#import <UIKit/UIKit.h>`, `@import UIKit;`. What
+// else it says is Objective-C, which isn't read.
+fn (m: mut Module)->show(header: String, io: std::Io) !ProjectError {
+    let at: String = as_it_is(header, io)
+    if !is_file(at, io) {
+        return
+    }
+    let text: String = try read_text(at, io)
+    for line in text.lines() {
+        let module: String = module_in(line.trim())
+        if module != "" && module != m.name && !m.shown.contains(module) {
+            m.shown->push(own module)
+        }
+    }
+}
+
+fn module_in(line: String) String {
+    if line.starts_with("@import ") {
+        let rest: String = line[8..].trim().trim_suffix(";").clone()
+        let cut: ?std::Cut = rest.cut(".")
+        if cut == null {
+            return rest
+        }
+        return cut.before.clone()
+    }
+    if !line.starts_with("#import") && !line.starts_with("#include") {
+        return ""
+    }
+    let inner: ?std::Cut = line.cut("<")
+    if inner == null {
+        return ""
+    }
+    let cut: ?std::Cut = inner.after.cut("/")
+    if cut == null {
+        return if_sqlite(inner.after)
+    }
+    if cut.before == "objc" {
+        return "ObjectiveC"
+    }
+    return cut.before.clone()
+}
+
+fn if_sqlite(rest: String) String {
+    if rest.starts_with("sqlite3.h>") {
+        return "SQLite3"
+    }
+    return ""
 }
 
 // Xcode skips a file that a target has twice, and says so.
@@ -743,6 +809,26 @@ fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) {
             if at != "" && is_file("${at}/Package.swift", io) {
                 plan.packages->push(Package{ folder: own at, address: "", need: Need.Any })
             }
+        } else if e.value.text_at("isa") == "PBXFileSystemSynchronizedRootGroup" {
+            plan->take_packages_in(as_it_is(x.place_of(e.key), io), 0, io)
+        }
+    }
+}
+
+// How deep in a folder that a project shows its packages are looked for
+const DEEPEST: usize = 4
+
+fn (plan: mut Plan)->take_packages_in(folder: String, depth: usize, io: std::Io) {
+    if is_file("${folder}/Package.swift", io) {
+        plan.packages->push(Package{ folder: folder.clone(), address: "", need: Need.Any })
+        return
+    }
+    if depth == DEEPEST {
+        return
+    }
+    for one in entries(folder, io) {
+        if one.kind == fs::Kind.Dir && !one.name.starts_with(".") && !ends_as(one.name, WHOLE) {
+            plan->take_packages_in("${folder}/${one.name}", depth + 1, io)
         }
     }
 }
