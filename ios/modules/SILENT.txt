@@ -213,13 +213,6 @@ CoreImage CIContext.clearCaches(): it gives memory back
 CoreImage CIContext.reclaimResources(): it gives memory back
 CoreImage CIImage.insertingIntermediate(): where a step is kept for the next time
 ImageIO CGImageSource.CGImageSourceRemoveCacheAtIndex(): it gives memory back
-# For who reads it again, and guesses for a scheduler in the background: measured (ios-net-quiet), no description, error, progress or piece of data is another with them.
-Foundation URLSession.sessionDescription: a word of the app's for itself
-Foundation URLSessionTask.taskDescription: a word of the app's for itself
-Foundation URLSessionTask.countOfBytesClientExpectsToSend: a guess for when to begin in the background; its progress doesn't take it
-Foundation URLSessionTask.countOfBytesClientExpectsToReceive: a guess for when to begin in the background; its progress doesn't take it
-Foundation URLSessionTask.prefersIncrementalDelivery: a server's pieces come as they do without it
-
 # What belongs to a palette that isn't drawn: showing it says so on the console.
 PencilKit PKToolPicker.*: how the palette looks and where it is remembered
 PencilKit PKToolPickerCustomItem.*: how a tool looks in the palette
@@ -301,6 +294,40 @@ Metal MTLRenderPassStencilAttachmentDescriptor.*: nothing is drawn in a pass but
 Metal MTLRenderPassDescriptor.*: nothing is drawn in a pass but its ground
 Metal MTLTextureDescriptor.cpuCacheMode: how the memory is reached, not what is in it
 MetalKit MTKView.depthStencilPixelFormat: nothing is drawn in a pass but its ground
+
+# What the system calls in an extension, which isn't run here: it does nothing until the extension's own class says more, on a phone too.
+AuthenticationServices ASAccountAuthenticationModificationViewController.*: of an extension that changes an account
+AuthenticationServices ASCredentialProviderViewController.*: of an extension that has passwords
+NetworkExtension NEFilterDataProvider.handleRulesChanged(): of an extension that filters
+NetworkExtension NEAppPushProvider.handleTimerEvent(): of an extension that listens for calls
+NetworkExtension NEFilterControlProvider.remediationMap: pages that a filter shows in place of others
+NetworkExtension NEFilterControlProvider.urlAppendStringMap: what a filter puts behind an address
+
+# What is set up for the system and comes back as it was set: without the entitlement it is never put to use, which saving it says.
+NetworkExtension NERelayManager.*: which pages go by a relay
+NetworkExtension NEAppPushManager.*: in which networks an app's calls are listened for
+NetworkExtension NEURLFilterManager.*: how addresses are looked up in a list that is far away
+NetworkExtension NEHotspotManager.*: which networks an app signs in to
+NetworkExtension NEHotspotNetwork.*: what a helper says of a network, which only the system hands out
+NetworkExtension NEHotspotHelperResponse.*: what a helper says of networks, which only the system hands out
+NetworkExtension NEAppProxyFlow.*: what goes by an app's proxy, which only the system hands out
+NetworkExtension NEHotspotConfigurationManager.removeConfiguration(): there is none to forget
+NetworkExtension NEVPNConnection.stopVPNTunnel(): none was started, as starting one fails
+NetworkExtension NEAppPushProvider.unmatchEthernet(): the phone isn't on a cable
+
+AccessorySetupKit ASPickerDisplayItem.*: how the system's sheet shows an accessory; to open it says `unready`
+AccessorySetupKit ASMigrationDisplayItem.*: accessories from before; to open the sheet says `unready`
+AccessorySetupKit ASAccessorySession.pickerDisplaySettings: of the system's sheet; to open it says `unready`
+
+# What only changes how fast a connection is there, or is of an encryption that isn't used any more.
+Network OS_sec_identity.sec_protocol_options_set_tls_resumption_enabled(): no session is taken up again here
+Network OS_sec_identity.sec_protocol_options_set_tls_false_start_enabled(): when the first bytes go
+Network SSLCiphersuiteGroup.sec_protocol_options_set_tls_diffie_hellman_parameters(): for the old suites with numbers of one's own, which aren't there
+Foundation CFNetDiagnostic.CFNetDiagnosticSetName(): a name for the system's window on a Mac
+LocalAuthentication LAContext.touchIDAuthenticationAllowableReuseDuration: how long ago the phone may have been unlocked; it is never locked here
+LocalAuthentication LAContext.localizedCancelTitle: of the sheet with the code; to ask for that says `unready`
+LocalAuthentication LAContext.localizedFallbackTitle: of the sheet after a face that wasn't known; nobody has set up a face here
+
 # A chart with depth says `unready` itself, whatever is said of it.
 Charts View.chart3DPose(): Chart3D can't be drawn
 Charts View.chart3DCameraProjection(): Chart3D can't be drawn

@@ -460,7 +460,7 @@ const SC_BARRED: u32 = 58
 // One that waits where nothing may, or one that doesn't where another of its name does
 const SC_WAITS: u32 = 54
 
-const SC_DISFAVORED: u32 = 50
+pub const SC_DISFAVORED: u32 = 50
 
 const SC_VIA_OPTIONAL: u32 = 46
 

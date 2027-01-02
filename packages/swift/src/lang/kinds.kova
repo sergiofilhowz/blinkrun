@@ -106,7 +106,7 @@ pub const FUN_INHERITS: u32 = 256
 pub const FUN_BLOCK: u32 = 512
 // What a `subscript(dynamicMember:)` is called as for `x[i]`: the arguments go to the subscript
 // that the key path leads through, and it gives this.
-pub const FUN_THROUGH: u32 = 1024
+pub const FUN_THROUGH: u32 = 4096
 
 // `@isolated(any)`: it belongs to an actor that it knows itself.
 pub const FUN_ERASED: u32 = 1024

@@ -7559,7 +7559,12 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         return w->search()
     }
     w.whole_first(mut ways, c.b)
+    if c.b == 0 {
+        w.values_first(mut ways)
+    }
     var found = false
+    // One of the names that isn't a function's
+    var has_value = false
     var won = List<u32>.new()
     var near = List<u32>.new()
     var whole = List<u32>.new()
@@ -7571,6 +7576,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
         let choice: Choice = w.s.choices[usize(k)]
         // One that is at least as particular, and that cost nothing, has it.
         var beaten: bool = plain && w->is_loose_operator(choice)
+        // `print(list.last ?? 0)`: what stands there without a call is the last one, and not the
+        // function `last(where:)`, though that would do for an `Any`.
+        beaten = beaten || (has_value && w.decl(choice.decl).kind == Dk.Function)
         for x in won {
             let other: Choice = w.s.choices[usize(x)]
             if (
@@ -7619,6 +7627,9 @@ fn (w: mut Program)->try_choices(con: u32) bool {
                 whole->push(k)
             }
             let best: ?Solution = w.s.best
+            if best != null && c.b == 0 && chosen.kind == Dk.Var {
+                has_value = has_value || best.score < before + (1 << u64(SC_DISFAVORED))
+            }
             if best != null && best.score == before {
                 won->push(k)
             }
@@ -7674,6 +7685,18 @@ fn (w: mut Program)->leaves_closer(x: Choice, y: Choice) bool {
         }
     }
     return false
+}
+
+// Variables before functions of the same name, each in their order
+fn (w: Program).values_first(ways: mut List<u32>) {
+    var at: usize = 0
+    for i in 0..<ways.len() {
+        if w.decl(w.s.choices[usize(ways[i])].decl).kind == Dk.Var {
+            let moved: u32 = ways->remove_at(i)
+            ways->insert_at(at, moved)
+            at += 1
+        }
+    }
 }
 
 // The more particular ones first: once one of them costs nothing, the others aren't tried. The

@@ -177,14 +177,13 @@ public struct TLS: StreamProtocol {
     public init() {}
     public init(@ProtocolStackBuilder<TCP> _ b: () -> TCP) { below = b()._stack }
     private func but(_ change: @escaping (sec_protocol_options_t) -> Void) -> TLS { var n = self; n.made.changes.append { change($0.securityProtocolOptions) }; return n }
-    public func version(min: tls_protocol_version_t? = nil, max: tls_protocol_version_t? = nil) -> TLS { but { o in if let min { sec_protocol_options_set_min_tls_protocol_version(o, min) }; if let max { sec_protocol_options_set_max_tls_protocol_version(o, max) } } }
-    public func applicationProtocols(_ all: [String]) -> TLS { but { o in for p in all { sec_protocol_options_add_tls_application_protocol(o, p) } } }
-    public func peerAuthentication(_ p: PeerAuthentication) -> TLS { but { sec_protocol_options_set_peer_authentication_required($0, p == .required) } }
-    public func certificateValidator(_ h: @escaping @isolated(any) @Sendable (sec_protocol_metadata_t, sec_trust_t) async -> Bool) -> TLS {
-        but { sec_protocol_options_set_verify_block($0, { m, t, done in Task { done(await h(m, t)) } }, .global()) }
-    }
+    public func version(min: tls_protocol_version_t? = nil, max: tls_protocol_version_t? = nil) -> TLS { but { $0.versions(min, max) } }
+    public func applicationProtocols(_ all: [String]) -> TLS { but { $0.names(all) } }
+    public func peerAuthentication(_ p: PeerAuthentication) -> TLS { but { $0.peer(p) } }
+    public func certificateValidator(_ h: @escaping @isolated(any) @Sendable (sec_protocol_metadata_t, sec_trust_t) async -> Bool) -> TLS { but { $0.judged(h) } }
     public func localIdentity(_ i: sec_identity_t) -> TLS { but { sec_protocol_options_set_local_identity($0, i) } }
-    public func cipherSuites(_ all: [tls_ciphersuite_t]) -> TLS { but { o in for s in all { sec_protocol_options_append_tls_ciphersuite(o, s) } } }
+    public func cipherSuites(_ all: [tls_ciphersuite_t]) -> TLS { but { $0.suites(all) } }
+    public func cipherSuiteGroups(_ all: [tls_ciphersuite_group_t]) -> TLS { but { $0.groups(all) } }
     public func ticketsEnabled(_ b: Bool) -> TLS { but { sec_protocol_options_set_tls_tickets_enabled($0, b) } }
     public func earlyDataEnabled(_ b: Bool) -> TLS { if b { unready("TLS.earlyDataEnabled") }; return self }
 }

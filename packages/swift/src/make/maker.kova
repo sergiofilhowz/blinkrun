@@ -519,6 +519,17 @@ fn (m: mut Maker)->sinks() bool {
 
 // ---- types ----
 
+// Checks the variables among the statements of the file that is the program.
+pub fn (m: mut Maker)->check_main_values() {
+    for id in u32(1)..<u32(m.w.decls.len()) {
+        let d: lang::Decl = m.w.decl(id)
+        let outside: bool = (d.flags & (lang::D_LOCAL | lang::D_SYNTHETIC)) == 0
+        if d.kind == lang::Dk.Var && outside && m.w.files[usize(d.file)].main && m.w.is_main(id) {
+            m->check(id)
+        }
+    }
+}
+
 // Makes sure that the body of a declaration is checked, and all that is said of its nodes there.
 pub fn (m: mut Maker)->check(decl: u32) {
     let i: usize = usize(decl)

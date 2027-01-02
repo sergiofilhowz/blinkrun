@@ -136,6 +136,6 @@ extension UIViewController {
         if o.rawValue >> 20 & 7 != 0 { UIView.transition(with: room, duration: d, options: o, animations: { swap(); animations?() }, completion: over) } else { swap(); UIView.animate(withDuration: d, delay: 0, options: o, animations: animations ?? {}, completion: over) }
     }
     public var preferredUserInterfaceStyle: UIUserInterfaceStyle { .unspecified }
-    public var extensionContext: NSExtensionContext? { nil }
+    @objc open var extensionContext: NSExtensionContext? { nil }
 }
 extension UIViewController: UIStateRestoring {}

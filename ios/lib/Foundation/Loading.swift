@@ -6,6 +6,7 @@ enum Sent {
     case none, bytes([UInt8]), file(String, Int), stream(InputStream, Int?)
     var size: Int? { switch self { case .none: 0; case .bytes(let b): b.count; case .file(_, let n): n; case .stream(_, let n): n } }
     var isNone: Bool { if case .none = self { return true }; return false }
+    var isStream: Bool { if case .stream = self { return true }; return false }
 }
 
 /// What the net's errors are; an app sees them as `URLError`.
@@ -165,7 +166,7 @@ final class Load {
                             if try resumes && !takeUp() { break }
                             while let next = try load() { request = next; task.currentRequest = next }
                             break
-                        } catch let e as NSURLError where e.code == -1005 && !asksHowMuch && why == nil && cuts < 3 && upload != nil {
+                        } catch let e as NSURLError where e.code == -1005 && !asksHowMuch && why == nil && cuts < 3 && (upload != nil || uploads && place != nil && sent.isStream) {
                             // What was cut off goes on by itself where the server has said how.
                             letGo(false)
                             (resumes, cuts) = (true, cuts + 1)
@@ -225,9 +226,11 @@ final class Load {
         try a.skip()
         letGo(a.isWhole)
         (sent, asksHowMuch) = (all, false)
-        let n = min(max(r.value(forHTTPHeaderField: "Upload-Offset").flatMap { Int($0) } ?? 0, 0), all.size!)
+        let n = min(max(r.value(forHTTPHeaderField: "Upload-Offset").flatMap { Int($0) } ?? 0, 0), all.size ?? .max)
         if n > had { cuts = 0 }
         from = n
+        // (A stream has no way back: who made it makes the rest of it.)
+        if sent.isStream { sent = .stream(try newStream(from: n), nil) }
         request.httpMethod = "PATCH"
         request.setValue("application/partial-upload", forHTTPHeaderField: "Content-Type")
         request.setValue("\(n)", forHTTPHeaderField: "Upload-Offset")
@@ -235,8 +238,10 @@ final class Load {
     }
     /// How much of the body is to go
     private var size: Int? { sent.size.map { $0 - from } }
-    private func newStream() throws -> InputStream {
-        let task = task, s = try ask(nil, { d, h in d.urlSession(self.session, task: task, needNewBodyStream: h) }, { d in await d.urlSession(self.session, needNewBodyStreamForTask: task) })
+    /// UNMEASURED: what becomes of an upload whose delegate knows of no rest
+    private func newStream(from n: Int? = nil) throws -> InputStream {
+        let task = task, s = if let n { try ask(nil, { d, h in d.urlSession(self.session, task: task, needNewBodyStreamFrom: Int64(n), completionHandler: h) }, { d in await d.urlSession(self.session, needNewBodyStreamForTask: task, from: Int64(n)) }) }
+            else { try ask(nil, { d, h in d.urlSession(self.session, task: task, needNewBodyStream: h) }, { d in await d.urlSession(self.session, needNewBodyStreamForTask: task) }) }
         guard let s else { throw failure(-1021) }
         return s
     }

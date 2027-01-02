@@ -20,7 +20,7 @@ tried("x-wing") { let k = try XWingMLKEM768X25519.PrivateKey(seedRepresentation:
 tried("a text that isn't one") { let k = try MLKEM768.PrivateKey(seedRepresentation: seed(64), publicKey: nil); return hex(try k.decapsulate(Data(repeating: 9, count: 1088)).withUnsafeBytes { Data($0) }) }
 tried("one time") { let k = try MLKEM768.OneTimePrivateKey.generate(), e = try k.publicKey.encapsulate(); return try k.decapsulate(e.encapsulated) == e.sharedSecret }
 tried("another's key") { try MLKEM768.PrivateKey(seedRepresentation: seed(64), publicKey: MLKEM768.PrivateKey().publicKey) }
-tried("a key too large") { try MLKEM768.PublicKey(rawRepresentation: Data(repeating: 255, count: 1184)) }
+tried("a key too large") { try MLKEM768.PublicKey(rawRepresentation: Data(repeating: 255, count: 1184)).encapsulate() }
 
 let message = Data("message".utf8), told = Data("ctx".utf8)
 tried("65") {

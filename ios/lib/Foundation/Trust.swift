@@ -396,6 +396,26 @@ private func asked(_ p: CFTypeRef?) -> [SecPolicy] { (p as? SecPolicy).map { [$0
 @discardableResult public func SecTrustCopyCustomAnchorCertificates(_ trust: SecTrust, _ anchors: UnsafeMutablePointer<CFArray?>) -> OSStatus { anchors.pointee = trust.anchors.map { $0 as CFArray }; return errSecSuccess }
 @discardableResult public func SecTrustSetVerifyDate(_ trust: SecTrust, _ verifyDate: CFDate) -> OSStatus { trust.at = (verifyDate as Date).timeIntervalSinceReferenceDate; trust.forget(); return errSecSuccess }
 public func SecTrustGetVerifyTime(_ trust: SecTrust) -> CFAbsoluteTime { trust.time }
+/// What a server showed beside its certificate of its still being good (RFC 6960). Where it is, there is nothing to say; that somebody took one back isn't judged here.
+@discardableResult public func SecTrustSetOCSPResponse(_ trust: SecTrust, _ responseData: CFTypeRef?) -> OSStatus {
+    guard let responseData else { return errSecSuccess }
+    guard let all = (responseData as? Data).map({ [$0] }) ?? (responseData as? NSArray)?.compactMap({ $0 as? Data }) else { return errSecParam }
+    for d in all where SecTrust.isTakenBack(d.array) { unready("SecTrustSetOCSPResponse of a certificate that was revoked") }
+    return errSecSuccess
+}
+/// That a certificate stands in public logs isn't asked for here: these have nothing to add.
+@discardableResult public func SecTrustSetSignedCertificateTimestamps(_ trust: SecTrust, _ sctArray: CFArray?) -> OSStatus { errSecSuccess }
+extension SecTrust {
+    fileprivate static func isTakenBack(_ b: [UInt8]) -> Bool {
+        var d = _DER(b)
+        guard var whole = try? d.sequence(), (try? whole.take(0x0A)) != nil, var inner = try? whole.take(0xA0).inside, var typed = try? inner.sequence(), (try? typed.object()) != nil,
+              var basic = try? typed.take(4).inside, var signed = try? basic.sequence(), var told = try? signed.sequence() else { return false }
+        _ = try? told.takeIf(0xA0)
+        guard (try? told.take()) != nil, (try? told.take()) != nil, var all = try? told.sequence() else { return false }
+        while !all.isEmpty { guard var one = try? all.sequence(), (try? one.take()) != nil else { return false }; if one.next == 0xA1 { return true } }
+        return false
+    }
+}
 @discardableResult public func SecTrustSetNetworkFetchAllowed(_ trust: SecTrust, _ allowFetch: Bool) -> OSStatus { trust.fetches = allowFetch; return errSecSuccess }
 @discardableResult public func SecTrustGetNetworkFetchAllowed(_ trust: SecTrust, _ allowFetch: UnsafeMutablePointer<DarwinBoolean>) -> OSStatus { allowFetch.pointee = DarwinBoolean(trust.fetches ?? trust.policies.contains { $0.oid != kSecPolicyAppleX509Basic }); return errSecSuccess }
 public func SecTrustEvaluateWithError(_ trust: SecTrust, _ error: UnsafeMutablePointer<CFError?>?) -> Bool {
@@ -415,3 +435,6 @@ public func SecTrustCopyCertificateChain(_ trust: SecTrust) -> CFArray? { trust.
 public func SecTrustCopyExceptions(_ trust: SecTrust) -> CFData? { trust.excuses as CFData }
 @discardableResult public func SecTrustSetExceptions(_ trust: SecTrust, _ exceptions: CFData?) -> Bool { trust.excuse(exceptions as Data?) }
 public func SecTrustCopyResult(_ trust: SecTrust) -> CFDictionary? { trust.facts as CFDictionary }
+public typealias SecTrustCallback = (SecTrust, SecTrustResultType) -> Void
+public typealias SecTrustWithErrorCallback = (SecTrust, Bool, CFError?) -> Void
+public typealias SecRandomRef = OpaquePointer

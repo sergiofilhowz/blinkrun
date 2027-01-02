@@ -439,6 +439,7 @@ open class NSURLComponents: NSObject, NSCopying, @unchecked Sendable {
     public override init() { held = URLComponents() }
     init(_ c: URLComponents) { held = c }
     public convenience init?(string: String) { guard let c = URLComponents(string: string) else { return nil }; self.init(c) }
+    public convenience init?(string: String, encodingInvalidCharacters e: Bool) { guard let c = URLComponents(string: string, encodingInvalidCharacters: e) else { return nil }; self.init(c) }
     public convenience init?(url: URL, resolvingAgainstBaseURL r: Bool) { guard let c = URLComponents(url: url, resolvingAgainstBaseURL: r) else { return nil }; self.init(c) }
     public func copy(with zone: NSZone? = nil) -> Any { NSURLComponents(held) }
     open var url: URL? { held.url }
@@ -452,12 +453,36 @@ open class NSURLComponents: NSObject, NSCopying, @unchecked Sendable {
     open var query: String? { get { held.query } set { held.query = newValue } }
     open var fragment: String? { get { held.fragment } set { held.fragment = newValue } }
     open var queryItems: [URLQueryItem]? { get { held.queryItems } set { held.queryItems = newValue } }
+    open func url(relativeTo base: URL?) -> URL? { held.url(relativeTo: base) }
+    open var percentEncodedUser: String? { get { held.percentEncodedUser } set { held.percentEncodedUser = newValue } }
+    open var percentEncodedPassword: String? { get { held.percentEncodedPassword } set { held.percentEncodedPassword = newValue } }
+    open var encodedHost: String? { get { held.encodedHost } set { held.encodedHost = newValue } }
+    open var percentEncodedHost: String? { get { held.encodedHost } set { held.encodedHost = newValue } }
+    open var percentEncodedPath: String? { get { held.percentEncodedPath } set { held.percentEncodedPath = newValue ?? "" } }
+    open var percentEncodedQuery: String? { get { held.percentEncodedQuery } set { held.percentEncodedQuery = newValue } }
+    open var percentEncodedFragment: String? { get { held.percentEncodedFragment } set { held.percentEncodedFragment = newValue } }
+    open var percentEncodedQueryItems: [URLQueryItem]? { get { held.percentEncodedQueryItems } set { held.percentEncodedQueryItems = newValue } }
+    /// (A URL has one byte for each of its letters.)
+    private func place(_ r: Range<String.Index>?) -> NSRange { guard let r, let s = string else { return NSRange(location: NSNotFound, length: 0) }; return NSRange(r, in: s) }
+    open var rangeOfScheme: NSRange { place(held.rangeOfScheme) }
+    open var rangeOfUser: NSRange { place(held.rangeOfUser) }
+    open var rangeOfPassword: NSRange { place(held.rangeOfPassword) }
+    open var rangeOfHost: NSRange { place(held.rangeOfHost) }
+    open var rangeOfPort: NSRange { place(held.rangeOfPort) }
+    open var rangeOfPath: NSRange { place(held.rangeOfPath) }
+    open var rangeOfQuery: NSRange { place(held.rangeOfQuery) }
+    open var rangeOfFragment: NSRange { place(held.rangeOfFragment) }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSURLComponents)?.held == held }
+    open override var hash: Int { held.hashValue }
 }
 extension URLComponents: ObjectBridged { public func _bridgeToObjectiveC() -> NSURLComponents { NSURLComponents(self) }; public static func from(_ o: NSURLComponents) -> URLComponents? { o.held } }
 
-open class NSURLQueryItem: NSObject, NSCopying, @unchecked Sendable {
+open class NSURLQueryItem: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     let held: URLQueryItem
     init(_ i: URLQueryItem) { held = i }
+    public static var supportsSecureCoding: Bool { true }
+    public required init?(coder c: NSCoder) { held = URLQueryItem(name: c.decodeObject(forKey: "NS.name") as? String ?? "", value: c.decodeObject(forKey: "NS.value") as? String) }
+    public func encode(with c: NSCoder) { c.encode(name, forKey: "NS.name"); c.encode(value, forKey: "NS.value") }
     public convenience init(name: String, value: String?) { self.init(URLQueryItem(name: name, value: value)) }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open var name: String { held.name }

@@ -99,6 +99,35 @@ fn (w: mut Program)->say_failure() bool {
 fn (w: mut Program)->collect(file: u32) {
     w.files[usize(file)].sees->push(w.files[usize(file)].module)
     w->collect_from(w.node(w.files[usize(file)].block).a, file)
+    if w.files[usize(file)].main {
+        w->open_guards(file)
+    }
+}
+
+// The file is the program itself.
+pub fn (w: mut Program)->name_main(file: u32) {
+    if !w.files[usize(file)].main {
+        w.files[usize(file)].main = true
+        w->open_guards(file)
+    }
+}
+
+fn (w: mut Program)->declare_globals(item: u32, file: u32) {
+    let first: u32 = u32(w.decls.len())
+    w->declare_vars(item, 0, file, 0)
+    for d in first..<u32(w.decls.len()) {
+        w->global(w.files[usize(file)].module, d)
+    }
+}
+
+fn (w: mut Program)->open_guards(file: u32) {
+    let list: u32 = w.node(w.files[usize(file)].block).a
+    for i in 0..<w.p.tree.count(list) {
+        let item: u32 = w.p.tree.item(list, i)
+        if w.node(item).kind == Nk.Guard && w->open_guard(item, w.files[usize(file)].module) {
+            w->declare_globals(item, file)
+        }
+    }
 }
 
 fn (w: mut Program)->collect_from(list: u32, file: u32) {
@@ -114,18 +143,91 @@ fn (w: mut Program)->collect_from(list: u32, file: u32) {
             Nk.Extension => w->declare_extension(item, file)
             Nk.TypeAlias => w->global(module, w->declare_plain(item, 0, file))
             Nk.Function, Nk.Macro => w->global(module, w->declare_plain(item, 0, file))
-            Nk.Var => {
-                let first: u32 = u32(w.decls.len())
-                w->declare_vars(item, 0, file, 0)
-                for d in first..<u32(w.decls.len()) {
-                    w->global(module, d)
-                }
-            }
+            Nk.Var => w->declare_globals(item, file)
             Nk.Operator => w->declare_operator(item)
             Nk.PrecedenceGroup => w->declare_group(item)
             _ => {}
         }
     }
+}
+
+// What a `guard` among the program's own statements binds is everyone's from there on, as its
+// variables are: it becomes `let (a, b) = { guard …; return (a, b) }()`.
+fn (w: mut Program)->open_guard(node: u32, module: u32) bool {
+    let n: Node = w.node(node)
+    var names = List<u32>.new()
+    var changes = List<bool>.new()
+    for one in w.p.tree.items(n.a) {
+        let c: Node = w.node(one)
+        if c.kind != Nk.ConditionLet && c.kind != Nk.ConditionCase {
+            continue
+        }
+        w.names_of(c.a, false, mut names)
+        let first: Node = w.node(c.a)
+        for changes.len() < names.len() {
+            let as_var: bool = first.kind == Nk.Binding && first.b != 0
+            changes->push(as_var || (c.kind == Nk.ConditionLet && c.c != 0))
+        }
+    }
+    for name in names {
+        // `guard let x = x`, where there is one already, is for the statements alone.
+        if w.globals.get(pair(module, w.node(name).a)) != null {
+            return false
+        }
+    }
+    if names.len() == 0 {
+        return false
+    }
+    let at = Node{ kind: Nk.Name, at: n.at, end: n.end, a: 0, b: 0, c: 0 }
+    var items = List<u32>.new()
+    var parts = List<u32>.new()
+    for i in 0..<names.len() {
+        let name: Node = w.node(names[i])
+        let read: u32 = w.p.tree->push(name.as_kind(Nk.Name))
+        let bound: u32 = w.p.tree->push(name.as_kind(Nk.PatternName))
+        parts->push(w.p.tree->push(at.with(Nk.Argument, 0, read, 0)))
+        var how: u32 = 0
+        if changes[i] {
+            how = 1
+        }
+        items->push(w.p.tree->push(at.with(Nk.PatternItem, 0, bound, how)))
+    }
+    var value: u32 = w.node(parts[0]).b
+    var pattern: u32 = w.node(items[0]).b
+    if names.len() > 1 {
+        let all: u32 = w.p.tree->list(parts)
+        value = w.p.tree->push(at.with(Nk.Tuple, all, 0, 0))
+        let several: u32 = w.p.tree->list(items)
+        pattern = w.p.tree->push(at.with(Nk.PatternTuple, several, 0, 0))
+    }
+    let guard: u32 = w.p.tree->push(n)
+    let back: u32 = w.p.tree->push(at.with(Nk.Return, value, 0, 0))
+    let list: u32 = w.p.tree->list([guard, back])
+    let waits: bool = w.waits(list)
+    let block: u32 = w.p.tree->push(at.with(Nk.Block, list, 0, 0))
+    let record: u32 = w.p.tree->list([0, 0, 0, 0, 0, 0, block, 0])
+    var made: u32 = w.p.tree->push(at.with(Nk.Closure, record, 0, 0))
+    made = w.p.tree->push(at.with(Nk.Call, made, 0, 0))
+    if waits {
+        made = w.p.tree->push(at.with(Nk.Await, made, 0, 0))
+    }
+    made = w.p.tree->push(at.with(Nk.Try, 0, made, 0))
+    let bind: u32 = w.p.tree->push(at.with(Nk.Bind, pattern, made, 0))
+    let binds: u32 = w.p.tree->list([bind])
+    var lets: u32 = 1
+    if names.len() == 1 && changes[0] {
+        lets = 0
+    }
+    w.p.tree->put(node, at.with(Nk.Var, binds, 0, lets))
+    return true
+}
+
+fn (n: Node).with(kind: Nk, a: u32, b: u32, c: u32) Node {
+    return Node{ kind: kind, at: n.at, end: n.end, a: a, b: b, c: c }
+}
+
+fn (n: Node).as_kind(kind: Nk) Node {
+    return Node{ kind: kind, at: n.at, end: n.end, a: n.a, b: 0, c: 0 }
 }
 
 fn (w: mut Program)->global(module: u32, decl: u32) {
@@ -1386,7 +1488,13 @@ fn (w: mut Program)->declare_pattern(
             w->declare(Dk.Var, bind, name, mods, parent, file, flags)
         }
         Nk.PatternTyped => w->declare_pattern(n.a, bind, mods, parent, file, flags)
-        Nk.PatternItem => w->declare_pattern(n.b, bind, mods, parent, file, flags)
+        Nk.PatternItem => {
+            var how: u32 = flags
+            if n.c != 0 {
+                how = (flags & ~D_LET) | D_SETTABLE
+            }
+            w->declare_pattern(n.b, bind, mods, parent, file, how)
+        }
         Nk.PatternTuple => {
             for i in 0..<w.p.tree.count(n.a) {
                 w->declare_pattern(w.p.tree.item(n.a, i), bind, mods, parent, file, flags)

@@ -115,11 +115,11 @@ fn main(args: []String, io: std::Io) u8!std::IoError {
     var w: lang::Program = all->program(names)
     for i in 0..<w.files.len() {
         if script != "" && w.files[i].path == script {
-            w.files[i].main = true
+            w->name_main(u32(i))
         }
         if script == "" && alone != "" && w.files[i].path == alone && w.has_statements(i) {
             // A file by itself that has statements is the program.
-            w.files[i].main = true
+            w->name_main(u32(i))
         }
     }
     w.warns = warns
