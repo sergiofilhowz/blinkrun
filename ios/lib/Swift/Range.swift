@@ -268,9 +268,10 @@ struct StrideThrough<Element: Strideable>: Sequence {
     }
     func makeIterator() -> Iterator { return Iterator(_current: _start, _start: _start, _end: _end, _stride: _stride, _step: 0, _done: false) }
 }
-// Steps of real numbers are multiplied, so that small errors don't add up.
+// Steps of real numbers are multiplied and added at once, so that small errors don't add up.
 func _steppedBy<T: Strideable>(_ start: T, _ current: T, _ stride: T.Stride, _ step: Int) -> T {
-    if let s = stride as? Double { return start.advanced(by: (s * Double(step)) as! T.Stride) }
-    if let s = stride as? CGFloat { return start.advanced(by: (s * CGFloat(step)) as! T.Stride) }
+    if let s = stride as? Double, let from = start as? Double { return from.addingProduct(Double(step), s) as! T }
+    if let s = stride as? CGFloat, let from = start as? CGFloat { return from.addingProduct(CGFloat(step), s) as! T }
+    if let s = stride as? Float, let from = start as? Float { return from.addingProduct(Float(step), s) as! T }
     return current.advanced(by: stride)
 }
