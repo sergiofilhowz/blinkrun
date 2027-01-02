@@ -279,6 +279,8 @@
             if late.isEmpty, !unplaced_, changed, let menu = MenuReader.shown, menu.isIn(self) { changed = false; after.append { [weak menu] in menu?.again() } }
             if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
         }
+        // Sizes that never come to rest are no reason to leave a canvas empty.
+        draw()
     }
     /// A lazy container scrolled, or its rows got their views, since anybody was told.
     var rouses = false

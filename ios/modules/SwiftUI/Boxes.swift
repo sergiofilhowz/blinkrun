@@ -427,7 +427,7 @@ final class Cells: Arranged, Runs {
         var plan: Plan = (p, lanes, 0, [:], [:])
         defer { self.plan = plan }
         guard !lanes.isEmpty else { return (.zero, []) }
-        if let a = averaging, let w = p[across], w.isFinite, a.mean.across != w || a.mean.count == 0 {
+        if let a = averaging, let w = p[across], w.isFinite, !alike(a.mean.across, w) || a.mean.count == 0 {
             a.mean = Mean(across: w, begun: true)
             // The first two rows
             let first = all.prefix(2 * lanes.count).prefix { !($0.core is LateBox) }.enumerated().map { ($0 / lanes.count, $1.size(ProposedViewSize(axis, nil, lanes[$0 % lanes.count].length))[axis]) }
@@ -497,7 +497,7 @@ final class Cells: Arranged, Runs {
         if !row.isEmpty { end() }
         var size = CGSize.zero
         lengths = (max(0, pen - gap), unseen)
-        size[axis] = (mean.flatMap { $0.across == p[across] ? $0.told : nil } ?? lengths.whole).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
+        size[axis] = (mean.flatMap { alike($0.across, p[across]) ? $0.told : nil } ?? lengths.whole).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
         // It is as wide as it may be, and its columns are in there as it says.
         if let whole = p[across], whole.isFinite, whole > size[across] {
             var all = size
