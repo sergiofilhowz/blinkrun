@@ -55,3 +55,10 @@ Foundation NSFileCoordinator.purposeIdentifier: between an app and its extension
 AuthenticationServices ASAuthorizationOpenIDRequest.requestedScopes: what the account would tell
 AuthenticationServices ASAuthorizationOpenIDRequest.requestedOperation: what the account would be asked for
 AuthenticationServices ASAuthorizationController.customAuthorizationMethods: buttons of the sheet with the accounts, which there is none of without one
+
+# SpriteKit
+SpriteKit SKLightNode.lightColor: as soon as a sprite is to be lit, the console says that lights aren't drawn
+SpriteKit SKLightNode.ambientColor: as soon as a sprite is to be lit, the console says that lights aren't drawn
+SpriteKit SKView.disableDepthStencilBuffer: saves memory, and shows nothing
+SpriteKit SKTileSet.defaultTileGroup: what Xcode's editor fills a new map with
+SpriteKit SKTileSet.defaultTileSize: what Xcode's editor makes a new map of

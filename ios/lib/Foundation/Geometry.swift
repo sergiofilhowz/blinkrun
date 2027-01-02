@@ -79,13 +79,14 @@ public func CGPointMake(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y
 public func CGSizeMake(_ width: CGFloat, _ height: CGFloat) -> CGSize { CGSize(width: width, height: height) }
 public func CGRectMake(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x, y: y, width: width, height: height) }
 public func CGVectorMake(_ dx: CGFloat, _ dy: CGFloat) -> CGVector { CGVector(dx: dx, dy: dy) }
-@_foreign public struct CGVector: Hashable, Codable, Sendable {
+@_foreign public struct CGVector: Hashable, Codable, CustomDebugStringConvertible, Sendable {
     public var dx: CGFloat, dy: CGFloat
     public init() { (dx, dy) = (0, 0) }
     public init(dx: CGFloat, dy: CGFloat) { (self.dx, self.dy) = (dx, dy) }
     public init(dx: Double, dy: Double) { (self.dx, self.dy) = (CGFloat(dx), CGFloat(dy)) }
     public init(dx: Int, dy: Int) { (self.dx, self.dy) = (CGFloat(dx), CGFloat(dy)) }
     public static var zero: CGVector { CGVector() }
+    public var debugDescription: String { "(\(dx), \(dy))" }
     public init(from decoder: any Decoder) throws { var all = try decoder.unkeyedContainer(); (dx, dy) = (try all.decode(CGFloat.self), try all.decode(CGFloat.self)) }
     public func encode(to encoder: any Encoder) throws { var all = encoder.unkeyedContainer(); try all.encode(dx); try all.encode(dy) }
 }

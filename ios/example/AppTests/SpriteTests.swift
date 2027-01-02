@@ -64,7 +64,7 @@ import XCTest
 
     func testAPictureOfASceneIsMadeInOrder() async {
         let s = Stage(size: CGSize(width: 300, height: 400))
-        XCTAssertEqual(s.said, ["load"])
+        XCTAssertEqual(s.said, ["size", "load"])
         let v = show(s)
         await until { s.times.count > 3 }
         XCTAssertEqual(s.said.filter { $0 != "size" }, ["load", "on", "update", "actions", "physics", "constraints", "finish"])
@@ -98,12 +98,34 @@ import XCTest
         XCTAssertEqual(goes.position.x, 100, accuracy: 0.001); XCTAssertEqual(goes.position.y, 10, accuracy: 0.001); XCTAssertEqual(goes.alpha, 0.5, accuracy: 0.001)
         XCTAssertFalse(goes.hasActions())
         XCTAssertEqual(back.position.x, 0, accuracy: 0.01); XCTAssertGreaterThan(back.zRotation, 1.5)
-        // The short way is over the half turn, from 3 on upwards.
-        XCTAssertEqual(turns.zRotation, 2 * .pi - 3, accuracy: 0.001)
+        // The short way is over the half turn, and it ends at just the angle that was asked for.
+        XCTAssertEqual(turns.zRotation, -3, accuracy: 0.001)
         XCTAssertEqual(grows.size, CGSize(width: 30, height: 20)); XCTAssertEqual(grows.colorBlendFactor, 1)
         XCTAssertNil(leaves.parent)
         XCTAssertEqual(slow.position.x, CGFloat(s.times.last! - s.times[0]) * 5, accuracy: 0.5)
         back.removeAction(forKey: "spin"); XCTAssertFalse(back.hasActions())
+    }
+
+    /// Each way to begin and end is a curve of its own, and the speed of a node is felt with the picture after it was set.
+    func testTheWayOfAnAction() async {
+        let s = Stage(size: CGSize(width: 300, height: 400)), all = (0..<4).map { _ in SKNode() }, arc = SKNode(), fades = SKNode()
+        for (i, n) in all.enumerated() { let a = SKAction.moveBy(x: 100, y: 0, duration: 0.3); a.timingMode = SKActionTimingMode(rawValue: i)!; s.addChild(n); go(n, a) }
+        let bent = CGMutablePath(); bent.move(to: .zero); bent.addQuadCurve(to: CGPoint(x: 40, y: 40), control: CGPoint(x: 40, y: 0))
+        s.addChild(arc); go(arc, .follow(bent, asOffset: false, orientToPath: true, duration: 0.3))
+        // To take back that one fades takes no time, and nothing comes of it.
+        s.addChild(fades); go(fades, .sequence([.fadeOut(withDuration: 0.05), SKAction.fadeOut(withDuration: 5).reversed(), .moveBy(x: 1, y: 0, duration: 0.01)]))
+        var seen: [(Double, [CGFloat])] = []
+        s.looks = { seen.append((s.times.last! - s.times[0], all.map(\.position.x))); if seen.count == 1 { XCTAssertEqual(arc.zRotation, 0) } }
+        _ = show(s)
+        await until { all.allSatisfy { !$0.hasActions() } && !arc.hasActions() && !fades.hasActions() }
+        XCTAssertGreaterThan(seen.count, 5)
+        for (t, x) in seen {
+            let u = CGFloat(min(1, t / 0.3)), ways = [u, u * u * (2 - u), u * (1 + u - u * u), u * u * (3 - 2 * u)]
+            for (a, b) in zip(x, ways) { XCTAssertEqual(a, b * 100, accuracy: 0.6, "\(t)") }
+        }
+        XCTAssertEqual(arc.position.x, 40, accuracy: 3); XCTAssertEqual(arc.zRotation, 0, accuracy: 0.25)
+        XCTAssertEqual(fades.alpha, 0, accuracy: 0.001); XCTAssertEqual(fades.position.x, 1, accuracy: 0.001)
+        XCTAssertEqual(SKAction.repeatForever(.wait(forDuration: 1)).duration, 0); XCTAssertEqual(SKAction.fadeIn(withDuration: 2).reversed().duration, 0)
     }
 
     func testBodiesFallMeetAndRest() async {
@@ -118,7 +140,8 @@ import XCTest
         _ = show(s)
         await until { box.physicsBody!.isResting && ball.physicsBody!.isResting }
         XCTAssertEqual(s.said.filter { $0.hasPrefix("meets") }.first, "meets ball walls")
-        XCTAssertEqual(ball.position.y, 10, accuracy: 2); XCTAssertEqual(box.position.y, 10, accuracy: 2); XCTAssertEqual(box.position.x, 150, accuracy: 0.5)
+        // What lies on an edge keeps a little off it, a box more than a ball.
+        XCTAssertEqual(ball.position.y, 11.3, accuracy: 0.3); XCTAssertEqual(box.position.y, 12.4, accuracy: 0.3); XCTAssertEqual(box.position.x, 150, accuracy: 0.5)
         XCTAssertLessThan(ghost.position.y, 0)
         XCTAssertEqual(still.position, CGPoint(x: 200, y: 300))
         XCTAssertTrue(s.physicsWorld.body(at: box.position) === box.physicsBody)
@@ -179,6 +202,40 @@ import XCTest
         let c = try NSKeyedUnarchiver(forReadingFrom: d); c.requiresSecureCoding = false
         let t = try XCTUnwrap(c.decodeObject(forKey: NSKeyedArchiveRootObjectKey) as? SKScene), e = try XCTUnwrap(t.childNode(withName: "box") as? SKSpriteNode)
         XCTAssertEqual(t.size, s.size); XCTAssertEqual(e.position, b.position); XCTAssertEqual(e.size, b.size); XCTAssertEqual(e.zRotation, 0.5, accuracy: 0.0001); XCTAssertEqual(e.userData?["worth"] as? Int, 7)
+    }
+
+    /// What a node, its body and its actions say of themselves is in a file again, and goes on from there.
+    func testAnArchiveOfMore() async throws {
+        let s = SKScene(size: CGSize(width: 300, height: 400)), box = SKSpriteNode(color: .blue, size: CGSize(width: 20, height: 20)), line = SKShapeNode(circleOfRadius: 5), word = SKLabelNode(text: "Words"), shut = SKCropNode(), rain = SKEmitterNode()
+        (box.name, line.name, word.name, shut.name, rain.name) = ("box", "line", "word", "shut", "rain")
+        for n in [box, line, word, shut, rain] { s.addChild(n) }
+        let b = SKPhysicsBody(rectangleOf: box.size); b.mass = 2; b.friction = 0.5; b.categoryBitMask = 6; box.physicsBody = b; s.physicsWorld.gravity = .zero; s.physicsWorld.speed = 0.5
+        go(box, .sequence([.group([.moveBy(x: 30, y: 0, duration: 0.05), .fadeAlpha(to: 0.5, duration: 0.05)]), .scale(to: 2, duration: 0.05), .hide()]))
+        box.constraints = [.positionY(SKRange(constantValue: 9))]
+        (line.strokeColor, line.lineWidth) = (.red, 3); (word.fontSize, word.fontColor, word.horizontalAlignmentMode) = (20, .green, .right)
+        shut.maskNode = SKSpriteNode(color: .white, size: CGSize(width: 9, height: 9)); (rain.particleBirthRate, rain.particleLifetime, rain.emissionAngle) = (7, 2, 1)
+        let d = try NSKeyedArchiver.archivedData(withRootObject: s, requiringSecureCoding: false), c = try NSKeyedUnarchiver(forReadingFrom: d); c.requiresSecureCoding = false
+        let t = try XCTUnwrap(c.decodeObject(forKey: NSKeyedArchiveRootObjectKey) as? SKScene)
+        func find<N: SKNode>(_ n: String) throws -> N { try XCTUnwrap(t.childNode(withName: n) as? N) }
+        let box2: SKSpriteNode = try find("box"), line2: SKShapeNode = try find("line"), word2: SKLabelNode = try find("word"), shut2: SKCropNode = try find("shut"), rain2: SKEmitterNode = try find("rain")
+        XCTAssertEqual(t.physicsWorld.gravity, .zero); XCTAssertEqual(t.physicsWorld.speed, 0.5)
+        let b2 = try XCTUnwrap(box2.physicsBody)
+        XCTAssertEqual(b2.mass, 2, accuracy: 0.001); XCTAssertEqual(b2.friction, 0.5); XCTAssertEqual(b2.categoryBitMask, 6)
+        XCTAssertEqual(line2.lineWidth, 3); XCTAssertEqual(line2.strokeColor, .red); XCTAssertEqual(line2.frame, line.frame)
+        XCTAssertEqual(word2.text, "Words"); XCTAssertEqual(word2.fontSize, 20); XCTAssertEqual(word2.horizontalAlignmentMode, .right); XCTAssertEqual(word2.frame, word.frame)
+        XCTAssertEqual((shut2.maskNode as? SKSpriteNode)?.size, CGSize(width: 9, height: 9))
+        XCTAssertEqual(rain2.particleBirthRate, 7); XCTAssertEqual(rain2.particleLifetime, 2); XCTAssertEqual(rain2.emissionAngle, 1, accuracy: 0.001)
+        _ = show(t)
+        await until { box2.isHidden }
+        XCTAssertEqual(box2.position, CGPoint(x: 30, y: 9)); XCTAssertEqual(box2.alpha, 0.5, accuracy: 0.001); XCTAssertEqual(box2.xScale, 2, accuracy: 0.001)
+    }
+
+    func testWhatTheySay() {
+        let n = SKSpriteNode(color: .red, size: CGSize(width: 20, height: 10)); n.name = "box"; n.position = CGPoint(x: 1, y: 2)
+        XCTAssertEqual(n.description, "<SKSpriteNode> name:'box' texture:['nil'] position:{1, 2} scale:{1.00, 1.00} size:{20, 10} anchor:{0.5, 0.5} rotation:0.00")
+        XCTAssertTrue(SKAction.moveBy(x: 1, y: 2, duration: 3).description.hasPrefix("<SKMove: 0x")); XCTAssertTrue(SKAction.fadeIn(withDuration: 1).description.hasPrefix("<SKFade: 0x"))
+        XCTAssertTrue(SKPhysicsBody(circleOfRadius: 5).description.hasPrefix("<SKPhysicsBody> type:<Circle>"))
+        XCTAssertEqual("\(CGVector(dx: 0, dy: -9.5))", "(0.0, -9.5)")
     }
 
     func testASceneInSwiftUI() async {
