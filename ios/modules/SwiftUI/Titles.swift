@@ -62,11 +62,32 @@ extension RenameButton: Made {
     }
 }
 extension RenameButton where Label == SwiftUI.Label<Text, Image> { public nonisolated init() { self.init(own: SwiftUI.Label(String(system: "Rename"), systemImage: "pencil")) } }
+/// What an item of a bar has that others have not: what was said nearest to it counts.
+struct PartLook: Hashable, Sendable {
+    var glass: Visibility?, rank: Double?, isFlush: Bool?
+    func within(_ o: Self) -> Self { Self(glass: glass ?? o.glass, rank: rank ?? o.rank, isFlush: isFlush ?? o.isFlush) }
+}
+public struct ToolbarItemVisibilityPriority: Hashable, Sendable {
+    let rank: Double
+    private init(rank: Double) { self.rank = rank }
+    public init(lowerThan other: Self) { rank = other.rank - 1 }
+    public init(higherThan other: Self) { rank = other.rank + 1 }
+    public static let automatic = Self(rank: 0), low = Self(rank: -1000), high = Self(rank: 1000)
+}
+/// Where the title in a bar is.
+public struct ToolbarTitleAlignment: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), center = Self(own: 1), leading = Self(own: 2) }
+extension View {
+    public nonisolated func toolbarTitleAlignment(_ alignment: ToolbarTitleAlignment) -> some View { kept("toolbarTitleAlignment", alignment) }
+}
 /// An item of a bar with other rooms, or with no glass under it.
-public struct ToolbarPart<Content: View>: ToolbarContent, Basic { let content: Content, glass: Visibility }
-extension ToolbarPart: Made { func made(_ n: Node) -> some View { content.kept("toolbarPart", glass) } }
+public struct ToolbarPart<Content: View>: CustomizableToolbarContent, Basic { let content: Content, look: PartLook }
+extension ToolbarPart: Made { func made(_ n: Node) -> some View { content.kept("toolbarPart", look) } }
 extension ToolbarContent {
-    public nonisolated func sharedBackgroundVisibility(_ v: Visibility) -> some ToolbarContent { ToolbarPart(content: self, glass: v) }
+    public nonisolated func sharedBackgroundVisibility(_ v: Visibility) -> some ToolbarContent { ToolbarPart(content: self, look: PartLook(glass: v)) }
+    /// What matters less goes into a menu first, where a bar has no room for all.
+    public nonisolated func visibilityPriority(_ priority: ToolbarItemVisibilityPriority) -> some ToolbarContent { ToolbarPart(content: self, look: PartLook(rank: priority.rank)) }
+    /// It reaches the edge of its glass.
+    public nonisolated func contentMarginsRemoved(_ removed: Bool = true) -> some ToolbarContent { ToolbarPart(content: self, look: PartLook(isFlush: removed)) }
 }
 
 // MARK: The title

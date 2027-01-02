@@ -801,6 +801,9 @@ IN_A_ROW modules_SwiftUI_Touching_swift[] = {
 IN_A_ROW modules_SwiftUI_Titles_swift[] = {
 #embed "../../ios/modules/SwiftUI/Titles.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Ticks_swift[] = {
+#embed "../../ios/modules/SwiftUI/Ticks.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Text_swift[] = {
 #embed "../../ios/modules/SwiftUI/Text.swift" suffix(,)
 10};
@@ -1028,6 +1031,9 @@ IN_A_ROW modules_SwiftUI_Choosing_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Carrying_swift[] = {
 #embed "../../ios/modules/SwiftUI/Carrying.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Brighter_swift[] = {
+#embed "../../ios/modules/SwiftUI/Brighter.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Bridge_swift[] = {
 #embed "../../ios/modules/SwiftUI/Bridge.swift" suffix(,)
@@ -4731,6 +4737,7 @@ static const struct {
     {"modules/SwiftUI/Bars.swift", modules_SwiftUI_Bars_swift, sizeof modules_SwiftUI_Bars_swift - 1},
     {"modules/SwiftUI/Boxes.swift", modules_SwiftUI_Boxes_swift, sizeof modules_SwiftUI_Boxes_swift - 1},
     {"modules/SwiftUI/Bridge.swift", modules_SwiftUI_Bridge_swift, sizeof modules_SwiftUI_Bridge_swift - 1},
+    {"modules/SwiftUI/Brighter.swift", modules_SwiftUI_Brighter_swift, sizeof modules_SwiftUI_Brighter_swift - 1},
     {"modules/SwiftUI/Carrying.swift", modules_SwiftUI_Carrying_swift, sizeof modules_SwiftUI_Carrying_swift - 1},
     {"modules/SwiftUI/Choosing.swift", modules_SwiftUI_Choosing_swift, sizeof modules_SwiftUI_Choosing_swift - 1},
     {"modules/SwiftUI/Clips.swift", modules_SwiftUI_Clips_swift, sizeof modules_SwiftUI_Clips_swift - 1},
@@ -4807,6 +4814,7 @@ static const struct {
     {"modules/SwiftUI/Tables.swift", modules_SwiftUI_Tables_swift, sizeof modules_SwiftUI_Tables_swift - 1},
     {"modules/SwiftUI/Tabs.swift", modules_SwiftUI_Tabs_swift, sizeof modules_SwiftUI_Tabs_swift - 1},
     {"modules/SwiftUI/Text.swift", modules_SwiftUI_Text_swift, sizeof modules_SwiftUI_Text_swift - 1},
+    {"modules/SwiftUI/Ticks.swift", modules_SwiftUI_Ticks_swift, sizeof modules_SwiftUI_Ticks_swift - 1},
     {"modules/SwiftUI/Titles.swift", modules_SwiftUI_Titles_swift, sizeof modules_SwiftUI_Titles_swift - 1},
     {"modules/SwiftUI/Touching.swift", modules_SwiftUI_Touching_swift, sizeof modules_SwiftUI_Touching_swift - 1},
     {"modules/SwiftUI/Tree.swift", modules_SwiftUI_Tree_swift, sizeof modules_SwiftUI_Tree_swift - 1},

@@ -172,19 +172,37 @@ import CoreGraphics
         }
     }
     /// 31 points high; the part of the track up to the thumb has the tint.
-    public static func slider(into list: DisplayList, in r: CGRect, part: CGFloat, enabled: Bool, tint: CGColor, rest: CGColor? = nil, thumb ink: CGColor? = .white, _ t: UITraitCollection) {
+    /// `from`: where its colour begins, if that isn't its beginning. `bare`: it has no thumb, and is full at its end.
+    public static func slider(into list: DisplayList, in r: CGRect, from: CGFloat? = nil, part: CGFloat, bare: Bool = false, enabled: Bool, tint: CGColor, rest: CGColor? = nil, thumb ink: CGColor? = .white, _ t: UITraitCollection) {
         dimmed(list, enabled) {
-            let part = max(0, min(1, part)), track = CGRect(x: r.minX, y: r.midY - 3, width: r.width, height: 6), x = (r.width - 37) * part
+            let part = max(0, min(1, part)), thick: CGFloat = bare ? 7 : 6, track = CGRect(x: r.minX, y: r.midY - thick / 2, width: r.width, height: thick), x = (r.width - 37) * part
             list.save()
             list.clip(capsule(track))
             list.fill(.rect(track), .color(rest ?? CGColor(gray: t.userInterfaceStyle == .dark ? 1 : 0, alpha: 0.1)))
             // It ends under the middle of the thumb, but at both ends it is all or nothing.
-            if part > 0 { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: part == 1 ? r.width : x + 18.5, height: 6)), .color(tint)) }
+            if let from {
+                let a = (bare ? r.width * from : (r.width - 37) * from + 18.5), b = bare ? r.width * part : x + 18.5
+                list.fill(capsule(CGRect(x: track.minX + min(a, b), y: track.minY, width: abs(b - a), height: thick)), .color(tint))
+            } else if bare { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: r.width * part, height: thick)), .color(tint)) }
+            else if part > 0 { list.fill(capsule(CGRect(x: track.minX, y: track.minY, width: part == 1 ? r.width : x + 18.5, height: 6)), .color(tint)) }
             list.restore()
             guard let ink else { return }
             let thumb = capsule(CGRect(x: r.minX + x.rounded(), y: r.minY + (r.height / 2 - 12).rounded(), width: 37, height: 24))
             list.shadow(thumb, CGSize(width: 0, height: 1), sigma: 5, CGColor(gray: 0, alpha: 0.14))
             list.fill(thumb, .color(ink))
+        }
+    }
+    /// The dots under a slider, where its thumb may stand.
+    public static func dots(into list: DisplayList, in r: CGRect, at all: [CGFloat], _ scale: CGFloat, _ t: UITraitCollection) {
+        guard !all.isEmpty else { return }
+        let ink = self.ink(.tertiaryLabel, t)
+        for p in all {
+            // Each is a view of its own, and no more of it is seen than has room there.
+            let at = CGRect(x: r.minX + 16.5 + (r.width - 37) * p, y: r.minY + 22.5, width: 3, height: 3)
+            list.save()
+            list.clip(.rect(CGRect(x: (at.minX * scale).rounded(.down) / scale, y: (at.minY * scale).rounded(.down) / scale, width: 3, height: 3)))
+            list.fill(.ellipse(at), .color(ink))
+            list.restore()
         }
     }
     /// The ground of a field with a rounded border.

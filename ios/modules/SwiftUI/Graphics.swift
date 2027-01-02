@@ -35,7 +35,7 @@ public struct GraphicsContext: @unchecked Sendable {
         public static func projectionTransform(_ m: ProjectionTransform) -> Self { Self(turn: m) { _ in [] } }
         public static func shadow(color: Color = Color(.sRGBLinear, white: 0, opacity: 0.33), radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0, blendMode: BlendMode = .normal, options: ShadowOptions = []) -> Self {
             Self { e in
-                let by = CGSize(width: x, height: y), c = color.resolve(in: e).cgColor
+                let by = CGSize(width: x, height: y), c = color.seen(in: e)
                 return [options.isEmpty && blendMode == .normal ? .shadow(by, radius, c) : .shade(by, radius, c, blendMode.own, above: options.contains(.shadowAbove), only: options.contains(.shadowOnly), inverted: options.contains(.invertsAlpha))]
             }
         }

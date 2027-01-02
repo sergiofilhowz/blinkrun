@@ -165,6 +165,9 @@ class ScrollNode: OneNode, Scrolls {
         var inner = env
         for name in ["itemMenu", "defaultScrollAnchor", "scrollPosition", "onScrollPhaseChange", "refreshable", "scrollTargetBehavior", "contentMargins"] where inner[told: name] != nil { inner[told: name] = nil }
         if let refresh { inner.refresh = RefreshAction(run: refresh) }
+        // That was said of this one. What scrolls in it the other way still hears it.
+        if axes.contains(.vertical) { inner.verticalScrollIndicatorVisibility = .automatic }
+        if axes.contains(.horizontal) { inner.horizontalScrollIndicatorVisibility = .automatic }
         (margins, ofBars) = (EdgeInsets(), EdgeInsets())
         for one in (env[told: "contentMargins"] ?? []).compactMap({ $0 as? [Any] }) {
             let e = one[0] as! Edge.Set, place = (one[2] as? ContentMarginPlacement)?.own

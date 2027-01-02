@@ -11,12 +11,14 @@ import UIKit
 public struct _TextFieldStyleLabel: Basic { let own: AnyView }
 /// One of the system's, which the field itself draws.
 protocol SystemLook {}
+/// Has a line around it
+protocol BorderLook {}
 extension TextFieldStyle where Self: SystemLook { public func _body(configuration c: TextField<Self._Label>) -> some View { c.textFieldStyle(self) } }
 public struct DefaultTextFieldStyle: TextFieldStyle, SystemLook { public nonisolated init() {} }
 public struct PlainTextFieldStyle: TextFieldStyle, SystemLook { public nonisolated init() {} }
-public struct RoundedBorderTextFieldStyle: TextFieldStyle, SystemLook { public nonisolated init() {} }
-/// The shape of its border is what `textInputBorderShape` says.
-public struct BorderedTextFieldStyle: TextFieldStyle, SystemLook { public nonisolated init() {} }
+public struct RoundedBorderTextFieldStyle: TextFieldStyle, SystemLook, BorderLook { public nonisolated init() {} }
+/// On a phone it looks like the one with a rounded border, whatever `textInputBorderShape` says: measured.
+public struct BorderedTextFieldStyle: TextFieldStyle, SystemLook, BorderLook { public nonisolated init() {} }
 extension TextFieldStyle where Self == DefaultTextFieldStyle { public nonisolated static var automatic: Self { Self() } }
 extension TextFieldStyle where Self == PlainTextFieldStyle { public nonisolated static var plain: Self { Self() } }
 extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { public nonisolated static var roundedBorder: Self { Self() } }
@@ -31,7 +33,7 @@ public struct TextInputBorderShape: InsettableShape {
     public static var roundedRectangle: Self { Self(own: .rounded) }
     public nonisolated func path(in r: CGRect) -> Path {
         if case .capsule = own { return Capsule().path(in: r.insetBy(dx: inset, dy: inset)) }
-        unready("the corners of a text field's border")
+        return RoundedRectangle(cornerRadius: 10, style: .continuous).path(in: r.insetBy(dx: inset, dy: inset))
     }
     public nonisolated func inset(by a: CGFloat) -> Self { var s = self; s.inset += a; return s }
 }
@@ -82,7 +84,6 @@ final class FieldOrArea<L: View>: OneNode {
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let t = Self.field(v), own = env.told["textFieldStyle"]?.first as? any TextFieldStyle, now: Look = own != nil && !(own is any SystemLook) ? .styled : t.axis == .horizontal ? .line : .lines
         self.env = env
-        if own is BorderedTextFieldStyle { unready("a text field in the bordered style") }
         let isNew = look != now
         if isNew { kid?.end(); (kid, look) = (nil, now) }
         switch now {

@@ -132,7 +132,7 @@ extension EnvironmentValues {
             return level == 0 ? Dye(own: .color(CGColor(gray: dark ? 0.971 : 0.033, alpha: 1)), shape: shape) : Dye(own: .material(Looks.lit([.second, .third, .fourth, .thirdFill][min(4, level) - 1], on: m.level, dark: dark)), shape: shape)
         }
         switch s {
-        case let c as Color: return Dye(own: .color(c.resolve(in: self).cgColor))
+        case let c as Color: return Dye(own: .color(c.seen(in: self)))
         case let c as Color.Resolved: return Dye(own: .color(c.cgColor))
         case let a as AnyShapeStyle: return dye(a.own)
         case let c as any Changed: return changed(c, dye(c.base))
@@ -241,7 +241,7 @@ extension EnvironmentValues {
         return out
     }
     /// A canvas mixes colours as they are written.
-    func straight(_ g: Gradient) -> [Ink.Stop] { g.stops.map { ($0.color.resolve(in: self).cgColor, $0.location) } }
+    func straight(_ g: Gradient) -> [Ink.Stop] { g.stops.map { ($0.color.seen(in: self), $0.location) } }
     /// Around a point there is a whole turn: what an angle leaves free is half of the last colour and half of the first, and of one that is more than a turn the end is seen.
     func around(_ g: AnyGradient, _ a: Angle, _ b: Angle, apart: Bool = false) -> [Ink.Stop] {
         let part = CGFloat((b.radians - a.radians) / (2 * .pi)), own = stops(g, apart: apart)
@@ -304,7 +304,7 @@ extension [ShadowStyle] {
     /// For what is drawn through them. An inner one is the shadow of all that lies around, on the thing alone, and so it is there before any other falls.
     func filters(_ e: EnvironmentValues) -> [ListFilter] {
         (filter(\.inner) + filter { !$0.inner }).map { one in
-            let by = CGSize(width: one.x, height: one.y), c = one.color.resolve(in: e).cgColor
+            let by = CGSize(width: one.x, height: one.y), c = one.color.seen(in: e)
             return one.inner ? .shade(by, one.radius, c, .sourceAtop, above: true, only: false, inverted: true) : .shadow(by, one.radius, c)
         }
     }
@@ -327,7 +327,7 @@ extension Pen {
     /// The style of the view that is being written, or what it is on the way to it.
     func dye(_ s: any ShapeStyle, _ e: EnvironmentValues) -> Dye { if let w = node?.ways?[0], let now = w.now() as? any ShapeStyle { return e.dye(now) }; return e.dye(s) }
     func fill(_ s: Outline, in room: CGRect, _ d: Dye, _ e: EnvironmentValues, rule: CGPathFillRule = .winding, smooth: Bool = true) {
-        for one in d.shadows where !one.inner { list.shadow(s, CGSize(width: one.x, height: one.y), sigma: one.radius, one.color.resolve(in: e).cgColor, rule: rule) }
+        for one in d.shadows where !one.inner { list.shadow(s, CGSize(width: one.x, height: one.y), sigma: one.radius, one.color.seen(in: e), rule: rule) }
         if let all = d.shape { material(all, in: s, rule, d.opacity * fade) }
         else if case .material(let all) = d.own { material(all, in: s, rule, d.opacity * fade) }
         else {
@@ -341,7 +341,7 @@ extension Pen {
             around.addPath(s.path)
             list.save()
             list.clip(s, rule)
-            list.shadow(.path(around), CGSize(width: one.x, height: one.y), sigma: one.radius, one.color.resolve(in: e).cgColor, rule: .evenOdd)
+            list.shadow(.path(around), CGSize(width: one.x, height: one.y), sigma: one.radius, one.color.seen(in: e), rule: .evenOdd)
             list.restore()
         }
     }
@@ -547,7 +547,7 @@ extension Marked {
             list.clip(name == "clipped" ? .rect(r) : name == "cornerRadius" ? .rounded(r, number(0)) : (v[0] as! any Shape).lies(in: r, e.layoutDirection, by: self).outline, f.isEOFilled ? .evenOdd : .winding)
             pen.cut(own)
             list.restore()
-        case "shadow": change(.shadow(CGSize(width: number(2), height: number(3)), number(1), (v[0] as! Color).resolve(in: e).cgColor))
+        case "shadow": change(.shadow(CGSize(width: number(2), height: number(3)), number(1), (v[0] as! Color).seen(in: e)))
         case "blur": if number(0) > 0 { blurred(number(0), v[1] as! Bool, pen) { own.write($0) } } else { own.write(pen) }
         case "brightness": let b = number(0); change(.colors([1, 0, 0, 0, b, 0, 1, 0, 0, b, 0, 0, 1, 0, b, 0, 0, 0, 1, 0]))
         case "contrast": let c = number(0), t = (1 - c) / 2; change(.colors([c, 0, 0, 0, t, 0, c, 0, 0, t, 0, 0, c, 0, t, 0, 0, 0, 1, 0]))

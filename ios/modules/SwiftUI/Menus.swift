@@ -168,8 +168,12 @@ extension Marked {
             if l.leaf is Divider { all.append(.line) } else if l.leaf is Text { let w = says(n); if !w.title.isEmpty { all.append(.one(UIAction(title: w.title, attributes: .disabled) { _ in })) } }
             return
         }
+        // What stands somewhere else
+        if let t = n as? any Told, t.toldName == "shown" { if let of = (t.toldValues[0] as? WeakNode)?.node { look(of, &all) }; return }
         let first = all.count
         n.kids.forEach { look($0, &all) }
+        // One of several: the others have room somewhere else.
+        if let t = n as? any Told, t.toldName == "spilled", let k = t.toldValues[0] as? Int { let own = Array(all[first...]); all.removeSubrange(first...); if own.indices.contains(k) { all.append(own[k]) }; return }
         // What an app calls something is said of what it is a part of.
         if let t = n as? any Told, t.toldName.hasPrefix("accessibility"), let said = t.toldValues.first {
             for case .one(let e) in all[first...] {
@@ -189,6 +193,8 @@ extension Marked {
             if let t = b as? TextBox { let s = t.string.string.replacingOccurrences(of: "\u{FFFC}", with: ""); if !s.isEmpty { words.append(s) } }
             if let p = b as? PictureBox, image == nil { image = p.image.uiKit(p.env) }
             b.inside.forEach(look)
+            // A label that only shows its picture says what it is called all the same.
+            if words.isEmpty, let m = b as? Marked, m.name == "labelled", let t = m.values[0] as? Text { words.append(t.words) }
         }
         all.flatMap(\.boxes).forEach(look)
         return (words.first ?? "", words.count > 1 ? words.dropFirst().joined(separator: " ") : nil, image)
