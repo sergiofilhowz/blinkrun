@@ -616,7 +616,9 @@ public struct NSPointerFunctions: Sendable {
     public struct Options: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        public static let strongMemory: Options = [], weakMemory = Options(rawValue: 5), objectPersonality: Options = [], opaquePersonality = Options(rawValue: 256), objectPointerPersonality = Options(rawValue: 512), copyIn = Options(rawValue: 65536)
+        public static let strongMemory: Options = [], opaqueMemory = Options(rawValue: 2), mallocMemory = Options(rawValue: 3), machVirtualMemory = Options(rawValue: 4), weakMemory = Options(rawValue: 5)
+        public static let objectPersonality: Options = [], opaquePersonality = Options(rawValue: 256), objectPointerPersonality = Options(rawValue: 512), cStringPersonality = Options(rawValue: 768)
+        public static let structPersonality = Options(rawValue: 1024), integerPersonality = Options(rawValue: 1280), copyIn = Options(rawValue: 65536)
     }
 }
 /// An object as a key: by what it says of itself when it is an NSObject, by where it is otherwise or when asked to.

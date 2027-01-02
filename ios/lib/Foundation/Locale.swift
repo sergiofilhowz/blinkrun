@@ -493,7 +493,7 @@ final class LocaleData: @unchecked Sendable {
     private(set) lazy var host: LocaleData? = {
         guard variant == nil, almanac == nil, let language, let region else { return nil }
         let full = LocaleData.likely(language, script, region), usual = full[1] == LocaleData.likely(language, nil, region)[1]
-        if LocaleData.known.contains("\(language)_\(full[1])_\(region)") || usual && LocaleData.known.contains("\(language)_\(region)") { return nil }
+        if LocaleData.written.contains("\(language)_\(full[1])_\(region)") || usual && LocaleData.written.contains("\(language)_\(region)") { return nil }
         // Where that language is one that an iPhone has nothing of, it is the next one.
         let next = ["BQ": "nl_BQ", "CW": "nl_CW", "VU": "fr_VU", "AS": "en_WS", "PG": "en_PG", "PW": "en_PW", "TK": "en_TK", "TV": "en_TV", "WS": "en_WS"], main = LocaleData.likely("und", nil, region)
         let id = next[region] ?? (main[1] == LocaleData.likely(main[0], nil, nil)[1] ? "\(main[0])_\(region)" : main.joined(separator: "_"))
@@ -501,7 +501,7 @@ final class LocaleData: @unchecked Sendable {
         let there = LocaleData.of(id)
         return there.language == language && there.script == script ? nil : there
     }()
-    private static let known = LocaleText.names.union(LocaleText.world("available"))
+    private static let written = LocaleText.names.union(LocaleText.world("available"))
     /// Decimal, thousands, percent, plus, minus, exponent, infinity, not a number, how few digits are still grouped, and the patterns: plain, percent, money, money in books.
     lazy var symbols: [String] = {
         if variant == "POSIX" { return [".", ",", "%", "+", "-", "E", "INF", "NaN", "1", "0.######", "0%", "¤\u{a0}0.00", "¤#,##0.00;(¤#,##0.00)"] }
