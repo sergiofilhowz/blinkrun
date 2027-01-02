@@ -156,10 +156,10 @@ public func CTFontDescriptorMatchFontDescriptorsWithProgressHandler(_ d: CFArray
     return true
 }
 public func CTFontManagerCreateFontDescriptorFromData(_ d: CFData) -> CTFontDescriptor? { FontFile(d as Data).map { FontShelf.hold($0); return CTFontDescriptor([kCTFontNameAttribute: $0.postScript]) } }
-public func CTFontManagerCreateFontDescriptorsFromData(_ d: CFData) -> CFArray { (CTFontManagerCreateFontDescriptorFromData(d).map { [$0] } ?? []) as NSArray as CFArray }
+public func CTFontManagerCreateFontDescriptorsFromData(_ d: CFData) -> CFArray { FontFile.all(in: d as Data).map { FontShelf.hold($0); return CTFontDescriptor([kCTFontNameAttribute: $0.postScript]) } as NSArray as CFArray }
 public func CTFontManagerCreateFontDescriptorsFromURL(_ u: CFURL) -> CFArray? {
-    guard let d = try? Data(contentsOf: u as URL), let one = CTFontManagerCreateFontDescriptorFromData(d as CFData) else { return nil }
-    return [one.adding([kCTFontURLAttribute: u as URL])] as NSArray as CFArray
+    guard let d = try? Data(contentsOf: u as URL), case let all = CTFontManagerCreateFontDescriptorsFromData(d as CFData) as! [CTFontDescriptor], !all.isEmpty else { return nil }
+    return all.map { $0.adding([kCTFontURLAttribute: u as URL]) } as NSArray as CFArray
 }
 public func CTFontManagerCopyRegisteredFontDescriptors(_ scope: CTFontManagerScope, _ enabled: Bool) -> CFArray { (scope == .process ? FontShelf.registered(enabled) : []).map { CTFontDescriptor([kCTFontNameAttribute: $0.1.postScript, kCTFontURLAttribute: $0.0]) } as NSArray as CFArray }
 public typealias CTFontManagerRegistrationHandler = (CFArray, Bool) -> Bool

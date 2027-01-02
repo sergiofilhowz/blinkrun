@@ -334,6 +334,22 @@ final class FontTests: XCTestCase {
         XCTAssertEqual(CTFontCopyPostScriptName(CTFontCreateWithFontDescriptor(d, 12, nil)) as String, "Boxes")
         XCTAssertNil(UIFont(name: "Boxes", size: 12))
     }
+    /// Those of the app's Info.plist are there from its first line on: at the root, in a folder, and two in one file. Whoever looks for one may say any of
+    /// its names, but not that of its file.
+    func testFontsOfAnApp() {
+        func found(_ n: String) -> String? { UIFont(name: n, size: 12)?.fontName }
+        XCTAssertEqual(["Crates-Plain", "Crates Café Plain", "Crates Café", "crates-plain"].map(found), Array(repeating: "Crates-Plain", count: 4))
+        XCTAssertEqual(["Crates-Heavy", "Crates Café Heavy"].map(found), Array(repeating: "Crates-Heavy", count: 2))
+        XCTAssertEqual(["Barrels-Regular", "Barrels-Bold", "Barrels"].map(found), ["Barrels-Regular", "Barrels-Bold", "Barrels-Regular"])
+        XCTAssertEqual(["Crates", "Crates.ttf", "Crates Bold", "Nowhere"].map(found), [nil, nil, nil, nil])
+        XCTAssertEqual(UIFont.fontNames(forFamilyName: "Crates Café").sorted(), ["Crates-Heavy", "Crates-Plain"])
+        XCTAssertTrue(Set(UIFont.familyNames).isSuperset(of: ["Crates Café", "Barrels"]))
+        XCTAssertEqual(UIFont(name: "Crates-Plain", size: 12)?.familyName, "Crates Café")
+        func of(_ family: String, _ w: UIFont.Weight) -> String { UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: family, .traits: [UIFontDescriptor.TraitKey.weight: w]]), size: 12).fontName }
+        XCTAssertEqual([of("Crates Café", .regular), of("Crates Café", .bold), of("Barrels", .heavy)], ["Crates-Plain", "Crates-Heavy", "Barrels-Bold"])
+        XCTAssertEqual(CTFontCopyName(UIFont(name: "Crates-Heavy", size: 12)!, kCTFontVersionNameKey) as String?, "Version 1")
+        XCTAssertEqual(("HA" as NSString).size(withAttributes: [.font: UIFont(name: "Barrels-Bold", size: 10)!]).width, ("HA" as NSString).size(withAttributes: [.font: UIFont(name: "Crates-Plain", size: 10)!]).width)
+    }
     func testCollections() {
         func family(_ n: String) -> CTFontDescriptor { CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: n] as CFDictionary) }
         func names(_ a: CFArray?) -> [String] { ((a as? [CTFontDescriptor]) ?? []).map { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as! String } }
