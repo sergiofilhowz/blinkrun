@@ -34,20 +34,19 @@ import XCTest
         // What is only a word of the language isn't taken for a month.
         XCTAssertEqual(wheels(.date, "vi_VN"), ["14 49", "tháng 11 109", "2023 75"])
     }
-    /// What says that it is an hour is a word of the app's language, and not of the picker's.
+    /// What a number counts is a word of the app's language, and not of the picker's.
     func testWheelsOfADayWithItsTime() {
         XCTAssertEqual(wheels(.dateAndTime, "en_US"), ["Tue, Nov 14 135", "10 o’clock 45", "13 minutes 50", "PM 51"])
-        XCTAssertEqual(wheels(.dateAndTime, "de_DE"), ["Di., 14. Nov. 140", "22 49", "13 Minuten 50"])
+        XCTAssertEqual(wheels(.dateAndTime, "de_DE"), ["Di., 14. Nov. 140", "22 o’clock 49", "13 minutes 50"])
         // The half of the day is before the hour, or a time before its day.
-        XCTAssertEqual(wheels(.dateAndTime, "ko_KR"), ["11월 14일, 화 131", "오후 57", "10 o’clock 45", "13분 50"])
+        XCTAssertEqual(wheels(.dateAndTime, "ko_KR"), ["11월 14일, 화 131", "오후 57", "10 o’clock 45", "13 minutes 50"])
         XCTAssertEqual(wheels(.dateAndTime, "vi_VN").map { $0.split(separator: " ")[0] }, ["22", "13", "Thứ"])
-        XCTAssertEqual(wheels(.dateAndTime, "ar_EG").map { String($0.reversed().drop { $0 != " " }.dropFirst().reversed()) }, ["ثلاثاء, ١٤ نوفمبر", "١٠ o’clock", "\u{200F}١٣ دقيقة", "م"])
+        XCTAssertEqual(wheels(.dateAndTime, "ar_EG").map { String($0.reversed().drop { $0 != " " }.dropFirst().reversed()) }, ["ثلاثاء, ١٤ نوفمبر", "10 o’clock", "13 minutes", "م"])
     }
-    /// One that was given a date counts how late it is there; an hour is told in short where a phone does.
+    /// One that was given a date counts how late it is there.
     func testWheelsOfATimer() {
         XCTAssertEqual(wheels(.countDownTimer, "en_US"), ["22 hours 80", "13 min 80"])
-        XCTAssertEqual(wheels(.countDownTimer, "de_DE"), ["22 Std. 91", "13 Min. 91"])
-        XCTAssertEqual(wheels(.countDownTimer, "fr_FR"), ["22 heures 89", "13 minutes 89"])
+        XCTAssertEqual(wheels(.countDownTimer, "de_DE"), ["22 hours 80", "13 min 80"])
         let p = picker(.countDownTimer, "en_US")
         XCTAssertEqual(p.countDownDuration, 79_980)
         p.countDownDuration = 5400

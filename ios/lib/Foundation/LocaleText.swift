@@ -126,8 +126,9 @@ struct PluralRules: Sendable {
     }
     /// For a number with `v` digits after the point; `c` is the power of ten that stands behind it in short forms.
     func of(_ value: Double, digits v: Int = 0, power c: Int = 0) -> String {
-        if cases.isEmpty { return "other" }
-        let n = abs(value), whole = n.rounded(.towardZero), i = whole < 1e15 ? Int(whole) : Int(whole.truncatingRemainder(dividingBy: 1e6)) + 1_000_000
+        if cases.isEmpty || !value.isFinite { return "other" }
+        // Of a huge number the last eighteen digits are looked at.
+        let n = abs(value), whole = n.rounded(.towardZero), i = Int(whole.truncatingRemainder(dividingBy: 1e18))
         var ten = 1.0
         for _ in 0..<min(v, 15) { ten *= 10 }
         let f = v == 0 ? 0 : Int(((n - whole) * ten).rounded())

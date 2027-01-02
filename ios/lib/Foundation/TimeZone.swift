@@ -323,6 +323,12 @@ open class NSTimeZone: NSObject, NSCopying, @unchecked Sendable {
     open func secondsFromGMT(for d: Date) -> Int { held.secondsFromGMT(for: d) }
     open var abbreviation: String? { held.abbreviation() }
     open var isDaylightSavingTime: Bool { held.isDaylightSavingTime() }
+    open var daylightSavingTimeOffset: TimeInterval { held.daylightSavingTimeOffset() }
+    open func daylightSavingTimeOffset(for d: Date) -> TimeInterval { held.daylightSavingTimeOffset(for: d) }
+    open func isDaylightSavingTime(for d: Date) -> Bool { held.isDaylightSavingTime(for: d) }
+    open func abbreviation(for d: Date) -> String? { held.abbreviation(for: d) }
+    open var nextDaylightSavingTimeTransition: Date? { held.nextDaylightSavingTimeTransition }
+    open func nextDaylightSavingTimeTransition(after d: Date) -> Date? { held.nextDaylightSavingTimeTransition(after: d) }
     open class func resetSystemTimeZone() { Zone.reset() }
     open class var system: TimeZone { TimeZone(identifier: Zone.system.id)! }
     open class var local: TimeZone { .autoupdatingCurrent }

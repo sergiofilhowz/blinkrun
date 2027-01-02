@@ -332,13 +332,16 @@ final class TextBox: Box {
         }
         // Smaller letters, if they may be, when not all fits or a word would be cut in two: by a quarter of a point each time. Where an app draws
         // the words itself they get as large as they can, and words are cut.
-        var k: CGFloat = 1, now = most(1)
+        let full = most(1)
+        var k: CGFloat = 1, now = full
         if !now.whole, env.minimumScaleFactor < 1, isPlain {
             let size = ((string(1).length > 0 ? string(1).attribute(.font, at: 0, effectiveRange: nil) as? UIFont : nil) ?? usual).pointSize * 4
             func part(_ n: Int) -> CGFloat { CGFloat(n) / size }
             var low = max(1, Int((env.minimumScaleFactor * size).rounded())), high = Int(size.rounded(.up))
             (k, now) = (part(low), most(part(low)))
             if now.whole { while high - low > 1 { let mid = (low + high) / 2, m = most(part(mid)); if m.whole { (low, k, now) = (mid, part(mid), m) } else { high = mid } } }
+            // Where words would be cut all the same, and there is room for that as they are, they stay as large.
+            else if now.lines == limit, full.lines == limit, !lines(width, limit).truncated, p.height.map({ !$0.isFinite }) ?? true { (k, now) = (1, full) }
         } else if !now.whole, env.minimumScaleFactor < 1 {
             var (low, high) = (env.minimumScaleFactor, CGFloat(1))
             (k, now) = (low, most(low))
@@ -377,6 +380,8 @@ final class TextBox: Box {
     override func measure(_ p: ProposedViewSize) -> CGSize { env.renderer.map { $0.sizeThatFits(proposal: p, text: TextProxy(box: self)) } ?? plain(p) }
     /// How large the words are, whoever draws them.
     func plain(_ p: ProposedViewSize) -> CGSize {
+        // Offered nothing at all it is nothing, and not a line high.
+        if p.width == 0, p.height == 0 { return .zero }
         let l = laid(p), scale = env.displayScale
         var s = CGSize(width: l.wide, height: l.size.height)
         // Lines that don't begin at the edge are as wide as from the first letter to the last, the blanks that hang out at their ends included, and no wider than the room.

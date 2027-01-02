@@ -233,7 +233,7 @@ final class AskedPiece: UIAccessibilityElement {
     }
     /// The bars that say how far a view has scrolled: Xcode's tests see each of them twice, but for those of tables and of text.
     private func bars(_ s: UIScrollView) {
-        let i = s.adjustedContentInset, size = s is UITextView && !s.isScrollEnabled ? s.bounds.size : s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
+        let i = s.insetsOfBars, size = s is UITextView && !s.isScrollEnabled ? s.bounds.size : s.contentSize, r = frame, room = CGSize(width: r.width - i.left - i.right, height: r.height - i.top - i.bottom)
         guard room.width > 0, room.height > 0 else { return }
         let turned = s.effectiveUserInterfaceLayoutDirection == .rightToLeft
         func bar(_ name: String, across: Bool = false, _ full: CGFloat, _ long: CGFloat, _ room: CGFloat, _ at: CGFloat, _ place: CGRect, _ thumb: (CGFloat, CGFloat) -> CGRect = { _, _ in .zero }, short: CGFloat = 0, past: CGFloat = 0) {
@@ -245,7 +245,8 @@ final class AskedPiece: UIAccessibilityElement {
                 k.frame = thumb(max(place.width, place.height) - 10 + past, 7)
                 t.kids = [k]
             } else if left > 0 {
-                let track = max(place.width, place.height) - 6 - short, size = (max(36, track * room / long) * 3).rounded() / 3, k = Thing(s)
+                // Past an end it gets shorter by as much as that is.
+                let track = max(place.width, place.height) - 6 - short, out = max(0, -at, at - left), size = (max(out > 0 ? 7 : 36, max(36, track * room / long) - out) * 3).rounded() / 3, k = Thing(s)
                 k.frame = thumb(((track - size) * max(0, min(1, at / left)) * 3).rounded() / 3 + 3, size)
                 if k.frame.width > 0 { t.kids = [k] }
             } else {

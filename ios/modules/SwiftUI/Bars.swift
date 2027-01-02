@@ -706,7 +706,7 @@ final class TitleBox: Box, Drawn {
         let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size
         // Words that are cut off take all the room there is.
         let isCut = p.width.map { string.lines(width: .infinity, atMost: 1, font: font).size.width > $0 + 0.34 } == true
-        return CGSize(width: isCut ? p.width! : up(s.width), height: font.pointSize > 17 ? s.height : up(s.height) + 1 / 3)
+        return CGSize(width: isCut ? p.width! : up(s.width), height: up(s.height) + (font.pointSize > 17 ? 0 : 1 / 3))
     }
     func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY + (frame.height - l.size.height) / 2)), font: font, color: Looks.ink(ink, env.lit(scheme).traits), into: pen.list) }
 }
