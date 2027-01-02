@@ -51,6 +51,12 @@ IN_A_ROW modules__CoreData_UIKit_ManagedDocument_swift[] = {
 IN_A_ROW modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift" suffix(,)
 10};
+IN_A_ROW modules__CoreData_CoreSpotlight_Exporter_swift[] = {
+#embed "../../ios/modules/_CoreData_CoreSpotlight/Exporter.swift" suffix(,)
+10};
+IN_A_ROW modules__CoreData_CloudKit_Shared_swift[] = {
+#embed "../../ios/modules/_CoreData_CloudKit/Shared.swift" suffix(,)
+10};
 IN_A_ROW modules__Contacts_MapKit_Placemarks_swift[] = {
 #embed "../../ios/modules/_Contacts_MapKit/Placemarks.swift" suffix(,)
 10};
@@ -1050,11 +1056,17 @@ IN_A_ROW modules_SwiftUI_Accessibility_swift[] = {
 IN_A_ROW modules_SwiftData_Schema_swift[] = {
 #embed "../../ios/modules/SwiftData/Schema.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftData_Observer_swift[] = {
+#embed "../../ios/modules/SwiftData/Observer.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftData_Model_swift[] = {
 #embed "../../ios/modules/SwiftData/Model.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftData_History_swift[] = {
 #embed "../../ios/modules/SwiftData/History.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftData_DataStore_swift[] = {
+#embed "../../ios/modules/SwiftData/DataStore.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftData_Context_swift[] = {
 #embed "../../ios/modules/SwiftData/Context.swift" suffix(,)
@@ -1755,8 +1767,14 @@ IN_A_ROW modules_CoreText_Beside_swift[] = {
 IN_A_ROW modules_CoreTelephony_CoreTelephony_swift[] = {
 #embed "../../ios/modules/CoreTelephony/CoreTelephony.swift" suffix(,)
 10};
-IN_A_ROW modules_CoreSpotlight_CoreSpotlight_swift[] = {
-#embed "../../ios/modules/CoreSpotlight/CoreSpotlight.swift" suffix(,)
+IN_A_ROW modules_CoreSpotlight_Query_swift[] = {
+#embed "../../ios/modules/CoreSpotlight/Query.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreSpotlight_Items_swift[] = {
+#embed "../../ios/modules/CoreSpotlight/Items.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreSpotlight_Index_swift[] = {
+#embed "../../ios/modules/CoreSpotlight/Index.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreServices_CoreServices_swift[] = {
 #embed "../../ios/modules/CoreServices/CoreServices.swift" suffix(,)
@@ -1950,6 +1968,12 @@ IN_A_ROW modules_CoreData_Shelf_swift[] = {
 IN_A_ROW modules_CoreData_Question_swift[] = {
 #embed "../../ios/modules/CoreData/Question.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreData_Own_swift[] = {
+#embed "../../ios/modules/CoreData/Own.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreData_Older_swift[] = {
+#embed "../../ios/modules/CoreData/Older.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreData_Object_swift[] = {
 #embed "../../ios/modules/CoreData/Object.swift" suffix(,)
 10};
@@ -1961,6 +1985,9 @@ IN_A_ROW modules_CoreData_Model_swift[] = {
 10};
 IN_A_ROW modules_CoreData_Migration_swift[] = {
 #embed "../../ios/modules/CoreData/Migration.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreData_Messages_swift[] = {
+#embed "../../ios/modules/CoreData/Messages.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreData_Merge_swift[] = {
 #embed "../../ios/modules/CoreData/Merge.swift" suffix(,)
@@ -2021,6 +2048,12 @@ IN_A_ROW modules_Contacts_History_swift[] = {
 10};
 IN_A_ROW modules_Contacts_Contact_swift[] = {
 #embed "../../ios/modules/Contacts/Contact.swift" suffix(,)
+10};
+IN_A_ROW modules_CloudKit_Sync_swift[] = {
+#embed "../../ios/modules/CloudKit/Sync.swift" suffix(,)
+10};
+IN_A_ROW modules_CloudKit_Sharing_swift[] = {
+#embed "../../ios/modules/CloudKit/Sharing.swift" suffix(,)
 10};
 IN_A_ROW modules_CloudKit_Records_swift[] = {
 #embed "../../ios/modules/CloudKit/Records.swift" suffix(,)
@@ -4352,6 +4385,8 @@ static const struct {
     {"modules/ClassKit/ClassKit.swift", modules_ClassKit_ClassKit_swift, sizeof modules_ClassKit_ClassKit_swift - 1},
     {"modules/CloudKit/Databases.swift", modules_CloudKit_Databases_swift, sizeof modules_CloudKit_Databases_swift - 1},
     {"modules/CloudKit/Records.swift", modules_CloudKit_Records_swift, sizeof modules_CloudKit_Records_swift - 1},
+    {"modules/CloudKit/Sharing.swift", modules_CloudKit_Sharing_swift, sizeof modules_CloudKit_Sharing_swift - 1},
+    {"modules/CloudKit/Sync.swift", modules_CloudKit_Sync_swift, sizeof modules_CloudKit_Sync_swift - 1},
     {"modules/Contacts/Contact.swift", modules_Contacts_Contact_swift, sizeof modules_Contacts_Contact_swift - 1},
     {"modules/Contacts/History.swift", modules_Contacts_History_swift, sizeof modules_Contacts_History_swift - 1},
     {"modules/Contacts/Kin.swift", modules_Contacts_Kin_swift, sizeof modules_Contacts_Kin_swift - 1},
@@ -4372,10 +4407,13 @@ static const struct {
     {"modules/CoreData/Managed.swift", modules_CoreData_Managed_swift, sizeof modules_CoreData_Managed_swift - 1},
     {"modules/CoreData/Mapping.swift", modules_CoreData_Mapping_swift, sizeof modules_CoreData_Mapping_swift - 1},
     {"modules/CoreData/Merge.swift", modules_CoreData_Merge_swift, sizeof modules_CoreData_Merge_swift - 1},
+    {"modules/CoreData/Messages.swift", modules_CoreData_Messages_swift, sizeof modules_CoreData_Messages_swift - 1},
     {"modules/CoreData/Migration.swift", modules_CoreData_Migration_swift, sizeof modules_CoreData_Migration_swift - 1},
     {"modules/CoreData/Model.swift", modules_CoreData_Model_swift, sizeof modules_CoreData_Model_swift - 1},
     {"modules/CoreData/ModelFile.swift", modules_CoreData_ModelFile_swift, sizeof modules_CoreData_ModelFile_swift - 1},
     {"modules/CoreData/Object.swift", modules_CoreData_Object_swift, sizeof modules_CoreData_Object_swift - 1},
+    {"modules/CoreData/Older.swift", modules_CoreData_Older_swift, sizeof modules_CoreData_Older_swift - 1},
+    {"modules/CoreData/Own.swift", modules_CoreData_Own_swift, sizeof modules_CoreData_Own_swift - 1},
     {"modules/CoreData/Question.swift", modules_CoreData_Question_swift, sizeof modules_CoreData_Question_swift - 1},
     {"modules/CoreData/Shelf.swift", modules_CoreData_Shelf_swift, sizeof modules_CoreData_Shelf_swift - 1},
     {"modules/CoreData/Turning.swift", modules_CoreData_Turning_swift, sizeof modules_CoreData_Turning_swift - 1},
@@ -4440,7 +4478,9 @@ static const struct {
     {"modules/CoreMotion/CoreMotion.swift", modules_CoreMotion_CoreMotion_swift, sizeof modules_CoreMotion_CoreMotion_swift - 1},
     {"modules/CoreNFC/CoreNFC.swift", modules_CoreNFC_CoreNFC_swift, sizeof modules_CoreNFC_CoreNFC_swift - 1},
     {"modules/CoreServices/CoreServices.swift", modules_CoreServices_CoreServices_swift, sizeof modules_CoreServices_CoreServices_swift - 1},
-    {"modules/CoreSpotlight/CoreSpotlight.swift", modules_CoreSpotlight_CoreSpotlight_swift, sizeof modules_CoreSpotlight_CoreSpotlight_swift - 1},
+    {"modules/CoreSpotlight/Index.swift", modules_CoreSpotlight_Index_swift, sizeof modules_CoreSpotlight_Index_swift - 1},
+    {"modules/CoreSpotlight/Items.swift", modules_CoreSpotlight_Items_swift, sizeof modules_CoreSpotlight_Items_swift - 1},
+    {"modules/CoreSpotlight/Query.swift", modules_CoreSpotlight_Query_swift, sizeof modules_CoreSpotlight_Query_swift - 1},
     {"modules/CoreTelephony/CoreTelephony.swift", modules_CoreTelephony_CoreTelephony_swift, sizeof modules_CoreTelephony_CoreTelephony_swift - 1},
     {"modules/CoreText/Beside.swift", modules_CoreText_Beside_swift, sizeof modules_CoreText_Beside_swift - 1},
     {"modules/CoreText/Breaks.swift", modules_CoreText_Breaks_swift, sizeof modules_CoreText_Breaks_swift - 1},
@@ -4674,8 +4714,10 @@ static const struct {
     {"modules/StoreKitTest/StoreKitTest.swift", modules_StoreKitTest_StoreKitTest_swift, sizeof modules_StoreKitTest_StoreKitTest_swift - 1},
     {"modules/SwiftData/Container.swift", modules_SwiftData_Container_swift, sizeof modules_SwiftData_Container_swift - 1},
     {"modules/SwiftData/Context.swift", modules_SwiftData_Context_swift, sizeof modules_SwiftData_Context_swift - 1},
+    {"modules/SwiftData/DataStore.swift", modules_SwiftData_DataStore_swift, sizeof modules_SwiftData_DataStore_swift - 1},
     {"modules/SwiftData/History.swift", modules_SwiftData_History_swift, sizeof modules_SwiftData_History_swift - 1},
     {"modules/SwiftData/Model.swift", modules_SwiftData_Model_swift, sizeof modules_SwiftData_Model_swift - 1},
+    {"modules/SwiftData/Observer.swift", modules_SwiftData_Observer_swift, sizeof modules_SwiftData_Observer_swift - 1},
     {"modules/SwiftData/Schema.swift", modules_SwiftData_Schema_swift, sizeof modules_SwiftData_Schema_swift - 1},
     {"modules/SwiftUI/Accessibility.swift", modules_SwiftUI_Accessibility_swift, sizeof modules_SwiftUI_Accessibility_swift - 1},
     {"modules/SwiftUI/Alerting.swift", modules_SwiftUI_Alerting_swift, sizeof modules_SwiftUI_Alerting_swift - 1},
@@ -5009,6 +5051,8 @@ static const struct {
     {"modules/_CloudKit_UIKit/Sharing.swift", modules__CloudKit_UIKit_Sharing_swift, sizeof modules__CloudKit_UIKit_Sharing_swift - 1},
     {"modules/_Contacts_CoreLocation/Placemarks.swift", modules__Contacts_CoreLocation_Placemarks_swift, sizeof modules__Contacts_CoreLocation_Placemarks_swift - 1},
     {"modules/_Contacts_MapKit/Placemarks.swift", modules__Contacts_MapKit_Placemarks_swift, sizeof modules__Contacts_MapKit_Placemarks_swift - 1},
+    {"modules/_CoreData_CloudKit/Shared.swift", modules__CoreData_CloudKit_Shared_swift, sizeof modules__CoreData_CloudKit_Shared_swift - 1},
+    {"modules/_CoreData_CoreSpotlight/Exporter.swift", modules__CoreData_CoreSpotlight_Exporter_swift, sizeof modules__CoreData_CoreSpotlight_Exporter_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
     {"modules/_CoreData_UIKit/ManagedDocument.swift", modules__CoreData_UIKit_ManagedDocument_swift, sizeof modules__CoreData_UIKit_ManagedDocument_swift - 1},
     {"modules/_CoreLocation_UserNotifications/Places.swift", modules__CoreLocation_UserNotifications_Places_swift, sizeof modules__CoreLocation_UserNotifications_Places_swift - 1},
