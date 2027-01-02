@@ -26,6 +26,12 @@ import XCTest
         let alone = Heard()
         XCTAssertEqual(heard(Color.red.onGeometryChange(for: CGSize.self, of: { $0.size }) { alone.say(self.s($0)) }.onAppear { alone.say("came") }, alone), ["402x\(n(high))", "came"])
     }
+    /// Who is around hears of its size first, and of what stands beside each other the last.
+    func testSizesAreToldFromOutsideToInside() {
+        let h = Heard()
+        func told(_ s: String) -> some View { Color.clear.onGeometryChange(for: CGSize.self, of: { $0.size }) { _ in h.say(s) } }
+        XCTAssertEqual(heard(VStack { ForEach(0..<2) { i in Text("\(i)").background(told("\(i)")) }; Text("c").background(told("c")) }.background(told("all")), h), ["all", "c", "1", "0"])
+    }
     func testWhatIsInSight() {
         func rows(_ h: Heard) -> some View { ScrollView { VStack(spacing: 0) { ForEach(0..<10) { i in Color.red.frame(height: 100).onScrollVisibilityChange { h.say("\(i)\($0 ? "+" : "-")") } } } }.onAppear { h.say("came") } }
         let h = Heard(), in_ = Heard()

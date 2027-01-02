@@ -60,6 +60,7 @@ public final class ModelContainer: Equatable, CustomDebugStringConvertible, @unc
         (self.schema, self.migrationPlan, configurations) = (schema, migrationPlan, Set(all))
         if Set(all.map(\.name)).count < all.count { throw SwiftDataError.duplicateConfiguration }
         for (i, c) in all.enumerated() { if let s = c.schema, all.count > 1 { model.setEntities(model.entities.filter { s.entitiesByName[$0.name ?? ""] != nil }, forConfigurationName: "\(i)") } }
+        schema.join()
         coordinator = NSPersistentStoreCoordinator(managedObjectModel: model)
         _keyOf = { ($0 as? any PersistentModel)?._$o.objectID }
         for (i, c) in all.enumerated() {

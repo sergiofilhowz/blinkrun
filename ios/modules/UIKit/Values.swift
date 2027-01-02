@@ -565,6 +565,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     @_foreign public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
     @_foreign public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
     @_foreign public enum ResizingMode: Int, Sendable { case tile, stretch }
+    @_foreign("UIImageSymbolVariableValueMode") public enum SymbolVariableValueMode: Int, Sendable { case automatic, color, draw }
+    @_foreign("UIImageSymbolColorRenderingMode") public enum SymbolColorRenderingMode: Int, Sendable { case automatic, flat, gradient }
     @_foreign public enum SymbolScale: Int, Sendable { case `default` = -1, unspecified, small, medium, large }
     @_foreign public enum DynamicRange: Int, Sendable { case unspecified = -1, standard, constrainedHigh, high }
     @_foreign public enum SymbolWeight: Int, Sendable { case unspecified, ultraLight, thin, light, regular, medium, semibold, bold, heavy, black; public func fontWeight() -> UIFont.Weight { UIFont.Weight(rawValue: value) }; var value: CGFloat { [0, -0.8, -0.6, -0.4, 0, 0.23, 0.3, 0.4, 0.56, 0.62][rawValue] } }
@@ -596,18 +598,22 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         public class func preferringMulticolor() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.isMany = true; return c }
         public class func preferringMonochrome() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .plain; return c }
         public class func preferringHierarchical() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .tiers(nil); return c }
+        /// Whether a variable value draws a line, where there is one, and doesn't light steps
+        private(set) var draws: Bool?
+        public convenience init(variableValueMode m: SymbolVariableValueMode) { self.init(pointSize: 0); draws = m == .automatic ? nil : m == .draw }
+        public convenience init(colorRenderingMode m: SymbolColorRenderingMode) { self.init(pointSize: 0); if m == .gradient { unready("a symbol in gradients of its colours, UIImage.SymbolConfiguration(colorRenderingMode: .gradient)") as Void } }
         /// What of its size, weight and scale it says: 17 points aren't the same as nothing.
         var given: Int { (pointSize > 0 ? 1 : 0) | (weight == .unspecified ? 0 : 2) | (scale.rawValue < 1 ? 0 : 4) }
-        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany) }
-        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany) }
-        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany) }
-        required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany) = (i, m) }
+        public func configurationWithoutPointSizeAndWeight() -> Self { Self.init(0, .unspecified, scale, way, isMany, draws) }
+        public func configurationWithoutWeight() -> Self { Self.init(pointSize, .unspecified, scale, way, isMany, draws) }
+        public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws) }
+        required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool, _ d: Bool?) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany, draws) = (i, m, d) }
         /// What the other one says, and for the rest what this one does
         public override func applying(_ other: Configuration?) -> Self {
             guard let o = other as? SymbolConfiguration else { return self }
-            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain)
+            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws)
         }
-        public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany } ?? false }
+        public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany && $0.draws == draws } ?? false }
         public override func isEqual(_ o: Any?) -> Bool { isEqual(to: o as? SymbolConfiguration) }
         public override var hash: Int { Int(pointSize) &* 31 &+ weight.rawValue &* 7 &+ scale.rawValue }
         var look: Symbol.Look { over(Symbol.Look()) }

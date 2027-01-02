@@ -142,9 +142,9 @@ final class MonthView: UIView {
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let g = grid(bounds.width), right = g.left + g.all, pitch: CGFloat = isView ? 130 / 3 : 137 / 3, end: CGFloat = floats ? 12.5 : 14.5
+        let g = grid(bounds.width), right = g.left + g.all, pitch: CGFloat = floats ? 137 / 3 : 130 / 3
         title.frame = CGRect(x: isView ? 8 : g.left + (floats ? 6 : 8), y: 16, width: title.fit, height: 113 / 3)
-        ahead.frame = CGRect(x: isView ? bounds.width + 6 - 130 / 3 : right - end - 65 / 3, y: 16, width: 130 / 3, height: 113 / 3)
+        ahead.frame = CGRect(x: floats ? right - 12.5 - 65 / 3 : (isView ? bounds.width : right) + 6 - 130 / 3, y: 16, width: 130 / 3, height: 113 / 3)
         back.frame = ahead.frame.offsetBy(dx: -pitch, dy: 0)
         // The weeks share what room there is, where it is more than six need.
         let high = isView ? max(g.high * min(1, 5 / CGFloat(weeks)), ((bounds.height - 313 / 3) / CGFloat(max(5, weeks)) * 3 + 0.01).rounded(.down) / 3) : (6 * g.high / CGFloat(max(1, weeks)) * 3).rounded(.down) / 3
@@ -233,9 +233,10 @@ final class DatePlate: UIControl {
     let isDay: Bool
     init(_ p: UIDatePicker, day: Bool) { (picker, isDay) = (p, day); super.init(frame: .zero); isOpaque = false }
     required init?(coder: NSCoder) { unready() }
-    private static let font = UIFont.systemFont(ofSize: 17)
-    private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
+    private var font: UIFont { .systemFont(ofSize: UIFont.TextStyle.body.points(traitCollection.preferredContentSizeCategory)) }
+    private var text: (NSAttributedString, TextLines) { let s = NSAttributedString(string: picker.words(day: isDay), attributes: [.font: font]); return (s, s.lines(font: font)) }
     var fit: CGFloat { (text.1.size.width * 3).rounded(.up) / 3 + 24 }
+    var high: CGFloat { max(22, (font.lineHeight * 3 - 0.01).rounded(.up) / 3) + 14 }
     /// While what it opened is there, its words are in the tint.
     var isOpen = false { didSet { setNeedsDisplay() } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (picker.words(day: isDay), nil, picker.isEnabled ? .button : [.button, .notEnabled]) }
@@ -243,7 +244,7 @@ final class DatePlate: UIControl {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let (s, l) = text, t = traitCollection
         list.fill(Looks.capsule(bounds), .color(Looks.ink(.tertiarySystemFill, t)))
-        s.write(l, at: CGPoint(x: 12, y: bounds.midY - 11), font: Self.font, color: Looks.ink(!picker.isEnabled ? .tertiaryLabel : isOpen ? tintColor : .label, t), into: list)
+        s.write(l, at: CGPoint(x: 12, y: bounds.midY - l.size.height / 2), font: font, color: Looks.ink(!picker.isEnabled ? .tertiaryLabel : isOpen ? tintColor : .label, t), into: list)
     }
 }
 

@@ -10,7 +10,9 @@ import os
     /// Below 1 it goes a little too far first.
     let damping: Double
     public let from: CFTimeInterval
-    private init(_ s: Double, push: Double = 0, lasts: Double, damping: Double = 1) { (speed, self.push, self.lasts, self.damping, from) = (s, push, lasts, damping, Frame.time) }
+    /// So long nothing moves yet.
+    private let late: Double
+    private init(_ s: Double, push: Double = 0, lasts: Double, damping: Double = 1, late: Double = 0) { (speed, self.push, self.lasts, self.damping, self.late, from) = (s, push, lasts, damping, late, Frame.time) }
     /// The keyboard, and what goes along with it
     static var keys: Swing { Swing(23.559, lasts: Keyboard.long) }
     /// A sheet, and whatever covers the screen
@@ -20,8 +22,17 @@ import os
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
-    /// One that a finger lets go, going on by this part of its way in a second. It goes a little past its place.
-    static func page(push: Double) -> Swing { Swing(20.944, push: push, lasts: 0.45, damping: 0.85) }
+    /// One that a finger lets go so many points from its place, and so fast. It goes a little past that, and is over once it is hardly away from it and hardly moves.
+    static func page(way: Double, push: Double) -> Swing {
+        let s = 20.944, k = 0.85, w = s * (1 - k * k).squareRoot(), late = 0.02
+        var t = 1.0
+        while t > 0.01 {
+            let e = exp(-k * s * t), (c, n) = (cos(w * t), sin(w * t)), x = e * (c + (k * s - push) / w * n), v = e * (push * c + (s * s - k * s * push) / w * n)
+            if abs(x * way) > 0.3 || abs(v * way) > 4 { break }
+            t -= 0.005
+        }
+        return Swing(s, push: push, lasts: t + late, damping: k, late: late)
+    }
     public static var toggle: Swing { Swing(20.944, lasts: 0.44) }
     /// What comes out of a point, and what goes back into it.
     public static var balloon: Swing { Swing(17.952, lasts: 0.5, damping: 0.8) }
@@ -36,7 +47,7 @@ import os
     public var part: CGFloat {
         guard isMoving else { return 1 }
         Frame.moves = true
-        if damping < 1 { let w = speed * (1 - damping * damping).squareRoot(); return 1 - exp(-damping * speed * age) * (cos(w * age) + (damping * speed - push) / w * sin(w * age)) }
+        if damping < 1 { let w = speed * (1 - damping * damping).squareRoot(), t = max(0, age - late); return 1 - exp(-damping * speed * t) * (cos(w * t) + (damping * speed - push) / w * sin(w * t)) }
         return 1 - exp(-speed * age) * (1 + (speed - push) * age)
     }
     /// What starts and ends within it, slowly at both ends or evenly.

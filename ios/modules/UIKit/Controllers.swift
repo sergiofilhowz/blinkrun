@@ -75,6 +75,8 @@ import CoreGraphics
     open func endAppearanceTransition() { let end = byHand; byHand = nil; end?() }
     /// Its parent is taking it in, or letting it go, and says so once it is there, or away.
     var moving: Bool?
+    /// It comes back to where it was before it was away, and its parent has nothing to say to that.
+    var stays = false
     /// `lasts`: how long it takes to get there.
     func appear(_ moves: Bool = false, _ lasts: Double = 0) { let there = coming(moves); if lasts > 0 { Frame.after(lasts, there) } else { Frame.over(later: true, there) } }
     /// Its view is where it is to be seen, and hasn't been laid out there: it is told so in the view's turn.
@@ -114,7 +116,7 @@ import CoreGraphics
     func leaves() { willMove(toParent: nil); moving = false; let gone = parts(false); viewIfLoaded?.removeFromSuperview(); gone(); moved() }
     /// It is where its parent wanted it, or away from it.
     func moved() {
-        guard let way = moving else { return }
+        guard let way = moving, !stays else { return }
         moving = nil
         if !way { quits() }
         didMove(toParent: parent)
@@ -149,7 +151,7 @@ import CoreGraphics
     open func addChild(_ c: UIViewController) { takesIn(c); if seen { c.moving = true } }
     final func takesIn(_ c: UIViewController) { if c.parent != nil { c.removeFromParent() }; c.willMove(toParent: self); children.append(c); c.parent = self }
     open func removeFromParent() { guard parent != nil else { return }; quits(); didMove(toParent: nil) }
-    private func quits() { parent?.children.removeAll { $0 === self }; parent = nil }
+    final func quits() { parent?.children.removeAll { $0 === self }; parent = nil }
     open func willMove(toParent p: UIViewController?) { if p == nil, seen { moving = false } }
     open func didMove(toParent: UIViewController?) {}
 
@@ -397,7 +399,9 @@ import CoreGraphics
     open func setToolbarItems(_ all: [UIBarButtonItem]?, animated: Bool) { toolbarItems = all }
     open internal(set) lazy var navigationItem: UINavigationItem = { let i = UINavigationItem(); i.owner = self; return i }()
     open var toolbarItems: [UIBarButtonItem]? { didSet { navigationController?.viewIfLoaded?.setNeedsLayout() } }
-    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController }.first(where: { _ in true }) }
+    /// The stack of SwiftUI's that it is in
+    @_spi(Modules) public final weak var stack: UINavigationController?
+    open var navigationController: UINavigationController? { sequence(first: self) { $0.parent }.lazy.compactMap { $0 as? UINavigationController ?? $0.stack }.first(where: { _ in true }) }
     static var someWantMore = false
     /// How far its view goes where bars are, and whether that goes for bars that nobody sees through too
     open var edgesForExtendedLayout = UIRectEdge.all { didSet { if edgesForExtendedLayout != oldValue { edgesChanged() } } }

@@ -69,4 +69,42 @@ import XCTest
         XCTAssertEqual(all.last?.label, "favorite")
         XCTAssertEqual(all.last?.frame, CGRect(x: 346, y: 66, width: 36, height: 36))
     }
+
+    /// Words in a bar grow a little with the text of the phone, the large title and its row more.
+    func testWordsOfABarGrowWithTheText() {
+        func bar(_ c: UIContentSizeCategory, large: Bool) -> (UINavigationController, UIWindow) {
+            let page = UIViewController(), nav = UINavigationController(rootViewController: page), w = UIWindow.ofThePhone()
+            (page.title, nav.navigationBar.prefersLargeTitles) = ("Title", large)
+            nav.traitOverrides.preferredContentSizeCategory = c
+            w.rootViewController = nav; w.makeKeyAndVisible(); w.layoutIfNeeded()
+            return (nav, w)
+        }
+        for (c, high) in [(UIContentSizeCategory.extraSmall, 106), (.large, 106), (.accessibilityLarge, 54 + 185 / 3.0), (.accessibilityExtraExtraExtraLarge, 54 + 197 / 3.0)] as [(UIContentSizeCategory, CGFloat)] {
+            let (nav, w) = bar(c, large: true); XCTAssertEqual(nav.navigationBar.frame.height, high, accuracy: 0.01, c.rawValue); _ = w
+        }
+    }
+    /// A table that begins under a large title begins at once.
+    func testTheFirstSectionUnderALargeTitleBeginsAtOnce() {
+        final class Rows: NSObject, UITableViewDataSource {
+            let title: String?
+            init(_ t: String?) { title = t }
+            func numberOfSections(in t: UITableView) -> Int { 2 }
+            func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 2 }
+            func tableView(_ t: UITableView, cellForRowAt p: IndexPath) -> UITableViewCell { UITableViewCell() }
+            func tableView(_ t: UITableView, titleForHeaderInSection s: Int) -> String? { title }
+        }
+        for (title, large, first) in [("A header", false, 166 / 3.0), ("A header", true, 38), (nil, false, 35), (nil, true, 0)] as [(String?, Bool, CGFloat)] {
+            let page = UITableViewController(style: .insetGrouped), nav = UINavigationController(rootViewController: page), w = UIWindow.ofThePhone(), rows = Rows(title)
+            page.tableView.dataSource = rows; page.title = "Title"; nav.navigationBar.prefersLargeTitles = large
+            w.rootViewController = nav; w.makeKeyAndVisible(); w.layoutIfNeeded()
+            XCTAssertEqual(page.tableView.rectForRow(at: IndexPath(row: 0, section: 0)).minY, first, accuracy: 0.01, "\(title ?? "none") \(large)")
+        }
+    }
+    /// The plates of a date and a time are at the end of what they are given, one over the other where words are very large.
+    func testPlatesOfADateGrowWithTheText() {
+        let p = UIDatePicker(); p.preferredDatePickerStyle = .compact; p.locale = Locale(identifier: "en_US")
+        XCTAssertEqual(p.sizeThatFits(CGSize(width: 402, height: 100)), CGSize(width: 402, height: 36))
+        p.traitOverrides.preferredContentSizeCategory = .accessibilityMedium
+        XCTAssertEqual(p.sizeThatFits(CGSize(width: 402, height: 100)).height, 298 / 3.0, accuracy: 0.01)
+    }
 }

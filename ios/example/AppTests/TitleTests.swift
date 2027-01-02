@@ -33,11 +33,13 @@ import XCTest
 
     private struct Papers: View {
         let said: Said, hasMenu: Bool
+        var inBar = false
         @State private var title = "Document"
         var body: some View {
             NavigationStack {
                 let rows = List(0..<30) { Text("Row \($0)") }.navigationTitle($title).navigationBarTitleDisplayMode(.inline).onChange(of: title) { said.log.append($1) }
-                if hasMenu { rows.toolbarTitleMenu { Button("Copy") { said.log.append("copy") }; RenameButton() } } else { rows }
+                if hasMenu, inBar { rows.toolbar { ToolbarTitleMenu { Button("Copy") { said.log.append("copy") }; RenameButton() }; ToolbarItem(placement: .topBarTrailing) { Button("Add") {} } } }
+                else if hasMenu { rows.toolbarTitleMenu { Button("Copy") { said.log.append("copy") }; RenameButton() } } else { rows }
             }
         }
     }
@@ -72,6 +74,17 @@ import XCTest
         try tap("Rename")
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertTrue(try field().isFirstResponder)
+    }
+    /// The same menu, said among the buttons of the bar.
+    func testAMenuOfTheTitleAmongTheButtons() async throws {
+        let said = Said()
+        show(Papers(said: said, hasMenu: true, inBar: true))
+        XCTAssertNotNil(find("Add"))
+        try tap("Document")
+        try await Task.sleep(for: .milliseconds(500))
+        try tap("Copy")
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(said.log, ["copy"])
     }
     func testALineUnderTheTitle() throws {
         show(NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Title").navigationSubtitle("A subtitle").navigationBarTitleDisplayMode(.inline) })

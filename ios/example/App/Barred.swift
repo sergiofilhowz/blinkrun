@@ -16,6 +16,8 @@ struct BarredView: View {
         case "solid": NavigationStack { List(0..<60) { Text("Row \($0)") }.navigationTitle("Title").toolbarBackground(.visible, for: .navigationBar) }
         case "list": List(0..<60) { Text("Row \($0)") }
         case "numbers", "letters": TextField("Words", text: $words).keyboardType(name == "numbers" ? .numberPad : .default).focused($writes).onAppear { writes = true }
+        case "linked": LinkedTabs()
+        case "month": DatePicker("Day", selection: .constant(Date(timeIntervalSince1970: 1_800_000_000)), displayedComponents: .date).datePickerStyle(.graphical).frame(maxHeight: .infinity, alignment: .top)
         case "menu": OverAPlace().ignoresSafeArea()
         case "editor": TextEditor(text: .constant("Words"))
         case "pages":
@@ -28,6 +30,18 @@ struct BarredView: View {
         case "sheet": Color.green.sheet(isPresented: $sheet) { ScrollView { rows }.presentationDetents([.medium]) }
         default: ScrollView { rows }
         }
+    }
+}
+/// The tab to search in begins the search by itself, and its end leads back.
+private struct LinkedTabs: View {
+    @State private var words = ""
+    var body: some View {
+        TabView {
+            Tab("One", systemImage: "house") { Text("First") }
+            Tab("Two", systemImage: "star") { Text("Second") }
+            Tab(role: .search) { NavigationStack { List(0..<5) { Text("Found \($0)") }.navigationTitle("Find").searchable(text: $words) } }
+        }
+        .tabViewSearchActivation(.searchTabSelection)
     }
 }
 /// A menu over a place that is lower than a phone on its side is high.
