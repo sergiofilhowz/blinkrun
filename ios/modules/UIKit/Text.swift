@@ -437,7 +437,7 @@ open nonisolated class NSTextStorage: NSMutableAttributedString, @unchecked Send
         }
         (editedMask, editedRange, changeInLength) = ([], NSRange(location: NSNotFound, length: 0), 0)
     }
-    public class let willProcessEditingNotification = NSNotification.Name("NSTextStorageWillProcessEditingNotification"), didProcessEditingNotification = NSNotification.Name("NSTextStorageDidProcessEditingNotification")
+    public static let willProcessEditingNotification = NSNotification.Name("NSTextStorageWillProcessEditingNotification"), didProcessEditingNotification = NSNotification.Name("NSTextStorageDidProcessEditingNotification")
     /// Looks are mended at once here, whenever a text says it does it.
     open var fixesAttributesLazily: Bool { type(of: self) == NSTextStorage.self }
     open func invalidateAttributes(in r: NSRange) { fixAttributes(in: r) }
