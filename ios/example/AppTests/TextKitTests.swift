@@ -1336,6 +1336,22 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
         XCTAssertFalse(v.writingToolsCoordinator.showGrammarPresentation(for: text.range, in: text))
     }
     /// A letter that a delegate calls one without a sign takes no room, or as much as it says, or goes to the next tab; it is asked with the line it stands in.
+    /// Blanks have a sign, and so have letters that control something; the end of a page is the end of a line.
+    func testLettersThatNobodySeesHaveSigns() {
+        let t = UITextView(usingTextLayoutManager: false), f = UIFont.systemFont(ofSize: 20)
+        t.frame = CGRect(x: 0, y: 0, width: 360, height: 140)
+        (t.font, t.text) = (f, "two words\nhard\u{C}page\u{7}bell")
+        func place(_ i: Int) -> CGPoint { t.layoutManager.location(forGlyphAt: i) }
+        func wide(_ s: String) -> CGFloat { s.size(withAttributes: [.font: f]).width }
+        var lines = 0
+        t.layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: t.textStorage.length)) { _, _, _, _, _ in lines += 1 }
+        XCTAssertEqual(lines, 3)
+        XCTAssertEqual(place(4).x - place(3).x, wide(" "), accuracy: 0.01)
+        XCTAssertEqual(place(20).x, place(19).x)
+        (t.layoutManager.showsInvisibleCharacters, t.layoutManager.showsControlCharacters) = (true, true)
+        XCTAssertEqual(place(4).x - place(3).x, wide("\u{25CA}"), accuracy: 0.01)
+        XCTAssertEqual(place(20).x - place(19).x, wide("^G"), accuracy: 0.3)
+    }
     func testLettersThatADelegateTakesForSigns() {
         final class Hides: NSObject, NSLayoutManagerDelegate {
             var action = NSLayoutManager.ControlCharacterAction(), usual: [Int] = [], lines: [CGRect] = [], pens: [CGFloat] = []

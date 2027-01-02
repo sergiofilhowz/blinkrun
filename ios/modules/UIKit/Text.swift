@@ -558,8 +558,13 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     open weak var delegate: (any NSLayoutManagerDelegate)?
     open private(set) var textContainers: [NSTextContainer] = []
     open var usesFontLeading = true { didSet { laid = nil } }
-    open var showsInvisibleCharacters = false { didSet { if showsInvisibleCharacters { unready("signs for letters that nobody sees") as Void } } }
-    open var showsControlCharacters = false { didSet { if showsControlCharacters { unready("signs for letters that control a text") as Void } } }
+    /// An iPhone shows only blanks by a sign, and not tabs or the ends of lines; and letters that control something as one types them.
+    open var showsInvisibleCharacters = false { didSet { if showsInvisibleCharacters != oldValue { laid = nil } } }
+    open var showsControlCharacters = false { didSet { if showsControlCharacters != oldValue { laid = nil } } }
+    private func sign(for u: UInt16) -> String? {
+        if u == 0x20 { return showsInvisibleCharacters ? "\u{25CA}" : nil }
+        return showsControlCharacters && u < 0x20 && !(9...13 ~= u) ? "^\(Character(UnicodeScalar(UInt8(u + 0x40))))" : nil
+    }
     open var allowsNonContiguousLayout = false, usesDefaultHyphenation = false, limitsLayoutForSuspiciousContents = false
     open var hasNonContiguousLayout: Bool { false }
     /// Whether a paragraph that is read from the right stands there, in the newer layout.
@@ -744,6 +749,16 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     var mayEnd: ((Int, Bool) -> Bool)?
     /// How wide the units are that a delegate says something of: what it has no sign for takes no room, or as much as it says (-1 here), or goes to the next tab (.nan).
     private func hidden(_ storage: NSTextStorage) -> [CGFloat?]? {
+        var all = told(storage)
+        guard showsInvisibleCharacters || showsControlCharacters else { return all }
+        for (i, u) in storage.string.utf16.enumerated() where all?[i] == nil {
+            guard let s = sign(for: u) else { continue }
+            if all == nil { all = Array(repeating: nil, count: storage.length) }
+            all![i] = NSAttributedString(string: s, attributes: storage.attributes(at: i, effectiveRange: nil)).lines(font: .bare).lines.first?.width ?? 0
+        }
+        return all
+    }
+    private func told(_ storage: NSTextStorage) -> [CGFloat?]? {
         guard let delegate, storage.length > 0 else { return nil }
         let count = storage.length
         properties = nil
@@ -1166,6 +1181,13 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
                 y = ((top + 0.01).rounded(.down) + y * px - top + 0.02).rounded(.up) / px
             }
             storage.write(l.text, one, from..<to, at: CGPoint(x: p.x + pad(n, l) + one.x, y: y), hides: unshown.isEmpty ? properties : (0..<storage.length).map { i in unshown.contains(i) ? .null : properties?[i] ?? [] }, into: list)
+            guard showsInvisibleCharacters || showsControlCharacters else { continue }
+            let units = storage.string as NSString
+            for i in from..<to {
+                guard let s = sign(for: units.character(at: i)) else { continue }
+                let m = NSAttributedString(string: s, attributes: storage.attributes(at: i, effectiveRange: nil)), t = m.lines(font: .bare)
+                if let own = t.lines.first { m.write(t, own, own.range, at: CGPoint(x: p.x + pad(n, l) + one.x + l.text.pens[i], y: y), hides: nil, into: list) }
+            }
         }
         ctx.add(.list(list))
     }
