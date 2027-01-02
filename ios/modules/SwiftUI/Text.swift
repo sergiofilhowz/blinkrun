@@ -191,6 +191,7 @@ extension LocalizedStringKey: CustomReflectable {
             case .text(let t): FormatArgument(storage: .text(t))
             case .formed(let f): FormatArgument(storage: .value(f.said, nil))
             case .value(_, .words(let s)), .value(_, .styled(let s, _)): FormatArgument(storage: .value(s, nil))
+            case .value(_, .text(let t, _)): FormatArgument(storage: .value(String(t.characters), nil))
             case .value(_, .whole(let n)): FormatArgument(storage: .value(Int(n), nil))
             case .value(_, .natural(let n)): FormatArgument(storage: .value(UInt(n), nil))
             case .value(_, .real(let d)): FormatArgument(storage: .value(d, nil))
@@ -346,7 +347,6 @@ extension TextSelectability where Self == DisabledTextSelectability { public sta
 
 extension AttributeScopes {
     public struct SwiftUIAttributes: AttributeScope {
-        public static func _has(_ name: String) -> Bool { name.hasPrefix("SwiftUI.") || name.hasPrefix("UIAccessibility") || FoundationAttributes._has(name) }
         public enum FontAttribute: AttributedStringKey { public typealias Value = Font; public static let name = "SwiftUI.Font" }
         public enum ForegroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.ForegroundColor" }
         public enum BackgroundColorAttribute: AttributedStringKey { public typealias Value = Color; public static let name = "SwiftUI.BackgroundColor" }
@@ -356,10 +356,12 @@ extension AttributeScopes {
         public enum TrackingAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Tracking" }
         public enum BaselineOffsetAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.BaselineOffset" }
         public let font: FontAttribute, foregroundColor: ForegroundColorAttribute, backgroundColor: BackgroundColorAttribute, strikethroughStyle: StrikethroughStyleAttribute, underlineStyle: UnderlineStyleAttribute, kern: KerningAttribute, tracking: TrackingAttribute, baselineOffset: BaselineOffsetAttribute
-        public let foundation: FoundationAttributes
+        public let foundation: FoundationAttributes, accessibility: AccessibilityAttributes
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
 }
+/// The scope that goes over to and from an NSAttributedString by itself: see _LooksOfModule.
+final class _Looks: _LooksOfModule { override class var scope: any AttributeScope.Type { AttributeScopes.SwiftUIAttributes.self } }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.SwiftUIAttributes, T>) -> T { self[T.self] } }
 
 extension AttributedString {

@@ -133,7 +133,7 @@ import CoreGraphics
         c.scaleBy(x: k, y: k)
         let was = (view as? UIScrollView)?.contentOffset
         c.translateBy(x: -(was?.x ?? 0), y: -(was?.y ?? 0))
-        view.layer.render(in: c)
+        view.draw(CGRect(origin: was ?? .zero, size: size), for: self)
         c.restoreGState()
     }
     fileprivate override func blank() -> UIPrintFormatter { view.viewPrintFormatter() }

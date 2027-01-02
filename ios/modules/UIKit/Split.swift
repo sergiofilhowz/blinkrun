@@ -5,6 +5,8 @@
     func splitViewController(_ s: UISplitViewController, willChangeTo m: UISplitViewController.DisplayMode)
     func splitViewController(_ s: UISplitViewController, willShow c: UISplitViewController.Column)
     func splitViewController(_ s: UISplitViewController, willHide c: UISplitViewController.Column)
+    func splitViewController(_ s: UISplitViewController, didShow c: UISplitViewController.Column)
+    func splitViewController(_ s: UISplitViewController, didHide c: UISplitViewController.Column)
     /// Which of them is on top once they are one
     func splitViewController(_ s: UISplitViewController, topColumnForCollapsingToProposedTopColumn c: UISplitViewController.Column) -> UISplitViewController.Column
     func splitViewController(_ s: UISplitViewController, displayModeForExpandingToProposedDisplayMode m: UISplitViewController.DisplayMode) -> UISplitViewController.DisplayMode
@@ -27,6 +29,8 @@ extension UISplitViewControllerDelegate {
     public func splitViewController(_ s: UISplitViewController, willChangeTo m: UISplitViewController.DisplayMode) {}
     public func splitViewController(_ s: UISplitViewController, willShow c: UISplitViewController.Column) {}
     public func splitViewController(_ s: UISplitViewController, willHide c: UISplitViewController.Column) {}
+    public func splitViewController(_ s: UISplitViewController, didShow c: UISplitViewController.Column) {}
+    public func splitViewController(_ s: UISplitViewController, didHide c: UISplitViewController.Column) {}
     public func splitViewController(_ s: UISplitViewController, topColumnForCollapsingToProposedTopColumn c: UISplitViewController.Column) -> UISplitViewController.Column { c }
     public func splitViewController(_ s: UISplitViewController, displayModeForExpandingToProposedDisplayMode m: UISplitViewController.DisplayMode) -> UISplitViewController.DisplayMode { m }
     public func splitViewControllerDidCollapse(_ s: UISplitViewController) {}
@@ -64,11 +68,13 @@ extension UISplitViewControllerDelegate {
     public required init?(coder: NSCoder) { style = coder.nib?.columns ?? .unspecified; super.init(coder: coder); coder.nib?.read(self) }
 
     open weak var delegate: (any UISplitViewControllerDelegate)?
-    open private(set) var isCollapsed = false, displayMode = DisplayMode.secondaryOnly
+    open private(set) var isCollapsed = false { didSet { if isCollapsed != oldValue { NotificationCenter.default.post(name: UIViewController.showDetailTargetDidChangeNotification, object: self) } } }
+    open private(set) var displayMode = DisplayMode.secondaryOnly
     open var preferredDisplayMode = DisplayMode.automatic, preferredSplitBehavior = SplitBehavior.automatic, primaryEdge = PrimaryEdge.leading, primaryBackgroundStyle = BackgroundStyle.sidebar
     open var splitBehavior: SplitBehavior { preferredSplitBehavior == .automatic ? .tile : preferredSplitBehavior }
     open var presentsWithGesture = true, showsSecondaryOnlyButton = false, displayModeButtonVisibility = DisplayModeButtonVisibility.automatic
     open var preferredPrimaryColumnWidthFraction = automaticDimension, preferredPrimaryColumnWidth = automaticDimension, minimumPrimaryColumnWidth = automaticDimension, maximumPrimaryColumnWidth = automaticDimension
+    open var preferredSecondaryColumnWidthFraction = automaticDimension, preferredInspectorColumnWidthFraction = automaticDimension
     open var preferredSupplementaryColumnWidthFraction = automaticDimension, preferredSupplementaryColumnWidth = automaticDimension, minimumSupplementaryColumnWidth = automaticDimension, maximumSupplementaryColumnWidth = automaticDimension
     open var minimumSecondaryColumnWidth = automaticDimension, preferredSecondaryColumnWidth = automaticDimension, preferredInspectorColumnWidth = automaticDimension, minimumInspectorColumnWidth = automaticDimension, maximumInspectorColumnWidth = automaticDimension
     open var primaryColumnWidth: CGFloat { style == .tripleColumn ? 280 : 320 }
@@ -139,9 +145,9 @@ extension UISplitViewControllerDelegate {
         guard let root else { return }
         let top = delegate?.splitViewController(self, topColumnForCollapsingToProposedTopColumn: given[top] == nil ? .primary : top) ?? top, order: [Column] = [.supplementary, .secondary]
         let over = top == .primary ? [] : order.prefix(top == .supplementary ? 1 : 2).filter { stacks[$0] != nil }
-        delegate?.splitViewController(self, willShow: .primary)
+        comes(.primary)
         for k in over { stacks[k]!.viewControllers.first?.loadViewIfNeeded() }
-        if let last = over.last { delegate?.splitViewController(self, willHide: .primary); delegate?.splitViewController(self, willShow: last) }
+        if let last = over.last { leaves(.primary); comes(last) }
         root.columns = self
         for k in over { stacks[k]!.columns = self }
         quietly { root.viewControllers = Array(root.viewControllers.prefix(1)) + over.map { stacks[$0]! } }
@@ -155,18 +161,28 @@ extension UISplitViewControllerDelegate {
         if old.count > 1 {
             let eaten = delegate?.splitViewController(self, collapseSecondary: old[1], onto: all) == true
             if !eaten { ((old[1] as? UINavigationController)?.viewControllers.first ?? old[1]).loadViewIfNeeded() }
-            delegate?.splitViewController(self, willShow: .primary)
-            if !eaten, let n = all as? UINavigationController {
-                (stacks[.primary], stacks[.secondary], n.columns) = (n, old[1] as? UINavigationController, self)
-                delegate?.splitViewController(self, willHide: .primary)
-                delegate?.splitViewController(self, willShow: .secondary)
-                quietly { n.viewControllers += [old[1]] }
-            }
+            comes(.primary)
+            if !eaten { all.collapseSecondaryViewController(old[1], for: self) }
         }
         takes(all)
     }
+    func goes(_ second: UIViewController, onto n: UINavigationController) {
+        (stacks[.primary], stacks[.secondary], n.columns) = (n, second as? UINavigationController, self)
+        leaves(.primary)
+        comes(.secondary)
+        quietly { n.viewControllers += [second] }
+    }
     private func mode() { if displayMode != .oneBesideSecondary { delegate?.splitViewController(self, willChangeTo: .oneBesideSecondary); displayMode = .oneBesideSecondary } }
 
+    private func comes(_ c: Column) { delegate?.splitViewController(self, willShow: c); then { $0.delegate?.splitViewController($0, didShow: c) } }
+    private func leaves(_ c: Column) { delegate?.splitViewController(self, willHide: c); then { $0.delegate?.splitViewController($0, didHide: c) } }
+    /// Once what moves for it is there
+    private func then(_ f: @escaping (UISplitViewController) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if let t = root?.transitionCoordinator { t.animate(alongsideTransition: nil) { [weak self] _ in if let self { f(self) } } } else { f(self) }
+        }
+    }
     /// The column whose own screen is the one that is seen
     private var shown: Column? {
         guard let root, let last = root.viewControllers.last else { return nil }
@@ -181,15 +197,15 @@ extension UISplitViewControllerDelegate {
         guard !isQuiet, now != before else { return }
         let was = before
         before = now
-        if back, let now { delegate?.splitViewController(self, willShow: now) }
-        if let was { delegate?.splitViewController(self, willHide: was) }
-        if !back, let now { delegate?.splitViewController(self, willShow: now) }
+        if back, let now { comes(now) }
+        if let was { leaves(was) }
+        if !back, let now { comes(now) }
     }
     open func show(_ c: Column) {
         guard isCollapsed, !only, let root else { return }
         if c == .primary {
             guard root.viewControllers.count > 1 else { return }
-            if let shown { delegate?.splitViewController(self, willHide: shown) }
+            if let shown { leaves(shown) }
             return quietly { root.popToRootViewController(animated: true) }
         }
         guard let n = stacks[c] else { return }
@@ -198,19 +214,19 @@ extension UISplitViewControllerDelegate {
         // What is between them comes first, without a motion.
         if c == .secondary, let middle = stacks[.supplementary], !root.viewControllers.contains(middle) {
             middle.columns = self
-            delegate?.splitViewController(self, willShow: .supplementary)
-            if let shown { delegate?.splitViewController(self, willHide: shown) }
+            comes(.supplementary)
+            if let shown { leaves(shown) }
             quietly { root.pushViewController(middle, animated: false) }
             root.view.layoutIfNeeded()
-            delegate?.splitViewController(self, willHide: .supplementary)
-            delegate?.splitViewController(self, willShow: .secondary)
-        } else if let shown { delegate?.splitViewController(self, willHide: shown) }
+            leaves(.supplementary)
+            comes(.secondary)
+        } else if let shown { leaves(shown) }
         quietly { root.pushViewController(n, animated: true) }
     }
     open func hide(_ c: Column) {
         guard isCollapsed, !only, let root, c != .primary, let n = stacks[c], let i = root.viewControllers.firstIndex(of: n), i > 0 else { return }
         let to = root.viewControllers[i - 1]
-        if let k = i == 1 ? .primary : stacks.first(where: { $0.value === to })?.key { delegate?.splitViewController(self, willShow: k) }
+        if let k = i == 1 ? .primary : stacks.first(where: { $0.value === to })?.key { comes(k) }
         quietly { root.popToViewController(to, animated: true) }
     }
     open func isShowing(_ c: Column) -> Bool { isCollapsed ? c == shown : false }

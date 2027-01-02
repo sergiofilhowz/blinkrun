@@ -26,7 +26,18 @@ open class NSItemProvider: NSObject, NSCopying, @unchecked Sendable {
     public static let errorDomain = "NSItemProviderErrorDomain"
     /// Thrown by one of the phone's own that says nothing of why it can't be made
     public struct _Nothing: Error { public init() {} }
+    public typealias CompletionHandler = ((any NSSecureCoding)?, (any Error)?) -> Void
+    public typealias LoadHandler = @Sendable (CompletionHandler?, AnyClass?, [AnyHashable: Any]?) -> Void
+    @_foreign public enum PreferredPresentationStyle: Int, Sendable { case unspecified, inline, attachment }
     open var suggestedName: String?
+    /// What the one that shows it may go by, and what only the same team's apps may read
+    open var preferredPresentationSize = CGSize.zero, preferredPresentationStyle = PreferredPresentationStyle.unspecified, teamData: Data?
+    /// Makes a picture of it that is smaller
+    open var previewImageHandler: LoadHandler?
+    open func loadPreviewImage(options: [AnyHashable: Any]! = [:], completionHandler done: CompletionHandler!) {
+        nonisolated(unsafe) let done = done, options = options
+        later { [self] in if let f = previewImageHandler { f(done, nil, options) } else { done?(nil, Self.none("com.apple.private.itemprovider.preview")) } }
+    }
     private var types: [(id: String, load: (@escaping Done) -> Progress?)] = []
     private var file: URL?
     /// Its type is asked for when somebody wants it: who knows the types may come after the file.
@@ -52,7 +63,7 @@ open class NSItemProvider: NSObject, NSCopying, @unchecked Sendable {
     /// What a copy of a file of this type is called, if nobody says it: `PNG image.png`.
     nonisolated(unsafe) public static var nameOfType: (String) -> String = { _ in "file" }
     private func add(_ id: String, _ load: @escaping (@escaping Done) -> Progress?) { if let i = types.firstIndex(where: { $0.id == id }) { types[i].load = load } else { types.append((id, load)) } }
-    open func copy(with zone: NSZone? = nil) -> Any { let p = NSItemProvider(); (p.suggestedName, p.types, p.file) = (suggestedName, types, file); return p }
+    open func copy(with zone: NSZone? = nil) -> Any { let p = NSItemProvider(); (p.suggestedName, p.types, p.file) = (suggestedName, types, file); (p.preferredPresentationSize, p.preferredPresentationStyle, p.teamData, p.previewImageHandler) = (preferredPresentationSize, preferredPresentationStyle, teamData, previewImageHandler); return p }
 
     open func registerObject(_ o: any NSItemProviderWriting, visibility v: NSItemProviderRepresentationVisibility) {
         for id in o.writableTypeIdentifiersForItemProvider { registerDataRepresentation(forTypeIdentifier: id, visibility: o.itemProviderVisibilityForRepresentation(withTypeIdentifier: id)) { o.loadData(withTypeIdentifier: id, forItemProviderCompletionHandler: $0) } }

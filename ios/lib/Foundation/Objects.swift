@@ -146,6 +146,8 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     open var classForCoder: AnyClass { type(of: self) }
     open var classForKeyedArchiver: AnyClass? { classForCoder }
     open func replacementObject(for coder: NSCoder) -> Any? { self }
+    /// What takes its place once it was read
+    open func awakeAfter(using coder: NSCoder) -> Any? { self }
 
     public static func == (a: NSObject, b: NSObject) -> Bool { a === b || a.isEqual(b) }
     public final func hash(into hasher: inout Hasher) { hasher.combine(hash) }
@@ -261,7 +263,18 @@ open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     /// A range, a point, a size, a rectangle or whatever else a module of ours puts there.
     public let held: Any
     public init(holding value: Any) { held = value }
-    public required init(bytes: UnsafeRawPointer, objCType type: UnsafePointer<Int8>) { unready("NSValue(bytes:objCType:)") }
+    public required init(bytes p: UnsafeRawPointer, objCType type: UnsafePointer<Int8>) {
+        switch String(cString: type) {
+        case "{_NSRange=QQ}": held = p.loadUnaligned(as: NSRange.self)
+        case "{CGPoint=dd}": held = p.loadUnaligned(as: CGPoint.self)
+        case "{CGSize=dd}": held = p.loadUnaligned(as: CGSize.self)
+        case "{CGRect={CGPoint=dd}{CGSize=dd}}": held = p.loadUnaligned(as: CGRect.self)
+        case let t where t.hasPrefix("^") || t == "*": held = p.loadUnaligned(as: UInt.self)
+        case let t where t.count == 1 && "cCsSiIlLqQfdB".contains(t): held = NSNumber(bytes: p, objCType: type)
+        case let t: unready("NSValue(bytes:objCType: \"\(t)\")")
+        }
+    }
+    public convenience init(_ p: UnsafeRawPointer, withObjCType type: UnsafePointer<Int8>) { self.init(bytes: p, objCType: type) }
     public required init?(coder: NSCoder) {
         switch coder.decodeInteger(forKey: "NS.special") {
         case 1: held = coder.decodeCGPoint(forKey: "NS.pointval")
@@ -313,6 +326,7 @@ open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         case is CGPoint: return cString("{CGPoint=dd}")
         case is CGSize: return cString("{CGSize=dd}")
         case is CGRect: return cString("{CGRect={CGPoint=dd}{CGSize=dd}}")
+        case let n as NSNumber: return n.objCType
         default: return cString("^v")
         }
     }
@@ -323,6 +337,7 @@ open class NSValue: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         case let v as CGSize: to.storeBytes(of: v, as: CGSize.self)
         case let v as CGRect: to.storeBytes(of: v, as: CGRect.self)
         case let v as UInt: to.storeBytes(of: v, as: UInt.self)
+        case let n as NSNumber: n.getValue(to)
         default: unready("getValue of \(type(of: held))")
         }
     }

@@ -22,7 +22,13 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         return AskedPart(.pickerWheel, all, frame: (superview as? UIPickerView).map { p in p.convert(p.reach(of: self), to: nil) })
     }
     override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
-    override var accessibilityLabel: String? { get { (superview as? UIPickerView)?.named(self) } set {} }
+    override var accessibilityLabel: String? { get { accessibilityAttributedLabel?.string } set {} }
+    override var accessibilityAttributedLabel: NSAttributedString? { get { said("Label") { $0.pickerView($1, accessibilityAttributedLabelForComponent: $2) } } set {} }
+    override var accessibilityHint: String? { get { accessibilityAttributedHint?.string } set {} }
+    override var accessibilityAttributedHint: NSAttributedString? { get { said("Hint") { $0.pickerView($1, accessibilityAttributedHintForComponent: $2) } } set {} }
+    override var accessibilityUserInputLabels: [String]! { get { accessibilityAttributedUserInputLabels?.map(\.string) } set {} }
+    override var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { said("UserInputLabels") { $0.pickerView($1, accessibilityAttributedUserInputLabelsForComponent: $2) } } set {} }
+    private func said<T>(_ what: String, _ f: (any UIPickerViewAccessibilityDelegate, UIPickerView, Int) -> T?) -> T? { (superview as? UIPickerView)?.said(self, what, f) }
     override var accessibilityTraits: UIAccessibilityTraits { get { isChosen ? [.adjustable, .selected] : .adjustable } set {} }
     /// Apple's says so of the wheels of a date, and beside a day of those of its time, but not of a time alone.
     private var isChosen: Bool {
@@ -92,9 +98,10 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     /// The view of a row, while there is one.
     open func view(forRow r: Int, forComponent c: Int) -> UIView? { _ = fill(); stock(); return made[Spot(c: c, r: r)] }
     open func rowSize(forComponent c: Int) -> CGSize { let all = fill(); return all.indices.contains(c) ? CGSize(width: span(c).wide, height: all[c][0].tall) : .zero }
-    fileprivate func named(_ w: Wheel) -> String? {
-        guard says.has("pickerView:accessibilityLabelForComponent:"), let c = columns.firstIndex(where: { $0[0] === w }) else { return nil }
-        return (delegate as? any UIPickerViewAccessibilityDelegate)?.pickerView(self, accessibilityLabelForComponent: c)
+    /// What the app says of a column to those who hear it, if it does
+    fileprivate func said<T>(_ w: Wheel, _ what: String, _ f: (any UIPickerViewAccessibilityDelegate, UIPickerView, Int) -> T?) -> T? {
+        guard says.has("pickerView:accessibility\(what)ForComponent:") || says.has("pickerView:accessibilityAttributed\(what)ForComponent:"), let d = delegate as? any UIPickerViewAccessibilityDelegate, let c = columns.firstIndex(where: { $0[0] === w }) else { return nil }
+        return f(d, self, c)
     }
     /// The columns, made when they are first asked for.
     private func fill() -> [[Wheel]] {

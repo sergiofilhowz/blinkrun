@@ -239,11 +239,17 @@ import os
     private func goesAgain(_ a: CAAnimation) {
         if let repeats { (a.repeatCount, a.autoreverses) = repeats } else if options.contains(.repeat) { a.repeatCount = .greatestFiniteMagnitude; a.autoreverses = options.contains(.autoreverse) }
     }
+    /// Whether all that is due is done whenever it is another who moves things, or nobody
+    private(set) var flushes = false
+    static func flush() { for w in UIWindow.seen { w.layoutIfNeeded() } }
     func run(_ body: () -> Void, _ done: ((Bool) -> Void)?) {
         let was = Self.now
+        flushes = options.contains(.flushUpdates) || was?.flushes == true
+        if flushes { Self.flush() }
         Self.now = self
         tally = done.map { Tally($0) }
         body()
+        if flushes { Self.flush() }
         Self.now = was
         steps?.go { l, a in
             (a.duration, a.fillMode, a.meter, a.tally, a.reach) = (lasts, .both, meter, tally, reach)
@@ -362,6 +368,8 @@ extension UIView {
     public class func setAnimationDelay(_ d: TimeInterval) { if !older.isEmpty { say { said.delay = d } } }
     public class func setAnimationCurve(_ c: AnimationCurve) { if !older.isEmpty { say { said.options = AnimationOptions(rawValue: UInt(c.rawValue) << 16) } } }
     public class func setAnimationRepeatCount(_ n: Float) { if !older.isEmpty { say { said.count = n } } }
+    @_foreign public nonisolated enum AnimationTransition: Int, Sendable { case none, flipFromLeft, flipFromRight, curlUp, curlDown }
+    public class func setAnimationTransition(_ t: AnimationTransition, for v: UIView, cache: Bool) { if t != .none { unready("a view that flips between beginAnimations and commitAnimations") as Void } }
     public class func setAnimationRepeatAutoreverses(_ b: Bool) { if !older.isEmpty { say { said.back = b } } }
 }
 /// The same for a movement that somebody else says: how far it is after so many seconds.

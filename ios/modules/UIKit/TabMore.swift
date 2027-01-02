@@ -91,6 +91,8 @@ extension UITab {
     }
     open var children: [UITab] { didSet { for one in oldValue where one.parent === self { one.parent = nil }; for one in children { one.parent = self }; if let s = selectedChild, !children.contains(where: { $0 === s }) { selectedChild = nil } } }
     open var selectedChild: UITab? { didSet { if let s = selectedChild, !children.contains(where: { $0 === s }) { selectedChild = nil } } }
+    /// Of a sidebar's line for it, which a phone doesn't have
+    open var isCollapsedByDefault = false, isSidebarDestination = false
     open var defaultChildIdentifier: String?, managingNavigationController: UINavigationController?
     open var sidebarAppearance = SidebarAppearance.automatic, sidebarActions: [UIAction] = [], allowsReordering = false, displayOrderIdentifiers: [String] = []
     open var displayOrder: [UITab] { let first = displayOrderIdentifiers.compactMap { n in children.first { $0.identifier == n } }; return first + children.filter { c in !first.contains { $0 === c } } }
@@ -109,37 +111,87 @@ extension UITab {
 
 // MARK: The sidebar that a phone doesn't show
 
+extension UITab {
+    /// The outermost of the groups that it is in that has a stack for the screens of its tabs
+    public var managingTabGroup: UITabGroup? { sequence(first: self, next: { $0.parent }).dropFirst().compactMap { $0 as? UITabGroup }.last { $0.managingNavigationController != nil } }
+}
 extension UITabBarController {
+    /// What neither the bar nor the sidebar covers
+    public var contentLayoutGuide: UILayoutGuide {
+        view.guide("UITabBarControllerContentLayoutGuide") { [weak self] v in
+            guard let self, hasBar else { return .zero }
+            return UIEdgeInsets(top: 0, left: 0, bottom: max(0, v.bounds.maxY - v.convert(tabBar.bounds, from: tabBar).minY), right: 0)
+        }
+    }
+    public func performBatchUpdates(_ f: () -> Void) { f() }
+    /// The one that stands out of the others. Who names none has the tab for searching stand by itself.
+    public var prominentTabIdentifier: String? { get { nil } set { if let newValue, tab(forIdentifier: newValue) is UISearchTab == false { unready("a tab that stands out of the others: prominentTabIdentifier") } } }
+    public func setProminentTabIdentifier(_ identifier: String?, animated: Bool) { prominentTabIdentifier = identifier }
+
     @MainActor @preconcurrency public final class Sidebar: NSObject {
         @_foreign("UITabBarControllerLayout") public nonisolated enum Layout: Int, Sendable { case automatic, overlap, tile }
+        @_foreign("UITabBarControllerSidebarPlacement") public nonisolated enum Placement: Int, Sendable { case automatic, sidebar, tabBar }
+        public enum ScrollTarget { case header, footer, tab(UITab) }
         private unowned let own: UITabBarController
         init(_ c: UITabBarController) { own = c; super.init() }
-        public weak var delegate: (any SidebarDelegate)?
+        public weak var delegate: (any Delegate)?
+        public var isAvailable: Bool { false }
         /// An app may ask for it, and a phone stays as it is.
         public var isHidden: Bool { get { true } set {} }
-        public var preferredLayout = Layout.automatic, navigationOverflowItems: UIDeferredMenuElement?
+        public var preferredLayout = Layout.automatic, preferredPlacement = Placement.automatic, navigationOverflowItems: UIDeferredMenuElement?
         public var headerContentConfiguration: (any UIContentConfiguration)?, footerContentConfiguration: (any UIContentConfiguration)?, bottomBarView: UIView?
         public func reconfigureItem(for t: UITab) {}
+        public func scroll(to target: ScrollTarget, animated: Bool) {}
         public func animateAlongsideTransition(_ a: @escaping () -> Void, completion: (() -> Void)? = nil) { a(); completion?() }
-    }
-    @MainActor @preconcurrency public protocol SidebarDelegate: NSObjectProtocol {
-        func tabBarController(_ c: UITabBarController, sidebarVisibilityWillChange s: Sidebar, animator: any UITabBarController.Sidebar.Animating)
-        func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, itemFor r: UITabSidebarItem.Request) -> UITabSidebarItem
+
+        @MainActor @preconcurrency public protocol Animating: NSObjectProtocol { func addAnimations(_ a: @escaping () -> Void); func addCompletion(_ c: @escaping () -> Void) }
+        /// None of it is asked of a phone.
+        @MainActor @preconcurrency public protocol Delegate: NSObjectProtocol {
+            func tabBarController(_ c: UITabBarController, sidebarVisibilityWillChange s: Sidebar, animator: any Animating)
+            func tabBarController(_ c: UITabBarController, sidebarAvailabilityDidChange s: Sidebar)
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, itemFor r: UITabSidebarItem.Request) -> UITabSidebarItem
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, update item: UITabSidebarItem)
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, willBeginDisplaying tab: UITab)
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, didEndDisplaying tab: UITab)
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, leadingSwipeActionsConfigurationFor tab: UITab) -> UISwipeActionsConfiguration?
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, trailingSwipeActionsConfigurationFor tab: UITab) -> UISwipeActionsConfiguration?
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, contextMenuConfigurationFor tab: UITab) -> UIContextMenuConfiguration?
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, itemsForBeginning d: any UIDragSession, tab: UITab) -> [UIDragItem]
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, itemsForAddingTo d: any UIDragSession, tab: UITab) -> [UIDragItem]
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, sidebarAction a: UIAction, group: UITabGroup, operationForAcceptingItemsFrom d: any UIDropSession) -> UIDropOperation
+            func tabBarController(_ c: UITabBarController, sidebar s: Sidebar, sidebarAction a: UIAction, group: UITabGroup, acceptItemsFrom d: any UIDropSession)
+        }
     }
 }
-extension UITabBarController.Sidebar {
-    @MainActor @preconcurrency public protocol Animating: NSObjectProtocol { func addAnimations(_ a: @escaping () -> Void); func addCompletion(_ c: @escaping () -> Void) }
-}
-extension UITabBarController.SidebarDelegate {
-    public func tabBarController(_ c: UITabBarController, sidebarVisibilityWillChange s: UITabBarController.Sidebar, animator: any UITabBarController.Sidebar.Animating) {}
-    public func tabBarController(_ c: UITabBarController, sidebar s: UITabBarController.Sidebar, itemFor r: UITabSidebarItem.Request) -> UITabSidebarItem { UITabSidebarItem(from: r) }
+extension UITabBarController.Sidebar.Delegate {
+    public typealias Bar = UITabBarController.Sidebar
+    public func tabBarController(_ c: UITabBarController, sidebarVisibilityWillChange s: Bar, animator: any Bar.Animating) {}
+    public func tabBarController(_ c: UITabBarController, sidebarAvailabilityDidChange s: Bar) {}
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, itemFor r: UITabSidebarItem.Request) -> UITabSidebarItem { UITabSidebarItem(request: r) }
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, update item: UITabSidebarItem) {}
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, willBeginDisplaying tab: UITab) {}
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, didEndDisplaying tab: UITab) {}
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, leadingSwipeActionsConfigurationFor tab: UITab) -> UISwipeActionsConfiguration? { nil }
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, trailingSwipeActionsConfigurationFor tab: UITab) -> UISwipeActionsConfiguration? { nil }
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, contextMenuConfigurationFor tab: UITab) -> UIContextMenuConfiguration? { nil }
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, itemsForBeginning d: any UIDragSession, tab: UITab) -> [UIDragItem] { [] }
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, itemsForAddingTo d: any UIDragSession, tab: UITab) -> [UIDragItem] { [] }
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, sidebarAction a: UIAction, group: UITabGroup, operationForAcceptingItemsFrom d: any UIDropSession) -> UIDropOperation { .cancel }
+    public func tabBarController(_ c: UITabBarController, sidebar s: Bar, sidebarAction a: UIAction, group: UITabGroup, acceptItemsFrom d: any UIDropSession) {}
 }
 /// A line of a sidebar
 @MainActor @preconcurrency open class UITabSidebarItem: NSObject {
     public enum Content { case tab(UITab), action(UIAction) }
-    @MainActor public struct Request { public let content: Content; public var tab: UITab? { if case .tab(let t) = content { return t }; return nil }; public var action: UIAction? { if case .action(let a) = content { return a }; return nil } }
+    @MainActor @preconcurrency public final class Request: NSObject {
+        public let content: Content
+        init(_ c: Content) { content = c; super.init() }
+        public var tab: UITab? { if case .tab(let t) = content { return t }; return nil }
+        public var action: UIAction? { if case .action(let a) = content { return a }; return nil }
+    }
     public let content: Content
-    public init(from r: Request) { content = r.content; super.init() }
+    public init(request r: Request) { content = r.content; super.init() }
     open var contentConfiguration: any UIContentConfiguration = UIListContentConfiguration.sidebarCell(), backgroundConfiguration = UIBackgroundConfiguration.listCell(), accessories: [UICellAccessory] = []
+    open var configurationState: UICellConfigurationState { UICellConfigurationState(traitCollection: .current) }
     open func defaultContentConfiguration() -> UIListContentConfiguration { .sidebarCell() }
+    open func defaultBackgroundConfiguration() -> UIBackgroundConfiguration { .listCell() }
 }

@@ -24,6 +24,11 @@ import Foundation
     public init(windowScene: UIWindowScene) { isOfView = false; super.init() }
     /// It goes while the view is in a window.
     public init(view v: UIView) { (view, isOfView) = (v, true); super.init() }
+    public convenience init(windowScene: UIWindowScene, actionHandler handler: @escaping (UIUpdateLink, UIUpdateInfo) -> Void) { self.init(windowScene: windowScene); addAction(handler: handler) }
+    public convenience init(windowScene: UIWindowScene, actionTarget target: Any, selector: Selector) { self.init(windowScene: windowScene); addAction(target: target, selector: selector) }
+    public convenience init(view: UIView, actionHandler handler: @escaping (UIUpdateLink, UIUpdateInfo) -> Void) { self.init(view: view); addAction(handler: handler) }
+    public convenience init(view: UIView, actionTarget target: Any, selector: Selector) { self.init(view: view); addAction(target: target, selector: selector) }
+    public func currentUpdateInfo() -> UIUpdateInfo? { isOfView && view?.window == nil ? nil : UIUpdateInfo.now }
     private var all: [(phase: UIUpdateActionPhase, does: (UIUpdateLink, UIUpdateInfo) -> Void)] = [], link: CADisplayLink?
     public func addAction(to p: UIUpdateActionPhase, handler: @escaping (UIUpdateLink, UIUpdateInfo) -> Void) { all.append((p, handler)) }
     public func addAction(handler: @escaping (UIUpdateLink, UIUpdateInfo) -> Void) { addAction(to: .beforeCADisplayLinkDispatch, handler: handler) }

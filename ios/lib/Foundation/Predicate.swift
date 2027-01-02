@@ -163,12 +163,6 @@ extension Expression: CustomStringConvertible, CustomDebugStringConvertible {
     public var debugDescription: String { "\(_says)" }
 }
 
-/// Apple's writes the types of all that is in it.
-extension Predicate: Codable {
-    public init(from d: any Decoder) throws { unready("a Predicate that is read from what was encoded") }
-    public func encode(to e: any Encoder) throws { unready("a Predicate that is encoded") }
-}
-
 // What the macros become
 public func _predicate<A>(_ f: @escaping (A) throws -> Bool, _ says: _Asked) -> Predicate<A> { Predicate<A>(_says: says) { try f($0[0] as! A) } }
 public func _predicate<A>(of: A.Type, _ f: @escaping (A) throws -> Bool, _ says: _Asked) -> Predicate<A> { _predicate(f, says) }
