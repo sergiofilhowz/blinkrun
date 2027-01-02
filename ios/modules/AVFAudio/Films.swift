@@ -31,6 +31,8 @@ import Foundation
         public var isKnown = true
     }
     public var duration = CMTime.zero, tracks: [Track] = []
+    /// One with nothing in it
+    public static let empty = Film()
     public var isPlayable: Bool { !tracks.isEmpty && tracks.allSatisfy(\.isKnown) }
     /// How large its picture is as it is shown.
     public var size: CGSize {

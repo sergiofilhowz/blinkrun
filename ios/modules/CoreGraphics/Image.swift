@@ -59,6 +59,7 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var bitsPerPixel: Int { kind.each }
     public var colorSpace: CGColorSpace? { kind.space }
     public var bitmapInfo: CGBitmapInfo { kind.info }
+    public var pixelFormatInfo: CGImagePixelFormatInfo { CGImagePixelFormatInfo(rawValue: kind.info.rawValue & 0xF0000) ?? .packed }
     public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     public let encoded: Data?

@@ -138,6 +138,8 @@ pub struct Maker {
     // The variables that some `consume x` takes the value of
     consumed: Map<u32, bool>,
     scanned: List<bool>,
+    // The declaration whose body is looked through, before anything of it is made
+    looked: u32,
     // Calls in the runtime by their name
     pub runtime: Map<String, u64>,
     pub ids: Ids,
@@ -350,6 +352,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         boxed: Map<u32, bool>.new(),
         consumed: Map<u32, bool>.new(),
         scanned: List<bool>.new(),
+        looked: 0,
         runtime: Map<String, u64>.new(),
         ids: Ids{ int: 0, truth: 0, string: 0, double: 0, never: 0, any_error: 0 },
         questions: List<Question>.new(),

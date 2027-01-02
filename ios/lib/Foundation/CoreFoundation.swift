@@ -43,6 +43,7 @@ public func CFRangeMake(_ location: Int, _ length: Int) -> CFRange { CFRange(loc
 public let kCFAbsoluteTimeIntervalSince1970: CFTimeInterval = 978307200, kCFAbsoluteTimeIntervalSince1904: CFTimeInterval = 3061152000
 public func CFAbsoluteTimeGetCurrent() -> CFAbsoluteTime { Date().timeIntervalSinceReferenceDate }
 public typealias CFErrorDomain = CFString
+public func CFErrorCreate(_ a: CFAllocator!, _ domain: CFErrorDomain!, _ code: CFIndex, _ info: CFDictionary!) -> CFError! { NSError(domain: domain as String, code: code, userInfo: info as? [String: Any]) }
 public func CFErrorGetCode(_ error: CFError) -> Int { error.code }
 public func CFErrorGetDomain(_ error: CFError) -> CFErrorDomain! { error.domain as CFString }
 public func CFErrorCopyUserInfo(_ error: CFError) -> CFDictionary! { error.userInfo as CFDictionary }
@@ -200,7 +201,7 @@ public enum CFStringEncodings: CFIndex, Sendable {
     case GB_2312_80 = 0x630, GBK_95, GB_18030_2000, ISO_2022_JP = 0x820, EUC_JP = 0x920, EUC_CN = 0x930, EUC_TW, EUC_KR = 0x940, shiftJIS = 0xA01, KOI8_R, big5, macRomanLatin1, HZ_GB_2312, big5_HKSCS_1999, VISCII, KOI8_U, big5_E
 }
 /// Those that Foundation has a number of its own for.
-private let encodings: [(CFStringEncoding, UInt)] = [(0, 30), (0x500, 12), (0x201, 5), (0xB01, 2), (0x600, 1), (0x08000100, 4), (0xBFF, 7), (0x100, 10), (0x202, 9), (0x920, 3), (0xA01, 8), (0x420, 8), (0x501, 15), (0x502, 11), (0x503, 13), (0x504, 14), (0x820, 21), (0x21, 6)]
+private let encodings: [(CFStringEncoding, UInt)] = [(0, 30), (0x500, 12), (0x201, 5), (0xB01, 2), (0x600, 1), (0x08000100, 4), (0xBFF, 7), (0x100, 10), (0x202, 9), (0x920, 3), (0x420, 8), (0x501, 15), (0x502, 11), (0x503, 13), (0x504, 14), (0x820, 21), (0x21, 6)]
 public func CFStringConvertEncodingToNSStringEncoding(_ e: CFStringEncoding) -> UInt { encodings.first { $0.0 == e }?.1 ?? UInt(e) | 0x80000000 }
 public func CFStringConvertNSStringEncodingToEncoding(_ e: UInt) -> CFStringEncoding { encodings.first { $0.1 == e }?.0 ?? CFStringEncoding(truncatingIfNeeded: e & 0x7FFFFFFF) }
 public enum CFStringBuiltInEncodings: CFStringEncoding, Sendable {

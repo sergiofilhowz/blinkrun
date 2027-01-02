@@ -363,8 +363,8 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     open func didChangeValue(forKey key: String, withSetMutation m: NSKeyValueSetMutationKind, using objects: Set<AnyHashable>) { didChangeValue(forKey: key) }
     open func mutableSetValue(forKey key: String) -> NSMutableSet { guard let i = entity._place(key) else { return value(forUndefinedKey: key) as! NSMutableSet }; return LiveSet(self, i) }
     open func mutableOrderedSetValue(forKey key: String) -> NSMutableOrderedSet { guard let i = entity._place(key) else { return value(forUndefinedKey: key) as! NSMutableOrderedSet }; return LiveOrderedSet(self, i) }
-    open func dictionaryWithValues(forKeys keys: [String]) -> [String: Any] { Dictionary(keys.map { ($0, value(forKey: $0) ?? NSNull()) }) { $1 } }
-    open func setValuesForKeys(_ all: [String: Any]) { for (k, v) in all { setValue(v is NSNull ? nil : v, forKey: k) } }
+    open override func dictionaryWithValues(forKeys keys: [String]) -> [String: Any] { Dictionary(keys.map { ($0, value(forKey: $0) ?? NSNull()) }) { $1 } }
+    open override func setValuesForKeys(_ all: [String: Any]) { for (k, v) in all { setValue(v is NSNull ? nil : v, forKey: k) } }
 
     open func hasFault(forRelationshipNamed key: String) -> Bool {
         guard let i = entity._place(key), let r = entity._all[i] as? NSRelationshipDescription else { return false }

@@ -84,6 +84,12 @@ open class AVAsset: NSObject, AVAsynchronousKeyValueLoading, @unchecked Sendable
     open var preferredTransform: CGAffineTransform { tracks.first { $0.mediaType == .video }?.preferredTransform ?? .identity }
     open func tracks(withMediaType t: AVMediaType) -> [AVAssetTrack] { tracks.filter { $0.mediaType == t } }
 }
+public protocol _OfFile {}
+extension _OfFile where Self: AVAsset {
+    /// What is at a URL is an `AVURLAsset`, also for who asks for no more than an asset.
+    public init(url: URL) { self = AVURLAsset(url: url, options: nil) as! Self }
+}
+extension AVAsset: _OfFile {}
 open class AVURLAsset: AVAsset, @unchecked Sendable {
     public let url: URL, resourceLoader = AVAssetResourceLoader()
     public init(url: URL, options: [String: Any]? = nil) { self.url = url; super.init() }
@@ -111,7 +117,47 @@ public final class AVAssetResourceLoadingRequest: NSObject, @unchecked Sendable 
     public func finishLoading() { end(nil) }
     public func finishLoading(with e: (any Error)?) { end(e ?? URLError(.unknown)) }
 }
-public final class AVAssetImageGenerator: NSObject, @unchecked Sendable { public var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity; private let asset: AVAsset; public init(asset: AVAsset) { self.asset = asset; super.init() }; public func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) { if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }; throw AVError(.noImageAtTime) }; public func cancelAllCGImageGeneration() {} }
+open class AVAssetImageGenerator: NSObject, @unchecked Sendable {
+    @_foreign public enum Result: Int, Sendable { case succeeded, failed, cancelled }
+    public let asset: AVAsset
+    open var appliesPreferredTrackTransform = false, maximumSize = CGSize.zero, requestedTimeToleranceBefore = CMTime.positiveInfinity, requestedTimeToleranceAfter = CMTime.positiveInfinity
+    private let lock = NSLock()
+    private var going: [Task<Void, Never>] = []
+    public init(asset: AVAsset) { self.asset = asset; super.init() }
+    open func image(at: CMTime) async throws -> (image: CGImage, actualTime: CMTime) {
+        if try await asset.film().tracks.contains(where: { $0.type == .video }) { unready("a picture of a film") }
+        throw AVError(.noImageAtTime)
+    }
+    open func generateCGImagesAsynchronously(forTimes all: [NSValue], completionHandler f: @escaping AVAssetImageGeneratorCompletionHandler) {
+        let t = Task.detached { [self] in
+            for one in all {
+                let time = one.timeValue
+                if Task.isCancelled { f(time, nil, .invalid, .cancelled, nil); continue }
+                do { let (image, actual) = try await image(at: time); f(time, image, actual, .succeeded, nil) } catch { f(time, nil, .invalid, .failed, error) }
+            }
+        }
+        lock.withLock { going.append(t) }
+    }
+    open func copyCGImage(at time: CMTime, actualTime: UnsafeMutablePointer<CMTime>?) throws -> CGImage {
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var out: Swift.Result<(image: CGImage, actualTime: CMTime), any Error>?
+        Task.detached { [self] in do { out = .success(try await image(at: time)) } catch { out = .failure(error) }; done.signal() }
+        done.wait()
+        let got = try out!.get()
+        actualTime?.pointee = got.actualTime
+        return got.image
+    }
+    open func cancelAllCGImageGeneration() { lock.withLock { for t in going { t.cancel() }; going = [] } }
+}
+public typealias AVAssetImageGeneratorCompletionHandler = @Sendable (CMTime, CGImage?, CMTime, AVAssetImageGenerator.Result, (any Error)?) -> Void
+/// Tracks put together from others. Those of other assets can't be put into it yet.
+open class AVComposition: AVAsset, @unchecked Sendable {
+    override func read() async throws -> Film { .empty }
+}
+open class AVMutableComposition: AVComposition, @unchecked Sendable {
+    open func addMutableTrack(withMediaType t: AVMediaType, preferredTrackID: CMPersistentTrackID) -> AVMutableCompositionTrack? { unready("a track of a composition") }
+}
+open class AVMutableCompositionTrack: NSObject, @unchecked Sendable {}
 
 @_foreign public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {
@@ -137,4 +183,8 @@ public final class AVCaptureDevice: NSObject, @unchecked Sendable {
     public class func requestAccess(for t: AVMediaType) async -> Bool { await withCheckedContinuation { c in requestAccess(for: t) { c.resume(returning: $0) } } }
 }
 
+extension NSValue {
+    public convenience init(time: CMTime) { self.init(holding: time) }
+    public var timeValue: CMTime { held as? CMTime ?? .invalid }
+}
 extension NSValue { public var timeRangeValue: CMTimeRange { held as? CMTimeRange ?? CMTimeRange(start: .invalid, duration: .invalid) }; public static func timeRange(_ r: CMTimeRange) -> NSValue { NSValue(holding: r) } }

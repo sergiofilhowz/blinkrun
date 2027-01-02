@@ -165,12 +165,12 @@ private final class Judge: NSObject, URLSessionTaskDelegate, @unchecked Sendable
     }
 }
 
-public struct StreamSocketSecurityLevel: RawRepresentable, Hashable, Sendable {
+public struct StreamSocketSecurityLevel: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
     public static let none = Self(rawValue: "kCFStreamSocketSecurityLevelNone"), ssLv2 = Self(rawValue: "kCFStreamSocketSecurityLevelSSLv2"), ssLv3 = Self(rawValue: "kCFStreamSocketSecurityLevelSSLv3"), tlSv1 = Self(rawValue: "kCFStreamSocketSecurityLevelTLSv1"), negotiatedSSL = Self(rawValue: "kCFStreamSocketSecurityLevelNegotiatedSSL")
 }
-public struct StreamNetworkServiceTypeValue: RawRepresentable, Hashable, Sendable {
+public struct StreamNetworkServiceTypeValue: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
     public static let voIP = Self(rawValue: "kCFStreamNetworkServiceTypeVoIP"), video = Self(rawValue: "kCFStreamNetworkServiceTypeVideo"), background = Self(rawValue: "kCFStreamNetworkServiceTypeBackground"), voice = Self(rawValue: "kCFStreamNetworkServiceTypeVoice"), callSignaling = Self(rawValue: "kCFStreamNetworkServiceTypeCallSignaling")
@@ -229,3 +229,9 @@ public func CFReadStreamSetDispatchQueue(_ s: CFReadStream!, _ q: DispatchQueue!
 public func CFWriteStreamSetDispatchQueue(_ s: CFWriteStream!, _ q: DispatchQueue!) { s.queue = q }
 public func CFReadStreamCopyDispatchQueue(_ s: CFReadStream!) -> DispatchQueue! { s.queue }
 public func CFWriteStreamCopyDispatchQueue(_ s: CFWriteStream!) -> DispatchQueue! { s.queue }
+
+/// What Secure Transport would keep of a connection. No stream here has one: its name is in the stream's settings, and its trust a property.
+public final class SSLContext: @unchecked Sendable { private init() {} }
+public let kCFStreamPropertySSLContext = "kCFStreamPropertySSLContext" as CFString
+public func SSLGetPeerDomainNameLength(_ c: SSLContext, _ length: UnsafeMutablePointer<Int>) -> OSStatus { unready("SSLGetPeerDomainNameLength") }
+public func SSLGetPeerDomainName(_ c: SSLContext, _ name: UnsafeMutablePointer<Int8>?, _ length: UnsafeMutablePointer<Int>) -> OSStatus { unready("SSLGetPeerDomainName") }

@@ -325,4 +325,17 @@ func _serveMain(_ body: @escaping () async throws -> Void) {
 }
 public func CFRunLoopPerformBlock(_ loop: CFRunLoop!, _ mode: CFTypeRef!, _ block: (() -> Void)!) { loop.own.ask([RunLoop.Mode("\(mode!)")], block) }
 public func CFRunLoopCopyCurrentMode(_ loop: CFRunLoop!) -> CFRunLoopMode? { loop.own.currentMode.map { CFRunLoopMode($0.rawValue as CFString) } }
-public func CFRunLoopAddTimer(_ loop: CFRunLoop!, _ timer: Timer!, _ mode: CFRunLoopMode!) { loop.own.add(timer, forMode: mode.own) }
+public typealias CFRunLoopTimer = Timer
+public func CFRunLoopAddTimer(_ loop: CFRunLoop!, _ timer: CFRunLoopTimer!, _ mode: CFRunLoopMode!) { loop.own.add(timer, forMode: mode.own) }
+/// How often, or nothing for one that rings once. What it is to go after has no place here: they go as their time comes.
+public func CFRunLoopTimerCreateWithHandler(_ allocator: CFAllocator!, _ at: CFAbsoluteTime, _ every: CFTimeInterval, _ flags: CFOptionFlags, _ order: CFIndex, _ told: ((CFRunLoopTimer?) -> Void)!) -> CFRunLoopTimer! {
+    Timer(Date(timeIntervalSinceReferenceDate: at), every, every > 0, nil) { told($0) }
+}
+public func CFRunLoopTimerGetNextFireDate(_ t: CFRunLoopTimer!) -> CFAbsoluteTime { t.fireDate.timeIntervalSinceReferenceDate }
+public func CFRunLoopTimerSetNextFireDate(_ t: CFRunLoopTimer!, _ at: CFAbsoluteTime) { t.fireDate = Date(timeIntervalSinceReferenceDate: at) }
+public func CFRunLoopTimerGetInterval(_ t: CFRunLoopTimer!) -> CFTimeInterval { t.timeInterval }
+public func CFRunLoopTimerDoesRepeat(_ t: CFRunLoopTimer!) -> Bool { t.timeInterval > 0 }
+public func CFRunLoopTimerInvalidate(_ t: CFRunLoopTimer!) { t.invalidate() }
+public func CFRunLoopTimerIsValid(_ t: CFRunLoopTimer!) -> Bool { t.isValid }
+public func CFRunLoopTimerGetTolerance(_ t: CFRunLoopTimer!) -> CFTimeInterval { t.tolerance }
+public func CFRunLoopTimerSetTolerance(_ t: CFRunLoopTimer!, _ x: CFTimeInterval) { t.tolerance = x }

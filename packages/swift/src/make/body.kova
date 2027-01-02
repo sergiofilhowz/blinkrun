@@ -1840,16 +1840,16 @@ fn (m: mut Maker)->make_message(id: u32, key: Key) {
     let type: u32 = m->type_of_decl(key.decl, key.pack, key.type)
     let r: Request = Request.of(key.decl, key.pack, key.type, m.mark())
     if key.node == 2 {
-        m->set_member(r, [], self, m->given_as(given[1], type))
+        m->set_member(r, [], self, m->given_as(given[1], type, true))
     } else if d.kind == lang::Dk.Var {
         v = m->read_member(key.decl, key.pack, self, key.type, false)
     } else {
         var args = List<Val>.new()
         for i in 0..<m.w.types.arity(type) {
             if i + 1 < given.len() {
-                args->push(m->given_as(given[i + 1], m.w.types.param(type, i)))
+                args->push(m->given_as(given[i + 1], m.w.types.param(type, i), false))
             } else {
-                args->push(m->given_as(m->nil(given[1].type), m.w.types.param(type, i)))
+                args->push(m->given_as(m->nil(given[1].type), m.w.types.param(type, i), false))
             }
         }
         v = m->call(r, own args, self)
@@ -1865,8 +1865,9 @@ fn (m: mut Maker)->make_message(id: u32, key: Key) {
     m->give(made, out)
 }
 
-// What is in an `Any?` as a value of this type: who calls says that it is one.
-fn (m: mut Maker)->given_as(v: Val, to: u32) Val {
+// What is in an `Any?` as a value of this type: who calls says that it is one. `number`: a number
+// may be of another kind than it, as for who sets a variable by its name.
+fn (m: mut Maker)->given_as(v: Val, to: u32, number: bool) Val {
     if to == lang::T_ANY {
         // What is there, and not that there may be something
         let yes: u32 = m.c->label()
@@ -1883,7 +1884,14 @@ fn (m: mut Maker)->given_as(v: Val, to: u32) Val {
         m.c->put(done)
         return m->owed(home)
     }
-    let got: Val = m->cast(v, to)
+    var got: Val = Val.nothing(lang::T_VOID)
+    let held: lang::Kd = m.kind_of(to)
+    if number && held == lang::Kd.Nominal && !m.is_class(to) {
+        let out: u32 = m.w->optional(to)
+        got = m->by_function(lang::W_X_CUT_NUMBER, [v.type, to], v, got, out)
+    } else {
+        got = m->cast(v, to)
+    }
     let is_pointer: bool = (
         m.w.is_core(to, lang::W_BIG_UNSAFE_RAW_POINTER)
         || m.w.is_core(to, lang::W_BIG_UNSAFE_MUTABLE_RAW_POINTER)

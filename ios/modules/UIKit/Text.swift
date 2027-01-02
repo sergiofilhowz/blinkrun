@@ -26,7 +26,7 @@ extension NSAttributedString.Key {
     }
 }
 extension NSAttributedString {
-    @_foreign("NSTextEffectStyle") public nonisolated struct TextEffectStyle: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let letterpressStyle = Self(rawValue: "_UIKitNewLetterpressStyle") }
+    @_foreign("NSTextEffectStyle") public nonisolated struct TextEffectStyle: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let letterpressStyle = Self(rawValue: "_UIKitNewLetterpressStyle") }
 }
 
 public nonisolated class NSParagraphStyle: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
@@ -100,7 +100,7 @@ public nonisolated final class NSTextTab: NSObject, NSCopying, NSSecureCoding, @
     public func copy(with zone: NSZone? = nil) -> Any { self }
     public func encode(with c: NSCoder) { c.encode(alignment.rawValue, forKey: "NSAlignment"); c.encode(Double(location), forKey: "NSLocation") }
     public init?(coder c: NSCoder) { (alignment, location, options) = (NSTextAlignment(rawValue: c.decodeInteger(forKey: "NSAlignment")) ?? .left, CGFloat(c.decodeDouble(forKey: "NSLocation")), [:]) }
-    @_foreign public struct OptionKey: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let columnTerminators = Self(rawValue: "NSTabColumnTerminatorsAttributeName") }
+    @_foreign public struct OptionKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let columnTerminators = Self(rawValue: "NSTabColumnTerminatorsAttributeName") }
     public let alignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any]
     public init(textAlignment: NSTextAlignment, location: CGFloat, options: [OptionKey: Any] = [:]) { (alignment, self.location, self.options) = (textAlignment, location, options) }
     /// What a number has before its fraction.
@@ -118,7 +118,7 @@ open nonisolated class NSTextList: NSObject, NSCopying, NSSecureCoding, @uncheck
         super.init()
         if c.containsValue(forKey: "NSStartingItemNumber") { startingItemNumber = c.decodeInteger(forKey: "NSStartingItemNumber") }
     }
-    @_foreign("NSTextListMarkerFormat") public struct MarkerFormat: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSTextListMarkerFormat") public struct MarkerFormat: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public init(_ s: String) { rawValue = s }

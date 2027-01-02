@@ -133,7 +133,7 @@ extension CALayerDelegate {
         super.init()
         guard let from = layer as? CALayer else { return }
         (bounds, position, anchorPoint, transform, opacity, isHidden) = (from.bounds, from.position, from.anchorPoint, from.transform, from.opacity, from.isHidden)
-        (backgroundColor, cornerRadius, contents, contentsScale, zPosition) = (from.backgroundColor, from.cornerRadius, from.contents, from.contentsScale, from.zPosition)
+        (backgroundColor, cornerRadius, contents, contentsScale, zPosition, named) = (from.backgroundColor, from.cornerRadius, from.contents, from.contentsScale, from.zPosition, from.named)
     }
     public required init?(coder: NSCoder) { unready("CALayer(coder:)") }
 
@@ -244,7 +244,8 @@ extension CALayerDelegate {
         ctx.scaleBy(x: contentsScale, y: contentsScale)
         ctx.base = ctx.pen.transform
         ctx.translateBy(x: -bounds.minX, y: -bounds.minY)
-        draw(in: ctx)
+        // While a value of its own moves, a copy that has it as it is now draws.
+        (movesOwn ? presentation()! : self).draw(in: ctx)
         guard ctx.hasMarks else { return }
         let list = DisplayList()
         // Its own ground is as good as a mark.
@@ -366,16 +367,19 @@ extension CALayerDelegate {
         Frame.after(wait) { [weak self] in self?.end(a) }
     }
     private func watchAll() { guard speed != 0 else { return }; for (_, a) in animations { watch(a) }; for l in sublayers ?? [] { l.watchAll() } }
+    /// What moved something of a subclass's own is over: it shows what it has.
+    private func over(_ a: CAAnimation) { if a.names.contains(where: { Self.needsDisplay(forKey: $0) }) { setNeedsDisplay() } }
     private func end(_ a: CAAnimation) {
         guard animations.contains(where: { $0.animation === a }), !told.contains(ObjectIdentifier(a)), let left = left(a) else { return }
         if left > 0.001 { return watch(a) }
-        if a.isRemovedOnCompletion { animations.removeAll { $0.animation === a } } else { told.insert(ObjectIdentifier(a)) }
+        if a.isRemovedOnCompletion { animations.removeAll { $0.animation === a }; over(a) } else { told.insert(ObjectIdentifier(a)) }
         a.delegate?.animationDidStop(a, finished: true)
         a.tally?.leaves(true)
     }
     private func stop(_ which: (String) -> Bool) {
         let gone = animations.filter { which($0.key) }
         animations.removeAll { which($0.key) }
+        for (_, a) in gone { over(a) }
         for (_, a) in gone where told.remove(ObjectIdentifier(a)) == nil { a.delegate?.animationDidStop(a, finished: false); a.tally?.leaves(false) }
     }
     open func removeAnimation(forKey key: String) { stop { $0 == key } }
@@ -461,7 +465,7 @@ extension CALayerDelegate {
     @_spi(Modules) public var reach: CAAnimation.Reach { animations.isEmpty ? .going : animations.lazy.map(\.animation.reach).max { $0.rawValue < $1.rawValue }! }
     open func presentation() -> Self? {
         guard !animations.isEmpty else { return self }
-        let undo = enact(Frame.time), new = Self()
+        let undo = enact(Frame.time), new = Self(layer: self)
         Self.quietly { new.take(from: self) }
         undo?()
         new.superlayer = superlayer
@@ -474,6 +478,8 @@ extension CALayerDelegate {
         (contents, contentsScale, contentsRect, contentsCenter, contentsGravity) = (o.contents, o.contentsScale, o.contentsRect, o.contentsCenter, o.contentsGravity)
         (magnificationFilter, minificationFilter, minificationFilterBias, compositingFilter) = (o.magnificationFilter, o.minificationFilter, o.minificationFilterBias, o.compositingFilter)
         (allowsEdgeAntialiasing, edgeAntialiasingMask, shouldRasterize, rasterizationScale, isDoubleSided) = (o.allowsEdgeAntialiasing, o.edgeAntialiasingMask, o.shouldRasterize, o.rasterizationScale, o.isDoubleSided)
+        named = o.named
+        for (_, a) in o.animations { for key in a.names where o.isOwn(key) { show(o.shown(key), key) } }
     }
     open func model() -> Self { self }
     open func convertTime(_ t: CFTimeInterval, from other: CALayer?) -> CFTimeInterval { clock(other?.unclock(t) ?? t) }
@@ -512,7 +518,9 @@ extension CALayerDelegate {
         case "shadowOffset.height": return shadowOffset.height
         case "contents": return contents
         case "contentsRect": return contentsRect
-        default: unready("an animation of \(key)")
+        default:
+            guard isOwn(key) else { unready("an animation of \(key)") }
+            return value(forKey: key)
         }
     }
     func show(_ v: Any?, _ key: String) {
@@ -550,9 +558,35 @@ extension CALayerDelegate {
         case "shadowOffset.height": n { shadowOffset.height = $0 }
         case "contents": contents = v
         case "contentsRect": if let r = plain as? CGRect { contentsRect = r }
-        default: unready("an animation of \(key)")
+        default:
+            guard isOwn(key) else { unready("an animation of \(key)") }
+            setValue(number(v).map { NSNumber(value: $0) } ?? plain ?? v, forKey: key)
         }
     }
+    // MARK: Values that a layer has by name
+    /// What was set by a name that nothing has, and what an `@NSManaged` of a subclass says
+    private var named: [String: Any] = [:]
+    public class func _placed(_ name: String) -> String { name }
+    public final func _managed<V>(_ key: String) -> V {
+        if let v = (named[key] ?? Self.defaultValue(forKey: key)) as? V { return v }
+        if let none = V.self as? any Nought.Type { return none.init() as! V }
+        return (nil as Any?) as! V
+    }
+    public final func _manage<V>(_ key: String, _ v: V) { keep(v, key) }
+    private func keep(_ v: Any?, _ key: String) {
+        let old = shownByName(key)
+        named[key] = v
+        guard !Self.isQuiet else { return }
+        if Self.needsDisplay(forKey: key) { setNeedsDisplay() }
+        turned(key, old)
+    }
+    private func shownByName(_ key: String) -> Any? { named[key] ?? Self.defaultValue(forKey: key) }
+    open override func value(forUndefinedKey key: String) -> Any? { shownByName(key) }
+    open override func setValue(_ v: Any?, forUndefinedKey key: String) { keep(v, key) }
+    /// Whether an animation of this moves something that is a subclass's own.
+    private func isOwn(_ key: String) -> Bool { named[key] != nil || Self.needsDisplay(forKey: key) }
+    var movesOwn: Bool { animations.contains { $0.animation.names.contains { Self.needsDisplay(forKey: $0) } } }
+
     private static func turn(_ v: Any?) -> CATransform3D? { v as? CATransform3D ?? (v as? CGAffineTransform).map { CATransform3D($0) } }
 
     /// The parts of a layer's transform and place that have names of their own

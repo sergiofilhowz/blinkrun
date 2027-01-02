@@ -3,7 +3,7 @@ import UIKit
 
 // What lies on a page beside what the page says: notes, marks, links, fields. Each is the dictionary that the file has of it, by names with types.
 
-public struct PDFAnnotationKey: RawRepresentable, Hashable, Sendable {
+public struct PDFAnnotationKey: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private init(_ k: String) { rawValue = "/" + k }
@@ -12,28 +12,28 @@ public struct PDFAnnotationKey: RawRepresentable, Hashable, Sendable {
     public static let open = Self("Open"), parent = Self("Parent"), popup = Self("Popup"), quadding = Self("Q"), quadPoints = Self("QuadPoints"), textLabel = Self("T")
     public static let widgetDownCaption = Self("AC"), widgetBorderColor = Self("BC"), widgetBackgroundColor = Self("BG"), widgetCaption = Self("CA"), widgetDefaultValue = Self("DV"), widgetFieldFlags = Self("Ff"), widgetFieldType = Self("FT"), widgetAppearanceDictionary = Self("MK"), widgetMaxLen = Self("MaxLen"), widgetOptions = Self("Opt"), widgetRotation = Self("R"), widgetRolloverCaption = Self("RC"), widgetTextLabelUI = Self("TU"), widgetValue = Self("V")
 }
-public struct PDFAnnotationSubtype: RawRepresentable, Hashable, Sendable {
+public struct PDFAnnotationSubtype: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     private init(_ k: String) { rawValue = "/" + k }
     public static let text = Self("Text"), link = Self("Link"), freeText = Self("FreeText"), line = Self("Line"), square = Self("Square"), circle = Self("Circle"), highlight = Self("Highlight"), underline = Self("Underline"), strikeOut = Self("StrikeOut"), ink = Self("Ink"), stamp = Self("Stamp"), popup = Self("Popup"), widget = Self("Widget")
 }
-public struct PDFAnnotationWidgetSubtype: RawRepresentable, Hashable, Sendable {
+public struct PDFAnnotationWidgetSubtype: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let button = Self(rawValue: "/Btn"), choice = Self(rawValue: "/Ch"), signature = Self(rawValue: "/Sig"), text = Self(rawValue: "/Tx")
 }
-public struct PDFAnnotationHighlightingMode: RawRepresentable, Hashable, Sendable {
+public struct PDFAnnotationHighlightingMode: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let none = Self(rawValue: "/N"), invert = Self(rawValue: "/I"), outline = Self(rawValue: "/O"), push = Self(rawValue: "/P")
 }
-public struct PDFAnnotationLineEndingStyle: RawRepresentable, Hashable, Sendable {
+public struct PDFAnnotationLineEndingStyle: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let none = Self(rawValue: "/None"), square = Self(rawValue: "/Square"), circle = Self(rawValue: "/Circle"), diamond = Self(rawValue: "/Diamond"), openArrow = Self(rawValue: "/OpenArrow"), closedArrow = Self(rawValue: "/ClosedArrow"), butt = Self(rawValue: "/Butt"), reverseOpenArrow = Self(rawValue: "/ROpenArrow"), reverseClosedArrow = Self(rawValue: "/RClosedArrow"), slash = Self(rawValue: "/Slash")
 }
-public struct PDFAnnotationTextIconType: RawRepresentable, Hashable, Sendable {
+public struct PDFAnnotationTextIconType: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let comment = Self(rawValue: "/Comment"), key = Self(rawValue: "/Key"), note = Self(rawValue: "/Note"), help = Self(rawValue: "/Help"), newParagraph = Self(rawValue: "/NewParagraph"), paragraph = Self(rawValue: "/Paragraph"), insert = Self(rawValue: "/Insert")

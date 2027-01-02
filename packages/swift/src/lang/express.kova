@@ -2388,19 +2388,22 @@ fn (w: Program).scan(shape: mut Shape, node: u32, loose: bool) {
     w.scan_part(mut shape, n.kind, parts[2], n.c, loose)
 }
 
-// Whether a pattern of a `catch` takes every error, by how it is written: `let e`,
+// Whether a pattern of a `catch` takes every error, by how it is written: `let e`, `_`,
 // `let e as NSError`
 fn (w: Program).takes_errors(pattern: u32) bool {
     let n: Node = w.node(pattern)
     if n.kind == Nk.Binding {
         return w.node(n.a).kind != Nk.Sequence || w.takes_errors(n.a)
     }
+    if n.kind == Nk.Discard {
+        return true
+    }
     if n.kind != Nk.Sequence || w.p.tree.count(n.a) != 2 {
         return false
     }
     let first: Node = w.node(w.p.tree.item(n.a, 0))
     let op: Node = w.node(w.p.tree.item(n.a, 1))
-    if op.kind != Nk.OpAs || op.a != 0 || (first.kind != Nk.Binding && first.kind != Nk.Name) {
+    if op.kind != Nk.OpAs || op.a != 0 || ![Nk.Binding, Nk.Name, Nk.Discard].contains(first.kind) {
         return false
     }
     let to: Node = w.node(op.b)

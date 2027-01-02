@@ -88,6 +88,7 @@ public final class CGColorSpace: CustomStringConvertible, Hashable, @unchecked S
     var isExtended: Bool { (name as String?)?.contains("Extended") ?? false }
     private(set) lazy var lights: Lights? = Lights(name as String? ?? "")
 }
+public func CGColorSpaceUsesITUR_2100TF(_ s: CGColorSpace) -> Bool { let name = s.name as String? ?? ""; return name.hasSuffix("_PQ") || name.hasSuffix("_HLG") }
 public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceRGB", 3) }
 public func CGColorSpaceCreateDeviceGray() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceGray", 1) }
 public func CGColorSpaceCreateDeviceCMYK() -> CGColorSpace { CGColorSpace("kCGColorSpaceDeviceCMYK", 4) }

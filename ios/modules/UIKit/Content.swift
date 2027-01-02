@@ -3,7 +3,7 @@ import CoreGraphics
 // What the cells and headers of lists show, said as a value: `UIListContentConfiguration`, `UIBackgroundConfiguration` and the
 // state that they follow. Measured on Apple's simulator (iOS 27.2).
 
-@_foreign public nonisolated struct UIConfigurationStateCustomKey: RawRepresentable, Hashable, Sendable {
+@_foreign public nonisolated struct UIConfigurationStateCustomKey: NamedText, Hashable, Sendable {
     public var rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ v: String) { rawValue = v }

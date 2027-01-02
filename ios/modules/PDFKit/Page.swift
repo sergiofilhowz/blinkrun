@@ -5,7 +5,7 @@ import UIKit
 
 @_foreign public enum PDFDisplayBox: Int, Sendable { case mediaBox, cropBox, bleedBox, trimBox, artBox }
 extension PDFPage {
-    public struct ImageInitializationOption: RawRepresentable, Hashable, Sendable {
+    public struct ImageInitializationOption: NamedText, Hashable, Sendable {
         public var rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let mediaBox = Self(rawValue: "/MediaBox"), rotation = Self(rawValue: "/Rotation"), upscaleIfSmaller = Self(rawValue: "/UpscaleIfSmaller"), compressionQuality = Self(rawValue: "/CompressionQuality")

@@ -120,6 +120,20 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
         (was, keys, aims) = ([], [], [])
     }
 }
+extension CAAnimation {
+    /// What it changes, by name
+    var names: [String] { (self as? CAPropertyAnimation)?.keyPath.map { [$0] } ?? (self as? CAAnimationGroup)?.animations?.flatMap(\.names) ?? [] }
+}
+/// What a value is that nobody said
+protocol Nought { init() }
+extension CGFloat: Nought {}
+extension Double: Nought {}
+extension Float: Nought {}
+extension Int: Nought {}
+extension Bool: Nought {}
+extension CGPoint: Nought {}
+extension CGSize: Nought {}
+extension CGRect: Nought {}
 open class CAPropertyAnimation: CAAnimation, @unchecked Sendable {
     open var keyPath: String?, isAdditive = false, isCumulative = false
     public convenience init(keyPath: String?) { self.init(); self.keyPath = keyPath }
@@ -151,8 +165,8 @@ open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
     open var animations: [CAAnimation]?
     override func fill(_ to: CAAnimation) { super.fill(to); (to as! CAAnimationGroup).animations = animations?.map { $0.copied() } }
 }
-@_foreign public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal") }
-@_foreign public struct CATransitionSubtype: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
+@_foreign public struct CATransitionType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal") }
+@_foreign public struct CATransitionSubtype: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
 public let kCATransition = "transition"
 /// From what a layer showed to what it shows now.
 open class CATransition: CAAnimation, @unchecked Sendable {

@@ -24,7 +24,10 @@ func print(_ items: Any..., separator: String = " ", terminator: String = "\n") 
     }
     out.append(terminator)
     _write(out, 1)
+    _playgroundPrintHook?(out)
 }
+/// Who wants to have what `print` writes, too
+nonisolated(unsafe) var _playgroundPrintHook: ((String) -> Void)?
 func print<Target: TextOutputStream>(_ items: Any..., separator: String = " ", terminator: String = "\n", to output: inout Target) {
     var out = ""
     var begun = false

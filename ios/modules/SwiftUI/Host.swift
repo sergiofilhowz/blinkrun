@@ -494,6 +494,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []
+    public var _disableSafeArea: Bool { get { safeAreaRegions == [] } set { safeAreaRegions = newValue ? [] : .all } }
     public var safeAreaRegions = SafeAreaRegions.all { didSet { if isViewLoaded { own.host.regions = safeAreaRegions; own.host.unplaced() } } }
     open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); scheme(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
 }

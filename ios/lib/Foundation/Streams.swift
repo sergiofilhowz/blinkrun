@@ -7,7 +7,7 @@ open class Stream: NSObject, @unchecked Sendable {
         public init(rawValue: UInt) { self.rawValue = rawValue }
         public static let openCompleted = Self(rawValue: 1), hasBytesAvailable = Self(rawValue: 2), hasSpaceAvailable = Self(rawValue: 4), errorOccurred = Self(rawValue: 8), endEncountered = Self(rawValue: 16)
     }
-    @_foreign("NSStreamPropertyKey") public struct PropertyKey: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSStreamPropertyKey") public struct PropertyKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(_ s: String) { rawValue = s }
         public init(rawValue s: String) { rawValue = s }

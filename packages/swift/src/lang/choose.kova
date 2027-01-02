@@ -4589,7 +4589,8 @@ fn (w: mut Program)->next_step() Step {
             }
             Ck.Named => {
                 let goal: u32 = w->result_goal(c.b, 0)
-                var rank: u32 = 420
+                // After what waits for a pair: `all.compactMap(/Move.by).map(+)`.
+                var rank: u32 = 435
                 if goal != 0 && w.types.kind(goal) == Kd.Function {
                     if !w.has_open_params(goal) {
                         rank = 40
@@ -4948,6 +4949,11 @@ fn (w: mut Program)->next_step() Step {
         } else if rank == 10 && info.kind == V_PLAIN && w->is_in_asked(v) {
             // `[One.self].names()`, where what has it may ask for an `any P.Type`
             rank = 29
+        }
+        if rank == 10 && info.kind == V_PLAIN && w->is_of_closures_member(v) {
+            // `check(.failure(one)) { $0.decode() }` of a `Result<P.Output, P.Failure>`, where the
+            // closure gives the `P`
+            rank = 250
         }
         if (rank == 8 || rank == 9 || rank == 250) && info.kind == V_PLAIN && b.lower == 0 {
             if w->is_of_closure(v) {
@@ -5614,6 +5620,22 @@ fn (w: mut Program)->is_of_closure(v: u32) bool {
             known = known && !w.types.has(given, HAS_VAR)
         }
         if known {
+            return true
+        }
+    }
+    return false
+}
+
+// Whether this is an associated type of what a closure is to give.
+fn (w: mut Program)->is_of_closures_member(v: u32) bool {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let i: usize = w.s.cons_in.at(place)
+        let c: Con = w.s.cons[i]
+        if c.kind != Ck.Assoc || c.done || w->head(c.b) != v {
+            continue
+        }
+        let of: u32 = w->head(w.types.at(c.a).a)
+        if w.types.kind(of) == Kd.Var && w->is_of_closure(of) {
             return true
         }
     }

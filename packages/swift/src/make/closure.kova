@@ -186,6 +186,15 @@ fn (m: mut Maker)->see(out: mut List<u32>, node: u32, whole: lang::Node) {
     }
     match n.kind {
         lang::Nk.Struct, lang::Nk.Class, lang::Nk.Enum, lang::Nk.Actor => return
+        lang::Nk.Name => {
+            if n.a == lang::W_BIG_SELF {
+                // It is what the object is.
+                let self: u32 = m->self_of_class()
+                if self != 0 {
+                    m.see_decl(mut out, self, whole)
+                }
+            }
+        }
         _ => {}
     }
     let parts: String = n.kind.parts_of()
@@ -271,7 +280,10 @@ pub fn (m: mut Maker)->prepare(decl: u32) {
     m->check(root)
     let d: lang::Decl = m.w.decl(root)
     if d.node != 0 && (d.flags & lang::D_SYNTHETIC) == 0 && !d.kind.is_type() {
+        let was: u32 = m.looked
+        m.looked = root
         m->look(d.node)
+        m.looked = was
     }
 }
 

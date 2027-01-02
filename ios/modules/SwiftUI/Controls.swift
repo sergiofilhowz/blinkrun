@@ -233,6 +233,7 @@ extension ProgressView {
 }
 extension ProgressView where Now == EmptyView {
     public nonisolated init() where Label == EmptyView { (value, total, label, now) = (nil, 1, nil, nil) }
+    public nonisolated init(_ p: Progress) where Label == EmptyView { unready("a ProgressView that follows a Progress") }
     public nonisolated init(@ViewBuilder label: () -> Label) { (value, total, self.label, now) = (nil, 1, label(), nil) }
     public nonisolated init<V: BinaryFloatingPoint>(value: V?, total: V = 1) where Label == EmptyView { (self.value, self.total, label, now) = (value.map { Double($0) }, Double(total), nil, nil) }
     public nonisolated init<V: BinaryFloatingPoint>(value: V?, total: V = 1, @ViewBuilder label: () -> Label) { (self.value, self.total, self.label, now) = (value.map { Double($0) }, Double(total), label(), nil) }

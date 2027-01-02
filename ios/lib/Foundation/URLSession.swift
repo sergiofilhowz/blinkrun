@@ -126,6 +126,10 @@ open class URLSession: NSObject, @unchecked Sendable {
     open func webSocketTask(with u: URL) -> URLSessionWebSocketTask { webSocketTask(with: plain(u)) }
     open func webSocketTask(with u: URL, protocols p: [String]) -> URLSessionWebSocketTask { var r = plain(u); if !p.isEmpty { r.setValue(p.joined(separator: ", "), forHTTPHeaderField: "Sec-WebSocket-Protocol") }; return webSocketTask(with: r) }
     open func streamTask(withHostName h: String, port: Int) -> URLSessionStreamTask { made(URLSessionStreamTask(), URLRequest(url: URL(string: "http://\(h):\(port)")!)) { ($0.host, $0.port) = (h, port) } }
+    open func streamTask(with s: NetService) -> URLSessionStreamTask {
+        guard let host = s.hostName else { unready("a stream to a NetService whose place isn't known yet") }
+        return streamTask(withHostName: host, port: s.port)
+    }
 
     // MARK: Functions that are waited for
 

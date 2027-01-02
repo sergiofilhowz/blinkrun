@@ -117,6 +117,11 @@ fn (w: mut Program)->is_absent(item: u32) bool {
     if module == w.core || w.modules[usize(module)].c != 0 {
         return false
     }
+    let said: String = w.name_of(w.modules[usize(module)].name)
+    if said == "_Concurrency" || said == "_StringProcessing" {
+        // What they have is in `Swift` here.
+        return false
+    }
     for f in w.files {
         if f.module == module {
             return false

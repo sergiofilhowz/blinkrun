@@ -51,6 +51,9 @@ fn (w: mut Program)->check_override(one: u32) {
             return
         }
     }
+    if (w.decl(subject).flags & D_FINAL) == 0 {
+        w->check_selves(one, subject)
+    }
     let env: u32 = w->generics_of(holder)
     var at: u32 = w->superclass(w->own_type(subject), env)
     var nearest: u32 = 0
@@ -222,7 +225,9 @@ fn (w: mut Program)->check_kept(one: u32, above: u32, at: u32, env: u32) bool {
             w->problem(d.node, "cannot override with a stored property '${name}'")
             return false
         }
-        if (a.flags & D_LET) != 0 {
+        // What is only read of Apple's classes is no `let`, however ours have it.
+        let library: bool = w.modules[usize(w.module_of(above))].library
+        if (a.flags & D_LET) != 0 && !library {
             w->problem(
                 d.node,
                 "cannot override immutable 'let' property '${name}' with the getter of a 'var'",
@@ -409,6 +414,76 @@ fn (w: mut Program)->inits_above(subject: u32, env: u32) List<[2]u32> {
         at = w->superclass(at, env)
     }
     return out
+}
+
+// In a class that may have others below it `Self` stands for the one that is there: as what a
+// member gives, or may give, and nowhere else.
+fn (w: mut Program)->check_selves(one: u32, class: u32) {
+    let d: Decl = w.decl(one)
+    let n: Node = w.node(d.node)
+    var gives: u32 = 0
+    if d.kind == Dk.Var {
+        if n.kind != Nk.Bind || w.node(n.a).kind != Nk.PatternTyped {
+            return
+        }
+        gives = w.node(n.a).b
+    } else if d.kind == Dk.Function && n.kind == Nk.Function {
+        let list: u32 = w.field(n.c, FN_PARAMETERS)
+        for i in 0..<w.p.tree.count(list) {
+            let param: Node = w.node(w.p.tree.item(list, i))
+            let at: u32 = w.own_class_in(w.field(param.c, PA_TYPE))
+            if at != 0 {
+                let name: String = w.name_of(w.decl(class).name).clone()
+                w->problem(
+                    at,
+                    "covariant 'Self' or 'Self?' can only appear as the type of a property, subscript or method result; did you mean '${name}'?",
+                )
+            }
+        }
+        gives = w.field(n.c, FN_RESULT)
+    }
+    let whole: Node = w.node(gives)
+    if gives == 0 || whole.kind == Nk.TypeName {
+        return
+    }
+    if whole.kind == Nk.TypeOptional && w.node(whole.a).kind == Nk.TypeName {
+        return
+    }
+    let at: u32 = w.own_class_in(gives)
+    if at != 0 {
+        var what = "method result"
+        if d.kind == Dk.Var {
+            what = "property"
+        }
+        w->problem(
+            at,
+            "covariant 'Self' or 'Self?' can only appear at the top level of ${what} type",
+        )
+    }
+}
+
+// The `Self` that a type is or is made of, as a list, a tuple or a function that gives it
+fn (w: Program).own_class_in(type: u32) u32 {
+    let n: Node = w.node(type)
+    match n.kind {
+        Nk.TypeName => {
+            if n.a == W_BIG_SELF && n.b == 0 && n.c == 0 {
+                return type
+            }
+        }
+        Nk.TypeArray, Nk.TypeOptional => return w.own_class_in(n.a)
+        Nk.TypeTuple => {
+            for item in w.p.tree.items(n.a) {
+                let at: u32 = w.own_class_in(w.node(item).b)
+                if at != 0 {
+                    return at
+                }
+            }
+        }
+        Nk.TypeFunction => return w.own_class_in(n.b)
+        _ => {}
+    }
+    return 0
 }
 
 fn (w: mut Program)->check_class(class: u32) {

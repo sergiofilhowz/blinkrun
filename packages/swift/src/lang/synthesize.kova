@@ -652,7 +652,8 @@ fn (w: mut Program)->attribute_named(name: u32, ctx: u32, file: u32) u32 {
 }
 
 // Whether a wrapped variable has a wrapper that is made of nothing, as `@FocusState`: by an `init`
-// that takes nothing, or needs nothing of what it takes.
+// that takes nothing, or has a value for all that it takes: one that takes any number of things
+// isn't asked.
 fn (w: mut Program)->wraps_nothing(field: u32) bool {
     let f: Decl = w.decl(field)
     if (f.flags & D_WRAPPED) == 0 {
@@ -667,8 +668,7 @@ fn (w: mut Program)->wraps_nothing(field: u32) bool {
         let d: Decl = w.decl(one)
         var needs = false
         for i in 0..<d.count {
-            let p: ParamInfo = w.params[usize(d.info + i)]
-            needs = needs || (p.value == 0 && (p.flags & ARG_VARIADIC) == 0)
+            needs = needs || w.params[usize(d.info + i)].value == 0
         }
         if needs {
             continue
@@ -985,7 +985,8 @@ fn (w: mut Program)->member_init_type(decl: u32) u32 {
             if made || !w->wraps_value(storage, w.decl(one).file) {
                 type = storage
             }
-            if value == 0 && ((w.wrappers.get(f.info) ?? 0) != 0 || storage == T_ERROR) {
+            let found: bool = (w.wrappers.get(f.info) ?? 0) != 0
+            if value == 0 && (storage == T_ERROR || (found && w->starts_alone(one))) {
                 value = VALUE_OWN
             }
         } else if bind.b != 0 {

@@ -12,7 +12,7 @@ extension NSNotification.Name {
 }
 
 open class NSPersistentStore: NSObject, @unchecked Sendable {
-    public struct StoreType: RawRepresentable, Hashable, Sendable {
+    public struct StoreType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let sqlite = Self(rawValue: "SQLite"), binary = Self(rawValue: "Binary"), inMemory = Self(rawValue: "InMemory")

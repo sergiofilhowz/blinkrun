@@ -60,8 +60,11 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
 
     // By name: `Runtime.swift` has how.
     open func responds(to selector: Selector!) -> Bool { _message(self, selector.name, 0) != nil }
+    // What a class itself does by name only the class knows: `UIApplication` has its `sharedApplication`.
+    open class func responds(to selector: Selector!) -> Bool { unready("whether the class \(className(self)) itself has \(selector.name)") }
+    @discardableResult open class func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! { unready("\(selector.name) of the class \(className(self)) itself by name") }
     open func value(forKey key: String) -> Any? { key == "self" ? self : (_message(self, key, 1) ?? _message(self, "is" + key.prefix(1).uppercased() + key.dropFirst(), 1)).map { $0(self, nil, nil).map { $0 as AnyObject } } ?? value(forUndefinedKey: key) }
-    open func setValue(_ value: Any?, forKey key: String) { if let set = _message(self, key, 2) { _ = set(self, value, nil) } else { setValue(value, forUndefinedKey: key) } }
+    open func setValue(_ value: Any?, forKey key: String) { if let set = _message(self, key, 2) { _ = set(self, value is any Numeric || value is Bool ? value as AnyObject : value, nil) } else { setValue(value, forUndefinedKey: key) } }
     open func value(forKeyPath path: String) -> Any? {
         guard let dot = path.firstIndex(of: ".") else { return value(forKey: path) }
         return (value(forKey: String(path[..<dot])) as? NSObject)?.value(forKeyPath: String(path[path.index(after: dot)...]))
@@ -72,6 +75,8 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     }
     open func value(forUndefinedKey key: String) -> Any? { _raise(NSExceptionName("NSUnknownKeyException"), "[<\(className(type(of: self))) \(Unmanaged.passUnretained(self).toOpaque())> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
     open func setValue(_ value: Any?, forUndefinedKey key: String) { _raise(NSExceptionName("NSUnknownKeyException"), "[<\(className(type(of: self))) \(Unmanaged.passUnretained(self).toOpaque())> setValue:forUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+    open func setValuesForKeys(_ all: [String: Any]) { for (key, v) in all { setValue(v is NSNull ? nil : v, forKey: key) } }
+    open func dictionaryWithValues(forKeys keys: [String]) -> [String: Any] { var out: [String: Any] = [:]; for k in keys { out[k] = value(forKey: k) ?? NSNull() }; return out }
     open func willChangeValue(forKey key: String) { KeyWatchers.willChange(self, key) }
     open func didChangeValue(forKey key: String) { KeyWatchers.didChange(self, key) }
     open func observeValue(forKeyPath path: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {}

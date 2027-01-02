@@ -1,5 +1,5 @@
-@_foreign("NSProgressKind") public struct ProgressKind: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue s: String) { rawValue = s }; public static let file = Self(rawValue: "NSProgressKindFile") }
-public struct ProgressUserInfoKey: RawRepresentable, Hashable, Sendable {
+@_foreign("NSProgressKind") public struct ProgressKind: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue s: String) { rawValue = s }; public static let file = Self(rawValue: "NSProgressKindFile") }
+public struct ProgressUserInfoKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
     public static let estimatedTimeRemainingKey = Self(rawValue: "NSProgressEstimatedTimeRemainingKey"), throughputKey = Self(rawValue: "NSProgressThroughputKey"), fileOperationKindKey = Self(rawValue: "NSProgressFileOperationKindKey"), fileURLKey = Self(rawValue: "NSProgressFileURLKey"), fileTotalCountKey = Self(rawValue: "NSProgressFileTotalCountKey"), fileCompletedCountKey = Self(rawValue: "NSProgressFileCompletedCountKey")
@@ -40,7 +40,7 @@ open class Progress: NSObject, @unchecked Sendable {
     open func resume() { guard isPaused else { return }; isPaused = false; resumingHandler?(); for p in inner { p.0.resume() } }
     open var userInfo: [ProgressUserInfoKey: Any] { info }
     open func setUserInfoObject(_ v: Any?, forKey k: ProgressUserInfoKey) { info[k] = v }
-    @_foreign("NSProgressFileOperationKind") public struct FileOperationKind: RawRepresentable, Hashable, Sendable {
+    @_foreign("NSProgressFileOperationKind") public struct FileOperationKind: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue s: String) { rawValue = s }
         private init(own s: String) { rawValue = "NSProgressFileOperationKind" + s }

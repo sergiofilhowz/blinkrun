@@ -774,20 +774,30 @@ fn (m: mut Maker)->base_type(p: lang::Pick) u32 {
     return base
 }
 
+// The `self` that says what `Self` is, where that is a class's. In a protocol's extension it is
+// what the caller knows the value as, not what it turns out to be.
+pub fn (m: mut Maker)->self_of_class() u32 {
+    var ctx: u32 = m.looked
+    if ctx == 0 && m.at < m.frames.len() {
+        ctx = m.frames[m.at].decl
+    }
+    for ctx != 0 && m.w.holder(ctx) == 0 {
+        ctx = m.w.decl(ctx).parent
+    }
+    if ctx == 0 || m.w.decl(m.w.subject(m.w.holder(ctx))).kind != lang::Dk.Class {
+        return 0
+    }
+    return m.w->self_decl(ctx)
+}
+
 // `Self`: of an object, its own class
 fn (m: mut Maker)->self_meta(type: u32) Val {
     let of: u32 = m.w.types.at(type).a
     if !m.is_class(of) {
         return m->meta(of)
     }
-    var ctx: u32 = m.frames[m.at].decl
-    for ctx != 0 && m.w.holder(ctx) == 0 {
-        ctx = m.w.decl(ctx).parent
-    }
-    // In a protocol's extension it is what the caller knows the value as, not what it turns out to
-    // be.
-    if ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind != lang::Dk.Protocol {
-        let name: u32 = m.w->self_decl(ctx)
+    let name: u32 = m->self_of_class()
+    if name != 0 {
         let found: ?Bind = m.find(name)
         if found != null {
             let v: Val = m->loaded(found.val)

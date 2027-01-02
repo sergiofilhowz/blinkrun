@@ -33,7 +33,7 @@ extension UIPageViewControllerDelegate {
     @_foreign public nonisolated enum SpineLocation: Int, Sendable { case none, min, mid, max }
     @_foreign public nonisolated enum NavigationDirection: Int, Sendable { case forward, reverse }
     @_foreign public nonisolated enum TransitionStyle: Int, Sendable { case pageCurl, scroll }
-    public nonisolated struct OptionsKey: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue r: String) { rawValue = r }; public static let spineLocation = Self(rawValue: "UIPageViewControllerOptionSpineLocationKey"), interPageSpacing = Self(rawValue: "UIPageViewControllerOptionInterPageSpacingKey") }
+    public nonisolated struct OptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue r: String) { rawValue = r }; public static let spineLocation = Self(rawValue: "UIPageViewControllerOptionSpineLocationKey"), interPageSpacing = Self(rawValue: "UIPageViewControllerOptionInterPageSpacingKey") }
     public let transitionStyle: TransitionStyle, navigationOrientation: NavigationOrientation
     private let gap: CGFloat
     public init(transitionStyle s: TransitionStyle, navigationOrientation o: NavigationOrientation, options: [OptionsKey: Any]? = nil) {

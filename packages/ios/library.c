@@ -1389,6 +1389,9 @@ IN_A_ROW modules_CoreGraphics_PDFColor_swift[] = {
 IN_A_ROW modules_CoreGraphics_OldFont_swift[] = {
 #embed "../../ios/modules/CoreGraphics/OldFont.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreGraphics_Names_swift[] = {
+#embed "../../ios/modules/CoreGraphics/Names.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreGraphics_Layer_swift[] = {
 #embed "../../ios/modules/CoreGraphics/Layer.swift" suffix(,)
 10};
@@ -1716,6 +1719,9 @@ IN_A_ROW lib_Swift_Dictionary_swift[] = {
 IN_A_ROW lib_Swift_Core_swift[] = {
 #embed "../../ios/lib/Swift/Core.swift" suffix(,)
 10};
+IN_A_ROW lib_Swift_ContiguousArray_swift[] = {
+#embed "../../ios/lib/Swift/ContiguousArray.swift" suffix(,)
+10};
 IN_A_ROW lib_Swift_Concurrency_swift[] = {
 #embed "../../ios/lib/Swift/Concurrency.swift" suffix(,)
 10};
@@ -2027,6 +2033,9 @@ IN_A_ROW lib_Foundation_JSON5_swift[] = {
 10};
 IN_A_ROW lib_Foundation_ItemProvider_swift[] = {
 #embed "../../ios/lib/Foundation/ItemProvider.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_HTTPMessages_swift[] = {
+#embed "../../ios/lib/Foundation/HTTPMessages.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_HTTP2_swift[] = {
 #embed "../../ios/lib/Foundation/HTTP2.swift" suffix(,)
@@ -3338,6 +3347,7 @@ static const struct {
     {"lib/Foundation/Geometry.swift", lib_Foundation_Geometry_swift, sizeof lib_Foundation_Geometry_swift - 1},
     {"lib/Foundation/Grammar.swift", lib_Foundation_Grammar_swift, sizeof lib_Foundation_Grammar_swift - 1},
     {"lib/Foundation/HTTP2.swift", lib_Foundation_HTTP2_swift, sizeof lib_Foundation_HTTP2_swift - 1},
+    {"lib/Foundation/HTTPMessages.swift", lib_Foundation_HTTPMessages_swift, sizeof lib_Foundation_HTTPMessages_swift - 1},
     {"lib/Foundation/ItemProvider.swift", lib_Foundation_ItemProvider_swift, sizeof lib_Foundation_ItemProvider_swift - 1},
     {"lib/Foundation/JSON5.swift", lib_Foundation_JSON5_swift, sizeof lib_Foundation_JSON5_swift - 1},
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift - 1},
@@ -3442,6 +3452,7 @@ static const struct {
     {"lib/Swift/Codable.swift", lib_Swift_Codable_swift, sizeof lib_Swift_Codable_swift - 1},
     {"lib/Swift/Collection.swift", lib_Swift_Collection_swift, sizeof lib_Swift_Collection_swift - 1},
     {"lib/Swift/Concurrency.swift", lib_Swift_Concurrency_swift, sizeof lib_Swift_Concurrency_swift - 1},
+    {"lib/Swift/ContiguousArray.swift", lib_Swift_ContiguousArray_swift, sizeof lib_Swift_ContiguousArray_swift - 1},
     {"lib/Swift/Core.swift", lib_Swift_Core_swift, sizeof lib_Swift_Core_swift - 1},
     {"lib/Swift/Dictionary.swift", lib_Swift_Dictionary_swift, sizeof lib_Swift_Dictionary_swift - 1},
     {"lib/Swift/Differences.swift", lib_Swift_Differences_swift, sizeof lib_Swift_Differences_swift - 1},
@@ -3551,6 +3562,7 @@ static const struct {
     {"modules/CoreGraphics/Inks.swift", modules_CoreGraphics_Inks_swift, sizeof modules_CoreGraphics_Inks_swift - 1},
     {"modules/CoreGraphics/Kinds.swift", modules_CoreGraphics_Kinds_swift, sizeof modules_CoreGraphics_Kinds_swift - 1},
     {"modules/CoreGraphics/Layer.swift", modules_CoreGraphics_Layer_swift, sizeof modules_CoreGraphics_Layer_swift - 1},
+    {"modules/CoreGraphics/Names.swift", modules_CoreGraphics_Names_swift, sizeof modules_CoreGraphics_Names_swift - 1},
     {"modules/CoreGraphics/OldFont.swift", modules_CoreGraphics_OldFont_swift, sizeof modules_CoreGraphics_OldFont_swift - 1},
     {"modules/CoreGraphics/PDFColor.swift", modules_CoreGraphics_PDFColor_swift, sizeof modules_CoreGraphics_PDFColor_swift - 1},
     {"modules/CoreGraphics/PDFDrawing.swift", modules_CoreGraphics_PDFDrawing_swift, sizeof modules_CoreGraphics_PDFDrawing_swift - 1},
