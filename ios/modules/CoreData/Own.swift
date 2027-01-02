@@ -136,6 +136,9 @@ extension NSManagedObjectContext {
         guard NSPersistentStore._hasOwn, parent == nil, let all = persistentStoreCoordinator?.persistentStores.filter({ s in r.affectedStores?.contains { $0 === s } ?? true }), all.contains(where: \._asks) else { return nil }
         processPendingChanges()
         r.entity = e
+        let hasMore = r.includesPendingChanges && _inserted.count + _updated.count + _deleted.count > 0
+        // The store can't count what it hasn't got yet.
+        if hasMore, r.resultType.contains(.countResultType) { let c = r.copy() as! NSFetchRequest<any NSFetchRequestResult>; c.resultType = .managedObjectIDResultType; return [NSNumber(value: try _askedOf(c, e)!.count)] }
         var found: [Any] = []
         for s in all where s._shelf?.entity(e.name ?? "") != nil {
             if s._asks { found += try s._find(r, self) } else { let c = r.copy() as! NSFetchRequest<any NSFetchRequestResult>; c.affectedStores = [s]; found += try _fetch(c) }
@@ -144,11 +147,13 @@ extension NSManagedObjectContext {
         if r.resultType.contains(.dictionaryResultType) { return found }
         let asIDs = r.resultType.contains(.managedObjectIDResultType)
         var who = found.compactMap { $0 as? NSManagedObject ?? ($0 as? NSManagedObjectID).map(_object) }
-        if r.includesPendingChanges, _inserted.count + _updated.count + _deleted.count > 0 {
+        if hasMore {
+            var seen = Set<ObjectIdentifier>()
             let q = _Question(self, nil, nil), test = r.predicate.map { q.test($0, e) }
-            let waiting = (_updated.list + _inserted.list).filter { o in o._state.isDisjoint(with: [.deleted, .gone]) && (r.includesSubentities ? o.entity.isKindOf(entity: e) : o.entity.name == e.name) && (test.map { $0(.object(o)) == 1 } ?? true) }
+            let waiting = (_updated.list + _inserted.list).filter { o in seen.insert(ObjectIdentifier(o)).inserted && o._state.isDisjoint(with: [.deleted, .gone]) && (r.includesSubentities ? o.entity.isKindOf(entity: e) : o.entity.name == e.name) && (test.map { $0(.object(o)) == 1 } ?? true) }
             who.removeAll { !$0._state.isDisjoint(with: [.updated, .deleted, .gone]) }
             if !waiting.isEmpty { who += waiting; if let by = r.sortDescriptors, !by.isEmpty { who = _sorted(who.map { .object($0) }, e, by).map { _object($0) } } }
+            if r.fetchLimit > 0 { who = Array(who.prefix(r.fetchLimit)) }
         }
         if asIDs { return who.map(\._id) }
         if !r.returnsObjectsAsFaults { for o in who where o._state.contains(.fault) { o._fire() } }

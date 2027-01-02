@@ -113,7 +113,7 @@ extension CTFontDescriptor {
     public static let style: NSString = "NSFontFaceAttribute"
     /// What it is like, a bit for each: leaning, bold, and so on.
     public var signs: UInt32 {
-        if let file { let s = file.subfamily.lowercased(); return (s.contains("bold") ? 2 : 0) | (s.contains("italic") || s.contains("oblique") ? 1 : 0) }
+        if let file { return file.signs }
         if let face { return face.traits }
         return ownSigns
     }
@@ -125,7 +125,7 @@ extension CTFontDescriptor {
             return Faces.like(face, weight: s & 2 != 0 ? 0.4 : 0, traits: s).flatMap { $0.traits & 2 == s & 2 ? one($0.postScript) : nil }
         }
         guard let file else { return own(signs: s) }
-        return FontShelf.members(of: file.family).first { CTFontDescriptor([kCTFontNameAttribute: $0]).signs & 3 == s & 3 }.map(one)
+        return FontShelf.like(file.family, weight: s & 2 != 0 ? 0.4 : 0, signs: s).flatMap { $0.signs & 3 == s & 3 ? one($0.postScript) : nil }
     }
     /// The fonts that it may mean, the best first.
     public var found: [CTFontDescriptor] {
@@ -149,6 +149,8 @@ nonisolated(unsafe) public let kCTFontWidthTrait = "NSCTFontProportionTrait" as 
 public func CTFontCopyName(_ f: CTFont, _ key: CFString) -> CFString? {
     let n = f.names
     return ([kCTFontFullNameKey: n.full, kCTFontFamilyNameKey: n.family, kCTFontStyleNameKey: n.style, kCTFontPostScriptNameKey: n.postScript] as [NSString: String])[key].map { $0 as CFString }
+        ?? [kCTFontCopyrightNameKey: 0, kCTFontUniqueNameKey: 3, kCTFontVersionNameKey: 5, kCTFontTrademarkNameKey: 7, kCTFontManufacturerNameKey: 8, kCTFontDesignerNameKey: 9, kCTFontDescriptionNameKey: 10, kCTFontVendorURLNameKey: 11,
+            kCTFontDesignerURLNameKey: 12, kCTFontLicenseNameKey: 13, kCTFontLicenseURLNameKey: 14, kCTFontSampleTextNameKey: 19, kCTFontPostScriptCIDNameKey: 20][key].flatMap { f.file?.said[$0] }.map { $0 as CFString }
 }
 public func CTFontCopyDefaultCascadeListForLanguages(_ f: CTFont, _ languages: CFArray?) -> CFArray? { Faces.others(of: f.face).compactMap { Faces.usual($0) }.map { CTFontDescriptor([kCTFontNameAttribute: $0.postScript]) } as NSArray }
 public func CTFontCopyDisplayName(_ f: CTFont) -> CFString { f.names.full as CFString }

@@ -2,11 +2,14 @@ open class PropertyListEncoder: @unchecked Sendable {
     open var outputFormat = PropertyListSerialization.PropertyListFormat.binary
     open var userInfo: [CodingUserInfoKey: any Sendable] = [:]
     public init() {}
-    open func encode<T: Encodable>(_ value: T) throws -> Data {
+    open func encode<T: Encodable>(_ value: T) throws -> Data { try data(value) { try $0.part(value, nil, nil) } }
+    open func encode<T: EncodableWithConfiguration>(_ value: T, configuration: T.EncodingConfiguration) throws -> Data { try data(value) { try value.encode(to: $0, configuration: configuration); return $0.made } }
+    open func encode<T: EncodableWithConfiguration, C: EncodingConfigurationProviding>(_ value: T, configuration: C.Type) throws -> Data where T.EncodingConfiguration == C.EncodingConfiguration { try encode(value, configuration: C.encodingConfiguration) }
+    private func data(_ value: Any, _ write: (PlistWriting) throws -> Any?) throws -> Data {
         func no(_ why: String) -> EncodingError {
-            .invalidValue(value, .init(codingPath: [], debugDescription: "Unable to encode the given top-level value as a property list", underlyingError: EncodingError.invalidValue(value, .init(codingPath: [], debugDescription: "Top-level \(T.self) \(why)"))))
+            .invalidValue(value, .init(codingPath: [], debugDescription: "Unable to encode the given top-level value as a property list", underlyingError: EncodingError.invalidValue(value, .init(codingPath: [], debugDescription: "Top-level \(type(of: value)) \(why)"))))
         }
-        guard let v = try PlistWriting(self, nil).part(value, nil, nil) else { throw no("did not encode any values.") }
+        guard let v = try write(PlistWriting(self, nil)) else { throw no("did not encode any values.") }
         guard v is PlistList || v is PlistDict else {
             throw no("encoded as \(v is String ? "string" : v is Date ? "date" : (v as? NSNumber)?.isBool ?? false ? "boolean" : v is Data ? "data" : "number") property list fragment.")
         }
@@ -77,12 +80,18 @@ open class PropertyListDecoder: @unchecked Sendable {
     open var userInfo: [CodingUserInfoKey: any Sendable] = [:]
     public init() {}
     open func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T { var f = PropertyListSerialization.PropertyListFormat.xml; return try decode(type, from: data, format: &f) }
-    open func decode<T: Decodable>(_ type: T.Type, from data: Data, format: inout PropertyListSerialization.PropertyListFormat) throws -> T {
+    open func decode<T: Decodable>(_ type: T.Type, from data: Data, format: inout PropertyListSerialization.PropertyListFormat) throws -> T { let r = try reading(data, &format); return try r.decode(type, r.at, nil, nil) }
+    open func decode<T: DecodableWithConfiguration>(_ type: T.Type, from data: Data, format: inout PropertyListSerialization.PropertyListFormat, configuration: T.DecodingConfiguration) throws -> T { try type.init(from: reading(data, &format), configuration: configuration) }
+    open func decode<T: DecodableWithConfiguration, C: DecodingConfigurationProviding>(_ type: T.Type, from data: Data, format: inout PropertyListSerialization.PropertyListFormat, configuration: C.Type) throws -> T where T.DecodingConfiguration == C.DecodingConfiguration { try decode(type, from: data, format: &format, configuration: C.decodingConfiguration) }
+    open func decode<T: DecodableWithConfiguration>(_ type: T.Type, from data: Data, configuration: T.DecodingConfiguration) throws -> T { var f = PropertyListSerialization.PropertyListFormat.xml; return try decode(type, from: data, format: &f, configuration: configuration) }
+    open func decode<T: DecodableWithConfiguration, C: DecodingConfigurationProviding>(_ type: T.Type, from data: Data, configuration: C.Type) throws -> T where T.DecodingConfiguration == C.DecodingConfiguration { try decode(type, from: data, configuration: C.decodingConfiguration) }
+    public typealias PropertyListFormat = PropertyListSerialization.PropertyListFormat
+    private func reading(_ data: Data, _ format: inout PropertyListSerialization.PropertyListFormat) throws -> PlistReading {
         let v: Any
         do { (v, format) = try PlistText.read(data, coder: true) } catch { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "The given data was not a valid property list.", underlyingError: error)) }
         let r = PlistReading(self, v, nil)
         r.xml = format != .binary
-        return try r.decode(type, v, nil, nil)
+        return r
     }
 }
 final class PlistReading: Decoder {

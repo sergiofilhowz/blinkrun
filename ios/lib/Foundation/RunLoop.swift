@@ -185,7 +185,9 @@ open class Timer: NSObject, @unchecked Sendable {
     fileprivate var loops: [Weak<RunLoop>] = []
     public private(set) var timeInterval: TimeInterval
     fileprivate let repeats: Bool
-    open var tolerance: TimeInterval = 0
+    /// Of one that comes back, half of its interval at most
+    open var tolerance: TimeInterval { get { slack } set { slack = repeats ? min(newValue, timeInterval / 2) : newValue } }
+    private var slack: TimeInterval = 0
     open private(set) var userInfo: Any?
     open var isValid: Bool { told != nil }
     open var fireDate: Date {

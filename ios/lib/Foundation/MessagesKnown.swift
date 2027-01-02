@@ -113,6 +113,8 @@ extension FileHandle {
         switch r { case .success(let v): [key: v]; case .failure(let e): ["NSFileHandleError": Int(e.code.rawValue)] }
     }
 }
+extension NotificationCenter.MessageIdentifier where Self == NotificationCenter.BaseMessageIdentifier<UserDefaults.DidChangeMessage> { public static var didChange: Self { .init() } }
+extension NotificationCenter.MessageIdentifier where Self == NotificationCenter.BaseMessageIdentifier<Bundle.DidLoadMessage> { public static var didLoad: Self { .init() } }
 extension NotificationCenter.MessageIdentifier where Self == NotificationCenter.BaseMessageIdentifier<Locale.CurrentLocaleDidChangeMessage> { public static var currentLocaleDidChange: Self { .init() } }
 extension NotificationCenter.MessageIdentifier where Self == NotificationCenter.BaseMessageIdentifier<Date.SystemClockDidChangeMessage> { public static var systemClockDidChange: Self { .init() } }
 extension NotificationCenter.MessageIdentifier where Self == NotificationCenter.BaseMessageIdentifier<Calendar.CalendarDayChangedMessage> { public static var calendarDayChanged: Self { .init() } }

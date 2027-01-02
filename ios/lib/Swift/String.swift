@@ -463,13 +463,18 @@ func _cLength(_ at: Int) -> Int {
     return n
 }
 func _quoted(_ text: String) -> String {
+    /// Whether two would be one character
+    func join(_ a: Unicode.Scalar, _ b: Unicode.Scalar) -> Bool { (a.value >= 128 || b.value >= 128) && (String(a) + String(b)).count == 1 }
+    let quote: Unicode.Scalar = "\""
     var out = "\""
-    var first = true
+    // What would join a quote or what was spelled out before it is spelled out itself.
+    var alone = true
     for one in text.unicodeScalars {
-        // One that would join the quote before it is spelled out.
-        out.append(one.escaped(asASCII: first && one.properties.isGraphemeExtend))
-        first = false
+        let said = one.escaped(asASCII: alone && join(quote, one))
+        out.append(said)
+        alone = said.utf8.first == 92
     }
+    if !alone, let last = text.unicodeScalars.last, join(last, quote) { out.unicodeScalars.removeLast(); out.append(last.escaped(asASCII: true)) }
     out.append("\"")
     return out
 }

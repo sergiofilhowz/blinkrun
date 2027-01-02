@@ -126,9 +126,14 @@ extension String {
         public enum Placeholder: Codable, Hashable, Sendable {
             case int, uint, float, double, object
             var mark: String { switch self { case .int: "%lld"; case .uint: "%llu"; case .float: "%f"; case .double: "%lf"; case .object: "%@" } }
+            /// What is written while nobody has brought a value
+            fileprivate var usual: Between { switch self { case .int: .whole(0); case .uint: .natural(0); case .float, .double: .real(0); case .object: .words("(null)") } }
+            fileprivate func takes(_ v: Between?) -> Bool {
+                switch (self, v) { case (.int, .whole), (.uint, .natural), (.float, .real), (.double, .real), (.object, nil): true; default: false }
+            }
         }
-        /// `open`: nothing but a place, in which its mark stays until something is put there.
-        struct Value: Equatable, Codable, Sendable { let mark: String, held: Between; var open = false }
+        /// `open`: nothing but a place for one of that kind
+        struct Value: Equatable, Codable, Sendable { let mark: String, held: Between; var open: Placeholder? }
         var key: String
         private var values: [Value], plain: Bool
         public init(_ s: String) { (key, values, plain) = (s, [], true) }
@@ -150,13 +155,16 @@ extension String {
             public mutating func appendInterpolation(_ s: AttributedSubstring, options: AttributedString.InterpolationOptions) { appendInterpolation(AttributedString(s), options: options) }
             public mutating func appendInterpolation(_ r: LocalizedStringResource) { add("%@", .words(r.said)) }
             public mutating func appendInterpolation(placeholder p: Placeholder) { appendInterpolation(placeholder: p, specifier: p.mark) }
-            public mutating func appendInterpolation(placeholder p: Placeholder, specifier: String) { key += specifier; values.append(Value(mark: specifier, held: .words(specifier), open: true)) }
+            public mutating func appendInterpolation(placeholder p: Placeholder, specifier: String) { key += specifier; values.append(Value(mark: specifier, held: p.usual, open: p)) }
         }
         /// With values for the places that it left open, in their order
         func with(_ given: [any CVarArg]?) -> Self {
-            guard let given, values.contains(where: \.open) else { return self }
-            var out = self, next = given.makeIterator()
-            for i in values.indices where values[i].open { if let v = next.next() { out.values[i] = Value(mark: values[i].mark, held: Between.number(v)?.held ?? .words("\(v)")) } }
+            guard let given else { return self }
+            // One that is missing or of another kind, and none of them is taken.
+            let places = values.indices.filter { values[$0].open != nil }, new = given.map { Between.number($0)?.held }
+            guard places.count <= new.count, zip(places, new).allSatisfy({ values[$0].open!.takes($1) }) else { return self }
+            var out = self
+            for (n, i) in places.enumerated() { out.values[i] = Value(mark: values[i].mark, held: new[n] ?? .words("\(given[n])")) }
             return out
         }
         /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none. `spoken`: in the language of
