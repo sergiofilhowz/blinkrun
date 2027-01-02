@@ -1633,14 +1633,13 @@ fn (w: mut Program)->is_beside_pointer(call: CallInfo, i: usize) bool {
 
 // Whether the arguments, as far as they are known, can go to the parameters of a choice.
 fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
-    if (
-        c.decl == 0
-        || c.how == HOW_ITEM
-        || c.how == HOW_DYNAMIC
-        || c.how == HOW_SELF
-        || c.how == HOW_CURRIED
-    ) {
+    if c.decl == 0 || c.how == HOW_ITEM || c.how == HOW_DYNAMIC || c.how == HOW_SELF {
         return true
+    }
+    if c.how == HOW_CURRIED {
+        // `Q.merge(q)` gives a function: it isn't the `merge(with:)` that gives a `Q`.
+        let goal: u32 = w->result_goal(w.given_by(call), 0)
+        return goal == 0 || w.types.kind(goal) != Kd.Nominal
     }
     let kind: Dk = w.decl(c.decl).kind
     if kind.names_type() || kind == Dk.Var || kind == Dk.Module {
