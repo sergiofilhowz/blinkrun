@@ -26,7 +26,7 @@ public protocol SCNShadable: NSObjectProtocol {
     var program: SCNProgram? { get set }
     var shaderModifiers: [SCNShaderModifierEntryPoint: String]? { get set }
 }
-@_foreign public struct SCNShaderModifierEntryPoint: RawRepresentable, Hashable, Sendable {
+@_foreign public struct SCNShaderModifierEntryPoint: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let geometry = Self(rawValue: "SCNShaderModifierEntryPointGeometry"), surface = Self(rawValue: "SCNShaderModifierEntryPointSurface"), lightingModel = Self(rawValue: "SCNShaderModifierEntryPointLightingModel"), fragment = Self(rawValue: "SCNShaderModifierEntryPointFragment")
@@ -69,7 +69,7 @@ open class SCNMaterialProperty: _Movable, NSSecureCoding {
 }
 
 open class SCNMaterial: _Shadable, NSCopying, NSSecureCoding {
-    @_foreign public struct LightingModel: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct LightingModel: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let phong = Self(rawValue: "SCNLightingModelPhong"), blinn = Self(rawValue: "SCNLightingModelBlinn"), lambert = Self(rawValue: "SCNLightingModelLambert")
@@ -113,7 +113,7 @@ open class SCNMaterial: _Shadable, NSCopying, NSSecureCoding {
 }
 
 open class SCNLight: _Movable, NSCopying, NSSecureCoding {
-    @_foreign public struct LightType: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct LightType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let ambient = Self(rawValue: "ambient"), omni = Self(rawValue: "omni"), directional = Self(rawValue: "directional"), spot = Self(rawValue: "spot"), IES = Self(rawValue: "ies"), probe = Self(rawValue: "probe"), area = Self(rawValue: "area")
@@ -203,7 +203,7 @@ open class SCNCamera: _Movable, NSCopying, NSSecureCoding {
         (c.name, c.sensorHeight, c.angle, c.projectionDirection, c.usesOrthographicProjection, c.automaticallyAdjustsZRange, c.categoryBitMask, c.orthographicScale, c.zNear, c.zFar) = (name, sensorHeight, angle, projectionDirection, usesOrthographicProjection, automaticallyAdjustsZRange, categoryBitMask, orthographicScale, zNear, zFar)
         (c.wantsHDR, c.exposureOffset, c.averageGray, c.whitePoint, c.minimumExposure, c.maximumExposure, c.wantsExposureAdaptation) = (wantsHDR, exposureOffset, averageGray, whitePoint, minimumExposure, maximumExposure, wantsExposureAdaptation)
         (c.bloomIntensity, c.bloomThreshold, c.bloomBlurRadius, c.wantsDepthOfField, c.focusDistance, c.fStop, c.motionBlurIntensity) = (bloomIntensity, bloomThreshold, bloomBlurRadius, wantsDepthOfField, focusDistance, fStop, motionBlurIntensity)
-        (c.screenSpaceAmbientOcclusionIntensity, c.vignettingPower, c.vignettingIntensity, c.colorFringeStrength, c.saturation, c.contrast, c.grainIntensity) = (screenSpaceAmbientOcclusionIntensity, vignettingPower, vignettingIntensity, colorFringeStrength, saturation, contrast, grainIntensity)
+        (c.screenSpaceAmbientOcclusionIntensity, c.vignettingPower, c.vignettingIntensity, c.colorFringeStrength, c.saturation, c.contrast, c.grainIntensity, c.whiteBalanceTemperature, c.whiteBalanceTint) = (screenSpaceAmbientOcclusionIntensity, vignettingPower, vignettingIntensity, colorFringeStrength, saturation, contrast, grainIntensity, whiteBalanceTemperature, whiteBalanceTint)
         c.own = own
         c.take(movesOf: self)
         return c
@@ -216,6 +216,6 @@ open class SCNCamera: _Movable, NSCopying, NSSecureCoding {
     /// What only shows once a picture is done over, and isn't done here.
     var asks: String? {
         wantsDepthOfField ? "a camera's depth of field" : motionBlurIntensity > 0 ? "a camera's blur of what moves" : bloomIntensity > 0 ? "a camera's bloom" : screenSpaceAmbientOcclusionIntensity > 0 ? "a camera's ambient occlusion"
-            : vignettingPower > 0 && vignettingIntensity > 0 ? "a camera's vignette" : colorFringeStrength > 0 ? "a camera's colour fringe" : grainIntensity > 0 ? "a camera's grain" : saturation != 1 || contrast != 0 ? "a camera's saturation and contrast" : nil
+            : colorFringeStrength > 0 ? "a camera's colour fringe" : grainIntensity > 0 ? "a camera's grain" : whiteBalanceTemperature != 0 || whiteBalanceTint != 0 ? "a camera's balance of white" : nil
     }
 }

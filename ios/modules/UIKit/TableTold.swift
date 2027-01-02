@@ -57,6 +57,9 @@ extension UITableViewDataSourcePrefetching { public func tableView(_ t: UITableV
     func tableView(_ t: UITableView, didDeselectRowAt: IndexPath)
     func tableView(_ t: UITableView, canPerformPrimaryActionForRowAt: IndexPath) -> Bool
     func tableView(_ t: UITableView, performPrimaryActionForRowAt: IndexPath)
+    func tableView(_ t: UITableView, shouldUpdateFocusIn: UITableViewFocusUpdateContext) -> Bool
+    func tableView(_ t: UITableView, didUpdateFocusIn: UITableViewFocusUpdateContext, with: UIFocusAnimationCoordinator)
+    func indexPathForPreferredFocusedView(in tableView: UITableView) -> IndexPath?
     func tableView(_ t: UITableView, editingStyleForRowAt: IndexPath) -> UITableViewCell.EditingStyle
     func tableView(_ t: UITableView, titleForDeleteConfirmationButtonForRowAt: IndexPath) -> String?
     func tableView(_ t: UITableView, leadingSwipeActionsConfigurationForRowAt: IndexPath) -> UISwipeActionsConfiguration?
@@ -68,6 +71,10 @@ extension UITableViewDataSourcePrefetching { public func tableView(_ t: UITableV
     func tableView(_ t: UITableView, targetIndexPathForMoveFromRowAt: IndexPath, toProposedIndexPath: IndexPath) -> IndexPath
     func tableView(_ t: UITableView, indentationLevelForRowAt: IndexPath) -> Int
     func tableView(_ t: UITableView, contextMenuConfigurationForRowAt: IndexPath, point: CGPoint) -> UIContextMenuConfiguration?
+    // The menu that a row had before that one
+    func tableView(_ t: UITableView, shouldShowMenuForRowAt: IndexPath) -> Bool
+    func tableView(_ t: UITableView, canPerformAction: Selector, forRowAt: IndexPath, withSender: Any?) -> Bool
+    func tableView(_ t: UITableView, performAction: Selector, forRowAt: IndexPath, withSender: Any?)
     func tableView(_ t: UITableView, previewForHighlightingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview?
     func tableView(_ t: UITableView, previewForDismissingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview?
     func tableView(_ t: UITableView, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating)
@@ -98,6 +105,9 @@ extension UITableViewDelegate {
     public func tableView(_ t: UITableView, shouldHighlightRowAt: IndexPath) -> Bool { true }
     public func tableView(_ t: UITableView, didHighlightRowAt: IndexPath) {}
     public func tableView(_ t: UITableView, didUnhighlightRowAt: IndexPath) {}
+    public func tableView(_ t: UITableView, shouldUpdateFocusIn: UITableViewFocusUpdateContext) -> Bool { true }
+    public func tableView(_ t: UITableView, didUpdateFocusIn: UITableViewFocusUpdateContext, with: UIFocusAnimationCoordinator) {}
+    public func indexPathForPreferredFocusedView(in tableView: UITableView) -> IndexPath? { nil }
     public func tableView(_ t: UITableView, willSelectRowAt i: IndexPath) -> IndexPath? { i }
     public func tableView(_ t: UITableView, willDeselectRowAt i: IndexPath) -> IndexPath? { i }
     public func tableView(_ t: UITableView, didSelectRowAt: IndexPath) {}
@@ -115,6 +125,9 @@ extension UITableViewDelegate {
     public func tableView(_ t: UITableView, targetIndexPathForMoveFromRowAt: IndexPath, toProposedIndexPath i: IndexPath) -> IndexPath { i }
     public func tableView(_ t: UITableView, indentationLevelForRowAt: IndexPath) -> Int { 0 }
     public func tableView(_ t: UITableView, contextMenuConfigurationForRowAt: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? { nil }
+    public func tableView(_ t: UITableView, shouldShowMenuForRowAt: IndexPath) -> Bool { false }
+    public func tableView(_ t: UITableView, canPerformAction: Selector, forRowAt: IndexPath, withSender: Any?) -> Bool { false }
+    public func tableView(_ t: UITableView, performAction: Selector, forRowAt: IndexPath, withSender: Any?) {}
     public func tableView(_ t: UITableView, previewForHighlightingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
     public func tableView(_ t: UITableView, previewForDismissingContextMenuWithConfiguration: UIContextMenuConfiguration) -> UITargetedPreview? { nil }
     public func tableView(_ t: UITableView, willPerformPreviewActionForMenuWith: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating) {}

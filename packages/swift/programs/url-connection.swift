@@ -1,11 +1,10 @@
-// NSURLConnection: what its delegate hears, where and in which order, logins, when it begins and ends, and the methods of the class, with a server in this
-// same program. UNMEASURED
+// NSURLConnection: what its delegate hears, where and in which order, logins, when it begins and ends, and the class methods; each line is Apple's
 import Foundation
 import Network
-nonisolated(unsafe) var only = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ""
+nonisolated(unsafe) var only = ""
 let lock = NSRecursiveLock()
-func print(_ all: Any..., separator: String = " ") { lock.withLock { Swift.print(all.map { "\($0)" }.joined(separator: separator)) } }
-func part(_ n: String, _ body: () async throws -> Void) async { if only.isEmpty || only == n { do { try await body() } catch { print("thrown", error) } } }
+func tell(_ all: Any..., separator: String = " ") { lock.withLock { print(all.map { "\($0)" }.joined(separator: separator)) } }
+func part(_ n: String, _ body: () async throws -> Void) async { if only.isEmpty || only == n { do { try await body() } catch { tell("thrown", error) } } }
 final class Log: @unchecked Sendable { let l = NSLock(); var all: [String] = []; func add(_ s: String) { l.withLock { all.append(s) } }; func has(_ s: String) -> Bool { l.withLock { all.contains { $0.hasPrefix(s) } } } }
 func err(_ e: (any Error)?) -> String { guard let e = e as NSError? else { return "nil" }; return "\(type(of: e)) \(e.domain) \(e.code) \(e.userInfo.keys.sorted())" }
 func short(_ d: Data?) -> String { guard let d else { return "nil" }; return d.count > 60 ? "\(d.count) bytes" : String(decoding: d, as: UTF8.self).debugDescription }
@@ -60,11 +59,11 @@ final class Old: Least {
     func connection(_ c: NSURLConnection, didReceive h: URLAuthenticationChallenge) { log.add("received \(h.protectionSpace.authenticationMethod)"); h.sender!.use(URLCredential(user: "ann", password: "pw", persistence: .none), for: h) }
     func connection(_ c: NSURLConnection, didReceive d: Data) { log.add("data \(short(d))") }
 }
-@MainActor func goes(_ what: String, _ path: String, _ kind: (Log) -> Least = { Most($0) }, _ change: (inout URLRequest) -> Void = { _ in }, _ then: (NSURLConnection) -> Void = { _ in }, begins: Bool = true, quiet: Bool = false) async throws {
-    let log = Log(), s = try await Server(log); var r = URLRequest(url: URL(string: "http://127.0.0.1:\(s.port)\(path)")!, timeoutInterval: path == "/never" ? 0.5 : 60); change(&r)
+@MainActor func goes(_ what: String, _ path: String, _ kind: (Log) -> Least = { Most($0) }, _ change: (inout URLRequest) -> Void = { _ in }, _ then: (NSURLConnection) -> Void = { _ in }, begins: Bool = true) async throws {
+    let log = Log(), s = try await Server(log); var r = URLRequest(url: URL(string: "http://127.0.0.1:\(s.port)\(path)")!, timeoutInterval: 2); change(&r)
     let c = NSURLConnection(request: r, delegate: kind(log), startImmediately: begins); if c == nil { log.add("nil") } else { then(c!) }
-    for _ in 0..<(quiet ? 40 : 2000) where !log.has("over") { try await Task.sleep(for: .milliseconds(5)) }
-    try await Task.sleep(for: .milliseconds(20)); s.stop(); print("== \(what)"); for l in log.l.withLock({ log.all }) { print("  " + l.replacingOccurrences(of: ":\(s.port)", with: ":port")) }; _ = c
+    for _ in 0..<(what == "too slow" ? 600 : 120) where !log.has("over") { try await Task.sleep(for: .milliseconds(5)) }
+    try await Task.sleep(for: .milliseconds(100)); s.stop(); tell("== \(what)"); for l in log.l.withLock({ log.all }) { tell("  " + l.replacingOccurrences(of: ":\(s.port)", with: ":port")) }; _ = c
 }
 @MainActor func asks() async {
     await part("delegate") {
@@ -79,20 +78,21 @@ final class Old: Least {
         for (n, f) in [("without", { $0.sender!.continueWithoutCredential(for: $0) }), ("cancels", { $0.sender!.cancel($0) }), ("as ever", { $0.sender!.performDefaultHandling?(for: $0) }), ("rejects", { $0.sender!.rejectProtectionSpaceAndContinue?(with: $0) })] as [(String, (URLAuthenticationChallenge) -> Void)] { try await goes(n, "/login", { let m = Most($0); m.answers = f; return m }) }
     }
     await part("when") {
-        try await goes("not begun", "/a", begins: false, quiet: true); try await goes("begun later", "/a", { Most($0) }, { _ in }, { $0.start() }, begins: false); try await goes("begun twice", "/a", { Most($0) }, { _ in }, { $0.start(); $0.start() })
-        try await goes("cancelled", "/a", { Most($0) }, { _ in }, { $0.cancel() }, quiet: true); try await goes("cancelled when heard", "/a", { let m = Most($0); m.heard = { $0.cancel() }; return m }, quiet: true); try await goes("cancelled, then begun", "/a", { Most($0) }, { _ in }, { $0.cancel(); $0.start() }, begins: false, quiet: true)
+        try await goes("not begun", "/a", begins: false); try await goes("begun later", "/a", { Most($0) }, { _ in }, { $0.start() }, begins: false); try await goes("begun twice", "/a", { Most($0) }, { _ in }, { $0.start(); $0.start() })
+        try await goes("cancelled", "/a", { Most($0) }, { _ in }, { $0.cancel() }); try await goes("cancelled when heard", "/a", { let m = Most($0); m.heard = { $0.cancel() }; return m }); try await goes("cancelled, then begun", "/a", { Most($0) }, { _ in }, { $0.cancel(); $0.start() }, begins: false)
         let q = OperationQueue(); q.name = "mine"; try await goes("on a queue", "/a", { Most($0) }, { _ in }, { $0.setDelegateQueue(q); $0.start() }, begins: false)
         try await goes("in another mode", "/a", { Most($0) }, { _ in }, { c in c.schedule(in: .main, forMode: RunLoop.Mode("own")); c.start(); for _ in 0..<20 { RunLoop.main.run(mode: RunLoop.Mode("own"), before: Date(timeIntervalSinceNow: 0.02)) } }, begins: false)
         try await goes("in none", "/a", { Most($0) }, { _ in }, { c in c.schedule(in: .main, forMode: .default); c.unschedule(from: .main, forMode: .default); c.start() }, begins: false)
     }
     await part("class") {
-        for u in ["http://a", "https://a", "ftp://a", "file:///a", "data:,a", "about:blank", "nothing:a", "a"] { print(u, NSURLConnection.canHandle(URLRequest(url: URL(string: u)!))) }
+        for u in ["http://a", "https://a", "ftp://a", "file:///a", "data:,a", "about:blank", "nothing:a", "a"] { tell(u, NSURLConnection.canHandle(URLRequest(url: URL(string: u)!))) }
         let log = Log(), s = try await Server(log), base = "http://127.0.0.1:\(s.port)"
-        func sync(_ p: String) async { await withCheckedContinuation { k in Thread.detachNewThread { var a: URLResponse?; do { let d = try NSURLConnection.sendSynchronousRequest(URLRequest(url: URL(string: p.hasPrefix("/") ? base + p : p)!, timeoutInterval: p == "/never" ? 0.5 : 60), returning: &a); print("sync", p, short(d), (a as? HTTPURLResponse)?.statusCode ?? 0) } catch { print("sync", p, "threw", err(error), (a as? HTTPURLResponse)?.statusCode ?? 0) }; k.resume() } } }
+        func sync(_ p: String) async { await withCheckedContinuation { k in Thread.detachNewThread { var a: URLResponse?; do { let d = try NSURLConnection.sendSynchronousRequest(URLRequest(url: URL(string: p.hasPrefix("/") ? base + p : p)!, timeoutInterval: 1), returning: &a); tell("sync", p, short(d), (a as? HTTPURLResponse)?.statusCode ?? 0) } catch { tell("sync", p, "threw", err(error), (a as? HTTPURLResponse)?.statusCode ?? 0) }; k.resume() } } }
         for p in ["/a", "/to", "/404", "/login", "/drop", "/never", "nothing:a", "data:text/plain,abc"] { await sync(p) }
         let q = OperationQueue(); q.name = "mine"
-        for p in ["/a", "/404", "/drop"] { await withCheckedContinuation { k in NSURLConnection.sendAsynchronousRequest(URLRequest(url: URL(string: base + p)!), queue: q) { r, d, e in print("async", p, (r as? HTTPURLResponse)?.statusCode ?? 0, short(d), err(e), OperationQueue.current === q); k.resume() } } }
+        for p in ["/a", "/404", "/drop"] { await withCheckedContinuation { k in NSURLConnection.sendAsynchronousRequest(URLRequest(url: URL(string: base + p)!), queue: q) { r, d, e in tell("async", p, (r as? HTTPURLResponse)?.statusCode ?? 0, short(d), err(e), OperationQueue.current === q); k.resume() } } }
         s.stop()
     }
 }
-await asks()
+func question() async throws { await asks() }
+try await question()

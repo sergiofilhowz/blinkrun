@@ -69,7 +69,7 @@ open class INImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
 }
 
 @_foreign("INPersonHandleType") public enum INPersonHandleType: Int, Sendable { case unknown, emailAddress, phoneNumber }
-public struct INPersonHandleLabel: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ r: String) { rawValue = r }; public static let home = Self("_$!<Home>!$_"), work = Self("_$!<Work>!$_"), iPhone = Self("iPhone"), mobile = Self("_$!<Mobile>!$_"), main = Self("_$!<Main>!$_"), homeFax = Self("_$!<HomeFAX>!$_"), workFax = Self("_$!<WorkFAX>!$_"), pager = Self("_$!<Pager>!$_"), other = Self("_$!<Other>!$_"), school = Self("_$!<School>!$_") }
+public struct INPersonHandleLabel: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ r: String) { rawValue = r }; public static let home = Self("_$!<Home>!$_"), work = Self("_$!<Work>!$_"), iPhone = Self("iPhone"), mobile = Self("_$!<Mobile>!$_"), main = Self("_$!<Main>!$_"), homeFax = Self("_$!<HomeFAX>!$_"), workFax = Self("_$!<WorkFAX>!$_"), pager = Self("_$!<Pager>!$_"), other = Self("_$!<Other>!$_"), school = Self("_$!<School>!$_") }
 open class INPersonHandle: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public typealias HandleType = INPersonHandleType
     public let value: String?, type: INPersonHandleType, label: INPersonHandleLabel?
@@ -82,7 +82,7 @@ open class INPersonHandle: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     open override var hash: Int { value.hashValue }
 }
 @_foreign("INPersonSuggestionType") public enum INPersonSuggestionType: Int, Sendable { case none, socialProfile, instantMessageAddress }
-public struct INPersonRelationship: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ r: String) { rawValue = r } }
+public struct INPersonRelationship: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ r: String) { rawValue = r } }
 @_foreign("INPersonContactType") public enum INPersonContactType: Int, Sendable { case unknown, person, organization, service, conversation }
 open class INPerson: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let personHandle: INPersonHandle?, nameComponents: PersonNameComponents?, image: INImage?, contactIdentifier: String?, customIdentifier: String?, isMe: Bool, suggestionType: INPersonSuggestionType, isContactSuggestion = false

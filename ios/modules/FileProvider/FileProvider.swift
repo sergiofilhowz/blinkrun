@@ -10,8 +10,8 @@ public struct NSFileProviderError: _BridgedStoredNSError, @unchecked Sendable {
     public static var errorDomain: String { NSFileProviderErrorDomain }
     @_foreign("NSFileProviderErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = NSFileProviderError; case notAuthenticated = -1000, filenameCollision = -1001, syncAnchorExpired = -1002, insufficientQuota = -1003, serverUnreachable = -1004, noSuchItem = -1005, versionOutOfDate = -1006, directoryNotEmpty = -1007, providerNotFound = -2001, cannotSynchronize = -2005 }
 }
-public struct NSFileProviderItemIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ s: String) { rawValue = s }; public static let rootContainer = Self("NSFileProviderRootContainerItemIdentifier"), workingSet = Self("NSFileProviderWorkingSetContainerItemIdentifier"), trashContainer = Self("NSFileProviderTrashContainerItemIdentifier") }
-public struct NSFileProviderDomainIdentifier: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ s: String) { rawValue = s } }
+public struct NSFileProviderItemIdentifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ s: String) { rawValue = s }; public static let rootContainer = Self("NSFileProviderRootContainerItemIdentifier"), workingSet = Self("NSFileProviderWorkingSetContainerItemIdentifier"), trashContainer = Self("NSFileProviderTrashContainerItemIdentifier") }
+public struct NSFileProviderDomainIdentifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ s: String) { rawValue = s } }
 public struct NSFileProviderItemCapabilities: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let allowsReading = Self(rawValue: 1), allowsWriting = Self(rawValue: 2), allowsReparenting = Self(rawValue: 4), allowsRenaming = Self(rawValue: 8), allowsTrashing = Self(rawValue: 16), allowsDeleting = Self(rawValue: 32), allowsAddingSubItems = Self(rawValue: 2), allowsContentEnumerating = Self(rawValue: 1) }
 public struct NSFileProviderItemVersion: Sendable { public let contentVersion: Data, metadataVersion: Data; public init(contentVersion c: Data, metadataVersion m: Data) { (contentVersion, metadataVersion) = (c, m) } }
 public struct NSFileProviderPage: RawRepresentable, Hashable, Sendable { public let rawValue: Data; public init(rawValue: Data) { self.rawValue = rawValue }; public init(_ d: Data) { rawValue = d }; public static let initialPageSortedByDate = Self(Data("date".utf8)), initialPageSortedByName = Self(Data("name".utf8)) }
@@ -48,4 +48,12 @@ open class NSFileProviderExtension: NSObject, @unchecked Sendable {
     open func itemChanged(at u: URL) {}
     open func stopProvidingItem(at u: URL) {}
     open func enumerator(for i: NSFileProviderItemIdentifier) throws -> any NSFileProviderEnumerator { throw NSFileProviderError(.noSuchItem) }
+}
+
+extension NSNotification.Name {
+    public static let fileProviderDomainDidChange = Self("NSFileProviderDomainDidChange"), fileProviderMaterializedSetDidChange = Self("NSFileProviderMaterializedSetDidChange"), fileProviderPendingSetDidChange = Self("NSFileProviderPendingSetDidChange")
+}
+extension NSError {
+    public class func fileProviderErrorForCollision(with item: NSFileProviderItem) -> NSError { NSError(domain: NSFileProviderErrorDomain, code: NSFileProviderError.Code.filenameCollision.rawValue, userInfo: ["NSFileProviderErrorCollidingItem": item]) }
+    public class func fileProviderErrorForNonExistentItem(withIdentifier i: NSFileProviderItemIdentifier) -> NSError { NSError(domain: NSFileProviderErrorDomain, code: NSFileProviderError.Code.noSuchItem.rawValue, userInfo: ["NSFileProviderErrorNonExistentItemIdentifier": i.rawValue]) }
 }

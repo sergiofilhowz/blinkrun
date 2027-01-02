@@ -131,17 +131,21 @@ extension Image {
         let room = stretches ? s.room(filling: r, e.symbolLook) : r
         let value: Double? = look("variableValue"), ink = pen.dye(ForegroundStyle(), e), original: Bool = (look("renderingMode") as TemplateRenderingMode?) == .original
         let way: SymbolVariableValueMode? = look("symbolVariableValueMode") ?? e.symbolVariableValueMode
-        if (look("symbolColorRenderingMode") ?? e.symbolColorRenderingMode) == .gradient { unready("a symbol in gradients of its colours, symbolColorRenderingMode(.gradient)") as Void }
+        let soft = (look("symbolColorRenderingMode") ?? e.symbolColorRenderingMode) == .gradient
         let mode: SymbolRenderingMode? = look("symbolRenderingMode") ?? e.symbolRenderingMode ?? (original ? .multicolor : e.foregrounds.count > 1 ? .palette : s.wish.map { $0 == .multicolor ? .multicolor : $0 == .hierarchical ? .hierarchical : .monochrome })
-        // What is painted has its place from the corner of the room on.
-        let dye: SymbolDye, share: CGFloat, at = CGRect(origin: .zero, size: s.even(room.size, e.symbolLook)), last = max(0, e.foregrounds.count - 1)
+        // What is painted has its place from the corner of the room on, and its ink spans no more than its lines fill.
+        let dye: SymbolDye, share: CGFloat, at = s.drawn(in: CGRect(origin: .zero, size: s.even(room.size, e.symbolLook)), look: e.symbolLook), last = max(0, e.foregrounds.count - 1)
         switch mode {
-        case .hierarchical: (dye, share) = (.tiers(ink.ink(at)), ink.share)
-        case .multicolor: (dye, share) = (.own(ink.ink(at)), ink.share)
+        case .hierarchical: (dye, share) = (.tiers(ink.words(at)), ink.share)
+        case .multicolor: (dye, share) = (.own(ink.words(at)), ink.share)
         // The last style that is said is also for what stands further back.
-        case .palette: (dye, share) = (.each((0...min(2, last)).map { let d = pen.dye(Deeper(level: $0, of: e.foregrounds), e); return (d.ink(at), d.share) }), 1)
-        default: (dye, share) = (.one(ink.ink(at)), ink.share)
+        case .palette: (dye, share) = (.each((0...min(2, last)).map { let d = pen.dye(Deeper(level: $0, of: e.foregrounds), e); return (d.words(at), d.share) }), 1)
+        default: (dye, share) = (.one(ink.words(at)), ink.share)
         }
-        s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned, moving: pen.moving)
+        if !ink.shadows.isEmpty { pen.list.layer(filters: ink.shadows.filters(e)) }
+        defer { if !ink.shadows.isEmpty { pen.list.restore() } }
+        func write() { s.write(into: pen.list, in: room, look: e.symbolLook, dye, value: value.map { CGFloat($0) }, draws: way.map { $0 == .draw }, opacity: share, blend: ink.blend.core, turned: e.isTurned, moving: pen.moving, soft: soft) }
+        // Its own colours are those of what is light or dark around it.
+        if case .own = dye { e.traits.performAsCurrent(write) } else { write() }
     }
 }

@@ -4,17 +4,17 @@ import Foundation
 // Particles. Nothing of one is left to its frames: where it is and how it looks follows from when it was born and from numbers that its
 // layer's seed and its place in the row give, so that the same moment always looks the same.
 
-@_foreign public struct CAEmitterLayerEmitterShape: Hashable, Sendable {
+@_foreign public struct CAEmitterLayerEmitterShape: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let point = Self(rawValue: "point"), line = Self(rawValue: "line"), rectangle = Self(rawValue: "rectangle"), cuboid = Self(rawValue: "cuboid"), circle = Self(rawValue: "circle"), sphere = Self(rawValue: "sphere")
 }
-@_foreign public struct CAEmitterLayerEmitterMode: Hashable, Sendable {
+@_foreign public struct CAEmitterLayerEmitterMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let points = Self(rawValue: "points"), outline = Self(rawValue: "outline"), surface = Self(rawValue: "surface"), volume = Self(rawValue: "volume")
 }
-@_foreign public struct CAEmitterLayerRenderMode: Hashable, Sendable {
+@_foreign public struct CAEmitterLayerRenderMode: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public static let unordered = Self(rawValue: "unordered"), oldestFirst = Self(rawValue: "oldestFirst"), oldestLast = Self(rawValue: "oldestLast"), backToFront = Self(rawValue: "backToFront"), additive = Self(rawValue: "additive")
@@ -46,6 +46,14 @@ open class CAEmitterCell: NSObject, NSCopying, CAMediaTiming, @unchecked Sendabl
         (c.minificationFilter, c.magnificationFilter, c.minificationFilterBias) = (minificationFilter, magnificationFilter, minificationFilterBias)
         (c.repeatCount, c.repeatDuration, c.autoreverses, c.fillMode) = (repeatCount, repeatDuration, autoreverses, fillMode)
         return c
+    }
+    /// It and all that it gives off, as they are now: what is changed in a cell after its layer has been seen isn't noticed, unless the layer is told by the cell's name.
+    fileprivate var still: CAEmitterCell { let c = copy() as! CAEmitterCell; c.emitterCells = emitterCells?.map(\.still); return c }
+    /// Whether another one says the same, as a copy does.
+    fileprivate func isLike(_ o: CAEmitterCell) -> Bool {
+        func one(_ c: CAEmitterCell, _ k: String) -> Double? { number(c.shown(k)) }
+        return name == o.name && isEnabled == o.isEnabled && color == o.color && contents as AnyObject? === o.contents as AnyObject? && contentsRect == o.contentsRect && Self.numbers.allSatisfy { one(self, $0) == one(o, $0) }
+            && (emitterCells ?? []).count == (o.emitterCells ?? []).count && zip(emitterCells ?? [], o.emitterCells ?? []).allSatisfy { $0.isLike($1) }
     }
 
     private static let numbers = ["birthRate", "lifetime", "lifetimeRange", "emissionLatitude", "emissionLongitude", "emissionRange", "velocity", "velocityRange", "xAcceleration", "yAcceleration", "zAcceleration", "scale", "scaleRange", "scaleSpeed", "spin", "spinRange", "redRange", "greenRange", "blueRange", "alphaRange", "redSpeed", "greenSpeed", "blueSpeed", "alphaSpeed", "contentsScale", "beginTime", "duration", "speed", "timeOffset"]
@@ -203,26 +211,30 @@ private struct Chance {
 }
 /// The particles of one cell that there are, and how many there were.
 private final class Emission {
-    let cell: CAEmitterCell, seed: UInt64
+    /// As it was when the layer got it, and the one that it was made of.
+    let cell: CAEmitterCell, of: CAEmitterCell, seed: UInt64
     private var count = 0.0, last: Double?
     /// Of a layer that is seen already: there is nothing of it from before.
     var isNew = false
     /// The layer has other cells now. Those that it gave off live on.
     var isOver = false
     private(set) var all: [Particle] = []
-    init(_ c: CAEmitterCell, _ s: UInt64) { (cell, seed) = (c, s) }
+    init(_ c: CAEmitterCell, _ s: UInt64, still: Bool = false) { (cell, of, seed) = (still ? c : c.still, c, s) }
     /// A cell makes no more than this at a time, whatever its rate.
     private static let most = 20_000.0
     /// Goes on to a time of whoever has the cell. `until` is when he is no more.
     func step(to time: Double, until: Double = .infinity, rate more: Double, life: Double, runs: Bool, _ make: (Double, Int, Double) -> Particle) {
-        // The cell's speed says how fast they come and go, not how they move; a clock that goes gives nothing off where there is a `timeOffset`.
-        let t = time - cell.beginTime, pace = Double(cell.speed)
+        // The cell's speed says how fast they come and go, not how they move. With a `timeOffset` a clock that goes looks for who is to be born at another time than it is:
+        // behind, each comes so much later and is as old then; ahead, nobody is born yet, but for the one of the beginning.
+        let off = runs ? cell.timeOffset : 0, lag = max(0, -off), t = time - cell.beginTime, pace = Double(cell.speed)
         if let last, t < last { (self.last, count, all) = (nil, 0, []) }
         // Who comes when its time is over finds none, unless it is to be filled. That time may be many times its duration, in the first of which all are born.
         let long = cell.duration / max(pace, 1e-9), stays = cell.fillMode == .forwards || cell.fillMode == .both
         guard t < long * max(1, Double(cell.repeatCount)) || stays || last != nil || until < .infinity else { return }
-        let rate = cell.isEnabled && !isOver && (cell.timeOffset == 0 || !runs) ? Double(cell.birthRate) * more * pace : 0, close = min(until - cell.beginTime, long), end = min(t, close)
-        let from = last ?? max(0, isNew ? t : t - cell.reach * max(1, life) - (rate > 0 ? 1 / rate : 0))
+        let rate = cell.isEnabled && !isOver ? Double(cell.birthRate) * more * pace : 0, close = min(until - cell.beginTime, long), end = min(t - lag, close)
+        // One that has given nothing off yet has no past: once it does, it is as if it always had.
+        if rate == 0, last == nil { return }
+        let from = max(0, last.map { $0 - lag } ?? (isNew ? t : t - cell.reach * max(1, life) - (rate > 0 ? 1 / rate : 0)))
         // One that begins at a moment of its own gives off the first at once, the others after the time that one takes.
         let first = cell.beginTime == 0 ? 1.0 : 0
         if last == nil { count = from * rate }
@@ -232,12 +244,12 @@ private final class Emission {
             while i <= to {
                 let born = from + (i - count) / rate
                 // Not at the very end of its time
-                if born < close - 1e-6 { all.append(make(born, Int(i), t)) }
+                if born < close - 1e-6, off <= 0 || i == 0 { all.append(make(born, Int(i), t)) }
                 i += 1
             }
             count = to
         }
-        last = max(t, from)
+        last = max(t, from + lag)
         // The last one takes the place of one that goes: measured.
         var at = 0
         while at < all.count { if t - all[at].born >= all[at].life, all[at].kids.allSatisfy(\.all.isEmpty) { let end = all.removeLast(); if at < all.count { all[at] = end } } else { at += 1 } }
@@ -251,14 +263,16 @@ private final class Emission {
     open var emitterCells: [CAEmitterCell]? { didSet {
         let old = rows
         rows = []
-        if !old.isEmpty {
-            for (i, c) in (emitterCells ?? []).enumerated() { let r = old.first { $0.cell === c && !$0.isOver } ?? row(c, i); if old.contains(where: { $0 === r }) == false { r.isNew = true }; rows.append(r) }
+        // Without cells there is nothing left; given others, those that were given off live on.
+        if !old.isEmpty, emitterCells?.isEmpty == false {
+            for (i, c) in (emitterCells ?? []).enumerated() { let r = old.first { r in !r.isOver && !rows.contains { $0 === r } && (r.of === c || r.cell.isLike(c)) } ?? row(c, i); if old.contains(where: { $0 === r }) == false { r.isNew = true }; rows.append(r) }
             for r in old where !rows.contains(where: { $0 === r }) { r.isOver = true; rows.append(r) }
         }
         Frame.ask()
     } }
     private func row(_ c: CAEmitterCell, _ i: Int) -> Emission { Emission(c, UInt64(seed) &* 0x1_0000_0001 &+ UInt64(i) &* 0x1_0001) }
-    open var birthRate: Float = 1 { didSet { turned("birthRate", oldValue) } }
+    /// One that gave nothing off gives off as many as it is to at once.
+    open var birthRate: Float = 1 { didSet { if oldValue != 0 { turned("birthRate", oldValue) } else { Frame.ask() } } }
     open var lifetime: Float = 1 { didSet { turned("lifetime", oldValue) } }
     open var emitterPosition = CGPoint.zero { didSet { turned("emitterPosition", oldValue) } }
     open var emitterZPosition: CGFloat = 0 { didSet { turned("emitterZPosition", oldValue) } }
@@ -335,7 +349,7 @@ private final class Emission {
         let size = some(c.scale, c.scaleRange) * (parent?.size ?? CGFloat(scale)), spin = some(c.spin, c.spinRange) * CGFloat(self.spin), k = (c.color ?? .white).rgba
         var ink = [some(k.0, CGFloat(c.redRange)), some(k.1, CGFloat(c.greenRange)), some(k.2, CGFloat(c.blueRange)), some(k.3, CGFloat(c.alphaRange))]
         if let parent { for i in 0..<4 { ink[i] *= parent.ink[i] } }
-        let kids = (c.emitterCells ?? []).enumerated().map { n, one in Emission(one, row.seed &* 31 &+ UInt64(i) &* 7 &+ UInt64(n) &+ 1) }
+        let kids = (c.emitterCells ?? []).enumerated().map { n, one in Emission(one, row.seed &* 31 &+ UInt64(i) &* 7 &+ UInt64(n) &+ 1, still: true) }
         return Particle(born: born, life: life, from: spot, way: way, size: size, turn: parent?.turn ?? 0, spin: spin, ink: ink, kids: kids)
     }
     private func goOn(_ row: Emission) {
@@ -413,7 +427,7 @@ private final class Emission {
         }
     }
     override func show(_ v: Any?, _ key: String) {
-        if let (c, k) = cell(key) { return c.show(v, k) }
+        if let (c, k) = cell(key) { c.show(v, k); for r in rows where r.of === c { r.cell.show(v, k) }; return }
         func n(_ change: (Double) -> Void) { if let d = number(v) { change(d) } }
         switch key {
         case "birthRate": n { birthRate = Float($0) }
@@ -431,7 +445,7 @@ private final class Emission {
         }
     }
     open override func value(forKeyPath path: String) -> Any? { cell(path).map { $0.0.shown($0.1) } ?? super.value(forKeyPath: path) }
-    open override func setValue(_ v: Any?, forKeyPath path: String) { if let (c, k) = cell(path) { c.show(v, k) } else { super.setValue(v, forKeyPath: path) } }
+    open override func setValue(_ v: Any?, forKeyPath path: String) { if cell(path) != nil { show(v, path) } else { super.setValue(v, forKeyPath: path) } }
     override func take(from o: CALayer) {
         super.take(from: o)
         guard let o = o as? CAEmitterLayer else { return }

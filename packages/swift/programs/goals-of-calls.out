@@ -1,0 +1,7 @@
+6 ["Any", "Any", "Any", "Any"]
+1 Optional(1) Optional(1) true 8 true ["Int", "Optional<Any>", "Optional<Int>", "Down", "Up", "Optional<Int>", "Optional<Int>", "Any", "Up"]
+6 ["Any", "Any", "Any", "Any"]
+3 1 2 ["Any", "Any", "String", "String"]
+2 ["Any", "Any", "Any"]
+["maybe Int", "plain Int", "maybe Int", "maybe Int"]
+exit 0

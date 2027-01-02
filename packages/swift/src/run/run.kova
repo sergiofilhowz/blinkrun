@@ -139,6 +139,8 @@ pub struct Runner {
     names: Map<u32, String>,
     // The methods that were asked for by name
     messages: Map<String, u64>,
+    // Those that the program has in its hands to put others there
+    methods: List<Held>,
     // The variables of classes that Objective-C may write, by class
     written: Map<u64, List<String>>,
     exports: Map<u64, List<Export>>,
@@ -169,6 +171,8 @@ pub struct Runner {
     each_known: usize,
     unpackers: List<Unpacker>,
     secures: List<?tls::Engine>,
+    // What is known of the program's files, where somebody asked for that
+    files: FileBook,
 }
 
 pub fn Runner.new(w: own lang::Program) Runner {
@@ -265,6 +269,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         over: false,
         names: Map<u32, String>.new(),
         messages: Map<String, u64>.new(),
+        methods: List<Held>.new(),
         written: Map<u64, List<String>>.new(),
         exports: Map<u64, List<Export>>.new(),
         code_from: 0,
@@ -283,6 +288,7 @@ pub fn Runner.new(w: own lang::Program) Runner {
         each_known: 0,
         unpackers: List<Unpacker>.new(),
         secures: List<?tls::Engine>.new(),
+        files: FileBook.new(),
     }
     r.marks->reserve(1 << 23)
     r.made->reserve(1 << 18)
@@ -457,8 +463,10 @@ fn begin_streams(at: u64) {
     }
 }
 
+const NO_CODE: String = "not ready: a pointer in the place of a method that isn't the implementation of one"
+
 // What the compiler answers, each by its place here
-const ASKS: [59]String = [
+const ASKS: [71]String = [
     "trap",
     "unready",
     "try_failed",
@@ -477,6 +485,9 @@ const ASKS: [59]String = [
     "rt.type_place",
     "rt.type_label",
     "rt.type_what",
+    "rt.case_count",
+    "rt.case_part",
+    "rt.case_label",
     "rt.any_from",
     "rt.co_spawn",
     "rt.co_park",
@@ -495,6 +506,13 @@ const ASKS: [59]String = [
     "rt.opener",
     "rt.export_name",
     "rt.exported",
+    "rt.method",
+    "rt.method_code",
+    "rt.method_put",
+    "rt.method_add",
+    "rt.method_word",
+    "rt.code_as",
+    "rt.code_of_block",
     "rt.flush",
     "rt.exit",
     "rt.given",
@@ -518,6 +536,8 @@ const ASKS: [59]String = [
     "rt.where",
     "rt.thrown",
     "rt.thrown_at",
+    "rt.system_told",
+    "rt.file_closes",
 ]
 
 fn (r: mut Runner)->name_functions() {
@@ -798,6 +818,8 @@ fn (r: mut Runner)->run(host: mut Host, io: std::Io) u8!std::IoError {
     // Here and not before: a program may be forked from one that has only read its text.
     set_kept(SEED, raw::chance())
     raw::close_network(r.environment)
+    r.mind_files()
+    raw::set_modes(r.environment)
     let wrong: String = r->prepare()
     if wrong != "" {
         var err = fs::FileWriter.stderr(io)
@@ -968,6 +990,19 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             }
         }
         "rt.type_what" => return r->type_what(asked(0), asked(1))
+        "rt.case_count" => return u64(r->cases_of(r.known_type(asked(0))).len())
+        "rt.case_part" => {
+            let type: u32 = r->cases_of(r.known_type(asked(0)))[usize(asked(1))].type
+            if type == 0 {
+                return 0
+            }
+            r->need(N_INFO, type)
+            return r.m->info(type)
+        }
+        "rt.case_label" => {
+            let called: u32 = r->cases_of(r.known_type(asked(1)))[usize(asked(2))].name
+            put_kova_text(asked(0), r.m.w.name_of(called).clone())
+        }
         "rt.any_from" => r->put_any(asked(0), r.known_type(asked(1)), asked(2))
         "rt.reflect_case" => {
             let case: String = r->reflect_case(asked(1), asked(2))
@@ -987,6 +1022,11 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             put_kova_text(asked(0), calls)
         }
         "rt.symbol" => return r->symbol(text_of(asked(0), asked(1)))
+        "rt.system_told" => return try r->system_told(io)
+        "rt.file_closes" => {
+            r->file_closes(i32.wrap(i64.wrap(asked(0))))
+            return 0
+        }
         "rt.where" => {
             let place: String = r.nearest_own()
             put_kova_text(asked(0), place)
@@ -1019,6 +1059,44 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             put_kova_text(asked(0), text)
         }
         "rt.exported" => r->put_export(asked(0), asked(1), usize(asked(2)))
+        "rt.method" => return r->method_named(asked(0), text_of(asked(1), asked(2)), false)
+        "rt.method_code" => {
+            let why: String = r->why_no_code(asked(0))
+            if why != "" {
+                try r->fail("not ready: ${why}", r.node_of_caller(), io)
+                r.code = 86
+                return 0
+            }
+            return r->code_of(asked(0))
+        }
+        "rt.method_put" => {
+            let there: Held = r.methods[usize(asked(0) / 16 - 1)]
+            if !r->put_code(there, asked(1)) {
+                try r->fail(NO_CODE, r.node_of_caller(), io)
+                r.code = 86
+            }
+        }
+        "rt.method_add" => {
+            if r.m.imp_at(asked(3)) == null {
+                try r->fail(NO_CODE, r.node_of_caller(), io)
+                r.code = 86
+                return 0
+            }
+            let word: String = text_of(asked(1), asked(2))
+            return r->add_code(asked(0), word, asked(3), asked(4) != 0)
+        }
+        "rt.method_word" => {
+            let word: String = r->word_of(asked(1), asked(2) != 0)
+            put_kova_text(asked(0), word)
+        }
+        "rt.code_as" => {
+            if asked(2) != 0 {
+                r.m->keep_imp(asked(0), r.known_type(asked(1)))
+                return asked(0)
+            }
+            return r->code_as(asked(0), asked(1))
+        }
+        "rt.code_of_block" => return r->code_of_block(asked(0), asked(1))
         "rt.message" => return r->message(asked(0), asked(1), text_of(asked(2), asked(3)), asked(4))
         "rt.co_spawn" => return r->begin_stack(asked(0), asked(1), asked(2))
         "rt.co_park" => try r->park(io)
@@ -1604,8 +1682,12 @@ fn (r: mut Runner)->trace_of(stack: usize) String {
 
 // The same for the program: a line of each, of module, function, address and how far into it.
 fn (r: mut Runner)->calls() String {
+    return r->calls_from(r.walk_of(usize(kept(CURRENT)) - 1))
+}
+
+fn (r: mut Runner)->calls_from(from: Walk) String {
     var out = ""
-    var walk: Walk = r.walk_of(usize(kept(CURRENT)) - 1)
+    var walk: Walk = from
     for {
         let call: ?[2]u64 = r.next_call(mut walk)
         if call == null {

@@ -595,16 +595,23 @@ fn png_frames(b: []u8) ?List<Frame> {
 
 // Compresses premultiplied px, fast. Without transparent ones there is no channel for alpha.
 pub fn encode_png(width: u32, height: u32, pixels: []u32) List<u8> {
-    return encode_passes(width, height, pixels, false)
+    return encode_png_as(width, height, pixels, false, false)
 }
 
 // The same in seven passes, from a coarse picture to the whole one.
 pub fn encode_interlaced_png(width: u32, height: u32, pixels: []u32) List<u8> {
-    return encode_passes(width, height, pixels, true)
+    return encode_png_as(width, height, pixels, true, false)
 }
 
-fn encode_passes(width: u32, height: u32, pixels: []u32, interlaced: bool) List<u8> {
-    let opaque: bool = is_opaque(pixels)
+// Either of them, and with a channel for alpha whatever the px are if it `keeps_alpha`.
+pub fn encode_png_as(
+    width: u32,
+    height: u32,
+    pixels: []u32,
+    interlaced: bool,
+    keeps_alpha: bool,
+) List<u8> {
+    let opaque: bool = !keeps_alpha && is_opaque(pixels)
     let kind: u8
     if opaque {
         kind = 2

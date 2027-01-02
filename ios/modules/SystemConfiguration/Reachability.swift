@@ -82,7 +82,7 @@ public final class SCNetworkReachability: Hashable, _CFKind, CustomStringConvert
     }
 }
 
-public func SCNetworkReachabilityGetTypeID() -> CFTypeID { 78 }
+public func SCNetworkReachabilityGetTypeID() -> CFTypeID { 87 }
 public func SCNetworkReachabilityCreateWithName(_ allocator: CFAllocator?, _ nodename: UnsafePointer<CChar>) -> SCNetworkReachability? {
     let n = String(cString: nodename)
     if n.isEmpty { return wrong(nil) }

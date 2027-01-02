@@ -219,7 +219,7 @@ struct PartToggleStyle: ToggleStyle {
     func makeBody(configuration c: Configuration) -> some View { Button {} label: { c.label }.disabled(true); Button {} label: { Text(verbatim: "") }.disabled(true); Button {} label: { Text(verbatim: "") }.disabled(true) }
 }
 public struct NavigationControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { HStack { c.content } } }
-/// For a menu. Elsewhere there is nothing of it.
+/// Pictures next to one another in a menu. Elsewhere there is nothing of it.
 public struct PaletteControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Color.clear.frame(width: 0, height: 0) } }
 /// The group is a button that opens a menu of what is in it.
 public struct MenuControlGroupStyle: ControlGroupStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { Menu { c.content } label: { c.label } } }
@@ -242,8 +242,11 @@ extension ControlGroup {
 }
 extension ControlGroup: Made {
     func made(_ n: Node) -> some View {
-        if n.inMenu { return AnyView(VStack { content.kept("menuInside") }.kept("menuPart", MenuPart.small)) }
-        let s = n.env[told: "controlGroupStyle"]?.first as? any ControlGroupStyle ?? AutomaticControlGroupStyle()
+        let s = n.env[told: "controlGroupStyle"]?.first as? any ControlGroupStyle ?? AutomaticControlGroupStyle(), name = (content as? any HasName)?.name
+        if n.inMenu {
+            let part: MenuPart = s is MenuControlGroupStyle ? .menu : s is PaletteControlGroupStyle ? .strip(.palette, named: name != nil) : s is CompactMenuControlGroupStyle ? .strip(.small, named: name != nil) : .strip(.medium, named: false)
+            return AnyView(VStack { if let name { name.kept("menuTitle") }; content.kept("menuInside") }.kept("menuPart", part))
+        }
         return AnyView(AnyView(erased(s, ControlGroupStyleConfiguration(content: .init(own: Given(content)), label: .init(own: Given((content as? any HasName)?.name ?? AnyView(Image(systemName: "ellipsis"))))))).accessibilityElement(children: .contain).kept("kind", Kind.segmentedControl))
     }
     private func erased<S: ControlGroupStyle>(_ s: S, _ c: ControlGroupStyleConfiguration) -> any View { s.makeBody(configuration: c) }

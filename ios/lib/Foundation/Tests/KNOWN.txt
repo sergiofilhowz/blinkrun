@@ -14,3 +14,5 @@ error text: ["Error Domain=NSURLErrorDomain Code=-1001 \"(null)\"", "Error Domai
 4 -1124043651.75 next: ["-1123957800.0", "-1123102800.0", "-1099429200.0", "-1124226000.0", "-1124041500.0", "-1123961400.0", "-1123959600.0"]
 answer name of 'attachment; filename="é.txt"': é.txt
 answer http star: ["200", "nil", "-1", "nil", "naïve.txt", "[Content-Disposition=attachment; filename*=UTF-8\'\'na%C3%AFve.txt]", "nil", "nil", "nil", "nil"]
+attributes of a file: ["NSFileAppendOnly=0", "NSFileCreationDate", "NSFileExtensionHidden=0", "NSFileImmutable=0", "NSFileModificationDate", "NSFilePosixPermissions=420", "NSFileReferenceCount=2", "NSFileSize=4", "NSFileType=NSFileTypeRegular"]
+style ko_KR relative: ["오늘 오전 ", "어제 오전 ", "내일 오전 "]

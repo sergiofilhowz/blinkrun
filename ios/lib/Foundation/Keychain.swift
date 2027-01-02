@@ -14,7 +14,7 @@ extension SecIdentity {
     public func _show(_ s: _Secure, _ others: [SecCertificate] = []) {
         let kind: _Secure.Key
         switch _key.own { case .rsa: kind = .rsa; case .curve(let c, _, _): kind = c == .p256 ? .p256 : c == .p384 ? .p384 : .p521; case .twisted: return }
-        s.show(kind, ([_certificate] + others.filter { $0 != _certificate }).map(\.der))
+        s.show(kind, ([_certificate] + others).map(\.der))
         s.sign = { [_key] way, text in
             let a: SecKeyAlgorithm
             switch way {
@@ -35,6 +35,11 @@ extension SecIdentity {
 }
 public func SecIdentityGetTypeID() -> CFTypeID { 77 }
 public func SecIdentityCopyCertificate(_ i: SecIdentity, _ to: UnsafeMutablePointer<SecCertificate?>) -> OSStatus { to.pointee = i._certificate; return errSecSuccess }
+/// Of two that go together, or nothing
+public func SecIdentityCreate(_ a: CFAllocator?, _ c: SecCertificate, _ k: SecKey) -> SecIdentity? {
+    guard let has = c.key, let mine = SecKeyCopyPublicKey(k), SecKeyCopyExternalRepresentation(has, nil) == SecKeyCopyExternalRepresentation(mine, nil) else { return nil }
+    return SecIdentity(c, k)
+}
 public func SecIdentityCopyPrivateKey(_ i: SecIdentity, _ to: UnsafeMutablePointer<SecKey?>) -> OSStatus { to.pointee = i._key; return errSecSuccess }
 
 private struct Refused: Error { let code: OSStatus; init(_ c: OSStatus) { code = c } }
@@ -280,7 +285,9 @@ public func SecKeyCreateRandomKey(_ parameters: CFDictionary, _ error: SecKeyErr
     if let token = parts["tkid"] {
         guard "\(token)" == "com.apple.setoken" else { return refuse(-25300, "Failed to generate keypair", [NSUnderlyingErrorKey: NSError(domain: "CryptoTokenKit", code: -7)]) }
         guard kind == "73", bits == 256 || bits == 384 else { return refuse(-50, "Failed to generate keypair", [NSUnderlyingErrorKey: NSError(domain: "CryptoTokenKit", code: -8, userInfo: [NSDebugDescriptionErrorKey: "sepkey: type requires '<null>' value when present"])]) }
-        key = SecKey(_sealed: (parts["private"] as? [String: Any])?["accc"] as? SecAccessControl ?? parts["accc"] as? SecAccessControl ?? SecAccessControl(_when: "ak"), bits)
+        let who = (parts["private"] as? [String: Any])?["accc"] as? SecAccessControl ?? parts["accc"] as? SecAccessControl ?? SecAccessControl(_when: "ak")
+        if who._asks(key: true) { return refuse(-25293, "Failed to generate keypair", [NSUnderlyingErrorKey: _nobodyToAsk()]) }
+        key = SecKey(_sealed: who, bits)
     } else {
         guard let k = kind == "42" ? SecKey(_rsa: bits) : SecKey(_curve: bits) else {
             if kind == "73" ? bits == 192 || bits == 224 : bits >= 512 { unready("SecKeyCreateRandomKey with \(bits) bits") }

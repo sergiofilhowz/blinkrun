@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 from project import Question, Wrong, allowed, finish, generate, limit, owner, read, write
 
 BEGAN = time.time()
+LONGEST = 8 * 60  # what a launch may take at most when a round ends in the middle of it
 SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
 INCOMING, OUT, WORK, ROOT, DERIVED = (os.path.join(BUILD, x) for x in ("incoming", "out", "work", "project", "DerivedData"))
 PRODUCTS = os.path.join(DERIVED, "Build/Products/Debug-iphonesimulator")
@@ -83,13 +84,23 @@ def together(*calls):
         return list(all.map(lambda c: simctl(*c), calls))
 
 
+# The only two in which the owner lets us write (on 2027-01-01), and only these keys and the list of keyboards: never on the Mac itself, in no other simulator.
+WRITABLE = ("D5BABC67-9F52-463A-A48A-803E9C8B8C1C", "D4F0F897-7E1A-4731-B6B5-08E93F938861")
+WANTED = ((".GlobalPreferences", "AppleLocale", "en_US", ("en_US",)), (".GlobalPreferences", "AppleLanguages", ["en-US"], ("-array", "en-US")),
+          ("com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", True, ("-bool", "true")))
+# Who presses the keys of a keyboard (`typeKey`) at the end of this round, all together and on the second phone, which somebody has to erase after that.
+LAST = (lambda at: read(at).split() if os.path.exists(at) else [])(os.path.join(os.path.dirname(os.path.abspath(__file__)), "last.txt"))
+LOOK = "ios-ask-fresh"  # the question that an erased phone has to answer first
+KEYBOARDS = {"ar": "ar@sw=Arabic;hw=Automatic", "he": "he_IL@sw=Hebrew;hw=Automatic", "emoji": "emoji@sw=Emoji"}
+
+
 class Phone:
     """One of our simulators."""
     def __init__(self, letter, udid, name):
         self.letter, self.udid, self.name = letter, udid, name
-        self.dark = self.anew = self.resting = False
+        self.dark = self.anew = self.resting = self.busy = False
         self.over = 0  # when it's done with what it is at, about
-        self.falls, self.has, self.opening = 0, set(), None
+        self.falls, self.has, self.opening, self.keyboards = 0, set(), None, ""
 
     def is_ours(self):
         """Whether what has this number still is what we made: nobody else's is ever touched."""
@@ -115,12 +126,13 @@ class Phone:
         simctl("bootstatus", self.udid, "-b", limit=400)
         if simctl("getenv", self.udid, "HOME")[0]:  # it was just about to close
             simctl("bootstatus", self.udid, "-b", limit=400)
+        self.settle()
         there = together(("listapps", self.udid), *self.look())[0][1]
         together(*[("uninstall", self.udid, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of the round before, which has no time for it
         say("simulator %s is open" % self.letter)
 
     def keeps(self, file, key):
-        """What the phone has written down for itself. This only reads: nothing of it is ever changed from here."""
+        """What the phone has written down for itself; this only reads."""
         try:
             with open(os.path.join(DEVICES, self.udid, "data/Library/Preferences", file + ".plist"), "rb") as f:
                 return plistlib.load(f).get(key)
@@ -134,7 +146,65 @@ class Phone:
 
     def marked(self):
         """Once a test has pressed the keys of a keyboard (`typeKey`), the phone remembers that it has one, and from its next start on it shows none of its own."""
-        return bool(self.keeps("com.apple.keyboard.preferences", "HardwareKeyboardLastSeen"))
+        return os.path.exists(self.keyed()) or bool(self.keeps("com.apple.keyboard.preferences", "HardwareKeyboardLastSeen"))
+
+    def keyed(self):
+        """Is there from when the keys were pressed until somebody has erased the phone: what it writes down itself may take a while."""
+        return os.path.join(BUILD, "keys-" + self.letter)
+
+    def defaults(self, *asked):
+        """`defaults` inside the phone, several at once: each is (what, file, key, value…). What they say, or None where it isn't there."""
+        if self.udid not in WRITABLE or not self.is_ours():
+            raise SystemExit("nothing may be written in " + self.udid)
+        done = together(*[("spawn", self.udid, "defaults", what, "-g" if file == ".GlobalPreferences" else file, key, *value) for what, file, key, *value in asked])
+        return [None if code else " ".join(said.split()) for code, said in done]
+
+    def settle(self):
+        """In en_US, as all that is compared with it. What was there before is told in the log. Nothing happens if it's so already."""
+        if self.udid not in WRITABLE:
+            return
+        wrong = [w for w in WANTED if self.keeps(*w[:2]) != w[2]]
+        if wrong:
+            reads = [("read", file, key) for file, key, _, _ in wrong]
+            was = self.defaults(*reads)
+            self.defaults(*[("write", file, key, *value) for file, key, _, value in wrong])
+            for (_, file, key), a, b in zip(reads, was, self.defaults(*reads)):
+                say("%s: %s %s was %s, is %s" % (self.letter, file, key, a or "not there", b or "not there"))
+        left = os.path.exists(self.lent())
+        if left:  # of a round that was cut off while a question had its own keyboards
+            self.back()
+        if wrong or left:
+            simctl("shutdown", self.udid)
+            simctl("bootstatus", self.udid, "-b", limit=400)
+
+    def lent(self):
+        return os.path.join(BUILD, "keyboards-%s.json" % self.letter)
+
+    def back(self):
+        """The list of keyboards as it was; mostly there was none, and the system chooses."""
+        was = json.loads(read(self.lent()))
+        if was is None:
+            self.defaults(("delete", ".GlobalPreferences", "AppleKeyboards"))
+        else:
+            self.defaults(("write", ".GlobalPreferences", "AppleKeyboards", "-array", *was))
+        os.unlink(self.lent())
+        say("%s: its keyboards are as before: %s" % (self.letter, self.defaults(("read", ".GlobalPreferences", "AppleKeyboards"))[0] or "the system's choice"))
+
+    def typing(self, which):
+        """The keyboards that a question asks for (`keyboards: ar he emoji`) beside the English one; and the phone's own again for who comes after it."""
+        if which == self.keyboards:
+            return
+        if os.path.exists(self.lent()):
+            self.back()
+        if which:
+            was = self.keeps(".GlobalPreferences", "AppleKeyboards")
+            write(self.lent(), json.dumps(was))
+            self.defaults(("write", ".GlobalPreferences", "AppleKeyboards", "-array", "en_US@sw=QWERTY;hw=Automatic", *[KEYBOARDS[k] for k in which.split()]))
+            say("%s: its keyboards were %s, are %s" % (self.letter, was or "the system's choice", self.defaults(("read", ".GlobalPreferences", "AppleKeyboards"))[0] or "not there"))
+        self.keyboards = which
+        simctl("shutdown", self.udid)
+        simctl("bootstatus", self.udid, "-b", limit=400)
+        together(("ui", self.udid, "appearance", "dark" if self.dark else "light"), self.bar())
 
     def turn(self, dark):
         """XCUIDevice makes the simulator dark only seconds later, if at all, so that is done from outside, for all that want it in one go."""
@@ -162,7 +232,9 @@ def phones():
             letter, udid, how, name = l.split(None, 3)
             p = Phone(letter, udid, name.strip())
             p.trial = how == "trial"
-            if p.is_ours():
+            if p.is_ours() and p.marked() and PHONES:
+                say("%s has seen a keyboard with keys and shows none of its own: it takes no part until it's erased" % letter)
+            elif p.is_ours():
                 PHONES.append(p)
             else:
                 say("there is no simulator %s (%s, %s)" % (letter, name.strip(), udid))
@@ -394,6 +466,11 @@ def units(q):
     return [(u, DURATIONS.get(u) or max(sec, most / 5 if most > 60 else 0)) for u, sec in all if u not in had]  # who asks for five minutes will need one
 
 
+def typed(q):
+    """The keyboards that it asks for, which are only there for it."""
+    return " ".join(k for k in re.findall(r"\w+", q.settings.get("keyboards", "")) if k in KEYBOARDS)
+
+
 def nights(q):
     """Those of its units for which the phone is dark."""
     return {"Asks/%s/%s" % (q.module, t) for t, cs, _ in q.launches() if "dark" in cs[0][1]}
@@ -413,10 +490,18 @@ def strange(phone, part):
 
 
 def watch(phone, log, questions, over):
-    """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow: who exceeds the time of its case is ended here,
-    with the process that runs the tests, and xcodebuild goes on with the next by another one."""
+    """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow, and now and then for ever for one that crashed as it
+    opened: who exceeds the time of its cases is ended here, and who has been silent for longer than one case may take, with the process that runs the
+    tests, and xcodebuild goes on with the next by another one."""
     limits = {"%s %s" % (q.module, t): allowed(cs) for q in questions for t, cs, _ in q.launches()}
+    one = {q.module: (os.path.join(OUT, q.name), max([limit(s) for _, s in q.cases] + [60])) for q in questions}
     now, since, done = None, time.time(), set()
+
+    def silent(of):
+        """For how long neither the log nor the answer has had anything new, beyond what one case may take."""
+        to, most = one.get(of.split()[0], ("", 300))
+        files = [log] + (glob.glob(os.path.join(to, "*")) if to else [])
+        return time.time() - max([os.path.getmtime(f) for f in files if os.path.exists(f)] + [since]) > most + 90
     while not over.wait(5):
         try:
             with open(log, encoding="utf-8", errors="replace") as f:
@@ -426,7 +511,7 @@ def watch(phone, log, questions, over):
         last = (len(all), all[-1][0]) if all and all[-1][1] == "started" else None
         if last != now:
             now, since = last, time.time()
-        if now and now not in done and time.time() - since > limits.get(now[1], 240) + 60:
+        if now and now not in done and (time.time() - since > limits.get(now[1], 240) + 60 or silent(now[1])):
             done.add(now)
             say("%s holds everybody up, so it's ended" % now[1])
             simctl("terminate", phone.udid, next((q.bundle for q in questions if q.module == now[1].split()[0]), ""))
@@ -436,6 +521,15 @@ def watch(phone, log, questions, over):
 def noted(phone):
     """What whoever reads an answer has to know of the phone that gave it."""
     return "region %s: bar 09:41, no suggestions (or not always)\n" % phone.region() if phone.region() else ""
+
+
+def begun_last(said, all):
+    """The launch that was under way when the round was over, and for how many seconds, of `all` that there were."""
+    began = re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' started", said)
+    done = re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) \(([\d.]+) seconds\)", said)
+    if not began or began[-1] in [d[:2] for d in done]:
+        return None, 0
+    return "Asks/%s/%s" % began[-1], all - sum(float(d[2]) for d in done)
 
 
 def chunk(phone, part):
@@ -460,8 +554,16 @@ def chunk(phone, part):
         return False
     for m, t, sec in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) \(([\d.]+) seconds\)", said):
         DURATIONS["Asks/%s/%s" % (m, t)] = float(sec)
+    for l in set(re.findall(r"(?m)^asked: (.* is closed now|XCTest waits in another way.*|something moves without end)", said)):
+        say("%s: %s" % (phone.letter, l))
     if code == 124:  # the round was over before they were
         over_ = {"Asks/%s/%s" % x for x in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) ", said)}
+        cut, took = begun_last(said, time.time() - began)
+        if cut:  # one that takes this long would never get done: it's answered with what it has. Any other gets more time in the next round
+            DURATIONS[cut] = took if took > LONGEST else 1.5 * took
+            if took > LONGEST:
+                over_.add(cut)
+                say("%s took %d s already, so what it has is its answer" % (cut, took))
         part = [(q, [u for u in us if u in over_]) for q, us in part]
         part = [(q, us) for q, us in part if us]
         say("%s was cut off: %d launches are over" % (phone.letter, len(over_)))
@@ -496,7 +598,8 @@ def chunk(phone, part):
             if printed.strip():
                 text += "\n--- the app printed, opened with %s:\n%s" % (os.path.basename(f)[:-4], printed)
             os.unlink(f)
-        for name, what in (("tests.txt", told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) if text != noted(phone) else text + "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
+        ended = "".join("%s was ended after %d s, more than one launch gets: ask for fewer cases at a time, or say `apart`\n" % (u, took) for u in us if code == 124 and u == cut)
+        for name, what in (("tests.txt", ended + told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) if text != noted(phone) else text + "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
             if what:
                 with open(os.path.join(to, name), "a", encoding="utf-8") as f:  # after what the parts before this one had
                     f.write(what)
@@ -586,6 +689,11 @@ SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Export
     |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteControl|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
 
 
+def last(name):
+    """Whether it may press the keys of a keyboard at the end of this round."""
+    return len(PHONES) > 1 and name in LAST
+
+
 def kept(folder):
     """Why a question has to wait for more than its turn, or None."""
     at = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hold.txt")
@@ -595,6 +703,8 @@ def kept(folder):
     if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in listed):
         return "hold.txt"
     said = "\n".join(read(f) for end in ("swift", "html", "htm", "js") for f in glob.glob(os.path.join(folder, "**/*." + end), recursive=True))
+    if last(os.path.basename(folder)):
+        return None
     if re.search(r"\btypeKey\b", said):
         return "it uses typeKey, after which a phone shows no keyboard of its own any more"
     if os.path.isdir(os.path.join(folder, "Project")) and "XCUIApplication" not in said:  # words for the compiler: nobody opens its app
@@ -703,7 +813,7 @@ def choose(questions, seconds, first, two=False):
 
 
 def cost(errand):
-    return sum(sec for _, sec in errand[1])
+    return sum(sec for _, sec in errand[1]) + (150 if errand[4] else 0)  # keyboards of its own: the phone starts anew before and after
 
 
 class Errands:
@@ -711,7 +821,7 @@ class Errands:
     def __init__(self, plan, until, first, more=(), soft=0):
         self.all, self.until, self.first, self.lock = [], until, first, threading.Condition()
         # `more` is for a phone that has nothing of the plan to do, and on the first one until `soft`, when other work begins there.
-        self.more, self.soft = [(q, units(q), False, False) for q in more if not q.quiet and not nights(q) and "phone" not in q.settings], soft
+        self.more, self.soft = [(q, units(q), False, False, "") for q in more if not q.quiet and not nights(q) and "phone" not in q.settings and not typed(q)], soft
         self.alone = self.gone = False  # whether the first phone is at something quiet, and whether it's done with everything
         self.at = {}  # which phone a question is on: on one only, as all that it says goes into one folder
         for quiet in True, False:
@@ -719,11 +829,15 @@ class Errands:
                 for q, us in plan:
                     mine = [u for u in us if (u[0] in nights(q)) == dark]
                     if mine and q.quiet == quiet:
-                        self.all.append((q, mine, dark, quiet))
+                        self.all.append((q, mine, dark, quiet, typed(q)))
+
+    def end(self, phone):
+        """Until when it may work: as long as the other one is at something long there's no reason to stand still."""
+        return min(HARD - 120, max([self.until] + [p.over for p in PHONES if p is not phone and p.busy]))
 
     def beside(self, phone, spare):
         """What of `more` can be done by then."""
-        until = min(self.until, self.soft) if phone is PHONES[0] else self.until
+        until = self.soft if phone is PHONES[0] and self.soft < SOFT else self.end(phone)
         return [e for e in self.more if self.at.get(e[0].name, phone) is phone and cost(e) <= spare and passed() + phone.ahead + cost(e) <= until]
 
     def next(self, phone):
@@ -760,13 +874,13 @@ class Errands:
                         return None
                     self.lock.wait(2)
                     continue
-                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.until] or self.beside(phone, spare)
+                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.end(phone)] or self.beside(phone, spare)
                 if not free:
                     return None
                 kind = next((e for e in free if e[2] == phone.wants), free[0])
                 part, sum_ = [], 0
                 for e in [e for e in free if e[2:] == kind[2:]]:
-                    if part and (sum_ + cost(e) > min(spare, 240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.until):
+                    if part and (sum_ + cost(e) > min(spare, 240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.end(phone)):
                         break
                     part.append(e)
                     sum_ += cost(e)
@@ -793,7 +907,7 @@ class Errands:
 def ready(phone, errand):
     """Its apps are put on the phone."""
     if errand:
-        new = [q for q, _, _, _ in errand[0] if q.module not in phone.has]
+        new = [q for q, *_ in errand[0] if q.module not in phone.has]
         for q, (code, said) in zip(new, together(*[("install", phone.udid, os.path.join(PRODUCTS, q.module + ".app")) for q in new])):
             if code:
                 fail(q, "it can't be installed: " + said)
@@ -802,9 +916,30 @@ def ready(phone, errand):
     return errand
 
 
+def proven(phone, errands):
+    """Once it has been erased a phone does nothing for others before LOOK has found en_US, 9:41 and a keyboard with its suggestions on it."""
+    new = os.path.join(BUILD, "erased-" + phone.letter)
+    if not os.path.exists(new):
+        return True
+    first = [e for e in errands.all if e[0].name == LOOK]
+    if first:
+        with errands.lock:
+            errands.all = [e for e in errands.all if e[0].name != LOOK]
+        ready(phone, (first, 0, False))
+        chunk(phone, [(q, [u for u, _ in us]) for q, us, *_ in first])
+    at = os.path.join(OUT, LOOK, "look.ask.txt")
+    good = bool(first) and os.path.exists(at) and "all as it should be" in read(at)
+    say("%s was erased, and %s" % (phone.letter, "is as it should be" if good else "isn't as it should be: it rests" if first else "nobody has asked %s of it yet: it rests" % LOOK))
+    if good:
+        os.unlink(new)
+    phone.resting = not good
+    return good
+
+
 def serve(phone, errands):
     """One phone's work. While it does one part, the apps of the next one are put on it."""
     phone.opening.join()
+    proven(phone, errands)
     phone.busy, phone.ahead, phone.wants = False, 0, phone.dark
     try:
         with ThreadPoolExecutor(1) as beside:
@@ -812,8 +947,9 @@ def serve(phone, errands):
             while now:
                 part, seconds, dark = now
                 phone.busy, phone.ahead, phone.over = True, seconds, passed() + seconds
+                phone.typing(part[0][4])
                 following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
-                todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
+                todo = [(q, [u for u, _ in us]) for q, us, *_ in part if units(q)]
                 if todo and passed() + seconds > HARD - 45:  # what was before it took far longer than thought: it's for the next round
                     todo = []
                 if todo:
@@ -824,6 +960,7 @@ def serve(phone, errands):
                 errands.done(part, phone, [e[0].name for e in now[0]] if now else [])
                 now = now or ready(phone, errands.next(phone))
     finally:
+        phone.typing("")
         if phone is PHONES[0]:
             errands.gone = True
 
@@ -880,6 +1017,8 @@ def work(questions):
         watching.start()
         for p in PHONES:
             p.has = set()
+        keys = [q for q in good if last(q.name)]
+        good = [q for q in good if q not in keys]
         while good and (first or passed() + 30 + min(sec for q in good for _, sec in units(q)) < SOFT + 60):
             able = [p for p in PHONES if not p.resting and not p.trial and p.falls < 3]
             time_ = sum(max(0, (soft if p is one else SOFT) + 30 - passed()) for p in able)
@@ -902,9 +1041,17 @@ def work(questions):
             good = [q for q in good if units(q)]
             if sum(len(units(q)) for q in good) == had:
                 break
+        keys = [(q, [u for u, _ in units(q)]) for q in keys if units(q)]
+        if len(keys) == len(LAST) and keys and not PHONES[1].resting and passed() + sum(expected(q) for q, _ in keys) < HARD - 90:
+            say("%s: last of all %s, which press the keys of a keyboard" % (PHONES[1].letter, ", ".join(q.name for q, _ in keys)))
+            PHONES[1].resting = True
+            write(PHONES[1].keyed(), "")
+            ready(PHONES[1], ([(q,) for q, _ in keys], 0, False))
+            PHONES[1].turn(False)
+            chunk(PHONES[1], keys)
         over.set()
         watching.join()
-        rest += good
+        rest += good + [q for q, _ in keys if units(q)]
     if urgent or others:
         one.opening.join()
         projects()
@@ -941,6 +1088,10 @@ if __name__ == "__main__":
             say("%s: %s" % (p.letter, "; ".join(x for x in ("its region is " + p.region() if p.region() else "", "it has seen a keyboard with keys, so it shows none of its own" if p.marked() else "") if x)))
         p.opening = threading.Thread(target=p.open, daemon=True)
         p.opening.start()
+    if any(p.region() for p in PHONES):  # before it's decided who goes
+        for p in PHONES:
+            p.opening.join()
+            say("%s: its region is %s" % (p.letter, p.region() or "en_US"))
     try:
         rest = []
         while True:

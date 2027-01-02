@@ -24,8 +24,6 @@ public typealias CFOptionFlags = UInt
 public typealias CFIndex = Int
 public typealias CFTimeInterval = Double
 public typealias CFAbsoluteTime = Double
-public final class CFAllocator: @unchecked Sendable {}
-public let kCFAllocatorDefault: CFAllocator? = nil
 public typealias CFNull = NSNull
 nonisolated(unsafe) public let kCFNull: CFNull! = NSNull()
 public let kCFBooleanTrue: CFBoolean! = NSNumber(value: true)
@@ -75,11 +73,17 @@ public func CFStringGetCStringPtr(_ s: CFString!, _ encoding: CFStringEncoding) 
     return s.utf8String
 }
 public func CFStringGetCharactersPtr(_ s: CFString!) -> UnsafePointer<UniChar>? { nil }
-public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool { a === b || (a as? NSObject)?.isEqual(b) ?? false }
+public func CFEqual(_ a: CFTypeRef!, _ b: CFTypeRef!) -> Bool {
+    if a === b { return true }
+    if let a = a as? NSObject { return a.isEqual(b) }
+    if let a = a as? AnyHashable, let b = b as? AnyHashable { return a == b }
+    return false
+}
+public func CFHash(_ of: CFTypeRef!) -> CFHashCode { CFHashCode(bitPattern: (of as? NSObject)?.hash ?? (of as? AnyHashable)?.hashValue ?? ObjectIdentifier(of).hashValue) }
 /// One that isn't bridged to `UUID`
 public final class CFUUID: Hashable, @unchecked Sendable {
-    fileprivate let id: UUID
-    fileprivate init(_ i: UUID) { id = i }
+    let id: UUID
+    init(_ i: UUID) { id = i }
     public static func == (a: CFUUID, b: CFUUID) -> Bool { a.id == b.id }
     public func hash(into h: inout Hasher) { h.combine(id) }
 }
@@ -87,6 +91,9 @@ public func CFUUIDCreate(_: CFAllocator?) -> CFUUID! { CFUUID(UUID()) }
 public func CFUUIDCreateString(_: CFAllocator?, _ u: CFUUID!) -> CFString! { u.id.uuidString as CFString }
 public func CFUUIDCreateFromString(_: CFAllocator?, _ s: CFString!) -> CFUUID! { UUID(uuidString: s as String).map(CFUUID.init) }
 
+public func CFStringUppercase(_ s: CFMutableString!, _ l: CFLocale!) { s.setString(Tongue.core(s as String, l as Locale?)) }
+public func CFStringLowercase(_ s: CFMutableString!, _ l: CFLocale!) { s.setString((s as String).lowercased(with: l as Locale?)) }
+public func CFStringCapitalize(_ s: CFMutableString!, _ l: CFLocale!) { s.setString(Tongue.coreTitle(s as String, l as Locale?)) }
 public func CFStringGetTypeID() -> CFTypeID { 7 }
 private func named(_ t: StringTransform) -> CFString? { t.rawValue as CFString }
 public let kCFStringTransformStripCombiningMarks = named(.stripCombiningMarks), kCFStringTransformStripDiacritics = named(.stripDiacritics), kCFStringTransformToLatin = named(.toLatin), kCFStringTransformMandarinLatin = named(.mandarinToLatin)
@@ -124,6 +131,8 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     case is NSError: CFErrorGetTypeID()
     case is NSURL: CFURLGetTypeID()
     case is NSDate: CFDateGetTypeID()
+    case is InputStream: CFReadStreamGetTypeID()
+    case is OutputStream: CFWriteStreamGetTypeID()
     case is SecTrust: SecTrustGetTypeID()
     case is SecCertificate: SecCertificateGetTypeID()
     case is SecIdentity: SecIdentityGetTypeID()
@@ -140,18 +149,80 @@ public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
     CFIndex(UnsafeRawPointer(Unmanaged.passUnretained(cf!).toOpaque()).load(fromByteOffset: 8, as: UInt32.self))
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
-    let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability"]
-    guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
+    guard let n = _cfNames[id].map({ "CF" + $0 }) ?? [72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 77: "SecIdentity", 87: "SCNetworkReachability",
+        260: "CTFont", 261: "CTFontDescriptor", 262: "CTGlyphInfo", 263: "CTFontCollection", 264: "CTFrame", 265: "CTFramesetter", 266: "CTLine", 267: "CTRun", 268: "CTRunDelegate", 269: "CTTextTab", 301: "CTParagraphStyle", 302: "CTTypesetter", 303: "CTRubyAnnotation"][id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }
-@_foreign public enum CFNumberType: CFIndex, Sendable { case sInt8Type = 1, sInt16Type, sInt32Type, sInt64Type, float32Type, float64Type, charType, shortType, intType, longType, longLongType, floatType, doubleType, cfIndexType, nsIntegerType, cgFloatType }
-/// What it is kept as: one without a sign has room for it in the next larger type.
-public func CFNumberGetType(_ n: CFNumber!) -> CFNumberType {
-    switch String(cString: n.objCType) { case "c", "B": .sInt8Type; case "C", "s": .sInt16Type; case "S", "i": .sInt32Type; case "f": .float32Type; case "d": .float64Type; default: .sInt64Type }
-}
-public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { switch CFNumberGetType(n) { case .sInt8Type: 1; case .sInt16Type: 2; case .sInt32Type, .float32Type: 4; default: 8 } }
 public let kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan), kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity)
 public func CFNumberIsFloatType(_ n: CFNumber) -> Bool { ["d", "f"].contains(String(cString: n.objCType)) }
+@_foreign public enum CFNumberType: CFIndex, Sendable {
+    case sInt8Type = 1, sInt16Type, sInt32Type, sInt64Type, float32Type, float64Type, charType, shortType, intType, longType, longLongType, floatType, doubleType, cfIndexType, nsIntegerType, cgFloatType
+    public static var maxType: CFNumberType { .cgFloatType }
+    /// The one of those with a width that it is the same as
+    fileprivate var plain: CFNumberType {
+        switch self {
+        case .charType: .sInt8Type
+        case .shortType: .sInt16Type
+        case .intType: .sInt32Type
+        case .longType, .longLongType, .cfIndexType, .nsIntegerType: .sInt64Type
+        case .floatType: .float32Type
+        case .doubleType, .cgFloatType: .float64Type
+        default: self
+        }
+    }
+}
+/// What it is kept as: one without a sign has room for it in the next larger type.
+public func CFNumberGetType(_ n: CFNumber!) -> CFNumberType {
+    if n.isBool { return .charType }
+    if n is NSDecimalNumber { return .doubleType }
+    return switch String(cString: n.objCType) {
+    case "c": .sInt8Type
+    case "s", "C": .sInt16Type
+    case "i", "S": .sInt32Type
+    case "f": .float32Type
+    case "d": .float64Type
+    default: .sInt64Type
+    }
+}
+public func CFNumberGetByteSize(_ n: CFNumber!) -> CFIndex { [1, 2, 4, 8, 4, 8][CFNumberGetType(n).plain.rawValue - 1] }
+public func CFNumberCreate(_ a: CFAllocator!, _ type: CFNumberType, _ from: UnsafeRawPointer!) -> CFNumber! {
+    switch type.plain {
+    case .sInt8Type: NSNumber(value: from.loadUnaligned(as: Int8.self))
+    case .sInt16Type: NSNumber(value: from.loadUnaligned(as: Int16.self))
+    case .sInt32Type: NSNumber(value: from.loadUnaligned(as: Int32.self))
+    case .float32Type: NSNumber(value: from.loadUnaligned(as: Float.self))
+    case .float64Type: NSNumber(value: from.loadUnaligned(as: Double.self))
+    default: NSNumber(value: from.loadUnaligned(as: Int64.self))
+    }
+}
+/// Whether the number is the same in the type that is asked for
+@discardableResult public func CFNumberGetValue(_ n: CFNumber!, _ type: CFNumberType, _ to: UnsafeMutableRawPointer!) -> Bool {
+    // One without a sign may also be taken for the one with a sign that has its bits; of a decimal one nobody hears that it was cut.
+    func put<T: Equatable>(_ x: T, _ back: NSNumber) -> Bool {
+        to.copyMemory(from: [x], byteCount: MemoryLayout<T>.size)
+        if n.isDecimal { return true }
+        if let x = x as? Double, !n.isReal { return n.hasSign ? Int64(exactly: x) == n.int64Value : UInt64(exactly: x) == n.uint64Value }
+        if back == n { return true }
+        guard !back.isReal else { return false }
+        let (own, size): (Int64, Int) = switch n.kind {
+        case 67: (Int64(n.int8Value), 1)
+        case 83: (Int64(n.int16Value), 2)
+        case 73: (Int64(n.int32Value), 4)
+        default: (n.int64Value, n.isReal ? 0 : 8)
+        }
+        return MemoryLayout<T>.size <= size && back.int64Value == own
+    }
+    return switch type.plain {
+    case .sInt8Type: put(n.int8Value, NSNumber(value: n.int8Value))
+    case .sInt16Type: put(n.int16Value, NSNumber(value: n.int16Value))
+    case .sInt32Type: put(n.int32Value, NSNumber(value: n.int32Value))
+    case .float32Type: put(n.floatValue, NSNumber(value: n.floatValue))
+    case .float64Type: put(n.doubleValue, NSNumber(value: n.doubleValue))
+    default: put(n.int64Value, NSNumber(value: n.int64Value))
+    }
+}
+public enum CFComparisonResult: CFIndex, Sendable { case compareLessThan = -1, compareEqualTo, compareGreaterThan }
+public func CFNumberCompare(_ a: CFNumber!, _ b: CFNumber!, _ context: UnsafeMutableRawPointer!) -> CFComparisonResult { CFComparisonResult(rawValue: a.compare(b).rawValue)! }
 
 // MARK: Words, and what languages do with them
 
@@ -205,7 +276,7 @@ public final class CFStringTokenizer: NSObject {
     }
     fileprivate var type: CFStringTokenizerTokenType { tokens.indices.contains(at) ? .normal : [] }
 }
-public func CFStringTokenizerGetTypeID() -> CFTypeID { 313 }
+public func CFStringTokenizerGetTypeID() -> CFTypeID { 40 }
 public func CFStringTokenizerCreate(_ a: CFAllocator!, _ s: CFString!, _ r: CFRange, _ options: CFOptionFlags, _ l: CFLocale!) -> CFStringTokenizer! { CFStringTokenizer(s, r, options, l) }
 public func CFStringTokenizerSetString(_ t: CFStringTokenizer!, _ s: CFString!, _ r: CFRange) { t.set(s, r) }
 @discardableResult public func CFStringTokenizerAdvanceToNextToken(_ t: CFStringTokenizer!) -> CFStringTokenizerTokenType { t.at = min(t.at + 1, t.tokens.count); return t.type }
@@ -219,9 +290,16 @@ public enum CFStringEncodings: CFIndex, Sendable {
     case dosJapanese = 0x420, dosChineseSimplif, dosKorean, dosChineseTrad, windowsLatin2 = 0x501, windowsCyrillic, windowsGreek, windowsLatin5, windowsHebrew, windowsArabic, windowsBalticRim, windowsVietnamese
     case isoLatin2 = 0x202, isoLatin3, isoLatin4, isoLatinCyrillic, isoLatinArabic, isoLatinGreek, isoLatinHebrew, isoLatin5, isoLatin6, isoLatinThai
     case GB_2312_80 = 0x630, GBK_95, GB_18030_2000, ISO_2022_JP = 0x820, EUC_JP = 0x920, EUC_CN = 0x930, EUC_TW, EUC_KR = 0x940, shiftJIS = 0xA01, KOI8_R, big5, macRomanLatin1, HZ_GB_2312, big5_HKSCS_1999, VISCII, KOI8_U, big5_E
+    // Those that seldom meet a text.
+    case macJapanese = 0x1, macChineseTrad, macKorean, macArabic, macHebrew, macGreek, macCyrillic, macDevanagari = 0x9, macGurmukhi, macGujarati, macOriya, macBengali
+    case macTamil = 0xe, macTelugu, macKannada, macMalayalam, macSinhalese, macBurmese, macKhmer, macThai, macLaotian, macGeorgian, macArmenian, macChineseSimp
+    case macTibetan = 0x1a, macMongolian, macEthiopic, macCentralEurRoman, macVietnamese, macExtArabic, macSymbol = 0x21, macDingbats, macTurkish, macCroatian, macIcelandic, macRomanian
+    case macCeltic = 0x27, macGaelic, macFarsi = 0x8c, macUkrainian = 0x98, macInuit = 0xec, macVT100 = 0xfc, macHFS = 0xff, isoLatin7 = 0x20d, isoLatin8, isoLatin9, isoLatin10, windowsKoreanJohab = 0x510
+    case ANSEL = 0x601, JIS_X0201_76 = 0x620, JIS_X0208_83, JIS_X0208_90, JIS_X0212_90, JIS_C6226_78, shiftJIS_X0213 = 0x628, shiftJIS_X0213_MenKuTen, KSC_5601_87 = 0x640, ksc_5601_92_Johab, CNS_11643_92_P1 = 0x651, CNS_11643_92_P2
+    case CNS_11643_92_P3 = 0x653, ISO_2022_JP_2 = 0x821, ISO_2022_JP_1, ISO_2022_JP_3, ISO_2022_CN = 0x830, ISO_2022_CN_EXT, ISO_2022_KR = 0x840, UTF7_IMAP = 0xa10, nextStepJapanese = 0xb02, EBCDIC_US = 0xc01, EBCDIC_CP037, UTF7 = 0x4000100
 }
 /// Those that Foundation has a number of its own for.
-private let encodings: [(CFStringEncoding, UInt)] = [(0, 30), (0x500, 12), (0x201, 5), (0xB01, 2), (0x600, 1), (0x08000100, 4), (0xBFF, 7), (0x100, 10), (0x202, 9), (0x920, 3), (0xA01, 8), (0x420, 8), (0x501, 15), (0x502, 11), (0x503, 13), (0x504, 14), (0x820, 21), (0x21, 6)]
+private let encodings: [(CFStringEncoding, UInt)] = [(0, 30), (0x500, 12), (0x201, 5), (0xB01, 2), (0x600, 1), (0x08000100, 4), (0xBFF, 7), (0x100, 10), (0x202, 9), (0x920, 3), (0x420, 8), (0x501, 15), (0x502, 11), (0x503, 13), (0x504, 14), (0x820, 21), (0x21, 6)]
 public func CFStringConvertEncodingToNSStringEncoding(_ e: CFStringEncoding) -> UInt { encodings.first { $0.0 == e }?.1 ?? UInt(e) | 0x80000000 }
 public func CFStringConvertNSStringEncodingToEncoding(_ e: UInt) -> CFStringEncoding { encodings.first { $0.1 == e }?.0 ?? CFStringEncoding(truncatingIfNeeded: e & 0x7FFFFFFF) }
 public enum CFStringBuiltInEncodings: CFStringEncoding, Sendable {
@@ -316,10 +394,6 @@ public func CFURLGetByteRangeForComponent(_ url: CFURL, _ component: CFURLCompon
 
 // MARK: Arrays, dictionaries and texts by function
 
-public func CFArrayGetCount(_ a: CFArray) -> CFIndex { a.count }
-public func CFArrayGetValueAtIndex(_ a: CFArray, _ i: CFIndex) -> UnsafeRawPointer! { UnsafeRawPointer(Unmanaged.passUnretained(a.object(at: i) as AnyObject).toOpaque()) }
-public func CFDictionaryGetCount(_ d: CFDictionary) -> CFIndex { d.count }
-public func CFDictionaryGetValue(_ d: CFDictionary, _ key: UnsafeRawPointer!) -> UnsafeRawPointer! { d.object(forKey: Unmanaged<AnyObject>.fromOpaque(key).takeUnretainedValue()).map { UnsafeRawPointer(Unmanaged.passUnretained($0 as AnyObject).toOpaque()) } }
 private func _looks(_ d: CFDictionary?) -> [NSAttributedString.Key: Any] { var out: [NSAttributedString.Key: Any] = [:]; for (k, v) in d ?? NSDictionary() { out[NSAttributedString.Key(rawValue: (k as? NSString).map { $0 as String } ?? k as! String)] = v }; return out }
 public func CFAttributedStringCreate(_ a: CFAllocator?, _ s: CFString!, _ looks: CFDictionary!) -> CFAttributedString! { NSAttributedString(string: s as String, attributes: _looks(looks)) }
 public func CFAttributedStringCreateMutable(_ a: CFAllocator?, _ most: CFIndex) -> CFMutableAttributedString! { NSMutableAttributedString() }

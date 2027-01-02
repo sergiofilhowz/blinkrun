@@ -364,6 +364,10 @@ fn (w: mut Program)->cross_body(b: Body, d: Decl, up: u32) Domain {
             ..
         },
     )
+    if kind == Rm.Function && n.kind == Nk.Block && w.p.tree.count(n.a) == 1 {
+        // One expression is what it gives, without `return`.
+        w->check_lent_to(w.p.tree.item(n.a, 0), false)
+    }
     if n.kind == Nk.Block && d.name == W_MAIN && (d.flags & D_SYNTHETIC) != 0 {
         // The variables of a program's first file are everyone's, and gone through by themselves.
         w->settle_block(n.a, c.room)
@@ -558,10 +562,7 @@ fn (w: mut Program)->cross_node(node: u32, use: u8, c: mut Crosser) {
             c.waits = c.waits || waits
         }
         Nk.Assign => {
-            let to: u32 = w.picked_at(n.a).decl
-            if to != 0 && ((w.decl(to).flags & D_LOCAL) == 0 || w.holder(to) != 0) {
-                w->check_lent_to(n.b, true)
-            }
+            w->check_lent_into(n.a, n.b)
             w->cross(n.a, CHANGED, mut c)
             if w.node(n.a).kind == Nk.Discard && w.node(w.bare(n.b)).kind == Nk.Closure {
                 // `_ = { … }`, which goes nowhere
@@ -1837,7 +1838,7 @@ fn (w: mut Program)->cross_call(node: u32, n: Node, c: mut Crosser) {
 // Of a struct that has all it needs, `S()` is the `init` that takes nothing, not the one that could
 // be given more.
 fn (w: mut Program)->plain_init(decl: u32) u32 {
-    var at: u32 = w.members.get(pair(w.holder(decl), W_INIT)) ?? 0
+    var at: u32 = w->first_member(w.holder(decl), W_INIT)
     for at != 0 {
         w->type_of(at)
         let d: Decl = w.decl(at)

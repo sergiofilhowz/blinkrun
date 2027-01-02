@@ -3,14 +3,15 @@ import Foundation
 
 // What a view or a screen has to share, asked for only once somebody wants to.
 
-@_foreign public nonisolated struct UIActivityItemsConfigurationInteraction: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let share = Self(rawValue: "UIActivityItemsConfigurationInteractionShare"), copy = Self(rawValue: "UIActivityItemsConfigurationInteractionCopy") }
-@_foreign public nonisolated struct UIActivityItemsConfigurationMetadataKey: Hashable, Sendable, RawRepresentable {
+@_foreign public nonisolated struct UIActivityItemsConfigurationInteraction: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let share = Self(rawValue: "share"), copy = Self(rawValue: "copy") }
+@_foreign public nonisolated struct UIActivityItemsConfigurationMetadataKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let title = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyTitle"), messageBody = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyMessageBody"), linkPresentationMetadata = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyLinkPresentationMetadata")
-    public static let collaborationModeRestrictions = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyCollaborationModeRestrictions"), shareRecipients = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyShareRecipients")
+    public init(_ raw: String) { rawValue = raw }
+    public static let title = Self(rawValue: "title"), messageBody = Self(rawValue: "messageBody"), linkPresentationMetadata = Self(rawValue: "linkPresentationMetadata")
+    public static let collaborationModeRestrictions = Self(rawValue: "collaborationModeRestrictions"), shareRecipients = Self(rawValue: "shareRecipients")
 }
-@_foreign public nonisolated struct UIActivityItemsConfigurationPreviewIntent: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fullSize = Self(rawValue: "UIActivityItemsConfigurationPreviewIntentFullSize"), thumbnail = Self(rawValue: "UIActivityItemsConfigurationPreviewIntentThumbnail") }
+@_foreign public nonisolated struct UIActivityItemsConfigurationPreviewIntent: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let fullSize = Self(rawValue: "fullSize"), thumbnail = Self(rawValue: "thumbnail") }
 
 @MainActor @preconcurrency public protocol UIActivityItemsConfigurationReading: NSObjectProtocol {
     var itemProvidersForActivityItemsConfiguration: [NSItemProvider] { get }
@@ -53,7 +54,19 @@ extension UIActivityViewController {
             if p.canLoadObject(ofClass: UIImage.self) { p.loadObject(ofClass: UIImage.self) { o, _ in put(o) } }
             else if p.canLoadObject(ofClass: NSURL.self) { p.loadObject(ofClass: NSURL.self) { o, _ in put((o as? NSURL).map { $0 as URL }) } }
             else if p.canLoadObject(ofClass: NSString.self) { p.loadObject(ofClass: NSString.self) { o, _ in put((o as? NSString).map { $0 as String }) } }
-            else { put(p) }
+            else if let type = p.registeredTypeIdentifiers.first {
+                // Anything else is a file of that kind.
+                p.loadFileRepresentation(forTypeIdentifier: type) { u, _ in
+                    guard let u else { return }
+                    let to = Filed.free(u.lastPathComponent, in: FileManager.default.temporaryDirectory)
+                    if (try? FileManager.default.copyItem(at: u, to: to)) != nil { put(to) }
+                }
+            }
+        }
+        guard !all.isEmpty else { return }
+        c.activityItemsConfigurationPreviewForItem(at: 0, intent: .thumbnail, suggestedSize: CGSize(width: 48, height: 48))?.loadObject(ofClass: UIImage.self) { i, _ in
+            nonisolated(unsafe) let i = i as? UIImage
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.face = i } }
         }
     }
 }

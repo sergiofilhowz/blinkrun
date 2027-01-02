@@ -1,5 +1,5 @@
 // Keys that are agreed on by sending one: ML-KEM (FIPS 203), and X-Wing (draft-connolly-cfrg-xwing-kem), which is ML-KEM-768 and X25519 together.
-// UNMEASURED: which error a key or a text of a wrong size gives.
+// UNMEASURED: which error a public key or a text of a wrong size gives.
 
 import Foundation
 import Native
@@ -32,13 +32,13 @@ public enum KEM: Sendable {
 struct _KemKey: Sendable {
     private let seed: SecureBytes, secret: SecureBytes, kind: _Kem
     init(_ k: _Kem, _ s: [UInt8], _ known: [UInt8]? = nil) throws {
-        if s.count != 64 { throw KEM.Errors.invalidSeed }
+        if s.count != 64 { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
         (kind, seed, secret) = (k, SecureBytes(s), SecureBytes(k.secret(s)))
         if let known, known != open { throw KEM.Errors.publicKeyMismatchDuringInitialization }
     }
     /// The seed, and what proves that it is whole
     init(_ k: _Kem, checked b: [UInt8]) throws {
-        if b.count != 96 { throw CryptoKitError.incorrectKeySize }
+        if b.count != 96 { throw KEM.Errors.invalidSeed }
         try self.init(k, Array(b[..<64]))
         if !same(SHA3_256.of(open), Array(b[64...])) { throw KEM.Errors.publicKeyMismatchDuringInitialization }
     }
@@ -46,16 +46,13 @@ struct _KemKey: Sendable {
     var bytes: [UInt8] { seed.bytes }
     var checked: Data { Data(seed.bytes + SHA3_256.of(open)) }
     func decapsulate(_ t: [UInt8]) throws -> SymmetricKey {
-        if t.count != kind.textSize { throw CryptoKitError.incorrectParameterSize }
+        if t.count != kind.textSize { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
         return SymmetricKey(kind.decapsulated(t, secret.bytes))
     }
 }
-private func encapsulated(_ k: _Kem, _ open: [UInt8]) -> KEM.EncapsulationResult { let r = k.encapsulated(open, _chance(32)); return .init(sharedSecret: SymmetricKey(r.key), encapsulated: Data(r.text)) }
-private func opened(_ k: _Kem, _ b: [UInt8]) throws -> [UInt8] {
-    if b.count != k.openSize { throw CryptoKitError.incorrectKeySize }
-    if !k.has(b) { throw CryptoKitError.invalidParameter }
-    return b
-}
+private func encapsulated(_ k: _Kem, _ open: [UInt8]) throws -> KEM.EncapsulationResult { if !k.has(open) { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }; let r = k.encapsulated(open, _chance(32)); return .init(sharedSecret: SymmetricKey(r.key), encapsulated: Data(r.text)) }
+/// Only its length is looked at here: whether its numbers are any is seen when it is used.
+private func opened(_ k: _Kem, _ b: [UInt8]) throws -> [UInt8] { if b.count != k.openSize { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }; return b }
 
 public enum MLKEM768: Sendable {
     public struct PublicKey: KEMPublicKey, Sendable {
@@ -63,7 +60,7 @@ public enum MLKEM768: Sendable {
         fileprivate init(_ b: [UInt8]) { bytes = b }
         public init<D: DataProtocol>(rawRepresentation: D) throws { bytes = try opened(.small, Array(rawRepresentation)) }
         public var rawRepresentation: Data { Data(bytes) }
-        public func encapsulate() throws -> KEM.EncapsulationResult { encapsulated(.small, bytes) }
+        public func encapsulate() throws -> KEM.EncapsulationResult { try encapsulated(.small, bytes) }
     }
     public struct PrivateKey: KEMPrivateKey, Sendable {
         let key: _KemKey
@@ -90,7 +87,7 @@ public enum MLKEM1024: Sendable {
         fileprivate init(_ b: [UInt8]) { bytes = b }
         public init<D: DataProtocol>(rawRepresentation: D) throws { bytes = try opened(.large, Array(rawRepresentation)) }
         public var rawRepresentation: Data { Data(bytes) }
-        public func encapsulate() throws -> KEM.EncapsulationResult { encapsulated(.large, bytes) }
+        public func encapsulate() throws -> KEM.EncapsulationResult { try encapsulated(.large, bytes) }
     }
     public struct PrivateKey: KEMPrivateKey, Sendable {
         let key: _KemKey
@@ -122,14 +119,14 @@ public enum XWingMLKEM768X25519: Sendable {
         fileprivate init(_ b: [UInt8]) { bytes = b }
         public init<D: DataProtocol>(rawRepresentation: D) throws {
             let b = Array(rawRepresentation)
-            if b.count != 1216 { throw CryptoKitError.incorrectKeySize }
-            _ = try opened(.small, Array(b[..<1184]))
+            if b.count != 1216 { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
             bytes = b
         }
         public var rawRepresentation: Data { Data(bytes) }
         public init<D: ContiguousBytes>(_ serialization: D, kem: HPKE.KEM) throws { if kem != .XWingMLKEM768X25519 { throw HPKE.Errors.inconsistentCiphersuiteAndKey }; try self.init(rawRepresentation: Data(array(serialization))) }
         public func hpkeRepresentation(kem: HPKE.KEM) throws -> Data { if kem != .XWingMLKEM768X25519 { throw HPKE.Errors.inconsistentCiphersuiteAndKey }; return rawRepresentation }
         public func encapsulate() throws -> KEM.EncapsulationResult {
+            if !_Kem.small.has(Array(bytes[..<1184])) { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
             let m = _Kem.small.encapsulated(Array(bytes[..<1184]), _chance(32)), once = Curve25519.KeyAgreement.PrivateKey(), to = Array(bytes[1184...])
             let x = array(try once.sharedSecretFromKeyAgreement(with: .init(rawRepresentation: to))), text = Array(once.publicKey.rawRepresentation)
             return .init(sharedSecret: both(m.key, x, text, to), encapsulated: Data(m.text + text))
@@ -138,7 +135,7 @@ public enum XWingMLKEM768X25519: Sendable {
     public struct PrivateKey: HPKEKEMPrivateKeyGeneration, Sendable {
         private let seed: SecureBytes, one: _KemKey, two: Curve25519.KeyAgreement.PrivateKey
         private init(_ s: [UInt8], _ known: [UInt8]?) throws {
-            if s.count != 32 { throw KEM.Errors.invalidSeed }
+            if s.count != 32 { throw CryptoKitError.incorrectParameterSize }
             let all = _digest(11, s)
             (seed, one, two) = (SecureBytes(s), try _KemKey(.small, Array(all[..<64])), try .init(rawRepresentation: all[64...]))
             if let known, known != publicKey.bytes { throw KEM.Errors.publicKeyMismatchDuringInitialization }
@@ -148,7 +145,7 @@ public enum XWingMLKEM768X25519: Sendable {
         public init<D: DataProtocol>(seedRepresentation: D, publicKey: PublicKey?) throws { try self.init(Array(seedRepresentation), publicKey?.bytes) }
         public init<D: DataProtocol>(integrityCheckedRepresentation: D) throws {
             let b = Array(integrityCheckedRepresentation)
-            if b.count != 64 { throw CryptoKitError.incorrectKeySize }
+            if b.count != 64 { throw CryptoKitError.incorrectParameterSize }
             try self.init(Array(b[..<32]), nil)
             if !same(SHA3_256.of(publicKey.bytes), Array(b[32...])) { throw KEM.Errors.publicKeyMismatchDuringInitialization }
         }
@@ -157,7 +154,7 @@ public enum XWingMLKEM768X25519: Sendable {
         public var publicKey: PublicKey { PublicKey(one.open + Array(two.publicKey.rawRepresentation)) }
         public func decapsulate(_ encapsulated: Data) throws -> SymmetricKey {
             let t = Array(encapsulated)
-            if t.count != 1120 { throw CryptoKitError.incorrectParameterSize }
+            if t.count != 1120 { throw CryptoKitError.underlyingCoreCryptoError(error: -7) }
             let text = Array(t[1088...]), m = array(try one.decapsulate(Array(t[..<1088]))), x = array(try two.sharedSecretFromKeyAgreement(with: .init(rawRepresentation: text)))
             return both(m, x, text, Array(two.publicKey.rawRepresentation))
         }

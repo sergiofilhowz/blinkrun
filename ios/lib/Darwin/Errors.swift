@@ -39,6 +39,17 @@ public func strerror(_ code: Int32) -> UnsafeMutablePointer<CChar>! {
     words = strdup(posixText(Int(code)) ?? "Unknown error: \(code)")
     return words
 }
+private var signalWords: UnsafeMutablePointer<CChar>?
+/// "Segmentation fault: 11"; its text is good until it is asked again.
+public func strsignal(_ n: Int32) -> UnsafeMutablePointer<CChar>! {
+    free(signalWords)
+    signalWords = strdup("\(signalText(Int(n)) ?? "Unknown signal"): \(n)")
+    return signalWords
+}
+public func signalText(_ n: Int) -> String? {
+    let all = ["Hangup", "Interrupt", "Quit", "Illegal instruction", "Trace/BPT trap", "Abort trap", "EMT trap", "Floating point exception", "Killed", "Bus error", "Segmentation fault", "Bad system call", "Broken pipe", "Alarm clock", "Terminated", "Urgent I/O condition", "Suspended (signal)", "Suspended", "Continued", "Child exited", "Stopped (tty input)", "Stopped (tty output)", "I/O possible", "Cputime limit exceeded", "Filesize limit exceeded", "Virtual timer expired", "Profiling timer expired", "Window size changes", "Information request", "User defined signal 1", "User defined signal 2"]
+    return 1...all.count ~= n ? all[n - 1] : nil
+}
 public func perror(_ text: UnsafePointer<CChar>!) {
     let why = posixText(Int(errno)) ?? "Unknown error: \(errno)"
     if let text, text.pointee != 0 { fputs(text, stderr); fputs(": ", stderr) }

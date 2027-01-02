@@ -47,8 +47,11 @@ final class Wire: @unchecked Sendable {
             task = session!.streamTask(withHostName: host, port: port)
             task!.name = rules[kCFStreamSSLPeerName as String] as? String
             task!.begun = { [weak self] e, all in self?.begun(e, all) }
+            let had = given != nil
             if let given { task!.given = given; self.given = nil } else if secure { task!.startSecureConnection() }
             task!.resume()
+            // What was a task's is open already.
+            if had { state = .open; s.connected() }
         case .open: s.connected(); read()
         case .error: s.broke(wrong!)
         default: break
@@ -113,6 +116,8 @@ final class Wire: @unchecked Sendable {
         guard isLeft.read, isLeft.write, state != .error, state != .closed else { return }
         state = .closed
         opened.callAll()
+        given?.close()
+        given = nil
         if isReady { write() } else { task?.cancel(); session?.finishTasksAndInvalidate() }
     }
     /// Something was written to who isn't there any more.
@@ -188,24 +193,25 @@ private final class Judge: NSObject, URLSessionTaskDelegate, @unchecked Sendable
 }
 
 /// Which server of SOCKS a connection goes by way of: the keys of what `.socksProxyConfigurationKey` is set to
-public struct StreamSOCKSProxyConfiguration: RawRepresentable, Hashable, Sendable {
+public struct StreamSOCKSProxyConfiguration: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
     init(_ s: String) { rawValue = s }
     public static let hostKey = Self("SOCKSProxy"), portKey = Self("SOCKSPort"), versionKey = Self("kCFStreamPropertySOCKSVersion"), userKey = Self("kCFStreamPropertySOCKSUser"), passwordKey = Self("kCFStreamPropertySOCKSPassword")
 }
-public struct StreamSOCKSProxyVersion: RawRepresentable, Hashable, Sendable {
+public let NSStreamSOCKSErrorDomain = "NSStreamSOCKSErrorDomain", NSStreamSocketSSLErrorDomain = "NSStreamSocketSSLErrorDomain"
+public struct StreamSOCKSProxyVersion: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
     init(_ s: String) { rawValue = s }
     public static let version4 = Self("kCFStreamSocketSOCKSVersion4"), version5 = Self("kCFStreamSocketSOCKSVersion5")
 }
-public struct StreamSocketSecurityLevel: RawRepresentable, Hashable, Sendable {
+public struct StreamSocketSecurityLevel: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
     public static let none = Self(rawValue: "kCFStreamSocketSecurityLevelNone"), ssLv2 = Self(rawValue: "kCFStreamSocketSecurityLevelSSLv2"), ssLv3 = Self(rawValue: "kCFStreamSocketSecurityLevelSSLv3"), tlSv1 = Self(rawValue: "kCFStreamSocketSecurityLevelTLSv1"), negotiatedSSL = Self(rawValue: "kCFStreamSocketSecurityLevelNegotiatedSSL")
 }
-public struct StreamNetworkServiceTypeValue: RawRepresentable, Hashable, Sendable {
+public struct StreamNetworkServiceTypeValue: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue s: String) { rawValue = s }
     public static let voIP = Self(rawValue: "kCFStreamNetworkServiceTypeVoIP"), video = Self(rawValue: "kCFStreamNetworkServiceTypeVideo"), background = Self(rawValue: "kCFStreamNetworkServiceTypeBackground"), voice = Self(rawValue: "kCFStreamNetworkServiceTypeVoice"), callSignaling = Self(rawValue: "kCFStreamNetworkServiceTypeCallSignaling")
@@ -265,3 +271,8 @@ public func CFReadStreamSetDispatchQueue(_ s: CFReadStream!, _ q: DispatchQueue!
 public func CFWriteStreamSetDispatchQueue(_ s: CFWriteStream!, _ q: DispatchQueue!) { s.queue = q }
 public func CFReadStreamCopyDispatchQueue(_ s: CFReadStream!) -> DispatchQueue! { s.queue }
 public func CFWriteStreamCopyDispatchQueue(_ s: CFWriteStream!) -> DispatchQueue! { s.queue }
+
+/// What Secure Transport would keep of a connection. No stream here has one: its name is in the stream's settings, and its trust a property.
+public final class SSLContext: @unchecked Sendable { private init() {} }
+public func SSLGetPeerDomainNameLength(_ c: SSLContext, _ length: UnsafeMutablePointer<Int>) -> OSStatus { unready("SSLGetPeerDomainNameLength") }
+public func SSLGetPeerDomainName(_ c: SSLContext, _ name: UnsafeMutablePointer<Int8>?, _ length: UnsafeMutablePointer<Int>) -> OSStatus { unready("SSLGetPeerDomainName") }

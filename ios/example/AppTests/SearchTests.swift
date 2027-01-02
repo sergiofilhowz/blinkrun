@@ -125,6 +125,15 @@ import XCTest
         XCTAssertFalse(said.isOn)
         XCTAssertEqual(said.words, "")
     }
+    /// What an app wants in its sidebar is at the bottom of a phone, where the list shows.
+    func testAFieldForASidebar() throws {
+        func field(_ v: some View) -> CGRect? { window.rootViewController = UIHostingController(rootView: v); window.makeKeyAndVisible(); return room("Search") }
+        let rows = List(0..<30) { Text("Row \($0)") }.navigationTitle("Rows").searchable(text: .constant(""), placement: .sidebar)
+        let low = try XCTUnwrap(field(NavigationStack { rows }))
+        XCTAssertGreaterThan(low.minY, 780)
+        XCTAssertEqual(field(NavigationSplitView { rows } detail: { Text("Detail") }), low)
+        XCTAssertNil(field(NavigationSplitView(preferredCompactColumn: .constant(.detail)) { List(0..<30) { Text("Row \($0)") } } detail: { Text("Detail") }.searchable(text: .constant(""), placement: .sidebar)))
+    }
     /// Said around the whole stack, it is the field of its first screen, and ends like one that is said inside.
     func testTheFieldAroundAStackEnds() throws {
         final class Box { var on = false }

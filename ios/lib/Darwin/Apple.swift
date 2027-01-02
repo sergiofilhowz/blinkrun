@@ -21,6 +21,23 @@ public typealias mach_vm_size_t = UInt64
 public typealias OSStatus = Int32
 public typealias OSType = UInt32
 public typealias FourCharCode = UInt32
+public typealias Fixed = Int32
+public typealias Fract = Int32
+public typealias ResType = FourCharCode
+public typealias OSErr = Int16
+public typealias ScriptCode = Int16
+public typealias LangCode = Int16
+public typealias RegionCode = Int16
+public typealias SInt8 = Int8
+public typealias SInt16 = Int16
+public typealias SInt32 = Int32
+public typealias SInt64 = Int64
+public typealias OptionBits = UInt32
+public typealias ByteCount = UInt
+public typealias ItemCount = UInt
+public typealias UniCharCount = UInt
+public typealias StringPtr = UnsafeMutablePointer<UInt8>
+public typealias ConstStringPtr = UnsafePointer<UInt8>
 public let KERN_SUCCESS: kern_return_t = 0, KERN_FAILURE: kern_return_t = 5, KERN_INVALID_ARGUMENT: kern_return_t = 4
 public let TASK_VM_INFO: Int32 = 22, MACH_TASK_BASIC_INFO: Int32 = 20
 public let noErr: OSStatus = 0
@@ -145,6 +162,11 @@ public func dlsym(_ from: UnsafeMutableRawPointer!, _ symbol: UnsafePointer<CCha
     if whole, name.hasPrefix("$s") {
         let at = _symbol(name)
         if at == 1, name.hasPrefix("$s7Testing"), !_isInTesting() { return nil }
+        if at == 1 { unready("dlsym of \(name)") }
+        return UnsafeMutableRawPointer(bitPattern: at)
+    }
+    if whole {
+        let at = _symbol(name)
         if at == 1 { unready("dlsym of \(name)") }
         return UnsafeMutableRawPointer(bitPattern: at)
     }

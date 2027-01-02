@@ -59,6 +59,7 @@ final class BoardOwner: NSObject {
     @IBAction func tapped(_ g: UITapGestureRecognizer) { taps += 1 }
 }
 final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
+final class BoardTabbed: UIViewController { @IBOutlet weak var words: UILabel!; var found: String?; override func viewDidLoad() { super.viewDidLoad(); found = words?.text ?? "nothing" } }
 
 /// Storyboards and xibs: what comes out of them, when, and how it is tied
 @MainActor final class BoardTests: XCTestCase {
@@ -70,6 +71,15 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
     private func turn(_ s: Double = 0.05) { RunLoop.main.run(until: Date(timeIntervalSinceNow: s)) }
     private func first() -> BoardFirst { board.instantiateViewController(withIdentifier: "first") as! BoardFirst }
 
+    /// The first tab is a controller with outlets of its own, and no navigation around it.
+    func testTabsFindTheirOutlets() throws {
+        let tabs = try XCTUnwrap(board.instantiateViewController(withIdentifier: "tabs") as? UITabBarController), all = try XCTUnwrap(tabs.viewControllers as? [BoardTabbed])
+        XCTAssertEqual(all.map { $0.tabBarItem.title }, ["One", "Two"])
+        XCTAssertEqual(tabs.selectedIndex, 0)
+        show(tabs)
+        XCTAssertEqual(all[0].found, "One")
+        XCTAssertNil(all[1].found)
+    }
     func testTheFirstController() throws {
         let nav = try XCTUnwrap(board.instantiateInitialViewController() as? UINavigationController), one = try XCTUnwrap(nav.topViewController as? BoardFirst)
         XCTAssert(nav.storyboard === board && one.storyboard === board)
@@ -240,6 +250,10 @@ final class BoardNamed: UIViewController { @IBOutlet var words: UILabel! }
         XCTAssertFalse(label.isHighlighted)
         XCTAssertEqual([picture.accessibilityIdentifier, picture.accessibilityLabel], ["star", "favorite"])
         XCTAssertFalse(picture.isOpaque)
+        // One of UIKit's that only the file names, and a value of it by its path
+        let odd: UIView = at(5)
+        XCTAssertTrue(NSStringFromClass(type(of: odd)).hasSuffix("AttributionView"))
+        XCTAssertEqual(odd.layer.cornerRadius, 4)
     }
     func testWhatAButtonSaysOfItself() {
         XCTAssertEqual(UIButton(type: .custom).titleColor(for: .normal), .white)

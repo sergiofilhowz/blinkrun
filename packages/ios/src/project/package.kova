@@ -10,6 +10,8 @@ struct Graph {
     all: List<Manifest>,
     // By identity, and by name for older manifests
     places: Map<String, usize>,
+    // The traits that somebody asked for, by identity: whoever needs a package gets all of them.
+    asked: Map<String, Set<String>>,
     choice: Choice,
     // The manifests that were read, by folder
     read: Map<String, Manifest>,
@@ -32,6 +34,7 @@ fn Graph.new(choice: own Choice) Graph {
     return Graph{
         all: List<Manifest>.new(),
         places: Map<String, usize>.new(),
+        asked: Map<String, Set<String>>.new(),
         choice: own choice,
         read: Map<String, Manifest>.new(),
         missing: Map<String, Package>.new(),
@@ -158,20 +161,91 @@ fn (m: Manifest).product(name: String) ?List<String> {
     return null
 }
 
-// The traits that are on where nobody says which
-fn (m: Manifest).traits() Set<String> {
+// The name of the trait that stands for those that are on where nobody says which
+const DEFAULTS: String = "default"
+
+// The traits that are on when these are asked for: one may turn on others.
+fn (m: Manifest).traits(asked: Set<String>) Set<String> {
     var out = Set<String>.new()
-    for one in texts_at(m.says, "traits") {
-        out->add(one.clone())
+    var left = List<String>.new()
+    for one in asked.items() {
+        left->push(one.clone())
+    }
+    for left.len() > 0 {
+        let name: String = left->pop() ?? ""
+        if out.contains(name) {
+            continue
+        }
+        out->add(name.clone())
+        for one in items_at(m.says, "traits") {
+            if text_at(one, "name") == name {
+                left->append(texts_at(one, "on"))
+            }
+        }
+    }
+    out->remove(DEFAULTS)
+    return out
+}
+
+fn (g: Graph).traits(at: usize) Set<String> {
+    let m: Manifest = g.all[at].clone()
+    return m.traits(g.asked.get(m.identity).clone() ?? Set<String>.new())
+}
+
+// What a dependency of `by` asks for, by the traits that are on there.
+fn (g: Graph).asks(by: ?usize, dependency: json::Value) ?List<String> {
+    if dependency.get("traits") == null {
+        return null
+    }
+    var ours = Set<String>.new()
+    if by != null {
+        ours = g.traits(by)
+    }
+    var out = List<String>.new()
+    for one in items_at(dependency, "traits") {
+        let when: List<String> = texts_at(one, "when")
+        var is_on: bool = when.len() == 0
+        for name in when {
+            is_on = is_on || ours.contains(name)
+        }
+        if is_on {
+            out->push(text_at(one, "name"))
+        }
     }
     return out
+}
+
+// Notes the traits that somebody asks for. What is taken already was without them, so then all
+// begins again.
+fn (g: mut Graph)->ask(identity: String, traits: ?List<String>) {
+    let before: Set<String> = g.asked.get(identity).clone() ?? Set<String>.new()
+    var all: Set<String> = before.clone()
+    for one in traits.clone() ?? List<String>.from([DEFAULTS.clone()]) {
+        all->add(one.clone())
+    }
+    if all.len() == before.len() {
+        return
+    }
+    let at: ?usize = g.places.get(identity)
+    if at != null {
+        let m: Manifest = g.all[at].clone()
+        if m.traits(all).len() > m.traits(before).len() {
+            g.choice.again = true
+        }
+    }
+    g.asked->put(identity.clone(), own all)
 }
 
 // Asks for a package by what a dependency of `by` says of it; its place if it is read already.
 fn (g: mut Graph)->package(by: usize, named: String) ?usize {
     let name: String = in_case(named, 'A', 'Z')
     for one in items_at(g.all[by].says, "dependencies") {
-        var wanted = Package{ folder: "", address: text_at(one, "url"), need: need_of(one) }
+        var wanted = Package{
+            folder: "",
+            address: text_at(one, "url"),
+            need: need_of(one),
+            traits: g.asks(by, one),
+        }
         var identity = ""
         if text_at(one, "path") != "" {
             wanted.folder = path::resolve(text_at(one, "path"), g.all[by].folder)
@@ -206,7 +280,12 @@ fn (m: Manifest).registered(named: String) String {
 // Every package that a manifest names, for a product of which nobody says whose it is.
 fn (g: mut Graph)->all_packages(by: usize) {
     for one in items_at(g.all[by].says, "dependencies") {
-        var wanted = Package{ folder: "", address: text_at(one, "url"), need: need_of(one) }
+        var wanted = Package{
+            folder: "",
+            address: text_at(one, "url"),
+            need: need_of(one),
+            traits: g.asks(by, one),
+        }
         if text_at(one, "path") != "" {
             wanted.folder = path::resolve(text_at(one, "path"), g.all[by].folder)
         }
@@ -232,6 +311,7 @@ fn (g: mut Graph)->want(one: own Package, by: ?usize) {
         }
         g.choice->want(identity, one.address, own limit)
     }
+    g->ask(identity, one.traits)
     if !g.places.contains(identity) && !g.missing.contains(identity) {
         g.missing->put(own identity, own one)
     }
@@ -277,7 +357,7 @@ fn (g: mut Graph)->take_found(
     if g.taken.contains(key) {
         return true
     }
-    let traits: Set<String> = g.all[at].traits()
+    let traits: Set<String> = g.traits(at)
     var ready = true
     var sees: Reach = Reach.new()
     for one in items_at(found, "dependencies") {
@@ -451,6 +531,8 @@ fn (m: mut Module)->walk(folder: String, by: Walk, io: std::Io) {
             m.files->push(own at)
         } else if inside && ends_as(one.name, C_FILES) {
             m.c_files->push(own at)
+        } else if inside && ends_as(one.name, OBJC_FILES) {
+            m.has_objc = true
         }
     }
 }
@@ -497,6 +579,7 @@ fn (g: mut Graph)->add_target(
         m.oldest = text_at(g.all[at].says, "oldest")
     }
     m.outside = g.root != at
+    m.package = u32(at) + 1
     for one in items_at(target, "swift") {
         if !is_for_us(one, traits) {
             continue
@@ -556,6 +639,7 @@ fn (g: mut Graph)->add_target(
         }
     }
     m->walk(folder, by, io)
+    m.package_name = g.all[at].name()
     var headers: String = text_at(target, "headers")
     if headers == "" {
         headers = "include"
@@ -631,7 +715,7 @@ fn (g: mut Graph)->take_whole(io: std::Io) bool!ProjectError {
 fn read_package(folder: String, io: std::Io) Plan!ProjectError {
     var plan: Plan = Plan.new()
     plan.is_package = true
-    plan.packages->push(Package{ folder: folder.clone(), address: "", need: Need.Any })
+    plan.packages->push(Package{ folder: folder.clone(), address: "", need: Need.Any, .. })
     try plan->add_packages(folder, "${folder}/Package.resolved", io)
     return plan
 }

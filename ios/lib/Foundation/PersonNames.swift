@@ -46,6 +46,10 @@ open class NSPersonNameComponents: NSObject, NSCopying, NSSecureCoding, @uncheck
     public func copy(with zone: NSZone? = nil) -> Any { NSPersonNameComponents(held) }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSPersonNameComponents)?.held == held }
     open override var hash: Int { held.hashValue }
+    open override var description: String {
+        func part(_ n: String, _ v: Any?) -> String { "\(n) = \(v.map { "\($0)" } ?? "(null)")" }
+        return super.description + " {\([part("givenName", givenName), part("familyName", familyName), part("middleName", middleName), part("namePrefix", namePrefix), part("nameSuffix", nameSuffix), part("nickname", nickname)].joined(separator: ", ")) \(part("phoneticRepresentation", phoneticRepresentation)) }"
+    }
 }
 extension PersonNameComponents: ObjectBridged { public func _bridgeToObjectiveC() -> NSPersonNameComponents { NSPersonNameComponents(self) }; public static func from(_ o: NSPersonNameComponents) -> PersonNameComponents? { o.held } }
 extension FormatStyle where Self == PersonNameComponents.FormatStyle { public static func name(style: PersonNameComponents.FormatStyle.Style) -> Self { Self(style: style) } }
@@ -57,6 +61,20 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
     open class func localizedString(from c: PersonNameComponents, style: Style, options: Options = []) -> String { let f = PersonNameComponentsFormatter(); (f.style, f.isPhonetic) = (style, options.contains(.phonetic)); return f.string(from: c) }
     private static func has(_ s: String, _ r: [ClosedRange<UInt32>]) -> Bool { s.unicodeScalars.contains { c in r.contains { $0.contains(c.value) } } }
     open func string(from given: PersonNameComponents) -> String { string(from: given, marks: false) }
+    /// With what each piece of it is, under `NSPersonNameComponentKey`
+    open func annotatedString(from given: PersonNameComponents) -> NSAttributedString {
+        let keys = [NSPersonNameComponentGivenName, NSPersonNameComponentFamilyName, NSPersonNameComponentMiddleName, NSPersonNameComponentPrefix, NSPersonNameComponentSuffix, NSPersonNameComponentNickname, NSPersonNameComponentDelimiter]
+        let out = NSMutableAttributedString()
+        var open: [Int] = []
+        for c in string(from: given, marks: true).unicodeScalars {
+            switch c.value {
+            case 0x10F000..<0x10F040: open.append(Int(c.value) - 0x10F000 - Mark.names)
+            case 0x10FFFD: open.removeLast()
+            default: out.append(NSAttributedString(string: String(Character(c)), attributes: open.last.flatMap { keys.indices.contains($0) ? [NSAttributedString.Key(NSPersonNameComponentKey): keys[$0]] : nil }))
+            }
+        }
+        return NSAttributedString(attributedString: out)
+    }
     /// `marks` say which part of a name each piece is.
     final func string(from given: PersonNameComponents, marks: Bool) -> String {
         var c = isPhonetic ? given.phoneticRepresentation ?? given : given, all = (c.givenName ?? "") + (c.familyName ?? "")
@@ -83,6 +101,11 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
     }
     open override func string(for o: Any?) -> String? { (o as? PersonNameComponents).map { string(from: $0) } }
     /// Known words before and after it; the first of the rest is the given name, the last is the family's.
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool {
+        guard let n = personNameComponents(from: s) else { errorDescription?.pointee = "Person's name could not be detected" as NSString; return false }
+        out?.pointee = n as NSPersonNameComponents
+        return true
+    }
     open func personNameComponents(from s: String) -> PersonNameComponents? {
         var words = s.split(whereSeparator: \.isWhitespace).map(String.init), c = PersonNameComponents()
         guard !words.isEmpty else { return nil }
@@ -101,3 +124,6 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
         return c
     }
 }
+
+public let NSPersonNameComponentKey = "NSPersonNameComponentKey", NSPersonNameComponentGivenName = "givenName", NSPersonNameComponentFamilyName = "familyName", NSPersonNameComponentMiddleName = "middleName"
+public let NSPersonNameComponentPrefix = "namePrefix", NSPersonNameComponentSuffix = "nameSuffix", NSPersonNameComponentNickname = "nickname", NSPersonNameComponentDelimiter = "delimiter"

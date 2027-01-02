@@ -1,0 +1,168 @@
+== file
+first: nothing
+written over: write
+written longer: write+extend
+appended: write+extend
+shortened: write+extend+attrib
+lengthened: write+extend
+the same length: write
+opened with O_TRUNC: attrib
+O_TRUNC of an empty one: write
+O_TRUNC and written: write+extend
+nothing written: nothing
+read: nothing
+chmod: attrib
+chmod, the same: attrib
+utimes: attrib
+setxattr: attrib
+removexattr: attrib
+chown: attrib
+fsync: nothing
+pwrite: write
+a map that is written and synced: write+extend
+== links
+a second name: link
+the second away: link
+a second again: link
+the first away: link
+written by the second: write
+the last away: delete+link
+another of that name: nothing
+by a symbolic link: write
+the link away: nothing
+== moved
+another name: rename
+written then: write
+into a folder: rename
+the folder moved: nothing
+the same name: nothing
+another moved over it: delete+link
+written then: nothing
+moved over another: rename
+unlinked: delete+link
+exchanged: rename
+the other: rename
+== folder
+first: nothing
+a file made: write
+it is written: nothing
+its mode: nothing
+another name: write
+moved out: write
+moved in: write
+one over another: write
+unlinked: write
+a folder made: write+link
+a file in that: nothing
+that gone: nothing
+the folder's name: write+link
+the folder moved out: write+link
+moved in: write+link
+the folder gone: write+link
+a symbolic link: write
+a second name of one: write
+read: nothing
+== folder-itself
+its mode: attrib
+its time: attrib
+an attribute: attrib
+its name: rename
+a file made then: write
+all of it gone: delete+write+link
+== foundation
+the folder: write
+Data.write: write+extend
+the folder: nothing
+shorter: write+extend+attrib
+the folder: nothing
+the same: write
+createFile: write
+the folder: nothing
+FileHandle: write+extend
+setAttributes: attrib
+atomically: delete+link
+the folder: write
+once more: nothing
+the folder: write
+moveItem: rename
+the folder: write
+copyItem: nothing
+the folder: write
+removeItem: delete+link
+the folder: write
+== masks
+mask 2 handle true data 0 cancelled false
+appended: write
+chmod: nothing
+unlinked: nothing
+data outside 2
+ended true cancelled true
+appended: nothing
+moved: rename
+unlinked: delete
+no mask: nothing
+all 383
+WatchSource true
+== locks
+flock: nothing
+flock undone: nothing
+undone again: nothing
+fcntl: nothing
+fcntl undone: nothing
+closed: nothing
+== two
+two of one file: write
+the other: write
+one cancelled: write
+the first: nothing
+two of one number: ["x write", "y write+extend"]
+== held
+while it is suspended: nothing
+after it: write+attrib in 1
+after the queue: write+extend+attrib in 1
+cancelled right after: nothing ended true
+== wrong
+closed: ["registered"] false
+closed: ["registered", "cancel"]
+-1: ["registered"] false
+-1: ["registered", "cancel"]
+a pipe: ["registered"] false
+a pipe: ["registered", "cancel"]
+/dev/null: ["registered"] false
+/dev/null: ["registered", "cancel"]
+kevent of closed: -1 9
+kevent of -1: -1 9
+kevent of a pipe: -1 22
+kevent of /dev/null: -1 22
+kevent of a folder: 0 0
+== kevent
+first: 0
+written: 1 | true -4 flags 33 write 0 5
+again: 0
+appended: 1 | true -4 flags 33 write+extend 0 5
+moved: 0
+unlinked: 1 | true -4 flags 33 delete 0 5
+again: 0
+taken away 0
+and again -1 2
+== kevent-stays
+written: 1 | -4 flags 1 write
+again: 1 | -4 flags 1 write
+and its mode: 1 | -4 flags 1 write
+again: 1 | -4 flags 1 write
+once: 1 | -4 flags 1 write
+no more: 1 | -4 flags 1 write
+dispatched: 1 | -4 flags 1 write
+off: 1 | -4 flags 1 write
+on again: 1 | -4 flags 1 write
+closed: 0
+== opened
+O_RDONLY: write
+O_RDONLY, by its own number: nothing
+O_RDWR: write
+O_RDWR, by its own number: write+extend
+O_WRONLY: write
+O_WRONLY, by its own number: write
+O_EVTONLY reads 3 [104, 101, 108] writes -1 9 flags 0
+stat 0 14
+exit 0

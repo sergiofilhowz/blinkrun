@@ -12,7 +12,7 @@ extension NSURL: @preconcurrency QLPreviewItem { public var previewItemURL: URL?
     func previewControllerWillDismiss(_ c: QLPreviewController)
     func previewControllerDidDismiss(_ c: QLPreviewController)
     func previewController(_ c: QLPreviewController, shouldOpen: URL, for: any QLPreviewItem) -> Bool
-    func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: UnsafeMutablePointer<UIView?>) -> CGRect
+    func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: AutoreleasingUnsafeMutablePointer<UIView?>) -> CGRect
     func previewController(_ c: QLPreviewController, transitionImageFor: any QLPreviewItem, contentRect: UnsafeMutablePointer<CGRect>) -> UIImage?
     func previewController(_ c: QLPreviewController, transitionViewFor: any QLPreviewItem) -> UIView?
     func previewController(_ c: QLPreviewController, editingModeFor: any QLPreviewItem) -> QLPreviewItemEditingMode
@@ -23,7 +23,7 @@ extension QLPreviewControllerDelegate {
     public func previewControllerWillDismiss(_ c: QLPreviewController) {}
     public func previewControllerDidDismiss(_ c: QLPreviewController) {}
     public func previewController(_ c: QLPreviewController, shouldOpen: URL, for: any QLPreviewItem) -> Bool { true }
-    public func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: UnsafeMutablePointer<UIView?>) -> CGRect { .zero }
+    public func previewController(_ c: QLPreviewController, frameFor: any QLPreviewItem, inSourceView: AutoreleasingUnsafeMutablePointer<UIView?>) -> CGRect { .zero }
     public func previewController(_ c: QLPreviewController, transitionImageFor: any QLPreviewItem, contentRect: UnsafeMutablePointer<CGRect>) -> UIImage? { nil }
     public func previewController(_ c: QLPreviewController, transitionViewFor: any QLPreviewItem) -> UIView? { nil }
     public func previewController(_ c: QLPreviewController, editingModeFor: any QLPreviewItem) -> QLPreviewItemEditingMode { .disabled }
@@ -35,9 +35,13 @@ extension QLPreviewControllerDelegate {
     open weak var dataSource: (any QLPreviewControllerDataSource)? { didSet { reloadData() } }
     open weak var delegate: (any QLPreviewControllerDelegate)?
     fileprivate let screen = FileScreen()
-    private var all: [any QLPreviewItem] = [], wanted = 0
-    open var currentPreviewItemIndex: Int { get { isViewLoaded && !all.isEmpty ? screen.index : wanted } set { wanted = newValue; if isViewLoaded, !all.isEmpty { screen.index = newValue; screen.show() } } }
-    open var currentPreviewItem: (any QLPreviewItem)? { all.indices.contains(currentPreviewItemIndex) ? all[currentPreviewItemIndex] : nil }
+    private var all: [Int: any QLPreviewItem] = [:], wanted: Int?, asked = false
+    public override init(nibName n: String?, bundle b: Bundle?) { super.init(nibName: n, bundle: b); modalPresentationStyle = .fullScreen }
+    public required init?(coder: NSCoder) { super.init(coder: coder); modalPresentationStyle = .fullScreen }
+    /// None before it knows what there is: measured.
+    open var currentPreviewItemIndex: Int { get { isViewLoaded && screen.count > 0 ? screen.index : wanted ?? NSNotFound } set { wanted = newValue; if isViewLoaded, screen.count > 0 { screen.index = newValue; screen.show() } } }
+    open var currentPreviewItem: (any QLPreviewItem)? { let i = currentPreviewItemIndex; return isViewLoaded && i >= 0 && i < screen.count ? item(i) : nil }
+    open override var prefersStatusBarHidden: Bool { screen.isBare }
     open override func viewDidLoad() {
         super.viewDidLoad()
         screen.other = { u in
@@ -50,15 +54,26 @@ extension QLPreviewControllerDelegate {
             delegate?.previewControllerWillDismiss(self)
             dismiss(animated: true) { [self] in delegate?.previewControllerDidDismiss(self) }
         }
+        screen.item = { [unowned self] i in let p = item(i); return p.map { FileScreen.Item($0.previewItemURL, $0.previewItemTitle) } ?? FileScreen.Item(nil, nil) }
         reads()
         screen.goes(into: self)
     }
-    private func reads() {
-        all = dataSource.map { d in (0..<max(0, d.numberOfPreviewItems(in: self))).map { d.previewController(self, previewItemAt: $0) } } ?? []
-        (screen.items, screen.index) = (all.map { FileScreen.Item($0.previewItemURL, $0.previewItemTitle) }, wanted)
+    /// Each is asked for when it, or the one before it, is to be seen.
+    private func item(_ i: Int) -> (any QLPreviewItem)? {
+        if let p = all[i] { return p }
+        guard let p = dataSource?.previewController(self, previewItemAt: i) else { return nil }
+        all[i] = p
+        // Nobody can write on it, whatever the app says.
+        _ = delegate?.previewController(self, editingModeFor: p)
+        return p
     }
-    open func reloadData() { guard isViewLoaded else { return }; wanted = currentPreviewItemIndex; reads(); screen.show() }
-    open func refreshCurrentPreviewItem() { reloadData() }
+    private func reads() { all = [:]; (screen.count, screen.index) = (max(0, dataSource?.numberOfPreviewItems(in: self) ?? 0), wanted ?? 0) }
+    /// Out of which view it comes, if the app says so
+    private var source: UIView? { asked = true; return currentPreviewItem.flatMap { delegate?.previewController(self, transitionViewFor: $0) } }
+    @_spi(Modules) open override func grower(goes: Bool, over near: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { loadViewIfNeeded(); grows(from: source); return super.grower(goes: goes, over: near) }
+    open override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); if !asked { _ = source } }
+    open func reloadData() { guard isViewLoaded else { return }; wanted = screen.count > 0 ? screen.index : wanted; reads(); screen.show() }
+    open func refreshCurrentPreviewItem() { all[currentPreviewItemIndex] = nil; if isViewLoaded { screen.show() } }
     /// The kinds that a phone shows.
     public class func canPreview(_ i: any QLPreviewItem) -> Bool { guard let u = i.previewItemURL, let t = UTType(filenameExtension: u.pathExtension) else { return false }; return [UTType.image, .pdf, .text, .audiovisualContent, .rtf].contains { t.conforms(to: $0) } || ["doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "usdz", "zip"].contains(u.pathExtension.lowercased()) }
 }
@@ -92,7 +107,7 @@ private struct Preview: UIViewControllerRepresentable {
         let urls = all.contains(item) ? all : [item]
         // Who turns the page chooses another.
         c.screen.turned = { self.item = urls[$0] }
-        guard urls != context.coordinator.urls || c.screen.items.isEmpty || urls[c.currentPreviewItemIndex] != item else { return }
+        guard urls != context.coordinator.urls || c.screen.count == 0 || urls[c.currentPreviewItemIndex] != item else { return }
         context.coordinator.urls = urls
         c.currentPreviewItemIndex = urls.firstIndex(of: item) ?? 0
         c.reloadData()

@@ -265,7 +265,7 @@ struct Stand {
     private var open = CGSize.zero
     /// How much of it the phone's keys are over, while somebody writes into the page or looks for words in it
     private var keys: CGFloat = 0
-    @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); makesRoom() }
+    @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); if !Keyboard.isPulled { makesRoom() } }
     private func makesRoom() {
         let now = content.isFirstResponder || findInteraction?.isFindNavigatorVisible == true ? over : 0
         guard now != keys else { return }

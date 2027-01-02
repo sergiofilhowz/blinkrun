@@ -16,6 +16,8 @@
     @objc optional func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView)
     @objc optional func mapView(_ mapView: MKMapView, didDeselect view: MKAnnotationView)
     @objc optional func mapView(_ mapView: MKMapView, didSelect annotation: any MKAnnotation)
+    /// The card for a place of Apple's maps or for a `MKMapItemAnnotation`.
+    @objc optional func mapView(_ mapView: MKMapView, selectionAccessoryFor annotation: any MKAnnotation) -> MKSelectionAccessory?
     @objc optional func mapView(_ mapView: MKMapView, didDeselect annotation: any MKAnnotation)
     @objc optional func mapViewWillStartLocatingUser(_ mapView: MKMapView)
     @objc optional func mapViewDidStopLocatingUser(_ mapView: MKMapView)
@@ -62,6 +64,7 @@ final class Ground: UIView {
     open weak var delegate: (any MKMapViewDelegate)?
     let ground = Ground(), stand = UIView(), legal = LegalLabel()
     private(set) var compass: MKCompassButton?, ruler: MKScaleView?
+    private var follower: MKUserTrackingButton?, leaner: PitchButton?
 
     private func begins() {
         _noted("MapKit has no map data here: the ground is plain, and only what the app puts on it is drawn")
@@ -134,11 +137,14 @@ final class Ground: UIView {
         if bounds.size != sight.size { sized(bounds.size) }
         stand.frame = bounds
         let m = layoutMargins
+        edged(m)
         legal.frame = CGRect(x: m.left + LegalLabel.place.minX, y: bounds.height - m.bottom - LegalLabel.place.minY, width: LegalLabel.place.width, height: LegalLabel.place.height)
-        if showsCompass, sight.heading != 0 || compass != nil {
-            if compass == nil { let c = MKCompassButton(mapView: self); compass = c; addSubview(c) }
-            compass!.frame.origin = CGPoint(x: bounds.width - max(m.right, 8) - compass!.bounds.width, y: max(m.top, 8))
-        } else if !showsCompass { compass?.removeFromSuperview(); compass = nil }
+        if showsCompass, sight.heading != 0, compass == nil { let c = MKCompassButton(mapView: self); compass = c; addSubview(c) } else if !showsCompass { compass?.removeFromSuperview(); compass = nil }
+        if showsUserTrackingButton != (follower != nil) { if let f = follower { f.removeFromSuperview(); follower = nil } else { let f = MKUserTrackingButton(mapView: self); f.isOnMap = true; follower = f; addSubview(f) } }
+        if (pitchButtonVisibility == .visible) != (leaner != nil) { if let l = leaner { l.removeFromSuperview(); leaner = nil } else { let l = PitchButton(frame: CGRect(x: 0, y: 0, width: 44, height: 44)); l.mapView = self; l.isOnMap = true; leaner = l; addSubview(l) } }
+        // In the order that SwiftUI's stand in
+        var y = max(m.top, 8)
+        for b in [follower, leaner, compass] as [UIView?] { if let b { b.frame.origin = CGPoint(x: bounds.width - max(m.right, 8) - b.bounds.width, y: y); y += b.bounds.height + 10 } }
         if showsScale { if ruler == nil { let r = MKScaleView(mapView: self); ruler = r; addSubview(r) }; ruler!.frame.origin = CGPoint(x: max(m.left, 8), y: max(m.top, 8)) } else { ruler?.removeFromSuperview(); ruler = nil }
     }
     private func sized(_ size: CGSize) {
@@ -146,7 +152,8 @@ final class Ground: UIView {
         let first = !isPlaced, before = sight.rect
         var now = sight
         now.size = size
-        if first { now.show(Self.first) } else if let shown { now.show(shown) } else { now.show(before); now.center = sight.center }
+        // What nobody asked for lies in the middle of the whole view.
+        if first { now.edges = .zero; now.show(Self.first); now.edges = layoutMargins; now.center = MKMapPoint(x: now.center.x + Double(now.open.midX - size.width / 2) / now.scale, y: now.center.y + Double(now.open.midY - size.height / 2) / now.scale) } else if let shown { now.show(shown) } else { now.show(before); now.center = sight.center }
         if first, let wanted { wanted(&now); self.wanted = nil }
         now.settle(cameraZoomRange, cameraBoundary?.mapRect)
         if first { delegate?.mapView?(self, regionWillChangeAnimated: false) }
@@ -154,6 +161,16 @@ final class Ground: UIView {
         if first { delegate?.mapView?(self, regionDidChangeAnimated: false); loads(); settles() }
         crowds()
     }
+    /// More or less of it is under something else: a bar, the clock.
+    private func edged(_ m: UIEdgeInsets) {
+        guard isPlaced, sight.edges != m else { return }
+        var now = sight
+        now.edges = m
+        if let shown { now.show(shown); now.settle(cameraZoomRange, cameraBoundary?.mapRect) }
+        sight = now
+        crowds()
+    }
+    override open func layoutMarginsDidChange() { super.layoutMarginsDidChange(); edged(layoutMargins); setNeedsLayout() }
     override open func didMoveToWindow() { super.didMoveToWindow(); loads() }
     /// What a map shows that nobody told where to look: the country of the phone. Brazil is measured, the United States are as people tell of them; of others the whole world is shown.
     static var first: MKMapRect {
@@ -193,7 +210,7 @@ final class Ground: UIView {
     open var centerCoordinate: CLLocationCoordinate2D { get { sight.center.coordinate } set { setCenter(newValue, animated: false) } }
     open func setCenter(_ c: CLLocationCoordinate2D, animated: Bool) { frees(); shown = nil; go(animated) { s in let far = s.distance; s.center = MKMapPoint(c); s.distance = far } }
     open func regionThatFits(_ r: MKCoordinateRegion) -> MKCoordinateRegion { guard isPlaced else { return r }; var s = sight; (s.heading, s.pitch) = (0, 0); s.show(r.rect); s.center = MKMapPoint(r.center); s.settle(cameraZoomRange, cameraBoundary?.mapRect); return MKCoordinateRegion(s.rect) }
-    open var visibleMapRect: MKMapRect { get { isPlaced ? sight.rect : Self.first } set { setVisibleMapRect(newValue, animated: false) } }
+    open var visibleMapRect: MKMapRect { get { isPlaced ? sight.rect : shown ?? Self.first } set { setVisibleMapRect(newValue, animated: false) } }
     open func setVisibleMapRect(_ r: MKMapRect, animated: Bool) { setVisibleMapRect(r, edgePadding: .zero, animated: animated) }
     open func setVisibleMapRect(_ r: MKMapRect, edgePadding e: UIEdgeInsets, animated: Bool) { frees(); shown = e == .zero ? r : nil; go(animated) { $0.heading = 0; $0.pitch = 0; $0.show(r, edges: e) } }
     open func mapRectThatFits(_ r: MKMapRect) -> MKMapRect { mapRectThatFits(r, edgePadding: .zero) }
@@ -223,7 +240,8 @@ final class Ground: UIView {
     open var isZoomEnabled = true, isScrollEnabled = true, isRotateEnabled = true, isPitchEnabled = true
     open var showsCompass = true { didSet { setNeedsLayout() } }
     open var showsScale = false { didSet { setNeedsLayout() } }
-    open var pitchButtonVisibility = MKFeatureVisibility.adaptive, showsUserTrackingButton = false
+    open var pitchButtonVisibility = MKFeatureVisibility.adaptive { didSet { setNeedsLayout() } }
+    open var showsUserTrackingButton = false { didSet { setNeedsLayout() } }
     open var pointOfInterestFilter: MKPointOfInterestFilter?, showsPointsOfInterest = true, showsBuildings = true, showsTraffic = false, selectableMapFeatures = MKMapFeatureOptions(rawValue: 0)
 
     // MARK: Places
@@ -261,12 +279,12 @@ final class Ground: UIView {
     private var spare: [String: [MKAnnotationView]] = [:], kinds: [String: MKAnnotationView.Type] = [:]
     open func register(_ c: AnyClass?, forAnnotationViewWithReuseIdentifier id: String) { kinds[id] = c as? MKAnnotationView.Type }
     open func dequeueReusableAnnotationView(withIdentifier id: String) -> MKAnnotationView? {
-        guard let v = spare[id]?.popLast() else { return nil }
+        guard let v = spare[id]?.popLast() else { return kinds[id].map { $0.init(annotation: nil, reuseIdentifier: id) } }
         v.prepareForReuse()
         return v
     }
     open func dequeueReusableAnnotationView(withIdentifier id: String, for a: any MKAnnotation) -> MKAnnotationView {
-        if let v = dequeueReusableAnnotationView(withIdentifier: id) { v.annotation = a; return v }
+        if spare[id]?.isEmpty == false, let v = dequeueReusableAnnotationView(withIdentifier: id) { v.annotation = a; return v }
         guard let kind = kinds[id] ?? (id == MKMapViewDefaultAnnotationViewReuseIdentifier || id == MKMapViewDefaultClusterAnnotationViewReuseIdentifier ? MKMarkerAnnotationView.self : nil) else { fatalError("unable to dequeue an annotation view with identifier \(id) - must register a class for the identifier") }
         return kind.init(annotation: a, reuseIdentifier: id)
     }
@@ -280,8 +298,9 @@ final class Ground: UIView {
     func places(_ v: MKAnnotationView) {
         guard isPlaced, v.superview != nil, v.dragState != .dragging, let a = v.annotation else { return }
         let p = sight.point(MKMapPoint(a.coordinate)), k = window?.screen.scale ?? 3, half = CGSize(width: v.bounds.width / 2, height: v.bounds.height / 2)
-        // Its corner is where a pixel is.
-        v.center = CGPoint(x: ((p.x + v.centerOffset.x - half.width) * k).rounded() / k + half.width, y: ((p.y + v.centerOffset.y - half.height) * k).rounded() / k + half.height)
+        // Its corner is where a pixel begins that it is in.
+        func whole(_ n: CGFloat) -> CGFloat { (n * k + 0.001).rounded(.down) / k }
+        v.center = CGPoint(x: whole(p.x + v.centerOffset.x - half.width) + half.width, y: whole(p.y + v.centerOffset.y - half.height) + half.height)
         // What is nearer to who looks is in front of what is farther away.
         v.layer.zPosition = CGFloat((v.isSelected ? v.selectedZPriority : v.zPriority).rawValue) + max(0, min(1, p.y / max(1, bounds.height))) * 0.9
     }
@@ -301,8 +320,12 @@ final class Ground: UIView {
             v.map = self
             views[ObjectIdentifier(a)] = v
             stand.addSubview(v)
+            let isChosen = selectedAnnotations.contains { $0 === a }
+            if isChosen { v.setSelected(true, animated: false) }
             v.layoutIfNeeded()
             places(v)
+            v.comes()
+            if isChosen, v.canShowCallout, (a.title ?? nil)?.isEmpty == false { opens(v, false) }
             v.prepareForDisplay()
             new.append(v)
             return v
@@ -347,6 +370,7 @@ final class Ground: UIView {
         return p.intersects(q)
     }
 
+    open var annotationVisibleRect: CGRect { bounds }
     open var selectedAnnotations: [any MKAnnotation] = []
     open func selectAnnotation(_ a: any MKAnnotation, animated: Bool) {
         guard !selectedAnnotations.contains(where: { $0 === a }) else { return }
@@ -360,6 +384,7 @@ final class Ground: UIView {
         delegate?.mapView?(self, didSelect: v)
         delegate?.mapView?(self, didSelect: a)
         onSelect?(a)
+        if (delegate?.mapView?(self, selectionAccessoryFor: a) ?? nil) != nil { unready("the card about a place of Apple's maps: MKSelectionAccessory") }
         crowds()
     }
     open func deselectAnnotation(_ a: (any MKAnnotation)?, animated: Bool) {
@@ -389,12 +414,15 @@ final class Ground: UIView {
     open func showAnnotations(_ all: [any MKAnnotation], animated: Bool) {
         addAnnotations(all)
         var r = MKMapRect.null
-        for a in all { let p = MKMapPoint(a.coordinate); r = r.union(MKMapRect(x: p.x, y: p.y, width: 0, height: 0)) }
+        // Who stands there already is a point; who is new has a hundred metres around it.
+        for a in all { let p = MKMapPoint(a.coordinate), d = views[ObjectIdentifier(a)] == nil || all.count == 1 ? 100 * MKMapPointsPerMeterAtLatitude(a.coordinate.latitude) : 0; r = r.union(MKMapRect(x: p.x - d, y: p.y - d, width: 2 * d, height: 2 * d)) }
         guard !r.isNull else { return }
         frees(); shown = nil
+        // There is room above for what stands there, and a tenth of what is left of the view on each side.
         go(animated) { s in
-            // One place alone is seen from as near as it may be; several have room around them for what stands there.
-            if r.width == 0, r.height == 0 { s.center = r.origin; s.distance = 1000 } else { s.show(r, edges: UIEdgeInsets(top: 80, left: 30, bottom: 30, right: 30)) }
+            let x = s.size.width / 10, y = max(0, s.size.height - 50) / 10
+            (s.heading, s.pitch) = (0, 0)
+            s.show(r, edges: UIEdgeInsets(top: 50 + y, left: x, bottom: y, right: x))
         }
     }
 
@@ -428,6 +456,7 @@ final class Ground: UIView {
         laid[p.0][p.1] = b; laid[q.0][q.1] = a
         ground.setNeedsDisplay()
     }
+    open func exchangeOverlay(at i: Int, withOverlayAt k: Int) { guard laid[MKOverlayLevel.aboveLabels.rawValue].indices.contains(i), laid[MKOverlayLevel.aboveLabels.rawValue].indices.contains(k) else { return }; laid[MKOverlayLevel.aboveLabels.rawValue].swapAt(i, k); ground.setNeedsDisplay() }
     open func removeOverlay(_ o: any MKOverlay) { for l in laid.indices { laid[l].removeAll { $0 === o } }; renderers[ObjectIdentifier(o)] = nil; ground.setNeedsDisplay() }
     open func removeOverlays(_ all: [any MKOverlay]) { all.forEach(removeOverlay) }
     open func renderer(for o: any MKOverlay) -> MKOverlayRenderer? { renderers[ObjectIdentifier(o)] }
@@ -491,7 +520,7 @@ final class Ground: UIView {
     }
     private func shift(_ d: CGPoint) {
         var s = sight
-        let a = s.mapPoint(CGPoint(x: s.size.width / 2, y: s.size.height / 2)), b = s.mapPoint(CGPoint(x: s.size.width / 2 + d.x, y: s.size.height / 2 + d.y))
+        let m = CGPoint(x: s.open.midX, y: s.open.midY), a = s.mapPoint(m), b = s.mapPoint(CGPoint(x: m.x + d.x, y: m.y + d.y))
         s.center = MKMapPoint(x: s.center.x + a.x - b.x, y: s.center.y + a.y - b.y)
         s.settle(cameraZoomRange, cameraBoundary?.mapRect)
         sight = s
@@ -541,7 +570,7 @@ final class Ground: UIView {
         }
     }
     @objc private func twiceTapped(_ g: UITapGestureRecognizer) { if isZoomEnabled { zooms(2, g.location(in: self)) } }
-    @objc private func tappedByTwo(_ g: UITapGestureRecognizer) { if isZoomEnabled { zooms(0.5, CGPoint(x: bounds.midX, y: bounds.midY)) } }
+    @objc private func tappedByTwo(_ g: UITapGestureRecognizer) { if isZoomEnabled { zooms(0.5, CGPoint(x: sight.open.midX, y: sight.open.midY)) } }
     /// Who a finger means: what is in front, with as much room around it as a finger needs.
     private func at(_ p: CGPoint) -> MKAnnotationView? {
         let all = views.values.filter { !$0.crowded && $0.isEnabled }.sorted { $0.layer.zPosition > $1.layer.zPosition }
@@ -595,26 +624,32 @@ final class Ground: UIView {
 
     // MARK: What is told of it
 
+    /// A test is told of the part of it that nothing stands over.
+    var isOfSwiftUI = false
+
     /// What is seen, as a test reads it. No value of Apple's is longer than 512 letters, and what comes after them isn't known.
     private var said: String {
         func six(_ d: Double) -> String { let n = (d * 1e6).rounded() / 1e6; return n == n.rounded() && abs(n) < 1e15 ? "\(Int(n))" : "\(n)" }
         func place(_ c: CLLocationCoordinate2D) -> String { "{\"lat\":\(six(c.latitude)),\"lon\":\(six(c.longitude))}" }
         func at(_ x: CGFloat, _ y: CGFloat) -> String { place(sight.mapPoint(CGPoint(x: x, y: y)).coordinate) }
-        let far = Int(camera.centerCoordinateDistance), wide = 268_435_456 * sight.scale * Double(window?.screen.scale ?? 3), m = visibleMapRect, a = MKMapPoint(x: m.minX, y: m.maxY).coordinate, b = MKMapPoint(x: m.maxX, y: m.minY).coordinate, r = region.span
+        let far = Int(camera.centerCoordinateDistance), wide = 268_435_456 * sight.scale * Double(window?.screen.scale ?? 3), m = visibleMapRect, a = MKMapPoint(x: m.minX, y: m.maxY).coordinate, b = MKMapPoint(x: m.maxX, y: m.minY).coordinate, r = region.span, o = sight.open
         let box = "{\"east\":\(six(a.longitude + r.longitudeDelta)),\"latSpan\":\(six(r.latitudeDelta)),\"lonSpan\":\(six(r.longitudeDelta)),\"north\":\(six(b.latitude)),\"south\":\(six(a.latitude)),\"west\":\(six(a.longitude))}"
-        return String(("{\"camera\":{\"altitude\":\(Int(camera.altitude)),\"distance\":\(far),\"pitch\":\(Int(sight.pitch)),\"yaw\":\(Int(sight.heading)),\"zoom\":\(Int(log2(wide / 256)))},\"center\":\(place(centerCoordinate)),"
-            + "\"corners\":[\(at(0, bounds.height)),\(at(bounds.width, bounds.height)),\(at(bounds.width, 0)),\(at(0, 0))],\"emphasis\":\"Explore\",\"fullRegion\":\(box),\"labels\":true,\"overlay\":\"None\",\"region\":\(box)}").prefix(512))
+        return String(("{\"camera\":{\"altitude\":\(Int(camera.altitude)),\"distance\":\(far),\"pitch\":\(Int(sight.pitch)),\"yaw\":\(Int(sight.heading)),\"zoom\":\(Int(log2(wide / 256) - 0.1))},\"center\":\(place(centerCoordinate)),"
+            + "\"corners\":[\(at(o.minX, o.maxY)),\(at(o.maxX, o.maxY)),\(at(o.maxX, o.minY)),\(at(o.minX, o.minY))],\"emphasis\":\"Explore\",\"fullRegion\":\(box),\"labels\":true,\"overlay\":\"None\",\"region\":\(box)}").prefix(512))
     }
     @_spi(Modules) override open var part: AskedPart? {
-        let here = convert(bounds, to: nil), marks = views.values.filter { !$0.crowded }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        let here = convert(bounds, to: nil), all = (annotations + clusters).compactMap { views[ObjectIdentifier($0)] }.filter { !$0.crowded }, marks = all.filter { !($0 is HostedPlace) }, near = all.filter { $0.frame.intersects(bounds) }, words = marks.compactMap { ($0 as? MKMarkerAnnotationView)?.word(in: self) }
         // Who stands on it is there twice: of itself, and in what holds them all.
-        let whole = MapPiece(self, AskedPart(.map, [], frame: here)), all = MapPiece(self, AskedPart(.other, marks, byPlace: true, frame: here))
-        (whole.accessibilityValue, all.accessibilityIdentifier) = (said, "AnnotationContainer")
-        return AskedPart(.other, marks + [MapPiece(self, AskedPart(.other, [whole, all], frame: here))] + [callout, compass, ruler, legal].compactMap { $0 })
+        let whole = MapPiece(self, AskedPart(.map, [], frame: here)), held = MapPiece(self, AskedPart(.other, near, byPlace: true, frame: here))
+        (whole.accessibilityValue, held.accessibilityIdentifier) = (said, "AnnotationContainer")
+        let tools = ["Compass", "Tracking", "ModeButton3D"].compactMap { n in ears.lazy.compactMap { $0.value as? MapToolView }.first { $0.toolName == n && $0.isOnMap }?.toolPart }
+        return AskedPart(.other, marks + words + tools + [MapPiece(self, AskedPart(.other, [whole, held], frame: here))] + [callout, compass, ruler, legal].compactMap { $0 }, frame: isOfSwiftUI ? convert(sight.open, to: nil) : here)
     }
 }
 @_foreign public struct MKMapFeatureOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let pointsOfInterest = Self(rawValue: 1), territories = Self(rawValue: 2), physicalFeatures = Self(rawValue: 4) }
 @MainActor protocol MapFollower: AnyObject { func mapMoved() }
+/// A button that SwiftUI puts on the map: for a test it is the map's.
+@MainActor protocol MapToolView: MapFollower { var toolName: String { get }; var toolPart: NSObject? { get }; var isOnMap: Bool { get set } }
 
 /// A part of a map that only a test finds.
 final class MapPiece: UIAccessibilityElement {

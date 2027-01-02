@@ -10,7 +10,9 @@ import CoreGraphics
 @MainActor @preconcurrency public final class UITextSearchOptions: NSObject {
     @_foreign public nonisolated enum WordMatchMethod: Int, Sendable { case contains, startsWith, fullWord }
     public let wordMatchMethod: WordMatchMethod, stringCompareOptions: NSString.CompareOptions
-    public override convenience init() { self.init(.contains) }
+    /// What is meant where none are said: letters are as good large, small or without their marks.
+    static var usual: UITextSearchOptions { UITextSearchOptions(.contains) }
+    public override convenience init() { self.init(.contains, []) }
     init(_ m: WordMatchMethod, _ o: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]) { (wordMatchMethod, stringCompareOptions) = (m, o); super.init() }
 }
 /// Gathers what is found, at once or by and by.
@@ -70,19 +72,21 @@ extension UITextSearching {
     open func invalidateFoundResults() {}
     /// The bar, which says how many there are.
     final var told: (() -> Void)?
+    /// Whose words are those that are looked for
+    fileprivate final weak var of: UIFindInteraction?
 }
 /// Goes from one place to the next in something that can say where they are. What it asks for, and in which order, is what Apple's asks.
 @MainActor @preconcurrency open class UITextSearchingFindSession: UIFindSession {
     /// What it does with who is searched, whatever that one names its documents by.
     private struct Hands {
         let search: (String, UITextSearchOptions) -> Void, count: () -> Int, mark: (Int, UITextSearchFoundTextStyle) -> Void, will: (Int) -> Void, show: (Int) -> Void, clear: () -> Void
-        /// The place of the first that isn't before what is chosen.
+        /// The place of the first that isn't before what is chosen, nor just that; where there is none a text view goes back to its first one, and everybody else to the last.
         let first: () -> Int?
         /// The one that was gone to last is kept, also when it is no longer one of those that were found.
         let keep: (Int?) -> Void, has: () -> Bool, may: () -> Bool, swap: (String) -> Void, lose: (Int) -> Void, swapAll: (String, UITextSearchOptions, String) -> Void, swaps: () -> Bool, forget: () -> Void
     }
     public private(set) weak var searchableObject: (any UITextSearching)?
-    private var hands: Hands!, at: Int?, next: Int?, waits = false, options = UITextSearchOptions()
+    private var hands: Hands!, at: Int?, next: Int?, turn = 0, waits = false, options = UITextSearchOptions.usual
     public init(searchableObject o: any UITextSearching) { super.init(); searchableObject = o; hands = Self.hands(o) { [weak self] in self?.found($0) } }
     private final class Held<D: Hashable> { var own: UITextSearchAggregator<D>?, now: (range: UITextRange, document: D?)? }
     private static func hands<S: UITextSearching>(_ o: S, _ found: @escaping (Bool) -> Void) -> Hands {
@@ -103,7 +107,7 @@ extension UITextSearching {
             clear: { [weak o] in o?.clearAllDecoratedFoundText() },
             first: { [weak o] in
                 guard let o, let now = o.selectedTextRange, let all = held.own?.all else { return nil }
-                return all.firstIndex { o.compare($0.range, toRange: now, document: $0.document) != .orderedAscending } ?? all.count
+                return all.firstIndex { o.compare($0.range, toRange: now, document: $0.document) != .orderedAscending && !(now.isEmpty ? false : $0.range == now) } ?? (o is UITextView ? 0 : all.count - 1)
             },
             keep: { held.now = $0.flatMap(one) },
             has: { held.now != nil },
@@ -123,7 +127,8 @@ extension UITextSearching {
     open override func performSearch(query q: String, options o: UITextSearchOptions?) {
         guard !q.isEmpty else { return invalidateFoundResults() }
         // Who is searched may need a while, and until then it is at none.
-        (options, at, next) = (o ?? UITextSearchOptions(), nil, nil)
+        (options, at, next) = (o ?? .usual, nil, nil)
+        turn += 1
         hands.clear()
         hands.search(q, options)
     }
@@ -141,7 +146,8 @@ extension UITextSearching {
         if let at { to = (at + (d == .forward ? 1 : n - 1)) % n }
         // Beside one that was replaced stands the one that came after it.
         else if let next { to = d == .forward ? next % n : (next + n - 1) % n }
-        else { let i = hands.first() ?? 0; to = d == .forward ? min(i, n - 1) : max(0, i - 1) }
+        // The first that isn't before what is chosen, whichever way it is to go.
+        else { to = hands.first() ?? 0 }
         hands.will(to)
         if let at, at != to { hands.mark(at, .found) }
         (at, next) = (to, nil)
@@ -151,17 +157,28 @@ extension UITextSearching {
         told?()
     }
     open override func performSingleReplacement(query q: String, replacementString s: String, options o: UITextSearchOptions?) {
+        if resultCount == 0 { performSearch(query: q, options: o) }
+        // The one that was gone to last is it again, also when it was replaced before.
+        if !hands.has() { highlightNextResult(in: .forward) }
         guard hands.has() else { return }
+        // Where somebody looks for words he sees the next one at once.
+        let was = turn
+        of?.looksFor(q, to: s)
         hands.swap(s)
-        // The others stay where they are unless the text got longer or shorter.
-        guard let i = at, s.utf16.count == q.utf16.count else { return performSearch(query: q, options: o) }
+        if turn != was { return }
+        // The others stay where they are unless the text got longer or shorter, and what is still such a word stays one.
+        guard s.utf16.count == q.utf16.count else { _ = searchableObject?.selectedTextRange; return performSearch(query: q, options: o) }
+        if s.compare(q, options: options.stringCompareOptions) == .orderedSame { told?(); return }
+        guard let i = at else { told?(); return }
         hands.lose(i)
         (at, next) = (nil, i)
+        if of?.isFindNavigatorVisible == true, resultCount > 0 { return highlightNextResult(in: .forward) }
         told?()
     }
     open override func replaceAll(searchQuery q: String, replacementString s: String, options o: UITextSearchOptions?) {
         guard supportsReplacement else { return }
-        hands.swapAll(q, o ?? options, s)
+        of?.looksFor(q, to: s)
+        hands.swapAll(q, o ?? UITextSearchOptions(), s)
         performSearch(query: s, options: o)
     }
     open override func invalidateFoundResults() { hands.forget(); hands.clear(); (at, next) = (nil, nil); told?() }
@@ -189,16 +206,20 @@ extension UIFindInteractionDelegate {
     public var isFindNavigatorVisible: Bool { bar != nil }
     public var searchText: String? { didSet { if let bar, bar.field.text != searchText { bar.field.text = searchText } } }
     public var replacementText: String? { didSet { if let bar, bar.other.text != replacementText { bar.other.text = replacementText } } }
-    public var optionsMenuProvider: (([UIMenuElement]) -> UIMenu?)?
+    public var optionsMenuProvider: (([UIMenuElement]) -> UIMenu?)? { didSet { if optionsMenuProvider != nil { unready("an app's own menu in the bar that finds words") as Void } } }
+    /// How wide an arrow of the bar is: in SwiftUI's they stand nearer.
+    @_spi(Modules) public var arrows: CGFloat = 40
     /// Heard when the bar comes and goes, by whoever it is.
     @_spi(Modules) public var turned: ((Bool) -> Void)?
+    /// It keeps its session, also when the bar is gone.
     private func begin() -> UIFindSession? {
-        if let s = activeFindSession { return s }
-        guard let view, let s = delegate?.findInteraction(self, sessionFor: view) else { return nil }
-        activeFindSession = s
+        if let s = activeFindSession, bar != nil || goes { return s }
+        guard let view, let s = activeFindSession ?? delegate?.findInteraction(self, sessionFor: view) else { return nil }
+        (activeFindSession, goes, s.of) = (s, true, self)
         delegate?.findInteraction(self, didBegin: s)
         return s
     }
+    private var goes = false, waits: Timer?
     public func presentFindNavigator(showingReplace: Bool) {
         guard let s = begin(), view?.window != nil else { return }
         let new = bar == nil, b = bar ?? FindBar(self)
@@ -207,26 +228,46 @@ extension UIFindInteractionDelegate {
         s.told = { [weak b] in b?.tell() }
         Keyboard.lends(b)
         b.field.becomeFirstResponder()
-        b.field.selectAll(nil)
         if new { search(s); turned?(true) }
     }
     public func dismissFindNavigator() {
         guard let b = bar else { return }
         bar = nil
+        waits?.invalidate()
+        // When nobody was writing in it, he goes on with what was found.
+        let goesOn = b.isFirstResponder
         b.endEditing(true)
-        if let s = activeFindSession { s.told = nil; s.invalidateFoundResults(); activeFindSession = nil; delegate?.findInteraction(self, didEnd: s) }
+        if let s = activeFindSession { s.told = nil; s.invalidateFoundResults(); goes = false; delegate?.findInteraction(self, didEnd: s) }
+        if goesOn { view?.becomeFirstResponder() }
         turned?(false)
     }
     public func findNext() { step(.forward) }
     public func findPrevious() { step(.backward) }
     private func step(_ d: UITextStorageDirection) {
-        let new = activeFindSession == nil
+        let new = activeFindSession == nil || !goes
         guard let s = begin() else { return }
         if new { search(s) } else { s.highlightNextResult(in: d) }
     }
     public func updateResultCount() { bar?.tell() }
-    /// Somebody wrote in the bar.
-    fileprivate func asks(_ q: String) { searchText = q; if let s = activeFindSession { if q.isEmpty { s.invalidateFoundResults() } else { search(s) } } }
+    /// Somebody writes in the bar. What he writes quickly is looked for once.
+    fileprivate func asks(_ q: String) {
+        searchText = q
+        waits?.invalidate()
+        waits = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.looks() } }
+    }
+    /// Looks for what was written, if that wasn't done yet.
+    fileprivate func looks() {
+        guard waits != nil else { return }
+        waits?.invalidate()
+        waits = nil
+        if let s = activeFindSession { if searchText?.isEmpty != false { s.invalidateFoundResults() } else { search(s) } }
+    }
+    /// The text in the view is another. Who writes in it stays where he is.
+    func changed() {
+        guard bar != nil, let s = activeFindSession, let q = searchText, !q.isEmpty else { return }
+        if view?.isFirstResponder == true { s.performSearch(query: q, options: nil) } else { search(s) }
+    }
+    fileprivate func looksFor(_ q: String, to s: String) { (searchText, replacementText) = (q, s) }
     /// The bar is at one of them at once.
     private func search(_ s: UIFindSession) {
         guard let q = searchText, !q.isEmpty else { return }
@@ -234,61 +275,134 @@ extension UIFindInteractionDelegate {
         if s is UITextSearchingFindSession { s.highlightNextResult(in: .forward) }
     }
 }
-/// What stands over the keys: the field, how many there are, one back, one on, and away.
+/// The field of the words that are looked for: what is at its left opens how to look, and at its right stands how many there are, before what empties it.
+private final class FindField: UISearchTextField {
+    override var isOfABar: Bool { true }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, text, .searchField) }
+    override func leftViewRect(forBounds r: CGRect) -> CGRect { FindBar.left(r) }
+    override func rightViewRect(forBounds r: CGRect) -> CGRect { FindBar.right(r, rightView) }
+}
+private final class SwapField: UITextField {
+    override func leftViewRect(forBounds r: CGRect) -> CGRect { FindBar.left(r) }
+    override func rightViewRect(forBounds r: CGRect) -> CGRect { FindBar.right(r, rightView) }
+    override func textRect(forBounds r: CGRect) -> CGRect { CGRect(x: 62, y: 2, width: max(0, r.width - 69 - (rightView.map { $0.frame.width + 15 } ?? 0)), height: r.height - 4) }
+    override func editingRect(forBounds r: CGRect) -> CGRect { textRect(forBounds: r) }
+}
+/// How many there are, and the button that empties the field.
+private final class FieldEnd: UIView {
+    let count = UILabel(), wipe = UIButton(type: .custom)
+    init(_ name: String?, _ f: @escaping () -> Void) {
+        super.init(frame: .zero)
+        (count.font, count.textColor, count.accessibilityIdentifier) = (.systemFont(ofSize: 17), .secondaryLabel, name)
+        wipe.setImage(UIImage(systemName: "xmark.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17)), for: .normal)
+        (wipe.tintColor, wipe.accessibilityLabel) = (.tertiaryLabel, "Clear text")
+        wipe.addAction(UIAction { _ in f() }, for: .primaryActionTriggered)
+        if name != nil { addSubview(count) }
+        addSubview(wipe)
+    }
+    required init?(coder: NSCoder) { nil }
+    func says(_ s: String?, wipes: Bool) {
+        (count.text, wipe.isHidden) = (s, !wipes)
+        let w = count.superview == nil ? 0 : count.sizeThatFits(CGSize(width: 200, height: 40)).width, size = wipes ? 59 / 3.0 : 0
+        count.frame = CGRect(x: 0, y: -1 / 3.0, width: w, height: 61 / 3.0)
+        wipe.frame = CGRect(x: w + (wipes && w > 0 ? 4 / 3.0 : 0), y: 0, width: size, height: size)
+        frame.size = CGSize(width: wipe.frame.maxX, height: 59 / 3.0)
+    }
+}
+/// What stands over the keys: away, the field, one back and one on; and where words are to be others, a second line with those.
 private final class FindBar: UIView, UITextFieldDelegate {
-    let field = UISearchTextField(frame: .zero), other = UITextField(frame: .zero)
-    private let count = UILabel(), back = UIButton(configuration: .glass()), on = UIButton(configuration: .glass()), away = UIButton(configuration: .glass()), one = UIButton(configuration: .glass()), all = UIButton(configuration: .glass())
+    let field: UISearchTextField = FindField(frame: .zero), other: UITextField = SwapField(frame: .zero)
+    private let away = UIButton(configuration: .glass()), steps = UIVisualEffectView(effect: UIGlassEffect()), bed = UIVisualEffectView(effect: UIGlassEffect()), back = UIButton(type: .custom), on = UIButton(type: .custom), one = UIButton(configuration: .plain())
+    private let grounds = [UIView(), UIView(), UIView(), UIView()], how = UIButton(type: .custom)
+    private lazy var end = FieldEnd("find.resultLabel") { [weak self] in self?.empties() }
+    private lazy var otherEnd = FieldEnd(nil) { [weak self] in if let self { other.text = ""; of?.replacementText = ""; tell() } }
     private weak var of: UIFindInteraction?
-    var swaps = false { didSet { other.isHidden = !swaps; one.isHidden = !swaps; all.isHidden = !swaps; if swaps != oldValue { frame.size.height = high; setNeedsLayout(); reloadInputViews(); Keyboard.update(again: true) } } }
-    private var high: CGFloat { swaps ? 112 : 60 }
+    static func left(_ r: CGRect) -> CGRect { CGRect(x: r.minX + 4, y: r.midY - 103 / 6.0, width: 51, height: 103 / 3.0) }
+    static func right(_ r: CGRect, _ v: UIView?) -> CGRect { let s = v?.frame.size ?? .zero, wipes = (v as? FieldEnd)?.wipe.isHidden == false; return CGRect(x: r.maxX - (wipes ? 44 / 3.0 : 16) - s.width, y: r.midY - s.height / 2, width: s.width, height: s.height) }
+    var swaps = false {
+        didSet {
+            (other.isHidden, one.isHidden) = (!swaps, !swaps)
+            guard swaps != oldValue else { return }
+            frame.size.height = high; setNeedsLayout(); tell(); reloadInputViews(); Keyboard.update(again: true)
+        }
+    }
+    private var high: CGFloat { swaps ? 106 : isFirstResponder ? 65 : 191 / 3.0 }
     override var inputAccessoryView: UIView? { self }
+    /// It stays when the keys go. What it doesn't know itself who is searched may know.
+    override var canBecomeFirstResponder: Bool { true }
+    override func becomeFirstResponder() -> Bool { if !swaps { frame.size.height = 65 }; return super.becomeFirstResponder() }
+    override var next: UIResponder? { of?.view ?? super.next }
     init(_ i: UIFindInteraction) {
         of = i
-        super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 60))
-        (field.bed, field.placeholder, field.text, field.delegate, field.returnKeyType) = (.glass, "Find", i.searchText, self, .search)
-        (other.borderStyle, other.placeholder, other.text, other.delegate) = (.roundedRect, "Replace", i.replacementText, self)
-        (count.font, count.textColor) = (.systemFont(ofSize: 15), .secondaryLabel)
-        field.rightView = count
-        (field.rightViewMode, field.clearButtonMode) = (.always, .never)
-        field.addAction(UIAction { [weak self] _ in if let self { of?.asks(field.text ?? "") } }, for: .editingChanged)
-        other.addAction(UIAction { [weak self] _ in if let self { of?.replacementText = other.text } }, for: .editingChanged)
-        for (b, picture, name, f) in [(back, "chevron.up", "Previous", { $0.findPrevious() }), (on, "chevron.down", "Next", { $0.findNext() }), (away, "checkmark", "Done", { $0.dismissFindNavigator() })] as [(UIButton, String, String, (UIFindInteraction) -> Void)] {
-            b.configuration?.image = UIImage(systemName: picture)
-            b.accessibilityLabel = name
+        super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 191 / 3.0))
+        dress(field, "find.searchField", "Find", i.searchText, end)
+        dress(other, "find.replaceField", "Replace", i.replacementText, otherEnd)
+        other.returnKeyType = .next
+        field.bed = .none
+        for (symbol, size, x) in [("magnifyingglass", 17, 12), ("chevron.down", 9, 28)] as [(String, CGFloat, CGFloat)] {
+            let v = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: size < 10 ? .bold : .regular)))
+            v.tintColor = .label
+            v.frame.origin = CGPoint(x: x, y: 103 / 6.0 - v.frame.height / 2)
+            how.addSubview(v)
+        }
+        (how.accessibilityLabel, how.accessibilityIdentifier) = ("Search options", "find.settingsButton")
+        how.addAction(UIAction { _ in unready("how to look for words: the menu in the bar that finds them") as Void }, for: .primaryActionTriggered)
+        let pen = UIImageView(image: UIImage(systemName: "pencil", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17)))
+        (pen.tintColor, pen.contentMode, field.leftView, other.leftView) = (.tertiaryLabel, .center, how, pen)
+        field.addAction(UIAction { [weak self] _ in if let self { of?.asks(field.text ?? ""); tell() } }, for: .editingChanged)
+        other.addAction(UIAction { [weak self] _ in if let self { of?.replacementText = other.text; tell() } }, for: .editingChanged)
+        for (b, picture, name, id, f) in [(back, "chevron.up", "Previous Result", "find.previousButton", { $0.findPrevious() }), (on, "chevron.down", "Next Result", "find.nextButton", { $0.findNext() }), (away, "xmark", "Close", "find.doneButton", { $0.dismissFindNavigator() })] as [(UIButton, String, String, String, (UIFindInteraction) -> Void)] {
+            let i = UIImage(systemName: picture, withConfiguration: UIImage.SymbolConfiguration(pointSize: b === away ? 20 : 17, weight: .regular))
+            if b === away { b.configuration?.image = i } else { b.setImage(i, for: .normal); b.tintColor = .secondaryLabel }
+            (b.accessibilityLabel, b.accessibilityIdentifier) = (name, id)
             b.addAction(UIAction { [weak self] _ in if let i = self?.of { f(i) } }, for: .primaryActionTriggered)
         }
-        one.configuration?.title = "Replace"
-        all.configuration?.title = "All"
+        one.configuration?.attributedTitle = AttributedString("Replace", attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .semibold)]))
+        one.configuration?.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
+        one.configuration?.baseForegroundColor = .label
+        one.accessibilityIdentifier = "find.replaceButton"
         one.addAction(UIAction { [weak self] _ in if let self { of?.activeFindSession?.performSingleReplacement(query: field.text ?? "", replacementString: other.text ?? "", options: nil) } }, for: .primaryActionTriggered)
-        all.addAction(UIAction { [weak self] _ in if let self { of?.activeFindSession?.replaceAll(searchQuery: field.text ?? "", replacementString: other.text ?? "", options: nil) } }, for: .primaryActionTriggered)
-        for v in [field, other, back, on, away, one, all] as [UIView] { addSubview(v) }
-        (other.isHidden, one.isHidden, all.isHidden) = (true, true, true)
+        (steps.cornerConfiguration, bed.cornerConfiguration) = (.capsule(), .corners(radius: .fixed(28)))
+        for g in grounds { (g.backgroundColor, g.cornerConfiguration, g.isUserInteractionEnabled) = (.tertiarySystemFill, .capsule(), false) }
+        for v in [bed, grounds[0], grounds[1], grounds[2], grounds[3], steps, field, other, back, on, away, one] as [UIView] { addSubview(v) }
+        (other.isHidden, one.isHidden) = (true, true)
         tell()
     }
     required init?(coder: NSCoder) { nil }
+    private func dress(_ f: UITextField, _ name: String, _ words: String, _ s: String?, _ end: FieldEnd) {
+        (f.accessibilityIdentifier, f.placeholder, f.text, f.delegate, f.returnKeyType, f.font, f.tintColor) = (name, words, s, self, .search, .systemFont(ofSize: 17), .label)
+        // Words that are looked for are written as they are.
+        (f.autocapitalizationType, f.autocorrectionType, f.spellCheckingType, f.enablesReturnKeyAutomatically, f.borderStyle) = (.none, .no, .no, false, .none)
+        (f.rightView, f.rightViewMode, f.clearButtonMode, f.leftViewMode) = (end, .always, .never, .always)
+    }
+    private func empties() { field.text = ""; of?.asks(""); tell() }
     func tell() {
         guard let s = of?.activeFindSession else { return }
         let n = s.resultCount, i = s.highlightedResultIndex, asked = !(field.text ?? "").isEmpty
-        count.text = !asked || s.searchResultDisplayStyle == .none ? nil : n == 0 ? "Not Found" : s.searchResultDisplayStyle == .total || i == NSNotFound ? "\(n)" : "\(i + 1) of \(n)"
-        count.sizeToFit()
-        count.frame.size.width += count.text == nil ? 0 : 12
-        (back.isEnabled, on.isEnabled) = (n > 0, n > 0)
-        (one.isEnabled, all.isEnabled) = (s.allowsReplacementForCurrentlyHighlightedResult, n > 0)
-        field.setNeedsLayout()
+        end.says(!asked || s.searchResultDisplayStyle == .none ? nil : n == 0 ? "Not Found" : s.searchResultDisplayStyle == .total || i == NSNotFound ? "\(n)" : swaps ? "\(i + 1)/\(n)" : "\(i + 1) of \(n)", wipes: asked && field.isFirstResponder)
+        otherEnd.says(nil, wipes: other.text?.isEmpty == false && other.isFirstResponder)
+        field.setNeedsLayout(); other.setNeedsLayout()
     }
     override func layoutSubviews() {
         super.layoutSubviews()
-        let w = bounds.width, side: CGFloat = 16
-        away.frame = CGRect(x: w - side - 44, y: 8, width: 44, height: 44)
-        on.frame = CGRect(x: away.frame.minX - 52, y: 8, width: 44, height: 44)
-        back.frame = CGRect(x: on.frame.minX - 48, y: 8, width: 44, height: 44)
-        field.frame = CGRect(x: side, y: 8, width: back.frame.minX - 8 - side, height: 44)
-        let a = all.intrinsicContentSize.width, o = one.intrinsicContentSize.width
-        all.frame = CGRect(x: w - side - a, y: 60, width: a, height: 44)
-        one.frame = CGRect(x: all.frame.minX - 8 - o, y: 60, width: o, height: 44)
-        other.frame = CGRect(x: side, y: 60, width: one.frame.minX - 8 - side, height: 44)
+        let w = bounds.width, to = w - 17, arrow = swaps ? 40 : of?.arrows ?? 40
+        away.frame = CGRect(x: 17, y: swaps ? 45 : 4, width: 48, height: 48)
+        let room = swaps ? CGRect(x: to - 90, y: 11, width: 80, height: 32) : CGRect(x: to - 2 * arrow, y: 4, width: 2 * arrow, height: 48)
+        back.frame = CGRect(x: room.minX, y: room.minY, width: arrow, height: room.height)
+        on.frame = back.frame.offsetBy(dx: arrow, dy: 0)
+        field.frame = CGRect(x: 74, y: room.minY, width: room.minX - 9 - 74, height: room.height)
+        other.frame = field.frame.offsetBy(dx: 0, dy: 41)
+        one.frame = room.offsetBy(dx: 0, dy: 41)
+        bed.frame = swaps ? CGRect(x: 65, y: 2, width: to - 65, height: 91) : field.frame
+        bed.cornerConfiguration = swaps ? .corners(radius: .fixed(28)) : .capsule()
+        steps.frame = room
+        steps.isHidden = swaps
+        for (g, r) in zip(grounds, [field.frame, room, other.frame, one.frame]) { (g.frame, g.isHidden) = (r, !swaps) }
     }
-    func textFieldShouldReturn(_ f: UITextField) -> Bool { if f === field { of?.findNext() }; return false }
+    func textFieldShouldBeginEditing(_ f: UITextField) -> Bool { if !swaps { frame.size.height = 191 / 3.0 }; return true }
+    func textFieldDidBeginEditing(_ f: UITextField) { tell() }
+    func textFieldDidEndEditing(_ f: UITextField) { tell() }
+    func textFieldShouldReturn(_ f: UITextField) -> Bool { of?.looks(); if f === other { field.becomeFirstResponder() } else { becomeFirstResponder() }; return false }
 }
 
 extension UITextView: UITextSearching {
@@ -320,15 +434,15 @@ extension UITextView: UITextSearching {
         setNeedsDisplay()
     }
     public func clearAllDecoratedFoundText() { if !found.isEmpty { found = []; setNeedsDisplay() } }
-    public func scrollRangeToVisible(_ r: UITextRange, inDocument: AnyHashable??) { scrollRangeToVisible(place(r)) }
+    public func scrollRangeToVisible(_ r: UITextRange, inDocument: AnyHashable??) { if isFindInteractionEnabled { selectedRange = place(r); scrollRangeToVisible(place(r)) } }
     public func replace(foundTextRange r: UITextRange, document: AnyHashable??, withText s: String) { replace(r, withText: s) }
     public func replaceAll(queryString q: String, options o: UITextSearchOptions, withText s: String) {
         undoManager?.beginUndoGrouping()
-        for r in places(q, o).reversed() { replace(Span(r), withText: s) }
+        looksOnce { for r in places(q, o).reversed() { replace(Span(r), withText: s) } }
         undoManager?.endUndoGrouping()
     }
 }
-/// The session of a text view that searches itself.
-final class OwnFinds: NSObject, UIFindInteractionDelegate {
-    func findInteraction(_ i: UIFindInteraction, sessionFor v: UIView) -> UIFindSession? { (v as? any UITextSearching).map { UITextSearchingFindSession(searchableObject: $0) } }
+/// It searches itself.
+extension UITextView: UIFindInteractionDelegate {
+    open func findInteraction(_ i: UIFindInteraction, sessionFor v: UIView) -> UIFindSession? { UITextSearchingFindSession(searchableObject: self) }
 }

@@ -20,14 +20,24 @@ struct SoftMask {
 // Draws the shape with its edges blurred, as `box-shadow` does. The blur grows with the matrix; its
 // sigma is half of the radius CSS gives.
 pub fn (p: mut Painter)->draw_shadow(shape: raster::RoundRect, sigma: f32, color: Color) {
+    p->cast(shape, sigma, color, false)
+}
+
+// The other way around: all that the clip shows is covered but the shape, whose edges are blurred,
+// as a shadow that falls into a hole.
+pub fn (p: mut Painter)->draw_shadow_around(shape: raster::RoundRect, sigma: f32, color: Color) {
+    p->cast(shape, sigma, color, true)
+}
+
+fn (p: mut Painter)->cast(shape: raster::RoundRect, sigma: f32, color: Color, around: bool) {
     let paint: Paint = Paint.solid(color)
     let m: raster::Matrix = p.state.matrix
     let soft: f32 = math::min(sigma * mean_scale(m), LARGEST_SOFT)
-    if !(soft > 0.0) {
+    if !(soft > 0.0) && !around {
         p->fill_round_rect(shape, paint)
         return
     }
-    if shape.is_plain() && m.keeps_rects() {
+    if shape.is_plain() && m.keeps_rects() && !around {
         p->fill_soft_box(shape.rect.mapped(m), soft, paint)
         return
     }
@@ -39,13 +49,37 @@ pub fn (p: mut Painter)->draw_shadow(shape: raster::RoundRect, sigma: f32, color
         }
         let mask: ?SoftMask = p->rounded_mask(placed, soft)
         if mask != null {
-            p->lay_soft(mask, paint)
+            p->lay_soft(mask, paint, around)
             return
         }
     }
     var path = raster::Path.new()
     path->add_round_rect(shape)
-    p->fill_blurred(path, raster::FillRule.NonZero, sigma, paint)
+    if !around {
+        p->fill_blurred(path, raster::FillRule.NonZero, sigma, paint)
+        return
+    }
+    let seen: raster::Region = p.state.region
+    if !seen.is_empty() {
+        p.path->clear()
+        p.path->add_path(path, m)
+        let near: raster::Region = seen.outset(i32(mask_reach(soft)))
+        let region: raster::Region = p.path.bounds().outset(0.5, 0.5).region(near)
+        if region.is_empty() {
+            p.path->clear()
+            p.path->add_rect(
+                raster::Rect{
+                    left: f32(seen.left),
+                    top: f32(seen.top),
+                    right: f32(seen.right),
+                    bottom: f32(seen.bottom),
+                },
+            )
+            p->lay_soft(p->blurred_shape(raster::FillRule.NonZero, seen, 0.0), paint, false)
+            return
+        }
+        p->lay_soft(p->blurred_shape(raster::FillRule.NonZero, region, soft), paint, true)
+    }
 }
 
 // Fills a path with its edges blurred. The blur grows with the matrix: who wants it in px divides
@@ -81,7 +115,7 @@ pub fn mean_scale(m: raster::Matrix) f32 {
 fn (p: mut Painter)->fill_soft_box(r: raster::Rect, sigma: f32, paint: Paint) {
     let mask: ?SoftMask = soft_box(r, sigma)
     if mask != null {
-        p->lay_soft(mask, paint)
+        p->lay_soft(mask, paint, false)
         return
     }
     p.path->clear()
@@ -98,7 +132,7 @@ fn (p: mut Painter)->fill_soft_shape(rule: raster::FillRule, sigma: f32, paint: 
     if p.state.region.is_empty() || region.is_empty() {
         return
     }
-    p->lay_soft(p->blurred_shape(rule, region, sigma), paint)
+    p->lay_soft(p->blurred_shape(rule, region, sigma), paint, false)
 }
 
 fn (p: mut Painter)->blurred_shape(
@@ -187,9 +221,13 @@ fn shape_coverage(
     return out
 }
 
-fn (p: mut Painter)->lay_soft(mask: SoftMask, paint: Paint) {
+// `around`: it covers what the mask leaves free, as far as the clip goes.
+fn (p: mut Painter)->lay_soft(mask: SoftMask, paint: Paint, around: bool) {
     let brush: Brush = p.brush(paint)
-    let region: raster::Region = mask.outer.intersect(p.state.region)
+    var region: raster::Region = p.state.region
+    if !around {
+        region = mask.outer.intersect(region)
+    }
     if region.is_empty() || brush.is_blank() {
         return
     }
@@ -197,16 +235,35 @@ fn (p: mut Painter)->lay_soft(mask: SoftMask, paint: Paint) {
     var threads = Threads.new()
     let count: usize = usize(region.right - region.left)
     var laid: usize = mask.height
+    if around {
+        fill_bytes(mut p.line[0..<count], 255)
+    }
+    // The part of a row that the mask is there for
+    let left: i32 = math::max(region.left, mask.outer.left)
+    let right: i32 = math::min(region.right, mask.outer.right)
     for y in region.top..<region.bottom {
-        let row: usize = squeezed(
-            usize(y - mask.outer.top),
-            usize(mask.outer.bottom - mask.outer.top),
-            mask.height,
-            mask.middle_y,
-        )
-        if row != laid {
-            mask.stretch(row, usize(region.left - mask.outer.left), mut p.line[0..<count])
-            laid = row
+        let beside: bool = y < mask.outer.top || y >= mask.outer.bottom || left >= right
+        if !beside {
+            let row: usize = squeezed(
+                usize(y - mask.outer.top),
+                usize(mask.outer.bottom - mask.outer.top),
+                mask.height,
+                mask.middle_y,
+            )
+            if row != laid {
+                let from: usize = usize(left - region.left)
+                let end: usize = usize(right - region.left)
+                mask.stretch(row, usize(left - mask.outer.left), mut p.line[from..<end])
+                if around {
+                    for x in from..<end {
+                        p.line[x] = 255 - p.line[x]
+                    }
+                }
+                laid = row
+            }
+        } else if laid != mask.height {
+            fill_bytes(mut p.line[0..<count], 255)
+            laid = mask.height
         }
         copy_bytes(mut p.shade[0..<count], p.line[0..<count])
         if p.state.mask != 0 {

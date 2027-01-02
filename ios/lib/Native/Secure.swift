@@ -9,7 +9,8 @@
 public final class _Secure {
     public enum Phase: Int { case shaking, judging, open, over, failed, signing }
     public enum Key: UInt8 { case p256, p384, p521, rsa }
-    private let one: Int, file: Int32
+    private let one: Int
+    private var file: Int32
     /// Whether there is something to send that the socket hasn't taken yet
     public private(set) var owes = true
     /// What signs for this side where it has shown a certificate: by the number that TLS has for the way, and nothing where it can't
@@ -23,6 +24,8 @@ public final class _Secure {
         one = all.withUnsafeBytes { _tls(0, 0, Int(bitPattern: $0.baseAddress), all.count) }
     }
     deinit { _ = _tls(9, one, 0, 0) }
+    /// The socket is closed, and its number may be another's: nothing more is read or sent.
+    public func leave() { file = -1 }
     private func tell(_ what: Int, _ b: [UInt8]) { _ = b.withUnsafeBytes { _tls(what, one, Int(bitPattern: $0.baseAddress), b.count) } }
     /// Who this side is: its certificates, its own first. It has to be known before the handshake needs it.
     public func show(_ key: Key, _ chain: [[UInt8]]) { tell(11, [key.rawValue] + chain.flatMap { [UInt8($0.count >> 16), UInt8($0.count >> 8 & 255), UInt8($0.count & 255)] + $0 }) }
@@ -40,7 +43,7 @@ public final class _Secure {
         return fact(4) != 0 ? _Secure.heard[n] ?? -9802 : _Secure.found[n] ?? -9838
     }
     private static let heard = [0: -9805, 10: -9819, 20: -9820, 21: -9821, 22: -9822, 30: -9823, 40: -9824, 41: -9825, 42: -9808, 43: -9826, 44: -9827, 45: -9828, 46: -9825, 47: -9830, 48: -9831, 49: -9832, 50: -9833, 51: -9834, 60: -9835, 70: -9836, 71: -9837, 80: -9838, 86: -9860, 90: -9839, 100: -9840, 110: -9800, 111: -9800, 112: -9800, 113: -9800, 114: -9808, 115: -9864, 116: -9829]
-    private static let found = [10: -9856, 20: -9846, 22: -9847, 40: -9858, 47: -9830, 50: -9859, 51: -9845, 70: -9836, 80: -9810, 109: -9858, 115: -9864, 116: -9829]
+    private static let found = [10: -9856, 20: -9846, 22: -9847, 40: -9858, 47: -9830, 50: -9859, 51: -9845, 70: -9836, 80: -9810, 109: -9858, 115: -9864, 116: -9863]
     private func name(_ what: Int) -> [UInt8] {
         let n = _tls(what, one, 0, 0)
         return [UInt8](unsafeUninitializedCapacity: n) { room, count in count = n == 0 ? 0 : _tls(what, one, Int(bitPattern: room.baseAddress), n) }
@@ -51,6 +54,24 @@ public final class _Secure {
     public var certificates: [[UInt8]] { return (0..<fact(5)).map { name(32 + $0) } }
     /// Whether the other end would like one of ours
     public var isAsked: Bool { return fact(6) != 0 }
+    /// Whom the other end believes, each as its certificates have it, where it says so as it asks
+    public var authorities: [[UInt8]] {
+        let all = name(16)
+        var out: [[UInt8]] = [], i = 0
+        while i + 2 <= all.count { let n = Int(all[i]) << 8 | Int(all[i + 1]); out.append(Array(all[(i + 2)..<min(all.count, i + 2 + n)])); i += 2 + n }
+        return out
+    }
+    /// The ways to sign that the other end said it knows
+    public var verifies: [UInt16] { let all = name(17); return stride(from: 0, to: all.count - 1, by: 2).map { UInt16(all[$0]) << 8 | UInt16(all[$0 + 1]) } }
+    /// Bytes that only the two ends know (RFC 5705). Nothing before there are keys.
+    public func secret(_ label: [UInt8], _ context: [UInt8]?, _ count: Int) -> [UInt8]? {
+        var room = [UInt8(label.count >> 8), UInt8(label.count & 255)] + label
+        if let context { room += [1, UInt8(context.count >> 8), UInt8(context.count & 255)] + context } else { room += [0, 0, 0] }
+        let head = room.count
+        room += [UInt8](repeating: 0, count: max(0, count - head))
+        let n = room.withUnsafeMutableBytes { _tls(18, one, Int(bitPattern: $0.baseAddress), count) }
+        return n == 0 ? nil : Array(room[..<n])
+    }
     /// What the client asked for, by name
     public var host: String { return String(decoding: name(15), as: UTF8.self) }
 

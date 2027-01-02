@@ -5,10 +5,14 @@
 
 /// What a view is in a menu; the views under it with these names are its title and what is in it.
 enum MenuPart {
-    /// Leads to another menu, or is a part of this one.
-    case menu, small
-    /// `apart`: what there is to pick is a menu of its own, under the title.
-    case toggle(Binding<Bool>), pick(now: AnyHashable, apart: Bool, set: (AnyHashable) -> Void, rows: @MainActor (Node) -> [(tag: AnyHashable, nodes: [Node])])
+    /// Leads to another menu.
+    case menu
+    /// Several next to one another: pictures over words, small pictures, or what is to be told apart by its looks. Without a name nothing is over them.
+    case strip(Strip, named: Bool)
+    enum Strip { case medium, small, palette }
+    /// What there is to pick are rows of this menu, a menu of its own under the title, or a palette.
+    enum Picks { case rows, apart, palette }
+    case toggle(Binding<Bool>), pick(now: [AnyHashable], as: Picks, set: (AnyHashable) -> Void, rows: @MainActor (Node) -> [(tag: AnyHashable, nodes: [Node])])
     /// A title with less and more under it, which leave the menu open. Nil is the end of the range.
     case step(less: (() -> Void)?, more: (() -> Void)?)
 }
@@ -18,10 +22,10 @@ extension Node {
     var inMenu: Bool { env.told["inMenu"] != nil }
     /// Opens a menu with these views over a part of the screen.
     /// `held`: what stays in the light, as a menu of something that was held is opened.
-    func open(_ content: any View, fixed: Bool = false, held: (() -> Box?)? = nil, over: (any View)? = nil) {
+    func open(_ content: any View, fixed: Bool = false, held: (() -> Box?)? = nil, over: (any View)? = nil, at room: CGRect? = nil) {
         guard let h = host else { return }
         // Growing something under it makes its boxes anew, which are nowhere yet.
-        var at = held?().map { b in b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame } ?? reach(in: h.view)
+        var at = held?().map { b in b.canvas?.view.convert(b.frame, to: h.view) ?? b.frame } ?? room ?? reach(in: h.view)
         // One out of a bar comes from the glass that the button is on.
         let bar = boxes.first.flatMap { sequence(first: $0, next: \.over).lazy.compactMap { $0 as? ScreenBox }.first(where: { _ in true }) }, low = env.told("inBar") == ToolbarItemPlacement.Own.bottom
         if let r = bar?.glass(under: CGPoint(x: at.midX, y: at.midY)) { at = r } else if held == nil { at.origin = CGPoint(x: (at.minX * 3 + 1e-4).rounded() / 3, y: (at.minY * 3 + 1e-4).rounded() / 3) }
@@ -44,8 +48,11 @@ extension Node {
         } }
         // What UIKit knows of a place is where it is in pixels.
         let k = h.view.traitCollection.displayScale, low = low
-        func snap(_ v: CGFloat) -> CGFloat { k > 0 ? (v * k).rounded() / k : v }
-        let (x, y) = (snap(at.minX), snap(at.minY)), at = CGRect(x: x, y: y, width: snap(at.maxX) - x, height: snap(at.maxY) - y)
+        func snap(_ v: CGFloat) -> CGFloat { k > 0 ? (v * k + 1e-4).rounded() / k : v }
+        let (x, y) = (snap(at.minX), snap(at.minY))
+        // A button with room around its words is for the menu whole points high, and ends where it ends; its middle is as it was laid out.
+        let isButton = lift == nil && over == nil && at.height > 21 && abs(at.height - at.height.rounded(.down) - 1 / 3) < 0.01
+        let at = isButton ? CGRect(x: at.minX, y: snap(at.maxY - at.height.rounded(.down)), width: at.width, height: at.height.rounded(.down)) : CGRect(x: x, y: y, width: snap(at.maxX) - x, height: snap(at.maxY) - y)
         // What the app shows over it is a tree of its own, that knows what the view did.
         let plate = over.map { v in
             let c = UIHostingController(rootView: AnyView(v)), from = self.env
@@ -59,8 +66,8 @@ extension Node {
             return Menus.Shown(c, s)
         }
         Menus.open(UIMenu(children: all), at: at, of: h.view, fixed: fixed || env.menuOrder == .fixed, margin: low ? 28 : 8, lift: lift, looks: held.flatMap { $0() }.map { b in
-            Menus.Lifted(path: b.shape(for: .contextMenuPreview)) { [weak b, weak h] on in MenuReader.lifted = on && !(b is RowBox) ? b : nil; h?.redrawn() }
-        }, lifted: held.map { f in { f()?.spoken() ?? [] } }, shown: plate) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { open.end() } } }
+            Menus.Lifted(path: b.shape(for: .contextMenuPreview), round: (b as? RowBox)?.kind == .cards ? 26 : 15) { [weak b, weak h] on in MenuReader.lifted = on ? b : nil; MenuReader.from = on && !(b is RowBox) ? b?.node : nil; MenuReader.row = on ? (b as? RowBox)?.key : nil; h?.redrawn(); b?.canvas?.view.setNeedsDisplay() }
+        }, lifted: held.map { f in { f()?.carried() ?? [] } }, shown: plate) { [weak self] in if MenuReader.away === self { MenuReader.away = nil }; DispatchQueue.main.async { MainActor.assumeIsolated { open.end() } } }
     }
     fileprivate var envInMenu: EnvironmentValues {
         var e = env
@@ -100,6 +107,11 @@ extension Marked {
 @MainActor enum MenuReader {
     /// What is lifted over a menu isn't seen where it was, but for its picture over the menu.
     static weak var lifted: Box?
+    /// What a button is made of is made anew as the finger leaves it, while its menu is open: then it is the one of the same view.
+    static weak var from: Node?
+    /// A row may be made anew while its menu is open.
+    static var row: AnyHashable?
+    static func hides(_ b: Box) -> Bool { !isLifting && (b === lifted || from != nil && b.node === from && from?.boxes.first === b || row != nil && (b as? RowBox).map { $0.key == row } == true) }
     static var isLifting = false
     static weak var away: Node? { didSet { oldValue?.host?.redrawn(); away?.host?.redrawn() } }
     /// What is in the menu that is open
@@ -125,18 +137,41 @@ extension Marked {
     private static func stays(_ n: Node) -> UIMenuElement.Attributes { n.env.told("menuStays") == MenuActionDismissBehavior.disabled ? .keepsMenuPresented : [] }
     /// A test finds one by the name of its picture too, unless it is one of several to choose from.
     private static func named(_ e: UIMenuElement) -> UIMenuElement { e.accessibilityIdentifier = e.image?.symbolName; return e }
+    /// What an app calls the label of a button is what its row is called, before the name of a picture.
+    private static func named(_ e: UIMenuElement, by n: Node) -> UIMenuElement {
+        func said(_ n: Node) -> String? { if let t = n as? any Told, t.toldName == "accessibilityIdentifier", let s = t.toldValues.first as? String { return s }; for k in n.kids { if let s = said(k) { return s } }; return nil }
+        e.accessibilityIdentifier = said(n) ?? e.image?.symbolName
+        return e
+    }
+    /// What is picked of a palette stands on a ground, unless the app has it look otherwise.
+    private static func dress(_ all: [UIMenuElement], _ n: Node) {
+        guard let e = n.env[told: "paletteSelectionEffect"]?.first as? PaletteSelectionEffect, e != .automatic else { return }
+        for case let a as UIAction in all {
+            a.isBare = true
+            if case .variant(let v) = e.own, let i = a.image, let name = i.symbolName, let new = UIImage(systemName: v.name(name)) { a.selectedImage = i.tint.map { new.withTintColor($0, renderingMode: .alwaysOriginal) } ?? new }
+        }
+    }
     private static func look(_ n: Node, _ all: inout [Found]) {
         if let t = n as? any Told, t.toldName == "menuPart", let part = t.toldValues.first as? MenuPart {
             func under(_ name: String) -> Node? { var found: Node?; func f(_ n: Node) { if found != nil { return }; if let t = n as? any Told, t.toldName == name { found = n } else { n.kids.forEach(f) } }; n.kids.forEach(f); return found }
             let words = under("menuTitle").map(says) ?? (title: "", under: nil, image: nil), off: UIMenuElement.Attributes = stays(n).union(n.env.isEnabled ? [] : .disabled)
             switch part {
             case .menu: all.append(.one(named(UIMenu(title: words.title, subtitle: words.under, image: words.image, children: under("menuInside").map(read) ?? []))))
-            case .small: all.append(.one(UIMenu(options: .displayInline, preferredElementSize: .medium, children: under("menuInside").map(read)?.map { $0.accessibilityIdentifier = nil; return $0 } ?? [])))
+            case .strip(let strip, let isNamed):
+                let inside = under("menuInside").map(read)?.map { $0.accessibilityIdentifier = nil; return $0 } ?? []
+                if strip == .palette { dress(inside, n) }
+                all.append(.one(UIMenu(title: isNamed ? words.title : "", options: strip == .palette ? [.displayInline, .displayAsPalette] : .displayInline, preferredElementSize: strip == .small ? .small : strip == .medium ? .medium : .automatic, children: inside)))
             case .toggle(let on): all.append(.one(named(UIAction(title: words.title, subtitle: words.under, image: words.image, attributes: off, state: on.wrappedValue ? .on : .off, handler: act(off, n) { on.wrappedValue.toggle() }))))
-            case .pick(let now, let apart, let set, let of):
+            case .pick(let now, let looks, let set, let of):
                 var rows: [UIMenuElement] = []
-                for (v, nodes) in under("menuInside").map(of) ?? [] { let w = says(nodes); rows.append(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: off, state: v == now ? .on : .off, handler: act(off, n) { set(v) })) }
-                all.append(.one(apart ? named(UIMenu(title: words.title, subtitle: words.under, image: words.image, options: .singleSelection, children: rows)) : UIMenu(options: [.displayInline, .singleSelection], children: rows)))
+                let kept = looks == .palette ? off.union(.keepsMenuPresented) : off
+                for (v, nodes) in under("menuInside").map(of) ?? [] { let w = says(nodes, dyed: looks == .palette); rows.append(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: kept, state: !now.contains(v) ? .off : rows.contains(where: { ($0 as? UIAction)?.state == .on }) ? .mixed : .on, handler: act(kept, n) { set(v) })) }
+                switch looks {
+                case .rows: all.append(.one(UIMenu(options: [.displayInline, .singleSelection], children: rows)))
+                case .apart: all.append(.one(named(UIMenu(title: words.title, subtitle: words.under, image: words.image, options: .singleSelection, children: rows))))
+                // More than one may be tried: the menu stays.
+                case .palette: dress(rows, n); all.append(.one(UIMenu(title: words.title, options: [.displayInline, .displayAsPalette, .singleSelection], children: rows)))
+                }
             case .step(let less, let more):
                 func one(_ name: String, _ says: String, _ f: (() -> Void)?) -> UIAction { let a = UIAction(title: "", image: UIImage(systemName: name), attributes: f == nil ? off.union([.keepsMenuPresented, .disabled]) : off.union(.keepsMenuPresented), handler: act(.keepsMenuPresented, n) { f?() }); a.accessibilityLabel = says; return a }
                 all.append(.one(UIMenu(title: words.title, options: .displayInline, preferredElementSize: .small, children: [one("minus", "Decrement", less), one("plus", "Increment", more)])))
@@ -147,7 +182,7 @@ extension Marked {
             let w = says(n), role = p.role
             var a: UIMenuElement.Attributes = stays(n).union(p.isOff ? .disabled : [])
             if role == .destructive { a.insert(.destructive) }
-            all.append(.one(named(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: a, handler: act(a, n) { p.fire() }))))
+            all.append(.one(named(UIAction(title: w.title, subtitle: w.under, image: w.image, attributes: a, handler: act(a, n) { p.fire() }), by: n)))
             return
         }
         if let s = n as? any Parted {
@@ -159,28 +194,40 @@ extension Marked {
             if l.leaf is Divider { all.append(.line) } else if l.leaf is Text { let w = says(n); if !w.title.isEmpty { all.append(.one(UIAction(title: w.title, attributes: .disabled) { _ in })) } }
             return
         }
+        // What stands somewhere else
+        if let t = n as? any Told, t.toldName == "shown" { if let of = (t.toldValues[0] as? WeakNode)?.node { look(of, &all) }; return }
         let first = all.count
         n.kids.forEach { look($0, &all) }
+        // One of several: the others have room somewhere else.
+        if let t = n as? any Told, t.toldName == "spilled", let k = t.toldValues[0] as? Int { let own = Array(all[first...]); all.removeSubrange(first...); if own.indices.contains(k) { all.append(own[k]) }; return }
+        // What a bar has in its menu has no lines between its parts, and goes by no picture.
+        if let t = n as? any Told, t.toldName == "ofBar" {
+            all = all.filter { if case .line = $0 { false } else { true } }
+            for case .one(let e) in all where e.accessibilityIdentifier == e.image?.symbolName { e.accessibilityIdentifier = nil }
+            return
+        }
         // What an app calls something is said of what it is a part of.
         if let t = n as? any Told, t.toldName.hasPrefix("accessibility"), let said = t.toldValues.first {
             for case .one(let e) in all[first...] {
                 switch t.toldName {
                 case "accessibilityIdentifier": e.accessibilityIdentifier = said as? String
                 case "accessibilityLabel": if let w = said as? Text { e.accessibilityLabel = w.words }
-                case "accessibilityValue": if let w = said as? Text { e.accessibilityValue = w.words }
-                default: break
+                default: break // A value isn't told of a row: measured.
                 }
             }
         }
     }
     /// The first words are the title, others the second line, and a picture stands before them.
     static func says(_ n: Node) -> (title: String, under: String?, image: UIImage?) { says([n]) }
-    static func says(_ all: [Node]) -> (title: String, under: String?, image: UIImage?) {
+    /// `dyed`: a picture has the tint that it was given, as only a palette shows it.
+    static func says(_ all: [Node], dyed: Bool = false) -> (title: String, under: String?, image: UIImage?) {
         var words: [String] = [], image: UIImage?
         func look(_ b: Box) {
             if let t = b as? TextBox { let s = t.string.string.replacingOccurrences(of: "\u{FFFC}", with: ""); if !s.isEmpty { words.append(s) } }
-            if let p = b as? PictureBox, image == nil { image = p.image.uiKit(p.env) }
+            if let p = b as? PictureBox, image == nil { image = p.image.uiKit(p.env); if dyed, let c = p.env.ownTint.flatMap({ p.env.dye($0).color }) { image = image?.withTintColor(UIColor(cgColor: c), renderingMode: .alwaysOriginal) } }
             b.inside.forEach(look)
+            // A label that only shows its picture says what it is called all the same.
+            if words.isEmpty, let m = b as? Marked, m.name == "labelled", let t = m.values[0] as? Text { words.append(t.words) }
         }
         all.flatMap(\.boxes).forEach(look)
         return (words.first ?? "", words.count > 1 ? words.dropFirst().joined(separator: " ") : nil, image)
@@ -212,7 +259,7 @@ extension Menu: Made {
             // A tap does that, and who holds it gets the menu.
             let c = content, _ = MenuReader.shown?.takes(c, n)
             apart(Button(action: primary) { label }).kept("menuHeld", { [weak n] in n?.open(c) } as @MainActor () -> Void).kept("menu")
-        } else { let c = content, _ = MenuReader.shown?.takes(c, n); apart(Button(action: { [weak n] in n?.open(c) }) { label }).kept("menu") }
+        } else { let c = content, _ = MenuReader.shown?.takes(c, n); apart(Button(action: { [weak n] in n?.open(c) }) { label }).forMenu.kept("menu") }
     }
     private func erased<S: MenuStyle>(_ s: S, _ c: MenuStyleConfiguration) -> any View { Styled(kind: "menuStyle", style: s) { $0.makeBody(configuration: c) } }
 }

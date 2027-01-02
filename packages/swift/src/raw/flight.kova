@@ -55,6 +55,8 @@ const EXECUTE: u64 = 59
 
 const CONTROL: u64 = 72
 
+const UMASK: u64 = 95
+
 const TRACE: u64 = 101
 
 const PROCESS_CONTROL: u64 = 157
@@ -146,6 +148,17 @@ pub fn close_network(environment: []String) {
     }
     set64(here() + AT_OFFLINE, off)
     set64(here() + AT_LAST, 0)
+}
+
+// What an app makes is for others to read and for nobody else to write, as on a phone, whatever
+// whoever started it has for files of his own. A program that is no app keeps his way.
+#c(never_blocks)
+pub fn set_modes(environment: []String) {
+    for given in environment {
+        if given.starts_with("CFFIXED_USER_HOME=") {
+            system(UMASK, 0o022, 0, 0, 0, 0, 0)
+        }
+    }
 }
 
 #c(never_blocks)

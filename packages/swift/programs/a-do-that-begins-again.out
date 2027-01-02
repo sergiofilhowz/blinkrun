@@ -1,0 +1,11 @@
+[[1, 2, 3, 4], [5, 6, 7, 8]]
+gone 0
+gone 1
+caught 3
+gone 0
+gone 1
+gone 3
+gone 7
+100 15
+ab a
+exit 0

@@ -23,6 +23,7 @@ class Moves {
         if let c = MovesInk.color(old, was) { w = MovesInk(c) }
         else if let g = MovesBlend.parts(old, was) { w = MovesBlend(g) }
         else if let m = MovesNet.net(old) { w = MovesNet(m, was) }
+        else if let f = old as? MovesEffect.Made { w = MovesEffect(f) }
         else if let v = old as? any Animatable { func open<T: Animatable>(_ v: T) -> Moves { MovesOf(v) }; w = open(v) }
         else { return nil }
         return w.go(to: new, e, a) && w.isMoving ? w : nil
@@ -34,6 +35,39 @@ final class MovesOf<T: Animatable>: Moves {
     override var isMoving: Bool { flow.isMoving }
     override func now() -> Any { var v = value; v.animatableData = flow.now(); return v }
     override func go(to new: Any, _ e: EnvironmentValues, _ a: Animation?) -> Bool { guard let new = new as? T else { return false }; value = new; flow.go(to: new.animatableData, a); return true }
+}
+/// What an effect makes of the place of a view, which is known only as it is drawn: both are made, and mixed by how far it is.
+final class MovesEffect: Moves {
+    typealias Made = (EmptyVisualEffect, GeometryProxy) -> any VisualEffect
+    private var from: Made, to: Made, part = Flow(1.0)
+    init(_ f: @escaping Made) { (from, to) = (f, f) }
+    override var isMoving: Bool { part.isMoving }
+    private static func mixed(_ a: @escaping Made, _ b: @escaping Made, _ p: Double) -> Made { { e, g in Mixed.of(a(e, g), b(e, g), CGFloat(p)) } }
+    override func now() -> Any { let p = part.now(); return part.isMoving ? Self.mixed(from, to, p) : to }
+    override func go(to new: Any, _ e: EnvironmentValues, _ a: Animation?) -> Bool {
+        guard let new = new as? Made else { return false }
+        if let a { let p = part.now(); if part.isMoving { from = Self.mixed(from, to, p) } else { from = to }; part = Flow(0); part.go(to: 1, a) }
+        to = new
+        return true
+    }
+}
+/// An effect between two of one kind; of two kinds it is the second.
+struct Mixed: VisualEffect, Affecting {
+    let inner: any VisualEffect, affects: (name: String, values: [any Sendable])
+    @MainActor static func of(_ a: any VisualEffect, _ b: any VisualEffect, _ p: CGFloat) -> any VisualEffect {
+        guard let x = a as? any Affecting, let y = b as? any Affecting, x.affects.name == y.affects.name, x.affects.values.count == y.affects.values.count else { return b }
+        return Mixed(inner: of(x.inner, y.inner, p), affects: (y.affects.name, zip(x.affects.values, y.affects.values).map { mix($0, $1, p) }))
+    }
+    private static func mix(_ a: any Sendable, _ b: any Sendable, _ p: CGFloat) -> any Sendable {
+        func m(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * p }
+        if let a = a as? CGFloat, let b = b as? CGFloat { return m(a, b) }
+        if let a = a as? Double, let b = b as? Double { return a + (b - a) * Double(p) }
+        if let a = a as? CGSize, let b = b as? CGSize { return CGSize(width: m(a.width, b.width), height: m(a.height, b.height)) }
+        if let a = a as? Angle, let b = b as? Angle { return Angle(radians: a.radians + (b.radians - a.radians) * Double(p)) }
+        if let a = a as? UnitPoint, let b = b as? UnitPoint { return UnitPoint(x: m(a.x, b.x), y: m(a.y, b.y)) }
+        if let a = a as? Turn3, let b = b as? Turn3 { return Turn3(angle: Angle(radians: a.angle.radians + (b.angle.radians - a.angle.radians) * Double(p)), x: m(a.x, b.x), y: m(a.y, b.y), z: m(a.z, b.z), anchor: UnitPoint(x: m(a.anchor.x, b.anchor.x), y: m(a.anchor.y, b.anchor.y)), deep: m(a.deep, b.deep), perspective: m(a.perspective, b.perspective)) }
+        return b
+    }
 }
 /// One colour that becomes another.
 final class MovesInk: Moves {
@@ -213,10 +247,15 @@ final class Effected: Around, Drawn {
     init(_ e: any GeometryEffect, _ own: Box, _ n: Node) { of = e; super.init(own, n) }
     private var solid: CATransform3D {
         func now<E: GeometryEffect>(_ e: E) -> ProjectionTransform { (node?.now(0, e) ?? e).effectValue(size: frame.size) }
-        return CATransform3DMakeTranslation(-frame.minX, -frame.minY, 0).then(now(of).solid).then(CATransform3DMakeTranslation(frame.minX, frame.minY, 0))
+        let o = onPixels.origin
+        return CATransform3DMakeTranslation(-o.x, -o.y, 0).then(now(of).solid).then(CATransform3DMakeTranslation(o.x, o.y, 0))
     }
+    override func place(_ g: Ground) { own.put(onPixels.origin, proposal, g, by: self) }
+    override var isBending: Bool { node?.ways?.values.contains { $0.isMoving } == true }
     func look(_ pen: Pen) { turn3(solid, pen) }
     override func inner(_ p: CGPoint) -> CGPoint? { p.before(mirrored(solid)) }
+    override var turns: Bool { !(of is any Unheard) }
+    override var turning3: CATransform3D? { mirrored(solid) }
 }
 
 // MARK: The same thing in two places
@@ -257,14 +296,31 @@ final class Matching: Around {
 final class Past {
     let at: CGRect, coming: Coming?, going: Going?
     weak var canvas: Board?
-    init(_ r: CGRect, _ c: Board?, _ coming: Coming?, _ going: Going?) { (at, canvas, self.coming, self.going) = (r, c, coming, going) }
+    let reach: Reach?
+    init(_ r: CGRect, _ c: Board?, _ coming: Coming?, _ going: Going?, _ reach: Reach?) { (at, canvas, self.coming, self.going, self.reach) = (r, c, coming, going, reach) }
 }
 /// The way of a box from one place to another.
 final class Going {
     typealias Place = CGRect.AnimatableData
     var flow: Flow<Place>
     init(_ r: CGRect) { flow = Flow(r.animatableData) }
+    /// What is to be here in something that is on its way goes along with it: as far from it now as in the end.
+    init(_ r: CGRect, with g: Going, of room: CGRect) {
+        let d = CGRect(x: r.minX - room.minX, y: r.minY - room.minY, width: 0, height: 0).animatableData, own = r.animatableData
+        flow = g.flow.changed { Place(($0 + d).first, own.second) }
+    }
     var now: CGRect { var r = CGRect.zero; r.animatableData = flow.now(); return r }
+}
+
+/// How far a background goes on under the edges of the screen: that changes on its way too, and not as the view itself does.
+final class Reach {
+    private var flow: Flow<CGRect.AnimatableData>
+    private(set) var end: CGRect
+    init(_ d: CGRect) { (end, flow) = (d, Flow(d.animatableData)) }
+    var now: CGRect { var r = CGRect.zero; r.animatableData = flow.now(); return r }
+    /// Where it is put it says how far it is to be; who stirs says then how it gets there, if anything stirs.
+    func put(_ d: CGRect) { end = d }
+    func moved(_ goes: Bool, _ a: Animation?) { if goes { flow.go(to: end.animatableData, a) } else if flow.goal != end.animatableData { flow = Flow(end.animatableData) } }
 }
 
 // MARK: Coming and going
@@ -330,8 +386,23 @@ final class Coming {
     /// One that was on its way in goes out from where it is, and the other way round.
     init(back old: Coming, _ a: Animation?) { goes = !old.goes; let to = goes ? 0.0 : 1; parts = old.parts.map { var f = $0.flow; f.go(to: to, a); return ($0.how, f) } }
     var isMoving: Bool { parts.contains { $0.flow.isMoving } }
+    /// It makes it larger, or smaller, and is under way.
+    var bends: Bool { parts.contains { if case .scale = $0.how { true } else { false } } && isMoving }
+    /// How it lies on the plane now.
+    @MainActor func way(_ b: Box) -> CGAffineTransform { var p = Pen?.none; return lies(b, &p) }
+    var glass: GlassWay? { if case .glass(let g)? = parts.first?.how { g } else { nil } }
     @MainActor func look(_ b: Box, _ pen: Pen, _ body: (Pen) -> Void) {
-        var pen = pen, t = CGAffineTransform.identity
+        var own = Optional(pen)
+        let t = lies(b, &own), pen = own!
+        guard pen.fade > 0, abs(t.a) > 1e-4 else { return }
+        if t == .identity { return body(pen) }
+        pen.list.save()
+        pen.list.transform(t)
+        body(pen)
+        pen.list.restore()
+    }
+    @MainActor private func lies(_ b: Box, _ pen: inout Pen?) -> CGAffineTransform {
+        var t = CGAffineTransform.identity
         let r = b.frame
         func move(_ e: Edge, _ k: CGFloat) {
             let left = e == .leading && !b.turned || e == .trailing && b.turned
@@ -340,31 +411,30 @@ final class Coming {
         for i in parts.indices {
             let p = CGFloat(parts[i].flow.now()), left = 1 - p
             switch parts[i].how {
-            case .opacity: pen.fade *= max(0, min(1, p))
+            case .opacity: pen?.fade *= max(0, min(1, p))
             case .scale(let s, let at): let k = s + (1 - s) * p, o = r.at(at); t = t.concatenating(CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: o.x * (1 - k), ty: o.y * (1 - k)))
             case .move(let e): move(e, left)
             case .slide: move(goes ? .trailing : .leading, left)
-            case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen.fade *= max(0, min(1, p))
+            case .push(let e): move(goes ? [.leading: .trailing, .trailing: .leading, .top: .bottom, .bottom: .top][e]! : e, left); pen?.fade *= max(0, min(1, p))
             case .offset(let s): t = t.concatenating(CGAffineTransform(translationX: s.width * left, y: s.height * left))
+            case .glass(let g): pen?.onGlass = (g, p, goes)
             default: break
             }
         }
-        guard pen.fade > 0, abs(t.a) > 1e-4 else { return }
-        if t == .identity { return body(pen) }
-        pen.list.save()
-        pen.list.transform(t)
-        body(pen)
-        pen.list.restore()
+        return t
     }
 }
 /// A view that isn't in the tree any more, and is seen until it is away.
 @MainActor final class Leaving {
     let node: Node, boxes: [Box], slot: AnyHashable?
+    /// The glasses of containers that go with it, until it is known how.
+    var glasses: [Pouring.One]
     /// Who it was one of: the node above it, and the box that had put it.
     weak var up: Node?
     private weak var over: Node?
     private let kind: ObjectIdentifier?
-    init(_ n: Node, _ b: [Box], _ slot: AnyHashable?, from up: Node) {
+    init(_ n: Node, _ b: [Box], _ slot: AnyHashable?, from up: Node, by a: Animation?) {
+        glasses = b.flatMap { Pouring.glasses($0, a) }
         var put = b.first?.over
         // One with another id is another view: it was where all of it is.
         if let m = put as? Marked, m.name == "id", m.node === up { put = m.over }
@@ -403,7 +473,7 @@ extension Node {
         let a = host.motion(for: self)
         var wait = 0.0, some = false
         for b in boxes {
-            let t = b.transition, parts = t.parts(goes: true, a)
+            let t = b.transition, parts = b.ways(goes: true, a)
             let alone = t.goesAlone && !host.isStill(for: self)
             guard parts.contains(where: { $0.by != nil }) || t.isMade && (a != nil || alone) else { continue }
             some = true
@@ -412,14 +482,14 @@ extension Node {
         }
         guard some else { return kid.end() }
         for b in boxes { b.phase(.didDisappear) }
-        host.leave(Leaving(kid, boxes, slot, from: self), wait)
+        host.leave(Leaving(kid, boxes, slot, from: self, by: a), wait)
     }
     /// The view that is just going from this place and is wanted there again.
     final func back(_ slot: AnyHashable?, _ kind: Any.Type) -> Node? {
         guard let host, !host.leaving.isEmpty, let i = host.leaving.firstIndex(where: { $0.up === self && $0.slot == slot && $0.node.kind == ObjectIdentifier(kind) }) else { return nil }
         let l = host.leaving.remove(at: i), a = host.motion(for: self)
         for b in l.boxes { b.coming = b.coming.flatMap { let c = Coming(back: $0, a); return c.isMoving ? c : nil } }
-        for b in l.boxes { b.phase(.identity) }
+        for b in l.boxes { b.phase(.identity); b.glasses { m in m.coming = m.coming.flatMap { let c = Coming(back: $0, a); return c.isMoving ? c : nil } } }
         return l.node
     }
 }

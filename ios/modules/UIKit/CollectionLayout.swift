@@ -99,11 +99,14 @@ nonisolated struct Kept: Hashable { let kind: String?, isPlate: Bool, path: Inde
     // MARK: What is old
     /// It is to be prepared again.
     var isStale = true
+    func settles() { if isStale { isStale = false; prepare() } }
     open func invalidateLayout() { let c = (type(of: self).invalidationContextClass as! UICollectionViewLayoutInvalidationContext.Type).init(); c.invalidateEverything = true; invalidateLayout(with: c) }
     open func invalidateLayout(with c: UICollectionViewLayoutInvalidationContext) {
         isStale = true
         guard let v = collectionView else { return }
         if c.contentOffsetAdjustment != .zero { v.contentOffset.x += c.contentOffsetAdjustment.x; v.contentOffset.y += c.contentOffsetAdjustment.y }
+        // Until it is laid out it is taken to be that much larger.
+        if c.contentSizeAdjustment != .zero { v.contentSize.width += c.contentSizeAdjustment.width; v.contentSize.height += c.contentSizeAdjustment.height }
         v.isLaid = v.isLaid && c.isScroll
         if !v.isTiling { v.setNeedsLayout() }
     }

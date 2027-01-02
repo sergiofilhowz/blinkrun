@@ -14,11 +14,13 @@ enum Measures {
     static func wire(_ way: Axis, _ start: CGFloat) -> StrokeStyle { way == .horizontal ? StrokeStyle(lineWidth: 0.5, dash: [2, 2], dashPhase: start) : StrokeStyle(lineWidth: 0.5) }
     static let faint: any ShapeStyle = Color(uiColor: .tertiaryLabel), words = Font.caption2
     /// Between the plot and the words beside it, or under it.
-    static let beside: CGFloat = 4, below: CGFloat = 4, tick: CGFloat = 4, name: CGFloat = 4, title: CGFloat = 8, legend: CGFloat = 4, legendBeside: CGFloat = 8, key: CGFloat = 8, sign: CGFloat = 5, note: CGFloat = 4
+    static let beside: CGFloat = 4, below: CGFloat = 4, tick: CGFloat = 4, name: CGFloat = 4, title: CGFloat = 8, legendBeside: CGFloat = 8, key: CGFloat = 8, sign: CGFloat = 5, note: CGFloat = 4
     static func decimals(_ n: Double) -> Int { (0...6).first { let k = pow(10, Double($0)); return abs((n * k).rounded() - n * k) < 1e-6 * max(1, abs(n * k)) } ?? 6 }
     static let colours: [Color] = [.blue, .green, .orange, .purple, .red, .teal, .yellow]
     static let strokes: [StrokeStyle] = [[], [4, 4], [8, 4], [2, 4, 8, 4], [0, 3]].map { StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: $0) }
     static let signs: [BasicChartSymbolShape] = [.circle, .cross, .triangle, .plus, .square, .asterisk, .diamond]
+    static let knots: [BasicChartSymbolShape] = [.circle, .square, .triangle, .diamond, .pentagon, .plus, .cross, .asterisk]
+    static let rim: CGFloat = 2, away: CGFloat = 8
     static let sizes: ClosedRange<CGFloat> = 0...1200
     static let heat = Gradient(colors: [.blue.mix(with: .white, by: 0.8), .blue])
     static func heat(_ g: Gradient, _ part: Double) -> Color {
@@ -63,7 +65,7 @@ struct Keys: View {
             Text(verbatim: k.name).font(Measures.words).foregroundStyle(.secondary)
         }
     }
-    private func mark(_ s: any ChartSymbolShape, _ n: CGFloat, _ ink: AnyShapeStyle) -> some View { _AnySymbol(s).fill(ink).frame(width: n, height: n) }
+    private func mark(_ s: any ChartSymbolShape, _ n: CGFloat, _ ink: AnyShapeStyle) -> some View { AnyChartSymbolShape(s).fill(ink).frame(width: n, height: n) }
 }
 /// The colours of a scale that has lengths, with a few of its numbers.
 struct Heat: View {
@@ -74,7 +76,7 @@ struct Heat: View {
                 Rectangle().fill(AnyShapeStyle(Measures.faint)).frame(width: 1, height: 4).position(x: all[i].at, y: 14)
                 Text(verbatim: all[i].name).font(Measures.words).foregroundStyle(.secondary).fixedSize().position(x: all[i].at, y: 25)
             }
-        }.padding(.leading, 4)
+        }.padding(.horizontal, 4).accessibilityElement()
     }
 }
 struct Columns: Layout {

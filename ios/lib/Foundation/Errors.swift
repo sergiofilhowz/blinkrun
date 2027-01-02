@@ -107,10 +107,11 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
     open var localizedFailureReason: String? { value(NSLocalizedFailureReasonErrorKey) as? String ?? spoken?.failureReason ?? ownReason }
     open var localizedRecoverySuggestion: String? { value(NSLocalizedRecoverySuggestionErrorKey) as? String ?? spoken?.recoverySuggestion ?? ownSuggestion }
     open var localizedRecoveryOptions: [String]? { value(NSLocalizedRecoveryOptionsErrorKey) as? [String] ?? (origin as? any RecoverableError)?.recoveryOptions }
-    open var recoveryAttempter: Any? { value(NSRecoveryAttempterErrorKey) }
+    open var recoveryAttempter: Any? { value(NSRecoveryAttempterErrorKey) ?? (origin as? any RecoverableError).map { _Recovery($0) } }
     open var helpAnchor: String? { value(NSHelpAnchorErrorKey) as? String ?? spoken?.helpAnchor }
     open var underlyingErrors: [any Error] {
-        (info[NSMultipleUnderlyingErrorsKey] as? [any Error] ?? []) + ((info[NSUnderlyingErrorKey] as? any Error).map { [$0] } ?? [])
+        // Core Data keeps its several ones under a key of its own.
+        (info[NSMultipleUnderlyingErrorsKey] as? [any Error] ?? info["NSDetailedErrors"] as? [any Error] ?? []) + ((info[NSUnderlyingErrorKey] as? any Error).map { [$0] } ?? [])
     }
 
     open override func isEqual(_ object: Any?) -> Bool {
@@ -121,7 +122,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
 
     open override var description: String {
         if let origin { return String(reflecting: origin) }
-        let said = info[NSLocalizedDescriptionKey] as? String ?? info["NSDescription"] as? String ?? info[NSDebugDescriptionErrorKey] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
+        let said = info[NSDebugDescriptionErrorKey] as? String ?? info[NSLocalizedDescriptionKey] as? String ?? info["NSDescription"] as? String ?? value(NSLocalizedFailureReasonErrorKey) as? String ?? ownDescription ?? (domain == NSPOSIXErrorDomain ? ownReason : domain == NSOSStatusErrorDomain && code == -43 ? "fnfErr: File not found" : nil)
         var all = "Error Domain=\(domain) Code=\(code) \"\(said ?? "(null)")\""
         if !info.isEmpty { all += " UserInfo={" + NSError.inOrder(info).map { "\($0)=\(NSError.said($1))" }.joined(separator: ", ") + "}" }
         return all
@@ -144,7 +145,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
     private var ownDescription: String? {
         guard domain == NSCocoaErrorDomain else { return nil }
         guard code == 4 || code >= 255 else { return nil }
-        let path = info[NSFilePathErrorKey] as? String ?? (info[NSURLErrorKey] as? URL).flatMap { $0.isFileURL ? $0.path : nil }
+        let path = info[NSFilePathErrorKey] as? String ?? (info[NSURLErrorKey] as? URL).flatMap { $0.isFileURL || !$0.isOpaque && !["", "/"].contains($0.path) ? $0.path : nil }
         let name = path.map { Paths.last($0) }, folder = path.map { Paths.last(Paths.parent($0)) }
         let to = (info["NSDestinationFilePath"] as? String).map { Paths.last(Paths.parent($0)) } ?? folder ?? ""
         if code == 261 || code == 517, let e = info[NSStringEncodingErrorKey] as? NSNumber { return "The file \(name.map { "“\($0)” " } ?? "")couldn’t be \(code == 261 ? "opened" : "saved") using text encoding \(String.localizedName(of: String.Encoding(rawValue: e.uintValue)))." }
@@ -212,7 +213,21 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         768|The disk could not be ejected because it is in use.|
         769|The disk could not be ejected.|
         1024|The value is invalid.||The value is invalid.|Please provide a valid value.
+        1550|%{PROPERTY}@ is not valid.|
+        1551|One or more constraints were violated.|
         1560|Multiple validation errors occurred.|
+        1570|%{PROPERTY}@ is a required value.|
+        1580|Too few items in %{PROPERTY}@.|
+        1590|Too many items in %{PROPERTY}@.|
+        1600|Items cannot be deleted from %{PROPERTY}@.|
+        1610|%{PROPERTY}@ is too large.|
+        1620|%{PROPERTY}@ is too small.|
+        1630|%{PROPERTY}@ is too late.|
+        1640|%{PROPERTY}@ is too soon.|
+        1650|%{PROPERTY}@ is invalid.|
+        1660|%{PROPERTY}@ is too long.|
+        1670|%{PROPERTY}@ is too short.|
+        1680|%{PROPERTY}@ is invalid.|
         2048|The value is invalid.||The value is invalid.|Please provide a valid value.
         3072|The operation was cancelled.||The operation was cancelled.
         3328|The requested operation couldn’t be completed because the feature is not supported.||The requested operation is not supported.
@@ -245,11 +260,32 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         5123|Your invitation couldn’t be sent.|||Changes were made on another device. Please try again.
         5124|Your invitation couldn’t be sent.|||You don’t have permission to share this.
         5375|Sorry, your invitation couldn’t be sent.|
+        132000|Could not acquire a lock in a managed object context.|
+        132010|Could not acquire a lock in a managed persistent store coordinator.|
+        133000|Attempt to access an object not found in store.|
+        133010|Cannot save objects with references outside of their own stores.|
         133020|Could not merge changes.|
+        134000|Failed to save. Unknown store type, format, or version.|
+        134010|The store type is inconsistent with the data format.|
+        134020|The model configuration used to open the store is incompatible with the one that was used to create the store.|
+        134030|An error occurred while saving.|
+        134040|Save operation could not be completed.|
+        134060|A Core Data error occurred.|
+        134070|An error occurred in the persistent store.|
+        134080|An error occurred while opening the persistent store.|
+        134090|A timeout error occurred while connecting to the persistent store.|
+        134100|The managed object model version used to open the persistent store is incompatible with the one that was used to create the persistent store.|
         134110|An error occurred during persistent store migration.|
+        134120|Persistent store migration was cancelled before completion.|
+        134130|Persistent store migration failed, missing source managed object model.|
+        134140|Persistent store migration failed, missing mapping model.|
+        134150|Persistent store migration failed, there was a problem with the source persistent store.|
+        134160|Persistent store migration failed, there was a problem with the destination persistent store.|
+        134170|Persistent store migration failed while processing entity migration policy.|
+        134180|An SQLite error occurred.|
         """
 }
-public typealias NSErrorPointer = UnsafeMutablePointer<NSError?>?
+public typealias NSErrorPointer = AutoreleasingUnsafeMutablePointer<NSError?>?
 
 // MARK: The errors that Swift has a type for
 
@@ -298,6 +334,10 @@ public struct CocoaError: _BridgedStoredNSError, @unchecked Sendable {
     public var underlyingErrors: [any Error] { _nsError.underlyingErrors }
     public var stringEncoding: String.Encoding? { (userInfo[NSStringEncodingErrorKey] as? NSNumber).map { String.Encoding(rawValue: $0.uintValue) } }
     public var isFileError: Bool { code.rawValue <= 1023 }
+    public var isExecutableError: Bool { (3584...3839).contains(code.rawValue) }
+    public var isXPCConnectionError: Bool { (4096...4224).contains(code.rawValue) }
+    public var isUbiquitousFileError: Bool { (4352...4607).contains(code.rawValue) }
+    public var isUserActivityError: Bool { (4608...4863).contains(code.rawValue) }
     public var isFormattingError: Bool { (2048...2559).contains(code.rawValue) }
     public var isValidationError: Bool { (1024...2047).contains(code.rawValue) }
     public var isPropertyListError: Bool { (3840...4095).contains(code.rawValue) }
@@ -340,7 +380,7 @@ public struct URLError: _BridgedStoredNSError, @unchecked Sendable {
     public var downloadTaskResumeData: Data? { userInfo[NSURLSessionDownloadTaskResumeData] as? Data }
     public var uploadTaskResumeData: Data? { userInfo[NSURLSessionUploadTaskResumeData] as? Data }
     public enum BackgroundTaskCancelledReason: Int, Sendable { case userForceQuitApplication, backgroundUpdatesDisabled, insufficientSystemResources }
-    public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained }
+    public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained, ultraConstrained }
     public var backgroundTaskCancelledReason: BackgroundTaskCancelledReason? { (userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] as? Int).flatMap(BackgroundTaskCancelledReason.init) }
     public var networkUnavailableReason: NetworkUnavailableReason? { (userInfo[NSURLErrorNetworkUnavailableReasonKey] as? Int).flatMap(NetworkUnavailableReason.init) }
 }

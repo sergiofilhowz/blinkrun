@@ -123,7 +123,7 @@ fn (w: Program).is_closure_type(type: u32) bool {
 // Whether who calls a member always goes the way of Objective-C: as it says itself, as it is for
 // what an extension has of it, or as it is for the one that it stands for. All of the library is
 // so.
-fn (w: mut Program)->is_dynamic(decl: u32) bool {
+pub fn (w: mut Program)->is_dynamic(decl: u32) bool {
     let d: Decl = w.decl(decl)
     if w.modules[usize(w.module_of(decl))].library || w.is_watched(d.mods) {
         return true
@@ -138,11 +138,18 @@ fn (w: mut Program)->is_dynamic(decl: u32) bool {
     return above != 0 && w->is_dynamic(above)
 }
 
-// Whether who sets a variable of a class tells those who watch it by its name.
+// Whether who sets a variable of a class tells those who watch it by its name: what is `dynamic`,
+// and all of Apple's own that an app may set.
 pub fn (w: mut Program)->tells_watchers(decl: u32) bool {
     let d: Decl = w.decl(decl)
     if w.is_watched(d.mods) {
         return true
+    }
+    if d.kind != Dk.Var {
+        return false
+    }
+    if w.modules[usize(w.module_of(decl))].library && w.is_set_by_all(d.mods) {
+        return !w.name_of(d.name).starts_with("_") && w->is_of_objc(w.subject(w.holder(decl)))
     }
     if (d.flags & D_OVERRIDE) == 0 {
         return false
@@ -151,8 +158,25 @@ pub fn (w: mut Program)->tells_watchers(decl: u32) bool {
     return above != 0 && w->tells_watchers(above)
 }
 
+// Whether a class comes of `NSObject`.
+pub fn (w: mut Program)->is_of_objc(class: u32) bool {
+    var at: u32 = class
+    for _ in 0..<100 {
+        if w.name_of(w.decl(at).name) == "NSObject" {
+            return true
+        }
+        w->trace(at)
+        let next: u32 = w.nominal(at).superclass
+        if next == 0 || w.types.kind(next) != Kd.Nominal {
+            return false
+        }
+        at = w.types.at(next).a
+    }
+    return false
+}
+
 // Whether Objective-C sees a property: what comes with blinkrun is taken to be so.
-fn (w: mut Program)->is_objc(decl: u32) bool {
+pub fn (w: mut Program)->is_objc(decl: u32) bool {
     let d: Decl = w.decl(decl)
     if w.modules[usize(w.module_of(decl))].library || (d.flags & D_OVERRIDE) != 0 {
         return true
@@ -330,8 +354,14 @@ fn (w: Program).objc_key(decl: u32) String {
     return out
 }
 
-pub fn objc_setter(name: String) String {
-    return "set${with_capital(name)}:"
+// The name of what sets a variable that is called `name` there: `setHidden:` for `isHidden` of
+// Apple's.
+pub fn (w: Program).objc_setter(decl: u32, name: String) String {
+    var of: String = name.clone()
+    if decl != 0 && w.objc_name(decl) == name {
+        of = w.objc_key(decl)
+    }
+    return "set${with_capital(of)}:"
 }
 
 // `@objc(name:)`
@@ -425,6 +455,21 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool, s
     return w->objc_other(class, name, statics)
 }
 
+// Whether a class writes `above`, a method of a class above it, anew. It is called as that one
+// then, also where only that one says by what name.
+pub fn (w: mut Program)->objc_writes_anew(class: u32, above: u32) bool {
+    for one in w->members_of(class, w.decl(above).name) {
+        var at: u32 = w->overridden_by(one)
+        for at != 0 && at != above {
+            at = w->overridden_by(at)
+        }
+        if at != 0 {
+            return true
+        }
+    }
+    return false
+}
+
 // The variables of a class that an app's own files, not those that come with blinkrun, say that
 // Objective-C may write. What only comes of another name for it isn't among them.
 pub fn (w: mut Program)->objc_written(class: u32) List<String> {
@@ -461,7 +506,7 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
             // `.Book` is the `Book` of whichever module of the app has one.
             if parts.before == "" {
                 let atom: u32 = w.p.atoms->intern(parts.after.bytes())
-                let mine: u32 = w.global_named(u32(i), atom)
+                let mine: u32 = w->global_named(u32(i), atom)
                 if !w.modules[i].library && mine != 0 && w.decl(mine).kind.as_type() == kind {
                     return mine
                 }
@@ -474,7 +519,7 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
             for part in parts.after.split(".") {
                 let atom: u32 = w.p.atoms->intern(part.bytes())
                 if at == 0 {
-                    at = w.global_named(u32(i), atom)
+                    at = w->global_named(u32(i), atom)
                 } else {
                     at = w.type_within(at, atom)
                 }
@@ -494,11 +539,27 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
             return i
         }
     }
-    let atom: u32 = w.p.atoms->intern(name.bytes())
-    for i in 0..<u32(w.modules.len()) {
-        let found: u32 = w.global_named(i, atom)
-        if w.modules[usize(i)].library && found != 0 && w.decl(found).kind == Dk.Class {
-            return found
+    // `NSProgress` is the class that Swift calls `Progress`, and nobody knows that one by this
+    // name.
+    var all = List<String>.from([name.clone()])
+    if name.starts_with("NS") {
+        all->push(name[2..].clone())
+    }
+    for one in all {
+        let atom: u32 = w.p.atoms->intern(one.bytes())
+        for i in 0..<u32(w.modules.len()) {
+            let found: u32 = w->global_named(i, atom)
+            let is_class: bool = found != 0 && w.decl(found).kind == Dk.Class
+            if !w.modules[usize(i)].library || !is_class {
+                continue
+            }
+            if w->is_foreign(found) {
+                if w.foreign_name(found) == name {
+                    return found
+                }
+            } else if one == name {
+                return found
+            }
         }
     }
     return 0

@@ -33,18 +33,26 @@ import Foundation
             let words = it.name.isEmpty ? "Alert" : "\"\(it.name)\" Alert", whose = "\(words) from \(it.whose)", alert = XCUIElement(it.whose, way, words)
             _step("Found 1 interrupting element:") { _step("Find the \(words)") }
             _step(whose, flat: true)
-            var turn = 0
+            var turn = 0, isLeft = false
             while true {
                 turn += 1
                 if turn > 1 { _step("Find the \(words)") }
                 let isGone = _step("Invoking UI interruption monitors for \(whose)") {
                     let mine = Self.all.filter { $0.test === _testNow }
-                    if !mine.reversed().contains(where: { one in _step("Invoking \(one.said)", flat: true); XCTContext._deeper(1); defer { XCTContext._deeper(-1) }; return one.answers(alert) }) { usual(it, alert, way) }
+                    if !mine.reversed().contains(where: { one in _step("Invoking \(one.said)", flat: true); XCTContext._deeper(1); defer { XCTContext._deeper(-1) }; return one.answers(alert) }), !usual(it, alert, way) {
+                        // Nothing in it makes it go, and the test goes on as if it weren't there.
+                        _step("No monitors handled UI interruption, checking to see if element still exists...", flat: true)
+                        XCTContext._deeper(1); _step("Checking existence of `\(words)`"); XCTContext._deeper(-1)
+                        _step("Did not handle the interruption, but will attempt to continue…", flat: true)
+                        isLeft = true
+                        return true
+                    }
                     _step("Verifying handling...")
                     let isGone = e.app.over(s).map { $0.name != it.name } ?? true
                     if !isGone { _step("Failed to handle interruption") }
                     return isGone
                 }
+                if isLeft { return any }
                 if isGone { _step("Confirmed successful handling of interrupting element", flat: true); break }
                 if turn == 10 { throw Trouble(.covered, "Handler claimed to have handled \(words) but it's still interrupting \(s.line())") }
             }
@@ -52,15 +60,21 @@ import Foundation
         return any
     }
     /// What nobody looks after: a question of the app's is answered with its no, one of the phone's with what it suggests.
-    private static func usual(_ it: XCUIApplication.Over, _ alert: XCUIElement, _ way: Way) {
+    private static func usual(_ it: XCUIApplication.Over, _ alert: XCUIElement, _ way: Way) -> Bool {
         let no = "Button (Elements matching predicate 'userTestingAttributes CONTAINS \"cancel-button\"')", words = it.isNo ? no : "\"\(it.answer)\" Button"
         _step("Find the \(alert)")
         _step("Checking existence of `\(no)`")
         if !it.isNo { _step("Get all elements bound by accessibility element for: Elements matching predicate 'userTestingAttributes CONTAINS \"default-button\"'") }
+        if it.answer.isEmpty {
+            _step("Checking existence of `Button (Elements matching predicate 'label CONTAINS[d] \"Don’t\" OR label CONTAINS \"Cancel\"')`")
+            _step("Default interruption handler not attempting to dismiss alert: unable to find any qualified button in \(alert.debugDescription).", flat: true)
+            return false
+        }
         _step("Checking existence of `\(words)`")
         _step("Default interruption handler attempting to dismiss alert by tapping \(words).", flat: true)
         XCUIElement(it.whose, .first(.named(.below(way, .button), .any, it.answer)), words).tap()
         XCUIElement(it.whose, way, it.isNamed ? alert.words : "Alert").waitForNonExistence(timeout: 1)
+        return true
     }
 }
 extension XCTestCase {

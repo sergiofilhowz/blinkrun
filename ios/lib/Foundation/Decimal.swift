@@ -24,7 +24,7 @@
         self.init(l, p, minus)
         compact()
     }
-    private mutating func compact() {
+    mutating func compact() {
         if mantissa == 0 { power = 0; return }
         while mantissa % 10 == 0, power < 127 { mantissa /= 10; power += 1 }
     }
@@ -115,7 +115,7 @@
     public func isLess(than o: Decimal) -> Bool { self < o }
 
     /// Both to one power, as low as fits.
-    private static func aligned(_ a: Decimal, _ b: Decimal) -> (UInt128, UInt128, Int) {
+    static func aligned(_ a: Decimal, _ b: Decimal) -> (UInt128, UInt128, Int) {
         if a.power == b.power { return (a.mantissa, b.mantissa, Int(a.power)) }
         if a.power < b.power { let (y, x, p) = aligned(b, a); return (x, y, p) }
         var (x, y, p, q) = (a.mantissa, b.mantissa, Int(a.power), Int(b.power))
@@ -248,7 +248,54 @@ public func pow(_ x: Decimal, _ y: Int) -> Decimal {
 }
 public func NSDecimalRound(_ out: UnsafeMutablePointer<Decimal>, _ v: UnsafePointer<Decimal>, _ scale: Int, _ mode: Decimal.RoundingMode) { out.pointee = v.pointee.rounded(scale, mode) }
 public func NSDecimalCompare(_ a: UnsafePointer<Decimal>, _ b: UnsafePointer<Decimal>) -> ComparisonResult { a.pointee < b.pointee ? .orderedAscending : a.pointee == b.pointee ? .orderedSame : .orderedDescending }
-public func NSDecimalString(_ v: UnsafePointer<Decimal>, _ locale: Any?) -> String { v.pointee.description }
+public func NSDecimalString(_ v: UnsafePointer<Decimal>, _ locale: Any?) -> String { v.pointee.said(locale) }
+public func NSDecimalCopy(_ to: UnsafeMutablePointer<Decimal>, _ from: UnsafePointer<Decimal>) { to.pointee = from.pointee }
+public func NSDecimalCompact(_ v: UnsafeMutablePointer<Decimal>) { v.pointee.compact() }
+public func NSDecimalIsNotANumber(_ v: UnsafePointer<Decimal>) -> Bool { v.pointee.isNaN }
+@discardableResult public func NSDecimalAdd(_ out: UnsafeMutablePointer<Decimal>, _ a: UnsafePointer<Decimal>, _ b: UnsafePointer<Decimal>, _ mode: Decimal.RoundingMode) -> Decimal.CalculationError { out.pointee.take(Worked.add(a.pointee, b.pointee)) }
+@discardableResult public func NSDecimalSubtract(_ out: UnsafeMutablePointer<Decimal>, _ a: UnsafePointer<Decimal>, _ b: UnsafePointer<Decimal>, _ mode: Decimal.RoundingMode) -> Decimal.CalculationError { out.pointee.take(Worked.add(a.pointee, -b.pointee)) }
+@discardableResult public func NSDecimalMultiply(_ out: UnsafeMutablePointer<Decimal>, _ a: UnsafePointer<Decimal>, _ b: UnsafePointer<Decimal>, _ mode: Decimal.RoundingMode) -> Decimal.CalculationError { out.pointee.take(Worked.multiply(a.pointee, b.pointee)) }
+@discardableResult public func NSDecimalDivide(_ out: UnsafeMutablePointer<Decimal>, _ a: UnsafePointer<Decimal>, _ b: UnsafePointer<Decimal>, _ mode: Decimal.RoundingMode) -> Decimal.CalculationError { out.pointee.take(Worked.divide(a.pointee, b.pointee)) }
+@discardableResult public func NSDecimalPower(_ out: UnsafeMutablePointer<Decimal>, _ a: UnsafePointer<Decimal>, _ n: Int, _ mode: Decimal.RoundingMode) -> Decimal.CalculationError { out.pointee.take(Worked.power(a.pointee, n)) }
+@discardableResult public func NSDecimalMultiplyByPowerOf10(_ out: UnsafeMutablePointer<Decimal>, _ a: UnsafePointer<Decimal>, _ n: Int16, _ mode: Decimal.RoundingMode) -> Decimal.CalculationError { out.pointee.take(Worked.shift(a.pointee, Int(n))) }
+/// Gives both the same power. What doesn't fit then goes from the one with the larger number of digits.
+@discardableResult public func NSDecimalNormalize(_ a: UnsafeMutablePointer<Decimal>, _ b: UnsafeMutablePointer<Decimal>, _ mode: Decimal.RoundingMode) -> Decimal.CalculationError {
+    guard !a.pointee.isNaN, !b.pointee.isNaN else { return .overflow }
+    let (x, y, p) = Decimal.aligned(a.pointee, b.pointee), was = (a.pointee, b.pointee)
+    (a.pointee.mantissa, a.pointee.power, b.pointee.mantissa, b.pointee.power) = (x, Int32(p), y, Int32(p))
+    return a.pointee == was.0 && b.pointee == was.1 ? .noError : .lossOfPrecision
+}
+
+/// What came of a calculation, and what was wrong with it
+struct Worked {
+    var out: Decimal, error = Decimal.CalculationError.noError
+    private init(_ d: Decimal, _ e: Decimal.CalculationError = .overflow) { out = d; error = d.isNaN ? e : .noError }
+    static func add(_ a: Decimal, _ b: Decimal) -> Worked { Worked(a + b) }
+    static func multiply(_ a: Decimal, _ b: Decimal) -> Worked {
+        let p = Int(a.power) + Int(b.power)
+        // A power has eight bits, and nobody looks whether one is too low: 1e-127 times itself is 100.
+        guard p < -128, !a.isNaN, !b.isNaN else { return Worked(a * b) }
+        var one = a, other = b
+        (one.power, other.power) = (Int32(Int8(truncatingIfNeeded: p)), 0)
+        return Worked(one * other)
+    }
+    static func divide(_ a: Decimal, _ b: Decimal) -> Worked { Worked(a / b, a.isNaN || b.isNaN ? .overflow : b.isZero ? .divideByZero : a.power < b.power ? .underflow : .overflow) }
+    static func shift(_ a: Decimal, _ n: Int) -> Worked { Worked(a.isNaN ? a : Decimal(a.mantissa, Int(a.power) + n, a.minus), a.isNaN || n > 0 ? .overflow : .underflow) }
+    static func power(_ a: Decimal, _ n: Int) -> Worked {
+        var out = Worked(1), base = Worked(a), k = abs(n)
+        while k > 0 {
+            if k & 1 == 1 { out = multiply(out.out, base.out) }
+            k >>= 1
+            if k > 0 { base = multiply(base.out, base.out) }
+        }
+        return n < 0 ? divide(1, out.out) : out
+    }
+}
+extension Decimal {
+    fileprivate mutating func take(_ w: Worked) -> CalculationError { self = w.out; return w.error }
+    /// With the point of a language
+    fileprivate func said(_ locale: Any?) -> String { (locale as? Locale)?.decimalSeparator.map { $0 == "." ? description : description.replacingOccurrences(of: ".", with: $0) } ?? description }
+}
 
 open class NSDecimalNumber: NSNumber, @unchecked Sendable {
     public override init(decimal: Decimal) { super.init(decimal: decimal) }
@@ -267,34 +314,54 @@ open class NSDecimalNumber: NSNumber, @unchecked Sendable {
     public class var notANumber: NSDecimalNumber { NSDecimalNumber(decimal: .nan) }
     public class var maximum: NSDecimalNumber { NSDecimalNumber(decimal: .greatestFiniteMagnitude) }
     public class var minimum: NSDecimalNumber { NSDecimalNumber(decimal: .leastFiniteMagnitude) }
-    public class var defaultBehavior: any NSDecimalNumberBehaviors { NSDecimalNumberHandler.default }
-    private func rounded(_ d: Decimal, _ b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { NSDecimalNumber(decimal: b.map { $0.scale() == Int16.max ? d : d.rounded(Int($0.scale()), $0.roundingMode()) } ?? d) }
-    open func adding(_ o: NSDecimalNumber) -> NSDecimalNumber { adding(o, withBehavior: nil) }
-    open func subtracting(_ o: NSDecimalNumber) -> NSDecimalNumber { subtracting(o, withBehavior: nil) }
-    open func multiplying(by o: NSDecimalNumber) -> NSDecimalNumber { multiplying(by: o, withBehavior: nil) }
-    open func dividing(by o: NSDecimalNumber) -> NSDecimalNumber { dividing(by: o, withBehavior: nil) }
-    open func raising(toPower n: Int) -> NSDecimalNumber { raising(toPower: n, withBehavior: nil) }
-    open func multiplying(byPowerOf10 n: Int16) -> NSDecimalNumber { multiplying(byPowerOf10: n, withBehavior: nil) }
-    open func adding(_ o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue + o.decimalValue, b) }
-    open func subtracting(_ o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue - o.decimalValue, b) }
-    open func multiplying(by o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue * o.decimalValue, b) }
-    open func dividing(by o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue / o.decimalValue, b) }
-    open func raising(toPower n: Int, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(pow(decimalValue, n), b) }
-    open func multiplying(byPowerOf10 n: Int16, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue * Decimal(1, Int(n), false), b) }
-    open func rounding(accordingToBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { rounded(decimalValue, b) }
+    /// What the calculations without a behaviour of their own go by
+    public class var defaultBehavior: any NSDecimalNumberBehaviors { get { usual ?? NSDecimalNumberHandler.default } set { usual = newValue } }
+    nonisolated(unsafe) private static var usual: (any NSDecimalNumberBehaviors)?
+    /// Rounded as a behaviour has it, which is asked too what to do about a fault. Without any it's rounded to a whole number.
+    private func done(_ name: String, _ w: Worked, _ other: NSDecimalNumber?, _ b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber {
+        if w.error != .noError { return b?.exceptionDuringOperation(Selector(name), error: w.error, leftOperand: self, rightOperand: other) ?? .notANumber }
+        let scale = b?.scale() ?? 0
+        return NSDecimalNumber(decimal: scale == .max ? w.out : w.out.rounded(Int(scale), b?.roundingMode() ?? .plain))
+    }
+    open func adding(_ o: NSDecimalNumber) -> NSDecimalNumber { adding(o, withBehavior: Self.defaultBehavior) }
+    open func subtracting(_ o: NSDecimalNumber) -> NSDecimalNumber { subtracting(o, withBehavior: Self.defaultBehavior) }
+    open func multiplying(by o: NSDecimalNumber) -> NSDecimalNumber { multiplying(by: o, withBehavior: Self.defaultBehavior) }
+    open func dividing(by o: NSDecimalNumber) -> NSDecimalNumber { dividing(by: o, withBehavior: Self.defaultBehavior) }
+    open func raising(toPower n: Int) -> NSDecimalNumber { raising(toPower: n, withBehavior: Self.defaultBehavior) }
+    open func multiplying(byPowerOf10 n: Int16) -> NSDecimalNumber { multiplying(byPowerOf10: n, withBehavior: Self.defaultBehavior) }
+    open func adding(_ o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { done("decimalNumberByAdding:withBehavior:", .add(decimalValue, o.decimalValue), o, b) }
+    open func subtracting(_ o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { done("decimalNumberBySubtracting:withBehavior:", .add(decimalValue, -o.decimalValue), o, b) }
+    open func multiplying(by o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { done("decimalNumberByMultiplyingBy:withBehavior:", .multiply(decimalValue, o.decimalValue), o, b) }
+    open func dividing(by o: NSDecimalNumber, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { done("decimalNumberByDividingBy:withBehavior:", .divide(decimalValue, o.decimalValue), o, b) }
+    open func raising(toPower n: Int, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { done("decimalNumberByRaisingToPower:withBehavior:", .power(decimalValue, n), nil, b) }
+    open func multiplying(byPowerOf10 n: Int16, withBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { done("decimalNumberByMultiplyingByPowerOf10:withBehavior:", .shift(decimalValue, Int(n)), nil, b) }
+    open func rounding(accordingToBehavior b: (any NSDecimalNumberBehaviors)?) -> NSDecimalNumber { done("decimalNumberByRoundingAccordingToBehavior:", .add(decimalValue, 0), nil, b) }
 }
-/// How a number is rounded. What is asked to raise doesn't: Swift couldn't catch it.
+/// How a number is rounded, and what comes of one that can't be
 public protocol NSDecimalNumberBehaviors {
     func roundingMode() -> NSDecimalNumber.RoundingMode
     func scale() -> Int16
+    func exceptionDuringOperation(_ operation: Selector, error: NSDecimalNumber.CalculationError, leftOperand: NSDecimalNumber, rightOperand: NSDecimalNumber?) -> NSDecimalNumber?
 }
-extension NSDecimalNumber { public typealias RoundingMode = Decimal.RoundingMode }
+extension NSDecimalNumber { public typealias RoundingMode = Decimal.RoundingMode; public typealias CalculationError = Decimal.CalculationError }
 open class NSDecimalNumberHandler: NSObject, NSDecimalNumberBehaviors, @unchecked Sendable {
-    private let mode: Decimal.RoundingMode, places: Int16
-    public init(roundingMode: Decimal.RoundingMode, scale: Int16, raiseOnExactness: Bool, raiseOnOverflow: Bool, raiseOnUnderflow: Bool, raiseOnDivideByZero: Bool) { (mode, places) = (roundingMode, scale) }
+    private let mode: Decimal.RoundingMode, places: Int16, raises: Set<Decimal.CalculationError>
+    /// Digits that go are no reason to raise, whatever is asked for.
+    public init(roundingMode: Decimal.RoundingMode, scale: Int16, raiseOnExactness: Bool, raiseOnOverflow: Bool, raiseOnUnderflow: Bool, raiseOnDivideByZero: Bool) {
+        (mode, places) = (roundingMode, scale)
+        raises = Set((raiseOnOverflow ? [.overflow] : []) + (raiseOnUnderflow ? [.underflow] : []) + (raiseOnDivideByZero ? [.divideByZero] : []))
+    }
     open class var `default`: NSDecimalNumberHandler { NSDecimalNumberHandler(roundingMode: .plain, scale: .max, raiseOnExactness: false, raiseOnOverflow: true, raiseOnUnderflow: true, raiseOnDivideByZero: true) }
     open func roundingMode() -> Decimal.RoundingMode { mode }
     open func scale() -> Int16 { places }
+    open func exceptionDuringOperation(_ operation: Selector, error: Decimal.CalculationError, leftOperand: NSDecimalNumber, rightOperand: NSDecimalNumber?) -> NSDecimalNumber? {
+        guard raises.contains(error) else { return .notANumber }
+        switch error {
+        case .divideByZero: _raise(.decimalNumberDivideByZeroException, "NSDecimalNumber divide by zero exception")
+        case .underflow: _raise(.decimalNumberUnderflowException, "NSDecimalNumber underflow exception")
+        default: _raise(.decimalNumberOverflowException, "NSDecimalNumber overflow exception")
+        }
+    }
 }
 
 // What the number is made of, as C has it

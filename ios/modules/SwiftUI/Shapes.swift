@@ -5,7 +5,7 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     private var whole: Outline?
     public init() { own = CGMutablePath() }
     public init(_ p: CGPath) { own = p.mutableCopy()! }
-    public init(_ r: CGRect) { self.init(); own.addRect(r); whole = .rect(r) }
+    public init(_ r: CGRect) { self.init(); if !r.isNull { own.addRect(r); whole = .rect(r) } }
     public init(roundedRect r: CGRect, cornerSize c: CGSize, style: RoundedCornerStyle = .continuous) {
         self.init()
         if style == .continuous, c.width == c.height { let n = max(0, min(c.width, min(r.width, r.height) / 2)); own.addSmoothRect(r, radii: [n, n, n, n], middle: true); whole = .rounded(r, n) }
@@ -30,34 +30,44 @@ public struct Path: Hashable, LosslessStringConvertible, Shape, @unchecked Senda
     public init(_ make: (inout Path) -> Void) { self.init(); make(&self) }
     /// What a path says of itself: the numbers of each step and a letter after them, as PDF has them, `q` for a curve with one point.
     public var description: String {
-        func n(_ p: CGPoint...) -> String { p.flatMap { [$0.x, $0.y] }.map { String(format: "%.8g", Double($0)) }.joined(separator: " ") }
+        // Without a step it is a rectangle that is nowhere, unless it was written as nothing.
+        if own.isEmpty, whole == nil { return "inf inf m inf inf l inf inf l inf inf l h" }
+        func n(_ p: CGPoint...) -> String { p.flatMap { [$0.x, $0.y] }.map { String(format: "%g", Double($0)) }.joined(separator: " ") }
         return own.steps.map { switch $0 { case .move(let p): n(p) + " m"; case .line(let p): n(p) + " l"; case .quad(let p, let c): n(c, p) + " q"; case .curve(let a, let b, let p): n(a, b, p) + " c"; case .close: "h" } }.joined(separator: " ")
     }
-    /// The way back; nil if anything in it isn't a step.
+    /// The way back; nil if anything in it isn't a step. What goes on from nowhere is left out, and so are numbers without a letter at the end.
     public init?(_ s: String) {
         self.init()
         var all: [CGFloat] = []
         for w in s.split(whereSeparator: \.isWhitespace) {
-            if let n = Double(w) { all.append(n); continue }
+            if let n = Double(w), n.isFinite { all.append(n); continue }
             let p = stride(from: 0, to: all.count - 1, by: 2).map { CGPoint(x: all[$0], y: all[$0 + 1]) }
-            guard let many = ["m": 2, "l": 2, "q": 4, "c": 6, "re": 4, "h": 0][w], all.count == many, w == "m" || w == "re" || !isEmpty else { return nil }
+            guard let many = ["m": 2, "l": 2, "q": 4, "v": 4, "c": 6, "re": 4, "h": 0][w], all.count == many else { return nil }
+            defer { all = [] }
+            guard w == "m" || w == "re" || !isEmpty else { continue }
             switch w {
             case "m": move(to: p[0])
             case "l": addLine(to: p[0])
             case "q": addQuadCurve(to: p[1], control: p[0])
+            case "v": addCurve(to: p[1], control1: currentPoint ?? p[0], control2: p[0])
             case "c": addCurve(to: p[2], control1: p[0], control2: p[1])
             case "re": addRect(CGRect(x: all[0], y: all[1], width: all[2], height: all[3]))
             default: closeSubpath()
             }
-            all = []
         }
-        guard all.isEmpty else { return nil }
+        if isEmpty { whole = .path(own) }
     }
     public var cgPath: CGPath { own.copy()! }
     /// As it goes to the list
     var outline: Outline { whole ?? .path(own.copy()!) }
     public var isEmpty: Bool { own.isEmpty }
-    public var boundingRect: CGRect { own.boundingBoxOfPath }
+    /// Of steps that somebody put together it is known to seven places.
+    public var boundingRect: CGRect {
+        let r = own.boundingBoxOfPath
+        guard whole == nil, !r.isNull else { return r }
+        let x = Float(r.minX), y = Float(r.minY)
+        return CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(Float(r.maxX) - x), height: CGFloat(Float(r.maxY) - y))
+    }
     public var currentPoint: CGPoint? { own.isEmpty ? nil : own.currentPoint }
     public func contains(_ p: CGPoint, eoFill: Bool = false) -> Bool { own.contains(p, using: eoFill ? .evenOdd : .winding) }
     public static func == (a: Path, b: Path) -> Bool { a.own == b.own }
@@ -178,7 +188,7 @@ public struct UnevenRoundedRectangle_Inset: InsettableShape {
     public nonisolated var animatableData: AnimatablePair<RectangleCornerRadii.AnimatableData, CGFloat> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }
     public nonisolated func inset(by n: CGFloat) -> Self { Self(base: base, by: by + n) }
 }
-public struct Capsule: InsettableShape { let style: RoundedCornerStyle; public nonisolated init(style: RoundedCornerStyle = .continuous) { self.style = style }; public nonisolated func path(in r: CGRect) -> Path { Path(roundedRect: r, cornerRadius: min(r.width, r.height) / 2, style: style) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
+public struct Capsule: InsettableShape { public var style: RoundedCornerStyle; public nonisolated init(style: RoundedCornerStyle = .continuous) { self.style = style }; public nonisolated func path(in r: CGRect) -> Path { Path(roundedRect: r, cornerRadius: min(r.width, r.height) / 2, style: style) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
 public struct Circle: InsettableShape {
     public nonisolated init() {}
     public nonisolated func path(in r: CGRect) -> Path { let d = min(r.width, r.height); return Path(ellipseIn: CGRect(x: r.midX - d / 2, y: r.midY - d / 2, width: d, height: d)) }
@@ -192,7 +202,7 @@ extension Shape where Self == Rectangle { public nonisolated static var rect: Re
 extension Shape where Self == Circle { public nonisolated static var circle: Circle { Circle() } }
 extension Shape where Self == Capsule { public nonisolated static var capsule: Capsule { Capsule() }; public nonisolated static func capsule(style: RoundedCornerStyle) -> Capsule { Capsule(style: style) } }
 extension Shape where Self == Ellipse { public nonisolated static var ellipse: Ellipse { Ellipse() } }
-extension Shape where Self == RoundedRectangle { public nonisolated static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) -> RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: style) } }
+extension Shape where Self == RoundedRectangle { public nonisolated static func rect(cornerSize: CGSize, style: RoundedCornerStyle = .continuous) -> RoundedRectangle { RoundedRectangle(cornerSize: cornerSize, style: style) }; public nonisolated static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) -> RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: style) } }
 extension Shape where Self == UnevenRoundedRectangle { public nonisolated static func rect(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style) }; public nonisolated static func rect(topLeadingRadius a: CGFloat = 0, bottomLeadingRadius b: CGFloat = 0, bottomTrailingRadius c: CGFloat = 0, topTrailingRadius d: CGFloat = 0, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(topLeadingRadius: a, bottomLeadingRadius: b, bottomTrailingRadius: c, topTrailingRadius: d, style: style) } }
 
 extension Shape {

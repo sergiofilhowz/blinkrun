@@ -169,4 +169,164 @@ final class AroundTests: XCTestCase {
         XCTAssertTrue(bar.buttons["Left"].isHittable)
         XCTAssertEqual(around.allElementsBoundByIndex.map(\.isHittable), [true, false])
     }
+    private func barred(_ name: String) { app.terminate(); app.launchArguments = ["-screen", "barred", "-barred", name]; app.launch() }
+    /// What is typed goes to a field that has the keys; the focus is another thing, which a field has in a question of the system's only.
+    func testWhoHasTheKeysAndWhoTheFocus() {
+        barred("editor")
+        let text = app.textViews.firstMatch
+        XCTAssertEqual(part(bones(text), "Other 0 62 0 0 _UIText"), "no Other 0 62 0 0 _UIText")
+        text.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(text.hasFocus)
+        XCTAssertEqual(text.value(forKey: "hasKeyboardFocus") as? Bool, true)
+        XCTAssertFalse(text.debugDescription.contains("Keyboard Focused, Focused"))
+        XCTAssertEqual(part(bones(text), "Other 0 62 0 0 _UIText"), """
+            Other 0 62 0 0 _UITextSelectionRangeAdjustmentContainerView
+             Other 0 62 0 0 com.apple.text.grabber.leading
+              Other -7 49 17 17
+              Other 0 62 2 0
+             Other 0 62 0 0 com.apple.text.grabber.leading
+              Other -7 49 17 17
+              Other 0 62 2 0
+            """)
+        barred("asks")
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.debugDescription.contains("Keyboard Focused, Focused"))
+        XCTAssertTrue(field.hasFocus)
+    }
+    /// Words of a SwiftUI text that were chosen have the handles over them, and two more that are nowhere. Copying leaves them.
+    func testChosenWordsHaveHandles() {
+        barred("chosen")
+        XCTAssertFalse(bones(app).contains("_UIText"))
+        app.staticTexts["Words to choose"].press(forDuration: 1)
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 2))
+        let handles = """
+            Other 137 441 129 20 _UITextSelectionRangeAdjustmentContainerView
+             Other 190 440 17 22 com.apple.text.grabber.leading
+              Other 183 427 17 17
+              Other 190 440 2 22
+             Other 204 440 17 22 com.apple.text.grabber.trailing
+              Other 204 440 2 22
+              Other 197 459 17 17
+            """
+        XCTAssertEqual(part(bones(app), "Other 137 441 129 20 _UIText"), handles)
+        app.menuItems["Copy"].tap()
+        XCTAssertTrue(app.menuItems["Copy"].waitForNonExistence(timeout: 2))
+        let all = bones(app)
+        XCTAssertEqual(part(all, "Other 137 441 129 20 _UIText"), handles)
+        XCTAssertEqual(all.components(separatedBy: "Other 0 0 17 17").count, 3, all)
+    }
+    /// Under the keys lie the tabs, and what fades over them is there as before.
+    func testWhatFadesUnderTheKeys() {
+        barred("tabbed")
+        app.searchFields.firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.otherElements.allElementsBoundByIndex.map(\.frame).filter { $0 == CGRect(x: 0, y: 586, width: 402, height: 155) }.count, 2)
+    }
+    func testWhatFadesUnderWhatFloats() {
+        barred("floats")
+        let all = app.otherElements.allElementsBoundByIndex.map(\.frame)
+        XCTAssertEqual(all.filter { $0 == CGRect(x: 0, y: 0, width: 402, height: 152) }.count, 2)
+        XCTAssertEqual(all.filter { $0 == CGRect(x: 0, y: 720, width: 402, height: 154) }.count, 2)
+        XCTAssertFalse(all.contains(CGRect(x: 0, y: 760, width: 402, height: 114)))
+    }
+    /// The way back comes before all else of a bar, a prompt above it too.
+    func testAPromptComesAfterTheWayBack() {
+        barred("prompted")
+        let inside = app.navigationBars["Second"].children(matching: .any).allElementsBoundByIndex.map(\.label)
+        XCTAssertEqual(inside, ["First", "What is asked", "Second", "Save"])
+    }
+    /// A menu with no delegate has what the system knows and the view says to be able to do, and what is chosen is done by the view.
+    func testTheSystemSuggestsWhatAViewCanDo() {
+        barred("suggested")
+        app.buttons["Open"].tap()
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.menuItems.allElementsBoundByIndex.map(\.label), ["Copy", "Delete", "Format"])
+        // To ask what is next to it does nothing to it; a finger there sends it away.
+        XCTAssertTrue(app.buttons["Increment"].isHittable)
+        XCTAssertTrue(app.menuItems["Copy"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertFalse(app.menuItems["Copy"].exists)
+        app.buttons["Open"].tap()
+        app.menuItems["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Deleted"].waitForExistence(timeout: 2))
+    }
+    /// The words of a label are as large as the button that they are in, and come before its picture; a button that pastes is one thing.
+    func testALabelsWordsAreAsLargeAsTheirButton() {
+        barred("labelled")
+        for name in ["Rename", "Ready", "Share…"] {
+            let b = app.buttons[name], words = b.staticTexts.firstMatch
+            XCTAssertEqual(words.frame, b.frame, name)
+            XCTAssertEqual(b.children(matching: .any).allElementsBoundByIndex.map(\.elementType), [.staticText, .image], name)
+        }
+        XCTAssertEqual(app.buttons["Paste"].frame.height, 34.3, accuracy: 0.1)
+        XCTAssertEqual(app.buttons["Paste"].children(matching: .any).count, 0)
+    }
+    /// An alert in the way of a test that says nothing of it is answered by its last usual button, whichever the app prefers; one without buttons stays.
+    func testAnAlertInTheWay() {
+        barred("answered")
+        let told = app.staticTexts["told"]
+        for (name, answer) in [("Two", "Last"), ("Destroys", "Keep")] {
+            app.buttons[name].tap()
+            XCTAssertTrue(app.alerts[name].waitForExistence(timeout: 2))
+            told.tap()
+            XCTAssertEqual(told.label, "Told \(answer)")
+            XCTAssertEqual(app.alerts.count, 0)
+        }
+        app.buttons["None"].tap()
+        XCTAssertTrue(app.alerts["None"].waitForExistence(timeout: 2))
+        told.tap()
+        XCTAssertEqual(app.alerts.count, 1)
+    }
+    /// What has no place on the screen, and can't be brought there, can't be touched.
+    func testATapOnWhatIsNowhere() {
+        barred("answered")
+        continueAfterFailure = true
+        for name in ["Nowhere", "Outside"] {
+            let one = app.buttons[name], o = XCTExpectedFailure.Options()
+            XCTAssertTrue(one.exists)
+            XCTAssertFalse(one.isHittable)
+            o.issueMatcher = { $0.compactDescription.contains("scroll to visible (by AX action) Button") }
+            XCTExpectFailure("as nobody can", options: o) { one.tap() }
+        }
+        XCTAssertEqual(app.staticTexts["told"].label, "Told nothing")
+    }
+    /// A tap is for the place that the app says, if it says one.
+    func testWhereAnElementIsTouched() {
+        barred("reached")
+        for (name, told) in [("up", "up upper"), ("down", "down lower")] {
+            app.otherElements[name].tap()
+            XCTAssertEqual(app.staticTexts["told"].label, "Told \(told)")
+        }
+        app.otherElements["off"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        XCTAssertEqual(app.staticTexts["told"].label, "Told off upper")
+    }
+    /// Each of a stepper's buttons has half of it, however wide it is.
+    func testAWideStepperIsHalfAndHalf() {
+        barred("suggested")
+        let one = app.steppers.firstMatch
+        XCTAssertEqual(one.frame.width, 402)
+        XCTAssertEqual(one.buttons.allElementsBoundByIndex.map { [$0.frame.minX, $0.frame.width] }, [[0, 201], [201, 201]])
+        one.buttons["Increment"].tap()
+        one.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Steps 2"].exists)
+        one.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Steps 1"].exists)
+    }
+    /// Words of a configuration are the cell's own; those of a row that can be moved end eight points before its handle; what an app has over the
+    /// tabs is with them.
+    func testRowsOfUIKitAndWhatIsOverItsTabs() {
+        barred("kit")
+        let all = bones(app)
+        XCTAssertEqual(part(all, "StaticText 60 62"), "StaticText 60 62 287 52 Row 0")
+        XCTAssertTrue(part(all, "Cell 0 166").contains("\n StaticText 60 182 40 20 Set 2"), part(all, "Cell 0 166"))
+        XCTAssertTrue(part(all, "Other 0 735").hasPrefix("""
+            Other 0 735 402 139
+             Other 0 0 402 874
+              Other 21 735 360 48
+               StaticText 21 735 360 48 Accessory
+              TabBar 0 791 402 83 Tab Bar
+            """), part(all, "Other 0 735"))
+    }
 }

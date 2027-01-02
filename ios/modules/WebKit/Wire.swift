@@ -28,8 +28,6 @@ import Native
     static func tell(_ n: Note) {
         guard let (good, bell) = _native_host(40, n.bytes) else { unready("web pages outside of `blinkrun ios`") }
         guard good, ears == nil, !isGone else { return }
-        // The pages have threads of their own.
-        _Hour.hasCompany()
         var r = Reader(bell)
         let all = DispatchSource.makeReadSource(fileDescriptor: Int32(bitPattern: r.word()), queue: .main)
         all.setEventHandler { MainActor.assumeIsolated { hear() } }

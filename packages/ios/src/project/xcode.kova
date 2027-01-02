@@ -705,6 +705,8 @@ fn read_xcode_with(
         plan.app = t.module_name()
         plan.product = t.settings.get("PRODUCT_NAME")
         plan.info = try x.info(t, io)
+        let known: plist::Value = x.root.get("attributes") ?? plist::Value.dict()
+        plan.tags = known.texts_at("KnownAssetTags")
         var folders = List<String>.from(["${file}/xcshareddata/xcschemes"])
         if pins != "" {
             folders->push("${path::dirname(path::dirname(pins))}/xcschemes")
@@ -771,7 +773,7 @@ fn read_xcode_with(
         }
     }
     for one in beside.packages {
-        plan.packages->push(Package{ folder: one.clone(), address: "", need: Need.Any })
+        plan.packages->push(Package{ folder: one.clone(), address: "", need: Need.Any, .. })
     }
     var resolved_file: String = pins.clone()
     if resolved_file == "" || !is_file(resolved_file, io) {
@@ -794,12 +796,15 @@ fn (x: Xcode).take_products(target: String, plan: mut Plan) {
 fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) {
     for id in x.root.texts_at("packageReferences") {
         let o: plist::Value = x.object(id)
-        var one = Package{ folder: "", address: "", need: Need.Any }
+        var one = Package{ folder: "", address: "", need: Need.Any, .. }
         if o.text_at("isa") == "XCLocalSwiftPackageReference" {
             one.folder = as_it_is(path::resolve(o.text_at("relativePath"), x.folder), io)
         } else {
             one.address = o.text_at("repositoryURL")
             one.need = need_in(o.get("requirement") ?? plist::Value.dict())
+        }
+        if o.get("traits") != null {
+            one.traits = o.texts_at("traits")
         }
         plan.packages->push(own one)
     }
@@ -808,7 +813,7 @@ fn (x: Xcode).take_packages(plan: mut Plan, io: std::Io) {
         if e.value.text_at("isa") == "PBXFileReference" {
             let at: String = x.place_of(e.key)
             if at != "" && is_file("${at}/Package.swift", io) {
-                plan.packages->push(Package{ folder: own at, address: "", need: Need.Any })
+                plan.packages->push(Package{ folder: own at, address: "", need: Need.Any, .. })
             }
         } else if e.value.text_at("isa") == "PBXFileSystemSynchronizedRootGroup" {
             plan->take_packages_in(as_it_is(x.place_of(e.key), io), 0, io)
@@ -821,7 +826,7 @@ const DEEPEST: usize = 4
 
 fn (plan: mut Plan)->take_packages_in(folder: String, depth: usize, io: std::Io) {
     if is_file("${folder}/Package.swift", io) {
-        plan.packages->push(Package{ folder: folder.clone(), address: "", need: Need.Any })
+        plan.packages->push(Package{ folder: folder.clone(), address: "", need: Need.Any, .. })
         return
     }
     if depth == DEEPEST {

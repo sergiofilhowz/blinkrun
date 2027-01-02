@@ -1,8 +1,8 @@
 // Many at once, without objects; and what has happened to a store since some time.
 
-public enum NSBatchInsertRequestResultType: UInt, Sendable { case statusOnly = 0, objectIDs, count }
-public enum NSBatchUpdateRequestResultType: UInt, Sendable { case statusOnlyResultType = 0, updatedObjectIDsResultType, updatedObjectsCountResultType }
-public enum NSBatchDeleteRequestResultType: UInt, Sendable { case resultTypeStatusOnly = 0, resultTypeObjectIDs, resultTypeCount }
+@_foreign public enum NSBatchInsertRequestResultType: UInt, Sendable { case statusOnly = 0, objectIDs, count }
+@_foreign public enum NSBatchUpdateRequestResultType: UInt, Sendable { case statusOnlyResultType = 0, updatedObjectIDsResultType, updatedObjectsCountResultType }
+@_foreign public enum NSBatchDeleteRequestResultType: UInt, Sendable { case resultTypeStatusOnly = 0, resultTypeObjectIDs, resultTypeCount }
 open class NSBatchInsertResult: NSPersistentStoreResult, @unchecked Sendable { public let result: Any?, resultType: NSBatchInsertRequestResultType; init(_ r: Any?, _ t: NSBatchInsertRequestResultType) { (result, resultType) = (r, t) } }
 open class NSBatchUpdateResult: NSPersistentStoreResult, @unchecked Sendable { public let result: Any?, resultType: NSBatchUpdateRequestResultType; init(_ r: Any?, _ t: NSBatchUpdateRequestResultType) { (result, resultType) = (r, t) } }
 open class NSBatchDeleteResult: NSPersistentStoreResult, @unchecked Sendable { public let result: Any?, resultType: NSBatchDeleteRequestResultType; init(_ r: Any?, _ t: NSBatchDeleteRequestResultType) { (result, resultType) = (r, t) } }
@@ -10,9 +10,11 @@ open class NSBatchDeleteResult: NSPersistentStoreResult, @unchecked Sendable { p
 extension NSManagedObjectContext {
     /// The stores that a request is for, each with the number that it has for the entity
     fileprivate final func shelves(_ r: NSPersistentStoreRequest, _ e: NSEntityDescription) -> [(NSPersistentStore, _Shelf, Int32)] {
-        (persistentStoreCoordinator?.persistentStores ?? []).filter { s in r.affectedStores?.contains { $0 === s } ?? true }.compactMap { s in s._shelf.flatMap { f in f.entity(e.name ?? "").map { (s, f, $0) } } }
+        // Apple's other stores aren't databases, and take none of this.
+        for s in r.affectedStores ?? persistentStoreCoordinator?.persistentStores ?? [] where s.type != NSSQLiteStoreType { _raise(.internalInconsistencyException, "Unknown command type \(r)") }
+        return (persistentStoreCoordinator?.persistentStores ?? []).filter { s in r.affectedStores?.contains { $0 === s } ?? true }.compactMap { s in s._shelf.flatMap { f in f.entity(e.name ?? "").map { (s, f, $0) } } }
     }
-    fileprivate final func commit(_ s: NSPersistentStore, _ f: _Shelf, _ acts: [_Act]) throws { if acts.isEmpty { return }; try f.commit(acts, author: transactionAuthor, context: name); persistentStoreCoordinator?._saved(by: self) }
+    fileprivate final func commit(_ s: NSPersistentStore, _ f: _Shelf, _ acts: [_Act]) throws { if acts.isEmpty { return }; try f.commit(acts, author: transactionAuthor, context: name, by: s); persistentStoreCoordinator?._saved(by: self) }
 }
 
 open class NSBatchInsertRequest: NSPersistentStoreRequest, @unchecked Sendable {
@@ -93,6 +95,7 @@ open class NSBatchUpdateRequest: NSPersistentStoreRequest, @unchecked Sendable {
     open override var requestType: NSPersistentStoreRequestType { .batchUpdateRequestType }
     public init(entityName: String) { name = entityName }
     public init(entity: NSEntityDescription) { own = entity }
+    open override var description: String { "<NSBatchUpdateRequest : entity = \(entityName), properties = \(propertiesToUpdate.map { "\($0 as NSDictionary)" } ?? "(null)"), subentities = \(includesSubentities ? 1 : 0), predicate = \(predicate.map { "\($0)" } ?? "(null)")" }
     func _run(_ c: NSManagedObjectContext) throws -> NSBatchUpdateResult {
         let e = c._entity(own, name)
         var ids: [NSManagedObjectID] = []
@@ -124,7 +127,9 @@ open class NSBatchDeleteRequest: NSPersistentStoreRequest, @unchecked Sendable {
     private var ids: [NSManagedObjectID]?
     open var resultType = NSBatchDeleteRequestResultType.resultTypeStatusOnly
     open override var requestType: NSPersistentStoreRequestType { .batchDeleteRequestType }
-    public init(fetchRequest r: NSFetchRequest<any NSFetchRequestResult>) { fetchRequest = r }
+    /// It keeps a copy that asks for who they are and nothing else.
+    public init(fetchRequest r: NSFetchRequest<any NSFetchRequestResult>) { fetchRequest = r.copy() as! NSFetchRequest<any NSFetchRequestResult>; (fetchRequest.resultType, fetchRequest.includesPropertyValues, fetchRequest.includesPendingChanges) = (.managedObjectIDResultType, false, false) }
+    open override var description: String { "<NSBatchDeleteRequest : resultType : \(resultType.rawValue), fetch :\(fetchRequest) >" }
     public init(objectIDs all: [NSManagedObjectID]) { ids = all; fetchRequest = NSFetchRequest(); fetchRequest.entity = all.first?.entity }
     func _run(_ c: NSManagedObjectContext) throws -> NSBatchDeleteResult {
         var gone: [NSManagedObjectID] = []
@@ -180,18 +185,19 @@ extension NSManagedObjectContext {
 }
 
 open class NSPersistentHistoryToken: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public static var supportsSecureCoding: Bool { true }
+    open class var supportsSecureCoding: Bool { true }
     public final let _numbers: [String: Int]
     public init(_ n: [String: Int]) { _numbers = n }
+    public override init() { _numbers = [:] }
     public required init?(coder c: NSCoder) { _numbers = (c.decodeObject(forKey: "numbers") as? [String: NSNumber])?.mapValues(\.intValue) ?? [:] }
-    public func encode(with c: NSCoder) { c.encode(_numbers.mapValues { NSNumber(value: $0) } as NSDictionary, forKey: "numbers") }
+    open func encode(with c: NSCoder) { c.encode(_numbers.mapValues { NSNumber(value: $0) } as NSDictionary, forKey: "numbers") }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSPersistentHistoryToken)?._numbers == _numbers }
     open override var hash: Int { _numbers.hashValue }
     open override var description: String { "<NSPersistentHistoryToken - \(_numbers)>" }
 }
-public enum NSPersistentHistoryChangeType: Int, Sendable { case insert = 0, update, delete }
-public enum NSPersistentHistoryResultType: Int, Sendable { case statusOnly = 0, objectIDs, count, transactionsOnly, changesOnly, transactionsAndChanges }
+@_foreign public enum NSPersistentHistoryChangeType: Int, Sendable { case insert = 0, update, delete }
+@_foreign public enum NSPersistentHistoryResultType: Int, Sendable { case statusOnly = 0, objectIDs, count, transactionsOnly, changesOnly, transactionsAndChanges }
 open class NSPersistentHistoryChange: NSObject, NSCopying, @unchecked Sendable {
     public let changeID: Int64, changedObjectID: NSManagedObjectID, changeType: NSPersistentHistoryChangeType, tombstone: [AnyHashable: Any]?, updatedProperties: Set<NSPropertyDescription>?
     open internal(set) weak var transaction: NSPersistentHistoryTransaction?
@@ -201,25 +207,41 @@ open class NSPersistentHistoryChange: NSObject, NSCopying, @unchecked Sendable {
         changedObjectID = NSManagedObjectID(e, s, _Key(table: s._base + f.sorts[Int(a.entity)].root, pk: a.pk))
         changeType = [.insert: .insert, .update: .update, .delete: .delete][a.kind]!
         updatedProperties = a.kind == .update ? Set(a.changed.map { e._all[$0] }) : nil
-        tombstone = a.kind == .delete ? Dictionary(a.left.compactMap { i, v in v.plain((e._all[i] as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType).map { (e._all[i].name as AnyHashable, $0) } }) { $1 } : nil
+        tombstone = a.kind == .delete && !a.left.isEmpty ? Dictionary(a.left.compactMap { i, v in v.plain((e._all[i] as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType).map { (e._all[i].name as AnyHashable, $0) } }) { $1 } : nil
     }
     public func copy(with zone: NSZone? = nil) -> Any { self }
-    open class var entityDescription: NSEntityDescription? { nil }
+    nonisolated(unsafe) private static let entity_: NSEntityDescription = {
+        let e = NSEntityDescription()
+        e.name = "Change"
+        e.properties = [("changeID", .integer64AttributeType), ("changedObjectID", .objectIDAttributeType), ("changeType", .integer64AttributeType), ("tombstone", .transformableAttributeType), ("updatedProperties", .transformableAttributeType)].map { n, t in let a = NSAttributeDescription(); (a.name, a.attributeType) = (n, t as NSAttributeType); return a }
+        return e
+    }()
+    /// What a condition on changes may ask, as Apple names them
+    final var _fields: [String: Any] { var d: [String: Any] = ["changeID": changeID, "changedObjectID": changedObjectID, "changeType": changeType.rawValue]; d["updatedProperties"] = updatedProperties; d["tombstone"] = tombstone; return d }
+    open class var entityDescription: NSEntityDescription? { entity_ }
+    open class func entityDescription(with c: NSManagedObjectContext) -> NSEntityDescription? { entity_ }
+    open class var fetchRequest: NSFetchRequest<any NSFetchRequestResult>? { let r = NSFetchRequest<any NSFetchRequestResult>(entityName: "Change"); r.entity = entity_; return r }
     open override var description: String { "<NSPersistentHistoryChange: \(changeID) \(changedObjectID) \(changeType)>" }
 }
 open class NSPersistentHistoryTransaction: NSObject, NSCopying, @unchecked Sendable {
-    public let timestamp: Date, changes: [NSPersistentHistoryChange]?, transactionNumber: Int64, storeID: String, bundleID: String, processID: String, contextName: String?, author: String?, token: NSPersistentHistoryToken
+    public let timestamp: Date, transactionNumber: Int64, storeID: String, bundleID: String, processID: String, contextName: String?, author: String?, token: NSPersistentHistoryToken
     init(_ d: _Deed, _ s: NSPersistentStore, _ f: _Shelf, changes with: Bool) {
         (timestamp, transactionNumber, storeID, bundleID, processID, contextName, author) = (d.when, Int64(d.number), s.identifier, d.bundle, d.process, d.context, d.author)
         token = NSPersistentHistoryToken([s.identifier: d.number])
-        changes = with ? d.acts.enumerated().map { NSPersistentHistoryChange(Int64(d.number) << 20 | Int64($0), $1, s, f) } : nil
+        // Those that came, those that changed and those that went. Among each Apple's have no order that means anything; of two the last is first.
+        let all = with ? d.acts.reversed() : []
+        changes = with ? (all.filter { $0.kind == .insert } + all.filter { $0.kind == .update } + all.filter { $0.kind == .delete }).enumerated().map { NSPersistentHistoryChange(Int64(d.first + $0), $1, s, f) } : nil
         super.init()
         for c in changes ?? [] { c.transaction = self }
     }
     public func copy(with zone: NSZone? = nil) -> Any { self }
+    open private(set) var changes: [NSPersistentHistoryChange]?
+    /// With those of its changes that fit, or not at all
+    final func _only(_ p: NSPredicate) -> Self? { changes = changes?.filter { p.evaluate(with: $0._fields) }; return changes?.isEmpty ?? true ? nil : self }
     open func objectIDNotification() -> Notification {
         func ids(_ t: NSPersistentHistoryChangeType) -> Set<NSManagedObjectID> { Set((changes ?? []).filter { $0.changeType == t }.map(\.changedObjectID)) }
-        return Notification(name: .NSManagedObjectContextDidSaveObjectIDs, object: nil, userInfo: [NSInsertedObjectIDsKey: ids(.insert), NSUpdatedObjectIDsKey: ids(.update), NSDeletedObjectIDsKey: ids(.delete)])
+        let all = [NSInsertedObjectIDsKey: ids(.insert), NSUpdatedObjectIDsKey: ids(.update), NSDeletedObjectIDsKey: ids(.delete)]
+        return Notification(name: .NSManagedObjectContextDidSaveObjectIDs, object: nil, userInfo: all.filter { !$0.value.isEmpty })
     }
     /// What a condition on transactions may ask, as Apple names them
     final var _fields: [String: Any] { var d: [String: Any] = ["timestamp": timestamp, "transactionNumber": transactionNumber, "storeID": storeID, "bundleID": bundleID, "processID": processID, "token": token]; d["author"] = author; d["contextName"] = contextName; return d }
@@ -276,7 +298,7 @@ open class NSPersistentHistoryChangeRequest: NSPersistentStoreRequest, @unchecke
             if case .after(nil, let t?) = what, let n = t[s.identifier], let first = f.deeds.first?.number, n < first - 1, n > 0 { throw _wrong(NSPersistentHistoryTokenExpiredError, [:]) }
         }
         if deletes { return NSPersistentHistoryResult(NSNumber(value: true), resultType) }
-        if case .asked(let r) = what, let p = r.predicate { all = all.filter { p.evaluate(with: $0._fields) } }
+        if case .asked(let r) = what, let p = r.predicate { if r.entityName == "Change" { all = all.compactMap { $0._only(p) } } else { all = all.filter { p.evaluate(with: $0._fields) } } }
         let out: Any? = switch resultType {
         case .statusOnly: NSNumber(value: !all.isEmpty)
         case .objectIDs: all.flatMap { ($0.changes ?? []).map(\.changedObjectID) }

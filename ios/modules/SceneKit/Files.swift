@@ -1,14 +1,21 @@
 import UIKit
 
-// Scenes in files: those that Apple's archiver wrote (.scn). What other programs write (Collada, USD) isn't read yet, and says so.
+// Scenes in files: those that Apple's archiver wrote (.scn), and with Model I/O meshes of other programs. Collada and USD aren't read yet, which is said.
+
+/// What reads and writes the files of other programs, where Model I/O is there
+@_spi(Modules) public protocol SCNPorter: AnyObject {
+    static func read(_ u: URL) throws -> SCNScene?
+    static func write(_ s: SCNScene, _ u: URL) throws -> Bool
+}
+extension SCNScene { static var porter: (any SCNPorter.Type)? { _classNamed("_ModelIO_SceneKit.Porter") as? any SCNPorter.Type } }
 
 open class SCNSceneSource: NSObject {
-    @_foreign public struct AnimationImportPolicy: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct AnimationImportPolicy: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let play = Self(rawValue: "play"), playRepeatedly = Self(rawValue: "playRepeatedly"), doNotPlay = Self(rawValue: "keep"), playUsingSceneTimeBase = Self(rawValue: "playUsingSceneTime")
     }
-    @_foreign public struct LoadingOption: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct LoadingOption: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let createNormalsIfAbsent = Self(rawValue: "kSceneSourceCreateNormalsIfAbsent"), checkConsistency = Self(rawValue: "kSceneSourceCheckConsistency"), flattenScene = Self(rawValue: "kSceneSourceFlattenScene"), useSafeMode = Self(rawValue: "kSceneSourceUseSafeMode"), assetDirectoryURLs = Self(rawValue: "kSceneSourceAssetDirectoryURLs"), overrideAssetURLs = Self(rawValue: "kSceneSourceOverrideAssetURLs")
@@ -32,7 +39,9 @@ open class SCNSceneSource: NSObject {
         var d = try data ?? Data(contentsOf: url!)
         // `.scnz` is the same, made smaller.
         if d.starts(with: [0x1f, 0x8b]), let all = d.withUnsafeBytes({ _Unpacker("gzip").push($0) }) { d = Data(all) }
-        guard d.starts(with: Array("bplist".utf8)) else { unready("a scene in a file like \(url?.lastPathComponent ?? "this") (only .scn is read)") }
+        guard d.starts(with: Array("bplist".utf8)) else {
+            if let url, ["obj", "stl", "ply"].contains(url.pathExtension.lowercased()) { guard let p = SCNScene.porter else { unready("a scene in a file like \(url.lastPathComponent), for an app that doesn't import ModelIO") }; if let s = try p.read(url) { return s } }
+            unready("a scene in a file like \(url?.lastPathComponent ?? "this") (.scn, and with ModelIO .obj, .stl and .ply, are read)") }
         From.folder = url?.deletingLastPathComponent()
         let u = try NSKeyedUnarchiver(forReadingFrom: d)
         u.requiresSecureCoding = false

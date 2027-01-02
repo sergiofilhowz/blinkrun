@@ -4,7 +4,7 @@ import Foundation
 import Native
 
 public enum AES {
-    private static func check(_ k: SymmetricKey) throws { if ![128, 192, 256].contains(k.bitCount) { throw CryptoKitError.incorrectKeySize } }
+    static func check(_ k: SymmetricKey) throws { if ![128, 192, 256].contains(k.bitCount) { throw CryptoKitError.incorrectKeySize } }
 
     /// SP 800-38D
     public enum GCM {
@@ -81,6 +81,7 @@ public enum AES {
 
 /// RFC 8439
 public enum ChaChaPoly {
+    static func check(_ k: SymmetricKey) throws { if k.bitCount != 256 { throw CryptoKitError.incorrectKeySize } }
     public struct Nonce: ContiguousBytes, Sequence, Sendable {
         let bytes: [UInt8]
         public init() { bytes = _chance(12) }
@@ -97,13 +98,13 @@ public enum ChaChaPoly {
         public var tag: Data { return combined.suffix(16) }
     }
     public static func seal<Plain: DataProtocol, Also: DataProtocol>(_ message: Plain, using key: SymmetricKey, nonce: Nonce? = nil, authenticating also: Also) throws -> SealedBox {
-        if key.bitCount != 256 { throw CryptoKitError.incorrectKeySize }
+        try check(key)
         let n = nonce ?? Nonce()
         return try SealedBox(combined: n.bytes + _Cipher.seal(Array(message), key: key.sb.bytes, nonce: n.bytes, also: Array(also), chacha: true))
     }
     public static func seal<Plain: DataProtocol>(_ message: Plain, using key: SymmetricKey, nonce: Nonce? = nil) throws -> SealedBox { return try seal(message, using: key, nonce: nonce, authenticating: [UInt8]()) }
     public static func open<Also: DataProtocol>(_ box: SealedBox, using key: SymmetricKey, authenticating also: Also) throws -> Data {
-        if key.bitCount != 256 { throw CryptoKitError.incorrectKeySize }
+        try check(key)
         guard let d = _Cipher.open(Array(box.combined.dropFirst(12)), key: key.sb.bytes, nonce: Array(box.combined.prefix(12)), also: Array(also), chacha: true) else { throw CryptoKitError.authenticationFailure }
         return Data(d)
     }

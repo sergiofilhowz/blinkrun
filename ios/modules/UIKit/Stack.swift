@@ -128,8 +128,8 @@ import CoreGraphics
         case .leading: say(me, start, .equal, first, start, 1, 0, 1000); say(me, end, .equal, span, end, 1, 0, 1000)
         case .trailing: say(me, start, .equal, span, start, 1, 0, 1000); say(me, end, .equal, first, end, 1, 0, 1000)
         case .center: say(me, start, .equal, span, start, 1, 0, 1000); say(me, end, .equal, span, end, 1, 0, 1000); say(me, middle, .equal, first, middle, 1, 0, 1000)
-        case .firstBaseline: say(me, start, inner, first, start, 1, 0, 1000); say(me, end, .equal, span, end, 1, 0, 1000); long(me, .equal, 0, 49)
-        default: say(me, start, .equal, span, start, 1, 0, 1000); say(me, end, outer, first, end, 1, 0, 1000); long(me, .equal, 0, 49)
+        // By a line, whoever is the highest or the lowest beside it is still in there.
+        default: say(me, start, .equal, span, start, 1, 0, 1000); say(me, end, .equal, span, end, 1, 0, 1000); long(me, .equal, 0, 49)
         }
         for v in seen {
             if how == .leading { say(span, start, .equal, v, start, 1, 0, 999.5) } else { say(span, start, inner, v, start, 1, 0, 1000) }
