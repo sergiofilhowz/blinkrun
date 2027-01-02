@@ -264,6 +264,7 @@ Emoji
 Emoji, corner
 Next keyboard
 Go, key
+Format
 <pt
 Cancel=Cancelar
 Done=OK
@@ -509,6 +510,7 @@ space=espaço
 delete=apagar
 numbers=números
 return=retorno
+Format=Formatar
 <pt_PT
 Save=Guardar
 Search=Pesquisar
@@ -630,6 +632,7 @@ space=espaço
 delete=apagar
 numbers=números
 return=enter
+Format=Formatação
 <es
 Cancel=Cancelar
 Done=OK
@@ -876,6 +879,7 @@ space=espacio
 delete=suprimir
 numbers=números
 return=intro
+Format=Formato
 <es_419
 Done=Listo
 Add=Agregar
@@ -929,6 +933,7 @@ space=espacio
 delete=suprimir
 numbers=números
 return=intro
+Format=Formato
 <fr
 Cancel=Annuler
 Done=OK
@@ -1176,6 +1181,7 @@ space=espace
 delete=supprimer
 numbers=nombres
 return=retour
+Format=Format
 <de
 Cancel=Abbrechen
 Done=Fertig
@@ -1424,6 +1430,7 @@ delete=Löschen
 numbers=Zahlen
 return=Return
 Emoji, corner=Emoji-Symbole
+Format=Format
 <it
 Cancel=Annulla
 Done=Fine
@@ -1669,6 +1676,7 @@ space=spazio
 delete=elimina
 numbers=cifre
 return=invio
+Format=Formato
 <ja
 Cancel=キャンセル
 Done=完了
@@ -1915,6 +1923,7 @@ delete=削除
 return=改行
 Emoji=絵文字
 Next keyboard=次のキーボード
+Format=フォーマット
 <ko
 Cancel=취소
 Done=완료
@@ -2155,6 +2164,7 @@ clock=시계
 download=다운로드
 favorite=즐겨찾기
 numbered list=번호 목록
+Format=포맷
 <zh
 Cancel=取消
 Done=完成
@@ -2403,6 +2413,7 @@ numbers=数字
 return=换行
 Emoji=表情符号
 Next keyboard=下一个键盘
+Format=格式
 <zh_Hant
 Cancel=取消
 Done=完成
@@ -2650,6 +2661,7 @@ numbers=數字
 return=換行
 Emoji=表情符號
 Next keyboard=下一個鍵盤
+Format=格式
 <ar
 Cancel=إلغاء
 Done=تم
@@ -2897,6 +2909,7 @@ ampersand=إشارة الوَ
 Emoji=إيموجي
 Next keyboard=لوحة المفاتيح التالية
 Go, key=اذهب
+Format=التنسيق
 <he
 Cancel=ביטול
 Done=סיום
@@ -3144,6 +3157,7 @@ ampersand=אמפרסנד
 Emoji=אמוג׳י
 Next keyboard=המקלדת הבאה
 Go, key=עבור
+Format=עיצוב
 <ru
 Cancel=Отменить
 Done=Готово
@@ -3392,6 +3406,7 @@ numbers=цифры
 return=Ввод
 Emoji=Эмодзи
 Next keyboard=Следующая клавиатура
+Format=Форматирование
 <nl
 Cancel=Annuleer
 Done=Gereed
@@ -3637,6 +3652,7 @@ space=spatie
 delete=verwijder
 numbers=cijfers
 return=return
+Format=Structuur
 <tr
 Cancel=Vazgeç
 Done=Bitti
@@ -3883,6 +3899,7 @@ space=boşluk
 delete=Sil
 numbers=sayılar
 return=Geç
+Format=Biçim
 <pl
 Cancel=Anuluj
 Done=Gotowe
@@ -4129,6 +4146,7 @@ space=odstęp
 delete=usuń
 numbers=cyfry
 return=return
+Format=Format
 <sv
 Cancel=Avbryt
 Done=Klar
@@ -4375,6 +4393,7 @@ delete=radera
 numbers=siffror
 return=retur
 Emoji, corner=Emoji-symboler
+Format=Format
 <da
 Cancel=Annuller
 Done=OK
@@ -4620,6 +4639,7 @@ space=mellemrum
 delete=Slet
 numbers=tal
 return=Retur
+Format=Format
 <no
 Cancel=Avbryt
 Done=Ferdig
@@ -4865,6 +4885,7 @@ space=mellomrom
 delete=slett
 numbers=tall
 return=retur
+Format=Format
 <fi
 Cancel=Kumoa
 Done=Valmis
@@ -5111,6 +5132,7 @@ space=välilyönti
 delete=poista
 numbers=numerot
 return=rivinvaihto
+Format=Muoto
 <cs
 Cancel=Zrušit
 Done=Hotovo
@@ -5358,6 +5380,7 @@ delete=Zpět
 numbers=čísla
 return=Enter
 Emoji, corner=Emotikony
+Format=Formát
 <uk
 Cancel=Скасувати
 Done=Готово
@@ -5606,6 +5629,7 @@ numbers=цифри
 return=Ввід
 Emoji=Емодзі
 Next keyboard=Наступна клавіатура
+Format=Формат
 <el
 Cancel=Ακύρωση
 Done=Τέλος
@@ -5855,6 +5879,7 @@ numbers=αριθμοί
 return=Return
 Emoji=Emoji
 Next keyboard=Επόμενο πληκτρολόγιο
+Format=Μορφή
 <hi
 Cancel=रद्द करें
 Done=पूर्ण
@@ -6096,6 +6121,7 @@ download=डाउनलोड करें
 favorite=पसंदीदा
 numbered list=संख्या सूची
 space=स्पेस
+Format=फ़ॉर्मैट
 <th
 Cancel=ยกเลิก
 Done=เสร็จสิ้น
@@ -6343,6 +6369,7 @@ numbers=ตัวเลข
 return=รีเทิร์น
 Emoji=อิโมจิ
 Next keyboard=แป้นพิมพ์ถัดไป
+Format=รูปแบบ
 <vi
 Cancel=Hủy
 Done=Xong
@@ -6590,6 +6617,7 @@ numbers=số
 return=Nhập
 Emoji=Biểu tượng
 Next keyboard=Bàn phím tiếp theo
+Format=Định dạng
 <id
 Cancel=Batalkan
 Done=Selesai
@@ -6835,3 +6863,4 @@ space=spasi
 delete=Hapus
 numbers=angka
 return=Kembali
+Format=Format
