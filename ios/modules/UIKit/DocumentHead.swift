@@ -33,6 +33,19 @@ enum FileWords {
 }
 
 /// The document that a screen stands for, over the rows of the menu of its title. Its places are those of a text on Apple's, where a page is 28 by 40.
+/// What a menu is about, by itself over its rows: a telephone's number or an address that was held
+final class MenuName: UIMenuElement { init(_ s: String) { super.init(s, nil) }; required init?(coder: NSCoder) { nil }; override func twin() -> UIMenuElement { MenuName(title) } }
+final class MenuNameHead: UIView {
+    static let high: CGFloat = 51.667
+    private let own: String, font = UIFont.systemFont(ofSize: 17, weight: .semibold)
+    init(_ s: String) { own = s; super.init(frame: .zero); isUserInteractionEnabled = false }
+    required init?(coder: NSCoder) { nil }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (own, nil, .staticText) }
+    override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
+        let a = NSAttributedString(string: own, attributes: [.font: font]), l = a.lines(width: MenuPanel.wide - 48, atMost: 1, font: font)
+        Looks.menu(nil, traitCollection, into: list) { a.write(l, at: mirrored(CGRect(origin: CGPoint(x: 24, y: 15.667), size: l.size)).origin, font: font, color: $0, into: list) }
+    }
+}
 final class DocumentHead: UIView {
     static let high: CGFloat = 72
     private let name: String, line: String, picture: UIImage?

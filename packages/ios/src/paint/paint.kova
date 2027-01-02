@@ -199,6 +199,12 @@ fn (e: mut Easel)->follow(h: mut Hand, r: mut Reader, code: u32, io: std::Io) !L
             }
         }
         16 => h.over = usize(r->word())
+        17 => {
+            let v: Veil = r->veil()
+            if !r.bad {
+                h->veil(v)
+            }
+        }
         20 => try e.fonts->add(mut r, io)
         _ => return ListError.Unknown{ what: "operation", code: code }
     }
@@ -316,7 +322,7 @@ fn (h: mut Hand)->begin_layer(r: mut Reader) !ListError {
         return
     }
     var room: ?raster::Rect = null
-    if bounds == null && filters.len() == 0 && is_bounded(blend) {
+    if bounds == null && is_clear_around(filters) && is_bounded(blend) {
         room = r->room(h.painter.matrix())
     }
     var mirror: ?raster::Rect = null

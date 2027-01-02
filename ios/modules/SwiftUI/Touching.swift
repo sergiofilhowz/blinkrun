@@ -337,7 +337,7 @@ extension Box {
     }
 }
 extension Filling {
-    fileprivate var clear: Bool { ((node as? any Leafy)?.leaf as? any Painted)?.wash.map(isClear) ?? false }
+    var clear: Bool { ((node as? any Leafy)?.leaf as? any Painted)?.wash.map(isClear) ?? false }
 }
 extension Marked {
     /// Whether the colour or the line that it lays over or under a view is there.

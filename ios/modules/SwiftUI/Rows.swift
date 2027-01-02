@@ -55,7 +55,7 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) var sections: [(boxes: [Box], free: EdgeInsets)] = []
     var isCards: Bool { look == .cards }
     /// What the rows lie on. Without rows the list is as white as the screen.
-    private var ground: UIColor? { didSet { lay(rows.isEmpty) } }
+    private(set) var ground: UIColor? { didSet { lay(rows.isEmpty) } }
     private func lay(_ empty: Bool) { let c = ground == nil ? nil : empty ? UIColor.systemBackground : ground; if scroll?.backgroundColor != c { scroll?.backgroundColor = c } }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let now = ListKind(env.told["listStyle"]?.first), under = env.told["largeTitle"] != nil
@@ -306,10 +306,10 @@ final class RowBox: Around {
     }
     /// The finger is on it, or where it leads to lies over it.
     /// One with a ground of the app's own keeps that.
-    private var isLit: Bool { under == nil && (isMarked || isChosen) }
-    private var isMarked: Bool {
-        func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.showsRow && p.pressed?.isMarked == true }; return b.inside.contains(where: look) }
-        return list?.down == key || look(own)
+    private var isLit: Bool { mark > 0 }
+    private var mark: CGFloat {
+        func look(_ b: Box) -> CGFloat { if let p = b as? PressBox { return p.showsRow ? p.pressed?.mark ?? 0 : 0 }; return b.inside.reduce(0) { max($0, look($1)) } }
+        return under != nil ? 0 : isChosen || list?.down == key ? 1 : look(own)
     }
     /// Where the circle is that says whether it is chosen.
     var circle: CGPoint? { asks ? CGPoint(x: turned ? frame.maxX - insets.leading - 12.167 : frame.minX + insets.leading + 12.167, y: frame.midY) : nil }
@@ -342,7 +342,7 @@ final class RowBox: Around {
     func wears(_ m: Marked) -> Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { $0 === m } }
     /// Itself, as the first or the last of its section, and with the line under it.
     func face(_ pen: Pen, first: Bool, last: Bool, lined: Bool) {
-        let side = list?.sides.side(of: self), e = env, isLit = side == nil && isLit, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
+        let side = list?.sides.side(of: self), e = env, mark = side == nil ? mark : 0, isLit = mark > 0, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
         if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: true)) }
         if let side {
             let card = Looks.ink(kind.isBare ? .systemBackground : .secondarySystemGroupedBackground, e.traits)
@@ -356,9 +356,13 @@ final class RowBox: Around {
         if let under { for one in under { one.write(pen) } } else if !kind.isBare { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
         if isLit {
             // The chosen ones of a table are as bright as what can be touched.
+            let faint = mark < 1
+            if faint { list.layer(opacity: mark) }
             if kind == .table { pen.one { $0.list.fill(.rounded(r, 26), .color(isChosen ? e.tintInk : Looks.ink(.systemGray4, e.traits))) } } else { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
+            if faint { list.restore() }
         }
-        own.write(pen)
+        // A cell shows nothing beyond its edges.
+        list.save(); list.clip(.rect(r)); own.write(pen); list.restore()
         signs(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         // Between two rows a colour of the one under it counts where the one over it has none.

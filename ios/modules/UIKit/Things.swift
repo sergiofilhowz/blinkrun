@@ -165,7 +165,7 @@ final class AskedPiece: UIAccessibilityElement {
         t.kind = part?.kind ?? kind(view, traits, reads)
         t.frame = part?.frame ?? (view.map { v in v.window.map { v.convert(v.bounds, to: $0) } ?? ground.map { v.convert(v.bounds, to: $0) } ?? v.frame } ?? inWindow(o))
         t.identifier = (o as? any UIAccessibilityIdentification)?.accessibilityIdentifier ?? part?.symbol ?? ""
-        t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false
+        t.isEnabled = part?.isOn == true || enabled && !traits.contains(.notEnabled) && (o as? UIControl)?.isEnabled != false && !((o as? UITextView)?.isUserInteractionEnabled == false)
         t.isSelected = traits.contains(.selected)
         if reads || part?.kind != nil || t.kind != .other {
             // What only keeps two words together isn't told.
@@ -273,7 +273,8 @@ final class AskedPiece: UIAccessibilityElement {
                 k.frame = thumb(((track - size) * max(0, min(1, at / left)) * 3).rounded() / 3 + 3, size)
                 if k.frame.width > 0 { t.kids = [k] }
             } else {
-                let track = max(place.width, place.height) - 6 - short, size = max(36, track + left), k = Thing(s)
+                // What is less than its room is as if somebody had drawn it past its end.
+                let track = max(place.width, place.height) - 6 - short, size = s is UITextView ? max(7, (max(36, track) + left).rounded(.up)) : max(36, track + left), k = Thing(s)
                 k.frame = thumb(track - size + 3, size)
                 if k.frame.width > 0 { t.kids = [k] }
             }

@@ -35,8 +35,8 @@ extension Group: TabContent where Content: TabContent {
 }
 extension ForEach: TabContent where Content: TabContent {
     public typealias TabValue = Content.TabValue
-    public nonisolated init<V>(_ data: Data, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TabValue { self.init(data: data, id: { $0.id }, content: content) }
-    public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TabValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    @_disfavoredOverload public nonisolated init<V>(_ data: Data, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TabValue { self.init(data: data, id: { $0.id }, content: content) }
+    @_disfavoredOverload public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TabContentBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TabValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
 }
 
 extension TabView {

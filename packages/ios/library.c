@@ -243,6 +243,9 @@ IN_A_ROW modules_UIKit_ViewMore_swift[] = {
 IN_A_ROW modules_UIKit_View_swift[] = {
 #embed "../../ios/modules/UIKit/View.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Veils_swift[] = {
+#embed "../../ios/modules/UIKit/Veils.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Vectors_swift[] = {
 #embed "../../ios/modules/UIKit/Vectors.swift" suffix(,)
 10};
@@ -359,6 +362,9 @@ IN_A_ROW modules_UIKit_SymbolLaw_swift[] = {
 10};
 IN_A_ROW modules_UIKit_SymbolEffects_swift[] = {
 #embed "../../ios/modules/UIKit/SymbolEffects.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_Sums_swift[] = {
+#embed "../../ios/modules/UIKit/Sums.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Status_swift[] = {
 #embed "../../ios/modules/UIKit/Status.swift" suffix(,)
@@ -5102,6 +5108,7 @@ static const struct {
     {"modules/UIKit/Springs.swift", modules_UIKit_Springs_swift, sizeof modules_UIKit_Springs_swift - 1},
     {"modules/UIKit/Stack.swift", modules_UIKit_Stack_swift, sizeof modules_UIKit_Stack_swift - 1},
     {"modules/UIKit/Status.swift", modules_UIKit_Status_swift, sizeof modules_UIKit_Status_swift - 1},
+    {"modules/UIKit/Sums.swift", modules_UIKit_Sums_swift, sizeof modules_UIKit_Sums_swift - 1},
     {"modules/UIKit/SymbolEffects.swift", modules_UIKit_SymbolEffects_swift, sizeof modules_UIKit_SymbolEffects_swift - 1},
     {"modules/UIKit/SymbolLaw.swift", modules_UIKit_SymbolLaw_swift, sizeof modules_UIKit_SymbolLaw_swift - 1},
     {"modules/UIKit/SymbolMoves.swift", modules_UIKit_SymbolMoves_swift, sizeof modules_UIKit_SymbolMoves_swift - 1},
@@ -5141,6 +5148,7 @@ static const struct {
     {"modules/UIKit/Updates.swift", modules_UIKit_Updates_swift, sizeof modules_UIKit_Updates_swift - 1},
     {"modules/UIKit/Values.swift", modules_UIKit_Values_swift, sizeof modules_UIKit_Values_swift - 1},
     {"modules/UIKit/Vectors.swift", modules_UIKit_Vectors_swift, sizeof modules_UIKit_Vectors_swift - 1},
+    {"modules/UIKit/Veils.swift", modules_UIKit_Veils_swift, sizeof modules_UIKit_Veils_swift - 1},
     {"modules/UIKit/View.swift", modules_UIKit_View_swift, sizeof modules_UIKit_View_swift - 1},
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
     {"modules/UIKit/Viewports.swift", modules_UIKit_Viewports_swift, sizeof modules_UIKit_Viewports_swift - 1},

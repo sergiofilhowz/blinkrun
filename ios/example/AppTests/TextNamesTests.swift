@@ -129,5 +129,17 @@ private struct Menu: AttributedTextFormattingDefinition {
         let clock = SystemFormatStyle.DateOffset(to: now, allowedFields: [.hour, .minute, .second], maxFieldCount: 3).locale(Locale(identifier: "en_US"))
         XCTAssertEqual(String(clock.format(now + 3932).characters), "1:05:32")
         XCTAssertEqual(String(clock.format(now + 332).characters), "5:32")
+        // With more fields than there are it is said in words, and thousands of minutes have no mark between them.
+        func offset(_ most: Int) -> String { String(SystemFormatStyle.DateOffset(to: now, allowedFields: [.minute, .second], maxFieldCount: most).locale(Locale(identifier: "en_US")).format(now + 90_000).characters) }
+        XCTAssertEqual([1, 2, 3].map(offset), ["1,500 minutes", "1500:00", "1,500 minutes, 0 seconds"])
+        // When it will be said in another way, and since when it is said so
+        func edges(_ s: Double) -> [Double?] {
+            let f = SystemFormatStyle.DateReference(to: now + s).calendar(c)
+            return [f.discreteInput(after: now), f.discreteInput(before: now)].map { $0?.timeIntervalSince(now) }
+        }
+        XCTAssertEqual(edges(0), [29.5, -29.5])
+        XCTAssertEqual(edges(20), [50.5, -9.5])
+        XCTAssertEqual(edges(-20), [9.5, -50.5])
+        XCTAssertEqual(edges(-10 * day)[1], -678_400)
     }
 }

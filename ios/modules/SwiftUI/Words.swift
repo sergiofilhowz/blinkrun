@@ -123,7 +123,7 @@ extension Font {
     }
     /// Which letters are small capitals.
     private var small: (low: Bool, up: Bool) { (changes.contains(.lowerCaps), changes.contains(.upperCaps)) }
-    /// Letters written as small capitals: as capitals of a smaller size. Spaces keep theirs, and so the line its height.
+    /// Letters written as small capitals: as capitals of a smaller size, and digits with the capitals. Spaces keep theirs, and so the line its height.
     @MainActor func capitals(_ s: String, _ a: [NSAttributedString.Key: Any]) -> NSAttributedString? {
         let (low, up) = small
         // A font that has none is written as it is.
@@ -132,7 +132,7 @@ extension Font {
         var small = a
         small[.tall] = f
         small[.font] = f.withSize(f.pointSize * 0.8385)
-        for c in s { let one = low && c.isLowercase || up && c.isUppercase; m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
+        for c in s { let one = low && c.isLowercase || up && (c.isUppercase || c.isASCII && c.isNumber); m.append(NSAttributedString(string: one ? c.uppercased() : String(c), attributes: one ? small : a)) }
         return m
     }
 }
@@ -208,6 +208,14 @@ extension Text {
         for (key, name) in [(NSAttributedString.Key.underlineStyle, "underline"), (.strikethroughStyle, "strikethrough")] { if let v = e.told[name] { Self.rule(v, key, e, &a) } }
         return attributed(e, e.voice, a)
     }
+    /// As what an empty field asks: its own ink is the first level, whatever was said around the field, and nothing in it leads anywhere.
+    func asked(_ around: EnvironmentValues) -> NSAttributedString {
+        var e = around
+        e[told: "foregroundStyle"] = [Color(uiColor: .placeholderText)]
+        let m = NSMutableAttributedString(attributedString: attributed(e))
+        m.enumerateAttribute(.link, in: NSRange(location: 0, length: m.length)) { v, r, _ in if v != nil { m.removeAttribute(.link, range: r); m.removeAttribute(.foregroundColor, range: r) } }
+        return m
+    }
     /// A line under the words or through them: whether there is one, how it is dotted, its colour.
     private static func rule(_ v: [Any], _ key: NSAttributedString.Key, _ e: EnvironmentValues, _ a: inout [NSAttributedString.Key: Any]) {
         guard v.first as? Bool == true else { a[key] = nil; return }
@@ -221,7 +229,7 @@ extension Text {
         let d = Deeper.named(s).map { e.dye(e.named($0)) } ?? e.dye(s)
         a[.heldInk] = nil
         if let c = d.color { a[.foregroundColor] = UIColor(cgColor: c) }
-        if d.color == nil || !d.shadows.isEmpty || d.blend != .normal { a[.heldInk] = HeldInk(filters: d.shadows.filters(e), share: d.share, blend: d.blend.core) { d.ink($0) } }
+        if d.color == nil || !d.shadows.isEmpty || d.blend != .normal { a[.heldInk] = HeldInk(filters: d.shadows.filters(e), share: d.share, blend: d.blend.core) { d.words($0) } }
     }
     private func attributed(_ e: EnvironmentValues, _ over: Voice, _ given: [NSAttributedString.Key: Any]) -> NSAttributedString {
         var a = given, voice = Voice(), wordCase: Case? = e.told("textCase")
@@ -405,6 +413,12 @@ final class TextBox: Box {
         }
         let words = (t.string as NSString), line: unichar = 10
         for i in 0..<t.length where words.character(at: i) != line { m.replaceCharacters(in: NSRange(location: i, length: 1), with: "\u{FFFC}") }
+        // They are no words: one that is left over may have a line for itself.
+        t.enumerateAttribute(.paragraphStyle, in: all) { v, r, _ in
+            let p = (v as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
+            p.lineBreakStrategy = []
+            m.addAttribute(.paragraphStyle, value: p, range: r)
+        }
         return m
     }
     /// How far apart the system's letters stand at each size more than their widths say, as Apple's guidelines have it.

@@ -12,7 +12,10 @@ import c
 //     test that drives it. Those have one hour: see `sw_hour_leap`.
 //   - from when it begins another process, or has the kernel ring at a time
 //   - a while after a file was locked by somebody
-//   - while it says so itself, as WebKit does, whose pages have threads of their own
+//   - while it says so itself
+//
+// A thread of the program that works by itself, as the one of its web pages, has a place of its own
+// in the hour, and says when it rests: `bring_company`.
 //
 // The kernel has the machine's clock for files, and that is turned into the program's here.
 
@@ -113,22 +116,35 @@ pub fn may_leap() bool {
 
 #c(never_blocks)
 pub fn hour_rests(until: u64) {
-    c::sw_hour_rests(until)
+    c::sw_hour_rests(c::sw_own_place(), until)
 }
 
 #c(never_blocks)
 pub fn hour_goes_on() {
-    c::sw_hour_goes_on()
+    c::sw_hour_goes_on(c::sw_own_place())
 }
 
 #c(never_blocks)
 pub fn hour_leaps() bool {
-    return c::sw_hour_leap()
+    return c::sw_hour_leap(c::sw_own_place())
 }
 
 #c(never_blocks)
 pub fn is_line(file: i32) bool {
     return file < 0 || c::sw_is_line(file)
+}
+
+// For a thread of this program that works by itself: where it finds what it has to call,
+// `sw_company`.
+#c(never_blocks)
+pub fn bring_company() u64 {
+    return c::sw_bring_company()
+}
+
+// It talks to the program by this file.
+#c(never_blocks)
+pub fn hears_company(by: i32) {
+    c::sw_change_line(-1, by)
 }
 
 // The file that rings when the others of the hour went on, or below 0
@@ -188,7 +204,7 @@ pub fn (h: Hour).join() u32 {
     return c::sw_join_hour(h.at)
 }
 
-pub const NO_PLACE: u32 = 4
+pub const NO_PLACE: u32 = 8
 
 #c(never_blocks)
 pub fn (h: Hour).leave(place: u32) {
