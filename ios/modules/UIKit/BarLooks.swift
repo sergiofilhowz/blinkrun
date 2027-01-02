@@ -1,5 +1,5 @@
 import CoreGraphics
-import Foundation
+@_spi(Modules) import Foundation
 
 // How an app dresses a bar: what lies under it, the line where it ends, its words and its buttons, in appearances and in the ways there were before them.
 
@@ -143,7 +143,7 @@ final class TitleTap: UIControl {
     /// The system offers to give the screen another name, if an app hears of that.
     private func opens() {
         guard let bar, let i = bar.topItem else { return }
-        let names: [UIMenuElement] = i.renameDelegate == nil ? [] : [UIAction(title: "Rename", image: UIImage(systemName: "pencil")) { [weak bar] _ in bar?.renames() }]
+        let names: [UIMenuElement] = i.renameDelegate == nil ? [] : [UIAction(title: String(system: "Rename"), image: UIImage(systemName: "pencil")) { [weak bar] _ in bar?.renames() }]
         guard let m = i.titleMenuProvider.map({ $0(names) }) ?? UIMenu(children: names) else { return }
         Menus.open(m, at: bounds, of: self, by: i)
     }

@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import UIKit
 
 // The bars around a screen: the title and the buttons over it, those under it, and the row of tabs. The buttons lie on
@@ -503,7 +504,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         e[told: "barScheme"] = heads[deep].scheme.map { [$0] }
         e.dress(forBar: .leading)
         // It is called by the screen that it leads to.
-        let to = Notes(under: deep > 1 ? over[deep - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? "Back"
+        let to = Notes(under: deep > 1 ? over[deep - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? String(system: "Back")
         back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.backward") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
     }
     /// The title, if it can be touched.
@@ -947,10 +948,8 @@ final class ScreenBox: Box, Drawn {
         if shows {
             let share = max(0, min(1, (gone - (large ? seek?.at == .under ? tall : tall - 16 : 0)) / 16))
             if share > 0, let scheme { node?.host?.hour = scheme == .dark ? .lightContent : .darkContent }
-            if ground == nil, let said = UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) {
-                let top = canvas?.view.bounds.minY ?? frame.minY
-                if let said { list.fill(.rect(CGRect(x: span.minX, y: top, width: span.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)), .color(said)) }
-            } else if share > 0, ground == nil, !Box.goesOn(own, edge) {
+            let said = ground == nil ? UINavigationBar.ground(scrolled: share > 0, env.lit(scheme).traits) : nil
+            if said == nil, share > 0, ground == nil, !Box.goesOn(own, edge) {
                 let dark = scheme.map { $0 == .dark } ?? dark, over = e.colorScheme != .dark, r = CGRect(x: span.minX - 2, y: -2000, width: span.width + 4, height: edge + 2000)
                 switch own.first?.node?.firstScroll?.env.edges[.top] { case .hidden: break; case .soft: list.softened(under: CGRect(x: span.minX, y: 0, width: span.width, height: edge), far: 2000, dark: dark); default: list.scrolled(under: r, share, dark: dark, over: over, scale: pen.scale) }
             }
@@ -962,9 +961,12 @@ final class ScreenBox: Box, Drawn {
                 bigLine?.write(pen)
                 list.restore()
             }
-            // The app's own ground goes over the large title too.
+            // The app's own ground goes over the large title too, and so does one that is said of all bars.
+            let under = edge + (large ? max(0, tall - max(0, gone)) : 0), top = canvas?.view.bounds.minY ?? frame.minY
+            if let said, let said { list.fill(.rect(CGRect(x: span.minX, y: top, width: span.width, height: under - top)), .color(said)) }
+            if let c = Stamps.ink(\UINavigationBar.backgroundColor, env.lit(scheme).traits) { list.fill(.rect(CGRect(x: span.minX, y: frame.minY + over_, width: span.width, height: under - frame.minY - over_)), .color(c)) }
             if let ground, stays || share > 0 {
-                let e = env.lit(scheme), top = canvas?.view.bounds.minY ?? frame.minY, all = CGRect(x: span.minX, y: top, width: span.width, height: edge + (large ? max(0, tall - max(0, gone)) : 0) - top)
+                let e = env.lit(scheme), all = CGRect(x: span.minX, y: top, width: span.width, height: under - top)
                 if !stays { list.layer(opacity: share) }
                 pen.fill(.rect(pen.snap(all)), in: all, pen.dye(ground, e), e)
                 if !stays { list.restore() }

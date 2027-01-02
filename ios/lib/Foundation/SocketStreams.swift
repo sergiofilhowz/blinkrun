@@ -20,6 +20,9 @@ final class Wire: @unchecked Sendable {
         come.taken = { [weak self] in self?.read() }
         go.given = { [weak self] in self?.write() }
     }
+    /// Of a connection that a task had before
+    convenience init(_ l: Link, _ host: String, _ port: Int) { self.init(host, port); (given, secure) = (l, l.secure != nil) }
+    private var given: Link?
     deinit { task?.cancel(); session?.finishTasksAndInvalidate() }
 
     func open(_ s: Stream) {
@@ -32,7 +35,7 @@ final class Wire: @unchecked Sendable {
             task = session!.streamTask(withHostName: host, port: port)
             task!.name = rules[kCFStreamSSLPeerName as String] as? String
             task!.begun = { [weak self] e, all in self?.begun(e, all) }
-            if secure { task!.startSecureConnection() }
+            if let given { task!.given = given; self.given = nil } else if secure { task!.startSecureConnection() }
             task!.resume()
         case .open: s.connected(); read()
         case .error: s.broke(wrong!)
@@ -128,7 +131,9 @@ final class Wire: @unchecked Sendable {
         switch k.rawValue {
         case "kCFStreamPropertySocketRemoteHostName": return host as NSString
         case "kCFStreamPropertySocketRemotePortNumber": return NSNumber(value: port)
-        case "kCFStreamPropertySSLPeerTrust": return trust
+        case "kCFStreamPropertySSLPeerTrust":
+            if secure, trust == nil, state == .open { unready("whom the other end of a stream is, where a task had it before") }
+            return trust
         case "kCFStreamPropertySocketSecurityLevel": return secure ? StreamSocketSecurityLevel.negotiatedSSL.rawValue as NSString : nil
         case "kCFStreamPropertySocketNativeHandle": return task?.file.map { var f = $0; return Data(bytes: &f, count: 4) }
         default: return nil

@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -93,7 +94,7 @@ import CoreGraphics
     var free: (left: CGFloat, right: CGFloat) { let e = safeAreaInsets; return insetsContentViewsToSafeArea && style != .insetGrouped ? (e.left, e.right) : (0, 0) }
     private var wasFree: (left: CGFloat, right: CGFloat) = (0, 0)
     open var cellLayoutMarginsFollowReadableWidth = false, selfSizingInvalidation = SelfSizingInvalidation.enabled
-    open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false
+    open var remembersLastFocusedIndexPath = false, selectionFollowsFocus = false, allowsFocus = false, allowsFocusDuringEditing = false
     open var backgroundView: UIView? { didSet { guard backgroundView !== oldValue else { return }; oldValue?.removeFromSuperview(); if let backgroundView { insertSubview(backgroundView, at: 0); setNeedsLayout() } } }
     open var tableHeaderView: UIView? { didSet { swap(oldValue, tableHeaderView) } }
     open var tableFooterView: UIView? { didSet { swap(oldValue, tableFooterView) } }
@@ -744,7 +745,7 @@ import CoreGraphics
         }
         if let f = tableFooterView { inside.append(f) }
         var p = AskedPart(.table, inside)
-        p.after = Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
+        p.after = still != nil ? sides.all.flatMap(\.pieces) : Set(heads.keys).union(feet.keys).sorted().flatMap { s in [heads[s], feet[s]].compactMap { ($0 as? UITableViewHeaderFooterView)?.again } } + sides.all.flatMap(\.pieces)
         return p
     }
 }
@@ -760,7 +761,7 @@ extension UITableView: Menued {
         if toldSays.has(name), let c = leading ? delegate!.tableView(self, leadingSwipeActionsConfigurationForRowAt: i) : delegate!.tableView(self, trailingSwipeActionsConfigurationForRowAt: i) { return c }
         if !leading, toldSays.has("tableView:editActionsForRowAt:"), let all = delegate!.tableView(self, editActionsForRowAt: i) { return UISwipeActionsConfiguration(actions: all.map { $0.newer(i) }) }
         guard !leading, sourceSays.has("tableView:commit:forRowAt:"), styleOf(i) == .delete else { return nil }
-        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? "Delete") { [weak self, weak cell = cells[i]] _, _, done in
+        let a = UIContextualAction(style: .destructive, title: delegate?.tableView(self, titleForDeleteConfirmationButtonForRowAt: i) ?? String(system: "Delete")) { [weak self, weak cell = cells[i]] _, _, done in
             guard let self, let cell, let now = self.indexPath(for: cell) else { return done(false) }
             dataSource.tableView(self, commit: .delete, forRowAt: now)
             done(true)

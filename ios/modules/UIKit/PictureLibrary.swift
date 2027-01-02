@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 // Pictures out of this phone's library, as they were taken before there was PhotosUI, and into it. The library is the folder `Photos` in
 // the app's home, which PhotosUI and Photos have, too.
 
@@ -109,7 +110,7 @@ private final class PictureShelf: UICollectionViewController {
         (grid.minimumLineSpacing, grid.minimumInteritemSpacing) = (2, 2)
         collectionView.backgroundColor = .systemBackground
         collectionView.register(Tile.self, forCellWithReuseIdentifier: "picture")
-        title = "Photos"
+        title = String(system: "Photos")
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(close))
     }
     override func viewWillAppear(_ animated: Bool) {

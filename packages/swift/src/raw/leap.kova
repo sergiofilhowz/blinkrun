@@ -1,0 +1,351 @@
+import c
+
+// Waits that are passed over, for who runs tests and has better to do than to wait for them
+// (`--skip-waits`). A program has one thread, and one place where it waits: when all of its stacks
+// do, and only for a time, its clocks go on to that time at once. What it measures is as it would
+// be, and so is the order of what happens; the clocks of the machine only stay behind.
+//
+// That holds as long as nothing else has a clock that the program can see, or works while it waits.
+// So this is for a program without a network (`flight.kova`), and nothing is passed over
+//
+//   - while a stack waits for a file, which others write: but for the line between an app and the
+//     test that drives it. Those have one hour: see `sw_hour_leap`.
+//   - from when it begins another process, or has the kernel ring at a time
+//   - a while after a file was locked by somebody
+//   - while it says so itself, as WebKit does, whose pages have threads of their own
+//
+// The kernel has the machine's clock for files, and that is turned into the program's here.
+
+const WRITE: u64 = 1
+
+const OPEN_OLD: u64 = 2
+
+const STAT: u64 = 4
+
+const LSTAT: u64 = 6
+
+const WRITE_AT: u64 = 18
+
+const WRITE_PARTS: u64 = 20
+
+const ALARM: u64 = 37
+
+const ALARMS: u64 = 38
+
+const SEND_FILE: u64 = 40
+
+const CLONE: u64 = 56
+
+const LAST_CLONE: u64 = 59
+
+const LOCK: u64 = 73
+
+const CUT: u64 = 76
+
+const CUT_FILE: u64 = 77
+
+const RENAME: u64 = 82
+
+const CHANGE_OWNER: u64 = 94
+
+const DAY_TIME: u64 = 96
+
+const SECONDS: u64 = 201
+
+const SET_TIMES_OLD: u64 = 132
+
+const SET_MARK: u64 = 188
+
+const SET_MARK_LAST: u64 = 190
+
+const DROP_MARK: u64 = 197
+
+const DROP_MARK_LAST: u64 = 199
+
+const TIMER: u64 = 222
+
+const CLOCK_TIME: u64 = 228
+
+const SET_TIMES_OLDER: u64 = 235
+
+const MAKE_FOLDER_AT: u64 = 258
+
+const CHANGE_OWNER_AT: u64 = 260
+
+const SET_TIMES_AT: u64 = 261
+
+const STAT_AT: u64 = 262
+
+const UNLINK_AT: u64 = 263
+
+const CHANGE_MODE_AT: u64 = 268
+
+const SET_TIMES: u64 = 280
+
+const TIMER_FILE: u64 = 283
+
+const WRITE_PARTS_AT: u64 = 296
+
+const RENAME_AT: u64 = 316
+
+const COPY_RANGE: u64 = 326
+
+const WRITE_PARTS_AT_2: u64 = 328
+
+const STAT_MORE: u64 = 332
+
+const CLONE_3: u64 = 435
+
+const OPEN_MORE: u64 = 437
+
+const SECOND: u64 = 1_000_000_000
+
+// Anything that is waited for outside stays so for good.
+#c(never_blocks)
+pub fn be_outside(by: i32) {
+    c::sw_be_outside(by)
+}
+
+#c(never_blocks)
+pub fn may_leap() bool {
+    return c::sw_may_leap()
+}
+
+#c(never_blocks)
+pub fn hour_rests(until: u64) {
+    c::sw_hour_rests(until)
+}
+
+#c(never_blocks)
+pub fn hour_goes_on() {
+    c::sw_hour_goes_on()
+}
+
+#c(never_blocks)
+pub fn hour_leaps() bool {
+    return c::sw_hour_leap()
+}
+
+#c(never_blocks)
+pub fn is_line(file: i32) bool {
+    return file < 0 || c::sw_is_line(file)
+}
+
+// The file that rings when the others of the hour went on, or below 0
+#c(never_blocks)
+pub fn bell() i32 {
+    return c::sw_hour_bell()
+}
+
+// What the library says of the hour: see `_Hour` in ios/lib/Native/Waiting.swift.
+#c(never_blocks)
+pub fn hour_of_program(what: u64, value: u64) u64 {
+    let n: i32 = i32.wrap(i64.wrap(value))
+    match what {
+        0 => c::sw_be_outside(n)
+        1 => c::sw_change_line(-1, n)
+        2 => c::sw_change_line(n, -1)
+        3 => c::sw_count_sent(u32.wrap(value))
+        4 => c::sw_count_taken()
+        5 => return u64(c::sw_own_place())
+        _ => c::sw_begin_part()
+    }
+    return 0
+}
+
+// By how much the program's clocks are ahead of the machine's, in nanoseconds
+#c(never_blocks)
+pub fn ahead() u64 {
+    return c::sw_ahead()
+}
+
+// An hour for several processes, which this one begins: see `c.h`.
+pub struct Hour {
+    at: u64,
+}
+
+// Nothing is passed over.
+pub fn Hour.none() Hour {
+    return Hour{ at: 0 }
+}
+
+pub fn (h: Hour).is(other: Hour) bool {
+    return h.at == other.at
+}
+
+// `rings`: others than the first come to it later.
+#c(never_blocks)
+pub fn Hour.new(rings: bool) Hour {
+    return Hour{ at: c::sw_new_hour(rings) }
+}
+
+// A place for one that is about to begin
+#c(never_blocks)
+pub fn (h: Hour).join() u32 {
+    if h.at == 0 {
+        return NO_PLACE
+    }
+    return c::sw_join_hour(h.at)
+}
+
+pub const NO_PLACE: u32 = 4
+
+#c(never_blocks)
+pub fn (h: Hour).leave(place: u32) {
+    if h.at != 0 {
+        c::sw_leave_hour(h.at, place)
+    }
+}
+
+// How many nanoseconds were passed over since the program said the last time that something began
+// (`_Hour.begins`), for who has heard it say so that many times.
+#c(never_blocks)
+pub fn (h: Hour).passed(parts: u32) u64 {
+    if h.at == 0 {
+        return 0
+    }
+    return c::sw_passed(h.at, parts)
+}
+
+// Whether that were all the times that it said so
+#c(never_blocks)
+pub fn (h: Hour).is_heard(parts: u32) bool {
+    return h.at == 0 || c::sw_heard_all(h.at, parts)
+}
+
+// This process has no more to do with it.
+#c(never_blocks)
+pub fn (h: Hour).end() {
+    if h.at != 0 {
+        c::sw_end_hour(h.at)
+    }
+}
+
+// This process is the one of that place, and passes over so many nanoseconds at most in a test.
+#c(never_blocks)
+pub fn (h: Hour).use(place: u32, most: u64) {
+    if h.at != 0 {
+        c::sw_use_hour(h.at, place, most)
+    }
+}
+
+// An hour for this process alone
+#c(never_blocks)
+pub fn leap_alone() {
+    let hour = Hour.new(false)
+    hour.use(hour.join(), 1 << 62)
+}
+
+// A call of the kernel's that the program makes
+#c(never_blocks)
+pub fn system_of_program(n: u64, a: u64, b: u64, c_: u64, d: u64, e: u64, f: u64) u64 {
+    if !c::sw_has_hour() {
+        return system_within(n, a, b, c_, d, e, f)
+    }
+    mind_call(n, a, b, c_)
+    let r: u64 = system_within(n, a, b, c_, d, e, f)
+    if i64.wrap(r) >= 0 {
+        return turned(n, a, b, c_, e, r)
+    }
+    // Somebody else holds the file, and maybe is no stack of ours.
+    if (n == LOCK || n == CONTROL) && (i64.wrap(r) == -11 || i64.wrap(r) == -13) {
+        c::sw_wait_outside()
+    }
+    return r
+}
+
+#c(never_blocks)
+fn mind_call(n: u64, a: u64, b: u64, c_: u64) {
+    match n {
+        WRITE, WRITE_AT, WRITE_PARTS, WRITE_PARTS_AT, WRITE_PARTS_AT_2, CUT_FILE, SEND_FILE => {
+            c::sw_mind_touch(i32.wrap(i64.wrap(a)))
+        }
+        OPEN_OLD => mind_open(b)
+        OPEN => mind_open(c_)
+        OPEN_MORE => mind_open(get64(c_))
+        CUT, RENAME..=CHANGE_OWNER, SET_MARK..=SET_MARK_LAST, DROP_MARK..=DROP_MARK_LAST => {
+            c::sw_mind_touch(-1)
+        }
+        MAKE_FOLDER_AT..=CHANGE_OWNER_AT, UNLINK_AT..=CHANGE_MODE_AT, RENAME_AT, COPY_RANGE => {
+            c::sw_mind_touch(-1)
+        }
+        SET_TIMES => {
+            c::sw_mind_touch(-1)
+            if c_ != 0 {
+                give_time(c_)
+                give_time(c_ + 16)
+            }
+        }
+        // Another process, and clocks of the kernel's that ring
+        CLONE..=LAST_CLONE, CLONE_3, ALARM, ALARMS, TIMER, TIMER_FILE => be_outside(1)
+        // The same for files as it was said once: no library here has use for these.
+        SET_TIMES_OLD, SET_TIMES_OLDER, SET_TIMES_AT => be_outside(1)
+        _ => {}
+    }
+}
+
+const CREATES_OR_CUTS: u64 = 0o1100
+
+#c(never_blocks)
+fn mind_open(how: u64) {
+    if (how & CREATES_OR_CUTS) != 0 {
+        c::sw_mind_touch(-1)
+    }
+}
+
+// From here on it isn't a time but a word: now, or as it was
+const WORDS: u64 = 0x3FFFFFFE
+
+#c(never_blocks)
+fn give_time(at: u64) {
+    if get64(at + 8) < WORDS && i64.wrap(get64(at)) > 0 {
+        c::sw_give_time(get64(at) *% SECOND +% get64(at + 8))
+    }
+}
+
+// What a call says of times, as the program's clocks have them. The answer itself may be one.
+#c(never_blocks)
+fn turned(n: u64, a: u64, b: u64, c_: u64, e: u64, r: u64) u64 {
+    match n {
+        // Those of the processor stay as they are.
+        CLOCK_TIME => {
+            if a != 2 && a != 3 {
+                let t: u64 = get64(b + 8) + c::sw_ahead()
+                set64(b, get64(b) + t / SECOND)
+                set64(b + 8, t % SECOND)
+            }
+        }
+        DAY_TIME => {
+            if a != 0 {
+                let t: u64 = get64(a + 8) * 1000 + c::sw_ahead()
+                set64(a, get64(a) + t / SECOND)
+                set64(a + 8, t % SECOND / 1000)
+            }
+        }
+        SECONDS => {
+            let now: u64 = c::sw_clock(true) / SECOND
+            if a != 0 {
+                set64(a, now)
+            }
+            return now
+        }
+        STAT..=LSTAT => turn_times(b + 72, 3)
+        STAT_AT => turn_times(c_ + 72, 3)
+        STAT_MORE => turn_times(e + 64, 4)
+        _ => {}
+    }
+    return r
+}
+
+// So many times of a file, each of 16 bytes: seconds, and nanoseconds in 32 bits
+#c(never_blocks)
+fn turn_times(from: u64, count: u64) {
+    for i in 0..<count {
+        let at: u64 = from + i * 16
+        if i64.wrap(get64(at)) > 0 {
+            let t: u64 = c::sw_file_time(get64(at) *% SECOND +% u64(get32(at + 8)))
+            set64(at, t / SECOND)
+            set32(at + 8, u32(t % SECOND))
+        }
+    }
+}

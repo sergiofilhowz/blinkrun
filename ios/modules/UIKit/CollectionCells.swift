@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 @_spi(Modules) import QuartzCore
 import CoreGraphics
 
@@ -379,8 +380,8 @@ final class CellSign: UIView {
         case .label: return AskedPiece(self, .staticText, what.text)
         case .delete: return ring("minus.circle.fill", "remove")
         case .insert: return ring("plus.circle.fill", "add")
-        case .multiselect: let on = cell?.isSelected == true; return AskedPiece(self, .other, name, in: [sign(on ? "checkmark.circle.fill" : "circle", bounds, on ? "selected" : "Circle")], enabled: false, selected: on)
-        case .reorder: return AskedPiece(self, .button, "Reorder " + (cell?.first ?? ""), in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: 0, y: bounds.midY - 7.5, width: 27, height: 15))])
+        case .multiselect: let on = cell?.isSelected == true; return AskedPiece(self, .other, name, in: [sign(on ? "checkmark.circle.fill" : "circle", bounds, on ? String(system: "selected") : String(system: "Circle"))], enabled: false, selected: on)
+        case .reorder: return AskedPiece(self, .button, String(system: "Reorder {0}", cell?.first ?? ""), in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: 0, y: bounds.midY - 7.5, width: 27, height: 15))])
         case .customView: return self
         }
     }
@@ -388,13 +389,13 @@ final class CellSign: UIView {
         switch what.accessoryType {
         case .disclosureIndicator: ("chevron", nil, [.button, .notEnabled])
         case .checkmark: ("checkmark", nil, [.button, .notEnabled])
-        case .detail: ("More Info", nil, .button)
-        case .outlineDisclosure: (cell?.isOpen == true ? "Collapse" : "Expand", nil, .button)
+        case .detail: (String(system: "More Info"), nil, .button)
+        case .outlineDisclosure: (cell?.isOpen == true ? String(system: "Collapse") : String(system: "Expand"), nil, .button)
         case .popUpMenu: ("Menu", nil, .button)
         case .label: (what.text, nil, .staticText)
-        case .delete: ("Remove " + (cell?.name ?? ""), nil, .button)
-        case .insert: ("Insert " + (cell?.name ?? ""), nil, .button)
-        case .reorder: ("Reorder " + (cell?.name ?? ""), nil, .button)
+        case .delete: (String(system: "Remove {0}", cell?.name ?? ""), nil, .button)
+        case .insert: (String(system: "Insert {0}", cell?.name ?? ""), nil, .button)
+        case .reorder: (String(system: "Reorder {0}", cell?.name ?? ""), nil, .button)
         default: nil
         }
     }
@@ -535,7 +536,7 @@ final class CellSign: UIView {
         return (words, whole ? 0 : m + sides.1)
     }
     override var isTicked: Bool { signs.contains { $0.a.accessoryType == .checkmark && !$0.a.isHidden } }
-    override var says: String { (signs.lazy.compactMap { s in s.a.isHidden ? nil : s.a.accessoryType == .delete ? "Remove " : s.a.accessoryType == .insert ? "Insert " : nil }.first ?? "") + name }
+    override var says: String { signs.lazy.compactMap { s in s.a.isHidden ? nil : s.a.accessoryType == .delete ? "Remove {0}" : s.a.accessoryType == .insert ? "Insert {0}" : nil }.first.map { String(system: $0, name) } ?? name }
     /// The handle first, then what is at the ends, and what can be pressed there once more.
     override var pieces: [NSObject] {
         let all = signs.filter { !$0.a.isHidden }, kinds: [UICellAccessory.AccessoryType] = [.delete, .insert, .outlineDisclosure], twice = all.filter { kinds.contains($0.a.accessoryType) }

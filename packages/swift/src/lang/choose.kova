@@ -846,6 +846,15 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
         }
         // `ArraySlice(der: bytes)` by a protocol that it conforms to `where Element == UInt8`
         w->check_conforms(self, w.subject(holder), node)
+    } else if (
+        holder != 0
+        && w.types.kind(self) == Kd.Nominal
+        && w.types.has(self, HAS_VAR)
+        && w.decl(w.subject(holder)).kind == Dk.Protocol
+    ) {
+        // `Group { Text("A") }.swipeActions { … }`: a `Group` is a `TabContent` too, but only where
+        // what is in it is one.
+        w->check_conforms(self, w.subject(holder), node)
     }
     return [opened, pack]
 }

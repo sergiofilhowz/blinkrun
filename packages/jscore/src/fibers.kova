@@ -36,6 +36,12 @@ fn go(from: mut u64, to: u64, vm: mut jsvm::Vm) {
     c::jc_go(ptr::of(from), to, touch, mut vm)
 }
 
+// What the scripts take for now is so many milliseconds later than the machine has it.
+#c(never_blocks)
+pub fn set_ahead(ms: f64) {
+    c::jc_set_ahead(ms)
+}
+
 #c(never_blocks)
 fn now() f64 {
     return c::jc_now()

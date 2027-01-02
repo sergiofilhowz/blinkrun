@@ -7,17 +7,27 @@
 @_native("rt.tls") func _tls(_ what: Int, _ one: Int, _ at: Int, _ count: Int) -> Int
 
 public final class _Secure {
-    public enum Phase: Int { case shaking, judging, open, over, failed }
+    public enum Phase: Int { case shaking, judging, open, over, failed, signing }
+    public enum Key: UInt8 { case p256, p384, p521, rsa }
     private let one: Int, file: Int32
     /// Whether there is something to send that the socket hasn't taken yet
     public private(set) var owes = true
-    /// Begins with who is called `name`, and offers what may be spoken inside, the best first.
-    public init(_ file: Int32, _ name: String, _ protocols: [String] = [], old: Bool = true, new: Bool = true) {
+    /// What signs for this side where it has shown a certificate: by the number that TLS has for the way, and nothing where it can't
+    public var sign: ((UInt16, [UInt8]) -> [UInt8]?)?
+    /// Begins with who is called `name`, and offers what may be spoken inside, the best first; or as the server, with who speaks first, and
+    /// then `asks` is for a certificate of the other end, and `needs` is for who goes no further without one.
+    public init(_ file: Int32, _ name: String, _ protocols: [String] = [], suites: [UInt16] = [], old: Bool = true, new: Bool = true, serves: Bool = false, asks: Bool = false, needs: Bool = false) {
         self.file = file
-        let first = Array(([name] + protocols).joined(separator: "\0").utf8), all = [(old ? 1 : 0) | (new ? 2 : 0)] + first
+        let flags: UInt8 = (old ? 1 : 0) | (new ? 2 : 0) | (serves ? 4 : 0) | (asks ? 8 : 0) | (needs ? 16 : 0)
+        let all = [flags, UInt8(suites.count)] + suites.flatMap { [UInt8($0 >> 8), UInt8($0 & 255)] } + Array(([name] + protocols).joined(separator: "\0").utf8)
         one = all.withUnsafeBytes { _tls(0, 0, Int(bitPattern: $0.baseAddress), all.count) }
     }
     deinit { _ = _tls(9, one, 0, 0) }
+    private func tell(_ what: Int, _ b: [UInt8]) { _ = b.withUnsafeBytes { _tls(what, one, Int(bitPattern: $0.baseAddress), b.count) } }
+    /// Who this side is: its certificates, its own first. It has to be known before the handshake needs it.
+    public func show(_ key: Key, _ chain: [[UInt8]]) { tell(11, [key.rawValue] + chain.flatMap { [UInt8($0.count >> 16), UInt8($0.count >> 8 & 255), UInt8($0.count & 255)] + $0 }) }
+    /// A key that the other end has too
+    public func share(_ name: [UInt8], _ key: [UInt8]) { tell(12, [UInt8(name.count >> 8), UInt8(name.count & 255)] + name + key) }
 
     private func fact(_ n: Int) -> Int { return _tls(7, one, n, 0) }
     public var phase: Phase { return Phase(rawValue: fact(0))! }
@@ -30,7 +40,7 @@ public final class _Secure {
         return fact(4) != 0 ? _Secure.heard[n] ?? -9802 : _Secure.found[n] ?? -9838
     }
     private static let heard = [0: -9805, 10: -9819, 20: -9820, 21: -9821, 22: -9822, 30: -9823, 40: -9824, 41: -9825, 42: -9808, 43: -9826, 44: -9827, 45: -9828, 46: -9825, 47: -9830, 48: -9831, 49: -9832, 50: -9833, 51: -9834, 60: -9835, 70: -9836, 71: -9837, 80: -9838, 86: -9860, 90: -9839, 100: -9840, 110: -9800, 111: -9800, 112: -9800, 113: -9800, 114: -9808, 115: -9864, 116: -9829]
-    private static let found = [10: -9856, 20: -9846, 22: -9847, 47: -9830, 50: -9859, 51: -9845, 70: -9836]
+    private static let found = [10: -9856, 20: -9846, 22: -9847, 40: -9858, 47: -9830, 50: -9859, 51: -9845, 70: -9836, 80: -9810, 109: -9858, 115: -9864, 116: -9829]
     private func name(_ what: Int) -> [UInt8] {
         let n = _tls(what, one, 0, 0)
         return [UInt8](unsafeUninitializedCapacity: n) { room, count in count = n == 0 ? 0 : _tls(what, one, Int(bitPattern: room.baseAddress), n) }
@@ -38,7 +48,11 @@ public final class _Secure {
     /// What is spoken inside, if the other end chose that
     public var `protocol`: String { return String(decoding: name(10), as: UTF8.self) }
     /// The certificates that the other end showed, its own first
-    public var certificates: [[UInt8]] { return (0..<fact(5)).map { name(11 + $0) } }
+    public var certificates: [[UInt8]] { return (0..<fact(5)).map { name(32 + $0) } }
+    /// Whether the other end would like one of ours
+    public var isAsked: Bool { return fact(6) != 0 }
+    /// What the client asked for, by name
+    public var host: String { return String(decoding: name(15), as: UTF8.self) }
 
     /// Goes as far as it gets with what has come and what may go: its phase, or what the socket has against it.
     public func shake() -> (Phase, Int) {
@@ -46,6 +60,7 @@ public final class _Secure {
             let sent = flush()
             if sent < 0, sent != -35 { return (phase, sent) }
             let p = phase
+            if p == .signing { tell(14, sign?(UInt16(fact(7)), name(13)) ?? []); owes = true; continue }
             if p != .shaking { return (p, 0) }
             let n = withUnsafeTemporaryAllocation(byteCount: 16384, alignment: 16) { take($0.baseAddress!, 16384) }
             if n <= 0 { return (phase, n) }

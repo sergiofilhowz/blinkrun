@@ -273,13 +273,15 @@ final class HostedPlace: MKAnnotationView {
     private var inner: UIView?, name = MapLabel()
     func shows(_ v: AnyView, _ anchor: UnitPoint, _ title: String?, _ e: EnvironmentValues) {
         let h = _hosts(v, e, in: inner)
+        // Who wrote the view says what is heard of it.
+        isAccessibilityElement = false
         if h !== inner { inner?.removeFromSuperview(); inner = h; insertSubview(h, at: 0) }
         let s = h.sizeThatFits(CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
         bounds.size = s
         h.frame = bounds
         centerOffset = CGPoint(x: (0.5 - anchor.x) * s.width, y: (0.5 - anchor.y) * s.height)
         if name.superview == nil { name.isUserInteractionEnabled = false; addSubview(name) }
-        name.set(title, .systemFont(ofSize: 11, weight: .semibold))
+        name.set(title, .systemFont(ofSize: 10, weight: .semibold))
         name.center = CGPoint(x: s.width / 2, y: s.height + 2 + name.bounds.height / 2)
     }
 }

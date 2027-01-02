@@ -1,8 +1,7 @@
 # What is guessed here
 
-What we know only from Apple's documentation, which says that the translator doesn't work in a simulator. The question is `ios-charts-minds` [translate].
+Measured on Apple's simulator: the languages, that none goes with another, the errors and their words (`ios-charts-minds` [translate]).
 
-- The languages that it knows; `status` of two of them is `.supported`, of one and the same `.unsupported`
-- The error of a text that can't be translated (`.internalError`) and the words of all errors; that the log says once why
+Guessed: the words of `.alreadyCancelled` and `.notInstalled`, and that the log says once why nothing is translated.
 
 Not there: the sheet of `translationPresentation`, which says `unready` when it is to be shown.

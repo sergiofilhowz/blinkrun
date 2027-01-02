@@ -3,7 +3,7 @@
 # Swift 6.4 wrote on a Mac, which is kept beside it (`.out`, with the exit code at the end).
 #
 #   tools/programs.sh [name...]      SWIFT=<binary>, by default the development one; OUT=<folder>;
-#                                    JOBS=<how many at once>, by default 6
+#                                    JOBS=<how many at once>, by default 6; WAYS=<options for all>
 #
 # A program whose first line is `// with X Y` has `programs/with/X.swift` and `Y.swift` before it, and
 # one whose first line is `// Swift 6` is in that language, not in Swift 5.
@@ -31,7 +31,7 @@ run() {
         cat "$file" >>"$out/made/$1.swift"
         file=$out/made/$1.swift
     fi
-    timeout -k 2 "${LIMIT:-20}" "$swift" --lib=../../ios/lib --lib=../../ios/modules "${c[@]}" "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null
+    timeout -k 2 "${LIMIT:-20}" "$swift" ${WAYS:-} --lib=../../ios/lib --lib=../../ios/modules "${c[@]}" "$file" >"$out/$1.out" 2>"$out/$1.err" </dev/null
     echo "exit $?" >>"$out/$1.out"
 }
 

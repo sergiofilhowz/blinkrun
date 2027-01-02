@@ -89,6 +89,7 @@ fn (m: mut Maker)->make_code(id: u32) {
         Ik.Bound, Ik.Plain, Ik.Curried, Ik.Held => m->make_plain(id, key)
         Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter => m->make_witness(id, key)
         Ik.Open => m->make_open(id, key)
+        Ik.Stands => m->make_stand(id, key)
         Ik.Convert => m->make_convert(id, key)
         Ik.ConvertValue => m->make_convert_value(id, key)
         Ik.Cast => m->make_cast(id, key)
@@ -131,7 +132,7 @@ pub fn (m: mut Maker)->name_of(id: u32) String {
         Ik.Setter => what = "set"
         Ik.New => what = "new"
         Ik.Closure, Ik.Later => what = "closure"
-        Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter, Ik.Open => what = "witness"
+        Ik.Witness, Ik.WitnessGetter, Ik.WitnessSetter, Ik.Open, Ik.Stands => what = "witness"
         Ik.End => what = "end"
         Ik.EndAt => what = "end at"
         Ik.CopyAt => what = "copy"
@@ -2621,6 +2622,20 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             if m.w.decl(found.decl).kind == lang::Dk.Subscript && kind == Ik.Body {
                 kind = Ik.Getter
             }
+            if kind != Ik.Setter && found.decl != q.decl {
+                let asked: u32 = m->type_of_decl(
+                    q.decl,
+                    q.pack,
+                    m->plain_type(m->self_of(q.decl, q.pack)),
+                )
+                let given: u32 = m->type_of_decl(found.decl, found.pack, found.type)
+                if !m->is_taken_as(given, asked) {
+                    var key: Key = Key.of(Ik.Stands, found.decl, found.pack)
+                    key.type = found.type
+                    key.b = asked
+                    return m->instance(key)
+                }
+            }
             return m->instance(Key.of(kind, found.decl, found.pack))
         }
         Qk.New => {
@@ -2642,6 +2657,68 @@ pub fn (m: mut Maker)->answer(question: u32, info: u64) ?u32 {
             return m->instance(key)
         }
     }
+}
+
+// Whether who knows only the second type can call what is of the first one, word by word.
+fn (m: mut Maker)->is_taken_as(given: u32, asked: u32) bool {
+    if m.kind_of(asked) == lang::Kd.Function && m.kind_of(given) == lang::Kd.Function {
+        return m->same_calls(given, asked)
+    }
+    return m->same_form(given, asked)
+}
+
+// An override that gives a `String` for an `Any?`, or takes an optional for what always is there,
+// for who knows only the member that it stands for.
+fn (m: mut Maker)->make_stand(id: u32, key: Key) {
+    let d: lang::Decl = m.w.decl(key.decl)
+    let frame: usize = m->frame_for(id, key, key.type)
+    m.node = d.node
+    let real: u32 = m->type_of_decl(key.decl, key.pack, key.type)
+    var result: u32 = key.b
+    if d.kind != lang::Dk.Var {
+        result = m.w.types.result(key.b)
+    }
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    var args = List<Val>.new()
+    if d.kind != lang::Dk.Var {
+        args = m->take_params(mut list, key.b)
+    }
+    var of: u32 = key.type
+    if is_static(d) {
+        of = m.w.types->make(lang::Kd.Meta, key.type, [])
+    }
+    let self: Val = m->take_param(mut list, of, false)
+    m->entry(list)
+    m->pass_on((d.flags & lang::D_ASYNC) != 0)
+    for i in 0..<args.len() {
+        let flags: u32 = m.w.types.param_flags(real, i)
+        var to: u32 = m.w.types.param(real, i)
+        if (flags & lang::ARG_VARIADIC) != 0 {
+            to = m.w->array(to)
+        }
+        if (flags & lang::ARG_INOUT) != 0 {
+            args[i].place = true
+        } else if args[i].type != to {
+            args[i] = m->convert(args[i], to)
+        }
+    }
+    var r: Request = Request.of(key.decl, key.pack, key.type, m.mark())
+    r.above = true
+    var v: Val = Val.nothing(lang::T_VOID)
+    if d.kind == lang::Dk.Var {
+        v = m->read_member(key.decl, key.pack, self, key.type, true)
+    } else if d.kind == lang::Dk.Subscript {
+        v = m->read_index(r, args, self)
+    } else {
+        v = m->call(r, own args, self)
+    }
+    if m.c.ended() {
+        return
+    }
+    let made: Val = m->take(m->convert(v, result))
+    m->close(m.frames[frame].base)
+    m->give(made, out)
 }
 
 // What an object of class `type` has for a member of a class above it.
@@ -2776,7 +2853,7 @@ fn (m: mut Maker)->pack_like(one: u32, holder: u32, decl: u32, pack: u32, own_ty
         }
         // It takes as much as that one, or more: of two with one name, `f(_: Cat)` is another one
         // than `f(_: Animal)`.
-        if !m->same_form(q, p) {
+        if !m->same_form(q, p) && !m.w->takes_place_of(q, p, false) {
             return null
         }
     }

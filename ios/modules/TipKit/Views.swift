@@ -1,3 +1,4 @@
+@_spi(Modules) import Foundation
 import SwiftUI
 import UIKit
 
@@ -50,7 +51,7 @@ private struct Usual: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) { if let t = c.title { t.font(.headline) }; if let m = c.message { m.font(.subheadline).foregroundStyle(.secondary) } }.frame(maxWidth: .infinity, alignment: .leading)
-                    Button { c.tip.invalidate(reason: .tipClosed) } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary) }.buttonStyle(.plain).accessibilityLabel("Close")
+                    Button { c.tip.invalidate(reason: .tipClosed) } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary) }.buttonStyle(.plain).accessibilityLabel(String(system: "Close"))
                 }
                 ForEach(c.actions) { a in Divider().padding(.vertical, 8); Button { a.handler(); c.perform(a) } label: { a.label().font(a.index == 0 ? .body.weight(.semibold) : .body).frame(maxWidth: .infinity, alignment: .leading) }.disabled(a.disabled).buttonStyle(.borderless) }
             }
