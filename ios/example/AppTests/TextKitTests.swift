@@ -492,6 +492,71 @@ import XCTest
         XCTAssertEqual(Seen.runs(Text(s).lineLimit(2), 150), "4+4R+5+4R+1|4+5R")
         XCTAssertEqual(Seen.runs(Text("abc def"), 300), "7")
     }
+    /// What another font writes is a run of its own, be it only the blank between two words, and says that font's name.
+    func testARunForEachFontThatWritesALine() {
+        XCTAssertEqual(Seen.runs(Text("שלום עולם"), 300), "4R+1R+4R")
+        XCTAssertEqual(Seen.runs(Text("漢字かな交じり文です"), 300), "2+2+1+2+1+2")
+        XCTAssertEqual(Seen.runs(Text("שלום 👍🏽 עולם"), 300), "4R+1R+1R+1R+4R")
+        XCTAssertEqual(Seen.runs(Text("ภาษาไทย"), 300), "7")
+        func fonts(_ s: String) -> [String] {
+            let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font]))
+            return (CTLineGetGlyphRuns(l) as! [CTRun]).map { r in
+                var all = [CFIndex](repeating: 0, count: CTRunGetGlyphCount(r))
+                CTRunGetStringIndices(r, CFRange(location: 0, length: 0), &all)
+                return "\(CTFontCopyPostScriptName((CTRunGetAttributes(r) as! [String: Any])[kCTFontAttributeName as String] as! CTFont)) \(all[0])"
+            }
+        }
+        XCTAssertEqual(fonts("שלום abc"), [".SFUI-Regular 5", ".SFUI-Regular 4", ".SFHebrew-Regular 3"])
+        XCTAssertEqual(fonts("漢字かな"), [".PingFangUITextSC-Regular 0", ".CJKSymbolsFallbackSC-Regular 2"])
+        XCTAssertEqual(fonts("한국어 글자"), [".AppleSDGothicNeoI-Regular 0", ".SFUI-Regular 3", ".AppleSDGothicNeoI-Regular 4"])
+        XCTAssertEqual(fonts("e\u{308} 👍🏽"), [".SFUI-Regular 0", ".AppleColorEmojiUI 3"])
+    }
+    /// The dots are of the font that wrote the first letter that is gone, and a cut line keeps what letters there are as they stood.
+    func testDotsAreOfTheFontOfWhatIsGone() throws {
+        func rect(_ s: String, _ w: CGFloat) -> CGFloat { (s as NSString).boundingRect(with: CGSize(width: w, height: 25), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [.font: font], context: nil).width }
+        let chinese = "这是一段中文文字，用来测试省略号。", korean = "한국어로 쓰인 조금 긴 문장입니다"
+        for (s, w, wide) in [(chinese, 40, 33.70), (chinese, 136, 134.81), (korean, 40, 29.41), (korean, 64, 57.36), (korean, 80, 73.53), (korean, 160, 158.64), ("हिन्दी में लिखा हुआ", 40, 26.87), ("هذا نص طويل باللغة العربية هنا", 40, 34.85)] as [(String, CGFloat, CGFloat)] {
+            XCTAssertEqual(rect(s, w), wide, accuracy: 0.05, "\(s) \(w)")
+        }
+        func cut(_ s: String, _ w: Double, _ how: CTLineTruncationType) throws -> Double {
+            let all = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font])), dots = CTLineCreateWithAttributedString(NSAttributedString(string: "\u{2026}", attributes: [.font: font]))
+            return CTLineGetTypographicBounds(try XCTUnwrap(CTLineCreateTruncatedLine(all, w, how, dots)), nil, nil, nil)
+        }
+        let mixed = "abc שלום def עולם ghi מילים"
+        XCTAssertEqual(try cut(mixed, 140, .end), 138.08, accuracy: 0.02)
+        XCTAssertEqual(try cut(mixed, 40, .middle), 33.39, accuracy: 0.02)
+        XCTAssertEqual(try cut(mixed, 100, .start), 94.94, accuracy: 0.02)
+        XCTAssertEqual(try cut("हिन्दी में लिखा हुआ एक लंबा वाक्य", 48, .middle), 26.87, accuracy: 0.05)
+    }
+    /// Which way the dots go in a text that an app draws, and what is left beside them.
+    func testDotsAmongWordsThatGoBothWays() {
+        func runs(_ s: String, _ m: Text.TruncationMode, _ w: CGFloat) -> String { Seen.runs(Text(s).lineLimit(1).truncationMode(m), w) }
+        let mixed = "abc שלום def עולם ghi מילים"
+        XCTAssertEqual([72, 84, 102].map { runs(mixed, .middle, $0) }, ["3+4R+1R", "3+1+5R", "3+1+3+5R"])
+        XCTAssertEqual([42, 84].map { runs(mixed, .tail, $0) }, ["3+1R", "4+4R+1"])
+        XCTAssertEqual([42, 78].map { runs("one 12 שלום 34 two", .tail, $0) }, ["3+1", "6+1R"])
+        XCTAssertEqual([42, 84].map { runs("שלום abcdef", .middle, $0) }, ["1+2+1R", "1+5+3R"])
+        // Where no letter fits in front there are only the dots.
+        XCTAssertEqual([runs("one 12 שלום 34 two", .middle, 30), runs("abcdef שלום", .middle, 30)], ["1", "1+1"])
+    }
+    /// A last line of Chinese or Japanese that is one word or less gets a letter more from the one above it.
+    func testALabelsLastLineHasMoreThanAWord() {
+        func wide(_ s: String, _ w: CGFloat) -> CGFloat { let l = UILabel(); (l.font, l.numberOfLines, l.text) = (font, 2, s); return l.sizeThatFits(CGSize(width: w, height: 1e4)).width }
+        XCTAssertEqual([200, 216, 232].map { wide("これは日本語の文章で、長いです。", $0) }, [198.667, 198.667, 215], accuracy: 0.34)
+        XCTAssertEqual([184, 200].map { wide("abc漢字def仮名ghi交じり文", $0) }, [177, 177], accuracy: 0.34)
+    }
+    /// Of two text views with one layout the first one knows all of the text, and the other none.
+    func testViewsThatShareALayout() {
+        let store = NSTextStorage(string: words, attributes: [.font: font]), m = NSLayoutManager(), all = [60, 400].map { NSTextContainer(size: CGSize(width: 200, height: $0)) }
+        store.addLayoutManager(m)
+        for c in all { m.addTextContainer(c) }
+        let views = all.map { UITextView(frame: CGRect(x: 0, y: 0, width: 200, height: 60), textContainer: $0) }
+        views[1].selectedRange = NSRange(location: 3, length: 4)
+        XCTAssertEqual(views[1].selectedRange, NSRange(location: 0, length: 0))
+        XCTAssertNil(views[1].closestPosition(to: CGPoint(x: 20, y: 20)))
+        XCTAssertEqual(views[1].caretRect(for: views[1].endOfDocument), .zero)
+        XCTAssertEqual(views[0].offset(from: views[0].beginningOfDocument, to: views[0].endOfDocument), (words as NSString).length)
+    }
     /// Letters that come one after the other, as those do that an attribute of the app's own says.
     func testLettersComeOneAfterTheOther() {
         func ink(_ elapsed: Double) -> [Bool] {
@@ -540,3 +605,4 @@ private struct Seen: TextRenderer {
         return told.runs
     }
 }
+private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: accuracy, "\(a)", line: line) } }

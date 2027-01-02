@@ -1212,6 +1212,9 @@ IN_A_ROW modules_CoreVideo_CoreVideo_swift[] = {
 IN_A_ROW modules_CoreTransferable_CoreTransferable_swift[] = {
 #embed "../../ios/modules/CoreTransferable/CoreTransferable.swift" suffix(,)
 10};
+IN_A_ROW modules_CoreText_Writers_swift[] = {
+#embed "../../ios/modules/CoreText/Writers.swift" suffix(,)
+10};
 IN_A_ROW modules_CoreText_Widths_swift[] = {
 #embed "../../ios/modules/CoreText/Widths.swift" suffix(,)
 10};
@@ -3622,6 +3625,7 @@ static const struct {
     {"modules/CoreText/Systems.swift", modules_CoreText_Systems_swift, sizeof modules_CoreText_Systems_swift - 1},
     {"modules/CoreText/Ways.swift", modules_CoreText_Ways_swift, sizeof modules_CoreText_Ways_swift - 1},
     {"modules/CoreText/Widths.swift", modules_CoreText_Widths_swift, sizeof modules_CoreText_Widths_swift - 1},
+    {"modules/CoreText/Writers.swift", modules_CoreText_Writers_swift, sizeof modules_CoreText_Writers_swift - 1},
     {"modules/CoreTransferable/CoreTransferable.swift", modules_CoreTransferable_CoreTransferable_swift, sizeof modules_CoreTransferable_CoreTransferable_swift - 1},
     {"modules/CoreVideo/CoreVideo.swift", modules_CoreVideo_CoreVideo_swift, sizeof modules_CoreVideo_CoreVideo_swift - 1},
     {"modules/DeveloperToolsSupport/Resources.swift", modules_DeveloperToolsSupport_Resources_swift, sizeof modules_DeveloperToolsSupport_Resources_swift - 1},

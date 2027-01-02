@@ -266,6 +266,8 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
         return g
     }
     /// What has the letters that this one lacks.
+    /// The name of the font that it stands for, in a run of letters that the system's own lacks.
+    var lentName: String?
     var fallback: CTFont?, others: [String: CTFont] = [:]
     lazy var rest: [CTFont] = (descriptor.attributes[kCTFontCascadeListAttribute] as? [CTFontDescriptor] ?? []).map { CTFont($0, size: size) }
     /// How much farther than its width the pen goes after a letter, for the one that comes next.

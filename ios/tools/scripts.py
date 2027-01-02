@@ -10,6 +10,8 @@ ten of its kind.
 
     python3 tools/scripts.py --empty                 # makes the table empty: then ask our library
     python3 tools/scripts.py QUESTION-FOLDER...
+
+It writes the one of modules/CoreText/Writers.swift too, from the answer that says which font writes what the system's lacks.
 """
 import base64
 import collections
@@ -19,6 +21,7 @@ import sys
 import textwrap
 import unicodedata
 
+WRITERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'modules', 'CoreText', 'Writers.swift')
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'modules', 'CoreText', 'Scripts.swift')
 FONTS = ['17', '17 bold', '34', 'serif 17', 'serif bold 17', 'serif 34', 'Helvetica', 'light 17', 'black 17', 'serif light 17', 'rounded 17', 'rounded bold 17', 'rounded 34', 'mono 17', 'mono bold 17']
 
@@ -177,13 +180,33 @@ def words(folder):
     return bytes(out)
 
 
-def write(names):
-    s = open(OUT).read()
+def writers(folder):
+    """Which font writes what the system's lacks: in answer.txt a line has `lacks system17`, the first letter in hexadecimal, a font, and how wide each letter from there on is."""
+    of, path = {}, os.path.join(folder, 'answer.txt')
+    for line in open(path) if os.path.exists(path) else []:
+        m = re.match(r'lacks system17 ([0-9a-f]+) (\S+): (.*)', line)
+        if m:
+            name = re.sub(r'^(\..*)-Regular$', r'\1', m[2])
+            of.update({int(m[1], 16) + i: '' if name in ('.SFUI', 'LastResort') else name for i in range(len(m[3].split()))})
+    if not of:
+        return None
+    names, out, last, before = [n for n, _ in collections.Counter(n for n in of.values() if n).most_common()], bytearray(), 0, ''
+    # What nobody asked is as what has no name.
+    for c in sorted(set(of) | {c + 1 for c in of}):
+        name = of.get(c, '')
+        if name != before:
+            out += number(c - last) + number(names.index(name) + 1 if name else 0)
+            last, before = c, name
+    return {'names': names, 'table': bytes(out)}
+
+
+def write(names, to=OUT):
+    s = open(to).read()
     for name, data in names.items():
         i = s.index('let %s = """\n' % name) + len('let %s = """\n' % name)
-        rows = ''.join('        ' + r + '\\\n' for r in textwrap.wrap(base64.b64encode(data).decode(), 240))
+        rows = ''.join('        ' + r + '\\\n' for r in textwrap.wrap(base64.b64encode(data).decode(), 240)) if isinstance(data, bytes) else '        ' + ' '.join(data) + '\\\n'
         s = s[:i] + (rows or '\n') + ('\n' if rows else '') + s[s.index('        """', i):]
-    open(OUT, 'w').write(s)
+    open(to, 'w').write(s)
 
 
 def main():
@@ -193,6 +216,9 @@ def main():
     for folder in sys.argv[1:]:
         near = digits(os.path.join(folder, 'answer')) or near
         inside = words(folder) or inside
+        fonts = writers(os.path.join(folder, 'answer'))
+        if fonts:
+            write(fonts, WRITERS)
         for to, name in ((said, 'answer'), (ours, 'ours')):
             for c, w in read(os.path.join(folder, name)).items():
                 # What an earlier question said of a letter goes first: it was asked by itself.
