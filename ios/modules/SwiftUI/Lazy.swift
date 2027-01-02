@@ -361,8 +361,9 @@ extension Lazy {
         return r
     }
     /// What puts the elements, and all that it puts
-    private var laid: (by: Box, all: [Box])? {
-        for b in sequence(first: lazyBox, next: { $0?.inside.first }) { if let b { if let l = b as? LazyStack { return (l.own, l.own.all) }; if let c = b as? Cells { return (c, c.all) } } else { return nil } }
+    private var laid: (by: Box, all: [Box])? { laid(lazyBox) }
+    private func laid(_ own: Box?) -> (by: Box, all: [Box])? {
+        for b in sequence(first: own, next: { $0?.inside.first }) { if let b { if let l = b as? LazyStack { return (l.own, l.own.all) }; if let c = b as? Cells { return (c, c.all) } } else { return nil } }
         return nil
     }
     /// Gives a view to those that came into sight, and lets those rest that are far from it. What is over the top of the screen moves nothing under it.
@@ -406,7 +407,12 @@ extension Lazy {
                 }
             } else { late = Array(b.from..<b.from + b.count) }
             guard !late.isEmpty || on != nil else { continue }
-            if !woke, looked != nil { first = look(canvas, all.filter { $0.lazyAbove === self }) }
+            if !woke, looked != nil {
+                // Who stays as others come stays too while it is found out how long those are.
+                let stays = looked!.along == h.turn && looked!.first.node != nil ? looked! : nil
+                first = look(canvas, all.filter { $0.lazyAbove === self })
+                if let stays { (looked!.along, looked!.first, looked!.at, first) = (stays.along, stays.first, stays.at, nil) }
+            }
             woke = true
             if let on, let seen, let by = b.by {
                 var at = on.at, k = on.from, was: CGFloat = 0
@@ -448,8 +454,8 @@ extension Lazy {
     /// Elements are about to come, go or change places: where all stands that is in sight or less than a page from it. Where all begins is in sight nobody stays.
     func keeps(_ h: Host) {
         let turn = h.isBusy ? h.turn : h.turn + 1
-        guard looked != nil, looked!.along != turn, !(self is ListNode), let laid, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView, scroll.contentOffset[lazyAxis] > 0.01 else { return }
-        let axis = lazyAxis, seen = far(scroll), zero = zero(laid.all)
+        guard looked != nil, looked!.along != turn, !(self is ListNode), let own = stood?.first, let laid = laid(own), let canvas = own.canvas, let scroll = canvas.view as? UIScrollView, scroll.contentOffset[lazyAxis] > 0.01 else { return }
+        let axis = lazyAxis, seen = Host.reads ? far(scroll) : scroll.bounds, zero = zero(laid.all)
         var i = 0, some: [Int] = []
         (looked!.along, looked!.there, looked!.scrolled) = (turn, [], scroll.contentOffset[axis])
         for b in laid.all where b.canvas === canvas {
