@@ -9,12 +9,22 @@ extension Scrolls {
         guard let v = scroll, var to = spot(r, anchor) else { return }
         if let along { to[along.other] = v.contentOffset[along.other] }
         guard to != v.contentOffset else { return }
-        if let a { v.glide(a.rests, along: a.value) { to } } else { if host?.scrolls.keepsPace != true { v.stops() }; v.contentOffset = to }
+        // Bars may take less of it, or more, once it is there.
+        if let a { v.glides(as: a, to: { to }) { [weak self] in self?.show(r, anchor, along: along) } } else { if host?.scrolls.keepsPace != true { v.stops() }; v.contentOffset = to }
     }
     /// A place in what is seen, which is said from the leading edge, as it is counted from the left.
     func facing(_ u: UnitPoint) -> UnitPoint { env.isTurned ? UnitPoint(x: 1 - u.x, y: u.y) : u }
     /// A room in it, counted from the leading edge, and the other way round.
     func led(_ r: CGRect) -> CGRect { env.isTurned ? CGRect(x: (scroll?.contentSize.width ?? 0) - r.maxX, y: r.minY, width: r.width, height: r.height) : r }
+}
+
+extension UIScrollView {
+    /// Goes along an animation, or as UIKit has it where nobody says how.
+    func glides(as a: Animation, to goal: @escaping () -> CGPoint?, done: @escaping () -> Void) {
+        // Bars that go as it moves make no difference before it is there.
+        let own = self as? HostingScrollView, was = own?.shown, to = { [weak own] in own?.reckoned = was; defer { own?.reckoned = nil }; return goal() }
+        if a == .default { glides(done: done, to: to) } else { glide(a.rests, along: a.value, to: to, done: done) }
+    }
 }
 
 final class HostingScrollView: UIScrollView {
@@ -38,6 +48,8 @@ final class HostingScrollView: UIScrollView {
         if drawer > 0 { i.top -= max(0, min(drawer, drawer - (-contentOffset.y - (contentInset.top - drawer)))) }
         return i
     }
+    /// What its bars took as it began to go somewhere, for who asks where that is
+    var reckoned: UIEdgeInsets?
     /// The room over what is shorter than the screen and stands at its end: an inset, for who asks.
     var lead: CGFloat = 0
     override var insetsOfBars: UIEdgeInsets { var i = shown; i.top += lead; return i }
@@ -68,6 +80,8 @@ final class HostingScrollView: UIScrollView {
     var aside = UIEdgeInsets.zero
     /// How high the title is that goes with what is in it. That room is no more once the title is gone.
     var tall: CGFloat = 0
+    /// How high a row of the bar is that goes once the title has gone, for a field to take its place: nothing comes to rest within it
+    var row: CGFloat = 0
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         guard let host = node?.host else { return }
         kept.write(into: list, scale, seen: clipsToBounds ? bounds : nil, host, self) { top?.write($0) }
@@ -190,10 +204,8 @@ class ScrollNode: OneNode, Scrolls {
     /// Where a finger that let go has it come to rest, as what the app said of its targets has it.
     func lands(_ to: CGPoint, _ from: CGPoint, _ speed: CGPoint) -> CGPoint {
         // A drawer over all else is open or closed, and so is a large title.
-        let open = -view.contentInset.top, closed = open + view.drawer
-        // The bar that a field climbs into the place of goes after the large title.
-        let bar = env.told("largeTitle", 3) == true ? ScreenBox.high : 0
-        for (a, b) in [(open, closed), (closed, closed + tall - bar), (closed + tall - bar, closed + tall)] where to.y > a && to.y < b { return CGPoint(x: to.x, y: to.y < (a + b) / 2 ? a : b) }
+        let open = -view.contentInset.top - view.slid, closed = open + view.drawer
+        for (a, b) in [(open, closed), (closed, closed + tall), (closed + tall, closed + tall + view.row)] where to.y > a && to.y < b { return CGPoint(x: to.x, y: to.y < (a + b) / 2 ? a : b) }
         guard let behavior, !(behavior is PagingScrollTargetBehavior) else { return to }
         var i = view.shown
         let open = view.drawer - view.contentInset.top, closes = isNew && tall > 0
@@ -348,7 +360,7 @@ class ScrollNode: OneNode, Scrolls {
     }
     private func close(_ a: CGPoint, _ b: CGPoint) -> Bool { abs(a.x - b.x) < 1 && abs(a.y - b.y) < 1 }
     func spot(_ r: CGRect, _ anchor: UnitPoint?) -> CGPoint? {
-        var i = view.shown, to = view.contentOffset
+        var i = view.reckoned ?? view.shown, to = view.contentOffset
         let open = view.drawer - view.contentInset.top, closes = isNew && tall > 0
         if closes { i.top = -open - tall }
         let room = CGSize(width: view.bounds.width - i.left - i.right, height: view.bounds.height - i.top - i.bottom)
@@ -480,7 +492,7 @@ extension Node {
         }
         if let a, p.view.window != nil {
             // How long those on the way are is known as they come: where it goes is looked up at each step.
-            return p.view.glide(a.rests, along: a.value) { [weak self] in self?.place(of: id).flatMap { $0.own.spot($0.at, anchor) } } done: { [weak self] in self?.scrollTo(id, anchor) }
+            return p.view.glides(as: a, to: { [weak self] in self?.place(of: id).flatMap { $0.own.spot($0.at, anchor) } }) { [weak self] in self?.scrollTo(id, anchor) }
         }
         // Nothing in sight has to stay there, and where it goes is what those before it say.
         var at = p.at
@@ -717,7 +729,8 @@ final class ScrollAt: Doing {
                 else if let e = now.edge { to(e, m) }
             }
             // Whoever watches it hears of it before it goes there.
-            if !now.isPositionedByUser { if began { go() } else { h.settled(go) } }
+            // A list doesn't go anywhere for it.
+            if !now.isPositionedByUser, !(s is any Listing) { if began { go() } else { h.settled(go) } }
             offset = nil
             h.settled { [weak self, weak v] in if let v { self?.offset = (v.contentOffset, v.contentSize) } }
             return
