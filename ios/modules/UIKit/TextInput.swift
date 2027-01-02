@@ -1434,18 +1434,18 @@ extension UITextFieldDelegate {
     func may(_ s: String, in r: NSRange) -> Bool { delegate?.textField(self, shouldChangeCharactersInRanges: [NSValue(range: r)], replacementString: s) != false }
     /// Other words are in it, and the app has to hear of them.
     func changedByHand() { sendActions(for: .editingChanged); NotificationCenter.default.post(name: UITextField.textDidChangeNotification, object: self) }
-    private func put(_ s: String, in r: NSRange, chosen: NSRange? = nil, asking: Bool = true) {
+    private func put(_ s: String, in r: NSRange, chosen: NSRange? = nil, asking: Bool = true, typed: Bool = false) {
         // Letters stand after all tokens, wherever the caret is among them.
         if !s.isEmpty, r.location < heads.count {
             let last = max(NSMaxRange(r), heads.count)
             for i in (r.location..<min(heads.count, NSMaxRange(r))).reversed() { heads.remove(at: i); words = (words as NSString).replacingCharacters(in: NSRange(location: i, length: 1), with: "") }
             looks = nil
             let end = last - r.length, n = heads.count
-            return put(s, in: NSRange(location: n, length: max(0, end - n)), asking: asking)
+            return put(s, in: NSRange(location: n, length: max(0, end - n)), asking: asking, typed: typed)
         }
         let n = heads.count, gone = r.location < n ? r.location..<min(n, NSMaxRange(r)) : n..<n, told = chosen ?? r
-        // An app counts from its first letter.
-        if asking, Writer.isPerson, !may(s, in: NSRange(location: max(0, told.location - n), length: told.length - gone.count)) { return }
+        // An app counts from its first letter. What its own code types it isn't asked about, but what that cuts and pastes.
+        if asking, !typed || Writer.isPerson, !may(s, in: NSRange(location: max(0, told.location - n), length: told.length - gone.count)) { return }
         // A menu that is open goes as soon as somebody writes.
         choosing.close()
         inputDelegate?.textWillChange(self)
@@ -1477,15 +1477,15 @@ extension UITextFieldDelegate {
         if s == "\n" { if delegate?.textFieldShouldReturn(self) != false { returns() }; return }
         let r = marked ?? picked
         marked = nil
-        put(s, in: r)
+        put(s, in: r, typed: true)
     }
     open func deleteBackward() {
-        if let r = marked { marked = nil; return put("", in: r) }
-        guard picked.length == 0 else { return put("", in: picked) }
+        if let r = marked { marked = nil; return put("", in: r, typed: true) }
+        guard picked.length == 0 else { return put("", in: picked, typed: true) }
         guard picked.location > 0 else { return }
         // A token is chosen first, and goes with the next.
         if picked.location <= heads.count { if !keepsHeads { move(to: NSRange(location: picked.location - 1, length: 1)) }; return }
-        put("", in: (words as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
+        put("", in: (words as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1), typed: true)
     }
     open override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action.name {
