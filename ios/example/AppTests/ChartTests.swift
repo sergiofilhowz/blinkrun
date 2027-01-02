@@ -63,6 +63,36 @@ import XCTest
         show(Chart { PointMark(x: .value("x", 0), y: .value("y", 1)); PointMark(x: .value("x", 7), y: .value("y", 2)); PointMark(x: .value("x", 10), y: .value("y", 3)) })
         XCTAssertEqual(all(window).filter { $0.accessibilityValue == "2" }.first?.accessibilityLabel, "7 to 8")
     }
+    /// The scales of a chart, as its proxy tells them.
+    private func scales(_ c: some View) async throws -> ChartProxy {
+        let h = Held()
+        show(c.chartOverlay { p in Color.clear.onAppear { h.proxy = p } })
+        try await Task.sleep(for: .milliseconds(100))
+        return try XCTUnwrap(h.proxy)
+    }
+    func testAScaleEndsAtAMark() async throws {
+        func ends(_ most: Double) async throws -> Double {
+            let p = try await scales(Chart { PointMark(x: .value("x", 1), y: .value("y", most)) })
+            return p.yDomain(dataType: Double.self).last ?? -1
+        }
+        // As near to four marks as round steps come
+        for (most, end) in [(7.0, 8.0), (11, 15), (23, 30), (48, 60), (97, 100), (130, 150), (0.9, 1)] { let e = try await ends(most); XCTAssertEqual(e, end, accuracy: 1e-9, "\(most)") }
+        let given = try await scales(Chart { PointMark(x: .value("x", 1), y: .value("y", 7)) }.chartYScale(domain: 0...9))
+        XCTAssertEqual(given.yDomain(dataType: Double.self), [0, 9])
+        // An axis that nobody sees ends where the data does.
+        let hidden = try await scales(Chart { PointMark(x: .value("x", 1), y: .value("y", 7.0)) }.chartYAxis(.hidden))
+        XCTAssertEqual(hidden.yDomain(dataType: Double.self), [0, 7])
+    }
+    func testNotesHaveRoomOnTheScale() async throws {
+        func bars(_ p: AnnotationPosition, _ o: AnnotationOverflowResolution = .automatic) -> some View {
+            Chart([("a", 3), ("b", 8)], id: \.0) { e in BarMark(x: .value("x", e.0), y: .value("y", e.1)).annotation(position: p, overflowResolution: o) { Text("\(e.1)").font(.caption) } }
+        }
+        let above = try await scales(bars(.top)), below = try await scales(bars(.bottom)), over = try await scales(bars(.overlay)), none = try await scales(bars(.top, .init(x: .disabled, y: .disabled)))
+        XCTAssertEqual(above.yDomain(dataType: Int.self), [0, 10])
+        XCTAssertEqual(below.yDomain(dataType: Int.self), [-5, 10])
+        XCTAssertEqual(over.yDomain(dataType: Int.self), [0, 8])
+        XCTAssertEqual(none.yDomain(dataType: Int.self), [0, 8])
+    }
     func testBinsAreRoundNumbers() {
         let b = NumberBins(data: [1.0, 7, 12, 18, 23], desiredCount: 5)
         XCTAssertEqual(b.thresholds, [0, 5, 10, 15, 20, 25])

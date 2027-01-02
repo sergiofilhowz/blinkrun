@@ -1,5 +1,5 @@
 import CoreGraphics
-import CoreML
+@_spi(Modules) import CoreML
 import CoreVideo
 import Foundation
 @_spi(Modules) import Vision
@@ -16,8 +16,12 @@ private func look(_ m: MLModel, _ name: String, _ more: (any MLFeatureProvider)?
     guard let c = d.inputDescriptionsByName[name]?.imageConstraint else { throw NSError(domain: VNErrorDomain, code: VNError.Code.invalidModel.rawValue, userInfo: [NSLocalizedDescriptionKey: noPicture]) }
     var all: [String: Any] = [name: try MLFeatureValue(cgImage: i, orientation: p.orientation, constraint: c, options: [.cropAndScale: way, .cropRect: part])]
     for n in more?.featureNames ?? [] where all[n] == nil { all[n] = more!.featureValue(for: n) }
-    let o = try m.prediction(from: MLDictionaryFeatureProvider(dictionary: all)), names = d.outputDescriptionsByName.keys.sorted()
-    if let says = d.predictedProbabilitiesName, let v = o.featureValue(for: says) { return .labels(v.dictionaryValue.map { ("\($0.key)", $0.value.floatValue) }.sorted { ($1.1, $0.0) < ($0.1, $1.0) }) }
+    let o = try m.prediction(from: MLDictionaryFeatureProvider(dictionary: all)), names = d.outputNames
+    if let says = d.predictedProbabilitiesName, let v = o.featureValue(for: says) { 
+        // Those that are as sure as each other stay in the model's order.
+        let place = Dictionary((d.classLabels ?? []).enumerated().map { ("\($0.element)", $0.offset) }, uniquingKeysWith: { a, _ in a })
+        return .labels(v.dictionaryValue.map { ("\($0.key)", $0.value.floatValue) }.sorted { ($1.1, place[$0.0] ?? 0, $0.0) < ($0.1, place[$1.0] ?? 0, $1.0) })
+    }
     if let says = d.predictedFeatureName, let v = o.featureValue(for: says), v.type == .string { return .labels([(v.stringValue, 1)]) }
     if let labels = d.classLabels as? [String], let sure = o.featureValue(for: "confidence")?.multiArrayValue, let places = o.featureValue(for: "coordinates")?.multiArrayValue, places.shape.last == 4 {
         // Centre and size from the upper left corner, for each thing
@@ -63,7 +67,10 @@ open class VNCoreMLFeatureValueObservation: VNObservation, @unchecked Sendable {
 
 public struct CoreMLModelContainer: Hashable, @unchecked Sendable {
     fileprivate let model: MLModel, more: (any MLFeatureProvider)?, name: String
-    public init(model m: MLModel, featureProvider p: (any MLFeatureProvider)? = nil) throws { (model, more, name) = (m, p, try input(m)) }
+    public init(model m: MLModel, featureProvider p: (any MLFeatureProvider)? = nil) throws { 
+        (model, more) = (m, p)
+        do { name = try input(m) } catch { throw VisionError.invalidModel(noPicture) }
+    }
     public static func == (a: Self, b: Self) -> Bool { a.model === b.model }
     public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(model)) }
 }
@@ -85,7 +92,7 @@ public struct CoreMLRequest: ImageProcessingRequest {
     public typealias Result = [any VisionObservation]
     public static let _seeks = "what a model of the app's own sees", supportedRevisions: [Revision] = [.revision1]
     public let model: CoreMLModelContainer, revision: Revision
-    public var regionOfInterest = NormalizedRect.fullImage, cropAndScaleAction = ImageCropAndScaleAction.centerCrop
+    public var regionOfInterest = NormalizedRect.fullImage, cropAndScaleAction = ImageCropAndScaleAction.scaleToFill
     public init(model m: CoreMLModelContainer, _ r: Revision? = nil) { (model, revision) = (m, r ?? .revision1) }
     public func _found(in p: Shown) async throws -> Result? {
         let way: UInt = switch cropAndScaleAction { case .centerCrop: 0; case .scaleToFit: 1; case .scaleToFill: 2; case .scaleToFitPlus90CCWRotation: 0x101; case .scaleToFillPlus90CCWRotation: 0x102 }

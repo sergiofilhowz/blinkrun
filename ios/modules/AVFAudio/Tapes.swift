@@ -8,7 +8,7 @@ import Foundation
 private func wrong(_ code: Int) -> NSError { NSError(domain: NSOSStatusErrorDomain, code: code) }
 
 /// A clock that stands, goes at some speed, and is set.
-private struct Going {
+struct Going {
     private(set) var place = 0.0, since: Double?, speed = 1.0
     static var now: Double { ProcessInfo.processInfo.systemUptime }
     var at: Double { place + (since.map { (Self.now - $0) * speed } ?? 0) }
@@ -19,7 +19,7 @@ private struct Going {
     mutating func go(_ s: Double = 1) { place = at; (since, speed) = (Self.now, s) }
     mutating func stop() { place = heard; since = nil }
 }
-private func later(_ s: Double, _ f: @escaping () -> Void) -> Timer { let t = Timer(timeInterval: Swift.max(0.001, s), repeats: false) { _ in f() }; RunLoop.main.add(t, forMode: .common); return t }
+func later(_ s: Double, _ f: @escaping () -> Void) -> Timer { let t = Timer(timeInterval: Swift.max(0.001, s), repeats: false) { _ in f() }; RunLoop.main.add(t, forMode: .common); return t }
 
 // MARK: Player
 
@@ -161,6 +161,15 @@ open class AVAudioRecorder: NSObject, @unchecked Sendable {
         guard url.path != "/dev/null" else { return }
         let frames = Int((seconds * rate).rounded())
         try? Silence(rate: rate, channels: channels, frames: frames, bits: (settings[AVLinearPCMBitDepthKey] as? NSNumber)?.intValue ?? 16, float: settings[AVLinearPCMIsFloatKey] as? Bool ?? false).file(kind, url.pathExtension.lowercased()).write(to: url)
+    }
+}
+
+extension AVAudioRecorder {
+    /// A file whose sound is packed, of which only the length is right
+    struct Blank {
+        let url: URL, format: AVAudioFormat
+        init?(_ u: URL, _ f: AVAudioFormat) { guard known.contains(f.look.mFormatID), (1...8).contains(f.channelCount) else { return nil }; (url, format) = (u, f) }
+        func write(_ frames: Int) -> Bool { (try? Silence(rate: format.sampleRate, channels: Int(format.channelCount), frames: frames, bits: 16, float: false).file(format.look.mFormatID, url.pathExtension.lowercased()).write(to: url)) != nil }
     }
 }
 

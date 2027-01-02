@@ -21,22 +21,92 @@ final class AroundTests: XCTestCase {
         }
         return out.map { String(repeating: " ", count: $0.depth) + $0.words + ($0.many > 1 ? " x\($0.many)" : "") }.joined(separator: "\n")
     }
-    func testRowsAndBars() {
-        print(bones(app))
+    /// The line of `words` and those that are in it
+    private func part(_ all: String, _ words: String) -> String {
+        let lines = all.split(separator: "\n"), from = lines.firstIndex { $0.drop { $0 == " " }.hasPrefix(words) }
+        guard let from else { return "no \(words)" }
+        let deep = lines[from].prefix { $0 == " " }.count
+        return ([lines[from]] + lines[(from + 1)...].prefix { $0.prefix { $0 == " " }.count > deep }).map { String($0.dropFirst(deep)) }.joined(separator: "\n")
     }
+    /// A row has its ground and its words, each in views of the system's; the lines between rows are beside them, each after the row that follows.
+    func testRowsAndBars() {
+        let all = bones(app), list = part(all, "CollectionView").split(separator: "\n").filter { !$0.contains("scroll bar") }.joined(separator: "\n")
+        XCTAssertEqual(part(list, "Cell 16 208"), """
+        Cell 16 208 370 52
+         Other 16 208 370 52 x2
+         Other 16 208 370 52 x3
+            StaticText 16 208 370 52 One
+        """)
+        let kinds = list.split(separator: "\n").filter { $0.hasPrefix(" ") && !$0.hasPrefix("  ") }
+        XCTAssertEqual(kinds.prefix(9).map { $0.dropFirst() }, ["Other -16 -1580 434 1910", "Other 0 0 402 874", "Other 0 0 402 874", "Cell 16 168 370 40", "Cell 16 208 370 52", "Cell 16 260 370 52", "Other 36 259 330 1", "Other -16 330 434 1838", "Cell 16 347 370 52"])
+        // The row of the tabs is on its glass, and a tab has its picture.
+        XCTAssertTrue(part(all, "TabBar").hasPrefix("""
+        TabBar 0 791 402 83 Tab Bar
+         Other 107 791 188 62
+          Other 107 791 94 54
+          Other 107 791 188 62
+           Button 111 795 94 54 Rows
+            Image 143 800 30 28 star.fill favorite
+        """))
+        XCTAssertEqual(part(all, "Toolbar"), "Toolbar 0 0 402 874 Toolbar Toolbar\n Other 0 0 402 874")
+        // A row of the system's that fills the screen can be tapped in its middle, as what has the words can.
+        XCTAssertTrue(app.cells.element(boundBy: 1).otherElements.firstMatch.isHittable)
+    }
+    /// What comes over the app leaves it there, and what the first of them needs stays: a window with nothing in it.
     func testWhatComesOver() {
-        app.tabBars.buttons["heart"].tap()
-        for name in ["Sheet", "Balloon", "Ask", "Menu"] {
-            app.buttons[name].tap()
-            sleep(1)
-            print("=== \(name)"); print(bones(app))
-            switch name {
-            case "Sheet": app.swipeDown(velocity: .fast)
-            case "Balloon": app.otherElements["PopoverDismissRegion"].tap()
-            case "Ask": app.alerts.buttons["Yes"].tap()
-            default: app.buttons["In it"].tap()
-            }
-            sleep(1)
-        }
+        app.tabBars.buttons["Ways"].tap()
+        XCTAssertEqual(app.windows.count, 1)
+        app.buttons["Sheet"].tap()
+        XCTAssertTrue(app.staticTexts["On the sheet"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["Balloon"].exists)
+        XCTAssertEqual(app.windows.count, 1)
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(app.staticTexts["On the sheet"].waitForNonExistence(timeout: 2))
+        app.buttons["Balloon"].tap()
+        XCTAssertTrue(app.popovers.firstMatch.waitForExistence(timeout: 2))
+        XCTAssertEqual(app.otherElements["PopoverDismissRegion"].label, "dismiss popup")
+        XCTAssertEqual(app.windows.count, 2)
+        app.otherElements["PopoverDismissRegion"].tap()
+        XCTAssertTrue(app.popovers.firstMatch.waitForNonExistence(timeout: 2))
+        XCTAssertEqual(app.windows.count, 2)
+        XCTAssertEqual(app.windows.element(boundBy: 1).descendants(matching: .any).allElementsBoundByIndex.map(\.elementType), [.other, .other])
+        app.buttons["Ask"].tap()
+        // The words of an alert and its buttons each scroll, and have bars that nobody sees.
+        let alert = app.alerts["Sure?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 2))
+        XCTAssertEqual(alert.scrollViews.count, 2)
+        XCTAssertEqual(alert.otherElements.matching(NSPredicate(format: "label == 'Vertical scroll bar, 1 page'")).count, 4)
+        alert.buttons["Yes"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 2))
+    }
+    private func open(_ screen: String) { app.terminate(); app.launchArguments = ["-screen", screen]; app.launch() }
+    /// Tabs go by their pictures only where they came to a screen that was there already.
+    func testTabsThatCameLater() {
+        XCTAssertEqual(app.tabBars.buttons.allElementsBoundByIndex.map(\.identifier), ["", ""])
+        open("later")
+        app.buttons["Show"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Rows"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.tabBars.buttons.allElementsBoundByIndex.map(\.identifier), ["star", "heart"])
+    }
+    /// A day has a circle behind its number, a wheel something for each row that it has, and a box is one place.
+    func testWhatIsMadeOfMany() {
+        open("made")
+        let day = app.datePickers.firstMatch.buttons["Tuesday, February 16"]
+        XCTAssertTrue(day.isSelected)
+        XCTAssertEqual(day.descendants(matching: .any).allElementsBoundByIndex.map(\.elementType), [.other, .other, .other, .staticText])
+        XCTAssertEqual(day.otherElements.element(boundBy: 2).frame.size, CGSize(width: 44, height: 44))
+        XCTAssertEqual(app.pickerWheels.firstMatch.otherElements.count, 7)
+        XCTAssertEqual(app.otherElements.containing(.staticText, identifier: "Box").element(boundBy: app.otherElements.containing(.staticText, identifier: "Box").count - 1).staticTexts.count, 2)
+    }
+    /// A line that a row wants is there though the next row wants none; a row that has no ground of its own has the list's, and what nobody reads is one deeper.
+    func testWhatRowsSay() {
+        open("maderows")
+        func row(_ n: String) -> XCUIElement { app.cells.containing(.staticText, identifier: n).firstMatch }
+        let lines = app.collectionViews.firstMatch.children(matching: .other).allElementsBoundByIndex.map(\.frame).filter { $0.height == 1 }.map(\.minY)
+        XCTAssertTrue(lines.contains(row("C").frame.minY - 1))
+        XCTAssertFalse(lines.contains(row("B").frame.minY - 1))
+        XCTAssertFalse(lines.contains(row("None").frame.minY - 1))
+        XCTAssertEqual(["A", "None", "Red"].map { row($0).otherElements.count }, [7, 5, 7])
+        XCTAssertEqual(app.cells.allElementsBoundByIndex.last!.otherElements.count, 6)
     }
 }
