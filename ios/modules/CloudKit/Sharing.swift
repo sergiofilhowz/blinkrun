@@ -4,7 +4,6 @@ import UIKit
 
 // What several people have together in iCloud. A share is made and filled here as anywhere; the people are at Apple's.
 
-public let CKShareTitleKey = CKShare.SystemFieldKey.title, CKShareThumbnailImageDataKey = CKShare.SystemFieldKey.thumbnailImageData, CKShareTypeKey = CKShare.SystemFieldKey.shareType
 open class CKUserIdentity: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     open class LookupInfo: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         public let emailAddress: String?, phoneNumber: String?, userRecordID: CKRecord.ID?

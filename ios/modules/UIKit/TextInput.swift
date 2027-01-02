@@ -947,7 +947,7 @@ extension UITextViewDelegate {
     open override func makeTextWritingDirectionLeftToRight(_ sender: Any?) { turn(.leftToRight) }
     open override func makeTextWritingDirectionRightToLeft(_ sender: Any?) { turn(.rightToLeft) }
     /// The words alone, as one writes here.
-    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { pastes(s) } }
+    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { pastes(apart(all, at: picked)) } }
     open override func find(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: false) }
     open override func findAndReplace(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: true) }
     open override func findNext(_ sender: Any?) { findInteraction?.findNext() }
@@ -955,7 +955,7 @@ extension UITextViewDelegate {
     open override func useSelectionForFind(_ sender: Any?) { if picked.length > 0 { findInteraction?.searchText = (text as NSString).substring(with: picked) } }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
     open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: alone(picked)) } }
-    open override func paste(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { pastes(s) } }
+    open override func paste(_ sender: Any?) { if isEditable, let all = UIPasteboard.general.strings, !all.isEmpty { pastes(apart(all, at: picked)) } }
     /// Words that come from elsewhere: the delegate is asked, and they go back by themselves.
     func pastes(_ s: String) { put(s, in: marked ?? picked) }
     // Chosen in the menu, that one comes back.
@@ -1438,7 +1438,7 @@ extension UITextFieldDelegate {
     }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = text(in: Span(picked)) } }
     open override func cut(_ sender: Any?) { copy(sender); put("", in: picked) }
-    open override func paste(_ sender: Any?) { if let s = UIPasteboard.general.string { insertText(s.replacingOccurrences(of: "\n", with: " ")) } }
+    open override func paste(_ sender: Any?) { if let all = UIPasteboard.general.strings, !all.isEmpty { insertText(apart(all, at: picked).replacingOccurrences(of: "\n", with: " ")) } }
     /// The words of a field look alike, so that new looks are for what is written next, which its app hears of.
     private func alter(_ tells: Bool = true, _ f: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) { typing = f(typingAttributes ?? [:]); if tells { changedByHand() } }
     open override func pasteAndMatchStyle(_ sender: Any?) { paste(sender) }

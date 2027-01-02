@@ -476,7 +476,7 @@ extension Node {
         }
         return r.isNull ? nil : (own, v, r, late != nil || it.ups().prefix { $0 === it || $0 === own || !($0 is any Scrolls) }.contains { $0 is any Lazy }, late != nil)
     }
-    func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4) {
+    func scrollTo(_ id: AnyHashable, _ anchor: UnitPoint?, with a: Animation? = nil, again: Int = 4, far: Bool = false) {
         if again > 0, named(id) == nil, uncovers(id) {
             host?.unplaced()
             host?.settled { [weak self] in self?.scrollTo(id, anchor, with: a, again: again - 1) }
@@ -496,11 +496,11 @@ extension Node {
         }
         // Nothing in sight has to stay there, and where it goes is what those before it say.
         var at = p.at
-        if p.lazy, let h = host, let n = named(id), let stack = (n.late?.box.node ?? n.node).ups().lazy.compactMap({ $0 as? any Averaging }).first, stack.lazyBox?.canvas?.view === p.view { at.origin[stack.lazyAxis] -= stack.stands(h) }
+        if p.lazy, let h = host, let n = named(id), let stack = (n.late?.box.node ?? n.node).ups().lazy.compactMap({ $0 as? any Averaging }).first, stack.lazyBox?.canvas?.view === p.view { at.origin[stack.lazyAxis] -= stack.stands(h, far: far || p.late) }
         let was = p.view.contentOffset
         p.own.show(at, anchor)
         // Those that come into sight on the way are as long as they are, which moves it: it goes there again.
-        if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1) } }
+        if again > 0, p.late || p.view.contentOffset != was, p.lazy { host?.unplaced(); host?.settled { [weak self] in self?.scrollTo(id, anchor, again: again - 1, far: far || p.late) } }
     }
 }
 @MainActor protocol Told: Node { var toldName: String { get }; var toldValues: [Any] { get }; /* how often it was said anew */ var toldTurn: Int { get } }

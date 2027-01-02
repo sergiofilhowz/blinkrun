@@ -270,6 +270,32 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
         XCTAssertTrue(second.modelContext === c, "it stays where it was put, without a row")
         XCTAssertFalse(c.hasChanges)
     }
+    func testWhoIsDeletedStillTellsWhatItHad() throws {
+        let c = try container().mainContext, b = Novel("One")
+        c.insert(b)
+        try c.save()
+        c.delete(b)
+        try c.save()
+        XCTAssertFalse(b.isDeleted)
+        XCTAssertNil(b.modelContext)
+        XCTAssertEqual(b.title, "One")
+        c.insert(b)
+        XCTAssertTrue(b.modelContext === c && b.hasChanges && c.hasChanges)
+        try c.save()
+        XCTAssertFalse(b.hasChanges || b.isDeleted)
+        XCTAssertEqual(try c.fetchCount(FetchDescriptor<Novel>()), 0, "it is never saved again")
+    }
+    func testWhoGoesTogetherStaysTogether() throws {
+        let c = try container().mainContext, w = Novelist("Ada"), b = Novel("One")
+        c.insert(w)
+        w.novels = [b]
+        try c.save()
+        c.delete(w)
+        try c.save()
+        XCTAssertEqual(w.novels.map(\.title), ["One"])
+        XCTAssertEqual(b.writer?.name, "Ada")
+        XCTAssertNil(b.modelContext)
+    }
     /// What a context doesn't wait for, and what it waits for although nothing of it comes to be
     func testWhatCountsAsAChange() throws {
         let c = try container().mainContext, b = Novel("One"), gone = Novel("Two")

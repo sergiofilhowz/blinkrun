@@ -51,9 +51,8 @@ extension NSDate: CKRecordValue {}
 extension NSData: CKRecordValue {}
 extension CLLocation: CKRecordValue {}
 
-public let CKCurrentUserDefaultName = "__defaultOwner__", CKOwnerDefaultName = "__defaultOwner__", CKRecordZoneDefaultName = CKRecordZone.defaultZoneName
+public let CKCurrentUserDefaultName = "__defaultOwner__", CKOwnerDefaultName = "__defaultOwner__"
 open class CKRecordZone: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public static let defaultZoneName = "_defaultZone"
     open class ID: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
         public static let defaultZoneName = "_defaultZone", `default` = ID(zoneName: "_defaultZone")
         public let zoneName: String, ownerName: String
@@ -189,7 +188,7 @@ extension CKRecordKeyValueSetting { public subscript<T: CKRecordValueProtocol>(_
 extension CKRecord: CKRecordKeyValueSetting {}
 public struct CKRecordKeyValueIterator: IteratorProtocol { fileprivate var all: [(CKRecord.FieldKey, any CKRecordValueProtocol)]; public mutating func next() -> (CKRecord.FieldKey, any CKRecordValueProtocol)? { all.isEmpty ? nil : all.removeFirst() } }
 extension CKRecord: Sequence { public func makeIterator() -> CKRecordKeyValueIterator { CKRecordKeyValueIterator(all: allKeys().map { ($0, self[$0]!) }) } }
-public let CKRecordTypeUserRecord = CKRecord.SystemType.userRecord, CKRecordTypeShare = CKRecord.SystemType.share, CKRecordParentKey = CKRecord.SystemFieldKey.parent, CKRecordShareKey = CKRecord.SystemFieldKey.share, CKRecordNameZoneWideShare = "cloudkit.zoneshare"
+public let CKRecordNameZoneWideShare = "cloudkit.zoneshare"
 open class CKAsset: NSObject, CKRecordValue, @unchecked Sendable {
     public let fileURL: URL?
     public init(fileURL: URL) { self.fileURL = fileURL }
@@ -207,7 +206,7 @@ open class CKQuery: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public init(recordType: CKRecord.RecordType, predicate: NSPredicate) { (self.recordType, self.predicate) = (recordType, predicate) }
     public func copy(with: NSZone? = nil) -> Any { let q = CKQuery(recordType: recordType, predicate: predicate); q.sortDescriptors = sortDescriptors; return q }
 }
-open class CKLocationSortDescriptor: NSSortDescriptor, @unchecked Sendable { public let relativeLocation: CLLocation; public init(key: String, relativeLocation: CLLocation) { self.relativeLocation = relativeLocation; super.init(key: key, ascending: true, selector: nil) }; public init(coder: NSCoder) { unready("an archive of a CKLocationSortDescriptor") } }
+open class CKLocationSortDescriptor: NSSortDescriptor, @unchecked Sendable { public let relativeLocation: CLLocation; public init(key: String, relativeLocation: CLLocation) { self.relativeLocation = relativeLocation; super.init(key: key, ascending: true, selector: nil) }; public required init?(coder: NSCoder) { unready("CKLocationSortDescriptor in an archive") } }
 public final class CKServerChangeToken: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable { private override init() {}; public static var supportsSecureCoding: Bool { true }; public func encode(with: NSCoder) {}; public init?(coder: NSCoder) { nil }; public func copy(with: NSZone? = nil) -> Any { self } }
 
 // MARK: Who is told of changes

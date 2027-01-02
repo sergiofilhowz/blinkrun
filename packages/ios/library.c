@@ -39,6 +39,9 @@ IN_A_ROW modules__Intents_UserNotifications_Messages_swift[] = {
 IN_A_ROW modules__EventKit_MapKit_Locations_swift[] = {
 #embed "../../ios/modules/_EventKit_MapKit/Locations.swift" suffix(,)
 10};
+IN_A_ROW modules__CoreSpotlight_FoundationModels_Tool_swift[] = {
+#embed "../../ios/modules/_CoreSpotlight_FoundationModels/Tool.swift" suffix(,)
+10};
 IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
 #embed "../../ios/modules/_CoreML_Vision/Models.swift" suffix(,)
 10};
@@ -2313,6 +2316,9 @@ IN_A_ROW lib_simd_Functions_swift[] = {
 IN_A_ROW lib_os_os_swift[] = {
 #embed "../../ios/lib/os/os.swift" suffix(,)
 10};
+IN_A_ROW lib_os_LogText_swift[] = {
+#embed "../../ios/lib/os/LogText.swift" suffix(,)
+10};
 IN_A_ROW lib___C_Streams_swift[] = {
 #embed "../../ios/lib/__C/Streams.swift" suffix(,)
 10};
@@ -2733,6 +2739,9 @@ IN_A_ROW lib_Foundation_MessagesKnown_swift[] = {
 IN_A_ROW lib_Foundation_Messages_swift[] = {
 #embed "../../ios/lib/Foundation/Messages.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_Members_swift[] = {
+#embed "../../ios/lib/Foundation/Members.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_MeasurementStyle_swift[] = {
 #embed "../../ios/lib/Foundation/MeasurementStyle.swift" suffix(,)
 10};
@@ -2783,9 +2792,6 @@ IN_A_ROW lib_Foundation_JSON5_swift[] = {
 10};
 IN_A_ROW lib_Foundation_ItemProvider_swift[] = {
 #embed "../../ios/lib/Foundation/ItemProvider.swift" suffix(,)
-10};
-IN_A_ROW lib_Foundation_HostEndings_swift[] = {
-#embed "../../ios/lib/Foundation/HostEndings.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_HTTPMessages_swift[] = {
 #embed "../../ios/lib/Foundation/HTTPMessages.swift" suffix(,)
@@ -2888,6 +2894,9 @@ IN_A_ROW lib_Foundation_Compressed_swift[] = {
 10};
 IN_A_ROW lib_Foundation_ComponentsStyle_swift[] = {
 #embed "../../ios/lib/Foundation/ComponentsStyle.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_ComponentStyles_swift[] = {
+#embed "../../ios/lib/Foundation/ComponentStyles.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_CollectionsMore_swift[] = {
 #embed "../../ios/lib/Foundation/CollectionsMore.swift" suffix(,)
@@ -4159,6 +4168,7 @@ static const struct {
     {"lib/Foundation/CodingConfiguration.swift", lib_Foundation_CodingConfiguration_swift, sizeof lib_Foundation_CodingConfiguration_swift - 1},
     {"lib/Foundation/Collections.swift", lib_Foundation_Collections_swift, sizeof lib_Foundation_Collections_swift - 1},
     {"lib/Foundation/CollectionsMore.swift", lib_Foundation_CollectionsMore_swift, sizeof lib_Foundation_CollectionsMore_swift - 1},
+    {"lib/Foundation/ComponentStyles.swift", lib_Foundation_ComponentStyles_swift, sizeof lib_Foundation_ComponentStyles_swift - 1},
     {"lib/Foundation/ComponentsStyle.swift", lib_Foundation_ComponentsStyle_swift, sizeof lib_Foundation_ComponentsStyle_swift - 1},
     {"lib/Foundation/Compressed.swift", lib_Foundation_Compressed_swift, sizeof lib_Foundation_Compressed_swift - 1},
     {"lib/Foundation/Concepts.swift", lib_Foundation_Concepts_swift, sizeof lib_Foundation_Concepts_swift - 1},
@@ -4193,7 +4203,6 @@ static const struct {
     {"lib/Foundation/Grammar.swift", lib_Foundation_Grammar_swift, sizeof lib_Foundation_Grammar_swift - 1},
     {"lib/Foundation/HTTP2.swift", lib_Foundation_HTTP2_swift, sizeof lib_Foundation_HTTP2_swift - 1},
     {"lib/Foundation/HTTPMessages.swift", lib_Foundation_HTTPMessages_swift, sizeof lib_Foundation_HTTPMessages_swift - 1},
-    {"lib/Foundation/HostEndings.swift", lib_Foundation_HostEndings_swift, sizeof lib_Foundation_HostEndings_swift - 1},
     {"lib/Foundation/ItemProvider.swift", lib_Foundation_ItemProvider_swift, sizeof lib_Foundation_ItemProvider_swift - 1},
     {"lib/Foundation/JSON5.swift", lib_Foundation_JSON5_swift, sizeof lib_Foundation_JSON5_swift - 1},
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift - 1},
@@ -4211,6 +4220,7 @@ static const struct {
     {"lib/Foundation/Measurement.swift", lib_Foundation_Measurement_swift, sizeof lib_Foundation_Measurement_swift - 1},
     {"lib/Foundation/MeasurementFormatter.swift", lib_Foundation_MeasurementFormatter_swift, sizeof lib_Foundation_MeasurementFormatter_swift - 1},
     {"lib/Foundation/MeasurementStyle.swift", lib_Foundation_MeasurementStyle_swift, sizeof lib_Foundation_MeasurementStyle_swift - 1},
+    {"lib/Foundation/Members.swift", lib_Foundation_Members_swift, sizeof lib_Foundation_Members_swift - 1},
     {"lib/Foundation/Messages.swift", lib_Foundation_Messages_swift, sizeof lib_Foundation_Messages_swift - 1},
     {"lib/Foundation/MessagesKnown.swift", lib_Foundation_MessagesKnown_swift, sizeof lib_Foundation_MessagesKnown_swift - 1},
     {"lib/Foundation/Mirrors.swift", lib_Foundation_Mirrors_swift, sizeof lib_Foundation_Mirrors_swift - 1},
@@ -4351,6 +4361,7 @@ static const struct {
     {"lib/Synchronization/Mutex.swift", lib_Synchronization_Mutex_swift, sizeof lib_Synchronization_Mutex_swift - 1},
     {"lib/Synchronization/Values.swift", lib_Synchronization_Values_swift, sizeof lib_Synchronization_Values_swift - 1},
     {"lib/__C/Streams.swift", lib___C_Streams_swift, sizeof lib___C_Streams_swift - 1},
+    {"lib/os/LogText.swift", lib_os_LogText_swift, sizeof lib_os_LogText_swift - 1},
     {"lib/os/os.swift", lib_os_os_swift, sizeof lib_os_os_swift - 1},
     {"lib/simd/Functions.swift", lib_simd_Functions_swift, sizeof lib_simd_Functions_swift - 1},
     {"lib/simd/Lengths.swift", lib_simd_Lengths_swift, sizeof lib_simd_Lengths_swift - 1},
@@ -5109,6 +5120,7 @@ static const struct {
     {"modules/_CoreData_UIKit/ManagedDocument.swift", modules__CoreData_UIKit_ManagedDocument_swift, sizeof modules__CoreData_UIKit_ManagedDocument_swift - 1},
     {"modules/_CoreLocation_UserNotifications/Places.swift", modules__CoreLocation_UserNotifications_Places_swift, sizeof modules__CoreLocation_UserNotifications_Places_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
+    {"modules/_CoreSpotlight_FoundationModels/Tool.swift", modules__CoreSpotlight_FoundationModels_Tool_swift, sizeof modules__CoreSpotlight_FoundationModels_Tool_swift - 1},
     {"modules/_EventKit_MapKit/Locations.swift", modules__EventKit_MapKit_Locations_swift, sizeof modules__EventKit_MapKit_Locations_swift - 1},
     {"modules/_Intents_UserNotifications/Messages.swift", modules__Intents_UserNotifications_Messages_swift, sizeof modules__Intents_UserNotifications_Messages_swift - 1},
     {"modules/_Metal_SpriteKit/Renderer.swift", modules__Metal_SpriteKit_Renderer_swift, sizeof modules__Metal_SpriteKit_Renderer_swift - 1},

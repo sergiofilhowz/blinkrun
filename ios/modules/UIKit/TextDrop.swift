@@ -70,7 +70,7 @@ import CoreGraphics
             defer { Keyboard.moves -= 1 }
             if !wrote { own.becomeFirstResponder() }
             own.chosen = to
-            let words = all.map { $0 as! String }.joined(separator: " "), set = Self.apart(words, to, in: own.whole, own.smartInsertDeleteType != .no)
+            let all = all.map { $0 as! String }, words = all.joined(separator: " "), set = own.apart(all, at: to)
             Writer.person { own.insertText(set) }
             let here = NSRange(location: to.location + (set as NSString).range(of: words).location, length: words.utf16.count)
             if NSMaxRange(here) <= own.whole.length { own.chosen = NSRange(location: NSMaxRange(here), length: 0); self.rests(here, d) }
@@ -87,11 +87,14 @@ import CoreGraphics
         if moved { own.tells(change: true) }
     }
     private func rests(_ r: NSRange, _ d: Dragging) { if let one = own.parts(r).first { d.figure?.rests(in: inWindow(one)) } }
-    /// Words don't run into the ones beside them.
-    private static func apart(_ s: String, _ r: NSRange, in all: NSString, _ smart: Bool) -> String {
+}
+extension Choosable {
+    /// What comes from elsewhere in the place of some of its words: several things have a space between them, and none runs into the words beside it.
+    func apart(_ all: [String], at r: NSRange) -> String {
         func isWord(_ c: Character?) -> Bool { c.map { $0.isLetter || $0.isNumber } ?? false }
-        guard smart else { return s }
-        let before = all.substring(to: r.location).last, after = all.substring(from: NSMaxRange(r)).first
+        let s = all.joined(separator: " ")
+        guard smartInsertDeleteType != .no, !isSecret else { return s }
+        let before = whole.substring(to: r.location).last, after = whole.substring(from: NSMaxRange(r)).first
         return (isWord(before) && isWord(s.first) ? " " : "") + s + (isWord(after) && isWord(s.last) ? " " : "")
     }
 }

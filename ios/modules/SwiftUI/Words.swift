@@ -289,9 +289,9 @@ extension Text {
             return NSAttributedString(string: "\u{FFFC}", attributes: a)
         case .live(let l): return Text(.attributed(l.say(Date(), e.whereabouts))).attributed(e, voice, a)
         case .date(let d, let style): return written(Text.say(d, style, e))
-        case .span(let r, let pause, let down, _):
-            let now = pause ?? Date(), left = down ? r.upperBound.timeIntervalSince(max(r.lowerBound, now)) : min(r.upperBound, now).timeIntervalSince(r.lowerBound), n = Int(max(0, left))
-            return written(n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60))
+        case .span(let r, let pause, let down, let hours):
+            // It goes on until the moment at which it stands still.
+            return written(String(SystemFormatStyle.Timer(start: r.lowerBound, end: r.upperBound, down: down, clock: .init(hours: hours, most: 3, finest: .seconds(1), locale: e.locale)).format(min(pause ?? .distantFuture, Date())).characters))
         default: return written(words)
         }
     }
@@ -309,9 +309,16 @@ extension Text {
     }
     static func say(_ d: Date, _ style: DateStyle, _ e: EnvironmentValues) -> String {
         if style == .time || style == .date { let f = DateFormatter(); f.locale = e.locale; f.timeZone = e.timeZone; f.dateStyle = style == .date ? .long : .none; f.timeStyle = style == .time ? .short : .none; return f.string(from: d) }
-        let n = Int(abs(d.timeIntervalSinceNow))
-        if style == .timer { return n >= 3600 ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60) : String(format: "%d:%02d", n / 60, n % 60) }
-        return n < 60 ? "\(n) sec" : n < 3600 ? "\(n / 60) min, \(n % 60) sec" : n < 86_400 ? "\(n / 3600) hr, \(n / 60 % 60) min" : "\(n / 86_400) days, \(n / 3600 % 24) hr"
+        let now = Date(), gone = abs(d.timeIntervalSince(now)).rounded(.down), c = { var c = e.calendar; (c.timeZone, c.locale) = (e.timeZone, e.locale); return c }()
+        if style == .timer { return String(SystemFormatStyle.Clock(hours: true, most: 3, finest: .seconds(1), locale: e.locale).say(gone).characters) }
+        if style == .offset { return String(SystemFormatStyle.DateOffset(to: d, allowedFields: [.year, .month, .day, .hour, .minute, .second], maxFieldCount: 1, sign: .always()).locale(e.locale).calendar(c).format(now).characters) }
+        // The largest unit that there is, and the next one, also where there is none of it.
+        let units: [(Calendar.Component, NSCalendar.Unit)] = [(.year, .year), (.month, .month), (.day, .day), (.hour, .hour), (.minute, .minute), (.second, .second)], far = c.dateComponents(Set(units.map(\.0)), from: min(d, now), to: max(d, now))
+        let first = units.firstIndex { far.value(for: $0.0) ?? 0 != 0 } ?? 5, f = DateComponentsFormatter()
+        (f.calendar, f.unitsStyle, f.zeroFormattingBehavior, f.allowedUnits) = (c, .short, .pad, NSCalendar.Unit(units[first..<min(first + 2, 6)].map(\.1)))
+        var shown = DateComponents()
+        for u in units[first..<min(first + 2, 6)] { shown.setValue(far.value(for: u.0), for: u.0) }
+        return f.string(from: shown) ?? ""
     }
 }
 

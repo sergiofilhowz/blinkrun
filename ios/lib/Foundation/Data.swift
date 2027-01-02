@@ -560,7 +560,16 @@ open class NSMutableData: NSData, @unchecked Sendable {
 open class NSPurgeableData: NSMutableData, NSDiscardableContent, @unchecked Sendable {
     private var uses = 1, gone = false
     open func beginContentAccess() -> Bool { if gone { return false }; uses += 1; return true }
-    open func endContentAccess() { uses -= 1 }
-    open func discardContentIfPossible() { if uses <= 0 { gone = true; setData(Data()) } }
+    open func endContentAccess() { precondition(uses > 0, "-[NSPurgeableData endContentAccess] more often than -beginContentAccess"); uses -= 1 }
+    open func discardContentIfPossible() { if uses == 0 { gone = true; held = Data() } }
+    /// Nobody looks into it who didn't say so.
+    private func look(_ what: String) { if uses == 0 { _raise(.genericException, "*** -[NSPurgeableData \(what)]: <NSPurgeableData: \(ObjectBox.at(self))> accessed outside successful -beginContentAccess and -endContentAccess calls.") } }
+    open override var length: Int { get { look("length"); return super.length } set { look("length"); super.length = newValue } }
+    open override var bytes: UnsafeRawPointer { look("bytes"); return super.bytes }
+    open override var mutableBytes: UnsafeMutableRawPointer { look("mutableBytes"); return super.mutableBytes }
+    open override func copy(with zone: NSZone? = nil) -> Any { look("bytes"); return super.copy(with: zone) }
+    open override func isEqual(_ o: Any?) -> Bool { look("length"); return super.isEqual(o) }
+    open override func append(_ data: Data) { look("length"); super.append(data) }
+    open override func append(_ bytes: UnsafeRawPointer, length: Int) { look("length"); super.append(bytes, length: length) }
     open func isContentDiscarded() -> Bool { gone }
 }

@@ -3,6 +3,8 @@
 public typealias CFString = NSString
 public typealias CFMutableString = NSMutableString
 public typealias CFData = NSData
+public typealias CFCharacterSet = NSCharacterSet
+public typealias CFMutableCharacterSet = NSMutableCharacterSet
 public typealias CFAttributedString = NSAttributedString
 public typealias CFMutableAttributedString = NSMutableAttributedString
 public typealias CFMutableData = NSMutableData

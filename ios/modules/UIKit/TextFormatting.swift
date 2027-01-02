@@ -79,7 +79,7 @@ import Foundation
         public init() {}
         public init(attributes a: [NSAttributedString.Key: Any]) { take(a) }
         public init(attributes a: AttributeContainer) { take(NSAttributedString(AttributedString("x", attributes: a)).attributes(at: 0, effectiveRange: nil)) }
-        public init(string s: some AttributedStringProtocol) { let all = NSAttributedString(AttributedString(s)); self.init(string: all, range: NSRange(location: 0, length: all.length)) }
+        public init(string s: some AttributedStringProtocol) { let all = NSAttributedString(AttributedString(s[s.startIndex..<s.endIndex])); self.init(string: all, range: NSRange(location: 0, length: all.length)) }
         public init(string s: NSAttributedString, range r: NSRange) { s.enumerateAttributes(in: r, options: []) { a, _, _ in take(a) } }
         private mutating func take(_ a: [NSAttributedString.Key: Any]) {
             if let f = a[.font] as? UIFont, !fonts.contains(f) { fonts.append(f) }

@@ -100,6 +100,11 @@ struct Ground {
         going!.flow.go(to: now.animatableData, a)
         if !going!.flow.isMoving { going = nil }
     }
+    /// Places are counted from elsewhere now: where it was is so much further on.
+    final func counts(from axis: Axis, _ by: CGFloat, _ host: Host) {
+        if turn == host.turn { before?.origin[axis] += by }
+        if let going { going.flow = going.flow.changed { v in var r = CGRect.zero; r.animatableData = v; r.origin[axis] += by; return r.animatableData } }
+    }
     final func isElsewhere(_ host: Host) -> Bool { turn == host.turn && before.map { $0 != spot } == true }
     /// Who put it, and the canvas that `frame` is of.
     final private(set) weak var over: Box?
