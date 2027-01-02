@@ -158,7 +158,7 @@ extension Marked {
         var words: [String] = [], image: UIImage?
         func look(_ b: Box) {
             if let t = b as? TextBox { let s = t.string.string.replacingOccurrences(of: "\u{FFFC}", with: ""); if !s.isEmpty { words.append(s) } }
-            if let p = b as? PictureBox, image == nil { image = p.image.uiKit }
+            if let p = b as? PictureBox, image == nil { image = p.image.uiKit(p.env) }
             b.inside.forEach(look)
         }
         all.flatMap(\.boxes).forEach(look)
@@ -167,14 +167,16 @@ extension Marked {
 }
 extension Image {
     /// The same as UIKit has it.
-    @MainActor var uiKit: UIImage? {
-        switch own {
+    @MainActor func uiKit(_ e: EnvironmentValues) -> UIImage? {
+        let i: UIImage? = switch own {
         case .ui(let i): i
         case .named: kept
         case .symbol(let n): UIImage(systemName: n)
         case .pixels(let i, let k): UIImage(cgImage: i, scale: k, orientation: .up)
-        case .drawn: unready("a drawn picture in a menu")
+        case .drawn: { let r = ImageRenderer(content: environment(\.colorScheme, e.colorScheme)); r.scale = e.displayScale; return r.uiImage }()
         }
+        guard let mode: TemplateRenderingMode = look("renderingMode") else { return i }
+        return i?.withRenderingMode(mode == .template ? .alwaysTemplate : .alwaysOriginal)
     }
 }
 /// Has a title of its own over what is in it.

@@ -166,7 +166,7 @@ extension CALayerDelegate {
             changed(\CALayer.frame, from: old, to: newValue)
         }
     }
-    private var toRoot: CGAffineTransform { sequence(first: self) { $0.superlayer }.reduce(.identity) { $0.concatenating($1.toSuper) } }
+    private var toRoot: CGAffineTransform { sequence(first: self) { $0.superlayer }.reduce(.identity) { ((Self.flips ? $1.flip : nil).map { [t = $0] in t.concatenating($0) } ?? $0).concatenating($1.toSuper) } }
     open func convert(_ p: CGPoint, from other: CALayer?) -> CGPoint { p.applying((other?.toRoot ?? .identity).concatenating(toRoot.inverted())) }
     open func convert(_ p: CGPoint, to other: CALayer?) -> CGPoint { p.applying(toRoot.concatenating((other?.toRoot ?? .identity).inverted())) }
     open func convert(_ r: CGRect, from other: CALayer?) -> CGRect { r.applying((other?.toRoot ?? .identity).concatenating(toRoot.inverted())) }
@@ -202,7 +202,22 @@ extension CALayerDelegate {
     // MARK: Look
     open var opacity: Float = 1 { didSet { if opacity != oldValue { turned("opacity", oldValue) } } }
     open var isHidden = false { didSet { if isHidden != oldValue { turned("hidden", oldValue) } } }
-    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false, edgeAntialiasingMask: CAEdgeAntialiasingMask = [.layerLeftEdge, .layerRightEdge, .layerBottomEdge, .layerTopEdge]
+    /// In it y goes up: what it holds lies as from its lower edge. Pictures, words and drawings stand upright for all that.
+    open var isGeometryFlipped = false { didSet { if isGeometryFlipped { Self.flips = true }; if isGeometryFlipped != oldValue { Frame.ask() } } }
+    /// Whether there ever was one like that
+    nonisolated(unsafe) private static var flips = false
+    /// From where what is in it lies to where it is seen.
+    final var flip: CGAffineTransform? { isGeometryFlipped ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY) : nil }
+    open func contentsAreFlipped() -> Bool { Self.flips && sequence(first: self) { $0.superlayer }.filter(\.isGeometryFlipped).count % 2 == 1 }
+    /// What is a picture of its own stands upright.
+    private func upright(_ list: DisplayList, _ f: () -> Void) {
+        guard contentsAreFlipped() else { return f() }
+        list.save()
+        list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY))
+        f()
+        list.restore()
+    }
+    open var masksToBounds = false, isDoubleSided = true, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false, edgeAntialiasingMask: CAEdgeAntialiasingMask = [.layerLeftEdge, .layerRightEdge, .layerBottomEdge, .layerTopEdge]
     /// A radius of its own for each corner, from the top left clockwise, for the system's own plates.
     @_spi(Modules) public var corners: [CGFloat]?
     open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { turned("backgroundColor", oldValue) } } }
@@ -258,7 +273,8 @@ extension CALayerDelegate {
     /// Its superlayer writes it among other things, in their order, and not after them. How opaque it is has then been seen to.
     public final var isWrittenAbove = false
     /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
-    open func paint(into list: DisplayList, scale: CGFloat) {
+    open func paint(into list: DisplayList, scale: CGFloat) { upright(list) { paintUpright(into: list, scale: scale) } }
+    private func paintUpright(into list: DisplayList, scale: CGFloat) {
         paintContents(into: list)
         if let drawn {
             list.save()
@@ -275,6 +291,7 @@ extension CALayerDelegate {
     func writeLayers(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
         let all = (sublayers ?? []).filter { !$0.isWrittenAbove }.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
         var turn: CATransform3D? = sublayerTransform == CATransform3DIdentity ? nil : around(sublayerTransform)
+        if let flip { let t = CATransform3D(flip); turn = turn?.then(t) ?? t }
         if let under { turn = turn?.then(under) ?? under }
         for (_, one) in all { one.write(into: list, scale: scale, under: turn) }
     }

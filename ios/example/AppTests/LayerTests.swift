@@ -42,6 +42,31 @@ import XCTest
         check(q, 50, 95, [128, 128, 255])
         check(q, 5, 50, [191, 191, 255])
     }
+    /// In a layer whose y goes up what it holds lies as from its lower edge, and a picture stands upright for all that.
+    func testALayerWhoseYGoesUp() {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { c in UIColor.green.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 20)); UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 5)) }
+        let up = CALayer(), a = plane(.blue, CGRect(x: 10, y: 10, width: 20, height: 30)), b = plane(.red, CGRect(x: 0, y: 0, width: 20, height: 10)), c = CALayer()
+        let whole = CALayer()
+        let p = picture { all in
+            whole.frame = all.bounds
+            (up.frame, up.isGeometryFlipped) = (all.bounds, true)
+            a.addSublayer(b)
+            (c.frame, c.contents) = (CGRect(x: 50, y: 10, width: 20, height: 20), image.cgImage)
+            up.addSublayer(a); up.addSublayer(c)
+            whole.addSublayer(up)
+            all.addSublayer(whole)
+        }
+        let h = up.bounds.height
+        check(p, 15, h - 35, [0, 0, 255], "ten from the lower edge")
+        check(p, 15, h - 15, [255, 0, 0], "what is in it, too")
+        check(p, 15, h - 5, [255, 255, 255], "under it")
+        check(p, 60, h - 28, [255, 0, 0], "the picture's upper edge")
+        check(p, 60, h - 12, [0, 255, 0], "its lower one")
+        XCTAssertEqual(b.convert(b.bounds, to: up), CGRect(x: 10, y: 10, width: 20, height: 10))
+        XCTAssertEqual(a.convert(a.bounds, to: whole), CGRect(x: 10, y: h - 40, width: 20, height: 30))
+        XCTAssertTrue(whole.hitTest(CGPoint(x: 15, y: h - 15)) === b)
+        XCTAssertEqual([up, a, whole].map { $0.contentsAreFlipped() }, [true, true, false])
+    }
     /// What is in a plain layer is flattened into it, and what is in this one keeps its distance.
     func testATransformLayerKeepsItsDepth() {
         for holds in [true, false] {

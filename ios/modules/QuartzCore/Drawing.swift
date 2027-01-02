@@ -78,6 +78,7 @@ extension CALayer {
         if !masksToBounds {
             let turns = copies.map { around($0).flat }
             for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.reach.applying(one.toSuper).applying(t)) } }
+            if isGeometryFlipped { r = r.union(r.offsetBy(dx: 0, dy: bounds.minY + bounds.maxY - r.minY - r.maxY)) }
         }
         return r
     }
@@ -132,7 +133,6 @@ extension CALayer {
         displayIfNeeded()
         var ends = 0
         if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
-        if isGeometryFlipped { unready("a layer whose y goes up") as Void }
         // The end of a spring is less than what can be seen, and needs no group of its own.
         let opacity = isWrittenAbove || opacity > 0.998 ? 1 : opacity
         let blend = mixing
