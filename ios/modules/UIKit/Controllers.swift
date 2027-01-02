@@ -241,6 +241,7 @@ import CoreGraphics
         // What fills the screen leaves nothing to be seen of this one.
         let left = c.fills ? parts(moves) : {}
         let there = c.coming(moves) {
+            c.adaptsAgain()
             guard let window else { return }
             if let way = c.stageWay { _ = c.view; if way == .popover { c.popoverPresentationController?.repositions() }; let s = Stage(c, way, in: window); s.place(); window.addSubview(s); if moves { s.comes(); swing = way == .question ? .question : .sheet } }
             else {
@@ -417,8 +418,8 @@ import CoreGraphics
     func presented(as t: UITraitCollection?) { imposed = t }
     func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
     private lazy var balloon = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
-    /// A question in the middle of the screen hangs on nothing.
-    open var popoverPresentationController: UIPopoverPresentationController? { (self as? UIAlertController)?.preferredStyle == .alert ? nil : balloon }
+    /// A question in the middle of the screen hangs on nothing, and neither does what is told to be a sheet.
+    open var popoverPresentationController: UIPopoverPresentationController? { (self as? UIAlertController)?.preferredStyle == .alert || toldStyle == .pageSheet || toldStyle == .formSheet ? nil : balloon }
     /// A popover has none to show: what it is where there is little room, its own controller tells.
     open var sheetPresentationController: UISheetPresentationController? { toldStyle == .popover ? nil : sheet }
     final lazy var sheet: UISheetPresentationController = UISheetPresentationController(presentedViewController: self, presenting: nil)

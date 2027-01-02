@@ -521,13 +521,15 @@ extension UIViewController {
         let said = d.adaptivePresentationStyle(for: how, traitCollection: t), floats = modalPresentationStyle == .popover
         adapted = said == .none ? (floats ? .popover : nil) : said == .automatic || said == .popover ? nil : said
         if floats, said != .none { d.presentationController(how, prepare: [nil, .formSheet, .pageSheet].contains(adapted) ? sheet : UIPresentationController(presentedViewController: self, presenting: nil)) }
-        guard said != .none, let other = d.presentationController(how, viewControllerForAdaptivePresentationStyle: adapted ?? .formSheet), other !== self else { return nil }
+        guard said != .none, floats || adapted != nil, let other = d.presentationController(how, viewControllerForAdaptivePresentationStyle: adapted ?? .formSheet), other !== self else { return nil }
         // What is asked for from then on is the other one. Its own delegate is asked no more.
         (other.adapted, other.modalPresentationStyle) = (nil, adapted ?? .automatic)
         other.isStandIn = true
         if other.presentationController?.delegate == nil { other.presentationController?.delegate = d }
         return other
     }
+    /// What was a popover is asked for once more as it comes, and nothing becomes of the answer: as measured.
+    func adaptsAgain() { if modalPresentationStyle == .popover, adapted != .popover, !(self is UIAlertController), let how = presentationController { _ = how.delegate?.adaptivePresentationStyle(for: how, traitCollection: traitCollection) } }
     /// Says how it comes, just before it does.
     func tellsHow() {
         guard !(self is UIAlertController), let how = presentationController, let d = how.delegate else { return }

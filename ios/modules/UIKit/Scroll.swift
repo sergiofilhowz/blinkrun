@@ -79,7 +79,7 @@ extension UIScrollViewDelegate {
     open var contentInset = UIEdgeInsets.zero { didSet { if contentInset != oldValue { let at = contentOffset; if Keyboard.place != nil { wasTouched = true }; insetsChanged(); stays(at) } } }
     /// Apple's sets where it is anew then, and who watches that hears of it.
     private func stays(_ at: CGPoint) { if contentOffset == at, _isWatched(self) { changed(\UIScrollView.contentOffset, from: at, to: at) } }
-    open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic
+    open var contentInsetAdjustmentBehavior = ContentInsetAdjustmentBehavior.automatic { didSet { if contentInsetAdjustmentBehavior != oldValue { setNeedsLayout() } } }
     open var adjustedContentInset: UIEdgeInsets { var i = restingInset; if refreshControl?.isRefreshing == true { i.top += UIRefreshControl.room }; return i }
     /// Without the room that a refresh control takes for as long as it turns.
     /// The way that it is scrolled, however little is in it, where its content says so
@@ -154,7 +154,7 @@ extension UIScrollViewDelegate {
         guard i != was else { return }
         // Nothing that fits stays pushed up as its room changes.
         defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
-        guard contentInsetAdjustmentBehavior != .never else { if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; return wasInset = i }
+        guard contentInsetAdjustmentBehavior != .never else { if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; wasInset = i; return insetsChanged() }
         if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return insetsChanged() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)

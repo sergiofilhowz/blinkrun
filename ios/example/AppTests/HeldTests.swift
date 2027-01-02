@@ -200,6 +200,43 @@ import XCTest
         XCTAssertEqual(t.log, ["row 2"])
         XCTAssertTrue(Menus.isOpen)
     }
+    private final class Old: UITableViewController {
+        var log: [String] = []
+        override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 3 }
+        override func tableView(_ t: UITableView, cellForRowAt p: IndexPath) -> UITableViewCell { let c = UITableViewCell(); c.textLabel?.text = "Row \(p.row)"; return c }
+        override func tableView(_ t: UITableView, shouldShowMenuForRowAt p: IndexPath) -> Bool { log.append("menu \(p.row)"); return p.row != 2 }
+        override func tableView(_ t: UITableView, canPerformAction a: Selector, forRowAt p: IndexPath, withSender s: Any?) -> Bool { log.append("can \(a)"); return a == #selector(copy(_:)) }
+        override func tableView(_ t: UITableView, performAction a: Selector, forRowAt p: IndexPath, withSender s: Any?) { log.append("does \(a)") }
+        override func tableView(_ t: UITableView, didHighlightRowAt p: IndexPath) { log.append("lit") }
+        override func tableView(_ t: UITableView, didUnhighlightRowAt p: IndexPath) { log.append("unlit") }
+        override func tableView(_ t: UITableView, didSelectRowAt p: IndexPath) { log.append("chosen") }
+    }
+    /// The menu that rows had before: the app is asked for what the system knows, and the row stays lit for as long as the words are there.
+    func testTheOldMenuOfARow() async throws {
+        let c = Old(style: .plain); window.rootViewController = c; window.layoutIfNeeded()
+        try await hold(200, 140)
+        XCTAssertEqual(c.log, ["lit", "menu 1", "can cut:", "can copy:", "can paste:", "unlit"])
+        XCTAssertEqual(c.tableView.cellForRow(at: IndexPath(row: 1, section: 0))?.isHighlighted, true)
+        let copy = try XCTUnwrap(Asked.tree().first { $0.label == "Copy" }); XCTAssertEqual(copy.frame, CGRect(x: 171, y: 181, width: 68, height: 44))
+        c.log = []; tap(copy.frame.midX, copy.frame.midY); try await wait(0.5)
+        XCTAssertEqual(c.log, ["does copy:"])
+        XCTAssertEqual(c.tableView.cellForRow(at: IndexPath(row: 1, section: 0))?.isHighlighted, false)
+        // One that has none is chosen, as any other that somebody rests on.
+        c.log = []; try await hold(200, 190); XCTAssertEqual(c.log, ["lit", "menu 2", "unlit", "chosen"])
+    }
+    /// A scroll view that has its insets to itself says that they changed.
+    func testInsetsThatAreTheAppsOwnAreTold() async throws {
+        final class Hears: NSObject, UIScrollViewDelegate { var log: [UIEdgeInsets] = []; func scrollViewDidChangeAdjustedContentInset(_ s: UIScrollView) { log.append(s.adjustedContentInset) } }
+        let c = UIViewController(), s = UIScrollView(frame: window.bounds), h = Hears(); s.contentSize = CGSize(width: 402, height: 2000); s.delegate = h; c.view.addSubview(s); window.rootViewController = c; window.layoutIfNeeded()
+        h.log = []; s.contentInsetAdjustmentBehavior = .never; s.layoutIfNeeded(); s.contentInset.bottom = 30; s.layoutIfNeeded()
+        XCTAssertEqual(h.log, [.zero, UIEdgeInsets(top: 0, left: 0, bottom: 30, right: 0)])
+    }
+    /// What is told to be a sheet hangs on nothing; who listens to it is asked as what it is.
+    func testASheetIsNoPopover() {
+        let c = UIViewController()
+        for s in [UIModalPresentationStyle.pageSheet, .formSheet] { c.modalPresentationStyle = s; XCTAssertNil(c.popoverPresentationController); XCTAssertNotNil(c.sheetPresentationController) }
+        c.modalPresentationStyle = .popover; XCTAssertNotNil(c.popoverPresentationController)
+    }
     func testSwiftUIsPreviewAndShape() async throws {
         struct Two: View {
             var body: some View {
