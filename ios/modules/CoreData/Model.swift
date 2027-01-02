@@ -3,14 +3,14 @@ import Combine
 
 // What an app says of the things it keeps: entities, what each of them has, and how they belong together.
 
-public enum NSAttributeType: UInt, Sendable {
+@_foreign public enum NSAttributeType: UInt, Sendable {
     case undefinedAttributeType = 0, integer16AttributeType = 100, integer32AttributeType = 200, integer64AttributeType = 300, decimalAttributeType = 400, doubleAttributeType = 500, floatAttributeType = 600
     case stringAttributeType = 700, booleanAttributeType = 800, dateAttributeType = 900, binaryDataAttributeType = 1000, UUIDAttributeType = 1100, URIAttributeType = 1200, transformableAttributeType = 1800, objectIDAttributeType = 2000, compositeAttributeType = 2100
 }
-public enum NSDeleteRule: UInt, Sendable { case noActionDeleteRule = 0, nullifyDeleteRule, cascadeDeleteRule, denyDeleteRule }
-public enum NSFetchIndexElementType: UInt, Sendable { case binary = 0, rTree }
+@_foreign public enum NSDeleteRule: UInt, Sendable { case noActionDeleteRule = 0, nullifyDeleteRule, cascadeDeleteRule, denyDeleteRule }
+@_foreign public enum NSFetchIndexElementType: UInt, Sendable { case binary = 0, rTree }
 
-open class NSPropertyDescription: NSObject, NSCopying, @unchecked Sendable {
+open class NSPropertyDescription: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     open internal(set) unowned(unsafe) var entity: NSEntityDescription
     open var name = "" { didSet { entity._changed() } }
     open var isOptional = true, isTransient = false
@@ -21,9 +21,12 @@ open class NSPropertyDescription: NSObject, NSCopying, @unchecked Sendable {
     final var _was: String?
     open var isIndexed = false, isIndexedBySpotlight = false
     open internal(set) var validationPredicates: [NSPredicate] = [], validationWarnings: [Any] = []
+    final var _isBeside = false
     /// Where it stands among all that its entity has. Entities below have it in the same place.
     final var _at = 0
     public override init() { entity = .nobody; super.init() }
+    public required init?(coder: NSCoder) { unready("an archive of a Core Data model") }
+    open func encode(with c: NSCoder) { unready("an archive of a Core Data model") }
     open func setValidationPredicates(_ all: [NSPredicate]?, withValidationWarnings w: [String]?) {
         if (all ?? []).count != (w ?? []).count { _raise(.invalidArgumentException, "Mismatch between length of validation predicates and warnings") }
         (validationPredicates, validationWarnings) = (all ?? [], w ?? [])
@@ -106,6 +109,7 @@ open class NSRelationshipDescription: NSPropertyDescription, @unchecked Sendable
     open var maxCount = 1, minCount = 1, deleteRule = NSDeleteRule.nullifyDeleteRule, isOrdered = false
     open var isToMany: Bool { maxCount != 1 }
     public override init() { super.init(); isOptional = true; minCount = 0 }
+    public required init?(coder: NSCoder) { unready("an archive of a Core Data model") }
     override var _traits: String { "r\(super._traits)|\(destinationEntity?.name ?? "")|\(inverseRelationship?.name ?? "")|\(minCount)|\(maxCount)|\(isOrdered)" }
     override func _copied() -> NSPropertyDescription {
         let c = NSRelationshipDescription()
@@ -118,6 +122,7 @@ open class NSRelationshipDescription: NSPropertyDescription, @unchecked Sendable
 open class NSFetchedPropertyDescription: NSPropertyDescription, @unchecked Sendable {
     open var fetchRequest: NSFetchRequest<any NSFetchRequestResult>?
     public override init() { super.init(); isTransient = true }
+    public required init?(coder: NSCoder) { unready("an archive of a Core Data model") }
     override func _copied() -> NSPropertyDescription { let c = NSFetchedPropertyDescription(); _fill(c); c.fetchRequest = fetchRequest; return c }
 }
 open class NSExpressionDescription: NSPropertyDescription, @unchecked Sendable {
@@ -125,23 +130,35 @@ open class NSExpressionDescription: NSPropertyDescription, @unchecked Sendable {
     public final var resultType: NSAttributeDescription.AttributeType { get { .init(expressionResultType) } set { expressionResultType = NSAttributeType(rawValue: newValue.rawValue) ?? .undefinedAttributeType } }
     override func _copied() -> NSPropertyDescription { let c = NSExpressionDescription(); _fill(c); (c.expression, c.expressionResultType) = (expression, expressionResultType); return c }
 }
-open class NSFetchIndexElementDescription: NSObject, NSCopying, @unchecked Sendable {
+open class NSFetchIndexElementDescription: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     open var property: NSPropertyDescription?, collationType: NSFetchIndexElementType, isAscending = true
     open var propertyName: String? { property?.name }
+    open internal(set) weak var indexDescription: NSFetchIndexDescription?
+    public required init?(coder: NSCoder) { unready("an archive of a Core Data model") }
+    open func encode(with c: NSCoder) { unready("an archive of a Core Data model") }
     public init(property: NSPropertyDescription, collationType: NSFetchIndexElementType) { (self.property, self.collationType) = (property, collationType) }
     public func copy(with zone: NSZone? = nil) -> Any { let c = NSFetchIndexElementDescription(property: property!, collationType: collationType); c.isAscending = isAscending; return c }
 }
-open class NSFetchIndexDescription: NSObject, NSCopying, @unchecked Sendable {
-    open var name: String, elements: [NSFetchIndexElementDescription], partialIndexPredicate: NSPredicate?
+open class NSFetchIndexDescription: NSObject, NSCopying, NSCoding, @unchecked Sendable {
+    open var name: String, partialIndexPredicate: NSPredicate?
+    open var elements: [NSFetchIndexElementDescription] { didSet { join() } }
+    private func join() { for e in elements { e.indexDescription = self } }
     open internal(set) weak var entity: NSEntityDescription?
-    public init(name: String, elements: [NSFetchIndexElementDescription]?) { (self.name, self.elements) = (name, elements ?? []) }
+    public init(name: String, elements: [NSFetchIndexElementDescription]?) { (self.name, self.elements) = (name, elements ?? []); super.init(); join() }
+    public required init?(coder: NSCoder) { unready("an archive of a Core Data model") }
+    open func encode(with c: NSCoder) { unready("an archive of a Core Data model") }
     public func copy(with zone: NSZone? = nil) -> Any { let c = NSFetchIndexDescription(name: name, elements: elements); c.partialIndexPredicate = partialIndexPredicate; return c }
 }
 
-open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
+open class NSEntityDescription: NSObject, NSCopying, NSCoding, @unchecked Sendable {
+    /// All that it has, each in its place
+    public final var _properties: [NSPropertyDescription] { _all }
     static let nobody = NSEntityDescription()
     open var name: String? { didSet { managedObjectModel?._isRenamed() } }
     open var managedObjectClassName: String! = "NSManagedObject" { didSet { _class = nil } }
+    public override init() { super.init() }
+    public required init?(coder: NSCoder) { unready("an archive of a Core Data model") }
+    open func encode(with c: NSCoder) { unready("an archive of a Core Data model") }
     deinit { for e in subentities where e.superentity === self { e.superentity = nil } }
     open var isAbstract = false
     open internal(set) unowned(unsafe) var managedObjectModel: NSManagedObjectModel!
@@ -154,9 +171,22 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
     open var versionHashModifier: String?
     open var renamingIdentifier: String? { get { _was ?? name } set { _was = newValue } }
     final var _was: String?
-    open var indexes: [NSFetchIndexDescription] = [] { didSet { for i in indexes { i.entity = self } } }
-    open var compoundIndexes: [[Any]] = []
-    open var coreSpotlightDisplayNameExpression = NSExpression(forConstantValue: "")
+    private var ownIndexes: [NSFetchIndexDescription] = []
+    /// Also those that a property or `compoundIndexes` asks for, in the way of before there were any of these
+    open var indexes: [NSFetchIndexDescription] {
+        get { ownIndexes + _own.filter { p in p.isIndexed && !ownIndexes.contains { $0.name == p.name } }.map { index(of: [$0]) } }
+        set { ownIndexes = newValue; for i in newValue { i.entity = self } }
+    }
+    private func index(of all: [NSPropertyDescription]) -> NSFetchIndexDescription {
+        let i = NSFetchIndexDescription(name: all.map(\.name).joined(separator: "_"), elements: all.map { NSFetchIndexElementDescription(property: $0, collationType: .binary) })
+        i.entity = self
+        return i
+    }
+    open var compoundIndexes: [[Any]] {
+        get { ownIndexes.filter { $0.elements.count > 1 }.map { $0.elements.compactMap(\.property) } }
+        set { ownIndexes = ownIndexes.filter { $0.elements.count < 2 } + newValue.map { all in index(of: all.compactMap { $0 as? NSPropertyDescription ?? ($0 as? String).flatMap { propertiesByName[$0] } }) } }
+    }
+    open var coreSpotlightDisplayNameExpression = NSExpression(forKeyPath: "")
     private var ownConstraints: [[Any]] = []
     open var uniquenessConstraints: [[Any]] {
         get { (superentity?.uniquenessConstraints ?? []) + ownConstraints }
@@ -282,7 +312,7 @@ open class NSEntityDescription: NSObject, NSCopying, @unchecked Sendable {
 }
 extension NSEntityDescription: NSFastEnumeration {}
 
-open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
+open class NSManagedObjectModel: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     /// Whether its classes are SwiftData's
     public final var _isSwiftData = false
     /// Only a model that was read from a file has words for its properties: errors of others say `%{PROPERTY}@`.
@@ -319,6 +349,8 @@ open class NSManagedObjectModel: NSObject, NSCopying, @unchecked Sendable {
     open var versionChecksum: String { _hashed(entityVersionHashesByName.sorted { $0.key < $1.key }.map { $0.key + $0.value.base64EncodedString() }.joined()).base64EncodedString() }
 
     public override init() {}
+    public required init?(coder: NSCoder) { unready("an archive of a Core Data model") }
+    open func encode(with c: NSCoder) { unready("an archive of a Core Data model") }
     public init?(contentsOf url: URL) {
         super.init()
         guard _read(url) else { return nil }

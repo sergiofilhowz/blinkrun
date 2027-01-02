@@ -58,7 +58,7 @@ open class Bundle: NSObject, @unchecked Sendable {
     open var appStoreReceiptURL: URL? { bundleURL.appendingPathComponent("StoreKit/sandboxReceipt") }
     open var isLoaded: Bool { true }
     open func load() -> Bool { true }
-    open func classNamed(_ n: String) -> AnyClass? { _classNamed(n) }
+    open func classNamed(_ n: String) -> AnyClass? { NSClassFromString(n) }
 
     // MARK: What it says of itself
 
@@ -176,6 +176,11 @@ open class Bundle: NSObject, @unchecked Sendable {
         if let d = t[k] as? [String: Any], let s = d["NSStringLocalizedFormatKey"] as? String { return Plurals.named(s, d) }
         return value.map { $0.isEmpty ? k : $0 } ?? k
     }
+    /// In the one of these languages that it has, whatever language the phone is in
+    open func localizedString(forKey k: String, value: String?, table name: String?, localizations wanted: [Locale.Language]) -> String {
+        for l in Bundle.matched(localizations, wanted.map(\.maximalIdentifier)) ?? [] { if let w = entry(k, name, l) { return w.forms.isEmpty ? w.format : Plurals.named(w.format, w.forms) } }
+        return value.map { $0.isEmpty ? k : $0 } ?? k
+    }
 }
 /// What a `.stringsdict` says: `%#@files@` and, for `files`, a form for one, for few and for the others.
 enum Plurals {
@@ -227,6 +232,11 @@ extension String {
     public init(localized v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil, locale) }
     public init(localized k: StaticString, defaultValue v: LocalizationValue, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.said(bundle, table, nil, key: "\(k)", locale) }
     public init(localized r: LocalizedStringResource) { self = r.said }
+    /// What goes into the places that a text left open, `\(placeholder: .int)`.
+    public struct LocalizationOptions { public var replacements: [any CVarArg]?; public init() {} }
+    public init(localized v: LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.with(o.replacements).said(bundle, table, nil, locale) }
+    public init(localized k: StaticString, defaultValue v: LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale = .current, comment: StaticString? = nil) { self = v.with(o.replacements).said(bundle, table, nil, key: "\(k)", locale) }
+    public init(localized r: LocalizedStringResource, options o: LocalizationOptions) { self = r.defaultValue.with(o.replacements).said(r.home, r.table, nil, key: r.key, r.locale, spoken: true) }
 }
 public struct LocalizedStringResource: ExpressibleByStringInterpolation, Equatable, Codable, Sendable, CustomLocalizedStringResourceConvertible {
     public enum BundleDescription: Codable, Equatable, Sendable { case main, atURL(URL), forModule(String); public static func forClass(_ c: AnyClass) -> Self { .atURL(Bundle(for: c).bundleURL) } }

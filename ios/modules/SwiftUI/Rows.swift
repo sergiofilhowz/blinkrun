@@ -4,12 +4,14 @@
 // The measures are what Apple's simulator shows (iOS 27.2).
 
 enum ListKind {
-    /// Cards with round corners, rows from edge to edge without a ground, rows from edge to edge on a grey one.
-    case cards, plain, whole
-    init(_ style: Any?) { self = style is PlainListStyle || style is InsetListStyle ? .plain : style is GroupedListStyle ? .whole : .cards }
-    var side: CGFloat { self == .cards ? 16 : 0 }
-    var inset: CGFloat { self == .cards ? 20 : 16 }
-    @MainActor var ground: UIColor { self == .plain ? .systemBackground : .systemGroupedBackground }
+    /// Cards with round corners, rows from edge to edge without a ground, rows from edge to edge on a grey one, and those of a table.
+    case cards, plain, whole, table
+    init(_ style: Any?) { self = style is PlainListStyle || style is InsetListStyle ? .plain : style is GroupedListStyle ? .whole : style is TableLook ? .table : .cards }
+    var side: CGFloat { self == .cards || self == .table ? 16 : 0 }
+    var inset: CGFloat { switch self { case .cards: 20; case .table: 8; default: 16 } }
+    /// Nothing lies under its rows but the screen.
+    var isBare: Bool { self == .plain || self == .table }
+    @MainActor var ground: UIColor { isBare ? .systemBackground : .systemGroupedBackground }
 }
 
 /// What is a list too, with more room for some controls.
@@ -17,6 +19,8 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     /// What the rows have at their sides, and the rows.
     private(set) lazy var sides = Sides(self)
     private(set) lazy var carry = Carry(self)
+    /// What comes from elsewhere, between them
+    private(set) lazy var gap = RowGap(self)
     /// The row that a finger carries to somewhere else.
     var given: ObjectIdentifier?
     /// Those that have a view, and how many there are with the others.
@@ -44,16 +48,18 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
     private(set) var keeps = EdgeInsets()
     override func keeps(_ left: CGFloat, _ right: CGFloat) -> Bool {
         let turned = env.layoutDirection == .rightToLeft
-        keeps = look == .cards ? EdgeInsets() : EdgeInsets(top: 0, leading: turned ? right : left, bottom: 0, trailing: turned ? left : right)
-        return look != .cards
+        keeps = look.side > 0 ? EdgeInsets() : EdgeInsets(top: 0, leading: turned ? right : left, bottom: 0, trailing: turned ? left : right)
+        return look.side == 0
     }
     /// Right after a title its first section needs no room over it.
     private var look = ListKind.cards, tight = false
     /// What each section is made of, one under the other, and what the app keeps free around it
     private(set) var sections: [(boxes: [Box], free: EdgeInsets)] = []
     var isCards: Bool { look == .cards }
+    /// Whether the header of a section of a table is over it, and not the names of the columns.
+    func isUnderHead(_ r: RowBox) -> Bool { sections.dropFirst().contains { $0.boxes.first is PinBox && $0.boxes.dropFirst().first.map { inwards($0).contains { $0 === r } } == true } }
     /// What the rows lie on. Without rows the list is as white as the screen.
-    private var ground: UIColor? { didSet { lay(rows.isEmpty) } }
+    private(set) var ground: UIColor? { didSet { lay(rows.isEmpty) } }
     private func lay(_ empty: Bool) { let c = ground == nil ? nil : empty ? UIColor.systemBackground : ground; if scroll?.backgroundColor != c { scroll?.backgroundColor = c } }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let now = ListKind(env.told["listStyle"]?.first), under = env.told["largeTitle"] != nil
@@ -103,7 +109,14 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
         carry.end()
         reshaped()
     }
-    func settle(_ h: Host) { rouse(h); letters(); sides.settle() }
+    func settle(_ h: Host) {
+        rouse(h)
+        slides()
+        letters()
+        sides.settle()
+    }
+    /// Those of its headers that stay in sight go where that is.
+    func slides() { for one in (lazyBox as? LazyStack)?.pins ?? [] { one.slides() } }
     /// Where one section says its letter, all beside it are asked for theirs: once they have a view they don't rest again.
     private func letters() {
         guard index != nil else { return }
@@ -129,11 +142,13 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             else if let l = b.core as? LateBox, l.isOfSections { parts.append(([], [b], [], nil, [], l)) }
             else if let last = parts.last, last.env == nil, last.late == nil { parts[parts.count - 1].rows.append(b) } else { parts.append(([], [b], [], nil, [], nil)) }
         }
+        // The names of a table's columns are over its first section, whatever that has there.
+        if look == .table, parts.count > 1, parts[0].rows.isEmpty, parts[1].late == nil { parts[1].header = parts[0].header; parts.removeFirst() }
         let rooms = parts.map { SectionRoom($0.env ?? env, look) }
         /// Half of the room to the section before, or to the one after. One that says nothing takes what the other says.
         func half(_ n: Int, to m: Int, tied: Bool) -> CGFloat { (rooms[n].spacing ?? rooms[m].spacing ?? .default).half(tied: tied) }
         let kind = look, gap: CGFloat? = env.told("listRowSpacing")
-        var out: [Box] = [], before: RowBox?
+        var out: [Box] = [], before: RowBox?, heads: [PinBox] = []
         var rows: [RowBox] = []
         var many = 0, marks: [(String, Box)] = [], sections: [(boxes: [Box], free: EdgeInsets)] = []
         defer { (self.rows, self.many, self.sections) = (rows, many, sections); mark(marks) }
@@ -143,13 +158,13 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
             defer { if let t = part.env?.told("sectionIndexLabel") as Text?, let begins { marks.append((t.words, begins)) } }
             // Of those that never showed a row is taken to be 52 points high, and what is over and under them 50, whatever the others are.
             if let late = part.late {
-                func around(_ m: Int, _ tied: Bool) -> CGFloat { kind == .plain ? 0 : half(n, to: max(0, min(parts.count - 1, m)), tied: tied) }
+                func around(_ m: Int, _ tied: Bool) -> CGFloat { kind.isBare ? 0 : half(n, to: max(0, min(parts.count - 1, m)), tied: tied) }
                 out.append(RunBox(late, late, .vertical, 0, self) { around(n - 1, $0.heads > 0) + 50 * ($0.heads + $0.feet) + 52 * $0.rows + around(n + 1, $0.feet > 0) })
                 before = nil
                 continue
             }
             let room = rooms[n], start = room.leading, end = room.trailing, l = start + kind.inset, t = end + kind.inset
-            let isPlain = kind == .plain, above = isPlain ? 0 : room.top ?? (n == 0 ? tight || !part.header.isEmpty ? 0 : 35 : half(n, to: n - 1, tied: !part.header.isEmpty))
+            let isPlain = kind.isBare, above = isPlain ? 0 : room.top ?? (n == 0 ? tight || !part.header.isEmpty ? 0 : 35 : half(n, to: n - 1, tied: !part.header.isEmpty))
             let below = isPlain ? 0 : room.bottom ?? (n == parts.count - 1 ? part.footer.isEmpty ? 20 : 0 : half(n, to: n + 1, tied: !part.footer.isEmpty))
             /// The app's own number is around the section, and not a part of it.
             func free(_ m: Int) -> CGFloat { guard !isPlain, parts.indices.contains(m), case .custom(let n)? = (rooms[n].spacing ?? rooms[m].spacing)?.own else { return 0 }; return n / 2 }
@@ -162,7 +177,11 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 return own
             }
             for h in part.header {
-                let head = HeadBox(RowRoom(insets(h, EdgeInsets(top: isPlain ? 32 : 10, leading: l, bottom: 10, trailing: t)), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: start, gap: isPlain ? 22 : 0, self)
+                // How much of what is over it is no part of it
+                let gap: CGFloat = kind == .plain ? n == 0 && tight ? 0 : 22 : kind == .table && n > 0 ? 26 : 0, room: CGFloat = kind == .table ? 11 : 10
+                let own = HeadBox(RowRoom(insets(h, EdgeInsets(top: gap + room, leading: l, bottom: room, trailing: t)), Flexible(.init(most: .infinity), .init(), .leading, h, self), self), side: kind == .table ? 0 : start, gap: gap, self)
+                var head: Box = own
+                if isPlain { let one = PinBox(own, .vertical, isFoot: false, over: gap, self); heads.last?.after = one; heads.append(one); head = one }
                 begins = begins ?? head
                 out.append(spaced(head, above, part.rows.isEmpty && part.footer.isEmpty ? below : 0))
             }
@@ -174,15 +193,16 @@ final class ListNode: ScrollNode, Listing, Lazy, Settling {
                 if late == nil { rows.append(row) }
                 many += late?.count ?? 1
                 before?.next = row
+                row.prior = before
                 before = row
-                let over: CGFloat = i > 0 ? gap ?? 0 : kind == .plain || !part.header.isEmpty ? 0 : above
-                let under: CGFloat = i == part.rows.count - 1 && kind != .plain && part.footer.isEmpty ? below : 0
+                let over: CGFloat = i > 0 ? gap ?? 0 : kind.isBare || !part.header.isEmpty ? 0 : above
+                let under: CGFloat = i == part.rows.count - 1 && !kind.isBare && part.footer.isEmpty ? below : 0
                 out.append(over + under + start + end > 0 ? Padded(EdgeInsets(top: over, leading: start, bottom: under, trailing: end), all, self) : all)
             }
             for f in part.footer { out.append(spaced(HeadBox(RowRoom(insets(f, EdgeInsets(top: 8, leading: l, bottom: 6, trailing: t)), Flexible(.init(most: .infinity), .init(), .leading, f, self), self), side: start, self), 0, below)) }
         }
         lay(out.isEmpty)
-        return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, [], self)
+        return LazyStack(.vertical, HorizontalAlignment.leading.id, 0, out, [], heads: heads, self)
     }
 }
 
@@ -205,7 +225,7 @@ final class RowRoom: Padded {
 /// A row: no shorter than a finger needs, with its ground and the line under it.
 final class RowBox: Around {
     let kind: ListKind, first: Bool, last: Bool, foot: Bool
-    weak var next: RowBox?
+    weak var next: RowBox?, prior: RowBox?
     private let own_: EdgeInsets
     private var insets: EdgeInsets {
         guard let e = list?.keeps, e.leading + e.trailing > 0 else { return own_ }
@@ -233,7 +253,8 @@ final class RowBox: Around {
     var isChosen: Bool { guard let list, !list.chosen.isEmpty, let value else { return false }; return list.chosen.contains(value) }
     init(_ b: Box, _ kind: ListKind, first: Bool, last: Bool, foot: Bool, said: [Box] = [], _ n: Node) {
         (self.kind, self.first, self.last, self.foot) = (kind, first, last, foot)
-        var own = EdgeInsets(top: 15, leading: kind.inset, bottom: 15, trailing: kind.inset)
+        let high: CGFloat = kind == .table ? 11 : 15
+        var own = EdgeInsets(top: high, leading: kind.inset, bottom: high, trailing: kind.inset)
         let inner = inwards(b)
         // Who is nearer to the row has the last word.
         for one in said + inner {
@@ -261,9 +282,9 @@ final class RowBox: Around {
         let edits = (n as? ListNode)?.edits == true
         asks = edits && (n as? ListNode)?.choice?.many == true
         (deletes, moves) = (edits && deeds.deletes && !asks, edits && deeds.moves)
-        if deletes || asks { own.leading += 40 }
-        if moves { own.trailing += 37 }
-        super.init(Flexible(.init(most: .infinity), .init(least: n.env.defaultMinListRowHeight), .leading, RowRoom(own, b, n), n), n)
+        if deletes || asks { own.leading += kind == .table ? 36 : 40 }
+        if moves { own.trailing += 32 }
+        super.init(Flexible(.init(most: .infinity), .init(least: n.env.leastRow), .leading, RowRoom(own, b, n), n), n)
     }
     /// It is as wide as the list, and what needs more room than that goes out at both sides.
     override func measure(_ p: ProposedViewSize) -> CGSize { var s = super.measure(p); if let w = p.width, w.isFinite { s.width = min(s.width, w) }; return s }
@@ -304,17 +325,17 @@ final class RowBox: Around {
     }
     /// The finger is on it, or where it leads to lies over it.
     /// One with a ground of the app's own keeps that.
-    private var isLit: Bool { under == nil && (isMarked || isChosen) }
-    private var isMarked: Bool {
-        func look(_ b: Box) -> Bool { if let p = b as? PressBox { return p.showsRow && p.pressed?.isMarked == true }; return b.inside.contains(where: look) }
-        return list?.down == key || look(own)
+    private var isLit: Bool { mark > 0 }
+    private var mark: CGFloat {
+        func look(_ b: Box) -> CGFloat { if let p = b as? PressBox { return p.showsRow ? p.pressed?.mark ?? 0 : 0 }; return b.inside.reduce(0) { max($0, look($1)) } }
+        return under != nil ? 0 : isChosen || list?.down == key ? 1 : look(own)
     }
     /// Where the circle is that says whether it is chosen.
-    var circle: CGPoint? { asks ? CGPoint(x: turned ? frame.maxX - insets.leading - 12.167 : frame.minX + insets.leading + 12.167, y: frame.midY) : nil }
+    var circle: CGPoint? { let x = insets.leading + (kind == .table ? 14 : 12.167); return asks ? CGPoint(x: turned ? frame.maxX - x : frame.minX + x, y: frame.midY) : nil }
     /// Where the sign is that takes it away.
     var sign: CGRect? { deletes ? CGRect(x: turned ? frame.maxX - insets.leading - 23 : frame.minX + insets.leading + 1.333, y: frame.midY - 10.833, width: 21.667, height: 21.667) : nil }
     /// Where the handle is that it is carried by.
-    var handle: CGRect? { moves ? CGRect(x: turned ? frame.minX + insets.trailing + 0.667 : frame.maxX - insets.trailing - 22, y: frame.midY - 5.333, width: 21.333, height: 10.667) : nil }
+    var handle: CGRect? { moves ? CGRect(x: turned ? frame.minX + insets.trailing + 1.357 : frame.maxX - insets.trailing - 22.807, y: frame.midY - 5.473, width: 21.45, height: 10.946) : nil }
     func says(_ name: String, _ v: Bool? = nil) -> Bool {
         func look(_ b: Box) -> Bool { if let m = b as? Marked, m.name == name { return v == nil || m.values[0] as? Bool == v }; return b.inside.contains(where: look) }
         return look(own)
@@ -325,8 +346,8 @@ final class RowBox: Around {
         let part = list.signs.now(), k: CGFloat = turned ? -1 : 1, mid = pen.snap(frame.midY)
         pen.list.layer(opacity: part)
         if let sign { Looks.minus(into: pen.list, at: CGPoint(x: sign.midX - k * 40 * (1 - part), y: mid), env.traits) }
-        if let circle { Looks.choice(into: pen.list, at: CGPoint(x: circle.x - k * 40 * (1 - part), y: mid), on: isChosen, tint: Looks.ink(UIColor(cgColor: env.tintInk), env.traits), env.traits) }
-        if let handle { let x = handle.midX + k * 40 * (1 - part); Looks.handle(into: pen.list, at: CGPoint(x: pen.snap(x), y: mid), env.traits) }
+        if let circle { Looks.choice(into: pen.list, at: CGPoint(x: circle.x - k * 40 * (1 - part), y: mid), on: isChosen, tint: Looks.ink(UIColor(cgColor: env.tintInk), env.traits), isOnTint: kind == .table, env.traits) }
+        if let handle { let x = handle.midX + k * 40 * (1 - part); Looks.handle(into: pen.list, at: CGPoint(x: x, y: mid), env.traits) }
         pen.list.restore()
     }
     func look(_ pen: Pen) {
@@ -336,14 +357,16 @@ final class RowBox: Around {
         if let c = list?.carry, c.isOn { c.look(self, pen) } else { face(pen, first: first, last: last, lined: true) }
         if given { pen.list.restore() }
     }
+    /// Whether the list takes something between its rows
+    var isOfInserts: Bool { list?.rows.contains { $0.deeds.inserts != nil } == true }
     /// Whether a modifier is around all of it.
     func wears(_ m: Marked) -> Bool { sequence(first: of, next: { ($0 as? Around)?.own }).contains { $0 === m } }
     /// Itself, as the first or the last of its section, and with the line under it.
     func face(_ pen: Pen, first: Bool, last: Bool, lined: Bool) {
-        let side = list?.sides.side(of: self), e = env, isLit = side == nil && isLit, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
+        let side = list?.sides.side(of: self), e = env, mark = side == nil ? mark : 0, isLit = mark > 0, r = pen.snap(frame), list = pen.list, round = kind == .cards && (first || last)
         if round { list.save(); list.clip(.rounded(r, [first ? 26 : 0, first ? 26 : 0, last ? 26 : 0, last ? 26 : 0], smooth: true)) }
         if let side {
-            let card = Looks.ink(kind == .plain ? .systemBackground : .secondarySystemGroupedBackground, e.traits)
+            let card = Looks.ink(kind.isBare ? .systemBackground : .secondarySystemGroupedBackground, e.traits)
             pen.list.save()
             pen.list.clip(.rect(r))
             side.paint(r, ground: under == nil ? card : nil, into: pen.list, scale: pen.scale, e.traits) { for one in under ?? [] { one.write(pen) }; own.write(pen); signs(pen) }
@@ -351,16 +374,30 @@ final class RowBox: Around {
             if round { list.restore() }
             return
         }
-        if let under { for one in under { one.write(pen) } } else if kind != .plain { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
-        if isLit { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
-        own.write(pen)
+        if let under { for one in under { one.write(pen) } } else if !kind.isBare { pen.one { $0.list.fill(.rect(r), .color(e.told["onGlass"] != nil ? CGColor(gray: e.colorScheme == .dark ? 1 : 0, alpha: 0.066) : Looks.ink(.secondarySystemGroupedBackground, e.traits))) } }
+        if isLit {
+            // The chosen ones of a table are as bright as what can be touched.
+            let faint = mark < 1
+            if faint { list.layer(opacity: mark) }
+            if kind == .table {
+                // Those one under the other have one plate.
+                let up: CGFloat = !first && joins(prior) ? 0 : 26, down: CGFloat = !last && joins(next) ? 0 : 26
+                pen.one { $0.list.fill(.rounded(r, [up, up, down, down], smooth: true), .color(isChosen ? e.tintInk : Looks.ink(.systemGray4, e.traits))) }
+            } else { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
+            if faint { list.restore() }
+        }
+        // A cell shows nothing beyond its edges.
+        // Of a table, those columns that it has no room for go on at its sides.
+        list.save(); list.clip(.rect(kind == .table ? r.insetBy(dx: -kind.side, dy: 0) : r)); own.write(pen); list.restore()
         signs(pen)
-        let ink = Ink.color(Looks.ink(.separator, e.traits))
+        let ink = Ink.color(kind == .table && isChosen ? CGColor(gray: 1, alpha: 0.2) : Looks.ink(.separator, e.traits))
         // Between two rows a colour of the one under it counts where the one over it has none.
         let under_ = (dyed.bottom ?? (last ? nil : next?.dyed.top)).flatMap { e.dye(AnyShapeStyle($0)).color }.map { Ink.color($0) } ?? ink
         if lined { for l in lines(r, first: first, last: last) { pen.one { p in p.list.fill(.rect(p.snap(l)), l.minY == r.minY ? ink : under_) } } }
         if round { list.restore() }
     }
+    /// Both are chosen, in a table.
+    private func joins(_ b: RowBox?) -> Bool { kind == .table && isChosen && b?.isChosen == true }
     private var isVeryFirst: Bool { first && env.told["inStack"] != nil && list?.sections.first?.boxes.first === self }
     /// The lines over and under it, where it lies there. To a test a row that goes back to its place is there already.
     func lines(_ r: CGRect, first: Bool, last: Bool, told: Bool = false) -> [CGRect] {
@@ -371,14 +408,14 @@ final class RowBox: Around {
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { all.append(CGRect(x: from, y: y, width: to - from, height: 1)) }
         if kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         // Under a bar a plain list has one over its very first row.
-        // `listRowInsets` don't move the end of a line.
-        let gap = (kind == .cards ? kind.inset + (moves ? 37 : 0) : 16) + (self.list?.keeps.trailing ?? 0)
+        // `listRowInsets` don't move the end of a line, nor does the handle of a row that can be carried.
+        let gap = (kind.side > 0 ? kind.inset : 16) + (self.list?.keeps.trailing ?? 0)
         let end = said(.listRowSeparatorTrailing) ?? (turned ? r.minX + gap : r.maxX - gap)
-        if kind == .plain, isVeryFirst, !isLit, !bare.contains(.top) { line(turned ? end : text, turned ? text : end, r.minY) }
+        if kind == .plain ? isVeryFirst : kind == .table && first && self.list?.isUnderHead(self) == true, !isLit, !bare.contains(.top) { line(turned ? end : text, turned ? text : end, r.minY) }
         // The line goes with what is next to it too.
         let open = next.map { $0.isLit || isAside($0) } ?? false
-        if !isLit, !open, !bare.contains(.bottom), lit.contains(.bottom) || last || next?.bare.contains(.top) != true {
-            if !last || kind == .plain { line(turned ? end : text, turned ? text : end, r.maxY - 1) }
+        if !isLit && !open || !last && joins(next), !bare.contains(.bottom), lit.contains(.bottom) || last || next?.bare.contains(.top) != true {
+            if !last || kind.isBare { line(turned ? end : text, turned ? text : end, r.maxY - 1) }
             else if kind == .whole { line(foot && !turned ? text : r.minX, foot && turned ? text : r.maxX, r.maxY - 1) }
         }
         return all

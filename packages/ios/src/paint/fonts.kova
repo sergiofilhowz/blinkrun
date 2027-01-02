@@ -21,6 +21,8 @@ pub const MONO: usize = 1
 // Times, whose letters `Roman` has just as wide. Upright and then italic, `Roman` bold as well.
 pub const SERIF: usize = 2
 pub const ROMAN: usize = 4
+// Not a font: see `Places`.
+const PLACES: u32 = 8
 // Outlines are kept at this size, which is large enough for `gfx` to leave them as they are.
 const KEPT_SIZE: f32 = 1024.0
 // San Francisco's capitals are 1443/2048 of the size high and Inter's 1490/2048, its small letters
@@ -46,6 +48,13 @@ enum FontKind implements std::Equality {
         shrink: f32,
         // Whether its shapes change with the size.
         optical: bool,
+        // As in `Place`
+        design: u32,
+        leans: bool,
+        even: bool,
+        // Whether each letter is put where an iPhone has it. Not where those are wider or narrower
+        // than usual, nor when they are its own.
+        placed: bool,
     },
     // So does a font of the machine for one that an iPhone has by name.
     Named {
@@ -67,10 +76,23 @@ struct ListFont {
     track: f32,
 }
 
+// What is done to the shapes of a font, so that they are where those are that they stand for.
+enum Fitting implements std::Equality, std::Hash {
+    None,
+    // Small ones are made higher: its font's place in `named`.
+    Lifted {
+        at: usize,
+    },
+    Placed {
+        at: Place,
+    },
+    // They only lean.
+    Leaning,
+}
+
 struct LetterKey implements std::Equality, std::Hash {
     set: gfx::FontSet,
-    // For letters that are lifted: 1 more than the place of their font in `named`. Else 0.
-    lifted: usize,
+    fitting: Fitting,
     text: String,
 }
 
@@ -81,6 +103,8 @@ struct Letter {
     pictures: bool,
     // Whether the fonts there are had nothing for it.
     missing: bool,
+    // Whether it is where it has to be, and as wide.
+    placed: bool,
 }
 
 // What a list said of a font that came as a file
@@ -124,6 +148,9 @@ struct Fonts {
     // Which of our letters with serifs were read.
     serifs: bool,
     roman: bool,
+    places: Places,
+    // Whether that was read: at the first letter of the system's font.
+    reads_places: bool,
 }
 
 // The bytes of one of ours.
@@ -173,6 +200,8 @@ fn Fonts.open(folders: []String, given: String, io: std::Io) Fonts!std::IoError 
         given: false,
         serifs: false,
         roman: false,
+        places: Places{ rows: Map<u32, usize>.new(), numbers: List<i16>.new() },
+        reads_places: false,
     }
     if given != "" {
         let file: List<u8>!std::IoError = read_font(given, io)
@@ -255,6 +284,10 @@ const SMALL_ONES: u32 = 0x736D616C
 const TALL_ONES: u32 = 0x74616C6C
 // How much of the width of each letter is only space behind it, as a part of its size.
 const TRACK: u32 = 0x7472616B
+// How much wider than usual its letters are, or narrower.
+const WIDTH: u32 = 0x77647468
+// Its digits are all as wide.
+const EVENS: u32 = 0x746E756D
 
 fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
     let id: u32 = r->word()
@@ -279,9 +312,18 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
         slant: slant,
         track: 0.0,
     }
+    var leans: bool = false
+    var even: bool = false
+    var placed: bool = !f.given
     for w in wishes {
         if w.tag == TRACK {
             font.track = w.value
+        } else if w.tag == LEANS {
+            leans = w.value != 0.0
+        } else if w.tag == EVENS {
+            even = w.value != 0.0
+        } else if w.tag == WIDTH && w.value != 0.0 {
+            placed = false
         }
     }
     match kind {
@@ -299,9 +341,31 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
             if f.given {
                 shrink = 1.0
             }
-            font.kind = FontKind.Stand{ family: SANS, shrink: shrink, optical: true }
+            var design: u32 = PLAIN
+            if kind == 3 {
+                design = ROUNDED
+            }
+            font.kind = FontKind.Stand{
+                family: SANS,
+                shrink: shrink,
+                optical: true,
+                design: design,
+                leans: leans,
+                even: even,
+                placed: placed,
+            }
         }
-        2 => font.kind = FontKind.Stand{ family: MONO, shrink: MONO_SHRINK, optical: false }
+        2 => {
+            font.kind = FontKind.Stand{
+                family: MONO,
+                shrink: MONO_SHRINK,
+                optical: false,
+                design: EVEN,
+                leans: leans,
+                even: even,
+                placed: placed,
+            }
+        }
         4 => {
             var high: f32 = 0.0
             var small: f32 = 0.0
@@ -340,8 +404,8 @@ fn (f: mut Fonts)->add(r: mut Reader, io: std::Io) !ListError {
             }
             if one.serifs && small > 0.0 {
                 let set: gfx::FontSet = f->named_set(one, KEPT_SIZE, false)
-                let own_small: f32 = -f->letter(set, 0, "x").path.bounds().top
-                let own_tall: f32 = -f->letter(set, 0, "d").path.bounds().top
+                let own_small: f32 = -f->letter(set, Fitting.None, "x").path.bounds().top
+                let own_tall: f32 = -f->letter(set, Fitting.None, "d").path.bounds().top
                 if own_small > 0.0 && own_tall > own_small {
                     var lift = Lift{
                         small: own_small,
@@ -459,6 +523,9 @@ fn (f: mut Fonts)->select(
     pictures: bool,
 ) gfx::FontSet {
     var families = List<String>.from([family.clone()])
+    if family == FAMILIES[MONO] {
+        families->push(FAMILIES[SANS].clone())
+    }
     if pictures {
         families->push(EMOJI)
     }
@@ -481,6 +548,15 @@ fn (f: mut Fonts)->set_for(font: ListFont, size: f32, pictures: bool) gfx::FontS
         }
         FontKind.Named => return f->named_set(f.named[kind.at].clone(), size, pictures)
         FontKind.Stand => {
+            if kind.placed {
+                let at: Place = Place.of(kind.design, font.weight, size, kind.leans, kind.even)
+                return f->select(
+                    FAMILIES[kind.family],
+                    at.thick(),
+                    [sfnt::AxisValue{ tag: OPTICAL_SIZE, value: at.shape() }],
+                    pictures,
+                )
+            }
             if !kind.optical {
                 return f->select(FAMILIES[kind.family], font.weight, [], pictures)
             }
@@ -537,11 +613,30 @@ fn (font: ListFont).drawn(advance: f32, size: f32) f32 {
     return math::max(advance - font.track * size, advance / 2.0)
 }
 
-fn (font: ListFont).lifted() usize {
+fn (font: ListFont).fitting(size: f32) Fitting {
     let kind: FontKind = font.kind
     match kind {
-        FontKind.Named => return kind.at + 1
-        _ => return 0
+        FontKind.File => return Fitting.None
+        FontKind.Named => return Fitting.Lifted{ at: kind.at }
+        FontKind.Stand => {
+            if kind.placed {
+                return Fitting.Placed{
+                    at: Place.of(kind.design, font.weight, size, kind.leans, kind.even),
+                }
+            }
+            if kind.leans {
+                return Fitting.Leaning
+            }
+            return Fitting.None
+        }
+    }
+}
+
+fn (k: FontKind).shrink() f32 {
+    match k {
+        FontKind.File => return 1.0
+        FontKind.Stand => return k.shrink
+        FontKind.Named => return k.shrink
     }
 }
 
@@ -558,9 +653,8 @@ fn (l: Lift).up(y: f32) f32 {
 // Letters are few, but words that are drawn as one are not.
 const MOST_LETTERS: usize = 4096
 
-// `lifted`: as in `LetterKey`.
-fn (f: mut Fonts)->letter(set: gfx::FontSet, lifted: usize, text: String) Letter in f {
-    let key = LetterKey{ set: set, lifted: lifted, text: text.clone() }
+fn (f: mut Fonts)->letter(set: gfx::FontSet, fitting: Fitting, text: String) Letter in f {
+    let key = LetterKey{ set: set, fitting: fitting, text: text.clone() }
     if f.letters.get(key) == null {
         if f.letters.len() >= MOST_LETTERS {
             f.letters->clear()
@@ -573,11 +667,18 @@ fn (f: mut Fonts)->letter(set: gfx::FontSet, lifted: usize, text: String) Letter
             advance: 0.0,
             pictures: false,
             missing: text.contains(AS_PICTURE),
+            placed: false,
         }
-        // Only ours are lifted, not those that others have for what ours lack.
+        // Only ours are fitted, not those that others have for what ours lack.
+        let ours: bool = runs.len() == 1 && f.system.font_path(runs[0].font) == ""
         var lift: ?Lift = null
-        if lifted > 0 && runs.len() == 1 && runs[0].font == f.system.first_font(set) {
-            lift = f.named[lifted - 1].lift
+        match fitting {
+            Fitting.Lifted => {
+                if ours && runs[0].font == f.system.first_font(set) {
+                    lift = f.named[fitting.at].lift
+                }
+            }
+            _ => {}
         }
         if lift != null && runs[0].glyphs.len() > 1 {
             f->put_marks(set, mut runs[0].glyphs, lift.small)
@@ -603,6 +704,19 @@ fn (f: mut Fonts)->letter(set: gfx::FontSet, lifted: usize, text: String) Letter
                 letter.path.points[i].y = -lift.up(-letter.path.points[i].y)
             }
         }
+        match fitting {
+            Fitting.Placed => {
+                if ours {
+                    f->place(mut letter, set, text, fitting.at)
+                }
+            }
+            Fitting.Leaning => {
+                if ours {
+                    move_shape(mut letter.path, leaning_by(LEAN, KEPT_SIZE))
+                }
+            }
+            _ => {}
+        }
         f.letters->put(key.clone(), own letter)
     }
     let found: ?Letter = f.letters.get(key)
@@ -610,4 +724,45 @@ fn (f: mut Fonts)->letter(set: gfx::FontSet, lifted: usize, text: String) Letter
         panic("a letter that was kept is gone")
     }
     return found
+}
+
+// Puts a letter into the box that it has on an iPhone. One with marks goes there in two parts: what
+// is under or over them stands where it does without them.
+fn (f: mut Fonts)->place(letter: mut Letter, set: gfx::FontSet, text: String, at: Place) {
+    let one: ?Single = Single.of(text)
+    if one == null {
+        if at.leans {
+            move_shape(mut letter.path, leaning_by(LEAN, KEPT_SIZE))
+        }
+        return
+    }
+    if !f.reads_places {
+        f.reads_places = true
+        f.places = Places.read()
+    }
+    let row: ?usize = f.places.row(one.code, at)
+    var done: bool = false
+    if one.bare != one.code {
+        for bare in without_dot(one.bare) {
+            let under: ?usize = f.places.rows.get(bare)
+            if done || under == null {
+                continue
+            }
+            var word: String = ""
+            utf8::push(mut word, bare)
+            let plain: raster::Path = f->letter(set, Fitting.None, word).path.clone()
+            done = f.places.put_parts(mut letter.path, plain, under, row, at, KEPT_SIZE)
+        }
+    }
+    if !done && row != null {
+        let m: ?raster::Matrix = to_fit(letter.path, f.places.box(row, at), KEPT_SIZE)
+        if m != null {
+            move_shape(mut letter.path, m)
+            done = true
+        }
+    }
+    if at.leans {
+        f.places.lean(mut letter.path, row, one.bare, at, KEPT_SIZE)
+    }
+    letter.placed = done
 }

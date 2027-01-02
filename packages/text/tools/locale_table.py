@@ -144,7 +144,7 @@ def core(n, out):
 
 def append(n, calendar):
     return [get(n, ['calendar', calendar, 'appendItems', k]) for k in ('Era', 'Year', 'Quarter', 'Month', 'Week', 'Day-Of-Week', 'Day', 'Hour', 'Minute', 'Second', 'Timezone')] \
-        + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone')]
+        + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone', 'weekOfMonth', 'dayOfYear', 'weekdayOfMonth')]
 
 
 def names(n, calendar, tail, out):
@@ -501,7 +501,7 @@ def patch(n, part, out):
     if part == 'core':
         # A date of middling length and a time are joined as long ones are.
         if l in ('en', 'fr'): item('Dt', 2, out['Dt'].split('|')[1])
-        if l == 'en': swap('Ma La', ('Sept', 'Sep'))
+        if l == 'en': swap('Ma La', ('Sept', 'Sep')); item('A', 5, '{0}, {1}')
         if l == 'pl': out['Dt'] = "|".join(["{1} 'o' {0}"] * 3 + ['{1}, {0}'])
         if n == 'en_CA': out['aw'] = out['aa'] = 'AM|PM'
         if l == 'sv': out['S'] += '|MMM~MMM|MMMM~MMMM'; out['Dt'] = '{1} {0}|{1} {0}|{1} {0}|{1} {0}'; item('D', 0, "'kl'. HH:mm:ss zzzz"); swap('S', ('~LLLL', '~MMMM'))
@@ -513,6 +513,9 @@ def patch(n, part, out):
         if l == 'ko': item('D', 7, 'y. M. d.')
         if l == 'nl': swap('S', (' a|', '\u202fa|'))
         if l == 'ru': item('Ma', 2, 'марта'); [out.__setitem__(k, '|'.join(x.capitalize() for x in out['E' + k[1]].split('|'))) for k in ('Ea', 'ca', 'Es', 'cs')]
+        # These two come of the day's in digits, as they do in another country.
+        if l == 'hi': out['S'] = re.sub(r'(?<=\|)yMM(dd)?~[^|]*\|', '', out['S'])
+        if l == 'vi': out['S'] += '|yMMdd~dd/MM/y'
         if 'S' in out: out['S'] = '|'.join(k + '~' + v for k, v in sorted(dict(x.split('~', 1) for x in out['S'].split('|')).items()))
     if part == 'relative':
         if l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))

@@ -42,6 +42,10 @@ struct Looked {
     var turn: Int, seen: CGRect, before: CGRect
     /// The first thing there, and where it begins: it is to stay there while others get their view.
     var first = WeakNode(node: nil), at: CGFloat = 0
+    /// The turn in which others came or went before it: it stays until that is over, as what the others are taken for may change.
+    var along = -1
+    /// All that was there before, and where, which of all the elements those were, and how far all had been scrolled
+    var there: [(node: WeakNode, at: CGFloat)] = [], places = 0..<0, scrolled: CGFloat = 0
 }
 /// A node that has elements without boxes.
 @MainActor protocol Sleeper: Named {
@@ -321,8 +325,12 @@ extension Averaging {
         (mean.one, mean.told) = (now, whole)
         putsAnew(h)
     }
-    /// All stands where those before it say, and how much further on it was.
-    func stands(_ h: Host) -> CGFloat { let by = mean.slid; if by != 0 { mean.slid = 0; putsAnew(h) }; return by }
+    /// All stands where those before it say, and how much further on it was. What nobody has seen has one gap more when somebody goes beyond it.
+    func stands(_ h: Host, far: Bool) -> CGFloat {
+        let by = mean.slid, now = far && !(lazyAxis == .horizontal && lazyBox?.turned == true) ? (laid?.by as? Stack)?.all.lazy.compactMap { ($0 as? RunBox)?.gap }.first ?? 0 : 0
+        if by != now { mean.slid = now; putsAnew(h) }
+        return by - now
+    }
 }
 extension Lazy {
     /// Whether what `n` shows is out of sight. What stands for many rows, as a modifier of all of them does, never is as a whole.
@@ -431,24 +439,76 @@ extension Lazy {
         if let first { looked!.first.node = first.of.node(at: first.at) }
         if woke, let me = self as? any Averaging { (me.mean.one, me.mean.grew) = (me.mean.now, true) } else if self is any Averaging, looked != nil, let seen { counts(after: seen, h) }
     }
+    /// Elements are about to come, go or change places: where all stands that is in sight or less than a page from it. Where all begins is in sight nobody stays.
+    func keeps(_ h: Host) {
+        let turn = h.isBusy ? h.turn : h.turn + 1
+        guard looked != nil, looked!.along != turn, !(self is ListNode), let laid, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView, scroll.contentOffset[lazyAxis] > 0.01 else { return }
+        let axis = lazyAxis, seen = far(scroll), zero = zero(laid.all)
+        var i = 0, some: [Int] = []
+        (looked!.along, looked!.there, looked!.scrolled) = (turn, [], scroll.contentOffset[axis])
+        for b in laid.all where b.canvas === canvas {
+            if let late = late(b) {
+                if let by = late.by { some += by.between(seen.origin[axis], seen.maxOn(axis), of: late).filter { shows(by.spot($0, of: late), in: seen) }.map { i + $0 } }
+                i += late.count
+            } else {
+                if shows(b.frame, in: seen), let n = sequence(first: b, next: { $0.inside.first }).first(where: { $0.node !== self })?.core.node { some.append(i); looked!.there.append((WeakNode(node: n), start(b.frame, b) - zero)) }
+                i += 1
+            }
+        }
+        looked!.places = some.min().map { $0..<some.max()! + 1 } ?? 0..<0
+        h.follows = true
+    }
+    /// Where the scroll view stands at the beginning
+    private func least(_ v: UIScrollView) -> CGFloat { lazyAxis == .horizontal ? -v.adjustedContentInset.left : -v.adjustedContentInset.top }
+    private func late(_ b: Box) -> LateBox? { (b as? RunBox)?.late ?? b.core as? LateBox }
+    /// The first that is left of them stays where it is, if it is still one of those: as the twelfth, say, where the twelfth to the fiftieth had been there.
+    /// The scroll view goes along with it, before anything is sent on its way: what stays doesn't move then, and the others go as they look. Nobody stays
+    /// where nobody is one of those any more, or where all would begin after that.
+    func follow(_ h: Host) {
+        guard looked?.along == h.turn, let laid, let canvas = lazyBox?.canvas, let scroll = canvas.view as? UIScrollView else { return }
+        let zero = zero(laid.all), there = looked!.there
+        looked!.there = []
+        var i = 0, which: [ObjectIdentifier: Int] = [:]
+        for b in laid.all where b.canvas === canvas { which[ObjectIdentifier(b)] = i; i += late(b)?.count ?? 1 }
+        guard let one = there.lazy.compactMap({ one in one.node.node.flatMap { n in n.gone ? nil : n.made?.first.flatMap { self.outer($0, laid.by, canvas) }.flatMap { b in which[ObjectIdentifier(b)].map { (node: n, was: one.at, at: self.start(b.frame, b) - zero, place: $0) } } } }).first(where: { self.looked!.places.contains($0.place) }),
+              looked!.scrolled + one.at - one.was > least(scroll) - 0.01 else { (looked!.along, looked!.first.node) = (-1, nil); return }
+        (looked!.first.node, looked!.at) = (one.node, one.was)
+        let was = scroll.contentOffset[lazyAxis]
+        holds(scroll, canvas, h, goes: true)
+        let by = scroll.contentOffset[lazyAxis] - was
+        guard by != 0, h.stirs, let outermost = sequence(first: lazyBox!, next: \.over).reversed().first(where: { $0.canvas === canvas }) else { return }
+        func visit(_ b: Box) { b.counts(from: lazyAxis, by, h); for one in b.inside { visit(one) } }
+        visit(outermost)
+    }
     /// What is in sight stays there, however long what is before it turns out to be, and so does the scroll view: all of the stack stands by so much
-    /// further on. Only near its beginning, which has to be where it belongs, the scroll view goes along.
-    private func holds(_ scroll: UIScrollView, _ canvas: Board, _ h: Host) {
+    /// further on. Only near its beginning, which has to be where it belongs, the scroll view goes along, and if it `goes` anyhow.
+    private func holds(_ scroll: UIScrollView, _ canvas: Board, _ h: Host, goes: Bool = false) {
+        let stays = looked?.along == h.turn
+        // Who stayed in a turn that is over doesn't any more.
+        if !stays, looked != nil, looked!.along >= 0 { (looked!.along, looked!.first.node) = (-1, nil) }
         let node = looked?.first.node, stack = self as? any Averaging, slid = stack?.mean.slid ?? 0
-        looked?.first.node = nil
+        if !stays { looked?.first.node = nil }
         guard let laid, node != nil || slid != 0 else { return }
         let axis = lazyAxis
         var by: CGFloat = 0, at: Box?
         if let node, let b = node.made?.first.flatMap({ outer($0, laid.by, canvas) }) { (at, by) = (b, start(row(b).frame, b) - zero(laid.all) - looked!.at) }
         else if slid != 0 { at = laid.all.first { $0.canvas === canvas && shows($0.frame, in: scroll.bounds) } }
         guard let at else { return }
+        if stays { looked!.at += by }
+        if goes {
+            guard abs(by) > 0.01 else { return }
+            // What got shorter may have taken the scroll view back with its end: it goes from where it was, and not past that end.
+            let i = scroll.adjustedContentInset, most = scroll.contentSize[axis] - scroll.bounds.size[axis] + (axis == .horizontal ? i.right : i.bottom), now = scroll.contentOffset[axis]
+            scroll.contentOffset[axis] = by < 0 && now < looked!.scrolled && abs(now - most) < 0.5 ? min(most, looked!.scrolled + by) : now + by
+            return
+        }
         if let stack, laid.by is Stack, !(axis == .horizontal && at.turned), scroll.bounds.origin[axis] > laid.by.frame.origin[axis] - slid + scroll.bounds.size[axis] {
             guard abs(by) > 0.01 else { return }
             stack.mean.slid -= by
         } else {
             guard abs(by - slid) > 0.01 else { return }
             var to = scroll.contentOffset
-            let least = axis == .horizontal ? -scroll.adjustedContentInset.left : -scroll.adjustedContentInset.top
+            let least = least(scroll)
             if slid == 0 { to[axis] += by } else if to[axis] > least { to[axis] = max(least, to[axis] + by - slid) }
             scroll.contentOffset = to
             if slid == 0 { return }
@@ -507,6 +567,7 @@ extension Lazy {
     /// What is given back is the first thing in sight, if it has no view yet.
     private func look(_ canvas: Board, _ all: [any Sleeper]) -> (of: any Sleeper, at: Int)? {
         guard let laid else { return nil }
+        looked!.along = -1
         let axis = lazyAxis, seen = looked!.seen, page = seen.size[axis], near = looked!.before.union(seen)
         var first: (of: any Sleeper, at: Int)?
         find: for b in laid.all where b.canvas === canvas && shows(b.frame, in: seen) {

@@ -2,7 +2,7 @@ main.Plain Optional(main.Plain)
 main.Below Optional(main.Below)
 Below nil
 Other Optional(main.Renamed)
-main.Renamed Optional(main.Renamed)
+main.Renamed nil
 main.Value nil
 main.Of nil
 main.Missing nil
@@ -14,4 +14,5 @@ main.Space nil
  nil
 Optional(below)
 NSObject
+[] true true true true true true
 exit 0

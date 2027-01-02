@@ -16,14 +16,14 @@ import CoreGraphics
     /// What the app has over the keys
     static var over: UIView? { stand.over }
     /// Where they are, with that
-    static var place: CGRect? { room }
-    /// Where it begins in a window, with what the app has over the keys.
-    public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY, end) : end }
+    static var place: CGRect? { room?.offsetBy(dx: 0, dy: pull) }
+    /// Where it begins in a window, with what the app has over the keys. (While a finger pulls them it is the keys themselves that Apple's guide tells of.)
+    public static func top(in w: UIWindow?) -> CGFloat { let end = w?.bounds.maxY ?? .infinity; return isThere ? min(room!.minY + (pull > 0 ? pull + (stand.over?.frame.height ?? 0) : 0), end) : end }
     /// The next letter is a large one, as a text begins or a sentence does: also one that a real keyboard has.
     static var writesLarge: Bool { stand.keys.writesLarge }
     public static func looks() { stand.keys.look() }
     /// Whoever had the focus may be gone with its window.
-    public static var isThere: Bool { room != nil && holder != nil && at?.isHidden == false && at?.first === holder }
+    public static var isThere: Bool { room != nil && holder != nil && at?.isHidden == false && at?.first === holder || lingers && room != nil }
     private static var room: CGRect?, turn = 0
     /// Whether what it leaves room for goes along with it, instead of being elsewhere at once.
     public private(set) static var sways = false
@@ -34,93 +34,248 @@ import CoreGraphics
     /// The focus goes from one to the other: nothing is to be hidden in between.
     static var moves = 0 { didSet { if moves == 0 { update() } } }
 
+    /// Under the screen for as long as a menu has lifted something: who has the focus keeps it, and nobody is told. (The last is a guess.)
+    static var ducks = false { didSet {
+        guard ducks != oldValue, let r = room else { return }
+        stand.frame.origin.y = ducks ? r.height : 0
+        if UIView.areAnimationsEnabled { Swing.keys.move(stand.layer, "position", CGPoint(x: 0, y: ducks ? -r.height : r.height), CGPoint.zero, adds: true) }
+    } }
+
     /// Looks again at who has the focus and what he wants.
     static func update(again: Bool = false) {
         guard moves == 0 else { return }
         let first = (at?.isHidden == false ? at?.first : nil) ?? UIWindow.seen.reversed().lazy.compactMap(\.first).first
-        guard again || first !== holder || first != nil else { return }
+        guard again || first !== holder || first != nil, !isLeft, !sinks || first !== holder else { return }
+        (sinks, pull, hasPulled, lingers) = (false, 0, false, false)
         let goesOn = first != nil && first !== holder
         holder = first
         defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() }; UITextInteraction.look() }
-        let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil } }, over = giver?.inputAccessoryView
+        let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil || $0.inputAccessoryViewController != nil } }, over = giver?.inputAccessoryView ?? giver?.inputAccessoryViewController?.view
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
         (takes as? any UITextInput)?.inputDelegate = stand.ears
         let whole = UIScreen.main.bounds
         guard let first, takes != nil || own != nil || over != nil else { if room != nil { go(to: nil, from: whole) }; return }
-        stand.keys.ask(isOn && own == nil ? takes : nil, in: first.textInputMode?.primaryLanguage)
+        if takes != nil || own != nil { stand.sinks = false } else if hasKeys, !stand.keys.isHidden, UIView.areAnimationsEnabled { stand.sinks = true }
+        if !stand.sinks { stand.keys.ask(isOn && own == nil ? takes : nil, in: first.textInputMode?.primaryLanguage) }
         stand.fill(own: own, over: over, of: giver)
         let w = ready()
         let dark: UIUserInterfaceStyle = switch takes?.keyboardAppearance { case .dark: .dark; case .light: .light; default: (first as? UIView)?.traitCollection.userInterfaceStyle ?? .unspecified }
         if w.overrideUserInterfaceStyle != dark { w.overrideUserInterfaceStyle = dark }
         stand.frame = whole
         let high = stand.place()
-        if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole) } else if room != nil { go(to: nil, from: whole) }
+        if ducks { stand.frame.origin.y = high }
+        if high > 0 { go(to: CGRect(x: 0, y: whole.maxY - high, width: whole.width, height: high), from: whole, keys: own != nil || takes != nil && isOn, other: goesOn) } else if room != nil { go(to: nil, from: whole) }
     }
-    /// One lets the focus go. Who has the bar that a field was in takes it again then, so that the bar stays. (That it stays is known; who has the focus then is a guess.)
+    /// One lets the focus go. Who has the bar over the keys takes it then, whether the field was in that bar or in himself, so that it stays.
     static func left(by r: UIResponder, _ goes: () -> Void) {
-        guard moves == 0, let v = r as? UIView, let bar = stand.over, v.isDescendant(of: bar), let giver = stand.giver, giver !== bar, giver.canBecomeFirstResponder else { return goes() }
+        guard moves == 0, stand.over != nil, let giver = stand.giver, giver !== r, giver !== stand.over, giver.canBecomeFirstResponder else { return goes() }
         moves += 1
         goes()
+        // A field says first that it ended.
+        if r is UITextField { then = giver; return }
         giver.becomeFirstResponder()
         moves -= 1
+    }
+    private static var then: UIResponder?
+    static func gives() { if let r = then { then = nil; r.becomeFirstResponder(); moves -= 1 } }
+    private static var isLate = false
+    /// The bar over the keys says that it is higher or lower now.
+    static func grew(_ v: UIView) {
+        guard window != nil, stand.over === v, !isLate else { return }
+        isLate = true
+        DispatchQueue.main.async { isLate = false; update(again: true) }
     }
     /// A bar that has the field in it that is to get the focus stands there already before it has it.
     static func lends(_ bar: UIView) {
         if window == nil || bar.window == nil { let w = ready(); stand.fill(own: nil, over: bar); w.isHidden = false }
     }
     private static func ready() -> UIWindow { window ?? { Shells.hasEffects = true; let w = Glass(frame: UIScreen.main.bounds); w.windowLevel = UIWindow.Level(10_000_000); w.addSubview(stand); window = w; return w }() }
+    private static var hasKeys = false
     /// How long it is on its way
     static let long = 0.3833
     /// What is changed while this is told goes as the keys do, whatever it asks for itself.
-    private static func go(to r: CGRect?, from whole: CGRect) {
-        let was = room
-        guard was != r else { return }
-        // Keys that only turn into others are there at once.
-        let comes = (was == nil) != (r == nil), moves = comes && UIView.areAnimationsEnabled && UIWindow.seen.contains { $0 !== window && !$0.isHidden }
-        let below = CGRect(x: 0, y: whole.maxY, width: whole.width, height: (r ?? was)?.height ?? 0)
+    /// A bar without keys comes without a word, and to one that stays when they go they are hidden. Who gets them from another one is told that they come.
+    private static func go(to r: CGRect?, from whole: CGRect, keys: Bool = false, other: Bool = false) {
+        let was = room, had = hasKeys
+        hasKeys = keys
+        guard was != r || other && keys && had else { return }
+        // Keys that only turn into others are there at once. The bar over them goes down and up with them where it stays.
+        let isBars = was != nil && r != nil && had != keys, comes = (was == nil) != (r == nil) || isBars, moves = comes && UIView.areAnimationsEnabled && UIWindow.seen.contains { $0 !== window && !$0.isHidden }
+        let below = CGRect(x: 0, y: whole.maxY, width: whole.width, height: had ? (r ?? was)?.height ?? 0 : 0), isSilent = !keys && !had && r != nil
         let info: [AnyHashable: Any] = [
-            UIResponder.keyboardFrameBeginUserInfoKey: NSValue(cgRect: was ?? .zero), UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: r ?? below),
+            UIResponder.keyboardFrameBeginUserInfoKey: NSValue(cgRect: r == nil && !had ? below : was ?? (keys && stand.over != nil ? CGRect(x: 0, y: whole.maxY - stand.lone, width: whole.width, height: stand.lone) : .zero)), UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: r ?? below),
             UIResponder.keyboardAnimationDurationUserInfoKey: NSNumber(value: comes ? long : 0), UIResponder.keyboardAnimationCurveUserInfoKey: NSNumber(value: 7), UIResponder.keyboardIsLocalUserInfoKey: NSNumber(value: true),
         ]
-        func tell(_ n: Notification.Name) { NotificationCenter.default.post(name: n, object: UIScreen.main, userInfo: info) }
-        func along(_ f: @escaping () -> Void) { if moves { Motion(long, 0, [], (555.027, 47.118, 0)).run(f, nil) } else { f() } }
-        along {
+        func tell(_ n: Notification.Name) { if !isSilent { NotificationCenter.default.post(name: n, object: UIScreen.main, userInfo: info) } }
+        func will() { along(moves) {
             tell(UIResponder.keyboardWillChangeFrameNotification)
-            tell(r == nil ? UIResponder.keyboardWillHideNotification : UIResponder.keyboardWillShowNotification)
-        }
+            tell(keys ? UIResponder.keyboardWillShowNotification : UIResponder.keyboardWillHideNotification)
+        } }
         room = r
+        // Who takes the focus hears of it when he is done with that, and at once only when nothing stays.
+        let now = turn + 1
+        if r == nil { will() } else { DispatchQueue.main.async { if turn == now { will() } } }
         // It comes from under the screen and goes there, and until it is away it is still to be seen.
         turn += 1
         sways = moves
         if r != nil {
             window?.isHidden = false
+            if isBars, !sways, stand.sinks { gone(stays: true) }
+            if isBars, sways {
+                let s = Swing.keys, mine = turn
+                s.move(stand.layer, "position", CGPoint(x: 0, y: r!.height - was!.height), CGPoint.zero, adds: true)
+                if stand.sinks { s.after { if turn == mine { gone(stays: true) } } }
+            }
             if was == nil, sways { Swing.keys.move(stand.layer, "position", CGPoint(x: 0, y: r!.height), CGPoint.zero, adds: true) }
         } else {
             let mine = turn, s = Swing.keys
             func away() { guard turn == mine else { return }; window?.isHidden = true; stand.fill(own: nil, over: nil); stand.keys.ask(nil) }
             if sways { s.move(stand.layer, "position", CGPoint.zero, CGPoint(x: 0, y: was!.height), adds: true); s.after(away) } else { away() }
         }
-        along { for w in UIWindow.seen where w !== window { w.keyboardMoved() } }
+        along(moves, tellsAll)
         let mine = turn
         func ends() {
             guard turn == mine else { return }
             tell(UIResponder.keyboardDidChangeFrameNotification)
-            tell(r == nil ? UIResponder.keyboardDidHideNotification : UIResponder.keyboardDidShowNotification)
+            tell(keys ? UIResponder.keyboardDidShowNotification : UIResponder.keyboardDidHideNotification)
         }
         if moves { Frame.after(long, ends) } else { DispatchQueue.main.async { ends() } }
+    }
+
+    // MARK: A finger that pulls them down
+
+    /// How far down it has them, by how much it is over their edge itself, and whether it went down at last
+    private static var pull: CGFloat = 0, reach: CGFloat = 0, falls = false, hasPulled = false
+    /// They are on their way out with somebody having the focus still.
+    private static var sinks = false
+    /// The room of the bar over them stays so long when all are gone.
+    private static var lingers = false
+    public static var isPulled: Bool { pull > 0 }
+    private static func tellsAll() { for w in UIWindow.seen where w !== window { w.keyboardMoved() } }
+    private static func below(_ y: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: 0, y: y, width: UIScreen.main.bounds.width, height: h) }
+    private enum Word { case will, did, shows, shown }
+    private static func tell(_ w: Word, _ a: CGRect, _ b: CGRect, _ long: Double = Self.long) {
+        let info: [AnyHashable: Any] = [
+            UIResponder.keyboardFrameBeginUserInfoKey: NSValue(cgRect: a), UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: b), UIResponder.keyboardIsLocalUserInfoKey: NSNumber(value: true),
+            UIResponder.keyboardAnimationDurationUserInfoKey: NSNumber(value: long), UIResponder.keyboardAnimationCurveUserInfoKey: NSNumber(value: 7),
+        ]
+        let isNear = w == .will || w == .shows
+        for n in [isNear ? UIResponder.keyboardWillChangeFrameNotification : UIResponder.keyboardDidChangeFrameNotification,
+                  w == .will ? UIResponder.keyboardWillHideNotification : w == .did ? UIResponder.keyboardDidHideNotification : w == .shows ? UIResponder.keyboardWillShowNotification : UIResponder.keyboardDidShowNotification] {
+            NotificationCenter.default.post(name: n, object: UIScreen.main, userInfo: info)
+        }
+    }
+
+    /// The finger on a list is at `y`: from the bar over the keys on, or from so much over it, they go along under it.
+    static func pulled(to y: CGFloat, early: CGFloat) {
+        guard isThere, hasKeys, let r = room else { return }
+        let to = min(max(0, y + early - r.minY), r.height)
+        guard to != pull else { return }
+        (falls, reach, pull, hasPulled) = (to > pull, max(0, y - r.minY), to, true)
+        stand.frame.origin.y = to
+        sways = false
+        tellsAll()
+    }
+    /// The finger is gone. They go on down, the quicker the less there is left of their way, unless it brought them back. (Where it lets them go while it goes up is a guess.)
+    static func released(withBar: Bool) {
+        defer { (pull, hasPulled) = (0, false) }
+        guard hasPulled, isThere, hasKeys, let r = room else { return }
+        let end = UIScreen.main.bounds.maxY, mine = turn + 1
+        turn = mine
+        sways = UIView.areAnimationsEnabled
+        guard falls, pull > 0 else {
+            UIView.animate(withDuration: long * pull / r.height, delay: 0, options: .curveEaseInOut) { pull = 0; stand.frame.origin.y = 0; tellsAll(); tell(.shows, below(end, r.height), r) }
+            return DispatchQueue.main.async { if turn == mine { tell(.shown, below(end, r.height), r) } }
+        }
+        // The bar over them stays where somebody has it who isn't the one that writes.
+        let low = withBar ? 0 : stand.lone, stays = low > 0 && stand.giver.map { $0 !== holder && $0 !== stand.over && $0.canBecomeFirstResponder } == true
+        let long = Self.long * min(1, reach / max(1, r.height - low)), none = below(end, 0), strip = below(end - low, low)
+        sinks = true
+        hasKeys = false
+        room = low > 0 ? strip : nil
+        UIView.animate(withDuration: long, delay: 0, options: .curveEaseInOut) {
+            pull = 0
+            tell(.will, r, below(end - low, r.height))
+            stand.frame.origin.y = r.height - (stays ? low : 0)
+            tellsAll()
+        } completion: { _ in if turn == mine { gone(stays: stays) } }
+        DispatchQueue.main.async {
+            guard turn == mine, sinks else { return }
+            if low == 0 {
+                // Apple's tells it all once more, and again when the focus is gone. The keys without the row of words over them and what is under them: measured of one keyboard.
+                let (a, b) = (below(end, r.height), below(end, max(0, r.height - 95 - (stand.over?.frame.height ?? 0))))
+                tell(.will, a, b); tell(.did, a, b)
+                if leaves() { tell(.did, a, b) }
+            } else if stays {
+                tell(.did, none, strip, long); tell(.will, none, strip, long)
+                stand.sinks = true
+                sinks = false
+                holder?.resignFirstResponder()
+                tell(.did, none, strip, long)
+            } else {
+                tell(.did, none, strip, long); tell(.will, none, strip, long)
+                along(UIView.areAnimationsEnabled) { tell(.will, none, none) }
+                lingers = leaves()
+                tell(.did, none, none)
+                Frame.after(Self.long) { lingers = false; if turn == mine { room = nil; sways = false; tellsAll(); tell(.did, none, none) } }
+            }
+        }
+    }
+    /// With the bar over them they are gone as a finger begins to move: what goes by them is at its place at once. That the keys themselves go as ever is a guess.
+    static func drops() {
+        guard isThere, hasKeys, let r = room else { _ = at?.first?.resignFirstResponder(); return }
+        let end = UIScreen.main.bounds.maxY, mine = turn + 1, a = below(end, r.height)
+        (turn, sinks, hasKeys, sways, room) = (mine, true, false, false, nil)
+        along(UIView.areAnimationsEnabled) { tell(.will, r, a) }
+        stand.frame.origin.y = r.height
+        let s = Swing.keys
+        if UIView.areAnimationsEnabled { s.move(stand.layer, "position", CGPoint(x: 0, y: -r.height), CGPoint.zero, adds: true); s.after { if turn == mine { gone(stays: false) } } }
+        DispatchQueue.main.async {
+            guard turn == mine, sinks else { return }
+            tell(.will, r, a); tell(.did, r, a)
+            if leaves() { tell(.did, r, a) }
+            tellsAll()
+            if !UIView.areAnimationsEnabled { gone(stays: false) }
+        }
+    }
+    /// Who writes lets the focus go, with nobody hearing more of it. One that keeps it gets the keys back. (A guess.)
+    private static func leaves() -> Bool {
+        let who = holder
+        sinks = false
+        holder = nil
+        moves += 1
+        who?.resignFirstResponder()
+        let still = who?.isFirstResponder == true
+        if !still { isLeft = true }
+        moves -= 1
+        isLeft = false
+        return !still
+    }
+    private static var isLeft = false
+    private static func along(_ moves: Bool, _ f: @escaping () -> Void) { if moves { Motion(long, 0, [], (555.027, 47.118, 0)).run(f, nil) } else { f() } }
+    private static func gone(stays: Bool) {
+        stand.sinks = false
+        stand.keys.ask(nil)
+        if stays { return stand.fill(own: nil, over: stand.over, of: stand.giver) }
+        window?.isHidden = true
+        stand.fill(own: nil, over: nil)
+        stand.frame = UIScreen.main.bounds
     }
 }
 /// Over all the others, and only there for a finger where the keys are.
 private final class Glass: UIWindow {
-    /// Nor have the keys one once they are on their way out.
-    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { guard Keyboard.isThere else { return nil }; let v = super.hitTest(p, with: event); return v === self ? nil : v }
+    override var isSystems: Bool { true }
+    /// Nor have the keys one once they are on their way out, or while there is a menu, which a finger next to it sends away and does nothing else.
+    override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { guard Keyboard.isThere, Menus.now?.isWhole != true else { return nil }; let v = super.hitTest(p, with: event); return v === self ? nil : v }
 }
 /// What stands at the bottom of the keyboard's window: the keys, or the app's own view in their place, and over them what the app wants there.
 private final class Stand: UIView {
     let keys = KeysView(), ears = Ears()
     private var own: UIView?
     private(set) var over: UIView?
+    /// The keys go down from under a bar that stays, and are to be seen until they are gone.
+    var sinks = false
     /// Who wants that there. After a field in it he is asked, as if it stood in his own window.
     private(set) weak var giver: UIResponder?
     override var next: UIResponder? { if let giver, (giver as? UIView)?.isDescendant(of: self) != true { return giver }; return super.next }
@@ -134,24 +289,35 @@ private final class Stand: UIView {
         change(self.over, over)
         (self.own, self.over) = (own, over)
         if keys.superview == nil { addSubview(keys) }
-        keys.isHidden = own != nil || keys.input == nil
+        keys.isHidden = own != nil || keys.input == nil && !sinks
     }
     private func high(_ v: UIView) -> CGFloat {
         let s = v.intrinsicContentSize.height
         // One that says that its height may change is as high as what is in it, whatever it was made with.
-        if v.autoresizingMask.contains(.flexibleHeight) || !v.translatesAutoresizingMaskIntoConstraints { let fit = v.constraints.isEmpty ? s : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height; if fit > 0 { return fit } }
+        if v.autoresizingMask.contains(.flexibleHeight) || !v.translatesAutoresizingMaskIntoConstraints { let fit = v.constraints.isEmpty ? s : max(s, v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height); if fit > 0 { return fit } }
         return v.constraints.isEmpty && s > 0 && v.frame.height == 0 ? s : v.frame.height > 0 ? v.frame.height : v.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0)).height
+    }
+    /// What the app has over the keys is told where the phone's corners and the line that leads home are.
+    override func handed(to v: UIView) -> UIEdgeInsets? { v === over ? Phone.current.safeArea : super.handed(to: v) }
+    /// How high the app's bar over the keys is when they are gone.
+    var lone: CGFloat {
+        guard let over else { return 0 }
+        let was = over.frame
+        defer { over.frame = was }
+        over.frame.origin.y = frame.maxY - was.height - frame.minY
+        return high(over)
     }
     /// Puts all in its place and says how high it is.
     func place() -> CGFloat {
-        let safe = Phone.current.safeArea.bottom
         var y = bounds.maxY
         if let own { let h = high(own); y -= h; own.frame = CGRect(x: 0, y: y, width: bounds.width, height: h) }
+        else if sinks { keys.frame.origin.y = y }
         else if keys.input != nil { let h = keys.high; y -= h; keys.frame = CGRect(x: 0, y: y, width: bounds.width, height: h) }
         if let over {
+            let alone = y == bounds.maxY
+            // Alone it goes down to the edge, over the line that leads home, and one that says where it is clear of that is higher by it.
+            if alone || over.safeAreaInsets.bottom > 0 { over.frame = CGRect(x: 0, y: y - over.frame.height, width: bounds.width, height: over.frame.height) }
             let h = high(over)
-            // Alone, it is above the line that leads home.
-            if y == bounds.maxY, h > 0 { y -= safe }
             y -= h
             over.frame = CGRect(x: 0, y: y, width: bounds.width, height: h)
         }
@@ -193,8 +359,8 @@ final class KeysView: UIView {
         guard let v = input as? UITextField, (v.superview as? UIScrollView)?.isRows != true, let all = v.superview?.subviews.compactMap({ $0 as? UITextField }), let i = all.firstIndex(of: v) else { return false }
         return i + 1 < all.count && all[i + 1].isSecureTextEntry
     }
-    /// Words are guessed over the keys, or nothing: a field that wants no correction keeps the row, and one for plain letters has none.
-    private var hasRow: Bool { !isPad && Menus.list == nil && !(kind == .asciiCapable && input?.autocorrectionType == .no) }
+    /// Words are guessed over the keys, or nothing: a field that wants no correction keeps the row, and one for plain letters or whose words aren't looked at either has none.
+    private var hasRow: Bool { !isPad && Menus.list == nil && !(input?.autocorrectionType == .no && (kind == .asciiCapable || input?.spellCheckingType == .no)) }
     var high: CGFloat { lies ? isPad ? 171 : hasRow ? 224 : 182 : isPad ? 302 : (hasRow ? 328 : 301) + (tongue.rows.count > 3 ? 5 : 0) }
     /// The phone lies on its side: the keys are wide and low.
     private var lies: Bool { Phone.current.isLying }
@@ -237,7 +403,7 @@ final class KeysView: UIView {
     private var words: [String] {
         guard hasRow, !isLogin, input?.autocorrectionType != .no else { return ["", "", ""] }
         let s = before
-        if s.isEmpty { return tongue.isEnglish ? ["I", "The", "I\u{2019}m"] : ["", "", ""] }
+        if s.isEmpty { return tongue.isEnglish && !(input is UISearchTextField) ? ["I", "The", "I\u{2019}m"] : ["", "", ""] }
         guard let last = s.split(whereSeparator: \.isWhitespace).last, s.last?.isWhitespace == false else { return ["", "", ""] }
         let one = quotes.0 + last + quotes.1
         return tongue.turns ? ["", "", one] : [one, "", ""]
@@ -463,9 +629,9 @@ final class KeysView: UIView {
         hold(k)
         setNeedsDisplay()
         if k.does == .delete {
-            input?.deleteBackward()
+            if let input { Writer.erases(in: input) }
             again = Timer.inAnyMode(withTimeInterval: 0.5, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
-                self?.again = Timer.inAnyMode(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.input?.deleteBackward() } }
+                self?.again = Timer.inAnyMode(withTimeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let input = self?.input { Writer.erases(in: input) } } }
             } }
         }
     }
@@ -498,13 +664,13 @@ final class KeysView: UIView {
         let time = ProcessInfo.processInfo.systemUptime
         switch d {
         case .write(let s):
-            input.insertText(s)
+            Writer.writes(s, in: input)
             if ["'", "’", "׳"].contains(s), plane != .letters { plane = .letters }
         case .delete: break
         case .space:
             // Twice in a row ends the sentence.
             let s = before
-            if time - spaced < 0.7, s.hasSuffix(" "), let c = s.dropLast().last, c.isLetter || c.isNumber, input.autocorrectionType != .no { input.deleteBackward(); input.insertText(". ") } else { input.insertText(" ") }
+            if time - spaced < 0.7, s.hasSuffix(" "), let c = s.dropLast().last, c.isLetter || c.isNumber, input.autocorrectionType != .no { Writer.erases(in: input); Writer.writes(". ", in: input) } else { Writer.writes(" ", in: input) }
             spaced = time
             if kind != .numbersAndPunctuation { plane = .letters }
         case .shift:
@@ -513,7 +679,7 @@ final class KeysView: UIView {
             setNeedsLayout()
             return setNeedsDisplay()
         case .plane(let p): plane = p
-        case .enter: if !input.enablesReturnKeyAutomatically || input.hasText { input.insertText("\n") }
+        case .enter: if !input.enablesReturnKeyAutomatically || input.hasText { Writer.writes("\n", in: input) }
         case .emoji: unready("the keyboard of emoji")
         case .marks: unready("the signs over Arabic letters")
         case .globe:
@@ -522,7 +688,7 @@ final class KeysView: UIView {
         case .talk: unready("writing by voice")
         case .word(let i):
             let s = words[i]
-            if s.hasPrefix(quotes.0) { input.insertText(" ") } else { input.insertText(s + " ") }
+            Writer.writes(s.hasPrefix(quotes.0) ? " " : s + " ", in: input)
         }
         look()
     }
@@ -882,7 +1048,8 @@ private final class HeldView: UIView {
 extension Looks {
     /// What the keys lie on.
     static func keys(into list: DisplayList, _ r: CGRect, dark: Bool) {
-        var g = ListGlass(wide: 2.1, narrow: 2.1, share: 0, tone: dark ? ListTone(0.313, [0.1255, 0.09, 0, 0]) : ListTone(0.215, [0.7635, 0.1255, 0, 0], add: [-0.005, 0, 0.018]), line: 0.1, glow: 0, side: 0.35, cap: 0.35)
+        var g = ListGlass(wide: 2.1, narrow: 2.1, up: 1, down: 1, tone: dark ? ListTone(0.313, [0.1255, 0.09, 0, 0]) : ListTone(0.215, [0.7635, 0.1255, 0, 0], add: [-0.005, 0, 0.018]), dark: dark)
+        g.glow = 0
         g.bend = 0
         list.glass(g, in: .rounded(r, [26, 26, 62, 62], smooth: true))
     }

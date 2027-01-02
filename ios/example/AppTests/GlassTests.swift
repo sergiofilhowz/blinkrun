@@ -57,6 +57,29 @@ import XCTest
         XCTAssertEqual(v.moves, 1)
         XCTAssertEqual(v.felt.count, 1)
     }
+    /// Where the hour is hidden its frame is of no height, and a tap there brings back what is scrolled all the same.
+    func testAHiddenHourStillScrollsToTheTop() {
+        let v = show(bare: true), m = window.windowScene!.statusBarManager!, s = UIScrollView(frame: CGRect(x: 0, y: 100, width: 402, height: 300))
+        XCTAssertEqual(m.statusBarFrame.height, 0)
+        (s.contentSize, s.contentInsetAdjustmentBehavior, s.contentOffset.y) = (CGSize(width: 402, height: 3000), .never, 600)
+        v.addSubview(s)
+        // A window over all the rest has its own, and isn't asked.
+        let over = UIWindow(windowScene: window.windowScene!), c = UIViewController(), t = UIScrollView(frame: CGRect(x: 0, y: 0, width: 402, height: 90))
+        (over.frame, over.windowLevel, over.rootViewController, over.isHidden) = (CGRect(x: 0, y: 0, width: 402, height: 90), .alert + 100, c, false)
+        defer { over.isHidden = true }
+        (t.contentSize, t.contentOffset.y) = (CGSize(width: 402, height: 3000), 600)
+        c.view.addSubview(t)
+        tap(80, 30)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.2))
+        XCTAssertEqual(s.contentOffset.y, 0); XCTAssertEqual(t.contentOffset.y, 600)
+        XCTAssertEqual(v.felt.count, 0)
+    }
+    /// The island has round ends.
+    func testTheEndsOfTheIsland() {
+        let v = show(bare: true)
+        for (x, y) in [(136, 32), (138, 32), (264, 32), (266, 32), (142, 18), (150, 15), (200, 14), (200, 16), (200, 50), (200, 51)] as [(CGFloat, CGFloat)] { tap(x, y) }
+        XCTAssertEqual(v.felt.map { "\(Int($0.x)) \(Int($0.y))" }, ["136 32", "266 32", "142 18", "150 15", "200 14", "200 51"])
+    }
     /// A tap on the hour brings back what is scrolled, also under a window that has nothing to bring back.
     func testATapOnTheHourScrollsToTheTop() {
         final class Asked: NSObject, UIScrollViewDelegate {

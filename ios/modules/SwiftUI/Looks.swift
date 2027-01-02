@@ -50,6 +50,8 @@ struct Plate {
     var plain = false
     /// In the place of a ground.
     var glass: Glass?
+    /// As wide as there is room for
+    var wide = false
 
     /// Words alone, in the tint.
     static func bare(_ e: EnvironmentValues, _ role: ButtonRole?, down: Bool) -> Plate {
@@ -62,6 +64,7 @@ struct Plate {
         p.pad = EdgeInsets(top: y, leading: x, bottom: y, trailing: x)
         p.shape = round.own == 3 ? AnyShape(Circle()) : round.own == 2 ? AnyShape(RoundedRectangle(cornerRadius: round.radius ?? (small ? 5 : large ? 9 : 7), style: .continuous)) : p.shape
         p.small = small
+        p.wide = e.buttonSizing == .flexible
         let red: AnyShapeStyle? = role == .destructive && e.ownTint == nil ? EnvironmentValues.system(.systemRed) : nil
         if !e.isEnabled { (p.ground, p.ink) = (EnvironmentValues.system(.secondarySystemFill), EnvironmentValues.system(.tertiaryLabel, 0.75)) }
         else if prominent { (p.ground, p.ink) = (red ?? e.tinted, AnyShapeStyle(Color.white)) }
@@ -77,6 +80,7 @@ struct Plate {
     /// A switch that is a button: with a ground while it is on.
     static func held(_ e: EnvironmentValues, on: Bool, down: Bool) -> Plate {
         var p = bordered(e, nil, prominent: false, down: down)
+        p.wide = false
         p.ground = on ? AnyShapeStyle(e.tinted.opacity(0.18)) : nil
         p.ink = e.isEnabled ? e.tinted : EnvironmentValues.system(.tertiaryLabel)
         return p
@@ -89,8 +93,8 @@ struct Plate {
     }
     func around(_ label: some View) -> any View {
         guard pad != EdgeInsets() else { return dim == 1 ? label : label.opacity(dim) }
-        let own = label.padding(pad)
-        if let glass { return own.background(GlassPlate(glass: glass, shape: shape)).opacity(dim) }
+        let own = (wide ? AnyView(label.frame(maxWidth: .infinity)) : AnyView(label)).padding(pad)
+        if let glass { return own.background(GlassPlate(glass: glass, shape: shape)).kept("glassed", "button").opacity(dim) }
         guard let ground else { return own.opacity(dim) }
         return own.background(ground, in: shape).opacity(dim)
     }
@@ -136,7 +140,7 @@ struct Chevron: View {
     var body: some View {
         let size = size, k = size.height / 14
         Sketch(width: size.width - 0.667, height: size.height, mirrors: true) { r, e, pen in
-            let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 2.5 * k, y: r.midY - 3 * k) : CGPoint(x: r.minX + (black && e.isTurned ? 2 : 0.33) * k, y: r.midY - 6 * k)
+            let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 6.167 * k, y: r.midY - 2.333 * k) : CGPoint(x: black ? r.midX + 0.667 - 3.5 * k : r.minX + 0.33 * k, y: r.midY - 6 * k)
             func to(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: at.x + x * k, y: at.y + y * k) }
             m.move(to: to(1, 1))
             m.addLine(to: to(6, 6))
@@ -175,16 +179,18 @@ struct Only<S: Hashable, C: View>: Basic, Grown {
     let tag: S?, content: C
     /// Or the one at this place
     var at: Int?
+    /// Only its first view, where it is several
+    var isOne = false
     static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { OnlyNode<S, C>(Self.self, up, host, env) }
 }
 final class OnlyNode<S: Hashable, C: View>: OneNode {
-    private var tag: S?, at: Int?
+    private var tag: S?, at: Int?, isOne = false
     override func passes(_ from: Node) -> Bool { false }
-    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; self.env = env; if tag != v.tag || at != v.at { (tag, at) = (v.tag, v.at); reshaped() }; kid = grow(kid, v.content, env, self) }
+    override func take(_ v: Any, _ env: EnvironmentValues) { let v = v as! Only<S, C>; (self.env, isOne) = (env, v.isOne); if tag != v.tag || at != v.at { (tag, at) = (v.tag, v.at); reshaped() }; kid = grow(kid, v.content, env, self) }
     override func makeBoxes() -> [Box] {
         guard let kid, tag != nil || at != nil else { return [] }
         let all = Options<S>(under: kid).all, own = (at.map { all.indices.contains($0) ? all[$0] : nil } ?? all.first { $0.tag == tag })?.nodes.flatMap(\.boxes) ?? []
-        return own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
+        return isOne ? Array(own.prefix(1)) : own.count > 1 ? [Stack(.horizontal, VerticalAlignment.center.id, nil, own, self)] : own
     }
 }
 /// Parts as wide as each other, from whole points to whole points.
@@ -196,6 +202,11 @@ struct EvenRow: Layout {
     func placeSubviews(in r: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (i, v) in subviews.enumerated() { let s = Self.part(r, i, subviews.count, high: high + 1, whole: whole); v.place(at: CGPoint(x: s.midX, y: s.midY), anchor: .center, proposal: ProposedViewSize(s.size)) }
     }
+    /// The same between two of them
+    static func part(_ r: CGRect, between i: CGFloat, _ n: Int, high: CGFloat) -> CGRect {
+        let i = max(0, min(CGFloat(n - 1), i)), a = part(r, Int(i), n, high: high), b = part(r, min(n - 1, Int(i) + 1), n, high: high), k = i - CGFloat(Int(i))
+        return CGRect(x: a.minX + (b.minX - a.minX) * k, y: a.minY, width: a.width + (b.width - a.width) * k, height: a.height)
+    }
     static func part(_ r: CGRect, _ i: Int, _ n: Int, high: CGFloat, whole: Bool = true) -> CGRect { let w = r.width / CGFloat(max(1, n)), a = whole ? (CGFloat(i) * w).rounded(.down) : CGFloat(i) * w, b = !whole ? a + w : i == n - 1 ? r.width : (CGFloat(i + 1) * w).rounded(.down); return CGRect(x: r.minX + a, y: r.minY, width: b - a, height: high) }
 }
 struct Segments<S: Hashable, C: View>: View {
@@ -203,6 +214,7 @@ struct Segments<S: Hashable, C: View>: View {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
     @Environment(\.self) private var env
+    @State private var plate = Plate()
     /// They are what is searched in: on glass, and with larger words.
     private var scopes: [Any]? { env[told: "scopes"] }
     var body: some View {
@@ -219,12 +231,54 @@ struct Segments<S: Hashable, C: View>: View {
         .background {
             Sketch(mirrors: true) { r, e, pen in
                 let r = pen.snap(CGRect(x: r.minX, y: r.minY, width: r.width, height: high + 1))
-                if onGlass { return Looks.scopes(into: pen.list, in: r, on: now.map { CGRect(x: r.minX + r.width / CGFloat(tags.count) * CGFloat($0), y: r.minY, width: r.width / CGFloat(tags.count), height: r.height) }, dark: e.colorScheme == .dark) }
-                Looks.segments(into: pen.list, in: r, on: now.map { EvenRow.part(r, $0, tags.count, high: high + 1) }, ink: Stamps.ink(\UISegmentedControl.selectedSegmentTintColor, e.traits), ground: Stamps.ink(\UISegmentedControl.backgroundColor, e.traits), e.traits)
+                let at = plate.place(now)
+                if onGlass { return Looks.scopes(into: pen.list, in: r, on: at.map { CGRect(x: r.minX + r.width / CGFloat(tags.count) * $0, y: r.minY, width: r.width / CGFloat(tags.count), height: r.height) }, dark: e.colorScheme == .dark) }
+                Looks.segments(into: pen.list, in: r, on: at.map { EvenRow.part(r, between: $0, tags.count, high: high + 1) }, ink: Stamps.ink(\UISegmentedControl.selectedSegmentTintColor, e.traits), ground: Stamps.ink(\UISegmentedControl.backgroundColor, e.traits), e.traits)
             }
         }
+        .gesture(Passing(plate: plate, count: tags.count, now: now, turned: env.isTurned) { if let t = tags[$0] { selection.wrappedValue = t } }, including: enabled ? .all : .subviews)
         .frame(height: onGlass ? 36 : nil, alignment: .top)
         .opacity(enabled ? 1 : 0.5)
+    }
+    /// Where the plate under the chosen one is, and the finger that has it.
+    @MainActor fileprivate final class Plate {
+        private var at = Chase(0, 16), was: Int?
+        /// The one that the finger is on, while it has the plate
+        var took: Int?
+        func place(_ now: Int?) -> CGFloat? {
+            guard let now else { was = nil; return nil }
+            let to = took ?? now
+            if was == nil || !UIView.areAnimationsEnabled { at.put(CGFloat(to)) } else if was != to { at.go(CGFloat(to)) }
+            was = to
+            return at.now()
+        }
+    }
+    /// A finger that goes along them chooses the one it lifts from. One that stays is for the button it is on, and one that goes up or down for who scrolls.
+    fileprivate struct Passing: BasicGesture, Felt {
+        typealias Value = Void
+        let plate: Plate, count: Int, now: Int?, turned: Bool, choose: (Int) -> Void
+        func feel() -> Feel<Void> {
+            var along = false, leaves = false, first: Int?
+            return Following(drags: { _ in along }) { p in
+                let w = max(1, p.box.frame.width), x = p.place(p.at, .local).x, i = max(0, min(count - 1, Int((turned ? w - x : x) / w * CGFloat(count))))
+                switch p.phase {
+                case .down: first = i; return .waiting
+                case .moved:
+                    along = along || abs(p.at.x - p.start.x) > abs(p.at.y - p.start.y)
+                    if along, first == now { plate.took = i; p.box.node?.host?.view.setNeedsDisplay() }
+                    // From the next one on it isn't the button's any more that it began on.
+                    leaves = leaves || along && i != first
+                    return leaves ? .changed(()) : .waiting
+                case .up:
+                    plate.took = nil
+                    guard leaves, p.box.frame.insetBy(dx: -70, dy: -70).contains(p.at) else { return .failed }
+                    if i != now { choose(i) }
+                    return .ended(())
+                case .waited: return .waiting
+                case .cancelled: plate.took = nil; return .failed
+                }
+            }
+        }
     }
 }
 /// A button that shows nothing of its own.
@@ -232,14 +286,36 @@ struct QuietButtonStyle: ButtonStyle { func makeBody(configuration c: Configurat
 
 // MARK: Rows
 
+/// Ends in the sign of a link, which a badge keeps clear of.
+protocol LinkLike { var isLinkLike: Bool { get } }
+extension NavigationLink: LinkLike { var isLinkLike: Bool { true } }
+extension Kept: LinkLike { var isLinkLike: Bool { (content as? any LinkLike)?.isLinkLike == true } }
 /// A view with something small at the end of its row.
 struct Badged<V: View>: Made {
     let own: V, badge: Text?
     /// A number is told as it is, whatever its digits look like.
     var told: String?
     func made(_ n: Node) -> some View {
-        if n.inList, let badge { HStack { own; Spacer(minLength: 0); badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("badged", told ?? badge.words) } else { own }
+        if n.inList, let badge {
+            HStack {
+                own
+                Spacer(minLength: 0)
+                if (own as? any LinkLike)?.isLinkLike == true { Color.clear.frame(width: 2, height: 1) }
+                if n.env.badgeProminence == .increased { badge.foregroundStyle(.white).padding(.horizontal, 6).frame(minWidth: 24, minHeight: 24).background(Color.red, in: Capsule(style: .continuous)).kept("kind", Kind.staticText, badge, true) }
+                else { badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }
+            }
+            .kept("badged", told ?? badge.words)
+        } else { own }
     }
+}
+/// How much a badge in a list asks for attention: the most has a red ground.
+public struct BadgeProminence: Hashable, Sendable { let own: Int; public static let decreased = Self(own: 0), standard = Self(own: 1), increased = Self(own: 2) }
+/// Whether a button is as wide as its words or as its room.
+public struct ButtonSizing: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), fitted = Self(own: 1), flexible = Self(own: 2) }
+extension View {
+    public nonisolated func badgeProminence(_ prominence: BadgeProminence) -> some View { environment(\.badgeProminence, prominence) }
+    /// Only those with a ground are wider for it.
+    public nonisolated func buttonSizing(_ sizing: ButtonSizing) -> some View { environment(\.buttonSizing, sizing) }
 }
 /// What something is called, and what it is worth, at the two ends of a row.
 public struct LabeledContent<Label: View, Content: View>: Basic {

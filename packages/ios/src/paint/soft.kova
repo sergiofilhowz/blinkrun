@@ -1,0 +1,560 @@
+// The ground under glass, blurred: each blur is kept as small as it may be without anybody seeing
+// it, and read row by row, eight px at a time.
+
+import gfx
+import gfx::raster
+import std::math
+import std::mem
+
+// A picture half, a quarter, an eighth as large each way, and where it begins in px of its own. The
+// first of them all begins where the screen does, so a part of the screen that is painted alone has
+// the same px.
+struct Small {
+    picture: gfx::Surface,
+    left: i32,
+    top: i32,
+}
+
+// What is under a pane and around it, and where that begins, in px of the screen.
+struct Ground {
+    seen: gfx::Surface,
+    left: i32,
+    top: i32,
+    small: List<Small>,
+}
+
+// So many sigmas away nothing counts any more.
+const SIGMAS: f32 = 3.0
+
+fn (h: Hand).ground_of(area: raster::Region, far: f32) Ground {
+    let seen: raster::Region = h.painter.clip_region()
+    let more: i32 = i32(math::ceil(far))
+    let from = raster::Region{
+        left: math::max(area.left - more, seen.left),
+        top: math::max(area.top - more, seen.top),
+        right: math::min(area.right + more, seen.right),
+        bottom: math::min(area.bottom + more, seen.bottom),
+    }
+    return Ground{ seen: h.seen_in(from), left: from.left, top: from.top, small: List<Small>.new() }
+}
+
+fn (g: Ground).part(area: raster::Region) gfx::Surface {
+    return cut_out(
+        g.seen,
+        area.left - g.left,
+        area.top - g.top,
+        area.right - area.left,
+        area.bottom - area.top,
+    )
+}
+
+fn cut_out(s: gfx::Surface, left: i32, top: i32, width: i32, height: i32) gfx::Surface {
+    var pixels = List<u32>.new()
+    pixels->reserve(usize(width) * usize(height))
+    for y in top..<(top + height) {
+        let at: usize = usize(y) * usize(s.width) + usize(left)
+        pixels->append(s.pixels[at..<(at + usize(width))])
+    }
+    return gfx::Surface{ width: u32(width), height: u32(height), pixels: own pixels }
+}
+
+// A blur as what it is made of: small, since nobody sees the px of a wide one.
+struct Soft {
+    low: gfx::Surface,
+    step: f32,
+    // Where it begins, in px of the pane
+    left: f32,
+    top: f32,
+}
+
+// Half of it, and the next whole number down
+fn halved(x: i32) i32 {
+    if x < 0 {
+        return -((1 - x) / 2)
+    }
+    return x / 2
+}
+
+// Each px is what four were. One whose others lie beyond the edge counts more of those that are
+// there.
+fn halves_of(s: gfx::Surface, left: i32, top: i32) Small {
+    let to_left: i32 = halved(left)
+    let to_top: i32 = halved(top)
+    let width: i32 = halved(left + i32(s.width) + 1) - to_left
+    let height: i32 = halved(top + i32(s.height) + 1) - to_top
+    var out = gfx::Surface.new(u32(width), u32(height))
+    let last: i32 = i32(s.width) - 1
+    for y in 0..<height {
+        let y0: i32 = math::max((to_top + y) * 2 - top, 0)
+        let y1: i32 = math::min((to_top + y) * 2 - top + 1, i32(s.height) - 1)
+        let a: []u32 = s.pixels[(usize(y0) * usize(s.width))..<((usize(y0) + 1) * usize(s.width))]
+        let b: []u32 = s.pixels[(usize(y1) * usize(s.width))..<((usize(y1) + 1) * usize(s.width))]
+        let row: mut []u32 = mut (
+            out.pixels[(usize(y) * usize(width))..<(usize(y + 1) * usize(width))]
+        )
+        for x in 0..<width {
+            let from: i32 = (to_left + x) * 2 - left
+            let x0: usize = usize(math::max(from, 0))
+            let x1: usize = usize(math::min(from + 1, last))
+            let p: u32 = a[x0]
+            let q: u32 = a[x1]
+            let r: u32 = b[x0]
+            let t: u32 = b[x1]
+            let even: u32 = (
+                ((p & 0xFF00FF) + (q & 0xFF00FF) + (r & 0xFF00FF) + (t & 0xFF00FF) + 0x20002) >> 2
+            )
+            let odd: u32 = ((p & 0xFF00) + (q & 0xFF00) + (r & 0xFF00) + (t & 0xFF00) + 0x200) >> 2
+            row[usize(x)] = (even & 0xFF00FF) | (odd & 0xFF00) | 0xFF000000
+        }
+    }
+    return Small{ picture: own out, left: to_left, top: to_top }
+}
+
+fn floored(x: i32, step: i32) i32 {
+    let over: i32 = x % step
+    if over < 0 {
+        return x - over - step
+    }
+    return x - over
+}
+
+fn (g: mut Ground)->halve(times: usize) {
+    for g.small.len() < times {
+        let n: usize = g.small.len()
+        let next: Small
+        if n == 0 {
+            next = halves_of(g.seen, g.left, g.top)
+        } else {
+            next = halves_of(g.small[n - 1].picture, g.small[n - 1].left, g.small[n - 1].top)
+        }
+        g.small->push(own next)
+    }
+}
+
+// A blur of what is under `area`. So many times halved its px are at most a quarter of a sigma:
+// what is straight between them is then less than half a level off.
+fn (g: mut Ground)->blurred(area: raster::Region, sigma: f32) Soft {
+    var times: usize = 0
+    var step: i32 = 1
+    for f32(step * 2) * 4.0 <= sigma {
+        step *= 2
+        times += 1
+    }
+    g->halve(times)
+    let more: i32 = i32(math::ceil(sigma * SIGMAS)) + step
+    if times == 0 {
+        return softened(g.seen, g.left, g.top, area, more, step, sigma)
+    }
+    let from: Small = g.small[times - 1]
+    return softened(from.picture, from.left, from.top, area, more, step, sigma)
+}
+
+fn softened(
+    s: gfx::Surface,
+    at_x: i32,
+    at_y: i32,
+    area: raster::Region,
+    more: i32,
+    step: i32,
+    sigma: f32,
+) Soft {
+    let left: i32 = math::max(floored(area.left - more, step) / step, at_x)
+    let top: i32 = math::max(floored(area.top - more, step) / step, at_y)
+    let right: i32 = math::min((area.right + more + step - 1) / step, at_x + i32(s.width))
+    let bottom: i32 = math::min((area.bottom + more + step - 1) / step, at_y + i32(s.height))
+    // The px of one that is smaller and the lines between them blur it already.
+    var blurs_itself: f32 = 0.0
+    if step > 1 {
+        blurs_itself = 0.25
+    }
+    var low: gfx::Surface = cut_out(s, left - at_x, top - at_y, right - left, bottom - top)
+    low->blur_mirrored(
+        raster::Region{ left: 0, top: 0, right: right - left, bottom: bottom - top },
+        math::sqrt(math::max(sigma * sigma / f32(step * step) - blurs_itself, 0.0)),
+    )
+    return Soft{
+        low: own low,
+        step: f32(step),
+        left: f32(left * step - area.left),
+        top: f32(top * step - area.top),
+    }
+}
+
+// What is seen at a place of the pane, in real numbers of 0 to 1. Between two px of the blur it is
+// known to a sixteenth.
+fn (s: Soft).at(x: f32, y: f32) Light3 {
+    let most_x: f32 = f32(s.low.width - 1)
+    let most_y: f32 = f32(s.low.height - 1)
+    let to_x: f32 = math::clamp((x + 0.5 - s.left) / s.step - 0.5, 0.0, most_x) * 16.0 + 0.5
+    let to_y: f32 = math::clamp((y + 0.5 - s.top) / s.step - 0.5, 0.0, most_y) * 16.0 + 0.5
+    let left: u32 = u32(to_x)
+    let top: u32 = u32(to_y)
+    let u: u64 = u64(left & 15)
+    let v: u64 = u64(top & 15)
+    let wide: usize = usize(s.low.width)
+    let at: usize = usize(top >> 4) * wide + usize(left >> 4)
+    var sum: u64 = fan_out(s.low.pixels[at]) * ((16 - u) * (16 - v))
+    if u != 0 {
+        sum += fan_out(s.low.pixels[at + 1]) * (u * (16 - v))
+    }
+    if v != 0 {
+        sum += fan_out(s.low.pixels[at + wide]) * ((16 - u) * v)
+        if u != 0 {
+            sum += fan_out(s.low.pixels[at + wide + 1]) * (u * v)
+        }
+    }
+    let share: f32 = 1.0 / (255.0 * 256.0)
+    return Light3{
+        r: f32(u32(sum & 0xFFFF)) * share,
+        g: f32(u32((sum >> 32) & 0xFFFF)) * share,
+        b: f32(u32((sum >> 16) & 0xFFFF)) * share,
+    }
+}
+
+// Red, blue and green of a px, each with room for 256 times as much
+fn fan_out(p: u32) u64 {
+    return u64(p & 0xFF00FF) | (u64(p & 0xFF00) << 24)
+}
+
+// Rows of a blur in real numbers of 0 to 255, as they are asked for: at `count` places, from
+// `first` on and `each` px of the pane apart. Red, green and blue follow each other, `stride`
+// apart.
+struct RowReader {
+    count: usize,
+    stride: usize,
+    // The px of the blur to the left of each place, and how far that is from it
+    places: List<u32>,
+    shares: List<f32>,
+    // Each place is a px of the blur.
+    plain: bool,
+    // Two rows that were asked for last, and which
+    above: List<f32>,
+    below: List<f32>,
+    upper: i32,
+    lower: i32,
+}
+
+fn (s: Soft).lines(first: f32, each: f32, count: usize) RowReader {
+    let stride: usize = count + 8
+    var out = RowReader{
+        count: count,
+        stride: stride,
+        places: List<u32>.new(),
+        shares: List<f32>.new(),
+        plain: each == s.step,
+        above: List<f32>.filled(stride * 3, 0.0),
+        below: List<f32>.filled(stride * 3, 0.0),
+        upper: -1,
+        lower: -1,
+    }
+    for i in 0..<count {
+        let x: f32 = math::clamp(
+            (first + f32(i) * each + 0.5 - s.left) / s.step - 0.5,
+            0.0,
+            f32(s.low.width - 1),
+        )
+        let at: u32 = u32(x)
+        out.places->push(at)
+        out.shares->push(x - f32(at))
+        out.plain = out.plain && x == f32(at) && at == out.places[0] + u32(i)
+    }
+    return out
+}
+
+// Row `y` of the blur at all places
+fn (l: RowReader).spread_out(s: Soft, y: i32, out: mut List<f32>) {
+    let width: usize = usize(s.low.width)
+    let row: []u32 = s.low.pixels[(usize(y) * width)..<((usize(y) + 1) * width)]
+    let n: usize = l.stride
+    if l.plain {
+        let from: usize = usize(l.places[0])
+        var i: usize = 0
+        for i < l.count {
+            let end: usize = math::min(i + 8, l.count)
+            let px = gfx::Lanes.from_pixels(
+                u32x8.load_padded(row[(from + i)..<(from + end)], 0xFF000000),
+            )
+            px.r.store(mut out[i..<(i + 8)])
+            px.g.store(mut out[(n + i)..<(n + i + 8)])
+            px.b.store(mut out[(2 * n + i)..<(2 * n + i + 8)])
+            i += 8
+        }
+        return
+    }
+    var last: u32 = u32.MAX
+    var a: [3]f32 = [0.0, 0.0, 0.0]
+    var d: [3]f32 = [0.0, 0.0, 0.0]
+    for i in 0..<l.count {
+        let at: u32 = l.places[i]
+        if at != last {
+            last = at
+            let p: u32 = row[usize(at)]
+            let q: u32 = row[math::min(usize(at) + 1, width - 1)]
+            a = [f32(p & 0xFF), f32((p >> 8) & 0xFF), f32((p >> 16) & 0xFF)]
+            d = [f32(q & 0xFF) - a[0], f32((q >> 8) & 0xFF) - a[1], f32((q >> 16) & 0xFF) - a[2]]
+        }
+        let u: f32 = l.shares[i]
+        out[i] = a[0] + d[0] * u
+        out[n + i] = a[1] + d[1] * u
+        out[2 * n + i] = a[2] + d[2] * u
+    }
+}
+
+// What is seen at `y` in the places from `from` to `end`, and up to seven on both sides
+fn (l: mut RowReader)->row(s: Soft, y: f32, from: usize, end: usize, out: mut []f32) {
+    let at: f32 = math::clamp((y + 0.5 - s.top) / s.step - 0.5, 0.0, f32(s.low.height - 1))
+    let upper: i32 = i32(at)
+    let share: f32 = at - f32(upper)
+    let lower: i32 = math::min(upper + 1, i32(s.low.height) - 1)
+    if l.upper != upper {
+        if l.lower == upper {
+            mem::swap(mut l.above, mut l.below)
+            mem::swap(mut l.upper, mut l.lower)
+        } else {
+            var into: List<f32> = mem::replace(mut l.above, List<f32>.new())
+            l.spread_out(s, upper, mut into)
+            l.above = own into
+            l.upper = upper
+        }
+    }
+    if share != 0.0 && l.lower != lower {
+        var into: List<f32> = mem::replace(mut l.below, List<f32>.new())
+        l.spread_out(s, lower, mut into)
+        l.below = own into
+        l.lower = lower
+    }
+    let down: f32x8 = f32x8.filled(share)
+    for k in 0..<3 {
+        var i: usize = k * l.stride + from / 8 * 8
+        let stop: usize = k * l.stride + end
+        for i < stop {
+            let a: f32x8 = f32x8.load(l.above[i..<(i + 8)])
+            if share == 0.0 {
+                a.store(mut out[i..<(i + 8)])
+            } else {
+                let b: f32x8 = f32x8.load(l.below[i..<(i + 8)])
+                (a + (b - a) * down).store(mut out[i..<(i + 8)])
+            }
+            i += 8
+        }
+    }
+}
+
+// What is under a pane, blurred in the ways that its glass needs: there is no wide blur where both
+// are the same.
+struct Blurs {
+    wide: ?Soft,
+    narrow: Soft,
+    away: ?Soft,
+}
+
+fn (around: mut Ground)->blurs(area: raster::Region, scale: f32, g: Glass) Blurs {
+    var out = Blurs{ wide: null, narrow: around->blurred(area, g.narrow * scale), away: null }
+    if g.wide != g.narrow {
+        out.wide = around->blurred(area, g.wide * scale)
+    }
+    if g.away > 0.0 {
+        let more: i32 = i32(math::ceil(g.out * scale))
+        let wider = raster::Region{
+            left: area.left - more,
+            top: area.top - more,
+            right: area.right + more,
+            bottom: area.bottom + more,
+        }
+        var away: Soft = around->blurred(wider, g.away * scale)
+        away.left -= f32(more)
+        away.top -= f32(more)
+        out.away = own away
+    }
+    return out
+}
+
+// Rows of all of these, and of what the glass makes of them
+struct Mixing {
+    wide: ?RowReader,
+    narrow: RowReader,
+    away: ?RowReader,
+    far: List<f32>,
+    near: List<f32>,
+    farther: List<f32>,
+}
+
+fn (b: Blurs).mixing(first: f32, each: f32, count: usize) Mixing {
+    let narrow: RowReader = b.narrow.lines(first, each, count)
+    let room: usize = narrow.stride * 3
+    var out = Mixing{
+        wide: null,
+        narrow: own narrow,
+        away: null,
+        far: List<f32>.new(),
+        near: List<f32>.filled(room, 0.0),
+        farther: List<f32>.new(),
+    }
+    if b.wide != null {
+        out.wide = b.wide.lines(first, each, count)
+        out.far = List<f32>.filled(room, 0.0)
+    }
+    if b.away != null {
+        out.away = b.away.lines(first, each, count)
+        out.farther = List<f32>.filled(room, 0.0)
+    }
+    return out
+}
+
+// All at `y` but what is seen sharply
+fn (m: mut Mixing)->takes(b: Blurs, y: f32, from: usize, end: usize) {
+    if b.wide != null && m.wide != null {
+        m.wide->row(b.wide, y, from, end, mut m.far)
+    }
+    if b.away != null && m.away != null {
+        m.away->row(b.away, y, from, end, mut m.farther)
+    }
+}
+
+// The glass as it is where no edge is near. One whose blurs are all soft is made as small as they
+// are.
+fn (b: Blurs).body(width: usize, height: usize, g: Glass) gfx::Surface {
+    let step: f32 = b.narrow.step
+    if step == 1.0 {
+        return b.body_at(0.0, 0.0, 1.0, width, height, g)
+    }
+    let small: gfx::Surface = b.body_at(
+        b.narrow.left + (step - 1.0) / 2.0,
+        b.narrow.top + (step - 1.0) / 2.0,
+        step,
+        usize(b.narrow.low.width),
+        usize(b.narrow.low.height),
+        g,
+    )
+    let all = Soft{ low: own small, step: step, left: b.narrow.left, top: b.narrow.top }
+    var out = gfx::Surface.new(u32(width), u32(height))
+    var lines: RowReader = all.lines(0.0, 1.0, width)
+    var row = List<f32>.filled(lines.stride * 3, 0.0)
+    for y in 0..<height {
+        lines->row(all, f32(y), 0, width, mut row)
+        put_down(row, lines.stride, 0, mut out.pixels[(y * width)..<((y + 1) * width)])
+    }
+    return out
+}
+
+fn (b: Blurs).body_at(
+    left: f32,
+    top: f32,
+    step: f32,
+    width: usize,
+    height: usize,
+    g: Glass,
+) gfx::Surface {
+    var out = gfx::Surface.new(u32(width), u32(height))
+    var m: Mixing = b.mixing(left, step, width)
+    for y in 0..<height {
+        let at: f32 = top + f32(y) * step
+        m->takes(b, at, 0, width)
+        m.narrow->row(b.narrow, at, 0, width, mut m.near)
+        m->toned(g, 0, width)
+        put_down(m.near, m.narrow.stride, 0, mut out.pixels[(y * width)..<((y + 1) * width)])
+    }
+    return out
+}
+
+// Real numbers as px: those from `from` on
+fn put_down(row: []f32, stride: usize, from: usize, out: mut []u32) {
+    var i: usize = 0
+    for i < out.len() {
+        let at: usize = from + i
+        let px: u32x8 = gfx::Lanes{
+            r: f32x8.load(row[at..<(at + 8)]),
+            g: f32x8.load(row[(stride + at)..<(stride + at + 8)]),
+            b: f32x8.load(row[(2 * stride + at)..<(2 * stride + at + 8)]),
+            a: f32x8.filled(255.0),
+        }.pixels()
+        if i + 8 <= out.len() {
+            px.store(mut out[i..<(i + 8)])
+        } else {
+            px.store_partial(mut out[i..])
+        }
+        i += 8
+    }
+}
+
+// What the glass makes of a row, in the place of what is seen sharply
+fn (m: mut Mixing)->toned(g: Glass, from: usize, end: usize) {
+    let n: usize = m.narrow.stride
+    let up: f32x8 = f32x8.filled(g.up)
+    let down: f32x8 = f32x8.filled(g.down)
+    let unit: f32x8 = f32x8.filled(1.0 / 255.0)
+    let whole: f32x8 = f32x8.filled(255.0)
+    let two: bool = m.wide != null
+    let away: bool = m.away != null
+    var i: usize = from
+    for i < end {
+        let r1: f32x8 = f32x8.load(m.near[i..<(i + 8)])
+        let g1: f32x8 = f32x8.load(m.near[(n + i)..<(n + i + 8)])
+        let b1: f32x8 = f32x8.load(m.near[(2 * n + i)..<(2 * n + i + 8)])
+        var r: f32x8 = r1
+        var gr: f32x8 = g1
+        var b: f32x8 = b1
+        if two {
+            let r0: f32x8 = f32x8.load(m.far[i..<(i + 8)])
+            let g0: f32x8 = f32x8.load(m.far[(n + i)..<(n + i + 8)])
+            let b0: f32x8 = f32x8.load(m.far[(2 * n + i)..<(2 * n + i + 8)])
+            r = r0 + (r1 - r0) * (r1 > r0).select(up, down)
+            gr = g0 + (g1 - g0) * (g1 > g0).select(up, down)
+            b = b0 + (b1 - b0) * (b1 > b0).select(up, down)
+        }
+        var y: f32x8 = grey_of(r, gr, b) * unit
+        if away {
+            let share: f32x8 = cubic(g.share, y)
+            let r2: f32x8 = (f32x8.load(m.farther[i..<(i + 8)]) - r) * share
+            let g2: f32x8 = (f32x8.load(m.farther[(n + i)..<(n + i + 8)]) - gr) * share
+            let b2: f32x8 = (f32x8.load(m.farther[(2 * n + i)..<(2 * n + i + 8)]) - b) * share
+            r += r2
+            gr += g2
+            b += b2
+            y += grey_of(r2, g2, b2) * unit * f32x8.filled(g.light)
+        }
+        let chroma: f32x8 = f32x8.filled(g.chroma) - f32x8.filled(g.soft) * y
+        let light: f32x8 = cubic(g.curve, y) * whole
+        let grey: f32x8 = light - chroma * grey_of(r, gr, b)
+        var r2: f32x8 = grey + chroma * r + f32x8.filled(g.add[0]) * whole
+        var g2: f32x8 = grey + chroma * gr + f32x8.filled(g.add[1]) * whole
+        var b2: f32x8 = grey + chroma * b + f32x8.filled(g.add[2]) * whole
+        if g.tint != null {
+            let t: Tint = g.tint
+            let none: f32x8 = f32x8.filled(0.0)
+            let one: f32x8 = f32x8.filled(1.0)
+            r2 = (r2 > whole).select(whole, (r2 < none).select(none, r2))
+            g2 = (g2 > whole).select(whole, (g2 < none).select(none, g2))
+            b2 = (b2 > whole).select(whole, (b2 < none).select(none, b2))
+            let bright: f32x8 = grey_of(r2, g2, b2)
+            let free: f32x8 = f32x8.filled(t.from) + f32x8.filled(t.way) * bright * unit
+            let part: f32x8 = (free < none).select(none, (free > one).select(one, free))
+            let share: f32x8 = f32x8.filled(t.share)
+            let more: f32x8 = f32x8.filled(t.chroma)
+            let over_r: f32x8 = from_to(t.low.r, t.high.r, part) * whole + more * (r2 - bright)
+            let over_g: f32x8 = from_to(t.low.g, t.high.g, part) * whole + more * (g2 - bright)
+            let over_b: f32x8 = from_to(t.low.b, t.high.b, part) * whole + more * (b2 - bright)
+            r2 += (over_r - r2) * share
+            g2 += (over_g - g2) * share
+            b2 += (over_b - b2) * share
+        }
+        r2.store(mut m.near[i..<(i + 8)])
+        g2.store(mut m.near[(n + i)..<(n + i + 8)])
+        b2.store(mut m.near[(2 * n + i)..<(2 * n + i + 8)])
+        i += 8
+    }
+}
+
+// Four numbers: a, b, c and d of a + b y + c y² + d y³
+fn from_to(a: f32, b: f32, part: f32x8) f32x8 {
+    return f32x8.filled(a) + f32x8.filled(b - a) * part
+}
+
+fn cubic(c: [4]f32, y: f32x8) f32x8 {
+    let high: f32x8 = f32x8.filled(c[2]) + y * f32x8.filled(c[3])
+    return f32x8.filled(c[0]) + y * (f32x8.filled(c[1]) + y * high)
+}
+
+fn grey_of(r: f32x8, g: f32x8, b: f32x8) f32x8 {
+    return r * f32x8.filled(0.2126) + g * f32x8.filled(0.7152) + b * f32x8.filled(0.0722)
+}

@@ -80,14 +80,14 @@ public struct Spring: Hashable, Sendable {
     public func settlingDuration<V: VectorArithmetic>(target: V, initialVelocity: V = .zero, epsilon: Double) -> Double {
         let far = target.magnitudeSquared.squareRoot(), push = initialVelocity.magnitudeSquared.squareRoot(), a = dampingRatio * speed
         guard far > 0 || push > 0, a > 0 else { return 0 }
-        if dampingRatio < 1 { return max(0, log((far + abs(a * far - push)) / epsilon) / a) }
+        if dampingRatio < 1 { return max(0, log((far + sum(target, a, initialVelocity, -1).magnitudeSquared.squareRoot()) / epsilon) / a) }
         var t = 0.0
         while t < 1000 { t += 0.1; let l = left(t); if abs(l.of * far - l.push * push) < epsilon { break } }
         return t
     }
     public var settlingDuration: Double { settlingDuration(target: 1.0, epsilon: 0.001) }
     public func settlingDuration<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, epsilon: Double) -> TimeInterval { settlingDuration(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, epsilon: epsilon) }
-    public func force<V: Animatable>(fromValue a: V, toValue b: V, position: V, velocity v: V) -> V { var out = b; out.animatableData = force(target: b.animatableData - a.animatableData, position: position.animatableData - a.animatableData, velocity: v.animatableData); return out }
+    public func force<V: Animatable>(fromValue a: V, toValue b: V, position: V, velocity v: V) -> V { var out = b; out.animatableData = force(target: b.animatableData - a.animatableData, position: position.animatableData, velocity: v.animatableData); return out }
     public func value<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, time: Double) -> V { var out = b; out.animatableData = a.animatableData + value(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, time: time); return out }
     public func velocity<V: Animatable>(fromValue a: V, toValue b: V, initialVelocity v: V, time: Double) -> V { var out = b; out.animatableData = velocity(target: b.animatableData - a.animatableData, initialVelocity: v.animatableData, time: time); return out }
 }
@@ -119,6 +119,17 @@ public protocol CustomAnimation: Hashable, Sendable {
 extension CustomAnimation {
     public func velocity<V: VectorArithmetic>(value: V, time: TimeInterval, context: AnimationContext<V>) -> V? { nil }
     public func shouldMerge<V: VectorArithmetic>(previous: Animation, value: V, time: TimeInterval, context: inout AnimationContext<V>) -> Bool { false }
+}
+extension Animation: CustomStringConvertible, CustomDebugStringConvertible {
+    public var description: String {
+        if case .spring(let s, let over) = own { return "FluidSpringAnimation(response: \(s.response), dampingFraction: \(s.dampingRatio), blendDuration: \(over), delay: 0.0)" }
+        if case .curve(let c, let d) = own, case .bow(let a, let b) = c.own {
+            let (cx, cy) = (3 * a.x, 3 * a.y), (bx, by) = (3 * (b.x - a.x) - cx, 3 * (b.y - a.y) - cy)
+            return "BezierAnimation(duration: \(d), curve: (extension in SwiftUI):SwiftUI.UnitCurve.CubicSolver(ax: \(1 - cx - bx), bx: \(bx), cx: \(cx), ay: \(1 - cy - by), by: \(by), cy: \(cy)))"
+        }
+        return "\(own)"
+    }
+    public var debugDescription: String { "AnyAnimator(\(description))" }
 }
 extension Animation {
     /// How much of a way is behind it after some seconds. Nothing once it is over.
@@ -207,6 +218,19 @@ extension Animation {
     /// Until it is as good as there, in seconds, and until nothing of it moves any more.
     var lasts: Double { Self.lasts(own, false) }
     var rests: Double { Self.lasts(own, true) }
+    /// What scrolls along a spring stands still when a CASpringAnimation would.
+    var scrolls: Double {
+        func long(_ o: Own) -> Double {
+            switch o {
+            case .spring(let s, _): Self.rests(s, 0)
+            case .delayed(let o, let d): long(o) + d
+            case .faster(let o, let k): long(o) / max(k, 0.001)
+            case .told(let o, _): long(o)
+            default: Self.lasts(o, true)
+            }
+        }
+        return long(own)
+    }
     private static func lasts(_ o: Own, _ rest: Bool) -> Double {
         switch o {
         case .curve(_, let d): return d
@@ -282,4 +306,9 @@ struct Flow<V: VectorArithmetic> {
 extension UIView {
     /// What is changed moves as it would with SwiftUI.
     public class func animate(_ animation: Animation, changes: () -> Void, completion: (() -> Void)? = nil) { moves(animation.rests, by: { animation.value(at: $0) }, changes, completion) }
+}
+/// What it is made of is not for an app, which sees only what that says of itself.
+extension Animation: CustomReflectable {
+    private struct Base: CustomStringConvertible { let description: String }
+    public var customMirror: Mirror { Mirror(self, children: ["base": Base(description: description)]) }
 }

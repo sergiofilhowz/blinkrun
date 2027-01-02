@@ -690,7 +690,7 @@ fn (w: mut Program)->overridden_by(decl: u32) u32 {
         }
         at = w.types.at(above).a
         w->open(at)
-        var one: u32 = w.members.get(pair(at, d.name)) ?? 0
+        var one: u32 = w->first_member(at, d.name)
         var found: u32 = 0
         for one != 0 {
             let other: Decl = w.decl(one)
@@ -818,7 +818,7 @@ fn (w: mut Program)->domain_from_wrappers(decl: u32, d: Decl, module: u32) Domai
             continue
         }
         let beside: u32 = w.p.atoms->intern("$${w.name_of(f.name)}".bytes())
-        for x in [one, w.members.get(pair(decl, beside)) ?? 0] {
+        for x in [one, w->first_member(decl, beside)] {
             let there: Domain = w->domain_of_wrapper(x, w.decl(x))
             if there.kind != Dm.Shared {
                 continue
@@ -851,7 +851,7 @@ fn (w: mut Program)->asked_domain(decl: u32, d: Decl, holder: u32) Domain {
             continue
         }
         w->open(c.protocol)
-        var one: u32 = w.members.get(pair(c.protocol, d.name)) ?? 0
+        var one: u32 = w->first_member(c.protocol, d.name)
         for one != 0 {
             let asked: Decl = w.decl(one)
             let there: u32 = one

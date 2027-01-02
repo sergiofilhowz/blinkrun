@@ -20,7 +20,10 @@ extension Node {
 }
 
 /// A view whose place another one takes, whatever kind it is.
-final class PassNode<V: View>: OneNode {
+/// Still has the view that it was made of.
+@MainActor protocol MadeOf: Node { var held: (any View)? { get } }
+final class PassNode<V: View>: OneNode, MadeOf {
+    var held: (any View)? { view }
     let of: (V, Node) -> (any View)?
     init(_ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (V, Node) -> (any View)?) { self.of = of; super.init(V.self, up, host, env) }
     private var view: V?
@@ -128,8 +131,11 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     private var view: ForEach<Data, ID, Content>?, held: Held?
     /// Something is carried to another place, and its things stand as if it were there already.
     var carried: Carried? { didSet { if carried != nil || oldValue != nil { changed() } } }
+    /// The empty place among them, and who it is in front of
+    private var gap: (box: Box, at: Int)?
+    var empty: Box? { gap?.box }
     private func asCarried(_ d: Data) -> Held {
-        guard let carried, let view else { return Held(d) }
+        guard let carried, carried.gap == nil, let view else { return Held(d) }
         var all = d.filter { !carried.away.contains(AnyHashable(view.id($0))) }
         if let here = carried.here { all.insert(contentsOf: here.compactMap { $0 as? Data.Element }, at: carried.before.flatMap { b in all.firstIndex { AnyHashable(view.id($0)) == b } } ?? all.count) }
         return .copied(all)
@@ -214,6 +220,8 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
             let name = id(old![i])
             return names[name] == i ? places[name] : nil
         }
+        // Rows of a stack or a grid that are in no section: of others nobody has asked yet.
+        if late, old != nil, let host, !host.isWaking, m != n || head < n, !varies(Content.self), let l = lazyAbove, !ups().prefix(while: { $0 !== l }).contains(where: { $0 is any Sectioned }) { l.keeps(host) }
         held = new
         var had: [Int: Node] = [:], lost: [(at: Int, node: Node)] = [], left: [Resting] = []
         for (i, node) in zip(awake, all) { if let k = now(i) { had[k] = node } else { lost.append((i, node)) } }
@@ -228,7 +236,9 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
         all = awake.map { i in made(i, had[i] ?? (late ? nil : back(AnyHashable(id(new[i])), Content.self))) }
         rested = left
         for (i, node) in lost.sorted(by: { $0.at > $1.at }) { views[ObjectIdentifier(node)] = nil; lose(node, AnyHashable(id(old![i]))) }
-        if m != n || head < n || all.count != was.count || !zip(all, was).allSatisfy({ $0 === $1 }) { reshaped() }
+        let gap = carried?.gap.map { size in Filling(self) { _ in size } }, hadGap = self.gap
+        self.gap = gap.map { ($0, carried!.before.flatMap(place) ?? n) }
+        if m != n || head < n || hadGap?.at != self.gap?.at || all.count != was.count || !zip(all, was).allSatisfy({ $0 === $1 }) { reshaped() }
     }
     func wake(_ late: [Int]) {
         host?.isWaking = true
@@ -275,7 +285,12 @@ final class EachNode<Data: RandomAccessCollection, ID: Hashable, Content: View>:
     func node(at i: Int) -> Node? { awake.firstIndex(of: i).map { all[$0] } }
     override func makeBoxes() -> [Box] {
         (sleeping, guesses) = ([], [])
-        guard late, all.count < count else { return all.flatMap(\.boxes) }
+        guard late, all.count < count else {
+            guard let gap else { return all.flatMap(\.boxes) }
+            var out = zip(awake, all).flatMap { i, n in (i == gap.at ? [gap.box] : []) + n.boxes }
+            if gap.at == count { out.append(gap.box) }
+            return out
+        }
         var out: [Box] = [], next = 0
         let asks = varies(Content.self)
         if asks, said.isEmpty { said = Array(repeating: nil, count: count) }
@@ -449,10 +464,11 @@ final class LazyStack: Box {
     /// The first two things in it, but for headers
     private let firsts: [Box]
     let pins: [PinBox]
-    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, _ n: Node) {
+    /// `heads`: those in `all` that stay in sight in a list, which knows them
+    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, heads: [PinBox] = [], _ n: Node) {
         // A section in a lazy stack is its header, its rows and its footer, one after the other.
         let (all, pins) = PinBox.pinned(all.flatMap { b in b.section.map { $0.header + $0.rows + $0.footer } ?? [b] }, which, axis, n)
-        self.pins = pins
+        self.pins = pins + heads
         own = Stack(axis, guide, gap, all.map { b in (b.core as? LateBox).map { RunBox(b, $0, axis, gap ?? b.rims.distance(to: b.rims, along: axis), n) } ?? b }, n)
         firsts = own.all.prefix(2).filter { !($0 is RunBox) && $0.core.node?.isHeader(under: n) != true }
         super.init(n)
@@ -471,8 +487,9 @@ final class LazyStack: Box {
             a.mean.one = a.mean.now
         }
         var s = own.size(inner(p))
-        s[axis] = s[axis].rounded(.up)
-        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told.rounded(.up) }
+        if let m = averaging?.mean, let told = m.told, alike(m.across, across) { s[axis] = told }
+        // A stack says a whole number of points, a list what its rows need.
+        if !(node is any Listing) { s[axis] = s[axis].rounded(.up) }
         s[axis.other] = max(s[axis.other], (across ?? 0).plain)
         return s
     }
@@ -492,15 +509,19 @@ extension Section: Grown where Parent: View, Content: View, Footer: View { stati
 final class SectionNode<P: View, C: View, F: View>: Node, Sectioned {
     /// In another section of a list its header and its footer are rows like any other.
     private var isInner: Bool { for n in ups().dropFirst() { if n is any Sectioned { return true }; if n is any Listing { return false } }; return false }
-    private var header: Node?, rows: Node?, footer: Node?
-    override var kids: [Node] { [header, rows, footer].compactMap { $0 } }
+    private var header: Node?, rows: Node?, acts: Node?, footer: Node?
+    override var kids: [Node] { [header, rows, acts, footer].compactMap { $0 } }
     func isHead(_ n: Node) -> Bool { n === header }
     func isFoot(_ n: Node) -> Bool { n === footer }
     /// Its rows, also while they are being made
-    override func joins(_ kid: Node) -> Bool { kid === rows || header != nil && rows == nil }
+    override func joins(_ kid: Node) -> Bool { kid === rows || kid === acts || header != nil && rows == nil }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         let v = v as! Section<P, C, F>
         self.env = env
+        // What can be done with the section is a row each after the others.
+        var env = env
+        let more = listed ? env.told["sectionActions"]?.first as? AnyView : nil
+        env[told: "sectionActions"] = nil
         // In a list what stands over the rows and under them is written in letters of its own.
         var over = env, under = env
         if inList, !isInner {
@@ -512,14 +533,15 @@ final class SectionNode<P: View, C: View, F: View>: Node, Sectioned {
         if let open = v.open {
             header = grow(header, FoldingHead(open: open, head: v.header), over, self); rows = grow(rows, Folded(open: open, content: v.content), env, self)
         } else { header = grow(header, v.header, over, self); rows = grow(rows, v.content, env, self) }
+        if let more { acts = grow(acts, more, env, self) } else { acts?.end(); acts = nil }
         footer = grow(footer, v.footer, under, self)
     }
-    override func makeBoxes() -> [Box] {
-        // In a list the parts look different; anywhere else they are views one after the other.
-        var listed = false
-        for n in ups().dropFirst() { if n is any Sectioned { break }; if n is any Listing || (n as? PartsNode)?.sections == true { listed = true; break }; if n is any Lazy { break } }
-        return listed ? [SectionBox(header!.boxes, rows!.boxes, footer!.boxes, self)] : kids.flatMap(\.boxes)
+    /// In a list the parts look different; anywhere else they are views one after the other.
+    private var listed: Bool {
+        for n in ups().dropFirst() { if n is any Sectioned { return false }; if n is any Listing || (n as? PartsNode)?.sections == true { return true }; if n is any Lazy { return false } }
+        return false
     }
+    override func makeBoxes() -> [Box] { listed ? [SectionBox(header!.boxes, rows!.boxes, acts?.boxes ?? [], footer!.boxes, self)] : kids.flatMap(\.boxes) }
 }
 @MainActor protocol Listing: Node {}
 
@@ -653,7 +675,7 @@ extension Text: Leaf {
         if let a = was.renderer, let b = e.renderer { n.set(4, from: a, was, to: b, e) }
         guard let b = n.old?.first as? TextBox, b.canvas != nil, !b.string.isEqual(to: new.attributed(e)) else { return }
         let how: ContentTransition = e.told("contentTransition") ?? .interpolate
-        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }
+        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity || how == .usual { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }
         else if let a = n.host?.motion(for: n), how.own == 3 {
             let before = (was.told("contentTransition") as ContentTransition?)?.value, down = how.value.flatMap { v in before.map { v < $0 } } ?? how.down
             n.ways = n.ways ?? [:]

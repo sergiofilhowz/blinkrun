@@ -6,8 +6,13 @@ import CoreGraphics
 /// One finger from the moment it lands until it lifts.
 @MainActor private final class Hold {
     let touch: UITouch, view: UIView, start: CGPoint, began: TimeInterval
-    var recognizers: [UIGestureRecognizer], taken = false, landed = false, last: CGPoint, lastTime: TimeInterval
+    var recognizers: [UIGestureRecognizer], taken = false, landed = false, isLost = false, last: CGPoint, lastTime: TimeInterval
     init(_ t: UITouch, _ v: UIView, _ g: [UIGestureRecognizer], _ p: CGPoint) { (touch, view, recognizers, start, last, began, lastTime) = (t, v, g, p, p, t.timestamp, t.timestamp) }
+    /// The scroll view that it is in, until when that keeps the finger to itself, and whether it let the view have it.
+    weak var box: UIScrollView?
+    var wait: Timer?, asked = false, event: UIEvent?
+    /// A recognizer wants the view to hear nothing before it knows.
+    var isHeldBack: Bool { recognizers.contains { $0.delaysTouchesBegan && $0.state == .possible && ($0.isPending || $0.fingers.contains { $0 === touch }) } }
 }
 extension UIWindow {
     func deliver(_ event: UIEvent) {
@@ -27,7 +32,7 @@ extension UIWindow {
     }
     /// Brings what is scrolled on this screen back to its top. Of several it is the uppermost one under the finger that isn't there yet, and one around another goes first.
     /// Whether there was one.
-    func clockTapped(_ x: CGFloat) -> Bool {
+    @_spi(Fingers) public func clockTapped(_ x: CGFloat) -> Bool {
         var top = topmost, all: [UIScrollView] = []
         if let s = top?.seeks?.searchResultsController, s.viewIfLoaded?.isHidden == false { top = s }
         func look(_ v: UIView) {
@@ -70,6 +75,31 @@ extension UIWindow {
         var done: [UIView] = []
         for v in h.filter({ !$0.taken }).map(\.view) where !done.contains(where: { $0 === v }) { done.append(v); f(v, Set(h.filter { !$0.taken && $0.view === v }.map(\.touch))) }
     }
+    /// How long a scroll view waits for a finger to go somewhere before what is in it hears of it
+    private static let hold = 0.15
+    /// Whether the scroll view lets what is in it have this finger.
+    private func asks(_ h: Hold) -> Bool {
+        guard !h.asked, let box = h.box else { return !h.taken }
+        h.asked = true
+        if !box.touchesShouldBegin([h.touch], with: h.event, in: h.view) { h.taken = true }
+        return !h.taken
+    }
+    /// The view hears of fingers that came a while ago.
+    private func begins(_ h: [Hold]) {
+        let now = h.map { ($0.touch.step, $0.touch.time, $0.touch.now, $0.touch.before) }
+        // Of then, and where they were then
+        for one in h { (one.touch.step, one.touch.time, one.touch.now, one.touch.before, one.touch.told, one.landed) = (.began, one.began, one.start, one.start, one.view, true) }
+        views(h) { $0.touchesBegan($1, with: h[0].event) }
+        for (one, n) in zip(h, now) { (one.touch.step, one.touch.time, one.touch.now, one.touch.before) = n }
+    }
+    /// The scroll view has waited long enough, or the finger is gone already, which the view then hears with it.
+    private func reaches(_ h: Hold) {
+        guard h.wait != nil else { return }
+        h.wait?.invalidate()
+        h.wait = nil
+        guard !h.taken, asks(h), !h.isHeldBack else { return }
+        begins([h])
+    }
     private var holds: [Hold] { get { ownHolds as! [Hold] } set { ownHolds = newValue } }
     /// A key goes to a command that has it, then to who has the keyboard and to those around; what nobody takes is written.
     private func press(_ event: UIPressesEvent) {
@@ -93,6 +123,10 @@ extension UIWindow {
                 guard let action = c.action, let on = one.target(forAction: action, withSender: c) else { continue }
                 return UIApplication.shared.sendAction(action, to: on, from: c, for: nil)
             }
+        }
+        // What the app has put into the bar of menus
+        for c in MenuMaker.keys where c.input?.lowercased() == input && c.modifierFlags.subtracting([.numericPad]) == held && !c.attributes.contains(.disabled) {
+            if let action = c.action, let on = to.target(forAction: action, withSender: c) { return UIApplication.shared.sendAction(action, to: on, from: c, for: nil) }
         }
         return false
     }
@@ -125,11 +159,11 @@ extension UIWindow {
         case .keyboardRightArrow: go(.right)
         case .keyboardUpArrow: go(.up)
         case .keyboardDownArrow: go(.down)
-        case .keyboardDeleteOrBackspace: input.deleteBackward()
-        case .keyboardReturnOrEnter, .keypadEnter: input.insertText("\n")
+        case .keyboardDeleteOrBackspace: Writer.erases(in: input)
+        case .keyboardReturnOrEnter, .keypadEnter: Writer.writes("\n", in: input)
         case .keyboardEscape: break
-        case .keyboardTab: if !(first is UITextField) { input.insertText("\t") }
-        default: if !k.characters.isEmpty, !held.contains(.control) { input.insertText(held.isEmpty && Keyboard.writesLarge ? k.characters.uppercased() : k.characters) }
+        case .keyboardTab: if !(first is UITextField) { Writer.writes("\t", in: input) }
+        default: if !k.characters.isEmpty, !held.contains(.control) { Writer.writes(held.isEmpty && Keyboard.writesLarge ? k.characters.uppercased() : k.characters, in: input) }
         }
     }
     /// Who has a finger that lands. What moves by itself and stops for it has it already.
@@ -175,8 +209,13 @@ extension UIWindow {
             g.touchesBegan(Set(h.map(\.touch)), with: event)
             g.together(.began, h.map(\.touch))
         }
-        views(new) { $0.touchesBegan($1, with: event) }
-        for h in new { h.landed = true }
+        for h in new {
+            (h.box, h.event) = (h.view.nearest(UIScrollView.self), event)
+            guard !h.taken, let box = h.box, box.holdsBack(h.view) else { continue }
+            h.wait = Timer.inAnyMode(withTimeInterval: Self.hold, repeats: false) { [weak self, weak h] _ in MainActor.assumeIsolated { if let self, let h { self.reaches(h) } } }
+        }
+        let now = new.filter { $0.wait == nil && asks($0) && !$0.isHeldBack }
+        if !now.isEmpty { begins(now) }
     }
     private func move(_ moved: [Hold], _ event: UIEvent) {
         for h in moved { (h.last, h.lastTime) = (h.touch.location(in: self), h.touch.timestamp) }
@@ -185,7 +224,7 @@ extension UIWindow {
             g.touchesMoved(Set(h.map(\.touch)), with: event)
             g.together(.moved, h.map(\.touch))
         }
-        views(moved) { $0.touchesMoved($1, with: event) }
+        views(moved.filter(\.landed)) { $0.touchesMoved($1, with: event) }
     }
     private func lift(_ up: [Hold], _ event: UIEvent, cancelled: Bool) {
         // What lasts is no tap.
@@ -196,21 +235,30 @@ extension UIWindow {
             cancelled ? g.touchesCancelled(all, with: event) : g.touchesEnded(all, with: event)
             g.together(cancelled ? .cancelled : .ended, h.map(\.touch))
         }
+        for h in up where !h.landed {
+            if cancelled { h.taken = true }
+            guard h.wait != nil else { continue }
+            reaches(h)
+            // Told of both at once, it hears of the end again if a recognizer waited for more: so it is at Apple's.
+            if h.landed, !h.taken, isLate(h) { h.view.touchesEnded([h.touch], with: event) }
+        }
         // While a recognizer waits for more, the view isn't told that its finger has lifted.
         let (late, now) = (up.filter { h in !cancelled && !h.taken && isLate(h) }, up.filter { h in cancelled || h.taken || !isLate(h) })
         ownLate += late
-        views(now) { cancelled ? $0.touchesCancelled($1, with: event) : $0.touchesEnded($1, with: event) }
+        views(now.filter(\.landed)) { cancelled ? $0.touchesCancelled($1, with: event) : $0.touchesEnded($1, with: event) }
         holds.removeAll { h in up.contains { $0 === h } }
         each(up) { g, h in g.fingers.removeAll { t in h.contains { $0.touch === t } }; if g.fingers.isEmpty { g.over() } }
     }
-    private func isLate(_ h: Hold) -> Bool { h.recognizers.contains { $0.delaysTouchesEnded && $0.isPending && $0.state == .possible } }
+    private func isLate(_ h: Hold) -> Bool { !h.landed && h.isHeldBack || h.recognizers.contains { $0.delaysTouchesEnded && $0.isPending && $0.state == .possible } }
     /// What they waited for came, and it is a recognizer's finger, or it won't come.
     func frees() {
+        for h in holds where !h.landed && !h.taken && h.asked && h.wait == nil && !h.isHeldBack { begins([h]) }
         guard !ownLate.isEmpty else { return }
         for h in ownLate as! [Hold] {
             let isTaken = h.recognizers.contains { [.began, .changed, .ended].contains($0.state) && $0.cancelsTouchesInView }
             guard isTaken || !isLate(h) else { continue }
             ownLate.removeAll { ($0 as! Hold) === h }
+            if !h.landed { if isTaken { continue }; begins([h]) }
             h.touch.step = isTaken ? .cancelled : .ended
             isTaken ? h.view.touchesCancelled([h.touch], with: UIEvent()) : h.view.touchesEnded([h.touch], with: UIEvent())
         }
@@ -231,11 +279,13 @@ extension UIWindow {
         frees()
         rests()
     }
-    private func lose(_ lost: [Hold], _ event: UIEvent) {
+    private func lose(_ all: [Hold], _ event: UIEvent) {
+        let lost = all.filter { !$0.isLost }
+        for h in lost { h.isLost = true }
         let steps = lost.map(\.touch.step)
         // The fingers go on for the recognizer, and are over for the view.
         var done: [UIView] = []
-        for h in lost { h.touch.step = .cancelled }
+        for h in lost { (h.touch.step, h.touch.told) = (.cancelled, nil) }
         for v in lost.map(\.view) where !done.contains(where: { $0 === v }) { done.append(v); v.touchesCancelled(Set(lost.filter { $0.view === v }.map(\.touch)), with: event) }
         for (h, step) in zip(lost, steps) { h.touch.step = step }
     }
@@ -288,19 +338,21 @@ extension UIGestureRecognizer {
 extension UIWindow {
     /// A recognizer knew by the time alone, with no finger moving.
     func took(_ g: UIGestureRecognizer) { lose(holds.filter { $0.recognizers.contains { $0 === g } && decide($0) }, UIEvent()); frees(); rests() }
+    /// One that is just being told that it has its fingers, and for which the views must have lost them by then.
+    func takes(_ g: UIGestureRecognizer) { lose(holds.filter { $0.taken && $0.landed && $0.recognizers.contains { $0 === g } }, UIEvent()) }
 }
 /// Fingers for a test: an event with one of them, or with several that do the same at once.
 @_spi(Fingers) public final class Finger: UITouch {
     private static var count = 0, all: [Finger] = []
     private weak var glass: UIWindow?
     /// Whose it is from where it landed until it lifts, wherever it goes. In a window without a scene there is no hour, and no glass around it.
-    private let whose: Glass, start: CGPoint
+    private let whose: Glass, start: CGPoint, isAtClock: Bool
     private var landed = 0.0
-    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct) { (glass, whose, start) = (window, window.windowScene == nil ? .app : Glass.owner(of: p), p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
+    public init(_ p: CGPoint, in window: UIWindow, taps: Int = 1, kind k: UITouch.TouchType = .direct) { (glass, whose, start) = (window, UIApplication.shared.deaf > 0 ? .none : window.windowScene == nil ? .app : Glass.owner(of: p), p); isAtClock = whose != .none && window.windowScene != nil && Glass.isAtClock(p); super.init(); kind = k; Self.count += 1; let p = window.inside(p); (now, before, self.taps, order) = (p, p, taps, Self.count) }
     private func go(_ p: CGPoint) { before = now; now = glass?.inside(p) ?? p }
     private func send(_ p: Phase, _ at: TimeInterval?) { Self.send([self], p, at) }
     private static func send(_ these: [Finger], _ p: Phase, _ at: TimeInterval?) {
-        for f in these where f.whose == .clock { f.system(p, at ?? ProcessInfo.processInfo.systemUptime) }
+        for f in these where f.isAtClock { f.system(p, at ?? ProcessInfo.processInfo.systemUptime) }
         let these = these.filter { $0.whose == .app }
         if p == .began { all += these }
         for f in these { f.step = p; f.time = at ?? ProcessInfo.processInfo.systemUptime }
@@ -331,6 +383,7 @@ extension UIWindow {
 @_spi(Fingers) extension UIWindow {
     public func type(_ code: UIKeyboardHIDUsage, _ letters: String = "", holding: UIKeyModifierFlags = []) {
         let p = UIPress()
+        p.at = first ?? self
         p.own = UIKey(keyCode: code, characters: letters, charactersIgnoringModifiers: letters.lowercased(), modifierFlags: holding)
         for step in [UIPress.Phase.began, .ended] { p.step = step; let e = UIPressesEvent(); e.presses = [p]; sendEvent(e) }
     }

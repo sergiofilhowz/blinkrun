@@ -49,3 +49,11 @@ open class NSFileProviderExtension: NSObject, @unchecked Sendable {
     open func stopProvidingItem(at u: URL) {}
     open func enumerator(for i: NSFileProviderItemIdentifier) throws -> any NSFileProviderEnumerator { throw NSFileProviderError(.noSuchItem) }
 }
+
+extension NSNotification.Name {
+    public static let fileProviderDomainDidChange = Self("NSFileProviderDomainDidChange"), fileProviderMaterializedSetDidChange = Self("NSFileProviderMaterializedSetDidChange"), fileProviderPendingSetDidChange = Self("NSFileProviderPendingSetDidChange")
+}
+extension NSError {
+    public class func fileProviderErrorForCollision(with item: NSFileProviderItem) -> NSError { NSError(domain: NSFileProviderErrorDomain, code: NSFileProviderError.Code.filenameCollision.rawValue, userInfo: ["NSFileProviderErrorCollidingItem": item]) }
+    public class func fileProviderErrorForNonExistentItem(withIdentifier i: NSFileProviderItemIdentifier) -> NSError { NSError(domain: NSFileProviderErrorDomain, code: NSFileProviderError.Code.noSuchItem.rawValue, userInfo: ["NSFileProviderErrorNonExistentItemIdentifier": i.rawValue]) }
+}

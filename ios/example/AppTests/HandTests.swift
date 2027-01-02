@@ -73,7 +73,21 @@ import XCTest
         touch(75, 98); touch(75, 98, taps: 2)
         try press("Forward")
         try press("Cut")
-        XCTAssertEqual(String(t.text.prefix(10)), "The  brown")
+        // The blank before the word goes with it.
+        XCTAssertEqual(String(t.text.prefix(10)), "The brown ")
+    }
+    func testAnAppHearsOfTheMenuOfItsWords() throws {
+        final class Ears: NSObject, UITextViewDelegate {
+            var heard: [String] = []
+            func textView(_ v: UITextView, willPresentEditMenuWith a: any UIEditMenuInteractionAnimating) { heard.append("comes"); a.addCompletion { self.heard.append("is there") } }
+            func textView(_ v: UITextView, willDismissEditMenuWith a: any UIEditMenuInteractionAnimating) { heard.append("goes") }
+        }
+        let t = area(), ears = Ears()
+        t.delegate = ears
+        touch(75, 98); touch(75, 98, taps: 2)
+        XCTAssertEqual(ears.heard, ["comes", "is there"])
+        try press("Copy")
+        XCTAssertEqual(ears.heard, ["comes", "is there", "goes"])
     }
     func testAllIsChosenFromTheMenuOfTheCaret() throws {
         let t = area()
@@ -116,6 +130,24 @@ import XCTest
         f.move(to: CGPoint(x: end.minX + 98, y: end.maxY + 5))
         f.up()
         XCTAssertTrue(chosen(t).hasPrefix("quick brown f"), chosen(t))
+    }
+    /// A finger that holds on to a short word has the end that is nearer along the line, and not the nearer dot.
+    func testWhichHandleAFingerTakes() {
+        let t = area()
+        touch(75, 98); touch(75, 98, taps: 2)
+        XCTAssertEqual(chosen(t), "quick")
+        let a = t.convert(t.caretRect(for: t.selectedTextRange!.start), to: window), b = t.convert(t.caretRect(for: t.selectedTextRange!.end), to: window)
+        func holds(_ x: CGFloat, by: CGFloat) -> String {
+            t.selectedRange = NSRange(location: 4, length: 5)
+            let f = Finger(CGPoint(x: x, y: a.midY + 1), in: window)
+            f.down()
+            RunLoop.main.run(until: Date() + 0.6)
+            for i in 1...4 { f.move(to: CGPoint(x: x + by * CGFloat(i) / 4, y: a.midY + 1)) }
+            f.up()
+            return chosen(t)
+        }
+        XCTAssertEqual(holds((a.midX + b.midX) / 2 + 2, by: 48), "quick brown")
+        XCTAssertEqual(holds((a.midX + b.midX) / 2 - 2, by: -36), "The quick")
     }
     func testTextThatIsOnlyReadAsksForNoKeys() {
         let t = area(editable: false)
@@ -270,5 +302,96 @@ import XCTest
         Keyboard.window?.isHidden = true
         defer { Keyboard.window?.isHidden = false }
         XCTAssertEqual(Asked.tree().filter { $0.kind == .window }.count, all.filter { $0.kind == .window }.count - 2)
+    }
+    private final class Bar: UIView {
+        let field = UITextField()
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            (field.borderStyle, autoresizingMask) = (.roundedRect, .flexibleHeight)
+            addSubview(field)
+            field.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10), field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10), field.topAnchor.constraint(equalTo: topAnchor, constant: 10), field.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor, constant: -10)])
+        }
+        required init?(coder: NSCoder) { nil }
+        var high: CGFloat = 60 { didSet { invalidateIntrinsicContentSize() } }
+        override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: high) }
+    }
+    private final class Chat: UIViewController {
+        let bar = Bar(frame: .zero), field = UITextField(frame: CGRect(x: 10, y: 120, width: 180, height: 40))
+        override var canBecomeFirstResponder: Bool { true }
+        override var inputAccessoryView: UIView? { bar }
+        override func viewDidLoad() { super.viewDidLoad(); view.addSubview(field) }
+    }
+    /// The bar that one writes a message in goes down to the edge when it is alone, and who brought it gets the focus back.
+    func testABarThatStaysWhenTheKeysGo() async throws {
+        let c = Chat()
+        window.rootViewController = c
+        window.layoutIfNeeded()
+        var said: [String] = []
+        let all = [("shows", UIResponder.keyboardWillShowNotification), ("hides", UIResponder.keyboardWillHideNotification)].map { n, name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                let r = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue ?? .null
+                MainActor.assumeIsolated { said.append("\(n) \(Int(r.minY)) \(Int(r.height))") }
+            }
+        }
+        defer { all.forEach(NotificationCenter.default.removeObserver) }
+        func turn() async { try? await Task.sleep(for: .milliseconds(20)) }
+        func place() -> CGRect { c.bar.convert(c.bar.bounds, to: nil) }
+        XCTAssertTrue(c.becomeFirstResponder())
+        await turn()
+        XCTAssertEqual(place(), CGRect(x: 0, y: 786, width: 402, height: 88))
+        XCTAssertEqual(c.bar.safeAreaInsets.bottom, 34)
+        XCTAssertEqual(said, [], "a bar alone isn't the keyboard")
+        XCTAssertTrue(c.bar.field.becomeFirstResponder())
+        XCTAssertFalse(c.isFirstResponder)
+        await turn()
+        XCTAssertEqual(place(), CGRect(x: 0, y: 486, width: 402, height: 60))
+        XCTAssertEqual(said, ["shows 486 388"])
+        c.bar.high = 100
+        await turn()
+        XCTAssertEqual(place(), CGRect(x: 0, y: 446, width: 402, height: 100))
+        XCTAssertEqual(said.last, "shows 446 428", "the keyboard is as much as it and the keys")
+        c.bar.high = 60
+        await turn()
+        said = []
+        c.view.endEditing(true)
+        XCTAssertTrue(c.bar.field.isFirstResponder, "it isn't in the view")
+        window.endEditing(true)
+        XCTAssertTrue(c.isFirstResponder)
+        await turn()
+        XCTAssertEqual(said, ["hides 786 88"])
+        XCTAssertTrue(c.field.becomeFirstResponder())
+        await turn()
+        c.field.resignFirstResponder()
+        XCTAssertTrue(c.isFirstResponder, "whichever field had it")
+        c.resignFirstResponder()
+        XCTAssertEqual(said.last, "hides 874 0")
+        // In a stack nobody has to ask for it.
+        let other = Chat()
+        window.rootViewController = UINavigationController(rootViewController: other)
+        window.layoutIfNeeded()
+        await turn()
+        XCTAssertTrue(other.isFirstResponder)
+    }
+
+    /// A field that gets the focus is brought into sight whole, and of a text that doesn't scroll by itself the line of the caret; what an app keeps clear at the end counts, and the keys alone don't.
+    func testWhatIsWrittenInComesIntoSight() {
+        let s = UIScrollView(frame: window.bounds), f = UITextField(frame: CGRect(x: 20, y: 1200, width: 300, height: 40)), t = UITextView(frame: CGRect(x: 20, y: 600, width: 340, height: 400))
+        (s.contentSize, s.contentInsetAdjustmentBehavior) = (CGSize(width: 380, height: 1600), .never)
+        (t.isScrollEnabled, t.font, t.text) = (false, .systemFont(ofSize: 17), "1\n2\n3\n4")
+        window.rootViewController!.view.addSubview(s)
+        s.addSubview(f); s.addSubview(t)
+        func turn(_ n: Double = 0.45) { RunLoop.main.run(until: Date(timeIntervalSinceNow: n)) }
+        XCTAssertTrue(f.becomeFirstResponder())
+        turn()
+        XCTAssertEqual(s.contentOffset.y, 1240 - window.bounds.height, accuracy: 0.34)
+        s.contentInset.bottom = 328
+        s.contentOffset.y = 0
+        XCTAssertTrue(t.becomeFirstResponder())
+        turn()
+        let low = window.bounds.height - 328
+        XCTAssertEqual(s.contentOffset.y, 600 + 8 + 4 * 20.287 + 4 - low, accuracy: 0.34)
+        t.insertText("\n")
+        XCTAssertEqual(s.contentOffset.y, 600 + 8 + 5 * 20.287 + 12 - low, accuracy: 0.34)
     }
 }

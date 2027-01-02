@@ -29,3 +29,5 @@ public final class GCKeyboard: NSObject, @unchecked Sendable {
 public final class GCMouse: NSObject, @unchecked Sendable { public static var current: GCMouse? { nil }; public static func mice() -> [GCMouse] { [] } }
 public final class GCController: NSObject, @unchecked Sendable { public static func controllers() -> [GCController] { [] } }
 extension NSNotification.Name { public static let GCKeyboardDidConnect = NSNotification.Name("GCKeyboardDidConnectNotification"), GCKeyboardDidDisconnect = NSNotification.Name("GCKeyboardDidDisconnectNotification"), GCMouseDidConnect = NSNotification.Name("GCMouseDidConnectNotification"), GCMouseDidDisconnect = NSNotification.Name("GCMouseDidDisconnectNotification") }
+/// The app that was there before a button of a controller opened this one
+public class GCGameControllerActivationContext: NSObject { public var previousApplicationBundleID: String? { nil }; override init() { super.init() } }

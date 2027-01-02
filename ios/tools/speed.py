@@ -99,9 +99,22 @@ class Watch(threading.Thread):
         return {'memory MB': self.most[0], 'with files MB': self.most[1]}
 
     def run(self):
+        # Some are over in a fifth of a second, and need most for a few thousandths of it: between two full looks the pages that
+        # are its own are counted, which is quick, as long as nobody shares them.
+        page, turns = os.sysconf('SC_PAGE_SIZE') / 1048576, 0
         while not self.over:
-            self.most = tuple(map(max, self.most, memory_of(self.pid)))
-            time.sleep(0.01)
+            if turns % 10 == 0:
+                self.most = tuple(map(max, self.most, memory_of(self.pid)))
+                alone = len(below(self.pid)) == 1
+            elif alone:
+                try:
+                    with open(f'/proc/{self.pid}/statm') as f:
+                        _, here, shared = map(int, f.read().split()[:3])
+                    self.most = (max(self.most[0], (here - shared) * page), self.most[1])
+                except (OSError, ValueError):
+                    pass
+            turns += 1
+            time.sleep(0.001)
 
 
 def around():
@@ -290,7 +303,8 @@ def measure(name, programs, runs):
     """For each program what was measured, each time."""
     out = [{} for _ in programs]
     one = command if name in COMMANDS else look if name in LOOKS else size if name == 'size' else build
-    times = [False] * runs + [True] * min(runs, 3) if name in COMMANDS or name in LOOKS else [False] * (1 if name == 'size' else min(runs, 3))
+    few = min(runs, 3) if runs <= 5 else runs
+    times = [False] * runs + [True] * few if name in COMMANDS or name in LOOKS else [False] * (1 if name == 'size' else few)
     for n, watched in enumerate(times):
         # Not always the same one first
         for i in range(len(programs)) if n % 2 == 0 else reversed(range(len(programs))):

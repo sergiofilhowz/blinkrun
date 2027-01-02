@@ -41,6 +41,19 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open var nilSymbol = ""
     open var zeroSymbol: String?
     open class func defaultFormatterBehavior() -> Behavior { .behavior10_4 }
+    /// Both are the one that there is on a phone.
+    open class func setDefaultFormatterBehavior(_ b: Behavior) {}
+    open var textAttributesForNegativeValues, textAttributesForPositiveValues, textAttributesForZero, textAttributesForNil, textAttributesForNotANumber, textAttributesForPositiveInfinity, textAttributesForNegativeInfinity: [String: Any]?
+    /// How many digits stand before the first group at least, `1000` and `10.000` where it is two: what the language has, if nothing is said
+    open var minimumGroupingDigits: Int { get { leastGrouped ?? Int(locale.held.symbols[8]) ?? 1 } set { leastGrouped = newValue } }
+    private var leastGrouped: Int?
+    /// The number with what its kind looks like
+    open override func attributedString(for v: Any, withDefaultAttributes a: [NSAttributedString.Key: Any]? = nil) -> NSAttributedString? {
+        let n = v as? NSNumber ?? boxed(v) as? NSNumber, x = n?.doubleValue
+        let own = v is NSNull ? textAttributesForNil : x.flatMap { $0.isNaN ? textAttributesForNotANumber : $0.isInfinite ? $0 > 0 ? textAttributesForPositiveInfinity : textAttributesForNegativeInfinity : $0 == 0 ? textAttributesForZero : $0 > 0 ? textAttributesForPositiveValues : textAttributesForNegativeValues }
+        guard let s = v is NSNull ? nilSymbol : string(for: v) else { return nil }
+        return NSAttributedString(string: s, attributes: (a ?? [:]).merging((own ?? [:]).map { (NSAttributedString.Key($0), $1) }) { $1 })
+    }
 
     // MARK: What the style says
 
@@ -98,8 +111,8 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open var decimalSeparator: String! { get { text("point", 0) } set { said.texts["point"] = newValue } }
     open var groupingSeparator: String! { get { text("group", 1) } set { said.texts["group"] = newValue } }
     open var thousandSeparator: String! { get { groupingSeparator } set { groupingSeparator = newValue } }
-    open var currencyDecimalSeparator: String! { get { text("cpoint", locale.held.symbols.count > 13 ? 13 : 0) } set { said.texts["cpoint"] = newValue } }
-    open var currencyGroupingSeparator: String! { get { text("cgroup", locale.held.symbols.count > 14 ? 14 : 1) } set { said.texts["cgroup"] = newValue } }
+    open var currencyDecimalSeparator: String! { get { said.texts["cpoint"] ?? (silent ? nil : locale.held.moneySigns(currencyCode).point) } set { said.texts["cpoint"] = newValue } }
+    open var currencyGroupingSeparator: String! { get { said.texts["cgroup"] ?? (silent ? nil : locale.held.moneySigns(currencyCode).group) } set { said.texts["cgroup"] = newValue } }
     open var percentSymbol: String! { get { text("percent", 2) } set { said.texts["percent"] = newValue } }
     open var perMillSymbol: String! { get { said.texts["mille"] ?? (silent ? nil : "‰") } set { said.texts["mille"] = newValue } }
     open var plusSign: String! { get { text("plus", 3) } set { said.texts["plus"] = newValue } }
@@ -186,7 +199,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         layout.point = isMoney ? currencyDecimalSeparator : decimalSeparator
         layout.always = alwaysShowsDecimalSeparator
         layout.digits = l.digits
-        if usesGroupingSeparator { (layout.first, layout.group) = (groupingSize, isMoney ? currencyGroupingSeparator : groupingSeparator); layout.second = secondaryGroupingSize == 0 ? groupingSize : secondaryGroupingSize; layout.leastGrouped = Int(l.symbols[8]) ?? 1 }
+        if usesGroupingSeparator { (layout.first, layout.group) = (groupingSize, isMoney ? currencyGroupingSeparator : groupingSeparator); layout.second = secondaryGroupingSize == 0 ? groupingSize : secondaryGroupingSize; layout.leastGrouped = minimumGroupingDigits }
         if let e = p.exponent {
             // One digit before the point, or as many as were asked for.
             let least = max(minimumIntegerDigits, 1), every = max(p.wholeMost, least)
@@ -302,6 +315,7 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
         f.numberStyle = numberStyle
         (f.said, f.ownLocale, f.generatesDecimalNumbers, f.allowsFloats, f.isLenient, f.alwaysShowsDecimalSeparator) = (said, ownLocale, generatesDecimalNumbers, allowsFloats, isLenient, alwaysShowsDecimalSeparator)
         (f.minimum, f.maximum, f.roundingMode, f.formatWidth, f.paddingCharacter, f.paddingPosition, f.zeroSymbol) = (minimum, maximum, roundingMode, formatWidth, paddingCharacter, paddingPosition, zeroSymbol)
+        (f.formattingContext, f.isPartialStringValidationEnabled) = (formattingContext, isPartialStringValidationEnabled)
         return f
     }
 }

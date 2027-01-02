@@ -1,5 +1,7 @@
 @MainActor @preconcurrency public protocol Gesture<Value> { associatedtype Value; associatedtype Body: Gesture; @MainActor @preconcurrency var body: Body { get } }
 extension Never: Gesture { public typealias Value = Never }
+/// One that isn't there hears nothing and keeps nobody else from it.
+extension Optional: Gesture where Wrapped: Gesture { public typealias Value = Wrapped.Value; public var body: Never { unready("the body of \(Self.self)") } }
 nonisolated public protocol BasicGesture: Gesture where Body == Never {}
 extension BasicGesture { public var body: Never { unready("the body of \(Self.self)") } }
 public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let none: Self = [], gesture = Self(rawValue: 1), subviews = Self(rawValue: 2), all: Self = [.gesture, .subviews] }
@@ -18,7 +20,7 @@ public struct GestureMask: OptionSet, Sendable { public let rawValue: UInt32; pu
 extension GestureState where Value: ExpressibleByNilLiteral { public init() { self.init(wrappedValue: nil) }; public init(resetTransaction: Transaction) { self.init(wrappedValue: nil, resetTransaction: resetTransaction) }; public init(reset: @escaping (Value, inout Transaction) -> Void) { self.init(wrappedValue: nil, reset: reset) } }
 
 public struct TapGesture: BasicGesture, Sendable { public typealias Value = Void; public var count: Int; var kinds = GestureInputKinds.all; public nonisolated init(count: Int = 1) { self.count = count } }
-public struct SpatialTapGesture: BasicGesture { public struct Value: Equatable, Sendable { public var location: CGPoint }; let count: Int, space: any CoordinateSpaceProtocol; var kinds = GestureInputKinds.all; public nonisolated init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, space) = (count, coordinateSpace) } }
+public struct SpatialTapGesture: BasicGesture { public struct Value: Equatable, Sendable { public var location: CGPoint }; public var count: Int; var space: any CoordinateSpaceProtocol; public var coordinateSpace: CoordinateSpace { get { space.coordinateSpace } set { space = NamedCoordinateSpace(own: newValue) } }; var kinds = GestureInputKinds.all; public nonisolated init(count: Int = 1, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.count, space) = (count, coordinateSpace) } }
 public struct LongPressGesture: BasicGesture, Sendable { public typealias Value = Bool; public var minimumDuration: Double, maximumDistance: CGFloat; var kinds = GestureInputKinds.all; public nonisolated init(minimumDuration: Double = 0.5, maximumDistance: CGFloat = 10) { (self.minimumDuration, self.maximumDistance) = (minimumDuration, maximumDistance) } }
 @MainActor @preconcurrency public struct DragGesture: BasicGesture {
     public struct Value: Equatable, Sendable {
@@ -28,7 +30,9 @@ public struct LongPressGesture: BasicGesture, Sendable { public typealias Value 
         public var predictedEndLocation: CGPoint { CGPoint(x: location.x + velocity.width * 0.25, y: location.y + velocity.height * 0.25) }
         public var predictedEndTranslation: CGSize { CGSize(width: predictedEndLocation.x - startLocation.x, height: predictedEndLocation.y - startLocation.y) }
     }
-    public var minimumDistance: CGFloat, space: any CoordinateSpaceProtocol
+    public var minimumDistance: CGFloat
+    public var coordinateSpace: CoordinateSpace { get { space.coordinateSpace } set { space = NamedCoordinateSpace(own: newValue) } }
+    var space: any CoordinateSpaceProtocol
     var kinds = GestureInputKinds.all
     public nonisolated init(minimumDistance: CGFloat = 10, coordinateSpace: some CoordinateSpaceProtocol = .local) { (self.minimumDistance, space) = (minimumDistance, coordinateSpace) }
     @_disfavoredOverload public nonisolated init(minimumDistance: CGFloat = 10, coordinateSpace: CoordinateSpace) { (self.minimumDistance, space) = (minimumDistance, NamedCoordinateSpace(own: coordinateSpace)) }
@@ -45,6 +49,9 @@ public struct GestureStateGesture<Base: Gesture, State>: BasicGesture { public t
 public struct SimultaneousGesture<First: Gesture, Second: Gesture>: BasicGesture { public struct Value { public var first: First.Value?, second: Second.Value? }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 public struct SequenceGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(First.Value, Second.Value?) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 extension SequenceGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
+extension ExclusiveGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
+extension SimultaneousGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
+extension SimultaneousGesture.Value: Hashable where First.Value: Hashable, Second.Value: Hashable {}
 public struct ExclusiveGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(Second.Value) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 extension Gesture {
     public nonisolated func onChanged(_ f: @escaping (Value) -> Void) -> Heard<Self> where Value: Equatable { Heard(own: self, name: "onChanged", call: f) }
@@ -71,6 +78,11 @@ public struct KeyEquivalent: Hashable, ExpressibleByExtendedGraphemeClusterLiter
     public static let upArrow = Self("\u{F700}"), downArrow = Self("\u{F701}"), leftArrow = Self("\u{F702}"), rightArrow = Self("\u{F703}"), escape = Self("\u{1B}"), delete = Self("\u{8}"), deleteForward = Self("\u{F728}"), home = Self("\u{F729}"), end = Self("\u{F72B}"), pageUp = Self("\u{F72C}"), pageDown = Self("\u{F72D}"), clear = Self("\u{F739}"), tab = Self("\t"), space = Self(" "), `return` = Self("\r")
 }
 public struct KeyboardShortcut: Hashable, Sendable { public enum Localization: Hashable, Sendable { case automatic, withoutMirroring, custom }; public var key: KeyEquivalent, modifiers: EventModifiers, localization = Localization.automatic; public init(_ k: KeyEquivalent, modifiers: EventModifiers = .command, localization: Localization = .automatic) { (key, self.modifiers, self.localization) = (k, modifiers, localization) }; public static let defaultAction = Self(.return, modifiers: []), cancelAction = Self(.escape, modifiers: []) }
+extension KeyPress: CustomDebugStringConvertible { public var debugDescription: String { "KeyPress(phase: \(phase), key: \(key), characters: \(characters.debugDescription), modifiers: \(modifiers))" } }
+extension KeyPress.Phases: CustomDebugStringConvertible { public var debugDescription: String { self == .all ? ".all" : isOne ? String(one.dropFirst().dropLast()) : one }
+    private var isOne: Bool { rawValue.nonzeroBitCount == 1 }
+    private var one: String { told([(".down", .down), (".repeat", .repeat), (".up", .up)], of: self) }
+ }
 public struct KeyPress: Sendable { public struct Phases: OptionSet, Sendable, Hashable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let down = Self(rawValue: 1), `repeat` = Self(rawValue: 2), up = Self(rawValue: 4), all: Self = [.down, .repeat, .up] }; public enum Result: Sendable { case handled, ignored }; public let phase: Phases, key: KeyEquivalent, characters: String, modifiers: EventModifiers }
 public enum HoverPhase: Equatable, Sendable { case active(CGPoint), ended }
 public struct DefaultFocusEvaluationPriority: Sendable { let own: Int; public static let automatic = Self(own: 0), userInitiated = Self(own: 1) }
@@ -105,7 +117,7 @@ extension View {
     public nonisolated func focusEffectDisabled(_ d: Bool = true) -> some View { kept("focusEffectDisabled", d) }
     public nonisolated func focused<V: Hashable>(_ b: FocusState<V>.Binding, equals: V) -> some View { kept("focused", Focuses(b, equals)) }
     public nonisolated func focused(_ b: FocusState<Bool>.Binding) -> some View { kept("focused", Focuses(b, true)) }
-    public nonisolated func containerValue<V>(_ path: WritableKeyPath<ContainerValues, V>, _ v: V) -> some View { kept("containerValue", path, v) }
+    public nonisolated func containerValue<V>(_ path: WritableKeyPath<ContainerValues, V>, _ v: V) -> some View { kept("containerValue", SaidOfItself(path: path, value: v)) }
     /// Where the focus goes when it is moved by a remote control or the like. On an iPhone nothing gets it by this, neither when a
     /// view comes nor later, whatever the priority: a field has to be asked for.
     public nonisolated func defaultFocus<V: Hashable>(_ b: FocusState<V>.Binding, _ v: V, priority: DefaultFocusEvaluationPriority = .automatic) -> some View { kept("defaultFocus", b, v) }

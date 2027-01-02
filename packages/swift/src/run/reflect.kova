@@ -694,11 +694,18 @@ fn (r: mut Runner)->written_name(info: u64, index: u64) String {
 // The class that has the method of this name, of the object's own and those above it: 0 for none.
 fn (r: mut Runner)->message_holder(info: u64, name: String) u64 {
     var at: u32 = r.m.info_types.get(info) ?? 0
+    var passed = List<u32>.new()
     for at != 0 {
-        let here: bool = r.m.w->objc_member(r.m.decl_of(at), name, false, false) != 0
-        if here || r->added_in(at, name) != null {
+        let here: u32 = r.m.w->objc_member(r.m.decl_of(at), name, false, false)
+        if here != 0 || r->added_in(at, name) != null {
+            for one in passed {
+                if here != 0 && r.m.w->objc_writes_anew(r.m.decl_of(one), here) {
+                    return r.m->info(one)
+                }
+            }
             return r.m->info(at)
         }
+        passed->push(at)
         at = r.m.w->superclass(at, lang::NO_GENERICS)
         if at != 0 {
             at = r.m->plain_type(at)
@@ -751,7 +758,7 @@ fn (r: mut Runner)->opener_of(info: u64, module: String, name: String) u64 {
     pack->push(r.m.w.types.result(type))
     let holder: u32 = r.m.w->module_named(module)
     let atom: u32 = r.m.w.p.atoms->intern("${name}${count}".bytes())
-    let decl: u32 = r.m.w.global_named(holder, atom)
+    let decl: u32 = r.m.w->global_named(holder, atom)
     if decl == 0 {
         return 0
     }

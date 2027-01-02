@@ -410,7 +410,7 @@ fn (m: mut Maker)->make_by_one(v: Val, to: u32) Val {
 
 // Calls a function of the standard library with a value and a function.
 pub fn (m: mut Maker)->by_function(name: u32, types: []u32, v: Val, f: Val, to: u32) Val {
-    let decl: u32 = m.w.global_named(m.w.core_module(), name)
+    let decl: u32 = m.w->global_named(m.w.core_module(), name)
     let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, types)
     let r: Request = Request.of(decl, pack, 0, m.mark())
     var args = List<Val>.new()
@@ -456,7 +456,7 @@ fn (m: mut Maker)->holds_nserror(type: u32) bool {
         return false
     }
     let module: u32 = m.w.module_of(m.decl_of(class))
-    let protocol: u32 = m.w.global_named(module, lang::W_X_BRIDGED_STORED_NSERROR)
+    let protocol: u32 = m.w->global_named(module, lang::W_X_BRIDGED_STORED_NSERROR)
     return protocol != 0 && m.w->satisfies(type, protocol, lang::NO_GENERICS)
 }
 
@@ -713,7 +713,10 @@ pub fn (m: mut Maker)->cast_known(v: Val, to: u32, out: u32) Val {
         return m->map_optional_to(made, to, out)
     }
     if m.is_class(from) && m.is_class(to) {
-        if m.w->as_type(from, m.decl_of(to), lang::NO_GENERICS) == to {
+        let d: u32 = m.decl_of(to)
+        let there: u32 = m.w->as_type(from, d, lang::NO_GENERICS)
+        // Objective-C forgets what a class of its own is generic over.
+        if there == to || (there != 0 && m.w.attribute_of(m.w.decl(d).mods, lang::W_OBJC) != 0) {
             return m->some(v.as_type(to))
         }
         let error: u32 = m.w.core_type(lang::W_BIG_ERROR)
@@ -857,12 +860,12 @@ fn (m: mut Maker)->null_object(to: u32) u32 {
     if error == 0 || !m.is_any_object(to) {
         return 0
     }
-    return m.w.global_named(m.w.module_of(m.decl_of(error)), lang::W_X_NULL_OBJECT)
+    return m.w->global_named(m.w.module_of(m.decl_of(error)), lang::W_X_NULL_OBJECT)
 }
 
 // The `NSError` that says what an error does. `of`: that class.
 fn (m: mut Maker)->error_object(v: Val, of: u32) Val {
-    let decl: u32 = m.w.global_named(
+    let decl: u32 = m.w->global_named(
         m.w.module_of(m.decl_of(of)),
         lang::W_X_CONVERT_ERROR_TO_NSERROR,
     )
@@ -874,7 +877,7 @@ fn (m: mut Maker)->error_object(v: Val, of: u32) Val {
 // The error that an `NSError` stands for, or itself.
 fn (m: mut Maker)->error_of(v: Val) Val {
     let module: u32 = m.w.module_of(m.decl_of(v.type))
-    let decl: u32 = m.w.global_named(module, lang::W_X_CONVERT_NSERROR_TO_ERROR)
+    let decl: u32 = m.w->global_named(module, lang::W_X_CONVERT_NSERROR_TO_ERROR)
     let r: Request = Request.of(decl, m->empty_pack(), 0, m.mark())
     return m->call(r, vals([m->some(v)]), Val.nothing(lang::T_VOID))
 }
@@ -912,7 +915,7 @@ fn (m: mut Maker)->value_of_object(v: Val, to: u32, out: u32) Val {
     if other {
         // `nserror as? E`
         let module: u32 = m.w.module_of(m.decl_of(of))
-        let decl: u32 = m.w.global_named(module, lang::W_X_ORIGIN_OF_NSERROR)
+        let decl: u32 = m.w->global_named(module, lang::W_X_ORIGIN_OF_NSERROR)
         let pack: u32 = m.w.types->make(lang::Kd.Pack, 0, [to])
         let r: Request = Request.of(decl, pack, 0, m.mark())
         return m->call(r, vals([m->convert(v, any_object)]), none).as_type(out)

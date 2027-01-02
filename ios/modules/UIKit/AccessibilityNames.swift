@@ -11,6 +11,9 @@ import Foundation
     open var attributedName: NSAttributedString, itemSearchBlock: Search
     open var name: String { get { attributedName.string } set { attributedName = NSAttributedString(string: newValue) } }
     public let systemRotorType: SystemRotorType
+    public convenience init(name n: String, itemSearchBlock f: @escaping Search) { self.init(name: n, itemSearch: f) }
+    public convenience init(attributedName n: NSAttributedString, itemSearchBlock f: @escaping Search) { self.init(attributedName: n, itemSearch: f) }
+    public convenience init(systemType t: SystemRotorType, itemSearchBlock f: @escaping Search) { self.init(systemType: t, itemSearch: f) }
     public init(name n: String, itemSearch: @escaping Search) { (attributedName, itemSearchBlock, systemRotorType) = (NSAttributedString(string: n), itemSearch, .none); super.init() }
     public init(attributedName n: NSAttributedString, itemSearch: @escaping Search) { (attributedName, itemSearchBlock, systemRotorType) = (n, itemSearch, .none); super.init() }
     public init(systemType t: SystemRotorType, itemSearch: @escaping Search) { (attributedName, itemSearchBlock, systemRotorType) = (NSAttributedString(string: ""), itemSearch, t); super.init() }
@@ -49,6 +52,7 @@ extension UIAccessibilityContainerDataTable {
 @MainActor @preconcurrency public protocol UIAccessibilityContentSizeCategoryImageAdjusting: NSObjectProtocol { var adjustsImageSizeForAccessibilityContentSizeCategory: Bool { get set } }
 extension UIImageView: UIAccessibilityContentSizeCategoryImageAdjusting {}
 extension UIButton: UIAccessibilityContentSizeCategoryImageAdjusting {}
+extension NSTextAttachment: UIAccessibilityContentSizeCategoryImageAdjusting {}
 @MainActor @preconcurrency public protocol UIContentSizeCategoryAdjusting: NSObjectProtocol { var adjustsFontForContentSizeCategory: Bool { get set } }
 extension UILabel: UIContentSizeCategoryAdjusting {}
 extension UITextField: UIContentSizeCategoryAdjusting {}
@@ -69,4 +73,12 @@ extension UIAccessibility {
     /// Only a phone that somebody set up for it lets an app do this.
     public static func requestGuidedAccessSession(enabled: Bool, completionHandler: @escaping (Bool) -> Void) { DispatchQueue.main.async { completionHandler(false) } }
     public static func configureForGuidedAccess(features: UIGuidedAccessAccessibilityFeature, enabled: Bool, completionHandler: @escaping (Bool, (any Error)?) -> Void) { DispatchQueue.main.async { completionHandler(false, NSError(domain: "UIGuidedAccessErrorDomain", code: 0)) } }
+}
+extension UIImage {
+    /// As large as it is with the largest sizes of text, where whoever shows it lets it grow: by as much as lines do, to whole points. Signs go by the text anyway.
+    func grown(_ t: UITraitCollection) -> UIImage {
+        guard t.preferredContentSizeCategory.isAccessibilityCategory, symbolName == nil, size.width > 0, let c = cgImage else { return self }
+        let k = UIFontMetrics.default.scaledValue(for: size.width, compatibleWith: t).rounded(.up) / size.width, i = UIImage(cgImage: c, scale: scale / k, orientation: imageOrientation)
+        return renderingMode == .automatic ? i : i.withRenderingMode(renderingMode)
+    }
 }

@@ -53,7 +53,14 @@ extension UIImagePickerControllerDelegate { public func imagePickerController(_ 
     @_foreign public nonisolated enum QualityType: Int, Sendable { case typeHigh, typeMedium, typeLow, type640x480, typeIFrame1280x720, typeIFrame960x540 }
     @_foreign public nonisolated struct InfoKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let referenceURL = Self(rawValue: "UIImagePickerControllerReferenceURL"), originalImage = Self(rawValue: "UIImagePickerControllerOriginalImage"), editedImage = Self(rawValue: "UIImagePickerControllerEditedImage"), cropRect = Self(rawValue: "UIImagePickerControllerCropRect"), mediaURL = Self(rawValue: "UIImagePickerControllerMediaURL"), mediaType = Self(rawValue: "UIImagePickerControllerMediaType"), imageURL = Self(rawValue: "UIImagePickerControllerImageURL"), phAsset = Self(rawValue: "UIImagePickerControllerPHAsset"), livePhoto = Self(rawValue: "UIImagePickerControllerLivePhoto"), mediaMetadata = Self(rawValue: "UIImagePickerControllerMediaMetadata") }
     open var sourceType = SourceType.photoLibrary { didSet { precondition(sourceType != .camera, "*** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: 'Source type 1 not available'") } }
-    open var mediaTypes = [UTType.image.identifier], cameraCaptureMode = CameraCaptureMode.photo, cameraDevice = CameraDevice.rear, cameraFlashMode = CameraFlashMode.auto, showsCameraControls = true, cameraOverlayView: UIView?, videoQuality = QualityType.typeMedium, allowsEditing = false, videoMaximumDuration: TimeInterval = 600
+    open var mediaTypes = [UTType.image.identifier], videoQuality = QualityType.typeMedium, allowsEditing = false, videoMaximumDuration: TimeInterval = 600
+    /// What is said about the camera before that is what is shown ends the app, and here it never is.
+    private func camera<V>() -> V { preconditionFailure("*** Terminating app due to uncaught exception 'NSInvalidArgumentException', reason: 'Source type must be UIImagePickerControllerSourceTypeCamera'") }
+    open var cameraCaptureMode: CameraCaptureMode { get { .photo } set { camera() as Void } }
+    open var cameraDevice: CameraDevice { get { .rear } set { camera() as Void } }
+    open var cameraFlashMode: CameraFlashMode { get { .auto } set { camera() as Void } }
+    open var showsCameraControls: Bool { get { true } set { camera() as Void } }
+    open var cameraOverlayView: UIView? { get { nil } set { camera() as Void } }
     public init() { super.init(rootViewController: PictureShelf()) }
     public required init?(coder: NSCoder) { super.init(coder: coder) }
     /// There is no camera on this phone.
@@ -62,7 +69,8 @@ extension UIImagePickerControllerDelegate { public func imagePickerController(_ 
     public class func isFlashAvailable(for d: CameraDevice) -> Bool { false }
     public class func availableMediaTypes(for t: SourceType) -> [String]? { t == .camera ? nil : [UTType.image.identifier, UTType.movie.identifier] }
     public class func availableCaptureModes(for d: CameraDevice) -> [NSNumber]? { nil }
-    open func takePicture() {}
+    open var cameraViewTransform: CGAffineTransform { get { .identity } set { camera() as Void } }
+    open func takePicture() { camera() as Void }
     open func startVideoCapture() -> Bool { false }
     open func stopVideoCapture() {}
 

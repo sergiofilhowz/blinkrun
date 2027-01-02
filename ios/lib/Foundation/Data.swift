@@ -22,7 +22,7 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
         deinit {
             switch done {
             case .free: at.deallocate()
-            case .unmap: munmap(at, count)
+            case .unmap, .virtualMemory: munmap(at, count)
             case .none: break
             case .custom(let done): done(at, count)
             }
@@ -50,7 +50,7 @@ public struct Data: RandomAccessCollection, MutableDataProtocol, ContiguousBytes
     public init(capacity: Int) { self.init(); held.reserveCapacity(capacity) }
     public init(referencing data: NSData) { self = data.held }
 
-    public enum Deallocator { case free, unmap, none, custom((UnsafeMutableRawPointer, Int) -> Void) }
+    public enum Deallocator { case free, unmap, virtualMemory, none, custom((UnsafeMutableRawPointer, Int) -> Void) }
 
     /// Its bytes and none besides.
     var array: [UInt8] { if let outside { return Array(there(outside)) }; return isWhole ? held : Array(held[startIndex - base..<endIndex - base]) }
@@ -387,6 +387,7 @@ extension Data {
 public protocol ContiguousBytes {
     func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R
 }
+extension ContiguousBytes { public func withBytes<R, E: Error>(_ body: (RawSpan) throws(E) -> R) throws(E) -> R { do { return try withUnsafeBytes { try body(RawSpan(_unsafeBytes: $0)) } } catch let e as E { throw e } catch { fatalError() } } }
 extension Array: ContiguousBytes where Element == UInt8 {}
 extension ArraySlice: ContiguousBytes where Element == UInt8 {}
 extension ContiguousArray: ContiguousBytes where Element == UInt8 {}
@@ -559,7 +560,16 @@ open class NSMutableData: NSData, @unchecked Sendable {
 open class NSPurgeableData: NSMutableData, NSDiscardableContent, @unchecked Sendable {
     private var uses = 1, gone = false
     open func beginContentAccess() -> Bool { if gone { return false }; uses += 1; return true }
-    open func endContentAccess() { uses -= 1 }
-    open func discardContentIfPossible() { if uses <= 0 { gone = true; setData(Data()) } }
+    open func endContentAccess() { precondition(uses > 0, "-[NSPurgeableData endContentAccess] more often than -beginContentAccess"); uses -= 1 }
+    open func discardContentIfPossible() { if uses == 0 { gone = true; held = Data() } }
+    /// Nobody looks into it who didn't say so.
+    private func look(_ what: String) { if uses == 0 { _raise(.genericException, "*** -[NSPurgeableData \(what)]: <NSPurgeableData: \(ObjectBox.at(self))> accessed outside successful -beginContentAccess and -endContentAccess calls.") } }
+    open override var length: Int { get { look("length"); return super.length } set { look("length"); super.length = newValue } }
+    open override var bytes: UnsafeRawPointer { look("bytes"); return super.bytes }
+    open override var mutableBytes: UnsafeMutableRawPointer { look("mutableBytes"); return super.mutableBytes }
+    open override func copy(with zone: NSZone? = nil) -> Any { look("bytes"); return super.copy(with: zone) }
+    open override func isEqual(_ o: Any?) -> Bool { look("length"); return super.isEqual(o) }
+    open override func append(_ data: Data) { look("length"); super.append(data) }
+    open override func append(_ bytes: UnsafeRawPointer, length: Int) { look("length"); super.append(bytes, length: length) }
     open func isContentDiscarded() -> Bool { gone }
 }

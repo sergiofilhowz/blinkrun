@@ -77,6 +77,7 @@ extension BoardCoder {
         if let b = n.bool("modalInPresentation") { c.isModalInPresentation = b }
         if let b = n.bool("hidesBottomBarWhenPushed") { c.hidesBottomBarWhenPushed = b }
         if let b = n.bool("extendedLayoutIncludesOpaqueBars") { c.extendedLayoutIncludesOpaqueBars = b }
+        if let b = n.bool("automaticallyAdjustsScrollViewInsets") { c.automaticallyAdjustsScrollViewInsets = b }
         if let e = n.kid("edgesForExtendedLayout") { c.edgesForExtendedLayout = [e.bool("top") == true ? .top : [], e.bool("left") == true ? .left : [], e.bool("bottom") == true ? .bottom : [], e.bool("right") == true ? .right : []] }
         if let z = n.kid("preferredContentSize") ?? n.kid("contentSizeForViewInPopover") { c.preferredContentSize = size(z) }
         if let i = n.kid("navigationItem"), let o = object(i) as? UINavigationItem { c.navigationItem = o; o.owner = c }

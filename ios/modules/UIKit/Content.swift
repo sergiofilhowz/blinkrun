@@ -21,8 +21,8 @@ import CoreGraphics
     public subscript(key: UIConfigurationStateCustomKey) -> AnyHashable? { get { more[key] } set { more[key] = newValue } }
 }
 @MainActor @preconcurrency public struct UICellConfigurationState: UIConfigurationState, @preconcurrency Hashable {
-    @_foreign("UICellConfigurationDragState") public nonisolated enum DragState: Int, Sendable { case none, lifting, dragging }
-    @_foreign("UICellConfigurationDropState") public nonisolated enum DropState: Int, Sendable { case none, notTargeted, targeted }
+    public nonisolated enum DragState: Sendable { case none, lifting, dragging }
+    public nonisolated enum DropState: Sendable { case none, notTargeted, targeted }
     public var traitCollection: UITraitCollection, isDisabled = false, isHighlighted = false, isSelected = false, isFocused = false, isPinned = false
     public var isEditing = false, isExpanded = false, isSwiped = false, isReordering = false, cellDragState = DragState.none, cellDropState = DropState.none
     private var more: [UIConfigurationStateCustomKey: AnyHashable] = [:]
@@ -34,7 +34,7 @@ import CoreGraphics
     var off = false, down = false, on = false, edits = false, swiped = false, moves = false, traits: UITraitCollection
     init(_ s: any UIConfigurationState) {
         traits = s.traitCollection
-        if let c = s as? UICellConfigurationState { (off, down, on, edits, swiped, moves) = (c.isDisabled, c.isHighlighted, c.isSelected, c.isEditing, c.isSwiped, c.isReordering || c.cellDragState != .none) }
+        if let c = s as? UICellConfigurationState { (off, down, on, edits, swiped, moves) = (c.isDisabled, c.isHighlighted, c.isSelected, c.isEditing, c.isSwiped, c.isReordering); if c.cellDropState == .targeted { down = true } }
         else if let v = s as? UIViewConfigurationState { (off, down, on) = (v.isDisabled, v.isHighlighted, v.isSelected) }
     }
 }
@@ -65,8 +65,8 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         public func hash(into h: inout Hasher) { h.combine(cornerRadius); h.combine(maximumSize.width); h.combine(reservedLayoutSize.width) }
     }
     @MainActor @preconcurrency public struct TextProperties: @preconcurrency Hashable {
-        @_foreign("UIListContentTextAlignment") public nonisolated enum TextAlignment: Int, Sendable { case natural, center, justified }
-        @_foreign("UIListContentTextTransform") public nonisolated enum TextTransform: Int, Sendable { case none, uppercase, lowercase, capitalized }
+        public nonisolated enum TextAlignment: Sendable { case natural, center, justified }
+        public nonisolated enum TextTransform: Sendable { case none, uppercase, lowercase, capitalized }
         public var font: UIFont, color: UIColor, colorTransformer: UIConfigurationColorTransformer?
         public var alignment = TextAlignment.natural, lineBreakMode = NSLineBreakMode.byTruncatingTail, numberOfLines = 0, adjustsFontSizeToFitWidth = false, minimumScaleFactor: CGFloat = 0, allowsDefaultTighteningForTruncation = false, adjustsFontForContentSizeCategory = true, transform = TextTransform.none, showsExpansionTextWhenTruncated = false
         init(_ f: UIFont, _ c: UIColor) { (font, color) = (f, c) }
@@ -373,13 +373,16 @@ extension UIContentView { public func supports(_ c: any UIContentConfiguration) 
         if b!.frame != r { b!.frame = r }
         if own.frame != b!.bounds { own.frame = b!.bounds }
         (b!.layer.cornerRadius, b!.layer.cornerCurve, b!.clipsToBounds) = (g.cornerRadius, .continuous, g.cornerRadius > 0)
+        // An edge of its own goes around the corners too.
+        if g.cornerRadius > 0 { (own.layer.cornerRadius, own.layer.cornerCurve) = (g.cornerRadius, .continuous) }
     }
     /// Writes its colour, picture and edge into what a view paints.
     func write(into list: DisplayList, _ whole: CGRect, _ v: UIView) {
         let r = room(whole, v), n = min(cornerRadius, r.width / 2, r.height / 2), t = v.traitCollection
         func shape(_ r: CGRect, _ n: CGFloat) -> Outline { n > 0 ? .rounded(r, n, smooth: true) : .rect(r) }
         shadowProperties.write(into: list, shape(r, n), r, t)
-        visualEffect?.draw(into: list, shape(r, n), t)
+        // Glass has no corners here but the glass' own, which are none, and there is nothing that could be vibrant.
+        if let e = visualEffect, !(e is UIVibrancyEffect) { e.draw(into: list, e is UIGlassEffect ? .rect(r) : shape(r, n), t) }
         let c = Looks.ink(resolvedBackgroundColor(for: v.tintColor), t)
         if c.alpha > 0 { list.fill(shape(r, n), .color(c)) }
         if let image { list.save(); list.clip(shape(r, n)); image.write(into: list, in: imageContentMode.place(image.size, in: r), tint: Looks.ink(v.tintColor, t)); list.restore() }

@@ -22,12 +22,18 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         return AskedPart(.pickerWheel, all, frame: (superview as? UIPickerView).map { p in p.convert(p.reach(of: self), to: nil) })
     }
     override var accessibilityValue: String? { get { (superview as? UIPickerView)?.words(self, row) } set {} }
-    override var accessibilityLabel: String? { get { (superview as? UIPickerView)?.named(self) } set {} }
+    override var accessibilityLabel: String? { get { accessibilityAttributedLabel?.string } set {} }
+    override var accessibilityAttributedLabel: NSAttributedString? { get { said("Label") { $0.pickerView($1, accessibilityAttributedLabelForComponent: $2) } } set {} }
+    override var accessibilityHint: String? { get { accessibilityAttributedHint?.string } set {} }
+    override var accessibilityAttributedHint: NSAttributedString? { get { said("Hint") { $0.pickerView($1, accessibilityAttributedHintForComponent: $2) } } set {} }
+    override var accessibilityUserInputLabels: [String]! { get { accessibilityAttributedUserInputLabels?.map(\.string) } set {} }
+    override var accessibilityAttributedUserInputLabels: [NSAttributedString]! { get { said("UserInputLabels") { $0.pickerView($1, accessibilityAttributedUserInputLabelsForComponent: $2) } } set {} }
+    private func said<T>(_ what: String, _ f: (any UIPickerViewAccessibilityDelegate, UIPickerView, Int) -> T?) -> T? { (superview as? UIPickerView)?.said(self, what, f) }
     override var accessibilityTraits: UIAccessibilityTraits { get { isChosen ? [.adjustable, .selected] : .adjustable } set {} }
     /// Apple's says so of the wheels of a date, and beside a day of those of its time, but not of a time alone.
     private var isChosen: Bool {
         guard let p = superview as? UIPickerView, let d = p.superview as? UIDatePicker else { return false }
-        return d.datePickerMode == .date || d.datePickerMode == .dateAndTime && p.subviews.first { $0 is Wheel } !== self
+        return d.datePickerMode == .date || d.datePickerMode == .dateAndTime && p.column(of: self).map { !d.isDay($0) } ?? false
     }
     override func layoutSubviews() { super.layoutSubviews(); let n = rows; if contentSize.width != bounds.width { rows = n } }
 
@@ -92,9 +98,10 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     /// The view of a row, while there is one.
     open func view(forRow r: Int, forComponent c: Int) -> UIView? { _ = fill(); stock(); return made[Spot(c: c, r: r)] }
     open func rowSize(forComponent c: Int) -> CGSize { let all = fill(); return all.indices.contains(c) ? CGSize(width: span(c).wide, height: all[c][0].tall) : .zero }
-    fileprivate func named(_ w: Wheel) -> String? {
-        guard says.has("pickerView:accessibilityLabelForComponent:"), let c = columns.firstIndex(where: { $0[0] === w }) else { return nil }
-        return (delegate as? any UIPickerViewAccessibilityDelegate)?.pickerView(self, accessibilityLabelForComponent: c)
+    /// What the app says of a column to those who hear it, if it does
+    fileprivate func said<T>(_ w: Wheel, _ what: String, _ f: (any UIPickerViewAccessibilityDelegate, UIPickerView, Int) -> T?) -> T? {
+        guard says.has("pickerView:accessibility\(what)ForComponent:") || says.has("pickerView:accessibilityAttributed\(what)ForComponent:"), let d = delegate as? any UIPickerViewAccessibilityDelegate, let c = columns.firstIndex(where: { $0[0] === w }) else { return nil }
+        return f(d, self, c)
     }
     /// The columns, made when they are first asked for.
     private func fill() -> [[Wheel]] {
@@ -175,6 +182,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     /// How wide its wheels are, if each asks for a width of its own, and whether the one that it has is no larger than itself.
     var widths: [CGFloat] = [] { didSet { setNeedsLayout() } }
     @_spi(Modules) public var isOne = false
+    fileprivate func column(of w: Wheel) -> Int? { columns.firstIndex { $0[0] === w } }
     /// How wide an app wants them
     private var given: [CGFloat] = []
     /// Where a wheel is: what goes round reaches over what is seen of it. The first is where one begins to read.
@@ -185,7 +193,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         // Where they are wider than it, all lose as much.
         if draws != nil, let over = Optional(widths.reduce(0, +) + 5 * (n - 1) + 2 - bounds.width), over > 0 { let each = (over / n).rounded(.down), rest = Int(over - each * n); widths = widths.enumerated().map { max(0, $1 - each - ($0 < rest ? 1 : 0)) } }
         guard widths.count == columns.count, !widths.isEmpty else { let wide = ((bounds.width - 18 - 5 * (n - 1)) / n).rounded(.down); return (9 + CGFloat(c) * (wide + 5), wide) }
-        return (((bounds.width - widths.reduce(0, +) - 5 * (n - 1)) / 2).rounded() + widths[..<c].reduce(0) { $0 + $1 + 5 }, widths[c])
+        return (((bounds.width - widths.reduce(0, +) - 5 * (n - 1)) / 2).rounded() + widths[..<c].reduce(0) { $0 + $1.rounded() + 5 }, widths[c].rounded())
     }
     /// Where a wheel is from side to side
     fileprivate func sides(_ c: Int) -> (left: CGFloat, right: CGFloat) { let s = span(c); return (s.x, s.x + s.wide) }
@@ -294,7 +302,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
 
 @MainActor @preconcurrency open class UIDatePicker: UIControl {
     @_foreign public nonisolated enum Mode: Int, Sendable { case time, date, dateAndTime, countDownTimer, yearAndMonth }
-    open var date = Date() { didSet { if !still { isDated = true; show(animated: false) } } }
+    open var date = Date() { didSet { date = even(date); if !still { isDated = true; show(animated: false) } } }
     open var minimumDate: Date? { didSet { if minimumDate != oldValue { month?.show() } } }
     open var maximumDate: Date? { didSet { if maximumDate != oldValue { month?.show() } } }
     open override var isEnabled: Bool { didSet { if isEnabled != oldValue { month?.show(); [day, time].forEach { $0?.setNeedsDisplay() } } } }
@@ -302,15 +310,29 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     open var locale: Locale? { didSet { build() } }
     open var timeZone: TimeZone? { didSet { build() } }
     open var datePickerMode = Mode.dateAndTime { didSet { if datePickerMode != oldValue { build() } } }
-    open var preferredDatePickerStyle = UIDatePickerStyle.automatic { didSet { if preferredDatePickerStyle != oldValue { build() } } }
-    open var minuteInterval = 1 { didSet { if minuteInterval != oldValue { build() } } }
+    open var preferredDatePickerStyle = UIDatePickerStyle.automatic { didSet {
+        guard preferredDatePickerStyle != oldValue else { return }
+        keepsEven()
+        build()
+        // Who sets no frame has one as large as it wants to be from here on.
+        frame.size = sizeThatFits(bounds.size)
+    } }
+    open var minuteInterval = 1 { didSet { if minuteInterval != oldValue { keepsEven(); build() } } }
     /// Asked of a timer that was given a date and nothing since, it is how late it is there.
     open var countDownDuration: TimeInterval {
         get { guard isDated, datePickerMode == .countDownTimer else { return lasts }; let at = own.dateComponents([.hour, .minute], from: date); return TimeInterval((at.hour ?? 0) * 60 + (at.minute ?? 0)) * 60 }
         set { (lasts, isDated) = (newValue, false); if !still { show(animated: false) } }
     }
     private var lasts: TimeInterval = 0, isDated = false
-    open var roundsToMinuteInterval = true
+    /// Once it is to round, what it has loses its seconds as well.
+    open var roundsToMinuteInterval = true { didSet { if roundsToMinuteInterval, !oldValue { let s = own.component(.second, from: date), d = even(date).addingTimeInterval(-Double(s)); if d != date { (still, date) = (true, d); still = false } } } }
+    /// The minutes that its steps have, the last of them before; the month in place has no seconds either.
+    private func even(_ d: Date) -> Date {
+        let at = own.dateComponents([.minute, .second, .nanosecond], from: d), over = roundsToMinuteInterval && datePickerMode != .countDownTimer ? (at.minute ?? 0) % max(1, min(30, minuteInterval)) : 0
+        let seconds = preferredDatePickerStyle == .inline ? Double(at.second ?? 0) + Double(at.nanosecond ?? 0) / 1e9 : 0
+        return over > 0 || seconds > 0 ? d.addingTimeInterval(-Double(over * 60) - seconds) : d
+    }
+    private func keepsEven() { let d = even(date); if d != date { (still, date) = (true, d); still = false } }
     open var datePickerStyle: UIDatePickerStyle { hasWheels ? .wheels : preferredDatePickerStyle == .automatic ? .compact : preferredDatePickerStyle }
     open func setDate(_ d: Date, animated: Bool) { still = true; date = d; isDated = true; still = false; show(animated: animated) }
     /// Wheels are as large as they always were.
@@ -366,7 +388,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             wheels.parts = [(Part.month, order.firstIndex(of: "M")), (.dayOfMonth, order.firstIndex(of: "d")), (.year, order.firstIndex(of: "y"))].sorted { ($0.1 ?? order.endIndex) < ($1.1 ?? order.endIndex) }.map(\.0)
         case .dateAndTime: wheels.parts = hours < at([100]) ? time + [.day] : [.day] + time; origin = own.startOfDay(for: date)
         case .countDownTimer: wheels.parts = [.hours, .minute]
-        case .yearAndMonth: wheels.parts = [.month, .year]
+        case .yearAndMonth:
+            let order = order("yMMMM")
+            wheels.parts = (order.firstIndex(of: "y") ?? order.endIndex) < (order.firstIndex { $0 == "M" || $0 == "L" } ?? order.startIndex) ? [.year, .month] : [.month, .year]
         }
         wheels.picker = self
         let v = view ?? { let v = UIPickerView(); view = v; addSubview(v); v.delegate = wheels; v.draws = { [weak self] list, r, c, room, mid, _ in self?.write(r, c, room, mid, into: list) }; return v }()
@@ -384,7 +408,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private var isTurned: Bool { effectiveUserInterfaceLayoutDirection == .rightToLeft }
     private func number(_ n: Int, pads: Bool = false) -> String { Digits.write(n, pads: pads, own.locale) }
     /// The digits of a clock are as wide as each other; those of a day and of a timer aren't.
-    private func isClock(_ p: Part) -> Bool { datePickerMode != .countDownTimer && (p == .hour || p == .minute) }
+    private func isClock(_ p: Part) -> Bool { p == .hours || p == .hour || p == .minute }
+    fileprivate func isDay(_ c: Int) -> Bool { wheels.parts.indices.contains(c) && wheels.parts[c] == .day }
     /// The widest words of each language's wheels, measured once; the numbers beside them are an iPhone's in 29 languages.
     private static var widest: [String: CGFloat] = [:]
     private static let large = UIFont.systemFont(ofSize: 23.5), label = UIFont.systemFont(ofSize: 17, weight: .semibold)
@@ -403,11 +428,11 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
             func all(_ u: Calendar.Component, _ n: Int, from: Date) -> [Date] { (0..<n).map { own.date(byAdding: u, value: $0, to: from) ?? from } }
             func long(_ d: Date) -> CGFloat { most([say(d, "MMMd")]) }
             let day = all(.day, 31, from: from).max { long($0) < long($1) } ?? from
-            return most(all(.day, 7, from: from).map { say($0, "'EEE", alone: true) + " " }) + (all(.month, 12, from: day).map(long).max() ?? 0) + 5.4
+            return most(all(.day, 7, from: from).map { say($0, "'EEE", alone: true) + ", " }) + (all(.month, 12, from: day).map(long).max() ?? 0) + 1.06
         }.rounded(.up)
         // Both have room for the longer of the words that stand beside them, or for a longer one that they don't say.
-        case .hours, .minute where timer: once { most(Self.counted.map { [$0] } ?? [beside(true, 19), beside(false, 19)], Self.label) + 33.77 }.rounded(.up)
-        case .hour: once { most((0..<24).map { words(p, $0) }) + 20 }.rounded(.up) + (alone ? halves ? 10 : 6 : 0)
+        case .hours, .minute where timer: once { most(Self.counted.map { [$0] } ?? [beside(true, 19), beside(false, 19)], Self.label) + 34.29 }
+        case .hour: once { most((0..<24).map { words(p, $0) }) + 20 }.rounded(.up) + (alone ? 10 : 0)
         case .half: once { most(partsOfDay ? (0..<24).map { half($0) } : [own.amSymbol, own.pmSymbol]) + 16 }.rounded(.up) + (alone ? 14 : 0)
         default: 50
         }
@@ -435,8 +460,9 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     private func said(_ p: Part, _ r: Int) -> String {
         switch p {
         case .day: day(r, ", ")
-        case .hour: String(system: "{0} o’clock", one: "{0} o’clock", halves ? (r % 24 + 11) % 12 + 1 : r % 24)
-        case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m, written: words(p, r)) }()
+        // Digits of their own, as Arabic has them: an hour is in them if the wheels and who reads both have them, and the minutes if one of the two has.
+        case .hour: { let h = halves ? (r % 24 + 11) % 12 + 1 : r % 24; return String(system: "{0} o’clock", one: "{0} o’clock", h, written: number(h) == Digits.write(h, .current) ? number(h) : "\(h)") }()
+        case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m, written: words(p, r).first?.isASCII == true ? Digits.write(m, pads: true, .current) : words(p, r)) }()
         case .hours: String(system: "{0} hours", one: "{0} hour", r)
         default: words(p, r)
         }
@@ -483,26 +509,20 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     /// Where a wheel's words stand: 0 what they start at, 0.5 their middle, 1 their end; and the same for the pale ones.
     private func spot(_ p: Part, _ c: Int) -> (line: CGFloat, mid: CGFloat, pale: CGFloat) {
         let short: CGFloat = halves ? 0 : 1, mid = bounds.midX
-        switch (datePickerMode, p) {
-        case (.time, .hour) where isTurned: return (1, mid + 6 - 26 * short, mid + 2.3 - 26 * short)
-        case (.time, .minute) where isTurned: return (0.5, mid + 57.7 - 26 * short, mid + 57.5 - 26 * short)
-        case (.time, .half) where isTurned: return (0.5, mid - 54.7, mid - 54.5)
-        case (.time, .hour): return (1, mid - 61 + 26 * short, mid - 64.7 + 26 * short)
-        case (.time, .minute): return (0.5, mid - 4.5 + 30 * short, mid - 5.3 + 30 * short)
-        case (.time, _): return (0.5, mid + 57.5, mid + 57.7)
-        case (.yearAndMonth, .month): return (0, mid - 106.3, mid - 102)
-        case (.yearAndMonth, _): return (0.5, mid + 69, mid + 69)
-        default: break
-        }
         guard let at = view?.sides(c) else { return (0.5, mid, mid) }
         // By their end, which is the left where it is read from the right.
         let back = isTurned, first = c == 0
         func ends(_ a: CGFloat, _ b: CGFloat) -> (CGFloat, CGFloat, CGFloat) { back ? (0, at.left + a, at.left + b) : (1, at.right - a, at.right - b) }
         switch p {
+        case .hour where datePickerMode == .time: return (1, at.left + 28.5, at.left + 24.8)
+        case .month where datePickerMode == .yearAndMonth: return (0, at.left - 0.3, at.left + 4)
         case .hours: return back ? (0, at.right - 28.7, at.right - 25.2) : (1, at.left + 28.7, at.left + 25.2)
         case .minute where datePickerMode == .countDownTimer: return back ? (0, at.right - 29, at.right - 25.5) : (1, at.left + 29, at.left + 25.5)
-        case .month: return back ? (1, at.right, at.right - (first ? 6.7 : 4.5)) : (0, at.left, at.left + (first ? 6.7 : 4.5))
-        case .dayOfMonth: return first ? ends(19.5, 16.2) : ends(20, 23.3)
+        // What has a word behind its number begins where the wheel does, `14日`; a month's name begins a little later where it isn't the first.
+        case .month where first: return (0, at.left, at.left + 6.7)
+        case .month: let x: CGFloat = words(p, 0).first?.isNumber == true ? 0 : 9; return (0, at.left + x, at.left + x + 0.3)
+        case .dayOfMonth where !after("d").isEmpty: return (0, at.left, at.left + 0.3)
+        case .dayOfMonth: return (1, at.right - 20, at.right - 23.3)
         case .day: return ends(14, 13.3)
         case .hour: return (1, at.right - 16 - 4 * short, at.right - 19.7 - 4 * short)
         case .minute: return (0.5, (at.left + at.right) / 2 + 0.5, (at.left + at.right) / 2 - 0.3)
@@ -649,7 +669,8 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
     }
     /// How high a month is goes by how wide it is, as with words.
     override var wrapsWords: Bool { isInline }
-    public override init(frame: CGRect) { super.init(frame: frame); build() }
+    /// One that is made without a frame is as large as the plates of a day and an hour, and stays it in another mode.
+    public override init(frame: CGRect) { super.init(frame: frame); build(); if frame == .zero { self.frame.size = intrinsicContentSize } }
     public required init?(coder: NSCoder) { super.init(coder: coder); build(); coder.nib?.read(self) }
 }
 @_foreign public nonisolated enum UIDatePickerStyle: Int, Sendable { case automatic, wheels, compact, inline }

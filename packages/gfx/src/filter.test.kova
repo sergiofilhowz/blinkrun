@@ -1,6 +1,7 @@
 // Filters that see what the one before them left inside of a box. The numbers are of screenshots.
 
 import gfx::raster
+import std::math
 import std::testing
 
 fn through(filters: own List<Filter>) Painter {
@@ -115,4 +116,87 @@ test "a blur in place has no seams, and mirrors where it is asked to" {
     }
     testing::expect(mirrored.pixel(0, 75) == mirrored.pixel(199, 75))
     testing::expect((mirrored.pixel(100, 0) & 0xFF) > 0)
+}
+
+// Three boxes that are added up one after the other, as the sums that go along do: by definition.
+fn (s: Surface).three_boxes(from: raster::Region, x: i32, y: i32, sigma: f32, down: bool) u32 {
+    let window: usize = box_window(sigma)
+    let reach: i32 = i32(box_reach(sigma))
+    var weights = List<u64>.filled(usize(2 * reach + 1), 0)
+    for i in 0..<window {
+        for k in 0..<window {
+            for n in 0..<(window + 1 - window % 2) {
+                weights[i + k + n] += 1
+            }
+        }
+    }
+    var cube: u64 = 0
+    for w in weights {
+        cube += w
+    }
+    let share: u64 = u64(math::round(4294967296.0 / f64(cube)))
+    var out: u32 = 0
+    for shift in [_]u32([0, 8, 16, 24]) {
+        var sum: u64 = (cube + 1) / 2
+        for i, w in weights {
+            let by: i32 = i32(i) - reach
+            let px: u32
+            if down {
+                px = s.pixel(u32(x), u32(mirror_place(y + by, from.top, from.bottom)))
+            } else {
+                px = s.pixel(u32(mirror_place(x + by, from.left, from.right)), u32(y))
+            }
+            sum += w * u64((px >> shift) & 255)
+        }
+        out |= u32((sum * share) >> 32) << shift
+    }
+    return out
+}
+
+test "a blur stops adding up where all is alike, and is the same" {
+    let whole = raster::Region{ left: 0, top: 0, right: 150, bottom: 90 }
+    // Spots on a ground that is the same for far longer than the boxes are, and one clear part
+    var s = Surface.new(150, 90)
+    for y in 0..<90 {
+        for x in 0..<150 {
+            let spot: bool = (x / 7 + y / 5) % 11 == 0 && x > 40 && x < 90
+            let color: u32
+            if spot {
+                color = pack(u32(x + y), 200, u32(3 * y) & 255, 255)
+            } else if x > 110 && y > 50 {
+                color = 0
+            } else {
+                color = pack(251, 249, 254, 255)
+            }
+            s.pixels[y * 150 + x] = color
+        }
+    }
+    for sigma in [_]f32([1.0, 2.2, 3.6, 4.1, 5.5]) {
+        var flat: Surface = s.clone()
+        for y in 0..<90 {
+            for x in 0..<150 {
+                flat.pixels[y * 150 + x] = s.three_boxes(whole, i32(x), i32(y), sigma, false)
+            }
+        }
+        var wanted: Surface = s.clone()
+        for y in 0..<90 {
+            for x in 0..<150 {
+                wanted.pixels[y * 150 + x] = flat.three_boxes(whole, i32(x), i32(y), sigma, true)
+            }
+        }
+        var in_place: Surface = s.clone()
+        in_place->blur_mirrored(whole, sigma)
+        testing::expect(in_place.pixels == wanted.pixels)
+        let part = raster::Region{ left: 33, top: 12, right: 131, bottom: 90 }
+        var spare: [_]List<u32> = [List<u32>.new(), List<u32>.new()]
+        let some: Surface = s.blurred_around(whole, whole, part, sigma, sigma, mut spare)
+        for y in part.top..<part.bottom {
+            for x in part.left..<part.right {
+                testing::expect(
+                    some.pixel(u32(x - part.left), u32(y - part.top))
+                    == wanted.pixel(u32(x), u32(y)),
+                )
+            }
+        }
+    }
 }

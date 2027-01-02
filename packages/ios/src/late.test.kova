@@ -153,3 +153,60 @@ test "a test that never ends is stopped, and its app with it" (io: std::Io) {
     testing::expect(!ran.said.contains("didn't say"))
     try fs::remove_tree(place, io)
 }
+
+// The statements of a `main.swift` and what they ask of the same file
+const MAIN_STATEMENTS: String = """
+    import UIKit
+    let isTested = NSClassFromString("XCTestCase") != nil
+    func named() -> String { NSStringFromClass(isTested ? Quiet.self : Loud.self) }
+    if CommandLine.argc == 0 { fatalError() }
+    UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, NSStringFromClass(Own.self), named())
+
+    """
+
+const MAIN_DELEGATES: String = """
+    import UIKit
+    final class Own: UIApplication {}
+    final class Quiet: UIResponder, UIApplicationDelegate {}
+    final class Loud: UIResponder, UIApplicationDelegate {
+        var window: UIWindow?
+        func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+            window = UIWindow(frame: UIScreen.main.bounds)
+            let c = UIViewController(), l = UILabel(frame: CGRect(x: 50, y: 100, width: 200, height: 40))
+            l.text = "Opened"
+            c.view.addSubview(l)
+            window!.rootViewController = c
+            window!.makeKeyAndVisible()
+            return true
+        }
+    }
+
+    """
+
+test "an app opens with what its main.swift says" (io: std::Io) {
+    let place: String = try fs::mkdtemp(io)
+    let inside = """
+        import XCTest
+        @testable import App
+        final class InsideTests: XCTestCase {
+            @MainActor func testWho() {
+                XCTAssertTrue(UIApplication.shared is Own)
+                XCTAssertTrue(UIApplication.shared.delegate is Quiet)
+            }
+        }
+
+        """
+    let outside = """
+        import XCTest
+        final class OutsideTests: XCTestCase {
+            @MainActor func testOpens() { let a = XCUIApplication(); a.launch(); XCTAssertTrue(a.staticTexts["Opened"].exists) }
+        }
+
+        """
+    try write_late(place, MAIN_DELEGATES, inside, outside, io)
+    try write_whole("${place}/App/main.swift", MAIN_STATEMENTS.bytes(), io)
+    let ran: Ran = try run_late(place, [], io)
+    testing::expect(ran.code == 0)
+    testing::expect(ran.said.contains("  2 passed"))
+    try fs::remove_tree(place, io)
+}

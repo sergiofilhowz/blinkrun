@@ -12,17 +12,23 @@ public struct FetchDescriptor<T: PersistentModel> {
     public func _request<R: NSFetchRequestResult>() -> NSFetchRequest<R> {
         let r = NSFetchRequest<R>(entityName: T._$model.name)
         if let p = predicate { r.predicate = NSPredicate(_says: p._says) { try p.evaluate(($0 as! _Object).of(T.self)) } }
-        r.sortDescriptors = sortBy.map { NSSortDescriptor(_named: $0) }
+        // Core Data has another name for who somebody is.
+        r.sortDescriptors = sortBy.map { k in k.keyPath.map { $0 == \T.persistentModelID || $0 == \T.id } ?? false ? NSSortDescriptor(key: "objectID", ascending: k.order == .forward) : NSSortDescriptor(_named: k) }
         (r.fetchLimit, r.fetchOffset, r.includesPendingChanges) = (fetchLimit ?? 0, fetchOffset ?? 0, includePendingChanges)
         // What others have saved comes with what is fetched, and not by itself.
         r.shouldRefreshRefetchedObjects = true
+        r._origin = self
         return r
     }
-    /// Whether another asks for the same
+    /// Whether another asks for the same things
     public func _isSame(_ d: Self) -> Bool {
         func says(_ p: Predicate<T>?) -> [_Asked] { p.map { [$0._says] } ?? [] }
         return says(predicate) == says(d.predicate) && sortBy == d.sortBy && fetchLimit == d.fetchLimit && fetchOffset == d.fetchOffset && includePendingChanges == d.includePendingChanges
     }
+}
+/// Apple's calls no two alike that have a condition, not even one and itself.
+extension FetchDescriptor: Equatable {
+    public static func == (a: Self, b: Self) -> Bool { a.predicate == nil && a._isSame(b) && a.propertiesToFetch == b.propertiesToFetch && a.relationshipKeyPathsForPrefetching == b.relationshipKeyPathsForPrefetching }
 }
 
 /// What a fetch in batches gives: models come when they are asked for.
@@ -36,7 +42,7 @@ public struct FetchResultsCollection<Element: PersistentModel>: RandomAccessColl
 /// Where an app works with its models. Nothing that is done here is seen elsewhere until it is saved.
 public class ModelContext: Equatable, CustomDebugStringConvertible {
     public static let willSave = Notification.Name("ModelContextWillSave"), didSave = Notification.Name("ModelContextDidSave")
-    public enum NotificationKey: String, Sendable { case queryGeneration, invalidatedAllIdentifiers, insertedIdentifiers = "inserted", updatedIdentifiers = "updated", deletedIdentifiers = "deleted", refreshedIdentifiers = "refreshed", invalidatedIdentifiers = "invalidated" }
+    public enum NotificationKey: String, Sendable { case queryGeneration = "newQueryGeneration", invalidatedAllIdentifiers = "invalidatedAll", insertedIdentifiers = "inserted", updatedIdentifiers = "updated", deletedIdentifiers = "deleted", historyTokens }
     /// A context of one's own keeps its container. The main one is kept by the container, and ends with it even if somebody holds it.
     private let kept: ModelContainer?
     private weak var home: ModelContainer?
@@ -56,12 +62,16 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         _core = NSManagedObjectContext(concurrencyType: main ? .mainQueueConcurrencyType : .confinementConcurrencyType)
         _core.persistentStoreCoordinator = c.coordinator
         _core.mergePolicy = NSMergePolicy.overwrite
-        autosaveEnabled = true
+        autosaveEnabled = isOfMain
         _core._owner = self
         _core._showsAll = true
         listen()
+        for b in c.bridges { b.store.initializeState(for: editingState) }
     }
-    deinit { for l in listeners { NotificationCenter.default.removeObserver(l) } }
+    deinit {
+        for l in listeners { NotificationCenter.default.removeObserver(l) }
+        if NSPersistentStore._isOwn { for b in _core.persistentStoreCoordinator?.persistentStores ?? [] { (b as? Bridge)?.store.invalidateState(for: EditingState(id: who, author: nil)) } }
+    }
     /// The container goes, and the models lose what they had.
     func end() {
         autosaveEnabled = false
@@ -80,9 +90,13 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     /// Models that were in the store already when they were inserted: they count as new ones until something is saved.
     private var again: [NSManagedObject] = []
     public var hasChanges: Bool { _core.hasChanges || !again.isEmpty }
+    func isNew(_ o: NSManagedObject) -> Bool { again.contains(o) }
     public var autosaveEnabled: Bool { didSet { if autosaveEnabled { listen(); plan() } } }
     public var undoManager: UndoManager? { get { core.undoManager } set { core.undoManager = newValue } }
     public var author: String? { get { core.transactionAuthor } set { core.transactionAuthor = newValue } }
+    private let who = UUID()
+    /// By which a store of an app's own tells one context from another
+    public var editingState: EditingState { get { EditingState(id: who, author: author) } set { author = newValue.author } }
     public var insertedModelsArray: [any PersistentModel] { models(core._newObjects + again) }
     public var changedModelsArray: [any PersistentModel] { models(core._changedObjects) }
     public var deletedModelsArray: [any PersistentModel] { core.processPendingChanges(); return models(core._goneObjects) }
@@ -91,7 +105,10 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public func insert<T: PersistentModel>(_ m: T) {
         let o = m._$o
         if let c = o.managedObjectContext, c !== core { fatalError("Illegal attempt to insert a model in to a different model context. Model \(m.persistentModelID) is already bound to \(String(describing: m.modelContext)) but insert was called on \(self)") }
-        if o.managedObjectContext == nil { o.enter(self); return }
+        if o.managedObjectContext == nil {
+            guard core._takesBack(o) else { o.enter(self); return }
+            _noted("\(type(of: m)): a model that was deleted and saved is inserted again. SwiftData says that it is in the context, and doesn't save it; a new one would be saved.")
+        }
         core.insert(o)
         if !o.isInserted, !again.contains(o) { again.append(o) }
     }
@@ -102,6 +119,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         (c.persistentStoreCoordinator, c.transactionAuthor) = (core.persistentStoreCoordinator, author)
         let r = FetchDescriptor<T>(predicate: p)._request() as NSFetchRequest<NSManagedObject>
         r.includesSubentities = includeSubclasses
+        for b in container.bridges { if let s = b.store as? any DataStoreBatching { try s.delete(DataStoreBatchDeleteRequest(editingState: editingState, predicate: p, includeSubclasses: includeSubclasses)); r.affectedStores = (r.affectedStores ?? container.coordinator.persistentStores).filter { $0 !== b } } }
         for o in try asked({ try c.fetch(r) }) { c.delete(o) }
         try c.save()
     }
@@ -121,7 +139,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         about[NotificationKey.insertedIdentifiers.rawValue] = ids(new)
         about[NotificationKey.updatedIdentifiers.rawValue] = ids(changed)
         about[NotificationKey.deletedIdentifiers.rawValue] = gone
-        about["historyTokens"] = (core.persistentStoreCoordinator?.currentPersistentHistoryToken(fromStores: nil)?._numbers ?? [:]).reduce(into: [String: any HistoryToken]()) { $0[$1.key] = DefaultHistoryToken(tokenValue: [$1.key: Int64($1.value)]) }
+        about[NotificationKey.historyTokens.rawValue] = (core.persistentStoreCoordinator?.currentPersistentHistoryToken(fromStores: nil)?._numbers ?? [:]).reduce(into: [String: any HistoryToken]()) { $0[$1.key] = DefaultHistoryToken(tokenValue: [$1.key: Int64($1.value)]) }
         NotificationCenter.default.post(name: Self.didSave, object: self, userInfo: about)
     }
     private func listen() {
@@ -170,10 +188,10 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         for m in try fetch(d) { try block(m) }
     }
     public func model(for id: PersistentIdentifier) -> any PersistentModel {
-        guard let k = id._keptKey else { fatalError("There is no model of \(id) in this container") }
+        guard let k = id.key(in: container.coordinator) else { fatalError("There is no model of \(id) in this container") }
         return (core.object(with: k) as! _Object).model
     }
-    public func registeredModel<T: PersistentModel>(for id: PersistentIdentifier) -> T? { id._keptKey.flatMap { core.registeredObject(for: $0) as? _Object }.flatMap { $0.model as? T } }
+    public func registeredModel<T: PersistentModel>(for id: PersistentIdentifier) -> T? { id.key(in: container.coordinator).flatMap { core.registeredObject(for: $0) as? _Object }.flatMap { $0.model as? T } }
 
     public static func == (a: ModelContext, b: ModelContext) -> Bool { a === b }
     public var debugDescription: String { "SwiftData.ModelContext" }
@@ -199,7 +217,7 @@ extension ModelActor {
     public var modelContext: ModelContext { modelExecutor.modelContext }
     public nonisolated var unownedExecutor: UnownedSerialExecutor { (modelExecutor as? any SerialModelExecutor)?.asUnownedSerialExecutor() ?? UnownedSerialExecutor() }
     public subscript<T: PersistentModel>(id: PersistentIdentifier, as t: T.Type) -> T? {
-        guard let k = id._keptKey, let o = try? modelContext.core.existingObject(with: k) as? _Object else { return nil }
+        guard let k = id.key(in: modelContainer.coordinator), let o = try? modelContext.core.existingObject(with: k) as? _Object else { return nil }
         return o.model as? T
     }
 }

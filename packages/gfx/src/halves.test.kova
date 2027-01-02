@@ -96,7 +96,7 @@ test "what lies below is seen through a filter as in a layer of its own" {
             raster::Rect{ left: 40.0, top: 41.0, right: 41.0, bottom: 42.0 },
             raster::Rect{ left: 200.0, top: 0.0, right: 300.0, bottom: 12.0 },
         ]) {
-            for sigma in [_]f32([2.0, 6.5, 13.0, 31.0, 60.0]) {
+            for sigma in [_]f32([0.2, 1.1, 2.0, 3.6, 5.9, 6.5, 13.0, 31.0, 60.0]) {
                 for layered in [_]bool([false, true]) {
                     let a: Surface = seen_through(clip, bounds, sigma, layered, true)
                     let b: Surface = seen_through(clip, bounds, sigma, layered, false)

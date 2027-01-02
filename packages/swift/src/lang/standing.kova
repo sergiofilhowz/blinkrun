@@ -68,7 +68,8 @@ fn (w: mut Program)->check_members(node: u32, kind: Nk, subject: u32, around: bo
     let generic: bool = (
         around || (kind != Nk.Extension && w.p.tree.count(w.field(whole.c, TY_GENERICS)) > 0)
     )
-    for item in w.p.tree.items(w.field(whole.c, TY_MEMBERS)).clone() {
+    let members: u32 = w->members_in(node)
+    for item in w.p.tree.items(members).clone() {
         let n: Node = w.node(item)
         match n.kind {
             Nk.Import, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup => w->refuse_place(item)

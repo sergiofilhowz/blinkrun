@@ -164,7 +164,8 @@ fn (w: mut Program)->declare_model(decl: u32) {
         text->append("above: ${up}._$model, ")
     }
     text->append("[${fields}]")
-    for x in w.p.tree.items(w.field(w.node(w.decl(decl).node).c, TY_MEMBERS)) {
+    let members: u32 = w->members_in(w.decl(decl).node)
+    for x in w.p.tree.items(members) {
         let n: Node = w.node(x)
         if n.kind != Nk.MacroUse || (n.a != W_BIG_UNIQUE && n.a != W_BIG_INDEX) {
             continue

@@ -37,4 +37,13 @@ import XCTest
         XCTAssertEqual(c.map(\.priority.rawValue), [1000, 250, 1000])
         XCTAssertTrue(c[1].secondItem === b && c[2].firstItem === b && c[2].secondItem === a)
     }
+    /// A place comes before a length, and the margins are those of the guide.
+    func testInWhichOrderTheyAre() {
+        let box = UIView(), a = UIView(), b = UIView()
+        box.addSubview(a); box.addSubview(b)
+        let c = NSLayoutConstraint.constraints(withVisualFormat: "|-[a(50)]-[b(a)]-|", options: [.alignAllTop, .alignAllBottom], metrics: nil, views: ["a": a, "b": b])
+        XCTAssertEqual(c.map(\.firstAttribute), [.leading, .width, .leading, .width, .trailing, .top, .bottom])
+        XCTAssertTrue(c[0].secondItem === box.layoutMarginsGuide); XCTAssertTrue(c[4].firstItem === box.layoutMarginsGuide)
+        XCTAssertEqual(c[0].secondAttribute, .leading)
+    }
 }

@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 from project import Question, Wrong, allowed, finish, generate, limit, owner, read, write
 
 BEGAN = time.time()
+LONGEST = 8 * 60  # what a launch may take at most when a round ends in the middle of it
 SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
 INCOMING, OUT, WORK, ROOT, DERIVED = (os.path.join(BUILD, x) for x in ("incoming", "out", "work", "project", "DerivedData"))
 PRODUCTS = os.path.join(DERIVED, "Build/Products/Debug-iphonesimulator")
@@ -97,7 +98,7 @@ class Phone:
     """One of our simulators."""
     def __init__(self, letter, udid, name):
         self.letter, self.udid, self.name = letter, udid, name
-        self.dark = self.anew = self.resting = False
+        self.dark = self.anew = self.resting = self.busy = False
         self.over = 0  # when it's done with what it is at, about
         self.falls, self.has, self.opening, self.keyboards = 0, set(), None, ""
 
@@ -489,10 +490,18 @@ def strange(phone, part):
 
 
 def watch(phone, log, questions, over):
-    """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow: who exceeds the time of its case is ended here,
-    with the process that runs the tests, and xcodebuild goes on with the next by another one."""
+    """XCTest waits for an app to be idle for as long as it takes, whatever it was told to allow, and now and then for ever for one that crashed as it
+    opened: who exceeds the time of its cases is ended here, and who has been silent for longer than one case may take, with the process that runs the
+    tests, and xcodebuild goes on with the next by another one."""
     limits = {"%s %s" % (q.module, t): allowed(cs) for q in questions for t, cs, _ in q.launches()}
+    one = {q.module: (os.path.join(OUT, q.name), max([limit(s) for _, s in q.cases] + [60])) for q in questions}
     now, since, done = None, time.time(), set()
+
+    def silent(of):
+        """For how long neither the log nor the answer has had anything new, beyond what one case may take."""
+        to, most = one.get(of.split()[0], ("", 300))
+        files = [log] + (glob.glob(os.path.join(to, "*")) if to else [])
+        return time.time() - max([os.path.getmtime(f) for f in files if os.path.exists(f)] + [since]) > most + 90
     while not over.wait(5):
         try:
             with open(log, encoding="utf-8", errors="replace") as f:
@@ -502,7 +511,7 @@ def watch(phone, log, questions, over):
         last = (len(all), all[-1][0]) if all and all[-1][1] == "started" else None
         if last != now:
             now, since = last, time.time()
-        if now and now not in done and time.time() - since > limits.get(now[1], 240) + 60:
+        if now and now not in done and (time.time() - since > limits.get(now[1], 240) + 60 or silent(now[1])):
             done.add(now)
             say("%s holds everybody up, so it's ended" % now[1])
             simctl("terminate", phone.udid, next((q.bundle for q in questions if q.module == now[1].split()[0]), ""))
@@ -512,6 +521,15 @@ def watch(phone, log, questions, over):
 def noted(phone):
     """What whoever reads an answer has to know of the phone that gave it."""
     return "region %s: bar 09:41, no suggestions (or not always)\n" % phone.region() if phone.region() else ""
+
+
+def begun_last(said, all):
+    """The launch that was under way when the round was over, and for how many seconds, of `all` that there were."""
+    began = re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' started", said)
+    done = re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) \(([\d.]+) seconds\)", said)
+    if not began or began[-1] in [d[:2] for d in done]:
+        return None, 0
+    return "Asks/%s/%s" % began[-1], all - sum(float(d[2]) for d in done)
 
 
 def chunk(phone, part):
@@ -536,10 +554,16 @@ def chunk(phone, part):
         return False
     for m, t, sec in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) \(([\d.]+) seconds\)", said):
         DURATIONS["Asks/%s/%s" % (m, t)] = float(sec)
-    for l in set(re.findall(r"(?m)^asked: (.* is closed now)", said)):
+    for l in set(re.findall(r"(?m)^asked: (.* is closed now|XCTest waits in another way.*|something moves without end)", said)):
         say("%s: %s" % (phone.letter, l))
     if code == 124:  # the round was over before they were
         over_ = {"Asks/%s/%s" % x for x in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) ", said)}
+        cut, took = begun_last(said, time.time() - began)
+        if cut:  # one that takes this long would never get done: it's answered with what it has. Any other gets more time in the next round
+            DURATIONS[cut] = took if took > LONGEST else 1.5 * took
+            if took > LONGEST:
+                over_.add(cut)
+                say("%s took %d s already, so what it has is its answer" % (cut, took))
         part = [(q, [u for u in us if u in over_]) for q, us in part]
         part = [(q, us) for q, us in part if us]
         say("%s was cut off: %d launches are over" % (phone.letter, len(over_)))
@@ -574,7 +598,8 @@ def chunk(phone, part):
             if printed.strip():
                 text += "\n--- the app printed, opened with %s:\n%s" % (os.path.basename(f)[:-4], printed)
             os.unlink(f)
-        for name, what in (("tests.txt", told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) if text != noted(phone) else text + "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
+        ended = "".join("%s was ended after %d s, more than one launch gets: ask for fewer cases at a time, or say `apart`\n" % (u, took) for u in us if code == 124 and u == cut)
+        for name, what in (("tests.txt", ended + told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) if text != noted(phone) else text + "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
             if what:
                 with open(os.path.join(to, name), "a", encoding="utf-8") as f:  # after what the parts before this one had
                     f.write(what)
@@ -806,9 +831,13 @@ class Errands:
                     if mine and q.quiet == quiet:
                         self.all.append((q, mine, dark, quiet, typed(q)))
 
+    def end(self, phone):
+        """Until when it may work: as long as the other one is at something long there's no reason to stand still."""
+        return min(HARD - 120, max([self.until] + [p.over for p in PHONES if p is not phone and p.busy]))
+
     def beside(self, phone, spare):
         """What of `more` can be done by then."""
-        until = min(self.until, self.soft) if phone is PHONES[0] else self.until
+        until = self.soft if phone is PHONES[0] and self.soft < SOFT else self.end(phone)
         return [e for e in self.more if self.at.get(e[0].name, phone) is phone and cost(e) <= spare and passed() + phone.ahead + cost(e) <= until]
 
     def next(self, phone):
@@ -845,13 +874,13 @@ class Errands:
                         return None
                     self.lock.wait(2)
                     continue
-                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.until] or self.beside(phone, spare)
+                free = [e for e in free if self.first or passed() + phone.ahead + cost(e) <= self.end(phone)] or self.beside(phone, spare)
                 if not free:
                     return None
                 kind = next((e for e in free if e[2] == phone.wants), free[0])
                 part, sum_ = [], 0
                 for e in [e for e in free if e[2:] == kind[2:]]:
-                    if part and (sum_ + cost(e) > min(spare, 240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.until):
+                    if part and (sum_ + cost(e) > min(spare, 240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.end(phone)):
                         break
                     part.append(e)
                     sum_ += cost(e)

@@ -4,6 +4,7 @@ import CoreGraphics
 // How an app dresses a bar: what lies under it, the line where it ends, its words and its buttons, in appearances and in the ways there were before them.
 
 @MainActor @preconcurrency open class UIBarAppearance: NSObject, NSCopying {
+    public required init(coder: NSCoder) { unready("how a bar looks out of an archive") }
     enum Ground { case usual, clear, solid }
     var ground = Ground.usual
     open var backgroundColor: UIColor?, backgroundEffect: UIBlurEffect?, backgroundImage: UIImage?, backgroundImageContentMode = UIView.ContentMode.scaleToFill
@@ -14,10 +15,12 @@ import CoreGraphics
     private func usual() { if !(self is UINavigationBarAppearance) { (backgroundEffect, shadowColor) = (Self.material, Self.line) } }
     static let line = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.15) : UIColor(white: 0, alpha: 0.3) }
     public override init() { super.init(); usual() }
-    public init(idiom: UIUserInterfaceIdiom) { super.init(); usual() }
+    public init(idiom i: UIUserInterfaceIdiom) { idiom = i; super.init(); usual() }
+    public private(set) var idiom = UIDevice.current.userInterfaceIdiom
+    open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if overrideUserInterfaceStyle != .unspecified { unready("a bar that is light or dark by its appearance") } } }
     public init(barAppearance o: UIBarAppearance) { super.init(); take(o) }
     public required init(like o: UIBarAppearance) { super.init(); take(o) }
-    func take(_ o: UIBarAppearance) { (ground, backgroundColor, backgroundEffect, backgroundImage, backgroundImageContentMode, shadowColor, shadowImage) = (o.ground, o.backgroundColor, o.backgroundEffect, o.backgroundImage, o.backgroundImageContentMode, o.shadowColor, o.shadowImage) }
+    func take(_ o: UIBarAppearance) { idiom = o.idiom; (ground, backgroundColor, backgroundEffect, backgroundImage, backgroundImageContentMode, shadowColor, shadowImage) = (o.ground, o.backgroundColor, o.backgroundEffect, o.backgroundImage, o.backgroundImageContentMode, o.shadowColor, o.shadowImage) }
     public nonisolated func copy(with zone: NSZone? = nil) -> Any { MainActor.assumeIsolated { type(of: self).init(like: self) } }
     open func copy() -> Self { type(of: self).init(like: self) }
     /// Two that say the same are the same.
@@ -125,12 +128,15 @@ extension UINavigationBar: UIBarPositioning { public var barPosition: UIBarPosit
 
 /// Hears of what a bar that is by itself goes over to, and may say no to it. Of a stack's it is the stack.
 @MainActor @preconcurrency public protocol UINavigationBarDelegate: UIBarPositioningDelegate {
+    /// Where the bar's things stand in the window of a Mac
+    func navigationBarNSToolbarSection(_ b: UINavigationBar) -> UINavigationBar.NSToolbarSection
     func navigationBar(_ b: UINavigationBar, shouldPush i: UINavigationItem) -> Bool
     func navigationBar(_ b: UINavigationBar, didPush i: UINavigationItem)
     func navigationBar(_ b: UINavigationBar, shouldPop i: UINavigationItem) -> Bool
     func navigationBar(_ b: UINavigationBar, didPop i: UINavigationItem)
 }
 extension UINavigationBarDelegate {
+    public func navigationBarNSToolbarSection(_ b: UINavigationBar) -> UINavigationBar.NSToolbarSection { .none }
     public func navigationBar(_ b: UINavigationBar, shouldPush i: UINavigationItem) -> Bool { true }
     public func navigationBar(_ b: UINavigationBar, didPush i: UINavigationItem) {}
     public func navigationBar(_ b: UINavigationBar, shouldPop i: UINavigationItem) -> Bool { true }
@@ -144,20 +150,23 @@ final class TitleTap: UIControl {
     weak var bar: UINavigationBar?
     override init(frame: CGRect) { super.init(frame: frame); addAction(UIAction { [weak self] _ in self?.opens() }, for: .touchUpInside) }
     required init?(coder: NSCoder) { nil }
-    static let room: CGFloat = 7.333 + 17.333
+    /// Between both, and the chevron's round ground
+    static let room: CGFloat = 26 / 3 + 52 / 3
     override var opensMenu: Bool { true }
     var words = ""
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (words + ", Actions Menu", nil, .button) }
     /// The words of it alone are found, by whole pixels.
-    override var part: AskedPart? { AskedPart(.button, [], frame: convert(CGRect(x: 0, y: (bounds.midY * 3 - 31).rounded(.down) / 3, width: bounds.width - Self.room, height: 62 / 3), to: nil)) }
+    override var part: AskedPart? { AskedPart(.button, [], frame: { let r = convert(CGRect(x: 0, y: bounds.midY - 61 / 6, width: bounds.width - Self.room, height: 61 / 3), to: nil); func down(_ v: CGFloat) -> CGFloat { (v * 3 + 0.01).rounded(.down) / 3 }; func up(_ v: CGFloat) -> CGFloat { (v * 3 - 0.01).rounded(.up) / 3 }; return CGRect(x: down(r.minX), y: down(r.minY), width: up(r.maxX) - down(r.minX), height: up(r.maxY) - down(r.minY)) }()) }
     override func accessibilityActivate() -> Bool { opens(); return true }
     override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { bar?.setNeedsDisplay(); setNeedsDisplay() } } }
     /// The system offers to give the screen another name, if an app hears of that.
     private func opens() {
         guard let bar, let i = bar.topItem else { return }
         let names: [UIMenuElement] = i.renameDelegate == nil ? [] : [UIAction(title: String(system: "Rename"), image: UIImage(systemName: "pencil")) { [weak bar] _ in bar?.renames() }]
-        guard let m = i.titleMenuProvider.map({ $0(names) }) ?? UIMenu(children: names) else { return }
-        Menus.open(m, at: bounds, of: self, by: i)
+        guard let own = i.titleMenuProvider.map({ $0(names) }) ?? UIMenu(children: names) else { return }
+        let m = own.replacingChildren(own.children)
+        m.head = i.documentProperties
+        Menus.open(m, at: CGRect(x: 0, y: bounds.midY - 31 / 3, width: bounds.width, height: 62 / 3), of: self, by: i)
     }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let t = traitCollection, r = CGRect(x: bounds.width - 17.333, y: bounds.midY - 17.333 / 2, width: 17.333, height: 17.333)

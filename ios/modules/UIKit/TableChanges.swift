@@ -160,7 +160,7 @@ extension UITableView {
             if let done { DispatchQueue.main.async { done(true) } }
             return
         }
-        for (v, _, how, _) in gone where how == .automatic || how == .top || how == .middle { sendSubviewToBack(v) }
+        for (v, _, how, _) in gone where how == .automatic || how == .top || how == .middle { v.superview?.sendSubviewToBack(v) }
         if let backgroundView { sendSubviewToBack(backgroundView) }
         _ = starts
         starts = [:]
@@ -170,12 +170,12 @@ extension UITableView {
             self.tile()
             self.entering = nil
             for (v, r, how, _) in gone { let (to, a) = Self.away(r, how, new: false, wide: wide); if how == .none { v.isHidden = true }; if v.frame != to { v.frame = to }; if v.alpha != a { v.alpha = a } }
-        }) { _ in
+        }) { all in
             self.parting -= 1
             for g in gone { g.0.isHidden = false; g.3() }
             self.setNeedsLayout()
             self.layoutIfNeeded()
-            done?(true)
+            done?(all)
         }
     }
     private static func place(_ i: IndexPath, in parts: [Part], _ like: CGRect) -> CGRect {

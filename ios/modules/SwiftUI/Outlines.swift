@@ -7,7 +7,7 @@ import Foundation
 /// A row for each thing of a tree, and under those that have some in them, what opens these.
 public struct OutlineGroup<Data: RandomAccessCollection, ID: Hashable, Parent, Leaf, Subgroup> {
     let all: [One]
-    struct One: Identifiable { let id: ID, leaf: () -> Leaf, inner: (() -> AnyView)? }
+    struct One: Identifiable { let id: ID, leaf: () -> Leaf, inner: (() -> AnyView)?; var under: (() -> [One])? = nil }
 }
 /// What is inside a thing of a tree.
 public struct OutlineSubgroupChildren: View {
@@ -32,7 +32,16 @@ extension OutlineGroup where ID == Data.Element.ID, Parent: View, Parent == Leaf
     public nonisolated init<DataElement>(_ root: DataElement, children: KeyPath<DataElement, Data?>, @ViewBuilder content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(CollectionOfOne(root), { $0.id }, { $0[keyPath: children] }, content) }
     public nonisolated init<DataElement>(_ data: Data, children: KeyPath<DataElement, Data?>, @ViewBuilder content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(data, { $0.id }, { $0[keyPath: children] }, content) }
 }
+/// Of things that the rows may change: each has a way to its own, and through that to what is in it.
+extension OutlineGroup where Parent: View, Parent == Leaf, Subgroup == DisclosureGroup<Parent, OutlineSubgroupChildren> {
+    public nonisolated init<C, E>(_ root: Binding<E>, id: KeyPath<E, ID>, children: WritableKeyPath<E, C?>, @ViewBuilder content: @escaping (Binding<E>) -> Leaf) where Data == Binding<C>, C: MutableCollection & RandomAccessCollection, E == C.Element { self.init(CollectionOfOne(root), { $0.wrappedValue[keyPath: id] }, { Binding<C>($0[dynamicMember: children]) }, content) }
+    public nonisolated init<C, E>(_ data: Binding<C>, id: KeyPath<E, ID>, children: WritableKeyPath<E, C?>, @ViewBuilder content: @escaping (Binding<E>) -> Leaf) where Data == Binding<C>, C: MutableCollection & RandomAccessCollection, E == C.Element { self.init(data, { $0.wrappedValue[keyPath: id] }, { Binding<C>($0[dynamicMember: children]) }, content) }
+    public nonisolated init<C, E>(_ root: Binding<E>, children: WritableKeyPath<E, C?>, @ViewBuilder content: @escaping (Binding<E>) -> Leaf) where Data == Binding<C>, ID == E.ID, C: MutableCollection & RandomAccessCollection, E: Identifiable, E == C.Element { self.init(root, id: \.id, children: children, content: content) }
+    public nonisolated init<C, E>(_ data: Binding<C>, children: WritableKeyPath<E, C?>, @ViewBuilder content: @escaping (Binding<E>) -> Leaf) where Data == Binding<C>, ID == E.ID, C: MutableCollection & RandomAccessCollection, E: Identifiable, E == C.Element { self.init(data, id: \.id, children: children, content: content) }
+}
 extension List where SelectionValue == Never {
+    public nonisolated init<Data: MutableCollection & RandomAccessCollection, RowContent: View>(_ data: Binding<Data>, children: WritableKeyPath<Data.Element, Data?>, @ViewBuilder rowContent: @escaping (Binding<Data.Element>) -> RowContent) where Content == OutlineGroup<Binding<Data>, Data.Element.ID, RowContent, RowContent, DisclosureGroup<RowContent, OutlineSubgroupChildren>>, Data.Element: Identifiable { (choice, content) = (nil, OutlineGroup(data, children: children, content: rowContent)) }
+    public nonisolated init<Data: MutableCollection & RandomAccessCollection, ID: Hashable, RowContent: View>(_ data: Binding<Data>, id: KeyPath<Data.Element, ID>, children: WritableKeyPath<Data.Element, Data?>, @ViewBuilder rowContent: @escaping (Binding<Data.Element>) -> RowContent) where Content == OutlineGroup<Binding<Data>, ID, RowContent, RowContent, DisclosureGroup<RowContent, OutlineSubgroupChildren>> { (choice, content) = (nil, OutlineGroup(data, id: id, children: children, content: rowContent)) }
     public nonisolated init<Data: RandomAccessCollection, RowContent: View>(_ data: Data, children: KeyPath<Data.Element, Data?>, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == OutlineGroup<Data, Data.Element.ID, RowContent, RowContent, DisclosureGroup<RowContent, OutlineSubgroupChildren>>, Data.Element: Identifiable { (choice, content) = (nil, OutlineGroup(data, children: children, content: rowContent)) }
     public nonisolated init<Data: RandomAccessCollection, ID: Hashable, RowContent: View>(_ data: Data, id: KeyPath<Data.Element, ID>, children: KeyPath<Data.Element, Data?>, @ViewBuilder rowContent: @escaping (Data.Element) -> RowContent) where Content == OutlineGroup<Data, ID, RowContent, RowContent, DisclosureGroup<RowContent, OutlineSubgroupChildren>> { (choice, content) = (nil, OutlineGroup(data, id: id, children: children, content: rowContent)) }
 }
@@ -101,7 +110,7 @@ struct SectionRoom {
     init(_ e: EnvironmentValues, _ kind: ListKind) {
         (leading, trailing) = (kind.side, kind.side)
         spacing = e.told("listSectionSpacing")
-        guard kind != .plain else { return }
+        guard !kind.isBare else { return }
         for one in (e[told: "listSectionMargins"] ?? []).compactMap({ $0 as? [Any] }) {
             guard let at = one[0] as? Edge.Set, let n = one[1] as? CGFloat else { continue }
             if at.contains(.leading) { leading = n }; if at.contains(.trailing) { trailing = n }; if at.contains(.top) { top = n }; if at.contains(.bottom) { bottom = n }

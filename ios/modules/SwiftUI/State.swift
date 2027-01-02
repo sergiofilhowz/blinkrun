@@ -70,7 +70,24 @@ extension Binding where Value: MutableCollection {
         return Binding<Value.Element>(of: at == nil || seen == nil && place.seen != nil ? nil : place_, place.steps + (at.map { [$0] } ?? []), seen: seen, get: { wrappedValue[i] }, set: { wrappedValue[i] = $0 })
     }
 }
+/// A way to several things is several ways, one to each of them.
+extension Binding: Sequence where Value: MutableCollection { public typealias Element = Binding<Value.Element>; public typealias Iterator = IndexingIterator<Binding<Value>>; public typealias SubSequence = Slice<Binding<Value>> }
+extension Binding: Collection where Value: MutableCollection {
+    public typealias Index = Value.Index
+    public typealias Indices = Value.Indices
+    public var startIndex: Value.Index { wrappedValue.startIndex }
+    public var endIndex: Value.Index { wrappedValue.endIndex }
+    public var indices: Value.Indices { wrappedValue.indices }
+    public func index(after i: Value.Index) -> Value.Index { wrappedValue.index(after: i) }
+    public func formIndex(after i: inout Value.Index) { wrappedValue.formIndex(after: &i) }
+}
+extension Binding: BidirectionalCollection where Value: BidirectionalCollection, Value: MutableCollection {
+    public func index(before i: Value.Index) -> Value.Index { wrappedValue.index(before: i) }
+    public func formIndex(before i: inout Value.Index) { wrappedValue.formIndex(before: &i) }
+}
+extension Binding: RandomAccessCollection where Value: MutableCollection, Value: RandomAccessCollection {}
 
+extension Bindable: Identifiable where Value: Identifiable { public var id: Value.ID { wrappedValue.id } }
 @propertyWrapper @dynamicMemberLookup public struct Bindable<Value> {
     public var wrappedValue: Value
     public init(wrappedValue: Value) where Value: AnyObject & Observable { self.wrappedValue = wrappedValue }
@@ -93,7 +110,7 @@ extension Binding where Value: MutableCollection {
     public init(initialValue: ObjectType) { wrappedValue = initialValue }
     public var projectedValue: Wrapper { Wrapper(on: wrappedValue) }
 }
-@propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty { var given: ObjectType?; public init() {}; public var wrappedValue: ObjectType { given ?? { fatalError("No ObservableObject of type \(ObjectType.self) found. A View.environmentObject(_:) for \(ObjectType.self) may be missing as an ancestor of this view.") }() } }
+@propertyWrapper public struct EnvironmentObject<ObjectType: ObservableObject>: DynamicProperty { public typealias Wrapper = ObservedObject<ObjectType>.Wrapper; var given: ObjectType?; public init() {}; public var wrappedValue: ObjectType { given ?? { fatalError("No ObservableObject of type \(ObjectType.self) found. A View.environmentObject(_:) for \(ObjectType.self) may be missing as an ancestor of this view.") }() }; public var projectedValue: Wrapper { Wrapper(on: wrappedValue) } }
 
 // MARK: The environment
 
@@ -201,8 +218,8 @@ public struct RefreshAction { let run: () async -> Void; public func callAsFunct
     public func callAsFunction(_ url: URL, completion: @escaping (Bool) -> Void) { switch handler(url).own { case .handled: completion(true); case .discarded: completion(false); case .system(let other): UIApplication.shared.open(other ?? url, completionHandler: completion); case .page(let other): if (other ?? url).scheme?.hasPrefix("http") == true { unready("a page of the web that an app opens in itself") as Void }; UIApplication.shared.open(other ?? url, completionHandler: completion) } }
 }
 /// A phone has one window, and asking for another does nothing there.
-@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D>(value: D) {}; public func callAsFunction<D>(id: String, value: D) {} }
-@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {} }
+@MainActor @preconcurrency public struct OpenWindowAction { public func callAsFunction(id: String) {}; public func callAsFunction<D: Codable & Hashable>(value: D) {}; public func callAsFunction<D: Codable & Hashable>(id: String, value: D) {} }
+@MainActor @preconcurrency public struct DismissWindowAction { public func callAsFunction() {}; public func callAsFunction(id: String) {}; public func callAsFunction<D: Codable & Hashable>(value: D) {}; public func callAsFunction<D: Codable & Hashable>(id: String, value: D) {} }
 public struct ResetFocusAction { public func callAsFunction(in: Namespace.ID) {} }
 public enum EditMode: Hashable, Sendable { case inactive, transient, active; public var isEditing: Bool { self != .inactive } }
 public struct PresentationMode { public internal(set) var isPresented = false; var gone: DismissAction?; @MainActor public mutating func dismiss() { gone?() } }
@@ -264,6 +281,8 @@ extension EnvironmentValues {
     public var controlSize: ControlSize { get { self[own: keys.size] } set { self[own: keys.size] = newValue } }
     public var supportsMultipleWindows: Bool { self[own: keys.several] }
     public var defaultMinListRowHeight: CGFloat { get { self[own: keys.row] } set { self[own: keys.row] = newValue } }
+    /// What a row has at least: what an app said, or what goes by the size of the text.
+    var leastRow: CGFloat { own[ObjectIdentifier(keys.row)] as? CGFloat ?? [49, 50, 51, 52, 54, 56, 59][min(6, DynamicTypeSize.allCases.firstIndex(of: dynamicTypeSize) ?? 3)] }
     public var headerProminence: Prominence { get { told("headerProminence") ?? .standard } set { self[told: "headerProminence"] = [newValue] } }
     public var defaultMinListHeaderHeight: CGFloat? { get { self[own: keys.header] } set { self[own: keys.header] = newValue } }
     // What VoiceOver and the settings say, unless a test puts its own.
@@ -369,6 +388,9 @@ final class FocusCell<V: Hashable> {
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value: RawRepresentable, Value.RawValue == Int { self.init(store, { ($0.object(forKey: key) as? Int).flatMap(Value.init) ?? wrappedValue }, { $0.set($1.rawValue, forKey: key) }) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == Date { self = Self.plain(wrappedValue, key, store) }
     public init(wrappedValue: Value, _ key: String, store: UserDefaults? = nil) where Value == URL { self.init(store, { $0.url(forKey: key) ?? wrappedValue }, { $0.set($1, forKey: key) }) }
+    /// As the JSON of what somebody changed of the tabs
+    public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization { self.init(store, { $0.data(forKey: key).flatMap { try? JSONDecoder().decode(TabViewCustomization.self, from: $0) } ?? wrappedValue }, { $0.set(try? JSONEncoder().encode($1), forKey: key) }) }
+    public init<RowValue: Identifiable>(wrappedValue: Value = TableColumnCustomization<RowValue>(), _ key: String, store: UserDefaults? = nil) where Value == TableColumnCustomization<RowValue> { self.init(store, { $0.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } ?? wrappedValue }, { $0.set(try? JSONEncoder().encode($1), forKey: key) }) }
     /// What isn't there is nil, and nil takes it away.
     private static func maybe<T>(_ key: String, _ store: UserDefaults?, _ read: @escaping (UserDefaults) -> T?) -> Self where Value == T? { Self(store, read, { $0.set($1, forKey: key) }) }
     public init(_ key: String, store: UserDefaults? = nil) where Value == Bool? { self = Self.maybe(key, store) { $0.object(forKey: key) == nil ? nil : $0.bool(forKey: key) } }
@@ -392,6 +414,8 @@ extension View {
     private init(_ v: Value, _ k: String) { (own, key) = (Cell(v), k) }
     public init(wrappedValue: Value, _ key: String) { self.init(wrappedValue, key) }
     public init<T>(_ key: String) where Value == T? { self.init(nil, key) }
+    public init(wrappedValue: Value = TabViewCustomization(), _ key: String, store: UserDefaults? = nil) where Value == TabViewCustomization { self.init(wrappedValue, key) }
+    public init<RowValue: Identifiable>(wrappedValue: Value = TableColumnCustomization<RowValue>(), _ key: String) where Value == TableColumnCustomization<RowValue> { self.init(wrappedValue, key) }
     public var wrappedValue: Value { get { own.value } nonmutating set { own.value = newValue } }
     public var projectedValue: Binding<Value> { Binding(get: { own.value }, set: { own.value = $0 }) }
 }
@@ -417,6 +441,16 @@ extension View {
     public nonisolated func backgroundPreferenceValue<K: PreferenceKey, V: View>(_ key: K.Type = K.self, alignment: Alignment = .center, @ViewBuilder _ content: @escaping (K.Value) -> V) -> some View { kept("backgroundPreferenceValue", WithPreference(key, alignment, front: false, content)) }
 }
 public struct Anchor<Value>: @unchecked Sendable { public struct Source: @unchecked Sendable { let name: String, values: [Any] }; let source: Source, spot: GeometryProxy.Spot, at: CGRect }
+extension Anchor.Source {
+    /// Several places at once, or perhaps none.
+    public init<T>(_ array: [Anchor<T>.Source]) where Value == [T] { self.init { g, spot, at in array.map { g[Anchor<T>(source: $0, spot: spot, at: at)] } } }
+    public init<T>(_ anchor: Anchor<T>.Source?) where Value == T? { self.init { g, spot, at in anchor.map { g[Anchor<T>(source: $0, spot: spot, at: at)] } } }
+    private init(_ each: @escaping (GeometryProxy, GeometryProxy.Spot, CGRect) -> Value) { self.init(name: "each", values: [each]) }
+}
 extension Anchor: Equatable where Value: Equatable { public static func == (a: Self, b: Self) -> Bool { a.at == b.at && a.spot.same(b.spot) } }
+extension Anchor: Hashable where Value: Hashable { public func hash(into h: inout Hasher) { h.combine(at) } }
 extension Anchor.Source where Value == CGRect { public static var bounds: Self { Self(name: "bounds", values: []) }; public static func rect(_ r: CGRect) -> Self { Self(name: "rect", values: [r]) } }
-extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) } }
+extension Anchor.Source where Value == CGPoint { public static func point(_ p: CGPoint) -> Self { Self(name: "point", values: [p]) }; public static func unitPoint(_ p: UnitPoint) -> Self { Self(name: "unitPoint", values: [p]) }; public static var center: Self { unitPoint(.center) }; public static var topLeading: Self { unitPoint(.topLeading) }
+    public static var top: Self { unitPoint(.top) }; public static var topTrailing: Self { unitPoint(.topTrailing) }; public static var leading: Self { unitPoint(.leading) }; public static var trailing: Self { unitPoint(.trailing) }
+    public static var bottomLeading: Self { unitPoint(.bottomLeading) }; public static var bottom: Self { unitPoint(.bottom) }; public static var bottomTrailing: Self { unitPoint(.bottomTrailing) }
+}

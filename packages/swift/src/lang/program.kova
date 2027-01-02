@@ -1,5 +1,6 @@
 import std
 import std::math
+import std::mem
 import std::stack
 import swiftc::cc
 
@@ -185,6 +186,17 @@ pub struct Asked implements std::Equality, std::Hash {
     pub protocol: u32,
 }
 
+// Something in a library that wasn't read yet: where it begins, in which type, extension or file,
+// and what was there before it under that name
+pub struct Left {
+    pub at: u32,
+    pub parent: u32,
+    pub next: u32,
+}
+
+// Of a member's number: it is one in `left`.
+pub const WAITS: u32 = 0x80000000
+
 pub struct Conformance {
     pub type: u32,
     pub protocol: u32,
@@ -241,6 +253,8 @@ pub struct SourceFile {
     pub late: List<u32>,
     // Whether its statements are the program
     pub main: bool,
+    // Of a library's what was left unread: a list of names and places
+    pub left: u32 = 0,
 }
 
 pub struct Module {
@@ -482,8 +496,10 @@ pub struct Program {
     globals: Map<u64, u32>,
     // declaration and name: the types inside of it
     nested: Map<u64, u32>,
-    // type and name: its members, those of its extensions too
+    // type and name: its members, those of its extensions too. Who wants one asks `first_member`:
+    // one that waits is a place in `left`.
     members: Map<u64, u32>,
+    left: List<Left>,
     // type and protocol: a conformance
     conforming: Map<u64, u32>,
     // generics and type: what it conforms to there, as an `any` type
@@ -720,6 +736,7 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         globals: Map<u64, u32>.new(),
         nested: Map<u64, u32>.new(),
         members: Map<u64, u32>.new(),
+        left: List<Left>.new(),
         conforming: Map<u64, u32>.new(),
         bounds: Map<u64, u32>.new(),
         reduced: Map<u64, u32>.new(),
@@ -1005,6 +1022,129 @@ pub fn (k: Dk).as_type() Dk {
 // Field `i` of the record of a node.
 pub fn (w: Program).field(record: u32, i: usize) u32 {
     return w.p.tree.item(record, i)
+}
+
+// The members of a type or an extension, a list. Those of a library are read once they are asked
+// for, so nobody takes them from `TY_MEMBERS` himself. Most of its functions, and the variables
+// that an instance doesn't keep, aren't among them even then: see `first_member`.
+pub fn (w: mut Program)->members_in(node: u32) u32 {
+    let n: Node = w.node(node)
+    let list: u32 = w.field(n.c, TY_MEMBERS)
+    if list < UNREAD {
+        return list
+    }
+    let types: u32 = w.field(n.c, TY_TYPES)
+    // What a protocol asks for is looked through.
+    let leaves: bool = n.kind != Nk.Protocol
+    let read: u32 = w.p->members_left(list & ~(UNREAD | OPERATED), n.end - 1, types, leaves)
+    w->say_failure()
+    var seen: usize = 0
+    for x in w.p.tree.items(read) {
+        match w.node(x).kind {
+            Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias, Nk.Associated => {
+                if seen >= w.p.tree.count(types) || w.p.tree.item(types, seen) != x {
+                    // It was passed over without being noticed: names were looked for without it.
+                    panic("${w.place_of(w.node(x).at)}: a type that was seen too late")
+                }
+                seen += 1
+            }
+            _ => {}
+        }
+    }
+    if seen != w.p.tree.count(types) {
+        panic("${w.place_of(n.at)}: a type was seen in it that isn't there")
+    }
+    w.p.tree.lists[usize(n.c) + 1 + TY_MEMBERS] = read
+    let left: List<u32> = mem::replace(mut w.p.left, List<u32>.new())
+    w.p.tree.lists[usize(n.c) + 1 + TY_TYPES] = w.p.tree->list(left)
+    return read
+}
+
+// The same for who wants no more than the types, aliases and associated types that are among them:
+// those are read always.
+fn (w: Program).types_in(node: u32) u32 {
+    let record: u32 = w.node(node).c
+    let list: u32 = w.field(record, TY_MEMBERS)
+    if list >= UNREAD {
+        return w.field(record, TY_TYPES)
+    }
+    return list
+}
+
+// The names that a class overrides in its own block or in that of an extension, but for `init`. It
+// isn't opened for that: what is unread says it with its text. Null where it can't be told.
+fn (w: mut Program)->names_overridden(node: u32) ?List<u32> {
+    var out = List<u32>.new()
+    let n: Node = w.node(node)
+    let list: u32 = w.field(n.c, TY_MEMBERS)
+    if list >= UNREAD {
+        let where: ?List<u32> = w.p.overriding.get(list & ~(UNREAD | OPERATED)).clone()
+        if where != null {
+            for at in where {
+                let name: u32 = w.p->name_declared(usize(at))
+                if name == 0 {
+                    return null
+                }
+                if name != W_INIT {
+                    out->push(name)
+                }
+            }
+        }
+        return out
+    }
+    for x in w.p.tree.items(list) {
+        let one: Node = w.node(x)
+        match one.kind {
+            Nk.Function, Nk.Subscript, Nk.Var => {}
+            _ => continue
+        }
+        if one.b == 0 || (w.node(one.b).a & MOD_OVERRIDE) == 0 {
+            continue
+        }
+        match one.kind {
+            Nk.Function => out->push(one.a)
+            Nk.Subscript => out->push(W_SUBSCRIPT)
+            _ => {
+                for bind in w.p.tree.items(one.a) {
+                    var name: Node = w.node(w.node(bind).a)
+                    if name.kind == Nk.PatternTyped {
+                        name = w.node(name.a)
+                    }
+                    if name.kind != Nk.PatternName {
+                        return null
+                    }
+                    out->push(name.a)
+                }
+            }
+        }
+    }
+    return out
+}
+
+// The names that a class overrides, wherever it says so; null where that is told by opening it
+pub fn (w: mut Program)->overrides_unopened(class: u32) ?List<u32> {
+    let n: Nominal = w.nominal(class)
+    if n.opened != S_NEW {
+        return null
+    }
+    var parts = List<u32>.from([class])
+    parts->append(n.extensions)
+    var out = List<u32>.new()
+    for part in parts {
+        let some: ?List<u32> = w->names_overridden(w.decl(part).node)
+        if some == null {
+            return null
+        }
+        out->append(own some)
+    }
+    return out
+}
+
+// Whether a type or an extension may have an operator in it, as far as can be said without reading
+// it
+fn (w: Program).may_have_operators(node: u32) bool {
+    let list: u32 = w.field(w.node(node).c, TY_MEMBERS)
+    return list < UNREAD || (list & OPERATED) != 0
 }
 
 pub fn (w: Program).has_attribute(mods: u32, name: u32) bool {

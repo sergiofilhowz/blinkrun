@@ -9,7 +9,7 @@ extension CTFont: SizedFont {
         if let file { return "\(file.postScript) \(ObjectIdentifier(file).hashValue) \(cut?.key ?? []) \(slant)" }
         if let face { return "\(face.postScript) \(slant)" }
         // Small letters with serifs are higher in small sizes.
-        return "\(system) \(cssWeight.rounded()) \(slant)" + (width == 0 ? "" : " \(width)") + (system == .serif ? " \((smallOnes * 1000).rounded())" : "")
+        return "\(system) \(cssWeight.rounded()) \(slant)" + (width == 0 ? "" : " \(width)") + (isPlaced && evenDigits ? " even" : "") + (system == .serif ? " \((smallOnes * 1000).rounded())" : "")
     }
     public var listTitle: String { file?.postScript ?? "SFUI-Regular" }
     public func listPicture(_ text: String) -> CGRect? {
@@ -18,9 +18,12 @@ extension CTFont: SizedFont {
     }
     public var listKind: UInt32 { file != nil ? 0 : face != nil ? System.serif.rawValue : system.rawValue }
     public var listWeight: CGFloat { file == nil ? cssWeight.rounded() : 400 }
-    public var listSlant: CGFloat { matrix.c + (leans && !leansByItself ? Self.lean : 0) }
+    /// Those of the system's font lean in the painter, where an iPhone's do.
+    public var listSlant: CGFloat { matrix.c + (leans && !leansByItself && !isPlaced ? Self.lean : 0) }
+    private var isPlaced: Bool { file == nil && face == nil && system != .serif }
     public var listAxes: [(tag: UInt32, value: CGFloat)] {
         if let file { return zip(file.axes, cut?.key ?? []).map { ($0.tag, CGFloat($1)) } }
+        if isPlaced { return (leans ? [(0x6974_616C, 1)] : []) + (width != 0 ? [(0x7764_7468, width)] : []) + (evenDigits ? [(0x746E_756D, 1)] : []) }
         // How high its capitals are, "capH", that its letters lean by themselves, "ital", that they have serifs, "serf", and how many times
         // as high an x is as in ours, "smal", and a d where it is another, "tall". How much of a width is only space, "trak".
         return listKind == System.serif.rawValue ? [(0x6361_7048, capHeightOfFile / max(size, 0.001)), (0x6974_616C, leansByItself ? 1 : 0), (0x7365_7266, face?.hasSerifs != false ? 1 : 0), (0x736D_616C, smallOnes)] + (face?.family == "Georgia" ? [(0x7461_6C6C, 1.059)] : face?.postScript == "TimesNewRomanPS-BoldMT" ? [(0x7461_6C6C, 0.944)] : []) + (face == nil ? [(0x7472_616B, Letters.tracked(size, Letters.serifSizes))] : []) : []
@@ -98,11 +101,22 @@ extension CTFont: SizedFont {
     /// The line through words: how far its middle is above the one they stand on.
     public var strike: CGFloat { isSystem ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
 
+    /// Where there is ink of glyphs and letters that are written, y down. An accent is no wider than its letter.
+    private func inks(_ glyphs: [(CGGlyph, CGPoint)], _ letters: [ListLetter]) -> [CGRect] {
+        var names = glyphs.map(\.0), at = glyphs.map(\.1), out: [CGRect] = []
+        for one in letters {
+            if let b = listPicture(one.text) { out.append(CGRect(x: one.x + b.minX, y: one.y - b.maxY, width: b.width, height: b.height)); continue }
+            for c in one.text.unicodeScalars where !Self.isUnseen(c.value) { if let g = file == nil ? c.utf16.count == 1 ? c.utf16.first : nil : glyph(c.value) { names.append(g); at.append(CGPoint(x: one.x, y: one.y)) } }
+        }
+        for (i, p) in (names.isEmpty ? [] : outlines(names)).enumerated() where !p.isEmpty { let b = p.boundingBoxOfPath; out.append(CGRect(x: at[i].x + b.minX, y: at[i].y - b.maxY, width: b.width, height: b.height)) }
+        return out
+    }
     /// Writes letters into a list. `pens`: where each UTF-16 unit starts, from `x` on; `y` is the line that they stand on, and goes down.
     public func write(_ units: ArraySlice<UInt16>, pens: (Int) -> CGFloat, x: CGFloat, y: CGFloat, ink: Ink, line: CGFloat? = nil, opacity: CGFloat = 1, spaced: Bool = false, into list: DisplayList) {
         let joined = line == nil ? joined(units, spaced: spaced) : []
         var next = 0, done = 0, i = units.startIndex, glyphs: [(CGGlyph, CGPoint)] = [], letters: [ListLetter] = [], font = self
         func flush() {
+            if let all = list.inked { list.inked = font.inks(glyphs, letters).reduce(all) { $0.union($1) }; (glyphs, letters) = ([], []); return }
             if !glyphs.isEmpty { list.glyphs(font, size: font.size, glyphs, ink, opacity: opacity) }
             if !letters.isEmpty { list.letters(font, size: font.size, letters, ink, line: line, opacity: opacity) }
             (glyphs, letters) = ([], [])

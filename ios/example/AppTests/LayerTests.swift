@@ -51,7 +51,7 @@ import XCTest
 
     /// What is between two values where it isn't plain what there is.
     func testWhatIsHalfWay() throws {
-        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100)), l = CAShapeLayer()
+        let w = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 100, height: 100)), l = CAShapeLayer()
         w.isHidden = false
         w.layer.addSublayer(l)
         func at(_ t: Double, _ a: CAPropertyAnimation) throws -> CAShapeLayer {
@@ -164,7 +164,7 @@ import XCTest
     }
     /// What a layer shows while something moves it: also what lies in it, its mask and who holds it. A picture of that has all of it where it is then.
     func testAPresentationHasAllThatIsInIt() throws {
-        let all = CALayer(), box = plane(.red, CGRect(x: 0, y: 0, width: 20, height: 20)), inner = plane(.blue, CGRect(x: 5, y: 5, width: 10, height: 10)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let all = CALayer(), box = plane(.red, CGRect(x: 0, y: 0, width: 20, height: 20)), inner = plane(.blue, CGRect(x: 5, y: 5, width: 10, height: 10)), window = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 100, height: 100))
         func move(_ l: CALayer, _ key: String, _ from: Any, _ to: Any) {
             let a = CABasicAnimation(keyPath: key)
             (a.fromValue, a.toValue, a.duration, a.beginTime, a.fillMode, a.isRemovedOnCompletion) = (from, to, 1, 1e-9, .both, false)
@@ -199,7 +199,7 @@ import XCTest
             let line = CAShapeLayer()
             override func display() { times += 1; if line.superlayer == nil { addSublayer(line) }; line.lineWidth = CGFloat(times) * 40 }
         }
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 50, height: 50)), one = Own(), out = Own(), held = CALayer()
+        let window = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 50, height: 50)), one = Own(), out = Own(), held = CALayer()
         (one.frame, out.frame, held.isHidden) = (window.bounds, window.bounds, true)
         window.layer.addSublayer(one)
         window.layer.addSublayer(held)
@@ -219,12 +219,16 @@ import XCTest
     }
     /// What steps from value to value, at the ends of its times.
     func testKeysAtTheirEnds() throws {
+        let window = UIWindow.ofThePhone()
+        window.isHidden = false
+        defer { window.isHidden = true }
         func shown(at t: Double, _ a: CAAnimation) throws -> CALayer {
             let l = CALayer(), all = CAAnimationGroup()
             (l.speed, l.timeOffset, l.opacity) = (0, t, 0.5)
             (all.animations, all.duration, all.beginTime, all.fillMode) = ([a], 4, 1e-9, .both)
+            window.layer.addSublayer(l)
             l.add(all, forKey: nil)
-            return try XCTUnwrap(l.presentation())
+            return l.asShown()
         }
         func steps(_ v: [Float], _ times: [NSNumber], from: Double = 0, _ long: Double) -> CAKeyframeAnimation {
             let a = CAKeyframeAnimation(keyPath: "opacity")
@@ -451,7 +455,7 @@ import XCTest
         // One a second, which goes 10 pt in that time: how old those are that are seen after 4.5 s, in tenths.
         func ages(_ how: (CAEmitterLayer, CAEmitterCell) -> Void, then: ((CAEmitterLayer, CAEmitterCell) -> Void)? = nil) -> [Int] {
             Frame.stands = 1000
-            let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 10)), l = CAEmitterLayer(), c = CAEmitterCell()
+            let w = UIWindow.ofThePhone(CGRect(x: 0, y: 0, width: 100, height: 10)), l = CAEmitterLayer(), c = CAEmitterCell()
             w.backgroundColor = .white
             (l.frame, l.beginTime, l.emitterPosition) = (w.bounds, 1000, CGPoint(x: 1, y: 5))
             (c.contents, c.contentsScale, c.birthRate, c.lifetime, c.velocity) = (UIGraphicsImageRenderer(size: CGSize(width: 2, height: 10)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 2, height: 10)) }.cgImage, UIScreen.main.scale, 1, 20, 10)
@@ -565,5 +569,32 @@ import XCTest
         let f = Self.plain, p = Pixels(UIGraphicsImageRenderer(size: g.bounds.size, format: f).image { g.render(in: $0.cgContext) })
         // Their green is more than either end has: what those screens can't show is cut off.
         check(p, 100, 2, [101, 52, 255])
+    }
+
+    /// A layer that isn't see-through as one shows what lies under each thing in it, also through a layer in it that is opaque by itself.
+    func testALayerWithoutAGroup() {
+        func colour(_ group: Bool) -> [UInt8] {
+            let l = CALayer(), a = CALayer(), b = CALayer()
+            (l.frame, a.frame, b.frame) = (CGRect(x: 0, y: 0, width: 30, height: 10), CGRect(x: 10, y: 0, width: 20, height: 10), CGRect(x: 10, y: 0, width: 10, height: 10))
+            (l.backgroundColor, a.backgroundColor, b.backgroundColor) = (UIColor.black.cgColor, UIColor.black.cgColor, UIColor.black.cgColor)
+            l.addSublayer(a); a.addSublayer(b)
+            (l.opacity, l.allowsGroupOpacity) = (0.5, group)
+            let f = UIGraphicsImageRendererFormat(); (f.scale, f.opaque) = (1, true)
+            let p = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 10), format: f).image { c in UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 30, height: 10)); l.render(in: c.cgContext) }.cgImage!
+            let d = p.dataProvider!.data! as Data
+            return [5, 15, 25].map { d[d.startIndex + 5 * p.bytesPerRow + $0 * 4 + 1] }
+        }
+        for (a, b) in zip(colour(true), [127, 127, 127]) { XCTAssertEqual(Int(a), b, accuracy: 1) }
+        // One, two and three of them over the white.
+        for (a, b) in zip(colour(false), [127, 64, 32]) { XCTAssertEqual(Int(a), b, accuracy: 2) }
+    }
+    /// What moves a view from its place is in its frame, which it has again when it is set.
+    func testAMovedViewKeepsItsFrame() {
+        let v = UIView(frame: CGRect(x: 10, y: 20, width: 30, height: 40))
+        v.transform = CGAffineTransform(translationX: 5, y: -6)
+        XCTAssertEqual(v.frame, CGRect(x: 15, y: 14, width: 30, height: 40))
+        v.frame.origin.y += 100
+        XCTAssertEqual(v.frame, CGRect(x: 15, y: 114, width: 30, height: 40))
+        XCTAssertEqual(v.center, CGPoint(x: 25, y: 140))
     }
 }

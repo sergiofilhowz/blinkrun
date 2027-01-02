@@ -62,13 +62,19 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     @_spi(Modules) public var taken: ((CALayer, CAAnimation) -> Void)?
     /// Counts those that were said at once, until all of them are over.
     @_spi(Modules) public var tally: Tally?
+    var crowd: CATransaction.Crowd?
+    /// It was set going since the last picture; by the app itself, and not by something that it changed; and its delegate heard that it began.
+    var isNew = false, isAsked = false, hasBegun = false
+    nonisolated(unsafe) static var isRunning = false
+    func starts() { if !hasBegun { hasBegun = true; delegate?.animationDidStart(self) } }
+    func stops(_ whole: Bool) { starts(); delegate?.animationDidStop(self, finished: whole); tally?.leaves(whole); crowd?.leaves(); crowd = nil }
     /// Where a finger finds what moves: where it is going, or where it is seen, and there either it and what is in it, or it alone.
     @_spi(Modules) public enum Reach: Int, Sendable { case going, seen, alone }
     @_spi(Modules) public var reach = Reach.going
     /// It begins with the value that there was, though another movement hasn't got there yet.
     @_spi(Modules) public var jumps = false
     public override init() { super.init() }
-    public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
+    public func run(forKey event: String, object: Any, arguments: [AnyHashable: Any]?) { guard let l = object as? CALayer else { return }; let was = Self.isRunning; Self.isRunning = true; defer { Self.isRunning = was }; if let taken { taken(l, self) } else { l.add(self, forKey: event) } }
     /// A layer keeps a copy, as it does on an iPhone.
     func copied() -> CAAnimation { let new = Self(); fill(new); return new }
     open func copy(with zone: NSZone?) -> Any { copied() }
@@ -79,13 +85,13 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
         (to.reach, to.jumps) = (reach, jumps)
     }
 }
-/// Those that were said at once: calls it when the last of them is over, and says whether all came to their end.
+/// Those that were said at once: calls it when the last of them is over, and says whether that one came to its end: measured.
 @_spi(Modules) public final class Tally: @unchecked Sendable {
     private var open = 0, whole = true, done: ((Bool) -> Void)?
     public private(set) var isUsed = false
     public init(_ f: @escaping (Bool) -> Void) { done = f }
     func lands() { open += 1; isUsed = true }
-    func leaves(_ whole: Bool) { open -= 1; self.whole = self.whole && whole; if open == 0 { says() } }
+    func leaves(_ whole: Bool) { open -= 1; self.whole = whole; if open == 0 { says() } }
     private func says() { nonisolated(unsafe) let f = done, w = whole; done = nil; if let f { DispatchQueue.main.async { f(w) } } }
 }
 /// Something that says by itself how far its animations are: an animator, which may be held, turned round, or moved by a finger.
@@ -98,6 +104,12 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     private var held: [(layer: CALayer, key: String)] = [], was: [() -> Void] = [], keys: [(layer: CALayer, key: String)] = []
     public var isEmpty: Bool { held.isEmpty && was.isEmpty }
     func holds(_ l: CALayer, _ key: String) { held.append((l, key)) }
+    /// No screen shows that layer, so that nothing in it moves. Once that is so of all that it moves, it is at its end.
+    func lets(_ l: CALayer, _ key: String) { held.removeAll { $0.layer === l && $0.key == key }; if held.isEmpty { lost() } }
+    /// Another has come in its place: nothing ends by that, but it isn't waited for any more.
+    func yields(_ l: CALayer, _ key: String) { held.removeAll { $0.layer === l && $0.key == key } }
+    @_spi(Modules) public final var isAway: Bool { held.isEmpty }
+    open func lost() {}
     /// What brings back something that was changed. The layers tell of theirs themselves.
     public func keep(_ back: @escaping () -> Void) { was.append(back) }
     func changes(_ l: CALayer, _ key: String, from old: Any?) { keys.append((l, key)); keep { l.show(old, key) } }
@@ -107,7 +119,7 @@ open class CAAnimation: NSObject, NSCopying, CAAction, @unchecked Sendable {
     @MainActor public func stops() {
         var all: [(layer: CALayer, key: String)] = [], seen: [() -> Void] = []
         for one in keys where !all.contains(where: { $0.layer === one.layer && $0.key == one.key }) { all.append(one) }
-        for (l, key) in all { let v = l.presentation()?.shown(key), aim = l.shown(key); seen.append { l.show(v, key) }; aims.append { l.show(aim, key) } }
+        for (l, key) in all { let v = l.asShown().shown(key), aim = l.shown(key); seen.append { l.show(v, key) }; aims.append { l.show(aim, key) } }
         lets()
         Self.still(seen)
     }
@@ -181,22 +193,22 @@ open class CATransition: CAAnimation, @unchecked Sendable {
 }
 
 public final class CATransaction: NSObject {
-    private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, done: (() -> Void)?, wait = 0.0 }
+    private struct Open { var still: Bool?, duration: CFTimeInterval?, timing: CAMediaTimingFunction?, all = Crowd() }
+    /// What was set going in one, and in those within it: once all of that is over, or taken out again, its end is told.
+    final class Crowd: @unchecked Sendable {
+        var done: (() -> Void)?, within: Crowd?
+        private var open = 1
+        func lands() { open += 1 }
+        func leaves() { open -= 1; if open == 0 { let f = done; done = nil; f?(); within?.leaves() } }
+    }
+    static var crowd: Crowd? { guard let c = stack.last?.all else { return nil }; c.lands(); return c }
     nonisolated(unsafe) private static var stack: [Open] = []
     private static let own = NSRecursiveLock()
     public class func lock() { own.lock() }
     public class func unlock() { own.unlock() }
     private static func change(_ body: (inout Open) -> Void) { if stack.isEmpty { stack.append(Open()) }; body(&stack[stack.count - 1]) }
-    public class func begin() { stack.append(Open()) }
-    public class func commit() {
-        guard let one = stack.popLast() else { return }
-        if one.wait > 0 { waits(one.wait) }
-        guard let done = one.done else { return }
-        // Once all that was set going in it has come to its end.
-        nonisolated(unsafe) let end = done
-        if one.wait > 0 { Frame.after(one.wait) { end() } } else { done() }
-    }
-    static func waits(_ seconds: Double) { if !stack.isEmpty { stack[stack.count - 1].wait = max(stack[stack.count - 1].wait, seconds) } }
+    public class func begin() { let one = Open(); if let c = crowd { one.all.within = c }; stack.append(one) }
+    public class func commit() { stack.popLast()?.all.leaves() }
     public class func flush() { while !stack.isEmpty { commit() }; Frame.now() }
     public class func setDisableActions(_ on: Bool) { change { $0.still = on } }
     public class func disableActions() -> Bool { stack.last { $0.still != nil }?.still ?? false }
@@ -204,7 +216,7 @@ public final class CATransaction: NSObject {
     public class func animationDuration() -> CFTimeInterval { stack.last { $0.duration != nil }?.duration ?? 0.25 }
     public class func setAnimationTimingFunction(_ f: CAMediaTimingFunction?) { change { $0.timing = f } }
     public class func animationTimingFunction() -> CAMediaTimingFunction? { stack.last { $0.timing != nil }?.timing }
-    public class func setCompletionBlock(_ done: (() -> Void)?) { change { $0.done = done } }
+    public class func setCompletionBlock(_ done: (() -> Void)?) { change { $0.all.done = done } }
 }
 
 /// Beats 60 times a second on the run loop it is added to.

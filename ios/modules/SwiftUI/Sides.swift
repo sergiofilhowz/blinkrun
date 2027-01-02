@@ -6,13 +6,14 @@
 
 /// What the modifiers say can be done to a row.
 @MainActor struct Deeds {
-    var swipes: [(edge: HorizontalEdge, full: Bool, view: any View, node: Node, told: ((Bool) -> Void)?)] = [], delete: ((IndexSet) -> Void)?, move: ((IndexSet, Int) -> Void)?
+    var swipes: [(edge: HorizontalEdge, full: Bool, view: any View, node: Node, told: ((Bool) -> Void)?)] = [], delete: ((IndexSet) -> Void)?, move: ((IndexSet, Int) -> Void)?, inserts: Inserts?
     private var still = false, stays = false
     mutating func read(_ m: Marked) {
         switch m.name {
         case "swipeActions": if let n = m.node, let v = m.values[2] as? any View { swipes.insert((m.values[0] as! HorizontalEdge, m.values[1] as! Bool, v, n, m.values.count > 3 ? m.values[3] as? (Bool) -> Void : nil), at: 0) }
         case "onDelete": if delete == nil { delete = (m.values[0] as? RowDeed)?.delete }
         case "onMove": if move == nil { move = (m.values[0] as? RowDeed)?.move }
+        case "onInsert": if inserts == nil { inserts = m.values[0] as? Inserts }
         case "deleteDisabled": if m.values[0] as? Bool == true { stays = true }
         case "moveDisabled": if m.values[0] as? Bool == true { still = true }
         default: break
@@ -91,7 +92,7 @@ final class SidePan: UIPanGestureRecognizer {
         }
         if edge == .trailing, buttons.isEmpty, row.deeds.deletes {
             hard = true
-            buttons.append(RowSide.Button(title: String(system: "Delete"), symbol: "trash", ground: Looks.ink(.systemRed, row.env.traits), press: { [weak row] in row?.delete() }))
+            buttons.append(RowSide.Button(title: String(system: "Delete"), symbol: "trash", ground: Looks.ink(.systemRed, row.env.traits), name: "", press: { [weak row] in row?.delete() }))
         }
         guard !buttons.isEmpty else { nodes.forEach { $0.end() }; return nil }
         let side = RowSide(row.key, right: (edge == .trailing) != row.turned, full: full, buttons) { nodes.forEach { $0.end() } }

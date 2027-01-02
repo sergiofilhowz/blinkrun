@@ -1,7 +1,5 @@
 // An iPhone has Unicode 17, one newer than what the other tables here are of. What is new in it is
-// few: each character that came or changed is taken for an older one that is like it, and the rules
-// for the signs that tie consonants, which now hold for the scripts of South-East Asia too, are
-// here as they are in 17.
+// few: each character that came or changed is taken for an older one that is like it.
 
 import std
 import std::utf8
@@ -45,17 +43,13 @@ pub fn newer_grapheme_break(c: u32) u8 {
     return grapheme_break(of_older(c))
 }
 
+// The signs that tie consonants are those of six scripts of India only: those that 17 added for
+// others an iPhone leaves out.
 pub fn newer_conjunct_break(c: u32) u8 {
     if c < 0x300 {
         return INCB_NONE
     }
     let old: u8 = conjunct_break(of_older(c))
-    if old == INCB_CONSONANT || old == INCB_LINKER {
-        return old
-    }
-    if stretch_of(NEWER_LINKERS, 2, c) != null {
-        return INCB_LINKER
-    }
     if old == INCB_NONE && stretch_of(NEWER_CONSONANTS, 2, c) != null {
         return INCB_CONSONANT
     }

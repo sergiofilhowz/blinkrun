@@ -150,7 +150,44 @@ import XCTest
         tap(201, 240)
         XCTAssertFalse(Menus.isOpen)
         try await wait(0.1)
-        XCTAssertEqual(t.log.dropFirst(3), ["tapped true", "after", "gone"])
+        XCTAssertEqual(t.log.dropFirst(3), ["tapped true", "gone", "after"])
+    }
+    /// It is over the menu wherever what was held is, and has appeared before what the app adds to its coming happens. A finger that goes along over it does nothing; after a tap it is gone before the menu says that it ends.
+    func testAPreviewBeforeAndAfter() async throws {
+        final class Teller: NSObject, UIContextMenuInteractionDelegate {
+            var log: [String] = []
+            final class Page: UIViewController {
+                var log: (String) -> Void = { _ in }
+                override func viewDidAppear(_ a: Bool) { log("there \(view.window != nil) \(a)") }
+                override func viewDidDisappear(_ a: Bool) { log("gone \(a)") }
+            }
+            func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation p: CGPoint) -> UIContextMenuConfiguration? {
+                UIContextMenuConfiguration(identifier: nil, previewProvider: { [unowned self] in let c = Page(); c.view.backgroundColor = .green; c.preferredContentSize = CGSize(width: 200, height: 150); c.log = { [weak self] in self?.log.append($0) }; return c }) { _ in UIMenu(children: [UIAction(title: "Copy") { _ in }]) }
+            }
+            private func add(_ a: (any UIContextMenuInteractionAnimating)?, _ n: String) { log.append("will \(n)"); a?.addAnimations { [weak self] in self?.log.append("along \(n)") }; a?.addCompletion { [weak self] in self?.log.append("after \(n)") } }
+            func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { add(a, "come") }
+            func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { add(a, "end") }
+            func contextMenuInteraction(_ i: UIContextMenuInteraction, willPerformPreviewActionForMenuWith c: UIContextMenuConfiguration, animator a: any UIContextMenuInteractionCommitAnimating) { add(a, "show \(a.preferredCommitStyle.rawValue)") }
+        }
+        let t = Teller(), b = UIView(frame: CGRect(x: 20, y: 770, width: 100, height: 44))
+        b.addInteraction(UIContextMenuInteraction(delegate: t))
+        window.rootViewController!.view.addSubview(b)
+        window.layoutIfNeeded()
+        try await hold(60, 790)
+        XCTAssertEqual(t.log.prefix(3), ["will come", "there true false", "along come"])
+        // 62 of menu, 16 between them and 16 to the end of the safe area.
+        let p = screen(), y = CGFloat(840 - 16 - 62 - 16 - 150)
+        XCTAssertEqual(p.at(116, y + 3), [0, 255, 0, 255])
+        XCTAssertEqual(p.at(116, y + 147), [0, 255, 0, 255])
+        XCTAssertNotEqual(p.at(116, y - 3), [0, 255, 0, 255])
+        let f = Finger(CGPoint(x: 116, y: y + 100), in: window)
+        f.down(); f.move(to: CGPoint(x: 116, y: y + 50)); f.up()
+        XCTAssertTrue(Menus.isOpen)
+        await until { t.log.last == "after come" }
+        t.log = []
+        tap(116, y + 50)
+        await until { t.log.count > 6 }
+        XCTAssertEqual(t.log, ["will show 1", "gone false", "will end", "along show 1", "along end", "after show 1", "after end"])
     }
     /// A table hears the first finger that rests on a row.
     func testARowIsHeld() async throws {
@@ -162,6 +199,42 @@ import XCTest
         try await hold(100, r.midY)
         XCTAssertEqual(t.log, ["row 2"])
         XCTAssertTrue(Menus.isOpen)
+    }
+    private final class Old: UITableViewController {
+        var log: [String] = []
+        override func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { 3 }
+        override func tableView(_ t: UITableView, cellForRowAt p: IndexPath) -> UITableViewCell { let c = UITableViewCell(); c.textLabel?.text = "Row \(p.row)"; return c }
+        override func tableView(_ t: UITableView, shouldShowMenuForRowAt p: IndexPath) -> Bool { log.append("menu \(p.row)"); return p.row != 2 }
+        override func tableView(_ t: UITableView, canPerformAction a: Selector, forRowAt p: IndexPath, withSender s: Any?) -> Bool { log.append("can \(a)"); return a == #selector(copy(_:)) }
+        override func tableView(_ t: UITableView, performAction a: Selector, forRowAt p: IndexPath, withSender s: Any?) { log.append("does \(a)") }
+        override func tableView(_ t: UITableView, didHighlightRowAt p: IndexPath) { log.append("lit") }
+        override func tableView(_ t: UITableView, didUnhighlightRowAt p: IndexPath) { log.append("unlit") }
+        override func tableView(_ t: UITableView, didSelectRowAt p: IndexPath) { log.append("chosen") }
+    }
+    /// The menu that rows had before: the app is asked for what the system knows, and the row stays lit for as long as the words are there.
+    func testTheOldMenuOfARow() async throws {
+        let c = Old(style: .plain); window.rootViewController = c; window.layoutIfNeeded()
+        try await hold(200, 140)
+        XCTAssertEqual(c.log, ["lit", "menu 1", "can cut:", "can copy:", "can paste:", "unlit"])
+        XCTAssertEqual(c.tableView.cellForRow(at: IndexPath(row: 1, section: 0))?.isHighlighted, true)
+        let copy = try XCTUnwrap(Asked.tree().first { $0.label == "Copy" }); XCTAssertEqual(copy.frame, CGRect(x: 171, y: 181, width: 68, height: 44))
+        c.log = []; tap(copy.frame.midX, copy.frame.midY); try await wait(0.5)
+        XCTAssertEqual(c.log, ["does copy:"])
+        XCTAssertEqual(c.tableView.cellForRow(at: IndexPath(row: 1, section: 0))?.isHighlighted, false)
+        // One that has none is chosen, as any other that somebody rests on.
+        c.log = []; try await hold(200, 190); XCTAssertEqual(c.log, ["lit", "menu 2", "unlit", "chosen"])
+    }
+    /// A scroll view that has its insets to itself says that they changed.
+    func testInsetsThatAreTheAppsOwnAreTold() async throws {
+        final class Hears: NSObject, UIScrollViewDelegate { var log: [UIEdgeInsets] = []; func scrollViewDidChangeAdjustedContentInset(_ s: UIScrollView) { log.append(s.adjustedContentInset) } }
+        let c = UIViewController(), s = UIScrollView(frame: window.bounds), h = Hears(); s.contentSize = CGSize(width: 402, height: 2000); s.delegate = h; c.view.addSubview(s); window.rootViewController = c; window.layoutIfNeeded()
+        h.log = []; s.contentInsetAdjustmentBehavior = .never; s.layoutIfNeeded(); s.contentInset.bottom = 30; s.layoutIfNeeded()
+        XCTAssertEqual(h.log, [.zero, UIEdgeInsets(top: 0, left: 0, bottom: 30, right: 0)])
+    }
+    /// What is told to be a sheet hangs on nothing; who listens to it is asked as what it is.
+    func testASheetIsNoPopover() {
+        for s in [UIModalPresentationStyle.pageSheet, .formSheet] { let c = UIViewController(); c.modalPresentationStyle = s; XCTAssertNil(c.popoverPresentationController); XCTAssertNotNil(c.sheetPresentationController) }
+        let c = UIViewController(); c.modalPresentationStyle = .popover; XCTAssertNotNil(c.popoverPresentationController)
     }
     func testSwiftUIsPreviewAndShape() async throws {
         struct Two: View {
@@ -261,5 +334,47 @@ import XCTest
         XCTAssertEqual(said.all, ["Two", "Three"])
         func scroll(_ v: UIView) -> UIScrollView? { v as? UIScrollView ?? v.subviews.lazy.compactMap(scroll).first }
         if let s = scroll(window.rootViewController!.view) { XCTAssertEqual(s.contentOffset.y, -62, "nothing scrolls under a menu") }
+    }
+}
+
+/// What is called by an older name does what the newer one does.
+@MainActor final class OlderNameTests: XCTestCase {
+    private var window: UIWindow!
+    override func setUp() async throws { window = .ofThePhone(); window.rootViewController = UIViewController(); window.makeKeyAndVisible() }
+    override func tearDown() async throws { Menus.close(); window.isHidden = true }
+    private final class Hit: UIView { var hits = 0; override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { hits += 1 } }
+    private func tap(_ x: CGFloat, _ y: CGFloat) { let f = Finger(CGPoint(x: x, y: y), in: window); f.down(); f.up() }
+    /// As often as the app asked for it
+    func testFingersThatAreIgnored() {
+        let v = Hit(frame: window.bounds), a = UIApplication.shared; window.rootViewController!.view.addSubview(v)
+        a.beginIgnoringInteractionEvents(); a.beginIgnoringInteractionEvents(); a.endIgnoringInteractionEvents()
+        XCTAssertTrue(a.isIgnoringInteractionEvents); tap(200, 300); XCTAssertEqual(v.hits, 0)
+        a.endIgnoringInteractionEvents(); a.endIgnoringInteractionEvents()
+        XCTAssertFalse(a.isIgnoringInteractionEvents); tap(200, 300); XCTAssertEqual(v.hits, 1)
+    }
+    /// What has no need to scroll lies under the bar if its screen says so, and what has keeps clear of it in any case.
+    func testWhatScrollsUnderABar() {
+        func inset(_ high: CGFloat, _ own: Bool) -> CGFloat {
+            let c = UIViewController(), s = UIScrollView(frame: window.bounds); s.contentSize = CGSize(width: 402, height: high); c.automaticallyAdjustsScrollViewInsets = own; c.view.addSubview(s)
+            window.rootViewController = UINavigationController(rootViewController: c); window.layoutIfNeeded()
+            return s.adjustedContentInset.top
+        }
+        XCTAssertEqual([inset(100, true), inset(100, false), inset(2000, true), inset(2000, false)], [116, 0, 116, 116])
+    }
+    /// Who opens an address is asked by the newest name that it has.
+    func testWhoOpensAnAddress() {
+        final class Oldest: NSObject, UIApplicationDelegate { var was: URL?; func application(_ a: UIApplication, handleOpen u: URL) -> Bool { was = u; return true } }
+        final class Older: NSObject, UIApplicationDelegate { var was: URL?; func application(_ a: UIApplication, open u: URL, sourceApplication: String?, annotation: Any) -> Bool { was = u; return sourceApplication == nil } }
+        let (a, b, u) = (Oldest(), Older(), URL(string: "app://there")!)
+        let own = UIApplication.shared.delegate; defer { UIApplication.shared.delegate = own }
+        for d in [a, b] as [any UIApplicationDelegate] { UIApplication.shared.delegate = d; UIApplication.shared.take(u) }
+        XCTAssertEqual([a.was, b.was], [u, u])
+    }
+    func testNamesForTheSame() {
+        XCTAssertEqual(UI_USER_INTERFACE_IDIOM(), .phone); XCTAssertTrue(UIEdgeInsetsEqualToEdgeInsets(.zero, UIEdgeInsets()))
+        let c = UIViewController(); c.isModalInPopover = true; XCTAssertTrue(c.isModalInPresentation)
+        let s = UISearchController(searchResultsController: nil); s.dimsBackgroundDuringPresentation = true; XCTAssertTrue(s.obscuresBackgroundDuringPresentation)
+        XCTAssertEqual(UIBarMetrics.landscapePhone, .compact); XCTAssertEqual(UIBarStyle.blackTranslucent.rawValue, 2)
+        XCTAssertEqual(UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(UIResponder.copy(_:)), discoverabilityTitle: "All").discoverabilityTitle, "All")
     }
 }

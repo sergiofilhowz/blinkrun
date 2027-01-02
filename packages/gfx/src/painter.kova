@@ -85,6 +85,8 @@ pub struct Painter {
     shade: List<u8>,
     line: List<u8>,
     inks: List<u32>,
+    // Room for the px of a blur, which the next one takes again
+    spare: [2]List<u32>,
     path: raster::Path,
     // See `set_tiles`.
     tiles: TileGrid,
@@ -131,6 +133,7 @@ pub fn Painter.over(ground: own Surface) Painter {
         shade: List<u8>.filled(usize(width), 0),
         line: List<u8>.filled(usize(width), 0),
         inks: List<u32>.filled(usize(width), 0),
+        spare: [List<u32>.new(), List<u32>.new()],
         path: raster::Path.new(),
         tiles: TileGrid{ step: 0, left: 0, top: 0, right: all.right, bottom: all.bottom },
         corner: NO_LAYER,
