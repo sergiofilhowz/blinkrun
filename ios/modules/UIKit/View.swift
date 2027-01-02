@@ -849,6 +849,7 @@ extension UIFont {
         }
     }
     public let contentView = UIView()
+    public convenience init() { self.init(effect: nil) }
     public init(effect: UIVisualEffect?) { self.effect = effect; super.init(frame: .zero); addSubview(contentView); tell() }
     public required init?(coder: NSCoder) { super.init(coder: coder); addSubview(contentView); coder.nib?.read(self) }
     open override func layoutSubviews() { super.layoutSubviews(); contentView.frame = bounds }

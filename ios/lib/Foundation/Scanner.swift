@@ -108,6 +108,10 @@ open class Scanner: NSObject, @unchecked Sendable {
 // The older way: what was read goes where a pointer says, and the answer is whether there was something.
 extension Scanner {
     private func give<T>(_ x: T?, _ to: UnsafeMutablePointer<T>?) -> Bool { guard let x else { return false }; to?.pointee = x; return true }
+    public func scanString(_ s: String, into to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { give(scanString(s).map { $0 as NSString }, to) }
+    public func scanUpTo(_ s: String, into to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { give(scanUpToString(s).map { $0 as NSString }, to) }
+    public func scanCharacters(from s: CharacterSet, into to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { give(scanCharacters(from: s).map { $0 as NSString }, to) }
+    public func scanUpToCharacters(from s: CharacterSet, into to: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { give(scanUpToCharacters(from: s).map { $0 as NSString }, to) }
     public func scanInt(_ to: UnsafeMutablePointer<Int>?) -> Bool { give(scanInt(), to) }
     public func scanInt32(_ to: UnsafeMutablePointer<Int32>?) -> Bool { give(scanInt32(), to) }
     public func scanInt64(_ to: UnsafeMutablePointer<Int64>?) -> Bool { give(scanInt64(), to) }
