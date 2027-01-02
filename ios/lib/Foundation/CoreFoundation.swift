@@ -87,6 +87,9 @@ public func CFUUIDCreate(_: CFAllocator?) -> CFUUID! { CFUUID(UUID()) }
 public func CFUUIDCreateString(_: CFAllocator?, _ u: CFUUID!) -> CFString! { u.id.uuidString as CFString }
 public func CFUUIDCreateFromString(_: CFAllocator?, _ s: CFString!) -> CFUUID! { UUID(uuidString: s as String).map(CFUUID.init) }
 
+public func CFStringUppercase(_ s: CFMutableString!, _ l: CFLocale!) { s.setString(Tongue.core(s as String, l as Locale?)) }
+public func CFStringLowercase(_ s: CFMutableString!, _ l: CFLocale!) { s.setString((s as String).lowercased(with: l as Locale?)) }
+public func CFStringCapitalize(_ s: CFMutableString!, _ l: CFLocale!) { s.setString(Tongue.coreTitle(s as String, l as Locale?)) }
 public func CFStringGetTypeID() -> CFTypeID { 7 }
 private func named(_ t: StringTransform) -> CFString? { t.rawValue as CFString }
 public let kCFStringTransformStripCombiningMarks = named(.stripCombiningMarks), kCFStringTransformStripDiacritics = named(.stripDiacritics), kCFStringTransformToLatin = named(.toLatin), kCFStringTransformMandarinLatin = named(.mandarinToLatin)

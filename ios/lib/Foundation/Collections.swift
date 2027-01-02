@@ -200,7 +200,7 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
         let at = "0x" + String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)
         return "<\(kind) \(at)>(\n" + held.map { (($0 as AnyObject) as? NSObject)?.debugDescription ?? "\($0)" }.joined(separator: ",\n") + "\n)\n"
     }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open func description(withLocale locale: Any?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
 }
 
 open class NSMutableArray: NSArray, @unchecked Sendable {
@@ -316,7 +316,7 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     }
     open override var hash: Int { count }
     open override var description: String { OldStyle.text(held, 0) }
-    open func description(withLocale locale: Locale?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
+    open func description(withLocale locale: Any?, indent: Int = 0) -> String { String(repeating: "    ", count: indent) + OldStyle.text(held, indent) }
     open var descriptionInStringsFileFormat: String { held.sorted { "\($0.key)" < "\($1.key)" }.map { "\(OldStyle.quoted("\($0.key)")) = \(OldStyle.quoted("\($0.value)"));\n" }.joined() }
 }
 

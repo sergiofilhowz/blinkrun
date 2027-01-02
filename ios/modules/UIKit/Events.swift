@@ -140,7 +140,7 @@ import CoreGraphics
     open var keyCommands: [UIKeyCommand]? { nil }
     open var undoManager: UndoManager? { next?.undoManager }
     open var editingInteractionConfiguration: UIEditingInteractionConfiguration { .default }
-    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:"]
+    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:", "pasteAndGo:", "pasteAndSearch:", "duplicate:", "move:", "makeTextWritingDirectionLeftToRight:", "makeTextWritingDirectionRightToLeft:", "increaseSize:", "decreaseSize:", "find:", "findAndReplace:", "findNext:", "findPrevious:", "useSelectionForFind:", "printContent:", "rename:", "export:"]
     /// Whether this one takes the action itself: any that its class declares, and the standard ones only if another class than this has them.
     open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         guard let has = action._holder(in: self) else { return false }
@@ -166,6 +166,11 @@ import CoreGraphics
     open func toggleBoldface(_ sender: Any?) {}
     open func toggleItalics(_ sender: Any?) {}
     open func toggleUnderline(_ sender: Any?) {}
+    open func pasteAndGo(_ sender: Any?) {}; open func pasteAndSearch(_ sender: Any?) {}; open func duplicate(_ sender: Any?) {}; open func move(_ sender: Any?) {}
+    open func makeTextWritingDirectionLeftToRight(_ sender: Any?) {}; open func makeTextWritingDirectionRightToLeft(_ sender: Any?) {}
+    open func increaseSize(_ sender: Any?) {}; open func decreaseSize(_ sender: Any?) {}; open func find(_ sender: Any?) {}; open func findAndReplace(_ sender: Any?) {}
+    open func findNext(_ sender: Any?) {}; open func findPrevious(_ sender: Any?) {}; open func useSelectionForFind(_ sender: Any?) {}
+    open func printContent(_ sender: Any?) {}; open func rename(_ sender: Any?) {}; open func export(_ sender: Any?) {}
     open func buildMenu(with builder: any UIMenuBuilder) {}
     open func validate(_ command: UICommand) {}
     open func updateUserActivityState(_ activity: NSUserActivity) {}
@@ -207,7 +212,17 @@ import CoreGraphics
 }
 
 /// The names of the actions that the system sends. Every responder has them; only the ones that edit do something.
-@MainActor @preconcurrency public protocol UIResponderStandardEditActions: AnyObject {}
+@MainActor @preconcurrency public protocol UIResponderStandardEditActions: AnyObject {
+    @objc optional func cut(_ sender: Any?); @objc optional func copy(_ sender: Any?); @objc optional func paste(_ sender: Any?)
+    @objc optional func pasteAndMatchStyle(_ sender: Any?); @objc optional func pasteAndGo(_ sender: Any?); @objc optional func pasteAndSearch(_ sender: Any?)
+    @objc optional func select(_ sender: Any?); @objc optional func selectAll(_ sender: Any?); @objc optional func delete(_ sender: Any?)
+    @objc optional func duplicate(_ sender: Any?); @objc optional func move(_ sender: Any?); @objc optional func makeTextWritingDirectionLeftToRight(_ sender: Any?)
+    @objc optional func makeTextWritingDirectionRightToLeft(_ sender: Any?); @objc optional func toggleBoldface(_ sender: Any?)
+    @objc optional func toggleItalics(_ sender: Any?); @objc optional func toggleUnderline(_ sender: Any?); @objc optional func increaseSize(_ sender: Any?)
+    @objc optional func decreaseSize(_ sender: Any?); @objc optional func find(_ sender: Any?); @objc optional func findAndReplace(_ sender: Any?)
+    @objc optional func findNext(_ sender: Any?); @objc optional func findPrevious(_ sender: Any?); @objc optional func useSelectionForFind(_ sender: Any?)
+    @objc optional func printContent(_ sender: Any?); @objc optional func rename(_ sender: Any?); @objc optional func export(_ sender: Any?)
+}
 extension UIResponder: UIResponderStandardEditActions {}
 @_foreign public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case none, `default` }
 
