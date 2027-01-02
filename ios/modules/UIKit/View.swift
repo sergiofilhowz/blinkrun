@@ -632,6 +632,11 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 
 @MainActor @preconcurrency open class UIImageView: UIView {
+    /// The button that it is in has a kind, and says itself what it is.
+    var isNameless = false
+    /// What its picture is called, unless it has a name of its own.
+    open override var accessibilityLabel: String? { get { super.accessibilityLabel ?? (isNameless ? nil : image?.accessibilityLabel) } set { super.accessibilityLabel = newValue } }
+    open override var accessibilityIdentifier: String? { get { super.accessibilityIdentifier ?? (isNameless ? nil : image?.accessibilityIdentifier) } set { super.accessibilityIdentifier = newValue } }
     open var image: UIImage? { didSet { if image !== oldValue, !CALayer.isQuiet { layer.changes { [self, old = oldValue] in let new = image; image = old; return { self.image = new } }; changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
     open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
@@ -742,16 +747,20 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var lead: CGFloat = 0 { didSet { if lead != oldValue { resized() } } }
     /// How words lie that an app gave no look of their own.
     private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); p.firstLineHeadIndent = lead; (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
-    private func words(_ width: CGFloat, most: Int? = nil) -> CGSize {
+    private func words(_ width: CGFloat, most: Int? = nil, shaded: Bool = true) -> CGSize {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])
         if all.length == 0 { return .zero }
         // What its own shadow falls on is a part of it.
-        let more = rich == nil && shadowColor != nil ? CGSize(width: abs(shadowOffset.width), height: abs(shadowOffset.height)) : .zero
+        let more = shaded && rich == nil && shadowColor != nil ? CGSize(width: abs(shadowOffset.width), height: abs(shadowOffset.height)) : .zero
         let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
         return CGSize(width: (s.width * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
     }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let s = words(numberOfLines == 1 ? 0 : size.width)
+        // The shadow of several lines has no more room than they have.
+        return numberOfLines != 1 && size.width > 0 ? CGSize(width: min(s.width, max(size.width, words(size.width, shaded: false).width)), height: s.height) : s
+    }
     /// How wide its one line is where there is only so much room
     func cut(to room: CGFloat) -> CGFloat {
         (rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])).lines(width: max(1, room), atMost: 1, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }.size.width
@@ -762,7 +771,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var shadowColor: UIColor? { didSet { resized() } }
     open var shadowOffset = CGSize(width: 0, height: -1) { didSet { if shadowOffset != oldValue { resized() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
-    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(b.width, most: n); return CGRect(x: b.minX, y: b.minY + min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3), width: min(b.width, s.width), height: min(b.height, s.height)) }
+    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect {
+        let s = words(b.width, most: n), up = min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3)
+        // The words are in the middle of what they and their shadow take.
+        let shade = rich == nil && shadowColor != nil ? (abs(shadowOffset.height) / 2 * 3).rounded(.up) / 3 : 0
+        return CGRect(x: b.minX, y: b.minY + up + shade, width: min(b.width, s.width), height: min(b.height, s.height))
+    }
     open func drawText(in r: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let list = DisplayList()
@@ -812,8 +826,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         // An alignment of the label holds where the text has none of its own.
         if rich == nil { m.addAttribute(.paragraphStyle, value: style, range: all) }
         let (t, font) = fitted(m, r.size)
-        // One line begins on a whole px.
-        let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px).rounded() / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
+        // One line begins on a whole px, and a label that may shrink its words takes the next one.
+        let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px - (adjustsFontSizeToFitWidth ? 0.01 : 0)).rounded(adjustsFontSizeToFitWidth ? .up : .toNearestOrAwayFromZero) / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
         // A label's own shadow has hard edges.
         let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }

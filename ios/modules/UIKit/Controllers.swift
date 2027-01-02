@@ -385,7 +385,10 @@ import CoreGraphics
     /// As it was told; `automatic` is said to be a form sheet.
     var toldStyle = UIModalPresentationStyle.automatic
     open var modalPresentationStyle: UIModalPresentationStyle { get { toldStyle == .automatic ? .formSheet : toldStyle } set { toldStyle = newValue } }
-    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, definesPresentationContext = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
+    private var isPlace: Bool?
+    /// Those that have screens in them are a place for others unless they are told otherwise.
+    open var definesPresentationContext: Bool { get { isPlace ?? (self is UINavigationController || self is UITabBarController) } set { isPlace = newValue } }
+    open var modalTransitionStyle = UIModalTransitionStyle.coverVertical, isModalInPresentation = false, transitioningDelegate: (any UIViewControllerTransitioningDelegate)?
     /// What becomes of its style where there is as little room as on a phone, once it is presented
     var adapted: UIModalPresentationStyle?
     /// It comes in the place of another, and nobody is asked again.
