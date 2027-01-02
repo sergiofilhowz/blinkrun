@@ -151,15 +151,19 @@ open class CAAnimationGroup: CAAnimation, @unchecked Sendable {
     open var animations: [CAAnimation]?
     override func fill(_ to: CAAnimation) { super.fill(to); (to as! CAAnimationGroup).animations = animations?.map { $0.copied() } }
 }
-@_foreign public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal") }
+@_foreign public struct CATransitionType: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fade = Self(rawValue: "fade"), moveIn = Self(rawValue: "moveIn"), push = Self(rawValue: "push"), reveal = Self(rawValue: "reveal")
+    /// How UIKit turns a view over.
+    @_spi(Modules) public static let flip = Self(rawValue: "oglFlip")
+}
 @_foreign public struct CATransitionSubtype: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fromRight = Self(rawValue: "fromRight"), fromLeft = Self(rawValue: "fromLeft"), fromTop = Self(rawValue: "fromTop"), fromBottom = Self(rawValue: "fromBottom") }
 public let kCATransition = "transition"
 /// From what a layer showed to what it shows now.
 open class CATransition: CAAnimation, @unchecked Sendable {
     open var type = CATransitionType.fade, subtype: CATransitionSubtype?, startProgress: Float = 0, endProgress: Float = 1
-    /// What it showed, in the space of its superlayer.
-    var before: DisplayList?
-    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CATransition; (to.type, to.subtype, to.startProgress, to.endProgress, to.before) = (type, subtype, startProgress, endProgress, before) }
+    /// What it showed, in the space of its superlayer, and the part of its own space that was drawn on.
+    var before: DisplayList?, drawn = CGRect.zero
+    override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CATransition; (to.type, to.subtype, to.startProgress, to.endProgress, to.before, to.drawn) = (type, subtype, startProgress, endProgress, before, drawn) }
+    func keeps(_ l: CALayer) { let b = DisplayList(); l.write(into: b, scale: CALayer.lastScale); (before, drawn) = (b, l.extent) }
 }
 
 public final class CATransaction: NSObject {

@@ -352,9 +352,9 @@ extension CALayerDelegate {
         if own.beginTime == 0 { own.beginTime = clock(now); if clock(now + 1) != own.beginTime { Frame.fresh.append((self, own)) } }
         var key = key
         if let t = own as? CATransition {
-            if t.type != .fade { unready("a CATransition of the type \(t.type.rawValue)") as Void }
+            if ![.fade, .push, .moveIn, .reveal, .flip].contains(t.type) { unready("a CATransition of the type \(t.type.rawValue)") as Void }
             key = kCATransition
-            if t.before == nil { t.before = DisplayList(); write(into: t.before!, scale: Self.lastScale) }
+            if t.before == nil { t.keeps(self) }
         }
         own.tally?.lands()
         if let key { stop { $0 == key } }
@@ -450,8 +450,7 @@ extension CALayerDelegate {
         if let t = action as? CATransition {
             let new = shown(key), t = t.copied() as! CATransition
             Self.quietly { show(old, key) }
-            t.before = DisplayList()
-            write(into: t.before!, scale: Self.lastScale)
+            t.keeps(self)
             Self.quietly { show(new, key) }
             return t.run(forKey: key, object: self, arguments: nil)
         }

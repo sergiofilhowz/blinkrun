@@ -29,6 +29,13 @@ import XCTest
         return Asks.all.isEmpty ? [] : [2, 4, 8, 12, 18].map { Asks.all[$0] }
     }
     private func alike(_ a: [Double], _ b: [Double], _ line: UInt = #line) { XCTAssertEqual(a.count, b.count, line: line); for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-5, line: line) } }
+    private struct Up: KeyframeTrackContent { let to: CGFloat; var body: some KeyframeTrackContent<CGFloat> { LinearKeyframe(to, duration: 1); MoveKeyframe(0) } }
+    private struct UpAndOn: Keyframes { typealias Value = CGFloat; var body: some Keyframes<CGFloat> { KeyframeTrack { Up(to: 10); LinearKeyframe(4, duration: 1) } } }
+    func testKeyframesThatAnAppMakesATypeOf() {
+        let t = KeyframeTimeline(initialValue: CGFloat(0)) { UpAndOn() }
+        XCTAssertEqual(t.duration, 2)
+        XCTAssertEqual([0.5, 0.9, 1.5, 2].map { t.value(time: $0) }, [5, 9, 2, 4])
+    }
     func testALayerGetsACopyOfAnAnimation() throws {
         let one = CAKeyframeAnimation(keyPath: "opacity"), l = CALayer()
         (one.values, one.keyTimes, one.duration) = ([0, 1, 0], [0, 0.25, 1], 2)
@@ -232,5 +239,34 @@ import XCTest
         Frame.stands = 1000.5
         XCTAssertEqual(Double(seen(w).at(50, 5)[0]), 127, accuracy: 2)
         w.isHidden = true
+    }
+    /// A red view that turns blue, a quarter of the way on: what is seen near its left and its right edge, and beside it.
+    private func quarter(_ go: (UIView) -> Void) -> [[Int]] {
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), v = UIView(frame: CGRect(x: 100, y: 20, width: 100, height: 60))
+        w.backgroundColor = .white
+        v.backgroundColor = .red
+        w.addSubview(v)
+        w.isHidden = false
+        Frame.stands = 1000
+        go(v)
+        v.backgroundColor = .blue
+        Frame.stands = 1000.25
+        defer { w.isHidden = true }
+        let p = seen(w)
+        return [110, 190, 210].map { p.at($0, 50).prefix(3).map(Int.init) }
+    }
+    func testALayerPushesAndRevealsAndMovesIn() {
+        func pass(_ type: CATransitionType, _ from: CATransitionSubtype) -> [String] {
+            quarter { let t = CATransition(); (t.type, t.subtype, t.duration, t.timingFunction) = (type, from, 1, CAMediaTimingFunction(name: .linear)); $0.layer.add(t, forKey: nil) }.map { $0.min()! > 250 ? "-" : $0[2] > $0[0] ? "new" : "old" }
+        }
+        XCTAssertEqual(pass(.push, .fromLeft), ["new", "old", "old"])
+        XCTAssertEqual(pass(.moveIn, .fromLeft)[1...], ["old", "-"])
+        XCTAssertEqual(pass(.reveal, .fromLeft), ["new", "old", "old"])
+    }
+    func testAViewTurnsOver() {
+        // Its left side comes near, and its right one goes far; once it has turned, the new one's left side is the far one.
+        func pass(_ d: Double) -> [[Int]] { quarter { UIView.transition(with: $0, duration: d, options: [.transitionFlipFromLeft, .curveLinear], animations: nil) } }
+        XCTAssertEqual(pass(1), [[255, 0, 0], [255, 255, 255], [255, 255, 255]])
+        XCTAssertEqual(pass(0.3), [[255, 255, 255], [0, 0, 255], [255, 255, 255]])
     }
 }

@@ -72,12 +72,12 @@ extension CALayer {
         CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
     }
     /// The part of its own space that it and those in it may draw on.
-    private var reach: CGRect {
+    var extent: CGRect {
         var r = bounds
         if shadowOpacity > 0 { r = r.union((shadowPath?.boundingBoxOfPath ?? bounds).offsetBy(dx: shadowOffset.width, dy: shadowOffset.height).insetBy(dx: -3 * shadowRadius, dy: -3 * shadowRadius)) }
         if !masksToBounds {
             let turns = copies.map { around($0).flat }
-            for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.reach.applying(one.toSuper).applying(t)) } }
+            for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.extent.applying(one.toSuper).applying(t)) } }
             if isGeometryFlipped { r = r.union(r.offsetBy(dx: 0, dy: bounds.minY + bounds.maxY - r.minY - r.maxY)) }
         }
         return r
@@ -90,18 +90,49 @@ extension CALayer {
             guard let a = a as? CATransition, let before = a.before, let now = a.moment(clock(Frame.time)) else { continue }
             let p = CGFloat(a.startProgress) + CGFloat(a.timingFunction.map { $0.value(at: now.part) } ?? now.part) * CGFloat(a.endProgress - a.startProgress)
             if speed != 0 { Frame.moves = true }
+            pass(a, before, p, into: list) { show(into: list, scale: scale, under: under) }
+            return
+        }
+        show(into: list, scale: scale, under: under)
+    }
+    /// What was there and what is, as a transition has both of them at this part of its way.
+    private func pass(_ t: CATransition, _ before: DisplayList, _ p: CGFloat, into list: DisplayList, now: () -> Void) {
+        let place = toSuper, w = bounds.width, h = bounds.height
+        // The way that the new one goes, in the space of the layer above.
+        let way: CGVector = switch t.subtype { case .fromRight?: CGVector(dx: -w, dy: 0); case .fromTop?: CGVector(dx: 0, dy: -h); case .fromBottom?: CGVector(dx: 0, dy: h); default: CGVector(dx: w, dy: 0) }
+        let far = CGPoint(x: way.dx * place.a + way.dy * place.c, y: way.dx * place.b + way.dy * place.d)
+        func lay(_ k: CGFloat, opacity: CGFloat, _ body: () -> Void) {
+            list.save()
+            list.transform(CGAffineTransform(translationX: far.x * k, y: far.y * k))
+            list.layer(opacity: opacity)
+            body()
+            list.restore()
+            list.restore()
+        }
+        switch t.type {
+        case .push: lay(p, opacity: 1 - p) { list.append(before) }; lay(p - 1, opacity: p, now)
+        case .moveIn: list.append(before); lay(p - 1, opacity: p, now)
+        case .reveal: now(); lay(p, opacity: 1 - p) { list.append(before) }
+        case .flip:
+            // One plate with two sides that turns around its middle, seen from as far as it is wide and high.
+            let all = (p < 0.5 ? t.drawn : extent).applying(place), m = CGPoint(x: bounds.midX, y: bounds.midY).applying(place), side = way.dx != 0
+            let angle = (p < 0.5 ? p : p - 1) * .pi * (way.dx + way.dy > 0 ? 1 : -1)
+            var deep = CATransform3DIdentity
+            deep.m34 = -1 / (w + h)
+            list.turned(all, CATransform3DMakeTranslation(-m.x, -m.y, 0).then(CATransform3DMakeRotation(angle, side ? 0 : -1, side ? 1 : 0, 0)).then(deep).then(CATransform3DMakeTranslation(m.x, m.y, 0)).onPlane)
+            if p < 0.5 { list.append(before) } else { now() }
+            list.restore()
+        default:
             // Both at once, as much of each as makes one whole.
             list.layer()
             list.layer(opacity: 1 - p, blend: .plusLighter)
             list.append(before)
             list.restore()
             list.layer(opacity: p, blend: .plusLighter)
-            show(into: list, scale: scale, under: under)
+            now()
             list.restore()
             list.restore()
-            return
         }
-        show(into: list, scale: scale, under: under)
     }
     /// The px of a point in the last picture, for one that is to be made between two.
     nonisolated(unsafe) static var lastScale: CGFloat = 3
@@ -123,7 +154,7 @@ extension CALayer {
         } else {
             // Turned away from who looks at it.
             if !isDoubleSided { let m = place.onPlane; if (m[0] * m[4] - m[1] * m[3]) * m[8] < 0 { return } }
-            list.turned(reach, place.onPlane, smooth: isSmooth)
+            list.turned(extent, place.onPlane, smooth: isSmooth)
         }
         writeOwn(into: list, scale: scale)
         list.restore()
