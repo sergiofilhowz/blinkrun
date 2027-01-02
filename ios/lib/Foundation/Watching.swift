@@ -208,7 +208,7 @@ extension NSObject {
             if let new = c.new { change[.newKey] = solid(new) as AnyObject }
             if let old = c.old { change[.oldKey] = solid(old) as AnyObject }
             if let indexes = c.indexes { change[.indexesKey] = indexes }
-            if c.prior { change[.notificationIsPriorKey] = true }
+            if c.prior { change[.notificationIsPriorKey] = NSNumber(value: true) }
             observer.observeValue(forKeyPath: path, of: self, change: change, context: context)
         }
         Named.all.append(Named(who: ObjectIdentifier(observer), path: path, context: context, watch: watch))

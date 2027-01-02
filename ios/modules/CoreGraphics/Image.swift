@@ -44,8 +44,6 @@ public final class CGDataProvider: @unchecked Sendable {
 /// and so does what was drawn once: this has its number there.
 @_foreign public enum CGImagePixelFormatInfo: UInt32, Sendable { case mask = 0xF0000, packed = 0, RGB555 = 0x10000, RGB565 = 0x20000, RGB101010 = 0x30000, RGBCIF10 = 0x40000 }
 /// Whether what is brighter than white has a place in it
-public func CGColorSpaceUsesITUR_2100TF(_ s: CGColorSpace) -> Bool { let n = (s.name as String?) ?? ""; return n.contains("2100") || n.hasSuffix("_PQ") || n.hasSuffix("_HLG") }
-public func CGColorSpaceUsesExtendedRange(_ s: CGColorSpace) -> Bool { ((s.name as String?) ?? "").contains("Extended") }
 public final class CGImage: Hashable, @unchecked Sendable {
     public let width: Int, height: Int
     private var known: PixelKind?, row: Int
@@ -62,9 +60,9 @@ public final class CGImage: Hashable, @unchecked Sendable {
     public var bitsPerPixel: Int { kind.each }
     public var colorSpace: CGColorSpace? { kind.space }
     public var bitmapInfo: CGBitmapInfo { kind.info }
-    /// How much brighter than white what is in it may be
-    public var contentHeadroom: Float { colorSpace.map(CGColorSpaceUsesITUR_2100TF) == true ? 4.9261084 : 1 }
-    public var pixelFormatInfo: CGImagePixelFormatInfo { CGImagePixelFormatInfo(rawValue: bitmapInfo.rawValue & 0xF0000) ?? .packed }
+    public var pixelFormatInfo: CGImagePixelFormatInfo { CGImagePixelFormatInfo(rawValue: kind.info.rawValue & 0xF0000) ?? .packed }
+    /// 0 where it isn't known, as in a space that goes on above white.
+    public var contentHeadroom: Float { colorSpace.map { $0.isHDR ? kCGDefaultHDRImageContentHeadroom : $0.isExtended ? 0 : 1 } ?? 1 }
     public var decode: UnsafePointer<CGFloat>? { kind.decode.map { d in let p = UnsafeMutablePointer<CGFloat>.allocate(capacity: d.count); p.initialize(from: d, count: d.count); return UnsafePointer(p) } }
     private var given: CGDataProvider?, number: UInt32?, isThere = false, drawn: (() -> DisplayList)?
     /// Has the painter keep it under a number, in the colours of a screen or, if that is wanted, as its numbers are; false when it can't be read.

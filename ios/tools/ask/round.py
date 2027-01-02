@@ -88,6 +88,7 @@ class Phone:
     def __init__(self, letter, udid, name):
         self.letter, self.udid, self.name = letter, udid, name
         self.dark = self.anew = self.resting = False
+        self.over = 0  # when it's done with what it is at, about
         self.falls, self.has, self.opening = 0, set(), None
 
     def is_ours(self):
@@ -725,14 +726,19 @@ class Errands:
                 quiet = [e for e in self.all if e[3] and e[0].settings.get("phone", one.letter) == one.letter and (self.first or passed() + one.ahead + cost(e) <= self.until)]
                 urgent = [e for e in quiet if named(e[0]) is not None]
                 fits = [e for e in fits if not e[3]]
-                fits = [e for e in fits if named(e[0]) is not None] or fits
+                fits, spare = [e for e in fits if named(e[0]) is not None] or fits, HARD
                 if quiet and not self.gone and (urgent or not fits or named(fits[0][0]) is None) or self.alone:
                     if phone.busy:  # it asks ahead
                         return None
-                    if phone is not one or any(p is not phone for p in self.at.values()):
-                        self.lock.wait(2)
-                        continue
-                    fits = urgent or quiet
+                    others = {id(p): p for p in self.at.values() if p is not phone}.values()
+                    if phone is not one or others:  # it stands still, unless the other one is at something long and there is what fits beside that
+                        spare = 0 if self.alone else max([p.over for p in others], default=0) - passed() - 15
+                        fits = [e for e in fits if cost(e) <= spare]
+                        if not fits:
+                            self.lock.wait(2)
+                            continue
+                    else:
+                        fits = urgent or quiet
                 if not fits or phone.resting or phone.falls > 2 or passed() > HARD - 60:
                     return None
                 free = [e for e in fits if self.at.get(e[0].name, phone) is phone]
@@ -747,12 +753,14 @@ class Errands:
                 kind = next((e for e in free if e[2] == phone.wants), free[0])
                 part, sum_ = [], 0
                 for e in [e for e in free if e[2:] == kind[2:]]:
-                    if part and (sum_ + cost(e) > (240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.until):
+                    if part and (sum_ + cost(e) > min(spare, 240 if kind[3] else 90) or passed() + phone.ahead + sum_ + cost(e) > self.until):
                         break
                     part.append(e)
                     sum_ += cost(e)
                 self.first = False
                 phone.wants = kind[2]
+                if not phone.busy:
+                    phone.over = passed() + sum_
                 self.alone = self.alone or kind[3]
                 for e in part:
                     self.all.remove(e)
@@ -790,7 +798,7 @@ def serve(phone, errands):
             now = ready(phone, errands.next(phone))
             while now:
                 part, seconds, dark = now
-                phone.busy, phone.ahead = True, seconds
+                phone.busy, phone.ahead, phone.over = True, seconds, passed() + seconds
                 following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
                 todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
                 if todo:

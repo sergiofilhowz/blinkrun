@@ -58,6 +58,8 @@
     /// Something looks different, and is where it was.
     func redrawn() { changes += 1 }
     func unplaced() { changes += 1; unplaced_ = true; if !busy { view.setNeedsLayout() } }
+    /// Where a scroll view is told to go by a value, what is lazy in it says anew how long it is.
+    func asksLengths(in v: UIScrollView) { for w in watching { if let a = w.node as? any Averaging, a.lazyBox?.canvas?.view === v { a.mean.asks = true } } }
     func watch(_ n: Node) { if !n.watched { n.watched = true; watching.append(WeakNode(node: n)) } }
     func count() { puts += 1 }
     /// Settles once more in this frame.
@@ -344,15 +346,14 @@
         return far { shown.spoken() }.dotsLast
     }
     func far(_ words: () -> [NSObject]) -> [NSObject] {
-        guard Asked.isOn, !busy, !reads, watching.contains(where: { $0.node is any Lazy && !($0.node is ListNode) }) else { return words() }
-        isAskedFar = true
-        pass()
-        (isAskedFar, reads) = (false, true)
-        defer { reads = false }
+        guard Asked.isOn, !busy else { return words() }
+        Self.reads = true
+        if !isFar, watching.contains(where: { $0.node is any Lazy && !($0.node is ListNode) }) { isFar = true; pass() }
         return words()
     }
-    /// A test asks for what is on the screen: what is a page away gets its views, and while it is read it counts as if it showed.
-    private(set) var isAskedFar = false, reads = false
+    /// A test has read what is on the screen. From then on, for as long as the app runs, what is a page away gets its views too, and counts as if it showed.
+    private(set) static var reads = false
+    private var isFar = false
     private func place(_ whole: CGRect, _ safe: CGRect, _ own: CGFloat?) {
         redrawn()
         canvas.start()
@@ -447,7 +448,7 @@ final class HostView: UIView, AskedHost {
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
-    override var part: AskedPart? { AskedPart(byPlace: true) }
+    override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), host.read(), byPlace: true)] : nil, byPlace: true) }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
     override func takes(_ url: URL) -> Bool {
         var found = false

@@ -166,7 +166,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         let i = o.item, on = i === selectedItem, t = traitCollection, look = (i.scrollEdgeAppearance ?? i.standardAppearance ?? scrollEdgeAppearance ?? standardAppearance).stackedLayoutAppearance, s = on ? look.selected : i.isEnabled ? look.normal : look.disabled
         let said = s.titleTextAttributes.merging(i.looks[on ? .selected : i.isEnabled ? .normal : .disabled] ?? i.looks[.normal] ?? [:]) { $1 }
         let usual: UIColor = on ? tintColor : i.isEnabled ? unselectedItemTintColor ?? .label : .tertiaryLabel
-        Looks.tab(into: list, in: o.bounds, i.picture(on), turned: o.turns(i.picture(on)), isSmall ? "" : i.words, badge: isSmall ? nil : i.badgeValue, on: on, ink: Looks.ink(s.iconColor ?? usual, t), words: Looks.ink(said[.foregroundColor] as? UIColor ?? usual, t), font: said[.font] as? UIFont, badge: Looks.ink(i.badgeColor ?? s.badgeBackgroundColor ?? .systemRed, t), scale: scale)
+        Looks.tab(into: list, in: o.bounds, i.picture(on), turned: o.turns(i.picture(on)), flip: o.effectiveUserInterfaceLayoutDirection == .rightToLeft, isSmall ? "" : i.words, badge: isSmall ? nil : i.badgeValue, on: on, ink: Looks.ink(s.iconColor ?? usual, t), words: Looks.ink(said[.foregroundColor] as? UIColor ?? usual, t), font: said[.font] as? UIFont, badge: Looks.ink(i.badgeColor ?? s.badgeBackgroundColor ?? .systemRed, t), scale: scale)
     }
 
     // MARK: Fingers
@@ -184,7 +184,11 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     func pressed(_ i: UITabBarItem) { if asks?(i) ?? true { selectedItem = i; delegate?.tabBar(self, didSelect: i) } }
     /// What is under it gets the fingers that miss its glass.
     open override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { super.hitTest(p, with: event).flatMap { $0 === self && !plate.contains(p) ? nil : $0 } }
-    override open var part: AskedPart? { AskedPart(.tabBar, isSmall ? ones.filter { $0.item === selectedItem } : ones) }
+    override open var part: AskedPart? {
+        let ones = isSmall ? ones.filter { $0.item === selectedItem } : ones
+        guard Asked.isDeep, !ones.isEmpty else { return AskedPart(.tabBar, ones) }
+        return AskedPart(.tabBar, Shells.tabs(ones, ones.map(\.frame), on: ones.firstIndex { $0.item === selectedItem }) { AskedPiece(self, .other, $0, in: $1) })
+    }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { Asked.isOn ? (String(system: "Tab Bar"), nil, []) : nil }
 }
 
@@ -417,6 +421,11 @@ extension UITabBarControllerDelegate {
             return CGRect(x: 21, y: end - (hasBar ? BarSize.tabs + safeAreaInsets.bottom + 56 : 62), width: max(0, bounds.width - 42), height: 48)
         }
         required init?(coder: NSCoder) { unready() }
+        override var part: AskedPart? {
+            guard Asked.isDeep else { return super.part }
+            func box(_ r: CGRect, _ all: [NSObject]) -> NSObject { AskedPiece(self, .other, r, in: all) }
+            return AskedPart(.other, subviews.map { $0 === room ? box(bounds, [$0]) : $0 === own.tabBar && !$0.isHidden ? Shells.row([$0], $0.frame, bounds, box) : $0 })
+        }
         /// `first`: the new one is told before the one that goes.
         func show(_ c: UIViewController?, first: Bool, _ told: (() -> Void)?) {
             guard shown !== c || c?.viewIfLoaded?.superview !== room else { told?(); return }

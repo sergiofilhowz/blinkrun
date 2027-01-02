@@ -123,7 +123,7 @@ extension UIWindow {
         var all: [UIGestureRecognizer] = []
         for v in sequence(first: view, next: \.superview) {
             // A scroll view follows the finger by a recognizer of its own.
-            if let s = v as? UIScrollView { _ = s.pinchGestureRecognizer; _ = s.panGestureRecognizer }
+            if let s = v as? UIScrollView { _ = s.pinchGestureRecognizer; _ = s.panGestureRecognizer; s.wasTouched = true }
             for g in v.gestureRecognizers ?? [] where g.isEnabled && g.allowedTouchTypes.contains(where: { $0.intValue == touch.type.rawValue }) && g.takes?(touch) != false && g.shouldReceive(event) && g.delegate?.gestureRecognizer(g, shouldReceive: touch) != false { all.append(g) }
         }
         touch.hears = all
