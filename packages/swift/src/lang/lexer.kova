@@ -727,6 +727,14 @@ pub fn (p: mut Parser)->next() {
         } else if b == '#' && p.is_directive(i) {
             i = p->past_directive(i)
             fresh = true
+        } else if b == '#' && p.src[(i + 1)..<p.word_end(i + 1)] == "sourceLocation" {
+            let open: usize = p.past_to_group(i)
+            if p.byte(open) != '(' {
+                break
+            }
+            p.moves->add(u32(i))
+            i = p.past_group(open)
+            fresh = true
         } else {
             break
         }
@@ -755,6 +763,11 @@ pub fn (p: mut Parser)->next() {
 fn (p: Parser).labels_next() bool {
     let i: usize = p.past_blanks(usize(p.tok.end))
     return p.byte(i) == ':' && p.byte(i + 1) != ':'
+}
+
+// Where the `(` is after the `#word` at `i`
+fn (p: Parser).past_to_group(i: usize) usize {
+    return p.past_blanks(p.word_end(i + 1))
 }
 
 fn (p: Parser).is_directive(i: usize) bool {

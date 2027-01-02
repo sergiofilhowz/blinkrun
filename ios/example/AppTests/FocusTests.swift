@@ -142,6 +142,43 @@ private struct Inside: View {
         XCTAssertEqual(model.read["sheet"], "- cloth - -")
         XCTAssertEqual(model.read["top"], "- scene - -")
     }
+    private struct Above: View {
+        let over: Int, said: (Bool) -> Void
+        @FocusState private var typing: Bool
+        @State private var shown = false
+        @State private var text = ""
+        private var field: some View { TextField("over", text: $text).focused($typing).onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { typing = true } } }
+        private struct Held: UIViewControllerRepresentable { let c: UIViewController; func makeUIViewController(context: Context) -> UIViewController { c }; func updateUIViewController(_ c: UIViewController, context: Context) {} }
+        var body: some View {
+            Group {
+                switch over {
+                case 0: Color.clear.sheet(isPresented: $shown) { field }
+                case 1: Color.clear.fullScreenCover(isPresented: $shown) { field }
+                default: Held(c: UIHostingController(rootView: field))
+                }
+            }
+            .onAppear { shown = true }
+            .onChange(of: typing) { said($1) }
+        }
+    }
+    /// What lies over a screen knows nothing of the focus that a view under it keeps: nobody gets it, and who takes it there isn't told of. One in a controller of its own does.
+    func testWhatLiesOverAScreenKnowsNothingOfItsFocus() {
+        func run(_ n: Int) -> (said: [Bool], holds: Bool) {
+            var all: [Bool] = []
+            window.rootViewController = UIHostingController(rootView: Above(over: n) { all.append($0) })
+            wait(1.6)
+            func field(_ v: UIView) -> UITextField? { (v as? UITextField) ?? v.subviews.lazy.compactMap(field).first }
+            let f = (window.rootViewController?.presentedViewController?.view ?? window.rootViewController?.view).flatMap(field)
+            let holds = f?.isFirstResponder ?? true
+            if !holds { f?.becomeFirstResponder(); wait(0.2); XCTAssertEqual(f?.isFirstResponder, true) }
+            defer { window.rootViewController?.dismiss(animated: false); wait(0.1) }
+            return (all, holds)
+        }
+        for n in 0..<2 { let now = run(n); XCTAssertEqual(now.said, [], "\(n)"); XCTAssertFalse(now.holds, "\(n)") }
+        let held = run(2)
+        XCTAssertEqual(held.said, [true])
+        XCTAssertTrue(held.holds)
+    }
     /// What one asks for is said once the focus is there, and who can't have it never gets it.
     func testAFocusStateSaysWhatIs() {
         ask(.one)

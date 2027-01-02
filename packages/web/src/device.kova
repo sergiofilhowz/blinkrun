@@ -107,6 +107,10 @@ fn (p: mut Page)->add_optional_members(vm: mut jsvm::Vm) {
 }
 
 pub fn (p: Page).navigator_max_touch_points() i32 {
+    if p.options.in_app {
+        // As many fingers as WebKit counts.
+        return 5
+    }
     if p.options.touch {
         return 1
     }

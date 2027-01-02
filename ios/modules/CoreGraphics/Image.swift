@@ -43,7 +43,6 @@ public final class CGDataProvider: @unchecked Sendable {
 /// A picture: pixels that somebody gave, 8 bits a part, or the file they are in, or what was painted. What is painted stays with the painter,
 /// and so does what was drawn once: this has its number there.
 @_foreign public enum CGImagePixelFormatInfo: UInt32, Sendable { case mask = 0xF0000, packed = 0, RGB555 = 0x10000, RGB565 = 0x20000, RGB101010 = 0x30000, RGBCIF10 = 0x40000 }
-/// Whether what is brighter than white has a place in it
 public final class CGImage: Hashable, @unchecked Sendable {
     public let width: Int, height: Int
     private var known: PixelKind?, row: Int

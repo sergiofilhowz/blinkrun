@@ -6,15 +6,24 @@ import UniformTypeIdentifiers
 
 @MainActor @preconcurrency public final class WKWebViewConfiguration: NSObject, @preconcurrency NSCopying, @preconcurrency NSSecureCoding {
     public var userContentController = WKUserContentController(), websiteDataStore = WKWebsiteDataStore.default(), preferences = WKPreferences(), defaultWebpagePreferences: WKWebpagePreferences! = WKWebpagePreferences(), processPool = WKProcessPool()
-    public var allowsInlineMediaPlayback = false, allowsPictureInPictureMediaPlayback = true, allowsAirPlayForMediaPlayback = true, suppressesIncrementalRendering = false, applicationNameForUserAgent: String?, mediaTypesRequiringUserActionForPlayback: WKAudiovisualMediaTypes = [], dataDetectorTypes: WKDataDetectorTypes = [], ignoresViewportScaleLimits = false, limitsNavigationsToAppBoundDomains = false, upgradeKnownHostsToHTTPS = true, supportsAdaptiveImageGlyph = false, writingToolsBehavior = UIWritingToolsBehavior.default, showsSystemScreenTimeBlockingView = true
+    public var allowsInlineMediaPlayback = !hasSmallScreen, allowsPictureInPictureMediaPlayback = true, allowsAirPlayForMediaPlayback = true, suppressesIncrementalRendering = false, applicationNameForUserAgent: String?, mediaTypesRequiringUserActionForPlayback: WKAudiovisualMediaTypes = .audio, dataDetectorTypes: WKDataDetectorTypes = [], ignoresViewportScaleLimits = false, limitsNavigationsToAppBoundDomains = false, upgradeKnownHostsToHTTPS = true, supportsAdaptiveImageGlyph = false, writingToolsBehavior = UIWritingToolsBehavior.default, showsSystemScreenTimeBlockingView = true, allowsInlinePredictions = false
+    /// Nil for all of them: what a page asks for besides itself
+    var others: WKContentRuleList?
     /// Chosen by the letter or by what is large enough: an iPhone has long done as it likes.
     @available(*, deprecated) public var selectionGranularity: WKSelectionGranularity { get { WKSelectionGranularity(rawValue: granularity)! } set { granularity = newValue.rawValue } }
     private var granularity = 0
-    /// Where an app says that its views stay: others' pages fail. An app that names no domains in its Info.plist has no such limit.
-    func lets(_ url: URL?) -> Bool {
-        guard limitsNavigationsToAppBoundDomains, let all = Bundle.main.object(forInfoDictionaryKey: "WKAppBoundDomains") as? [String], !all.isEmpty, let url, ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host?.lowercased() else { return true }
-        return all.contains { host == $0.lowercased() || host.hasSuffix("." + $0.lowercased()) }
+    /// The domains that an app calls its own in its Info.plist. A view that stays with them may do there what it likes, and others' pages fail.
+    /// One that doesn't say so goes anywhere, but has no scripts there and hears nothing. An app that names none has no such limits.
+    private static let bound = (Bundle.main.object(forInfoDictionaryKey: "WKAppBoundDomains") as? [String] ?? []).map { $0.lowercased() }
+    private static func isOutside(_ url: URL?) -> Bool {
+        guard !bound.isEmpty, let url, ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host?.lowercased() else { return false }
+        return host != "localhost" && host != "::1" && !host.hasPrefix("127.")
     }
+    func lets(_ url: URL?) -> Bool {
+        guard limitsNavigationsToAppBoundDomains, Self.isOutside(url), let host = url?.host?.lowercased() else { return true }
+        return Self.bound.contains { host == $0 || host.hasSuffix("." + $0) }
+    }
+    func bars(_ url: URL?) -> Bool { !limitsNavigationsToAppBoundDomains && Self.isOutside(url) }
     private(set) var schemes: [String: any WKURLSchemeHandler] = [:]
     /// The window of a page that the view is to be, 0 for none
     var window: UInt32 = 0
@@ -30,6 +39,7 @@ import UniformTypeIdentifiers
         (c.allowsInlineMediaPlayback, c.allowsPictureInPictureMediaPlayback, c.allowsAirPlayForMediaPlayback, c.suppressesIncrementalRendering, c.applicationNameForUserAgent) = (allowsInlineMediaPlayback, allowsPictureInPictureMediaPlayback, allowsAirPlayForMediaPlayback, suppressesIncrementalRendering, applicationNameForUserAgent)
         (c.mediaTypesRequiringUserActionForPlayback, c.dataDetectorTypes, c.ignoresViewportScaleLimits, c.limitsNavigationsToAppBoundDomains) = (mediaTypesRequiringUserActionForPlayback, dataDetectorTypes, ignoresViewportScaleLimits, limitsNavigationsToAppBoundDomains)
         (c.upgradeKnownHostsToHTTPS, c.supportsAdaptiveImageGlyph, c.writingToolsBehavior, c.showsSystemScreenTimeBlockingView) = (upgradeKnownHostsToHTTPS, supportsAdaptiveImageGlyph, writingToolsBehavior, showsSystemScreenTimeBlockingView)
+        (c.allowsInlinePredictions, c.others) = (allowsInlinePredictions, others)
         return c
     }
     public func setURLSchemeHandler(_ h: (any WKURLSchemeHandler)?, forURLScheme s: String) {

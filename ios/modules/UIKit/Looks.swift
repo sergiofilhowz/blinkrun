@@ -183,18 +183,18 @@ import CoreGraphics
     }
     /// How far the middle of a handle's dot is from its line
     public static let handleOff: CGFloat = 5.08
+    static let handleRound: CGFloat = 16.5
     /// A line and a dot at both ends of words that are chosen, by the lines
     public static func handles(into list: DisplayList, _ a: CGRect?, _ b: CGRect?, of v: UIView, _ scale: CGFloat) {
-        let ink = handleInk(v), round: CGFloat = 16.5
-        func end(_ at: CGRect, _ y: CGFloat) {
-            let r = CGRect(x: (at.minX * scale).rounded() / scale, y: at.minY, width: at.width, height: at.height)
-            let dot = Outline.ellipse(CGRect(x: r.midX - round / 2, y: y - round / 2, width: round, height: round))
-            list.shadow(dot, CGSize(width: 0, height: 2), sigma: 8, CGColor(gray: 0, alpha: 0.28), hollow: false)
-            list.fill(capsule(r), .color(ink))
-            list.fill(dot, .color(ink))
-        }
-        if let a { end(a, a.minY - handleOff) }
-        if let b { end(b, b.maxY + handleOff) }
+        if let a { handle(into: list, a, first: true, handleInk(v), scale) }
+        if let b { handle(into: list, b, first: false, handleInk(v), scale) }
+    }
+    static func handle(into list: DisplayList, _ at: CGRect, first: Bool, _ ink: CGColor, _ scale: CGFloat) {
+        let r = CGRect(x: (at.minX * scale).rounded() / scale, y: at.minY, width: at.width, height: at.height), y = first ? at.minY - handleOff : at.maxY + handleOff
+        let dot = Outline.ellipse(CGRect(x: r.midX - handleRound / 2, y: y - handleRound / 2, width: handleRound, height: handleRound))
+        list.shadow(dot, CGSize(width: 0, height: 2), sigma: 8, CGColor(gray: 0, alpha: 0.28), hollow: false)
+        list.fill(capsule(r), .color(ink))
+        list.fill(dot, .color(ink))
     }
     static func handleInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(srgbRed: 20 / 255, green: 111 / 255, blue: 225 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
     private static func isBlue(_ v: UIView) -> Bool { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor }

@@ -87,6 +87,16 @@ pub struct MediaElement {
     pub volume: f64 = 1.0,
     pub muted: bool = false,
     pub keeps_pitch: bool = true,
+    // ---- in an app: see `app_films` ----
+    // Somebody has begun it, so scripts may too.
+    pub is_free: bool = false,
+    // It plays over the whole screen, or did and goes on in the page.
+    pub is_over: bool = false,
+    pub stays: bool = false,
+    // Until then the controls of one that plays are seen.
+    pub seen_until: f64 = 0.0,
+    // It was stopped by the app, which may let it go on.
+    pub resumes: bool = false,
 }
 
 pub struct MediaErrorState {
@@ -98,6 +108,8 @@ pub struct MediaStore {
     pub elements: Map<u32, MediaElement>,
     pub errors: Slab<MediaErrorState>,
     pub ranges: Slab<List<[2]f64>>,
+    // An app lets nothing play for now.
+    pub is_suspended: bool,
 }
 
 pub fn MediaStore.new() MediaStore {
@@ -105,6 +117,7 @@ pub fn MediaStore.new() MediaStore {
         elements: Map<u32, MediaElement>.new(),
         errors: Slab<MediaErrorState>.new(),
         ranges: Slab<List<[2]f64>>.new(),
+        is_suspended: false,
     }
 }
 
@@ -143,7 +156,7 @@ pub const STEP_MEDIA_LEFT: u32 = 3015
 // A frame of a video is seen.
 pub const STEP_MEDIA_FRAME: u32 = 3018
 
-const MEDIA_EVENTS: [23]String = [
+const MEDIA_EVENTS: [26]String = [
     "loadstart",
     "progress",
     "suspend",
@@ -167,6 +180,9 @@ const MEDIA_EVENTS: [23]String = [
     "volumechange",
     "ratechange",
     "stalled",
+    "webkitbeginfullscreen",
+    "webkitendfullscreen",
+    "webkitpresentationmodechanged",
 ]
 
 // Why `play()` is refused.
@@ -174,13 +190,15 @@ const REFUSED_BY_PAUSE: u32 = 1
 const REFUSED_BY_LOAD: u32 = 2
 const REFUSED_FOR_SOURCE: u32 = 3
 const REFUSED_FOR_NONE: u32 = 4
+const REFUSED_TO_SCRIPTS: u32 = 5
 
-const REFUSALS: [5]String = [
+const REFUSALS: [6]String = [
     "",
     "The play() request was interrupted by a call to pause(). https://goo.gl/LdLk22",
     "The play() request was interrupted by a new load request. https://goo.gl/LdLk22",
     "Failed to load because no supported source was found.",
     "The element has no supported sources.",
+    "The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission.",
 ]
 
 fn (p: Page).media_element(node: u32) ?MediaElement in p {
@@ -439,7 +457,11 @@ fn (p: mut Page)->finish_media(event: IoEvent, node: u32) {
             // media take ranges as a rule.
             let takes: String = answer.headers.first("accept-ranges") ?? ""
             it.has_ranges = (
-                it.is_local || it.tainted || answer.status == 206 || takes.contains("bytes")
+                it.is_local
+                || it.tainted
+                || answer.status == 206
+                || takes.contains("bytes")
+                || it.address.starts_with("file:")
             )
             if real_status(answer) >= 400 {
                 // Chromium reads on to its end.

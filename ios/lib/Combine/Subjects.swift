@@ -125,6 +125,11 @@ extension ObservableObject where ObjectWillChangePublisher == ObservableObjectPu
         get { on[keyPath: storage].own.now }
         set { (on.objectWillChange as? ObservableObjectPublisher)?.send(); on[keyPath: storage].own.set(newValue) }
     }
+    /// In a class that is no model, whose own changes nobody hears of
+    public static subscript<T: AnyObject>(_enclosingInstance on: T, wrapped wrapped: ReferenceWritableKeyPath<T, Value>, storage storage: ReferenceWritableKeyPath<T, Self>) -> Value {
+        get { on[keyPath: storage].own.now }
+        set { on[keyPath: storage].own.set(newValue) }
+    }
 }
 extension Publisher where Failure == Never {
     /// Lasts as long as the property does: there is nothing to cancel.

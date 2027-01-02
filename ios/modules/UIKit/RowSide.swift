@@ -70,9 +70,11 @@ import CoreGraphics
     private var broad: CGFloat { buttons.reduce(60) { max($0, words($1).1.size.width) } }
     private func words(_ b: Button) -> (NSAttributedString, TextLines) { let s = NSAttributedString(string: b.title, attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
     private static let look = Symbol.Look(size: 13), large = Symbol.Look(size: 17.5, weight: 0.23)
-    /// In a table all are as wide as the widest, unless that one is long. In a list of SwiftUI's each is as wide as what it says.
+    private var isOfWords: Bool { buttons.allSatisfy { !$0.hasPicture && !$0.title.isEmpty } }
+    /// In a table all are as wide as the widest, unless that one is long. In a list of SwiftUI's each with a picture is as wide as what it says.
     private func width(_ b: Button, _ r: CGRect) -> CGFloat {
-        if !isOfTable { return own(b, r) }
+        // Of a list's only those with words alone.
+        if !isOfTable, !isOfWords { return own(b, r) }
         let most = buttons.reduce(0) { max($0, own($1, r)) }
         return most <= 100 ? most : own(b, r)
     }
@@ -80,13 +82,13 @@ import CoreGraphics
         if isTall(r) { return broad }
         if b.title.isEmpty { return 60 }
         let w = (words(b).1.size.width * 3 - 0.01).rounded(.up) / 3, p = b.size(Self.look).width
-        if !isOfTable { return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0)) }
+        if !isOfTable, !isOfWords { return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0)) }
         return p > 0 ? 28.667 + w + p + 5 : 24 + w
     }
     /// What is between the edge and the first.
     private var edge: CGFloat { isOfTable ? 10 : 31 / 3.0 }
     /// How far aside the row is when it stays open.
-    public func total(_ r: CGRect) -> CGFloat { buttons.reduce(edge) { $0 + width($1, r) + 10 } }
+    public func total(_ r: CGRect) -> CGFloat { buttons.reduce(isOfWords ? 10 : edge) { $0 + width($1, r) + 10 } }
     /// The first takes something away: a finger has to go farther for that.
     public var isHard = false
     /// How far the finger is from the edge that it goes to

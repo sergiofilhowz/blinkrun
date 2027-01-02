@@ -1,0 +1,117 @@
+import std::math
+import web
+
+// Films that play over the whole screen: in the app's player, which goes by its own clock. Each
+// side tells the other when one begins, stops or goes elsewhere.
+
+const PICTURE_WAITS: u8 = 1
+const SOUND_WAITS: u8 = 2
+const PLAYS_WITHIN: u8 = 4
+const WITHIN_BY_WORD: u8 = 8
+
+fn (r: mut Reader)->film_ways() web::FilmWays {
+    let marks: u8 = r->byte()
+    return web::FilmWays{
+        picture_waits: (marks & PICTURE_WAITS) != 0,
+        sound_waits: (marks & SOUND_WAITS) != 0,
+        within: (marks & PLAYS_WITHIN) != 0,
+        by_word: (marks & WITHIN_BY_WORD) != 0,
+    }
+}
+
+// Two clocks that began together are never as far apart as this, in seconds.
+const APART: f64 = 0.35
+
+// Whether the app would be wrong about it by now.
+fn (v: View).is_told_of(now: ?web::OverFilm) bool {
+    let before: ?web::OverFilm = v.film
+    if now == null || before == null {
+        return now == null && before == null
+    }
+    var expected: web::OverFilm = before.clone()
+    if before.plays {
+        expected.at += (clock() - v.film_at) / 1000.0 * before.rate
+        expected.at = math::min(expected.at, before.length)
+    }
+    if math::abs(expected.at - now.at) > APART {
+        return false
+    }
+    expected.at = now.at
+    return expected == now
+}
+
+fn (v: mut View)->tell_film() {
+    let now: ?web::OverFilm = v.tab.film_over()
+    if v.is_told_of(now) {
+        return
+    }
+    var note: Note = Note.new(SAYS_FILM, v.id)
+    if now != null {
+        note->word(now.frame)
+        note->word(now.node)
+        note->text(now.address)
+        note->real(f64(now.width))
+        note->real(f64(now.height))
+        note->real(now.length)
+        note->real(now.at)
+        note->real(now.rate)
+        note->flag(now.plays)
+        note->flag(now.muted)
+    } else {
+        note->word(0)
+        note->word(0)
+    }
+    v.say(note)
+    v.film = own now
+    v.film_at = clock()
+}
+
+const FILM_PLAYS: u8 = 0
+const FILM_STOPS: u8 = 1
+const FILM_GOES: u8 = 2
+const FILM_IS_MUTED: u8 = 3
+const FILM_IS_HEARD: u8 = 4
+const FILM_ENDS: u8 = 5
+
+fn (v: mut View)->take_film(r: mut Reader) {
+    let frame: u32 = r->word()
+    let node: u32 = r->word()
+    let deed: web::FilmDeed
+    match r->byte() {
+        FILM_PLAYS => deed = web::FilmDeed.Plays
+        FILM_STOPS => deed = web::FilmDeed.Stops
+        FILM_GOES => deed = web::FilmDeed.Goes{ to: r->real() }
+        FILM_IS_MUTED => deed = web::FilmDeed.Mutes{ on: true }
+        FILM_IS_HEARD => deed = web::FilmDeed.Mutes{ on: false }
+        FILM_ENDS => deed = web::FilmDeed.Leaves{ ends: true }
+        _ => deed = web::FilmDeed.Leaves{ ends: false }
+    }
+    v.tab->film_does(frame, node, deed)
+    // That's how the app has it already.
+    let now: ?web::OverFilm = v.tab.film_over()
+    if now != null {
+        v.film = own now
+        v.film_at = clock()
+    }
+}
+
+const FILMS_STOP: u8 = 0
+const FILMS_ARE_SUSPENDED: u8 = 1
+const FILMS_GO_ON: u8 = 2
+const FILMS_LEAVE: u8 = 3
+
+// What the app wants of all of them, and how they are then.
+fn (v: mut View)->take_films(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    match r->byte() {
+        FILMS_STOP => v.tab->films_do(web::FilmsDeed.Stop)
+        FILMS_ARE_SUSPENDED => v.tab->films_do(web::FilmsDeed.Suspend)
+        FILMS_GO_ON => v.tab->films_do(web::FilmsDeed.GoOn)
+        FILMS_LEAVE => v.tab->films_do(web::FilmsDeed.Leave)
+        // It only asks.
+        _ => {}
+    }
+    note->byte(v.tab.films_state())
+    v.say(note)
+}

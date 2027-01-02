@@ -15,6 +15,7 @@ final class WKScrollView: UIScrollView {
     /// What the app itself has said of the room around the page is left alone.
     var isSet = false
     override var contentInsetAdjustmentBehavior: ContentInsetAdjustmentBehavior { didSet { isSet = true; web?.measures() } }
+    func adjusts(_ b: ContentInsetAdjustmentBehavior) { let was = isSet; contentInsetAdjustmentBehavior = b; isSet = was }
 }
 
 /// A part of the page that scrolls by itself. The page's picture has what is in it, this has the bars and the ways of the fingers.
@@ -212,8 +213,12 @@ final class WKContentView: UIView, WrittenElsewhere {
     /// The phone's own bar over the keys of a page: to the field before, to the next one, and away.
     private lazy var bar: UIToolbar = {
         let b = UIToolbar(frame: CGRect(x: 0, y: 0, width: web.bounds.width, height: 44))
-        func step(_ symbol: String, _ key: String) -> UIBarButtonItem { UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: UIAction { [weak self] _ in self?.web.presses(key) }) }
-        b.items = [step("chevron.up", "Shift+Tab"), step("chevron.down", "Tab"), .flexibleSpace(), UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in _ = self?.resignFirstResponder() })]
+        func step(_ symbol: String, _ name: String, _ key: String) -> UIBarButtonItem {
+            let i = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: UIAction { [weak self] _ in self?.web.presses(key) })
+            i.accessibilityLabel = name
+            return i
+        }
+        b.items = [step("chevron.up", "Previous", "Shift+Tab"), step("chevron.down", "Next", "Tab"), .flexibleSpace(), UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in _ = self?.resignFirstResponder() })]
         return b
     }()
     override var inputAccessoryView: UIView? { field == nil ? nil : bar }
@@ -227,6 +232,8 @@ final class WKContentView: UIView, WrittenElsewhere {
         (f.kind, f.mode, f.enter, f.capitals, f.corrects) = (r.text(), r.text(), r.text(), r.text(), r.flag())
         let same = field?.kind == f.kind && field?.mode == f.mode
         field = f
+        let font = CGFloat(r.real()), place = r.flag() ? (r.rect(), r.rect()) : nil
         if isFirstResponder { if !same { reloadInputViews() } } else if byFinger || web.keyboardComesByItself { becomeFirstResponder() }
+        if isFirstResponder, let place { web.goes(toField: place.0, caret: place.1, font) }
     }
 }

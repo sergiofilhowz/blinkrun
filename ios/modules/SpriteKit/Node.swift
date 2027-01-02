@@ -23,12 +23,13 @@ extension _FromFile where Self: SKNode {
 
     // MARK: Place
     open var position = CGPoint.zero { didSet { if position != oldValue { moved() } } }
-    open var zPosition: CGFloat = 0
-    open var zRotation: CGFloat = 0 { didSet { if zRotation != oldValue { moved() } } }
-    open var xScale: CGFloat = 1 { didSet { if xScale != oldValue { moved(); body?.grows() } } }
-    open var yScale: CGFloat = 1 { didSet { if yScale != oldValue { moved(); body?.grows() } } }
+    // Each of these is kept in four bytes, and that is what is read.
+    open var zPosition: CGFloat = 0 { didSet { zPosition = CGFloat(zPosition.short) } }
+    open var zRotation: CGFloat = 0 { didSet { zRotation = CGFloat(zRotation.short); if zRotation != oldValue { moved() } } }
+    open var xScale: CGFloat = 1 { didSet { xScale = CGFloat(xScale.short); if xScale != oldValue { moved(); body?.grows() } } }
+    open var yScale: CGFloat = 1 { didSet { yScale = CGFloat(yScale.short); if yScale != oldValue { moved(); body?.grows() } } }
     open func setScale(_ s: CGFloat) { (xScale, yScale) = (s, s) }
-    open var alpha: CGFloat = 1 { didSet { alpha = max(0, min(1, alpha)) } }
+    open var alpha: CGFloat = 1 { didSet { alpha = CGFloat(max(0, min(1, alpha)).short) } }
     open var isHidden = false, name: String?
     /// The physics says where it is now: nobody has to be told.
     var isLed = false
@@ -47,8 +48,8 @@ extension _FromFile where Self: SKNode {
     }
     /// The room of what it shows itself, in its own space
     var room: CGRect? { nil }
-    open var frame: CGRect { room?.applying(matrix) ?? CGRect(origin: position, size: .zero) }
-    open func calculateAccumulatedFrame() -> CGRect { whole.map { $0.applying(matrix) } ?? CGRect(origin: position, size: .zero) }
+    open var frame: CGRect { room.map { matrix.isIdentity ? $0.near : $0.applying(matrix).near } ?? CGRect(origin: position, size: .zero) }
+    open func calculateAccumulatedFrame() -> CGRect { whole.map { $0.applying(matrix).near } ?? CGRect(origin: position, size: .zero) }
     /// With that of all in it
     var whole: CGRect? {
         children.reduce(room) { r, c in
@@ -155,12 +156,18 @@ extension _FromFile where Self: SKNode {
 
     // MARK: Actions
     private var running: [Running] = []
-    open var speed: CGFloat = 1, isPaused = false
+    open var speed: CGFloat = 1 { didSet { speed = CGFloat(speed.short); pace = speed } }
+    /// How fast it goes with the next picture: what an action makes of `speed` is felt with the one after that.
+    private var pace: CGFloat = 1
+    private(set) var rate = 1.0
+    func paces(_ v: CGFloat) { let p = pace; speed = v; pace = p }
+    open var isPaused = false
     open func run(_ a: SKAction) { start(a, nil, nil) }
     open func run(_ a: SKAction, completion: @escaping () -> Void) { start(a, nil, completion) }
     open func run(_ a: SKAction, withKey key: String) { start(a, key, nil) }
     open func run(_ a: SKAction) async { await withCheckedContinuation { c in run(a) { c.resume() } } }
     private func start(_ a: SKAction, _ key: String?, _ done: (() -> Void)?) { if let key { removeAction(forKey: key) }; running.append(Running(a, key, done)) }
+    var allActions: [(String?, SKAction)] { running.map { ($0.key, $0.action) } }
     open func hasActions() -> Bool { !running.isEmpty }
     open func action(forKey key: String) -> SKAction? { running.first { $0.key == key }?.action }
     open func removeAction(forKey key: String) { running.removeAll { if $0.key == key { $0.isOver = true }; return $0.key == key } }
@@ -168,7 +175,8 @@ extension _FromFile where Self: SKNode {
     /// Goes on with its actions, and with those of all in it.
     func act(_ seconds: Double) {
         if isPaused { return }
-        let t = seconds * Double(speed)
+        rate = Double(pace); pace = speed
+        let t = seconds * rate
         for r in running where !r.isOver { if r.go(self, t) != nil { r.isOver = true; running.removeAll { $0 === r }; r.done?() } }
         live(t)
         for c in children where c.parent === self { c.act(t) }
@@ -214,10 +222,11 @@ extension _FromFile where Self: SKNode {
         for c in o.children { addChild(c.copy() as! SKNode) }
     }
     open func encode(with c: NSCoder) { write(c) }
-    /// What it says of itself between its name and its place, and after its scale
-    var about: String { "" }
-    var aboutSize: String { "" }
-    open override var description: String { "<\(NSStringFromClass(type(of: self)))> name:'\(name ?? "(null)")' \(about)position:\(NSCoder.string(for: position)) scale:{\(two(xScale)), \(two(yScale))} \(aboutSize)accumulatedFrame:\(NSCoder.string(for: calculateAccumulatedFrame()))" }
+    /// What it says of itself after its name
+    var about: String { "\(aboutPlace) scale:{\(two(xScale)), \(two(yScale))} \(aboutRoom)" }
+    var aboutPlace: String { "position:\(NSCoder.string(for: position))" }
+    var aboutRoom: String { "accumulatedFrame:\(NSCoder.string(for: calculateAccumulatedFrame()))" }
+    open override var description: String { "<\(NSStringFromClass(type(of: self)))> name:'\(name ?? "(null)")' \(about)" }
 
     // MARK: For who listens to the screen
     private var heardAt: CGRect?
@@ -225,6 +234,14 @@ extension _FromFile where Self: SKNode {
         get { heardAt ?? scene?.view.map { v in UIAccessibility.convertToScreenCoordinates((whole ?? .zero).applying(matrixToTop).applying(scene!.toView), in: v) } ?? .zero }
         set { heardAt = newValue }
     }
+}
+extension CGRect {
+    /// As Apple's gives rooms: to the thousandth, and no finer than a small number has it.
+    var near: CGRect { func k(_ v: CGFloat) -> CGFloat { CGFloat(Float((v * 1000).rounded() / 1000)) }; return CGRect(x: k(minX), y: k(minY), width: k(width), height: k(height)) }
+}
+extension UIColor {
+    /// White and nothing, as colours with three parts
+    static let paper = UIColor(red: 1, green: 1, blue: 1, alpha: 1), bare = UIColor(red: 0, green: 0, blue: 0, alpha: 0), unseen = UIColor(red: 1, green: 1, blue: 1, alpha: 0)
 }
 func two(_ v: CGFloat) -> String { String(format: "%.2f", Double(v)) }
 

@@ -460,11 +460,7 @@ fn (w: mut Program)->check_class(class: u32) {
             if w->starts_alone(f) {
                 continue
             }
-            let field: String = w.name_of(w.decl(f).name).clone()
-            w->problem(
-                d.node,
-                "class '${name}' has no initializers: stored property '${field}' without initial value",
-            )
+            w->problem_at_name(class, "class '${name}' has no initializers")
             owns = true
             break
         }

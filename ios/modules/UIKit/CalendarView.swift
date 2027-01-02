@@ -153,8 +153,8 @@ extension UICalendarView: Days {
     var until: Date? { availableDateRange.end == .distantFuture ? nil : availableDateRange.end }
     var lookedAt: Date { seen }
     var design: UIFontDescriptor.SystemDesign { fontDesign }
-    func say(_ d: Date, _ template: String, day: DateFormatter.Style, time: DateFormatter.Style) -> String {
-        let key = "\(template)|\(own.locale?.identifier ?? "")|\(own.timeZone.identifier)|\(own.identifier)", f = formats[key] ?? { let f = DateFormatter(); (f.calendar, f.locale, f.timeZone) = (own, locale, own.timeZone); f.setLocalizedDateFormatFromTemplate(template); formats[key] = f; return f }()
+    func say(_ d: Date, _ template: String, alone: Bool) -> String {
+        let key = "\(alone)|\(template)|\(own.locale?.identifier ?? "")|\(own.timeZone.identifier)|\(own.identifier)", f = formats[key] ?? { let f = DateFormatter(); (f.calendar, f.locale, f.timeZone) = (own, locale, own.timeZone); f.setLocalizedDateFormatFromTemplate(template); if alone { f.formattingContext = .standalone }; formats[key] = f; return f }()
         return f.string(from: d)
     }
     /// Without anything that chooses, all days are only to be looked at.
