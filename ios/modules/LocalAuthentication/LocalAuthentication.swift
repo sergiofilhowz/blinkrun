@@ -44,7 +44,7 @@ open class LAContext: NSObject, _AuthenticationContext, @unchecked Sendable {
     }
     open func evaluatePolicy(_ p: LAPolicy, localizedReason r: String, reply f: @escaping (Bool, (any Error)?) -> Void) {
         precondition(!r.isEmpty, "Non-empty localizedReason must be provided.")
-        guard let e = wrong(p) else { unready("LAContext.evaluatePolicy(.deviceOwnerAuthentication), which asks for the code") }
+        guard let e = wrong(p) ?? (interactionNotAllowed ? problem(-1004, "User interaction required.", "User interaction required.") : nil) else { unready("LAContext.evaluatePolicy(.deviceOwnerAuthentication), which asks for the code") }
         DispatchQueue.global().async { f(false, e) }
     }
     open func evaluatePolicy(_ p: LAPolicy, localizedReason r: String) async throws -> Bool {
