@@ -108,7 +108,6 @@ extension UIWindowScene {
     public var isFullScreen: Bool { true }
     public var focusSystem: UIFocusSystem? { nil }
 }
-extension UIWindow { public var safeAreaAspectFitLayoutGuide: UILayoutGuide { guide("UIWindowSafeAreaAspectFitLayoutGuide") { $0.safeAreaInsets } } }
 
 // MARK: Controllers
 

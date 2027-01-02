@@ -20,6 +20,7 @@ extension UIGestureRecognizerDelegate {
 }
 
 @MainActor @preconcurrency open class UIGestureRecognizer: NSObject {
+    public init?(coder: NSCoder) { unready("a gesture out of an archive") }
     @_foreign public nonisolated enum State: Int, Sendable { case possible, began, changed, ended, cancelled, failed; public static let recognized = State.ended }
     private final class Told { weak var target: AnyObject?; let action: Selector; init(_ t: AnyObject?, _ a: Selector) { (target, action) = (t, a) } }
     private var told: [Told] = []
@@ -149,6 +150,7 @@ extension UIGestureRecognizerDelegate {
 @MainActor @preconcurrency open class UITapGestureRecognizer: UIGestureRecognizer {
     open var numberOfTapsRequired = 1, numberOfTouchesRequired = 1, buttonMaskRequired: UIEvent.ButtonMask = .primary
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
+    public override init?(coder: NSCoder) { super.init(coder: coder) }
     /// Taps so far, where the last was, where this one is, and since when.
     private var taps = 0, last = CGPoint.zero, at = CGPoint.zero, start = CGPoint.zero, began: TimeInterval = 0
     /// Where the first of them came down, which is where it says that it was.
@@ -196,6 +198,7 @@ extension UIGestureRecognizerDelegate {
 @MainActor @preconcurrency open class UILongPressGestureRecognizer: UIGestureRecognizer {
     open var minimumPressDuration: TimeInterval = 0.5, allowableMovement: CGFloat = 10, numberOfTapsRequired = 0, numberOfTouchesRequired = 1
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
+    public override init?(coder: NSCoder) { super.init(coder: coder) }
     private var start = CGPoint.zero, at = CGPoint.zero, began: TimeInterval = 0
     /// Where those were that ended it.
     private var leaves = CGPoint.zero
@@ -230,6 +233,7 @@ extension UIGestureRecognizerDelegate {
     open var minimumNumberOfTouches = 1, maximumNumberOfTouches = Int.max, allowedScrollTypesMask: UIScrollTypeMask = []
     var moved = CGPoint.zero, speed = CGPoint.zero, last = CGPoint.zero
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
+    public override init?(coder: NSCoder) { super.init(coder: coder) }
     open func translation(in view: UIView?) -> CGPoint { way(moved, in: view) }
     open func setTranslation(_ p: CGPoint, in view: UIView?) { moved = way(p, in: view) }
     open func velocity(in view: UIView?) -> CGPoint { way(speed, in: view) }
@@ -360,6 +364,7 @@ extension UIGestureRecognizerDelegate {
 @MainActor @preconcurrency open class UIScreenEdgePanGestureRecognizer: UIPanGestureRecognizer {
     open var edges: UIRectEdge = []
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
+    public override init?(coder: NSCoder) { super.init(coder: coder) }
     /// How far from the edge it may land.
     var near: CGFloat { 13 }
     /// The edges that it landed at.
@@ -401,6 +406,7 @@ extension UIGestureRecognizerDelegate {
 }
 @MainActor @preconcurrency open class UIHoverGestureRecognizer: UIGestureRecognizer {
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
+    public override init?(coder: NSCoder) { super.init(coder: coder) }
     open var zOffset: CGFloat { 0 }
     open var altitudeAngle: CGFloat { .pi / 2 }
     open func azimuthAngle(in view: UIView?) -> CGFloat { 0 }

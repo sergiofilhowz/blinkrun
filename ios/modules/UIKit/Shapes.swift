@@ -28,7 +28,7 @@ public nonisolated struct UIShape: UIShapeProvider, @unchecked Sendable {
     public struct ResolutionContext {
         /// The room, and what shape it has
         public let contentShape: Resolved
-        init(_ r: CGRect) { contentShape = Resolved(shape: .rect, path: UIBezierPath(rect: r), boundingRect: r) }
+        @_spi(Modules) public init(room r: CGRect) { contentShape = Resolved(shape: .rect, path: UIBezierPath(rect: r), boundingRect: r) }
     }
     public struct Resolved: Equatable {
         public let shape: UIShape, path: UIBezierPath, boundingRect: CGRect

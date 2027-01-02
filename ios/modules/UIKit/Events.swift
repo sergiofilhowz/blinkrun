@@ -31,6 +31,7 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UIKey: NSObject {
+    public init?(coder: NSCoder) { unready("a key out of an archive") }
     private let own: (code: UIKeyboardHIDUsage, letters: String, plain: String, held: UIKeyModifierFlags)
     public init(keyCode: UIKeyboardHIDUsage, characters: String, charactersIgnoringModifiers: String, modifierFlags: UIKeyModifierFlags) { own = (keyCode, characters, charactersIgnoringModifiers, modifierFlags) }
     @MainActor public override convenience init() { self.init(keyCode: UIKeyboardHIDUsage(rawValue: 0), characters: "", charactersIgnoringModifiers: "", modifierFlags: []) }
@@ -153,6 +154,8 @@ import CoreGraphics
     open var inputAccessoryViewController: UIInputViewController? { nil }
     open var textInputMode: UITextInputMode? { .now }
     open var textInputContextIdentifier: String? { nil }
+    /// There is one keyboard here, so nothing is kept for it.
+    open class func clearTextInputContextIdentifier(_ i: String) {}
     open func reloadInputViews() { if isFirstResponder { Keyboard.update(again: true) } }
 
     @objc(touchesBegan:withEvent:) open func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { next?.touchesBegan(touches, with: event) }

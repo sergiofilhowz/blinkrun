@@ -193,7 +193,9 @@ extension UIApplicationDelegate {
     }
     @_foreign public nonisolated struct OpenURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
     @_foreign public nonisolated struct OpenExternalURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
-    @objc(sharedApplication) public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
+    /// What kind of one a `main.swift` asked for
+    static var kind: UIApplication.Type = UIApplication.self
+    @objc(sharedApplication) public static let shared: UIApplication = { let a = (kind as NSObject.Type).init() as! UIApplication; a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
     /// What may also run beside an app asks for it by name. Without an app, as in tests that have none, it is nil.
     @discardableResult open nonisolated override class func perform(_ s: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
         guard s.name == "sharedApplication" else { return super.perform(s, with: a, with: b) }
@@ -499,19 +501,22 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     public static let general = UIPasteboard(.general)
     public let name: Name
     private init(_ name: Name) { self.name = name }
-    public convenience init?(name: Name, create: Bool) { guard create || Self.named[name] != nil else { return nil }; self.init(name); all = Self.named[name]?.all ?? []; changeCount = 2; Self.named[name] = self }
+    public convenience init?(name: Name, create: Bool) { guard create || Self.named[name] != nil else { return nil }; self.init(name); kept = Self.named[name]?.all ?? []; changeCount = 2; Self.named[name] = self }
     public class func withUniqueName() -> UIPasteboard { let p = UIPasteboard(Name(UUID().uuidString)); p.changeCount = 2; named[p.name] = p; return p }
     public class func remove(withName n: Name) { named[n]?.items = []; named[n] = nil }
     /// Each thing with its types in the order in which they were given: the first says most of it.
     private typealias Thing = [(type: String, value: Any)]
-    private var all: [Thing] = []
-    private func put(_ new: [Thing]) { all = new; changeCount += 1; NotificationCenter.default.post(name: Self.changedNotification, object: self) }
+    private var kept: [Thing] = [], until: Date?
+    private var all: [Thing] { if let until, until <= Date() { (kept, self.until) = ([], nil) }; return kept }
+    private func put(_ new: [Thing]) { (kept, until) = (new, nil); changeCount += 1; NotificationCenter.default.post(name: Self.changedNotification, object: self) }
     public private(set) var changeCount = 0
     public var items: [[String: Any]] {
         get { all.map { Dictionary($0.map { ($0.type, Self.read($0.value, $0.type)) }) { a, _ in a } } }
         set { put(newValue.map { $0.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }) }
     }
-    public func setItems(_ all: [[String: Any]], options: [OptionsKey: Any] = [:]) { items = all }
+    public func setItems(_ all: [[String: Any]], options: [OptionsKey: Any] = [:]) { items = all; lasts(until: options[.expirationDate] as? Date) }
+    /// There is nothing on it any more from then on, unless something else has been put there.
+    func lasts(until d: Date?) { until = d }
     public func addItems(_ new: [[String: Any]]) { put(all + new.map { $0.sorted { $0.key < $1.key }.map { ($0.key, $0.value) } }) }
     public var numberOfItems: Int { all.count }
     public var types: [String] { all.first?.map(\.type) ?? [] }

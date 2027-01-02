@@ -83,6 +83,7 @@ extension UIImage {
 extension UIImage: @MainActor UIAccessibilityIdentification {}
 /// The pictures that are one by their name, for other looks of the phone
 public nonisolated final class UIImageAsset: NSObject, @unchecked Sendable {
+    public init?(coder: NSCoder) { unready("the looks of a picture out of an archive") }
     private var all: [(UITraitCollection?, UIImage)]
     init(_ i: UIImage) { all = [(nil, i)] }
     public override init() { all = [] }

@@ -536,6 +536,9 @@ public struct UIListSeparatorConfiguration: @unchecked Sendable {
     public let appearance: Appearance
     public var showsSeparators: Bool, separatorConfiguration: UIListSeparatorConfiguration, itemSeparatorHandler: ItemSeparatorHandler?, backgroundColor: UIColor?
     public var leadingSwipeActionsConfigurationProvider: SwipeActionsConfigurationProvider?, trailingSwipeActionsConfigurationProvider: SwipeActionsConfigurationProvider?
+    /// What of a list is only as wide as its words
+    public struct ContentHuggingElements: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let supplementaryHeader = Self(rawValue: 1) }
+    public var contentHuggingElements: ContentHuggingElements = [] { didSet { if !contentHuggingElements.isEmpty { unready("headers that are only as wide as their words: contentHuggingElements") as Void } } }
     public var headerMode = HeaderMode.none, footerMode = FooterMode.none, headerTopPadding: CGFloat?
     public init(appearance a: Appearance) { (appearance, showsSeparators, separatorConfiguration) = (a, a != .sidebar, UIListSeparatorConfiguration(listAppearance: a)) }
     /// What is behind all rows

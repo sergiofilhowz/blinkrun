@@ -634,7 +634,7 @@ public nonisolated func UIGraphicsGetImageFromCurrentImageContext() -> UIImage? 
 public nonisolated func UIGraphicsEndImageContext() { if drawings.popLast() != nil { UIGraphicsPopContext() } }
 public nonisolated func UIRectFill(_ r: CGRect) { UIGraphicsGetCurrentContext()?.fill(r) }
 
-public nonisolated final class UIImage: NSObject, @unchecked Sendable {
+public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sendable {
     @_foreign public enum Orientation: Int, Sendable { case up, down, left, right, upMirrored, downMirrored, leftMirrored, rightMirrored }
     @_foreign public enum RenderingMode: Int, Sendable { case automatic, alwaysOriginal, alwaysTemplate }
     @_foreign public enum ResizingMode: Int, Sendable { case tile, stretch }
@@ -660,13 +660,14 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
         public init(pointSize: CGFloat, weight: SymbolWeight = .unspecified, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
-        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: Self.scale(scale)) }
+        public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: Self.scale(scale)); isOfStyle = true }
         /// Beside very large words it isn't larger than they are, and beside the largest it is smaller.
         private static func scale(_ s: SymbolScale) -> SymbolScale { let i = UITraitCollection.current.preferredContentSizeCategory.place; return i > 8 ? .small : i > 6 && s == .large ? .medium : s }
         /// As large as the font's letters, and as bold
         public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, weight: (1...9).compactMap(SymbolWeight.init).min { abs($0.value - f.weight) < abs($1.value - f.weight) }!, scale: scale) }
-        /// As large as it says, and not with the words' size any more: that is fixed here as soon as it is made.
-        public func configurationWithoutTextStyle() -> Self { self }
+        /// Without the size and weight that it has of a style of words
+        public func configurationWithoutTextStyle() -> Self { isOfStyle ? Self.init(0, .unspecified, scale, way, isMany, draws, isSoft).with(traitCollection, locale) : self }
+        private var isOfStyle = false
         public convenience init(scale: SymbolScale) { self.init(pointSize: 0, scale: scale) }
         public convenience init(weight: SymbolWeight) { self.init(pointSize: 0, weight: weight) }
         public class var unspecified: SymbolConfiguration { SymbolConfiguration(pointSize: 0) }
@@ -703,6 +704,23 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         var look: Symbol.Look { over(Symbol.Look()) }
         /// What it says, and for the rest what was said before.
         func over(_ l: Symbol.Look) -> Symbol.Look { .init(size: pointSize > 0 ? pointSize : l.size, weight: weight == .unspecified ? l.weight : weight.value, scale: scale == .small ? .small : scale == .large ? .large : scale == .medium ? .medium : l.scale) }
+    }
+    // In an archive: a symbol by its name and size, anything else by its pixels
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) {
+        c.encode(renderingMode.rawValue, forKey: "mode")
+        if let n = symbolName { c.encode(n as NSString, forKey: "symbol"); if let s = more?.said { c.encode(Double(s.pointSize), forKey: "size"); c.encode(s.weight.rawValue, forKey: "weight"); c.encode(s.scale.rawValue, forKey: "scale") }; return }
+        if more?.frames != nil { unready("an archive of a picture that moves") }
+        c.encode(Double(scale), forKey: "px")
+        if let d = pngData() { c.encode(d as NSData, forKey: "data") }
+    }
+    public convenience init?(coder c: NSCoder) {
+        let i: UIImage
+        if let n = c.decodeObject(of: NSString.self, forKey: "symbol") as String? {
+            guard let s = UIImage(systemName: n, withConfiguration: c.containsValue(forKey: "size") ? SymbolConfiguration(pointSize: CGFloat(c.decodeDouble(forKey: "size")), weight: SymbolWeight(rawValue: c.decodeInteger(forKey: "weight")) ?? .unspecified, scale: SymbolScale(rawValue: c.decodeInteger(forKey: "scale")) ?? .default) : nil) else { return nil }
+            i = s
+        } else if let d = c.decodeObject(of: NSData.self, forKey: "data") as Data? { guard let p = UIImage(data: d, scale: CGFloat(c.decodeDouble(forKey: "px"))) else { return nil }; i = p } else { i = UIImage() }
+        self.init(as: i.withRenderingMode(RenderingMode(rawValue: c.decodeInteger(forKey: "mode")) ?? .automatic))
     }
     enum Own { case pixels(CGImage), marks(CGContext), symbol(String), lines(Vector), none }
     let own: Own
