@@ -458,7 +458,7 @@ extension UITextViewDelegate {
     private var beneath: NSAttributedString?
     open var text: String! {
         get { textStorage.string }
-        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); (marked, beneath) = (nil, nil); typingAttributes = look; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)) }
+        set { textStorage.replaceCharacters(in: NSRange(location: 0, length: textStorage.length), with: NSAttributedString(string: newValue ?? "", attributes: look)); (marked, beneath) = (nil, nil); typingAttributes = look; changes.removeAllActions(); move(to: NSRange(location: textStorage.length, length: 0)); if _isWatched(self), bounds.width > 0 { measured() } }
     }
     open var attributedText: NSAttributedString! {
         get { NSAttributedString(attributedString: textStorage) }

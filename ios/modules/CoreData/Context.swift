@@ -342,6 +342,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     }
     open func undo() { processPendingChanges(); undoManager?.undo() }
     open func redo() { undoManager?.redo() }
+    /// What changes of whom while all goes back, for who keeps an order
+    private(set) final var _rolled: [ObjectIdentifier: [String]] = [:]
     open func rollback() {
         processPendingChanges()
         undoManager?.removeAllActions()
@@ -349,7 +351,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         guard hasChanges else { return }
         let new = _inserted.list, gone = _deleted.list.filter { !$0._state.contains(.inserted) }, changed = _updated.list.filter { $0._state.isDisjoint(with: [.inserted, .deleted]) }
         // Who was set to what it had already is told of once.
-        let other = changed.filter { o in o._marks.all.contains { !o._isSame($0) } }
+        _rolled = Dictionary(uniqueKeysWithValues: changed.map { o in (ObjectIdentifier(o), o._marks.all.filter { !o._isSame($0) }.map { o.entity._all[$0].name }) })
+        let other = changed.filter { !_rolled[ObjectIdentifier($0)]!.isEmpty }
         for o in new { o._state.insert(.deleted) }
         for o in changed + gone {
             o._willChange(-1)
@@ -367,12 +370,14 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         (_inserted, _deleted, _updated) = (_Many(), _Many(), _Many(other))
         for o in new { o._state.subtract([.inserted, .updated, .deleted]) }
         for o in gone { o._state.subtract([.updated, .deleted]) }
+        for o in changed { o._state.remove(.updated) }
+        for o in other { o._state.insert(.updated) }
         tell(other)
         _updated = _Many()
         for o in new { out(o) }
         for o in changed + gone { o._state.remove(.updated); o.awake(fromSnapshotEvents: .rollback) }
         for o in changed + gone + new { (o._before, o._held) = (nil, nil) }
-        (waiting, isRolling) = (_Many(), false)
+        (waiting, isRolling, _rolled) = (_Many(), false, [:])
         tells()
         processPendingChanges()
     }

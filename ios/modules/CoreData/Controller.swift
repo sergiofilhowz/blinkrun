@@ -96,7 +96,12 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         guard let now = try? managedObjectContext.fetch(fetchRequest) else { return }
         // Who may have another place in the order: one that was fetched again always may.
         let keys = (fetchRequest.sortDescriptors ?? []).compactMap { $0.key?.split(separator: ".").first.map(String.init) }, again = set(NSRefreshedObjectsKey)
-        tell(old, cut(now), touched) { o in again.contains(o) || { let c = o.changedValuesForCurrentEvent(); return keys.contains { c[$0] != nil } }() }
+        tell(old, cut(now), touched) { [c = managedObjectContext] o in
+            if again.contains(o) { return true }
+            if let back = c._rolled[ObjectIdentifier(o)] { return keys.contains(where: back.contains) }
+            let c = o.changedValuesForCurrentEvent()
+            return keys.contains { c[$0] != nil }
+        }
     }
     private func tell(_ old: [Section], _ new: [Section], _ touched: Set<NSManagedObject>, _ isSorted: (NSManagedObject) -> Bool) {
         func places(_ all: [Section]) -> ([ObjectIdentifier: IndexPath], [AnyObject]) {

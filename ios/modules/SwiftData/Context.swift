@@ -145,7 +145,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     // MARK: What is there
 
     public func _models<T: PersistentModel>(_ all: [NSManagedObject]) -> [T] { all.map { unsafeDowncast($0, to: _Object.self).of(T.self) } }
-    private func asked<R>(_ f: () throws -> R) throws -> R { do { return try f() } catch let e as _Unsupported { throw SwiftDataError(_error: .unsupportedPredicate, _explanation: e.why.map { "Unsupported Predicate: \($0)" }) } }
+    private func asked<R>(_ f: () throws -> R) throws -> R { do { return try f() } catch let e as _Unsupported { throw SwiftDataError._refusing(e) } }
     public func fetch<T: PersistentModel>(_ d: FetchDescriptor<T>) throws -> [T] { try asked { _models(try core.fetch(d._request() as NSFetchRequest<NSManagedObject>)) } }
     public func fetch<T: PersistentModel>(_ d: FetchDescriptor<T>, batchSize: Int) throws -> FetchResultsCollection<T> {
         if d.includePendingChanges { throw SwiftDataError.includePendingChangesWithBatchSize }

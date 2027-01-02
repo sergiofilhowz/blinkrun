@@ -500,6 +500,9 @@ extension CGRect {
     public nonisolated func inset(by i: UIEdgeInsets) -> CGRect { CGRect(x: minX + i.left, y: minY + i.top, width: width - i.left - i.right, height: height - i.top - i.bottom) }
 }
 @_foreign public nonisolated struct UIOffset: Hashable, Sendable { public var horizontal: CGFloat, vertical: CGFloat; public init(horizontal: CGFloat = 0, vertical: CGFloat = 0) { (self.horizontal, self.vertical) = (horizontal, vertical) }; public static let zero = Self() }
+extension UIEdgeInsets: _Structure { public nonisolated var _numbers: String? { _written(top, left, bottom, right) } }
+extension NSDirectionalEdgeInsets: _Structure { public nonisolated var _numbers: String? { _written(top, leading, bottom, trailing) } }
+extension UIOffset: _Structure { public nonisolated var _numbers: String? { _written(horizontal, vertical) } }
 extension NSValue {
     public nonisolated convenience init(uiEdgeInsets i: UIEdgeInsets) { self.init(holding: i) }
     public nonisolated convenience init(directionalEdgeInsets i: NSDirectionalEdgeInsets) { self.init(holding: i) }
