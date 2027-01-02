@@ -43,7 +43,8 @@ extension ScreenBox {
             let high = isField ? 28 : button == nil ? c.whole(c.frame).height : isLabel ? room.height - 2 * side : 36
             return [shell(seen(r.isNull ? room : r.insetBy(dx: -side, dy: 0)), [shells(isField ? 1 : isLabel ? 2 : 4, seen((r.isNull ? room.insetBy(dx: side, dy: 0) : r).insetBy(dx: 0, dy: (room.height - high) / 2)), all)])]
         }
-        return low && !all.isEmpty ? [shell(seen(p.frame), all)] : all
+        // The button that a field is as long as nobody searches has something empty on its glass too.
+        return low && !all.isEmpty ? [shell(seen(p.frame), (p === tiny ? [shell(seen(p.frame))] : []) + all)] : all
     }
     /// What is between the bar at the bottom, which is as large as the screen, and what lies on it
     func shelled(low: [NSObject], _ whole: CGRect) -> Voiced {
@@ -127,7 +128,7 @@ extension TabsBox {
             // The tab to search in has a piece of glass of its own, and none of its row is under it while somebody searches.
             let n = isSeeking ? tabs.count : tabs.count - 1
             inBar = Shells.tabs(Array(tabs.prefix(n)), Array(places.prefix(n)), on: on.flatMap { $0 < n ? $0 : nil }, box)
-            let place = isSeeking ? CGRect(x: r.maxX - 83, y: r.minY, width: 62, height: 62) : places[n]
+            let place = isSeeking ? lies ? CGRect(x: r.maxX - 82, y: r.minY, width: 44, height: 44) : CGRect(x: r.maxX - 83, y: r.minY, width: 62, height: 62) : places[n]
             inBar.append(shell(place, isSeeking ? [] : Shells.tabs([tabs[n]], [place], on: nil, box)))
         } else {
             inBar = Shells.tabs(tabs, places, on: on, box)
@@ -137,8 +138,8 @@ extension TabsBox {
         var bar: [NSObject] = [piece(.tabBar, String(system: "Tab Bar"), at: r, in: inBar)]
         var screen = own
         while isSeeking, !(screen is ScreenBox), screen.inside.count == 1 { screen = screen.inside[0] }
-        if let b = (screen as? ScreenBox)?.beside { bar = b.all + bar; from = CGRect(x: r.minX, y: b.frame.minY, width: r.width, height: r.maxY - b.frame.minY) }
+        if let b = (screen as? ScreenBox)?.beside { bar = b.frame.minY < r.minY ? b.all + bar : bar + b.all; from = CGRect(x: r.minX, y: b.frame.minY, width: r.width, height: r.maxY - b.frame.minY) }
         let over = accessory.map { [shells(3, seen($0.frame), $0.spoken())] } ?? []
-        return shell(whole, [page, Shells.row(isSmall ? bar + over : over + bar, from, whole, over: accessory != nil, isSmall: isSmall && !isSeeking, high: isSeeking ? r.height : nil, box)])
+        return shell(whole, [page, Shells.row(isSmall && !isSeeking ? bar + over : over + bar, from, whole, over: accessory != nil, isSmall: isSmall && !isSeeking && !(lies && isApart), high: isSeeking ? r.height : nil, box)])
     }
 }
