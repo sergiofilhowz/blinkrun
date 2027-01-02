@@ -138,10 +138,12 @@ extension DatePicker where Label == Text {
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, selection: Binding<Date>, in r: PartialRangeThrough<Date>, displayedComponents: Components = [.hourAndMinute, .date]) { self.init(selection: selection, in: r, displayedComponents: displayedComponents) { Text(s) } }
 }
 
-public struct Slider<Label: View, ValueLabel: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: ValueLabel?, most: ValueLabel? }
+public struct Slider<Label: View, ValueLabel: View>: Basic { let value: Binding<Double>, range: ClosedRange<Double>, step: Double?, editing: (Bool) -> Void, label: Label, least: ValueLabel?, most: ValueLabel?, marks: SliderMarks }
 extension Slider {
-    nonisolated init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ r: ClosedRange<V>, _ step: Double?, _ editing: @escaping (Bool) -> Void, _ label: Label, _ least: ValueLabel?, _ most: ValueLabel?) {
-        self.init(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }), range: Double(r.lowerBound)...Double(r.upperBound), step: step, editing: editing, label: label, least: least, most: most)
+    nonisolated init<V: BinaryFloatingPoint>(_ value: Binding<V>, _ r: ClosedRange<V>, _ step: Double?, _ editing: @escaping (Bool) -> Void, _ label: Label, _ least: ValueLabel?, _ most: ValueLabel?, _ marks: SliderMarks = SliderMarks()) {
+        var marks = marks
+        if let step { marks.ticks = SliderMarks.steps(Double(r.upperBound) - Double(r.lowerBound), step) }
+        self.init(value: Binding(get: { Double(value.wrappedValue) }, set: { value.wrappedValue = V($0) }), range: Double(r.lowerBound)...Double(r.upperBound), step: step, editing: editing, label: label, least: least, most: most, marks: marks)
     }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V> = 0...1, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, nil, onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
     public nonisolated init<V: BinaryFloatingPoint>(value: Binding<V>, in r: ClosedRange<V>, step: V.Stride, @ViewBuilder label: () -> Label, @ViewBuilder minimumValueLabel: () -> ValueLabel, @ViewBuilder maximumValueLabel: () -> ValueLabel, onEditingChanged: @escaping (Bool) -> Void = { _ in }) where V.Stride: BinaryFloatingPoint { self.init(value, r, Double(step), onEditingChanged, label(), minimumValueLabel(), maximumValueLabel()) }
@@ -274,6 +276,8 @@ public struct ProgressView<Label: View, CurrentValueLabel: View>: Basic {
     let value: Double?, total: Double, label: Label?, now: CurrentValueLabel?
     /// One that says itself how far it is, and in which words
     var own: Progress?
+    /// It goes by the clock.
+    var isTimed = false
     /// From one time to another, and whether it gets emptier
     var span: (ClosedRange<Date>, Bool)?
 }

@@ -758,8 +758,8 @@ func bled(_ r: CGRect, _ g: Ground, _ edges: Edge.Set, _ of: SafeAreaRegions = .
     return CGRect(x: l, y: t, width: right - l, height: b - t)
 }
 final class Bleeding: Around {
-    let edges: Edge.Set, of: SafeAreaRegions
-    init(_ e: Edge.Set, _ of: SafeAreaRegions, _ own: Box, _ n: Node) { (edges, self.of) = (e, of); super.init(own, n) }
+    let edges: Edge.Set, of: SafeAreaRegions, alignment: Alignment?
+    init(_ e: Edge.Set, _ of: SafeAreaRegions, _ a: Alignment? = nil, _ own: Box, _ n: Node) { (edges, self.of, alignment) = (e, of, a); super.init(own, n) }
     override func place(_ g: Ground) {
         // The edges that it touches go on, and it is offered that much more.
         let room = bled(frame, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - frame.width }, height: proposal.height.map { $0 + room.height - frame.height })
@@ -769,6 +769,7 @@ final class Bleeding: Around {
         if edges.contains(.bottom), of.contains(.keyboard) { g.own = nil }
         // It begins where its room does, or ends there if only the far edge is one that it goes under. Nobody puts it in the middle.
         let d = own.dimensions(q)
+        if let alignment { let at = aligned(d, room.size, alignment); return own.put(CGPoint(x: room.minX + at.x, y: room.minY + at.y), q, g, by: self) }
         func at(_ first: Edge.Set, _ last: Edge.Set, _ low: CGFloat, _ high: CGFloat, _ size: CGFloat) -> CGFloat { edges.contains(last) && !edges.contains(first) ? high - size : low }
         own.put(CGPoint(x: at(.leading, .trailing, room.minX, room.maxX, d.width), y: at(.top, .bottom, room.minY, room.maxY, d.height)), q, g, by: self)
     }
