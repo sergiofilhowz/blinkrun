@@ -1,4 +1,5 @@
-import SwiftUI
+@_spi(Modules) import SwiftUI
+@_spi(Modules) import UIKit
 import Observation
 
 // A page and its view in SwiftUI: a `WKWebView` that nobody sees, and what it says for whoever watches.
@@ -17,7 +18,8 @@ import Observation
             let c = WKWebViewConfiguration()
             (c.websiteDataStore, c.userContentController, c.applicationNameForUserAgent, c.limitsNavigationsToAppBoundDomains, c.upgradeKnownHostsToHTTPS, c.suppressesIncrementalRendering) = (websiteDataStore, userContentController, applicationNameForUserAgent, limitsNavigationsToAppBoundDomains, upgradeKnownHostsToHTTPS, suppressesIncrementalRendering)
             (c.supportsAdaptiveImageGlyph, c.showsSystemScreenTimeBlockingView, c.dataDetectorTypes, c.ignoresViewportScaleLimits, c.allowsAirPlayForMediaPlayback) = (supportsAdaptiveImageGlyph, showsSystemScreenTimeBlockingView, dataDetectorTypes, ignoresViewportScaleLimits, allowsAirPlayForMediaPlayback)
-            c.allowsInlineMediaPlayback = mediaPlaybackBehavior != .alwaysFullscreen
+            (c.allowsInlinePredictions, c.others) = (allowsInlinePredictions, loadsSubresources ? nil : .others)
+            if mediaPlaybackBehavior != .automatic { c.allowsInlineMediaPlayback = mediaPlaybackBehavior == .allowsInlinePlayback }
             c.defaultWebpagePreferences = defaultNavigationPreferences.own
             for (scheme, h) in urlSchemeHandlers { c.setURLSchemeHandler(Answers(h), forURLScheme: scheme.rawValue) }
             return c
@@ -93,6 +95,8 @@ import Observation
         if title != web.title ?? "" { title = web.title ?? "" }
         if isLoading != web.isLoading { isLoading = web.isLoading }
         if estimatedProgress != web.estimatedProgress { estimatedProgress = web.estimatedProgress }
+        let full: FullscreenState = switch web.fullscreenState { case .notInFullscreen: .notInFullscreen; case .enteringFullscreen: .enteringFullscreen; case .inFullscreen: .inFullscreen; case .exitingFullscreen: .exitingFullscreen }
+        if full != fullscreenState { fullscreenState = full }
         let l = BackForwardList(web.backForwardList)
         if l != backForwardList { backForwardList = l }
     }
@@ -105,7 +109,7 @@ import Observation
     public var serverTrust: SecTrust? { nil }
     public private(set) var themeColor: Color?
     public var isWritingToolsActive: Bool { false }
-    public var fullscreenState: FullscreenState { .notInFullscreen }
+    public private(set) var fullscreenState = FullscreenState.notInFullscreen
     public var isBlockedByScreenTime: Bool { false }
     public var cameraCaptureState: WKMediaCaptureState { .none }
     public var microphoneCaptureState: WKMediaCaptureState { .none }
@@ -158,9 +162,10 @@ import Observation
     @discardableResult public func callJavaScript(_ body: String, arguments: [String: Any] = [:], in f: FrameInfo? = nil, contentWorld: WKContentWorld? = nil) async throws -> sending Any? { try await web.callAsyncJavaScript(body, arguments: arguments, in: f?.own, contentWorld: contentWorld ?? .page) }
     public func setCameraCaptureState(_ s: WKMediaCaptureState) async {}
     public func setMicrophoneCaptureState(_ s: WKMediaCaptureState) async {}
-    public func pauseAllMediaPlayback() async {}
-    public func setAllMediaPlaybackSuspended(_ on: Bool) async {}
-    public func closeAllMediaPresentations() async {}
+    public func pauseAllMediaPlayback() async { await web.pauseAllMediaPlayback() }
+    public func setAllMediaPlaybackSuspended(_ on: Bool) async { await web.setAllMediaPlaybackSuspended(on) }
+    public func closeAllMediaPresentations() async { await web.closeAllMediaPresentations() }
+    public func mediaPlaybackState() async -> WKMediaPlaybackState { await web.requestMediaPlaybackState() }
 }
 extension WebPage.NavigationDeciding {
     public mutating func decidePolicy(for action: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy { .allow }
@@ -284,6 +289,8 @@ public struct WebView: View {
             v.allowsLinkPreview = r.previews ?? true
             v.allowsChoice = r.selects
             if let f = r.fills, f != v.configuration.preferences.isElementFullscreenEnabled { v.configuration.preferences.isElementFullscreenEnabled = f }
+            v.isFindInteractionEnabled = c.environment.canFind
+            c.environment.finds(with: v.findInteraction) { [weak v] in v?.window != nil }
             s.isScrollEnabled = c.environment.isScrollEnabled
             s.pinchGestureRecognizer?.isEnabled = r.zooms ?? true
             if v.isOpaque != r.hasGround { v.isOpaque = r.hasGround; if !r.hasGround { v.backgroundColor = .clear } }

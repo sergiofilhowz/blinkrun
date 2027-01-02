@@ -450,7 +450,7 @@ fn (w: mut Program)->find_domain(decl: u32) Domain {
         && (d.flags & D_LOCAL) != 0
         && !w.has_attribute(d.mods, W_BIG_SENDABLE)
     ) {
-        return w.local_domain(decl, d)
+        return w->local_domain(decl, d)
     }
     if d.kind == Dk.Var && holder == 0 && w.files[usize(d.file)].main && !w.is_old(decl) {
         let module: Module = w.modules[usize(w.module_of(decl))].clone()
@@ -900,8 +900,9 @@ fn (w: mut Program)->asked_domain(decl: u32, d: Decl, holder: u32) Domain {
 
 // A function inside of another belongs where that one does. One inside of a closure is nobody's: it
 // is looked at before anybody knows whose the closure is (measured: it can't call what is the main
-// actor's, though the closure beside it can).
-fn (w: Program).local_domain(decl: u32, d: Decl) Domain {
+// actor's, though the closure beside it can). If it uses the actor that it is in, it is that one's
+// all the same (measured).
+fn (w: mut Program)->local_domain(decl: u32, d: Decl) Domain {
     var room: u32 = w.rules.room_of.get(decl) ?? 0
     if room == 0 {
         return NO_DOMAIN
@@ -909,10 +910,13 @@ fn (w: Program).local_domain(decl: u32, d: Decl) Domain {
     for w.rules.rooms[usize(room)].kind == Rm.Defer {
         room = w.rules.rooms[usize(room)].up
     }
-    let kept: Rm = w.rules.rooms[usize(room)].kind
     var around: Domain = w.rules.rooms[usize(room)].domain
-    if kept == Rm.Closure || kept == Rm.Auto {
-        around = NO_DOMAIN
+    let whole: u32 = w.room_of_function(room)
+    if whole != room {
+        around = w.rules.rooms[usize(whole)].domain
+        if !(around.kind == Dm.Own || around.kind == Dm.Given) || !w->uses_actor(d, whole) {
+            around = NO_DOMAIN
+        }
     }
     if around.is_isolated() {
         return Domain{ kind: around.kind, at: around.at, soft: around.soft, said: false }
@@ -925,6 +929,39 @@ fn (w: Program).local_domain(decl: u32, d: Decl) Domain {
         }
     }
     return Domain{ kind: kind, at: 0, soft: around.soft, said: false }
+}
+
+// What is no closure of the rooms that one is in
+fn (w: Program).room_of_function(from: u32) u32 {
+    var room: u32 = from
+    for {
+        match w.rules.rooms[usize(room)].kind {
+            Rm.Closure, Rm.Auto, Rm.Defer => room = w.rules.rooms[usize(room)].up
+            _ => return room
+        }
+    }
+}
+
+// Whether a function that is declared among statements names the actor that those belong to, or
+// something that it has.
+fn (w: mut Program)->uses_actor(d: Decl, room: u32) bool {
+    let around: Domain = w.rules.rooms[usize(room)].domain
+    var used = List<u32>.new()
+    var named = List<u32>.new()
+    w.names_used(d.node, mut used, mut named)
+    if around.kind == Dm.Given {
+        return used.contains(w.params[usize(around.at)].name)
+    }
+    let type: u32 = w.subject(w.holder(w.rules.rooms[usize(room)].decl))
+    for name in used {
+        if (
+            name == W_SELF
+            || (type != 0 && !named.contains(name) && w->member_named(type, name) != 0)
+        ) {
+            return true
+        }
+    }
+    return false
 }
 
 // Whether the statements of a program's first file wait for something.

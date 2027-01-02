@@ -42,8 +42,8 @@ const CASES: [60][2]String = [
     ],
     ["guard let self else { return }", "(Guard [(ConditionLet self)] (Block [(Return)]))"],
     [
-        "func f<T: P & Q, each U>(_ a: T, b c: inout [T] = [], d: Int...) async throws(E) -> some View where T.A == Int { a }",
-        "(Function f [(GenericParameter T (TypeAll [P, Q])), (GenericParameter U #1)] [(Parameter _ a T), (Parameter b c (TypeMarked (TypeArray T) (Mods #1048576)) (ArrayLiteral)), (Parameter d Int #1)] (TypeSome View) [(Requirement (TypeName A T) Int #1)] #3 E (Block [a]))",
+        "func f<T: P & Q, each U>(_ a: T, b c: inout [T], e: [T] = [], d: Int...) async throws(E) -> some View where T.A == Int { a }",
+        "(Function f [(GenericParameter T (TypeAll [P, Q])), (GenericParameter U #1)] [(Parameter _ a T), (Parameter b c (TypeMarked (TypeArray T) (Mods #1048576))), (Parameter e (TypeArray T) (ArrayLiteral)), (Parameter d Int #1)] (TypeSome View) [(Requirement (TypeName A T) Int #1)] #3 E (Block [a]))",
     ],
     [
         "{ [weak self, x = y, unowned(unsafe) z] (a: Int, b) async -> Int in a }",

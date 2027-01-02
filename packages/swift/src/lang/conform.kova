@@ -92,8 +92,21 @@ fn (w: mut Program)->trace_part(decl: u32, place: u32) {
         var above: u32 = 0
         w->join_any(mut found, mut above, w.p.tree.item(list, i), at)
         if above != 0 {
-            if w.decl(decl).kind == Dk.Enum {
+            let sort: Dk = w.decl(decl).kind
+            let other: bool = (
+                w.types.kind(above) == Kd.Nominal
+                && w.decl(w.types.at(above).a).kind != Dk.Class
+                && w.decl(w.types.at(above).a).kind != Dk.Actor
+            )
+            if sort == Dk.Enum {
                 w.nominals[info].raw = above
+            } else if sort == Dk.Struct || other {
+                // A name inside of the type itself is found before the protocol that is called the
+                // same.
+                let told: String = w->told_type(above)
+                let name: String = w.name_of(w.decl(decl).name).clone()
+                let text: String = why_not_above(sort == Dk.Struct, other, name, told)
+                w->problem_at_name(decl, text)
             } else if w.goes_up_to(above, decl) {
                 // The one that is written first is meant.
                 var first: u32 = decl
@@ -113,6 +126,16 @@ fn (w: mut Program)->trace_part(decl: u32, place: u32) {
             w->conform(decl, found[2 * k], place)
         }
     }
+}
+
+fn why_not_above(is_struct: bool, other: bool, name: String, told: String) String {
+    if !is_struct {
+        return "inheritance from non-protocol, non-class type '${told}'"
+    }
+    if other {
+        return "inheritance from non-protocol type '${told}'"
+    }
+    return "non-class type '${name}' cannot inherit from class '${told}'"
 }
 
 // Whether a class is the other or one under it, as far as is known by now.

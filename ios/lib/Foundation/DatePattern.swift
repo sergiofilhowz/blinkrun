@@ -1,5 +1,15 @@
 // Dates as text and back, by patterns such as `EEE, d MMM y`, and the finding of a pattern for the fields that are asked for.
 
+extension LocaleData {
+    /// Whether the name that a date begins with has a capital there: always where a sentence begins, and in a list or alone if the language has it so for names of that kind.
+    func raises(_ c: UInt8, _ n: Int, _ x: Formatter.Context) -> Bool {
+        if x == .beginningOfSentence { return true }
+        guard x == .standalone || x == .listItem else { return false }
+        let kind: UInt8 = switch c { case 69, 101, 99 where n >= 3 && n != 5: c == 99 ? 99 : 69; case 77, 76 where n == 3 || n == 4: c; case 71 where n != 5: n == 4 ? 78 : 71; default: 0 }
+        return kind != 0 && list("ct").contains { let b = Array($0.utf8); return b[0] == kind && b[1] & (x == .listItem ? 1 : 2) != 0 }
+    }
+    static func raised(_ s: String) -> String { s.prefix(1).uppercased() + s.dropFirst() }
+}
 struct DatePattern {
     enum Piece: Equatable { case field(UInt8, Int), text(String) }
     var pieces: [Piece] = []
@@ -37,12 +47,13 @@ struct DatePattern {
     /// Names that a DateFormatter was given in place of the language's.
     typealias Names = [String: [String]]
 
-    func text(_ d: Date, _ cal: Calendar, _ locale: Locale, _ names: Names = [:]) -> String {
+    /// `told` hears which bytes each field is.
+    func text(_ d: Date, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], context: Formatter.Context = .unknown, told: ((UInt8, Int, Int) -> Void)? = nil) -> String {
         let l = locale.held.dated(cal.identifier), w = cal.wall(d), p = cal.parts(w.day), month = cal.month(p), leaps = cal.identifier == .hebrew && cal.length(p.year, 6) > 0
         var out: [UInt8] = []
         out.reserveCapacity(24)
         let digits = l.digits
-        var named = false
+        var named = false, begun = false
         func name(_ key: String, _ other: String, _ i: Int) { named = true; let all = names[key] ?? l.find(key) ?? names[other] ?? l.list(other); if i < all.count { out += all[i].utf8 } }
         /// A month by its name. The Hebrew Adar is another in a leap year, and the Chinese leap months say that they are.
         func monthly(_ key: String, _ other: String, _ width: Int) {
@@ -60,7 +71,11 @@ struct DatePattern {
             guard case let .field(c, n) = piece else { if case let .text(s) = piece { out += s.utf8 }; continue }
             let from = out.count
             named = false
-            defer { if digits != nil, !named { let own = l.ownDigits(Array(out[from...])); out.removeLast(out.count - from); out += own } }
+            defer { told?(c, from, out.count) }
+            defer { if !begun { begun = true; if context != .unknown, out.count > from, l.raises(c, n, context) { out.replaceSubrange(from..., with: LocaleData.raised(String(decoding: out[from...], as: UTF8.self)).utf8) } } }
+            // What is between machines, -05:00, has the digits of ASCII everywhere.
+            let plain = c == 88 || c == 120 || c == 90 && n != 4
+            defer { if digits != nil, !named, !plain { let own = l.ownDigits(Array(out[from...])); out.removeLast(out.count - from); out += own } }
             switch c {
             case 121, 117: // y u
                 let y = c == 117 ? p.year : more(.year)

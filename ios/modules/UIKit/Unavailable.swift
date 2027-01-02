@@ -46,7 +46,7 @@ import CoreGraphics
     public static func empty() -> Self { Self() }
     public static func loading() -> Self {
         var c = Self()
-        (c.loads, c.text) = (true, "Loading\u{2026}")
+        (c.loads, c.text) = (true, String(system: "Loading…"))
         c.textProperties = TextProperties(.preferredFont(forTextStyle: .subheadline), .secondaryLabel)
         return c
     }

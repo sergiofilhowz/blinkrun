@@ -358,9 +358,12 @@ final class RowBox: Around {
         if round { list.restore() }
     }
     private var isVeryFirst: Bool { first && env.told["inStack"] != nil && list?.sections.first?.boxes.first === self }
-    /// The lines over and under it, where it lies there
-    func lines(_ r: CGRect, first: Bool, last: Bool) -> [CGRect] {
+    /// The lines over and under it, where it lies there. To a test a row that goes back to its place is there already.
+    func lines(_ r: CGRect, first: Bool, last: Bool, told: Bool = false) -> [CGRect] {
         var all: [CGRect] = []
+        func isAside(_ b: RowBox) -> Bool { b.side.map { !told || $0.aside.to > 0 } ?? false }
+        // One that was moved aside has none.
+        if isAside(self) { return all }
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { all.append(CGRect(x: from, y: y, width: to - from, height: 1)) }
         if kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         // Under a bar a plain list has one over its very first row.
@@ -368,7 +371,7 @@ final class RowBox: Around {
         let gap = (kind == .cards ? kind.inset + (moves ? 37 : 0) : 16) + (self.list?.keeps.trailing ?? 0)
         if kind == .plain, isVeryFirst, !isLit, !bare.contains(.top) { line(turned ? r.minX + gap : text, turned ? text : r.maxX - gap, r.minY) }
         // The line goes with what is next to it too.
-        let open = next.map { n in n.isLit || self.list?.sides.side(of: n) != nil } ?? false
+        let open = next.map { $0.isLit || isAside($0) } ?? false
         if !isLit, !open, !bare.contains(.bottom), lit.contains(.bottom) || last || next?.bare.contains(.top) != true {
             if !last || kind == .plain { line(turned ? r.minX + gap : text, turned ? text : r.maxX - gap, r.maxY - 1) }
             else if kind == .whole { line(foot && !turned ? text : r.minX, foot && turned ? text : r.maxX, r.maxY - 1) }

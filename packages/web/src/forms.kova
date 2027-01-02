@@ -648,7 +648,7 @@ fn (p: mut Page)->refresh_control(node: u32) {
         p->put_form_states(node, bits)
         return
     }
-    if p.options.in_app && p.is_input(node) && p.input_kind(node).is_temporal() {
+    if p.is_input(node) && p.input_kind(node).is_temporal() {
         // The day that the markup gives.
         if (p.view.contents.values.get(node) ?? "") != p.shown_text(node) {
             p->field_changed(node)

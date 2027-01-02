@@ -65,10 +65,10 @@ extension Thing {
     private static func deep(_ n: Int, _ r: CGRect, _ box: Box) -> NSObject { deep(n, r, [], box) }
     /// A row of tabs over the whole screen, and its glass: one more with what an app has over the row, which makes it 56 points higher. A small row
     /// lies 7 points lower, with glass of the same height.
-    public static func row(_ bar: [NSObject], _ r: CGRect, _ whole: CGRect, over: Bool = false, isSmall: Bool = false, _ box: Box) -> NSObject {
-        let up: CGFloat = over ? 56 : 0, down: CGFloat = isSmall ? 7 : 0, r = CGRect(x: r.minX, y: r.minY - up + down, width: r.width, height: r.height + up - down)
+    public static func row(_ bar: [NSObject], _ r: CGRect, _ whole: CGRect, over: Bool = false, isSmall: Bool = false, high: CGFloat? = nil, _ box: Box) -> NSObject {
+        let more: CGFloat = over ? 56 : 0, up = high == nil ? more : 0, down: CGFloat = isSmall ? 7 : 0, r = CGRect(x: r.minX, y: r.minY - up + down, width: r.width, height: r.height + up - down)
         var full = r
-        full.size.height += down
+        full.size.height = (high.map { $0 + more } ?? full.height) + down
         let glass = deep(2, r, [deep(2, r, [box(full, [])], box), box(r, [box(full, [])])], box)
         return box(whole, [box(r, [box(whole, bar), box(r, over ? [glass, glass] : [glass])])])
     }
@@ -80,7 +80,7 @@ extension UIScrollView {
         var i = roomUnderBars
         let r = CGRect(origin: .zero, size: bounds.size), safe = window?.safeAreaInsets ?? .zero, place = convert(bounds, to: nil)
         // Under a bar that has nothing in its row, but a large title under it, or none at all, only what is over that row fades.
-        if isBarFree { i.top = max(safe.top, i.top - UINavigationBar.high) }
+        if isBarFree { i.top = max(safe.top, i.top - highOfFree) }
         // One that doesn't go up and down lies under the hour as it is.
         i.top = isAcross ? safe.top - place.minY : max(i.top, safe.top - place.minY)
         var all: [CGRect] = [], seen: [CGRect] = []

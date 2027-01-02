@@ -125,6 +125,90 @@ import XCTest
         XCTAssertFalse(said.isOn)
         XCTAssertEqual(said.words, "")
     }
+    /// Said around the whole stack, it is the field of its first screen, and ends like one that is said inside.
+    func testTheFieldAroundAStackEnds() throws {
+        final class Box { var on = false }
+        struct Around: View { let box: Box; @State var on = false; @State var words = ""
+            var body: some View { NavigationStack { List(0..<30) { Text("Row \($0)") }.navigationTitle("Rows") }.searchable(text: $words, isPresented: $on, prompt: "Find a row").onChange(of: on) { _, now in box.on = now } } }
+        let box = Box()
+        window.rootViewController = UIHostingController(rootView: Around(box: box))
+        window.makeKeyAndVisible()
+        let low = try XCTUnwrap(room("Find a row"))
+        try tap("Find a row")
+        XCTAssertTrue(box.on)
+        try tap("close")
+        XCTAssertFalse(box.on)
+        XCTAssertEqual(room("Find a row"), low)
+    }
+    /// A tab to search in that is tied to the search: it stands apart, begins the search, and who ends that is back where they came from.
+    func testATabThatBeginsTheSearch() throws {
+        struct Shown: View { let what: String, said: Said; @Environment(\.isSearching) private var on
+            var body: some View { List(0..<30) { Text("\(what) \($0)") }.onAppear { said.log.append("+ " + what) }.onDisappear { said.log.append("- " + what) }.onChange(of: on, initial: true) { said.log.append("\(what) \(on)") } } }
+        struct Three: View { let said: Said, whole: Bool; @State var tab = 1; @State var words = ""
+            @ViewBuilder private var found: some View { if whole { Shown(what: "Found", said: said) } else { Shown(what: "Found", said: said).searchable(text: $words, prompt: "Find a row") } }
+            private var tabs: some View {
+                TabView(selection: $tab) {
+                    Tab("One", systemImage: "house", value: 0) { NavigationStack { Shown(what: "One", said: said) } }
+                    Tab("Two", systemImage: "star", value: 1) { NavigationStack { Shown(what: "Two", said: said) } }
+                    Tab(value: 9, role: .search) { NavigationStack { found } }
+                }.tabViewSearchActivation(.searchTabSelection).onChange(of: tab) { said.log.append("tab \(tab)") }
+            }
+            var body: some View { if whole { tabs.searchable(text: $words, prompt: "Find a row") } else { tabs } }
+        }
+        for whole in [false, true] {
+            let said = Said()
+            window.rootViewController = UIHostingController(rootView: Three(said: said, whole: whole))
+            window.makeKeyAndVisible()
+            XCTAssertEqual(room("One"), CGRect(x: 25, y: 795, width: 94, height: 54))
+            XCTAssertEqual(room("Search"), CGRect(x: 319, y: 791, width: 62, height: 62))
+            for turn in 1...2 {
+                said.log = []
+                let r = try XCTUnwrap(room("Search")), f = Finger(CGPoint(x: r.midX, y: r.midY), in: window)
+                f.down(); f.up()
+                XCTAssertEqual(room("Two"), CGRect(x: 28, y: 798, width: 48, height: 48), "small, with the tab that it came from")
+                XCTAssertEqual(try XCTUnwrap(room("Close")).midX, 370, accuracy: 0.1)
+                XCTAssertEqual(try XCTUnwrap(room("Close")).midY, 514, accuracy: 0.1)
+                XCTAssertEqual(said.log, ["tab 9", "+ Found", "Found false", "- Two", "Found true"] + (whole ? ["Two true"] : []), "\(turn)")
+                said.log = []
+                try tap("Close")
+                XCTAssertNil(room("Close"))
+                XCTAssertEqual(room("Two"), CGRect(x: 111, y: 795, width: 94, height: 54))
+                XCTAssertEqual(said.log, ["tab 1", "Found false"] + (whole ? ["Two false"] : []) + ["+ Two", "Two false", "- Found"], "\(turn)")
+            }
+        }
+    }
+    /// How wide the others are beside it; and with the small one somebody goes back without an end to the search.
+    func testTheTabsBesideTheOneToSearchIn() throws {
+        struct Some: View { let said: Said, names: [String]; @State var tab = 0; @State var words = ""
+            var body: some View {
+                TabView(selection: $tab) {
+                    ForEach(names.indices, id: \.self) { i in Tab(names[i], systemImage: "star", value: i) { List(0..<30) { Text("\(names[i]) \($0)") } } }
+                    Tab(value: 9, role: .search) { NavigationStack { List(0..<30) { Text("Found \($0)") }.searchable(text: $words, prompt: "Find a row") } }
+                }.tabViewSearchActivation(.searchTabSelection).onChange(of: tab) { said.log.append("tab \(tab)") }.onChange(of: words) { said.log.append("words \(words)") }
+            }
+        }
+        for (names, wide, step) in [(["One", "Two"], 94, 86), (["One", "Two", "Three"], 100.667, 90.667), (["One", "Two", "Three", "Four"], 76, 68.667), (["Recommended", "Subscriptions"], 113.667, 105.667)] as [([String], CGFloat, CGFloat)] {
+            let said = Said()
+            window.rootViewController = UIHostingController(rootView: Some(said: said, names: names))
+            window.makeKeyAndVisible()
+            for (i, n) in names.enumerated() {
+                let r = try XCTUnwrap(room(n))
+                XCTAssertEqual(r.minX, 25 + CGFloat(i) * step, accuracy: 0.01, n)
+                XCTAssertEqual(r.width, wide, accuracy: 0.01, n)
+            }
+            guard names.count == 4 else { continue }
+            func press(_ n: String) throws { let r = try XCTUnwrap(room(n), n), f = Finger(CGPoint(x: r.midX, y: r.midY), in: window); f.down(); f.up(); window.layoutIfNeeded() }
+            try press("Search")
+            try tap("R")
+            try tap("Search")
+            XCTAssertEqual(room("One"), CGRect(x: 28, y: 798, width: 48, height: 48))
+            XCTAssertEqual(try XCTUnwrap(room("Close")).midX, 350, accuracy: 0.1)
+            try press("One")
+            try press("Search")
+            XCTAssertEqual(said.log, ["tab 9", "words R", "tab 0", "tab 9"])
+            XCTAssertNotNil(room("Close"), "the search went on")
+        }
+    }
     func testADrawerComesOutWhenItIsPulled() async throws {
         let said = show(.navigationBarDrawer), first = try XCTUnwrap(room("Row 0"))
         XCTAssertNil(room("Find a row"))

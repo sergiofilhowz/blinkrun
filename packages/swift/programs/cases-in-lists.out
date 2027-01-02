@@ -1,0 +1,12 @@
+[main.Case.element(1, attribute: Optional("x")), main.Case.element(2, attribute: Optional("x")), main.Case.config([main.Case.element(3, attribute: Optional("x"))])]
+[main.Case.element(1, attribute: nil), main.Case.element(2, attribute: nil)]
+["x": main.E.a]
+(1, main.E.a)
+[main.E.a]
+["y": main.E.b(1), "z": main.E.a]
+(2, main.E.b(1))
+[main.E.b(2), main.E.a]
+[:]
+(3, main.E.a)
+[main.E.b(2), main.E.a]
+exit 0

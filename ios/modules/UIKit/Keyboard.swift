@@ -39,7 +39,7 @@ import CoreGraphics
         guard again || first !== holder || first != nil else { return }
         let goesOn = first != nil && first !== holder
         holder = first
-        defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() } }
+        defer { if goesOn { (first as? UIView)?.nearest(UITableView.self)?.keysCame() }; UITextInteraction.look() }
         let own = first?.inputView ?? first?.inputViewController?.view, giver = first.flatMap { r in sequence(first: r, next: \.next).first { $0.inputAccessoryView != nil } }, over = giver?.inputAccessoryView
         // Text that is only read can be chosen, and asks for no keys.
         let takes = (first as? UITextView)?.isEditable == false ? nil : first as? any UIKeyInput
@@ -165,8 +165,8 @@ private final class Ears: UITextInputDelegate {
     weak var keys: KeysView?
     func selectionWillChange(_ i: (any UITextInput)?) {}
     func textWillChange(_ i: (any UITextInput)?) {}
-    func selectionDidChange(_ i: (any UITextInput)?) { keys?.look() }
-    func textDidChange(_ i: (any UITextInput)?) { keys?.look() }
+    func selectionDidChange(_ i: (any UITextInput)?) { keys?.look(); UITextInteraction.look() }
+    func textDidChange(_ i: (any UITextInput)?) { keys?.look(); UITextInteraction.look() }
 }
 
 // MARK: The keys

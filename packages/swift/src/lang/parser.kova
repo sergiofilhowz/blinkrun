@@ -93,6 +93,8 @@ pub struct Parser {
     pub lost: Set<u32>,
     // Where `override` is said in the body of a function: in a class that is declared there
     pub overrides: List<u32>,
+    // The types that say `inout` where it has no place, and a `STRAY_…`
+    pub strays: List<[2]u32>,
     // Where a macro or the attributes of a declaration begin, if a comment may be before it: where
     // that is
     pub notes: Map<u32, u32>,
@@ -100,6 +102,8 @@ pub struct Parser {
     grafts: List<[3]u32>,
     // What is of this program's own file
     held: List<Held>,
+    // Where a `#sourceLocation(…)` is
+    moves: Set<u32>,
 }
 
 // So much of the text from `from` on is in memory at `at` too.
@@ -135,9 +139,11 @@ pub fn Parser.new(src: own String, atoms: own Atoms, config: own Config) Parser 
         gaps: List<[2]u32>.new(),
         lost: Set<u32>.new(),
         overrides: List<u32>.new(),
+        strays: List<[2]u32>.new(),
         notes: Map<u32, u32>.new(),
         grafts: List<[3]u32>.new(),
         held: List<Held>.new(),
+        moves: Set<u32>.new(),
     }
 }
 
@@ -189,6 +195,16 @@ pub fn (p: mut Parser)->graft(text: String, macro: u32) [2]u32 {
     let range: [2]u32 = p->add(text)
     p.grafts->push([range[0], range[1], macro])
     return range
+}
+
+// Where the text begins and ends that a macro was replaced with and that has this place; or twice 0
+pub fn (p: Parser).graft_at(at: u32) [2]u32 {
+    for g in p.grafts {
+        if at >= g[0] && at < g[1] {
+            return [g[0], g[1]]
+        }
+    }
+    return [0, 0]
 }
 
 // Whether a node stands between two places. What a macro was replaced with stands where that is.
@@ -520,6 +536,9 @@ fn (p: mut Parser)->back(to: Place) {
     p.tree->keep_first(to.nodes, to.wide, to.lists)
     p.failures->keep_first(to.failures)
     p.gaps->keep_first(to.gaps)
+    for p.strays.len() > 0 && usize(p.strays[p.strays.len() - 1][0]) >= to.nodes {
+        p.strays->pop()
+    }
 }
 
 fn (p: mut Parser)->node(kind: Nk, at: u32, a: u32, b: u32, c: u32) u32 {
@@ -677,11 +696,26 @@ fn (p: mut Parser)->name(text: String) u32 {
         p->expected("identifier can only start with a letter or underscore, not a number")
         return 0
     }
+    if p.is(Tk.Dollar) && p.names_projected() {
+        return p->name_kept()
+    }
     if !p.names() {
         p->expected(text)
         return 0
     }
     let atom: u32 = p.tok.atom
+    p->next()
+    return atom
+}
+
+// The name of something that is called `$x`: only what a macro writes may be.
+fn (p: mut Parser)->name_kept() u32 {
+    let atom: u32 = p.tok.atom
+    if p.graft_at(p.tok.at)[1] == 0 {
+        let name: String = p.atoms.name(atom).clone()
+        let why: String = "the '$' prefix is reserved for implicitly-synthesized declarations"
+        p->mind(p.tok.at, "cannot declare entity named '${name}'; ${why}", false)
+    }
     p->next()
     return atom
 }
