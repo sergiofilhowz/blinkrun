@@ -966,8 +966,17 @@ IN_A_ROW modules_StoreKit_Shop_swift[] = {
 IN_A_ROW modules_StoreKit_Product_swift[] = {
 #embed "../../ios/modules/StoreKit/Product.swift" suffix(,)
 10};
+IN_A_ROW modules_StoreKit_Plans_swift[] = {
+#embed "../../ios/modules/StoreKit/Plans.swift" suffix(,)
+10};
+IN_A_ROW modules_StoreKit_Outside_swift[] = {
+#embed "../../ios/modules/StoreKit/Outside.swift" suffix(,)
+10};
 IN_A_ROW modules_StoreKit_Older_swift[] = {
 #embed "../../ios/modules/StoreKit/Older.swift" suffix(,)
+10};
+IN_A_ROW modules_StoreKit_Ads_swift[] = {
+#embed "../../ios/modules/StoreKit/Ads.swift" suffix(,)
 10};
 IN_A_ROW modules_SpriteKit_Tiles_swift[] = {
 #embed "../../ios/modules/SpriteKit/Tiles.swift" suffix(,)
@@ -4347,7 +4356,10 @@ static const struct {
     {"modules/SpriteKit/Sprites.swift", modules_SpriteKit_Sprites_swift, sizeof modules_SpriteKit_Sprites_swift - 1},
     {"modules/SpriteKit/Textures.swift", modules_SpriteKit_Textures_swift, sizeof modules_SpriteKit_Textures_swift - 1},
     {"modules/SpriteKit/Tiles.swift", modules_SpriteKit_Tiles_swift, sizeof modules_SpriteKit_Tiles_swift - 1},
+    {"modules/StoreKit/Ads.swift", modules_StoreKit_Ads_swift, sizeof modules_StoreKit_Ads_swift - 1},
     {"modules/StoreKit/Older.swift", modules_StoreKit_Older_swift, sizeof modules_StoreKit_Older_swift - 1},
+    {"modules/StoreKit/Outside.swift", modules_StoreKit_Outside_swift, sizeof modules_StoreKit_Outside_swift - 1},
+    {"modules/StoreKit/Plans.swift", modules_StoreKit_Plans_swift, sizeof modules_StoreKit_Plans_swift - 1},
     {"modules/StoreKit/Product.swift", modules_StoreKit_Product_swift, sizeof modules_StoreKit_Product_swift - 1},
     {"modules/StoreKit/Shop.swift", modules_StoreKit_Shop_swift, sizeof modules_StoreKit_Shop_swift - 1},
     {"modules/StoreKit/Views.swift", modules_StoreKit_Views_swift, sizeof modules_StoreKit_Views_swift - 1},
