@@ -115,7 +115,7 @@ import CoreGraphics
     @discardableResult open func resignFirstResponder() -> Bool {
         guard isFirstResponder else { return true }
         guard canResignFirstResponder else { return false }
-        windowOfResponder?.first = nil
+        if let w = windowOfResponder { Keyboard.left(by: self) { w.first = nil } }
         return true
     }
     open var inputView: UIView? { nil }
@@ -140,7 +140,7 @@ import CoreGraphics
     open var keyCommands: [UIKeyCommand]? { nil }
     open var undoManager: UndoManager? { next?.undoManager }
     open var editingInteractionConfiguration: UIEditingInteractionConfiguration { .default }
-    static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:"]
+    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:"]
     /// Whether this one takes the action itself: any that its class declares, and the standard ones only if another class than this has them.
     open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         guard let has = action._holder(in: self) else { return false }

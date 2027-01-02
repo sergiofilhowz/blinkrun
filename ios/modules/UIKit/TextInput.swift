@@ -296,6 +296,10 @@ private final class Picked: UITextSelectionRect {
     func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu?
     func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction?
     func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration?
+    func textView(_ v: UITextView, textItemMenuWillDisplayFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating)
+    func textView(_ v: UITextView, textItemMenuWillEndFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating)
+    func textView(_ v: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool
+    func textView(_ v: UITextView, shouldInteractWith textAttachment: NSTextAttachment, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool
 }
 extension UITextViewDelegate {
     public func textViewShouldBeginEditing(_ v: UITextView) -> Bool { true }
@@ -307,13 +311,11 @@ extension UITextViewDelegate {
     public func textViewDidChangeSelection(_ v: UITextView) {}
     public func textView(_ v: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? { nil }
     public func textView(_ v: UITextView, primaryActionFor textItem: UITextItem, defaultAction a: UIAction) -> UIAction? { a }
-    public func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? { nil }
-}
-@MainActor @preconcurrency public final class UITextItem: NSObject {
-    public enum Content { case link(URL), textAttachment(NSTextAttachment), tag(String) }
-    @MainActor @preconcurrency public final class MenuConfiguration: NSObject { public init(menu: UIMenu) { super.init() } }
-    public let content: Content, range: NSRange
-    init(_ c: Content, _ r: NSRange) { (content, range) = (c, r) }
+    public func textView(_ v: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu m: UIMenu) -> UITextItem.MenuConfiguration? { .init(menu: m) }
+    public func textView(_ v: UITextView, textItemMenuWillDisplayFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating) {}
+    public func textView(_ v: UITextView, textItemMenuWillEndFor textItem: UITextItem, animator: any UIContextMenuInteractionAnimating) {}
+    public func textView(_ v: UITextView, shouldInteractWith URL: URL, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool { true }
+    public func textView(_ v: UITextView, shouldInteractWith textAttachment: NSTextAttachment, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool { true }
 }
 @_foreign public nonisolated struct UIDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), all = Self(rawValue: .max) }
 
@@ -333,7 +335,12 @@ extension UITextViewDelegate {
             var end = 0, last = 0
             all.getParagraphStart(nil, end: &end, contentsEnd: &last, for: NSRange(location: at, length: 0))
             let own = NSRange(location: at, length: last - at), inset = textContainerInset
-            if own.length > 0 { pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top))) }
+            if own.length > 0 {
+                // A link over several lines is tapped on its first one.
+                var links: [NSObject] = []
+                if isSelectable { textStorage.enumerateAttribute(.link, in: own) { v, r, _ in if v != nil, let one = parts(r).first { links.append(AskedPiece(self, .link, all.substring(with: r), parts(r).reduce(.null) { $0.union($1) }, point: convert(CGPoint(x: one.midX, y: one.midY), to: nil))) } } }
+                pieces.append(AskedPiece(self, .textView, all.substring(with: own), laying.words(of: own).offsetBy(dx: inset.left, dy: inset.top), in: links))
+            }
             at = end
         }
         return AskedPart(nil, pieces)
@@ -447,8 +454,20 @@ extension UITextViewDelegate {
         (a[.attachment], a[.link]) = (nil, nil)
         typingAttributes = a
     }
-    open var linkTextAttributes: [NSAttributedString.Key: Any]! = [:], textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, isFindInteractionEnabled = false, usesStandardTextScaling = false
+    private var ownLinks: [NSAttributedString.Key: Any]?
+    /// How links look, whatever is said of them in the text: as what can be tapped, if the app doesn't say it.
+    open var linkTextAttributes: [NSAttributedString.Key: Any]! { get { ownLinks ?? [.foregroundColor: tintColor as Any] } set { ownLinks = newValue; setNeedsDisplay() } }
+    open var textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0), dataDetectorTypes: UIDataDetectorTypes = [], allowsEditingTextAttributes = false, clearsOnInsertion = false, usesStandardTextScaling = false
     @_foreign public nonisolated enum BorderStyle: Int, Sendable { case none, roundedRect }
+    open var isFindInteractionEnabled = false { didSet {
+        guard isFindInteractionEnabled != oldValue else { return }
+        if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: finds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
+    } }
+    open private(set) var findInteraction: UIFindInteraction?
+    private lazy var finds = OwnFinds()
+    /// What a search has found in it, and which of them it is at; and whether that may be only looked at.
+    final var found: [(range: NSRange, isNow: Bool)] = []
+    @_spi(Modules) public final var keepsWords = false
     open var borderStyle = BorderStyle.none { didSet { if borderStyle != .none { unready("a text view with a border") } } }
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
     private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
@@ -491,12 +510,18 @@ extension UITextViewDelegate {
     private var corner: CGPoint { CGPoint(x: textContainerInset.left, y: textContainerInset.top - laying.head) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         fit()
+        for one in found {
+            let p = CGMutablePath()
+            for r in parts(one.range) where r.intersects(bounds) { p.addRoundedRect(in: r, cornerWidth: 3, cornerHeight: 3) }
+            list.fill(.path(p), .color(Looks.ink(one.isNow ? .systemYellow : .systemYellow.withAlphaComponent(0.3), traitCollection)))
+        }
         if isFirstResponder, picked.length > 0 {
             // One shape, since the pieces of two lines touch.
             let p = CGMutablePath()
             for r in parts(picked) { p.addRect(r) }
             list.fill(.path(p), .color(Looks.choice(self)))
         }
+        laying.links = linkTextAttributes
         let all = laying.glyphRange(forBoundingRect: bounds.offsetBy(dx: -corner.x, dy: -corner.y), in: textContainer)
         if all.length > 0 {
             // By the layout manager, which may be an app's own.
@@ -1018,9 +1043,9 @@ extension UITextFieldDelegate {
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? attributedPlaceholder?.string ?? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3
-        // A font of a style brings its own room between lines, another one gets a little, also one by name that wants room.
-        let high = font?.lineHeight ?? 0, more = font.map { $0.isSystem ? $0.leading : 0 } ?? 0, up = { (v: CGFloat) in (v * px - 0.002).rounded(.up) / px }, tall = isSecureTextEntry ? up(high) : more > 0 ? max(22, up(high + more)) : up(high) + 5 / 3.0
-        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, (tall * 3 - 0.01).rounded(.up) / 3 + 29 / 3)) : CGSize(width: w.rounded(.up) + 2 * side, height: (held.isEmpty ? bare : tall) + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0))
+        // Apple's at the twelve sizes of text: a line in whole pixels and a little more, whatever room its style wants between lines. With nothing in it, it isn't lower than 22.
+        let tall = ((font?.lineHeight ?? 0) * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0), high = held.isEmpty ? bare : tall
+        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, high + 8)) : CGSize(width: w.rounded(.up) + 2 * side, height: high + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0))
     }
     /// How high it is with nothing in it.
     @_spi(Modules) public var bare: CGFloat { max(22, (font?.lineHeight ?? 0).rounded(.up)) }
@@ -1043,7 +1068,8 @@ extension UITextFieldDelegate {
         var (left, right) = (r.minX + side, r.maxX - side)
         if leftView != nil, shows(leftViewMode) { left = mirrored(leftViewRect(forBounds: r), in: r).maxX + (borderStyle == .none ? 0 : 7) }
         if rightView != nil, shows(rightViewMode) { right = mirrored(rightViewRect(forBounds: r), in: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = mirrored(clearButtonRect(forBounds: r), in: r).minX - 3 - (effectiveUserInterfaceLayoutDirection == .rightToLeft ? side : 0) }
-        return mirrored(CGRect(x: left, y: r.minY, width: max(0, right - left), height: r.height), in: r)
+        // The bezel's upper edge is a point thicker than its lower one.
+        return mirrored(CGRect(x: left, y: r.minY + (borderStyle == .bezel ? 1 : 0), width: max(0, right - left), height: r.height), in: r)
     }
     open override func layoutSubviews() {
         super.layoutSubviews()

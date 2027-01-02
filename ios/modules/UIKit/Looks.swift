@@ -168,7 +168,7 @@ import CoreGraphics
     /// The tint that the app gave, or the system's own for this, which isn't that of its buttons.
     static func caretInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(red: 66.0 / 255, green: 107.0 / 255, blue: 242.0 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
     /// The ground of what is chosen, and the ink of its two handles. Those of the system's blue are darker than it.
-    static func choice(_ v: UIView) -> CGColor {
+    public static func choice(_ v: UIView) -> CGColor {
         let dark = v.traitCollection.userInterfaceStyle == .dark
         return isBlue(v) ? CGColor(srgbRed: 0, green: 0.345, blue: 0.69, alpha: dark ? 0.33 : 0.2) : ink(v.tintColor, v.traitCollection, dark ? 0.33 : 0.2)
     }
@@ -181,10 +181,25 @@ import CoreGraphics
         func part(_ i: Int) -> CGFloat { all[all.count > 2 ? i : 0] * k + rest }
         return CGColor(srgbRed: part(0), green: part(1), blue: part(2), alpha: 1)
     }
+    /// How far the middle of a handle's dot is from its line
+    public static let handleOff: CGFloat = 5.08
+    /// A line and a dot at both ends of words that are chosen, by the lines
+    public static func handles(into list: DisplayList, _ a: CGRect?, _ b: CGRect?, of v: UIView, _ scale: CGFloat) {
+        let ink = handleInk(v), round: CGFloat = 16.5
+        func end(_ at: CGRect, _ y: CGFloat) {
+            let r = CGRect(x: (at.minX * scale).rounded() / scale, y: at.minY, width: at.width, height: at.height)
+            let dot = Outline.ellipse(CGRect(x: r.midX - round / 2, y: y - round / 2, width: round, height: round))
+            list.shadow(dot, CGSize(width: 0, height: 2), sigma: 8, CGColor(gray: 0, alpha: 0.28), hollow: false)
+            list.fill(capsule(r), .color(ink))
+            list.fill(dot, .color(ink))
+        }
+        if let a { end(a, a.minY - handleOff) }
+        if let b { end(b, b.maxY + handleOff) }
+    }
     static func handleInk(_ v: UIView) -> CGColor { isBlue(v) ? CGColor(srgbRed: 20 / 255, green: 111 / 255, blue: 225 / 255, alpha: 1) : ink(v.tintColor, v.traitCollection) }
     private static func isBlue(_ v: UIView) -> Bool { let c = v.tintColor.resolvedColor(with: v.traitCollection).cgColor; return c == UIColor.tintColor.resolvedColor(with: v.traitCollection).cgColor || c == UIColor.systemBlue.resolvedColor(with: v.traitCollection).cgColor }
     /// The line where the next letter goes, in a view.
-    static func caret(into list: DisplayList, in r: CGRect, of v: UIView) {
+    public static func caret(into list: DisplayList, in r: CGRect, of v: UIView) {
         let seen = Blink.seen(v, r), c = caretInk(v)
         if seen > 0 { list.fill(capsule(CGRect(x: r.minX - 1, y: r.minY, width: 2, height: r.height)), .color(seen < 1 ? c.copy(alpha: c.alpha * seen)! : c)) }
     }

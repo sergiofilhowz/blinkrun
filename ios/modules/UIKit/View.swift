@@ -4,7 +4,9 @@ import CoreGraphics
     public let rawValue: Float
     public init(_ v: Float) { rawValue = v }
     public init(rawValue: Float) { self.rawValue = rawValue }
-    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50)
+    public static let required = Self(1000), defaultHigh = Self(750), defaultLow = Self(250), fittingSizeLevel = Self(50), dragThatCanResizeScene = Self(510), sceneSizeStayPut = Self(500), dragThatCannotResizeScene = Self(490)
+    public static func + (a: Self, b: Float) -> Self { Self(a.rawValue + b) }
+    public static func - (a: Self, b: Float) -> Self { Self(a.rawValue - b) }
 }
 @_foreign("UILayoutConstraintAxis") public nonisolated enum NSLayoutAxis: Int, Sendable { case horizontal, vertical }
 @MainActor @preconcurrency public protocol UICoordinateSpace: NSObjectProtocol {
@@ -615,7 +617,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 
 @MainActor @preconcurrency open class UIImageView: UIView {
-    open var image: UIImage? { didSet { if image !== oldValue { changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
+    open var image: UIImage? { didSet { if image !== oldValue, !CALayer.isQuiet { layer.changes { [self, old = oldValue] in let new = image; image = old; return { self.image = new } }; changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
     open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
     open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
@@ -689,10 +691,18 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
     /// One of them is there: words that an app gave a look of their own, or plain ones.
     private var plain: String?, rich: NSAttributedString?
-    open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; (plain, rich) = (newValue, nil); resized() } }
-    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { (plain, rich) = (nil, newValue); resized() } }
-    open var font: UIFont! = .systemFont(ofSize: 17) { didSet { resized() } }
-    open var textColor: UIColor! = .label { didSet { setNeedsDisplay() } }
+    open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; remembers(); (plain, rich) = (newValue, nil); resized() } }
+    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); resized() } }
+    /// How it was, for a transition that is added once it is another.
+    private func remembers() {
+        layer.changes { [self, old = (plain, rich, font, textColor)] in
+            let new = (plain, rich, font, textColor)
+            (plain, rich, font, textColor) = old
+            return { (self.plain, self.rich, self.font, self.textColor) = new }
+        }
+    }
+    open var font: UIFont! = .systemFont(ofSize: 17) { willSet { remembers() } didSet { resized() } }
+    open var textColor: UIColor! = .label { willSet { remembers() } didSet { if !CALayer.isQuiet { setNeedsDisplay() } } }
     open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
     open var numberOfLines = 1 { didSet { resized() } }
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
@@ -813,7 +823,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let low = (end.baseline * px).rounded() / px
         return last ? (1, low - (l.size.height * px - 0.001).rounded(.up) / px) : (0, l.lines.count == 1 ? low : ((low - end.baseline + one.baseline) * px).rounded() / px)
     }
-    private func resized() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+    private func resized() { guard !CALayer.isQuiet else { return }; setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
 }
 /// Where the words of one line stand in a control that has them in its middle.
 extension UIFont {

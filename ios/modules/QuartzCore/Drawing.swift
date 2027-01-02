@@ -73,12 +73,13 @@ extension CALayer {
         return turnsOver ? CATransform3D(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * bounds.midX, ty: 0)).then(t) : t
     }
     /// The part of its own space that it and those in it may draw on.
-    private var reach: CGRect {
+    var extent: CGRect {
         var r = bounds
         if shadowOpacity > 0 { r = r.union((shadowPath?.boundingBoxOfPath ?? bounds).offsetBy(dx: shadowOffset.width, dy: shadowOffset.height).insetBy(dx: -3 * shadowRadius, dy: -3 * shadowRadius)) }
         if !masksToBounds {
             let turns = copies.map { around($0).flat }
-            for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.reach.applying(one.toSuper).applying(t)) } }
+            for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.extent.applying(one.toSuper).applying(t)) } }
+            if isGeometryFlipped { r = r.union(r.offsetBy(dx: 0, dy: bounds.minY + bounds.maxY - r.minY - r.maxY)) }
         }
         return r
     }
@@ -89,19 +90,55 @@ extension CALayer {
         for (_, a) in animations where !Self.isStill {
             guard let a = a as? CATransition, let before = a.before, let now = a.moment(clock(Frame.time)) else { continue }
             let p = CGFloat(a.startProgress) + CGFloat(a.timingFunction.map { $0.value(at: now.part) } ?? now.part) * CGFloat(a.endProgress - a.startProgress)
-            if speed != 0 { Frame.moves = true }
+            if clock(Frame.time + 1) != clock(Frame.time) { Frame.moves = true }
+            pass(a, before, p, into: list) { show(into: list, scale: scale, under: under) }
+            return
+        }
+        show(into: list, scale: scale, under: under)
+    }
+    /// What was there and what is, as a transition has both of them at this part of its way.
+    private func pass(_ t: CATransition, _ before: DisplayList, _ p: CGFloat, into list: DisplayList, now: () -> Void) {
+        let place = toSuper, w = bounds.width, h = bounds.height
+        // The way that the new one goes, in the space of the layer above.
+        let way: CGVector = switch t.subtype { case .fromRight?: CGVector(dx: -w, dy: 0); case .fromTop?: CGVector(dx: 0, dy: -h); case .fromBottom?: CGVector(dx: 0, dy: h); default: CGVector(dx: w, dy: 0) }
+        let far = CGPoint(x: way.dx * place.a + way.dy * place.c, y: way.dx * place.b + way.dy * place.d)
+        func lay(_ k: CGFloat, opacity: CGFloat, _ body: () -> Void) {
+            list.save()
+            list.transform(CGAffineTransform(translationX: far.x * k, y: far.y * k))
+            list.layer(opacity: opacity)
+            body()
+            list.restore()
+            list.restore()
+        }
+        switch t.type {
+        // The one that comes is all there half of the way on, and from there the other one goes.
+        case .push, .moveIn, .reveal:
+            let old = { lay(t.type == .moveIn ? 0 : p, opacity: min(1, 2 - 2 * p)) { list.append(before) } }, new = { lay(t.type == .reveal ? 0 : p - 1, opacity: min(1, 2 * p), now) }
+            if t.type == .reveal { new(); old() } else { old(); new() }
+        case .flip:
+            // One plate with two sides turns around its middle, as far back as its near edge needs to stay as high as it was. It is seen from
+            // one and a half times as far as it is wide and high together, and gets darker the less of it is seen.
+            let all = (p < 0.5 ? t.drawn : extent).applying(place), m = CGPoint(x: bounds.midX, y: bounds.midY).applying(place), side = way.dx != 0
+            let part = p < 0.5 ? p : p - 1, angle = part * .pi * (way.dx + way.dy > 0 ? 1 : -1), dim = 1 - 1.5 * abs(part)
+            var deep = CATransform3DIdentity
+            deep.m34 = -1 / (1.5 * (w + h))
+            let back = CATransform3DMakeTranslation(0, 0, -(side ? w : h) / 2 * abs(sin(angle)))
+            list.turned(all, CATransform3DMakeTranslation(-m.x, -m.y, 0).then(CATransform3DMakeRotation(angle, side ? 0 : -1, side ? 1 : 0, 0)).then(back).then(deep).then(CATransform3DMakeTranslation(m.x, m.y, 0)).onPlane)
+            list.layer(filters: [.colors([dim, 0, 0, 0, 0, 0, dim, 0, 0, 0, 0, 0, dim, 0, 0, 0, 0, 0, 1, 0])])
+            if p < 0.5 { list.append(before) } else { now() }
+            list.restore()
+            list.restore()
+        default:
             // Both at once, as much of each as makes one whole.
             list.layer()
             list.layer(opacity: 1 - p, blend: .plusLighter)
             list.append(before)
             list.restore()
             list.layer(opacity: p, blend: .plusLighter)
-            show(into: list, scale: scale, under: under)
+            now()
             list.restore()
             list.restore()
-            return
         }
-        show(into: list, scale: scale, under: under)
     }
     /// The px of a point in the last picture, for one that is to be made between two.
     nonisolated(unsafe) static var lastScale: CGFloat = 3
@@ -123,7 +160,7 @@ extension CALayer {
         } else {
             // Turned away from who looks at it.
             if !isDoubleSided { let m = place.onPlane; if (m[0] * m[4] - m[1] * m[3]) * m[8] < 0 { return } }
-            list.turned(reach, place.onPlane, smooth: isSmooth)
+            list.turned(extent, place.onPlane, smooth: isSmooth)
         }
         writeOwn(into: list, scale: scale)
         list.restore()
@@ -133,7 +170,6 @@ extension CALayer {
         displayIfNeeded()
         var ends = 0
         if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
-        if isGeometryFlipped { unready("a layer whose y goes up") as Void }
         // The end of a spring is less than what can be seen, and needs no group of its own.
         let opacity = isWrittenAbove || opacity > 0.998 ? 1 : opacity
         let blend = mixing
@@ -267,16 +303,16 @@ extension CAGradientLayer {
         let all = (colors ?? []).map { $0 as! CGColor }
         guard !all.isEmpty, !bounds.isEmpty else { return }
         let stops: [Ink.Stop] = CGGradient(layer: all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }).stops
-        func at(_ p: CGPoint) -> CGPoint { CGPoint(x: bounds.minX + p.x * bounds.width, y: bounds.minY + p.y * bounds.height) }
-        let a = at(startPoint), b = at(endPoint)
+        // It is made in a square of 1 by 1 and drawn out with it: from corner to corner, the other two corners have the same colour.
+        let a = startPoint, b = endPoint, room = CGAffineTransform(a: bounds.width, b: 0, c: 0, d: bounds.height, tx: bounds.minX, ty: bounds.minY)
         switch type {
         case .radial:
             // An ellipse, whose half width and height the end point says.
             let rx = abs(b.x - a.x), ry = abs(b.y - a.y)
             guard rx > 0, ry > 0 else { return }
-            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y)), smooth: isSmooth)
-        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x)), smooth: isSmooth)
-        default: list.fill(outline, .linear(stops, a, b), smooth: isSmooth)
+            list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y).concatenating(room)), smooth: isSmooth)
+        case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x), room), smooth: isSmooth)
+        default: list.fill(outline, .linear(stops, a, b, room), smooth: isSmooth)
         }
     }
 }

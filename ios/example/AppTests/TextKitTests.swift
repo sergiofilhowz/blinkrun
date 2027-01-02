@@ -492,7 +492,35 @@ import XCTest
         XCTAssertEqual(Seen.runs(Text(s).lineLimit(2), 150), "4+4R+5+4R+1|4+5R")
         XCTAssertEqual(Seen.runs(Text("abc def"), 300), "7")
     }
+    /// Letters that come one after the other, as those do that an attribute of the app's own says.
+    func testLettersComeOneAfterTheOther() {
+        func ink(_ elapsed: Double) -> [Bool] {
+            let come = Text("HHHH").customAttribute(Coming()).bold(), v = Text("HH \(come)").font(.system(size: 20, design: .monospaced)).foregroundStyle(.black).textRenderer(Comes(elapsed: elapsed)).fixedSize()
+            let c = UIHostingController(rootView: v), w = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+            w.rootViewController = c
+            w.isHidden = false
+            w.layoutIfNeeded()
+            defer { w.isHidden = true }
+            let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }), one = 1266.0 * 20 / 2048, from = 100 - 3.5 * one
+            return [0, 1, 3, 4, 5, 6].map { k in (0..<Int(one) - 1).contains { x in (0..<40).contains { y in p.at(from + Double(k) * one + Double(x) + 0.5, Double(y) + 0.5)[0] < 128 } } }
+        }
+        XCTAssertEqual(ink(0), [true, true, false, false, false, false])
+        XCTAssertEqual(ink(0.5), [true, true, true, true, false, false])
+        XCTAssertEqual(ink(1), [true, true, true, true, true, true])
+    }
 }
+private struct Coming: TextAttribute {}
+private struct Comes: TextRenderer, Animatable {
+    var elapsed: Double
+    var animatableData: Double { get { elapsed } set { elapsed = newValue } }
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        for run in layout.allRuns {
+            guard run[Coming.self] != nil else { ctx.draw(run); continue }
+            for (i, slice) in run.enumerated() where Double(i) < elapsed * Double(run.count) { var c = ctx; c.opacity = 1; c.draw(slice, options: .disablesSubpixelQuantization) }
+        }
+    }
+}
+extension Text.Layout { fileprivate var allRuns: some RandomAccessCollection<Text.Layout.Run> { flatMap { line in line } } }
 /// Tells which runs a text has for who draws it.
 private struct Seen: TextRenderer {
     final class Told: @unchecked Sendable { var runs = "" }

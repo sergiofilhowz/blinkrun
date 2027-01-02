@@ -4,7 +4,7 @@ import CoreGraphics
 
 open nonisolated class UIGraphicsRendererFormat: NSObject, NSCopying, @unchecked Sendable {
     public internal(set) var bounds = CGRect.zero
-    public required override init() { super.init() }
+    public override init() { super.init() }
     open class func `default`() -> Self { self.init() }
     open class func preferred() -> Self { self.init() }
     open func copy(with: NSZone? = nil) -> Any { let f = type(of: self).init(); f.bounds = bounds; return f }

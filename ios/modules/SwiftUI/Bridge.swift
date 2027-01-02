@@ -10,8 +10,11 @@ public struct UIViewRepresentableContext<R: UIViewRepresentable> { public let co
     static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator)
     func makeCoordinator() -> Coordinator
     func sizeThatFits(_ p: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize?
+    /// How it was said before there was a `sizeThatFits`, and still is by some
+    func _overrideSizeThatFits(_ size: inout CGSize, in proposedSize: _ProposedSize, uiView: UIViewType)
 }
-extension UIViewRepresentable { public static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator) {}; public func sizeThatFits(_ p: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize? { nil }; public var body: Never { unready("the body of \(Self.self)") } }
+public struct _ProposedSize: Equatable, Sendable { var width: CGFloat?, height: CGFloat? }
+extension UIViewRepresentable { public static func dismantleUIView(_ v: UIViewType, coordinator: Coordinator) {}; public func _overrideSizeThatFits(_ size: inout CGSize, in proposedSize: _ProposedSize, uiView: UIViewType) {}; public func sizeThatFits(_ p: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize? { nil }; public var body: Never { unready("the body of \(Self.self)") } }
 extension UIViewRepresentable where Coordinator == Void { public func makeCoordinator() {} }
 public struct UIViewControllerRepresentableContext<R: UIViewControllerRepresentable> { public let coordinator: R.Coordinator; public var transaction = Transaction(), environment = EnvironmentValues() }
 @MainActor @preconcurrency public protocol UIViewControllerRepresentable: View where Body == Never {
@@ -26,21 +29,6 @@ public struct UIViewControllerRepresentableContext<R: UIViewControllerRepresenta
 }
 extension UIViewControllerRepresentable { public static func dismantleUIViewController(_ c: UIViewControllerType, coordinator: Coordinator) {}; public func sizeThatFits(_ p: ProposedViewSize, uiViewController: UIViewControllerType, context: Context) -> CGSize? { nil }; public var body: Never { unready("the body of \(Self.self)") } }
 extension UIViewControllerRepresentable where Coordinator == Void { public func makeCoordinator() {} }
-
-public struct UIGestureRecognizerRepresentableContext<R: UIGestureRecognizerRepresentable> { public let coordinator: R.Coordinator, converter: UIGestureRecognizerRepresentableCoordinateSpaceConverter; public var environment = EnvironmentValues() }
-@MainActor @preconcurrency public struct UIGestureRecognizerRepresentableCoordinateSpaceConverter { public var localLocation: CGPoint { unready("where a gesture is in a view") }; public var localTranslation: CGPoint? { unready("where a gesture is in a view") }; public var localVelocity: CGPoint? { unready("where a gesture is in a view") }; public func location(in: some CoordinateSpaceProtocol) -> CGPoint { unready("where a gesture is in a view") }; public func translation(in: some CoordinateSpaceProtocol) -> CGPoint? { unready("where a gesture is in a view") }; public func velocity(in: some CoordinateSpaceProtocol) -> CGPoint? { unready("where a gesture is in a view") } }
-@MainActor @preconcurrency public protocol UIGestureRecognizerRepresentable {
-    associatedtype UIGestureRecognizerType: UIGestureRecognizer
-    associatedtype Coordinator = Void
-    typealias Context = UIGestureRecognizerRepresentableContext<Self>
-    typealias CoordinateSpaceConverter = UIGestureRecognizerRepresentableCoordinateSpaceConverter
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator
-    func makeUIGestureRecognizer(context: Context) -> UIGestureRecognizerType
-    func updateUIGestureRecognizer(_ g: UIGestureRecognizerType, context: Context)
-    func handleUIGestureRecognizerAction(_ g: UIGestureRecognizerType, context: Context)
-}
-extension UIGestureRecognizerRepresentable { public func updateUIGestureRecognizer(_ g: UIGestureRecognizerType, context: Context) {}; public func handleUIGestureRecognizerAction(_ g: UIGestureRecognizerType, context: Context) {} }
-extension UIGestureRecognizerRepresentable where Coordinator == Void { public func makeCoordinator(converter: CoordinateSpaceConverter) {} }
 
 public struct UIHostingConfiguration<Content: View, Background: View>: UIContentConfiguration {
     let content: Content, under: Background

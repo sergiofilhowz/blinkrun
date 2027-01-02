@@ -7,6 +7,14 @@ import UniformTypeIdentifiers
 @MainActor @preconcurrency public final class WKWebViewConfiguration: NSObject, @preconcurrency NSCopying, @preconcurrency NSSecureCoding {
     public var userContentController = WKUserContentController(), websiteDataStore = WKWebsiteDataStore.default(), preferences = WKPreferences(), defaultWebpagePreferences: WKWebpagePreferences! = WKWebpagePreferences(), processPool = WKProcessPool()
     public var allowsInlineMediaPlayback = false, allowsPictureInPictureMediaPlayback = true, allowsAirPlayForMediaPlayback = true, suppressesIncrementalRendering = false, applicationNameForUserAgent: String?, mediaTypesRequiringUserActionForPlayback: WKAudiovisualMediaTypes = [], dataDetectorTypes: WKDataDetectorTypes = [], ignoresViewportScaleLimits = false, limitsNavigationsToAppBoundDomains = false, upgradeKnownHostsToHTTPS = true, supportsAdaptiveImageGlyph = false, writingToolsBehavior = UIWritingToolsBehavior.default, showsSystemScreenTimeBlockingView = true
+    /// Chosen by the letter or by what is large enough: an iPhone has long done as it likes.
+    @available(*, deprecated) public var selectionGranularity: WKSelectionGranularity { get { WKSelectionGranularity(rawValue: granularity)! } set { granularity = newValue.rawValue } }
+    private var granularity = 0
+    /// Where an app says that its views stay: others' pages fail. An app that names no domains in its Info.plist has no such limit.
+    func lets(_ url: URL?) -> Bool {
+        guard limitsNavigationsToAppBoundDomains, let all = Bundle.main.object(forInfoDictionaryKey: "WKAppBoundDomains") as? [String], !all.isEmpty, let url, ["http", "https"].contains(url.scheme?.lowercased()), let host = url.host?.lowercased() else { return true }
+        return all.contains { host == $0.lowercased() || host.hasSuffix("." + $0.lowercased()) }
+    }
     private(set) var schemes: [String: any WKURLSchemeHandler] = [:]
     /// The window of a page that the view is to be, 0 for none
     var window: UInt32 = 0
@@ -33,10 +41,11 @@ import UniformTypeIdentifiers
     public func urlSchemeHandler(forURLScheme s: String) -> (any WKURLSchemeHandler)? { schemes[s.lowercased()] }
 }
 @MainActor @preconcurrency public final class WKProcessPool: NSObject {}
+@_foreign public enum WKSelectionGranularity: Int, Sendable { case dynamic, character }
 @_foreign public struct WKAudiovisualMediaTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let audio = Self(rawValue: 1), video = Self(rawValue: 2), all = Self(rawValue: .max) }
 @_foreign public struct WKDataDetectorTypes: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let phoneNumber = Self(rawValue: 1), link = Self(rawValue: 2), address = Self(rawValue: 4), all = Self(rawValue: .max) }
-@MainActor @preconcurrency public final class WKPreferences: NSObject { var told: [Pages.Held] = []; public var minimumFontSize: CGFloat = 0 { didSet { for t in told { t.view?.behaves() } } }; public var javaScriptCanOpenWindowsAutomatically = false, isFraudulentWebsiteWarningEnabled = true, isTextInteractionEnabled = true, isElementFullscreenEnabled = false, isSiteSpecificQuirksModeEnabled = true, shouldPrintBackgrounds = false, inactiveSchedulingPolicy = InactiveSchedulingPolicy.suspend; @_foreign("WKInactiveSchedulingPolicy") public enum InactiveSchedulingPolicy: Int, Sendable { case suspend, throttle, none } }
-@MainActor @preconcurrency public final class WKWebpagePreferences: NSObject { @_foreign("WKContentMode") public enum ContentMode: Int, Sendable { case recommended, mobile, desktop }; public var allowsContentJavaScript = true, preferredContentMode = ContentMode.recommended, isLockdownModeEnabled = false; var copied: WKWebpagePreferences { let p = WKWebpagePreferences(); (p.allowsContentJavaScript, p.preferredContentMode, p.isLockdownModeEnabled) = (allowsContentJavaScript, preferredContentMode, isLockdownModeEnabled); return p } }
+@MainActor @preconcurrency public final class WKPreferences: NSObject { var told: [Pages.Held] = []; public var minimumFontSize: CGFloat = 0 { didSet { for t in told { t.view?.behaves() } } }; public var javaScriptCanOpenWindowsAutomatically = false, isFraudulentWebsiteWarningEnabled = true, isTextInteractionEnabled = true, isSiteSpecificQuirksModeEnabled = true, shouldPrintBackgrounds = false, inactiveSchedulingPolicy = InactiveSchedulingPolicy.suspend; public var isElementFullscreenEnabled = false { didSet { for t in told { t.view?.behaves() } } }; @_foreign("WKInactiveSchedulingPolicy") public enum InactiveSchedulingPolicy: Int, Sendable { case suspend, throttle, none } }
+@MainActor @preconcurrency public final class WKWebpagePreferences: NSObject { @_foreign("WKContentMode") public enum ContentMode: Int, Sendable { case recommended, mobile, desktop }; @_foreign("WKWebpagePreferencesUpgradeToHTTPSPolicy") public enum UpgradeToHTTPSPolicy: Int, Sendable { case keepAsRequested, automaticFallbackToHTTP, userMediatedFallbackToHTTP, errorOnFailure }; public var preferredHTTPSNavigationPolicy = UpgradeToHTTPSPolicy.keepAsRequested, allowsContentJavaScript = true, preferredContentMode = ContentMode.recommended, isLockdownModeEnabled = false; var copied: WKWebpagePreferences { let p = WKWebpagePreferences(); (p.allowsContentJavaScript, p.preferredContentMode, p.isLockdownModeEnabled, p.preferredHTTPSNavigationPolicy) = (allowsContentJavaScript, preferredContentMode, isLockdownModeEnabled, preferredHTTPSNavigationPolicy); return p } }
 public protocol WKURLSchemeTask: NSObjectProtocol { var request: URLRequest { get }; func didReceive(_ r: URLResponse); func didReceive(_ d: Data); func didFinish(); func didFailWithError(_ e: any Error) }
 @MainActor @preconcurrency public protocol WKURLSchemeHandler: NSObjectProtocol { func webView(_ w: WKWebView, start: any WKURLSchemeTask); func webView(_ w: WKWebView, stop: any WKURLSchemeTask) }
 
@@ -158,7 +167,7 @@ extension WKNavigationDelegate {
         (x, y, width, height) = (number("left", "screenx"), number("top", "screeny"), number("width", "innerwidth"), number("height", "innerheight"))
     }
 }
-@MainActor @preconcurrency public final class WKContextMenuElementInfo: NSObject { public let linkURL: URL? = nil }
+@MainActor @preconcurrency public final class WKContextMenuElementInfo: NSObject { public let linkURL: URL?; init(_ u: URL?) { linkURL = u } }
 @MainActor @preconcurrency public protocol WKUIDelegate: NSObjectProtocol {
     func webView(_ w: WKWebView, createWebViewWith: WKWebViewConfiguration, for: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView?
     func webViewDidClose(_ w: WKWebView)
@@ -173,6 +182,10 @@ extension WKNavigationDelegate {
     func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void)
     func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo) async -> [URL]?
     func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void)
+    func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo) async -> UIContextMenuConfiguration?
+    func webView(_ w: WKWebView, contextMenuWillPresentForElement: WKContextMenuElementInfo)
+    func webView(_ w: WKWebView, contextMenuForElement: WKContextMenuElementInfo, willCommitWithAnimator: any UIContextMenuInteractionCommitAnimating)
+    func webView(_ w: WKWebView, contextMenuDidEndForElement: WKContextMenuElementInfo)
 }
 extension WKUIDelegate {
     public func webView(_ w: WKWebView, createWebViewWith: WKWebViewConfiguration, for: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
@@ -187,7 +200,11 @@ extension WKUIDelegate {
     public func webView(_ w: WKWebView, requestDeviceOrientationAndMotionPermissionFor: WKSecurityOrigin, initiatedByFrame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) { decisionHandler(.prompt) }
     public func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) { Task { completionHandler(await webView(w, runOpenPanelWith: p, initiatedByFrame: f)) } }
     public func webView(_ w: WKWebView, runOpenPanelWith: WKOpenPanelParameters, initiatedByFrame: WKFrameInfo) async -> [URL]? { Choice.goesOn(); return nil }
-    public func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) { completionHandler(nil) }
+    public func webView(_ w: WKWebView, contextMenuConfigurationForElement e: WKContextMenuElementInfo, completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) { Task { completionHandler(await webView(w, contextMenuConfigurationForElement: e)) } }
+    public func webView(_ w: WKWebView, contextMenuConfigurationForElement: WKContextMenuElementInfo) async -> UIContextMenuConfiguration? { nil }
+    public func webView(_ w: WKWebView, contextMenuWillPresentForElement: WKContextMenuElementInfo) {}
+    public func webView(_ w: WKWebView, contextMenuForElement: WKContextMenuElementInfo, willCommitWithAnimator: any UIContextMenuInteractionCommitAnimating) {}
+    public func webView(_ w: WKWebView, contextMenuDidEndForElement: WKContextMenuElementInfo) {}
 }
 @MainActor @preconcurrency public final class WKBackForwardListItem: NSObject { fileprivate(set) var id: UInt32; var picture: UIImage?; public let url: URL, initialURL: URL; public internal(set) var title: String?; init(_ i: UInt32, _ u: URL, _ from: URL) { (id, url, initialURL) = (i, u, from) } }
 @MainActor @preconcurrency public final class WKBackForwardList: NSObject {

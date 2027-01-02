@@ -8,7 +8,7 @@ import CoreGraphics
 @MainActor @preconcurrency open class UICollectionViewCompositionalLayoutConfiguration: NSObject, NSCopying {
     open var scrollDirection = UICollectionView.ScrollDirection.vertical, interSectionSpacing: CGFloat = 0, contentInsetsReference = UIContentInsetsReference.safeArea
     open var boundarySupplementaryItems: [NSCollectionLayoutBoundarySupplementaryItem] = []
-    public required override init() { super.init() }
+    public override init() { super.init() }
     open func copy(with zone: NSZone? = nil) -> Any {
         let c = type(of: self).init()
         (c.scrollDirection, c.interSectionSpacing, c.contentInsetsReference, c.boundarySupplementaryItems) = (scrollDirection, interSectionSpacing, contentInsetsReference, boundarySupplementaryItems)

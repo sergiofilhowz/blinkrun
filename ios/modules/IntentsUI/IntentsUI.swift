@@ -31,7 +31,7 @@ open class INUIAddVoiceShortcutButton: UIButton {
         titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
         layer.cornerRadius = cornerRadius
         if [.whiteOutline, .blackOutline, .automaticOutline].contains(style) { layer.borderWidth = 1; layer.borderColor = ink.cgColor }
-        addAction(UIAction { [weak self] _ in MainActor.assumeIsolated { if let self, let shortcut { delegate?.present(INUIAddVoiceShortcutViewController(shortcut: shortcut), for: self) } } }, for: .primaryActionTriggered)
+        addAction(UIAction { [weak self] _ in MainActor.assumeIsolated { if let self, let shortcut { self.delegate?.present(INUIAddVoiceShortcutViewController(shortcut: shortcut), for: self) } } }, for: .primaryActionTriggered)
     }
     open override var intrinsicContentSize: CGSize { CGSize(width: 140, height: 50) }
 }

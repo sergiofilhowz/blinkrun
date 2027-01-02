@@ -69,6 +69,10 @@ pub struct Module {
     pub c_flags: List<String>,
     pub headers: String,
     pub needs: List<String>,
+    // The modules that a header of its own names, which every file of it then sees, and whoever
+    // imports it: `#import <UIKit/UIKit.h>` in `Eureka.h`, or in the header that bridges an app to
+    // C
+    pub shown: List<String>,
     // The folder of its own, in the app's, that its resources lie in
     pub bundle: String,
     // It is a package's.
@@ -96,6 +100,7 @@ pub fn Module.of(name: String) Module {
         c_flags: List<String>.new(),
         headers: "",
         needs: List<String>.new(),
+        shown: List<String>.new(),
         bundle: "",
         outside: false,
         makes_macros: false,
@@ -261,7 +266,9 @@ fn (m: mut Module)->take_folder(folder: String, below: String, left_out: Set<Str
             continue
         }
         if one.kind == fs::Kind.Dir && !ends_as(one.name, WHOLE) {
-            m->take_folder(at, name, left_out, io)
+            if !is_file("${at}/Package.swift", io) {
+                m->take_folder(at, name, left_out, io)
+            }
         } else {
             m->take(at, one.name)
         }

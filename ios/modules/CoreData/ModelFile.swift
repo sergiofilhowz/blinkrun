@@ -14,7 +14,7 @@ extension NSManagedObjectModel {
     func _read(_ url: URL) -> Bool {
         var at = url
         if url.pathExtension == "momd" {
-            guard let about = NSDictionary(contentsOf: url.appendingPathComponent("VersionInfo.plist")), let now = about["NSManagedObjectModel_CurrentVersionName"] as? String else { return false }
+            guard let about = NSDictionary(contentsOf: url.appendingPathComponent("VersionInfo.plist")), let now = about["NSManagedObjectModel_CurrentVersionName"] as? String ?? (about["NSManagedObjectModel_VersionHashes"] as? [String: Any])?.keys.min() else { return false }
             at = url.appendingPathComponent(now + ".mom")
         }
         guard let data = try? Data(contentsOf: at) else { return false }

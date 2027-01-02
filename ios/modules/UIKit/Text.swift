@@ -444,12 +444,19 @@ open class NSLayoutManager: NSObject {
 
     /// What no line has to do with: how letters look only as long as somebody says so, and paragraphs that aren't shown.
     var overlay: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { painted = nil } }
+    /// How a text view has its links.
+    var links: [NSAttributedString.Key: Any] = [:] { didSet { if !(links as NSDictionary).isEqual(oldValue as NSDictionary) { painted = nil } } }
     private var painted: NSTextStorage?
     var folds: [NSRange] = []
     private var looks: NSTextStorage? {
-        guard !overlay.isEmpty, let s = textStorage else { return textStorage }
+        guard !overlay.isEmpty || !links.isEmpty, let s = textStorage else { return textStorage }
         if let painted { return painted }
-        let all = NSTextStorage(attributedString: s), whole = NSRange(location: 0, length: s.length)
+        let whole = NSRange(location: 0, length: s.length)
+        var at: [NSRange] = []
+        if !links.isEmpty { s.enumerateAttribute(.link, in: whole) { v, r, _ in if v != nil { at.append(r) } } }
+        if overlay.isEmpty, at.isEmpty { painted = s; return s }
+        let all = NSTextStorage(attributedString: s)
+        for r in at { all.addAttributes(links, range: r) }
         for one in overlay { all.addAttributes(one.a, range: NSIntersectionRange(one.range, whole)) }
         painted = all
         return all

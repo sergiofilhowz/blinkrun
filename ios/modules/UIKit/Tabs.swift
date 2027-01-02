@@ -32,8 +32,8 @@ import CoreGraphics
     public override init() { kind = nil; super.init() }
     public init(title: String?, image: UIImage?, tag: Int) { kind = nil; super.init(); (self.title, self.image, self.tag) = (title, image, tag) }
     public init(title: String?, image: UIImage?, selectedImage: UIImage?) { kind = nil; super.init(); (self.title, self.image, self.selectedImage) = (title, image, selectedImage) }
-    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = String(system: Self.names[k.rawValue]) }
-    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = String(system: Self.names[k.rawValue]) }; coder.nib?.read(self) }
+    public init(tabBarSystemItem k: SystemItem, tag: Int) { kind = k; super.init(); self.tag = tag; title = String(system: Self.names[k.rawValue], as: "tab") }
+    public required init?(coder: NSCoder) { kind = coder.nib?.tab; super.init(); if let k = kind { title = String(system: Self.names[k.rawValue], as: "tab") }; coder.nib?.read(self) }
     open var selectedImage: UIImage? { didSet { changed() } }
     open var badgeValue: String? { didSet { changed() } }
     open var badgeColor: UIColor? { didSet { changed() } }
@@ -234,7 +234,7 @@ extension UITabBarControllerDelegate {
     func dressed() -> UITabBarItem { item.fills = true; dress(); return item }
 }
 @MainActor @preconcurrency open class UISearchTab: UITab {
-    public init(title: String = String(system: "Search"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
+    public init(title: String = String(system: "Search", as: "tab"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
 }
 
 @MainActor @preconcurrency open class UITabBarController: UIViewController, UITabBarDelegate {
@@ -324,7 +324,7 @@ extension UITabBarControllerDelegate {
     private var count: Int { own.isEmpty ? all.count : shown.count - left }
     /// The last of five tabs leads to those that have no room.
     private var most: Int { count > 5 ? 4 : count }
-    private lazy var more: UINavigationController = { let n = UINavigationController(rootViewController: MoreTabs(self)); n.title = String(system: "More"); return n }()
+    private lazy var more: UINavigationController = { let n = UINavigationController(rootViewController: MoreTabs(self)); n.title = String(system: "More", as: "tab"); return n }()
     open var moreNavigationController: UINavigationController { more }
     private func controller(_ i: Int) -> UIViewController? { own.isEmpty ? all.indices.contains(i) ? all[i] : nil : shown.indices.contains(i) ? shown[i].stands : nil }
     fileprivate var rest: [UIViewController] { (most..<max(most, count)).compactMap(controller) }
@@ -356,6 +356,7 @@ extension UITabBarControllerDelegate {
         shows()
     }
     private var seat: Seat? { viewIfLoaded as? Seat }
+    var hasBar: Bool { seat?.hasBar ?? false }
     private func shows() {
         tabBar.selectedItem = inMore ? moreItem : now < most ? item(now) : nil
         let told = said
@@ -447,7 +448,7 @@ extension UITabBarControllerDelegate {
                 guard let self, let own, own.shift === p else { return }
                 var left: (() -> Void)?, there: (() -> Void)?
                 p.views = (was.view, c.view)
-                p.stands = { [unowned self] who, first in who === c ? first ? .zero : place(c) : first ? place(was) : .zero }
+                p.stands = { [unowned self] who, first in who === c ? first ? .zero : self.place(c) : first ? self.place(was) : .zero }
                 p.over = { [weak self, weak own] ok in
                     guard let self, let own else { return }
                     let stays = ok ? c : was
@@ -475,11 +476,12 @@ extension UITabBarControllerDelegate {
         private var clear: UIEdgeInsets { var i = safeAreaInsets; if hasBar, own.tabBar.isTranslucent || shown?.goesUnder(.bottom, clear: false) != true { i.bottom = high }; if plate != nil, !(hasBar && own.tabBar.isSmall) { i.bottom = hasBar ? i.bottom + 56 : 62 }; return i }
         /// As high where it ends above the screen's edge as it is there
         private var high: CGFloat { BarSize.tabs + max(safeAreaInsets.bottom, window?.safeAreaInsets.bottom ?? 0) }
-        private var hasBar: Bool { !away && !own.tabBar.isHidden }
+        var hasBar: Bool { !away && !own.tabBar.isHidden }
         /// Where the view of a screen goes: up to the bar, if it doesn't go on under it
         private func place(_ c: UIViewController) -> CGRect {
             var r = room.bounds
-            if hasBar, !c.goesUnder(.bottom, clear: own.tabBar.isTranslucent) { r.size.height -= clear.bottom }
+            // A stack goes on under it, and ends its own screens there.
+            if hasBar, !(c is UINavigationController), !c.goesUnder(.bottom, clear: own.tabBar.isTranslucent) { r.size.height -= clear.bottom }
             return r
         }
         override func layoutSubviews() { super.layoutSubviews(); lay() }
@@ -496,7 +498,7 @@ extension UITabBarControllerDelegate {
 @_spi(Modules) public final class MoreTabs: UITableViewController {
     private let all: () -> [UITabBarItem], pick: (Int) -> Void
     private var canMove: () -> Bool = { false }
-    public init(_ all: @escaping () -> [UITabBarItem], _ pick: @escaping (Int) -> Void) { (self.all, self.pick) = (all, pick); super.init(style: .plain); title = String(system: "More") }
+    public init(_ all: @escaping () -> [UITabBarItem], _ pick: @escaping (Int) -> Void) { (self.all, self.pick) = (all, pick); super.init(style: .plain); title = String(system: "More", as: "tab") }
     fileprivate convenience init(_ t: UITabBarController) {
         self.init({ [weak t] in t?.rest.map { $0.tabBarItem! } ?? [] }) { [weak t] in if let t { t.moreNavigationController.pushViewController(t.rest[$0], animated: true) } }
         canMove = { [weak t] in t?.customizableViewControllers?.isEmpty == false }

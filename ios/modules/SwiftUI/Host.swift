@@ -96,11 +96,11 @@
     private var overrides: [ObjectIdentifier: Animation?] = [:]
     /// Those under whom nothing is to move in this turn, and who said it
     private var calm: Set<ObjectIdentifier> = []
-    func isStill(for n: Node) -> Bool { isStill || !calm.isEmpty && n.ups().contains { calm.contains(ObjectIdentifier($0)) } }
+    func isStill(for n: Node) -> Bool { isStill || !calm.isEmpty && n.told { calm.contains(ObjectIdentifier($0)) ? true : nil } == true }
     var stirs: Bool { busy && (motion != nil || !overrides.isEmpty) }
     func motion(for n: Node) -> Animation? {
         guard busy else { return nil }
-        if !overrides.isEmpty { for one in n.ups() { if let a = overrides[ObjectIdentifier(one)] { return a } } }
+        if !overrides.isEmpty, let a = n.told({ overrides[ObjectIdentifier($0)] }) { return a }
         return motion
     }
     func moves(under n: Node, _ a: Animation?) { if busy, !isStill { overrides[ObjectIdentifier(n)] = .some(a) } }
@@ -198,8 +198,14 @@
         match(new)
         guard stirs || flowing else { return }
         flowing = flowing || stirs
-        func visit(_ b: Box) { guard b.canvas != nil else { return }; b.moved(self); for one in b.inside { visit(one) } }
-        visit(shown)
+        let mixed = !overrides.isEmpty
+        func visit(_ b: Box, _ by: Node?) {
+            guard b.canvas != nil else { return }
+            b.moved(self, by: by)
+            let by = mixed && b is Moved && (b.node as? any Told)?.toldIn == turn ? b.node : by
+            for one in b.inside { visit(one, by) }
+        }
+        visit(shown, nil)
     }
     /// The screens of stacks that have just come. Apple's hear that they came before they have their size: a first screen has none yet, and one that is pushed all of the phone.
     /// So a `scrollTo` said there to what is in a lazy stack of a first screen leads nowhere, and whoever reads sizes reads those.
@@ -461,6 +467,8 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     public var rootView: Content { didSet { if isViewLoaded { hostView.host.show(rootView) } } }
     public init(rootView: Content) { self.rootView = rootView; super.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { unready("a controller out of a nib") }
+    /// For a class of an app's own that a storyboard makes: it says itself what it shows.
+    public init?(coder: NSCoder, rootView: Content) { self.rootView = rootView; super.init(coder: coder) }
     private var hostView: HostView { loadViewIfNeeded(); return own }
     private lazy var own = HostView(frame: UIScreen.main.bounds)
     var tells: (inout EnvironmentValues) -> Void = { _ in } { didSet { if isViewLoaded { own.host.more = tells; own.host.traitsChanged() } } }
@@ -497,6 +505,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []
+    public var _disableSafeArea: Bool { get { safeAreaRegions == [] } set { safeAreaRegions = newValue ? [] : .all } }
     public var safeAreaRegions = SafeAreaRegions.all { didSet { if isViewLoaded { own.host.regions = safeAreaRegions; own.host.unplaced() } } }
     open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); scheme(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
 }

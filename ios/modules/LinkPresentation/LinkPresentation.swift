@@ -1,4 +1,4 @@
-import UIKit
+@_spi(Modules) import UIKit
 import UniformTypeIdentifiers
 
 // What a link leads to: its title and picture, read from the page itself, and a card that shows them. How the card looks wasn't compared
@@ -24,6 +24,7 @@ open class LPLinkMetadata: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     }
     public func copy(with: NSZone? = nil) -> Any { let m = LPLinkMetadata(); (m.originalURL, m.url, m.title, m.iconProvider, m.imageProvider, m.videoProvider, m.remoteVideoURL) = (originalURL, url, title, iconProvider, imageProvider, videoProvider, remoteVideoURL); return m }
 }
+extension LPLinkMetadata: Introduces { @_spi(Modules) public var introduced: (title: String?, from: URL?, icon: NSItemProvider?, picture: NSItemProvider?) { (title, originalURL ?? url, iconProvider, imageProvider) } }
 /// Good for one page.
 open class LPMetadataProvider: NSObject, @unchecked Sendable {
     open var shouldFetchSubresources = true, timeout: TimeInterval = 30
@@ -110,7 +111,7 @@ open class LPLinkView: UIView {
         host.text = metadata.title == nil ? nil : name
         accessibilityLabel = [metadata.title, name].compactMap { $0 }.joined(separator: ", ")
         picture.image = nil
-        if let p = metadata.imageProvider { let m = metadata; p.loadObject(ofClass: UIImage.self) { [weak self] i, _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let self, metadata === m, let i = i as? UIImage { picture.image = i; setNeedsLayout(); invalidateIntrinsicContentSize() } } } } }
+        if let p = metadata.imageProvider { let m = metadata; p.loadObject(ofClass: UIImage.self) { [weak self] i, _ in DispatchQueue.main.async { MainActor.assumeIsolated { if let self, self.metadata === m, let i = i as? UIImage { self.picture.image = i; self.setNeedsLayout(); self.invalidateIntrinsicContentSize() } } } } }
         setNeedsLayout()
         invalidateIntrinsicContentSize()
     }

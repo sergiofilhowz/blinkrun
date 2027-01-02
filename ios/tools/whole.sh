@@ -90,7 +90,8 @@ announced = int(announced.group(1))
 found = {'in its last lines': sum(int(n) for n in re.findall(r'^  (\d+) (?:passed|skipped|failed)\b', said, re.M)),
          'in results.json': len(json.load(open(f'{folder}/results.json'))),
          'in junit.xml': len(re.findall(r'<testcase\b', open(f'{folder}/junit.xml', errors='replace').read()))}
-lost = [f'{n} {where}' for where, n in found.items() if n != announced]
+# A class may make more of them as it starts (SQLite.swift has two that do). Then all three know of those.
+lost = [f'{n} {where}' for where, n in found.items() if n != max(announced, *found.values())]
 if lost:
     sys.exit(f'LOST: {log} announced {announced} tests, and there are {", ".join(lost)}')
 END

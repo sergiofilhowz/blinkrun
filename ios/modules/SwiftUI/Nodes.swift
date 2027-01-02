@@ -30,11 +30,15 @@ final class PassNode<V: View>: OneNode {
     override var outer: Node? { guard let of = (V.self as? any Given_.Type)?.to else { return nil }; return ups().dropFirst().first { ($0 as? any Modifying)?.by == of } }
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env) = (v as? V, env); waiting = false; again() }
     override func ended() { view = nil }
+    override var isPlace: Bool { V.self is any Placed.Type }
     override func again() {
         guard let view else { return }
         // What a closure of it reads is watched, as in a body.
         var inner: (any View)?
         Reading.by(self) { withObservationTracking { inner = of(view, self) } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        var env = env
+        // What stands there may stand in such a place itself: that of what is around.
+        if isPlace { env[told: "placeholder"] = env[told: "placeholder"].map { Array($0.dropFirst()) } }
         if let inner { kid = growAny(kid, inner, env) } else if let old = kid { lose(old); kid = nil; reshaped() }
     }
 }
@@ -49,6 +53,8 @@ extension Optional: MayChange {}
 extension AnyView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own } } }
 extension Given: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own.own } } }
 extension _ViewModifier_Content: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.own.own } } }
+private protocol Placed {}
+extension PlaceholderContentView: Placed {}
 extension PlaceholderContentView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { _, n in n.env[told: "placeholder"]?.first as? any View } } }
 extension Optional: Grown where Wrapped: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v } } }
 extension Group: Grown where Content: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { PassNode<Self>(up, host, env) { v, _ in v.content } } }

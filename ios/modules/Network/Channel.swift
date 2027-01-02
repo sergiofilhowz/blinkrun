@@ -54,7 +54,8 @@ public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equata
     }
     deinit { inner.cancel() }
     public static func == (a: NetworkChannel, b: NetworkChannel) -> Bool { a === b }
-    public var id: String { inner.debugDescription.split(separator: " ").first.map { String($0.dropFirst()) } ?? "" }
+    /// The number that it goes by in what is written of it
+    public var id: String { inner.debugDescription.split(separator: " ").first.map { String($0.dropFirst(2)) } ?? "" }
     public var debugDescription: String { inner.debugDescription }
     public var maximumDatagramSize: Int { inner.maximumDatagramSize }
     public var parameters: NWParameters { inner.parameters }
@@ -67,7 +68,12 @@ public class NetworkChannel<ApplicationProtocol: NetworkProtocolOptions>: Equata
             c.requestEstablishmentReport(queue: channels) { if let r = $0 { k.resume(returning: r) } else { k.resume(throwing: NWError.posix(.ENOTCONN)) } }
         }
     }
-    public func dataTransferReport() async throws -> NWConnection.DataTransferReport { unready("NetworkChannel.dataTransferReport") }
+    /// It begins where it is asked for, and so nothing has gone yet.
+    public func dataTransferReport() async throws -> NWConnection.DataTransferReport {
+        try await ready()
+        let r = inner.startDataTransferReport()
+        return await withCheckedContinuation { k in r.collect(queue: channels) { k.resume(returning: $0) } }
+    }
 
     func begin() { inner.start(queue: channels) }
     private typealias Piece = (bytes: Data?, came: _Came)
@@ -200,9 +206,9 @@ public final class NetworkConnection<ApplicationProtocol: NetworkProtocolOptions
 }
 extension NetworkConnection where ApplicationProtocol: OneToOneProtocol {
     public convenience init(to endpoint: NWEndpoint, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) { self.init(endpoint, builder()._stack) }
-    public convenience init(to endpoint: NWEndpoint, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: endpoint, using: builder.parameters)) }
+    public convenience init(to endpoint: NWEndpoint, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: endpoint, using: builder.whole)) }
     public convenience init(to provider: any Connectable, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) { self.init(provider._endpoint, builder()._stack) }
-    public convenience init(to provider: any Connectable, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: provider._endpoint, using: builder.parameters)) }
+    public convenience init(to provider: any Connectable, using builder: NWParametersBuilder<ApplicationProtocol>) { self.init(NWConnection(to: provider._endpoint, using: builder.whole)) }
     @discardableResult public func onPathUpdate(_ handler: @escaping @isolated(any) @Sendable (NetworkConnection<ApplicationProtocol>, NWPath) -> Void) -> Self {
         inner.pathUpdateHandler = { [weak self] p in guard let self else { return }; news.tell { await handler(self, p) } }
         return self
@@ -240,7 +246,7 @@ public final class NetworkListener<ApplicationProtocol: NetworkProtocolOptions>:
     private var ran = false, heard: StateUpdateHandler?
     private init(_ p: NWParameters, _ s: (any ListenerProvider)?) throws { inner = try NWListener(using: p); inner.service = s?.service }
     public convenience init(for provider: (any ListenerProvider)? = nil, @ProtocolStackBuilder<ApplicationProtocol> using builder: () -> ApplicationProtocol) throws { let p = NWParameters(); builder()._stack.put(on: p); try self.init(p, provider) }
-    public convenience init(for provider: (any ListenerProvider)? = nil, using builder: NWParametersBuilder<ApplicationProtocol>) throws { try self.init(builder.parameters, provider) }
+    public convenience init(for provider: (any ListenerProvider)? = nil, using builder: NWParametersBuilder<ApplicationProtocol>) throws { try self.init(builder.whole, provider) }
     deinit { inner.cancel() }
     /// There is one when it is known.
     public var port: NWEndpoint.Port? { inner.port == .any ? nil : inner.port }

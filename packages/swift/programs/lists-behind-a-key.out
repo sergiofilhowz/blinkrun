@@ -1,0 +1,101 @@
+add
+   names 2 new ["one"] old [] at [0] 
+   -> ["one"]
+add all
+   names 2 new ["two"] old [] at [1] 
+   names 2 new ["three"] old [] at [2] 
+   -> ["one", "two", "three"]
+insert
+   names 2 new ["zero"] old [] at [0] 
+   -> ["zero", "one", "two", "three"]
+insert two
+   names 2 new ["x", "y"] old [] at [1, 3] 
+   -> ["zero", "x", "one", "y", "two", "three"]
+remove
+   names 3 new [] old ["x"] at [1] 
+   -> ["zero", "one", "y", "two", "three"]
+remove at
+   names 3 new [] old ["zero"] at [0] 
+   -> ["one", "y", "two", "three"]
+remove last
+   names 3 new [] old ["three"] at [3] 
+   -> ["one", "y", "two"]
+replace
+   names 4 new ["r"] old ["one"] at [0] 
+   -> ["r", "y", "two"]
+replace two
+   names 4 new ["p", "q"] old ["r", "y"] at [0, 1] 
+   -> ["p", "q", "two"]
+set at
+   names 4 new ["s"] old ["p"] at [0] 
+   -> ["s", "q", "two"]
+exchange
+   names 4 new ["q"] old ["s"] at [0] 
+   names 4 new ["s"] old ["q"] at [1] 
+   -> ["q", "s", "two"]
+remove two
+   names 3 new [] old ["q", "s"] at [0, 1] 
+   -> ["two"]
+set array
+   names 4 new ["l"] old ["two"] at [0] 
+   names 2 new ["m"] old [] at [1] 
+   names 2 new ["n"] old [] at [2] 
+   -> ["l", "m", "n"]
+remove all
+   names 3 new [] old ["n"] at [2] 
+   names 3 new [] old ["m"] at [1] 
+   names 3 new [] old ["l"] at [0] 
+   -> []
+add
+   words 2 new ["one"] old [] at [1] 
+   -> ["a", "one"]
+add all
+   words 2 new ["two"] old [] at [2] 
+   words 2 new ["three"] old [] at [3] 
+   -> ["a", "one", "two", "three"]
+insert
+   words 2 new ["zero"] old [] at [0] 
+   -> ["zero", "a", "one", "two", "three"]
+insert two
+   words 2 new ["x", "y"] old [] at [1, 3] 
+   -> ["zero", "x", "a", "y", "one", "two", "three"]
+remove
+   words 3 new [] old ["x"] at [1] 
+   -> ["zero", "a", "y", "one", "two", "three"]
+remove at
+   words 3 new [] old ["zero"] at [0] 
+   -> ["a", "y", "one", "two", "three"]
+remove last
+   words 3 new [] old ["three"] at [4] 
+   -> ["a", "y", "one", "two"]
+replace
+   words 4 new ["r"] old ["a"] at [0] 
+   -> ["r", "y", "one", "two"]
+replace two
+   words 4 new ["p", "q"] old ["r", "y"] at [0, 1] 
+   -> ["p", "q", "one", "two"]
+set at
+   words 4 new ["s"] old ["p"] at [0] 
+   -> ["s", "q", "one", "two"]
+exchange
+   words 4 new ["q"] old ["s"] at [0] 
+   words 4 new ["s"] old ["q"] at [1] 
+   -> ["q", "s", "one", "two"]
+remove two
+   words 3 new [] old ["q", "s"] at [0, 1] 
+   -> ["one", "two"]
+set array
+   words 4 new ["l"] old ["one"] at [0] 
+   words 4 new ["m"] old ["two"] at [1] 
+   words 2 new ["n"] old [] at [2] 
+   -> ["l", "m", "n"]
+remove all
+   words 3 new [] old ["n"] at [2] 
+   words 3 new [] old ["m"] at [1] 
+   words 3 new [] old ["l"] at [0] 
+   -> []
+   names 1 new ["whole"] old [] at [] 
+1 true 0 (
+    whole
+)
+exit 0

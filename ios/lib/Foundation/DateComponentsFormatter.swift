@@ -133,7 +133,7 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
             return l.joined(n.indices.map { one($0, "uw", f.string(from: NSNumber(value: $0 == 0 && minus ? -n[$0] : n[$0])) ?? "") }, "luw")
         case .positional:
             let pad = zeroFormattingBehavior.contains(.pad)
-            var out: [String] = [], i = 0
+            var out: [String] = [], days: [String] = [], i = 0
             while i < n.count {
                 var j = i + 1
                 if units[i] >= 4 { while j < n.count, units[j] == units[j - 1] + 1 { j += 1 } }
@@ -141,10 +141,11 @@ open class DateComponentsFormatter: Formatter, @unchecked Sendable {
                     // `h:mm:ss`, or with a point between them, or with two figures for the first.
                     let way = l.list("ud"), form = j - i == 1 || way.count < 3 ? "h:m" : way[j - i == 3 ? 1 : units[i] == 4 ? 0 : 2]
                     out.append((i..<j).map { figures($0, least: pad || $0 > i || form.utf8.dropFirst().first == form.utf8.first ? 2 : 1) }.joined(separator: form.contains(".") ? "." : ":"))
-                } else { out.append(one(i, "un", figures(i))) }
+                } else { days.append(one(i, "un", figures(i))) }
                 i = j
             }
-            return out.joined(separator: " ")
+            // What stands before a time is a list of its own.
+            return ((days.isEmpty ? [] : [l.joined(days, "lun")]) + out).joined(separator: " ")
         }
     }
 }

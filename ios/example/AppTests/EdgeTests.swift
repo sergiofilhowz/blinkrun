@@ -29,6 +29,35 @@ import XCTest
         w.layoutIfNeeded()
         XCTAssertEqual(said(c.view), "116 627 0 0")
     }
+    func testAScreenThatEndsOverToolsKeepsWhatTheyTakeBesides() {
+        let c = UIViewController(), nav = UINavigationController(rootViewController: c)
+        c.toolbarItems = [UIBarButtonItem(title: "Tool", style: .plain, target: nil, action: nil)]
+        nav.isToolbarHidden = false
+        let w = whole(nav)
+        defer { w.isHidden = true }
+        for (edges, want) in [(UIRectEdge.all, "0 874 116 86"), ([], "116 710 0 52"), (.top, "0 826 116 52"), (.bottom, "116 758 0 86")] {
+            c.edgesForExtendedLayout = edges
+            w.layoutIfNeeded()
+            XCTAssertEqual(said(c.view), want, "\(edges)")
+        }
+    }
+    func testAPictureIsNoHigherThanItsRow() {
+        final class Rows: UITableViewController {
+            override func tableView(_ t: UITableView, numberOfRowsInSection: Int) -> Int { 3 }
+            override func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {
+                let c = UITableViewCell(style: i.row == 1 ? .subtitle : .default, reuseIdentifier: nil), size = [CGSize(width: 750, height: 750), CGSize(width: 300, height: 100), CGSize(width: 20, height: 20)][i.row]
+                c.textLabel?.text = "Row"
+                c.detailTextLabel?.text = "More"
+                c.imageView?.image = UIGraphicsImageRenderer(size: size).image { UIColor.red.setFill(); $0.fill(CGRect(origin: .zero, size: size)) }
+                return c
+            }
+        }
+        let c = Rows(), w = whole(c)
+        defer { w.isHidden = true }
+        XCTAssertEqual(c.tableView.visibleCells.map(\.frame.height), [52, 62, 52])
+        XCTAssertEqual(c.tableView.visibleCells.map { $0.imageView!.frame }, [CGRect(x: 16, y: 0, width: 52, height: 52), CGRect(x: 16, y: 0, width: 186, height: 62), CGRect(x: 16, y: 16, width: 20, height: 20)])
+        XCTAssertEqual(c.tableView.visibleCells[0].textLabel!.frame.minX, 83)
+    }
     func testABarGoesUp() async throws {
         let c = UITableViewController(), nav = UINavigationController(rootViewController: c), w = whole(nav)
         defer { w.isHidden = true }

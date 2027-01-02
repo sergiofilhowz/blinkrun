@@ -25,7 +25,9 @@ extension UIGestureRecognizerDelegate {
     private var told: [Told] = []
     weak var on: UIView?
     /// Told like a target and before all of them, for the module's own.
-    var ear: (() -> Void)?
+    @_spi(Modules) public final var ear: (() -> Void)?
+    /// Which fingers it hears of, for the module's own.
+    @_spi(Modules) public final var takes: ((UITouch) -> Bool)?
     var fingers: [UITouch] = [], mustFail: [UIGestureRecognizer] = [], later: Timer?
 
     public init(target: Any?, action: Selector?) { super.init(); if let target, let action { addTarget(target, action: action) } }

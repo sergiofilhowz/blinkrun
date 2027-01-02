@@ -121,6 +121,8 @@ extension View {
     public nonisolated func colorScheme(_ s: ColorScheme) -> some View { kept("environment", Env { $0.colorScheme = s }) }
     public nonisolated func redacted(reason: RedactionReasons) -> some View { kept("redacted", reason) }
     public nonisolated func unredacted() -> some View { kept("unredacted") }
+    /// A widget dims it while it waits for what comes next. An app's own views never wait.
+    public nonisolated func invalidatableContent(_ on: Bool = true) -> some View { self }
     public nonisolated func privacySensitive(_ on: Bool = true) -> some View { kept("privacySensitive", on) }
     public nonisolated func imageScale(_ s: Image.Scale) -> some View { kept("imageScale", s) }
     public nonisolated func statusBarHidden(_ h: Bool = true) -> some View { kept("statusBarHidden", h) }
@@ -224,6 +226,10 @@ extension View {
     public nonisolated func scrollIndicatorsFlash(onAppear: Bool) -> some View { kept("scrollIndicatorsFlash", Flashes(0, first: onAppear)) }
     public nonisolated func scrollIndicatorsFlash(trigger: some Equatable) -> some View { kept("scrollIndicatorsFlash", Self.flashes(trigger)) }
     private nonisolated static func flashes<V: Equatable>(_ v: V) -> Doing { Flashes(v, first: false) }
+    /// The bar that finds words in an editor in it.
+    public nonisolated func findNavigator(isPresented: Binding<Bool>) -> some View { kept("findNavigator", isPresented) }
+    public nonisolated func findDisabled(_ off: Bool = true) -> some View { kept("findDisabled", off) }
+    public nonisolated func replaceDisabled(_ off: Bool = true) -> some View { kept("replaceDisabled", off) }
     public nonisolated func scrollDisabled(_ d: Bool) -> some View { kept("scrollDisabled", d) }
     public nonisolated func scrollClipDisabled(_ d: Bool = true) -> some View { kept("scrollClipDisabled", d) }
     public nonisolated func scrollBounceBehavior(_ b: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { kept("scrollBounceBehavior", b, axes) }
@@ -293,7 +299,7 @@ extension View {
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", { (v: AnyHashable) -> (any View)? in (v.base as? D).map { destination($0) } }) }
-    public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: @escaping () -> C) -> some View { kept("navigationDestination", Leads({ isPresented.wrappedValue ? destination() : nil }, off: { isPresented.wrappedValue = false })) }
+    public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> C) -> some View { let there = destination(); return kept("navigationDestination", Leads({ isPresented.wrappedValue ? there : nil }, off: { isPresented.wrappedValue = false })) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Leads({ item.wrappedValue.map { destination($0) } }, off: { item.wrappedValue = nil })) }
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
     public nonisolated func toolbar<V: View>(id: String, @ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
@@ -315,3 +321,10 @@ public enum PopoverAttachmentAnchor { case rect(Anchor<CGRect>.Source), point(Un
 public struct PresentationDetent: Hashable, Sendable { let own: Int, value: CGFloat; public static let medium = Self(own: 0, value: 0), large = Self(own: 1, value: 0); public static func fraction(_ f: CGFloat) -> Self { Self(own: 2, value: f) }; public static func height(_ h: CGFloat) -> Self { Self(own: 3, value: h) } }
 public struct PresentationAdaptation: Sendable { let own: Int; public static let automatic = Self(own: 0), none = Self(own: 1), popover = Self(own: 2), sheet = Self(own: 3), fullScreenCover = Self(own: 4) }
 public struct SensoryFeedback: Equatable, Sendable { let name: String, strength: Double; init(_ n: String, _ s: Double = 1) { (name, strength) = (n, s) }; public enum Flexibility: Sendable { case rigid, solid, soft }; public enum Weight: Sendable { case light, medium, heavy }; public static let success = Self("success"), warning = Self("warning"), error = Self("error"), selection = Self("selection"), increase = Self("increase"), decrease = Self("decrease"), start = Self("start"), stop = Self("stop"), alignment = Self("alignment"), levelChange = Self("levelChange"), impact = Self("impact"); public static func impact(weight: Weight = .medium, intensity: Double = 1) -> Self { Self("impact \(weight)", intensity) }; public static func impact(flexibility: Flexibility, intensity: Double = 1) -> Self { Self("impact \(flexibility)", intensity) } }
+
+/// A view that hears a publisher.
+public struct SubscriptionView<PublisherType: Publisher, Content: View>: View where PublisherType.Failure == Never {
+    public var content: Content, publisher: PublisherType, action: (PublisherType.Output) -> Void
+    public nonisolated init(content: Content, publisher: PublisherType, action: @escaping (PublisherType.Output) -> Void) { (self.content, self.publisher, self.action) = (content, publisher, action) }
+    public var body: some View { content.onReceive(publisher, perform: action) }
+}

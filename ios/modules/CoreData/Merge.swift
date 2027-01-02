@@ -146,7 +146,8 @@ extension NSManagedObjectContext {
             there._set(i, v)
         }
     }
-    final func _drop(_ o: NSManagedObject, for there: NSManagedObject) { delete(o); processPendingChanges() }
+    /// One that was never saved stays what it is, without a row of its own.
+    final func _drop(_ o: NSManagedObject, for there: NSManagedObject) { if o._state.contains(.inserted) { _unlist(o) } else { delete(o); processPendingChanges() } }
     final func _stays(_ o: NSManagedObject, _ now: _Row) { _deleted.remove(o, ordered: true); o._state.remove(.deleted); o._marks = _Marks(); renew(o, now) }
     /// Somebody has deleted what was changed here.
     final func _wasDeleted(_ o: NSManagedObject, comesBack: Bool) {

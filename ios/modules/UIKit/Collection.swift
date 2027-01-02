@@ -490,7 +490,7 @@ import CoreGraphics
         down = i
         waits?.invalidate()
         // A finger that scrolls doesn't light the cell that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; let q = t.location(in: self); if hasMenu, abs(q.x - p.x) < 10, abs(q.y - p.y) < 10 { menus.touched(i, at: p) }; light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; let q = t.location(in: self); if hasMenu, abs(q.x - p.x) < 10, abs(q.y - p.y) < 10 { self.menus.touched(i, at: p) }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }
@@ -643,7 +643,7 @@ import CoreGraphics
     /// What a layout can ask about a change that is under way
     struct Passing { let way: Passage, olds: [Kept: UICollectionViewLayoutAttributes], fresh: Set<IndexPath> }
     private(set) var passing: Passing?
-    open func performBatchUpdates(_ updates: (() -> Void)?, completion: ((Bool) -> Void)? = nil) {
+    open func performBatchUpdates(@_noescape _ updates: (() -> Void)?, completion: ((Bool) -> Void)? = nil) {
         known()
         depth += 1
         updates?()

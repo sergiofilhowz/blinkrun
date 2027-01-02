@@ -1,4 +1,5 @@
 @_spi(Modules) import QuartzCore
+@_spi(Modules) import UIKit
 
 // Curves and springs, and how far something has gone along them. SwiftUI's own springs aren't a formula: they go in steps of a
 // 300th of a second, so that one can be bent to another place, or made stiffer, while it swings.
@@ -254,4 +255,9 @@ struct Flow<V: VectorArithmetic> {
         if !ways.isEmpty { Frame.moves = true }
         return ways.isEmpty ? goal : at
     }
+}
+
+extension UIView {
+    /// What is changed moves as it would with SwiftUI.
+    public class func animate(_ animation: Animation, changes: () -> Void, completion: (() -> Void)? = nil) { moves(animation.rests, by: { animation.value(at: $0) }, changes, completion) }
 }

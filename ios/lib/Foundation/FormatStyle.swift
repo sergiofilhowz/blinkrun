@@ -574,14 +574,18 @@ extension Duration {
             var parts: Int128 = 1
             for _ in 0..<p.digits { parts *= 10 }
             func sign(_ rest: Int128) -> String { minus && rest != 0 ? l.symbols[4] : "" }
+            /// What stands between them, and how many figures the first has at least: `1:02:06`, `1.02.06`, `01:02:06`
+            func way(_ i: Int) -> (String, Int) { let all = l.list("ud"), one = all.count > i ? Array(all[i].utf8) : []; return (one.contains(46) ? "." : ":", one.count > 1 && one[0] == one[1] ? 2 : 1) }
             guard p.seconds else {
                 let m = Duration.rounded(minus ? -all : all, to: Duration.second * 60, p.rounding, minus: minus)
-                return sign(m) + Duration.number(m / 60, of: 0, l, least: p.pad, fraction: 0, grouping: grouping.on) + ":" + Duration.number(m % 60, of: 0, l, least: 2, fraction: 0)
+                let (colon, least) = way(0)
+                return sign(m) + Duration.number(m / 60, of: 0, l, least: max(least, p.pad), fraction: 0, grouping: grouping.on) + colon + Duration.number(m % 60, of: 0, l, least: 2, fraction: 0)
             }
             let t = Duration.rounded(minus ? -all : all, to: Duration.second / parts, p.rounding, minus: minus), s = t / parts
-            var out = sign(t) + Duration.number(p.hours ? s / 3600 : s / 60, of: 0, l, least: p.pad, fraction: 0, grouping: grouping.on)
-            if p.hours { out += ":" + Duration.number(s / 60 % 60, of: 0, l, least: 2, fraction: 0) }
-            return out + ":" + Duration.number(t % (60 * parts), of: p.digits, l, least: 2, fraction: p.digits)
+            let (colon, least) = way(p.hours ? 1 : 2)
+            var out = sign(t) + Duration.number(p.hours ? s / 3600 : s / 60, of: 0, l, least: max(least, p.pad), fraction: 0, grouping: grouping.on)
+            if p.hours { out += colon + Duration.number(s / 60 % 60, of: 0, l, least: 2, fraction: 0) }
+            return out + colon + Duration.number(t % (60 * parts), of: p.digits, l, least: 2, fraction: p.digits)
         }
     }
     public struct UnitsFormatStyle: Foundation.FormatStyle, Sendable {

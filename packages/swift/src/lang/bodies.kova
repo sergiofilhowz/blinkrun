@@ -28,6 +28,8 @@ struct Frame {
     apart: u32,
     // The optional of what nobody knows yet that it goes to, or 0: `compactMap { … }`
     maybe: u32,
+    // The one statement that there is in it, or 0
+    only: u32,
 }
 
 // `[]` or `[:]`
@@ -1186,6 +1188,7 @@ fn (w: mut Program)->check_inside(
         empties: List<u32>.new(),
         apart: 0,
         maybe: maybe,
+        only: w.only_one(node),
     }
     var given: u32 = result
     let n: Node = w.node(node)
@@ -1332,6 +1335,7 @@ fn (w: mut Program)->each_way(node: u32, scope: u32, to: u32, ways: mut Ways) {
                 empties: List<u32>.new(),
                 apart: 0,
                 maybe: 0,
+                only: 0,
             }
             let count: usize = w.p.tree.count(n.a)
             if count == 0 {
@@ -1492,12 +1496,19 @@ fn (w: mut Program)->main_statements(node: u32) {
         empties: List<u32>.new(),
         apart: 0,
         maybe: 0,
+        only: 0,
     }
     var at: u32 = 0
     for i in 0..<w.p.tree.count(list) {
         let one: u32 = w.p.tree.item(list, i)
         match w.node(one).kind {
-            Nk.Function, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Macro => {}
+            Nk.Function,
+            Nk.Extension,
+            Nk.Operator,
+            Nk.PrecedenceGroup,
+            Nk.Macro,
+            Nk.Associated,
+            Nk.Deinit => {}
             Nk.Var => {
                 if w.names_nothing(one) {
                     at = w->statement(one, at, mut f)
@@ -1514,6 +1525,7 @@ fn (w: mut Program)->hoist(list: u32, scope: u32) u32 {
     var functions = false
     for i in 0..<w.p.tree.count(list) {
         let node: u32 = w.p.tree.item(list, i)
+        w->check_local(node)
         match w.node(node).kind {
             Nk.Function => functions = true
             Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias => {
@@ -1736,10 +1748,50 @@ fn (w: mut Program)->statement_here(node: u32, scope: u32, f: mut Frame) u32 {
             let decl: u32 = w->declare_local(node)
             w.outside->put(decl, scope)
         }
-        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias, Nk.Import => {}
-        _ => w->solve(node, 0, scope)
+        Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol, Nk.TypeAlias => {}
+        // `check_local` refuses these.
+        Nk.Import, Nk.Extension, Nk.Operator, Nk.PrecedenceGroup, Nk.Associated, Nk.Deinit => {}
+        _ => {
+            let logged: usize = w.log.len()
+            let told: usize = w.problems.len()
+            let out: u32 = w->solve(node, 0, scope)
+            if out == T_ERROR && f.only == node && f.result == T_VOID && w.nobody_said(told) {
+                // `{ _ in fatal("no") }` that gives nothing, of a `func fatal<T>() -> T`: that is
+                // what its `T` is.
+                w.log->keep_first(logged)
+                w->forget(told, node)
+                w->solve(node, T_VOID, scope)
+            }
+        }
     }
     return scope
+}
+
+fn (w: Program).nobody_said(from: usize) bool {
+    for i in from..<w.problems.len() {
+        let text: String = w.problems[i].text
+        if text.ends_with("could not be inferred") || text.ends_with("said to know the type") {
+            return true
+        }
+    }
+    return false
+}
+
+// The one statement of a closure, or of a block; or 0
+fn (w: Program).only_one(node: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Closure {
+        return 0
+    }
+    return w.only_in(w.field(n.a, CL_BLOCK))
+}
+
+fn (w: Program).only_in(block: u32) u32 {
+    let list: u32 = w.node(block).a
+    if w.p.tree.count(list) != 1 {
+        return 0
+    }
+    return w.p.tree.item(list, 0)
 }
 
 fn (w: mut Program)->say_no_loop(over: u32, type: u32, all: u32) {
@@ -2612,7 +2664,7 @@ fn (w: mut Program)->matched_as(v: u32, type: u32, node: u32) u32 {
     }
     let file: u32 = w.decl(w.s.ctx).file
     for one in w->all_matchers() {
-        let f: u32 = w->type_of(one)
+        let f: u32 = w->matcher_of(one, type)
         if (
             w.types.kind(f) != Kd.Function
             || w.types.arity(f) != 2
@@ -2632,6 +2684,19 @@ fn (w: mut Program)->matched_as(v: u32, type: u32, node: u32) u32 {
     return 0
 }
 
+// The type of a `~=`, one of any `T` being that of this type.
+fn (w: mut Program)->matcher_of(one: u32, type: u32) u32 {
+    let f: u32 = w->type_of(one)
+    if w.types.kind(f) != Kd.Function || w.types.arity(f) != 2 {
+        return f
+    }
+    let g: u32 = w->generics_of(one)
+    if w.types.kind(w.types.param(f, 1)) != Kd.Param || w.generics[usize(g)].all.len() != 1 {
+        return f
+    }
+    return w->substitute(f, g, w.types->make(Kd.Pack, 0, [type]), w.env)
+}
+
 fn (w: mut Program)->may_stand_as(type: u32, name: u32, lit: u32, node: u32) bool {
     if name != 0 {
         return w->has_named(w.types->make(Kd.Meta, type, []), name)
@@ -2646,7 +2711,16 @@ fn (w: mut Program)->all_matchers() List<u32> {
     var out = List<u32>.new()
     for i in 1..<w.decls.len() {
         let d: Decl = w.decls[i]
-        if d.node == 0 || (d.kind != Dk.Extension && !d.kind.is_type()) || d.info == 0 {
+        if d.node == 0 {
+            continue
+        }
+        if d.kind == Dk.Function && d.name == W_OP_MATCH && d.parent == 0 {
+            if !w.modules[usize(w.module_of(u32(i)))].library {
+                out->push(u32(i))
+            }
+            continue
+        }
+        if (d.kind != Dk.Extension && !d.kind.is_type()) || d.info == 0 {
             continue
         }
         if w.modules[usize(w.module_of(u32(i)))].library {
@@ -3096,6 +3170,7 @@ fn (w: mut Program)->check_body(body: u32, scope: u32, result: u32, builder: u32
         empties: List<u32>.new(),
         apart: 0,
         maybe: 0,
+        only: w.only_in(block),
     }
     let list: u32 = w.node(block).a
     if builder != 0 && !w.has_return(list) {
@@ -3184,11 +3259,11 @@ fn (w: Program).has_return(list: u32) bool {
 }
 
 fn (w: mut Program)->check_accessors(decl: u32) {
-    let d: Decl = w.decl(decl)
-    if d.node == 0 {
+    if w.decl(decl).node == 0 {
         return
     }
     let type: u32 = w->type_of(decl)
+    let d: Decl = w.decl(decl)
     let n: Node = w.node(d.node)
     var value: u32 = type
     var list: u32 = 0

@@ -143,7 +143,8 @@ import CoreGraphics
         else if p.title != nil { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, isPlain) }
         else if p.asksHead { (p.head, p.headIsSure) = (isPlain ? 28 : 53 / 3.0, false) }
         else if isPlain { p.head = 0 }
-        else if s == 0 { (p.head, p.gap) = (0, 35) } else { p.head = 53 / 3.0 }
+        // Under a large title there is room enough.
+        else if s == 0 { (p.head, p.gap) = (0, isUnderLarge ? 0 : 35) } else { p.head = 53 / 3.0 }
         if isPlain, p.head > 0 { p.gap = pad }
         if f >= 0 { p.foot = p.under != nil || p.asksFoot || !isPlain ? f : 0 }
         else if p.under != nil { (p.foot, p.footIsSure) = (isPlain ? 28 : 52 / 3.0, isPlain) }
@@ -163,6 +164,7 @@ import CoreGraphics
         sure = 0
         setNeedsLayout()
     }
+    override func roomChanged() { if !isPlain { renew() } }
     func moved(from s: Int) { sure = min(sure, s) }
     func line() {
         guard sure < parts!.count else { return }
@@ -463,7 +465,7 @@ import CoreGraphics
     /// How high it says it is, if it does: one of an app's by what it ties in it, one of the table's by its words.
     private func fit(_ v: UIView, _ s: Int) -> CGFloat? {
         guard let h = v as? UITableViewHeaderFooterView else { return nil }
-        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
+        if h.isOwn { return h.words(bounds.width) + (h.isFoot ? 43 / 3.0 : s == 0 ? isUnderLarge ? 53 / 3.0 : 35 : parts![s].under != nil ? 25 : 53 / 3.0) }
         let t = h.systemLayoutSizeFitting(CGSize(width: bounds.width, height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
         return t > 0 ? snap(t) : nil
     }
@@ -630,7 +632,7 @@ import CoreGraphics
         (down, downAt) = (i, contentOffset)
         waits?.invalidate()
         // A finger that scrolls doesn't light the row that it started on.
-        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = down else { return }; if toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { menus.touched(i, at: p) }; light() } }
+        let w = Timer(timeInterval: 0.1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let self, let i = self.down else { return }; if self.toldSays.has("tableView:contextMenuConfigurationForRowAt:point:") { self.menus.touched(i, at: p) }; self.light() } }
         waits = w
         RunLoop.main.add(w, forMode: .common)
     }

@@ -1,0 +1,623 @@
+import std
+
+// What closures do with what is around them: in one that stays, `self` has to be named, and nothing
+// may be used that is gone when the function ends — an `inout` parameter, the `self` of a
+// `mutating` function, a function that may not be kept. The rooms are those of `crossings.kova`,
+// and what is wrong is told where Apple's tells it; where it isn't known what becomes of a closure
+// nothing is.
+
+// What becomes of a closure, or of another function: who gets it uses it up, or keeps it, or that
+// isn't known.
+pub enum Lasts implements std::Equality {
+    No,
+    Yes,
+    Maybe,
+}
+
+// A local function that uses something of around it that may not stay
+struct Hold {
+    by: u32,
+    decl: u32,
+    what: String,
+}
+
+// A local function is used: called, or given away as a value
+struct LocalUse {
+    decl: u32,
+    room: u32,
+    node: u32,
+    kept: Lasts,
+}
+
+// A closure of which a `let` is made uses something like that.
+struct Named {
+    room: u32,
+    node: u32,
+    text: String,
+}
+
+// A closure that nothing is done with: `let _ = { … }`
+const UNNAMED: u32 = 4294967295
+
+// ---- what becomes of what is given ----
+
+// Notes of one that is given what becomes of it. `at`: the number of its parameter
+fn (w: mut Program)->note_given(value: u32, called: u32, type: u32, at: u32, c: mut Crosser) {
+    c.given = w.bare(value)
+    c.kept = w.kept_by(called, type, at)
+    c.frees = false
+    let d: Decl = w.decl(called)
+    if (d.kind == Dk.Function || d.kind == Dk.Init) && at < d.count {
+        let from: Node = w.node(w.params[usize(d.info + at)].node)
+        if from.kind == Nk.Parameter {
+            c.frees = w.has_attribute(w.field(from.c, PA_MODS), W_X_IMPLICIT_SELF_CAPTURE)
+        }
+    }
+    if w.node(value).kind == Nk.Name && w.is_lent(w.picked_at(value).decl) {
+        w->check_lent(value, called, type, at)
+    }
+}
+
+// The type of the parameter number `at` of what is called, or 0
+fn (w: Program).type_taken(called: u32, type: u32, at: u32) u32 {
+    let d: Decl = w.decl(called)
+    match d.kind {
+        Dk.Function, Dk.Init, Dk.Subscript => {
+            if at < d.count {
+                return w.params[usize(d.info + at)].type
+            }
+        }
+        _ => {
+            if w.types.kind(type) == Kd.Function && usize(at) < w.types.arity(type) {
+                return w.types.param(type, usize(at))
+            }
+        }
+    }
+    return 0
+}
+
+fn (w: Program).kept_by(called: u32, type: u32, at: u32) Lasts {
+    let d: Decl = w.decl(called)
+    if d.kind == Dk.Case {
+        return Lasts.Yes
+    }
+    if (d.kind == Dk.Function || d.kind == Dk.Init) && at < d.count {
+        let p: ParamInfo = w.params[usize(d.info + at)]
+        if (d.flags & D_SYNTHETIC) != 0 {
+            // `S { … }`, which keeps it in a variable; or only what it builds
+            if p.builder != 0 {
+                return Lasts.Maybe
+            }
+            return Lasts.Yes
+        }
+        if (p.flags & (ARG_VARIADIC | ARG_PACK)) != 0 {
+            return Lasts.Yes
+        }
+    }
+    if d.kind == Dk.Function && w.is_for_lending(called) {
+        return Lasts.No
+    }
+    let takes: u32 = w.type_taken(called, type, at)
+    match w.types.kind(takes) {
+        Kd.Function => {
+            if (w.types.at(takes).a & FUN_ESCAPING) != 0 {
+                return Lasts.Yes
+            }
+            return Lasts.No
+        }
+        Kd.Param, Kd.Member, Kd.Any => return Lasts.Yes
+        Kd.Nominal => {
+            if w.unwrapped(takes) != 0 {
+                // An `NS_NOESCAPE` block that may be nil, which Swift has no words for
+                if d.kind == Dk.Function && at < d.count {
+                    let mods: u32 = w.field(w.node(w.params[usize(d.info + at)].node).c, PA_MODS)
+                    if mods != 0 && w.has_attribute(mods, W_X_NOESCAPE) {
+                        return Lasts.No
+                    }
+                }
+                return Lasts.Yes
+            }
+        }
+        _ => {}
+    }
+    return Lasts.Maybe
+}
+
+// ---- functions that may not be kept ----
+
+// Whether it is a parameter that is a function, and says no `@escaping`
+fn (w: Program).is_lent(decl: u32) bool {
+    let d: Decl = w.decl(decl)
+    if decl == 0 || (d.flags & D_ARGUMENT) == 0 || (d.flags & D_LET) == 0 || d.name == W_SELF {
+        return false
+    }
+    if w.types.kind(d.type) != Kd.Function || (w.types.at(d.type).a & FUN_ESCAPING) != 0 {
+        return false
+    }
+    if (w.types.at(d.type).a & FUN_C) != 0 {
+        return false
+    }
+    // (Of a closure's own parameters that isn't known.)
+    let of: Decl = w.decl(d.parent)
+    if of.kind != Dk.Function && of.kind != Dk.Init && of.kind != Dk.Subscript {
+        return false
+    }
+    for i in 0..<usize(of.count) {
+        if w.params[usize(of.info) + i].node == d.node {
+            return true
+        }
+    }
+    return false
+}
+
+// `withoutActuallyEscaping(f) { … }`, whose use it is; and `type(of: f)`
+fn (w: Program).is_for_lending(called: u32) bool {
+    if w.holder(called) != 0 {
+        return false
+    }
+    match w.name_of(w.decl(called).name) {
+        "withoutActuallyEscaping", "type" => return true
+        _ => return false
+    }
+}
+
+// One of them is given to something else.
+fn (w: mut Program)->check_lent(value: u32, called: u32, type: u32, at: u32) {
+    let d: Decl = w.decl(called)
+    if d.kind == Dk.Function && w.is_for_lending(called) {
+        return
+    }
+    let name: String = w.name_of(w.node(value).a).clone()
+    var takes: u32 = w.type_taken(called, type, at)
+    let generic: bool = (d.flags & D_SYNTHETIC) == 0 && w.types.kind(takes) == Kd.Param
+    if generic {
+        w->refuse(
+            value,
+            "converting non-escaping parameter '${name}' to generic parameter '${w->told_type(takes)}' may allow it to escape",
+            How.Hard,
+        )
+        return
+    }
+    if w.types.kind(takes) == Kd.Any {
+        w->refuse(
+            value,
+            "converting non-escaping value to '${w->told_type(takes)}' may allow it to escape",
+            How.Hard,
+        )
+        return
+    }
+    for w.unwrapped(takes) != 0 {
+        takes = w.unwrapped(takes)
+    }
+    if w.types.kind(takes) == Kd.Function && w.kept_by(called, type, at) == Lasts.Yes {
+        w->refuse(
+            value,
+            "passing non-escaping parameter '${name}' to function expecting an '@escaping' closure",
+            How.Hard,
+        )
+    }
+}
+
+// One of them is given to a variable, is returned, or is a part of a list.
+fn (w: mut Program)->check_lent_to(value: u32, assigned: bool) {
+    if w.node(value).kind != Nk.Name || !w.is_lent(w.picked_at(value).decl) {
+        return
+    }
+    let name: String = w.name_of(w.node(value).a).clone()
+    if assigned {
+        w->refuse(
+            value,
+            "assigning non-escaping parameter '${name}' to an '@escaping' closure",
+            How.Hard,
+        )
+        return
+    }
+    w->refuse(
+        value,
+        "using non-escaping parameter '${name}' in a context expecting an '@escaping' closure",
+        How.Hard,
+    )
+}
+
+// ---- what may not stay ----
+
+// How Apple's calls it, or nothing if a closure may keep it
+fn (w: mut Program)->told_passing(decl: u32) String {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Var || (d.flags & D_ARGUMENT) == 0 {
+        return ""
+    }
+    if d.name == W_SELF && w.node(d.node).kind != Nk.Parameter {
+        let changes: bool = (d.flags & D_SETTABLE) != 0 || w.is_in_setter(d.node)
+        if !changes || w->is_object(d.type, w.env) {
+            return ""
+        }
+        return "mutating 'self' parameter"
+    }
+    if w.is_lent(decl) {
+        return "non-escaping parameter '${w.name_of(d.name)}'"
+    }
+    let n: Node = w.node(d.node)
+    if (d.flags & D_SETTABLE) == 0 || n.kind != Nk.Parameter {
+        return ""
+    }
+    let type: u32 = w.field(n.c, PA_TYPE)
+    if type != 0 && (w.marks_of(type) & ARG_INOUT) == 0 {
+        // `consuming`
+        return ""
+    }
+    return "'inout' parameter '${w.name_of(d.name)}'"
+}
+
+// Whether what is looked at is what sets a variable, or sees it set, which may change `self`
+fn (w: Program).is_in_setter(node: u32) bool {
+    let a: Node = w.node(w.entry_accessor)
+    if w.entry_accessor == 0 || a.kind != Nk.Accessor || w.s.ctx == 0 {
+        return false
+    }
+    if w.decl(w.s.ctx).node != node || (w.decl(w.s.ctx).flags & D_STATIC) != 0 {
+        return false
+    }
+    let mods: u32 = a.b
+    match a.a {
+        W_SET, W_WILL_SET, W_DID_SET, W_X_MODIFY, W_MUTATE => {
+            return mods == 0 || (w.node(mods).a & MOD_NONMUTATING) == 0
+        }
+        _ => return mods != 0 && (w.node(mods).a & MOD_MUTATING) != 0
+    }
+}
+
+// Something from around closures is used in them. `around`: the room that it is declared in
+fn (w: mut Program)->keep_hold(node: u32, decl: u32, around: u32, c: Crosser) {
+    let what: String = w->told_passing(decl)
+    if what.len() > 0 {
+        w->hold_from(c.room, around, node, decl, what)
+    }
+}
+
+// Says so of each closure between a room and one around it that stays, and notes what local
+// functions there use.
+fn (w: mut Program)->hold_from(room: u32, around: u32, node: u32, decl: u32, what: String) {
+    var at: u32 = room
+    for at != around && at != 0 {
+        let x: Room = w.rules.rooms[usize(at)]
+        let key: u64 = pair(at, decl)
+        if (x.kind == Rm.Closure || x.kind == Rm.Auto) && x.kept == Lasts.Yes {
+            if !w.rules.held.contains(key) {
+                w.rules.held->add(key)
+                var which = "closure"
+                if x.kind == Rm.Auto {
+                    which = "autoclosure"
+                }
+                let text = "escaping ${which} captures ${what}"
+                if x.name == 0 {
+                    w->refuse_late(node, x.from, text)
+                } else {
+                    // `let f = { … }`: only if that is used
+                    w.rules.named->push(Named{ room: at, node: node, text: own text })
+                }
+            }
+        } else if x.kind == Rm.Function && !w.rules.held.contains(key) {
+            w.rules.held->add(key)
+            w.rules.holds->push(Hold{ by: x.decl, decl: decl, what: what.clone() })
+        }
+        at = x.up
+    }
+}
+
+// What local functions use is used wherever they are.
+fn (w: mut Program)->settle_holds() {
+    var i: usize = 0
+    for i < w.rules.holds.len() {
+        let one: Hold = w.rules.holds[i].clone()
+        i += 1
+        for k in 0..<w.rules.local_uses.len() {
+            let use: LocalUse = w.rules.local_uses[k]
+            if use.decl != one.by {
+                continue
+            }
+            if use.kept == Lasts.Yes {
+                let text = "escaping local function captures ${one.what}"
+                w->refuse_late(use.node, w.node(use.node).at, text)
+            }
+            let around: u32 = w.room_with(one.decl, use.room)
+            w->hold_from(use.room, around, use.node, one.decl, one.what)
+        }
+    }
+    for n in 0..<w.rules.named.len() {
+        let one: Named = w.rules.named[n].clone()
+        let x: Room = w.rules.rooms[usize(one.room)]
+        for k in 0..<w.rules.local_uses.len() {
+            if w.rules.local_uses[k].decl == x.name && w.rules.local_uses[k].kept != Lasts.No {
+                w->refuse_late(one.node, x.from, one.text)
+                break
+            }
+        }
+    }
+    w.rules.named->clear()
+    w.rules.holds->clear()
+    w.rules.local_uses->clear()
+}
+
+fn (w: mut Program)->use_local(node: u32, decl: u32, called: bool, c: Crosser) {
+    var kept: Lasts = Lasts.Maybe
+    if called {
+        kept = Lasts.No
+    } else if c.given == node {
+        kept = c.kept
+    }
+    w.rules.local_uses->push(LocalUse{ decl: decl, room: c.room, node: node, kept: kept })
+}
+
+// What Apple's finds only when all the types of a module are right
+fn (w: mut Program)->refuse_late(node: u32, at: u32, text: String) {
+    if !w.rules.quiet {
+        w.rules.late->push(Problem{ node: node, at: at, text: text.clone(), late: true, .. })
+    }
+}
+
+fn (w: mut Program)->tell_late() {
+    if w.rules.late.len() == 0 {
+        return
+    }
+    var wrong = Set<u32>.new()
+    for p in w.problems {
+        if !p.mild && !p.late {
+            wrong->add(w.module_at(p.at))
+        }
+    }
+    for p in w.rules.late {
+        if !wrong.contains(w.module_at(p.at)) {
+            w.problems->push(p.clone())
+        }
+    }
+    w.rules.late->clear()
+}
+
+// ---- `self` that isn't named ----
+
+// `if let self`, `guard let self = self`: which variable the new `self` is made of
+fn (w: mut Program)->note_rebound(node: u32, n: Node) {
+    var name: u32 = n.a
+    if w.node(name).kind == Nk.PatternTyped {
+        name = w.node(name).a
+    }
+    let decl: u32 = w.bound_at(name)
+    if decl == 0 || w.decl(decl).name != W_SELF {
+        return
+    }
+    var from: u32 = 0
+    if n.b == 0 {
+        from = w.picked_at(node).decl
+    } else if w.node(n.b).kind == Nk.Name && w.node(n.b).a == W_SELF {
+        from = w.picked_at(n.b).decl
+    }
+    w.rules.rebound->put(decl, from)
+}
+
+// A member is used with no `self.` before it: in a closure that stays Apple's asks for that, as an
+// object may keep itself alive this way.
+fn (w: mut Program)->check_implied(node: u32, self: u32, called: bool, c: Crosser) {
+    let n: Node = w.node(node)
+    if n.kind != Nk.Name || n.a == W_SELF || n.a == W_SUPER || c.built {
+        return
+    }
+    var type: u32 = w->type_of(self)
+    let maybe: bool = !w.is_parameter_self(self) && w.unwrapped(type) != 0
+    if maybe {
+        type = w.unwrapped(type)
+    }
+    if w.types.kind(type) == Kd.Meta || !w->is_object(type, w.env) {
+        return
+    }
+    var how: How = How.Hard
+    if w.modules[usize(w.module_of(w.s.ctx))].six {
+        let at: u32 = w.closure_from(c.room, true)
+        if at == 0 || w.may_imply(self, at, false) {
+            return
+        }
+    } else {
+        let wrong: ?How = w.implied_before(self, w.asking_room(c.room), c.room)
+        if wrong == null {
+            return
+        }
+        how = wrong
+    }
+    if maybe {
+        let of: Decl = w.decl(w.subject(w.holder(w.picked_at(node).decl)))
+        if of.name == W_BIG_OPTIONAL {
+            return
+        }
+        if w.modules[usize(w.module_of(w.s.ctx))].six {
+            let text = "explicit use of 'self' is required when 'self' is optional, to make control flow explicit"
+            w->refuse(node, text, How.Hard)
+            return
+        }
+    }
+    let name: String = w.name_of(n.a).clone()
+    var what = "reference to property"
+    if called {
+        what = "call to method"
+    }
+    w->refuse(
+        node,
+        "${what} '${name}' in closure requires explicit use of 'self' to make capture semantics explicit",
+        how,
+    )
+}
+
+// The closure that a room is, or the next around it; or 0. `built`: `@autoclosure` counts
+fn (w: Program).closure_from(room: u32, built: bool) u32 {
+    var at: u32 = room
+    for at != 0 {
+        let x: Room = w.rules.rooms[usize(at)]
+        if x.kind == Rm.Closure || (built && x.kind == Rm.Auto) {
+            return at
+        }
+        at = x.up
+    }
+    return 0
+}
+
+// The `self` among what a closure captures, or 0
+fn (w: Program).self_capture(x: Room) u32 {
+    if x.kind != Rm.Closure {
+        return 0
+    }
+    for one in w.p.tree.items(w.field(w.node(x.node).a, CL_CAPTURES)) {
+        if w.node(one).kind == Nk.Capture && w.node(one).a == W_SELF {
+            return one
+        }
+    }
+    return 0
+}
+
+fn (w: Program).is_weak(capture: u32) bool {
+    return capture != 0 && w.node(capture).c % 65536 == W_WEAK
+}
+
+// `[self]`, `[weak self]`, `[self = self]`, but not `[self = other]`
+fn (w: Program).is_self_itself(capture: u32) bool {
+    let value: Node = w.node(w.node(capture).b)
+    return w.node(capture).b == 0 || (value.kind == Nk.Name && value.a == W_SELF)
+}
+
+fn (w: Program).is_parameter_self(decl: u32) bool {
+    return w.decl(decl).name == W_SELF && (w.decl(decl).flags & D_ARGUMENT) != 0
+}
+
+// Swift 5: the closure that asks for `self.`, or 0
+fn (w: Program).asking_room(room: u32) u32 {
+    var at: u32 = room
+    for at != 0 {
+        let x: Room = w.rules.rooms[usize(at)]
+        if x.kind == Rm.Closure || x.kind == Rm.Auto {
+            if w.is_weak(w.self_capture(x)) {
+                return at
+            }
+            if x.kept == Lasts.Maybe {
+                return 0
+            }
+            if x.kept == Lasts.Yes && !x.frees {
+                return at
+            }
+        }
+        at = x.up
+    }
+    return 0
+}
+
+// Swift 5: how wrong it is to leave out a `self` in a room, where the closure `at` asks for it, or
+// null
+fn (w: Program).implied_before(self: u32, at: u32, room: u32) ?How {
+    if at == 0 {
+        return null
+    }
+    let x: Room = w.rules.rooms[usize(at)]
+    let capture: u32 = w.self_capture(x)
+    // What `guard let self` makes is known in the closure that captures a weak one, and not yet in
+    // those within it.
+    let from: u32 = w.rules.rebound.get(self) ?? 0
+    let changed: bool = w.is_capture(from) || (w.decl(from).flags & D_SETTABLE) != 0
+    let inner: u32 = w.closure_from(room, false)
+    let made: bool = changed && inner != 0 && w.self_capture(w.rules.rooms[usize(inner)]) != 0
+    if w.is_weak(capture) {
+        if made && inner == at {
+            return null
+        }
+        if x.kept == Lasts.No || x.frees {
+            return How.Six
+        }
+        return How.Hard
+    }
+    if x.kind == Rm.Auto && made {
+        return null
+    }
+    var outer: u32 = self
+    if capture != 0 {
+        outer = w.source_of_capture(capture)
+    }
+    for w.is_capture(outer) && !w.is_weak(w.decl(outer).node) {
+        outer = w.source_of_capture(w.decl(outer).node)
+    }
+    if capture != 0 && w.is_parameter_self(outer) {
+        return null
+    }
+    if w.is_parameter_self(outer) && outer != self {
+        return How.Six
+    }
+    return How.Hard
+}
+
+fn (w: Program).is_capture(decl: u32) bool {
+    return decl != 0 && w.node(w.decl(decl).node).kind == Nk.Capture
+}
+
+// The variable that `[x]` or `[y = x]` is made of, or 0
+fn (w: Program).source_of_capture(capture: u32) u32 {
+    let value: u32 = w.node(capture).b
+    if value != 0 {
+        return w.picked_at(value).decl
+    }
+    return w.picked_at(capture).decl
+}
+
+// Swift 6: whether `self` may be left out in the closure `at`. `inner`: it is asked of one around
+// the closure that it is left out in.
+fn (w: Program).may_imply(self: u32, at: u32, inner: bool) bool {
+    let x: Room = w.rules.rooms[usize(at)]
+    let capture: u32 = w.self_capture(x)
+    let weak: bool = w.is_weak(capture)
+    if x.kept == Lasts.Maybe && !weak {
+        return true
+    }
+    let asks: bool = weak || (x.kept == Lasts.Yes && !x.frees)
+    if x.kind == Rm.Closure {
+        if capture == 0 && asks {
+            return false
+        }
+        if capture != 0 && !w.is_self_itself(capture) {
+            return false
+        }
+    }
+    if !inner && w.is_capture(self) && w.is_weak(w.decl(self).node) {
+        return false
+    }
+    let from: ?u32 = w.rules.rebound.get(self)
+    if from != null && !w.is_capture(from) {
+        return false
+    }
+    if x.kind == Rm.Auto && asks {
+        return false
+    }
+    return inner || !w.is_blocked(self, at)
+}
+
+// Whether a closure around that one doesn't let `self` be left out in it
+fn (w: Program).is_blocked(self: u32, at: u32) bool {
+    var outer: u32 = self
+    let first: u32 = w.self_capture(w.rules.rooms[usize(at)])
+    if first != 0 {
+        outer = w.source_of_capture(first)
+        if outer == 0 {
+            return false
+        }
+    }
+    var here: u32 = at
+    var each = true
+    for {
+        if w.self_capture(w.rules.rooms[usize(here)]) != 0 {
+            each = false
+        }
+        here = w.closure_from(w.rules.rooms[usize(here)].up, false)
+        if here == 0 {
+            return !w.is_parameter_self(outer)
+        }
+        if w.closure_from(w.room_with(outer, here), false) == here {
+            return !w.may_imply(outer, here, true) || w.is_blocked(outer, here)
+        }
+        if each && !w.may_imply(self, here, true) {
+            return true
+        }
+    }
+}
