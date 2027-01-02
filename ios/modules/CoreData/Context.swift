@@ -87,7 +87,10 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     private final var known: [_Key: Unmanaged<NSManagedObject>] = [:]
     final var _inserted = _Many(), _updated = _Many(), _deleted = _Many()
     /// What is new since the last event
-    private final var waiting = _Many(), fresh = _Many(), removed = _Many(), refreshed = _Many(), invalid = _Many(), unspread: [NSManagedObject] = [], leaving: [NSManagedObject] = []
+    private final var waiting = _Many(), fresh = _Many(), removed = _Many(), refreshed = _Many(), invalid = _Many(), unspread: [NSManagedObject] = []
+    /// Who was deleted by others. They go with the next save, or as soon as nobody has them.
+    private struct Leaving { weak var object: NSManagedObject? }
+    private final var leaving: [Leaving] = [], hasMerged = false
     final var _changing: [ObjectIdentifier: [Int: [NSManagedObject]]] = [:]
     /// Objects that had another name until they were saved, for the contexts below
     private final var moved: [_Key: NSManagedObjectID] = [:]
@@ -276,11 +279,12 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         say(NSDeletedObjectsKey, d.list)
         say(NSRefreshedObjectsKey, r.list)
         say(NSInvalidatedObjectsKey, v.list)
+        if hasMerged { hasMerged = false; about["NSObjectsChangedByMergeChangesKey"] = Set<NSManagedObject>() }
         processing = false
         NotificationCenter.default.post(name: .NSManagedObjectContextObjectsDidChange, object: self, userInfo: about)
         for o in w.list { o._before = nil }
         for o in d.list { o._before = nil }
-        if !leaving.isEmpty { let all = leaving; leaving = []; for o in all where o._context === self { out(o) } }
+        leaving.removeAll { $0.object == nil }
     }
     /// Makes objects what they were, and notes how to come forth again.
     private final func back(_ list: [(NSManagedObject, NSManagedObject.Before)]) {
@@ -338,13 +342,17 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     }
     open func undo() { processPendingChanges(); undoManager?.undo() }
     open func redo() { undoManager?.redo() }
+    /// What changes of whom while all goes back, for who keeps an order
+    private(set) final var _rolled: [ObjectIdentifier: [String]] = [:]
     open func rollback() {
         processPendingChanges()
         undoManager?.removeAllActions()
+        left()
         guard hasChanges else { return }
         let new = _inserted.list, gone = _deleted.list.filter { !$0._state.contains(.inserted) }, changed = _updated.list.filter { $0._state.isDisjoint(with: [.inserted, .deleted]) }
         // Who was set to what it had already is told of once.
-        let other = changed.filter { o in o._marks.all.contains { !o._isSame($0) } }
+        _rolled = Dictionary(uniqueKeysWithValues: changed.map { o in (ObjectIdentifier(o), o._marks.all.filter { !o._isSame($0) }.map { o.entity._all[$0].name }) })
+        let other = changed.filter { !_rolled[ObjectIdentifier($0)]!.isEmpty }
         for o in new { o._state.insert(.deleted) }
         for o in changed + gone {
             o._willChange(-1)
@@ -362,12 +370,14 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         (_inserted, _deleted, _updated) = (_Many(), _Many(), _Many(other))
         for o in new { o._state.subtract([.inserted, .updated, .deleted]) }
         for o in gone { o._state.subtract([.updated, .deleted]) }
+        for o in changed { o._state.remove(.updated) }
+        for o in other { o._state.insert(.updated) }
         tell(other)
         _updated = _Many()
         for o in new { out(o) }
         for o in changed + gone { o._state.remove(.updated); o.awake(fromSnapshotEvents: .rollback) }
         for o in changed + gone + new { (o._before, o._held) = (nil, nil) }
-        (waiting, isRolling) = (_Many(), false)
+        (waiting, isRolling, _rolled) = (_Many(), false, [:])
         tells()
         processPendingChanges()
     }
@@ -478,8 +488,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
 
     open func save() throws {
         if parent == nil {
-            guard let own else { fatalError("This NSPersistentStoreCoordinator has no persistent stores.  It cannot perform a save operation.") }
-            if own.persistentStores.isEmpty, hasChanges { fatalError("This NSPersistentStoreCoordinator has no persistent stores\(own._unopened).  It cannot perform a save operation.") }
+            guard let own else { _raise(.internalInconsistencyException, "This NSPersistentStoreCoordinator has no persistent stores (unknown).  It cannot perform a save operation.") }
+            if own.persistentStores.isEmpty, hasChanges { _raise(.internalInconsistencyException, "This NSPersistentStoreCoordinator has no persistent stores\(own._unopened).  It cannot perform a save operation.") }
         }
         isSaving = true
         defer { isSaving = false }
@@ -514,13 +524,15 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
     }
     /// What the store will have of an object
     private final func row(_ o: NSManagedObject, _ shelf: _Shelf, _ s: NSPersistentStore, version: Int32) -> _Row {
-        let e = shelf.entity(o.entity.name ?? "")!
+        let e = shelf.entity(o.entity.name ?? "")!, hasAlone = !shelf.isMemory && o._row != nil && !shelf.sorts[Int(e)].alone.isEmpty
         func link(_ x: NSManagedObject, _ r: NSRelationshipDescription) -> _Link {
             guard x._id._key.table & ~4095 == s._base else { fatalError("Illegal attempt to save to a file that isn't the one of the object at the other end: \(o.entity.name ?? "").\(r.name)") }
             return _Link(entity: shelf.entity(x.entity.name ?? "")!, pk: x._id._key.pk)
         }
         let all = o.entity._all.enumerated().map { i, p -> _Kept in
             if p.isTransient { return .none }
+            // Who was in it may be another's since.
+            if hasAlone, !o._marks[i], let r = p as? NSRelationshipDescription, r.isToMany, r.inverseRelationship == nil { return shelf.row(o._id._key.table - s._base, o._id._key.pk)?.values[i] ?? .none }
             switch o._values[i] {
             case .one(let x): return .link(link(x, p as! NSRelationshipDescription))
             case .many(let m):
@@ -548,7 +560,8 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
                 for o in new + changed { derive(o) }
                 var acts: [_Act] = [], rows: [(NSManagedObject, _Row)] = []
                 for o in new { let r = row(o, shelf, s, version: 1); acts.append(_Act(kind: .insert, entity: r.entity, pk: r.pk, row: r)); rows.append((o, r)) }
-                for o in changed {
+                // What SwiftData changes of one that somebody has deleted in the store is lost.
+                for o in changed where _owner == nil || shelf.row(o._id._key.table - s._base, o._id._key.pk) != nil {
                     let r = row(o, shelf, s, version: (o._row?.version ?? 0) + 1)
                     acts.append(_Act(kind: .update, entity: r.entity, pk: r.pk, row: r, changed: shelf.tracks ? o._marks.all.filter { !o._isSame($0) } : []))
                     rows.append((o, r))
@@ -608,6 +621,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         (_inserted, _updated, _deleted) = (_Many(), _Many(), _Many())
         for o in new + changed + gone { o._state.subtract([.inserted, .updated]); o._marks = _Marks(); (o._before, o._held) = (nil, nil) }
         tells()
+        left()
         for o in gone { o._tells(nothing: true) { _forget(o); (o._context, o._row) = (nil, nil); o._state.subtract(.deleted); o._state.insert(.gone) } }
         waiting = _Many()
         for o in new + gone + changed { o.didSave() }
@@ -654,6 +668,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         }
     }
     private final func take(_ all: [String: [NSManagedObjectID]]) {
+        hasMerged = true
         if !_pins.isEmpty { try? setQueryGenerationFrom(.current) }
         func has(_ id: NSManagedObjectID) -> Bool { persistentStoreCoordinator?.persistentStores.contains { id._key.table & ~4095 == $0._base } ?? false }
         for id in all[NSInsertedObjectsKey] ?? [] where has(id) { let was = _registered(id._key); let o = was ?? _object(id); if was == nil || o._state.isDisjoint(with: [.inserted, .updated, .deleted]) { fresh.add(o) } }
@@ -665,7 +680,7 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         for id in all[NSDeletedObjectsKey] ?? [] { if let o = _registered(id._key), !o._state.contains(.deleted) { leaves(o, told: true) } }
         for id in (all[NSInvalidatedObjectsKey] ?? []) { if let o = _registered(id._key) { refresh(o, mergeChanges: false) } }
     }
-    /// Somebody else has deleted it. Where that is `told`, it is a deleted one of this context until the notice was heard.
+    /// Somebody else has deleted it. Where that is `told`, it is a deleted one of this context until something is saved.
     final func leaves(_ o: NSManagedObject, told: Bool = false) {
         if o._state.contains(.fault) { o._values = o.entity._beginning; o._state.remove(.fault) }
         for p in o.entity._all {
@@ -676,8 +691,9 @@ open class NSManagedObjectContext: NSObject, @unchecked Sendable {
         }
         _inserted.remove(o, ordered: true); _updated.remove(o, ordered: true); _deleted.remove(o, ordered: true); waiting.remove(o, ordered: true)
         removed.add(o)
-        if told { o._state.insert(.deleted); leaving.append(o) } else { out(o) }
+        if told { o._state.insert(.deleted); leaving.append(Leaving(object: o)) } else { out(o) }
     }
+    private final func left() { let all = leaving; leaving = []; for l in all { if let o = l.object, o._context === self { out(o) } } }
     open override var description: String { name.map { "<NSManagedObjectContext: 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))> \($0)" } ?? super.description }
 }
 

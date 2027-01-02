@@ -13,8 +13,13 @@ private enum Kept {
     nonisolated(unsafe) private static var held: Book?
     static var all: Book { get { lock.withLock { if held == nil { held = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Book.self, from: $0) } ?? Book() }; return held! } } set { lock.withLock { held = newValue; try? JSONEncoder().encode(newValue).write(to: file) } } }
 }
-public final class CNContainer: NSObject, @unchecked Sendable { public let identifier = "local", name = "", type = CNContainerType.local; override init() {}; public class func predicateForContainers(withIdentifiers i: [String]) -> NSPredicate { NSPredicate(value: i.contains("local")) }; public class func predicateForContainerOfContact(withIdentifier: String) -> NSPredicate { NSPredicate(value: true) }; public class func predicateForContainerOfGroup(withIdentifier: String) -> NSPredicate { NSPredicate(value: true) } }
-open class CNGroup: NSObject, @unchecked Sendable {
+public final class CNContainer: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable { public func copy(with: NSZone? = nil) -> Any { self }; public static var supportsSecureCoding: Bool { true }; public func encode(with: NSCoder) {}; public init?(coder: NSCoder) {}; public let identifier = "local", name = "", type = CNContainerType.local; override init() {}; public class func predicateForContainers(withIdentifiers i: [String]) -> NSPredicate { NSPredicate(value: i.contains("local")) }; public class func predicateForContainerOfContact(withIdentifier: String) -> NSPredicate { NSPredicate(value: true) }; public class func predicateForContainerOfGroup(withIdentifier: String) -> NSPredicate { NSPredicate(value: true) } }
+open class CNGroup: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, @unchecked Sendable {
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.keep([identifier, name]) }
+    public required init?(coder c: NSCoder) { guard let a = c.kept([String].self), a.count == 2 else { return nil }; (identifier, name) = (a[0], a[1]) }
+    public func copy(with: NSZone? = nil) -> Any { CNGroup(identifier, name) }
+    public func mutableCopy(with: NSZone? = nil) -> Any { CNMutableGroup(identifier, name) }
     public let identifier: String
     open fileprivate(set) var name: String
     fileprivate init(_ i: String, _ n: String) { (identifier, name) = (i, n) }
@@ -23,7 +28,11 @@ open class CNGroup: NSObject, @unchecked Sendable {
     public class func predicateForGroupsInContainer(withIdentifier c: String) -> NSPredicate { NSPredicate(value: c == "local") }
 }
 public final class CNMutableGroup: CNGroup, @unchecked Sendable { public override var name: String { get { super.name } set { super.name = newValue } } }
-public final class CNContactFetchRequest: NSObject, @unchecked Sendable { public var predicate: NSPredicate?, keysToFetch: [CNKeyDescriptor], mutableObjects = false, unifyResults = true, sortOrder = CNContactSortOrder.none; public init(keysToFetch: [CNKeyDescriptor]) { self.keysToFetch = keysToFetch } }
+public final class CNContactFetchRequest: CNFetchRequest, NSSecureCoding, @unchecked Sendable {
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.keep(keysOf(keysToFetch), "keys"); c.keep([mutableObjects, unifyResults]); c.encode(sortOrder.rawValue, forKey: "order"); if predicate != nil { unready("keeping a request for contacts with its predicate") } }
+    public convenience init?(coder c: NSCoder) { guard let k = c.kept([String].self, "keys"), let b = c.kept([Bool].self), b.count == 2 else { return nil }; self.init(keysToFetch: k); (mutableObjects, unifyResults, sortOrder) = (b[0], b[1], CNContactSortOrder(rawValue: c.decodeInteger(forKey: "order")) ?? .none) }
+    public var predicate: NSPredicate?, keysToFetch: [CNKeyDescriptor], mutableObjects = false, unifyResults = true, sortOrder = CNContactSortOrder.none; public init(keysToFetch: [CNKeyDescriptor]) { self.keysToFetch = keysToFetch } }
 public final class CNSaveRequest: NSObject, @unchecked Sendable {
     fileprivate var steps: [(inout Book) throws -> Void] = []
     public var transactionAuthor: String?, shouldRefetchContacts = true
@@ -86,7 +95,9 @@ open class CNContactFormatter: Formatter, @unchecked Sendable {
         return name.isEmpty ? w("nickname") ?? w("organizationName") : name
     }
     open func string(from c: CNContact) -> String? { Self.string(from: c, style: style) }
-    open class func attributedString(from c: CNContact, style s: CNContactFormatterStyle, defaultAttributes a: [AnyHashable: Any]? = nil) -> NSAttributedString? { string(from: c, style: s).map { NSAttributedString(string: $0) } }
+    /// Each part of the name says which one it is.
+    open class func attributedString(from c: CNContact, style s: CNContactFormatterStyle, defaultAttributes a: [AnyHashable: Any]? = nil) -> NSAttributedString? { string(from: c, style: s).map { told($0, a, CNContactPropertyAttribute, (s == .fullName ? ["namePrefix", "givenName", "middleName", "familyName", "nameSuffix", "nickname", "organizationName"] : ["phoneticGivenName", "phoneticMiddleName", "phoneticFamilyName"]).map { ($0, c.own.words[$0] ?? "") }) } }
+    open func attributedString(from c: CNContact, defaultAttributes a: [AnyHashable: Any]? = nil) -> NSAttributedString? { Self.attributedString(from: c, style: style, defaultAttributes: a) }
     private static func isEastern(_ c: CNContact) -> Bool { ((c.own.words["givenName"] ?? "") + (c.own.words["familyName"] ?? "")).unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) || (0x3400...0x9FFF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) } }
     open class func nameOrder(for c: CNContact) -> CNContactDisplayNameOrder { isEastern(c) ? .familyNameFirst : .givenNameFirst }
     open class func delimiter(for c: CNContact) -> String { isEastern(c) ? "" : " " }
@@ -97,8 +108,23 @@ open class CNPostalAddressFormatter: Formatter, @unchecked Sendable {
     open var style = CNPostalAddressFormatterStyle.mailingAddress
     open class func string(from a: CNPostalAddress, style: CNPostalAddressFormatterStyle) -> String { [a.street, [[a.city, a.state].filter { !$0.isEmpty }.joined(separator: " "), a.postalCode].filter { !$0.isEmpty }.joined(separator: " "), a.country].filter { !$0.isEmpty }.joined(separator: "\n") }
     open func string(from a: CNPostalAddress) -> String { Self.string(from: a, style: style) }
-    open class func attributedString(from a: CNPostalAddress, style: CNPostalAddressFormatterStyle, withDefaultAttributes: [AnyHashable: Any] = [:]) -> NSAttributedString { NSAttributedString(string: string(from: a, style: style)) }
+    open class func attributedString(from a: CNPostalAddress, style: CNPostalAddressFormatterStyle, withDefaultAttributes d: [AnyHashable: Any] = [:]) -> NSAttributedString {
+        told(string(from: a, style: style), d, CNPostalAddressPropertyAttribute, [("street", a.street), ("city", a.city), ("state", a.state), ("postalCode", a.postalCode), ("country", a.country)]) { [CNPostalAddressLocalizedPropertyNameAttribute: CNPostalAddress.localizedString(forKey: $0)] }
+    }
+    open func attributedString(from a: CNPostalAddress, withDefaultAttributes d: [AnyHashable: Any] = [:]) -> NSAttributedString { Self.attributedString(from: a, style: style, withDefaultAttributes: d) }
     open override func string(for o: Any?) -> String? { (o as? CNPostalAddress).map { string(from: $0) } }
+}
+/// A text whose parts say where they are from, one after the other.
+private func told(_ s: String, _ usual: [AnyHashable: Any]?, _ name: String, _ parts: [(String, String)], _ more: (String) -> [String: Any] = { _ in [:] }) -> NSAttributedString {
+    let t = NSMutableAttributedString(string: s, attributes: Dictionary(uniqueKeysWithValues: (usual ?? [:]).compactMap { k, v in ((k.base as? NSAttributedString.Key) ?? (k.base as? String).map { NSAttributedString.Key($0) }).map { ($0, v) } }))
+    var from = 0
+    for (k, v) in parts where !v.isEmpty {
+        let r = (s as NSString).range(of: v, range: NSRange(location: from, length: (s as NSString).length - from))
+        guard r.location != NSNotFound else { continue }
+        t.addAttributes(Dictionary(uniqueKeysWithValues: more(k).merging([name: k]) { $1 }.map { (NSAttributedString.Key($0.key), $0.value) }), range: r)
+        from = NSMaxRange(r)
+    }
+    return t
 }
 /// Cards as other programs read and write them.
 open class CNContactVCardSerialization: NSObject {

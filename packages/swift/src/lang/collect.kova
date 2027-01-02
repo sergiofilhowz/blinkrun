@@ -879,7 +879,8 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         } else if w.is_model(parent) && (flags & D_COMPUTED) == 0 {
             if (flags & D_LET) == 0 && w.is_persisted(n.b) {
                 w.entries->push(u32(w.decls.len()))
-                flags |= D_COMPUTED | D_SETTABLE
+                // What is written for who sets it is read and never called, as Apple's does.
+                flags = (flags & ~D_OBSERVED) | D_COMPUTED | D_SETTABLE
             }
         } else if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
@@ -891,7 +892,10 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
                 }
             }
         }
-        if w.is_watched(n.b) && (flags & D_COMPUTED) == 0 {
+        if (
+            (w.is_watched(n.b) || w.may_be_watched(n.b, parent))
+            && (flags & (D_COMPUTED | D_LET)) == 0
+        ) {
             // Who watches it by its name is told.
             flags |= D_OBSERVED
         }
@@ -1361,6 +1365,27 @@ fn (w: Program).is_untracked(mods: u32) bool {
 // `dynamic`
 pub fn (w: Program).is_watched(mods: u32) bool {
     return mods != 0 && (w.node(mods).a & MOD_DYNAMIC) != 0
+}
+
+// Whether a variable is one that anybody may set, of a class of the library that is made of
+// another: if it comes of `NSObject`, which isn't known yet, Objective-C tells who watches it.
+fn (w: Program).may_be_watched(mods: u32, parent: u32) bool {
+    let d: Decl = w.decl(parent)
+    if (
+        d.kind != Dk.Class
+        || !w.is_set_by_all(mods)
+        || !w.modules[usize(w.files[usize(d.file)].module)].library
+    ) {
+        return false
+    }
+    return w.p.tree.count(w.field(w.node(d.node).c, TY_INHERITS)) != 0
+}
+
+fn (w: Program).is_set_by_all(mods: u32) bool {
+    if mods == 0 || (w.node(mods).a & (MOD_STATIC | MOD_CLASS)) != 0 {
+        return false
+    }
+    return u32(w.access_of(mods)) >= ACCESS_PUBLIC && w.node(mods).c / 16 == 0
 }
 
 // An attribute that may be a property wrapper's: the name of a type that isn't one of the

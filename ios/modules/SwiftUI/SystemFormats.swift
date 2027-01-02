@@ -7,6 +7,9 @@ public enum SystemFormatStyle: Sendable {
     /// What is left of a stretch of time, or how much of it has gone by.
     public struct Timer: DiscreteFormatStyle, Sendable {
         var start: Date, end: Date, down: Bool, clock: Clock
+        init(start: Date, end: Date, down: Bool, clock: Clock) { (self.start, self.end, self.down, self.clock) = (start, end, down, clock) }
+        public init(countingUpIn r: Range<Date>, showsHours: Bool = true, maxFieldCount: Int = 3, maxPrecision: Duration = .seconds(1)) { self = .timer(countingUpIn: r, showsHours: showsHours, maxFieldCount: maxFieldCount, maxPrecision: maxPrecision) }
+        public init(countingDownIn r: Range<Date>, showsHours: Bool = true, maxFieldCount: Int = 3, maxPrecision: Duration = .seconds(1)) { self = .timer(countingDownIn: r, showsHours: showsHours, maxFieldCount: maxFieldCount, maxPrecision: maxPrecision) }
         public func locale(_ l: Locale) -> Self { var s = self; s.clock.locale = l; return s }
         /// How much is shown at a moment, and how much of the stretch has gone by.
         private func at(_ d: Date) -> (shown: Double, gone: Double, whole: Double) { let whole = end.timeIntervalSince(start), gone = min(whole, max(0, d.timeIntervalSince(start))); return (down ? whole - gone : gone, gone, whole) }
@@ -29,6 +32,8 @@ public enum SystemFormatStyle: Sendable {
     /// How much time has gone by since a moment, to the hundredth.
     public struct Stopwatch: DiscreteFormatStyle, Sendable {
         var start: Date, clock: Clock
+        init(start: Date, clock: Clock) { (self.start, self.clock) = (start, clock) }
+        public init(startingAt d: Date, showsHours: Bool = true, maxFieldCount: Int = 4, maxPrecision: Duration = .milliseconds(10)) { self = .stopwatch(startingAt: d, showsHours: showsHours, maxFieldCount: maxFieldCount, maxPrecision: maxPrecision) }
         public func locale(_ l: Locale) -> Self { var s = self; s.clock.locale = l; return s }
         public func format(_ d: Date) -> AttributedString { clock.say(max(0, d.timeIntervalSince(start)), pads: true) }
         public func discreteInput(after d: Date) -> Date? { let gone = max(0, d.timeIntervalSince(start)), step = clock.step(gone); return start.moved(((gone / step + 1e-7).rounded(.down) + 1) * step, .up) }
@@ -39,6 +44,7 @@ public enum SystemFormatStyle: Sendable {
         public typealias Field = Date.ComponentsFormatStyle.Field
         private static let fields: [(Field, Calendar.Component)] = [(.year, .year), (.month, .month), (.week, .weekOfYear), (.day, .day), (.hour, .hour), (.minute, .minute), (.second, .second)]
         var anchor: Date, allowed: Set<Field>, most: Int, sign: NumberFormatStyleConfiguration.SignDisplayStrategy, locale = Locale.autoupdatingCurrent, calendar = Calendar.autoupdatingCurrent
+        public init(to d: Date, allowedFields: Set<Field> = [.year, .month, .week, .day, .hour, .minute, .second], maxFieldCount: Int = 2, sign: NumberFormatStyleConfiguration.SignDisplayStrategy = .automatic) { (anchor, allowed, most, self.sign) = (d, allowedFields, maxFieldCount, sign) }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
         public func calendar(_ c: Calendar) -> Self { var s = self; s.calendar = c; return s }
         public func timeZone(_ z: TimeZone) -> Self { var s = self; s.calendar.timeZone = z; return s }
@@ -50,8 +56,15 @@ public enum SystemFormatStyle: Sendable {
         }
         public func format(_ d: Date) -> AttributedString {
             let (all, shown) = parts(d), minus = d < anchor
+            // Of minutes and seconds, with or without hours, all of them are said as on a clock.
+            if allowed == [.minute, .second] && most > 1 || allowed == [.hour, .minute, .second] && most > 2 {
+                let gone = Duration.seconds(abs(all.reduce(0) { $0 * 60 + $1.n })), hours = allowed.count == 3 && all[0].n > 0
+                return said(AttributedString(gone.formatted(.time(pattern: hours ? .hourMinuteSecond : .minuteSecond).locale(locale))), minus)
+            }
             // A day without hours is a day; an hour without minutes says so.
-            let said = locale.spans(all[shown].enumerated().filter { $0.offset == 0 || $0.element.n != 0 || $0.element.at > 4 && all[shown.lowerBound].at > 3 }.map { ($0.element.at, $0.element.n) })
+            return said(locale.spans(all[shown].enumerated().filter { $0.offset == 0 || $0.element.n != 0 || $0.element.at > 4 && all[shown.lowerBound].at > 3 }.map { ($0.element.at, $0.element.n) }), minus)
+        }
+        private func said(_ said: AttributedString, _ minus: Bool) -> AttributedString {
             let mark = sign == .never ? "" : minus ? "\u{2212}" : sign == .automatic ? "" : "+"
             if mark.isEmpty { return said }
             return locale.language.characterDirection == .rightToLeft ? AttributedString(mark + "\u{2068}") + said + AttributedString("\u{2069}\u{200F}") : AttributedString(mark) + said
@@ -81,6 +94,41 @@ public enum SystemFormatStyle: Sendable {
             if p.all.isEmpty { return nil }
             if d <= anchor { return more(p, true) }
             return begun(p, false).map { p.all[p.shown.lowerBound].at > 3 ? $0 : $0.moved(0, .down, past: true).moved(0, .down, past: true) }
+        }
+    }
+
+    /// A date as one speaks of it: by how far it is while that isn't far, and by its name from there on.
+    public struct DateReference: DiscreteFormatStyle, Sendable {
+        public typealias Field = Date.RelativeFormatStyle.Field
+        var near: Date.AnchoredRelativeFormatStyle, far: Field, most: Int
+        public init(to d: Date, allowedFields: Set<Field> = [.year, .month, .day, .hour, .minute], maxFieldCount: Int = 2, thresholdField: Field = .day) {
+            near = Date.AnchoredRelativeFormatStyle(anchor: d, allowedFields: allowedFields.union([thresholdField]), presentation: .named)
+            (far, most) = (thresholdField, maxFieldCount)
+        }
+        public func locale(_ l: Locale) -> Self { var s = self; s.near.locale = l; return s }
+        public func calendar(_ c: Calendar) -> Self { var s = self; s.near.calendar = c; return s }
+        public func timeZone(_ z: TimeZone) -> Self { var s = self; s.near.calendar.timeZone = z; return s }
+        /// Which parts of the date are said, when it is so far: those that are another than now, from the largest on.
+        private func parts(_ now: Date) -> Date.FormatStyle? {
+            let all: [(Field, Calendar.Component)] = [(.year, .year), (.month, .month)] + (far == .week ? [(.week, .weekOfYear)] : []) + [(.day, .day), (.hour, .hour), (.minute, .minute), (.second, .second)], c = near.calendar, d = near.anchor
+            let gone = c.dateComponents(Set(all.map(\.1)), from: now, to: d)
+            guard let most = all.first(where: { gone.value(for: $0.1) ?? 0 != 0 })?.0, most.rawValue < far.rawValue else { return nil }
+            let same = [Calendar.Component.year, .month, .day].prefix { c.component($0, from: now) == c.component($0, from: d) }.count, said = same..<same + max(1, self.most)
+            var s = Date.FormatStyle(locale: near.locale, calendar: c, timeZone: c.timeZone)
+            if said.contains(0) { s = s.year() }
+            if said.contains(1) { s = s.month(.wide) }
+            if said.contains(2) { s = s.day(); if !said.contains(0) { s = s.weekday(.wide) } }
+            if said.upperBound > 3 { unready("the time of day in a reference to a date") }
+            return s
+        }
+        public func format(_ now: Date) -> AttributedString { AttributedString(parts(now).map { $0.format(near.anchor) } ?? near.format(now)) }
+        public func discreteInput(before d: Date) -> Date? { next(d, -1, near.discreteInput(before: d)) }
+        public func discreteInput(after d: Date) -> Date? { next(d, 1, near.discreteInput(after: d)) }
+        /// Its name changes with the day at most.
+        private func next(_ d: Date, _ way: Int, _ soon: Date?) -> Date? {
+            guard parts(d) != nil else { return soon }
+            guard let day = near.calendar.dateInterval(of: .day, for: d) else { return nil }
+            return way > 0 ? day.end : day.start.addingTimeInterval(-0.001)
         }
     }
 
@@ -130,5 +178,8 @@ extension DiscreteFormatStyle where Self == SystemFormatStyle.Stopwatch {
     public static func stopwatch(startingAt d: Date, showsHours: Bool = true, maxFieldCount: Int = 4, maxPrecision: Duration = .milliseconds(10)) -> Self { Self(start: d, clock: .init(hours: showsHours, most: maxFieldCount, finest: maxPrecision)) }
 }
 extension DiscreteFormatStyle where Self == SystemFormatStyle.DateOffset {
-    public static func offset(to d: Date, allowedFields: Set<Date.ComponentsFormatStyle.Field> = [.year, .month, .day, .hour, .minute, .second], maxFieldCount: Int = 2, sign: NumberFormatStyleConfiguration.SignDisplayStrategy = .automatic) -> Self { Self(anchor: d, allowed: allowedFields, most: maxFieldCount, sign: sign) }
+    public static func offset(to d: Date, allowedFields: Set<Date.ComponentsFormatStyle.Field> = [.year, .month, .day, .hour, .minute, .second], maxFieldCount: Int = 2, sign: NumberFormatStyleConfiguration.SignDisplayStrategy = .automatic) -> Self { Self(to: d, allowedFields: allowedFields, maxFieldCount: maxFieldCount, sign: sign) }
+}
+extension DiscreteFormatStyle where Self == SystemFormatStyle.DateReference {
+    public static func reference(to d: Date, allowedFields: Set<Date.RelativeFormatStyle.Field> = [.year, .month, .day, .hour, .minute], maxFieldCount: Int = 2, thresholdField: Date.RelativeFormatStyle.Field = .day) -> Self { Self(to: d, allowedFields: allowedFields, maxFieldCount: maxFieldCount, thresholdField: thresholdField) }
 }

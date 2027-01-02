@@ -31,6 +31,16 @@ struct BarredView: View {
         case "prompted": Prompted().ignoresSafeArea()
         case "suggested": Suggested().ignoresSafeArea()
         case "answered": Answered()
+        case "reached":
+            VStack(spacing: 8) {
+                Text("Told \(words)").accessibilityIdentifier("told")
+                ForEach(["up", "down", "off"], id: \.self) { n in
+                    VStack(spacing: 0) { Color.red.frame(height: 40).onTapGesture { words = "\(n) upper" }; Color.blue.frame(height: 40).onTapGesture { words = "\(n) lower" } }
+                        .frame(width: 200)
+                        .accessibilityElement().accessibilityIdentifier(n)
+                        .accessibilityActivationPoint(UnitPoint(x: 0.5, y: n == "up" ? 0.1 : 0.9), isEnabled: n != "off")
+                }
+            }
         case "labelled": VStack { PasteButton(payloadType: String.self) { _ in }; RenameButton(); Button("Ready", systemImage: "star") {}; ShareLink(item: "x") }
         case "pages":
             VStack(spacing: 0) {

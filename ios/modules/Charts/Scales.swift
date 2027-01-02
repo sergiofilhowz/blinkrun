@@ -32,11 +32,11 @@ extension ScaleDomain where Self == AutomaticScaleDomain {
 }
 
 /// What the values of a scale become.
-public protocol ScaleRange {}
+public protocol ScaleRange { associatedtype VisualValue }
 /// Places along the plot: from its start and to its end, so many points from either.
 public protocol PositionScaleRange: ScaleRange { var _ends: (start: CGFloat, end: CGFloat, far: CGFloat?) { get } }
-public struct PlotDimensionScaleRange: PositionScaleRange { public var _ends: (start: CGFloat, end: CGFloat, far: CGFloat?) }
-extension ClosedRange: ScaleRange where Bound == CGFloat {}
+public struct PlotDimensionScaleRange: PositionScaleRange { public typealias VisualValue = CGFloat; public var _ends: (start: CGFloat, end: CGFloat, far: CGFloat?) }
+extension ClosedRange: ScaleRange where Bound == CGFloat { public typealias VisualValue = CGFloat }
 extension ClosedRange: PositionScaleRange where Bound == CGFloat { public var _ends: (start: CGFloat, end: CGFloat, far: CGFloat?) { (lowerBound, 0, upperBound) } }
 extension PositionScaleRange where Self == PlotDimensionScaleRange {
     public static var plotDimension: Self { Self(_ends: (0, 0, nil)) }
@@ -126,10 +126,13 @@ extension View {
 
     public nonisolated func chartLineStyleScale<V: Plottable>(_ all: KeyValuePairs<V, StrokeStyle>) -> some View { chart { $0.line = ScaleSaid(domain: _Domain(own: .these(all.map(\.key.datum))), all: all.map(\.value)) } }
     public nonisolated func chartLineStyleScale<V: Plottable>(mapping: @escaping (V) -> StrokeStyle) -> some View { chart { $0.line = ScaleSaid(of: { V($0).map(mapping) }) } }
+    public nonisolated func chartLineStyleScale<D: Collection>(domain: D, mapping: @escaping (D.Element) -> StrokeStyle) -> some View where D.Element: Plottable { chart { $0.line = ScaleSaid(domain: _Domain(own: .these(domain.map(\.datum))), of: { D.Element($0).map(mapping) }) } }
     public nonisolated func chartLineStyleScale<D: ScaleDomain>(domain: D, range: [StrokeStyle]) -> some View { chart { $0.line = ScaleSaid(domain: domain._domain, all: range) } }
     public nonisolated func chartLineStyleScale(range: [StrokeStyle]) -> some View { chart { $0.line = ScaleSaid(all: range) } }
     public nonisolated func chartLineStyleScale<D: ScaleDomain>(domain: D) -> some View { chart { $0.line = ScaleSaid(domain: domain._domain) } }
 
+    public nonisolated func chartSymbolSizeScale(type: ScaleType? = nil) -> some View { chart { $0.size = ScaleSaid(type: type) } }
+    public nonisolated func chartSymbolSizeScale<D: Collection>(domain: D, mapping: @escaping (D.Element) -> CGFloat) -> some View where D.Element: Plottable { chart { $0.size = ScaleSaid(domain: _Domain(own: .these(domain.map(\.datum))), of: { D.Element($0).map(mapping) }) } }
     public nonisolated func chartSymbolSizeScale<D: ScaleDomain>(domain: D, range: ClosedRange<CGFloat>, type: ScaleType? = nil) -> some View { chart { $0.size = ScaleSaid(domain: domain._domain, type: type, all: [range]) } }
     public nonisolated func chartSymbolSizeScale<D: ScaleDomain>(domain: D, range: [CGFloat], type: ScaleType? = nil) -> some View { chart { $0.size = ScaleSaid(domain: domain._domain, type: type, all: range) } }
     public nonisolated func chartSymbolSizeScale<D: ScaleDomain>(domain: D, type: ScaleType? = nil) -> some View { chart { $0.size = ScaleSaid(domain: domain._domain, type: type) } }

@@ -32,8 +32,9 @@ import XCTest
         XCTAssertEqual(heads(0), [0, nil])
         XCTAssertEqual(heads(100), [0, nil])
         XCTAssertEqual(heads(300), [0, 260])
-        // The end of its section takes it along.
-        XCTAssertEqual(heads(550), [-20, 10])
+        // The last of its rows takes it along, and not the footer.
+        XCTAssertEqual(heads(520), [-20, 40])
+        XCTAssertEqual(heads(550), [-50, 10])
         XCTAssertEqual(heads(700).last, 0)
         XCTAssertEqual(heads(100).first, 0)
     }
@@ -44,8 +45,8 @@ import XCTest
         v.contentOffset.y = 200
         window.layoutIfNeeded()
         XCTAssertEqual(p.all["foot 0"]?.minY, 330)
-        // The next one comes in from below with its section.
-        XCTAssertEqual(p.all["foot 1"]?.minY, 370)
+        // The next one comes in from below with the rows of its section.
+        XCTAssertEqual(p.all["foot 1"]?.minY, 390)
     }
     func testNobodyStaysIfNotAsked() throws {
         let p = Places(), v = try show(ScrollView { LazyVStack(spacing: 0) { Parts(places: p) } })
@@ -188,5 +189,12 @@ import XCTest
         XCTAssertEqual(at(101.5), 80)
         XCTAssertEqual(at(102), 40)
         XCTAssertEqual(at(103), 0)
+    }
+    /// Whoever is to be at an edge goes there, and no way but that.
+    func testAnEdgeOnTheOtherAxisMovesNothing() throws {
+        let v = try show(ScrollView(.horizontal) { HStack(spacing: 0) { ForEach(0..<20) { _ in Color.gray.frame(width: 100, height: 50) } } }.scrollPosition(.constant(ScrollPosition(edge: .bottom))))
+        XCTAssertEqual(v.contentOffset.x, 0)
+        let w = try show(ScrollView(.horizontal) { HStack(spacing: 0) { ForEach(0..<20) { _ in Color.gray.frame(width: 100, height: 50) } } }.scrollPosition(.constant(ScrollPosition(edge: .trailing))))
+        XCTAssertEqual(w.contentOffset.x, 1700)
     }
 }

@@ -193,9 +193,11 @@ def main():
     def look(n, own):
         kind, path, title = n.get("type"), n.get("path") or "", n.get("title", "")
         if kind in ("struct", "class", "enum", "protocol"): own = title.split(".")[-1].split("<")[0]
-        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated"):
+        if kind in ("struct", "class", "enum", "protocol", "typealias", "associatedtype", "method", "init", "func", "op", "subscript", "property", "case", "var", "macro") and path not in seen and not n.get("deprecated") and "/bundleresources/" not in path:
             seen.add(path)
-            owner = own or "?"
+            # An article names members of other types too: whose one is stands in its path.
+            up = path.split("/")[3:-1]
+            owner = re.sub(r"-(swift\.\w+|\w{4,5})$", "", up[-1]) if up else own or "?"
             name = re.sub(r"^((static|class|nonisolated|mutating|convenience|required|final|override|optional|weak|prefix|postfix|infix|dynamic|open|public)\s+)+", "", title)
             if kind in ("struct", "class", "enum", "protocol"): ok = own in types
             elif kind in ("typealias", "associatedtype"): ok = re.sub(r"^\w+\s+", "", name.split("=")[0]).strip().split("<")[0].split(":")[0].strip().split(".")[-1] in types
@@ -204,11 +206,12 @@ def main():
                 ok = not m or there(owner, props.get(m.group(1), set()) | {w for w, _ in funcs.get(m.group(1), [])})
             else:
                 m = re.match(r"(?:(?:func|macro) )?(init\b|subscript\b|[^\s(<]+)", name)
+                called = m.group(1).rstrip("?!").strip("`") if m else ""
                 labels = re.search(r"\(([^()]*)\)(-[\w.]+)?$", path)
                 labels = [a for a in (labels.group(1) if labels else "").split(":") if a]
                 # (An operator's have names that nobody says.)
-                mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if not re.match(r"\w", m.group(1)) or fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
-                ok = made(owner, labels, mine) if m and m.group(1).rstrip("?!") == "init" else there(owner, mine)
+                mine = {w for w, ps in funcs.get(called or m.group(1), []) if not re.match(r"\w", called) or fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
+                ok = made(owner, labels, mine) if called == "init" else there(owner, mine)
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)

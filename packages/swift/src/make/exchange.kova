@@ -137,24 +137,7 @@ fn (m: mut Maker)->has_seat(decl: u32) bool {
             return false
         }
     }
-    return m->is_of_objc(m.w.subject(holder)) && m.w->is_dynamic(decl)
-}
-
-// Whether a class comes of `NSObject`.
-fn (m: mut Maker)->is_of_objc(class: u32) bool {
-    var at: u32 = class
-    for _ in 0..<100 {
-        if m.w.name_of(m.w.decl(at).name) == "NSObject" {
-            return true
-        }
-        m.w->trace(at)
-        let next: u32 = m.w.nominal(at).superclass
-        if next == 0 || m.w.types.kind(next) != lang::Kd.Nominal {
-            return false
-        }
-        at = m.w.types.at(next).a
-    }
-    return false
+    return m.w->is_of_objc(m.w.subject(holder)) && m.w->is_dynamic(decl)
 }
 
 // Whether what is called is only known by the class that the object is of then.

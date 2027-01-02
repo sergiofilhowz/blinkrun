@@ -85,6 +85,9 @@ public func SCNMatrix4Invert(_ m: SCNMatrix4) -> SCNMatrix4 {
 public func SCNMatrix4IsIdentity(_ m: SCNMatrix4) -> Bool { simd_float4x4(m) == matrix_identity_float4x4 }
 public func SCNMatrix4EqualToMatrix4(_ a: SCNMatrix4, _ b: SCNMatrix4) -> Bool { simd_float4x4(a) == simd_float4x4(b) }
 
+extension SCNVector3: _Structure {}
+extension SCNVector4: _Structure {}
+extension SCNMatrix4: _Structure {}
 extension NSValue {
     public convenience init(scnVector3 v: SCNVector3) { self.init(holding: v) }
     public convenience init(scnVector4 v: SCNVector4) { self.init(holding: v) }

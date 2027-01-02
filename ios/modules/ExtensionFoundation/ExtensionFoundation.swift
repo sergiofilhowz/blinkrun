@@ -1,4 +1,5 @@
-import Foundation
+@_exported import Foundation
+import Observation
 
 // Parts of an app that others call. An app's extensions aren't run here, and there is no other app whose extensions it could look for:
 // what an extension says of itself is here, and nobody reads it.
@@ -31,7 +32,7 @@ public struct AppExtensionPoint: Hashable, Sendable {
     public struct UserInterface: Attribute, Sendable { public let value: Bool; public init(_ v: Bool = true) { value = v } }
     public struct EnhancedSecurity: Attribute, Sendable { public let value: Bool; public init(_ v: Bool = true) { value = v } }
     public struct Scope: Attribute, Sendable { public enum Restriction: Sendable { @available(iOS, unavailable) case none; case application }; let restriction: Restriction; public init(restriction: Restriction = .application) { self.restriction = restriction } }
-    public struct Identifier: Sendable { let id: String; public init(host: StaticString, name: StaticString) { id = "\(host).\(name)" } }
+    public struct Identifier: Sendable { let id: String; public init(_ v: StaticString) { id = "\(v)" }; public init(host: StaticString, name: StaticString) { id = "\(host).\(name)" } }
     /// The app's own, named after its bundle
     @resultBuilder public struct Definition { public static func buildBlock<each T>(_ name: Name, _ attributes: repeat each T) -> AppExtensionPoint where repeat each T: Attribute { AppExtensionPoint(_id: "\(Bundle.main.bundleIdentifier ?? "").\(name.value)") } }
     @resultBuilder public struct Bind {
@@ -41,7 +42,12 @@ public struct AppExtensionPoint: Hashable, Sendable {
     public protocol Capability: Identifiable where ID == String {}
     public struct Capabilities {
         let all: [String]
-        @resultBuilder public struct Builder { public static func buildBlock<each T>(_ c: repeat each T) -> Capabilities where repeat each T: Capability { var all: [String] = []; repeat all.append((each c).id); return Capabilities(all: all) } }
+        @resultBuilder public struct Builder {
+            public static func buildBlock<each T>(_ c: repeat each T) -> Capabilities where repeat each T: Capability { var all: [String] = []; repeat all.append(contentsOf: (each c as? Several)?.all ?? [(each c).id]); return Capabilities(all: all) }
+            public static func buildLimitedAvailability(_ c: Capabilities) -> Capabilities { c }
+            public static func buildOptional(_ c: Capabilities?) -> some Capability { Several(all: c?.all ?? []) }
+        }
+        private struct Several: Capability { let all: [String]; var id: String { all.joined(separator: ",") } }
         init(all: [String]) { self.all = all }
         public init(@Builder _ b: () -> Capabilities) { self = b() }
     }

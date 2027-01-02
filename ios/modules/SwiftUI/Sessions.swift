@@ -29,6 +29,7 @@ public struct DropSession: Identifiable, CustomDebugStringConvertible {
     public struct LocalSession { let ids: [AnyHashable]; public func draggedItemIDs<ItemID: Hashable>(for: ItemID.Type) -> [ItemID] { ids.compactMap { $0.base as? ItemID } } }
     public let id: ID, phase: Phase
     public var location: CGPoint, itemsCount: Int, suggestedOperations: DropOperation.Set, localSession: LocalSession?
+    var place: Reorder.Place?
     public var debugDescription: String { "DropSession(phase: \(phase), location: \(location), itemsCount: \(itemsCount), suggestedOperations: \(suggestedOperations))" }
 }
 extension DropOperation {
@@ -42,7 +43,21 @@ extension DropOperation {
 /// What a view gives to who takes it up.
 struct Gift { var items: [NSItemProvider], ids: [AnyHashable] = [] }
 /// What a view of SwiftUI's has taken up, beside what UIKit knows of it.
-final class Luggage { let ids: [AnyHashable], may: DropOperation.Set; init(_ ids: [AnyHashable], _ may: DropOperation.Set) { (self.ids, self.may) = (ids, may) } }
+final class Luggage {
+    let ids: [AnyHashable], may: DropOperation.Set
+    private var reorder: Reorder?
+    init(_ ids: [AnyHashable], _ may: DropOperation.Set) { (self.ids, self.may) = (ids, may) }
+    /// It is carried among its own.
+    @MainActor func reorders(_ d: Dragging, _ r: Reorder) {
+        let then = d.tell
+        reorder = r
+        d.tell = { what in
+            if case .begins = what { r.begins() }
+            then(what)
+            if case .ended = what { r.ends() }
+        }
+    }
+}
 /// Around views that may be taken up together: it says what some of them are. And which of them are chosen.
 struct Crate { let of: Any.Type, space: Namespace.ID?, gives: @MainActor ([AnyHashable]) -> Gift }
 struct Crated { let of: Any.Type, space: Namespace.ID?, ids: @MainActor () -> [AnyHashable] }
@@ -86,12 +101,16 @@ extension Reached {
 extension Offer {
     /// What is taken up with this view, by the containers among those around it, from the inside out.
     @MainActor func all(_ around: [Reached]) -> Gift? {
-        guard let own = gives() else { return nil }
+        guard let own = collection == nil ? gives() : Reorder.name(of: around[0].box).map({ Gift(items: [NSItemProvider()], ids: [$0]) }) else { return nil }
         guard let id = own.ids.first else { return own.items.isEmpty ? nil : own }
         let of = type(of: id.base)
-        guard let k = around.firstIndex(where: { $0.box.name == "dragContainer" && ($0.box.values[0] as? Crate).map { $0.of == of && $0.space == space } == true }) else { return own.items.isEmpty ? nil : own }
-        let chosen = around[k...].lazy.compactMap { $0.box.name == "dragContainerSelection" ? $0.box.values[0] as? Crated : nil }.first { $0.of == of && $0.space == space }?.ids() ?? []
-        let all = (around[k].box.values[0] as! Crate).gives(chosen.contains(id) ? chosen : [id])
+        let k = around.firstIndex { $0.box.name == "dragContainer" && ($0.box.values[0] as? Crate).map { $0.of == of && $0.space == space } == true }
+        if k == nil, collection == nil { return own.items.isEmpty ? nil : own }
+        let said = around[(k ?? 0)...].lazy.compactMap { $0.box.name == "dragContainerSelection" ? $0.box.values[0] as? Crated : nil }.first { $0.of == of && $0.space == space }?.ids()
+        // What a list has chosen goes to another place with it.
+        let chosen = said ?? (collection == nil ? [] : around[0].row?.chosenWithIt ?? []), some = chosen.contains(id) ? chosen : [id]
+        guard let k else { return Gift(items: some.map { _ in NSItemProvider() }, ids: some) }
+        let all = (around[k].box.values[0] as! Crate).gives(some)
         return all.items.isEmpty ? nil : all
     }
     /// What the views around it say of how it may end, and who of them is told of its way.
@@ -116,6 +135,6 @@ extension Offer {
 extension Dragging {
     func session(_ p: DropSession.Phase, at: CGPoint) -> DropSession {
         let own = localContext as? Luggage
-        return DropSession(id: .init(own: ObjectIdentifier(self)), phase: p, location: at, itemsCount: items.count, suggestedOperations: own?.may ?? (allowsMoveOperation ? [.copy, .move] : .copy), localSession: .init(ids: own?.ids ?? []))
+        return DropSession(id: .init(own: ObjectIdentifier(self)), phase: p, location: at, itemsCount: items.count, suggestedOperations: own?.may ?? (allowsMoveOperation ? [.copy, .move] : .copy), localSession: .init(ids: own?.ids ?? []), place: Reorder.place(of: self))
     }
 }

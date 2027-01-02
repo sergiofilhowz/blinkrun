@@ -278,8 +278,8 @@ nonisolated struct SymbolMaker {
         let there = has.map { $0 != UInt8(ascii: ".") }, ours = Set(all.filter { $0.cut != .always && $0.cut != .sign }.map(\.rank))
         if there[0], !there[1], !there[2] { return ours == [0] && !there[3] ? all : holed(ours == [0] ? all : flat(all, 0), line) { there[3] ? $1.cut = .sign : () } }
         var out = all
-        if there[0], !there[1], there[2], !ours.contains(2) {
-            if ours.contains(1) { for i in out.indices where out[i].rank == 1 { out[i].rank = 2 } } else { out = holed(all, line) { $0.rank = 2; $1.cut = .alone } }
+        if there[0], !there[1], there[2], ours != [0, 2] {
+            if ours.contains(1) { for i in out.indices where out[i].rank == 1 { out[i].rank = 2 } } else if !ours.contains(2) { out = holed(all, line) { $0.rank = 2; $1.cut = .alone } }
         } else if !there[2], ours.contains(2) {
             for i in out.indices where out[i].rank == 2 { out[i].rank = 1 }
         }

@@ -12,14 +12,14 @@ extension MapContent where Body == Never { public var body: Never { unready("the
     public static func buildExpression<C: MapContent>(_ c: C) -> C { c }
     public static func buildBlock() -> EmptyMapContent { EmptyMapContent() }
     public static func buildBlock<C: MapContent>(_ c: C) -> C { c }
-    public static func buildBlock<each C: MapContent>(_ c: repeat each C) -> _SeveralMapContent { var all: [any MapContent] = []; repeat all.append(each c); return _SeveralMapContent(all: all) }
+    public static func buildBlock<each C: MapContent>(_ c: repeat each C) -> TupleMapContent<(repeat each C)> { var all: [any MapContent] = []; repeat all.append(each c); return TupleMapContent(value: (repeat each c), all: all) }
     public static func buildIf<C: MapContent>(_ c: C?) -> C? { c }
     public static func buildEither<A: MapContent, B: MapContent>(first: A) -> _EitherMapContent<A, B> { _EitherMapContent(own: first) }
     public static func buildEither<A: MapContent, B: MapContent>(second: B) -> _EitherMapContent<A, B> { _EitherMapContent(own: second) }
     public static func buildLimitedAvailability<C: MapContent>(_ c: C) -> AnyMapContent { AnyMapContent(c) }
 }
 public struct EmptyMapContent: MapContent, KnownMapContent { public typealias Body = Never; public nonisolated init() {}; func add(_ to: MapParts, _ look: MapLook) {} }
-public struct _SeveralMapContent: MapContent, KnownMapContent { public typealias Body = Never; let all: [any MapContent]; func add(_ to: MapParts, _ look: MapLook) { for one in all { to.walk(one, look) } } }
+public struct TupleMapContent<T>: MapContent, KnownMapContent { public typealias Body = Never; public var value: T; let all: [any MapContent]; func add(_ to: MapParts, _ look: MapLook) { for one in all { to.walk(one, look) } } }
 public struct _EitherMapContent<A, B> { let own: Any }
 extension _EitherMapContent: MapContent, KnownMapContent where A: MapContent, B: MapContent { public typealias Body = Never; func add(_ to: MapParts, _ look: MapLook) { to.walk(own as! any MapContent, look) } }
 public struct AnyMapContent: MapContent, KnownMapContent { public typealias Body = Never; let own: any MapContent; public nonisolated init(_ c: some MapContent) { own = c }; func add(_ to: MapParts, _ look: MapLook) { to.walk(own, look) } }
@@ -30,6 +30,8 @@ extension ForEach: MapContent, KnownMapContent where Content: MapContent {
     /// A part is known by what its element is called, and has that for its tag.
     func add(_ to: MapParts, _ look: MapLook) { for one in data { var l = look; let id = AnyHashable(self.id(one)); l.path.append(id); if l.tag == nil { l.tag = id }; to.walk(content(one), l) } }
 }
+@MainActor @preconcurrency public protocol DynamicMapContent: MapContent { associatedtype Data: Collection; var data: Data { get } }
+extension ForEach: DynamicMapContent where Content: MapContent {}
 extension ForEach where Content: MapContent {
     public nonisolated init(_ data: Data, @MapContentBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
     public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @MapContentBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
@@ -94,7 +96,11 @@ extension MapContent {
     /// What opens from a place that Apple's maps know.
     public nonisolated func mapItemDetailSelectionAccessory(_ s: MapItemDetailSelectionAccessoryStyle? = .automatic) -> some MapContent { if s != nil { _noted("no card opens from a chosen place of a map") }; return self }
 }
-public struct MapItemDetailSelectionAccessoryStyle: Sendable { public static let automatic = Self(), callout = Self(), sheet = Self(), caption = Self() }
+public struct MapItemDetailSelectionAccessoryStyle: Sendable {
+    public struct CalloutStyle: Sendable { public static let automatic = Self(), full = Self(), compact = Self() }
+    public static let automatic = Self(), callout = Self(), sheet = Self(), caption = Self()
+    public static func callout(_ s: CalloutStyle = .automatic) -> Self { callout }
+}
 
 // MARK: Places
 
@@ -111,22 +117,33 @@ extension Marker where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, monogram: Text, coordinate c: CLLocationCoordinate2D) { self.init(own: Text(k), c, monogram) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, monogram: Text, coordinate c: CLLocationCoordinate2D) { self.init(own: Text(s), c, monogram) }
     public init(item: MKMapItem) { self.init(own: Text(verbatim: item.name ?? ""), item.placemark.coordinate) }
+    public nonisolated init(_ r: LocalizedStringResource, coordinate c: CLLocationCoordinate2D) { self.init(own: Text(r), c) }
+    public nonisolated init(_ r: LocalizedStringResource, monogram: Text, coordinate c: CLLocationCoordinate2D) { self.init(own: Text(r), c, monogram) }
 }
 extension Marker where Label == SwiftUI.Label<Text, Image> {
     public nonisolated init(_ k: LocalizedStringKey, systemImage: String, coordinate c: CLLocationCoordinate2D) { self.init(own: SwiftUI.Label(k, systemImage: systemImage), c) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, systemImage: String, coordinate c: CLLocationCoordinate2D) { self.init(own: SwiftUI.Label(s, systemImage: systemImage), c) }
     public nonisolated init(_ k: LocalizedStringKey, image: String, coordinate c: CLLocationCoordinate2D) { self.init(own: SwiftUI.Label(k, image: image), c) }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, image: String, coordinate c: CLLocationCoordinate2D) { self.init(own: SwiftUI.Label(s, image: image), c) }
+    public nonisolated init(_ r: LocalizedStringResource, systemImage: String, coordinate c: CLLocationCoordinate2D) { self.init(own: SwiftUI.Label(r, systemImage: systemImage), c) }
+    public nonisolated init(_ r: LocalizedStringResource, image: String, coordinate c: CLLocationCoordinate2D) { self.init(own: SwiftUI.Label(r, image: image), c) }
 }
 public struct Annotation<Label: View, Content: View>: MapContent, KnownMapContent {
     public typealias Body = Never
     let label: Label, content: Content, at: CLLocationCoordinate2D, anchor: UnitPoint
     public nonisolated init(coordinate: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { (at, self.anchor, self.content, self.label) = (coordinate, anchor, content(), label()) }
+    /// `accessoryAnchor` is where a card would open from, and no card opens here.
+    public nonisolated init(coordinate c: CLLocationCoordinate2D, anchor: UnitPoint = .center, accessoryAnchor: UnitPoint, @ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) { self.init(coordinate: c, anchor: anchor, content: content, label: label) }
     func add(_ to: MapParts, _ look: MapLook) { to.add(.view(AnyView(content), anchor), at, _label(label).title, look) }
 }
 extension Annotation where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, coordinate: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content) { self.init(coordinate: coordinate, anchor: anchor, content: content) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, coordinate: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content) { self.init(coordinate: coordinate, anchor: anchor, content: content) { Text(s) } }
+    public nonisolated init(_ r: LocalizedStringResource, coordinate c: CLLocationCoordinate2D, anchor: UnitPoint = .center, @ViewBuilder content: () -> Content) { self.init(coordinate: c, anchor: anchor, content: content) { Text(r) } }
+    public nonisolated init(_ k: LocalizedStringKey, coordinate c: CLLocationCoordinate2D, anchor: UnitPoint = .center, accessoryAnchor: UnitPoint, @ViewBuilder content: () -> Content) { self.init(k, coordinate: c, anchor: anchor, content: content) }
+    @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, coordinate c: CLLocationCoordinate2D, anchor: UnitPoint = .center, accessoryAnchor: UnitPoint, @ViewBuilder content: () -> Content) { self.init(s, coordinate: c, anchor: anchor, content: content) }
+    public nonisolated init(_ r: LocalizedStringResource, coordinate c: CLLocationCoordinate2D, anchor: UnitPoint = .center, accessoryAnchor: UnitPoint, @ViewBuilder content: () -> Content) { self.init(r, coordinate: c, anchor: anchor, content: content) }
+    public init(item i: MKMapItem, anchor: UnitPoint = .center, accessoryAnchor: UnitPoint = .center, @ViewBuilder content: () -> Content) { self.init(coordinate: i.placemark.coordinate, anchor: anchor, content: content) { Text(verbatim: i.name ?? "") } }
 }
 public struct DefaultUserAnnotationContent: View { public typealias Body = Never; public var body: Never { unready("the dot of who holds the phone, by itself") } }
 public struct UserLocation { public let location: CLLocation?, heading: CLHeading? }
@@ -138,6 +155,8 @@ public struct UserAnnotation<Content: View>: MapContent, KnownMapContent {
     func add(_ to: MapParts, _ look: MapLook) { to.add(.user(content.map { AnyView($0(UserLocation(location: CLLocationManager().location, heading: nil))) }, anchor), kCLLocationCoordinate2DInvalid, nil, look) }
 }
 extension UserAnnotation where Content == DefaultUserAnnotationContent { public nonisolated init() { (content, anchor) = (nil, .center) } }
+/// Nothing is drawn, but where the phone is counts as a part of the map.
+extension UserAnnotation where Content == EmptyView { public nonisolated init(anchor: UnitPoint = .center) { self.init(anchor: anchor) { EmptyView() } } }
 
 // MARK: Shapes
 
