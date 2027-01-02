@@ -201,6 +201,9 @@ if __name__ == "__main__":
         if newest() != began:
             say("there are newer scripts")
             os.execv(sys.executable, [sys.executable] + sys.argv)
+        if os.path.exists(os.path.join(Q, ".pause")):  # by `service.sh pause`; `service.sh start` goes on
+            say("paused, with %s waiting" % ", ".join(n for n, when in asked().items() if answered(n) < when))
+            sys.exit()
         try:
             tools()
             push()
