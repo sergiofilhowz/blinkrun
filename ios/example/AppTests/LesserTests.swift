@@ -248,4 +248,32 @@ extension Transaction { fileprivate var note: String { get { self[NoteKey.self] 
         XCTAssertGreaterThan(p.at(30, 30)[2], 200)
         XCTAssertLessThan(p.at(30, 30)[0], 60)
     }
+    private final class Places { var frames: [String: CGRect] = [:], points: [String: CGPoint] = [:] }
+    private struct Spot: PreferenceKey { static let defaultValue: [Anchor<CGPoint>] = []; static func reduce(value: inout [Anchor<CGPoint>], nextValue: () -> [Anchor<CGPoint>]) { value += nextValue() } }
+    /// A view that is drawn larger or turned says where it's seen; who looks from in it says where it was laid out.
+    func testWhereSomethingTurnedIs() {
+        let heard = Places()
+        func told(_ n: String, _ s: CoordinateSpace = .global) -> some View { Color.red.frame(width: 60, height: 20).onGeometryChange(for: CGRect.self) { $0.frame(in: s) } action: { heard.frames[n] = $0 } }
+        show(ZStack(alignment: .topLeading) {
+            Color.clear
+            told("twice").scaleEffect(2, anchor: .topLeading)
+            told("upright").rotationEffect(.degrees(90)).offset(y: 100)
+            told("from in it", .named("in")).coordinateSpace(.named("in")).scaleEffect(2)
+            told("from out of it", .named("out")).scaleEffect(2).coordinateSpace(.named("out"))
+            Color.red.frame(width: 60, height: 20).anchorPreference(key: Spot.self, value: .bottomTrailing) { [$0] }.rotationEffect(.degrees(90), anchor: .topLeading).offset(x: 200)
+        }.overlayPreferenceValue(Spot.self) { all in GeometryReader { g in let _ = all.first.map { heard.points["corner"] = g[$0] }; Color.clear } }.ignoresSafeArea())
+        XCTAssertEqual(heard.frames["twice"], CGRect(x: 0, y: 0, width: 120, height: 40))
+        XCTAssertEqual(heard.frames["from in it"], CGRect(x: 0, y: 0, width: 60, height: 20))
+        XCTAssertEqual(heard.frames["from out of it"], CGRect(x: -30, y: -10, width: 120, height: 40))
+        let up = heard.frames["upright"] ?? .zero, corner = heard.points["corner"] ?? .zero
+        for (a, b): (CGFloat, CGFloat) in [(up.minX, 20), (up.minY, 80), (up.width, 20), (up.height, 60), (corner.x, 180), (corner.y, 60)] { XCTAssertEqual(a, b, accuracy: 1e-9) }
+    }
+    /// An iPhone's numbers: of several sizes in a row the largest says how far the next row is.
+    func testRowsOfSeveralSizesAreAsFarAsTheirLargest() {
+        let heard = Places()
+        func row(_ n: String, _ a: Font, _ b: Font) -> some View { HStack { Text("Word").font(a); Text("Word").font(b) }.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heard.frames[n] = $0 } }
+        show(VStack { row("0", .caption2, .largeTitle); row("1", .caption, .title); row("2", .footnote, .title2); row("3", .title3, .subheadline); row("4", .callout, .headline) })
+        let all = (0..<5).compactMap { heard.frames["\($0)"] }
+        XCTAssertEqual(zip(all, all.dropFirst()).map { (($1.minY - $0.maxY) * 100).rounded() / 100 }, [0.67, 2, 1.33, 2])
+    }
 }

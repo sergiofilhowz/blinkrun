@@ -714,26 +714,91 @@ extension Box {
     func frame(in s: CoordinateSpace) -> CGRect {
         switch s {
         case .local: return CGRect(origin: .zero, size: frame.size)
-        case .global: guard let canvas else { return frame }; return canvas.view.convert(frame, to: nil)
+        case .global: return shown(frame)
         case .named(let n):
-            for b in sequence(first: self, next: \.over) {
-                guard let m = b as? Marked, m.name == "coordinateSpace", (m.values[0] as? NamedCoordinateSpace)?.own == s else { continue }
-                return converted(to: m)
-            }
+            if let m = named(s) { return converted(to: m) }
             if n == AnyHashable("scrollView"), let r = scrolledRoom { return CGRect(x: -r.minX, y: -r.minY, width: frame.width, height: frame.height) }
             return frame(in: .global)
         }
     }
+    /// The view around it that named a space so.
+    func named(_ s: CoordinateSpace) -> Box? { sequence(first: self, next: \.over).first { b in (b as? Marked).map { $0.name == "coordinateSpace" && ($0.values[0] as? NamedCoordinateSpace)?.own == s } ?? false } }
     /// What the scroll view it is in shows, from where this box is.
     var scrolledRoom: CGRect? {
         guard let here = canvas?.view, let v = sequence(first: self, next: \.over).lazy.compactMap({ ($0 as? ScrollNode.ScrollBox)?.view }).first(where: { _ in true }) else { return nil }
         let r = v.bounds.inset(by: (v as? HostingScrollView)?.shown ?? v.contentInset)
         return (here === v ? r : v.convert(r, to: here)).offsetBy(dx: -frame.minX, dy: -frame.minY)
     }
-    func converted(to other: Box) -> CGRect {
-        guard let a = canvas?.view, let b = other.canvas?.view else { return frame }
-        let r = a === b ? frame : a.convert(frame, to: b)
-        return r.offsetBy(dx: -other.frame.minX, dy: -other.frame.minY)
+    func converted(to other: Box) -> CGRect { converted(frame, to: other) }
+    /// A part of its canvas, from where another box begins. What is turned on the way is all that holds it then.
+    func converted(_ r: CGRect, to other: Box) -> CGRect {
+        guard let a = canvas?.view, let b = other.canvas?.view else { return r }
+        let end = meets(other)
+        guard isTurned(below: end) || other.isTurned(below: end) else { return (a === b ? r : a.convert(r, to: b)).offsetBy(dx: -other.frame.minX, dy: -other.frame.minY) }
+        return r.through { other.into(out($0, end), end) }.offsetBy(dx: -other.frame.minX, dy: -other.frame.minY)
+    }
+    /// A part of its canvas, or a place there, in the window.
+    func shown(_ r: CGRect) -> CGRect {
+        guard let canvas else { return r }
+        return isTurned(below: nil) ? r.through { out($0, nil) } : canvas.view.convert(r, to: nil)
+    }
+    /// The nearest box that both are in, or one of them if the other is in it.
+    private func meets(_ other: Box) -> Box? {
+        if sequence(first: self, next: \.over).contains(where: { $0 === other }) { return other }
+        let all = Set(sequence(first: other, next: \.over).map(ObjectIdentifier.init))
+        return sequence(first: self, next: \.over).first { all.contains(ObjectIdentifier($0)) }
+    }
+    /// Whether a view around it, in `end`, is drawn larger, turned or moved with what is in it.
+    private func isTurned(below end: Box?) -> Bool {
+        guard self !== end else { return false }
+        var b = over
+        while let one = b, one !== end { if one.turns { return true }; b = one.over }
+        return false
+    }
+    /// A place of its canvas on that of a view around it, or in the window, as all between them make it.
+    private func out(_ p: CGPoint, _ end: Box?) -> CGPoint {
+        guard self !== end else { return p }
+        var p = p, here = canvas!.view, b = over
+        while let one = b, one !== end {
+            if let c = one.canvas?.view, c !== here { p = here.convert(p, to: c); here = c }
+            if one.turns, let t = one.turning3 { p = p.after(t) }
+            b = one.over
+        }
+        return here.convert(p, to: end?.canvas?.view)
+    }
+    /// The way back.
+    private func into(_ p: CGPoint, _ end: Box?) -> CGPoint {
+        guard self !== end else { return p }
+        var all: [Box] = [], b = over
+        while let one = b, one !== end { if one.turns { all.append(one) }; b = one.over }
+        var p = p, here = end?.canvas?.view
+        for one in all.reversed() {
+            guard let c = one.canvas?.view, let t = one.turning3 else { continue }
+            if c !== here { p = c.convert(p, from: here); here = c }
+            p = p.before(t) ?? p
+        }
+        return canvas!.view.convert(p, from: here)
+    }
+    /// Where a place in the window or on its canvas is in a space: as those between it and that space make it.
+    func place(_ p: CGPoint, in s: CoordinateSpace) -> CGPoint {
+        func own(_ b: Box, _ p: CGPoint) -> CGPoint { let p = b.brought(p); return CGPoint(x: p.x - b.frame.minX, y: p.y - b.frame.minY) }
+        guard let canvas else { return p }
+        switch s {
+        case .local: return own(self, p)
+        case .global: return canvas.view.convert(p, to: nil)
+        case .named:
+            if let m = named(s), let c = m.canvas { return own(m, c === canvas ? p : canvas.view.convert(p, to: c.view)) }
+            let there = frame(in: s), p = own(self, p)
+            return CGPoint(x: p.x + there.minX, y: p.y + there.minY)
+        }
+    }
+}
+extension CGRect {
+    /// What holds its corners once they went through this.
+    func through(_ f: (CGPoint) -> CGPoint) -> CGRect {
+        let a = f(origin), b = f(CGPoint(x: maxX, y: minY)), c = f(CGPoint(x: minX, y: maxY)), d = f(CGPoint(x: maxX, y: maxY))
+        let x = min(a.x, b.x, c.x, d.x), y = min(a.y, b.y, c.y, d.y)
+        return CGRect(x: x, y: y, width: max(a.x, b.x, c.x, d.x) - x, height: max(a.y, b.y, c.y, d.y) - y)
     }
 }
 
