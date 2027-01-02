@@ -156,6 +156,9 @@ IN_A_ROW modules_UIKit_ZoomTurn_swift[] = {
 IN_A_ROW modules_UIKit_Wheels_swift[] = {
 #embed "../../ios/modules/UIKit/Wheels.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_VisualFormat_swift[] = {
+#embed "../../ios/modules/UIKit/VisualFormat.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_ViewMore_swift[] = {
 #embed "../../ios/modules/UIKit/ViewMore.swift" suffix(,)
 10};
@@ -1310,6 +1313,9 @@ IN_A_ROW modules_ImageIO_Keys_swift[] = {
 10};
 IN_A_ROW modules_ImageIO_ImageIO_swift[] = {
 #embed "../../ios/modules/ImageIO/ImageIO.swift" suffix(,)
+10};
+IN_A_ROW modules_ImageIO_HeicWriting_swift[] = {
+#embed "../../ios/modules/ImageIO/HeicWriting.swift" suffix(,)
 10};
 IN_A_ROW modules_ImageIO_Files_swift[] = {
 #embed "../../ios/modules/ImageIO/Files.swift" suffix(,)
@@ -3985,6 +3991,7 @@ static const struct {
     {"modules/HomeKit/HomeKit.swift", modules_HomeKit_HomeKit_swift, sizeof modules_HomeKit_HomeKit_swift - 1},
     {"modules/IOSurface/IOSurface.swift", modules_IOSurface_IOSurface_swift, sizeof modules_IOSurface_IOSurface_swift - 1},
     {"modules/ImageIO/Files.swift", modules_ImageIO_Files_swift, sizeof modules_ImageIO_Files_swift - 1},
+    {"modules/ImageIO/HeicWriting.swift", modules_ImageIO_HeicWriting_swift, sizeof modules_ImageIO_HeicWriting_swift - 1},
     {"modules/ImageIO/ImageIO.swift", modules_ImageIO_ImageIO_swift, sizeof modules_ImageIO_ImageIO_swift - 1},
     {"modules/ImageIO/Keys.swift", modules_ImageIO_Keys_swift, sizeof modules_ImageIO_Keys_swift - 1},
     {"modules/ImageIO/Notes.swift", modules_ImageIO_Notes_swift, sizeof modules_ImageIO_Notes_swift - 1},
@@ -4370,6 +4377,7 @@ static const struct {
     {"modules/UIKit/Vectors.swift", modules_UIKit_Vectors_swift, sizeof modules_UIKit_Vectors_swift - 1},
     {"modules/UIKit/View.swift", modules_UIKit_View_swift, sizeof modules_UIKit_View_swift - 1},
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
+    {"modules/UIKit/VisualFormat.swift", modules_UIKit_VisualFormat_swift, sizeof modules_UIKit_VisualFormat_swift - 1},
     {"modules/UIKit/Wheels.swift", modules_UIKit_Wheels_swift, sizeof modules_UIKit_Wheels_swift - 1},
     {"modules/UIKit/ZoomTurn.swift", modules_UIKit_ZoomTurn_swift, sizeof modules_UIKit_ZoomTurn_swift - 1},
     {"modules/UIKit/Zooming.swift", modules_UIKit_Zooming_swift, sizeof modules_UIKit_Zooming_swift - 1},

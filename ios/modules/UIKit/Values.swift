@@ -100,7 +100,12 @@ public nonisolated final class UITraitCollection: NSObject, @unchecked Sendable 
     public var listEnvironment: UIListEnvironment { values[UITraitListEnvironment.self] }
     public var tabAccessoryEnvironment: UITabAccessory.Environment { values[UITraitTabAccessoryEnvironment.self] }
     public func hasDifferentColorAppearance(comparedTo other: UITraitCollection?) -> Bool { userInterfaceStyle != other?.userInterfaceStyle || accessibilityContrast != other?.accessibilityContrast || userInterfaceLevel != other?.userInterfaceLevel }
-    nonisolated(unsafe) public static var current = UITraitCollection()
+    /// Where no view is being drawn or laid out it is the screen's, in tests without an app too.
+    public nonisolated static var current: UITraitCollection {
+        get { now ?? (Thread.isMainThread ? MainActor.assumeIsolated { UIScreen.main.traitCollection } : UITraitCollection()) }
+        set { now = newValue }
+    }
+    nonisolated(unsafe) private static var now: UITraitCollection?
     /// Whether all that the other one says is so here too
     public func containsTraits(in t: UITraitCollection?) -> Bool { (t?.values.own ?? [:]).allSatisfy { k, v in values.own[k].map { same($0, v) } ?? false } }
     public func replacing<T: UITraitDefinition>(_ t: T.Type, value v: T.Value) -> UITraitCollection { var all = values; all[t] = v; return UITraitCollection(all) }
@@ -630,7 +635,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public override convenience init() { self.init(.none, points: .zero, scale: 1) }
     public convenience init(cgImage: CGImage) { self.init(cgImage: cgImage, scale: 1, orientation: .up) }
     public convenience init(cgImage c: CGImage, scale: CGFloat, orientation: Orientation) {
-        let turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation), w = CGFloat(c.width) / scale, h = CGFloat(c.height) / scale
+        let scale = scale > 0 ? scale : 1, turned = [.left, .right, .leftMirrored, .rightMirrored].contains(orientation), w = CGFloat(c.width) / scale, h = CGFloat(c.height) / scale
         self.init(.pixels(c), points: turned ? CGSize(width: h, height: w) : CGSize(width: w, height: h), scale: scale, orientation: orientation)
     }
     public convenience init?(data: Data) { self.init(data: data, scale: 1) }
@@ -714,7 +719,7 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func preparingForDisplay() -> UIImage? { UIImage(as: self) }
     public func resizableImage(withCapInsets c: UIEdgeInsets, resizingMode m: ResizingMode = .tile) -> UIImage { let i = with(); i.edges = Edges(caps: c, tiles: m == .tile); return i }
     /// The px go into the file as they lie, and the turn and how many there are for a point are written down beside them.
-    private func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
+    func file(_ kind: String, _ looks: [CFString: Any] = [:]) -> Data? {
         let d = NSMutableData()
         var (c, way): (CGImage?, Int) = (nil, 1)
         if case .pixels(let i) = own, tint == nil, edges == nil { (c, way) = (i, exif) } else if case .marks(let m) = own, tint == nil, edges == nil, let i = m.makeImage(), i.bitsPerComponent == 16 { (c, way) = (i, exif) } else { c = anywhere { pixels() } }
@@ -731,7 +736,16 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func pngData() -> Data? { file("public.png") }
     public func jpegData(compressionQuality q: CGFloat) -> Data? { file("public.jpeg", [kCGImageDestinationLossyCompressionQuality: q]) }
     @MainActor public func draw(in r: CGRect) { draw(in: r, blendMode: .normal, alpha: 1) }
-    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) { guard let ctx = UIGraphicsGetCurrentContext() else { return }; let list = DisplayList(); write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a); ctx.add(.list(list)) }
+    @MainActor public func draw(in r: CGRect, blendMode: CGBlendMode, alpha: CGFloat) {
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        let list = DisplayList()
+        // Drawn by an app, one that looks the other way from right to left does that too.
+        if UITraitCollection.current.layoutDirection == .rightToLeft, turns { list.mirror(in: r) }
+        write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a)
+        ctx.add(.list(list))
+    }
+    /// It looks the other way where one reads from the right.
+    var turns: Bool { flipsForRightToLeftLayoutDirection || symbolName.map { Symbol($0).turns } == true }
     @MainActor public func draw(at p: CGPoint) { draw(in: CGRect(origin: p, size: size)) }
     @MainActor public func draw(at p: CGPoint, blendMode: CGBlendMode, alpha: CGFloat) { draw(in: CGRect(origin: p, size: size), blendMode: blendMode, alpha: alpha) }
 }

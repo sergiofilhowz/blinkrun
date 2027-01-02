@@ -17,6 +17,7 @@ open nonisolated class PDFSelection: NSObject, NSCopying, @unchecked Sendable {
     /// One more, which grows together with those it touches.
     func take(_ p: PDFPage, _ r: NSRange) {
         guard r.length > 0 else { return }
+        let r = p.words.whole(r)
         guard let k = has.firstIndex(where: { $0.page === p }) else {
             let i = document?.index(for: p) ?? 0, at = has.firstIndex { (document?.index(for: $0.page) ?? 0) > i } ?? has.count
             return has.insert((p, [r]), at: at)
@@ -26,14 +27,16 @@ open nonisolated class PDFSelection: NSObject, NSCopying, @unchecked Sendable {
         has[k].ranges = all
     }
     public var pages: [PDFPage] { has.map(\.page) }
-    open var string: String? { has.isEmpty ? nil : has.map { h in h.ranges.map { h.page.words.text.substring(with: $0) }.joined(separator: "\n") }.joined(separator: "\n") }
+    /// What lies apart isn't parted in it, but for the ends of lines that are in it.
+    open var string: String? { let s = has.map { h in h.ranges.map { h.page.words.text.substring(with: $0) }.joined() }.joined(separator: "\n"); return s.hasSuffix("\n") ? String(s.dropLast()) : s }
     open var attributedString: NSAttributedString? {
         guard !has.isEmpty else { return nil }
         let all = NSMutableAttributedString()
-        for (i, h) in has.enumerated() { for (k, r) in h.ranges.enumerated() { if i + k > 0 { all.append(NSAttributedString(string: "\n")) }; if let s = h.page.attributedString { all.append(s.attributedSubstring(from: r)) } } }
+        for (i, h) in has.enumerated() { if i > 0 { all.append(NSAttributedString(string: "\n")) }; for r in h.ranges { if let s = h.page.attributedString { all.append(s.attributedSubstring(from: r)) } } }
+        if all.string.hasSuffix("\n") { all.deleteCharacters(in: NSRange(location: all.length - 1, length: 1)) }
         return all
     }
-    open func bounds(for p: PDFPage) -> CGRect { let b = ranges(on: p).reduce(CGRect.null) { $0.union(p.words.bounds($1)) }; return b.isNull ? .zero : b }
+    open func bounds(for p: PDFPage) -> CGRect { ranges(on: p).reduce(CGRect.null) { $0.union(p.words.bounds($1)) } }
     open func numberOfTextRanges(on p: PDFPage) -> Int { ranges(on: p).count }
     open func range(at i: Int, on p: PDFPage) -> NSRange { let r = ranges(on: p); return r.indices.contains(i) ? r[i] : NSRange(location: NSNotFound, length: 0) }
     open func selectionsByLine() -> [PDFSelection] { has.flatMap { h in h.ranges.flatMap { h.page.words.parts($0) }.map { PDFSelection(document, h.page, $0) } } }

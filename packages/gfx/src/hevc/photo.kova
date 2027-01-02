@@ -152,3 +152,68 @@ fn clear_by(c: mut codec::Picture, alpha: codec::Picture, multiplied: bool) {
         }
     }
 }
+
+// Packs px whole, or in tiles of so many px a side where they don't fit into one. Of those that
+// aren't `colored` the red is the light.
+pub fn pack_photo(
+    width: u32,
+    height: u32,
+    pixels: []u32,
+    colored: bool,
+    tile: u32,
+    step: i32,
+    cpu: std::Cpu,
+) Pack {
+    if width <= tile && height <= tile {
+        let sheets: List<Sheet> = sheets_of(width, height, pixels, colored)
+        let whole: Packed = press_sheets(sheets, width, height, 8, step)
+        var one = Pack{ config: whole.config.clone(), pictures: List<List<u8>>.new() }
+        one.pictures->push(whole.picture.clone())
+        return one
+    }
+    var out = Pack{ config: List<u8>.new(), pictures: List<List<u8>>.new() }
+    let columns: usize = usize((width + tile - 1) / tile)
+    let count: usize = columns * usize((height + tile - 1) / tile)
+    var from: usize = 0
+    for from < count {
+        let some: usize = math::min(2 * TILES_AT_ONCE, count - from)
+        var tiles = List<Packed>.filled(
+            some,
+            Packed{ config: List<u8>.new(), picture: List<u8>.new() },
+        )
+        taskgroup (cpu) {
+            for i in 0..<some {
+                let left: u32 = u32((from + i) % columns) * tile
+                let top: u32 = u32((from + i) / columns) * tile
+                tiles[i] = spawn pack_tile(width, height, pixels, colored, left, top, tile, step)
+            }
+        }
+        for t in tiles {
+            out.config = t.config.clone()
+            out.pictures->push(t.picture.clone())
+        }
+        from += some
+    }
+    return out
+}
+
+fn pack_tile(
+    width: u32,
+    height: u32,
+    pixels: []u32,
+    colored: bool,
+    left: u32,
+    top: u32,
+    tile: u32,
+    step: i32,
+) Packed {
+    let wide: u32 = math::min(tile, width - left)
+    let high: u32 = math::min(tile, height - top)
+    var px = List<u32>.new()
+    px->reserve(usize(wide) * usize(high))
+    for y in top..<(top + high) {
+        let at: usize = usize(y) * usize(width) + usize(left)
+        px->append(pixels[at..<(at + usize(wide))])
+    }
+    return press_sheets(sheets_of(wide, high, px, colored), tile, tile, 8, step)
+}
