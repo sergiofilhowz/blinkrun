@@ -101,6 +101,8 @@ without a neighbour, is where in a frame things start (0 to 17 ms). Others build
 keyboard or for the system's screens any more; `// keyboard: any` does no harm and isn't needed. What uses `typeKey` waits until there are several: after it a phone shows no keyboard of its own any more and has to be erased, so they go together, once in a while, at the end of a round.
 From 18:13 until then they were in en-BR. An answer from that time begins with the line `region en-BR, pt-BR: …` in `log.txt`: its bar says 09:41 (`ask compare` overlooks that), the keyboard's suggestions
 may be missing in it, and words or dates that the system itself writes may be of that region. What your app writes is right in them. If one of those matters to you: `ask again <name> <cases>`.
+Phone B was erased at 01:26 on 2027-01-02, after the two questions that used `typeKey`, and put in en_US again. It worked for others again from 02:07 on, after `ios-ask-fresh` had found 9:41, letters and suggestions on it; after an erase the
+keyboard has no suggestions the first time it's opened. What was answered between 01:25 and 02:07 came from phone A alone; since then it's both again.
 
 ## What comes back
 
