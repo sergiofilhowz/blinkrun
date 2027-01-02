@@ -147,7 +147,7 @@ extension UIButton.Configuration {
 /// What a button has on while a configuration says what it is like.
 @MainActor final class ButtonLook {
     private unowned let button: UIButton
-    var said: UIButton.Configuration { didSet { now = nil } }
+    var said: UIButton.Configuration { didSet { changed() } }
     /// With what this state makes of it
     private var now: UIButton.Configuration?
     var seen: UIButton.Configuration { if let now { return now }; let c = button.automaticallyUpdatesConfiguration ? said.updated(for: button) : said.with(button.tintColor ?? .tintColor, grey: button.tintAdjustmentMode == .dimmed); now = c; return c }
@@ -155,7 +155,9 @@ extension UIButton.Configuration {
     private var spinner: UIActivityIndicatorView?
     init(_ b: UIButton, _ c: UIButton.Configuration) { (button, said) = (b, c); for v in [words, more, picture, mark] as [UIView] { v.isUserInteractionEnabled = false } }
 
-    func changed() { now = nil }
+    func changed() { (now, isDressed) = (nil, false) }
+    /// Whether the labels say what is said now
+    private(set) var isDressed = false
     private func put(_ v: UIView, _ on: Bool) { if on, v.superview == nil { button.addSubview(v) } else if !on, v.superview != nil { v.removeFromSuperview() } }
     func gone() { for v in [words, more, picture, mark, spinner].compactMap({ $0 as UIView? }) { v.removeFromSuperview() } }
     private func say(_ l: UILabel, _ t: AttributedString?, _ font: UIFont, _ c: UIColor, _ turn: UIConfigurationTextAttributesTransformer?, _ how: NSLineBreakMode) {
@@ -177,6 +179,7 @@ extension UIButton.Configuration {
     }
     /// Brings the labels and the picture to what is said.
     func dress() {
+        isDressed = true
         let c = seen, ink = c.ink ?? .label, traits = button.traitCollection, big = c.titleFont(traits)
         say(words, c.attributedTitle ?? button.title(for: button.state).map { AttributedString($0) }, big, ink, c.titleTextAttributesTransformer, c.titleLineBreakMode)
         say(more, c.attributedSubtitle, c.moreFont(traits), ink, c.subtitleTextAttributesTransformer, c.subtitleLineBreakMode)
