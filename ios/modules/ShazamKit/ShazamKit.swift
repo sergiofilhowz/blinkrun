@@ -10,7 +10,7 @@ public struct SHError: _BridgedStoredNSError, @unchecked Sendable {
     public static var errorDomain: String { SHErrorDomain }
     @_foreign("SHErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = SHError; case invalidAudioFormat = 100, audioDiscontinuity, signatureInvalid = 200, signatureDurationInvalid, matchAttemptFailed, customCatalogInvalid = 300, customCatalogInvalidURL, mediaLibrarySyncFailed = 400, internalError = 500, mediaItemFetchFailed = 600 }
 }
-public struct SHMediaItemProperty: RawRepresentable, Hashable, Sendable {
+public struct SHMediaItemProperty: NamedText, Hashable, Sendable {
     public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ s: String) { rawValue = s }
     public static let shazamID = Self("sh_shazamID"), title = Self("sh_title"), subtitle = Self("sh_subtitle"), artist = Self("sh_artist"), webURL = Self("sh_webURL"), appleMusicID = Self("sh_appleMusicID"), appleMusicURL = Self("sh_appleMusicURL"), artworkURL = Self("sh_artworkURL"), videoURL = Self("sh_videoURL"), explicitContent = Self("sh_explicitContent"), genres = Self("sh_genres"), ISRC = Self("sh_isrc"), matchOffset = Self("sh_matchOffset"), frequencySkew = Self("sh_frequencySkew"), timeRanges = Self("sh_timeRanges"), frequencySkewRanges = Self("sh_frequencySkewRanges"), creationDate = Self("sh_creationDate"), confidence = Self("sh_confidence")
 }

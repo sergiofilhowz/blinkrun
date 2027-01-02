@@ -57,7 +57,7 @@ final class Aside: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         side.paint(bounds, ground: cell.swipeGround, into: list, scale: scale, traitCollection) { cell.layer.layoutIfNeeded(); cell.layer.writeOwn(into: list, scale: scale) }
         // Its line goes with it, and isn't round at the end.
-        if let l = cell.rowLine { l.layer.away = true; list.fill(.rect(CGRect(x: l.frame.minX + (side.right ? -1 : 1) * side.aside.at, y: bounds.maxY - 1 / max(1, scale), width: l.frame.width, height: 1 / max(1, scale))), .color(Looks.ink(.separator, traitCollection))) }
+        if let l = cell.rowLine { l.layer.away = true; (l as? Hairline)?.write(into: list, CGRect(x: l.frame.minX + (side.right ? -1 : 1) * side.aside.at, y: bounds.maxY - 1 / max(1, scale), width: l.frame.width, height: 1 / max(1, scale))) }
         if !side.held, side.aside.to == 0, side.aside.rests { DispatchQueue.main.async { MainActor.assumeIsolated { self.all?.settle() } } }
     }
     override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) { on = t.first.flatMap { side.button(at: $0.location(in: self), bounds) } }

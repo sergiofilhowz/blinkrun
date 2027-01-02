@@ -381,10 +381,11 @@ fn (f: mut Fonts)->read_serifs(roman: bool) {
 
 // The machine's fonts for what ours lack. A sign that is an emoji as well is drawn as a letter
 // where nothing asks for the picture, so the emoji come last there.
-const OTHERS: [14]String = [
+const OTHERS: [15]String = [
     "Noto Sans",
     "Noto Sans Symbols",
     "Noto Sans Symbols 2",
+    "Noto Sans Symbols2",
     "Noto Sans Math",
     "DejaVu Sans",
     "Noto Sans CJK SC",

@@ -1,5 +1,6 @@
 import NaturalLanguage
-import UIKit
+import SwiftUI
+@_spi(Fingers) @_spi(Modules) import UIKit
 import XCTest
 
 /// How large a view makes itself, and which language a text is in.
@@ -44,5 +45,35 @@ import XCTest
             XCTAssertGreaterThan(best?.value ?? 0, 0.6, said)
         }
         XCTAssertNil(NLLanguageRecognizer.dominantLanguage(for: "12 34"))
+    }
+    /// By Apple's answer (ios-stage-1-hosts): what it shows and the margins around that, save for the size that it prefers.
+    func testAControllerIsAsLargeAsItsViewsAndTheMargins() {
+        @MainActor final class Seen { var at = CGRect.zero }
+        let seen = Seen()
+        func views() -> some View { Color.red.frame(width: 100, height: 50).background(GeometryReader { g in Color.clear.onChange(of: g.frame(in: .global), initial: true) { _, r in seen.at = r } }) }
+        func put(_ w: UIWindow, _ c: UIViewController) { w.rootViewController = c; w.isHidden = false; c.view.layoutIfNeeded() }
+        let most = CGSize(width: 390, height: 100_000), w = UIWindow.ofThePhone(), c = UIHostingController(rootView: views())
+        defer { w.isHidden = true }
+        XCTAssertEqual(c.view.frame, .zero)
+        XCTAssertEqual(c.sizeThatFits(in: most), CGSize(width: 100, height: 50))
+        c.sizingOptions = .preferredContentSize
+        put(w, c)
+        let i = c.view.safeAreaInsets
+        XCTAssertGreaterThan(i.top, 0)
+        XCTAssertEqual(c.sizeThatFits(in: most), CGSize(width: 100, height: 50 + i.top + i.bottom))
+        XCTAssertEqual(c.view.intrinsicContentSize.height, 50 + i.top + i.bottom)
+        XCTAssertEqual(c.preferredContentSize, CGSize(width: 100, height: 50))
+        c.additionalSafeAreaInsets = UIEdgeInsets(top: 7, left: 11, bottom: 13, right: 17)
+        c.view.layoutIfNeeded()
+        XCTAssertEqual(c.sizeThatFits(in: most), CGSize(width: 128, height: 70 + i.top + i.bottom))
+        let d = UIHostingController(rootView: views())
+        d.safeAreaRegions = .keyboard
+        put(w, d)
+        XCTAssertEqual(d.sizeThatFits(in: most), CGSize(width: 100, height: 50))
+        // Where there is less than the margins take, it stands around where they end.
+        let e = UIHostingController(rootView: views())
+        w.frame.size.height = 20
+        put(w, e)
+        XCTAssertEqual(seen.at.midY, e.view.safeAreaInsets.top, accuracy: 0.01)
     }
 }

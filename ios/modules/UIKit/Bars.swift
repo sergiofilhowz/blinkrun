@@ -14,7 +14,10 @@ import CoreGraphics
     public static func words(_ t: UITraitCollection) -> CGFloat { min(21, max(17, UIFont.TextStyle.body.points(t.preferredContentSizeCategory))) }
     /// The large title grows more, and its row with it.
     public static func title(_ t: UITraitCollection) -> CGFloat { min(52, UIFont.TextStyle.largeTitle.points(t.preferredContentSizeCategory)) }
-    public static func large(_ t: UITraitCollection) -> CGFloat { max(large, title(t) + 41 / 3.0) }
+    public static func large(_ t: UITraitCollection) -> CGFloat { max(large, title(t) + 41 / 3.0, line(t).map { $0 + 4 } ?? 0) }
+    /// How far under its upper end the title begins: lines that a language has higher take what is free there.
+    public static func lead(_ t: UITraitCollection) -> CGFloat { min(11 / 3.0, line(t).map { max(0, large(t) - 4 - $0) } ?? .infinity) }
+    private static func line(_ t: UITraitCollection) -> CGFloat? { let size = title(t); return UIFont.room(.largeTitle, size: size) > 0 ? (UIFont.own(.largeTitle, .bold, size: size).lineHeight * 3).rounded(.up) / 3 : nil }
     /// How far its buttons are from the sides, and how far the bar is from the upper end of the phone, if nothing is free there
     static var side: CGFloat { lies ? 38 : 16 }
     static var drop: CGFloat { lies ? 24 : 0 }
@@ -71,6 +74,7 @@ final class BarButton: UIControl {
     required init?(coder: NSCoder) { unready() }
     private var name: String? { item.accessibilityLabel }
     var isBack = false
+    override var opensMenu: Bool { item.menu != nil && item.primaryAction == nil && item.action == nil && !isBack }
     /// What its bar says of buttons as they are now, and the picture that leads back
     var looks: (() -> UIBarButtonItemAppearance?)?, sign: UIImage?
     /// What holds for it in this state: what it says itself, what an app says once of all such items, and then what its bar says
@@ -260,7 +264,7 @@ final class BarButton: UIControl {
     private var head: CGFloat { Self.high + ask }
     private var asks: (NSAttributedString, TextLines, CGRect)? {
         guard ask > 0, let t = topItem?.prompt else { return nil }
-        let f = UIFont.systemFont(ofSize: 13), s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: max(0, bounds.width - 32), atMost: 1, font: f), w = (l.size.width * 3).rounded(.up) / 3
+        let f = UIFont.own(.footnote), s = NSAttributedString(string: t, attributes: [.font: f]), l = s.lines(width: max(0, bounds.width - 32), atMost: 1, font: f), w = (l.size.width * 3).rounded(.up) / 3
         return (s, l, CGRect(x: ((bounds.width - w) / 2 * 3).rounded() / 3, y: 29 / 3, width: w, height: 47 / 3))
     }
     /// How high a large title is, with the line under it
@@ -405,8 +409,8 @@ final class BarButton: UIControl {
         var all: [NSObject] = (lead + trail).flatMap(\.cells).map { $0.item.customView ?? $0 }
         if let (s, _, r) = asks { all.append(AskedPiece(self, .staticText, s.string, r)) }
         if inPlace {} else if let naming { all.append(naming) } else if let v = topItem?.titleView { all.append(v) } else if let hint, !(isLarge && up < tall - 10) { all.append(hint) } else if let title = (isLarge && up < tall - 10 ? topItem?.largeTitle : nil) ?? title, !title.isEmpty, at != nil || isLarge && up < tall - 10 {
-            let isBig = isLarge && up < tall - 10, s = isBig ? NSAttributedString(string: title, attributes: [.font: UIFont.systemFont(ofSize: BarSize.title(traitCollection), weight: .bold)]).size() : words()?.1.size ?? .zero
-            let r = isBig ? mirrored(CGRect(x: 16, y: head + (tall > big ? 6.67 : 3.67) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
+            let isBig = isLarge && up < tall - 10, s = isBig ? NSAttributedString(string: title, attributes: [.font: UIFont.own(.largeTitle, .bold, size: BarSize.title(traitCollection))]).size() : words()?.1.size ?? .zero
+            let r = isBig ? mirrored(CGRect(x: 16, y: head + (tall > big ? 6.67 : BarSize.lead(traitCollection)) - up, width: s.width, height: s.height)) : CGRect(origin: at ?? .zero, size: s), px = max(1, traitCollection.displayScale)
             // Whole pixels around it, as a label has
             let wide = (r.width * px).rounded(.up) / px, x = isBig || abs(r.minX * px - (r.minX * px).rounded()) < 0.01 ? r.minX : ((r.midX - wide / 2) * px + 0.01).rounded(.down) / px, top = (r.minY * px).rounded(.down) / px
             all.append(AskedPiece(self, .staticText, title, CGRect(x: x, y: top, width: wide, height: (r.maxY * px).rounded(.up) / px - top)))
@@ -471,11 +475,11 @@ final class BarButton: UIControl {
     /// The line under the title, and the one under a large title
     private func under(_ room: CGFloat) -> (NSAttributedString, TextLines, UIFont)? {
         guard let m = topItem?.more, let t = m.richUnder.map({ NSAttributedString($0) }) ?? m.subtitle.map({ NSAttributedString(string: $0) }), t.length > 0 else { return nil }
-        return line(t, look(scrolled: isOver).subtitleTextAttributes, .systemFont(ofSize: 12), room)
+        return line(t, look(scrolled: isOver).subtitleTextAttributes, .own(.caption1), room)
     }
     private var bigUnder: (NSAttributedString, TextLines, UIFont)? {
         guard tall > big, let m = topItem?.more, let t = m.richLargeUnder.map({ NSAttributedString($0) }) ?? (m.largeSubtitle ?? m.subtitle).map({ NSAttributedString(string: $0) }) else { return nil }
-        return line(t, look(scrolled: isOver).largeSubtitleTextAttributes, .systemFont(ofSize: 11, weight: .medium), bounds.width - 32)
+        return line(t, look(scrolled: isOver).largeSubtitleTextAttributes, .own(.caption2, .medium), bounds.width - 32)
     }
     private func line(_ t: NSAttributedString, _ said: [NSAttributedString.Key: Any], _ f: UIFont, _ room: CGFloat) -> (NSAttributedString, TextLines, UIFont) {
         let f = said[.font] as? UIFont ?? f, s = NSMutableAttributedString(string: t.string, attributes: said.merging([.font: f, .foregroundColor: UIColor.secondaryLabel]) { a, _ in a })
@@ -484,7 +488,7 @@ final class BarButton: UIControl {
     }
     private func words(_ room: CGFloat = .infinity) -> (NSAttributedString, TextLines, UIFont)? {
         guard let title, !title.isEmpty else { return nil }
-        let look = look(scrolled: isOver).titleTextAttributes.merging(titleTextAttributes ?? [:]) { a, _ in a }, f = look[.font] as? UIFont ?? .systemFont(ofSize: topItem?.more.map { $0.subtitle ?? $0.richUnder.map { String($0.characters) } ?? "" }?.isEmpty == false ? 15 : BarSize.words(traitCollection), weight: .semibold)
+        let look = look(scrolled: isOver).titleTextAttributes.merging(titleTextAttributes ?? [:]) { a, _ in a }, f = look[.font] as? UIFont ?? .own(.headline, .semibold, size: topItem?.more.map { $0.subtitle ?? $0.richUnder.map { String($0.characters) } ?? "" }?.isEmpty == false ? 15 : BarSize.words(traitCollection))
         let s = NSMutableAttributedString(string: title, attributes: look.merging([.font: f]) { a, _ in a })
         if let rich = topItem?.attributedTitle { let t = NSAttributedString(rich); s.mutableString.setString(t.string); t.enumerateAttributes(in: NSRange(location: 0, length: t.length)) { a, r, _ in s.addAttributes(a, range: r) } }
         return (s, s.lines(width: max(0, room), atMost: 1, font: f), f)
@@ -510,12 +514,12 @@ final class BarButton: UIControl {
             if said?.isHidden == true {} else if said?.style === UIScrollEdgeEffect.Style.soft { list.softened(under: CGRect(x: 0, y: -max(over, 0), width: bounds.width, height: max(over, 0) + head), far: 2000, dark: dark) } else { list.scrolled(under: r, share, dark: dark, scale: scale) }
         }
         let ink = Looks.ink(.label, traitCollection)
-        if let (s, l, r) = asks { s.write(l, at: r.origin, font: .systemFont(ofSize: 13), color: ink, into: list) }
+        if let (s, l, r) = asks { s.write(l, at: r.origin, font: .own(.footnote), color: ink, into: list) }
         if large, up < tall, let title = topItem?.largeTitle ?? title {
-            let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .systemFont(ofSize: BarSize.title(traitCollection), weight: .bold), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
+            let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .own(.largeTitle, .bold, size: BarSize.title(traitCollection)), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
             list.save()
             if up > 0 { list.clip(.rect(CGRect(x: 0, y: head, width: bounds.width, height: tall))) }
-            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > big ? 6.67 : 3.67) - up), size: l.size)).origin, font: f, color: ink, into: list)
+            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > big ? 6.67 : BarSize.lead(traitCollection)) - up), size: l.size)).origin, font: f, color: ink, into: list)
             if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + big - 7 - up), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
             list.restore()
         }
@@ -713,13 +717,15 @@ extension UINavigationControllerDelegate {
     open func setToolbarHidden(_ h: Bool, animated: Bool) { if h != isToolbarHidden { slides(animated, toolbar) { isToolbarHidden = h } } }
     /// The bar at the top goes up with a finger. Once it is let go it is `slides` that has it.
     func lifts(by d: CGFloat) { isNavigationBarHidden = true; (viewIfLoaded as? Screens)?.lifts(by: d) }
-    func drops(back: Bool) { isNavigationBarHidden = !back; (viewIfLoaded as? Screens)?.slides(navigationBar) }
+    func drops(back: Bool) { isNavigationBarHidden = !back; (viewIfLoaded as? Screens)?.slides(navigationBar, byHand: true) }
+    /// By a tap, a quick finger or the keys
+    func hides(_ h: Bool) { slides(true, navigationBar, byHand: true) { isNavigationBarHidden = h } }
     /// A bar goes out at its end of the screen, or comes from there, and the screen gets its room meanwhile.
-    private func slides(_ animated: Bool, _ bar: UIView, _ change: () -> Void) {
+    private func slides(_ animated: Bool, _ bar: UIView, byHand: Bool = false, _ change: () -> Void) {
         guard animated, outer == nil, let v = viewIfLoaded as? Screens, v.window != nil, UIView.areAnimationsEnabled else { return change() }
         v.layoutIfNeeded()
         change()
-        v.slides(bar)
+        v.slides(bar, byHand: byHand)
     }
     public init(navigationBarClass b: AnyClass?, toolbarClass t: AnyClass?) {
         super.init(nibName: nil, bundle: nil)
@@ -1018,19 +1024,21 @@ extension UINavigationControllerDelegate {
             (slider, lifted) = (own.navigationBar, min(0, d))
             lay()
         }
-        /// The further it has to go the longer it takes: the spring of the keys for all of its way.
-        func slides(_ bar: UIView) {
+        /// By an app's word it goes in `hideShowBarDuration`, slow at both ends. After a finger and with the keys it has the spring of the keys, and the further it has to go the longer it takes: all measured.
+        func slides(_ bar: UIView, byHand: Bool) {
             let first = bar.isHidden, all = bar === own.toolbar ? 0 : max(safeAreaInsets.top, BarSize.drop) + bar.frame.height
-            let part = first || all == 0 ? 1 : max(0.1, min(1, (own.isNavigationBarHidden ? bar.frame.maxY : all - bar.frame.maxY) / all))
             lifted = nil
             (slider, slid) = (bar, slid + 1)
             let mine = slid
             if first { UIView.performWithoutAnimation { lay(); bar.frame.origin.y = out(bar) } }
-            UIView.animate(springDuration: 2 * .pi / 23.559 * part, bounce: 0) { self.setNeedsLayout(); self.layoutIfNeeded() } completion: { [weak self] _ in
+            let go = { self.setNeedsLayout(); self.layoutIfNeeded() }, ends = { [weak self] (_: Bool) in
                 guard let self, self.slid == mine else { return }
                 self.slider = nil
                 self.lay()
             }
+            guard byHand else { return UIView.animate(withDuration: UINavigationController.hideShowBarDuration, animations: go, completion: ends) }
+            let part = first || all == 0 ? 1 : max(0.1, min(1, (own.isNavigationBarHidden ? bar.frame.maxY : all - bar.frame.maxY) / all))
+            UIView.animate(springDuration: 2 * .pi / 23.559 * part, bounce: 0, animations: go, completion: ends)
         }
         private func out(_ bar: UIView) -> CGFloat { bar === own.toolbar ? bounds.height : -bar.frame.height }
         /// The bar got lower, or higher.
@@ -1089,7 +1097,7 @@ extension UIBarButtonItem {
         case .undo?: return String(system: "undo")
         case .redo?: return String(system: "redo")
         case .close?: return String(system: "close")
-        default: return symbol.map { String(system: SymbolWords.of($0)) }
+        default: return symbol.map(SymbolWords.button)
         }
     }
     var symbol: String? {

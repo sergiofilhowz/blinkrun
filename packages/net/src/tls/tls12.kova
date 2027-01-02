@@ -96,7 +96,7 @@ fn (c: mut Connection)->handshake_tls12(
     var done: List<u8> = try c->next_message(io)
     let requested: bool
     if done[0] == CERTIFICATE_REQUEST {
-        let request_read: Cursor!Alert = read_certificate_request12(done)
+        let request_read: CertificateRequest!Alert = read_certificate_request12(done)
         if request_read.error != null {
             return c->abort(request_read.error, io)
         }
@@ -370,12 +370,13 @@ fn read_server_key_exchange(bytes: []u8) ServerKeyExchange!Alert {
 // Reads the TLS 1.2 CertificateRequest `bytes` (RFC 5246, 7.4.4), and gives its schemes:
 // certificate types, at least one; schemes, at least one; distinguished names, each of a byte at
 // least; nothing after them. Another shape is `DecodeError`.
-fn read_certificate_request12(bytes: []u8) Cursor!Alert {
+fn read_certificate_request12(bytes: []u8) CertificateRequest!Alert {
     var r = Cursor.over(bytes)
     try r->take(4)
     let types: Cursor = try r->vector8(bytes)
     let schemes: Cursor = try r->vector16(bytes)
     var names: Cursor = try r->vector16(bytes)
+    let authorities: Cursor = names
     try r.finish()
     if types.empty() || schemes.empty() || (schemes.end - schemes.at) % 2 != 0 {
         return Alert.DecodeError
@@ -386,7 +387,7 @@ fn read_certificate_request12(bytes: []u8) Cursor!Alert {
             return Alert.DecodeError
         }
     }
-    return schemes
+    return CertificateRequest{ schemes: schemes, authorities: authorities }
 }
 
 // Whether `signature` is the server's, by its certificate's key `key`, over `content`, with

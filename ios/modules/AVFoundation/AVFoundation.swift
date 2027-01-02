@@ -15,9 +15,9 @@ public struct AVError: _BridgedStoredNSError, @unchecked Sendable {
     public static let unknown = Code.unknown, decodeFailed = Code.decodeFailed, fileFormatNotRecognized = Code.fileFormatNotRecognized, fileFailedToParse = Code.fileFailedToParse, decoderNotFound = Code.decoderNotFound, invalidSourceMedia = Code.invalidSourceMedia, decoderTemporarilyUnavailable = Code.decoderTemporarilyUnavailable, contentIsNotAuthorized = Code.contentIsNotAuthorized, contentIsUnavailable = Code.contentIsUnavailable, contentIsProtected = Code.contentIsProtected, failedToParse = Code.failedToParse, undecodableMediaData = Code.undecodableMediaData, incompatibleAsset = Code.incompatibleAsset, noLongerPlayable = Code.noLongerPlayable, serverIncorrectlyConfigured = Code.serverIncorrectlyConfigured, operationNotSupportedForAsset = Code.operationNotSupportedForAsset
 }
 
-@_foreign public struct AVMediaType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let video = Self(rawValue: "vide"), audio = Self(rawValue: "soun"), text = Self(rawValue: "text"), subtitle = Self(rawValue: "sbtl") }
-@_foreign public struct AVFileType: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let mp4 = Self(rawValue: "public.mpeg-4"), mov = Self(rawValue: "com.apple.quicktime-movie"), m4a = Self(rawValue: "com.apple.m4a-audio"), wav = Self(rawValue: "com.microsoft.waveform-audio"), m4v = Self(rawValue: "com.apple.m4v-video"), mobile3GPP = Self(rawValue: "public.3gpp"), mobile3GPP2 = Self(rawValue: "public.3gpp2"), caf = Self(rawValue: "com.apple.coreaudio-format"), aiff = Self(rawValue: "public.aiff-audio"), aifc = Self(rawValue: "public.aifc-audio"), amr = Self(rawValue: "org.3gpp.adaptive-multi-rate-audio"), mp3 = Self(rawValue: "public.mp3"), au = Self(rawValue: "public.au-audio"), ac3 = Self(rawValue: "public.ac3-audio"), eac3 = Self(rawValue: "public.enhanced-ac3-audio"), jpg = Self(rawValue: "public.jpeg"), dng = Self(rawValue: "com.adobe.raw-image"), heic = Self(rawValue: "public.heic"), avci = Self(rawValue: "public.avci"), heif = Self(rawValue: "public.heif"), tif = Self(rawValue: "public.tiff") }
-@_foreign public struct AVLayerVideoGravity: Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let resizeAspect = Self(rawValue: "AVLayerVideoGravityResizeAspect"), resizeAspectFill = Self(rawValue: "AVLayerVideoGravityResizeAspectFill"), resize = Self(rawValue: "AVLayerVideoGravityResize") }
+@_foreign public struct AVMediaType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let video = Self(rawValue: "vide"), audio = Self(rawValue: "soun"), text = Self(rawValue: "text"), subtitle = Self(rawValue: "sbtl") }
+@_foreign public struct AVFileType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let mp4 = Self(rawValue: "public.mpeg-4"), mov = Self(rawValue: "com.apple.quicktime-movie"), m4a = Self(rawValue: "com.apple.m4a-audio"), wav = Self(rawValue: "com.microsoft.waveform-audio"), m4v = Self(rawValue: "com.apple.m4v-video"), mobile3GPP = Self(rawValue: "public.3gpp"), mobile3GPP2 = Self(rawValue: "public.3gpp2"), caf = Self(rawValue: "com.apple.coreaudio-format"), aiff = Self(rawValue: "public.aiff-audio"), aifc = Self(rawValue: "public.aifc-audio"), amr = Self(rawValue: "org.3gpp.adaptive-multi-rate-audio"), mp3 = Self(rawValue: "public.mp3"), au = Self(rawValue: "public.au-audio"), ac3 = Self(rawValue: "public.ac3-audio"), eac3 = Self(rawValue: "public.enhanced-ac3-audio"), jpg = Self(rawValue: "public.jpeg"), dng = Self(rawValue: "com.adobe.raw-image"), heic = Self(rawValue: "public.heic"), avci = Self(rawValue: "public.avci"), heif = Self(rawValue: "public.heif"), tif = Self(rawValue: "public.tiff") }
+@_foreign public struct AVLayerVideoGravity: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let resizeAspect = Self(rawValue: "AVLayerVideoGravityResizeAspect"), resizeAspectFill = Self(rawValue: "AVLayerVideoGravityResizeAspectFill"), resize = Self(rawValue: "AVLayerVideoGravityResize") }
 /// Something of a file that has to be read first.
 public struct AVAsyncProperty<Root, Value>: Sendable { let get: @Sendable (Root) async throws -> Value }
 public protocol AVAsynchronousKeyValueLoading {}
@@ -144,6 +144,15 @@ open class AVAssetImageGenerator: NSObject, @unchecked Sendable {
     }
     open func cancelAllCGImageGeneration() {}
 }
+public typealias AVAssetImageGeneratorCompletionHandler = AVAssetImageGenerator.CompletionHandler
+/// Tracks put together from others. Those of other assets can't be put into it yet.
+open class AVComposition: AVAsset, @unchecked Sendable {
+    override func read() async throws -> Film { .empty }
+}
+open class AVMutableComposition: AVComposition, @unchecked Sendable {
+    open func addMutableTrack(withMediaType t: AVMediaType, preferredTrackID: CMPersistentTrackID) -> AVMutableCompositionTrack? { unready("a track of a composition") }
+}
+open class AVMutableCompositionTrack: NSObject, @unchecked Sendable {}
 
 @_foreign public enum AVQueuedSampleBufferRenderingStatus: Int, Sendable { case unknown, rendering, failed }
 open class AVSampleBufferVideoRenderer: NSObject, @unchecked Sendable {

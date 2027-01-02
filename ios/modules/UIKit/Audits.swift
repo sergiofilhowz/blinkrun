@@ -23,16 +23,15 @@ import Foundation
         let picture = types & 1 != 0 ? Shot() : nil
         look(1) { t in picture.flatMap { contrast(t, $0) } }
         look(1 << 2) { t in
-            guard t.isTouched, t.frame.width < 20 || t.frame.height < 20 else { return nil }
+            guard t.isEnabled, t.kind != .staticText, t.kind != .image, t.frame.width < 20 || t.frame.height < 20 else { return nil }
             return ("Hit area is too small", "The size of this \(t.made) is too small for user to interact.")
         }
         look(1 << 3) { t in
-            guard t.kind == .button else { return nil }
-            if t.label.isEmpty, t.value?.isEmpty ?? true { return ("Element has no description", "This \(t.made) is missing useful accessibility information.") }
-            let end = t.label.lowercased().split(separator: ".").last.map(String.init) ?? ""
-            guard t.label.contains("."), ["png", "jpg", "jpeg", "gif", "pdf", "svg", "heic"].contains(end) else { return nil }
-            return ("Label not human-readable", "The accessibilityLabel of this \(t.made) is not human-readable.")
+            if t.label.isEmpty, t.value?.isEmpty ?? true, t.placeholder?.isEmpty ?? true { return ("Element has no description", "This \(t.made) is missing useful accessibility information.") }
+            return isOfMachines(t.label) ? ("Label not human-readable", "The accessibilityLabel of this \(t.made) is not human-readable.") : nil
         }
+        // A voice says by itself that it is a button.
+        look(1 << 18) { t in t.kind == .button && t.label.lowercased().hasSuffix("button") ? ("Label duplicates traits", "The accessibilityLabel of this \(t.made) duplicates information that is available in the traits.") : nil }
         if types & (1 << 16 | 1 << 17) != 0 {
             let now = Self.letters(), (big, most) = grown()
             look(1 << 16) { t in
@@ -47,6 +46,15 @@ import Foundation
             }
         }
         return out
+    }
+
+    /// The name of a file, of a place in the net or of a camera's picture, and no words.
+    private static func isOfMachines(_ s: String) -> Bool {
+        guard !s.contains(where: \.isWhitespace) else { return false }
+        if s.hasPrefix("IMG_"), s.count > 4, s.dropFirst(4).allSatisfy(\.isNumber) { return true }
+        guard let dot = s.lastIndex(of: "."), dot > s.startIndex else { return false }
+        let end = s[s.index(after: dot)...]
+        return (2...5).contains(end.count) && end.first?.isLetter == true && end.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
     /// Which one of those that say the same of themselves: what shows it may be another object when all is laid out again.
@@ -74,17 +82,24 @@ import Foundation
         return (at(.accessibilityExtraExtraLarge), at(.accessibilityExtraExtraExtraLarge))
     }
 
-    /// Letters of 18 pt, or bold ones of 14, need three times the light of what is behind them, smaller ones four and a half.
+    /// Letters of 18 points need three times the light of what is behind them, smaller ones four and a half, bold or not. UIKit's words say their colour,
+    /// of which the audit sees neither how thin it is nor that they are off, and it passes over the title of a button; for SwiftUI's words it takes the two
+    /// colours that most of their place has.
     private static func contrast(_ t: Thing, _ s: Shot) -> (String, String)? {
-        guard let (back, front) = s.colors(t.frame) else { return nil }
-        if let l = t.who as? UILabel {
-            let c = l.isEnabled ? l.textColor ?? .black : .lightGray, ratio = Shot.ratio(Shot.light(Shot.over(c.resolvedColor(with: l.traitCollection), back)), Shot.light(back))
-            let size = l.font.pointSize, isLarge = size >= 18 || size >= 14 && l.font.fontDescriptor.symbolicTraits.contains(.traitBold)
-            if ratio < 3 { return ("Contrast failed", "Contrast failed for \(t.made)") }
-            return ratio < 4.5 && !isLarge ? ("Contrast nearly passed", "Contrast is not high enough for \(t.made) unless font size is larger.") : nil
+        guard !t.isTitle, let (back, front) = s.colors((t.who as? any Lettered)?.wordsAt ?? t.frame) else { return nil }
+        let ratio: Double, size: CGFloat
+        func of(_ c: UIColor?) -> Double { Shot.ratio(Shot.light(Shot.plain((c ?? .black).resolvedColor(with: (t.who as? UIView)?.traitCollection ?? .current))), Shot.light(back)) }
+        switch t.who {
+        case let l as UILabel: (ratio, size) = (of(l.textColor), l.font.pointSize)
+        case let f as UITextField where f.text?.isEmpty == false: (ratio, size) = (of(f.textColor), f.font?.pointSize ?? 17)
+        case let v as UITextView where !v.text.isEmpty: (ratio, size) = (of(v.textColor), v.font?.pointSize ?? 12)
+        case is UIView: return nil
+        default:
+            guard t.kind != .switch, let l = (t.who as? any Lettered)?.lettering.first else { return nil }
+            (ratio, size) = (Shot.ratio(Shot.light(front), Shot.light(back)), l.size)
         }
-        guard t.kind == .button, !(t.who is UIView), Shot.ratio(Shot.light(front), Shot.light(back)) < 3 else { return nil }
-        return ("Contrast failed", "Contrast failed for \(t.made)")
+        if ratio < 3 { return ("Contrast failed", "Contrast failed for \(t.made)") }
+        return ratio < 4.5 && size < 18 ? ("Contrast nearly passed", "Contrast is not high enough for \(t.made) unless font size is larger.") : nil
     }
 
     /// The screen, for the colours in it
@@ -95,22 +110,24 @@ import Foundation
             guard let p = UIScreen.main.picture().cgImage, let d = p.dataProvider?.data else { return nil }
             (bytes, row, wide, high, scale) = ([UInt8](d as Data), p.bytesPerRow, p.width, p.height, UIScreen.main.scale)
         }
-        /// What is behind it, which most of it has, and what stands out most from that
+        /// What is behind it, which most of it has, and what most of the rest has
         func colors(_ r: CGRect) -> (Color, Color)? {
             let r = CGRect(x: r.minX * scale, y: r.minY * scale, width: r.width * scale, height: r.height * scale).integral.intersection(CGRect(x: 0, y: 0, width: wide, height: high))
             guard r.width >= 1, r.height >= 1 else { return nil }
             var count: [UInt32: Int] = [:]
             for y in Int(r.minY)..<Int(r.maxY) { for x in Int(r.minX)..<Int(r.maxX) { let i = y * row + x * 4; count[UInt32(bytes[i]) << 16 | UInt32(bytes[i + 1]) << 8 | UInt32(bytes[i + 2]), default: 0] += 1 } }
             func color(_ v: UInt32) -> Color { (Double(v >> 16) / 255, Double(v >> 8 & 255) / 255, Double(v & 255) / 255) }
-            guard let back = count.max(by: { $0.value < $1.value })?.key else { return nil }
-            let light = Self.light(color(back)), front = count.keys.max { Self.ratio(Self.light(color($0)), light) < Self.ratio(Self.light(color($1)), light) } ?? back
+            func most() -> UInt32? { count.max { ($0.value, $0.key) < ($1.value, $1.key) }?.key }
+            guard let back = most() else { return nil }
+            count[back] = nil
+            let front = most() ?? back
             return (color(back), color(front))
         }
-        static func over(_ c: UIColor, _ back: Color) -> Color {
+        static func plain(_ c: UIColor) -> Color {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
             c.getRed(&r, green: &g, blue: &b, alpha: &a)
-            func mix(_ v: CGFloat, _ w: Double) -> Double { Double(min(1, max(0, v)) * a) + w * Double(1 - a) }
-            return (mix(r, back.r), mix(g, back.g), mix(b, back.b))
+            func cut(_ v: CGFloat) -> Double { Double(min(1, max(0, v))) }
+            return (cut(r), cut(g), cut(b))
         }
         static func light(_ c: Color) -> Double {
             func line(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
@@ -122,23 +139,40 @@ import Foundation
 /// Some words: how large their letters are, and whether all of them are to be seen
 @_spi(Modules) public struct Lettering { let size: CGFloat, isCut: Bool; public init(size: CGFloat, isCut: Bool) { (self.size, self.isCut) = (size, isCut) } }
 /// What has words, for an audit
-@_spi(Modules) @MainActor public protocol Lettered: NSObject { var lettering: [Lettering] { get } }
+@_spi(Modules) @MainActor public protocol Lettered: NSObject {
+    var lettering: [Lettering] { get }
+    /// Where on the screen its colours are looked for, if that isn't all of it
+    var wordsAt: CGRect? { get }
+}
+extension Lettered { public var wordsAt: CGRect? { nil } }
 extension UILabel: Lettered {
     public var lettering: [Lettering] {
         guard let t = text, !t.isEmpty, let font else { return [] }
-        let all = sizeThatFits(CGSize(width: bounds.width, height: .infinity)), k = adjustsFontSizeToFitWidth && numberOfLines == 1 ? max(minimumScaleFactor, min(1, bounds.width / max(1, all.width))) : 1
-        return [Lettering(size: font.pointSize, isCut: all.width * k > bounds.width + 0.5 || all.height * k > bounds.height + 0.5)]
+        // That it may shrink isn't seen.
+        let all = sizeThatFits(CGSize(width: bounds.width, height: .infinity))
+        return [Lettering(size: font.pointSize, isCut: all.width > bounds.width + 0.5 || all.height > bounds.height + 0.5)]
     }
 }
-extension UIButton: Lettered { public var lettering: [Lettering] { currentTitle == nil && currentAttributedTitle == nil && configuration?.title == nil ? [] : titleLabel?.lettering ?? [] } }
-// What is written in them may be longer than they are.
-extension UITextField: Lettered { public var lettering: [Lettering] { (font?.pointSize).map { [Lettering(size: $0, isCut: false)] } ?? [] } }
+extension UITextField: Lettered {
+    public var lettering: [Lettering] {
+        guard let font, let words = text.flatMap({ $0.isEmpty ? nil : $0 }) ?? placeholder, !words.isEmpty else { return [] }
+        let all = (words as NSString).size(withAttributes: [.font: font])
+        return [Lettering(size: font.pointSize, isCut: all.width > bounds.width + 0.5 || all.height > bounds.height + 0.5)]
+    }
+}
+// What is written in it may be longer than it is.
 extension UITextView: Lettered { public var lettering: [Lettering] { text.isEmpty ? [] : (font?.pointSize).map { [Lettering(size: $0, isCut: false)] } ?? [] } }
+extension UILabel {
+    /// Words that a tap does something to are a button for a test.
+    var isPressed: Bool { accessibilityTraits.contains(.button) || isUserInteractionEnabled && gestureRecognizers?.contains { ($0 as? UITapGestureRecognizer)?.isEnabled == true } == true }
+}
 
 extension Thing {
     /// Who can't see hears of it, or a finger is for it.
-    fileprivate var isAudited: Bool { who.isAccessibilityElement || isTouched }
+    fileprivate var isAudited: Bool { !(kind == .other && (who is UIScrollView || (who as? UIResponder)?.part?.kind == .other) || kind == .image && label.isEmpty && !(who is UIView)) && (who.isAccessibilityElement || isTouched || who is UILabel) }
+    /// The words of a button of UIKit's
+    fileprivate var isTitle: Bool { (who as? UILabel)?.superview is UIButton }
     fileprivate var isTouched: Bool { [.button, .link].contains(kind) }
     /// What it is made of, as an audit calls it
-    fileprivate var made: String { who is UIView ? String(describing: type(of: who)) : "SwiftUI.AccessibilityNode" }
+    fileprivate var made: String { isTitle ? "UIButtonLabel" : who is UIView ? String(describing: type(of: who)) : "SwiftUI.AccessibilityNode" }
 }

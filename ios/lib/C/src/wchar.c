@@ -1,4 +1,7 @@
 // Wide characters, whose bytes are UTF-8
+#include "kernel.h"
+#include "native.h"
+#include <ctype.h>
 #include <errno.h>
 #include <locale.h>
 #include <stdlib.h>
@@ -109,15 +112,101 @@ size_t wcstombs(char *to, const wchar_t *s, size_t n) {
     return done;
 }
 
-// ---- the locale: only "C" ----
+// ---- the locale ----
+
+static const struct numbers in_c = {"C", ".", "", ""};
+// The languages that a phone has, by how they write numbers
+static const struct numbers written[] = {
+    {"af_ZA be_BY bg_BG cs_CZ de_AT et_EE fi_FI fr_CA hu_HU hy_AM kk_KZ lt_LT lv_LV nb_NO pl_PL pt_PT ru_RU sk_SK sv_SE uk_UA", ",", "\u00a0", "\3"},
+    {"am_ET en_AU en_CA en_GB en_IE en_NZ en_US es_MX he_IL ja_JP ko_KR zh_CN zh_HK zh_TW", ".", ",", "\3"},
+    {"ca_ES da_DK de_DE el_GR es_ES eu_ES hr_HR is_IS it_IT nl_BE nl_NL pt_BR ro_RO sl_SI tr_TR", ",", ".", "\3"},
+    {"fr_BE fr_CH fr_FR", ",", "\u202f", "\3"},
+    {"de_CH it_CH", ".", "\u2019", "\3"},
+    {"en_IN hi_IN", ".", ",", "\3\2"},
+    {"ar_SA", "\u066b", "\u066c", "\3"},
+    {"no_NO", ",", ".", "\3\3"},
+    {"sr_YU", ",", " ", "\3\3"},
+    // What it doesn't have
+    {"id_ID th_TH vi_VN", 0, 0, 0},
+};
+// The name of each kind, in the order in which they stand in the name of all; how numbers are written, which isn't known where
+// letters have one byte
+static char named[6][32] = {"C", "C", "C", "C", "C", "C"};
+static const struct numbers *by_now = &in_c;
+_Thread_local int __in_c;
+const struct numbers *__numbers(void) {
+    if (!by_now && !__in_c) __not_ready("numbers in letters of one byte", 0);
+    return __in_c ? &in_c : by_now;
+}
+
+// Whether there is a locale of this name
+static int is_there(const char *name, size_t n, const struct numbers **how) {
+    *how = &in_c;
+    if (n == 1 && *name == 'C') return 1;
+    if (n == 5 && !strncmp(name, "POSIX", 5)) return 1;
+    if (n == 7 && !strncmp(name, "C.UTF-8", 7)) return 1;
+    if (n < 5 || n > 31 || !islower(name[0]) || !islower(name[1]) || name[2] != '_' || !isupper(name[3]) || !isupper(name[4])) return 0;
+    int letters = n == 11 && !strncmp(name + 5, ".UTF-8", 6);
+    if (n > 5 && !letters && strncmp(name + 5, ".ISO", 4)) return 0;
+    int spoken = 0;
+    for (size_t i = 0; i < sizeof written / sizeof *written; i++) {
+        for (const char *at = written[i].names; *at; at += at[5] ? 6 : 5) {
+            if (!strncmp(at, name, 2)) spoken = 1;
+            if (strncmp(at, name, 5)) continue;
+            *how = &written[i];
+            return written[i].point != 0;
+        }
+    }
+    // Of a language that no country here has, there is none.
+    if (!spoken) return 0;
+    __not_ready("setlocale of a language whose numbers aren't known", 0);
+}
 
 char *setlocale(int which, const char *name) {
-    if (!name || !*name || !strcmp(name, "C") || !strcmp(name, "POSIX")) return "C";
-    return 0;
+    static char all[200];
+    if (which < LC_ALL || which > LC_MESSAGES) return 0;
+    if (name) {
+        // What the environment says is nothing on a phone.
+        if (!*name) name = "C";
+        const char *part = name;
+        for (int i = 1; i <= 6; i++) {
+            const struct numbers *how;
+            size_t n = strcspn(part, which ? "" : "/");
+            if (!is_there(part, n, &how)) return 0;
+            if (part[n] && i < 6) part += n + 1;
+        }
+        part = name;
+        for (int i = 1; i <= 6; i++) {
+            const struct numbers *how;
+            size_t n = strcspn(part, which ? "" : "/");
+            is_there(part, n, &how);
+            if (!which || which == i) {
+                memcpy(named[i - 1], part, n);
+                named[i - 1][n] = 0;
+                if (i == LC_NUMERIC) by_now = strstr(named[i - 1], ".ISO") && *how->by & 0x80 ? 0 : how;
+            }
+            if (part[n] && i < 6) part += n + 1;
+        }
+    }
+    if (which) return named[which - 1];
+    int same = 1;
+    for (int i = 1; i < 6; i++) same = same && !strcmp(named[i], named[0]);
+    if (same) return named[0];
+    *all = 0;
+    for (int i = 0; i < 6; i++) {
+        if (i) strcat(all, "/");
+        strcat(all, named[i]);
+    }
+    return all;
 }
 
 struct lconv *localeconv(void) {
     static struct lconv c = {".", "", "", "", "", "", "", "", "", "", 127, 127, 127, 127, 127,
                              127, 127, 127, 127, 127, 127, 127, 127, 127};
+    if (strcmp(named[LC_MONETARY - 1], "C") && !__in_c) __not_ready("localeconv for how a language writes money", 0);
+    const struct numbers *how = __numbers();
+    c.decimal_point = (char *)how->point;
+    c.thousands_sep = (char *)how->by;
+    c.grouping = (char *)how->sizes;
     return &c;
 }

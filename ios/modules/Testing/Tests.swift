@@ -44,7 +44,7 @@ public struct Test: Sendable, Identifiable, Hashable {
 /// What is on, for whoever asks from within it
 struct Around: Sendable {
     @TaskLocal static var now = Around()
-    var test: Test?, testCase: Test.Case?, hears: [IssueHandlingTrait] = [], known: Known?
+    var test: Test?, testCase: Test.Case?, hears: [IssueHandlingTrait] = [], known: Known?, looks: _Looks?
     static func with<R>(_ change: (inout Around) -> Void, _ f: () throws -> R) rethrows -> R { var next = now; change(&next); return try $now.withValue(next, operation: f) }
     static func with<R>(_ change: (inout Around) -> Void, _ f: () async throws -> R) async rethrows -> R { var next = now; change(&next); return try await $now.withValue(next, operation: f) }
 }

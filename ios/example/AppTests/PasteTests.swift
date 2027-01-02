@@ -15,6 +15,29 @@ import XCTest
     private func load(_ p: NSItemProvider, _ c: any NSItemProviderReading.Type) async throws -> any NSItemProviderReading {
         try await withCheckedThrowingContinuation { k in _ = p.loadObject(ofClass: c) { o, e in XCTAssertFalse(Thread.isMainThread); nonisolated(unsafe) let o = o; if let o { k.resume(returning: o) } else { k.resume(throwing: e!) } } }
     }
+    /// Who has the newer methods, which are told of several places at once, isn't asked the older ones.
+    func testADelegateIsAskedOfSeveralPlaces() async throws {
+        final class Newer: NSObject, UITextViewDelegate {
+            var told: [String] = []
+            func textView(_ v: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool { told.append("older"); return true }
+            func textView(_ v: UITextView, shouldChangeTextInRanges ranges: [NSValue], replacementText text: String) -> Bool { told.append("\(ranges.map(\.rangeValue)) \(text)"); return text != "no" }
+        }
+        final class Older: NSObject, UITextViewDelegate {
+            var told: [NSRange] = []
+            func textView(_ v: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool { told.append(range); return true }
+        }
+        let v = UITextView(), a = Newer(), b = Older()
+        (v.text, v.delegate) = ("words", a)
+        v.selectedRange = NSRange(location: 1, length: 2)
+        func paste(_ s: String) async throws { v.paste(itemProviders: [NSItemProvider(object: s as NSString)]); try await Task.sleep(for: .milliseconds(100)) }
+        try await paste("no")
+        try await paste("yes")
+        XCTAssertEqual(a.told, ["[{1, 2}] no", "[{1, 2}] yes"])
+        XCTAssertEqual(v.text, "wyesds")
+        v.delegate = b
+        try await paste("!")
+        XCTAssertEqual(b.told, [NSRange(location: 4, length: 0)])
+    }
     func testProvidersOfEveryKind() async throws {
         let bytes = NSItemProvider()
         bytes.registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) { [d = picture().pngData()] done in done(d, nil); return nil }

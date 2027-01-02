@@ -293,7 +293,7 @@ extension StringProtocol {
         return try body(UnsafePointer(_address: at))
     }
     func write<T: TextOutputStream>(to target: inout T) { target.write(_whole) }
-    var utf8CString: [CChar] { return _cText(_whole) }
+    var utf8CString: ContiguousArray<CChar> { return ContiguousArray(_all: _cText(_whole)) }
 }
 // A text as C has it, for as long as somebody keeps the list
 func _cText(_ s: String) -> [CChar] {
@@ -857,14 +857,8 @@ protocol UnicodeCodec: _UnicodeEncoding {
             var isXIDStart: Bool { return _is(52) }
             var isXIDContinue: Bool { return _is(51) }
             var isIdeographic: Bool { return _scalarInfo(_value, 12) != 0 }
-            var isVariationSelector: Bool { return (_value >= 0xFE00 && _value <= 0xFE0F) || (_value >= 0xE0100 && _value <= 0xE01EF) }
-            var isGraphemeExtend: Bool {
-                switch generalCategory {
-                case .nonspacingMark, .enclosingMark: return true
-                case .spacingMark: return [0x9BE, 0x9D7, 0xB3E, 0xB57, 0xBBE, 0xBD7, 0xCC2, 0xCD5, 0xCD6, 0xD3E, 0xD57, 0xDCF, 0xDDF, 0x1B35, 0x302E, 0x302F, 0x1133E, 0x11357, 0x114B0, 0x114BD, 0x115AF, 0x11930, 0x1D165, 0x1D16E, 0x1D16F, 0x1D170, 0x1D171, 0x1D172].contains(_value)
-                default: return _value == 0x200C || _value == 0xFF9E || _value == 0xFF9F
-                }
-            }
+            var isVariationSelector: Bool { return (_value >= 0x180B && _value <= 0x180F && _value != 0x180E) || (_value >= 0xFE00 && _value <= 0xFE0F) || (_value >= 0xE0100 && _value <= 0xE01EF) }
+            var isGraphemeExtend: Bool { return _scalarInfo(_value, 19) != 0 && !isEmojiModifier }
             var isJoinControl: Bool { return _value == 0x200C || _value == 0x200D }
             var canonicalCombiningClass: Unicode.CanonicalCombiningClass { return Unicode.CanonicalCombiningClass(rawValue: UInt8(_scalarInfo(_value, 13))) }
             var numericType: Unicode.NumericType? {
@@ -894,6 +888,9 @@ protocol UnicodeCodec: _UnicodeEncoding {
         let rawValue: UInt8
         init(rawValue: UInt8) { self.rawValue = rawValue }
         static let notReordered = CanonicalCombiningClass(rawValue: 0)
+        static let overlay = CanonicalCombiningClass(rawValue: 1), nukta = CanonicalCombiningClass(rawValue: 7), kanaVoicing = CanonicalCombiningClass(rawValue: 8), virama = CanonicalCombiningClass(rawValue: 9), attachedBelow = CanonicalCombiningClass(rawValue: 202), attachedAbove = CanonicalCombiningClass(rawValue: 214)
+        static let attachedAboveRight = CanonicalCombiningClass(rawValue: 216), belowLeft = CanonicalCombiningClass(rawValue: 218), below = CanonicalCombiningClass(rawValue: 220), belowRight = CanonicalCombiningClass(rawValue: 222), left = CanonicalCombiningClass(rawValue: 224), right = CanonicalCombiningClass(rawValue: 226)
+        static let aboveLeft = CanonicalCombiningClass(rawValue: 228), above = CanonicalCombiningClass(rawValue: 230), aboveRight = CanonicalCombiningClass(rawValue: 232), doubleBelow = CanonicalCombiningClass(rawValue: 233), doubleAbove = CanonicalCombiningClass(rawValue: 234), iotaSubscript = CanonicalCombiningClass(rawValue: 240)
         static func < (a: CanonicalCombiningClass, b: CanonicalCombiningClass) -> Bool { return a.rawValue < b.rawValue }
     }
     enum NumericType { case decimal, digit, numeric }

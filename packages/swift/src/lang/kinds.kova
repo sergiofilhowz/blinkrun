@@ -190,7 +190,7 @@ fn (t: Types).has_of(kind: Kd, a: u32, list: []u32) u8 {
         Kd.Error => has = HAS_ERROR
         Kd.Var => has = HAS_VAR
         Kd.Param => has = HAS_PARAM
-        Kd.Opened => has = HAS_OPENED
+        Kd.Opened => has = t.items[usize(a)].has | HAS_OPENED
         Kd.Dynamic => has = HAS_DYNAMIC
         Kd.Member => has = t.items[usize(a)].has | HAS_MEMBER
         Kd.Meta, Kd.Inout => has = t.items[usize(a)].has

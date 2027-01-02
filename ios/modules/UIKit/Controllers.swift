@@ -58,8 +58,8 @@ import CoreGraphics
     open func viewDidLayoutSubviews() {}
     open func viewSafeAreaInsetsDidChange() {}
     /// The window turns, or the view gets another size otherwise. Those that it has hear it from here.
-    open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
-    open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
+    @objc(viewWillTransitionToSize:withTransitionCoordinator:) open func viewWillTransition(to size: CGSize, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.viewWillTransition(to: size, with: c) } }
+    @objc(willTransitionToTraitCollection:withTransitionCoordinator:) open func willTransition(to t: UITraitCollection, with c: any UIViewControllerTransitionCoordinator) { for one in children { one.willTransition(to: t, with: c) } }
     open func updateViewConstraints() { view.updateConstraints() }
     /// What its view keeps free at the sides at least, unless it says that it doesn't want that. A phone that lies keeps what it keeps when it stands.
     open var systemMinimumLayoutMargins: NSDirectionalEdgeInsets { let b = viewIfLoaded?.bounds.size ?? .zero, s = (viewIfLoaded?.window?.bounds ?? UIScreen.main.bounds).size, n: CGFloat = min(b.width, s.width, s.height) >= 414 ? 20 : 16; return NSDirectionalEdgeInsets(top: 0, leading: n, bottom: 0, trailing: n) }
@@ -178,7 +178,7 @@ import CoreGraphics
     open func contentScrollView(for e: NSDirectionalRectEdge) -> UIScrollView? { scrolled.first { $0.edge.contains(e) }?.view() }
     open var splitViewController: UISplitViewController? { sequence(first: self as UIViewController) { $0.parent }.dropFirst().lazy.compactMap { $0 as? UISplitViewController }.first { _ in true } }
     /// The nearest one that it is in and that has a way to show another one does it; else it lies over this one.
-    open func show(_ c: UIViewController, sender: Any?) {
+    @objc(showViewController:sender:) open func show(_ c: UIViewController, sender: Any?) {
         if let p = sequence(first: self as UIViewController, next: { $0.parent }).dropFirst().first(where: { $0 is UINavigationController || $0 is UISplitViewController }) { p.show(c, sender: sender) } else { present(c, animated: true) }
     }
     open func showDetailViewController(_ c: UIViewController, sender: Any?) { if let s = splitViewController { s.showDetailViewController(c, sender: sender) } else { present(c, animated: true) } }
@@ -199,7 +199,7 @@ import CoreGraphics
     /// Once nothing is over it any more, or what is there has come: who wants to show something looks again then.
     @_spi(Modules) public func whenFree(_ f: @escaping () -> Void) { if let c = covers { c.then.append(f) } else { f() } }
 
-    open func present(_ c: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
+    @objc(presentViewController:animated:completion:) open func present(_ c: UIViewController, animated: Bool, completion: (() -> Void)? = nil) {
         // It is over all that this one is in, unless it is to stay within one of them.
         let all = sequence(first: self) { $0.parent }, within = c.modalPresentationStyle == .currentContext || c.modalPresentationStyle == .overCurrentContext
         ((within ? all.first { $0.definesPresentationContext } : nil) ?? Array(all).last!).takes(c, by: self, animated, completion)
@@ -288,7 +288,7 @@ import CoreGraphics
     var fills: Bool { standing == .fullScreen || standing == .currentContext }
     private func passed() { let all = then; then = []; all.forEach { $0() } }
 
-    open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
+    @objc(dismissViewControllerAnimated:completion:) open func dismiss(animated: Bool, completion: (() -> Void)? = nil) {
         if covers == nil, let s = seeks ?? sequence(first: self as UIViewController, next: { $0.parent }).lazy.compactMap({ $0 as? UISearchController }).first(where: { _ in true }), s.isActive { return s.ends(atOnce: !animated, completion) }
         // What is over it, or else itself.
         guard let c = covers ?? presentingViewController?.over, let from = c.from else { completion?(); return }
@@ -395,8 +395,12 @@ import CoreGraphics
     final var isStandIn = false
     open var presentationController: UIPresentationController? {
         if let ownHow { return ownHow }
-        let h: UIPresentationController = modalPresentationStyle == .popover ? popoverPresentationController! : plainHow
-        return h
+        // A sheet's own is the one that `sheetPresentationController` gives: whoever hears of the one hears of the other.
+        switch toldStyle {
+        case .popover: return popoverPresentationController
+        case .automatic, .pageSheet, .formSheet: return sheet
+        default: return plainHow
+        }
     }
     private lazy var plainHow = UIPresentationController(presentedViewController: self, presenting: nil)
     /// As the app itself presents it
@@ -408,7 +412,9 @@ import CoreGraphics
     func presented(as t: UITraitCollection?) { imposed = t }
     func presented(by t: TraitChanges?) { around = t; made?.traitsMayHaveChanged() }
     open private(set) lazy var popoverPresentationController: UIPopoverPresentationController? = UIPopoverPresentationController(presentedViewController: self, presenting: nil)
-    open private(set) lazy var sheetPresentationController: UISheetPresentationController? = UISheetPresentationController(presentedViewController: self, presenting: nil)
+    /// A popover has none to show: what it is where there is little room, its own controller tells.
+    open var sheetPresentationController: UISheetPresentationController? { toldStyle == .popover ? nil : sheet }
+    final lazy var sheet: UISheetPresentationController = UISheetPresentationController(presentedViewController: self, presenting: nil)
     open var title: String? { didSet { navigationItem.said = nil; navigationController?.outermost.navigationBar.changed(); tabItem?.title = title } }
     private var tabItem: UITabBarItem?
     /// What its tab says. One that has nothing of its own says what the first of its screens does.
@@ -615,6 +621,8 @@ extension UIPopoverPresentationControllerDelegate {
     open var passthroughViews: [UIView]?
     open var popoverLayoutMargins = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10), canOverlapSourceViewRect = false
     open var backgroundColor: UIColor? { didSet { containerView?.setNeedsDisplay() } }
+    /// The sheet that it is where there is too little room for an arrow.
+    open var adaptiveSheetPresentationController: UISheetPresentationController { presentedViewController.sheet }
     open var popoverBackgroundViewClass: AnyClass? { didSet { if popoverBackgroundViewClass != nil { unready("a popover's ground of the app's own") } } }
     open var sourceItem: (any UIPopoverPresentationControllerSourceItem)? { didSet { if let v = sourceItem as? UIView { sourceView = v } else if let b = sourceItem as? UIBarButtonItem { barButtonItem = b } } }
 }
@@ -632,7 +640,7 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
     private struct Most: DetentResolutionContext { let maximumDetentValue: CGFloat }
     /// How high it stands: a part of the screen, or what the app says.
     @MainActor public final class Detent: NSObject {
-        @_foreign public nonisolated struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
+        @_foreign public nonisolated struct Identifier: NamedText, Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
         public let identifier: Identifier
         private let own: (any DetentResolutionContext) -> CGFloat?
         private init(_ i: Identifier, _ f: @escaping (any DetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }

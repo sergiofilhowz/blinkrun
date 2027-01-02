@@ -2,6 +2,7 @@
 @_exported import CoreVideo
 
 @_foreign public struct CMTimeFlags: OptionSet, Sendable, Hashable { public let rawValue: UInt32; public init(rawValue: UInt32) { self.rawValue = rawValue }; public static let valid = Self(rawValue: 1), hasBeenRounded = Self(rawValue: 2), positiveInfinity = Self(rawValue: 4), negativeInfinity = Self(rawValue: 8), indefinite = Self(rawValue: 16) }
+public typealias CMPersistentTrackID = Int32
 public typealias CMTimeValue = Int64
 public typealias CMTimeScale = Int32
 @_foreign public struct CMTime: Hashable, Comparable, Sendable {

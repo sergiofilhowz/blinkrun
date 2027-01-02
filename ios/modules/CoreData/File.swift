@@ -23,8 +23,8 @@ public final class _File {
     deinit { if number >= 0 { _ = Darwin.close(number) } }
     private var about: stat { var s = stat(); _ = fstat(number, &s); return s }
     var size: Int { Int(about.st_size) }
-    /// Whether the file is still the one that goes by its name
-    var isThere: Bool { var s = stat(); return Darwin.stat(path, &s) == 0 && UInt64(s.st_ino) == node }
+    /// Whether the file is still the one that goes by its name, and nobody has written another one over it
+    var isThere: Bool { var s = stat(); return Darwin.stat(path, &s) == 0 && UInt64(s.st_ino) == node && Int(s.st_size) >= end }
     func locked<T>(_ f: () throws -> T) rethrows -> T {
         while flock(number, LOCK_EX) != 0 && errno == EINTR {}
         defer { _ = flock(number, LOCK_UN) }

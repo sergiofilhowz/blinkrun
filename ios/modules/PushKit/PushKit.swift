@@ -2,7 +2,7 @@
 
 // Calls and the like that come from a server. A simulator gets no token for them, and nobody can send it one.
 
-public struct PKPushType: Hashable, RawRepresentable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let voIP = Self(rawValue: "PKPushTypeVoIP"), complication = Self(rawValue: "PKPushTypeComplication"), fileProvider = Self(rawValue: "PKPushTypeFileProvider") }
+public struct PKPushType: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let voIP = Self(rawValue: "PKPushTypeVoIP"), complication = Self(rawValue: "PKPushTypeComplication"), fileProvider = Self(rawValue: "PKPushTypeFileProvider") }
 open class PKPushCredentials: NSObject, @unchecked Sendable { public let type: PKPushType, token: Data; init(_ t: PKPushType, _ d: Data) { (type, token) = (t, d) } }
 open class PKPushPayload: NSObject, @unchecked Sendable { public let type: PKPushType, dictionaryPayload: [AnyHashable: Any]; init(_ t: PKPushType, _ d: [AnyHashable: Any]) { (type, dictionaryPayload) = (t, d) } }
 public protocol PKPushRegistryDelegate: NSObjectProtocol {

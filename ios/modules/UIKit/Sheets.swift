@@ -30,7 +30,7 @@ final class Stage: UIView {
     private var wide: CGRect { CGRect(x: -bounds.width, y: -bounds.height, width: bounds.width * 3, height: bounds.height * 3) }
     /// What dims all that a sheet lies over is there once more, beside what it dims.
     var dims: NSObject? {
-        guard way == .sheet, shown?.sheetPresentationController != nil, Asked.seesBelow || !hidesBelow else { return nil }
+        guard way == .sheet, panel == nil, Asked.seesBelow || !hidesBelow else { return nil }
         return isGlass && !isOpen ? AskedPiece(self, .other, String(system: "dismiss popup"), name: "PopoverDismissRegion", wide) : AskedPiece(self, .other, wide, in: [])
     }
     /// Something with an arrow is shown.
@@ -62,7 +62,8 @@ final class Stage: UIView {
         case .popover:
             return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: balloon(all, [view]))])
         case .sheet:
-            guard let s = c.sheetPresentationController else { return AskedPart(.other, [view]) }
+            if panel != nil { return AskedPart(.other, [region(bounds), AskedPiece(self, .popover, all, in: balloon(all, [view]))]) }
+            let s = c.sheet
             var all: [NSObject] = isGlass && !isOpen ? [region(wide)] : []
             if Asked.isDeep {
                 // Under one that leaves the rest to be used it is there only with all else that is under it.
@@ -75,6 +76,19 @@ final class Stage: UIView {
         }
     }
     override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
+    /// What shares is a sheet of its own kind: as high as its rows, off all edges, and nothing under it gets darker.
+    private var panel: UIActivityViewController? { shown as? UIActivityViewController }
+    private func placePanel(_ safe: UIEdgeInsets) {
+        let all = heights, low = all[0].high, high = reach.map { max($0, low) } ?? all.first { $0.at.identifier == shown?.sheet.now?.identifier }?.high ?? low
+        isGlass = high < full
+        // On its way up it gets as wide as the screen.
+        let off: CGFloat = isGlass ? 9 * max(0, min(1, (full - 10 - high) / max(1, full - 10 - low))) : 0
+        plate.bounds = CGRect(x: 0, y: 0, width: bounds.width - 2 * off, height: high)
+        plate.center = CGPoint(x: bounds.midX, y: bounds.maxY - off - high / 2 + (reach.map { max(0, low - $0) } ?? 0))
+        plate.corners = fills ? [0, 0, 0, 0] : [38, 38, 55, 55]
+        plate.safe = fills ? safe : UIEdgeInsets(top: 0, left: 0, bottom: isGlass ? 0 : safe.bottom, right: 0)
+        plate.overBar = 0
+    }
 
     /// Lets a part of what is below through, as glass.
     private(set) var isGlass = false
@@ -89,8 +103,9 @@ final class Stage: UIView {
         grabber.isHidden = true
         plate.transform = .identity
         switch way {
+        case .sheet where panel != nil: placePanel(safe)
         case .sheet:
-            let s = c.sheetPresentationController!, most = bounds.height - safe.top - safe.bottom, own = fills ? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
+            let s = c.sheet, most = bounds.height - safe.top - safe.bottom, own = fills ? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
             let high = reach.map { max($0, low) } ?? (own < most ? own + safe.bottom : full), down = reach.map { max(0, low - $0) } ?? 0
             isGlass = high < full
             if isGlass {
@@ -143,22 +158,23 @@ final class Stage: UIView {
     /// A sheet begins below what the screen keeps clear. In a window without a scene it begins at the top, and keeps clear of the hour itself.
     private var edges: UIEdgeInsets { hall.map { $0.windowScene == nil ? .zero : $0.rootInsets } ?? .zero }
     /// As high as it gets.
-    private var full: CGFloat { fills ? bounds.height : bounds.height - edges.top - (below == nil ? 0 : 10) }
+    private var full: CGFloat { fills ? bounds.height : bounds.height - edges.top - (panel != nil ? 1 : below == nil ? 0 : 10) }
     /// On a phone that lies on its side a sheet takes all of the screen, if the app doesn't want it at an edge.
-    var fills: Bool { way == .sheet && hall?.windowScene != nil && traitCollection.verticalSizeClass == .compact && shown?.sheetPresentationController?.prefersEdgeAttachedInCompactHeight != true }
+    var fills: Bool { way == .sheet && hall?.windowScene != nil && traitCollection.verticalSizeClass == .compact && shown?.sheet.prefersEdgeAttachedInCompactHeight != true }
     /// Where it may stand, the lowest first.
     private var heights: [(high: CGFloat, at: UISheetPresentationController.Detent)] {
-        guard let s = shown?.sheetPresentationController else { return [] }
+        guard let s = shown?.sheet else { return [] }
         let safe = edges, most = bounds.height - safe.top - safe.bottom, full = full
+        if let panel { return (fills ? [] : [(panel.low(bounds.width - 18), s.detents[0])]) + (panel.hasMore || fills ? [(full, s.detents.last!)] : []) }
         if fills { return [(full, s.now ?? .large())] }
         return s.detents.map { d in let own = d.height(most); return (own < most ? own + safe.bottom : full, d) }.sorted { $0.0 < $1.0 }
     }
     /// What it is taken by, in its own places, if it can be.
-    private var grab: CGRect? { guard way == .sheet, !fills, let s = shown?.sheetPresentationController, s.detents.count > 1 || s.prefersGrabberVisible else { return nil }; return CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24) }
+    private var grab: CGRect? { guard way == .sheet, !fills, panel == nil, let s = shown?.sheet, s.detents.count > 1 || s.prefersGrabberVisible else { return nil }; return CGRect(x: bounds.midX - 50, y: -4, width: 100, height: 24) }
     private var held: CGFloat { reach ?? plate.bounds.height }
     /// Whether it goes with a finger that moves up or down, and not what scrolls in it.
     func takes(_ d: CGFloat, from s: UIScrollView) -> Bool {
-        guard way == .sheet, !fills, let how = shown?.sheetPresentationController else { return false }
+        guard way == .sheet, !fills, let how = shown?.sheet else { return false }
         return d < 0 ? how.prefersScrollingExpandsWhenScrolledToEdge && held < (heights.last?.high ?? 0) - 0.5 : s.contentOffset.y <= s.ends.y.lowerBound + 0.5
     }
     fileprivate func taken() -> CGFloat { moving?.invalidate(); (moving, goal) = (nil, nil); reach = held; return held }
@@ -178,7 +194,7 @@ final class Stage: UIView {
     /// The finger left it at a speed, in points a second down. It goes to the height that is nearest to where it would be a
     /// tenth of a second later, or away: that is a height of 0. From a thousand points a second on, it goes to the next one.
     fileprivate func left(_ speed: CGFloat) {
-        guard let c = shown, let how = c.sheetPresentationController, let now = reach else { return }
+        guard let c = shown, let how = c.presentationController, let now = reach else { return }
         let all = heights, soon = now - speed * 0.1
         let next = speed > 1000 ? all.last { $0.high < now - 0.5 } : speed < -1000 ? all.first { $0.high > now + 0.5 } ?? all.last : all.min { abs($0.high - soon) < abs($1.high - soon) }
         if speed > 1000 ? next == nil : soon < (next?.high ?? 0) && soon < all[0].high / 2 {
@@ -188,7 +204,7 @@ final class Stage: UIView {
         stand((next ?? all[0]).at, speed)
     }
     private func stand(_ d: UISheetPresentationController.Detent, _ speed: CGFloat = 0) {
-        guard let how = shown?.sheetPresentationController else { return }
+        guard let how = shown?.sheet else { return }
         let was = how.now?.identifier
         how.selectedDetentIdentifier = d.identifier
         finds(speed)
@@ -204,7 +220,7 @@ final class Stage: UIView {
     }
     /// From where it is to where it is to stand.
     private func finds(_ speed: CGFloat) {
-        guard let how = shown?.sheetPresentationController, let from = reach, let to = heights.first(where: { $0.at.identifier == how.now?.identifier })?.high else { return }
+        guard let how = shown?.sheet, let from = reach, let to = heights.first(where: { $0.at.identifier == how.now?.identifier })?.high else { return }
         guard goal != to else { return }
         moving?.invalidate()
         guard abs(from - to) > 0.1 || abs(speed) > 1 else { (reach, goal, moving) = (nil, nil, nil); return place() }
@@ -306,12 +322,12 @@ final class Stage: UIView {
     }
     /// The app says that what is below can be used while it is as high as it is.
     private var isOpen: Bool {
-        guard way == .sheet, let c = shown, let s = c.sheetPresentationController, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = s.now else { return false }
+        guard way == .sheet, let c = shown, case let s = c.sheet, panel == nil, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = s.now else { return false }
         return now.height(1000) <= most.height(1000)
     }
     /// How dark it makes what is below.
     private var shade: CGFloat {
-        guard let c = shown, way != .popover, (c.viewIfLoaded as? QuestionView)?.isBalloon != true, below == nil else { return 0 }
+        guard let c = shown, way != .popover, panel == nil, (c.viewIfLoaded as? QuestionView)?.isBalloon != true, below == nil else { return 0 }
         if isOpen { return 0 }
         return traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2
     }
@@ -349,14 +365,14 @@ final class Stage: UIView {
         if let grab, isUserInteractionEnabled, grab.contains(convert(p, to: plate)) { return self }
         let v = super.hitTest(p, with: event)
         if v === self, way == .popover, let through = shown?.popoverPresentationController?.passthroughViews { for one in through where one.window === window { if let hit = one.hitTest(convert(p, to: one), with: event) { return hit } } }
-        return v === self && shade == 0 && way == .sheet ? nil : v
+        return v === self && shade == 0 && way == .sheet && panel == nil ? nil : v
     }
     /// A tap next to it sends it away, unless it is a question that has to be answered.
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
         guard let c = shown, let p = t.first?.location(in: self) else { return }
         // A tap on the short line goes on to the next height, and from the last to the first.
         if let grab, grab.contains(convert(p, to: plate)) {
-            let all = heights, i = all.firstIndex { $0.at.identifier == c.sheetPresentationController?.now?.identifier } ?? 0
+            let all = heights, i = all.firstIndex { $0.at.identifier == c.sheet.now?.identifier } ?? 0
             if all.count > 1 { reach = held; stand(all[(i + 1) % all.count].at) }
             return
         }
@@ -450,6 +466,8 @@ private final class Pulls: UIGestureRecognizer {
 final class Panel: UIView {
     var corners: [CGFloat] = [0, 0, 0, 0] { didSet { layer.corners = corners } }
     var safe = UIEdgeInsets.zero { didSet { if safe != oldValue { clearChanged() } } }
+    /// It says by itself what is clear in it.
+    override func kept(of all: UIEdgeInsets) -> UIEdgeInsets { safe }
     /// The room that it leaves over a bar.
     var overBar: CGFloat = 0
 }
@@ -624,10 +642,10 @@ final class QuestionView: UIView {
         for l in [title, words] { l.numberOfLines = 0; addSubview(l) }
     }
     required init?(coder: NSCoder) { unready() }
-    private func set(_ l: UILabel, _ s: String?, _ f: UIFont, _ i: UIColor, _ a: NSTextAlignment, _ lead: CGFloat) {
+    private func set(_ l: UILabel, _ s: String?, _ f: UIFont, _ i: UIColor, _ a: NSTextAlignment) {
         l.isHidden = (s ?? "").isEmpty
         let p = NSMutableParagraphStyle()
-        (p.alignment, p.lineSpacing) = (a, lead)
+        p.alignment = a
         l.attributedText = NSAttributedString(string: s ?? "", attributes: [.font: f, .foregroundColor: i, .paragraphStyle: p])
     }
     /// Puts all in its place and says how high it is.
@@ -643,11 +661,14 @@ final class QuestionView: UIView {
         let start = effectiveUserInterfaceLayoutDirection == .rightToLeft ? NSTextAlignment.right : .left
         let said = !(c.message ?? "").isEmpty, room = CGSize(width: wide - 60, height: .greatestFiniteMagnitude), px: CGFloat = 3
         func up(_ x: CGFloat) -> CGFloat { (x * px).rounded(.up) / px }
-        set(title, c.title, .systemFont(ofSize: 17, weight: said ? .semibold : .regular), .label, said ? start : .center, 0)
-        set(words, c.message, .systemFont(ofSize: 15), .secondaryLabel, title.isHidden ? .center : start, 2)
+        set(title, c.title, .own(.headline, said ? .semibold : .regular), .label, said ? start : .center)
+        set(words, c.message, .own(.subheadline), .secondaryLabel, title.isHidden ? .center : start)
         var y: CGFloat = 65 / px - less * 0.4
         if !title.isHidden { let h = up(title.sizeThatFits(room).height); title.frame = CGRect(x: 30, y: said || isBalloon ? 22 - less * 0.4 : y, width: room.width, height: h); y = title.frame.maxY - (isBalloon && !said ? 2 : 0) }
         if !words.isHidden { if !title.isHidden { y += isBalloon ? 23 / px : 22 / px }; words.frame = CGRect(x: 30, y: y, width: room.width, height: up(words.sizeThatFits(room).height)); y = words.frame.maxY + 1 / px }
+        // Where the letters of the language need higher lines, the words stand lower in the same room.
+        let more = UIFont.room(.headline, size: title.font.pointSize), low = more > 0 && !isBalloon ? (more + 2) / 3 : 0
+        if low > 0 { title.frame.origin.y += low + (said ? 1 / px : 0); words.frame.origin.y += low }
         plates = []
         let fields = c.textFields ?? []
         // Over the answers of a question that says nothing there is nothing, not even room.
@@ -687,7 +708,7 @@ final class QuestionView: UIView {
 }
 /// A button of a question.
 private final class Answer: UIControl {
-    static let font = UIFont.systemFont(ofSize: 17, weight: .medium)
+    static let font = UIFont.own(.body, .medium)
     /// The one that the app would have chosen has the tint.
     private let first: Bool
     let own: UIAlertAction
@@ -711,7 +732,7 @@ private final class Answer: UIControl {
         if first { list.fill(Looks.capsule(bounds), .color(Looks.ink(tintColor, traitCollection))) }
         else { list.backdrop(Looks.sunk(dark: traitCollection.userInterfaceStyle == .dark, share: isHighlighted ? traitCollection.userInterfaceStyle == .dark ? 0.7 : 0.4 : 1), in: Looks.capsule(bounds)) }
         let dark = traitCollection.userInterfaceStyle == .dark, red = CGColor(red: dark ? 1 : 235.0 / 255, green: dark ? 103.0 / 255 : 42.0 / 255, blue: dark ? 106.0 / 255 : 45.0 / 255, alpha: 1)
-        let font = first ? UIFont.systemFont(ofSize: 17, weight: .semibold) : Self.font, ink = first ? CGColor(gray: 1, alpha: 1) : isEnabled && own.style == .destructive ? red : Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection)
+        let font = first ? UIFont.own(.headline, .semibold) : Self.font, ink = first ? CGColor(gray: 1, alpha: 1) : isEnabled && own.style == .destructive ? red : Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection)
         let s = NSAttributedString(string: own.title ?? "", attributes: [.font: font]), l = s.lines(width: bounds.width - 24, atMost: 1, font: font)
         s.write(l, at: CGPoint(x: (bounds.width - l.size.width) / 2, y: 14), font: font, color: ink, into: list)
     }

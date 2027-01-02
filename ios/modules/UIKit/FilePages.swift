@@ -3,12 +3,12 @@ import CoreGraphics
 import UniformTypeIdentifiers
 
 // A file as the system shows it to somebody who only wants to look at it: for a UIDocumentInteractionController and for QuickLook.
-// How it looks is not measured yet.
 
 /// One file: a picture that can be made larger, the pages of a PDF, words, or else its sign, name and size
 @_spi(Modules) public final class FilePage: UIViewController, UIScrollViewDelegate, UITableViewDataSource, UITableViewDelegate {
     public let url: URL?
     private var picture: UIImageView?, paper: CGPDFDocument?
+    fileprivate private(set) var words: UITextView?
     public init(_ u: URL?) { url = u; super.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { nil }
     public override func viewDidLoad() {
@@ -33,7 +33,9 @@ import UniformTypeIdentifiers
             fill(l)
         } else if t.conforms(to: .text), !t.conforms(to: .rtf), !t.conforms(to: .html), let s = try? String(contentsOf: url, encoding: .utf8) {
             let w = UITextView()
-            (w.text, w.font, w.isEditable, w.textContainerInset) = (s, .monospacedSystemFont(ofSize: 14, weight: .regular), false, UIEdgeInsets(top: 12, left: 11, bottom: 12, right: 11))
+            (w.text, w.font, w.isEditable, w.textContainerInset) = (s, .systemFont(ofSize: 14), false, UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0))
+            w.isFindInteractionEnabled = true
+            words = w
             fill(w)
         } else { nothing(url) }
     }
@@ -78,7 +80,7 @@ import UniformTypeIdentifiers
 /// Several files beside each other, with the name of the one that is seen, a way to share it and one to leave. It is put into the controller that
 /// an app knows: in a bar of its own, if that one isn't in a stack.
 @_spi(Modules) public final class FileScreen: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
-    public struct Item { let url: URL?, title: String; public init(_ u: URL?, _ t: String?) { (url, title) = (u, t ?? u?.lastPathComponent ?? "") } }
+    public struct Item { let url: URL?, title: String; public init(_ u: URL?, _ t: String?) { (url, title) = (u, t ?? u?.deletingPathExtension().lastPathComponent ?? "") } }
     public var items: [Item] = [], index = 0
     /// What shows a kind that isn't known here
     public var other: (URL) -> UIViewController? = { _ in nil }
@@ -100,8 +102,13 @@ import UniformTypeIdentifiers
         (inner.view.frame, inner.view.autoresizingMask) = (c.view.bounds, [.flexibleWidth, .flexibleHeight])
         c.view.addSubview(inner.view)
         inner.didMove(toParent: c)
-        if !bare { item?.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [unowned self] _ in closes() }) }
-        item?.rightBarButtonItem = UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [unowned self] _ in shares() })
+        share.accessibilityIdentifier = "QLOverlayDefaultActionButtonAccessibilityIdentifier"
+        if bare { item?.rightBarButtonItem = share } else {
+            let x = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [unowned self] _ in closes() })
+            (x.accessibilityIdentifier, x.accessibilityLabel) = ("QLOverlayDoneButtonAccessibilityIdentifier", "close")
+            item?.leftBarButtonItem = x
+            (inner as! UINavigationController).isToolbarHidden = false
+        }
         show()
     }
     /// Once more, with what it has now
@@ -112,14 +119,22 @@ import UniformTypeIdentifiers
         told()
     }
     private func told() {
-        guard items.indices.contains(index) else { item?.title = nil; item?.rightBarButtonItem?.isEnabled = false; return }
-        item?.title = items[index].title
-        item?.rightBarButtonItem?.isEnabled = items[index].url != nil
+        let one = items.indices.contains(index) ? items[index] : nil
+        item?.title = one?.title
+        share.isEnabled = one?.url != nil
+        guard top?.navigationController == nil else { return }
+        // Words can be searched.
+        let words = ((pages.viewControllers?.first as? Leaf)?.inner as? FilePage).flatMap { p in p.loadViewIfNeeded(); return p.words }
+        let seeks = words.map { w in UIBarButtonItem(image: UIImage(systemName: "magnifyingglass"), primaryAction: UIAction { [weak w] _ in w?.findInteraction?.presentFindNavigator(showingReplace: false) }) }
+        seeks?.accessibilityLabel = String(system: "Search")
+        seeks?.accessibilityIdentifier = "QLTextItemViewControllerBarSearchRightButtonAccessibilityIdentifier"
+        pages.toolbarItems = [seeks, .flexibleSpace(), share].compactMap { $0 }
     }
+    private lazy var share = UIBarButtonItem(systemItem: .action, primaryAction: UIAction { [unowned self] _ in shares() })
     private func shares() {
         guard let u = items[index].url else { return }
         let c = UIActivityViewController(activityItems: [u], applicationActivities: nil)
-        c.popoverPresentationController?.barButtonItem = item?.rightBarButtonItem
+        c.popoverPresentationController?.barButtonItem = share
         top?.present(c, animated: true)
     }
     private func leaf(_ i: Int) -> Leaf? {
@@ -188,7 +203,7 @@ extension UIDocumentInteractionControllerDelegate {
         guard let delegate, let url, says.has("documentInteractionControllerViewControllerForPreview:") else { return false }
         let c = Look(), from = delegate.documentInteractionControllerViewControllerForPreview(self)
         c.modalPresentationStyle = .fullScreen
-        c.screen.items = [FileScreen.Item(url, name)]
+        c.screen.items = [FileScreen.Item(url, ownName)]
         c.screen.closes = { [self, weak c] in c?.presentingViewController?.dismiss(animated: true) { delegate.documentInteractionControllerDidEndPreview(self) } }
         delegate.documentInteractionControllerWillBeginPreview(self)
         if let n = from as? UINavigationController { n.pushViewController(c, animated: animated) } else { from.present(c, animated: animated) }
@@ -197,10 +212,19 @@ extension UIDocumentInteractionControllerDelegate {
     }
     open func dismissPreview(animated: Bool) { guard let c = open as? Look else { return }; c.presentingViewController?.dismiss(animated: animated) { [self] in delegate?.documentInteractionControllerDidEndPreview(self) } }
 
+    /// Shows it, among what can be done with it, if the delegate says over what.
+    private final class LooksAt: UIActivity {
+        private let own: UIDocumentInteractionController
+        init(_ c: UIDocumentInteractionController) { own = c; super.init() }
+        override var activityTitle: String? { String(system: "Quick Look") }
+        override var activityImage: UIImage? { UIImage(systemName: "eye") }
+        override func canPerform(withActivityItems a: [Any]) -> Bool { var says = Says(own.delegate); return says.has("documentInteractionControllerViewControllerForPreview:") }
+        override func perform() { activityDidFinish(true); DispatchQueue.main.async { [own] in own.presentPreview(animated: true) } }
+    }
     /// The sheet that shares it. There is no other app on this phone that could open it.
-    private func menu(_ v: UIView?, _ r: CGRect, _ b: UIBarButtonItem?, _ animated: Bool, _ gone: @escaping () -> Void) -> Bool {
+    private func menu(_ v: UIView?, _ r: CGRect, _ b: UIBarButtonItem?, _ animated: Bool, looks: Bool = false, _ gone: @escaping () -> Void) -> Bool {
         guard let url, let from = (v?.window ?? UIWindow.seen.last)?.rootViewController else { return false }
-        let c = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let c = UIActivityViewController(activityItems: [url], applicationActivities: looks ? [LooksAt(self)] : nil)
         if let p = c.popoverPresentationController { (p.sourceView, p.sourceRect, p.barButtonItem) = (v, r, b) }
         c.completionWithItemsHandler = { _, _, _, _ in gone() }
         sequence(first: from) { $0.presentedViewController }.reversed().first!.present(c, animated: animated)
@@ -209,7 +233,7 @@ extension UIDocumentInteractionControllerDelegate {
     }
     private func options(_ v: UIView?, _ r: CGRect, _ b: UIBarButtonItem?, _ animated: Bool) -> Bool {
         delegate?.documentInteractionControllerWillPresentOptionsMenu(self)
-        return menu(v, r, b, animated) { [self] in delegate?.documentInteractionControllerDidDismissOptionsMenu(self) }
+        return menu(v, r, b, animated, looks: true) { [self] in delegate?.documentInteractionControllerDidDismissOptionsMenu(self) }
     }
     @discardableResult open func presentOptionsMenu(from r: CGRect, in v: UIView, animated: Bool) -> Bool { options(v, r, nil, animated) }
     @discardableResult open func presentOptionsMenu(from b: UIBarButtonItem, animated: Bool) -> Bool { options(nil, .zero, b, animated) }

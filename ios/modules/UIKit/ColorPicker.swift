@@ -80,7 +80,10 @@ struct Mix: Equatable {
     private let parts = (0..<3).map { ColorTrack(part: $0) }, names = ["RED", "GREEN", "BLUE"].map { s in let l = UILabel(); l.text = s; return l }, fields = (0..<3).map { _ in UITextField() }, hexName = UILabel(), hexField = UITextField()
     private static let ground = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 21 / 255, green: 25 / 255, blue: 19 / 255, alpha: 1) : UIColor(red: 243 / 255, green: 245 / 255, blue: 242 / 255, alpha: 1) }
     private var spots: [ColorSpot] = []
+    private let scroll = UIScrollView()
 
+    /// In glass it has no ground of its own.
+    @_spi(Modules) open override func stands(onGlass: Bool, over ground: Bool) { view.backgroundColor = onGlass ? nil : Self.ground }
     open override func loadView() { let v = ColorBoard(); v.pieces = { [unowned self] in pieces(v) }; view = v }
     open override func viewDidLoad() {
         super.viewDidLoad()
@@ -88,8 +91,8 @@ struct Mix: Equatable {
         bar()
         kind.selectedSegmentIndex = Self.last
         kind.addAction(UIAction { [unowned self] _ in Self.last = kind.selectedSegmentIndex; view.endEditing(true); view.setNeedsLayout() }, for: .valueChanged)
-        for l in names + [opacityName] { l.font = .systemFont(ofSize: 13, weight: .semibold); l.textColor = .secondaryLabel }
-        (hexName.font, hexName.textColor) = (.systemFont(ofSize: 17), .tintColor)
+        for l in names + [opacityName] { l.font = .systemFont(ofSize: UIFont.preferredFont(forTextStyle: .footnote).pointSize, weight: .semibold); l.textColor = .secondaryLabel }
+        (hexName.font, hexName.textColor, hexName.adjustsFontForContentSizeCategory, hexName.textAlignment) = (.preferredFont(forTextStyle: .body), .tintColor, true, .right)
         opacityName.text = "OPACITY"
         hexName.text = "sRGB Hex Color #"
         line.backgroundColor = .separator
@@ -100,12 +103,15 @@ struct Mix: Equatable {
         for (i, t) in parts.enumerated() { t.chose = { [unowned self] v, on in var m = mix; switch i { case 0: m.r = v; case 1: m.g = v; default: m.b = v }; take(m, on) } }
         for (i, f) in (fields + [opacityField, hexField]).enumerated() {
             (f.borderStyle, f.textAlignment, f.keyboardType, f.font) = (.none, .center, i == 4 ? .asciiCapable : .numberPad, .systemFont(ofSize: 17, weight: .medium))
-            f.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? .tertiarySystemFill : .white }
+            f.backgroundColor = ColorPlane.field
             (f.layer.cornerRadius, f.layer.cornerCurve) = (18, .continuous)
             f.addAction(UIAction { [unowned self] _ in wrote(i, f.text ?? "") }, for: .editingDidEnd)
             f.addAction(UIAction { _ in f.resignFirstResponder() }, for: .editingDidEndOnExit)
         }
-        for all: [UIView] in [[head, kind, grid, plane, opacityName, opacity, opacityField, line, sample, add, hexName, hexField], parts, names, fields] { all.forEach(view.addSubview) }
+        scroll.contentInsetAdjustmentBehavior = .never
+        view.addSubview(scroll)
+        view.addSubview(head)
+        for all: [UIView] in [[kind, grid, plane, opacityName, opacity, opacityField, line, sample, add, hexName, hexField], parts, names, fields] { all.forEach(scroll.addSubview) }
         stock()
         fill()
     }
@@ -118,7 +124,7 @@ struct Mix: Equatable {
     override func leftByHand() { delegate?.colorPickerViewControllerDidFinish(self) }
     private func stock() {
         spots.forEach { $0.removeFromSuperview() }
-        spots = Self.kept.map { m in let s = ColorSpot(m); s.addAction(UIAction { [unowned self] _ in take(m, false) }, for: .touchUpInside); view.addSubview(s); return s }
+        spots = Self.kept.map { m in let s = ColorSpot(m); s.addAction(UIAction { [unowned self] _ in take(m, false) }, for: .touchUpInside); scroll.addSubview(s); return s }
     }
     private func wrote(_ i: Int, _ s: String) {
         var m = mix
@@ -146,28 +152,44 @@ struct Mix: Equatable {
     }
     open override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let w = view.bounds.width, in_: CGFloat = 16, wide = w - 2 * in_, high = wide / 12 * 10, top: CGFloat = 117, now = kind.selectedSegmentIndex
-        head.frame = CGRect(x: 0, y: 16, width: w, height: 54)
-        kind.frame = CGRect(x: in_, y: 70, width: wide, height: 32)
-        grid.frame = CGRect(x: in_, y: top, width: wide, height: high)
-        plane.frame = grid.frame
-        (grid.isHidden, plane.isHidden) = (now != 0, now != 1)
-        func row(_ y: CGFloat, _ l: UILabel, _ t: ColorTrack, _ f: UITextField) {
-            l.frame = CGRect(x: in_, y: y, width: l.intrinsicContentSize.width, height: 47 / 3)
-            t.frame = CGRect(x: in_, y: y + 65 / 3, width: wide - 92, height: 34)
-            f.frame = CGRect(x: w - in_ - 76, y: y + 62 / 3, width: 76, height: 36)
+        scroll.frame = view.bounds
+        head.frame = CGRect(x: 0, y: 16, width: view.bounds.width, height: 54)
+        let high = lays(view.bounds.width, for: kind.selectedSegmentIndex, moves: true)
+        scroll.contentSize = CGSize(width: view.bounds.width, height: high)
+        scroll.contentInset.bottom = view.safeAreaInsets.bottom
+    }
+    /// What comes out of a well stands no higher than all of it is.
+    @_spi(Modules) public func ofAWell() { sheetPresentationController?.detents = [.custom { [weak self] _ in self.map { c in c.loadViewIfNeeded(); return c.lays(c.stage?.bounds.width ?? UIScreen.main.bounds.width, for: 0, moves: false) } }] }
+    private func lays(_ w: CGFloat, for now: Int, moves: Bool) -> CGFloat {
+        let in_: CGFloat = 16, wide = w - 2 * in_, high = wide / 12 * 10, top: CGFloat = 117, large = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        func put(_ v: UIView, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) { if moves { v.frame = CGRect(x: x, y: y, width: w, height: h) } }
+        put(kind, in_, 70, wide, 32)
+        put(grid, in_, top, wide, high)
+        put(plane, in_, top, wide, high)
+        // Large letters have a line for themselves, and so has the number.
+        func row(_ y: CGFloat, _ l: UILabel, _ t: ColorTrack, _ f: UITextField) -> CGFloat {
+            let s = l.intrinsicContentSize, h = large ? s.height : 47 / 3
+            put(l, in_, y, s.width, h)
+            put(t, in_, y + (large ? h + 5 : 65 / 3), large ? wide : wide - 92, 34)
+            put(f, large ? (w - 76) / 2 : w - in_ - 76, y + (large ? h + 47 : 62 / 3), 76, 36)
+            return large ? h + 101 : 224 / 3
         }
-        for i in 0..<3 { row(top + CGFloat(i) * 224 / 3, names[i], parts[i], fields[i]) }
-        hexField.frame = CGRect(x: w - in_ - 100, y: top + 238, width: 100, height: 36)
-        hexName.frame = CGRect(x: hexField.frame.minX - 16 - 136, y: top + 246, width: 136, height: 61 / 3)
-        let shown = now == 2
-        for all: [UIView] in [[hexName, hexField], parts, names, fields] { for v in all { v.isHidden = !shown } }
-        var y = top + high + 18
-        [opacityName, opacity, opacityField].forEach { $0.isHidden = !supportsAlpha }
-        if supportsAlpha { row(y, opacityName, opacity, opacityField); y += 236 / 3 }
-        line.frame = CGRect(x: in_, y: y, width: wide, height: 1 / 3)
-        sample.frame = CGRect(x: in_, y: y + 67 / 3, width: 78, height: 78)
-        for (i, s) in (spots + [add]).enumerated() { s.frame = CGRect(x: 113 + CGFloat(i % 6) * 48, y: y + 67 / 3 + CGFloat(i / 6) * 48, width: 30, height: 30); s.isHidden = i >= 12 }
+        var y = top
+        for i in 0..<3 { y += row(y, names[i], parts[i], fields[i]) }
+        let n = hexName.intrinsicContentSize
+        if large { y += 113 / 3; put(hexName, (w - n.width) / 2, y, n.width, n.height); y += n.height + 115 / 3; put(hexField, (w - 100) / 2, y, 100, 36); y += 36 + 56 / 3 }
+        else { put(hexField, w - in_ - 100, top + 238, 100, 36); put(hexName, w - in_ - 116 - n.width, top + 246, n.width, n.height); y = 0 }
+        if moves {
+            (grid.isHidden, plane.isHidden) = (now != 0, now != 1)
+            for all: [UIView] in [[hexName, hexField], parts, names, fields] { for v in all { v.isHidden = now != 2 } }
+            [opacityName, opacity, opacityField].forEach { $0.isHidden = !supportsAlpha }
+        }
+        y = now == 2 ? max(y, top + high + 18) : top + high + 18
+        if supportsAlpha { y += row(y, opacityName, opacity, opacityField) + (large ? 18 : 4) }
+        put(line, in_, y, wide, 1 / 3)
+        put(sample, in_, y + 67 / 3, 78, 78)
+        for (i, s) in (spots + [add]).enumerated() { put(s, 113 + CGFloat(i % 6) * 48, y + 67 / 3 + CGFloat(i / 6) * 48, 30, 30); if moves { s.isHidden = i >= 12 } }
+        return y + 67 / 3 + 78
     }
     /// What is in it, as a test finds it: what the other two would show is there too, and can't be used.
     private func pieces(_ v: UIView) -> [NSObject] {
@@ -244,17 +266,20 @@ final class ColorPlane: UIControl {
         list.fill(.rect(bounds), .linear(steps.map { (CGColor(gray: 0, alpha: 1 - Mix.light($0)), $0) }, mid, CGPoint(x: bounds.maxX, y: 0), before: false))
         list.restore()
         let p = mix.onPlane
-        Self.knob(list, CGPoint(x: p.x * bounds.width, y: p.y * bounds.height), 14.5) { list.fill(.rect(bounds), .color(mix.whole.cg)) }
+        // Of what isn't all there the ring's own ground shows, and not the plane.
+        let ground = Self.field.resolvedColor(with: traitCollection).cgColor
+        Self.knob(list, CGPoint(x: p.x * bounds.width, y: p.y * bounds.height), 14.5, ring: ground) { list.fill(.rect(bounds), .color(ground)); list.fill(.rect(bounds), .color(mix.cg)) }
     }
     /// A ring that what is under it is seen through
-    static func knob(_ list: DisplayList, _ c: CGPoint, _ r: CGFloat, _ under: () -> Void) {
+    static let field = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 28 / 255, green: 28 / 255, blue: 30 / 255, alpha: 1) : .white }
+    static func knob(_ list: DisplayList, _ c: CGPoint, _ r: CGFloat, ring: CGColor = CGColor(gray: 1, alpha: 1), _ under: () -> Void) {
         let round = CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)
         list.shadow(.ellipse(round), CGSize(width: 0, height: 1), sigma: 4, CGColor(gray: 0, alpha: 0.15))
         list.save()
         list.clip(.ellipse(round.insetBy(dx: 1, dy: 1)))
         under()
         list.restore()
-        list.stroke(.ellipse(round.insetBy(dx: 1.5, dy: 1.5)), .color(CGColor(gray: 1, alpha: 1)), ListLine(3))
+        list.stroke(.ellipse(round.insetBy(dx: 1.5, dy: 1.5)), .color(ring), ListLine(3))
     }
 }
 
@@ -275,9 +300,9 @@ final class ColorTrack: UIControl {
     override func accessibilityIncrement() { chose?(min(1, value + 0.1), false) }
     override func accessibilityDecrement() { chose?(max(0, value - 0.1), false) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let r = bounds.height / 2, dark = traitCollection.userInterfaceStyle == .dark
+        let r = bounds.height / 2
         func track() {
-            if which == 3 { Checks.fill(list, bounds, 12, dark: dark) }
+            if which == 3 { Checks.fill(list, bounds, 12) }
             list.fill(.rect(bounds), .linear([(at(0), 0), (at(1), 1)], CGPoint(x: bounds.minX, y: 0), CGPoint(x: bounds.maxX, y: 0)))
         }
         list.save()
@@ -289,21 +314,26 @@ final class ColorTrack: UIControl {
 }
 /// What is seen through a colour that isn't all there
 enum Checks {
-    @MainActor static func fill(_ list: DisplayList, _ r: CGRect, _ side: CGFloat, dark: Bool) {
-        let grey = CGColor(srgbRed: 120 / 255, green: 120 / 255, blue: 128 / 255, alpha: dark ? 0.36 : 0.22)
+    @MainActor static func fill(_ list: DisplayList, _ r: CGRect, _ side: CGFloat) {
+        let grey = CGColor(srgbRed: 215 / 255, green: 216 / 255, blue: 218 / 255, alpha: 1)
         for y in 0..<Int((r.height / side).rounded(.up)) { for x in 0..<Int((r.width / side).rounded(.up)) where (x + y) % 2 == 0 { list.fill(.rect(CGRect(x: r.minX + CGFloat(x) * side, y: r.minY + CGFloat(y) * side, width: side, height: side)), .color(grey)) } }
     }
 }
-/// The colour as it is now: whole in one half, and as much of it as there is in the other.
+/// The colour as it is now, and where there isn't all of it, what it is on black and on white.
 final class ColorSample: UIView {
     var mix = Mix(1, 1, 1) { didSet { if mix != oldValue { setNeedsDisplay() } } }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (String(system: "Selected Color"), mix.said, []) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         list.save()
         list.clip(.rounded(bounds, 18, smooth: true))
-        if mix.a < 1 { Checks.fill(list, bounds, 12, dark: traitCollection.userInterfaceStyle == .dark) }
+        if mix.a < 1 {
+            let p = CGMutablePath()
+            p.addLines(between: [CGPoint(x: 0, y: 0), CGPoint(x: bounds.maxX, y: 0), CGPoint(x: 0, y: bounds.maxY)])
+            p.closeSubpath()
+            list.fill(.rect(bounds), .color(CGColor(gray: 1, alpha: 1)))
+            list.fill(.path(p), .color(CGColor(gray: 0, alpha: 1)))
+        }
         list.fill(.rect(bounds), .color(mix.cg))
-        if mix.a < 1 { let p = CGMutablePath(); p.addLines(between: [CGPoint(x: 0, y: 0), CGPoint(x: bounds.maxX, y: 0), CGPoint(x: 0, y: bounds.maxY)]); p.closeSubpath(); list.fill(.path(p), .color(mix.whole.cg)) }
         list.restore()
     }
 }

@@ -56,6 +56,8 @@ public enum ListFilter {
     case threshold(CGFloat, CGFloat)
     /// Into linear light and back.
     case toLinear, fromLinear
+    /// Of a layer with bounds: beyond them it sees a mirror image of what is inside.
+    case firmBlur(CGFloat)
     /// A shadow that lies over what casts it, or is there alone, or is where that isn't.
     case shade(CGSize, CGFloat, CGColor, CGBlendMode, above: Bool, only: Bool, inverted: Bool)
     public static func saturation(_ s: CGFloat) -> ListFilter {
@@ -209,6 +211,7 @@ public final class DisplayList: @unchecked Sendable {
             case .threshold(let a, let b): words.append(5); put(a, b)
             case .toLinear: words.append(6)
             case .fromLinear: words.append(7)
+            case .firmBlur(let s): words.append(9); put(s)
             case .shade(let by, let s, let c, let blend, let above, let only, let inverted): words.append(8); put(by.width, by.height, s); put(c); put(blend); words.append((above ? 1 : 0) | (only ? 2 : 0) | (inverted ? 4 : 0))
             }
         }
@@ -264,10 +267,13 @@ public final class DisplayList: @unchecked Sendable {
     }
     /// `from` counts in px of the image. With a `tint` only the image's opacity counts. `larger` is for a picture that doesn't get smaller, if that goes another way. With `beyond` it goes on past its edges with its last px, for a clip that lies on them and makes them smooth by itself.
     public func image(_ image: CGImage, from: CGRect? = nil, to: CGRect, by way: ListSampling = .linear, larger: ListSampling? = nil, blend: CGBlendMode = .normal, opacity: CGFloat = 1, tint: CGColor? = nil, smooth: Bool = true, beyond: Bool = false) {
-        let from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let isWhole = from == nil, from = from ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
         guard !from.isEmpty, !to.isEmpty else { return }
-        var way = way, larger = larger
+        var way = way, larger = larger, smooth = smooth
         if isOfContext {
+            // There an edge between two px is smooth, and a whole picture of a layer is cut off by its own room as well.
+            if !smooth, isWhole { save(); clip(.rect(to)); defer { restore() }; return self.image(image, from: from, to: to, by: way, larger: larger, blend: blend, opacity: opacity, tint: tint, beyond: beyond) }
+            smooth = true
             if case .linear = way { way = .weighed } else if case .halves = way { way = .weighed }
             if case .linear? = larger { larger = .weighed }
         }

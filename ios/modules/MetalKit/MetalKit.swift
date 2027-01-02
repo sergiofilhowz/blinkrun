@@ -57,13 +57,13 @@
     }
 }
 public class MTKTextureLoader: NSObject {
-    @_foreign public struct Option: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct Option: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let SRGB = Self(rawValue: "MTKTextureLoaderOptionSRGB"), origin = Self(rawValue: "MTKTextureLoaderOptionOrigin"), generateMipmaps = Self(rawValue: "MTKTextureLoaderOptionGenerateMipmaps")
         public static let allocateMipmaps = Self(rawValue: "MTKTextureLoaderOptionAllocateMipmaps"), textureUsage = Self(rawValue: "MTKTextureLoaderOptionTextureUsage"), textureStorageMode = Self(rawValue: "MTKTextureLoaderOptionTextureStorageMode")
     }
-    @_foreign public struct Origin: RawRepresentable, Hashable, Sendable {
+    @_foreign public struct Origin: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let topLeft = Self(rawValue: "MTKTextureLoaderOriginTopLeft"), bottomLeft = Self(rawValue: "MTKTextureLoaderOriginBottomLeft"), flippedVertically = Self(rawValue: "MTKTextureLoaderOriginFlippedVertically")

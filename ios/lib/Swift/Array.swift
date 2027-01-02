@@ -51,6 +51,7 @@ final class _Buffer<Element> {
     }
     init<S: Sequence>(_ elements: S) where S.Element == Element {
         if let same = elements as? [Element] { self = same; return }
+        if let same = elements as? ContiguousArray<Element> { self = same._all; return }
         self.init()
         append(contentsOf: elements)
     }
@@ -409,6 +410,14 @@ extension Array: Decodable where Element: Decodable {
     }
     func withContiguousStorageIfAvailable<R>(_ body: (UnsafeBufferPointer<Element>) throws -> R) rethrows -> R? { return try withUnsafeBufferPointer(body) }
 }
+extension ArraySlice {
+    // An array, unless a slice is wanted
+    func filter(_ isIncluded: (Element) throws -> Bool) rethrows -> [Element] {
+        var out = [Element]()
+        for one in self where try isIncluded(one) { out.append(one) }
+        return out
+    }
+}
 extension ArraySlice: Equatable where Element: Equatable {
     static func == (a: ArraySlice<Element>, b: ArraySlice<Element>) -> Bool {
         if a.count != b.count { return false }
@@ -425,7 +434,6 @@ extension ArraySlice: CustomStringConvertible, CustomDebugStringConvertible {
     var description: String { return Array(self).description }
     var debugDescription: String { return "ArraySlice(" + description + ")" }
 }
-typealias ContiguousArray<Element> = Array<Element>
 
 // Collections go to those of wider types, and are asked whether they are of narrower ones, by what
 // they have. The compiler calls these.

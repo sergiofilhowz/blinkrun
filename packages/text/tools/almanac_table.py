@@ -4,12 +4,17 @@
     python3 -I tools/almanac_table.py > ../../ios/lib/Foundation/AlmanacTables.swift
 
 A year takes four letters (three in the Islamic calendars), six bits each, the first the highest: a bit for each month, 1 when it has 30 days and not 29, the first month the lowest;
-then, in the Chinese and the Korean one, four bits that say which month in a row is a leap one; then how many days the year begins after 20 January, or after what the mean moon says less 8."""
+then, in the Chinese one, four bits that say which month in a row is a leap one; then how many days the year begins after 20 January, or after what the mean moon says less 8."""
 import ctypes, ctypes.util, glob
 
 lib = glob.glob('/usr/lib/*/libicui18n.so.78')[0]
 icu = ctypes.CDLL(lib)
 LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+# The years of the Chinese calendar whose moons or leap month a simulator of iOS 27.2 has on another day than ICU 78.3, of all from 1600 to 2308: as almanacs in print have them.
+PHONE = {1914: 'Sq2G', 1915: 'KrQZ', 1916: 'FagP', 1917: 'LaTD', 1920: 'Nkgf', 1922: 'aTWI', 1953: 'FsgZ', 1954: 'NpQO', 1955: 'dSkE', 1987: 'FtXJ', 1998: 'WyWI', 2012: 'KrVD', 2018: 'NSgb',
+         2026: 'HJQc', 2027: 'GSwR', 2029: 'MqwY', 2030: 'FWgO', 2070: 'LSgW', 2097: 'LJQX'}
+# And those of the Islamic one that goes by the moon itself, from 1000 to 1672.
+PHONE_ISLAMIC = {1360: 'KtH', 1376: 'raH', 1448: 'W0I', 1510: 'KtH', 1518: 'q1H'}
 YEAR, MONTH, DAY, EXTENDED, LEAP = 1, 2, 5, 19, 22
 
 
@@ -49,7 +54,7 @@ def moons(kind):
     for y, all in sorted(years(kind, civil(1599, 12, 1), civil(2402, 1, 1)).items()):
         g = 1970 + round(all[0][0] / 365.2425); base = base or g; assert g == base + len(out), (g, len(out))
         leap = next((i + 1 for i, x in enumerate(all) if x[2]), 0); off = all[0][0] - civil(g, 1, 20); assert 0 <= off < 64 and len(all) == 12 + bool(leap), (y, all)
-        out.append(letters(sum((x[3] == 30) << i for i, x in enumerate(all)) << 10 | leap << 6 | off, 4))
+        out.append(PHONE.get(g) or letters(sum((x[3] == 30) << i for i, x in enumerate(all)) << 10 | leap << 6 | off, 4))
     return base, ''.join(out)
 
 
@@ -61,12 +66,12 @@ def islamic(kind, first, last):
     got = years(kind, HIJRA + first * 354 - 40, HIJRA + (last + 1) * 355 + 40); out = []
     for y in range(first, last + 1):
         all = got[y]; off = all[0][0] - (HIJRA + (y - 1) * 10631 // 30) + 8; assert 0 <= off < 64 and len(all) == 12, (y, off)
-        out.append(letters(sum((x[3] == 30) << i for i, x in enumerate(all)) << 6 | off, 3))
+        out.append(kind == 'islamic' and PHONE_ISLAMIC.get(y) or letters(sum((x[3] == 30) << i for i, x in enumerate(all)) << 6 | off, 3))
     return first, ''.join(out)
 
 
 if __name__ == '__main__':
     print('// Made by packages/text/tools/almanac_table.py, which says how to read it.\n\nenum AlmanacTable {')
-    for name, (first, text) in dict(chinese=moons('chinese'), dangi=moons('dangi'), islamic=islamic('islamic', 1000, 1700), ummAlQura=islamic('islamic-umalqura', 1300, 1600)).items():
+    for name, (first, text) in dict(chinese=moons('chinese'), islamic=islamic('islamic', 1000, 1700), ummAlQura=islamic('islamic-umalqura', 1300, 1600)).items():
         print(f'    static let {name}: (first: Int, years: StaticString) = ({first}, "{text}")')
     print('}')

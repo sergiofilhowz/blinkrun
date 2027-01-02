@@ -42,10 +42,10 @@ public struct RotationGesture: BasicGesture { public typealias Value = Angle; pu
 public struct Heard<G: Gesture>: BasicGesture { public typealias Value = G.Value; let own: G, name: String, call: Any }
 public struct MappedGesture<G: Gesture, Value>: BasicGesture { let own: G, map: (G.Value) -> Value }
 public struct GestureStateGesture<Base: Gesture, State>: BasicGesture { public typealias Value = Base.Value; public var base: Base, state: GestureState<State>, body: (Base.Value, inout State, inout Transaction) -> Void; public nonisolated init(base: Base, state: GestureState<State>, body: @escaping (Base.Value, inout State, inout Transaction) -> Void) { (self.base, self.state, self.body) = (base, state, body) } }
-public struct SimultaneousGesture<A: Gesture, B: Gesture>: BasicGesture { public struct Value { public var first: A.Value?, second: B.Value? }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
-public struct SequenceGesture<A: Gesture, B: Gesture>: BasicGesture { public enum Value { case first(A.Value), second(A.Value, B.Value?) }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
-extension SequenceGesture.Value: Equatable where A.Value: Equatable, B.Value: Equatable {}
-public struct ExclusiveGesture<A: Gesture, B: Gesture>: BasicGesture { public enum Value { case first(A.Value), second(B.Value) }; public var first: A, second: B; public nonisolated init(_ a: A, _ b: B) { (first, second) = (a, b) } }
+public struct SimultaneousGesture<First: Gesture, Second: Gesture>: BasicGesture { public struct Value { public var first: First.Value?, second: Second.Value? }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
+public struct SequenceGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(First.Value, Second.Value?) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
+extension SequenceGesture.Value: Equatable where First.Value: Equatable, Second.Value: Equatable {}
+public struct ExclusiveGesture<First: Gesture, Second: Gesture>: BasicGesture { public enum Value { case first(First.Value), second(Second.Value) }; public var first: First, second: Second; public nonisolated init(_ a: First, _ b: Second) { (first, second) = (a, b) } }
 extension Gesture {
     public nonisolated func onChanged(_ f: @escaping (Value) -> Void) -> Heard<Self> where Value: Equatable { Heard(own: self, name: "onChanged", call: f) }
     public nonisolated func onEnded(_ f: @escaping (Value) -> Void) -> Heard<Self> { Heard(own: self, name: "onEnded", call: f) }
@@ -97,6 +97,7 @@ extension View {
     public nonisolated func onKeyPress(characters: CharacterSet, phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { kept("onKeyPress", characters, phases, action) }
     public nonisolated func onKeyPress(phases: KeyPress.Phases = [.down, .repeat], action: @escaping (KeyPress) -> KeyPress.Result) -> some View { kept("onKeyPress", phases, action) }
     public nonisolated func keyboardShortcut(_ k: KeyEquivalent, modifiers: EventModifiers = .command) -> some View { kept("keyboardShortcut", KeyboardShortcut(k, modifiers: modifiers)) }
+    public nonisolated func keyboardShortcut(_ k: KeyEquivalent, modifiers: EventModifiers = .command, localization: KeyboardShortcut.Localization) -> some View { kept("keyboardShortcut", KeyboardShortcut(k, modifiers: modifiers, localization: localization)) }
     public nonisolated func keyboardShortcut(_ s: KeyboardShortcut) -> some View { kept("keyboardShortcut", s) }
     public nonisolated func keyboardShortcut(_ s: KeyboardShortcut?) -> some View { kept("keyboardShortcut", s as Any) }
     public nonisolated func focusable(_ on: Bool = true) -> some View { kept("focusable", on) }
