@@ -484,17 +484,16 @@ nonisolated final class SVGReader {
 
 // MARK: PDF
 
-/// The first page of a file, as it is cropped and turned.
+/// The first page of a file, as it is cropped; a catalogue doesn't turn it (measured).
 private nonisolated enum PDFVector {
     static func read(_ b: [UInt8]) -> Vector? {
         guard let f = PDFFile(Data(b)), !f.isLocked, let p = CGPDFDocument(f).page(at: 1) else { return nil }
-        let box = p.getBoxRect(.cropBox), size = p.rotationAngle % 180 == 0 ? box.size : CGSize(width: box.height, height: box.width), c = CGContext(marksIn: size), list = DisplayList()
+        let box = p.getBoxRect(.cropBox), c = CGContext(marksIn: box.size), list = DisplayList()
         c.fine = 3
-        c.translateBy(x: 0, y: size.height)
+        c.translateBy(x: -box.minX, y: box.maxY)
         c.scaleBy(x: 1, y: -1)
-        c.concatenate(p.getDrawingTransform(.cropBox, rect: CGRect(origin: .zero, size: size), rotate: 0, preserveAspectRatio: true))
         PDFDrawer(f, c).draw(page: p.page)
         c.write(into: list)
-        return Vector(size, list)
+        return Vector(box.size, list)
     }
 }
