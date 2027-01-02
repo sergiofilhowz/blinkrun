@@ -181,6 +181,7 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
 - **Safely.** With `preferredHTTPSNavigationPolicy` a page is asked for over HTTPS once the app has let it go, and without it after that where the policy allows it. What the Info.plist says of plain HTTP (`NSAppTransportSecurity`) holds for
   pages, what they load and their sockets, and `NSAllowsArbitraryLoadsInWebContent` goes before `NSAllowsArbitraryLoads`. A view that stays with the app's own domains (`WKAppBoundDomains`) fails elsewhere; one that doesn't say so goes
   there, but the app has no scripts and no ears there.
+- **All or nothing.** With `suppressesIncrementalRendering` the pictures of a page wait until it is whole. One that is loaded without what it asks for (`loadsSubresources`) has a list of rules of ours that blocks the rest.
 - **Order.** What an app hears of a navigation comes in the order that Apple's answers show (`ios-web-order`): the action, the start, the response, the commit, the end, and between them the observers. A script's result comes before what the
   script led to. The title comes by itself, mostly after the end.
 - **Safari and signing in.** `SFSafariViewController` and `ASWebAuthenticationSession` are a `WKWebView` of the library with Safari's bars around it. A PDF is drawn by the library's own reader, page under page.
@@ -195,7 +196,10 @@ What differs from an iPhone's, and is known:
 - A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
 - A PDF has no text to find and no links.
 - A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. The camera, proxies, links for what is
-  found in plain text (`dataDetectorTypes`) and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+  found in plain text (`dataDetectorTypes`), Lockdown Mode, the reading list and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+- A page that is in no window goes on as it was, whatever `inactiveSchedulingPolicy` says.
+- Some settings have nothing to change here, as on a simulator: there is no other device to play on (AirPlay), no list of dangerous pages (`isFraudulentWebsiteWarningEnabled`) nor of sites that need a hand (`isSiteSpecificQuirksModeEnabled`), no Screen
+  Time and no Writing Tools; the keyboard guesses no words (`allowsInlinePredictions`) and has no stickers (`supportsAdaptiveImageGlyph`).
 - Where a field goes that gets the keys, and how much larger the page becomes, is from what is known of WebKit.
 - How the words that the bar has found are marked, and that another page puts the bar away, is from what is known of WebKit. `find(_:configuration:)` looks only in the page itself, not in its frames. Neither looks in what stands in a field.
 - `upgradeKnownHostsToHTTPS` changes nothing: WebKit has a list of such hosts, we have none. Who a page as on a Mac says that it is, and what fails for want of HTTPS, is from what is known of WebKit too.

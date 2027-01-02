@@ -18,6 +18,7 @@ import Observation
             let c = WKWebViewConfiguration()
             (c.websiteDataStore, c.userContentController, c.applicationNameForUserAgent, c.limitsNavigationsToAppBoundDomains, c.upgradeKnownHostsToHTTPS, c.suppressesIncrementalRendering) = (websiteDataStore, userContentController, applicationNameForUserAgent, limitsNavigationsToAppBoundDomains, upgradeKnownHostsToHTTPS, suppressesIncrementalRendering)
             (c.supportsAdaptiveImageGlyph, c.showsSystemScreenTimeBlockingView, c.dataDetectorTypes, c.ignoresViewportScaleLimits, c.allowsAirPlayForMediaPlayback) = (supportsAdaptiveImageGlyph, showsSystemScreenTimeBlockingView, dataDetectorTypes, ignoresViewportScaleLimits, allowsAirPlayForMediaPlayback)
+            (c.allowsInlinePredictions, c.others) = (allowsInlinePredictions, loadsSubresources ? nil : .others)
             if mediaPlaybackBehavior != .automatic { c.allowsInlineMediaPlayback = mediaPlaybackBehavior == .allowsInlinePlayback }
             c.defaultWebpagePreferences = defaultNavigationPreferences.own
             for (scheme, h) in urlSchemeHandlers { c.setURLSchemeHandler(Answers(h), forURLScheme: scheme.rawValue) }

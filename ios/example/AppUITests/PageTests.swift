@@ -146,6 +146,19 @@ final class PageTests: XCTestCase {
         page.links["Kept"].press(forDuration: 1)
         XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label ENDSWITH 'kept'")).firstMatch.waitForExistence(timeout: 2))
     }
+    /// As large as its file says, not as the page shows it; in a frame too.
+    func testAPictureThatIsHeldIsCopied() {
+        open("holds", "said")
+        page.images["Blue"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Save to Photos"].waitForExistence(timeout: 2))
+        app.buttons["Copy"].tap()
+        let said = { (t: String) in self.page.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", t)).firstMatch.waitForExistence(timeout: 2) }
+        XCTAssertTrue(said("40 by 20 ends") || said("ends 40 by 20"))
+        page.images["Inner"].press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Share…"].waitForExistence(timeout: 2))
+        app.buttons["Copy"].tap()
+        XCTAssertTrue(page.staticTexts.matching(NSPredicate(format: "label MATCHES '.*40 by 20.*40 by 20.*'")).firstMatch.waitForExistence(timeout: 2))
+    }
     func testAWordIsChosenAndCopied() {
         open("holds", "said")
         page.staticTexts["word"].press(forDuration: 1)
@@ -285,6 +298,9 @@ final class PageTests: XCTestCase {
         XCTAssertEqual(low.frame.width, was.0.width, accuracy: 1)
         grows.tap()
         for _ in 0 ..< 10 { grows.typeText("more\n") }
+        rests(grows, over: done)
+        // Nothing stands before the caret of an empty line, as little as before.
+        for _ in 0 ..< 4 { grows.typeText("\n") }
         rests(grows, over: done)
         done.tap()
         XCTAssertTrue(page.staticTexts["whole"].waitForExistence(timeout: 5))

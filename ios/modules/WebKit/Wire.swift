@@ -128,7 +128,7 @@ extension Says {
     /// The page stands still until it has its answer.
     var stands: Bool { self == .dialog || self == .popup || self == .goesWithin }
 }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, holds, picks, edits, hasCopied, snaps = 50, finds, reads, film, films, fills, guards, seeks, showsFound, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, holds, picks, edits, hasCopied, snaps = 50, finds, reads, film, films, fills, guards, seeks, showsFound, takesPicture, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
 
 struct Note {
     private(set) var bytes: [UInt8]

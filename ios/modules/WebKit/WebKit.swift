@@ -6,7 +6,9 @@ import UniformTypeIdentifiers
 
 @MainActor @preconcurrency public final class WKWebViewConfiguration: NSObject, @preconcurrency NSCopying, @preconcurrency NSSecureCoding {
     public var userContentController = WKUserContentController(), websiteDataStore = WKWebsiteDataStore.default(), preferences = WKPreferences(), defaultWebpagePreferences: WKWebpagePreferences! = WKWebpagePreferences(), processPool = WKProcessPool()
-    public var allowsInlineMediaPlayback = !hasSmallScreen, allowsPictureInPictureMediaPlayback = true, allowsAirPlayForMediaPlayback = true, suppressesIncrementalRendering = false, applicationNameForUserAgent: String?, mediaTypesRequiringUserActionForPlayback: WKAudiovisualMediaTypes = .audio, dataDetectorTypes: WKDataDetectorTypes = [], ignoresViewportScaleLimits = false, limitsNavigationsToAppBoundDomains = false, upgradeKnownHostsToHTTPS = true, supportsAdaptiveImageGlyph = false, writingToolsBehavior = UIWritingToolsBehavior.default, showsSystemScreenTimeBlockingView = true
+    public var allowsInlineMediaPlayback = !hasSmallScreen, allowsPictureInPictureMediaPlayback = true, allowsAirPlayForMediaPlayback = true, suppressesIncrementalRendering = false, applicationNameForUserAgent: String?, mediaTypesRequiringUserActionForPlayback: WKAudiovisualMediaTypes = .audio, dataDetectorTypes: WKDataDetectorTypes = [], ignoresViewportScaleLimits = false, limitsNavigationsToAppBoundDomains = false, upgradeKnownHostsToHTTPS = true, supportsAdaptiveImageGlyph = false, writingToolsBehavior = UIWritingToolsBehavior.default, showsSystemScreenTimeBlockingView = true, allowsInlinePredictions = false
+    /// Nil for all of them: what a page asks for besides itself
+    var others: WKContentRuleList?
     /// Chosen by the letter or by what is large enough: an iPhone has long done as it likes.
     @available(*, deprecated) public var selectionGranularity: WKSelectionGranularity { get { WKSelectionGranularity(rawValue: granularity)! } set { granularity = newValue.rawValue } }
     private var granularity = 0
@@ -37,6 +39,7 @@ import UniformTypeIdentifiers
         (c.allowsInlineMediaPlayback, c.allowsPictureInPictureMediaPlayback, c.allowsAirPlayForMediaPlayback, c.suppressesIncrementalRendering, c.applicationNameForUserAgent) = (allowsInlineMediaPlayback, allowsPictureInPictureMediaPlayback, allowsAirPlayForMediaPlayback, suppressesIncrementalRendering, applicationNameForUserAgent)
         (c.mediaTypesRequiringUserActionForPlayback, c.dataDetectorTypes, c.ignoresViewportScaleLimits, c.limitsNavigationsToAppBoundDomains) = (mediaTypesRequiringUserActionForPlayback, dataDetectorTypes, ignoresViewportScaleLimits, limitsNavigationsToAppBoundDomains)
         (c.upgradeKnownHostsToHTTPS, c.supportsAdaptiveImageGlyph, c.writingToolsBehavior, c.showsSystemScreenTimeBlockingView) = (upgradeKnownHostsToHTTPS, supportsAdaptiveImageGlyph, writingToolsBehavior, showsSystemScreenTimeBlockingView)
+        (c.allowsInlinePredictions, c.others) = (allowsInlinePredictions, others)
         return c
     }
     public func setURLSchemeHandler(_ h: (any WKURLSchemeHandler)?, forURLScheme s: String) {

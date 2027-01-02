@@ -59,6 +59,30 @@ pub fn (t: mut Tab)->app_holds(at: Point) AppHeld {
     return t.page.held_at(at, t.page.scroll_offset(t.page.document))
 }
 
+// The picture at a place in the page, as large as its file says, for who keeps it or gives it on.
+// Null when it is gone by now.
+pub fn (t: mut Tab)->app_picture(frame: u32, at: Point) ?gfx::Surface {
+    t->ensure_layout()
+    let corner: ?Point = t.page.corner_of(frame, t.page.scroll_offset(t.page.document))
+    if corner == null || !t->enter(frame) {
+        return null
+    }
+    var out: ?gfx::Surface = null
+    let tab: ?mut Tab = mut t->frame_tab_mut(frame)
+    if tab != null {
+        let p: mut Page = mut tab.page
+        let node: u32 = p.pointed(Point{ x: at.x - corner.x, y: at.y - corner.y })
+        let file: u32 = p.image_to_draw(node)
+        if file != 0 && !p.is_broken_image(node) {
+            let picture: u32 = p->picture_of_file(file)
+            out = p->surface_of_picture(picture)
+            p->drop_picture(picture)
+        }
+    }
+    t->leave(frame)
+    return out
+}
+
 // `corner`: what is added to a place in this window for one in the page.
 fn (p: Page).held_at(at: Point, corner: Point) AppHeld {
     var out = AppHeld{

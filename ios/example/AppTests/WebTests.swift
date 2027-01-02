@@ -227,6 +227,54 @@ import Network
         w.isHidden = true
     }
 
+    /// An app may want to see a page only when all of it is there, or nothing of what it asks for.
+    @Test func aPageThatIsWholeAndOneThatIsAlone() async throws {
+        final class Slow: NSObject, WKURLSchemeHandler {
+            var asked: [String] = [], late: (any WKURLSchemeTask)?
+            func webView(_ w: WKWebView, start t: any WKURLSchemeTask) {
+                asked.append(t.request.url!.lastPathComponent)
+                if asked.last == "late.css" { late = t } else { ends(t, "text/javascript", "window.other = 1") }
+            }
+            func ends(_ t: any WKURLSchemeTask, _ kind: String, _ s: String) { t.didReceive(URLResponse(url: t.request.url!, mimeType: kind, expectedContentLength: -1, textEncodingName: "utf-8")); t.didReceive(Data(s.utf8)); t.didFinish() }
+            func webView(_ w: WKWebView, stop t: any WKURLSchemeTask) {}
+        }
+        let host = UIViewController(), w = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+        w.rootViewController = host
+        w.makeKeyAndVisible()
+        func isRed() -> Bool {
+            let one = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in w.drawHierarchy(in: CGRect(x: -100, y: -300, width: w.bounds.width, height: w.bounds.height), afterScreenUpdates: true) }
+            let c = one.cgImage!, d = c.dataProvider!.data! as Data
+            return c.bitsPerPixel == 32 && d.prefix(3).contains { $0 > 200 } && d.prefix(3).contains { $0 < 50 }
+        }
+        let page = "<body style='background: #f00'><script src='other.js'></script><p>Words</p><img src='picture.png'><script>const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'late.css'; document.body.append(l)</script>"
+        for whole in [false, true] {
+            let slow = Slow(), e = Ears { c, _ in c.suppressesIncrementalRendering = whole; c.setURLSchemeHandler(slow, forURLScheme: "slow") }
+            e.web.frame = host.view.bounds
+            host.view.addSubview(e.web)
+            e.web.loadHTMLString(page, baseURL: URL(string: "slow://site/"))
+            for _ in 0 ..< 400 where slow.late == nil { try await Task.sleep(for: .milliseconds(5)) }
+            for _ in 0 ..< (whole ? 20 : 200) where !isRed() { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(isRed() == !whole && e.web.isLoading)
+            slow.ends(try #require(slow.late), "text/css", "p { color: blue }")
+            for _ in 0 ..< 200 where !isRed() || e.web.isLoading { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(isRed() && !e.web.isLoading && slow.asked.sorted() == ["late.css", "other.js", "picture.png"])
+            e.web.removeFromSuperview()
+        }
+
+        let slow = Slow()
+        struct Mine: URLSchemeHandler {
+            let slow: Slow
+            func reply(for r: URLRequest) -> some AsyncSequence<URLSchemeTaskResult, any Error> { AsyncThrowingStream { c in MainActor.assumeIsolated { slow.asked.append(r.url!.lastPathComponent) }; c.finish(throwing: URLError(.badURL)) } }
+        }
+        var c = WebPage.Configuration()
+        c.loadsSubresources = false
+        c.urlSchemeHandlers[URLScheme("slow")!] = Mine(slow: slow)
+        let alone = WebPage(configuration: c)
+        for try await _ in alone.load(html: page + "<iframe src='inner.html'></iframe>", baseURL: URL(string: "slow://site/")!) {}
+        #expect(try await alone.callJavaScript("return [typeof other, document.querySelector('link').href, document.images[0].naturalWidth]") as? [AnyHashable] == ["undefined", "slow://site/late.css", 0])
+        #expect(slow.asked.isEmpty)
+    }
+
     /// The phone's own bar finds words in a page, in its frames too, and goes from one to the next.
     @Test func wordsThatTheBarFinds() async throws {
         let e = Ears(), host = UIViewController(), w = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)

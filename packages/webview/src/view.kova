@@ -284,6 +284,7 @@ fn (v: mut View)->obey(word: own List<u8>) {
         APP_READS => v->read_aloud(r->word())
         APP_SEEKS => v->seek(mut r)
         APP_SHOWS_FOUND => v->show_sought(r->word())
+        APP_TAKES_PICTURE => v->give_picture(mut r)
         APP_FILLS => v->take_room(r->flag())
         APP_FILM => v->take_film(mut r)
         APP_FILMS => v->take_films(mut r)
@@ -875,7 +876,24 @@ fn (v: mut View)->snap(r: mut Reader) {
     var note: Note = Note.new(SAYS_ANSWER, 0)
     note->word(r->word())
     let part = web::Rect{ x: r->real(), y: r->real(), width: r->real(), height: r->real() }
-    let picture: gfx::Surface = v.tab->picture_of(part, r->real(), r->flag())
+    v->hand_over(own note, v.tab->picture_of(part, r->real(), r->flag()))
+}
+
+// One of the page's own, by a place where it is; without one the answer ends there.
+fn (v: mut View)->give_picture(r: mut Reader) {
+    var note: Note = Note.new(SAYS_ANSWER, 0)
+    note->word(r->word())
+    let frame: u32 = r->frame()
+    let picture: ?gfx::Surface = v.tab->app_picture(frame, r->point())
+    note->flag(picture != null)
+    if picture == null {
+        v.say(note)
+        return
+    }
+    v->hand_over(own note, own picture)
+}
+
+fn (v: mut View)->hand_over(note: own Note, picture: own gfx::Surface) {
     v.tiling.next += 1
     note->word(v.tiling.next)
     note->word(picture.width)
