@@ -18,21 +18,11 @@ import Native
     private static var later: [UInt32: (inout Reader) -> Void] = [:]
     static func later(_ take: @escaping (inout Reader) -> Void) -> UInt32 { let n = number(); later[n] = take; return n }
 
-    /// Whom the app may speak to so that anybody can read it, by its Info.plist (`NSAppTransportSecurity`)
-    private static func tellGuards() {
-        func yes(_ a: Any?) -> Bool? { (a as? Bool) ?? (a as? NSNumber)?.boolValue }
-        let rules = Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any] ?? [:], named = rules["NSExceptionDomains"] as? [String: Any] ?? [:]
-        // What is said of web content goes before what is said of all.
-        let isOpen = Bundle.main.bundleIdentifier == nil || (yes(rules["NSAllowsArbitraryLoadsInWebContent"]) ?? yes(rules["NSAllowsArbitraryLoads"]) ?? false)
-        var n = Note(.guards, 0)
-        n.flag(isOpen)
-        n.word(UInt32(named.count))
-        for (k, v) in named {
-            let v = v as? [String: Any] ?? [:]
-            n.text(k.lowercased())
-            n.flag(yes(v["NSIncludesSubdomains"]) ?? false)
-            n.flag(yes(v["NSExceptionAllowsInsecureHTTPLoads"]) ?? yes(v["NSTemporaryExceptionAllowsInsecureHTTPLoads"]) ?? false)
-        }
+    /// Whether a page may speak to a host so that anybody can read it, which waits until it knows
+    private static func lets(_ question: UInt32, _ host: String) {
+        var n = Note(.decides, 0)
+        n.word(question)
+        n.flag(!_needsSecurity(inPage: host))
         tell(n)
     }
     static func tell(_ n: Note) {
@@ -45,7 +35,6 @@ import Native
         all.setEventHandler { MainActor.assumeIsolated { hear() } }
         all.resume()
         ears = all
-        tellGuards()
     }
     /// How wide the letters of the system's font are, before the first page needs them
     static func tellLetters() {
@@ -98,6 +87,7 @@ import Native
         case .cookiesMoved: stores[r.word()]?.httpCookieStore.moved()
         case .saved: WKDownload.hears(&r)
         case .challenge: Challenges.asks(&r, view)
+        case .plain: lets(r.word(), r.text())
         case .kept: stores[r.word()]?.keeps(&r)
         case let kind?: if let view { view.hears(kind, &r) } else if kind.stands { answer([]) }
         case nil: fatalError("what a web page says isn't understood: \(kind)")
@@ -123,12 +113,12 @@ import Native
     }
 }
 
-enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, fills, kept, chooses, saved, goesWithin, challenge, chosen, copied, film, found }
+enum Says: UInt8 { case tiles = 1, size, scroll, parts, starts = 9, action, response, begun, moved, committed, read, finished, failed, state, history, result, message, dialog, popup, task, taskEnds, focus, closed, answer, cookiesMoved, fills, kept, chooses, saved, goesWithin, challenge, chosen, copied, film, found, plain }
 extension Says {
     /// The page stands still until it has its answer.
     var stands: Bool { self == .dialog || self == .popup || self == .goesWithin }
 }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, holds, picks, edits, hasCopied, snaps = 50, finds, reads, film, films, fills, guards, seeks, showsFound, takesPicture, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies, prints }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, holds, picks, edits, hasCopied, snaps = 50, finds, reads, film, films, fills, seeks = 57, showsFound, takesPicture, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies, prints }
 
 struct Note {
     private(set) var bytes: [UInt8]

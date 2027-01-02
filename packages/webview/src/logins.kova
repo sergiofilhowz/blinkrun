@@ -14,7 +14,7 @@ const ASKS_TRUST: u8 = 1
 // Beside SAYS_YES, for as if nobody had been asked: a name follows, or the server is trusted.
 const SAYS_TAKE: u8 = 4
 
-// What waits for a word on a server.
+// What waits for a word on a server or a host.
 enum Unsure {
     Flight {
         id: u32,
@@ -180,21 +180,21 @@ fn (e: mut Engine)->decide_trust(store: u32, place: String, word: u8) {
         home.judged->put(place.clone(), word == SAYS_TAKE)
     }
     for who in waiting {
-        match who {
-            Unsure.Flight => {
-                if word == SAYS_NO {
-                    e->break_off(store, who.id, "net::ERR_ABORTED")
-                } else {
-                    e->send(store, who.id, who.request.clone())
-                }
-            }
-            Unsure.Socket => {
-                if word == SAYS_NO {
-                    e->deliver(who.view, web::IoEvent.SocketFailed{ id: who.id })
-                } else {
-                    e->open_socket(store, who.view, who.id, who.address, who.protocols.clone())
-                }
-            }
+        if word != SAYS_NO {
+            e->goes_on(store, who)
+            continue
         }
+        match who {
+            Unsure.Flight => e->break_off(store, who.id, "net::ERR_ABORTED")
+            Unsure.Socket => e->deliver(who.view, web::IoEvent.SocketFailed{ id: who.id })
+        }
+    }
+}
+
+// What waited is asked for from where it stood.
+fn (e: mut Engine)->goes_on(store: u32, who: Unsure) {
+    match who {
+        Unsure.Flight => e->send(store, who.id, who.request.clone())
+        Unsure.Socket => e->open_socket(store, who.view, who.id, who.address, who.protocols.clone())
     }
 }

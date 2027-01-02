@@ -179,6 +179,10 @@ enum Question {
         store: u32,
         place: String,
     },
+    // Whether a host is spoken to without HTTPS: see secure.kova.
+    Plain {
+        host: String,
+    },
 }
 
 fn (e: mut Engine)->ask_question(question: own Question) u32 {
@@ -383,6 +387,7 @@ fn (e: mut Engine)->decide(r: mut Reader) {
         }
         Question.Name => e->decide_name(question.store, question.id, word, mut r)
         Question.Trust => e->decide_trust(question.store, question.place, word)
+        Question.Plain => e->decide_plain(question.host, is_yes)
     }
 }
 
@@ -700,20 +705,19 @@ fn (e: Engine).is_cut_off(address: url::Url) bool {
 }
 
 fn (e: mut Engine)->send(store: u32, id: u32, request: own net::Request) {
-    if !e.guards.lets(request.url) {
-        e->fail(store, id, INSECURE)
-        return
-    }
-    if e.is_cut_off(request.url) {
-        e->fail(store, id, "net::ERR_INTERNET_DISCONNECTED")
-        return
-    }
     let asks: ?Flight = e.flight(store, id)
     if asks == null {
         return
     }
     let target: url::Url = request.url.clone()
     let view: u32 = asks.view
+    if !e->may_leave(store, view, target, Unsure.Flight{ id: id, request: request.clone() }) {
+        return
+    }
+    if e.is_cut_off(target) {
+        e->fail(store, id, "net::ERR_INTERNET_DISCONNECTED")
+        return
+    }
     if e->asks_trust(store, view, target, Unsure.Flight{ id: id, request: request.clone() }) {
         return
     }
