@@ -3,6 +3,8 @@
 /// One of them. It is where the app puts it, and keeps what it has.
 public struct Subview: View, Basic, Identifiable {
     public struct ID: Hashable, @unchecked Sendable { let own: ObjectIdentifier }
+    /// Whether all of a container are of one size
+    public enum ContainerSizingOptions: Sendable { case uniform(axis: Axis.Set), variable }
     public let id: ID
     public let containerValues: ContainerValues
     let owner: WeakNode
@@ -30,7 +32,9 @@ public struct SectionConfiguration: Identifiable {
     public struct ID: Hashable, @unchecked Sendable { let own: ObjectIdentifier }
     public let id: ID
     public let containerValues: ContainerValues
-    public let header: SubviewsCollection, footer: SubviewsCollection, content: SubviewsCollection
+    public let header: SubviewsCollection, footer: SubviewsCollection, content: SubviewsCollection, actions: Actions
+    /// What `sectionActions` said can be done with it
+    public struct Actions: View { let own: SubviewsCollection; public var body: some View { own } }
 }
 public struct SectionCollection: RandomAccessCollection {
     let all: [SectionConfiguration]
@@ -135,11 +139,11 @@ final class PartsNode: Node {
         var found = Found()
         if sections {
             var out: [SectionConfiguration] = [], loose: [Subview] = []
-            func close() { if let first = loose.first { out.append(SectionConfiguration(id: .init(own: first.id.own), containerValues: ContainerValues(), header: .init([]), footer: .init([]), content: .init(loose))); loose = [] } }
+            func close() { if let first = loose.first { out.append(SectionConfiguration(id: .init(own: first.id.own), containerValues: ContainerValues(), header: .init([]), footer: .init([]), content: .init(loose), actions: .init(own: .init([])))); loose = [] } }
             for b in all {
                 guard let s = b.section else { loose.append(one(b)); continue }
                 close()
-                out.append(SectionConfiguration(id: .init(own: ObjectIdentifier(s.node ?? self)), containerValues: b.said, header: .init(s.header.map(one)), footer: .init(s.footer.map(one)), content: .init(s.rows.map(one))))
+                out.append(SectionConfiguration(id: .init(own: ObjectIdentifier(s.node ?? self)), containerValues: b.said, header: .init(s.header.map(one)), footer: .init(s.footer.map(one)), content: .init(s.content.map(one)), actions: .init(own: .init(s.actions.map(one)))))
             }
             close()
             found.sections = SectionCollection(all: out)
@@ -183,17 +187,16 @@ extension Box {
         // The nearest to the view counts: it is read last.
         for one in sequence(first: self, next: { ($0 as? Around)?.own }) {
             guard let m = one as? Marked else { continue }
-            if m.name == "tag", let v = m.values.first { out.tagged = v }
-            if m.name == "containerValue", m.values.count == 2 {
-                func set<V>(_ v: V) { if let p = m.values[0] as? WritableKeyPath<ContainerValues, V> { out[keyPath: p] = v } }
-                set(m.values[1])
-            }
+            if m.name == "tag", let v = m.values.first { (out.tagged, out.isExact) = (v, m.values.count > 1) }
+            if m.name == "containerValue", let v = m.values.first as? any SaysOfItself { v.say(to: &out) }
         }
         return out
     }
 }
+private protocol SaysOfItself { func say(to all: inout ContainerValues) }
+struct SaidOfItself<V>: SaysOfItself { let path: WritableKeyPath<ContainerValues, V>, value: V; func say(to all: inout ContainerValues) { all[keyPath: path] = value } }
 extension ContainerValues {
-    public func tag<V: Hashable>(for: V.Type) -> V? { (tagged as? AnyHashable)?.base as? V ?? tagged as? V }
+    public func tag<V: Hashable>(for: V.Type) -> V? { isExact ? tagged.flatMap { type(of: $0) == V.self ? $0 as? V : nil } : (tagged as? AnyHashable)?.base as? V ?? tagged as? V }
     /// What it is in a picker: its tag, or else what its `ForEach` knows it by
     func stands<V: Hashable>(for: V.Type) -> V? { tag(for: V.self) ?? named?.base as? V }
     public func hasTag<V: Hashable>(_ v: V) -> Bool { tag(for: V.self) == v }

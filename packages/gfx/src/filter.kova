@@ -565,15 +565,35 @@ fn lay_through(
     steps: []Recolor,
     opacity: f32,
 ) {
-    for i in 0..<target.len() {
-        let at: usize = made->place(inks[i], steps)
+    // Much of a screen is of one colour: where nothing of what lies below shows, eight px that are
+    // alike go down at once.
+    let plain: bool = opacity == 1.0 && is_full(coverage)
+    let count: usize = target.len()
+    var i: usize = 0
+    for i < count {
+        let ink: u32 = inks[i]
+        let found: usize = made->place(ink, steps)
+        if plain && made.to[found].a == 1.0 {
+            let all: u32x8 = u32x8.filled(ink)
+            let new: u32x8 = u32x8.filled(made.bytes[found])
+            let from: usize = i
+            for i + 8 <= count && (u32x8.load(inks[i..<(i + 8)]) == all).all() {
+                new.store(mut target[i..<(i + 8)])
+                i += 8
+            }
+            if i == from {
+                target[i] = made.bytes[found]
+                i += 1
+            }
+            continue
+        }
         let c: u32 = u32(coverage[i])
         let below: u32 = target[i]
-        let top: RealPixel = made.to[at]
+        let top: RealPixel = made.to[found]
         let rest: f32 = 1.0 - top.a * opacity
         let new: u32
         if rest == 0.0 && opacity == 1.0 {
-            new = made.bytes[at]
+            new = made.bytes[found]
         } else {
             let keep: f32 = rest / 255.0
             new = RealPixel{
@@ -588,6 +608,7 @@ fn lay_through(
         } else {
             target[i] = fade_pixel(new, c) +% fade_pixel(below, 255 - c)
         }
+        i += 1
     }
 }
 

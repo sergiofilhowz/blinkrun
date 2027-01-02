@@ -173,29 +173,42 @@ fn (m: mut Maker)->later_vars(n: lang::Node) {
         let b: lang::Node = m.w.node(bind)
         m.node = bind
         let whole: u32 = m->type_of_node(bind)
-        let flags: u32 = lang::FUN_ASYNC | lang::FUN_THROWS | lang::FUN_ESCAPING
-        let of: u32 = m.w.types->make(lang::Kd.Function, flags, [whole, 0])
-        let value: u32 = m->apart(b.b)
-        let mark: u32 = m.mark()
-        let body: Val = m->solid(m.closure_value(value, of, true))
-        m.homes->put(value, lang::Home.Anywhere)
-        let class: u32 = m.w->core_of(lang::W_X_ASYNC_LET, [whole])
-        let begin: u32 = m.w->member_named(m.decl_of(class), lang::W_INIT)
-        var args = List<Val>.new()
-        args->push(body)
-        let r: Request = Request.of(begin, m->pack_of(class), class, mark)
-        let made: Val = m->take(m->call(r, own args, Val.nothing(lang::T_VOID)))
-        m->close(mark)
+        let object: Val = m->later_task(b.b, whole)
         if m.c.ended() {
             return
         }
-        let object: Val = m->owed(made)
-        let before: u32 = m.node
-        m.node = whole
-        m->push_end(Ew.Later, object)
-        m.node = before
+        m->end_later(object, whole)
         m->bind_later(b.a, object, bind, 0)
     }
+}
+
+// The task that makes `value`, of the type `whole`.
+pub fn (m: mut Maker)->later_task(value: u32, whole: u32) Val {
+    let flags: u32 = lang::FUN_ASYNC | lang::FUN_THROWS | lang::FUN_ESCAPING
+    let of: u32 = m.w.types->make(lang::Kd.Function, flags, [whole, 0])
+    let node: u32 = m->apart(value)
+    let mark: u32 = m.mark()
+    let body: Val = m->solid(m.closure_value(node, of, true))
+    m.homes->put(node, lang::Home.Anywhere)
+    let class: u32 = m.w->core_of(lang::W_X_ASYNC_LET, [whole])
+    let begin: u32 = m.w->member_named(m.decl_of(class), lang::W_INIT)
+    var args = List<Val>.new()
+    args->push(body)
+    let r: Request = Request.of(begin, m->pack_of(class), class, mark)
+    let made: Val = m->take(m->call(r, own args, Val.nothing(lang::T_VOID)))
+    m->close(mark)
+    if m.c.ended() {
+        return made
+    }
+    return m->owed(made)
+}
+
+// The task ends with what stands around it.
+pub fn (m: mut Maker)->end_later(object: Val, whole: u32) {
+    let before: u32 = m.node
+    m.node = whole
+    m->push_end(Ew.Later, object)
+    m.node = before
 }
 
 fn (m: mut Maker)->bind_later(pattern: u32, object: Val, bind: u32, part: u32) {
@@ -1265,12 +1278,71 @@ fn (m: mut Maker)->do_statement(node: u32, n: lang::Node, name: u32) {
     let mark: u32 = m.mark()
     m->nest()
     if name != 0 {
-        m->push_loop(node, name, done, 0, mark)
+        var again: u32 = 0
+        if m.goes_on(n.a, name) {
+            again = m.c->label()
+            m.c->jump(again)
+            m.c.depth += 1
+            m.c->put(again)
+            m->may_turn()
+        }
+        m->push_loop(node, name, done, again, mark)
         m.loops[m.loops.len() - 1].named = true
+        m->do_parts(n, done, mark, true)
+        if again != 0 {
+            m.c.depth -= 1
+        }
+        return
     }
+    m->do_parts(n, done, mark, false)
+}
+
+// Whether something in a block says `continue` with that name: a `do` begins again then.
+fn (m: Maker).goes_on(node: u32, name: u32) bool {
+    let n: lang::Node = m.w.node(node)
+    match n.kind {
+        lang::Nk.Continue => return n.a == name
+        lang::Nk.Closure, lang::Nk.Function => return false
+        _ => {}
+    }
+    let parts: String = n.kind.parts_of()
+    return (
+        m.part_goes_on(n.kind, parts[0], n.a, name)
+        || m.part_goes_on(n.kind, parts[1], n.b, name)
+        || m.part_goes_on(n.kind, parts[2], n.c, name)
+    )
+}
+
+fn (m: Maker).part_goes_on(kind: lang::Nk, what: u8, value: u32, name: u32) bool {
+    if value == 0 {
+        return false
+    }
+    match what {
+        'n' => return m.goes_on(value, name)
+        'l' => {
+            for one in m.w.p.tree.items(value) {
+                if m.goes_on(one, name) {
+                    return true
+                }
+            }
+        }
+        'r' => {
+            let fields: String = kind.record_of()
+            for i in 0..<m.w.p.tree.count(value) {
+                if m.part_goes_on(kind, fields[i], m.w.p.tree.item(value, i), name) {
+                    return true
+                }
+            }
+        }
+        _ => {}
+    }
+    return false
+}
+
+fn (m: mut Maker)->do_parts(n: lang::Node, done: u32, mark: u32, is_named: bool) {
     if m.w.p.tree.count(n.b) == 0 {
         m->block(n.a)
-        if name != 0 {
+        if is_named {
             m.c->jump(done)
             m.c->put(done)
             m.loops->pop()
@@ -1292,10 +1364,10 @@ fn (m: mut Maker)->do_statement(node: u32, n: lang::Node, name: u32) {
         ends = true
         m.c->jump(done)
     }
-    if ends || name != 0 {
+    if ends || is_named {
         m.c->put(done)
     }
-    if name != 0 {
+    if is_named {
         m.loops->pop()
     }
 }

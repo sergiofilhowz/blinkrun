@@ -33,6 +33,24 @@ import XCTest
     }
     private func act(_ t: String, _ s: String? = nil, _ state: UIMenuElement.State = .off, _ f: @escaping () -> Void = {}) -> UIAction { UIAction(title: t, image: s.flatMap { UIImage(systemName: $0) }, state: state) { _ in f() } }
 
+    /// Where more than half of the rows between two lines have a picture, the words of the others stand under those of these.
+    func testWordsStandUnderWords() async throws {
+        /// Where the first ink of each of these rows is.
+        func starts(_ all: [UIMenuElement]) async -> [CGFloat] {
+            await open(UIMenu(children: all), at: CGRect(x: 100, y: 300, width: 120, height: 44))
+            let p = Pixels(UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+            let found = ["Hone", "Htwo", "Hthree"].compactMap { find(.button, $0) }.map { r in stride(from: r.minX + 20, to: r.maxX, by: 1 / 3).first { p.at($0, r.midY)[0] < 90 }.map { ($0 - r.minX).rounded() } ?? 0 }
+            tap(CGPoint(x: 5, y: 780))
+            try? await Task.sleep(for: .milliseconds(500))
+            return found
+        }
+        let few = await starts([act("Hone", "minus"), act("Htwo"), act("Hthree")]), most = await starts([act("Hone", "minus"), act("Htwo"), act("Hthree", "minus")])
+        XCTAssertEqual(few[1], few[2])
+        XCTAssertEqual(most[1], few[1] + 36)
+        // Each part of a menu is for itself.
+        let parts = await starts([UIMenu(options: .displayInline, children: [act("Hone", "minus")]), UIMenu(options: .displayInline, children: [act("Htwo"), act("Hthree", "minus")])])
+        XCTAssertEqual(parts[1], few[1])
+    }
     func testItsPartsAndTheirPlaces() async throws {
         let inner = UIMenu(title: "Inner", image: UIImage(systemName: "folder"), children: [act("Deep", "doc.on.doc")])
         await open(UIMenu(title: "Title", children: [act("Star", "star"), act("Gear", "gear", .on), inner]), at: CGRect(x: 100, y: 300, width: 120, height: 44))
@@ -290,5 +308,18 @@ import XCTest
         try await middle(Parts(seen: seen), hold: true)
         XCTAssertEqual(seen.said, ["primary"])
         XCTAssertNotNil(find(.button, "One"))
+    }
+    /// A copy does the same, and can be called something else.
+    func testAnItemIsCopied() {
+        var n = 0
+        let one = UIAction(title: "One", attributes: .destructive, state: .on) { _ in n += 1 }, two = one.copy() as! UIAction
+        two.title = "Two"
+        two.handler(two)
+        XCTAssertEqual([one.title, two.title], ["One", "Two"])
+        XCTAssertEqual([two.attributes == .destructive, two.state == .on, two.identifier == one.identifier, n == 1], [true, true, true, true])
+        let menu = UIMenu(title: "All", options: .displayInline, children: [one]).copy() as! UIMenu
+        XCTAssertTrue(menu.title == "All" && menu.options == .displayInline && menu.children.first === one)
+        let key = UIKeyCommand(title: "Save", action: #selector(UIResponderStandardEditActions.copy(_:)), input: "s", modifierFlags: .command).copy() as! UIKeyCommand
+        XCTAssertEqual([key.title, key.input], ["Save", "s"])
     }
 }

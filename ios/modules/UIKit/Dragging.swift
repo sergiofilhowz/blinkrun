@@ -6,11 +6,19 @@ import CoreGraphics
 // by `DropPlace`.
 
 @_foreign public nonisolated enum UIDropOperation: UInt, Sendable { case cancel, forbidden, copy, move }
-@MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider } }
-@MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView, parameters: UIDragPreviewParameters; public init(view: UIView, parameters: UIDragPreviewParameters) { (self.view, self.parameters) = (view, parameters) }; public convenience init(view: UIView) { self.init(view: view, parameters: UIDragPreviewParameters()) } }
-@MainActor @preconcurrency open class UIPreviewParameters: NSObject {
+@MainActor @preconcurrency public final class UIDragItem: NSObject { public let itemProvider: NSItemProvider; public var localObject: Any?, previewProvider: (() -> UIDragPreview?)?; public init(itemProvider: NSItemProvider) { self.itemProvider = itemProvider }
+    /// Another picture for one that is on its way to its place: here it is there before the app can say so.
+    public func setNeedsDropPreviewUpdate() {}
+}
+@MainActor @preconcurrency public final class UIDragPreview: NSObject { public let view: UIView, parameters: UIDragPreviewParameters; public init(view: UIView, parameters: UIDragPreviewParameters) { (self.view, self.parameters) = (view, parameters) }; public convenience init(view: UIView) { self.init(view: view, parameters: UIDragPreviewParameters()) }
+    /// A plate with a page's title and its address
+    public convenience init(for url: URL, title: String? = nil) { self.init(view: UIDragPreview.plate(url, title)) }
+    static func plate(_ url: URL, _ title: String?) -> UIView { unready("the picture of a link that is dragged") }
+}
+@MainActor @preconcurrency open class UIPreviewParameters: NSObject, NSCopying {
+    open func copy(with zone: NSZone? = nil) -> Any { let p = type(of: self).init(); (p.visiblePath, p.backgroundColor, p.shadowPath) = (visiblePath, backgroundColor, shadowPath); return p }
     open var visiblePath: UIBezierPath?, backgroundColor: UIColor! = .systemBackground, shadowPath: UIBezierPath?
-    public override init() { super.init() }
+    public required override init() { super.init() }
     /// Around lines of words there is a little room.
     public init(textLineRects all: [NSValue]) { super.init(); let p = UIBezierPath(); for r in all { p.append(UIBezierPath(roundedRect: r.cgRectValue.insetBy(dx: -6, dy: -4), cornerRadius: 6)) }; visiblePath = p }
 }
@@ -35,7 +43,10 @@ import CoreGraphics
         (self is UITargetedDragPreview ? UITargetedDragPreview(view: view, parameters: parameters, target: t) : UITargetedPreview(view: view, parameters: parameters, target: t)) as! Self
     }
 }
-@MainActor @preconcurrency open class UITargetedDragPreview: UITargetedPreview {}
+@MainActor @preconcurrency open class UITargetedDragPreview: UITargetedPreview {
+    public convenience init(for url: URL, title: String? = nil, target: UIDragPreviewTarget) { self.init(view: UIDragPreview.plate(url, title), parameters: UIDragPreviewParameters(), target: target) }
+}
+@_foreign public nonisolated enum UIDropSessionProgressIndicatorStyle: UInt, Sendable { case none, `default` }
 
 @MainActor @preconcurrency public protocol UIDragDropSession: NSObjectProtocol {
     var items: [UIDragItem] { get }
@@ -46,8 +57,10 @@ import CoreGraphics
     func canLoadObjects(ofClass: any NSItemProviderReading.Type) -> Bool
 }
 @MainActor @preconcurrency public protocol UIDragSession: UIDragDropSession { var localContext: Any? { get set } }
-@MainActor @preconcurrency public protocol UIDropSession: UIDragDropSession {
+@MainActor @preconcurrency public protocol UIDropSession: UIDragDropSession, ProgressReporting {
     var localDragSession: (any UIDragSession)? { get }
+    /// A window with a bar that fills, where what is dropped takes long to come. What one app gives itself is there at once.
+    var progressIndicatorStyle: UIDropSessionProgressIndicatorStyle { get set }
     @discardableResult func loadObjects(ofClass: any NSItemProviderReading.Type, completion: @escaping ([any NSItemProviderReading]) -> Void) -> Progress
 }
 extension UIDragDropSession { public func canLoadObjects<T>(ofClass: T.Type) -> Bool where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderReading { canLoadObjects(ofClass: T._ObjectiveCType.self) } }
@@ -96,6 +109,12 @@ extension UIDragInteractionDelegate {
 }
 @MainActor @preconcurrency public final class UIDragInteraction: Interaction {
     public weak var delegate: (any UIDragInteractionDelegate)?
+    @_foreign("UIDragLiftBehavior") public nonisolated enum LiftBehavior: UInt, Sendable { case `default`, extended }
+    /// Later than usual, for views that hear other long presses
+    public var liftBehavior = LiftBehavior.default { didSet { if liftBehavior == .extended { unready("a drag that is lifted later than usual: LiftBehavior.extended") as Void } } }
+    /// Of a pointer
+    public var allowsPointerDragBeforeLiftDelay = true
+    public class var isEnabledByDefault: Bool { true }
     public var isEnabled = true
     public var allowsSimultaneousRecognitionDuringLift = false { didSet { if allowsSimultaneousRecognitionDuringLift { unready("other gestures while a drag is lifted") as Void } } }
     public init(delegate: any UIDragInteractionDelegate) { self.delegate = delegate; super.init() }
@@ -119,16 +138,16 @@ extension UIDragInteractionDelegate {
             d.room = CGRect(origin: shown.convert(part.origin, to: nil), size: d.picture.size)
         }
         if let own = first.previewProvider { d.preview = { own().map { DragPicture($0.view, $0.parameters) } } }
-        d.lifts = { [weak self] in if let self { delegate.dragInteraction(self, willAnimateLiftWith: DropMoves(), session: d) } }
+        d.lifts = { [weak self] in if let self { delegate.dragInteraction(self, willAnimateLiftWith: $0, session: d) } }
         d.tell = { [weak self] what in
             guard let self, let delegate = self.delegate else { return }
             switch what {
             case .begins:
-                delegate.dragInteraction(self, sessionWillBegin: d)
-                d.allowsMoveOperation = delegate.dragInteraction(self, sessionAllowsMoveOperation: d)
                 d.isRestrictedToDraggingApplication = delegate.dragInteraction(self, sessionIsRestrictedToDraggingApplication: d)
+                d.allowsMoveOperation = delegate.dragInteraction(self, sessionAllowsMoveOperation: d)
                 // A picture is as large on its way as where it was, whatever is said.
                 _ = delegate.dragInteraction(self, prefersFullSizePreviewsFor: d)
+                delegate.dragInteraction(self, sessionWillBegin: d)
             case .moved: delegate.dragInteraction(self, sessionDidMove: d)
             case .ends(let o):
                 delegate.dragInteraction(self, session: d, willEndWith: o)
@@ -183,7 +202,7 @@ extension UIDropInteractionDelegate {
         guard let delegate, let view else { return }
         for (i, one) in d.items.enumerated() {
             // Where it would come to rest by itself: where it was let go.
-            let it = d.shownView ?? view, usual = UITargetedDragPreview(view: it, parameters: UIPreviewParameters(), target: UIDragPreviewTarget(container: view, center: d.location(in: view))), to = delegate.dropInteraction(self, previewForDropping: one, withDefault: usual)
+            let it = d.shownView ?? view, usual = UITargetedDragPreview(view: it, parameters: UIPreviewParameters(), target: { let over = view.superview ?? view; return UIDragPreviewTarget(container: over, center: d.location(in: over)) }()), to = delegate.dropInteraction(self, previewForDropping: one, withDefault: usual)
             if i == 0, let to, to !== usual { d.figure?.rests(on: to.place) }
             delegate.dropInteraction(self, item: one, willAnimateDropWith: DropMoves())
         }
@@ -227,6 +246,8 @@ extension DragPicture {
     func goes(_ d: Dragging) -> UIDropOperation
     func left(_ d: Dragging)
     func gets(_ d: Dragging)
+    /// It was let go here, and isn't taken.
+    func refuses(_ d: Dragging)
     /// The picture has arrived.
     func concludes(_ d: Dragging)
     /// All that had it over them are told when it is over.
@@ -235,6 +256,7 @@ extension DragPicture {
 @_spi(Modules) extension DropPlace {
     public var placeID: ObjectIdentifier { ObjectIdentifier(self) }
     public var asksAgain: Bool { false }
+    public func refuses(_ d: Dragging) {}
     public func concludes(_ d: Dragging) {}
     public func over(_ d: Dragging) {}
 }
@@ -264,6 +286,9 @@ extension DragPicture {
 
 /// What is under way, from the press to where its picture comes to rest. It is the session that both ends are told of.
 @_spi(Modules) public final class Dragging: NSObject, UIDragSession, UIDropSession {
+    public var progressIndicatorStyle = UIDropSessionProgressIndicatorStyle.default
+    /// That of all that was asked for of what it brings
+    public let progress = Progress()
     public private(set) static var now: Dragging?
     /// `given` once somebody has taken it, `ended` when its picture is at rest.
     public enum Step { case begins, moved, ends(UIDropOperation), given(UIDropOperation), ended(UIDropOperation) }
@@ -275,7 +300,9 @@ extension DragPicture {
     /// It was let go before it went anywhere.
     var undone: (() -> Void)?
     /// It is taken up. Where it goes back to if nobody has it and the app says so, in the window; the view that it is a picture of.
-    var lifts: (() -> Void)?, returns: CGRect?
+    var lifts: ((DropMoves) -> Void)?, returns: CGRect?
+    /// Which is over when it is carried, or let go again.
+    private let lifting = DropMoves(nil)
     var shownView: UIView? { from }
     public internal(set) var allowsMoveOperation = true, isRestrictedToDraggingApplication = false
     func at(_ p: CGPoint) { at = p }
@@ -287,13 +314,16 @@ extension DragPicture {
     /// What is under the finger is asked with every picture, also while the finger rests.
     private var beats: Timer?, looked = 0.0
     private var asked: [ObjectIdentifier: Bool] = [:], visited: [any DropPlace] = [], place: (any DropPlace)?
-    private(set) var operation = UIDropOperation.cancel
+    public private(set) var operation = UIDropOperation.cancel
+    /// Where the finger is in the window, and where the picture comes to rest, if who got it says so
+    public var finger: CGPoint { at }
+    public var seat: CGRect?
     public init(from v: UIView) { (from, window) = (v, v.window); super.init() }
 
     public func lift(at p: CGPoint) {
         (Self.now, start, at) = (self, p, p)
         figure = DragFigure(picture, room, p, (window ?? from)?.traitCollection ?? .current)
-        lifts?()
+        lifts?(lifting)
         guard menu != nil else { return }
         Frame.after(0.57) { [weak self] in
             guard let self, !self.begun, !self.done else { return }
@@ -304,24 +334,29 @@ extension DragPicture {
             self.menu?()
         }
     }
+    /// How long it has been on its way
+    private var since = 0.0
+    public var lasts: Double { begun ? Frame.time - since : 0 }
     /// From when it is let go until it is over for both ends
     var whole = 0.5
     /// How far the finger goes before anything is carried.
     private static let least: CGFloat = 10
     public func go(to p: CGPoint) {
         guard !done else { return }
+        let moves = p != at
         at = p
         if !begun {
             guard hypot(p.x - start.x, p.y - start.y) > Self.least else { return }
-            begun = true
+            (begun, since) = (true, Frame.time)
             tell(.begins)
+            lifting.ends()
             figure?.begins(preview?())
             let t = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { if let self, CACurrentMediaTime() - self.looked > 1 / 90 { self.look() } } }
             RunLoop.main.add(t, forMode: .common)
             beats = t
         }
         figure?.goes(CGPoint(x: p.x - start.x, y: p.y - start.y))
-        tell(.moved)
+        if moves { tell(.moved) }
         look()
     }
     /// The innermost that would have it, of those that are under the finger.
@@ -341,7 +376,9 @@ extension DragPicture {
         }
         operation = place?.goes(self) ?? .cancel
         figure?.says(next == nil && refused ? .forbidden : operation)
+        springs.goes(at, in: window)
     }
+    private let springs = SpringFinger()
     private func places() -> [any DropPlace] {
         var all: [any DropPlace] = [], v = window?.hitTest(at, with: nil)
         while let one = v {
@@ -359,6 +396,7 @@ extension DragPicture {
         tell(.ends(operation))
         figure?.sinks()
         place.gets(self)
+        if let seat { figure?.rests(on: seat) }
         tell(.given(operation))
         lands { place.concludes(self) }
         end()
@@ -368,9 +406,9 @@ extension DragPicture {
     private func stop(told: Bool) {
         guard !done else { return }
         done = true
-        if told { place?.left(self) }
+        if told { place?.left(self) } else { place?.refuses(self) }
         (place, operation) = (nil, .cancel)
-        if begun { tell(.ends(.cancel)) }
+        if begun { tell(.ends(.cancel)) } else { lifting.ends() }
         // A text and a list have done with what they don't get before the picture is back.
         for one in visited where one is TextDrop || one is Dock { one.over(self) }
         visited.removeAll { $0 is TextDrop || $0 is Dock }
@@ -389,6 +427,7 @@ extension DragPicture {
     }
     private func end() {
         beats?.invalidate()
+        springs.ends()
         (beats, visited) = (nil, [])
         if Self.now === self { Self.now = nil }
     }

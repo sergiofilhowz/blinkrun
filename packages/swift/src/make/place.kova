@@ -268,8 +268,7 @@ fn (m: mut Maker)->opened_at(a: Aim) Val {
         return m->open_modify(a.r, a.args, a.self)
     }
     if (
-        (d.flags & (lang::D_TRACKED | lang::D_OBSERVED)) == lang::D_TRACKED
-        && (a.r.above || !m->may_be_overridden(a.r.decl))
+        (d.flags & (lang::D_TRACKED | lang::D_OBSERVED)) == lang::D_TRACKED && !m->is_looked_up(a.r)
     ) {
         // Changed where it is, once all have been told that it will be.
         m->say_read(a.r.decl, a.self, a.r.self_type)
@@ -508,7 +507,7 @@ fn (m: Maker).can_stop(node: u32, loops: bool) bool {
 // `return`, as Apple's compiler asks.
 fn (m: mut Maker)->modifies(r: Request) bool {
     let at: u32 = m.yields(r.decl)
-    if at == 0 || m.active.contains(r.decl) || (!r.above && m->may_be_overridden(r.decl)) {
+    if at == 0 || m.active.contains(r.decl) || m->is_looked_up(r) {
         return false
     }
     if m.w.node(at).a == lang::W_MUTATE {
@@ -1024,10 +1023,6 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
     if d.kind != lang::Dk.Var {
         return out
     }
-    let plain_one: u32 = m.w.unwatched.get(r.decl) ?? 0
-    if plain_one != 0 && name != 0 && (m.watches(r.decl) || m.making(name) != null) {
-        return m->aim_in(Request.of(plain_one, r.pack, r.self_type, r.mark), self, name)
-    }
     if m.watches(r.decl) && (name != 0 || is_static(d)) {
         return m->plain_aim(r, self)
     }
@@ -1112,7 +1107,7 @@ fn (m: mut Maker)->aim_in(r: Request, self: Val, name: u32) Aim {
         m->mind_fresh(mut at, r.decl, name)
         return at
     }
-    let its_own: bool = r.above || !m->may_be_overridden(r.decl)
+    let its_own: bool = !m->is_looked_up(r)
     if plain && (d.flags & (lang::D_OBSERVED | lang::D_TRACKED)) == 0 && its_own {
         if is_static(d) {
             return Aim.at(m->global_place(r.decl))
@@ -1369,7 +1364,7 @@ pub fn (m: mut Maker)->set_member(r: Request, args: []Val, self: Val, v: Val) {
         m->close(mark)
         return
     }
-    if !r.above && m->may_be_overridden(r.decl) {
+    if m->is_looked_up(r) {
         var all = List<Val>.new()
         all->append(args)
         all->push(value)

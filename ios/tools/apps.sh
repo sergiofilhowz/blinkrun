@@ -203,6 +203,8 @@ one() {
         echo "| $name | not fetched |"
         return
     }
+    # The keys that an author keeps to themselves: the same placeholders that the author's own checks put there.
+    [ "$name" = onboard ] && printf 'TRAFIKLAB_REALTIME_KEY=placeholder\nTRAFIKLAB_RESROBOT_KEY=placeholder\n' >"$folder/OnBoard/Secrets.env"
     local at="$folder/$project" which=() check=- shot=- tests=-
     [ -n "$target" ] && which=(--target "$target")
     if [ -n "${FETCH:-}" ]; then

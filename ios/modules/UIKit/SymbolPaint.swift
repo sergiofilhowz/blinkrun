@@ -206,6 +206,7 @@ extension Symbol {
         case UInt8(ascii: "a"): .systemGray
         case UInt8(ascii: "w"): .white
         case UInt8(ascii: "d"): .black
+        case UInt8(ascii: "x"): .label
         case UInt8(ascii: "h"): UIColor(white: 0.15, alpha: 1)
         case UInt8(ascii: "e"): UIColor(red: 0.87, green: 0.73, blue: 0.58, alpha: 1)
         case UInt8(ascii: "j"): UIColor(red: 0.73, green: 0.92, blue: 0, alpha: 1)

@@ -34,6 +34,30 @@ final class AssetTests: XCTestCase {
         XCTAssertEqual(UIColor(named: "Brick", in: own, compatibleWith: nil), UIColor(resource: ColorResource(name: "Brick", bundle: own)))
         XCTAssertNotEqual(UIColor(named: "Brick", in: own, compatibleWith: nil), UIColor(red: 192 / 255, green: 64 / 255, blue: 32 / 255, alpha: 1))
     }
+    /// A picture is the one of the look that it was asked for; a view takes the one of its own look, unless somebody changed it.
+    @MainActor func testAViewShowsThePictureOfItsOwnLook() {
+        let light = UITraitCollection(userInterfaceStyle: .light), dark = UITraitCollection(userInterfaceStyle: .dark), all = UIImageAsset(), box = CGRect(x: 0, y: 0, width: 4, height: 4)
+        func plain(_ c: UIColor) -> UIImage { UIGraphicsImageRenderer(size: box.size).image { c.setFill(); $0.fill(box) } }
+        func looks(_ i: UIImage) -> [Bool] {
+            [light, dark].map { t in
+                let v = UIImageView(image: i); v.frame = box; v.overrideUserInterfaceStyle = t.userInterfaceStyle
+                let c = Pixels(UIGraphicsImageRenderer(size: box.size).image { v.layer.render(in: $0.cgContext) }).at(2, 2)
+                return c[2] > c[0]
+            }
+        }
+        all.register(plain(.red), with: light); all.register(plain(.blue), with: dark)
+        let blue = all.image(with: dark)
+        XCTAssertEqual(looks(blue), [false, true]); XCTAssertEqual(blue.traitCollection.userInterfaceStyle, .dark); XCTAssertTrue(blue.imageAsset === all)
+        XCTAssertEqual(looks(blue.withRenderingMode(.alwaysOriginal)), [true, true])
+        light.performAsCurrent { let c = Pixels(UIGraphicsImageRenderer(size: box.size).image { _ in blue.draw(in: box) }).at(2, 2); XCTAssertTrue(c[2] > c[0]) }
+    }
+    /// The words of a button are there as soon as they are said, wherever the button is.
+    @MainActor func testTheWordsOfAButtonBeforeItIsLaidOut() {
+        let old = UIButton(type: .system), new = UIButton(configuration: .filled())
+        old.setTitle("Go", for: .normal); XCTAssertEqual(old.titleLabel?.text, "Go"); XCTAssertEqual(old.titleLabel?.frame, CGRect(x: 0, y: -9, width: 0, height: 18))
+        new.configuration?.title = "Go"; XCTAssertEqual(new.titleLabel?.text, "Go"); XCTAssertEqual(new.titleLabel?.frame, .zero)
+        new.configuration?.title = "Stay"; XCTAssertEqual(new.titleLabel?.text, "Stay")
+    }
     /// A file that lies in the bundle is one of UIKit's pictures and none of SwiftUI's.
     func testAPictureBesideTheCatalogue() throws {
         XCTAssertEqual(try picture("loose").size, CGSize(width: 20, height: 20)); XCTAssertEqual(try picture("loose.png").size, CGSize(width: 20, height: 20))
@@ -91,22 +115,38 @@ final class AssetTests: XCTestCase {
         func parts(_ s: UIUserInterfaceStyle) -> [Int] { (c.resolvedColor(with: UITraitCollection(userInterfaceStyle: s)).cgColor.components ?? []).map { Int(($0 * 255).rounded()) } }
         XCTAssertEqual(parts(.light), [192, 64, 32, 255]); XCTAssertEqual(parts(.dark), [255, 128, 64, 255])
     }
-    /// What Xcode makes of a drawing isn't all that a browser would: names of tags win over classes, filters don't count, a mask in red is half a mask, and one in black none.
-    func testWhatADrawingMaySay() throws {
-        let c = try XCTUnwrap(picture("rules").cgImage), w = c.width, k = w / 60
+    /// The colours of a drawing of 60 points at places in it
+    private func inks(_ n: String) throws -> (Int, Int) -> [Int] {
+        let c = try XCTUnwrap(picture(n).cgImage), w = c.width, k = w / 60
         let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: w, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         ctx.draw(c, in: CGRect(x: 0, y: 0, width: w, height: w))
-        let bytes = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
-        func px(_ x: Int, _ y: Int) -> [Int] { (0..<4).map { Int(bytes[(y * k * w + x * k) * 4 + $0]) } }
-        func same(_ x: Int, _ y: Int, _ want: [Int], _ by: Int = 3, line: UInt = #line) { let is_ = px(x, y); XCTAssertTrue(zip(is_, want).allSatisfy { abs($0 - $1) <= by }, "\(is_) is not \(want)", line: line) }
-        same(5, 5, [0, 0, 255, 255]); same(17, 5, [0, 255, 0, 255]); same(25, 1, [255, 0, 0, 255]); same(23, 5, [0, 0, 0, 0])
-        same(41, 5, [0, 0, 0, 130]); same(53, 5, [0, 0, 0, 0])
-        same(1, 16, [0, 128, 0, 255]); same(3, 16, [0, 0, 0, 0]); same(9, 16, [0, 128, 0, 255])
-        same(14, 16, [250, 37, 7, 255], 5); same(24, 16, [145, 33, 150, 255], 4)
-        same(41, 17, [0, 0, 0, 0]); same(53, 14, [255, 0, 0, 255]); same(53, 19, [0, 0, 0, 0])
+        let bytes = Array(UnsafeBufferPointer(start: try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self), count: w * w * 4))
+        return { x, y in (0..<4).map { Int(bytes[(y * k * w + x * k) * 4 + $0]) } }
+    }
+    private func same(_ is_: [Int], _ want: [Int], _ by: Int = 3, line: UInt = #line) { XCTAssertTrue(zip(is_, want).allSatisfy { abs($0 - $1) <= by }, "\(is_) is not \(want)", line: line) }
+    /// What Xcode makes of a drawing isn't all that a browser would: names of tags win over classes and what a tag says itself over both, filters don't count, a mask in red is half a mask, and one in black none.
+    func testWhatADrawingMaySay() throws {
+        let px = try inks("rules")
+        same(px(5, 5), [255, 0, 0, 255]); same(px(17, 5), [0, 255, 0, 255]); same(px(25, 1), [255, 0, 0, 255]); same(px(23, 5), [0, 0, 0, 0])
+        same(px(41, 5), [0, 0, 0, 130]); same(px(53, 5), [0, 0, 0, 0])
+        same(px(1, 16), [0, 128, 0, 255]); same(px(3, 16), [0, 0, 0, 0]); same(px(9, 16), [0, 128, 0, 255])
+        same(px(14, 16), [250, 37, 7, 255], 5); same(px(24, 16), [145, 33, 150, 255], 4)
+        same(px(41, 17), [0, 0, 0, 0]); same(px(53, 14), [255, 0, 0, 255]); same(px(53, 19), [0, 0, 0, 0])
         // Words are one line in one colour.
         let seen = (0..<30).flatMap { x in (20..<52).map { px(x, $0) } }.filter { $0[3] == 255 }
         XCTAssertGreaterThan(seen.count, 20); XCTAssertTrue(seen.allSatisfy { $0[0] == 0 && $0[2] == 255 })
+    }
+    /// What is hidden is drawn, what is wrong isn't heard, and `use` changes what it shows.
+    func testWhatADrawingSaysInOtherWays() throws {
+        let px = try inks("ways"), red = [255, 0, 0, 255], green = [0, 128, 0, 255], blue = [0, 0, 255, 255], black = [0, 0, 0, 255], none = [0, 0, 0, 0]
+        same(px(5, 5), red); same(px(17, 5), green); same(px(29, 5), red); same(px(41, 5), green); same(px(53, 5), black)
+        same(px(5, 17), blue)
+        for (x, first) in [(12, false), (24, true)] { let a = px(x, 17), b = px(x + 9, 17); XCTAssertEqual(a[0] > 200 && a[2] < 60, first, "\(a)"); XCTAssertEqual(b[0] > 200 && b[2] < 60, !first, "\(b)") }
+        same(px(38, 14), blue); same(px(43, 19), none)
+        same(px(50, 20), black); same(px(55, 15), none)
+        same(px(3, 32), none); same(px(17, 29), red); same(px(27, 29), none)
+        same(px(36, 24), red); same(px(41, 29), red); same(px(41, 26), none)
+        for p in [px(53, 29), px(5, 41)] { XCTAssertTrue(p[0] < 20 && p[2] > 240, "\(p)") }
     }
     /// A drawing that isn't kept as one is made of pixels when the app is built: larger, its edges are soft.
     func testADrawingIsSoftWhenItIsLarger() throws {

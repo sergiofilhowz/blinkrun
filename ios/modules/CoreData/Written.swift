@@ -3,13 +3,13 @@
 enum Written {
     static func entities(_ all: [NSEntityDescription]) -> [[String: Any]] {
         all.map { e in
-            var d: [String: Any] = ["name": e.name ?? "", "hash": e.versionHash, "class": e.managedObjectClassName ?? "", "abstract": e.isAbstract]
+            var d: [String: Any] = ["name": e.name ?? "", "hash": e.versionHash, "abstract": e.isAbstract]
             d["super"] = e.superentity?.name
-            d["was"] = e.renamingIdentifier
+            d["was"] = e._was
             d["properties"] = e._all.map { p -> [String: Any] in
                 var o: [String: Any] = ["name": p.name, "optional": p.isOptional, "transient": p.isTransient]
-                (o["mark"], o["was"]) = (p.versionHashModifier, p.renamingIdentifier)
-                if let a = p as? NSAttributeDescription { o["type"] = Int(a.attributeType.rawValue); o["by"] = a.valueTransformerName }
+                (o["mark"], o["was"]) = (p.versionHashModifier, p._was)
+                if let a = p as? NSAttributeDescription { o["type"] = Int(a.attributeType.rawValue); o["by"] = a.valueTransformerName; if let v = a.defaultValue, v is NSNumber || v is String || v is Date || v is Data { o["first"] = v } }
                 if let r = p as? NSRelationshipDescription {
                     (o["to"], o["max"], o["min"], o["ordered"], o["rule"]) = (r.destinationEntity?.name ?? "", r.maxCount, r.minCount, r.isOrdered, Int(r.deleteRule.rawValue))
                     if let i = r.inverseRelationship { o["inverse"] = i.name; if r._isDerived { o["derived"] = i._at } }
@@ -24,7 +24,7 @@ enum Written {
         let m = NSManagedObjectModel()
         m.entities = all.map { d in
             let e = NSEntityDescription()
-            (e.name, e.managedObjectClassName, e.isAbstract, e.renamingIdentifier) = (d["name"] as? String, d["class"] as? String, d["abstract"] as? Bool ?? false, d["was"] as? String)
+            (e.name, e.isAbstract, e._was) = (d["name"] as? String, d["abstract"] as? Bool ?? false, d["was"] as? String)
             return e
         }
         for (d, e) in zip(all, m.entities) { if let up = d["super"] as? String { m.entitiesByName[up]?.subentities.append(e) } }
@@ -32,17 +32,18 @@ enum Written {
             let had = Set((d["super"] as? String).flatMap { up in all.first { $0["name"] as? String == up } }.map { ($0["properties"] as! [[String: Any]]).map { $0["name"] as! String } } ?? [])
             e.properties = (d["properties"] as! [[String: Any]]).filter { !had.contains($0["name"] as! String) }.map { o in
                 let p: NSPropertyDescription
-                if let t = o["type"] as? Int { let a = NSAttributeDescription(); a.attributeType = NSAttributeType(rawValue: UInt(t)) ?? .undefinedAttributeType; a.valueTransformerName = o["by"] as? String; p = a }
+                if let t = o["type"] as? Int { let a = NSAttributeDescription(); a.attributeType = NSAttributeType(rawValue: UInt(t)) ?? .undefinedAttributeType; a.valueTransformerName = o["by"] as? String; a.defaultValue = o["first"]; p = a }
                 else if let to = o["to"] as? String {
                     let r = NSRelationshipDescription()
                     (r._toward, r._back, r.maxCount, r.minCount, r.isOrdered, r.deleteRule) = (to, o["inverse"] as? String, o["max"] as? Int ?? 0, o["min"] as? Int ?? 0, o["ordered"] as? Bool ?? false, NSDeleteRule(rawValue: UInt(o["rule"] as? Int ?? 1)) ?? .nullifyDeleteRule)
                     p = r
                 } else { p = NSPropertyDescription() }
-                (p.name, p.isOptional, p.isTransient, p.versionHashModifier, p.renamingIdentifier) = (o["name"] as! String, o["optional"] as? Bool ?? true, o["transient"] as? Bool ?? false, o["mark"] as? String, o["was"] as? String)
+                (p.name, p.isOptional, p.isTransient, p.versionHashModifier, p._was) = (o["name"] as! String, o["optional"] as? Bool ?? true, o["transient"] as? Bool ?? false, o["mark"] as? String, o["was"] as? String)
                 return p
             }
         }
         m._join()
+        m._isUsed = true
         return m
     }
 }

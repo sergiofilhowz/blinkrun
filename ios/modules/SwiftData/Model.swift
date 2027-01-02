@@ -16,11 +16,19 @@ extension PersistentModel {
     public var persistentModelID: PersistentIdentifier { PersistentIdentifier(_$o.objectID) }
     public var id: PersistentIdentifier { persistentModelID }
     public var modelContext: ModelContext? { _$o.managedObjectContext?._owner as? ModelContext }
-    public var hasChanges: Bool { let o = _$o; return o.managedObjectContext != nil && o.hasChanges }
+    public var hasChanges: Bool { let o = _$o; return o.managedObjectContext != nil && (o.hasChanges || o.owner?.isNew(o) == true) }
     public var isDeleted: Bool { let o = _$o; if _isReading { o.seen(-2) }; return o.isDeleted }
-    public static var schemaMetadata: [Schema.PropertyMetadata] { _$model.all.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) } }
+    public static var schemaMetadata: [Schema.PropertyMetadata] {
+        let m = _$model
+        var all = m.written.map { Schema.PropertyMetadata(name: $0.name, keypath: $0.path, defaultValue: $0.first, metadata: $0.said.first) }
+        // What belongs to none of them is under a path that is always there.
+        func add(_ name: String, _ p: any SchemaProperty) { all.append(Schema.PropertyMetadata(name: "SwiftData.Schema.\(name)", keypath: \Schema.encodingVersion, metadata: p)) }
+        if !m.index.isEmpty { add("Index", Schema.Index<Self>(all: m.index.map { i in let p = i.paths.map { $0 as! PartialKeyPath<Self> }; return i.kind == "rtree" ? .rtree(p) : .binary(p) })) }
+        if !m.unique.isEmpty { add("Unique", Schema.Unique<Self>(all: m.unique.map { $0.map { $0 as! PartialKeyPath<Self> } })) }
+        return all
+    }
     public static func == (a: Self, b: Self) -> Bool { a === b }
-    public func hash(into h: inout Hasher) { h.combine(ObjectIdentifier(self)) }
+    public func hash(into h: inout Hasher) { h.combine(persistentModelID) }
     public func getValue<V>(forKey k: KeyPath<Self, V>) -> V { self[keyPath: k] }
     public func setValue<V>(forKey k: KeyPath<Self, V>, to v: V) { if let k = k as? ReferenceWritableKeyPath<Self, V> { self[keyPath: k] = v } }
     public func getTransformableValue<V>(forKey k: KeyPath<Self, V>) -> V { self[keyPath: k] }
@@ -29,20 +37,44 @@ extension PersistentModel {
     public static func createBackingData<P: PersistentModel>() -> some BackingData<P> { _KKMDBackingData<P>(_Object(P._$model, nil)) }
     public init(backingData: any BackingData<Self>) { self.init(_$object: (backingData as! _KKMDBackingData<Self>).object) }
 }
+/// A list of models that belong to another
+public protocol RelationshipCollection { associatedtype PersistentElement: PersistentModel }
+extension Array: RelationshipCollection where Element: PersistentModel { public typealias PersistentElement = Element }
+extension Optional: RelationshipCollection where Wrapped: RelationshipCollection { public typealias PersistentElement = Wrapped.PersistentElement }
+
 public protocol BackingData<Model> {
     associatedtype Model: PersistentModel
     init(for: Model.Type)
     var persistentModelID: PersistentIdentifier? { get }
     func getValue<V: Decodable>(forKey: KeyPath<Model, V>) -> V
     mutating func setValue<V: Encodable>(forKey: KeyPath<Model, V>, to: V)
+    var metadata: Any { get }
+    func getTransformableValue<V>(forKey: KeyPath<Model, V>) -> V
+    mutating func setTransformableValue<V>(forKey: KeyPath<Model, V>, to: V)
+    func getValue<V: PersistentModel>(forKey: KeyPath<Model, V>) -> V
+    func getValue<V: PersistentModel>(forKey: KeyPath<Model, V?>) -> V?
+    func getValue<V: RelationshipCollection, O: PersistentModel>(forKey: KeyPath<Model, V>) -> V where V.PersistentElement == O
+    mutating func setValue<V: PersistentModel>(forKey: KeyPath<Model, V>, to: V)
+    mutating func setValue<V: PersistentModel>(forKey: KeyPath<Model, V?>, to: V?)
+    mutating func setValue<V: RelationshipCollection, O: PersistentModel>(forKey: KeyPath<Model, V>, to: V) where V.PersistentElement == O
 }
 final class _KKMDBackingData<Model: PersistentModel>: BackingData {
     let object: _Object
     init(_ o: _Object) { object = o }
     init(for t: Model.Type) { object = _Object(Model._$model, nil); Model._$start(object) }
     var persistentModelID: PersistentIdentifier? { PersistentIdentifier(object.objectID) }
-    func getValue<V: Decodable>(forKey k: KeyPath<Model, V>) -> V { (object.model as! Model)[keyPath: k] }
-    func setValue<V: Encodable>(forKey k: KeyPath<Model, V>, to v: V) { (object.model as! Model).setValue(forKey: k, to: v) }
+    private var model: Model { object.model as! Model }
+    var metadata: Any { Model.schemaMetadata }
+    func getValue<V: Decodable>(forKey k: KeyPath<Model, V>) -> V { model[keyPath: k] }
+    func setValue<V: Encodable>(forKey k: KeyPath<Model, V>, to v: V) { model.setValue(forKey: k, to: v) }
+    func getTransformableValue<V>(forKey k: KeyPath<Model, V>) -> V { model[keyPath: k] }
+    func setTransformableValue<V>(forKey k: KeyPath<Model, V>, to v: V) { model.setValue(forKey: k, to: v) }
+    func getValue<V: PersistentModel>(forKey k: KeyPath<Model, V>) -> V { model[keyPath: k] }
+    func getValue<V: PersistentModel>(forKey k: KeyPath<Model, V?>) -> V? { model[keyPath: k] }
+    func getValue<V: RelationshipCollection, O: PersistentModel>(forKey k: KeyPath<Model, V>) -> V where V.PersistentElement == O { model[keyPath: k] }
+    func setValue<V: PersistentModel>(forKey k: KeyPath<Model, V>, to v: V) { model.setValue(forKey: k, to: v) }
+    func setValue<V: PersistentModel>(forKey k: KeyPath<Model, V?>, to v: V?) { model.setValue(forKey: k, to: v) }
+    func setValue<V: RelationshipCollection, O: PersistentModel>(forKey k: KeyPath<Model, V>, to v: V) where V.PersistentElement == O { model.setValue(forKey: k, to: v) }
 }
 
 /// What holds a model's values
@@ -191,35 +223,43 @@ enum Coding {
 
 // MARK: The table of a class
 
-protocol Maybe { static var inner: Any.Type { get } }
-extension Optional: Maybe { static var inner: Any.Type { Wrapped.self } }
 protocol Listed { static var inner: Any.Type { get } }
 extension Array: Listed { static var inner: Any.Type { Element.self } }
+/// Of what a list or a set is. Nothing for a table.
+protocol Gathered { static var each: Any.Type? { get } }
+extension Array: Gathered { static var each: Any.Type? { Element.self } }
+extension Set: Gathered { static var each: Any.Type? { Element.self } }
+extension Dictionary: Gathered { static var each: Any.Type? { nil } }
 
 /// One variable of a model
 public final class _Field {
-    let name: String, path: AnyKeyPath, type: Any.Type, first: Any?, said: [any SchemaProperty]
+    /// `place` is where the class says it among the others
+    let name: String, place: Int, path: AnyKeyPath, type: Any.Type, first: Any?, said: [any SchemaProperty]
     /// Without what may be nothing around it
     let bare: Any.Type, isOptional: Bool, target: (any PersistentModel.Type)?, isMany: Bool
-    public init<C: PersistentModel, V>(_ name: String, _ path: KeyPath<C, V>, _ first: V?, _ said: [any SchemaProperty]) {
-        (self.name, self.path, type, self.said) = (name, path, V.self, said)
+    public init<C: PersistentModel, V>(_ name: String, _ place: Int, _ path: KeyPath<C, V>, _ first: V?, _ said: [any SchemaProperty]) {
+        (self.name, self.place, self.path, type, self.said) = (name, place, path, V.self, said)
         self.first = first.flatMap { _bareValue($0) }
-        bare = (V.self as? any Maybe.Type)?.inner ?? V.self
-        isOptional = V.self is any Maybe.Type
+        bare = (V.self as? any _Maybe.Type)?.inner ?? V.self
+        isOptional = V.self is any _Maybe.Type
         let of = (bare as? any Listed.Type)?.inner
         isMany = of is any PersistentModel.Type
         target = (of ?? bare) as? any PersistentModel.Type
     }
 }
 public final class _Model {
+    /// Those that were in a schema, for who reads a name
+    nonisolated(unsafe) static var named: [String: _Model] = [:]
     /// Whether the entities of those that are in no context know the other sides of their relationships
     var isJoined = false
-    let type: any PersistentModel.Type, name: String, above: _Model?, fields: [_Field], unique: [[AnyKeyPath]], index: [[AnyKeyPath]]
+    let type: any PersistentModel.Type, name: String, above: _Model?, fields: [_Field], unique: [[AnyKeyPath]], index: [(kind: String, paths: [AnyKeyPath])]
     public init<C: PersistentModel>(_ t: C.Type, _ name: String, above: _Model? = nil, _ fields: [_Field], unique: [[PartialKeyPath<C>]] = [], index: [Schema.Index<C>.Types<C>] = []) {
-        (type, self.name, self.above, self.fields, self.unique, self.index) = (t, name, above, fields, unique, index.map(\.paths))
+        (type, self.name, self.above, self.fields, self.unique, self.index) = (t, name, above, fields, unique, index.map(\.parts))
     }
     /// Those of the classes above first
     private(set) lazy var all: [_Field] = (above?.all ?? []) + fields
+    /// As the class has them, one after the other
+    var written: [_Field] { fields.sorted { $0.place < $1.place } }
     public var count: Int { all.count }
     /// An entity for those that are in no context yet
     private(set) lazy var own: NSEntityDescription = {
@@ -241,7 +281,7 @@ public final class _Model {
             if r.maxCount == 1, f.isMany { r.maxCount = 0 }
             r.minCount = f.isMany ? s?.minimumModelCount ?? 0 : 0
             switch s?.deleteRule ?? .nullify { case .noAction: r.deleteRule = .noActionDeleteRule; case .nullify: r.deleteRule = .nullifyDeleteRule; case .cascade: r.deleteRule = .cascadeDeleteRule; case .deny: r.deleteRule = .denyDeleteRule }
-            r.isOptional = f.isOptional || f.isMany
+            r.isOptional = f.isOptional || f.isMany && r.minCount == 0
             p = r
         } else {
             let a = NSAttributeDescription(), s = said as? Schema.Attribute
@@ -250,6 +290,7 @@ public final class _Model {
             else {
                 a.attributeType = .transformableAttributeType
                 if let t = f.bare as? any Decodable.Type { a._code = (Coding.out, { Coding.back($0, t) }) }
+                if !(f.bare is any Gathered.Type) { a._whole = f.bare }
             }
             for o in s?.options ?? [] { switch o { case .externalStorage: a.allowsExternalBinaryDataStorage = true; case .allowsCloudEncryption: a.allowsCloudEncryption = true; case .preserveValueOnDeletion: a.preservesValueInHistoryOnDeletion = true; case .ephemeral: a.isTransient = true; case .spotlight: a.isIndexedBySpotlight = true; default: break } }
             a.isOptional = f.isOptional
@@ -257,7 +298,7 @@ public final class _Model {
             p = a
         }
         p.name = f.name
-        (p.renamingIdentifier, p.versionHashModifier) = (said.flatMap { ["", f.name].contains($0.originalName) ? nil : $0.originalName }, said?.hashModifier)
+        (p.renamingIdentifier, p.versionHashModifier) = (said.flatMap { ["", f.name].contains($0.originalName) ? nil : $0.originalName }, (said as? Schema.Attribute)?.hashModifier ?? (said as? Schema.Relationship)?.hashModifier)
         return p
     }
 }

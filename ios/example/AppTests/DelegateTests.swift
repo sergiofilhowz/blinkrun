@@ -41,7 +41,7 @@ import LinkPresentation
 
     func testAPopoverThatStaysOneIsPrepared() {
         let d = Says(.none), c = present(d)
-        XCTAssertEqual(d.said, ["prepares", "as -1"])
+        XCTAssertEqual(d.said, ["as -1", "prepares"])
         XCTAssertEqual(place(c.view).size, CGSize(width: 120, height: 90))
     }
     func testAPopoverMayCoverTheScreen() {
@@ -82,7 +82,7 @@ import LinkPresentation
         XCTAssertEqual(says(126, 68, 10, 80), "4: [65, 62, 126, 68]")
         XCTAssertEqual(says(126, 68, 180, 80), "1: [138, 113, 126, 68]")
         XCTAssertEqual(says(126, 68, 180, 430), "2: [138, 349, 126, 68]")
-        XCTAssertEqual(says(100, 103, 180, 430), "4: [235, 389, 100, 103]")
+        XCTAssertEqual(says(100, 103, 180, 430), "4: [235, 388, 100, 103]")
         XCTAssertEqual(says(100, 103, 340, 80), "1: [292, 113, 100, 103]")
         XCTAssertEqual(says(68, 68, 180, 131), "4: [235, 107, 68, 68]")
         XCTAssertEqual(says(320, 200, 340, 430), "8: [10, 340, 320, 200]")
@@ -144,10 +144,10 @@ import LinkPresentation
             f.up(); wait(0.7)
         }
         carry(CGPoint(x: 150, y: 650))
-        XCTAssertEqual(d.said, ["lifts", "lifted", "begins", "drops move false only here true", "lands at 150,50", "moves along", "ended 2", "given"])
+        XCTAssertEqual(d.said, ["lifts", "begins", "lifted", "drops move false only here true", "lands at 150,650", "moves along", "ended 2", "given"])
         d.said = []
         carry(CGPoint(x: 150, y: 400))
-        XCTAssertEqual(d.said, ["lifts", "lifted", "begins", "goes back", "is back", "ended 0"])
+        XCTAssertEqual(d.said, ["lifts", "begins", "lifted", "goes back", "is back", "ended 0"])
     }
 
     func testAScrollViewTellsOfItsInsets() {

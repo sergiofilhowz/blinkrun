@@ -37,7 +37,8 @@ remove two
    names 3 new [] old ["q", "s"] at [0, 1] 
    -> ["two"]
 set array
-   names 4 new ["l"] old ["two"] at [0] 
+   names 3 new [] old ["two"] at [0] 
+   names 2 new ["l"] old [] at [0] 
    names 2 new ["m"] old [] at [1] 
    names 2 new ["n"] old [] at [2] 
    -> ["l", "m", "n"]
@@ -85,8 +86,10 @@ remove two
    words 3 new [] old ["q", "s"] at [0, 1] 
    -> ["one", "two"]
 set array
-   words 4 new ["l"] old ["one"] at [0] 
-   words 4 new ["m"] old ["two"] at [1] 
+   words 3 new [] old ["two"] at [1] 
+   words 3 new [] old ["one"] at [0] 
+   words 2 new ["l"] old [] at [0] 
+   words 2 new ["m"] old [] at [1] 
    words 2 new ["n"] old [] at [2] 
    -> ["l", "m", "n"]
 remove all

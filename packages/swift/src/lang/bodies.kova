@@ -774,6 +774,16 @@ fn (w: mut Program)->finish(node: u32, type: u32) u32 {
     return out
 }
 
+// Begins again with what there was to do, for a second and more patient try.
+fn (w: mut Program)->start_loosely(work: List<u32>) {
+    for one in work {
+        w.s.cons[usize(one)].queued = true
+    }
+    w.s.work = work.clone()
+    w.s.wrong = ""
+    w.s.loose = true
+}
+
 fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
     if w.s.wrong.len() > 0 {
         // It is wrong whatever the types turn out to be.
@@ -796,15 +806,10 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         first_text = w.s.wrong.clone()
         first_node = w.s.wrong_node
         w->undo(begun)
-        for one in work {
-            w.s.cons[usize(one)].queued = true
-        }
-        w.s.work = own work
-        w.s.wrong = ""
-        w.s.loose = true
+        w->start_loosely(work)
         ready = w->settle()
     }
-    let all: Mark = w.mark()
+    var all: Mark = w.mark()
     var found: bool = ready && w->search()
     if w.s.unfound.len() > 0 {
         w.s.best = null
@@ -829,11 +834,18 @@ fn (w: mut Program)->find_types(node: u32, type: u32) u32 {
         // `(97..<123).map { Unicode.Scalar($0) }.filter { all.contains($0) }`: of `UInt8`
         let node_then: u32 = w.s.wrong_node
         w->undo(all)
-        w.s.wrong = ""
         w.s.solved->clear()
+        if w.s.sums {
+            // The operators between lists were looked for before where they go was known.
+            w->undo(begun)
+            w->start_loosely(work)
+            ready = w->settle()
+            all = w.mark()
+        }
+        w.s.wrong = ""
         w.s.loose = true
         w.s.steps = LOOSE_FROM
-        found = w->search()
+        found = ready && w->search()
         if !found {
             w.s.wrong_node = node_then
         }
@@ -2110,7 +2122,6 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                 } else if n.b == 0 {
                     // `if let x`
                     type = w->solve_name(node, pattern.a, at)
-                    w->keep_name(node)
                 } else if wanted == 0 && w.is_implied(n.b) {
                     type = w->solve_tested(n.b, at, false)
                 } else if wanted == 0 {
@@ -2171,17 +2182,6 @@ fn (w: Program).optionals_in(pattern: u32) u32 {
         _ => {}
     }
     return 0
-}
-
-// The name that `if let x` reads was given a node of its own: what was found of it is told of
-// `node`.
-fn (w: mut Program)->keep_name(node: u32) {
-    let last: u32 = u32(w.p.tree.len()) - 1
-    for i in 0..<w.log.len() {
-        if w.log[i].node == last {
-            w.log[i].node = node
-        }
-    }
 }
 
 // A node like another, of another kind
@@ -2713,7 +2713,7 @@ fn (w: mut Program)->case_named(n: Node, type: u32) [2]u32 {
             let decl: u32 = w.types.at(at).a
             if w.decl(decl).kind == Dk.Enum {
                 w->open(decl)
-                var one: u32 = w.members.get(pair(decl, n.b)) ?? 0
+                var one: u32 = w->first_member(decl, n.b)
                 for one != 0 {
                     if w.decl(one).kind == Dk.Case {
                         return [one, at]
@@ -2863,7 +2863,7 @@ fn (w: mut Program)->all_matchers() List<u32> {
         if w.modules[usize(w.module_of(u32(i)))].library {
             continue
         }
-        let list: u32 = w.field(w.node(d.node).c, TY_MEMBERS)
+        let list: u32 = w->members_in(d.node)
         var some = false
         for k in 0..<w.p.tree.count(list) {
             let n: Node = w.node(w.p.tree.item(list, k))
@@ -3091,7 +3091,12 @@ fn (w: mut Program)->write(notes: []Note) {
         let n: Note = notes[i]
         w->keep_place(n)
         match n.what {
-            Nt.Type => w.facts->of(n.node).type = n.a
+            Nt.Type => {
+                w.facts->of(n.node).type = n.a
+                if w.node(n.node).kind == Nk.IntLiteral {
+                    w->check_room(n.node, n.a)
+                }
+            }
             Nt.Pick, Nt.Operator => {
                 if n.b != 0 || w.decl(n.a).kind != Dk.Case {
                     // (A pattern may name a case that nobody can make.)
@@ -3205,7 +3210,7 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
         }
         let protocol: u32 = c.protocol
         w->open(protocol)
-        var at: u32 = w.members.get(pair(protocol, d.name)) ?? 0
+        var at: u32 = w->first_member(protocol, d.name)
         for at != 0 {
             let a: Decl = w.decl(at)
             if (a.flags & D_REQUIREMENT) != 0 && a.kind == d.kind {

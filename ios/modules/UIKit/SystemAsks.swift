@@ -6,7 +6,7 @@ import Foundation
 
 @MainActor enum Board {
     /// Over everything, the keys too.
-    class Pane: UIWindow { override var canBecomeKey: Bool { false } }
+    class Pane: UIWindow { override var isSystems: Bool { true }; override var canBecomeKey: Bool { false } }
     private struct Question { let what: String, title: String, message: String?, answers: [String], then: (Int) -> Void }
     private(set) static var pane: Pane?
     private static var waiting: [Question] = []
@@ -14,7 +14,11 @@ import Foundation
     private static var asked = ""
     /// Who asks that, where it is the one that keeps the camera and the like
     static var service: String? { pane == nil ? nil : services[asked].map { "kTCCService" + $0 } }
-    private static let services = ["camera": "Camera", "microphone": "Microphone", "contacts": "AddressBook", "calendar": "Calendar", "calendar-write": "Calendar", "reminders": "Reminders", "photos": "Photos", "speech": "SpeechRecognition", "tracking": "UserTracking", "media library": "MediaLibrary", "home": "Willow", "bluetooth": "BluetoothAlways", "motion": "Motion"]
+    /// What a test finds one of its answers by
+    static func mark(_ title: String) -> String? {
+        service.map { $0 + (["Don’t Allow", "Ask App Not to Track"].contains(title) ? "-deny-button" : asked == "calendar-write" ? "-add-modify-added-button" : "-allow-button") }
+    }
+    private static let services = ["camera": "Camera", "microphone": "Microphone", "contacts": "AddressBook", "calendar": "Calendar", "calendar-write": "Calendar", "reminders": "Reminders", "photos": "Photos", "photos-add": "PhotosAdd", "speech": "SpeechRecognition", "tracking": "UserTracking", "media library": "MediaLibrary", "home": "Willow", "bluetooth": "BluetoothAlways", "motion": "Motion"]
     static var question: UIAlertController? { pane?.rootViewController?.presentedViewController as? UIAlertController }
 
     /// Only where somebody is there to answer: whoever looks at the app, or a test that has it open.

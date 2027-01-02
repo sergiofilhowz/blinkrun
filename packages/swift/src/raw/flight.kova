@@ -55,6 +55,8 @@ const EXECUTE: u64 = 59
 
 const CONTROL: u64 = 72
 
+const UMASK: u64 = 95
+
 const TRACE: u64 = 101
 
 const PROCESS_CONTROL: u64 = 157
@@ -154,7 +156,7 @@ pub fn close_network(environment: []String) {
 pub fn set_modes(environment: []String) {
     for given in environment {
         if given.starts_with("CFFIXED_USER_HOME=") {
-            system(95, 0o022, 0, 0, 0, 0, 0)
+            system(UMASK, 0o022, 0, 0, 0, 0, 0)
         }
     }
 }

@@ -27,7 +27,14 @@ func _forwardedTo(_ object: AnyObject, _ name: String, _ must: Bool) -> Any? {
 func _respondsTo(_ object: AnyObject, _ name: String) -> Bool { (object as? NSObject)?.responds(to: Selector(name)) ?? false }
 
 public func NSSelectorFromString(_ name: String) -> Selector { Selector(name) }
-public func NSClassFromString(_ name: String) -> AnyClass? { _classNamed(name) }
+/// A class is found by the one name that `NSStringFromClass` has for it: `NSBundle` and never `Foundation.Bundle`.
+public func NSClassFromString(_ name: String) -> AnyClass? {
+    guard !(name.hasPrefix("XC") && isDriven), let found = _classNamed(name) else { return nil }
+    return name.hasPrefix("_Tt") || className(found) == name ? found : nil
+}
+/// An app that tests drive from outside is on an iPhone without them, and some ask for `XCTestCase` by its name to know whether they are
+/// tested. Here one program has both.
+private let isDriven = getenv("BLINKRUN_STAGE") != nil && getenv("XCTestConfigurationFilePath") == nil
 public func NSStringFromSelector(_ selector: Selector) -> String { selector.name }
 
 // ---- methods as values ----
@@ -36,19 +43,54 @@ public typealias Method = OpaquePointer
 public typealias IMP = OpaquePointer
 public func object_getClass(_ object: Any?) -> AnyClass? { object.flatMap { type(of: $0 as AnyObject) } }
 public func class_getSuperclass(_ c: AnyClass?) -> AnyClass? { c.flatMap { _native_superclass($0) } }
-// A class is made here with the methods that it has: none is put in the place of another.
-public func class_getInstanceMethod(_ c: AnyClass?, _ name: Selector) -> Method? { unready("class_getInstanceMethod") }
+// A class that is asked for is there with the methods that were declared. What is put in the place of one is what everybody calls from then
+// on who goes by the name, as all calls of Apple's classes do (see packages/swift/src/make/exchange.kova).
+@_native("rt.method") func _methodNamed(_ type: Int, _ name: String) -> Int
+@_native("rt.method_code") func _codeOf(_ method: Int) -> Int
+@_native("rt.method_put") func _putCode(_ method: Int, _ code: Int)
+@_native("rt.method_add") func _addCode(_ type: Int, _ name: String, _ code: Int, _ replaces: Int) -> Int
+@_native("rt.method_word") func _methodWord(_ method: Int, _ letters: Int) -> String
+@_native("rt.code_of_block") func _codeOfBlock(_ block: Any) -> Int
+private func word(_ c: AnyClass) -> Int { unsafeBitCast(c as Any.Type, to: Int.self) }
+
+public func class_getInstanceMethod(_ c: AnyClass?, _ name: Selector) -> Method? { c.flatMap { Method(bitPattern: _methodNamed(word($0), name.name)) } }
 public func class_getInstanceSize(_ c: AnyClass?) -> Int { if c == nil { return 0 }; unready("class_getInstanceSize") }
 public func class_getClassMethod(_ c: AnyClass?, _ name: Selector) -> Method? { unready("class_getClassMethod") }
-public func class_getMethodImplementation(_ c: AnyClass?, _ name: Selector) -> IMP? { unready("class_getMethodImplementation") }
-@discardableResult public func class_addMethod(_ c: AnyClass?, _ name: Selector, _ with: IMP, _ types: UnsafePointer<CChar>?) -> Bool { unready("class_addMethod") }
-@discardableResult public func class_replaceMethod(_ c: AnyClass?, _ name: Selector, _ with: IMP, _ types: UnsafePointer<CChar>?) -> IMP? { unready("class_replaceMethod") }
-public func method_getName(_ m: Method) -> Selector { unready("method_getName") }
-public func method_getImplementation(_ m: Method) -> IMP { unready("method_getImplementation") }
-@discardableResult public func method_setImplementation(_ m: Method, _ with: IMP) -> IMP { unready("method_setImplementation") }
-public func method_getTypeEncoding(_ m: Method) -> UnsafePointer<CChar>? { unready("method_getTypeEncoding") }
-public func method_exchangeImplementations(_ a: Method, _ b: Method) { unready("method_exchangeImplementations") }
-public func imp_implementationWithBlock(_ block: Any) -> IMP { unready("imp_implementationWithBlock") }
+/// Where a class has nothing for the name it is what says so once it is called.
+public func class_getMethodImplementation(_ c: AnyClass?, _ name: Selector) -> IMP? { c.map { class_getInstanceMethod($0, name).map { method_getImplementation($0) } ?? unsafeBitCast(nobodys, to: IMP.self) } }
+private let nobodys: @convention(c) (AnyObject, Selector) -> Void = { o, s in s.unknown(to: o) }
+/// Only what the class hasn't itself, for a class above it may have it
+@discardableResult public func class_addMethod(_ c: AnyClass?, _ name: Selector, _ with: IMP, _ types: UnsafePointer<CChar>?) -> Bool { c.map { _addCode(word($0), name.name, Int(bitPattern: with), 0) != 0 } ?? false }
+/// What the class itself had before, or nil: then it has it from now on.
+@discardableResult public func class_replaceMethod(_ c: AnyClass?, _ name: Selector, _ with: IMP, _ types: UnsafePointer<CChar>?) -> IMP? {
+    guard let c else { return nil }
+    let was = _addCode(word(c), name.name, Int(bitPattern: with), 1)
+    return was == 1 ? nil : IMP(bitPattern: was)
+}
+public func method_getName(_ m: Method) -> Selector { Selector(_methodWord(Int(bitPattern: m), 0)) }
+public func method_getImplementation(_ m: Method) -> IMP { IMP(bitPattern: _codeOf(Int(bitPattern: m)))! }
+@discardableResult public func method_setImplementation(_ m: Method, _ with: IMP) -> IMP {
+    let was = method_getImplementation(m)
+    _putCode(Int(bitPattern: m), Int(bitPattern: with))
+    return was
+}
+public func method_getTypeEncoding(_ m: Method) -> UnsafePointer<CChar>? { Letters.kept(_methodWord(Int(bitPattern: m), 1)) }
+public func method_exchangeImplementations(_ a: Method, _ b: Method) { _putCode(Int(bitPattern: b), Int(bitPattern: method_setImplementation(a, method_getImplementation(b)))) }
+/// A closure that takes the object first, and no selector
+public func imp_implementationWithBlock(_ block: Any) -> IMP {
+    let block = (block as? __SwiftValue).map(_heldIn) ?? block
+    Letters.blocks.append(block)
+    return IMP(bitPattern: _codeOfBlock(block)) ?? unready("the implementation of what is no closure that takes an object")
+}
+private enum Letters {
+    nonisolated(unsafe) static var all: [String: UnsafePointer<CChar>] = [:], blocks: [Any] = []
+    static func kept(_ s: String) -> UnsafePointer<CChar> {
+        if let p = all[s] { return p }
+        let p = UnsafePointer(strdup(s)!)
+        all[s] = p
+        return p
+    }
+}
 @discardableResult public func object_setClass(_ object: Any?, _ c: AnyClass) -> AnyClass? { unready("object_setClass") }
 
 extension NSObjectProtocol {
@@ -58,12 +100,7 @@ extension NSObjectProtocol {
     }
 }
 extension NSObject {
-    /// What a class itself has: `sharedApplication` of a `UIApplication` that only an app may ask for
-    @discardableResult open class func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
-        guard let call = _classMessage(self, selector.name) else { _raise(.invalidArgumentException, "+[\(className(self)) \(selector.name)]: unrecognized selector sent to class \(Unmanaged.passUnretained(self as AnyObject).toOpaque())") }
-        return call(self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
-    }
-    @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
+    @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
         selector.send(to: self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
     }
     public func perform(_ selector: Selector, with a: Any?, afterDelay delay: TimeInterval, inModes modes: [RunLoop.Mode] = [.default]) {
@@ -78,9 +115,6 @@ extension NSObject {
         let on = target as AnyObject
         for one in Delayed.waiting where one.target === on && (selector == nil || one.selector == selector! && same(one.given as Any, object as Any)) { one.timer.invalidate() }
         Delayed.waiting.removeAll { !$0.timer.isValid }
-    }
-    public func performSelector(onMainThread selector: Selector, with a: Any?, waitUntilDone wait: Bool) {
-        if Thread.isMainThread && wait { selector.send(to: self, a) } else if wait { DispatchQueue.main.sync { _ = selector.send(to: self, a) } } else { RunLoop.main.perform(inModes: [.common]) { selector.send(to: self, a) } }
     }
     /// On a thread of its own, which ends with it.
     public func performSelector(inBackground selector: Selector, with a: Any?) {

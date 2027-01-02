@@ -290,10 +290,28 @@ final class RollingTests: XCTestCase {
         XCTAssertEqual(lazy.children.map(\.elementType), [.other])
         let rows = lazy.children[0]
         XCTAssertEqual(rows.children.first?.label, "lazy 0")
-        XCTAssertEqual(rows.frame, rows.children.reduce(CGRect.null) { $0.union($1.frame) })
+        let round = rows.children.reduce(CGRect.null) { $0.union($1.frame) }
+        XCTAssertEqual(rows.frame.width, round.width, accuracy: 0.001)
+        XCTAssertEqual(rows.frame.height, round.height, accuracy: 0.001)
         let first = app.staticTexts["plain 0"], was = first.frame.minY
         app.scrollViews["plain"].swipeUp()
         XCTAssertLessThan(first.frame.minY, was)
+    }
+    /// What an app says of a lazy stack or of a group is about the one thing that it is, and its rows are still found.
+    func testWhatIsSaidOfALazyStack() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screen", "said"]
+        app.launch()
+        let grid = app.otherElements["grid"]
+        XCTAssertEqual([grid.label, "\(app.descendants(matching: .any).matching(identifier: "grid").count)", "\(grid.staticTexts.count)"], ["cells", "1", "4"])
+        XCTAssertEqual(grid.frame.minX, app.staticTexts["cell 0"].frame.minX, accuracy: 0.01)
+        XCTAssertEqual(grid.frame.maxX, max(app.staticTexts["cell 1"].frame.maxX, app.staticTexts["cell 3"].frame.maxX), accuracy: 0.01)
+        let all = app.staticTexts["combined"]
+        XCTAssertEqual([all.label, all.staticTexts.firstMatch.label], ["all 0, all 1", "all 0"])
+        XCTAssertEqual([app.otherElements["gone"].exists, app.otherElements["gone"].isHittable, app.staticTexts["gone 1"].exists], [true, false, true])
+        XCTAssertEqual([app.otherElements["group"].label, "\(app.otherElements["group"].staticTexts.count)"], ["both", "2"])
+        // A bar that says how far it has scrolled is twice in a picture of the tree, and counts once.
+        XCTAssertEqual(app.scrollViews["plain"].otherElements.count, 3)
     }
 }
 

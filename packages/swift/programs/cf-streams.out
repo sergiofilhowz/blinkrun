@@ -1,0 +1,28 @@
+true
+true
+true true
+["open", "write 1"]
+5
+["read hello", "read ", "end"]
+true true
+the ear goes
+-1 true 10 some bytes 0 true
+true 3
+true
+true 3
+true
+true 5
+onetwothree
+true 6 onetwo 6
+true 4 some
+true 4 -1 7
+some..
+true -1 true
+false 4 some
+false 0 2 true
+CFReadStream true
+0 true true
+1 4 kCFStreamPropertyAppendToFile kCFStreamPropertyDataWritten
+true 4 2 false -1 7
+1 12
+exit 0

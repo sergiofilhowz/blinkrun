@@ -144,7 +144,7 @@ def core(n, out):
 
 def append(n, calendar):
     return [get(n, ['calendar', calendar, 'appendItems', k]) for k in ('Era', 'Year', 'Quarter', 'Month', 'Week', 'Day-Of-Week', 'Day', 'Hour', 'Minute', 'Second', 'Timezone')] \
-        + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone')]
+        + [get(n, ['fields', k, 'dn']) for k in ('era', 'year', 'quarter', 'month', 'week', 'weekday', 'day', 'hour', 'minute', 'second', 'zone', 'weekOfMonth', 'dayOfYear', 'weekdayOfMonth')]
 
 
 def names(n, calendar, tail, out):
@@ -161,8 +161,8 @@ def names(n, calendar, tail, out):
     for w in 'wan':
         eras = get(n, g + ['eras', WIDTHS[w]])
         if isinstance(eras, dict): eras = [eras.get(str(i)) for i in range(1 + max([int(k) for k in eras if k.isdigit()] or [-1]))]
-        # Those of Japan are counted from Meiji on, its first year of our calendar.
-        out.put(tail + 'G' + w, eras[-5:] if calendar == 'japanese' else eras)
+        # Of Japan's 237, those before Meiji are there in Japanese, and in the letters that most have.
+        out.put(tail + 'G' + w, eras[-5:] if calendar == 'japanese' and n not in ('root', 'ja') and eras and len(eras) > 200 else eras)
     out.put(tail + 'D', [x if isinstance(x, str) else x[0] for x in get(n, g + ['DateTimePatterns']) or []]); out.put(tail + 'Dt', get(n, g + ['DateTimePatterns%atTime']) or (['{1} {0}'] * 4 if n == 'root' else None))
     all = clean(get(n, g + ['availableFormats']))
     out.put(tail + 'S', [k + '~' + (f if isinstance(f, str) else f.get('other', '')) for k, f in sorted(all.items()) if f and k not in ('MMMMW', 'yw')]) # Apple's knows of no weeks here.
@@ -302,6 +302,14 @@ def intervals(n, out):
         for k, v in sorted(t.items()):
             if k == 'fallback': out.put(tail + '*', [v])
             elif isinstance(v, dict): out.put(tail + ':' + k, [a + '~' + b for a, b in sorted(clean(v).items())])
+    # What one calendar has otherwise than all that aren't ours.
+    for c in CALENDARS:
+        if c in ('generic', 'dangi') or c == 'japanese' and n == 'en_001': continue
+        mine = Lines()
+        for k, v in sorted(clean(get(n, ['calendar', c, 'intervalFormats'])).items()):
+            if isinstance(v, dict): mine.put(k, [a + '~' + b for a, b in sorted(clean(v).items())])
+        for k, v in mine.items():
+            if v != out.get('ig:' + k): out['i' + c + ':' + k] = v
 
 
 def apart(n): return n != 'root' and '_' in n and 'root' in chain(n)[1:2] and not data.own(n, 'rbnf')
@@ -476,6 +484,9 @@ MEASURED = measured()
 NARROW = dict(x.split('~') for x in MEASURED['world', '*']['narrow'].split('|'))
 
 
+PLAIN = lambda k: whole('root', 'intervals')['ig:' + k].replace('\u2009', ' ')
+
+
 def patch(n, part, out):
     """What Apple's says otherwise, as it was measured on a simulator of iOS 27. What holds for a language holds for its places, but where they have their own."""
     l = n.split('_')[0]
@@ -490,7 +501,7 @@ def patch(n, part, out):
     if part == 'core':
         # A date of middling length and a time are joined as long ones are.
         if l in ('en', 'fr'): item('Dt', 2, out['Dt'].split('|')[1])
-        if l == 'en': swap('Ma La', ('Sept', 'Sep'))
+        if l == 'en': swap('Ma La', ('Sept', 'Sep')); item('A', 5, '{0}, {1}')
         if l == 'pl': out['Dt'] = "|".join(["{1} 'o' {0}"] * 3 + ['{1}, {0}'])
         if n == 'en_CA': out['aw'] = out['aa'] = 'AM|PM'
         if l == 'sv': out['S'] += '|MMM~MMM|MMMM~MMMM'; out['Dt'] = '{1} {0}|{1} {0}|{1} {0}|{1} {0}'; item('D', 0, "'kl'. HH:mm:ss zzzz"); swap('S', ('~LLLL', '~MMMM'))
@@ -502,12 +513,59 @@ def patch(n, part, out):
         if l == 'ko': item('D', 7, 'y. M. d.')
         if l == 'nl': swap('S', (' a|', '\u202fa|'))
         if l == 'ru': item('Ma', 2, 'марта'); [out.__setitem__(k, '|'.join(x.capitalize() for x in out['E' + k[1]].split('|'))) for k in ('Ea', 'ca', 'Es', 'cs')]
+        # These two come of the day's in digits, as they do in another country.
+        if l == 'hi': out['S'] = re.sub(r'(?<=\|)yMM(dd)?~[^|]*\|', '', out['S'])
+        if l == 'vi': out['S'] += '|yMMdd~dd/MM/y'
         if 'S' in out: out['S'] = '|'.join(k + '~' + v for k, v in sorted(dict(x.split('~', 1) for x in out['S'].split('|')).items()))
     if part == 'relative':
         if l == 'sv': swap('rwday rsday rnday', ('i dag', 'idag'), ('i går', 'igår'), ('i morgon', 'imorgon'))
         if l in ('nb', 'no'): swap('rwday rsday rnday', ('one~om {0} døgn', 'one~om {0} dag'), ('one~for {0} døgn', 'one~for {0} dag'), ('døgn', 'dager'))
         if n.startswith('zh_Hant'): out.update({k: re.sub(r' ?\{0\} ?', '{0}', v) for k, v in out.items() if k[0] == 'r' and '{0}' in v})
         if l == 'ru': swap('rnday', ('дн.', 'дн'))
+    def more(k, **forms):
+        """Puts those of a calendar's forms that are otherwise in place of its own, or of what all that aren't ours have."""
+        had = out.get(k) or out.get('ygeneric:S', '')
+        out[k] = '|'.join(a + '~' + b for a, b in sorted((dict(x.split('~', 1) for x in had.split('|') if x) | forms).items()))
+    if part == 'calendars':
+        # Names, and how dates are written, in calendars that aren't ours.
+        if l == 'en':
+            out['yislamic:La'] = whole('root', part)['yislamic:Ma']; out['yislamic:Ma'] = 'Mhrm.|Safr.|Rab.\u202fI|Rab.\u202fII|Jmd.\u202fI|Jmd.\u202fII|Rajb.|Shbn.|Rmdn.|Shwl.|Dhuʻl-Q.|Dhuʻl-H.'
+        if n == 'en': swap('yjapanese:D yjapanese:S', ('y GGGGG', 'GGGGGy'), ('y G', 'G y'))
+        if l == 'ms': out['yislamic:Ma'] = 'Mhrm.|Safr.|Rab. Awal|Rab. Akhir|Jum. Awal|Jum. Akhir|Rej.|Sya.|Rmdn.|Syaw.|Zulka.|Zulhi.'; out.pop('yislamic:La', None)
+        if l == 'ur': out['yislamic:Mw'] = 'محرم|صفر|ربیع الاول|ربیع الثانی|جمادی الاول|جمادی الثانی|رجب|شعبان|رمضان|شوال|ذو القعدہ|ذو الحجہ'; out['yislamic:Ma'] = 'محرم|صفر|ربیع ۱|ربیع ۲|جما ۱|جما ۲|رجب|شعبان|رمضان|شوال|ذو ق|ذو ح'; out.pop('yislamic:La', None)
+        if l == 'ckb': out['ypersian:Ma'] = out['ypersian:Lw'] = 'خاکەلێوە|بانەمەڕ|جۆزەردان|پووشپەڕ|گەلاوێژ|خەرمانان|ڕەزبەر|خەزەڵوەر|سەرماوەز|بەفرانبار|ڕێبەندان|رەشەمێ'; out.pop('ypersian:La', None)
+        if l == 'he': [item('yhebrew:' + k, i, v) for k in ('Mw', 'Ma') for i, v in ((1, 'חשון'), (9, 'סיון'))]; out['yhebrew:Ga'] = out['yhebrew:Gn'] = 'לבה״ע'
+        if l == 'ko': out['ychinese:Mw'] = out['ychinese:Ma'] = '|'.join(f'{i}월' for i in range(1, 13))
+        if l == 'zh':
+            for k, x in ('Mw', '冬月'), ('Ma', '冬月'), ('Mn', '冬'): item('ychinese:' + k, 10, x)
+            # Its days have names of their own where the year is there too.
+            for k in ('ychinese:D', 'ychinese:S'):
+                if k in out: out[k] = '|'.join(re.sub('(M+)d日?(?!.*~)', r'\1ddd', x) if 'r' in x.split('~')[-1] else x for x in out[k].split('|'))
+            if '_Hant' in n: swap('yroc:D yroc:S', ('Gy', 'G y'), ('~G y', '~G y'), ('日E', '日 E')); swap('yroc:S', *[('|' + a, '|' + a.replace(' ', '')) for a in ('G y~', 'G yM', 'G yQ')])
+            else: item('ychinese:D', 7, 'r-M-d')
+        if l in ('ja', 'zh'): [swap(k, ('日E', '日 E')) for k in list(out) if k.endswith(':D') or l == 'ja' and k.endswith(':S')]
+        if l == 'ja': item('yjapanese:D', 6, 'GGGGGy/MM/dd'); item('yjapanese:D', 7, 'GGGGGy/MM/dd'); item('ychinese:D', 7, 'U/M/d'); more('yjapanese:S', GyMd='GGGGGy/MM/dd', yyyyMd='GGGGGy/MM/dd')
+        if l == 'fr':
+            out['yhebrew:D'] = out['ygeneric:D'].replace(' GGGGG', '').replace(' G', '')
+            more('yhebrew:S', GyMd='d/M/y', GyMMMd='d MMM y', GyMMMEd='E d MMM y', GyMMMMd='d MMMM y', GyMMMMEd='E d MMMM y')
+        if l == 'fr': more('yislamic:S', yyyyMd='dd/MM/y GGGGG')
+        if l == 'hi': more('yindian:S', yyyyMMMMEEEEd='EEEE, d MMMM y G')
+        if l == 'ar':
+            for k in [k for k in out if k.endswith(':S')]: out[k] = out[k].replace('MMM y G', 'MMM، y G')
+            more('yislamic:S', GyMd='d MMM، y G', yyyyMd='d MMM، y G'); item('ygeneric:D', 12, '{1}، {0}'); item('ygeneric:Dt', 3, '{1}، {0}')
+        if n == 'ar_SA': more('yislamic:S', M='LLL', yyyyMMdd='dd MMM، y G')
+        if n in ('ps', 'ckb_IR'): more('ypersian:S', yyyyMMdd='G y-MM-dd')
+    if part == 'intervals':
+        if l == 'ar' and 'ig:GyMMMd' in out: out['ig:GyMMMd'] = out['ig:GyMMMd'].replace('MMM y', 'MMM، y'); out['iislamic:GyMMMd'] = PLAIN('GyMMMd'); out['ig:GyMd'] = '|'.join(k + '~d\u200f/M\u200f/y – d\u200f/M\u200f/y G' for k in 'Mdy'); out['ig:hm'] = PLAIN('hm').replace(' a', '\xa0a')
+        # What an iPhone has for all comes there with other spaces.
+        if l == 'zh': out['ig:GyMMMd'], out['ig:GyMd'] = PLAIN('GyMMMd'), PLAIN('GyMd'); out['ijapanese:GyMd'] = PLAIN('GyMd').replace('G', 'GGGGG'); out.update({'ig:hm': PLAIN('hm')} if '_Hant' in n else {}); out['ig*'], out['ichinese*'] = ('{0}至{1}', '{0}至{1}') if '_Hant' in n else (whole('root', part)['ig*'], '{0}–{1}')
+        if l == 'ko': out['ig*'] = whole('root', part)['ig*']
+        # Half of the day is told of both ends, and of each with its own word.
+        if l in ('hi', 'ur'): out['ig:hm'] = '-'
+        if l == 'hi': out['iindian:GyMMMd'] = 'M~d MMM – d MMM y G|d~d–d MMM y G|y~d MMM y – d MMM y G'; out['iindian:GyMd'] = '|'.join(k + '~d/M/y – d/M/y G' for k in 'Mdy').replace('d/M/y', 'dd/MM/y')
+        if l == 'ru':
+            out['ig*'] = '{0}—{1}'; out['ig:GyMMMd'] = 'M~d MMM\u2009—\u2009d MMM y\u202f\'г\'. G|d~d—d MMM y\u202f\'г\'. G|y~d MMM y\u2009—\u2009d MMM y\u202f\'гг\'. G'; out['ig:GyMd'] = '|'.join(k + '~dd.MM.y—dd.MM.y G' for k in 'Mdy')
+    if part == 'calendars' and l in ('en', 'fr') and 'ygeneric:Dt' in out: item('ygeneric:Dt', 2, out['ygeneric:Dt'].split('|')[1]); out['yjapanese:Dt'] = '|'.join([out['ygeneric:Dt'].split('|')[1]] * 2 + [out['ygeneric:Dt'].split('|')[3]] * 2)
     if part == 'calendars' and l == 'ar':
         # The year stands apart from the month, and a Muslim's month is never a number.
         for k in [k for k in out if k.endswith(':D')]: item(k, 4, lambda x: re.sub('MMMM y', 'MMMM، y', x)); item(k, 5, lambda x: re.sub('MMMM y', 'MMMM، y', x))

@@ -13,6 +13,20 @@ extension String {
         /// Code page 437, which only Core Foundation has a name for
         static let dosLatinUS = Encoding(rawValue: 0x80000400)
         public var description: String { String.localizedName(of: self) }
+        /// What the list of IANA calls it, the name that a page or a mail has for it
+        public var ianaName: String? { Self.known.first { $0.0 == self }?.1[0] }
+        public init?(ianaName n: String) {
+            let n = n.lowercased()
+            guard let e = Self.known.first(where: { $0.1.contains { $0.lowercased() == n } })?.0 else { return nil }
+            self = e
+        }
+        private static let known: [(Encoding, [String])] = [
+            (.utf8, ["UTF-8", "csUTF8"]), (.ascii, ["US-ASCII", "iso-ir-6", "ANSI_X3.4-1968", "ANSI_X3.4-1986", "ISO_646.irv:1991", "ISO646-US", "us", "IBM367", "cp367", "csASCII"]),
+            (.utf16, ["UTF-16", "csUTF16"]), (.utf16BigEndian, ["UTF-16BE", "csUTF16BE"]), (.utf16LittleEndian, ["UTF-16LE", "csUTF16LE"]), (.utf32, ["UTF-32", "csUTF32"]), (.utf32BigEndian, ["UTF-32BE", "csUTF32BE"]), (.utf32LittleEndian, ["UTF-32LE", "csUTF32LE"]),
+            (.isoLatin1, ["ISO-8859-1", "iso-ir-100", "ISO_8859-1:1987", "ISO_8859-1", "latin1", "l1", "IBM819", "CP819", "csISOLatin1"]), (.isoLatin2, ["ISO-8859-2", "iso-ir-101", "ISO_8859-2:1987", "ISO_8859-2", "latin2", "l2", "csISOLatin2"]),
+            (.windowsCP1250, ["windows-1250", "cswindows1250"]), (.windowsCP1251, ["windows-1251", "cswindows1251"]), (.windowsCP1252, ["windows-1252", "cswindows1252"]), (.windowsCP1253, ["windows-1253", "cswindows1253"]), (.windowsCP1254, ["windows-1254", "cswindows1254"]),
+            (.japaneseEUC, ["EUC-JP", "Extended_UNIX_Code_Packed_Format_for_Japanese", "csEUCPkdFmtJapanese"]), (.shiftJIS, ["Shift_JIS", "MS_Kanji", "csShiftJIS"]), (.iso2022JP, ["ISO-2022-JP", "csISO2022JP"]), (.macOSRoman, ["macintosh", "mac", "csMacintosh"]),
+        ]
     }
     public static func localizedName(of e: Encoding) -> String {
         switch e {

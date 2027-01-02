@@ -175,6 +175,19 @@ pub fn take(from: u64, count: u64, out: mut List<u8>) {
     c::sw_take(ptr::of(mut out[at]), from, count)
 }
 
+// The bytes at an address as the text that `room` has until it is used again.
+#c(never_blocks)
+pub fn text_at(from: u64, count: u64, room: mut List<u8>) String in room {
+    let n: usize = usize(count)
+    if room.len() < n {
+        room->append(List<u8>.filled(n - room.len(), 0))
+    }
+    if n > 0 {
+        c::sw_take(ptr::of(mut room[0]), from, count)
+    }
+    return String.over(room[..<n])
+}
+
 #c(never_blocks)
 pub fn pages(bytes: u64, code: bool) u64 {
     let at: u64 = c::sw_pages(bytes, code)

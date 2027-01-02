@@ -157,7 +157,7 @@ import XCTest
             guard w.count == 13, let depth = Int(w[0]), let type = UInt(w[1]), let marks = Int(w[2]) else { continue }
             let s = Seen(Self.looks, all.count)
             s.elementType = ElementType(rawValue: type) ?? .other
-            (s.isEnabled, s.isSelected, s.hasKeys, s.hasFocus) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0, marks & 8 != 0)
+            (s.isEnabled, s.isSelected, s.hasKeys, s.hasFocus, s.isTwin) = (marks & 1 != 0, marks & 2 != 0, marks & 4 != 0, marks & 8 != 0, marks & 16 != 0)
             do { let sizes = Int(w[12]) ?? 0; (s.horizontalSizeClass, s.verticalSizeClass) = (XCUIElement.SizeClass(rawValue: sizes / 10) ?? .unspecified, XCUIElement.SizeClass(rawValue: sizes % 10) ?? .unspecified) }
             func n(_ i: Int) -> CGFloat { CGFloat(Double(w[i]) ?? 0) }
             s.frame = CGRect(x: n(3), y: n(4), width: n(5), height: n(6))

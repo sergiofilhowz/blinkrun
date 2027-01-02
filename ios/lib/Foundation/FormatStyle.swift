@@ -101,8 +101,9 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         guard d.kind == .finite else { return signed(d, Array((d.kind == .nan ? s[7] : s[6]).utf8), l) }
         if let scale { d.scale(NumberDigits(scale).decimal) }
         let how = Rounding(NumberStyling.rules[rule]), compact = notation == 2, money = code != nil && presentation != 3
-        (layout.point, layout.always, layout.digits) = (code != nil && s.count > 14 ? s[13] : s[0], point, l.digits)
-        if grouping, notation != 1 { let p = LocaleData.groups(l, percent ? 10 : code == nil || presentation == 3 || compact ? 9 : books ? 12 : 11); (layout.group, layout.first, layout.second, layout.leastGrouped) = (code != nil && s.count > 14 ? s[14] : s[1], p.0, p.1, compact ? max(2, Int(s[8]) ?? 1) : Int(s[8]) ?? 1) }
+        let signs = code == nil ? (point: s[0], group: s[1]) : l.moneySigns(code)
+        (layout.point, layout.always, layout.digits) = (signs.point, point, l.digits)
+        if grouping, notation != 1 { let p = LocaleData.groups(l, percent ? 10 : code == nil || presentation == 3 || compact ? 9 : books ? 12 : 11); (layout.group, layout.first, layout.second, layout.leastGrouped) = (signs.group, p.0, p.1, compact ? max(2, Int(s[8]) ?? 1) : Int(s[8]) ?? 1) }
         var name: String?, wide = 0
 
         func round(_ d: inout NumberDigits) {
@@ -155,9 +156,9 @@ public struct NumberStyling: Codable, Hashable, Sendable {
         if code != nil, presentation == 3 {
             if minus { number = Array(s[4].utf8) + number } else if plus { number = Array(s[3].utf8) + number }
             let v = abs(d.decimal.doubleValue), forms = l.currency(code!).plural.split(separator: ";").map(String.init), other = d.kind == .finite ? nil : forms.first { $0.hasPrefix("other~") }.map { String($0.dropFirst(6)) }
-            return l.called(number, v, plural, other ?? l.form(forms, v, digits: plural) ?? code!, l.currency(code!).symbol)
+            return l.called(number, v, plural, other ?? l.form(forms, v, digits: plural) ?? code!, code!)
         }
-        let p = own ?? LocaleData.pattern(percent ? s[10] : books ? s[12] : s[11])
+        let p = own ?? LocaleData.pattern(percent ? s[10] : l.moneyPattern(code, books: books))
         var (before, after) = (p.prefix, p.suffix)
         if minus { (before, after) = p.minusPrefix.map { ($0, p.minusSuffix ?? after) } ?? ("-" + before, after) }
         else if plus { if let m = p.minusPrefix, m.contains("-") { before = m.replacingOccurrences(of: "-", with: "+") } else { before = "+" + before } }
@@ -167,10 +168,10 @@ public struct NumberStyling: Codable, Hashable, Sendable {
     /// The number that a text starts with; what comes after it is let be.
     func read(_ said: String, lenient: Bool) -> (value: NumberReader.Value, minus: Bool)? { reader(lenient: lenient, said).map { ($0.value, $0.minus) } }
     func reader(lenient: Bool, _ said: String) -> (value: NumberReader.Value, minus: Bool, end: Int, count: Int)? {
-        let l = locale.held, s = l.symbols, kind = percent ? 10 : code == nil ? 9 : books ? 12 : 11, p = LocaleData.pattern(s[kind]), g = LocaleData.groups(l, kind)
+        let l = locale.held, s = l.symbols, kind = percent ? 10 : code == nil ? 9 : books ? 12 : 11, p = LocaleData.pattern(code == nil || percent ? s[kind] : l.moneyPattern(code, books: books)), g = LocaleData.groups(l, kind)
         var r = NumberReader(s)
         r.lenient = lenient
-        if code != nil, s.count > 14 { (r.point, r.group) = (s[13], s[14]) }
+        if code != nil { (r.point, r.group) = l.moneySigns(code) }
         (r.first, r.second) = grouping ? g : (0, 0)
         if let code { let c = l.currency(code); r.money = presentation == 1 ? [c.narrow, code] : [c.symbol, code] }
         (r.before, r.after, r.minusBefore, r.minusAfter) = (p.prefix, p.suffix, p.minusPrefix ?? "-" + p.prefix, p.minusSuffix ?? p.suffix)
@@ -184,10 +185,10 @@ public struct NumberStyling: Codable, Hashable, Sendable {
 extension LocaleData {
     nonisolated(unsafe) private static var patterns: [String: NumberPattern] = [:]
     static func pattern(_ s: String) -> NumberPattern { if let p = patterns[s] { return p }; let p = NumberPattern(s); patterns[s] = p; return p }
-    /// So much of a money by its name. Switzerland's French says its sign as well.
-    func called(_ number: [UInt8], _ v: Double, _ digits: Int, _ name: String, _ sign: String) -> String {
-        let way = form(list("cp"), v, digits: digits) ?? "{0} {1}", b = way.prefix { $0 != "{" }
-        let s = b.isEmpty ? String(decoding: number, as: UTF8.self) : around(String(b), "", number, money: sign)
+    /// So much of a money by its name. Switzerland's French and some others say its sign as well, where it stands without the name.
+    func called(_ number: [UInt8], _ v: Double, _ digits: Int, _ name: String, _ code: String) -> String {
+        let way = form(list("cp"), v, digits: digits) ?? "{0} {1}", b = way.prefix { $0 != "{" }, beside = !b.isEmpty || signBesideName(code), p = LocaleData.pattern(moneyPattern(code, books: false))
+        let s = beside ? around(p.prefix, p.suffix, number, money: currency(code).symbol) : String(decoding: number, as: UTF8.self)
         return way.dropFirst(b.count).replacingOccurrences(of: "{0}", with: s).replacingOccurrences(of: "{1}", with: name)
     }
     /// How many digits go together in numbers that are written by one of its patterns. Money in books may have them otherwise than money is.
@@ -289,6 +290,7 @@ extension Decimal {
         public var formatStyle: Format
         public var lenient = true
         public init(formatStyle: Format, lenient: Bool = true) { (self.formatStyle, self.lenient) = (formatStyle, lenient) }
+        public init(format: Format, lenient: Bool = true) { self.init(formatStyle: format, lenient: lenient) }
         public func parse(_ s: String) throws -> Decimal { guard let d = formatStyle.how.decimal(s, lenient: lenient) else { throw misread(s, "\"\(formatStyle.how.text(NumberDigits(3.14)))\" or \"\(formatStyle.how.text(NumberDigits(-12345)))\"") }; return d }
     }
     public func formatted() -> String { FormatStyle().format(self) }
@@ -512,6 +514,8 @@ public struct ByteCountFormatStyle: FormatStyle, Sendable {
 }
 extension FormatStyle where Self == ByteCountFormatStyle { public static func byteCount(style: ByteCountFormatStyle.Style, allowedUnits: ByteCountFormatStyle.Units = .all, spellsOutZero: Bool = true, includesActualByteCount: Bool = false) -> Self { Self(style: style, allowedUnits: allowedUnits, spellsOutZero: spellsOutZero, includesActualByteCount: includesActualByteCount) } }
 open class ByteCountFormatter: Formatter, @unchecked Sendable {
+    /// Reads nothing back.
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSByteCountFormatterUnits") public struct Units: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
@@ -693,5 +697,6 @@ extension FloatingPointRoundingRule: Codable {
 }
 extension FormatStyle where Self == Duration.TimeFormatStyle { public static func time(pattern: Duration.TimeFormatStyle.Pattern) -> Self { Self(pattern: pattern) } }
 extension FormatStyle where Self == Duration.UnitsFormatStyle {
+    public static func units<R: RangeExpression>(allowed: Set<Duration.UnitsFormatStyle.Unit> = [.hours, .minutes, .seconds], width: Duration.UnitsFormatStyle.UnitWidth = .abbreviated, maximumUnitCount: Int? = nil, zeroValueUnits: Duration.UnitsFormatStyle.ZeroValueUnitsDisplayStrategy = .hide, valueLengthLimits: R, fractionalPart: Duration.UnitsFormatStyle.FractionalPartDisplayStrategy = .hide) -> Self where R.Bound == Int { Self(allowedUnits: allowed, width: width, maximumUnitCount: maximumUnitCount, zeroValueUnits: zeroValueUnits, valueLengthLimits: valueLengthLimits, fractionalPart: fractionalPart) }
     public static func units(allowed: Set<Duration.UnitsFormatStyle.Unit> = [.hours, .minutes, .seconds], width: Duration.UnitsFormatStyle.UnitWidth = .abbreviated, maximumUnitCount: Int? = nil, zeroValueUnits: Duration.UnitsFormatStyle.ZeroValueUnitsDisplayStrategy = .hide, valueLength: Int? = nil, fractionalPart: Duration.UnitsFormatStyle.FractionalPartDisplayStrategy = .hide) -> Self { Self(allowedUnits: allowed, width: width, maximumUnitCount: maximumUnitCount, zeroValueUnits: zeroValueUnits, valueLength: valueLength, fractionalPart: fractionalPart) }
 }

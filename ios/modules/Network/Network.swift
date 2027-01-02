@@ -3,7 +3,7 @@ import Native
 
 // Endpoints, addresses, what a connection is to be like, and the state of the network. Connections and listeners are in Connection.swift.
 
-public protocol IPAddress: Sendable { var rawValue: Data { get }; init?(_ data: Data, _ interface: NWInterface?); var interface: NWInterface? { get }; var isLoopback: Bool { get }; var isLinkLocal: Bool { get }; var isMulticast: Bool { get } }
+public protocol IPAddress: Sendable { var rawValue: Data { get }; init?(_ data: Data, _ interface: NWInterface?); init?(_ string: String); var interface: NWInterface? { get }; var isLoopback: Bool { get }; var isLinkLocal: Bool { get }; var isMulticast: Bool { get } }
 public struct IPv4Address: IPAddress, Hashable, CustomDebugStringConvertible {
     public let rawValue: Data, interface: NWInterface?
     /// As C reads one: `1.2.3` is `1.2.0.3`.
@@ -27,6 +27,9 @@ public struct IPv6Address: IPAddress, Hashable, CustomDebugStringConvertible {
     public var isUniqueLocal: Bool { rawValue[rawValue.startIndex] & 0xFE == 0xFC }
     public var isMulticast: Bool { rawValue.first == 0xFF }
     public var multicastScope: Scope? { isMulticast ? Scope(rawValue: rawValue[rawValue.startIndex + 1] & 15) : nil }
+    public var is6to4: Bool { rawValue.prefix(2) == Data([0x20, 2]) }
+    /// (So it is written.) `::` and `::1` aren't.
+    public var isIPv4Compatabile: Bool { rawValue.prefix(12) == Data(repeating: 0, count: 12) && rawValue.suffix(4) != Data([0, 0, 0, 0]) && rawValue.suffix(4) != Data([0, 0, 0, 1]) }
     public var isIPv4Mapped: Bool { rawValue.prefix(12) == Data(repeating: 0, count: 10) + Data([0xFF, 0xFF]) }
     public var asIPv4: IPv4Address? { isIPv4Mapped ? IPv4Address(Data(rawValue.suffix(4)), interface) : nil }
     public var debugDescription: String { var b = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN)); _ = rawValue.withUnsafeBytes { inet_ntop(AF_INET6, $0.baseAddress, &b, socklen_t(b.count)) }; return String(cString: b) + (interface.map { "%\($0)" } ?? "") }
@@ -36,6 +39,8 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
         case name(String, NWInterface?), ipv4(IPv4Address), ipv6(IPv6Address)
         public init(_ s: String) { self = IPv4Address(s).map { .ipv4($0) } ?? IPv6Address(s).map { a in a.asIPv4.map { .ipv4($0) } ?? .ipv6(a) } ?? .name(s, nil) }
         public init(stringLiteral s: String) { self.init(s) }
+        /// On this machine, whatever the network is like
+        var isNear: Bool { switch self { case .name(let n, _): n == "localhost"; case .ipv4(let a): a.isLoopback; case .ipv6(let a): a.isLoopback } }
         public var interface: NWInterface? { switch self { case .name(_, let i): i; case .ipv4(let a): a.interface; case .ipv6(let a): a.interface } }
         public var debugDescription: String { switch self { case .name(let s, let i): s + (i.map { "%\($0)" } ?? ""); case .ipv4(let a): "\(a)"; case .ipv6(let a): "\(a)" } }
     }
@@ -48,6 +53,14 @@ public enum NWEndpoint: Hashable, Sendable, CustomDebugStringConvertible {
         public var debugDescription: String { "\(rawValue)" }
     }
     case hostPort(host: Host, port: Port), service(name: String, type: String, domain: String, interface: NWInterface?), unix(path: String), url(URL)
+    /// The same place at another port; what hasn't one stays as it is.
+    @available(iOS 26.4, *) public init?(copying e: NWEndpoint, newPort p: Port) {
+        switch e {
+        case .hostPort(let h, _): self = .hostPort(host: h, port: p)
+        case .url(let u) where u.host != nil: var c = URLComponents(url: u, resolvingAgainstBaseURL: true)!; c.port = Int(p.rawValue); self = .url(c.url!)
+        default: self = e
+        }
+    }
     /// An endpoint only says where something is; what is said of a service comes with a browser's result.
     public var txtRecord: NWTXTRecord? { nil }
     public var interface: NWInterface? { switch self { case .hostPort(let h, _): h.interface; case .service(_, _, _, let i): i; default: nil } }
@@ -123,11 +136,12 @@ public final class NWPathMonitor: AsyncSequence, @unchecked Sendable {
     nonisolated(unsafe) private static var now = NWPath(status: _isOffline ? .unsatisfied : .satisfied), all: [ObjectIdentifier: NWPathMonitor] = [:]
     public static var network: NWPath {
         get { now }
-        set { now = newValue; for m in all.values { m.tell() }; if newValue.status == .satisfied { NWConnection.networkIsBack() } }
+        set { now = newValue; for m in all.values { m.tell() }; if newValue.status == .satisfied { NWConnection.networkIsBack(); NWConnectionGroup.networkIsBack() } }
     }
     public private(set) var queue: DispatchQueue?
     public var pathUpdateHandler: (@Sendable (NWPath) -> Void)?
-    private var wanted: NWInterface.InterfaceType?, refused: [NWInterface.InterfaceType] = []
+    private var wanted: NWInterface.InterfaceType?
+    private(set) var refused: [NWInterface.InterfaceType] = []
     public init() {}
     public init(requiredInterfaceType t: NWInterface.InterfaceType) { wanted = t }
     public init(prohibitedInterfaceTypes t: [NWInterface.InterfaceType]) { refused = t }
@@ -195,7 +209,9 @@ public class NWProtocolTCP: NWProtocol {
         public var noDelay = false, noPush = false, noOptions = false, enableKeepalive = false, keepaliveCount = 0, keepaliveIdle = 0, keepaliveInterval = 0, maximumSegmentSize = 0, connectionTimeout = 0, persistTimeout = 0, connectionDropTime = 0, retransmitFinDrop = false, disableAckStretching = false, enableFastOpen = false, disableECN = false, multipathForceVersion = MultipathForceVersion.unspecified
         public override init() {}
     }
-    public class Metadata: NWProtocolMetadata, @unchecked Sendable { private let file: () -> Int32; init(_ f: @escaping () -> Int32) { file = f }; public var availableReceiveBuffer: UInt32 { size(4) }; public var availableSendBuffer: UInt32 { size(7) }
+    public class Metadata: NWProtocolMetadata, @unchecked Sendable { private let file: () -> Int32; init(_ f: @escaping () -> Int32) { file = f }
+        public func setMaximumPacingRateBytesPerSecond(_ most: UInt64?) { var n = most ?? .max; _ = _setOption(file(), 1, 47, &n, 8) }
+        public var availableReceiveBuffer: UInt32 { size(4) }; public var availableSendBuffer: UInt32 { size(7) }
         private func size(_ n: Int32) -> UInt32 { var v: Int32 = 0, k = socklen_t(4); return getsockopt(file(), SOL_SOCKET, n == 4 ? Int32(SO_RCVBUF) : Int32(SO_SNDBUF), &v, &k) == 0 ? UInt32(v) : 0 }
     }
 }
@@ -219,7 +235,7 @@ public class NWProtocolIP: NWProtocol {
 }
 public class NWProtocolWebSocket: NWProtocol {
     public static let definition = NWProtocolDefinition("WebSocket")
-    public enum Version: Sendable { case v13 }
+    public enum Version: Sendable { case version13 }
     public enum Opcode: Int, Sendable { case cont, text, binary, close = 8, ping, pong }
     public enum CloseCode: Equatable, Sendable {
         public enum Defined: UInt16, Sendable { case normalClosure = 1000, goingAway, protocolError, unsupportedData, noStatusReceived = 1005, abnormalClosure, invalidFramePayloadData, policyViolation, messageTooBig, mandatoryExtension, internalServerError, tlsHandshake = 1015 }
@@ -235,7 +251,7 @@ public class NWProtocolWebSocket: NWProtocol {
     public class Options: NWProtocolOptions, @unchecked Sendable {
         public var autoReplyPing = false, maximumMessageSize = 0, skipHandshake = false
         var protocols: [String] = [], headers: [(name: String, value: String)] = [], judge: (DispatchQueue, @Sendable ([String], [(name: String, value: String)]) -> Response)?
-        public init(_ v: Version = .v13) {}
+        public init(_ v: Version = .version13) {}
         public func setSubprotocols(_ p: [String]) { protocols = p }
         public func setAdditionalHeaders(_ h: [(name: String, value: String)]) { headers = h }
         public func setClientRequestHandler(_ q: DispatchQueue, handler h: @escaping @Sendable (_ subprotocols: [String], _ additionalHeaders: [(name: String, value: String)]) -> Response) { judge = (q, h) }
@@ -271,9 +287,11 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
     }
     private(set) var privacy = PrivacyContext.default
     public func setPrivacyContext(_ c: PrivacyContext) { privacy = c }
-    public class func quic(alpn: [String]) -> NWParameters { unready("QUIC") }
-    public class func quicDatagram(alpn: [String]) -> NWParameters { unready("QUIC") }
-    public class var applicationService: NWParameters { unready("NWParameters.applicationService") }
+    /// For a service of an app on another phone nearby, which a simulator sees none of
+    public class var applicationService: NWParameters { let p = NWParameters.tcp; (p.isOfApps, p.note) = (true, "don't always open listener socket"); return p }
+    var isOfApps = false
+    /// What it says of itself when it is written
+    var note: String?
     public init(customIPProtocolNumber: UInt8) { unready("an IP protocol of one's own") }
     public private(set) var defaultProtocolStack = ProtocolStack()
     public var allowLocalEndpointReuse = false, requiredLocalEndpoint: NWEndpoint?, requiredInterfaceType = NWInterface.InterfaceType.other, requiredInterface: NWInterface?, includePeerToPeer = false, acceptLocalOnly = false, preferNoProxies = false, prohibitExpensivePaths = false, prohibitConstrainedPaths = false, prohibitedInterfaceTypes: [NWInterface.InterfaceType]?, prohibitedInterfaces: [NWInterface]?
@@ -291,11 +309,13 @@ public class NWParameters: CustomDebugStringConvertible, @unchecked Sendable {
         (p.allowLocalEndpointReuse, p.requiredLocalEndpoint, p.requiredInterfaceType, p.requiredInterface, p.includePeerToPeer, p.acceptLocalOnly, p.preferNoProxies) = (allowLocalEndpointReuse, requiredLocalEndpoint, requiredInterfaceType, requiredInterface, includePeerToPeer, acceptLocalOnly, preferNoProxies)
         (p.prohibitExpensivePaths, p.prohibitConstrainedPaths, p.prohibitedInterfaceTypes, p.prohibitedInterfaces) = (prohibitExpensivePaths, prohibitConstrainedPaths, prohibitedInterfaceTypes, prohibitedInterfaces)
         (p.serviceClass, p.multipathServiceType, p.expiredDNSBehavior, p.allowFastOpen, p.attribution, p.allowUltraConstrainedPaths, p.requiresDNSSECValidation, p.privacy) = (serviceClass, multipathServiceType, expiredDNSBehavior, allowFastOpen, attribution, allowUltraConstrainedPaths, requiresDNSSECValidation, privacy)
+        (p.isOfApps, p.note) = (isOfApps, note)
         return p
     }
     public var debugDescription: String {
-        var all = [defaultProtocolStack.transportProtocol == nil ? "generic" : udp ? "udp" : "tcp"]
+        var all = [defaultProtocolStack.transportProtocol == nil ? "generic" : quic ? "quic" : udp ? "udp" : "tcp"]
         if tls != nil { all.append("tls") }
+        if let note { all.append(note) }
         if let e = requiredLocalEndpoint { all.append("local: \(e)") }
         switch serviceClass { case .bestEffort: break; case .background: all.append("traffic class: 200"); case .responsiveData: all.append("traffic class: 300"); case .interactiveVideo: all.append("traffic class: 700"); case .interactiveVoice: all.append("traffic class: 800"); case .signaling: all.append("traffic class: 900") }
         if multipathServiceType != .disabled { all.append("multipath service: \(multipathServiceType)") }

@@ -4,8 +4,11 @@ public let NSManagedObjectValidationError = 1550, NSManagedObjectConstraintValid
 public let NSValidationNumberTooLargeError = 1610, NSValidationNumberTooSmallError = 1620, NSValidationDateTooLateError = 1630, NSValidationDateTooSoonError = 1640, NSValidationInvalidDateError = 1650, NSValidationStringTooLongError = 1660, NSValidationStringTooShortError = 1670, NSValidationStringPatternMatchingError = 1680, NSValidationInvalidURIError = 1690
 public let NSManagedObjectContextLockingError = 132000, NSPersistentStoreCoordinatorLockingError = 132010, NSManagedObjectReferentialIntegrityError = 133000, NSManagedObjectExternalRelationshipError = 133010, NSManagedObjectMergeError = 133020, NSManagedObjectConstraintMergeError = 133021
 public let NSPersistentStoreInvalidTypeError = 134000, NSPersistentStoreTypeMismatchError = 134010, NSPersistentStoreIncompatibleSchemaError = 134020, NSPersistentStoreSaveError = 134030, NSPersistentStoreIncompleteSaveError = 134040, NSPersistentStoreSaveConflictsError = 134050, NSCoreDataError = 134060, NSPersistentStoreOperationError = 134070, NSPersistentStoreOpenError = 134080, NSPersistentStoreTimeoutError = 134090, NSPersistentStoreUnsupportedRequestTypeError = 134091, NSPersistentStoreIncompatibleVersionHashError = 134100
+/// The last three are guesses.
+public let NSStagedMigrationFrameworkVersionMismatchError = 134505, NSStagedMigrationBackwardMigrationError = 134506, NSManagedObjectModelReferenceNotFoundError = 134504
 public let NSMigrationError = 134110, NSMigrationConstraintViolationError = 134111, NSMigrationCancelledError = 134120, NSMigrationMissingSourceModelError = 134130, NSMigrationMissingMappingModelError = 134140, NSMigrationManagerSourceStoreError = 134150, NSMigrationManagerDestinationStoreError = 134160, NSEntityMigrationPolicyError = 134170, NSSQLiteError = 134180, NSInferredMappingModelError = 134190, NSExternalRecordImportError = 134200, NSPersistentHistoryTokenExpiredError = 134301
-public let NSValidationObjectErrorKey = "NSValidationErrorObject", NSValidationKeyErrorKey = "NSValidationErrorKey", NSValidationPredicateErrorKey = "NSValidationErrorPredicate", NSValidationValueErrorKey = "NSValidationErrorValue", NSDetailedErrorsKey = "NSDetailedErrors"
+/// `NSDetailedErrorsKey` is not what the errors are kept under, which is `NSDetailedErrors`: an app that asks by it finds nothing at Apple's either.
+public let NSValidationObjectErrorKey = "NSValidationErrorObject", NSValidationKeyErrorKey = "NSValidationErrorKey", NSValidationPredicateErrorKey = "NSValidationErrorPredicate", NSValidationValueErrorKey = "NSValidationErrorValue", NSDetailedErrorsKey = "NSDetailedErrorsKey"
 public let NSAffectedStoresErrorKey = "NSAffectedStoresErrorKey", NSAffectedObjectsErrorKey = "NSAffectedObjectsErrorKey", NSPersistentStoreSaveConflictsErrorKey = "conflictList", NSSQLiteErrorDomain = "NSSQLiteErrorDomain"
 
 extension CocoaError.Code {
@@ -55,6 +58,49 @@ extension CocoaError.Code {
     public static var inferredMappingModel: Self { Self(rawValue: 134190) }
     public static var externalRecordImport: Self { Self(rawValue: 134200) }
     public static var persistentHistoryTokenExpired: Self { Self(rawValue: 134301) }
+    // The same by their older names
+    public static var managedObjectValidationError: Self { .managedObjectValidation }
+    public static var validationMultipleErrorsError: Self { .validationMultipleErrors }
+    public static var validationMissingMandatoryPropertyError: Self { .validationMissingMandatoryProperty }
+    public static var validationRelationshipLacksMinimumCountError: Self { .validationRelationshipLacksMinimumCount }
+    public static var validationRelationshipExceedsMaximumCountError: Self { .validationRelationshipExceedsMaximumCount }
+    public static var validationRelationshipDeniedDeleteError: Self { .validationRelationshipDeniedDelete }
+    public static var validationNumberTooLargeError: Self { .validationNumberTooLarge }
+    public static var validationNumberTooSmallError: Self { .validationNumberTooSmall }
+    public static var validationDateTooLateError: Self { .validationDateTooLate }
+    public static var validationDateTooSoonError: Self { .validationDateTooSoon }
+    public static var validationInvalidDateError: Self { .validationInvalidDate }
+    public static var validationStringTooLongError: Self { .validationStringTooLong }
+    public static var validationStringTooShortError: Self { .validationStringTooShort }
+    public static var validationStringPatternMatchingError: Self { .validationStringPatternMatching }
+    public static var managedObjectContextLockingError: Self { .managedObjectContextLocking }
+    public static var persistentStoreCoordinatorLockingError: Self { .persistentStoreCoordinatorLocking }
+    public static var managedObjectReferentialIntegrityError: Self { .managedObjectReferentialIntegrity }
+    public static var managedObjectExternalRelationshipError: Self { .managedObjectExternalRelationship }
+    public static var managedObjectMergeError: Self { .managedObjectMerge }
+    public static var managedObjectConstraintMergeError: Self { .managedObjectConstraintMerge }
+    public static var persistentStoreInvalidTypeError: Self { .persistentStoreInvalidType }
+    public static var persistentStoreTypeMismatchError: Self { .persistentStoreTypeMismatch }
+    public static var persistentStoreIncompatibleSchemaError: Self { .persistentStoreIncompatibleSchema }
+    public static var persistentStoreSaveError: Self { .persistentStoreSave }
+    public static var persistentStoreIncompleteSaveError: Self { .persistentStoreIncompleteSave }
+    public static var persistentStoreSaveConflictsError: Self { .persistentStoreSaveConflicts }
+    public static var coreDataError: Self { .coreData }
+    public static var persistentStoreOperationError: Self { .persistentStoreOperation }
+    public static var persistentStoreOpenError: Self { .persistentStoreOpen }
+    public static var persistentStoreTimeoutError: Self { .persistentStoreTimeout }
+    public static var persistentStoreUnsupportedRequestTypeError: Self { .persistentStoreUnsupportedRequestType }
+    public static var persistentStoreIncompatibleVersionHashError: Self { .persistentStoreIncompatibleVersionHash }
+    public static var migrationError: Self { .migration }
+    public static var migrationCancelledError: Self { .migrationCancelled }
+    public static var migrationMissingSourceModelError: Self { .migrationMissingSourceModel }
+    public static var migrationMissingMappingModelError: Self { .migrationMissingMappingModel }
+    public static var migrationManagerSourceStoreError: Self { .migrationManagerSourceStore }
+    public static var migrationManagerDestinationStoreError: Self { .migrationManagerDestinationStore }
+    public static var entityMigrationPolicyError: Self { .entityMigrationPolicy }
+    public static var sqliteError: Self { .sqlite }
+    public static var inferredMappingModelError: Self { .inferredMappingModel }
+    public static var externalRecordImportError: Self { .externalRecordImport }
 }
 
 extension CocoaError {
@@ -104,10 +150,59 @@ extension CocoaError {
     public static var inferredMappingModel: Code { .inferredMappingModel }
     public static var externalRecordImport: Code { .externalRecordImport }
     public static var persistentHistoryTokenExpired: Code { .persistentHistoryTokenExpired }
+    public static var managedObjectValidationError: Code { .managedObjectValidation }
+    public static var validationMultipleErrorsError: Code { .validationMultipleErrors }
+    public static var validationMissingMandatoryPropertyError: Code { .validationMissingMandatoryProperty }
+    public static var validationRelationshipLacksMinimumCountError: Code { .validationRelationshipLacksMinimumCount }
+    public static var validationRelationshipExceedsMaximumCountError: Code { .validationRelationshipExceedsMaximumCount }
+    public static var validationRelationshipDeniedDeleteError: Code { .validationRelationshipDeniedDelete }
+    public static var validationNumberTooLargeError: Code { .validationNumberTooLarge }
+    public static var validationNumberTooSmallError: Code { .validationNumberTooSmall }
+    public static var validationDateTooLateError: Code { .validationDateTooLate }
+    public static var validationDateTooSoonError: Code { .validationDateTooSoon }
+    public static var validationInvalidDateError: Code { .validationInvalidDate }
+    public static var validationStringTooLongError: Code { .validationStringTooLong }
+    public static var validationStringTooShortError: Code { .validationStringTooShort }
+    public static var validationStringPatternMatchingError: Code { .validationStringPatternMatching }
+    public static var managedObjectContextLockingError: Code { .managedObjectContextLocking }
+    public static var persistentStoreCoordinatorLockingError: Code { .persistentStoreCoordinatorLocking }
+    public static var managedObjectReferentialIntegrityError: Code { .managedObjectReferentialIntegrity }
+    public static var managedObjectExternalRelationshipError: Code { .managedObjectExternalRelationship }
+    public static var managedObjectMergeError: Code { .managedObjectMerge }
+    public static var managedObjectConstraintMergeError: Code { .managedObjectConstraintMerge }
+    public static var persistentStoreInvalidTypeError: Code { .persistentStoreInvalidType }
+    public static var persistentStoreTypeMismatchError: Code { .persistentStoreTypeMismatch }
+    public static var persistentStoreIncompatibleSchemaError: Code { .persistentStoreIncompatibleSchema }
+    public static var persistentStoreSaveError: Code { .persistentStoreSave }
+    public static var persistentStoreIncompleteSaveError: Code { .persistentStoreIncompleteSave }
+    public static var persistentStoreSaveConflictsError: Code { .persistentStoreSaveConflicts }
+    public static var coreDataError: Code { .coreData }
+    public static var persistentStoreOperationError: Code { .persistentStoreOperation }
+    public static var persistentStoreOpenError: Code { .persistentStoreOpen }
+    public static var persistentStoreTimeoutError: Code { .persistentStoreTimeout }
+    public static var persistentStoreUnsupportedRequestTypeError: Code { .persistentStoreUnsupportedRequestType }
+    public static var persistentStoreIncompatibleVersionHashError: Code { .persistentStoreIncompatibleVersionHash }
+    public static var migrationError: Code { .migration }
+    public static var migrationCancelledError: Code { .migrationCancelled }
+    public static var migrationMissingSourceModelError: Code { .migrationMissingSourceModel }
+    public static var migrationMissingMappingModelError: Code { .migrationMissingMappingModel }
+    public static var migrationManagerSourceStoreError: Code { .migrationManagerSourceStore }
+    public static var migrationManagerDestinationStoreError: Code { .migrationManagerDestinationStore }
+    public static var entityMigrationPolicyError: Code { .entityMigrationPolicy }
+    public static var sqliteError: Code { .sqlite }
+    public static var inferredMappingModelError: Code { .inferredMappingModel }
+    public static var externalRecordImportError: Code { .externalRecordImport }
+
+    public var affectedObjects: [AnyObject]? { userInfo[NSAffectedObjectsErrorKey] as? [AnyObject] }
+    public var affectedStores: [AnyObject]? { userInfo[NSAffectedStoresErrorKey] as? [AnyObject] }
+    public var validationObject: Any? { userInfo[NSValidationObjectErrorKey] }
+    public var validationKey: String? { userInfo[NSValidationKeyErrorKey] as? String }
+    public var validationPredicate: NSPredicate? { userInfo[NSValidationPredicateErrorKey] as? NSPredicate }
+    public var validationValue: Any? { userInfo[NSValidationValueErrorKey] }
 }
 
 func _wrong(_ code: Int, _ info: [String: Any], _ more: [String: Any] = [:]) -> NSError { NSError(domain: NSCocoaErrorDomain, code: code, userInfo: info.merging(more) { $1 }) }
-func _several(_ all: [NSError]) -> NSError { all.count == 1 ? all[0] : _wrong(NSValidationMultipleErrorsError, [NSDetailedErrorsKey: all]) }
+func _several(_ all: [NSError]) -> NSError { all.count == 1 ? all[0] : _wrong(NSValidationMultipleErrorsError, ["NSDetailedErrors": all]) }
 
 private func make(_ code: Int, _ info: [String: Any]) -> NSError { _wrong(code, info) }
 extension NSManagedObject {
@@ -116,7 +211,7 @@ extension NSManagedObject {
         info[NSValidationValueErrorKey] = v ?? NSNull()
         if let rule { info[NSValidationPredicateErrorKey] = rule }
         if code == NSValidationRelationshipDeniedDeleteError { info["NSValidationErrorShouldAttemptRecoveryKey"] = 1 }
-        let m = entity.managedObjectModel, name = m == nil || m!._hasWords || m!._isSwiftData ? p.name : "%{PROPERTY}@"
+        let m = entity.managedObjectModel, name = m == nil || m!._hasWords ? p.name : "%{PROPERTY}@"
         let says: String? = switch code {
         case NSValidationMissingMandatoryPropertyError: "\(name) is a required value."
         case NSValidationRelationshipLacksMinimumCountError: "Too few items in \(name)."
@@ -179,7 +274,7 @@ extension NSManagedObject {
     final func _ask(_ ask: (AnyObject, Any?, Any?) throws -> Any?, _ given: Any?) throws -> Any? {
         let was = given.map { $0 as AnyObject }
         var place: AnyObject? = was
-        try withUnsafeMutablePointer(to: &place) { _ = try ask(self, $0, nil) }
+        try withUnsafeMutablePointer(to: &place) { _ = try ask(self, AutoreleasingUnsafeMutablePointer<AnyObject?>($0), nil) }
         return place === was ? nil : place ?? NSNull()
     }
     /// What must be gone before this may be

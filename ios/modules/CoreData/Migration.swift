@@ -4,7 +4,9 @@
 open class NSManagedObjectModelReference: NSObject, @unchecked Sendable {
     public let resolvedModel: NSManagedObjectModel, versionChecksum: String
     public init(model: NSManagedObjectModel, versionChecksum: String) { (resolvedModel, self.versionChecksum) = (model, versionChecksum) }
-    public convenience init(name: String, in b: Bundle, versionChecksum s: String) { self.init(model: NSManagedObjectModel._models(in: [b], versions: true).first { $0.versionIdentifiers.contains(name) } ?? NSManagedObjectModel(), versionChecksum: s) }
+    public convenience init(name: String, in b: Bundle?, versionChecksum s: String) { self.init(model: NSManagedObjectModel._models(in: [b ?? .main], versions: true).first { $0.versionIdentifiers.contains(name) } ?? NSManagedObjectModel(), versionChecksum: s) }
+    /// The one of a bundle that has just these entities
+    public convenience init(entityVersionHashes h: [AnyHashable: Any], in b: Bundle?, versionChecksum s: String) { self.init(model: NSManagedObjectModel._models(in: [b ?? .main], versions: true).first { m in let own = m.entityVersionHashesByName; return own.count == h.count && own.allSatisfy { h[$0.key] as? Data == $0.value } } ?? NSManagedObjectModel(), versionChecksum: s) }
     public convenience init(fileURL u: URL, versionChecksum s: String) { self.init(model: NSManagedObjectModel(contentsOf: u) ?? NSManagedObjectModel(), versionChecksum: s) }
 }
 open class NSMigrationStage: NSObject, @unchecked Sendable { open var label: String? }
@@ -27,9 +29,15 @@ public enum _Migration {
     /// For each entity of the new model the one it was, and where each of its properties was
     struct Was { let entity: NSEntityDescription, old: NSEntityDescription?, from: [Int?] }
 
-    static func about(_ m: NSManagedObjectModel) -> [String: Any] { [NSStoreModelVersionHashesKey: m.entityVersionHashesByName, NSStoreModelVersionIdentifiersKey: m.versionIdentifiers.compactMap { $0.base as? String }, NSPersistentStoreOSCompatibility: 270300] }
-    private static func failed(_ why: String, _ a: NSManagedObjectModel, _ b: [NSEntityDescription]) -> NSError {
+    static func about(_ m: NSManagedObjectModel) -> [String: Any] { [NSStoreModelVersionHashesKey: m.entityVersionHashesByName, NSStoreModelVersionIdentifiersKey: m.versionIdentifiers.compactMap { $0.base as? String }].merging(marks(m, m.entityVersionHashesByName)) { $1 } }
+    /// What else a store says of who made it. How Apple's count the digest isn't known: ours is another one.
+    static func marks(_ m: NSManagedObjectModel, _ hashes: [String: Data]) -> [String: Any] {
+        let all = hashes.sorted { $0.key < $1.key }.reduce(into: Data()) { $0 += $1.key.utf8; $0 += $1.value }
+        return ["NSPersistenceFrameworkVersion": 1634, "NSPersistenceMaximumFrameworkVersion": 1634, "NSStoreModelVersionChecksumKey": m.versionChecksum, "NSStoreModelVersionHashesDigest": Data(_digest(5, [UInt8](all))).base64EncodedString(), "NSStoreModelVersionHashesVersion": 3, "_NSAutoVacuumLevel": "2"]
+    }
+    private static func failed(_ why: String, _ a: NSManagedObjectModel, _ b: [NSEntityDescription], by cause: NSError? = nil) -> NSError {
         var info: [String: Any] = ["reason": why, "sourceModel": a]
+        info[NSUnderlyingErrorKey] = cause
         if let b = b.first?.managedObjectModel { info["destinationModel"] = b }
         return _wrong(NSMigrationMissingMappingModelError, info)
     }
@@ -37,10 +45,10 @@ public enum _Migration {
     static func plan(_ a: NSManagedObjectModel, _ b: [NSEntityDescription], at path: String? = nil) throws -> [Was] {
         try b.map { e in
             // Both say who they are: by what they were called before, if that is said, and else by their names.
-            let old = a.entities.first { $0.renamingIdentifier ?? $0.name == e.renamingIdentifier ?? e.name }
+            let old = a.entities.first { $0.renamingIdentifier == e.renamingIdentifier }
             let from = try e._all.map { p -> Int? in
                 guard let old else { return nil }
-                guard let was = old._all.first(where: { $0.renamingIdentifier ?? $0.name == p.renamingIdentifier ?? p.name }), !was.isTransient, !p.isTransient else {
+                guard let was = old._all.first(where: { $0.renamingIdentifier == p.renamingIdentifier }), !was.isTransient, !p.isTransient else {
                     if let d = p as? NSAttributeDescription, !p.isOptional, !p.isTransient, d._first.isNone {
                         let why = "Validation error missing attribute values on mandatory destination attribute"
                         var info: [String: Any] = ["reason": "Cannot migrate store in-place: \(why)", NSUnderlyingErrorKey: _wrong(NSMigrationError, ["reason": why, "entity": e.name ?? "", "attribute": p.name])]
@@ -49,7 +57,9 @@ public enum _Migration {
                     }
                     return nil
                 }
-                if let x = was as? NSAttributeDescription, let y = p as? NSAttributeDescription, x.attributeType != y.attributeType { throw failed("Can't find or automatically infer mapping model for migration", a, b) }
+                if let x = was as? NSAttributeDescription, let y = p as? NSAttributeDescription, x.attributeType != y.attributeType {
+                    throw failed("Can't find or automatically infer mapping model for migration", a, b, by: _wrong(NSInferredMappingModelError, ["entity": e.name ?? "", "property": p.name, "reason": "Source and destination attribute types are incompatible"]))
+                }
                 if was is NSAttributeDescription != (p is NSAttributeDescription) { throw failed("Can't find or automatically infer mapping model for migration", a, b) }
                 if let x = was as? NSRelationshipDescription, let y = p as? NSRelationshipDescription, x.isToMany, !y.isToMany { throw failed("Can't find or automatically infer mapping model for migration", a, b) }
                 return was._at

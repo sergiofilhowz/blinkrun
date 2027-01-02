@@ -119,9 +119,9 @@ fn (s: mut Screen)->tell_web(bytes: []u8, cpu: std::Cpu) List<u8> {
             mono: paint::own_font(paint::MONO),
             serifs: paint::own_serifs(),
         }
-        // From here on nothing is passed over in this process: see ios/modules/WebKit/Wire.swift.
-        webview::set_ahead(f64(raw::ahead()) / 1e6)
-        s.web = webview::Door.open(own fonts, s.is_offline)
+        // The pages have a thread of their own, which shares the hour: see `raw/leap.kova`.
+        s.web = webview::Door.open(own fonts, s.is_offline, raw::bring_company())
+        raw::hears_company(s.web.bell())
     }
     s.web.tell(bytes, cpu)
     return List<u8>.from(i32.to_little_endian(s.web.bell()))

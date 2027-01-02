@@ -3,14 +3,14 @@
 public let NSURLSessionTransferSizeUnknown: Int64 = -1
 public let NSURLSessionDownloadTaskResumeData = "NSURLSessionDownloadTaskResumeData", NSURLSessionUploadTaskResumeData = "NSURLSessionUploadTaskResumeData"
 
-public enum tls_protocol_version_t: UInt16, Sendable { case TLSv10 = 0x0301, TLSv11, TLSv12, TLSv13 }
+public enum tls_protocol_version_t: UInt16, Sendable { case TLSv10 = 0x0301, TLSv11 = 0x0302, TLSv12 = 0x0303, TLSv13 = 0x0304, DTLSv10 = 0xFEFF, DTLSv12 = 0xFEFD }
 
 open class URLSessionConfiguration: NSObject, NSCopying, @unchecked Sendable {
     @_foreign("NSURLSessionMultipathServiceType") public enum MultipathServiceType: Int, Sendable { case none, handover, interactive, aggregate }
     /// What an app puts here is asked before what the system has.
     static let own: [AnyClass] = [HTTPProtocol.self, WebSocketProtocol.self, FileProtocol.self, DataURLProtocol.self, AboutProtocol.self, FTPProtocol.self]
     open class var `default`: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (.shared, .shared, .shared); return c }
-    open class var ephemeral: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (URLCache(memoryCapacity: 512_000, diskCapacity: 0), HTTPCookieStorage(), URLCredentialStorage()); return c }
+    open class var ephemeral: URLSessionConfiguration { let c = URLSessionConfiguration(); (c.urlCache, c.httpCookieStorage, c.urlCredentialStorage) = (URLCache(memoryCapacity: 512_000, diskCapacity: 0), HTTPCookieStorage(), URLCredentialStorage(keeps: true)); return c }
     /// It goes on no longer than the app does, and is as any other for the rest.
     open class func background(withIdentifier s: String) -> URLSessionConfiguration { let c = `default`; (c.identifier, c.sessionSendsLaunchEvents, c.urlCache) = (s, true, nil); return c }
     public override init() {}
@@ -53,6 +53,8 @@ open class URLSession: NSObject, @unchecked Sendable {
     /// The queue that was made here, where there was none: who is called on it asks in vain which one it is, as on Apple's systems.
     private let calls: DispatchQueue?
     open var sessionDescription: String?
+    open override var description: String { "<__NSURLSessionLocal: \(Unmanaged.passUnretained(self).toOpaque())>" }
+    /// All that were made and aren't over, those too that nobody has resumed
     private(set) var running: [URLSessionTask] = []
     private var last = 0, ending = false, ended = false
     /// Who has been let in, by the space that asked: for as long as the session lives
@@ -78,9 +80,9 @@ open class URLSession: NSObject, @unchecked Sendable {
         last += 1
         t.taskIdentifier = last
         t.session = self
+        running.append(t)
         if let d = delegate as? any URLSessionTaskDelegate { d.urlSession(self, didCreateTask: t) }
     }
-    func begun(_ t: URLSessionTask) { running.append(t) }
     func newIdentifier() -> Int { last += 1; return last }
     func becomes(_ t: URLSessionTask, _ new: URLSessionTask) { if let i = running.firstIndex(where: { $0 === t }) { running[i] = new } }
     func over(_ t: URLSessionTask) { running.removeAll { $0 === t }; if ending { end() } }
@@ -97,10 +99,12 @@ open class URLSession: NSObject, @unchecked Sendable {
     public func reset() async { await withCheckedContinuation { k in reset { k.resume() } } }
     public func flush() async { await withCheckedContinuation { k in flush { k.resume() } } }
     open func getTasksWithCompletionHandler(_ h: @escaping @Sendable ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) -> Void) { let all = lists; call { h(all.0, all.1, all.2) } }
-    open func getAllTasks(completionHandler h: @escaping @Sendable ([URLSessionTask]) -> Void) { let all = running; call { h(all) } }
-    private var lists: ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) { (running.compactMap { $0 is URLSessionUploadTask ? nil : $0 as? URLSessionDataTask }, running.compactMap { $0 as? URLSessionUploadTask }, running.compactMap { $0 as? URLSessionDownloadTask }) }
+    open func getAllTasks(completionHandler h: @escaping @Sendable ([URLSessionTask]) -> Void) { let all = begun; call { h(all) } }
+    /// Of one that nobody has resumed nothing is told, though the session has it.
+    private var begun: [URLSessionTask] { running.filter { $0.load != nil } }
+    private var lists: ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) { let all = begun; return (all.compactMap { $0 is URLSessionUploadTask ? nil : $0 as? URLSessionDataTask }, all.compactMap { $0 as? URLSessionUploadTask }, all.compactMap { $0 as? URLSessionDownloadTask }) }
     public var tasks: ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) { get async { lists } }
-    public var allTasks: [URLSessionTask] { get async { running } }
+    public var allTasks: [URLSessionTask] { get async { begun } }
 
     // MARK: Tasks
 
@@ -120,7 +124,7 @@ open class URLSession: NSObject, @unchecked Sendable {
     open func uploadTask(withResumeData d: Data, completionHandler h: @escaping @Sendable (Data?, URLResponse?, (any Error)?) -> Void) -> URLSessionUploadTask { taken(d) { $0.handler = h } }
     private func taken(_ d: Data, _ change: (URLSessionUploadTask) -> Void) -> URLSessionUploadTask {
         // Out of what nobody knows comes one that never does anything nor ends, as Apple's.
-        guard let u = Upload(d) else { let t = URLSessionUploadTask(); add(t); (t.state, t.session) = (.running, nil); return t }
+        guard let u = Upload(d) else { let t = URLSessionUploadTask(); add(t); over(t); (t.state, t.session) = (.running, nil); return t }
         return made(URLSessionUploadTask(), body(u.request, u.bytes.map { Data($0) })) { ($0.again, $0.file) = (u, u.file.map { URL(fileURLWithPath: $0) }); change($0) }
     }
     open func downloadTask(with r: URLRequest) -> URLSessionDownloadTask { made(URLSessionDownloadTask(), r) }
@@ -137,6 +141,10 @@ open class URLSession: NSObject, @unchecked Sendable {
     open func webSocketTask(with u: URL) -> URLSessionWebSocketTask { webSocketTask(with: plain(u)) }
     open func webSocketTask(with u: URL, protocols p: [String]) -> URLSessionWebSocketTask { var r = plain(u); if !p.isEmpty { r.setValue(p.joined(separator: ", "), forHTTPHeaderField: "Sec-WebSocket-Protocol") }; return webSocketTask(with: r) }
     open func streamTask(withHostName h: String, port: Int) -> URLSessionStreamTask { made(URLSessionStreamTask(), URLRequest(url: URL(string: "http://\(h):\(port)")!)) { ($0.host, $0.port) = (h, port) } }
+    open func streamTask(with s: NetService) -> URLSessionStreamTask {
+        guard let host = s.hostName else { unready("a stream to a NetService whose place isn't known yet") }
+        return streamTask(withHostName: host, port: s.port)
+    }
 
     // MARK: Functions that are waited for
 
@@ -153,6 +161,7 @@ open class URLSession: NSObject, @unchecked Sendable {
         precondition(!ending && !ended, "Task created in a session that has been invalidated")
         last += 1
         (t.taskIdentifier, t.session) = (last, self)
+        running.append(t)
         if !t.hears({ $0.urlSession(self, didCreateTask: t) }) { (delegate as? any URLSessionTaskDelegate)?.urlSession(self, didCreateTask: t) }
         return t
     }
@@ -161,6 +170,13 @@ open class URLSession: NSObject, @unchecked Sendable {
     }
     public func data(for r: URLRequest, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await dataOf(made(URLSessionDataTask(), r, d), d) }
     public func data(from u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await data(for: plain(u), delegate: d) }
+    // The same as Objective-C has them, without anybody who is told: `fetch: session.data(from:)`. There is none of them for `download(from:)`.
+    public func data(for r: URLRequest) async throws -> (Data, URLResponse) { try await data(for: r, delegate: nil) }
+    public func data(from u: URL) async throws -> (Data, URLResponse) { try await data(from: u, delegate: nil) }
+    public func upload(for r: URLRequest, from b: Data) async throws -> (Data, URLResponse) { try await upload(for: r, from: b, delegate: nil) }
+    public func upload(for r: URLRequest, fromFile u: URL) async throws -> (Data, URLResponse) { try await upload(for: r, fromFile: u, delegate: nil) }
+    public func download(for r: URLRequest) async throws -> (URL, URLResponse) { try await download(for: r, delegate: nil) }
+    public func download(resumeFrom b: Data) async throws -> (URL, URLResponse) { try await download(resumeFrom: b, delegate: nil) }
     public func upload(for r: URLRequest, from b: Data, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { try await dataOf(made(URLSessionUploadTask(), body(r, b), d), d) }
     public func upload(for r: URLRequest, fromFile u: URL, delegate d: (any URLSessionTaskDelegate)? = nil) async throws -> (Data, URLResponse) { let t = made(URLSessionUploadTask(), body(r, nil), d); t.file = u; return try await dataOf(t, d) }
     private func file(_ t: URLSessionDownloadTask, _ d: (any URLSessionTaskDelegate)?) async throws -> (URL, URLResponse) {
@@ -252,7 +268,6 @@ open class URLSessionTask: NSObject, NSCopying, ProgressReporting, @unchecked Se
         guard let session, state == .suspended else { return }
         state = .running
         if let load { load.wake(); return }
-        session.begun(self)
         load = Load(self, session)
         load!.start()
     }
@@ -262,7 +277,7 @@ open class URLSessionTask: NSObject, NSCopying, ProgressReporting, @unchecked Se
         // One whose streams somebody has is over, but what feeds them isn't.
         guard let session, state == .running || state == .suspended || (self as? URLSessionStreamTask)?.isCaptured ?? false && load != nil else { return }
         state = .canceling
-        if load == nil { session.begun(self); load = Load(self, session); load!.start(cancelled: true) }
+        if load == nil { load = Load(self, session); load!.start(cancelled: true) }
         load!.stop(load!.failure(-999, info: info))
     }
     open var kindName: String { "Task" }
@@ -367,6 +382,8 @@ public protocol URLSessionTaskDelegate: URLSessionDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?)
     func urlSession(_ session: URLSession, task: URLSessionTask, needNewBodyStream completionHandler: @escaping @Sendable (InputStream?) -> Void)
     func urlSession(_ session: URLSession, needNewBodyStreamForTask task: URLSessionTask) async -> InputStream?
+    func urlSession(_ session: URLSession, task: URLSessionTask, needNewBodyStreamFrom offset: Int64, completionHandler: @escaping @Sendable (InputStream?) -> Void)
+    func urlSession(_ session: URLSession, needNewBodyStreamForTask task: URLSessionTask, from offset: Int64) async -> InputStream?
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64)
     func urlSession(_ session: URLSession, task: URLSessionTask, didReceiveInformationalResponse response: HTTPURLResponse)
     func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics)
@@ -383,6 +400,8 @@ extension URLSessionTaskDelegate {
     public func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) { Unheard.say(); return (.performDefaultHandling, nil) }
     public func urlSession(_ session: URLSession, task: URLSessionTask, needNewBodyStream completionHandler: @escaping @Sendable (InputStream?) -> Void) { Unheard.say() }
     public func urlSession(_ session: URLSession, needNewBodyStreamForTask task: URLSessionTask) async -> InputStream? { Unheard.say(); return nil }
+    public func urlSession(_ session: URLSession, task: URLSessionTask, needNewBodyStreamFrom offset: Int64, completionHandler: @escaping @Sendable (InputStream?) -> Void) { Unheard.say() }
+    public func urlSession(_ session: URLSession, needNewBodyStreamForTask task: URLSessionTask, from offset: Int64) async -> InputStream? { Unheard.say(); return nil }
     public func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) { Unheard.say() }
     public func urlSession(_ session: URLSession, task: URLSessionTask, didReceiveInformationalResponse response: HTTPURLResponse) { Unheard.say() }
     public func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) { Unheard.say() }
@@ -428,6 +447,35 @@ open class URLSessionTaskTransactionMetrics: NSObject, @unchecked Sendable {
     public internal(set) var localAddress: String?, localPort: Int?, remoteAddress: String?, remotePort: Int?, negotiatedTLSProtocolVersion: tls_protocol_version_t?, negotiatedTLSCipherSuite: tls_ciphersuite_t?
     public internal(set) var isCellular = false, isExpensive = false, isConstrained = false, isMultipath = false, domainResolutionProtocol = DomainResolutionProtocol.unknown
     init(_ r: URLRequest) { request = r; fetchStartDate = Date() }
+}
+/// How versions were counted before `tls_protocol_version_t`
+public enum SSLProtocol: Int32, Sendable {
+    case sslProtocolUnknown = 0, sslProtocol2 = 1, sslProtocol3 = 2, sslProtocol3Only = 3, tlsProtocol1 = 4, tlsProtocol1Only = 5, sslProtocolAll = 6, tlsProtocol11 = 7, tlsProtocol12 = 8, dtlsProtocol1 = 9, tlsProtocol13 = 10, dtlsProtocol12 = 11, tlsProtocolMaxSupported = 999
+    public var _version: tls_protocol_version_t {
+        switch self {
+        case .tlsProtocol1, .tlsProtocol1Only: .TLSv10
+        case .tlsProtocol11: .TLSv11
+        case .tlsProtocol12: .TLSv12
+        case .tlsProtocol13, .tlsProtocolMaxSupported: .TLSv13
+        case .dtlsProtocol1: .DTLSv10
+        case .dtlsProtocol12: .DTLSv12
+        default: unready("the version of TLS that \(self) is")
+        }
+    }
+    public init(_ v: tls_protocol_version_t) {
+        switch v {
+        case .TLSv10: self = .tlsProtocol1
+        case .TLSv11: self = .tlsProtocol11
+        case .TLSv12: self = .tlsProtocol12
+        case .TLSv13: self = .tlsProtocol13
+        case .DTLSv10: self = .dtlsProtocol1
+        case .DTLSv12: self = .dtlsProtocol12
+        }
+    }
+}
+extension URLSessionConfiguration {
+    public var tlsMinimumSupportedProtocol: SSLProtocol { get { SSLProtocol(tlsMinimumSupportedProtocolVersion) } set { tlsMinimumSupportedProtocolVersion = newValue._version } }
+    public var tlsMaximumSupportedProtocol: SSLProtocol { get { SSLProtocol(tlsMaximumSupportedProtocolVersion) } set { tlsMaximumSupportedProtocolVersion = newValue._version } }
 }
 public struct tls_ciphersuite_t: RawRepresentable, Hashable, Sendable {
     public let rawValue: UInt16

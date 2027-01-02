@@ -8,7 +8,9 @@ private extension UIButton.ButtonType {
     /// What the system's own are called
     var says: String? { switch self { case .detailDisclosure, .infoLight, .infoDark: "More Info"; case .contactAdd: "add"; case .close: "close"; default: nil } }
 }
-@MainActor @preconcurrency open class UIButton: UIControl {
+@MainActor @preconcurrency open class UIButton: UIControl, Springing {
+    open var isSpringLoaded = false
+    public func spring(at p: CGPoint) -> Sprung? { isSpringLoaded && isEnabled ? Sprung(self, .shade(self, bounds)) { [weak self] in self?.performPrimaryAction() } : nil }
     @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:], shades: [State: UIColor] = [:], sizes: [State: UIImage.SymbolConfiguration] = [:]
     private let plainLabel = UILabel(), plainImage = UIImageView()
@@ -16,8 +18,19 @@ private extension UIButton.ButtonType {
     private var shown: UIImageView { look?.picture ?? plainImage }
     /// Those that are only a sign of the system's keep it to themselves.
     private var isSign: Bool { look == nil && [.detailDisclosure, .infoLight, .infoDark, .contactAdd].contains(buttonType) }
-    open var titleLabel: UILabel? { isSign ? nil : label }
-    open var imageView: UIImageView? { isSign ? nil : shown }
+    open var titleLabel: UILabel? { places(); return isSign ? nil : label }
+    open var imageView: UIImageView? { places(); return isSign ? nil : shown }
+    /// Who asks for the words or the picture finds them where they belong, also before any layout: measured.
+    private var placed: CGSize?, isPlacing = false
+    private func places() { if let look { if !look.isDressed { look.dress() } } else if placed != bounds.size, !isPlacing { place() } }
+    private func place() {
+        isPlacing = true
+        let c = bounds.inset(by: contentEdgeInsets)
+        dress()
+        shown.frame = imageRect(forContentRect: c)
+        if label.superview != nil { label.frame = titleRect(forContentRect: c) }
+        (placed, isPlacing) = (bounds.size, false)
+    }
     open var menu: UIMenu? { didSet { if menu != nil { isContextMenuInteractionEnabled = true } } }
     open override var showsMenuAsPrimaryAction: Bool { didSet { if look != nil { changed() } } }
     open var buttonType = ButtonType.custom
@@ -68,16 +81,16 @@ private extension UIButton.ButtonType {
     open var subtitleLabel: UILabel? { look?.more }
     // How a button stands that no configuration was given
     open var contentEdgeInsets = UIEdgeInsets.zero { didSet { changed() } }
-    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { setNeedsLayout() } }
-    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { setNeedsLayout() } }
+    open var titleEdgeInsets = UIEdgeInsets.zero { didSet { placed = nil; setNeedsLayout() } }
+    open var imageEdgeInsets = UIEdgeInsets.zero { didSet { placed = nil; setNeedsLayout() } }
     open var adjustsImageWhenHighlighted = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var adjustsImageWhenDisabled = true { didSet { setNeedsLayout(); setNeedsDisplay() } }
     open var showsTouchWhenHighlighted = false, reversesTitleShadowWhenHighlighted = false
-    open var adjustsImageSizeForAccessibilityContentSizeCategory = false
+    open var adjustsImageSizeForAccessibilityContentSizeCategory = false { didSet { if adjustsImageSizeForAccessibilityContentSizeCategory != oldValue { changed() } } }
     open var preferredMenuElementOrder = UIContextMenuConfiguration.ElementOrder.automatic
     // A phone has no pointer, and its buttons look as on a tablet.
     open var isPointerInteractionEnabled = false, pointerStyleProvider: PointerStyleProvider?
-    public typealias PointerStyleProvider = (_ button: UIButton, _ proposedEffect: UIPointerEffect, _ proposedShape: UIPointerShape) -> UIPointerStyle?
+    public typealias PointerStyleProvider = UIButtonPointerStyleProvider
     open var preferredBehavioralStyle = UIBehavioralStyle.automatic
     open var behavioralStyle: UIBehavioralStyle { .pad }
     open var isHovered: Bool { false }
@@ -99,7 +112,23 @@ private extension UIButton.ButtonType {
     }
     public convenience init(type: ButtonType = .system, primaryAction: UIAction?) { self.init(type: type); if let primaryAction { does(primaryAction) } }
     override func does(_ a: UIAction) { titles[.normal] = a.title; images[.normal] = a.image; super.does(a) }
-    private func changed() { carry(); if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
+    /// What it says in each of its states, for an archive
+    func writes(_ c: NSCoder) {
+        if look != nil { unready("a button with a configuration in an archive") }
+        func put(_ k: String, _ all: [State: some NSObject]) { if !all.isEmpty { c.encode(Dictionary(uniqueKeysWithValues: all.map { (NSNumber(value: $0.key.rawValue), $0.value as NSObject) }) as NSDictionary, forKey: k) } }
+        c.encode(buttonType.rawValue, forKey: "UIButtonType")
+        put("UITitles", titles.mapValues { $0 as NSString }); put("UIAttributedTitles", words); put("UIImages", images); put("UIBackgroundImages", grounds); put("UITitleColors", colors); put("UITitleShadowColors", shades)
+        c.encode(plainLabel.font, forKey: "UIFont")
+    }
+    func reads(_ c: NSCoder) {
+        func got<V: NSObject>(_ k: String, _ d: V.Type) -> [State: V] { Dictionary(uniqueKeysWithValues: (c.decodeObject(forKey: k) as? [NSNumber: NSObject] ?? [:]).compactMap { n, v in (v as? V).map { (State(rawValue: n.uintValue), $0) } }) }
+        if let t = ButtonType(rawValue: c.decodeInteger(forKey: "UIButtonType")) { takes(t) }
+        titles = got("UITitles", NSString.self).mapValues { $0 as String }
+        (words, images, grounds, colors, shades) = (got("UIAttributedTitles", NSAttributedString.self), got("UIImages", UIImage.self), got("UIBackgroundImages", UIImage.self), got("UITitleColors", UIColor.self), got("UITitleShadowColors", UIColor.self))
+        if let f = c.decodeObject(forKey: "UIFont") as? UIFont { plainLabel.font = f }
+        changed()
+    }
+    private func changed() { carry(); placed = nil; if let look { isStale = isStale || !isUpdating; look.changed(); setNeedsDisplay() }; setNeedsLayout(); invalidateIntrinsicContentSize() }
     open func setTitle(_ t: String?, for s: State) { titles[s] = t; changed() }
     open func setAttributedTitle(_ t: NSAttributedString?, for s: State) { words[s] = t; changed() }
     open func setImage(_ i: UIImage?, for s: State) { images[s] = i; changed() }
@@ -141,10 +170,11 @@ private extension UIButton.ButtonType {
         titleLabel.textColor = isPicked && colors[state] == nil ? .systemBackground : currentTitleColor
         titleLabel.shadowColor = currentTitleShadowColor
         titleLabel.alpha = isPicked ? 1 : pale
-        // The system's button shows a symbol large, unless the app said how.
-        func large(_ i: UIImage) -> UIImage { let i = i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i; return i.symbolName != nil && i.symbolLook == Symbol.Look() ? i.with(look: Symbol.Look(scale: .large)) : i }
-        let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }
-        imageView.image = system ? sized.map { $0.renderingMode == .automatic ? $0.withRenderingMode(.alwaysTemplate) : $0 } ?? currentImage.map(large) : sized ?? currentImage
+        // The system's button shows a symbol large, unless the app said of its scale.
+        func large(_ i: UIImage) -> UIImage { (i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i).inLarge }
+        let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }, image = system ? currentImage?.seen(traitCollection) : currentImage
+        imageView.image = system ? (sized ?? image).map(large) : sized ?? image
+        if adjustsImageSizeForAccessibilityContentSizeCategory { imageView.image = imageView.image?.grown(traitCollection) }
         imageView.tintColor = isPicked ? .systemBackground : system && !isEnabled ? .tertiaryLabel : tintColor
         imageView.alpha = isPicked ? 1 : fades ? 0.5 : pale
         imageView.shade = shade
@@ -198,10 +228,7 @@ private extension UIButton.ButtonType {
         super.layoutSubviews()
         update()
         if let look { return look.lay() }
-        let c = bounds.inset(by: contentEdgeInsets)
-        dress()
-        shown.frame = imageRect(forContentRect: c)
-        if label.superview != nil { label.frame = titleRect(forContentRect: c) }
+        place()
     }
     open override var intrinsicContentSize: CGSize {
         update()
@@ -316,7 +343,9 @@ private extension UIButton.ButtonType {
 @MainActor @preconcurrency open class UIActivityIndicatorView: UIView {
     @_foreign public nonisolated enum Style: Int, Sendable { case whiteLarge, white, gray, medium = 100, large }
     open var style = Style.medium { didSet { invalidateIntrinsicContentSize() } }
-    open var hidesWhenStopped = true, color: UIColor! = .secondaryLabel
+    open var hidesWhenStopped = true
+    /// None is the usual one.
+    open var color: UIColor! = .secondaryLabel { didSet { if color == nil { color = .secondaryLabel }; setNeedsDisplay() } }
     public private(set) var isAnimating = false
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (isAnimating ? String(system: "In progress") : String(system: "Progress halted"), isAnimating ? "1" : "0", []) }
     public init(style: Style) {
@@ -327,12 +356,16 @@ private extension UIButton.ButtonType {
     }
     public override init(frame: CGRect) { super.init(frame: frame) }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    open override var intrinsicContentSize: CGSize { style == .large || style == .whiteLarge ? CGSize(width: 37, height: 37) : CGSize(width: 20, height: 20) }
+    open override var intrinsicContentSize: CGSize { let s: CGFloat = side ?? (isLarge ? 37 : 20); return CGSize(width: s, height: s) }
+    /// How large it is where that isn't for its style to say, which goes on saying what its strokes are like
+    var side: CGFloat? { didSet { if side != oldValue { invalidateIntrinsicContentSize(); setNeedsDisplay() } } }
+    private var isLarge: Bool { style == .large || style == .whiteLarge }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { intrinsicContentSize }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let s = intrinsicContentSize
-        if isAnimating || !hidesWhenStopped { Looks.spinner(into: list, in: CGRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), color.resolvedColor(with: traitCollection).cgColor) }
+        if isAnimating || !hidesWhenStopped { Looks.spinner(into: list, in: CGRect(x: bounds.midX - s.width / 2, y: bounds.midY - s.height / 2, width: s.width, height: s.height), color.resolvedColor(with: traitCollection).cgColor, large: isLarge) }
     }
     open func startAnimating() { isAnimating = true; isHidden = false }
     open func stopAnimating() { isAnimating = false; isHidden = hidesWhenStopped }
 }
+public typealias UIButtonPointerStyleProvider = (_ button: UIButton, _ proposedEffect: UIPointerEffect, _ proposedShape: UIPointerShape) -> UIPointerStyle?

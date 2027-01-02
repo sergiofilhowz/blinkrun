@@ -1,3 +1,4 @@
+@_spi(Modules) import QuartzCore
 import SwiftUI
 @_spi(Fingers) import UIKit
 import XCTest
@@ -150,6 +151,70 @@ import XCTest
         XCTAssertEqual(n.viewControllers.count, 1)
     }
 
+    private func pixels() -> Pixels { Pixels(UIGraphicsImageRenderer(size: window.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }) }
+    /// A large title that a finger leads back to is where it belongs from the start, over both screens.
+    func testALargeTitleStandsWhileTheScreenGoes() async throws {
+        let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one)
+        (one.title, one.navigationItem.largeTitleDisplayMode, two.navigationItem.largeTitleDisplayMode) = ("IIIIII", .always, .never)
+        n.navigationBar.prefersLargeTitles = true
+        for c in [one, two] { c.view.backgroundColor = .white }
+        func ink() -> Int { let p = pixels(); return (16..<80).filter { x in (122..<160).contains { p.at(CGFloat(x), CGFloat($0))[0] < 90 } }.count }
+        show(n)
+        let there = ink()
+        XCTAssertGreaterThan(there, 15)
+        n.pushViewController(two, animated: false)
+        window.layoutIfNeeded()
+        await arrives()
+        XCTAssertEqual(ink(), 0)
+        try await pull(from: CGPoint(x: 3, y: 400), by: CGPoint(x: 90, y: 0)) { XCTAssertEqual(ink(), there, accuracy: 4) }
+        XCTAssertEqual(ink(), 0)
+    }
+    /// Where an app keeps what it scrolls out of the bars' way by itself, that lies under the bar also at rest, and a line is where the bar ends.
+    func testALineIsUnderTheBarOfAPageWithoutInsets() {
+        for (how, seen) in [(.automatic, false), (.never, true)] as [(UIScrollView.ContentInsetAdjustmentBehavior, Bool)] {
+            let c = UIViewController(), s = UIScrollView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            c.title = "Bar"
+            (c.view.backgroundColor, s.contentInsetAdjustmentBehavior, s.contentSize) = (.white, how, CGSize(width: 402, height: 2000))
+            c.view.addSubview(s)
+            show(UINavigationController(rootViewController: c))
+            let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 402, height: 130), format: .init(for: UITraitCollection(displayScale: 3))).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+            XCTAssertEqual(p.at(30, 115.8)[0] < 240, seen)
+            XCTAssertEqual(p.at(30, 116.2)[0], 255)
+        }
+    }
+    /// The row that led to a screen is marked while that comes and lies there, and a moment longer once it goes.
+    private struct Rows: View {
+        let told: Told
+        @State private var path: [Int] = []
+        var body: some View {
+            NavigationStack(path: $path) { List(0..<4, id: \.self) { NavigationLink("Row \($0)", value: $0) }.navigationDestination(for: Int.self) { Text("Page \($0)") }.navigationBarTitleDisplayMode(.inline) }.onAppear { told.set = { path = $0 } }
+        }
+    }
+    func testARowIsMarkedWhileItsScreenIsThere() async throws {
+        let told = Told()
+        defer { Frame.stands = nil }
+        show(UIHostingController(rootView: Rows(told: told)))
+        await until { told.set != nil }
+        func mark(_ x: CGFloat = 30) -> Int { let p = pixels(); return (120..<350).map { Int(p.at(x, CGFloat($0))[0]) }.min()! }
+        XCTAssertGreaterThan(mark(), 200)
+        Frame.stands = 1000
+        told.set?([2])
+        await Task.yield()
+        window.layoutIfNeeded()
+        Frame.stands = 1000.1
+        // So far the screen has gone into the dark a little, and the row is as dark as a chosen one.
+        XCTAssertLessThan(mark(), 212)
+        Frame.stands = 1001
+        XCTAssertEqual(mark(), 255)
+        told.set?([])
+        await Task.yield()
+        window.layoutIfNeeded()
+        Frame.stands = 1001.05
+        XCTAssertLessThan(mark(2), 212)
+        Frame.stands = 1001.25
+        XCTAssertGreaterThan(mark(), 225)
+    }
+
     /// What goes along a slider is the slider's, also beside its thumb; from the edge the screen goes all the same.
     func testASliderKeepsTheFinger() async throws {
         let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one), s = UISlider(frame: CGRect(x: 20, y: 400, width: 360, height: 40))
@@ -185,7 +250,44 @@ import XCTest
         }
     }
 
-    private final class Told { var top: CGFloat = 0, path: [Int] = [], seen: [String] = [], set: (([Int]) -> Void)? }
+    /// Segments keep a finger that goes along them, and the one it lifts from is chosen. A switch doesn't keep one: the screen goes back, and it isn't thrown.
+    func testSegmentsKeepAFingerAndASwitchDoesNot() async throws {
+        let one = UIViewController(), two = UIViewController(), n = UINavigationController(rootViewController: one), s = UISegmentedControl(items: ["One", "Two", "Three"]), w = UISwitch(frame: CGRect(x: 180, y: 300, width: 64, height: 28))
+        n.pushViewController(two, animated: false)
+        s.frame = CGRect(x: 20, y: 400, width: 360, height: 40)
+        s.selectedSegmentIndex = 0
+        two.view.addSubview(s); two.view.addSubview(w)
+        show(n)
+        await arrives()
+        try await pull(from: CGPoint(x: 80, y: 420), by: CGPoint(x: 150, y: 0)) { XCTAssertEqual(n.viewControllers, [one, two]) }
+        XCTAssertEqual(s.selectedSegmentIndex, 1)
+        try await pull(from: CGPoint(x: 210, y: 314), by: CGPoint(x: 150, y: 0)) { XCTAssertEqual(n.viewControllers, [one]) }
+        XCTAssertFalse(w.isOn)
+        let told = Told()
+        show(UIHostingController(rootView: Choosing(told: told)))
+        try await Task.sleep(for: .milliseconds(50))
+        try await pull(from: CGPoint(x: 80, y: 136), by: CGPoint(x: 250, y: 0))
+        XCTAssertEqual(told.path, [1])
+        XCTAssertEqual(told.chosen, 2)
+        try await pull(from: CGPoint(x: 80, y: 136), by: CGPoint(x: 0, y: -60))
+        XCTAssertEqual(told.top, 60, accuracy: 12)
+        XCTAssertEqual(told.chosen, 2)
+    }
+    private struct Choosing: View {
+        let told: Told
+        @State private var path = [1]
+        @State private var chosen = 0
+        var body: some View {
+            NavigationStack(path: $path) {
+                Text("First").navigationDestination(for: Int.self) { _ in
+                    ScrollView { VStack { Picker("", selection: $chosen) { ForEach(0..<3) { Text("\($0)").tag($0) } }.pickerStyle(.segmented).frame(width: 360, height: 40); Color.red.frame(height: 2000) } }
+                        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in told.top = y }
+                }
+            }.onChange(of: path, initial: true) { told.path = path }.onChange(of: chosen) { told.chosen = chosen }
+        }
+    }
+
+    private final class Told { var chosen = 0, top: CGFloat = 0, path: [Int] = [], seen: [String] = [], set: (([Int]) -> Void)? }
     private struct Pages: View {
         let told: Told
         @State private var path = [1, 2]

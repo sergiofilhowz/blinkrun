@@ -195,6 +195,28 @@ final class AroundTests: XCTestCase {
         XCTAssertTrue(field.debugDescription.contains("Keyboard Focused, Focused"))
         XCTAssertTrue(field.hasFocus)
     }
+    /// Words of a SwiftUI text that were chosen have the handles over them, and two more that are nowhere. Copying leaves them.
+    func testChosenWordsHaveHandles() {
+        barred("chosen")
+        XCTAssertFalse(bones(app).contains("_UIText"))
+        app.staticTexts["Words to choose"].press(forDuration: 1)
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 2))
+        let handles = """
+            Other 137 441 129 20 _UITextSelectionRangeAdjustmentContainerView
+             Other 190 440 17 22 com.apple.text.grabber.leading
+              Other 183 427 17 17
+              Other 190 440 2 22
+             Other 204 440 17 22 com.apple.text.grabber.trailing
+              Other 204 440 2 22
+              Other 197 459 17 17
+            """
+        XCTAssertEqual(part(bones(app), "Other 137 441 129 20 _UIText"), handles)
+        app.menuItems["Copy"].tap()
+        XCTAssertTrue(app.menuItems["Copy"].waitForNonExistence(timeout: 2))
+        let all = bones(app)
+        XCTAssertEqual(part(all, "Other 137 441 129 20 _UIText"), handles)
+        XCTAssertEqual(all.components(separatedBy: "Other 0 0 17 17").count, 3, all)
+    }
     /// Under the keys lie the tabs, and what fades over them is there as before.
     func testWhatFadesUnderTheKeys() {
         barred("tabbed")

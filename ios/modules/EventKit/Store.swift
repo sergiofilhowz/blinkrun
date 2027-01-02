@@ -24,6 +24,18 @@ private enum Kept {
     static var all: Everything { get { lock.withLock { if held == nil { held = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Everything.self, from: $0) } ?? .fresh }; return held! } } set { lock.withLock { held = newValue; try? JSONEncoder().encode(newValue).write(to: file) } } }
 }
 extension Notification.Name { public static let EKEventStoreChanged = Notification.Name("EKEventStoreChangedNotification") }
+extension EKEventStore {
+    /// The same as a message that knows its type
+    public struct EventStoreChanged: NotificationCenter.MainActorMessage {
+        public typealias Subject = EKEventStore
+        public static var name: Notification.Name { .EKEventStoreChanged }
+        public init() {}
+        public static func makeMessage(_ n: Notification) -> Self? { Self() }
+    }
+}
+extension NotificationCenter.MessageIdentifier where Self == NotificationCenter.BaseMessageIdentifier<EKEventStore.EventStoreChanged> { public static var eventStoreChanged: Self { .init() } }
+public typealias EKEventStoreRequestAccessCompletionHandler = (Bool, (any Error)?) -> Void
+public typealias EKEventSearchCallback = (EKEvent, UnsafeMutablePointer<ObjCBool>) -> Void
 
 open class EKCalendarItem: EKObject, @unchecked Sendable {
     var own: KeptItem
@@ -66,7 +78,7 @@ open class EKEvent: EKCalendarItem, @unchecked Sendable {
     open var occurrenceDate: Date! { own.instead ?? own.start }
     open var isDetached: Bool { own.of != nil && own.id != own.of && Kept.all.items[own.id] != nil }
     open var structuredLocation: EKStructuredLocation? { get { own.spot.map(EKStructuredLocation.init) ?? own.place.map { EKStructuredLocation(title: $0) } } set { (own.spot, own.place) = (newValue?.own, newValue?.title) } }
-    open var availability: EKEventAvailability { get { EKEventAvailability(rawValue: own.availability) ?? .busy } set { own.availability = newValue.rawValue } }
+    open var availability: EKEventAvailability { get { own.calendar == nil ? .notSupported : EKEventAvailability(rawValue: own.availability) ?? .busy } set { own.availability = newValue.rawValue } }
     open var status: EKEventStatus { .none }
     open var organizer: EKParticipant? { nil }
     open var birthdayContactIdentifier: String? { nil }
@@ -99,9 +111,9 @@ open class EKEventStore: NSObject, @unchecked Sendable {
     private static func answer(_ f: @escaping (Bool, (any Error)?) -> Void) -> (Bool) -> Void { { yes in DispatchQueue.global().async { f(yes, nil); if yes { DispatchQueue.main.async { NotificationCenter.default.post(name: .EKEventStoreChanged, object: nil) } } } } }
     open func requestFullAccessToEvents(completion f: @escaping (Bool, (any Error)?) -> Void) { _Permissions.ask("calendar", "Would Like Full Access to Your Calendar", reason: "NSCalendarsFullAccessUsageDescription", allow: "Allow Full Access", otherwise: true, Self.answer(f)) }
     open func requestFullAccessToEvents() async throws -> Bool { await withCheckedContinuation { c in requestFullAccessToEvents { yes, _ in c.resume(returning: yes) } } }
-    open func requestWriteOnlyAccessToEvents(completion f: @escaping (Bool, (any Error)?) -> Void) { if reads { return Self.answer(f)(true) }; _Permissions.ask("calendar-write", "Would Like to Add to Your Calendar", reason: "NSCalendarsWriteOnlyAccessUsageDescription", otherwise: true, Self.answer(f)) }
+    open func requestWriteOnlyAccessToEvents(completion f: @escaping (Bool, (any Error)?) -> Void) { if reads { return Self.answer(f)(true) }; _Permissions.ask("calendar-write", "Allow “%@” to add events to your calendar?", reason: "NSCalendarsWriteOnlyAccessUsageDescription", otherwise: true, Self.answer(f)) }
     open func requestWriteOnlyAccessToEvents() async throws -> Bool { await withCheckedContinuation { c in requestWriteOnlyAccessToEvents { yes, _ in c.resume(returning: yes) } } }
-    open func requestFullAccessToReminders(completion f: @escaping (Bool, (any Error)?) -> Void) { _Permissions.ask("reminders", "Would Like to Access Your Reminders", reason: "NSRemindersFullAccessUsageDescription", otherwise: true, Self.answer(f)) }
+    open func requestFullAccessToReminders(completion f: @escaping (Bool, (any Error)?) -> Void) { _Permissions.ask("reminders", "Allow “%@” to access your reminders?", reason: "NSRemindersFullAccessUsageDescription", otherwise: true, Self.answer(f)) }
     open func requestFullAccessToReminders() async throws -> Bool { await withCheckedContinuation { c in requestFullAccessToReminders { yes, _ in c.resume(returning: yes) } } }
     /// Since iOS 17 it asks nobody: an app must say which access it wants.
     open func requestAccess(to e: EKEntityType, completion f: @escaping (Bool, (any Error)?) -> Void) { let has = Self.authorizationStatus(for: e) == .fullAccess; if !has { _noted("EventKit: requestAccess(to:) asks nobody since iOS 17; requestFullAccessToEvents() or requestFullAccessToReminders() does") }; DispatchQueue.global().async { f(has, has ? nil : EKError(.eventStoreNotAuthorized)) } }
@@ -140,8 +152,8 @@ open class EKEventStore: NSObject, @unchecked Sendable {
 
     open func save(_ e: EKEvent, span: EKSpan) throws { try save(e, span: span, commit: true) }
     open func save(_ e: EKEvent, span: EKSpan, commit: Bool) throws {
-        guard writes else { throw EKError(.eventStoreNotAuthorized) }
         guard e.own.calendar != nil, let c = e.calendar else { throw EKError(.noCalendar) }
+        guard writes else { throw EKError(.eventStoreNotAuthorized) }
         guard c.allowsContentModifications else { throw EKError(.calendarReadOnly) }
         guard !c.own.forReminders else { throw EKError(.calendarDoesNotAllowEvents) }
         guard var start = e.own.start else { throw EKError(.noStartDate) }
@@ -210,8 +222,8 @@ open class EKEventStore: NSObject, @unchecked Sendable {
     // MARK: Reminders
 
     open func save(_ r: EKReminder, commit: Bool) throws {
-        guard hasReminders else { throw EKError(.eventStoreNotAuthorized) }
         guard r.own.calendar != nil, let c = r.calendar else { throw EKError(.noCalendar) }
+        guard hasReminders else { throw EKError(.eventStoreNotAuthorized) }
         guard c.own.forReminders else { throw EKError(.calendarDoesNotAllowReminders) }
         guard (0...9).contains(r.own.priority) else { throw EKError(.priorityIsInvalid) }
         guard !r.hasRecurrenceRules || r.own.due != nil else { throw EKError(.recurringReminderRequiresDueDate) }

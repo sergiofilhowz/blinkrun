@@ -113,7 +113,7 @@ func asks() async {
         l = Log(); s = try await web(l, closes: true); await goes("who closes", l, [s.port], on("HTTP", s.port), [get("http://a.test/one"), get("http://a.test/two")]); s.stop()
         l = Log(); s = try await web(l, plain: "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 3\r\n\r\nbad"); await goes("502", l, [s.port], on("HTTP", s.port), [get("http://a.test/one")]); s.stop()
         l = Log(); s = try await web(l); await goes("by the names of streams", l, [s.port], [kCFStreamPropertyHTTPProxyHost as String: "127.0.0.1", kCFStreamPropertyHTTPProxyPort as String: s.port], [get("http://a.test/one")]); s.stop()
-        l = Log(); s = try await web(l); await goes("only enabled for http", l, [s.port], on("HTTP", s.port), [get("https://a.test/one")]); s.stop()
+        l = Log(); s = try await web(l); await goes("only enabled for http", l, [s.port], on("HTTP", s.port), [get("https://a.invalid/one")]); s.stop()
     }
     await part("connect") {
         var l = Log(), t = try await server(l), s = try await web(l, t.port); await goes("https", l, [s.port, t.port], on("HTTPS", s.port), [get("https://near.test/one"), post("https://near.test:\(t.port)/two")]); s.stop(); t.stop()

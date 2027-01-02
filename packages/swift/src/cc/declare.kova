@@ -518,6 +518,8 @@ fn (w: mut World)->record_type(union: bool) u32 {
         w.t.records[usize(w.t.at(found).a)].split = true
     }
     w->note_place(at, name, type)
+    w.t.records[usize(id)].swift = attr.swift
+    w.t.records[usize(id)].swift_to = attr.swift_to
     w.t->lay(id, parts, attr.tight, most, attr.align)
     return type
 }

@@ -1,0 +1,557 @@
+import std
+import swiftc::code
+import swiftc::lang
+
+// Methods that a program puts in the place of others while it runs, as Objective-C lets it: what a
+// class has for a name is then that, also for the classes below it that have none of their own. A
+// program that may do so has all that goes by its name there looked for like what is overridden,
+// and forgets what it found each time. For any other program nothing of this is made.
+
+// What a file of it says then
+const PUTS: [4]String = [
+    "method_setImplementation",
+    "method_exchangeImplementations",
+    "class_replaceMethod",
+    "class_addMethod",
+]
+
+// Or what it only asks for, to call it: `unsafeBitCast` has to know of those
+const ASKS_FOR: [3]String = [
+    "method_getImplementation",
+    "class_getMethodImplementation",
+    "imp_implementationWithBlock",
+]
+
+pub const A_METHOD: u32 = 0
+
+pub const A_GETTER: u32 = 1
+
+pub const A_SETTER: u32 = 2
+
+// A method of a class by its name, what reads a variable by the variable's, and what writes it
+pub struct Seat implements std::Equality, std::Hash {
+    pub type: u32,
+    pub what: u32,
+    pub name: u32,
+}
+
+// Code that is called as C would: with the object, the selector, and then what it takes
+pub struct Imp {
+    pub at: u64,
+    pub type: u32,
+}
+
+pub struct Exchange {
+    pub on: bool,
+    // Whether a pointer may be the code of a method
+    codes_out: bool,
+    looked: bool,
+    // Every code that the program had in its hands
+    pub codes: List<Imp>,
+    code_at: Map<u64, u32>,
+    // Where one of them was put, by its number there
+    pub there: Map<Seat, u32>,
+    // What calls have found, which is to be forgotten
+    pub cells: List<u64>,
+    // Closures that were made into one, which stay: their code and what they hold
+    pub blocks: List<[2]u64>,
+    // How often anything was put
+    pub times: u64,
+    by_name: Map<u32, bool>,
+}
+
+pub fn Exchange.new() Exchange {
+    return Exchange{
+        on: false,
+        codes_out: false,
+        looked: false,
+        codes: List<Imp>.new(),
+        code_at: Map<u64, u32>.new(),
+        there: Map<Seat, u32>.new(),
+        cells: List<u64>.new(),
+        blocks: List<[2]u64>.new(),
+        times: 0,
+        by_name: Map<u32, bool>.new(),
+    }
+}
+
+// Whether a file of the program's own, or of a package, may put a method somewhere.
+pub fn (m: mut Maker)->exchanges() bool {
+    if m.exchange.looked {
+        return m.exchange.on
+    }
+    m.exchange.looked = true
+    for f in m.w.files {
+        if m.w.modules[usize(f.module)].library || f.to <= f.from {
+            continue
+        }
+        let text: String = m.w.p.src[usize(f.from)..<usize(f.to)]
+        for one in PUTS {
+            if text.contains(one) {
+                m.exchange.on = true
+                m.exchange.codes_out = true
+                return true
+            }
+        }
+        for one in ASKS_FOR {
+            if text.contains(one) {
+                m.exchange.codes_out = true
+            }
+        }
+    }
+    return false
+}
+
+// Whether the calls of a member go by what is there for its name: those of Apple's classes, of what
+// an extension has for Objective-C, and of what is `dynamic`. Others call what Swift knows.
+pub fn (m: mut Maker)->goes_by_name(decl: u32) bool {
+    if !m->exchanges() {
+        return false
+    }
+    let known: ?bool = m.exchange.by_name.get(decl)
+    if known != null {
+        return known
+    }
+    let yes: bool = m->has_seat(decl)
+    m.exchange.by_name->put(decl, yes)
+    return yes
+}
+
+fn (m: mut Maker)->has_seat(decl: u32) bool {
+    let d: lang::Decl = m.w.decl(decl)
+    let out: u32 = lang::D_STATIC | lang::D_LOCAL | lang::D_LET | lang::D_ASYNC | lang::D_SYNTHETIC
+    if (d.kind != lang::Dk.Function && d.kind != lang::Dk.Var) || (d.flags & out) != 0 {
+        return false
+    }
+    let holder: u32 = m.w.holder(decl)
+    if holder == 0 || m.w.decl(m.w.subject(holder)).kind != lang::Dk.Class {
+        return false
+    }
+    let g: u32 = m.w->generics_of(decl)
+    if g != 0 && m.w.generics[usize(g)].owner == decl && m.w.generics[usize(g)].all.len() > 0 {
+        return false
+    }
+    if m.w.modules[usize(m.w.module_of(decl))].library {
+        // What begins with `_` is ours alone.
+        if !m.w.is_public(decl) || m.w.name_of(d.name).starts_with("_") {
+            return false
+        }
+    }
+    return m.w->is_of_objc(m.w.subject(holder)) && m.w->is_dynamic(decl)
+}
+
+// Whether what is called is only known by the class that the object is of then.
+fn (m: mut Maker)->is_looked_up(r: Request) bool {
+    if r.itself {
+        return false
+    }
+    if r.above {
+        return m->goes_by_name(r.decl)
+    }
+    return m->may_be_overridden(r.decl)
+}
+
+// The name that a member's seat goes by
+pub fn (m: mut Maker)->seat_name(decl: u32) u32 {
+    // One that is there in place of another has the name that is said of that one.
+    var root: u32 = decl
+    for (m.w.decl(root).flags & lang::D_OVERRIDE) != 0 {
+        let above: Above = m->overridden_member(root)
+        if above.decl == 0 {
+            break
+        }
+        root = above.decl
+    }
+    let name: String = m.w.objc_name(root)
+    return m.w.p.atoms->intern(name.bytes())
+}
+
+// What a member overrides, a variable or a method
+fn (m: mut Maker)->overridden_member(decl: u32) Above {
+    let none: Above = Above{ decl: 0, pack: 0, type: 0 }
+    let pack: u32 = m->empty_pack()
+    var at: u32 = m->plain_above(m->plain_type(m->self_of(decl, pack)))
+    for at != 0 {
+        for one in m.w->members_of(m.decl_of(at), m.w.decl(decl).name) {
+            if m.w.decl(one).kind == m.w.decl(decl).kind && m.w.same_labels(decl, one) {
+                return Above{ decl: one, pack: pack, type: at }
+            }
+        }
+        at = m->plain_above(at)
+    }
+    return none
+}
+
+// What was put for a member of a class, or of one above it up to `last`: its number + 1, or 0.
+fn (m: mut Maker)->put_for(decl: u32, what: u32, type: u32, last: u32) u32 {
+    if m.exchange.there.len() == 0 || !m->goes_by_name(decl) {
+        return 0
+    }
+    let name: u32 = m->seat_name(decl)
+    var at: u32 = type
+    for at != 0 {
+        let found: ?u32 = m.exchange.there.get(Seat{ type: at, what: what, name: name })
+        if found != null {
+            return found + 1
+        }
+        if at == last {
+            return 0
+        }
+        at = m->plain_above(at)
+    }
+    return 0
+}
+
+// The number of a code; `type` is that of a function in C.
+pub fn (m: mut Maker)->keep_imp(at: u64, type: u32) u32 {
+    let known: ?u32 = m.exchange.code_at.get(at)
+    if known != null {
+        return known
+    }
+    let n: u32 = u32(m.exchange.codes.len())
+    m.exchange.codes->push(Imp{ at: at, type: type })
+    m.exchange.code_at->put(at, n)
+    return n
+}
+
+pub fn (m: Maker).imp_at(at: u64) ?u32 {
+    return m.exchange.code_at.get(at)
+}
+
+pub fn (m: mut Maker)->selector_type() u32 {
+    let module: u32 = m.w->module_named("Foundation")
+    let atom: u32 = m.w.p.atoms->intern("Selector".bytes())
+    return m.w->own_type(m.w->global_named(module, atom))
+}
+
+fn (m: mut Maker)->object_type() u32 {
+    return m.w->any_of(m.w.core_type(lang::W_BIG_ANY_OBJECT))
+}
+
+// The type of the function in C that a member is
+pub fn (m: mut Maker)->imp_type(decl: u32, what: u32, pack: u32, type: u32) u32 {
+    let of: u32 = m->type_of_decl(decl, pack, type)
+    var list = List<u32>.from([of, 0, m->object_type(), 0, m->selector_type(), 0])
+    if what == A_SETTER {
+        list[0] = lang::T_VOID
+        list->push(of)
+        list->push(0)
+    } else if what == A_METHOD {
+        list[0] = m.w.types.result(of)
+        for i in 0..<m.w.types.arity(of) {
+            list->push(m.w.types.param(of, i))
+            list->push(0)
+        }
+    }
+    return m.w->function(lang::FUN_C, own list)
+}
+
+// Why a member can't be had as a function in C, or ""
+pub fn (m: mut Maker)->why_no_imp(decl: u32, type: u32) String {
+    let d: lang::Decl = m.w.decl(decl)
+    if (d.flags & (lang::D_THROWS | lang::D_ASYNC)) != 0 {
+        return "the implementation of `${m.shown_name(decl)}`, which throws or is waited for"
+    }
+    if d.kind == lang::Dk.Var {
+        return ""
+    }
+    let of: u32 = m->type_of_decl(decl, m->pack_of(type), type)
+    for i in 0..<m.w.types.arity(of) {
+        if (m.w.types.param_flags(of, i) & (lang::ARG_INOUT | lang::ARG_VARIADIC)) != 0 {
+            return "the implementation of `${m.shown_name(decl)}`, which changes what it is given"
+        }
+    }
+    return ""
+}
+
+// ---- their code ----
+
+// A member of a class as a function in C: what it has itself, whatever was put there.
+fn (m: mut Maker)->make_imp(id: u32, key: Key) {
+    m->push_frame(key.decl, m.w->generics_of(key.decl), key.pack, key.type)
+    m.frames[0].inst = id
+    m.node = m.w.decl(key.decl).node
+    let result: u32 = m.w.types.result(key.b)
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    let given: List<Val> = m->take_params(mut list, key.b)
+    m->entry(list)
+    let self: Val = m->steady(m->handed(given[0], key.type))
+    let type: u32 = m->type_of_decl(key.decl, key.pack, key.type)
+    var r: Request = Request.of(key.decl, key.pack, key.type, m.mark())
+    r.itself = true
+    var v: Val = Val.nothing(lang::T_VOID)
+    match key.node {
+        A_GETTER => {
+            var all = List<u32>.new()
+            m->pass_self(mut all, key.decl, Ik.Getter, 0, self, key.type)
+            var of: Key = Key.of(Ik.Getter, key.decl, key.pack)
+            of.type = m.self_key(key.type)
+            let t = Target{ kind: Tk.Entry, at: m->instance(of), cell: 0, word: 0 }
+            v = m->finish_call(m->emit_call(t, own all, type, m->getter_how(key.decl)), r.mark)
+        }
+        A_SETTER => m->set_member(r, [], self, m->handed(given[2], type))
+        _ => {
+            var args = List<Val>.new()
+            for i in 0..<m.w.types.arity(type) {
+                args->push(m->handed(given[i + 2], m.w.types.param(type, i)))
+            }
+            v = m->call(r, own args, self)
+        }
+    }
+    if m.c.ended() {
+        return
+    }
+    let made: Val = m->take(m->handed(v, result))
+    m->close(0)
+    m->give(made, out)
+}
+
+// What was put in the place of a member, for who calls that one. key.node: what it is, and above
+// two bits which code.
+fn (m: mut Maker)->make_put(id: u32, key: Key) {
+    let what: u32 = key.node & 3
+    m->push_frame(key.decl, m.w->generics_of(key.decl), key.pack, key.type)
+    m.frames[0].inst = id
+    m.node = m.w.decl(key.decl).node
+    let type: u32 = m->type_of_decl(key.decl, key.pack, key.type)
+    var result: u32 = type
+    if what == A_METHOD {
+        result = m.w.types.result(type)
+    } else if what == A_SETTER {
+        result = lang::T_VOID
+    }
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    var args = List<Val>.new()
+    if what == A_METHOD {
+        args = m->take_params(mut list, type)
+    } else if what == A_SETTER {
+        args->push(m->take_param(mut list, type, false))
+    }
+    let self: Val = m->take_param(mut list, key.type, false)
+    m->entry(list)
+    args->insert_at(0, self)
+    let name: u32 = m->seat_name(key.decl)
+    var said: String = m.w.name_of(name).clone()
+    if what == A_SETTER {
+        said = m.w.objc_setter(key.decl, said)
+    }
+    let v: Val = m->call_imp(key.node >> 2, own args, said)
+    if m.c.ended() {
+        return
+    }
+    let made: Val = m->take(m->handed(v, result))
+    m->close(0)
+    m->give(made, out)
+}
+
+// Calls a code with an object and what a method takes; the selector goes between them.
+fn (m: mut Maker)->call_imp(n: u32, args: own List<Val>, name: String) Val {
+    let imp: Imp = m.exchange.codes[usize(n)]
+    let selector: u32 = m->selector_type()
+    let count: usize = m.w.types.arity(imp.type)
+    var all: List<Val> = own args
+    if count > 1 && m.w.types.param(imp.type, 1) == selector {
+        all->insert_at(1, m->text_value(name).as_type(selector))
+    }
+    if count > all.len() {
+        m->unready("an implementation of `${name}` that takes more than it")
+        return Val.nothing(m.w.types.result(imp.type))
+    }
+    var given = List<Val>.new()
+    for i in 0..<count {
+        given->push(m->handed(all[i], m.w.types.param(imp.type, i)))
+    }
+    let f: Val = Val.words(imp.type, [m.c->number(i64.wrap(imp.at))])
+    return m->call_value(f, given, m.mark())
+}
+
+// A code for who takes it for a function of another type, `key.b`. `key.node`: which one
+fn (m: mut Maker)->make_recast(id: u32, key: Key) {
+    m->push_frame(0, lang::NO_GENERICS, m->empty_pack(), 0)
+    m.frames[0].inst = id
+    let result: u32 = m.w.types.result(key.b)
+    let selector: u32 = m->selector_type()
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    var given: List<Val> = m->take_params(mut list, key.b)
+    m->entry(list)
+    if given.len() > 1 && given[1].type == selector {
+        given->remove_at(1)
+    }
+    let v: Val = m->call_imp(key.node, own given, "")
+    if m.c.ended() {
+        return
+    }
+    let made: Val = m->take(m->handed(v, result))
+    m->close(0)
+    m->give(made, out)
+}
+
+// A closure that takes the object and what comes after it, as an implementation. `key.node` is the
+// place among `blocks` of where it is kept, `key.type` its type, `key.b` that of the code.
+fn (m: mut Maker)->make_block(id: u32, key: Key) {
+    m->push_frame(0, lang::NO_GENERICS, m->empty_pack(), 0)
+    m.frames[0].inst = id
+    let result: u32 = m.w.types.result(key.b)
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    var given: List<Val> = m->take_params(mut list, key.b)
+    m->entry(list)
+    given->remove_at(1)
+    let kept: [2]u64 = m.exchange.blocks[usize(key.node)]
+    let f: Val = Val.words(
+        key.type,
+        [m.c->number(i64.wrap(kept[0])), m.c->number(i64.wrap(kept[1]))],
+    )
+    let made: Val = m->take(m->call_value(f, given, m.mark()))
+    m->close(0)
+    m->give(made, out)
+}
+
+// The type of the code that a closure is made into
+pub fn (m: mut Maker)->block_type(type: u32) u32 {
+    var list = List<u32>.from([m.w.types.result(type), 0])
+    for i in 0..<m.w.types.arity(type) {
+        list->push(m.w.types.param(type, i))
+        list->push(0)
+        if i == 0 {
+            list->push(m->selector_type())
+            list->push(0)
+        }
+    }
+    return m.w->function(lang::FUN_C, own list)
+}
+
+// A method that only a name has, as `make_message` has one that is declared
+fn (m: mut Maker)->make_sent(id: u32, key: Key) {
+    m->push_frame(0, lang::NO_GENERICS, m->empty_pack(), 0)
+    m.frames[0].inst = id
+    let result: u32 = m.w.types.result(key.b)
+    var list = List<u32>.new()
+    let out: Val = m->take_result(mut list, result)
+    var given: List<Val> = m->take_params(mut list, key.b)
+    list->push(m.c->variable(code::AS_64))
+    m->entry(list)
+    let of: u32 = m.exchange.codes[usize(key.node)].type
+    var count: usize = m.w.types.arity(of)
+    if count > 1 && m.w.types.param(of, 1) == m->selector_type() {
+        count -= 1
+    }
+    for given.len() > count {
+        given->pop()
+    }
+    var name: u32 = 0
+    for e in m.exchange.there.entries() {
+        if e.value == key.node {
+            name = e.key.name
+        }
+    }
+    let v: Val = m->call_imp(key.node, own given, m.w.name_of(name).clone())
+    if m.c.ended() {
+        return
+    }
+    var made: Val = m->nil(result)
+    if m.w.types.result(of) != lang::T_VOID {
+        made = m->take(m->convert(v, result))
+    }
+    m->close(0)
+    m->give(made, out)
+}
+
+// What `unsafeBitCast` does between an `IMP` and a function in C: what it takes and gives there is
+// what the other side is told. Nothing for any other value.
+fn (m: mut Maker)->bits_of_code(v: Val, to: u32) Val {
+    let a: u32 = m.bare_type(v.type)
+    let b: u32 = m.bare_type(to)
+    let from_code: bool = m.kind_of(a) == lang::Kd.Function
+    let to_code: bool = m.kind_of(b) == lang::Kd.Function
+    m->exchanges()
+    if from_code == to_code || !m.exchange.codes_out {
+        return Val.nothing(to)
+    }
+    let of: u32 = if_else(from_code, a, b)
+    if (m.w.types.at(of).a & lang::FUN_C) == 0 {
+        if from_code && m.is_any_object(b) {
+            // A closure is an object there.
+            return m->given_as(m->convert(v, m.w->optional(lang::T_ANY)), to)
+        }
+        return Val.nothing(to)
+    }
+    if m->layout(v.type).size != 8 || m->layout(to).size != 8 {
+        return Val.nothing(to)
+    }
+    let word: u32 = m->loaded(v).v[0]
+    let info: u32 = m.c->number(i64.wrap(m->info(of)))
+    let got: Val = m->call_runtime("rt.code_as", [word, info, m.c->number(i64(from_code))], 1)
+    return Val.words(to, [got.v[0]])
+}
+
+fn if_else(yes: bool, a: u32, b: u32) u32 {
+    if yes {
+        return a
+    }
+    return b
+}
+
+// ---- what goes over ----
+
+// The type without the optional around it
+pub fn (m: Maker).bare_type(type: u32) u32 {
+    let inside: u32 = m.w.unwrapped(type)
+    return if_else(inside != 0, inside, type)
+}
+
+// Whether a value is an object, or may be one: a word either way
+fn (m: mut Maker)->is_one_object(type: u32) bool {
+    let t: u32 = m.bare_type(type)
+    return (m.is_class(t) || m.is_any_object(t)) && m->layout(type).size == 8
+}
+
+// Whether a function in C can be called as another one is: with the same types, or with objects
+// where the other has objects, as a text of ours isn't an `NSString`.
+pub fn (m: mut Maker)->same_in_c(a: u32, b: u32) bool {
+    let n: usize = m.w.types.arity(a)
+    if n != m.w.types.arity(b) || !m->same_there(m.w.types.result(a), m.w.types.result(b)) {
+        return false
+    }
+    for i in 0..<n {
+        if !m->same_there(m.w.types.param(a, i), m.w.types.param(b, i)) {
+            return false
+        }
+    }
+    return true
+}
+
+fn (m: mut Maker)->same_there(a: u32, b: u32) bool {
+    return a == b || (m->is_one_object(a) && m->is_one_object(b))
+}
+
+// A value as Objective-C hands it over, where two sides say its type each in their own way: an
+// object goes as it is, a text may be an `NSString` there.
+fn (m: mut Maker)->handed(v: Val, to: u32) Val {
+    if v.type == to {
+        return v
+    }
+    if to == lang::T_VOID {
+        return Val.nothing(lang::T_VOID)
+    }
+    if m->is_one_object(v.type) && m->is_one_object(to) {
+        return m->loaded(v).as_type(to)
+    }
+    let a: u32 = m.bare_type(v.type)
+    let b: u32 = m.bare_type(to)
+    if m.kind_of(a) == lang::Kd.Function && m.kind_of(b) == lang::Kd.Function {
+        return m->convert(v, to)
+    }
+    let is_case: bool = (
+        m.w.decl(m.decl_of(a)).kind == lang::Dk.Enum || m.w.decl(m.decl_of(b)).kind == lang::Dk.Enum
+    )
+    if a != b && is_case {
+        // A number for one side, and one of its cases for the other
+        m->unready("a method that hands over a `${m.w->show_type(a)}` as a `${m.w->show_type(b)}`")
+        return Val.nothing(to)
+    }
+    return m->given_as(m->convert(v, m.w->optional(lang::T_ANY)), to)
+}

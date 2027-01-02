@@ -3,7 +3,7 @@ import Foundation
 @_spi(Modules) import QuartzCore
 
 // What the system gives a view of an app's own that is a `UITextInput`: fingers choose words in it as they do in a text view, and the caret, the ground of what is chosen and its two handles are views
-// over it, which the app may replace. Made after what Apple's documentation says; how it looks and goes is that of our text views, and what the delegate hears when is a guess until ios-text-custom is answered.
+// over it, which the app may replace. Made after what Apple's documentation says and what an iPhone did (ios-text-custom).
 
 @_foreign public nonisolated enum UITextInteractionMode: Int, Sendable { case editable, nonEditable }
 @MainActor @preconcurrency public protocol UITextInteractionDelegate: NSObjectProtocol {
@@ -36,20 +36,22 @@ extension UITextInteractionDelegate {
         guard let view, let input = textInput else { return }
         let g = Guest(input, self), d = UITextSelectionDisplayInteraction(textInput: input, delegate: nil)
         (guest, choosing, display) = (g, Choosing(g, on: view), d)
-        d.isReadOnly = textInteractionMode == .nonEditable
-        d.didMove(to: view)
+        (d.isReadOnly, d.isActivated) = (textInteractionMode == .nonEditable, false)
+        // Apps look for it among what the view has.
+        view.addInteraction(d)
         Self.all.add(self)
         look()
     }
     private func end() {
         for g in choosing?.gestures ?? [] { g.view?.removeGestureRecognizer(g) }
-        display?.willMove(to: nil)
+        if let display { display.view?.removeInteraction(display) }
         (guest, choosing, display) = (nil, nil, nil)
         Self.all.remove(self)
     }
     private func look() {
         guard let display, let input = textInput else { return }
-        let on = input.isFirstResponder
+        // Words that are only read show nothing before some of them are chosen.
+        let on = input.isFirstResponder && (textInteractionMode == .editable || display.isActivated || (input.selectedTextRange.map { !$0.isEmpty } ?? false))
         if on != display.isActivated { display.isActivated = on; if on { choosing?.comes() } else { choosing?.goes() } }
         display.layoutManagedSubviews()
         choosing?.shows()
@@ -85,13 +87,19 @@ extension UITextInteractionDelegate {
     func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? range(r).flatMap { input?.selectionRects(for: $0) }?.map(\.rect).filter { !$0.isEmpty } ?? [] : [] }
     func moves(to r: NSRange) { chosen = r }
     func tells(change: Bool) {}
+    func menuComes(_ a: any UIEditMenuInteractionAnimating) { input?.willPresentEditMenu?(animator: a) }
+    func menuGoes(_ a: any UIEditMenuInteractionAnimating) { input?.willDismissEditMenu?(animator: a) }
     func menu(_ usual: [UIMenuElement]) -> UIMenu? { input.flatMap { i in range(chosen).flatMap { i.editMenu(for: $0, suggestedActions: usual) } } }
-    func begins(at p: CGPoint) -> Bool {
+    private var hasBegun = false
+    /// Of a tap on words that are only read nobody is told but who is asked; it takes the focus.
+    func begins(at p: CGPoint, held: Bool) -> Bool {
         guard by.delegate?.interactionShouldBegin(by, at: p) ?? true else { return false }
-        by.delegate?.interactionWillBegin(by)
+        hasBegun = takesCaret || held
+        if hasBegun { by.delegate?.interactionWillBegin(by) } else if let input, !input.isFirstResponder { _ = input.becomeFirstResponder(); UITextInteraction.look() }
         return true
     }
-    func ends() { by.delegate?.interactionDidEnd(by) }
+    func ends() { if hasBegun { hasBegun = false; by.delegate?.interactionDidEnd(by) } }
+    func unchoose() { if chosen.length > 0 { input?.selectedTextRange = nil; UITextInteraction.look() } }
 }
 
 // MARK: What is seen of a choice
@@ -127,22 +135,19 @@ extension UITextInteractionDelegate {
     public init(direction: NSDirectionalRectEdge) { self.direction = direction; super.init(frame: .zero); isOpaque = false; isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { direction = .leading; super.init(coder: coder) }
     private var isFirst: Bool { direction == .leading || direction == .top }
-    open func preferredFrame(for r: CGRect) -> CGRect {
-        let more = Looks.handleOff + Looks.handleRound / 2
-        return CGRect(x: (isFirst ? r.minX + 1 : r.maxX) - Looks.handleRound / 2, y: isFirst ? r.minY - more : r.minY, width: Looks.handleRound, height: r.height + more)
-    }
+    /// The line of it. What a finger takes hold of is over that or under it, outside.
+    open func preferredFrame(for r: CGRect) -> CGRect { CGRect(x: r.minX, y: r.minY, width: Looks.handleRound, height: r.height) }
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let ink = Looks.handleInk(self)
         if let customShape { return list.fill(.path(customShape.cgPath), .color(ink)) }
-        let more = Looks.handleOff + Looks.handleRound / 2, line = CGRect(x: bounds.midX - 1, y: isFirst ? more : 0, width: 2, height: bounds.height - more)
-        Looks.handle(into: list, line, first: isFirst, ink, scale)
+        Looks.handle(into: list, CGRect(x: 0, y: 0, width: 2, height: bounds.height), first: isFirst, ink, scale)
     }
 }
 
 @MainActor @preconcurrency public protocol UITextSelectionDisplayInteractionDelegate: NSObjectProtocol { func selectionContainerViewBelowText(for interaction: UITextSelectionDisplayInteraction) -> UIView? }
 extension UITextSelectionDisplayInteractionDelegate { public func selectionContainerViewBelowText(for interaction: UITextSelectionDisplayInteraction) -> UIView? { nil } }
 @MainActor @preconcurrency open class UITextSelectionDisplayInteraction: NSObject, UIInteraction {
-    open var isActivated = false { didSet { if isActivated != oldValue { layoutManagedSubviews() } } }
+    open var isActivated = true { didSet { if isActivated != oldValue { layoutManagedSubviews() } } }
     open private(set) weak var textInput: (any UITextInput)?
     open private(set) weak var delegate: (any UITextSelectionDisplayInteractionDelegate)?
     open private(set) weak var view: UIView?
@@ -164,18 +169,34 @@ extension UITextSelectionDisplayInteractionDelegate { public func selectionConta
         let all = chosen.map { $0.isEmpty ? [] : input.selectionRects(for: $0) } ?? [], seen = all.filter { !$0.rect.isEmpty }
         highlightView.frame = under.convert(over.bounds, from: over)
         highlightView.bounds.origin = over.bounds.origin
-        highlightView.selectionRects = all
+        highlightView.selectionRects = all.map { OnPixels($0, over) }
         cursorView.isHidden = isReadOnly || chosen?.isEmpty != true
         if let chosen, !cursorView.isHidden {
-            let r = input.caretRect(for: chosen.start)
+            let c = input.caretRect(for: chosen.start), x = over.px(c.minX, .down), y = over.px(c.minY, .down), r = CGRect(x: x, y: y, width: over.px(c.maxX, .up) - x, height: over.px(c.maxY, .up) - y)
             if r != was { (was, cursorView.frame) = (r, r); cursorView.resetBlinkAnimation() }
         }
         for h in handleViews {
             let isFirst = h.direction == .leading || h.direction == .top, line = isFirst ? seen.first { $0.containsStart } ?? seen.first : seen.last { $0.containsEnd } ?? seen.last
             h.isHidden = line == nil
-            if let line { h.frame = h.preferredFrame(for: line.rect) }
+            if let line { let r = OnPixels(line, over).rect; h.frame = h.preferredFrame(for: CGRect(x: isFirst ? r.minX : r.maxX - 1, y: r.minY, width: 2, height: r.height)) }
         }
     }
+}
+
+/// A piece of what is chosen, whose edges are on whole px
+private final class OnPixels: UITextSelectionRect {
+    private let own: UITextSelectionRect, place: CGRect
+    init(_ o: UITextSelectionRect, _ v: UIView) {
+        let r = o.rect, x = v.px(r.minX), y = v.px(r.minY)
+        (own, place) = (o, r.isEmpty ? r : CGRect(x: x, y: y, width: v.px(r.maxX) - x, height: v.px(r.maxY) - y))
+        super.init()
+    }
+    override var rect: CGRect { place }
+    override var writingDirection: NSWritingDirection { own.writingDirection }
+    override var containsStart: Bool { own.containsStart }
+    override var containsEnd: Bool { own.containsEnd }
+    override var isVertical: Bool { own.isVertical }
+    override var transform: CGAffineTransform { own.transform }
 }
 
 /// The glass over a finger that goes through words, for who looks after fingers by himself.

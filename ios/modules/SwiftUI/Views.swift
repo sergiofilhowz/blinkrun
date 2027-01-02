@@ -18,7 +18,8 @@ extension Basic { public var body: Never { unready("the body of \(Self.self)") }
 
 public struct EmptyView: Basic { public nonisolated init() {} }
 public struct TupleView<T>: Basic { public var value: T; public nonisolated init(_ value: T) { self.value = value } }
-public struct _ConditionalContent<A, B>: Basic { public enum Storage { case trueContent(A), falseContent(B) }; public let storage: Storage; nonisolated init(_ s: Storage) { storage = s } }
+public struct _ConditionalContent<A, B> { public enum Storage { case trueContent(A), falseContent(B) }; public let storage: Storage; @_spi(Modules) public nonisolated init(_ s: Storage) { storage = s } }
+extension _ConditionalContent: View where A: View, B: View { public typealias Body = Never; public var body: Never { fatalError() } }
 extension Optional: View where Wrapped: View { public typealias Body = Never; public var body: Never { unready("the body of an optional view") } }
 public struct AnyView: Basic {
     let own: any View
@@ -44,15 +45,17 @@ nonisolated public protocol DynamicViewContent: View { associatedtype Data: Coll
 public struct ForEach<Data: RandomAccessCollection, ID: Hashable, Content> {
     public var data: Data
     @_spi(Modules) public let id: (Data.Element) -> ID
-    @_spi(Modules) public let content: (Data.Element) -> Content
+    public var content: (Data.Element) -> Content
     let unnamed: Bool
     /// Of whatever a module makes of each: views here, marks in a chart.
     @_spi(Modules) public nonisolated init(data: Data, id: @escaping (Data.Element) -> ID, content: @escaping (Data.Element) -> Content, unnamed: Bool = false) { (self.data, self.id, self.content, self.unnamed) = (data, id, content, unnamed) }
 }
 extension ForEach: View, DynamicViewContent where Content: View { public typealias Body = Never; public var body: Never { unready("the body of a ForEach") } }
 extension ForEach where Content: View {
-    public nonisolated init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
-    public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    // A binding of a list is a list too, of bindings: the two below that take one as what it is go first. All others stand in one
+    // line behind them, those for tabs, rows and rotors too: each that goes before these has the whole content looked at once more.
+    @_disfavoredOverload public nonisolated init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID { self.init(data: data, id: { $0.id }, content: content) }
+    @_disfavoredOverload public nonisolated init(_ data: Data, id: KeyPath<Data.Element, ID>, @ViewBuilder content: @escaping (Data.Element) -> Content) { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
     public nonisolated init<C>(_ data: Binding<C>, @ViewBuilder content: @escaping (Binding<C.Element>) -> Content) where Data == LazyMapSequence<C.Indices, (C.Index, ID)>, C: MutableCollection & RandomAccessCollection, C.Element: Identifiable, C.Index: Hashable, ID == C.Element.ID {
         let all = data.wrappedValue
         self.init(data: all.indices.lazy.map { ($0, all[$0].id) }, id: { $0.1 }, content: { at in content(data[at.0]) })
@@ -70,6 +73,14 @@ extension ViewModifier where Body == Never { public func body(content: Self.Cont
 public struct ModifiedContent<Content, Modifier> { public var content: Content, modifier: Modifier; public nonisolated init(content: Content, modifier: Modifier) { (self.content, self.modifier) = (content, modifier) } }
 extension ModifiedContent: View where Content: View, Modifier: ViewModifier { public typealias Body = Never; public var body: Never { unready("the body of a modified view") } }
 extension ModifiedContent: ViewModifier where Content: ViewModifier, Modifier: ViewModifier { public func body(content: _ViewModifier_Content<Self>) -> Never { unready("the body of two modifiers") } }
+extension ModifiedContent: Equatable where Content: Equatable, Modifier: Equatable { public static func == (a: Self, b: Self) -> Bool { a.content == b.content && a.modifier == b.modifier } }
+extension ModifiedContent: Animatable where Content: Animatable, Modifier: Animatable {
+    public var animatableData: AnimatablePair<Content.AnimatableData, Modifier.AnimatableData> {
+        get { AnimatablePair(content.animatableData, modifier.animatableData) }
+        set { (content.animatableData, modifier.animatableData) = (newValue.first, newValue.second) }
+    }
+}
+extension ModifiedContent: DynamicViewContent where Content: DynamicViewContent, Modifier: ViewModifier { public var data: Content.Data { content.data } }
 extension ViewModifier { public nonisolated func concat<T>(_ m: T) -> ModifiedContent<Self, T> { ModifiedContent(content: self, modifier: m) } }
 /// A modifier that is another one, which depends on what is around the view.
 @MainActor @preconcurrency public protocol EnvironmentalModifier: ViewModifier where Body == Never { associatedtype ResolvedModifier: ViewModifier; func resolve(in environment: EnvironmentValues) -> ResolvedModifier }

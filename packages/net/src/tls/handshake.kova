@@ -180,7 +180,7 @@ fn handshake_client(
     var certificate: List<u8> = try c->next_message(io)
     let requested: bool
     if certificate[0] == CERTIFICATE_REQUEST {
-        let request_read: Cursor!Alert = read_certificate_request(certificate)
+        let request_read: CertificateRequest!Alert = read_certificate_request(certificate)
         if request_read.error != null {
             return c->abort(request_read.error, io)
         }

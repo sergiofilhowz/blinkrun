@@ -170,3 +170,5 @@ open class NFCTagReaderSession: NFCReaderSession, @unchecked Sendable {
     open func connect(to t: NFCTag, completionHandler f: @escaping ((any Error)?) -> Void) { f(cant()) }
     open func connect(to t: NFCTag) async throws { throw cant() }
 }
+/// What a phone that is held to a reader opens an app for
+public enum NFCWindowSceneEvent: Hashable, Sendable { case readerDetected, presentation }

@@ -1,0 +1,51 @@
+a the proxy was asked let through
+a.b the proxy wasn't asked refused
+a.test the proxy wasn't asked refused
+a.local the proxy was asked let through
+A.LOCAL the proxy was asked let through
+x.a.local the proxy was asked let through
+localhost the proxy was asked let through
+x.localhost the proxy wasn't asked refused
+a. the proxy wasn't asked refused
+a.local. the proxy was asked let through
+localhost. the proxy wasn't asked refused
+a.test. the proxy wasn't asked refused
+local the proxy was asked let through
+a.internal the proxy wasn't asked refused
+a.home.arpa the proxy wasn't asked refused
+a.lan the proxy wasn't asked refused
+a_b the proxy was asked let through
+com the proxy was asked let through
+10.0.0.1 the proxy was asked let through
+192.168.1.1 the proxy was asked let through
+172.16.0.1 the proxy was asked let through
+172.31.255.1 the proxy was asked let through
+172.32.0.1 the proxy wasn't asked refused
+169.254.1.1 the proxy was asked let through
+127.1.2.3 the proxy was asked let through
+0.0.0.0 the proxy wasn't asked refused
+1.2.3.4 the proxy wasn't asked refused
+224.0.0.251 the proxy wasn't asked refused
+255.255.255.255 the proxy wasn't asked refused
+100.64.0.1 the proxy wasn't asked refused
+2130706433 the proxy was asked let through
+127.1 the proxy wasn't asked refused
+0x7f000001 the proxy was asked let through
+[::1] the proxy was asked let through
+[::] the proxy wasn't asked refused
+[fe80::1] the proxy was asked let through
+[fd00::1] the proxy was asked let through
+[fc00::1] the proxy was asked let through
+[2001:db8::1] the proxy wasn't asked refused
+[::ffff:127.0.0.1] the proxy was asked let through
+[::ffff:1.2.3.4] the proxy wasn't asked refused
+[ff02::1] the proxy wasn't asked refused
+[fec0::1] the proxy wasn't asked refused
+a the proxy was asked let through
+a.test the proxy wasn't asked refused
+a.local the proxy was asked let through
+127.0.0.1 the proxy was asked let through
+10.0.0.1 the proxy was asked let through
+1.2.3.4 the proxy wasn't asked refused
+localhost the proxy was asked let through
+exit 0

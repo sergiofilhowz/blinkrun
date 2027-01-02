@@ -45,6 +45,7 @@ extension UITableViewDropDelegate {
     public let intent: Intent
     public init(operation: UIDropOperation, intent: Intent) { self.intent = intent; super.init(operation: operation) }
     public override convenience init(operation: UIDropOperation) { self.init(operation: operation, intent: .unspecified) }
+    override func another() -> UIDropProposal { UITableViewDropProposal(operation: operation, intent: intent) }
 }
 @MainActor @preconcurrency public protocol UITableViewDropItem: NSObjectProtocol { var dragItem: UIDragItem { get }; var sourceIndexPath: IndexPath? { get }; var previewSize: CGSize { get } }
 @MainActor @preconcurrency public protocol UITableViewDropCoordinator: NSObjectProtocol {
@@ -109,6 +110,7 @@ extension UICollectionViewDropDelegate {
     public let intent: Intent
     public init(operation: UIDropOperation, intent: Intent) { self.intent = intent; super.init(operation: operation) }
     public override convenience init(operation: UIDropOperation) { self.init(operation: operation, intent: .unspecified) }
+    override func another() -> UIDropProposal { UICollectionViewDropProposal(operation: operation, intent: intent) }
 }
 @MainActor @preconcurrency public protocol UICollectionViewDropItem: NSObjectProtocol { var dragItem: UIDragItem { get }; var sourceIndexPath: IndexPath? { get }; var previewSize: CGSize { get } }
 @MainActor @preconcurrency public protocol UICollectionViewDropCoordinator: NSObjectProtocol {
@@ -142,12 +144,13 @@ extension UICollectionViewDropDelegate {
 class DropMoves: NSObject, UIDragAnimating {
     static let long = 0.5
     private var after: [(UIViewAnimatingPosition) -> Void] = [], along: [() -> Void] = []
-    /// How long until all is over, which is later than the picture is at rest.
-    init(_ whole: Double = 0.5) {
+    /// How long until all is over, which is later than the picture is at rest, if that isn't for somebody else to say.
+    init(_ whole: Double? = 0.5) {
         super.init()
         DispatchQueue.main.async { MainActor.assumeIsolated { let all = self.along; if !all.isEmpty { UIView.animate(withDuration: Self.long) { all.forEach { $0() } } } } }
-        Frame.after(whole) { [self] in after.forEach { $0(.end) }; after = [] }
+        if let whole { Frame.after(whole) { [self] in ends() } }
     }
+    func ends() { let all = after; after = []; all.forEach { $0(.end) } }
     func addAnimations(_ a: @escaping () -> Void) { along.append(a) }
     func addCompletion(_ c: @escaping (UIViewAnimatingPosition) -> Void) { after.append(c) }
 }
@@ -161,6 +164,8 @@ class DropMoves: NSObject, UIDragAnimating {
     func cargoTold(_ s: Dragging, begins: Bool)
     /// It puts what it moves itself in its new place, and asks where that is, also if somebody gets what is let go: a table does.
     var sorts: Bool { get }
+    /// Which cell something would go into, and whether anything is over it at all
+    func aims(_ i: IndexPath?, _ on: Bool)
     /// How a cell is told that it is on its way
     func cargoState(_ i: IndexPath, _ on: Int)
     /// Whether the source itself lets it go to another place.
@@ -186,7 +191,9 @@ class DropMoves: NSObject, UIDragAnimating {
 /// What a list has of things that are taken along: what begins in it, and what is over it.
 @MainActor final class Dock: NSObject, DropPlace {
     enum Event { case enters, exits, ends }
-    private unowned let list: any Laden
+    /// A drag may outlive a list that it has been over.
+    private weak var held: (any Laden)?
+    private var list: any Laden { held! }
     private var hold: DragHold?
     /// The one of its own that is on its way, and where it would go.
     private(set) var from: IndexPath?, to: IndexPath?
@@ -197,7 +204,7 @@ class DropMoves: NSObject, UIDragAnimating {
     /// One of its own is to be there twice: the others make room as for something from elsewhere.
     private var twice = false
     private var says: (proposal: UIDropProposal, intent: Int)?, beats: Timer?, beaten = 0.0
-    init(_ l: any Laden) { list = l; super.init() }
+    init(_ l: any Laden) { held = l; super.init() }
     /// Whether anything can be taken from it.
     var isOpen = false {
         didSet {
@@ -268,6 +275,7 @@ class DropMoves: NSObject, UIDragAnimating {
     func entered(_ d: Dragging) { isOver = true; d.whole = Self.whole; if list.isDock { list.dockTold(d, .enters) } }
     private var isOwn: Bool { from != nil && Dragging.now === drag }
     func goes(_ d: Dragging) -> UIDropOperation {
+        guard held != nil else { return .cancel }
         let p = d.location(in: list), own = isOwn
         defer { hurry(d) }
         // Within its own list it goes from place to place; something else finds one between two others.
@@ -276,6 +284,7 @@ class DropMoves: NSObject, UIDragAnimating {
         // An item that has made its way is what is under the finger there.
         let s = list.dockSays(d, own && !twice && !list.sorts && goal == to && to != from ? from : goal)
         says = s
+        list.aims(s.intent == 2 && s.proposal.operation != .cancel && s.proposal.operation != .forbidden ? list.rowPath(at: p) : nil, true)
         let o = s.proposal.operation, opens = (s.intent == 1 || s.intent == 3) && (o == .move || o == .copy)
         if own, !list.sorts, opens, o == .copy, goal != from || twice { doubles(goal); shade(.half); return o }
         if own, twice { list.opens(nil); (twice, to) = (false, from) }
@@ -298,7 +307,9 @@ class DropMoves: NSObject, UIDragAnimating {
         shift(goal)
     }
     func left(_ d: Dragging) {
+        guard held != nil else { return }
         (isOver, says) = (false, nil)
+        list.aims(nil, false)
         quiet()
         shift(nil)
         if from != nil { list.closes(); twice = false; to = from; shade(.half) }
@@ -306,6 +317,7 @@ class DropMoves: NSObject, UIDragAnimating {
     }
     func gets(_ d: Dragging) {
         isOver = false
+        list.aims(nil, false)
         quiet()
         let own = isOwn, goal = to, s = says
         says = nil
@@ -332,7 +344,7 @@ class DropMoves: NSObject, UIDragAnimating {
         Frame.after(DropMoves.long * 0.8) { [weak list] in list?.rowFace(i)?.layer.away = false }
         from = nil
     }
-    func over(_ d: Dragging) { if list.isDock { list.dockTold(d, .ends) } }
+    func over(_ d: Dragging) { if let list = held, list.isDock { list.dockTold(d, .ends) } }
 
     /// Near an end of what is seen the rows go by, the faster the nearer.
     private func rush(_ d: Dragging) -> CGFloat {

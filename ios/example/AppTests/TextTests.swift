@@ -81,7 +81,11 @@ import XCTest
         w.layoutIfNeeded()
         still.becomeFirstResponder()
         for _ in 0..<5 { still.insertText("\n") }
-        XCTAssertEqual(low(still, in: s), 196, accuracy: 0.4)
+        // An empty last line has the room under the text in sight, too; other lines four points.
+        XCTAssertEqual(low(still, in: s), 188.67, accuracy: 0.4)
+        s.contentOffset.y = 0
+        still.insertText("x")
+        XCTAssertEqual(low(still, in: s), 196.67, accuracy: 0.4)
         still.resignFirstResponder()
     }
     /// An editor is as high as its words where nobody says how high, and a view of UIKit that grows gets the room that it wants.
@@ -229,6 +233,34 @@ import XCTest
         f.text = "Short"
         XCTAssertEqual(f.caretRect(for: f.beginningOfDocument).minX, room.minX, accuracy: 1)
         f.resignFirstResponder()
+    }
+    /// A finger that lands on words longer than their field begins to write where it is: they don't go to their end first.
+    func testAFingerOnALongField() {
+        final class Told: NSObject, UITextFieldDelegate {
+            var all: [String] = []
+            func textFieldDidBeginEditing(_ f: UITextField) { all.append("begins") }
+            func textFieldDidChangeSelection(_ f: UITextField) { all.append("\(f.offset(from: f.beginningOfDocument, to: f.selectedTextRange!.start))") }
+        }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), f = UITextField(frame: CGRect(x: 40, y: 100, width: 200, height: 40)), told = Told()
+        w.rootViewController = c
+        w.makeKeyAndVisible()
+        defer { w.isHidden = true }
+        (f.borderStyle, f.text, f.delegate) = (.roundedRect, "The quick brown fox jumps over the lazy dog and runs away", told)
+        c.view.addSubview(f)
+        w.layoutIfNeeded()
+        let one = Finger(CGPoint(x: 150, y: 120), in: w)
+        one.down(); one.up()
+        w.layoutIfNeeded()
+        XCTAssertEqual(told.all, ["57", "begins", "15"])
+        XCTAssertEqual(f.caretRect(for: f.beginningOfDocument).minX, f.editingRect(forBounds: f.bounds).minX, accuracy: 1)
+        f.resignFirstResponder()
+        let p = NSMutableParagraphStyle()
+        p.alignment = .center
+        f.attributedText = NSAttributedString(string: "Some words", attributes: [.paragraphStyle: p, .font: UIFont.systemFont(ofSize: 17)])
+        XCTAssertEqual(f.textAlignment, .center)
+        XCTAssertGreaterThan(f.caretRect(for: f.beginningOfDocument).minX, 50)
+        f.textAlignment = .left
+        XCTAssertLessThan(f.caretRect(for: f.beginningOfDocument).minX, 10)
     }
     func testWordsOfAFieldKeepTheirLooks() {
         let f = UITextField(frame: CGRect(x: 0, y: 0, width: 200, height: 40)), t = NSMutableAttributedString(string: "Red words", attributes: [.font: UIFont.systemFont(ofSize: 17)])
@@ -416,6 +448,22 @@ import XCTest
         XCTAssertEqual(heights("1\n2\n3\n4\n5") { $0.lineLimit(3...) }, [110, 64.29, 64.29, 110])
         XCTAssertEqual(heights("") { $0.lineLimit(3, reservesSpace: true) }, [64.29, 64.29, 64.29, 64.29])
         XCTAssertEqual(heights("One\nTwo") { $0.textFieldStyle(.roundedBorder) }, [52, 8, 42.5, 52])
+    }
+    /// An empty one shows what it asks for, in the looks that this has of its own, and its border is around all of it.
+    func testWhatAnEmptyFieldThatGrowsShows() throws {
+        func seen(_ words: String, _ prompt: Text, _ axis: Axis = .vertical) throws -> Pixels {
+            let r = ImageRenderer(content: TextField("Title", text: .constant(words), prompt: prompt, axis: axis).textFieldStyle(.roundedBorder).frame(width: 120, height: 50).background(.white))
+            r.scale = 2
+            return Pixels(try XCTUnwrap(r.uiImage))
+        }
+        func reds(_ p: Pixels) -> Int { var n = 0; for y in 0..<100 { for x in 0..<240 { let c = p.at(CGFloat(x) / 2, CGFloat(y) / 2); if c[0] > 200, c[1] < 120 { n += 1 } } }; return n }
+        for axis in [Axis.vertical, .horizontal] {
+            XCTAssertGreaterThan(reds(try seen("", Text("Prompt").foregroundColor(.red), axis)), 50)
+            XCTAssertEqual(reds(try seen("Words", Text("Prompt").foregroundColor(.red), axis)), 0)
+            XCTAssertEqual(reds(try seen("", Text("Prompt"), axis)), 0)
+        }
+        let empty = try seen("", Text(""))
+        XCTAssertGreaterThan(empty.ink(in: CGRect(x: 50, y: 0, width: 1, height: 25)), 0, "the line above")
     }
     /// The ways of older programs: each says whether there was something, and puts it where it's told.
     func testAScannerThatPutsWhatItReads() {

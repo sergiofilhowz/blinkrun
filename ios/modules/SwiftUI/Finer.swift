@@ -16,6 +16,23 @@ extension EnvironmentValues {
     public var labelIconToTitleSpacing: CGFloat? { get { told("labelSpacing") } set { self[told: "labelSpacing"] = newValue.map { [$0] } } }
     public var labelReservedIconWidth: CGFloat? { get { told("labelRoom") } set { self[told: "labelRoom"] = newValue.map { [$0] } } }
 }
+
+// MARK: What was said around
+
+private nonisolated(unsafe) let appearance = OwnKey(MaterialActiveAppearance.automatic)
+extension EnvironmentValues {
+    public var imageScale: Image.Scale { get { told("imageScale") ?? .medium } set { self[told: "imageScale"] = [newValue] } }
+    public var allowsTightening: Bool { get { told("allowsTightening") ?? false } set { self[told: "allowsTightening"] = [newValue] } }
+    public var autocorrectionDisabled: Bool { get { told("autocorrectionDisabled") ?? false } set { self[told: "autocorrectionDisabled"] = [newValue] } }
+    public var lineHeight: AttributedString.LineHeight? { get { told("lineHeight") } set { self[told: "lineHeight"] = newValue.map { [$0] } } }
+    public var backgroundStyle: AnyShapeStyle? { get { (told["backgroundStyle"]?.first as? any ShapeStyle).map { $0 as? AnyShapeStyle ?? AnyShapeStyle($0) } } set { self[told: "backgroundStyle"] = newValue.map { [$0] } } }
+    public var contentTransition: ContentTransition { get { told("contentTransition") ?? .usual } set { self[told: "contentTransition"] = [newValue] } }
+    public var materialActiveAppearance: MaterialActiveAppearance { get { self[own: appearance] } set { self[own: appearance] = newValue } }
+    public var buttonRepeatBehavior: ButtonRepeatBehavior { told("buttonRepeatBehavior") ?? .automatic }
+    public var navigationLinkIndicatorVisibility: Visibility { told("linkSign") ?? .hidden }
+    /// The keys that the button around it has
+    public var keyboardShortcut: KeyboardShortcut? { told("shortcut") }
+}
 /// A picture and the words beside it, whose lines start together in a button too.
 struct Pair: Made {
     let icon: LabelStyleConfiguration.Icon, title: LabelStyleConfiguration.Title
@@ -39,26 +56,13 @@ extension EnvironmentValues {
     public var menuIndicatorVisibility: Visibility { get { told("menuSign") ?? .automatic } set { self[told: "menuSign"] = [newValue] } }
 }
 
-// MARK: A long list's letters, and things put elsewhere
+// MARK: A long list's letters
 
 extension View {
     /// What stands at the side of a list for this section: a finger there goes to it.
     public nonisolated func sectionIndexLabel(_ t: Text?) -> some View { kept("sectionIndexLabel", t as Any) }
     public nonisolated func sectionIndexLabel<S: StringProtocol>(_ s: S?) -> some View { kept("sectionIndexLabel", s.map { Text($0) } as Any) }
     public nonisolated func listSectionIndexVisibility(_ v: Visibility) -> some View { kept("indexVisibility", v) }
-}
-/// What was put where: in front of another, or behind all
-public struct ReorderDifference<ItemID: Hashable, CollectionID: Hashable> {
-    public struct Destination { public enum Position { case before(ItemID), end }; public let position: Position, collectionID: CollectionID }
-    public let sources: [ItemID], destination: Destination
-}
-extension DynamicViewContent {
-    public nonisolated func reorderable<ID: Hashable>(collectionID: ID) -> some DynamicViewContent { kept("onDrag", Offer(provider: { unready("carrying something to another place of a reorderContainer") }, preview: nil, reorders: true)) }
-    public nonisolated func reorderable() -> some DynamicViewContent { reorderable(collectionID: 0) }
-}
-extension View {
-    /// Things in it may be carried to other places. They stand where they are; who takes one up hears that this isn't ready.
-    public nonisolated func reorderContainer<Item: Identifiable, ID: Hashable>(for: Item.Type, in: ID.Type, isEnabled: Bool = true, move: @escaping (ReorderDifference<Item.ID, ID>) -> Void) -> some View { kept("reorders", isEnabled) }
 }
 
 // MARK: The dots under pages

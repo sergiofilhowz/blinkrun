@@ -198,9 +198,10 @@ extension Data {
     static func inside(_ url: URL) throws -> Data {
         let text = url.absoluteString.dropFirst(5)
         guard let comma = text.firstIndex(of: ",") else { throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: url]) }
-        let said = String(text[text.index(after: comma)...]).removingPercentEncoding ?? ""
+        // (What stands there is bytes, and a text only by chance.)
+        let said = Data(Kinds.unescaped(String(text[text.index(after: comma)...])))
         if text[..<comma].hasSuffix(";base64") { guard let d = Data(base64Encoded: said, options: .ignoreUnknownCharacters) else { throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: url]) }; return d }
-        return Data(said.utf8)
+        return said
     }
     public func write(to url: URL, options: WritingOptions = []) throws {
         guard url.isFileURL else { throw CocoaError(.fileWriteUnsupportedScheme) }
@@ -326,6 +327,8 @@ extension NSNotification.Name {
     public static let NSFileHandleDataAvailable = Self("NSFileHandleDataAvailableNotification"), NSFileHandleConnectionAccepted = Self("NSFileHandleConnectionAcceptedNotification"), NSFileHandleReadToEndOfFileCompletion = Self("NSFileHandleReadToEndOfFileCompletionNotification")
 }
 extension FileHandle {
+    /// One that stands for a file can't be kept for later.
+    public convenience init?(coder: NSCoder) { nil }
     public static let readCompletionNotification = Notification.Name("NSFileHandleReadCompletionNotification")
     /// Does it beside all else, and tells of it on the run loop of who has asked.
     private func beside(_ name: Notification.Name, _ modes: [RunLoop.Mode]?, _ work: @escaping () -> [String: Any]?) {

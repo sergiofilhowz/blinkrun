@@ -1,5 +1,6 @@
 // `printf` and its family: everything goes through one function, that hands on pieces of text.
 #include "file.h"
+#include "native.h"
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
@@ -35,7 +36,7 @@ static void fill(struct out *o, char c, long n) {
 }
 
 struct spec {
-    int minus, plus, space, hash, zero;
+    int minus, plus, space, hash, zero, apart;
     long width, digits;
 };
 
@@ -54,16 +55,42 @@ static void put_wide(struct out *o, struct spec *s, const wchar_t *text) {
     if (s->minus) fill(o, ' ', s->width - n);
 }
 
+// How many of a language's signs go between `n` digits
+static long gaps(struct spec *s, long n) {
+    const char *size = __numbers()->sizes;
+    long all = 0;
+    if (!s->apart || !*size) return 0;
+    for (; n > *size; all++) {
+        n -= *size;
+        if (size[1]) size++;
+    }
+    return all;
+}
+// `n` digits, of which those after `there` are zeros, and what goes between them
+static void put_apart(struct out *o, struct spec *s, const char *text, long there, long n) {
+    const struct numbers *how = __numbers();
+    for (long all = gaps(s, n); n; all--) {
+        // How many are after the next sign
+        long rest = 0;
+        for (long i = 0; i < all; i++) rest += how->sizes[i < (long)strlen(how->sizes) ? i : (long)strlen(how->sizes) - 1];
+        long some = n - rest, real = some < there ? some : there;
+        put(o, text, real);
+        fill(o, '0', some - real);
+        text += real, there -= real, n = rest;
+        if (all) put(o, how->by, strlen(how->by));
+    }
+}
+
 // A number, after its sign or `0x`: zeros or blanks go where they belong.
 static void put_number(struct out *o, struct spec *s, const char *sign, const char *text, long n,
                        long zeros) {
     long before = strlen(sign);
-    long left = s->width - before - n - (zeros > 0 ? zeros : 0);
+    long left = s->width - before - n - (zeros > 0 ? zeros : 0) - gaps(s, n) * (long)strlen(__numbers()->by);
     if (!s->minus && !s->zero) fill(o, ' ', left);
     put(o, sign, before);
     if (!s->minus && s->zero) fill(o, '0', left);
     fill(o, '0', zeros);
-    put(o, text, n);
+    put_apart(o, s, text, n, n);
     if (s->minus) fill(o, ' ', left);
 }
 
@@ -97,6 +124,7 @@ static void put_whole(struct out *o, struct spec *s, uint64_t x, const char *sig
         *--at = '0';
         n = 1;
     }
+    if (base != 10) s->apart = 0;
     if (base == 8 && s->hash && zeros <= 0 && (!n || *at != '0')) zeros = 1;
     put_number(o, s, sign, at, n, zeros);
 }
@@ -212,7 +240,10 @@ static void put_hex_real(struct out *o, struct spec *s, double x, const char *si
     int n = 0;
     text[n++] = (char)('0' + (m >> 52));
     m &= 0xfffffffffffffUL;
-    if (m || s->digits > 0 || s->hash) text[n++] = '.';
+    if (m || s->digits > 0 || s->hash) {
+        strcpy(text + n, __numbers()->point);
+        n += strlen(text + n);
+    }
     long some = 0;
     while (m || some < (s->digits < 13 ? s->digits : 13)) {
         text[n++] = letters[m >> 48 & 15];
@@ -243,6 +274,7 @@ static void put_hex_real(struct out *o, struct spec *s, double x, const char *si
 }
 
 static void put_real(struct out *o, struct spec *s, double x, char how) {
+    const char *point_sign = __numbers()->point;
     int upper = how < 'a';
     how |= 32;
     const char *sign = s->plus ? "+" : s->space ? " " : "";
@@ -252,7 +284,7 @@ static void put_real(struct out *o, struct spec *s, double x, char how) {
     }
     if (!isfinite(x)) {
         const char *text = isnan(x) ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
-        s->zero = 0;
+        s->zero = s->apart = 0;
         put_number(o, s, sign, text, 3, 0);
         return;
     }
@@ -312,12 +344,12 @@ static void put_real(struct out *o, struct spec *s, double x, char how) {
         tail[k++] = (char)('0' + a / 10 % 10);
         tail[k++] = (char)('0' + a % 10);
         int dot = after > 0 || s->hash;
-        long left = s->width - (long)strlen(sign) - 1 - dot - after - k;
+        long left = s->width - (long)strlen(sign) - 1 - dot * (long)strlen(point_sign) - after - k;
         if (!s->minus && !s->zero) fill(o, ' ', left);
         put(o, sign, strlen(sign));
         if (!s->minus && s->zero) fill(o, '0', left);
         put(o, n ? digits : "0", 1);
-        if (dot) put(o, ".", 1);
+        if (dot) put(o, point_sign, strlen(point_sign));
         long some = n > 1 ? n - 1 : 0;
         if (some > after) some = after;
         put(o, digits + 1, some);
@@ -335,18 +367,16 @@ static void put_real(struct out *o, struct spec *s, double x, char how) {
     }
     long before = point > 0 ? point : 1;
     int dot = after > 0 || s->hash;
-    long left = s->width - (long)strlen(sign) - before - dot - after;
+    long left = s->width - (long)strlen(sign) - before - gaps(s, before) * (long)strlen(__numbers()->by) - dot * (long)strlen(point_sign) - after;
     if (!s->minus && !s->zero) fill(o, ' ', left);
     put(o, sign, strlen(sign));
     if (!s->minus && s->zero) fill(o, '0', left);
     if (point > 0) {
-        long some = n < point ? n : point;
-        put(o, digits, some);
-        fill(o, '0', point - some);
+        put_apart(o, s, digits, n < point ? n : point, point);
     } else {
         put(o, "0", 1);
     }
-    if (dot) put(o, ".", 1);
+    if (dot) put(o, point_sign, strlen(point_sign));
     long zeros = point < 0 ? -point : 0;
     if (zeros > after) zeros = after;
     fill(o, '0', zeros);
@@ -403,7 +433,8 @@ static int format(struct out *o, const char *f, va_list more) {
             else if (*f == ' ') s.space = 1;
             else if (*f == '#') s.hash = 1;
             else if (*f == '0') s.zero = 1;
-            else if (*f != '\'') break;
+            else if (*f == '\'') s.apart = 1;
+            else break;
         }
 #define NEXT(type) (by_place ? va_arg(one, type) : va_arg(more, type))
         if (*f == '*') {

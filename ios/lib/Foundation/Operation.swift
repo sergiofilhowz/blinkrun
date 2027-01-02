@@ -22,20 +22,24 @@ open class Operation: NSObject, @unchecked Sendable {
     open var isFinished: Bool { done }
     open var isConcurrent: Bool { false }
     open var isAsynchronous: Bool { isConcurrent }
-    open var isReady: Bool { dependencies.allSatisfy { $0.isFinished } }
+    /// One that is cancelled waits for nobody.
+    open var isReady: Bool { stops || dependencies.allSatisfy { $0.isFinished } }
 
     open func start() {
         if !stops {
             turns("isExecuting") { running = true }
             main()
-            turns("isExecuting") { running = false }
         }
-        turns("isFinished") { done = true }
+        // Those who wait for it and its queue hear of it first, and then who watches it.
+        done = true
         ended()
+        if running { turns("isExecuting") { running = false } }
+        KeyWatchers.tell(self, "isFinished", false)
     }
     open func main() {}
     open func cancel() {
-        turns("isCancelled") { stops = true }
+        if stops { return }
+        turns("isReady") { turns("isCancelled") { stops = true } }
         queue?.look()
     }
     private func turns(_ key: String, _ f: () -> Void) {
@@ -62,6 +66,7 @@ open class Operation: NSObject, @unchecked Sendable {
         let block = completionBlock
         completionBlock = nil
         let own = queue
+        for one in waiting { if let o = one.object, o.isReady { KeyWatchers.tell(o, "isReady", false) } }
         own?.finished(self)
         for one in waiting { one.object?.queue?.look() }
         waiting = []
@@ -93,8 +98,8 @@ open class OperationQueue: NSObject, @unchecked Sendable {
     private let line = _Line(), target: DispatchQueue?
     open var name: String?
     open var qualityOfService = QualityOfService.default
-    open dynamic var maxConcurrentOperationCount = -1 { didSet { look() } }
-    open dynamic var isSuspended = false { didSet { look() } }
+    open var maxConcurrentOperationCount = -1 { didSet { look() } }
+    open var isSuspended = false { didSet { look() } }
     open var underlyingQueue: DispatchQueue?
     public private(set) lazy var progress = Progress(totalUnitCount: 0)
     private init(_ target: DispatchQueue) { self.target = target; super.init(); name = "NSOperationQueue Main Queue"; maxConcurrentOperationCount = 1 }

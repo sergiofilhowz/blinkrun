@@ -136,8 +136,13 @@ open class MeasurementFormatter: Formatter, NSSecureCoding, @unchecked Sendable 
 extension NumberFormatter {
     /// So many of a unit, in the words of a language: `nil` for the one that the numbers are in.
     func measure(_ v: Double, _ name: String?, _ symbol: String, _ width: Int, _ l: LocaleData? = nil) -> String {
-        let text = v == .infinity ? (l ?? (locale ?? .current).held).symbols[6] : string(from: NSNumber(value: v)) ?? "", most = maximumFractionDigits
-        // Two digits after the point make another plural than none.
+        let text = v == .infinity ? (l ?? (locale ?? .current).held).symbols[6] : string(from: NSNumber(value: v)) ?? "", (rounded, digits) = shown(v)
+        return (l ?? (locale ?? .current).held).measure(text, rounded, digits: digits, name, symbol, width)
+    }
+    fileprivate func plural(_ v: Double) -> String { let (rounded, digits) = shown(v); return (locale ?? .current).held.plural(rounded, digits: digits) }
+    /// A number as it is written, and with how many digits after the point: two of them make another plural than none.
+    private func shown(_ v: Double) -> (Double, Int) {
+        let most = maximumFractionDigits
         var digits = 0, rounded = v
         if numberStyle != .spellOut, most > 0, most < 16 {
             var ten = 1.0
@@ -147,7 +152,7 @@ extension NumberFormatter {
             digits = most
             while digits > minimumFractionDigits, x.truncatingRemainder(dividingBy: 10) == 0 { x /= 10; digits -= 1 }
         } else if most == 0 { rounded = v.rounded(.toNearestOrEven) }
-        return (l ?? (locale ?? .current).held).measure(text, rounded, digits: digits, name, symbol, width)
+        return (rounded, digits)
     }
 }
 extension LocaleData {
@@ -158,6 +163,8 @@ extension LocaleData {
 
 /// What the three below do alike: a measure in units that grow with it, named as a language does.
 open class LengthFormatter: Formatter, @unchecked Sendable {
+    /// Reads nothing back.
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSLengthFormatterUnit") public enum Unit: Int, Sendable { case millimeter = 8, centimeter = 9, meter = 11, kilometer = 14, inch = 1281, foot, yard, mile }
     open var numberFormatter: NumberFormatter! = plain()
     open var unitStyle = Formatter.UnitStyle.medium
@@ -208,6 +215,8 @@ open class LengthFormatter: Formatter, @unchecked Sendable {
     open override func string(for v: Any?) -> String? { (v as? NSNumber).map { string(fromMeters: $0.doubleValue) } }
 }
 open class MassFormatter: Formatter, @unchecked Sendable {
+    /// Reads nothing back.
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSMassFormatterUnit") public enum Unit: Int, Sendable { case gram = 11, kilogram = 14, ounce = 1537, pound, stone }
     open var numberFormatter: NumberFormatter! = plain()
     open var unitStyle = Formatter.UnitStyle.medium
@@ -244,6 +253,8 @@ open class MassFormatter: Formatter, @unchecked Sendable {
     open override func string(for v: Any?) -> String? { (v as? NSNumber).map { string(fromKilograms: $0.doubleValue) } }
 }
 open class EnergyFormatter: Formatter, @unchecked Sendable {
+    /// Reads nothing back.
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSEnergyFormatterUnit") public enum Unit: Int, Sendable { case joule = 11, kilojoule = 14, calorie = 1793, kilocalorie }
     open var numberFormatter: NumberFormatter! = plain()
     open var unitStyle = Formatter.UnitStyle.medium
@@ -287,7 +298,7 @@ extension NumberFormatter {
 private func plain() -> NumberFormatter { let n = NumberFormatter(); n.numberStyle = .decimal; return n }
 /// A unit without its number, in the language that the app is in, but one or more of it as that of the numbers counts: `feet` for one in Thai. Without a number it is one.
 private func unitAlone(_ v: Double?, _ name: String, _ symbol: String, _ width: Int, _ numbers: NumberFormatter) -> String {
-    let all = Locale.current.held.list(["uw", "us", "un"][width] + name), case_ = (v.map { (numbers.locale ?? .current).held.plural($0) } ?? "one") + "~"
+    let all = Locale.current.held.list(["uw", "us", "un"][width] + name), case_ = (v.map { numbers.plural($0) } ?? "one") + "~"
     guard let form = all.first(where: { $0.hasPrefix(case_) }) ?? all.first(where: { $0.hasPrefix("other~") }) ?? all.first(where: { !$0.hasPrefix("dnam~") }) else { return symbol }
     return (form.hasPrefix("{0}") ? form[...] : form.drop { $0 != "~" }.dropFirst()).replacingOccurrences(of: "{0}", with: "").trimmingCharacters(in: .whitespaces)
 }

@@ -152,9 +152,9 @@ open class FileManager: NSObject, @unchecked Sendable {
     open func url(forUbiquityContainerIdentifier id: String?) -> URL? { nil }
     // Nobody is signed in to a cloud: nothing is there.
     open func isUbiquitousItem(at url: URL) -> Bool { false }
-    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
-    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
-    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(.ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
+    open func startDownloadingUbiquitousItem(at url: URL) throws { throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: url]) }
+    open func evictUbiquitousItem(at url: URL) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
+    open func setUbiquitous(_ flag: Bool, itemAt url: URL, destinationURL to: URL) throws { throw CocoaError(fileExists(atPath: to.path) ? .fileWriteFileExists : .ubiquitousFileUnavailable, userInfo: [NSURLErrorKey: url]) }
     open var ubiquityIdentityToken: (any NSCoding & NSCopying & NSObjectProtocol)? { nil }
 
     // MARK: What is there
@@ -255,15 +255,27 @@ open class FileManager: NSObject, @unchecked Sendable {
         open override func nextObject() -> Any? {
             if into { into = false; enter(now) }
             while !done, let last = open.last {
-                guard let name = open[open.count - 1].names.popLast() else { open.removeLast(); continue }
+                guard let name = open[open.count - 1].names.popLast() else {
+                    open.removeLast()
+                    // Each folder once more, when all in it was seen
+                    guard options.contains(.includesDirectoriesPostOrder), !last.folder.isEmpty else { continue }
+                    (now, isEnumeratingDirectoryPostOrder) = (last.folder, true)
+                    return shown(true)
+                }
+                isEnumeratingDirectoryPostOrder = false
                 now = last.folder.isEmpty ? name : "\(last.folder)/\(name)"
                 if options.contains(.skipsHiddenFiles), Files.isHidden("\(top)/\(now)") { continue }
                 let folder = Files.stat("\(top)/\(now)", follow: false).map { Files.type($0) == Files.folderBit } ?? false
                 into = folder && !options.contains(.skipsSubdirectoryDescendants) && !(options.contains(.skipsPackageDescendants) && FileManager.isPackage("\(top)/\(now)"))
-                guard let base else { return now }
-                return options.contains(.producesRelativePathURLs) ? URL(fileURLWithPath: now, isDirectory: folder, relativeTo: base) : base.appendingPathComponent(now, isDirectory: folder)
+                return shown(folder)
             }
             return nil
+        }
+        /// Whether the folder that it gave is one that it comes back to
+        open private(set) var isEnumeratingDirectoryPostOrder = false
+        private func shown(_ folder: Bool) -> Any {
+            guard let base else { return now }
+            return options.contains(.producesRelativePathURLs) ? URL(fileURLWithPath: now, isDirectory: folder, relativeTo: base) : base.appendingPathComponent(now, isDirectory: folder)
         }
     }
     static func isPackage(_ name: String) -> Bool { ["app", "bundle", "framework", "xcodeproj", "xcworkspace", "playground", "rtfd", "pages", "numbers", "key", "photoslibrary", "xcassets"].contains(Paths.ext(name)) || Files.finder(name) & Files.Finder.package != 0 }
@@ -328,7 +340,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         if let (e, at) = Files.remove(Paths.trimmed(p)) { throw CocoaError.file(e, at, reading: false, how: "Remove") }
     }
     open func removeItem(at url: URL) throws { try removeItem(atPath: try own(url, false)) }
-    open func trashItem(at url: URL, resultingItemURL: UnsafeMutablePointer<NSURL?>?) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
+    open func trashItem(at url: URL, resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws { throw CocoaError(.featureUnsupported, userInfo: [NSURLErrorKey: url]) }
     @discardableResult open func replaceItemAt(_ old: URL, withItemAt new: URL, backupItemName: String? = nil, options: ItemReplacementOptions = []) throws -> URL? {
         func failed(_ e: any Error) -> any Error { CocoaError(.fileWriteUnknown, userInfo: ["NSFileOriginalItemLocationKey": old, NSURLErrorKey: old, "NSFileNewItemLocationKey": new, NSUnderlyingErrorKey: _convertErrorToNSError(e)]) }
         let a = old.path, b = new.path
@@ -346,7 +358,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         }
         return old
     }
-    open func replaceItem(at old: URL, withItemAt new: URL, backupItemName: String?, options: ItemReplacementOptions = [], resultingItemURL: UnsafeMutablePointer<NSURL?>?) throws {
+    open func replaceItem(at old: URL, withItemAt new: URL, backupItemName: String?, options: ItemReplacementOptions = [], resultingItemURL: AutoreleasingUnsafeMutablePointer<NSURL?>?) throws {
         let u = try replaceItemAt(old, withItemAt: new, backupItemName: backupItemName, options: options)
         resultingItemURL?.pointee = u.map { NSURL($0) }
     }
@@ -404,7 +416,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         guard !v.isEmpty else { throw CocoaError.file(_native_error(), p, reading: true) }
         return [.systemSize: NSNumber(value: v[0]), .systemFreeSize: NSNumber(value: v[2]), .systemNodes: NSNumber(value: v[3]), .systemFreeNodes: NSNumber(value: v[4]), .systemNumber: NSNumber(value: Files.stat(p)?[3] ?? 0)]
     }
-    open func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey]?, options: UInt = 0) -> [URL]? { [URL(fileURLWithPath: "/", isDirectory: true)] }
+    open func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey]?, options: VolumeEnumerationOptions = []) -> [URL]? { [URL(fileURLWithPath: "/", isDirectory: true)] }
 
     open func getRelationship(_ out: UnsafeMutablePointer<URLRelationship>, ofDirectoryAt folder: URL, toItemAt other: URL) throws {
         let a = Paths.real(folder.path), b = Paths.real(other.path)

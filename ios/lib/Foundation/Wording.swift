@@ -5,6 +5,8 @@
     case words(String), whole(Int64), natural(UInt64), real(Double)
     /// A number as a style writes it
     indirect case styled(String, Between)
+    /// One with looks of its own, and whether those of the words around it have no part in it
+    case text(AttributedString, alone: Bool)
     /// What a style made of a value
     public static func of(_ words: String, _ v: Any) -> Between { number(v).map { .styled(words, $0.held) } ?? .words(words) }
     /// A number with its mark in the key, by how wide it is; or nil, of what isn't a number.
@@ -20,13 +22,14 @@
         }
     }
     private static func wide<T: FixedWidthInteger>(_ n: T) -> Bool { T.bitWidth >= 64 }
-    public var isWords: Bool { switch self { case .words, .styled: true; default: false } }
-    public var count: Double? { switch self { case .words: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d; case .styled(_, let n): n.count } }
+    public var isWords: Bool { switch self { case .words, .styled, .text: true; default: false } }
+    public var count: Double? { switch self { case .words, .text: nil; case .whole(let n): Double(n); case .natural(let n): Double(n); case .real(let d): d; case .styled(_, let n): n.count } }
     /// As a mark has it, `%.1f`, in the signs of a language.
     public func said(_ mark: String, _ l: Locale?) -> String {
         let kind = mark.last ?? "@"
         switch self {
         case .words(let s), .styled(let s, _): return s
+        case .text(let t, _): return t.text
         case .whole(let n): return "fFeEgGaA".contains(kind) ? String(format: mark, locale: l, Double(n)) : String(format: kind == "@" ? "%lld" : mark, locale: l, n)
         case .natural(let n): return "fFeEgGaA".contains(kind) ? String(format: mark, locale: l, Double(n)) : String(format: kind == "@" ? "%llu" : mark, locale: l, n)
         case .real(let d): return String(format: "fFeEgGaA".contains(kind) ? mark : "%lf", locale: l, d)
@@ -119,7 +122,18 @@ extension Bundle {
 extension String {
     /// What is between the parts of a text to be translated, as its key has them: `%lld files`.
     public struct LocalizationValue: ExpressibleByStringInterpolation, Equatable, Codable, Sendable {
-        struct Value: Equatable, Codable, Sendable { let mark: String, held: Between }
+        /// A place for a value that isn't known yet: LocalizationOptions.replacements brings it.
+        public enum Placeholder: Codable, Hashable, Sendable {
+            case int, uint, float, double, object
+            var mark: String { switch self { case .int: "%lld"; case .uint: "%llu"; case .float: "%f"; case .double: "%lf"; case .object: "%@" } }
+            /// What is written while nobody has brought a value
+            fileprivate var usual: Between { switch self { case .int: .whole(0); case .uint: .natural(0); case .float, .double: .real(0); case .object: .words("(null)") } }
+            fileprivate func takes(_ v: Between?) -> Bool {
+                switch (self, v) { case (.int, .whole), (.uint, .natural), (.float, .real), (.double, .real), (.object, nil): true; default: false }
+            }
+        }
+        /// `open`: nothing but a place for one of that kind
+        struct Value: Equatable, Codable, Sendable { let mark: String, held: Between; var open: Placeholder? }
         var key: String
         private var values: [Value], plain: Bool
         public init(_ s: String) { (key, values, plain) = (s, [], true) }
@@ -134,6 +148,24 @@ extension String {
             public mutating func appendInterpolation<T>(_ v: T) { if let n = Between.number(v) { add(n.mark, n.held) } else { add("%@", .words("\(v)")) } }
             public mutating func appendInterpolation<T>(_ v: T, specifier: String) { add(specifier, Between.number(v)?.held ?? .words("\(v)")) }
             public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == String { add("%@", .of(format.format(v), v)) }
+            public mutating func appendInterpolation<S: FormatStyle>(_ v: S.FormatInput, format: S) where S.FormatOutput == AttributedString { add("%@", .text(format.format(v), alone: false)) }
+            public mutating func appendInterpolation(_ s: AttributedString) { add("%@", .text(s, alone: false)) }
+            public mutating func appendInterpolation(_ s: AttributedString, options: AttributedString.InterpolationOptions) { add("%@", .text(s, alone: options.contains(.insertAttributesWithoutMerging))) }
+            public mutating func appendInterpolation(_ s: AttributedSubstring) { appendInterpolation(AttributedString(s)) }
+            public mutating func appendInterpolation(_ s: AttributedSubstring, options: AttributedString.InterpolationOptions) { appendInterpolation(AttributedString(s), options: options) }
+            public mutating func appendInterpolation(_ r: LocalizedStringResource) { add("%@", .words(r.said)) }
+            public mutating func appendInterpolation(placeholder p: Placeholder) { appendInterpolation(placeholder: p, specifier: p.mark) }
+            public mutating func appendInterpolation(placeholder p: Placeholder, specifier: String) { key += specifier; values.append(Value(mark: specifier, held: p.usual, open: p)) }
+        }
+        /// With values for the places that it left open, in their order
+        func with(_ given: [any CVarArg]?) -> Self {
+            guard let given else { return self }
+            // One that is missing or of another kind, and none of them is taken.
+            let places = values.indices.filter { values[$0].open != nil }, new = given.map { Between.number($0)?.held }
+            guard places.count <= new.count, zip(places, new).allSatisfy({ values[$0].open!.takes($1) }) else { return self }
+            var out = self
+            for (n, i) in places.enumerated() { out.values[i] = Value(mark: values[i].mark, held: new[n] ?? .words("\(given[n])")) }
+            return out
         }
         /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none. `spoken`: in the language of
         /// the locale, as a resource is, and not only with its numbers.
@@ -169,13 +201,20 @@ extension String {
     }
 }
 extension AttributedString {
-    private init(words s: (String, [Filling]), _ options: FormattingOptions, _ language: String) {
-        let read = (try? AttributedString(markdown: s.0, options: MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s.0)
-        self = read.filled(s.1, numbered: options.contains(.applyReplacementIndexAttribute)).inflected(language)
+    private init(words s: (String, [Filling]), _ options: FormattingOptions, _ language: String, _ keys: [any AttributedStringKey.Type], _ more: LocalizationOptions?) {
+        let read = (try? AttributedString(markdown: s.0, options: MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible), baseURL: nil, keys: keys)) ?? AttributedString(s.0)
+        self = read.filled(s.1, numbered: options.contains(.applyReplacementIndexAttribute))
+        self = inflected(language, more?.concepts ?? [])
         self[AttributeScopes.FoundationAttributes.LanguageIdentifierAttribute.self] = language
     }
+    init(_ v: String.LocalizationValue, _ options: FormattingOptions, _ table: String?, _ bundle: Bundle?, _ locale: Locale?, key: String? = nil, keys: [any AttributedStringKey.Type] = [], more: LocalizationOptions? = nil) {
+        self.init(words: v.with(more?.replacements).marked(bundle, table, key: key, locale ?? .current), options, (bundle ?? .main).tongue(), keys, more)
+    }
+    init(_ r: LocalizedStringResource, keys: [any AttributedStringKey.Type] = [], more: LocalizationOptions? = nil) {
+        self.init(words: r.defaultValue.with(more?.replacements).marked(r.home, r.table, key: r.key, r.locale, spoken: true), more?.formatting ?? [], (r.home ?? .main).tongue(r.locale), keys, more)
+    }
     public struct FormattingOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let applyReplacementIndexAttribute = Self(rawValue: 1) }
-    public init(localized v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(words: v.marked(bundle, table, locale ?? .current), options, (bundle ?? .main).tongue()) }
-    public init(localized k: StaticString, defaultValue v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(words: v.marked(bundle, table, key: "\(k)", locale ?? .current), options, (bundle ?? .main).tongue()) }
-    public init(localized r: LocalizedStringResource) { self.init(words: r.defaultValue.marked(r.home, r.table, key: r.key, r.locale, spoken: true), [], (r.home ?? .main).tongue(r.locale)) }
+    public init(localized v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(v, options, table, bundle, locale) }
+    public init(localized k: StaticString, defaultValue v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(v, options, table, bundle, locale, key: "\(k)") }
+    public init(localized r: LocalizedStringResource) { self.init(r) }
 }

@@ -57,6 +57,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     var isHollow = false
     /// Which process, of an app; the window that is the app's own.
     var pid: pid_t = 0, isMain = false
+    /// The same as one before it, which a picture of the tree has twice and a query once
+    var isTwin = false
     weak var up: Seen?
     var horizontalSizeClass = XCUIElement.SizeClass.unspecified, verticalSizeClass = XCUIElement.SizeClass.unspecified
     var children: [any XCUIElementSnapshot] { kids }
@@ -68,6 +70,8 @@ final class Seen: NSObject, XCUIElementSnapshot {
     /// What it may be called
     var names: [String] { [identifier, label, title, value as? String ?? "", placeholderValue ?? ""] }
     func walk(_ f: (Seen) -> Void) { for k in kids { f(k); k.walk(f) } }
+    /// What holds something may be that itself: a button that is called so holds something called so.
+    func withAll(_ f: (Seen) -> Void) { f(self); walk(f) }
     override func value(forKey key: String) -> Any? {
         switch key {
         case "identifier": return identifier
@@ -160,7 +164,7 @@ indirect enum Way {
         case .below(_, let t):
             var out: [Seen] = [], known = Set<Int>(), level = all
             while !level.isEmpty {
-                level = level.flatMap(\.kids).filter { known.insert($0.at).inserted }
+                level = level.flatMap(\.kids).filter { !$0.isTwin && known.insert($0.at).inserted }
                 out += level.filter { isIt($0, t) }
             }
             return out
@@ -168,7 +172,7 @@ indirect enum Way {
         case .where_(_, let p): return all.filter { p.evaluate(with: $0) }
         case .kind(_, let t): return all.filter { isIt($0, t) }
         case .named(_, let t, let name): return all.filter { isIt($0, t) && $0.names.contains(name) }
-        case .holding(_, let p, let t, let name): return all.filter { one in var has = false; one.walk { if !has, isIt($0, t), p?.evaluate(with: $0) ?? true, name.map($0.names.contains) ?? true { has = true } }; return has }
+        case .holding(_, let p, let t, let name): return all.filter { one in var has = false; one.withAll { if !has, isIt($0, t), p?.evaluate(with: $0) ?? true, name.map($0.names.contains) ?? true { has = true } }; return has }
         case .item(_, let i): return i >= 0 && i < all.count ? [all[i]] : []
         case .first: return Array(all.prefix(1))
         case .same(_, let s, let i): let alike = all.filter { $0.isAlike(s) }; return i < alike.count ? [alike[i]] : []
@@ -702,7 +706,7 @@ public struct XCUIGestureVelocity: RawRepresentable, Hashable, Sendable, Express
     var drags: CGFloat { points(250, 500, 750) }
     var swipes: CGFloat { points(750, 1000, 1250) }
 }
-@_foreign public struct XCUIKeyboardKey: RawRepresentable, Hashable, Sendable {
+@_foreign public struct XCUIKeyboardKey: NamedText, Hashable, Sendable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
     public init(_ rawValue: String) { self.rawValue = rawValue }

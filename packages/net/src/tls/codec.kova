@@ -717,8 +717,8 @@ fn read_encrypted_extensions(bytes: []u8, asked_name: bool, asked_protocol: bool
 // `signature_algorithms` among its extensions, which it gives. Else this client reads no further
 // than the shape of the two it knows, as Go's: `signature_algorithms` a list of schemes,
 // `certificate_authorities` (4.2.4) a list of names, neither empty, with nothing after it; another
-// shape is `DecodeError`.
-fn read_certificate_request(bytes: []u8) Cursor!Alert {
+// shape is `DecodeError`. The names are given too, where there are some.
+fn read_certificate_request(bytes: []u8) CertificateRequest!Alert {
     var r = Cursor.over(bytes)
     try r->take(4)
     let context: Cursor = try r->vector8(bytes)
@@ -728,6 +728,7 @@ fn read_certificate_request(bytes: []u8) Cursor!Alert {
         return Alert.IllegalParameter
     }
     var algorithms: ?Cursor = null
+    var authorities = Cursor{ at: 0, end: 0 }
     var seen = List<u16>.new()
     for !extensions.empty() {
         let kind: u16 = try extensions->uint16(bytes)
@@ -743,6 +744,7 @@ fn read_certificate_request(bytes: []u8) Cursor!Alert {
         } else if kind == CERTIFICATE_AUTHORITIES {
             var names: Cursor = try data->vector16(bytes)
             try data.finish()
+            authorities = names
             if names.empty() {
                 return Alert.DecodeError
             }
@@ -757,7 +759,14 @@ fn read_certificate_request(bytes: []u8) Cursor!Alert {
     if algorithms == null {
         return Alert.MissingExtension
     }
-    return algorithms
+    return CertificateRequest{ schemes: algorithms, authorities: authorities }
+}
+
+// What a server says of the certificate that it would like: the schemes that it verifies, and whom
+// it believes, each name after its length, or nothing.
+struct CertificateRequest {
+    schemes: Cursor,
+    authorities: Cursor,
 }
 
 // The certificates of the Certificate `bytes` (RFC 8446, 4.4.2), the server's own first, each

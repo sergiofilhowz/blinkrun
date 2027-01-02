@@ -188,7 +188,7 @@ public struct UnevenRoundedRectangle_Inset: InsettableShape {
     public nonisolated var animatableData: AnimatablePair<RectangleCornerRadii.AnimatableData, CGFloat> { get { AnimatablePair(base.animatableData, by) } set { base.animatableData = newValue.first; by = newValue.second } }
     public nonisolated func inset(by n: CGFloat) -> Self { Self(base: base, by: by + n) }
 }
-public struct Capsule: InsettableShape { let style: RoundedCornerStyle; public nonisolated init(style: RoundedCornerStyle = .continuous) { self.style = style }; public nonisolated func path(in r: CGRect) -> Path { Path(roundedRect: r, cornerRadius: min(r.width, r.height) / 2, style: style) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
+public struct Capsule: InsettableShape { public var style: RoundedCornerStyle; public nonisolated init(style: RoundedCornerStyle = .continuous) { self.style = style }; public nonisolated func path(in r: CGRect) -> Path { Path(roundedRect: r, cornerRadius: min(r.width, r.height) / 2, style: style) }; public nonisolated func inset(by n: CGFloat) -> InsetOf<Self> { InsetOf(self, n) } }
 public struct Circle: InsettableShape {
     public nonisolated init() {}
     public nonisolated func path(in r: CGRect) -> Path { let d = min(r.width, r.height); return Path(ellipseIn: CGRect(x: r.midX - d / 2, y: r.midY - d / 2, width: d, height: d)) }
@@ -202,7 +202,7 @@ extension Shape where Self == Rectangle { public nonisolated static var rect: Re
 extension Shape where Self == Circle { public nonisolated static var circle: Circle { Circle() } }
 extension Shape where Self == Capsule { public nonisolated static var capsule: Capsule { Capsule() }; public nonisolated static func capsule(style: RoundedCornerStyle) -> Capsule { Capsule(style: style) } }
 extension Shape where Self == Ellipse { public nonisolated static var ellipse: Ellipse { Ellipse() } }
-extension Shape where Self == RoundedRectangle { public nonisolated static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) -> RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: style) } }
+extension Shape where Self == RoundedRectangle { public nonisolated static func rect(cornerSize: CGSize, style: RoundedCornerStyle = .continuous) -> RoundedRectangle { RoundedRectangle(cornerSize: cornerSize, style: style) }; public nonisolated static func rect(cornerRadius: CGFloat, style: RoundedCornerStyle = .continuous) -> RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: style) } }
 extension Shape where Self == UnevenRoundedRectangle { public nonisolated static func rect(cornerRadii: RectangleCornerRadii, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(cornerRadii: cornerRadii, style: style) }; public nonisolated static func rect(topLeadingRadius a: CGFloat = 0, bottomLeadingRadius b: CGFloat = 0, bottomTrailingRadius c: CGFloat = 0, topTrailingRadius d: CGFloat = 0, style: RoundedCornerStyle = .continuous) -> UnevenRoundedRectangle { UnevenRoundedRectangle(topLeadingRadius: a, bottomLeadingRadius: b, bottomTrailingRadius: c, topTrailingRadius: d, style: style) } }
 
 extension Shape {

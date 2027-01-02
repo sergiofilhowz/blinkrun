@@ -1,0 +1,73 @@
+== upper
+istanbul ISTANBUL İstanbul ıstanbul | ISTANBUL ISTANBUL İSTANBUL ISTANBUL | tr_TR İSTANBUL ISTANBUL İSTANBUL ISTANBUL
+ijsland IJSLAND bijou | IJSLAND IJSLAND BIJOU | tr_TR İJSLAND IJSLAND BİJOU
+ὀδυσσεύς ὈΔΥΣΣΕΎΣ | ὈΔΥΣΣΕΎΣ ὈΔΥΣΣΕΎΣ | en_US ΟΔΥΣΣΕΥΣ ΟΔΥΣΣΕΥΣ | el_GR ΟΔΥΣΣΕΥΣ ΟΔΥΣΣΕΥΣ
+ο γάιδαρος ή το φεγγάρι | Ο ΓΆΙΔΑΡΟΣ Ή ΤΟ ΦΕΓΓΆΡΙ | en_US Ο ΓΑΪΔΑΡΟΣ Ή ΤΟ ΦΕΓΓΑΡΙ | el_GR Ο ΓΑΪΔΑΡΟΣ Ή ΤΟ ΦΕΓΓΑΡΙ
+αΐ μαΐου | ΑΪ́ ΜΑΪ́ΟΥ | en_US ΑΪ ΜΑΪΟΥ | el_GR ΑΪ ΜΑΪΟΥ
+և Երևան | ԵՒ ԵՐԵՒԱՆ | hy_AM ԵՎ ԵՐԵՎԱՆ
+Ì į̇ | Ì Į̇ | lt_LT Ì Į
+3rd foo_bar x2y don't | 3RD FOO_BAR X2Y DON'T
+ǆ ǅ Ǆ straße | Ǆ Ǆ Ǆ STRASSE
+== lower
+istanbul ISTANBUL İstanbul ıstanbul | istanbul istanbul i̇stanbul ıstanbul | tr_TR istanbul ıstanbul istanbul ıstanbul
+ijsland IJSLAND bijou | ijsland ijsland bijou | tr_TR ijsland ıjsland bijou
+ὀδυσσεύς ὈΔΥΣΣΕΎΣ | ὀδυσσεύς ὀδυσσεύς
+ο γάιδαρος ή το φεγγάρι | ο γάιδαρος ή το φεγγάρι
+αΐ μαΐου | αΐ μαΐου
+և Երևան | և երևան
+Ì į̇ | ì į̇ | lt_LT i̇̀ į̇
+3rd foo_bar x2y don't | 3rd foo_bar x2y don't
+ǆ ǅ Ǆ straße | ǆ ǆ ǆ straße
+== title
+istanbul ISTANBUL İstanbul ıstanbul | Istanbul Istanbul İstanbul Istanbul | tr_TR İstanbul Istanbul İstanbul Istanbul
+ijsland IJSLAND bijou | Ijsland Ijsland Bijou | tr_TR İjsland Ijsland Bijou | nl_NL IJsland IJsland Bijou
+ὀδυσσεύς ὈΔΥΣΣΕΎΣ | Ὀδυσσεύς Ὀδυσσεύς
+ο γάιδαρος ή το φεγγάρι | Ο Γάιδαρος Ή Το Φεγγάρι
+αΐ μαΐου | Αΐ Μαΐου
+և Երևան | Եւ Երևան | hy_AM Եվ Երևան
+Ì į̇ | Ì Į̇
+3rd foo_bar x2y don't | 3rd Foo_bar X2y Don't
+ǆ ǅ Ǆ straße | ǅ ǅ ǅ Straße
+== case
+istanbul ISTANBUL İstanbul ıstanbul | istanbul istanbul i̇stanbul ıstanbul | tr_TR istanbul ıstanbul istanbul ıstanbul
+ijsland IJSLAND bijou | ijsland ijsland bijou | tr_TR ijsland ıjsland bijou
+ὀδυσσεύς ὈΔΥΣΣΕΎΣ | ὀδυσσεύσ ὀδυσσεύσ
+ο γάιδαρος ή το φεγγάρι | ο γάιδαροσ ή το φεγγάρι
+αΐ μαΐου | αΐ μαΐου
+և Երևան | եւ երեւան
+Ì į̇ | ì į̇ | lt_LT i̇̀ į̇
+3rd foo_bar x2y don't | 3rd foo_bar x2y don't
+ǆ ǅ Ǆ straße | ǆ ǆ ǆ strasse
+== case and marks
+istanbul ISTANBUL İstanbul ıstanbul | istanbul istanbul istanbul ıstanbul | tr_TR istanbul ıstanbul ıstanbul ıstanbul
+ijsland IJSLAND bijou | ijsland ijsland bijou | tr_TR ijsland ıjsland bijou
+ὀδυσσεύς ὈΔΥΣΣΕΎΣ | οδυσσευσ οδυσσευσ
+ο γάιδαρος ή το φεγγάρι | ο γαιδαροσ η το φεγγαρι
+αΐ μαΐου | αι μαιου
+և Երևան | եւ երեւան
+Ì į̇ | i i | tr_TR ı i
+3rd foo_bar x2y don't | 3rd foo_bar x2y don't
+ǆ ǅ Ǆ straße | ǆ ǆ ǆ strasse
+["istanbul istanbul i̇stanbul ıstanbul; Istanbul Istanbul İstanbul Istanbul", "ijsland ijsland bijou; Ijsland Ijsland Bijou", "ὀδυσσεύς ὀδυσσεύσ; Ὀδυσσεύς Ὀδυσσεύσ", "ο γάιδαρος ή το φεγγάρι; Ο Γάιδαρος Ή Το Φεγγάρι", "αΐ μαΐου; Αΐ Μαΐου", "և երևան; Եւ Երևան", "ì į̇; Ì Į̇", "3rd foo_bar x2y don\'t; 3Rd Foo_Bar X2Y Don\'t", "ǆ ǆ ǆ straße; ǅ ǅ Ǆ Straße"]
+["istanbul istanbul i̇stanbul ıstanbul; Istanbul Istanbul İstanbul Istanbul", "ijsland ijsland bijou; Ijsland Ijsland Bijou", "ὀδυσσεύς ὀδυσσεύς; Ὀδυσσεύς Ὀδυσσεύς", "ο γάιδαρος ή το φεγγάρι; Ο Γάιδαρος Ή Το Φεγγάρι", "αΐ μαΐου; Αΐ Μαΐου", "և երևան; Եւ Երևան", "ì į̇; Ì Į̇", "3rd foo_bar x2y don\'t; 3Rd Foo_Bar X2Y Don\'t", "ǆ ǆ ǆ straße; ǅ ǅ ǅ Straße"]
+ὈΔΥΣΣΕΥΣ İSTANBUL
+== searching
+istanbul in Istanbul [[true, false], [true, false]]
+istanbul in İSTANBUL [[false, true], [true, false]]
+ısparta in ISPARTA [[false, true], [false, true]]
+I in ı [[false, true], [false, true]]
+İ in i [[false, true], [true, false]]
+0 0 -1 0
+== decimals
+NaN 0.12 1
+asked decimalNumberByDividingBy:withBehavior: 4 1 0
+42 0.6
+3 NaN 0 100 3 NaN
+-1234567,891 ١٬٢٣٤٫٥
+== what can't be read
+7 true 7 no fault
+4 false nothing The value 4 is too small.
+11 false nothing The value 11 is too large.
+abc false nothing The value “abc” is invalid.
+ true nothing no fault
+exit 0
