@@ -26,29 +26,34 @@ public final class NSKeyValueObservation: NSObject, @unchecked Sendable {
 /// One who watches a path of keys from an object on
 final class KeyWatch {
     weak var root: AnyObject?
-    let path: [String], options: NSKeyValueObservingOptions, read: () -> Any, told: (Told) -> Void
+    let path: [String], options: NSKeyValueObservingOptions, read: () -> Any, told: (Told) -> Void, nothing: Any
     /// Where it is kept, and whether that hangs on what objects are on the way
     var links: [WatchedKey] = [], isDeep = false, isOver = false
     struct Told { var kind = NSKeyValueChange.setting, old: Any?, new: Any?, indexes: IndexSet?, prior = false }
 
-    init(_ root: AnyObject, _ path: [String], _ options: NSKeyValueObservingOptions, read: @escaping () -> Any, told: @escaping (Told) -> Void) {
-        (self.root, self.path, self.options, self.read, self.told) = (root, path, options, read, told)
+    init(_ root: AnyObject, _ path: [String], _ options: NSKeyValueObservingOptions, nothing: Any, read: @escaping () -> Any, told: @escaping (Told) -> Void) {
+        (self.root, self.path, self.options, self.nothing, self.read, self.told) = (root, path, options, nothing, read, told)
         join()
     }
     func begin() { if options.contains(.initial) { told(Told(new: options.contains(.new) ? read() : nil)) } }
     func end() { isOver = true; leave() }
     private func leave() { for one in links { KeyWatchers.remove(one) }; links = [] }
+    /// Where it hangs still, it keeps its place among those who are told.
+    private var before: [WatchedKey] = []
     func join() {
-        leave()
-        if isOver { return }
-        if let root { follow(root, path[...], true) }
+        (before, links) = (links, [])
+        if !isOver, let root { follow(root, path[...], true) }
+        for one in before { KeyWatchers.remove(one) }
+        before = []
     }
     private func follow(_ object: AnyObject, _ path: ArraySlice<String>, _ direct: Bool) {
         guard let key = path.first, !links.contains(where: { $0.object === object && $0.key == key && $0.rest == path.dropFirst() }) else { return }
         let rest = path.dropFirst()
-        let link = WatchedKey(object, key, rest, self, direct && rest.isEmpty)
-        links.append(link)
-        KeyWatchers.add(link)
+        if let i = before.firstIndex(where: { $0.object === object && $0.key == key && $0.rest == rest }) { links.append(before.remove(at: i)) } else {
+            let link = WatchedKey(object, key, rest, self, direct && rest.isEmpty)
+            links.append(link)
+            KeyWatchers.add(link)
+        }
         guard let o = object as? NSObject else { return }
         for one in type(of: o).keyPathsForValuesAffectingValue(forKey: key) { follow(o, one.split(separator: ".").map(String.init)[...], false) }
         if !rest.isEmpty { isDeep = true; if let next = o.value(forKey: key) as? NSObject { follow(next, rest, direct) } }
@@ -96,7 +101,8 @@ enum KeyWatchers {
         guard all[ObjectIdentifier(object)] != nil || !changing.isEmpty, let o = object as? NSObject, type(of: o).automaticallyNotifiesObservers(forKey: key) else { return }
         if before { will(o, key, bySetter: true) } else { did(o, key, bySetter: true) }
     }
-    static func will(_ object: NSObject, _ key: String, bySetter: Bool = false, _ kind: NSKeyValueChange = .setting, _ indexes: IndexSet? = nil, _ mutation: (NSKeyValueSetMutationKind, Set<AnyHashable>)? = nil) {
+    /// With `nothing` the key has no value at the moment, and the object isn't asked for one.
+    static func will(_ object: NSObject, _ key: String, bySetter: Bool = false, _ kind: NSKeyValueChange = .setting, _ indexes: IndexSet? = nil, _ mutation: (NSKeyValueSetMutationKind, Set<AnyHashable>)? = nil, nothing: Bool = false) {
         let name = plain(key), id = ObjectIdentifier(object)
         let isInner = bySetter && (changing.last.map { $0.id == id && $0.name == name && $0.bySetter } ?? false)
         let links = isInner ? [] : who(object, name)
@@ -112,18 +118,19 @@ enum KeyWatchers {
             }
         }
         var told: [(KeyWatch, direct: Bool, old: Any?)] = []
+        // A set may be one that is filled when it is first looked at: then it would have what comes.
         for one in links {
             let w = one.watch, parts = one.direct && kind != .setting
             var old: Any?
             if w.options.contains(.old) {
-                if !parts { old = w.read() } else if mutation != nil { old = kind == .insertion ? nil : NSSet(set: gone) } else if kind != .insertion, let indexes { old = part(object, key, indexes) }
+                if nothing, one.direct || !one.rest.isEmpty { old = w.nothing } else if !parts { old = w.read(); _ = (old as? NSSet)?.count } else if mutation != nil { old = kind == .insertion ? nil : NSSet(set: gone) } else if kind != .insertion, let indexes { old = part(object, key, indexes) }
             }
             told.append((w, one.direct, old))
         }
         changing.append(Change(id: id, name: name, bySetter: bySetter, isInner: false, kind: kind, indexes: indexes, added: added, who: told))
         for (w, direct, old) in told where w.options.contains(.prior) && !w.isOver { w.told(.init(kind: direct ? kind : .setting, old: old, indexes: direct ? indexes : nil, prior: true)) }
     }
-    static func did(_ object: NSObject, _ key: String, bySetter: Bool = false) {
+    static func did(_ object: NSObject, _ key: String, bySetter: Bool = false, nothing: Bool = false) {
         let name = plain(key), id = ObjectIdentifier(object)
         guard let i = changing.lastIndex(where: { $0.id == id && $0.name == name && $0.bySetter == bySetter }) else { return }
         let one = changing.remove(at: i)
@@ -132,7 +139,7 @@ enum KeyWatchers {
             let parts = direct && one.kind != .setting
             var new: Any?
             if w.options.contains(.new) {
-                if !parts { new = w.read() } else if let added = one.added { new = NSSet(set: added) } else if one.kind != .removal, let indexes = one.indexes { new = part(object, key, indexes) }
+                if nothing, direct || w.path.count > 1 { new = w.nothing } else if !parts { new = w.read() } else if let added = one.added { new = NSSet(set: added) } else if one.kind != .removal, let indexes = one.indexes { new = part(object, key, indexes) }
             }
             w.told(.init(kind: parts ? one.kind : .setting, old: old, new: new, indexes: parts ? one.indexes : nil))
         }
@@ -150,11 +157,10 @@ enum KeyWatchers {
     }
     /// Those of a list that are at these places
     private static func part(_ object: NSObject, _ key: String, _ at: IndexSet) -> Any? {
-        switch object.value(forKey: key) {
-        case let a as NSArray: return NSArray(array: at.filter { $0 < a.count }.map { a[$0] })
-        case let s as NSOrderedSet: return NSArray(array: at.filter { $0 < s.count }.map { s[$0] })
-        default: return nil
-        }
+        let all = object.value(forKey: key)
+        guard let count = (all as? NSArray)?.count ?? (all as? NSOrderedSet)?.count else { return nil }
+        if let last = at.last, last >= count { _raise(.rangeException, "-[\(NSStringFromClass(type(of: all as AnyObject))) objectsAtIndexes:]: index \(last) in index set beyond bounds \(count == 0 ? "for empty array" : "[0 .. \(count - 1)]")") }
+        return NSArray(array: at.map { i in (all as? NSArray)?[i] ?? (all as! NSOrderedSet)[i] })
     }
     /// What classes say that a key depends on, `keyPathsForValuesAffectingName`, and whether `automaticallyNotifiesObserversOfName`
     private struct Of: Hashable { let type: ObjectIdentifier, key: String }
@@ -177,7 +183,7 @@ enum KeyWatchers {
 
 extension NSObjectProtocol where Self: NSObject {
     public func observe<Value>(_ key: KeyPath<Self, Value>, options: NSKeyValueObservingOptions = [], changeHandler: @escaping (Self, NSKeyValueObservedChange<Value>) -> Void) -> NSKeyValueObservation {
-        let watch = KeyWatch(self, key._path.split(separator: ".").map(String.init), options, read: { [weak self] in self.map { $0[keyPath: key] as Any } ?? NSNull() }) { [weak self] c in
+        let watch = KeyWatch(self, key._path.split(separator: ".").map(String.init), options, nothing: Value?.none as Any, read: { [weak self] in self.map { $0[keyPath: key] as Any } ?? NSNull() }) { [weak self] c in
             guard let self else { return }
             changeHandler(self, NSKeyValueObservedChange(kind: c.kind, newValue: c.new.flatMap { $0 as? Value }, oldValue: c.old.flatMap { $0 as? Value }, indexes: c.indexes, isPrior: c.prior))
         }
@@ -202,7 +208,7 @@ extension AnyKeyPath {
 
 extension NSObject {
     public func addObserver(_ observer: NSObject, forKeyPath path: String, options: NSKeyValueObservingOptions = [], context: UnsafeMutableRawPointer?) {
-        let watch = KeyWatch(self, path.split(separator: ".").map(String.init), options, read: { [weak self] in self?.value(forKeyPath: path) ?? NSNull() }) { [weak self, weak observer] c in
+        let watch = KeyWatch(self, path.split(separator: ".").map(String.init), options, nothing: NSNull(), read: { [weak self] in self?.value(forKeyPath: path) ?? NSNull() }) { [weak self, weak observer] c in
             guard let self, let observer else { return }
             var change: [NSKeyValueChangeKey: Any] = [.kindKey: c.kind.rawValue]
             if let new = c.new { change[.newKey] = solid(new) as AnyObject }
@@ -292,6 +298,16 @@ final class LiveOrderedSet: NSMutableOrderedSet, @unchecked Sendable {
         of.setValue(NSOrderedSet(array: array), forKey: path)
         KeyWatchers.did(of, path, bySetter: true)
     }
+}
+/// A class of ours tells of a key of its own, before and after: with `nothing` when it has none at that moment, and can't be asked.
+public func _tellsOf(_ object: NSObject, _ key: String, _ before: Bool, nothing: Bool) {
+    guard !KeyWatchers.all.isEmpty, type(of: object).automaticallyNotifiesObservers(forKey: key) else { return }
+    if before { KeyWatchers.will(object, key, bySetter: true, nothing: nothing) } else { KeyWatchers.did(object, key, bySetter: true, nothing: nothing) }
+}
+/// The same of some that come or go: these places of a list, or these of a set
+public func _tellsPart(_ object: NSObject, _ key: String, _ before: Bool, _ kind: NSKeyValueChange, at: IndexSet? = nil, _ all: Set<AnyHashable> = []) {
+    guard !KeyWatchers.all.isEmpty, type(of: object).automaticallyNotifiesObservers(forKey: key) else { return }
+    if before { KeyWatchers.will(object, key, bySetter: true, kind, at, at == nil ? (kind == .insertion ? .union : .minus, all) : nil) } else { KeyWatchers.did(object, key, bySetter: true) }
 }
 /// Whether somebody watches a key of it
 public func _isWatched(_ object: AnyObject) -> Bool { KeyWatchers.all[ObjectIdentifier(object)]?.contains { $0.object === object } ?? false }

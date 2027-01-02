@@ -212,7 +212,9 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         768|The disk could not be ejected because it is in use.|
         769|The disk could not be ejected.|
         1024|The value is invalid.||The value is invalid.|Please provide a valid value.
+        1550|%{PROPERTY}@ is not valid.|
         1560|Multiple validation errors occurred.|
+        1570|%{PROPERTY}@ is a required value.|
         2048|The value is invalid.||The value is invalid.|Please provide a valid value.
         3072|The operation was cancelled.||The operation was cancelled.
         3328|The requested operation couldn’t be completed because the feature is not supported.||The requested operation is not supported.
@@ -245,8 +247,15 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         5123|Your invitation couldn’t be sent.|||Changes were made on another device. Please try again.
         5124|Your invitation couldn’t be sent.|||You don’t have permission to share this.
         5375|Sorry, your invitation couldn’t be sent.|
+        133000|Attempt to access an object not found in store.|
         133020|Could not merge changes.|
+        134030|An error occurred while saving.|
+        134060|A Core Data error occurred.|
+        134080|An error occurred while opening the persistent store.|
+        134100|The managed object model version used to open the persistent store is incompatible with the one that was used to create the persistent store.|
         134110|An error occurred during persistent store migration.|
+        134140|Persistent store migration failed, missing mapping model.|
+        134180|An SQLite error occurred.|
         """
 }
 public typealias NSErrorPointer = UnsafeMutablePointer<NSError?>?

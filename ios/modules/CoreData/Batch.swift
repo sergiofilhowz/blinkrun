@@ -10,7 +10,9 @@ open class NSBatchDeleteResult: NSPersistentStoreResult, @unchecked Sendable { p
 extension NSManagedObjectContext {
     /// The stores that a request is for, each with the number that it has for the entity
     fileprivate final func shelves(_ r: NSPersistentStoreRequest, _ e: NSEntityDescription) -> [(NSPersistentStore, _Shelf, Int32)] {
-        (persistentStoreCoordinator?.persistentStores ?? []).filter { s in r.affectedStores?.contains { $0 === s } ?? true }.compactMap { s in s._shelf.flatMap { f in f.entity(e.name ?? "").map { (s, f, $0) } } }
+        // Apple's other stores aren't databases, and take none of this.
+        for s in r.affectedStores ?? persistentStoreCoordinator?.persistentStores ?? [] where s.type != NSSQLiteStoreType { fatalError("Unknown command type \(r)") }
+        return (persistentStoreCoordinator?.persistentStores ?? []).filter { s in r.affectedStores?.contains { $0 === s } ?? true }.compactMap { s in s._shelf.flatMap { f in f.entity(e.name ?? "").map { (s, f, $0) } } }
     }
     fileprivate final func commit(_ s: NSPersistentStore, _ f: _Shelf, _ acts: [_Act]) throws { if acts.isEmpty { return }; try f.commit(acts, author: transactionAuthor, context: name); persistentStoreCoordinator?._saved(by: self) }
 }
@@ -201,7 +203,7 @@ open class NSPersistentHistoryChange: NSObject, NSCopying, @unchecked Sendable {
         changedObjectID = NSManagedObjectID(e, s, _Key(table: s._base + f.sorts[Int(a.entity)].root, pk: a.pk))
         changeType = [.insert: .insert, .update: .update, .delete: .delete][a.kind]!
         updatedProperties = a.kind == .update ? Set(a.changed.map { e._all[$0] }) : nil
-        tombstone = a.kind == .delete ? Dictionary(a.left.compactMap { i, v in v.plain((e._all[i] as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType).map { (e._all[i].name as AnyHashable, $0) } }) { $1 } : nil
+        tombstone = a.kind == .delete && !a.left.isEmpty ? Dictionary(a.left.compactMap { i, v in v.plain((e._all[i] as? NSAttributeDescription)?.attributeType ?? .undefinedAttributeType).map { (e._all[i].name as AnyHashable, $0) } }) { $1 } : nil
     }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open class var entityDescription: NSEntityDescription? { nil }
@@ -212,14 +214,17 @@ open class NSPersistentHistoryTransaction: NSObject, NSCopying, @unchecked Senda
     init(_ d: _Deed, _ s: NSPersistentStore, _ f: _Shelf, changes with: Bool) {
         (timestamp, transactionNumber, storeID, bundleID, processID, contextName, author) = (d.when, Int64(d.number), s.identifier, d.bundle, d.process, d.context, d.author)
         token = NSPersistentHistoryToken([s.identifier: d.number])
-        changes = with ? d.acts.enumerated().map { NSPersistentHistoryChange(Int64(d.number) << 20 | Int64($0), $1, s, f) } : nil
+        // Those that came, those that changed and those that went. Among each Apple's have no order that means anything; of two the last is first.
+        let all = with ? d.acts.reversed() : []
+        changes = with ? (all.filter { $0.kind == .insert } + all.filter { $0.kind == .update } + all.filter { $0.kind == .delete }).enumerated().map { NSPersistentHistoryChange(Int64(d.first + $0), $1, s, f) } : nil
         super.init()
         for c in changes ?? [] { c.transaction = self }
     }
     public func copy(with zone: NSZone? = nil) -> Any { self }
     open func objectIDNotification() -> Notification {
         func ids(_ t: NSPersistentHistoryChangeType) -> Set<NSManagedObjectID> { Set((changes ?? []).filter { $0.changeType == t }.map(\.changedObjectID)) }
-        return Notification(name: .NSManagedObjectContextDidSaveObjectIDs, object: nil, userInfo: [NSInsertedObjectIDsKey: ids(.insert), NSUpdatedObjectIDsKey: ids(.update), NSDeletedObjectIDsKey: ids(.delete)])
+        let all = [NSInsertedObjectIDsKey: ids(.insert), NSUpdatedObjectIDsKey: ids(.update), NSDeletedObjectIDsKey: ids(.delete)]
+        return Notification(name: .NSManagedObjectContextDidSaveObjectIDs, object: nil, userInfo: all.filter { !$0.value.isEmpty })
     }
     /// What a condition on transactions may ask, as Apple names them
     final var _fields: [String: Any] { var d: [String: Any] = ["timestamp": timestamp, "transactionNumber": transactionNumber, "storeID": storeID, "bundleID": bundleID, "processID": processID, "token": token]; d["author"] = author; d["contextName"] = contextName; return d }

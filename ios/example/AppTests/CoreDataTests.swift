@@ -277,16 +277,16 @@ import XCTest
         let all = try Data(contentsOf: file)
         XCTAssertGreaterThan(all.count, before + 300)
         func titles(_ c: NSPersistentContainer) throws -> [String] { try c.viewContext.fetch(Work.fetchRequest()).map { String(($0.title ?? "").prefix(6)) }.sorted() }
-        for n in stride(from: before, through: all.count, by: 1) {
+        for n in stride(from: before, through: all.count, by: 1) { try autoreleasepool {
             try all.prefix(n).write(to: folder.appendingPathComponent("Cut.sqlite"))
             let cut = try container("Cut")
             XCTAssertEqual(try titles(cut), n == all.count ? ["First", "Second"] : ["First"], "after \(n) of \(all.count)")
             XCTAssertEqual(try cut.viewContext.count(for: Writer.fetchRequest()), n == all.count ? 1 : 0)
-            guard n % 50 == 0, n < all.count else { continue }
+            guard n % 50 == 0, n < all.count else { return }
             work("Third", in: cut.viewContext)
             try cut.viewContext.save()
             XCTAssertEqual(try titles(container("Cut")), ["First", "Third"])
-        }
+        } }
     }
     func testAClassHasRulesOfItsOwn() throws {
         let x = try container().viewContext, w = work("banned", in: x)
@@ -326,7 +326,7 @@ import XCTest
         let c = NSFetchedResultsController(fetchRequest: r, managedObjectContext: x, sectionNameKeyPath: "title", cacheName: nil)
         c.delegate = shows
         try c.performFetch()
-        XCTAssertEqual(shows.log, ["snapshot [\"b\", \"c\"] 2"])
+        XCTAssertEqual(shows.log, ["snapshot [b, c] 2"])
         XCTAssertEqual(shows.texts, ["b", "c"])
         _ = work("a", in: x)
         try x.save()

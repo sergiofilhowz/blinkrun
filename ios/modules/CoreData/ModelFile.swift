@@ -113,9 +113,9 @@ private final class ModelReader: NSObject, XMLParserDelegate {
         d.defaultValue = value(a["defaultValueString"], a["defaultDateTimeInterval"])
         var rules: [NSPredicate] = [], codes: [Int] = []
         if d.attributeType == .stringAttributeType {
+            if let s = a["regularExpressionString"] { rules.append(NSPredicate(format: "SELF MATCHES %@", s)); codes.append(NSValidationStringPatternMatchingError) }
             if let s = a["minValueString"], let n = Int(s) { rules.append(NSPredicate(format: "length >= \(n)")); codes.append(NSValidationStringTooShortError) }
             if let s = a["maxValueString"], let n = Int(s) { rules.append(NSPredicate(format: "length <= \(n)")); codes.append(NSValidationStringTooLongError) }
-            if let s = a["regularExpressionString"] { rules.append(NSPredicate(format: "SELF MATCHES %@", s)); codes.append(NSValidationStringPatternMatchingError) }
         } else {
             let isDate = d.attributeType == .dateAttributeType
             if let v = value(a["minValueString"], a["minDateTimeInterval"]) as? CVarArg { rules.append(NSPredicate(format: "SELF >= %@", argumentArray: [v])); codes.append(isDate ? NSValidationDateTooSoonError : NSValidationNumberTooSmallError) }
@@ -143,5 +143,5 @@ private final class ModelReader: NSObject, XMLParserDelegate {
     }
 }
 extension NSPropertyDescription {
-    func _rule(_ all: [NSPredicate], _ codes: [Int]) { setValidationPredicates(all, withValidationWarnings: nil); _codes = codes }
+    func _rule(_ all: [NSPredicate], _ codes: [Int]) { validationPredicates = all; _codes = codes }
 }
