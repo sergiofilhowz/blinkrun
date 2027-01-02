@@ -73,7 +73,7 @@ extension ProjectionTransform {
 }
 
 public struct Animation: Equatable, Hashable, Sendable {
-    indirect enum Own: Hashable, Sendable { case curve(UnitCurve, Double), spring(Spring, over: Double = 0), physics(Spring, Double), delayed(Own, Double), faster(Own, Double), again(Own, Int?, Bool), told(Own, Double), custom(Any1) }
+    indirect enum Own: Hashable, Sendable { case usual, curve(UnitCurve, Double), spring(Spring, over: Double = 0), physics(Spring, Double), delayed(Own, Double), faster(Own, Double), again(Own, Int?, Bool), told(Own, Double), custom(Any1) }
     struct Any1: Hashable, @unchecked Sendable { let v: AnyHashable }
     let own: Own
     public init<A: CustomAnimation>(_ a: A) { own = .custom(Any1(v: AnyHashable(a))) }
@@ -88,7 +88,7 @@ public struct Animation: Equatable, Hashable, Sendable {
     }
     /// As the keyboard comes and goes.
     static let keys = interpolatingSpring(stiffness: 555.027, damping: 47.118)
-    public static let `default` = Animation(.spring(Spring())), linear = linear(duration: 0.35), easeIn = easeIn(duration: 0.35), easeOut = easeOut(duration: 0.35), easeInOut = easeInOut(duration: 0.35), spring = Animation(.spring(Spring())), smooth = Animation(.spring(.smooth)), snappy = Animation(.spring(.snappy)), bouncy = Animation(.spring(.bouncy)), interactiveSpring = interactiveSpring()
+    public static let `default` = Animation(.usual), linear = linear(duration: 0.35), easeIn = easeIn(duration: 0.35), easeOut = easeOut(duration: 0.35), easeInOut = easeInOut(duration: 0.35), spring = Animation(.spring(Spring())), smooth = Animation(.spring(.smooth)), snappy = Animation(.spring(.snappy)), bouncy = Animation(.spring(.bouncy)), interactiveSpring = interactiveSpring()
     public static func linear(duration d: TimeInterval) -> Animation { Animation(.curve(.linear, d)) }
     public static func easeIn(duration d: TimeInterval) -> Animation { Animation(.curve(.easeIn, d)) }
     public static func easeOut(duration d: TimeInterval) -> Animation { Animation(.curve(.easeOut, d)) }

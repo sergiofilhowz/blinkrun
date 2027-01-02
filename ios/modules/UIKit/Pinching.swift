@@ -52,7 +52,6 @@ extension UIGestureRecognizer {
     }
     open var velocity: CGFloat { gauge.speed }
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
-    public override init?(coder: NSCoder) { super.init(coder: coder) }
     open override func location(in view: UIView?) -> CGPoint { middle(view, super.location(in: view), gone) }
 
     // MARK: On what scrolls
@@ -106,7 +105,6 @@ extension UIGestureRecognizer {
     }
     open var velocity: CGFloat { gauge.speed }
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
-    public override init?(coder: NSCoder) { super.init(coder: coder) }
     open override func location(in view: UIView?) -> CGPoint { middle(view, super.location(in: view), gone) }
     /// Five degrees, and more for fingers that come closer or go apart as they turn.
     private func least(_ far: CGFloat) -> CGFloat { .pi / 36 * (1 + abs(far / max(apart, 0.001) - 1).squareRoot()) }

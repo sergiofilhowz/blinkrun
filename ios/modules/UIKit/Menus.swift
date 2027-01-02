@@ -58,6 +58,16 @@ import CoreGraphics
         s.layoutIfNeeded()
         s.comes(out: away)
     }
+    /// Something else that lies under what was held, as both are meant: where it is in the view, and how it is drawn in the view's places.
+    public typealias Other = (own: Lifted, at: CGRect, lift: (DisplayList, CGFloat) -> Void, holds: () -> [NSObject])
+    /// To the menu that was just opened over something in `v`
+    public static func add(_ others: [Other], number: Int, of v: UIView) {
+        guard let s = now, !others.isEmpty else { return }
+        let zero = v.convert(CGPoint.zero, to: nil)
+        for o in others { o.own.hides(true) }
+        s.number = number
+        s.others = others.map { o in (o.own, zero, v.convert(o.at, to: nil), { list, scale in list.save(); list.transform(CGAffineTransform(translationX: zero.x, y: zero.y)); o.lift(list, scale); list.restore() }, o.holds) }
+    }
     /// The menu of a view that is held, which is lifted as the app says, and from where it says, and isn't where it was as long as it is there.
     /// Where others are chosen with it they lie under it, and a number says how many they are.
     static func open(_ m: UIMenu, of p: UITargetedPreview, with others: [UITargetedPreview], number: Int, by who: AnyObject?, gone: @escaping () -> Void) {
@@ -125,7 +135,10 @@ final class MenuStage: UIView {
     var others: [(own: Menus.Lifted, zero: CGPoint, from: CGRect, lift: (DisplayList, CGFloat) -> Void, holds: () -> [NSObject])] = [] { didSet { setNeedsDisplay() } }
     var number = 0
     /// How they lie on each other, the upper one first: turned by so much, and so far from it. Of one picture of Apple's with three; more than that aren't shown.
-    private static let fan: [(turn: CGFloat, by: CGPoint)] = [(0.0759, .zero), (-0.0697, CGPoint(x: 6.3, y: -2.35)), (0.0495, CGPoint(x: -2.4, y: 7.1))]
+    private static let small: [(turn: CGFloat, by: CGPoint)] = [(0.0759, .zero), (-0.0697, CGPoint(x: 6.3, y: -2.35)), (0.0495, CGPoint(x: -2.4, y: 7.1))]
+    /// Rows of a list, of a picture with two; the third is a guess.
+    private static let wide: [(turn: CGFloat, by: CGPoint)] = [(-0.00325, .zero), (-0.0279, CGPoint(x: -5.75, y: -6.35)), (0.02, CGPoint(x: -2.4, y: 7.1))]
+    private var fan: [(turn: CGFloat, by: CGPoint)] { from.width > 300 ? Self.wide : Self.small }
     /// What the app shows instead, on a plate with rounder corners than a lifted thing has
     var shown: Menus.Shown? { didSet { if let shown { shows(shown) } } }
     private var plate: UIView?
@@ -177,7 +190,7 @@ final class MenuStage: UIView {
         let name = String(system: "Preview"), held = lifted?() ?? []
         if others.isEmpty { return [AskedPiece(self, .other, name, raised.offsetBy(dx: 0, dy: moved), in: held)] }
         var all: [NSObject] = [AskedPiece(self, .other, name, fanned(0, from), in: held)]
-        for (i, o) in others.enumerated() where i + 1 < Self.fan.count { all.append(AskedPiece(self, .other, name, fanned(i + 1, o.from), in: o.holds())) }
+        for (i, o) in others.enumerated() where i + 1 < fan.count { all.append(AskedPiece(self, .other, name, fanned(i + 1, o.from), in: o.holds())) }
         let b = badge
         all.insert(AskedPiece(self, .other, b, in: [AskedPiece(self, .staticText, "\(number)", b.insetBy(dx: 6, dy: 0))]), at: min(2, all.count))
         return all
@@ -346,6 +359,9 @@ final class MenuStage: UIView {
             x = max(16, min(bounds.width - 16 - MenuPanel.wide, from.midX < bounds.midX ? from.minX - 28.3 : from.maxX + 28.4 - MenuPanel.wide))
             up = from.midY > bounds.midY
             y = up ? max(all.minY, ((from.minY - 2.4 - high) * 3).rounded() / 3) : max(all.minY, min(((from.maxY + 2.4) * 3).rounded() / 3, all.maxY - high))
+        } else if from.size == .zero {
+            // Of a place alone: from there to the right and down, as far as there is room. Measured at one place.
+            (x, y) = (max(16, min(bounds.width - 16 - MenuPanel.wide, from.minX)), max(all.minY, min(from.minY + 2 / 3, all.maxY - high)))
         } else if let corner {
             (x, y) = (corner.x, max(all.minY, min(corner.y, all.maxY - high)))
         } else {
@@ -404,8 +420,8 @@ final class MenuStage: UIView {
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2)))
         guard !others.isEmpty else { return paint(looks, from, raised.offsetBy(dx: 0, dy: moved), lift, into: list, scale) }
         let r = raised.offsetBy(dx: 0, dy: moved), all: [(looks: (own: Menus.Lifted, zero: CGPoint)?, from: CGRect, lift: (DisplayList, CGFloat) -> Void)] = [(looks, from, lift)] + others.map { (($0.own, $0.zero), $0.from, $0.lift) }
-        for (i, o) in all.enumerated().reversed() where i < Self.fan.count {
-            let (turn, by) = Self.fan[i], one = larger(o.from)
+        for (i, o) in all.enumerated().reversed() where i < fan.count {
+            let (turn, by) = fan[i], one = larger(o.from)
             list.save()
             list.transform(CGAffineTransform(translationX: r.midX + by.x, y: r.midY + by.y).rotated(by: turn))
             paint(o.looks, o.from, CGRect(x: -one.width / 2, y: -one.height / 2, width: one.width, height: one.height), o.lift, into: list, scale)
@@ -419,12 +435,12 @@ final class MenuStage: UIView {
     }
     /// The number's place: the corner of the one on top
     private var badge: CGRect {
-        let r = raised, turn = Self.fan[0].turn, corner = CGPoint(x: r.width / 2, y: -r.height / 2).applying(CGAffineTransform(rotationAngle: turn)), f = UIFont.systemFont(ofSize: 17)
+        let r = raised, turn = fan[0].turn, corner = CGPoint(x: r.width / 2, y: -r.height / 2).applying(CGAffineTransform(rotationAngle: turn)), f = UIFont.systemFont(ofSize: 17)
         let w = max(25, (("\(number)" as NSString).size(withAttributes: [.font: f]).width + 12).rounded(.up))
         return CGRect(x: r.midX + corner.x - w / 2, y: r.midY + moved + corner.y - 12.5, width: w, height: 25)
     }
     /// How the one at this place lies, as a test sees it
-    private func fanned(_ i: Int, _ f: CGRect) -> CGRect { let (turn, by) = Self.fan[i], s = larger(f), r = raised; return CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height).applying(CGAffineTransform(translationX: r.midX + by.x, y: r.midY + moved + by.y).rotated(by: turn)) }
+    private func fanned(_ i: Int, _ f: CGRect) -> CGRect { let (turn, by) = fan[i], s = larger(f), r = raised; return CGRect(x: -s.width / 2, y: -s.height / 2, width: s.width, height: s.height).applying(CGAffineTransform(translationX: r.midX + by.x, y: r.midY + moved + by.y).rotated(by: turn)) }
     private func paint(_ looks: (own: Menus.Lifted, zero: CGPoint)?, _ from: CGRect, _ r: CGRect, _ lift: (DisplayList, CGFloat) -> Void, into list: DisplayList, _ scale: CGFloat) {
         let k = r.width / max(1, from.width), there = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k)
         func placed(_ p: CGPath?) -> Outline? { looks.flatMap { l in p?.copy(using: [CGAffineTransform(translationX: l.zero.x, y: l.zero.y).concatenating(there)]) }.map { Outline.path($0) } }
@@ -703,6 +719,8 @@ final class MenuPanel: UIView {
             switch p.part {
             case .line, .gap: (all, group) = ([p] + group + all, [])
             case .title: group.insert(p, at: 0)
+            // Those that stand side by side come first also so, and what of them has no room there follows as it was given.
+            case _ where group.contains { if case .cells = $0.part { return true }; return false }: group.append(p)
             default: if case .title? = group.first?.part { group.insert(p, at: 1) } else { group.insert(p, at: 0) }
             }
         }
@@ -989,7 +1007,7 @@ private final class MenuTile: UIControl {
             if let n = image?.symbolName { let r = spot(n); Looks.symbol(n, 17, .regular, at: CGPoint(x: r.midX, y: r.midY), image!.renderingMode == .alwaysOriginal ? image!.tint?.resolvedColor(with: traitCollection).cgColor ?? ink : ink, turned: turns(image), into: list, scale: scale) }
             guard kind == .medium || image == nil else { return }
             let l = s.lines(width: bounds.width - 8, atMost: 1, font: f)
-            s.write(l, at: CGPoint(x: ((bounds.midX - l.size.width / 2) * scale).rounded() / scale, y: words ? m.y - l.size.height / 2 : 35), font: f, color: ink, into: list)
+            s.write(l, at: CGPoint(x: ((bounds.midX - l.size.width / 2) * scale).rounded() / scale, y: words || image == nil ? bounds.midY - l.size.height / 2 : 35), font: f, color: ink, into: list)
         }
     }
 }
