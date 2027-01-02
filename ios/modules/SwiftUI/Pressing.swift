@@ -69,8 +69,25 @@ final class ButtonNode<L: View>: OneNode, Pressed {
     private func styled<S: ButtonStyle>(_ s: S, _ c: ButtonStyleConfiguration) -> any View { var s = s; return ask(&s, &slots) { $0.makeBody(configuration: c) } }
     private func styled<S: PrimitiveButtonStyle>(_ s: S, _ c: PrimitiveButtonStyleConfiguration) -> any View { var s = s; return ask(&s, &slots) { $0.makeBody(configuration: c) } }
     override func makeBoxes() -> [Box] { let all = kid?.boxes ?? []; return byStyle ? all : all.map { PressBox($0, self) } }
-    func press(_ d: Bool) { if d != down { down = d; lift.press(d); changed() } }
-    func fire() { view?.action() }
+    func press(_ d: Bool) {
+        guard d != down else { return }
+        down = d
+        lift.press(d)
+        changed()
+        held += 1
+        if d, env.told("buttonRepeatBehavior") == ButtonRepeatBehavior.enabled, !boxes.contains(where: { ($0 as? PressBox)?.isRow == true }) { repeats(held) } else if !d, hasRepeated { Frame.after(0) { [weak self] in self?.hasRepeated = false } }
+    }
+    /// One that repeats does what it is for twice a second for as long as the finger stays on it, and then not once more as that goes.
+    private var held = 0, hasRepeated = false
+    private func repeats(_ n: Int) {
+        Frame.after(0.5) { [weak self] in
+            guard let self, down, held == n, !isOff, !gone else { return }
+            hasRepeated = true
+            view?.action()
+            repeats(n)
+        }
+    }
+    func fire() { if hasRepeated { hasRepeated = false } else { view?.action() } }
     override func ended() { view = nil; slots = [] }
 }
 /// A view that is made of others, by what is around it.
@@ -264,7 +281,7 @@ extension ProgressView: Made {
         let long = max(to.timeIntervalSince(from), .leastNonzeroMagnitude)
         return TimelineView(Until(from: from, by: min(1, max(1 / 30, long / 1000)), to: to)) { c in
             let part = max(0, min(1, c.date.timeIntervalSince(from) / long))
-            Self(value: emptier ? 1 - part : part, total: 1, label: label, now: now)
+            Self(value: emptier ? 1 - part : part, total: 1, label: label, now: now, isTimed: true)
         }
     }
     @ViewBuilder private func drawn(_ n: Node) -> some View {
@@ -280,25 +297,27 @@ extension ProgressView: Made {
             let part = (value ?? 0) / max(total, .leastNonzeroMagnitude)
             VStack(alignment: .leading, spacing: 4) {
                 if let label { label }
-                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? Stamps.ink(\UIProgressView.progressTintColor, e.traits) ?? e.tintInk, track: Stamps.ink(\UIProgressView.trackTintColor, e.traits), e.traits) }.accessibilityValue(String(systemPercent: Int(part * 100))).kept("sign", "bar")
+                Sketch(height: 4, mirrors: true) { r, e, pen in Looks.progress(into: pen.list, in: pen.snap(r), part: part, tint: tint.flatMap { e.dye($0).color } ?? Stamps.ink(\UIProgressView.progressTintColor, e.traits) ?? e.tintInk, track: Stamps.ink(\UIProgressView.trackTintColor, e.traits), e.traits) }.accessibilityValue(String(systemPercent: said(part))).kept("sign", "bar")
                 if let now { now.font(.caption).foregroundStyle(Color(uiColor: .secondaryLabel)) }
             }
-            .kept("one", Kind.progressIndicator, label as Any, String(systemPercent: Int(part * 100)))
+            .kept("one", Kind.progressIndicator, label as Any, String(systemPercent: said(part)), isTimed ? "timed" : "counted")
         }
     }
+    /// Time is told to the nearest percent, and what an app counts to the last that is full.
+    private func said(_ part: Double) -> Int { isTimed ? Int((part * 100).rounded()) : Int(part * 100) }
     private func erased<S: ProgressViewStyle>(_ s: S, _ c: ProgressViewStyleConfiguration) -> any View { Styled(kind: "progressViewStyle", style: s) { $0.makeBody(configuration: c) } }
 }
 extension Slider: Made {
     func made(_ n: Node) -> some View {
         let long = range.upperBound - range.lowerBound, part = long > 0 ? max(0, min(1, (value.wrappedValue - range.lowerBound) / long)) : 0
         func go(to p: Double) {
-            var v = range.lowerBound + max(0, min(1, p)) * long
+            var v = range.lowerBound + max(marks.usable.lowerBound, min(marks.usable.upperBound, p)) * long
             if let step, step > 0 { v = min(range.upperBound, range.lowerBound + ((v - range.lowerBound) / step).rounded() * step) }
             if v != value.wrappedValue { value.wrappedValue = v }
         }
         return HStack {
             if let least { least }
-            SliderTrack(part: part, go: go, editing: editing)
+            SliderTrack(part: part, marks: marks, go: go, editing: editing)
                 .accessibilityValue(range == 0...1 ? String(systemPercent: Int((part * 100).rounded()), bare: true) : value.wrappedValue.formatted(.number.precision(.fractionLength(0...3))))
                 .accessibilityAdjustableAction { d in go(to: part + (d == .increment ? 0.1 : -0.1)) }
                 .kept("kind", Kind.slider, label)
@@ -310,14 +329,18 @@ extension Slider: Made {
     }
 }
 private struct SliderTrack: View {
-    let part: Double, go: (Double) -> Void, editing: (Bool) -> Void
+    let part: Double, marks: SliderMarks, go: (Double) -> Void, editing: (Bool) -> Void
     @State private var thumb = Thumb()
     @Environment(\.layoutDirection) private var way
     var body: some View {
         thumb.told = { go(Double($0)) }
         thumb.begins = { editing(true) }
         thumb.rests = { editing(false) }
-        return Sketch(height: 31, mirrors: true) { r, e, pen in Looks.slider(into: pen.list, in: pen.snap(r), part: part, enabled: e.isEnabled, tint: Stamps.ink(\UISlider.minimumTrackTintColor, e.traits) ?? e.tintInk, rest: Stamps.ink(\UISlider.maximumTrackTintColor, e.traits), thumb: Stamps.ink(\UISlider.thumbTintColor, e.traits) ?? .white, e.traits) }
+        return Sketch(height: 31, mirrors: true) { r, e, pen in
+            let bare = e.told("sliderThumbVisibility") == Visibility.hidden
+            Looks.dots(into: pen.list, in: r, at: marks.ticks.map { CGFloat($0) }, e.displayScale, e.traits)
+            Looks.slider(into: pen.list, in: pen.snap(r), from: marks.from.map { CGFloat($0) }, part: part, bare: bare, enabled: e.isEnabled, tint: Stamps.ink(\UISlider.minimumTrackTintColor, e.traits) ?? e.tintInk, rest: Stamps.ink(\UISlider.maximumTrackTintColor, e.traits), thumb: bare ? nil : Stamps.ink(\UISlider.thumbTintColor, e.traits) ?? .white, e.traits)
+        }
             .contentShape(Rectangle())
             .gesture(Sliding(thumb: thumb, part: CGFloat(part), turned: way == .rightToLeft))
     }
@@ -448,7 +471,7 @@ extension ColorPicker: Made {
         let hidden = n.hidesLabels, chosen = selection.wrappedValue
         return HStack {
             if !hidden { label; Spacer() }
-            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.resolve(in: e).cgColor) }.padding(.vertical, n.inList ? -4 : 0).contentShape(Rectangle()).onTapGesture { [weak n] in
+            Sketch(width: 28, height: 28) { r, e, pen in Looks.well(into: pen.list, in: pen.snap(r), chosen.seen(in: e)) }.padding(.vertical, n.inList ? -4 : 0).contentShape(Rectangle()).onTapGesture { [weak n] in
                 guard let n, n.env.isEnabled else { return }
                 let c = UIColorPickerViewController()
                 (c.supportsAlpha, c.selectedColor) = (supportsOpacity, UIColor(selection.wrappedValue))

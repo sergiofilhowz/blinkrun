@@ -50,6 +50,8 @@ struct Plate {
     var plain = false
     /// In the place of a ground.
     var glass: Glass?
+    /// As wide as there is room for
+    var wide = false
 
     /// Words alone, in the tint.
     static func bare(_ e: EnvironmentValues, _ role: ButtonRole?, down: Bool) -> Plate {
@@ -62,6 +64,7 @@ struct Plate {
         p.pad = EdgeInsets(top: y, leading: x, bottom: y, trailing: x)
         p.shape = round.own == 3 ? AnyShape(Circle()) : round.own == 2 ? AnyShape(RoundedRectangle(cornerRadius: round.radius ?? (small ? 5 : large ? 9 : 7), style: .continuous)) : p.shape
         p.small = small
+        p.wide = e.buttonSizing == .flexible
         let red: AnyShapeStyle? = role == .destructive && e.ownTint == nil ? EnvironmentValues.system(.systemRed) : nil
         if !e.isEnabled { (p.ground, p.ink) = (EnvironmentValues.system(.secondarySystemFill), EnvironmentValues.system(.tertiaryLabel, 0.75)) }
         else if prominent { (p.ground, p.ink) = (red ?? e.tinted, AnyShapeStyle(Color.white)) }
@@ -77,6 +80,7 @@ struct Plate {
     /// A switch that is a button: with a ground while it is on.
     static func held(_ e: EnvironmentValues, on: Bool, down: Bool) -> Plate {
         var p = bordered(e, nil, prominent: false, down: down)
+        p.wide = false
         p.ground = on ? AnyShapeStyle(e.tinted.opacity(0.18)) : nil
         p.ink = e.isEnabled ? e.tinted : EnvironmentValues.system(.tertiaryLabel)
         return p
@@ -89,7 +93,7 @@ struct Plate {
     }
     func around(_ label: some View) -> any View {
         guard pad != EdgeInsets() else { return dim == 1 ? label : label.opacity(dim) }
-        let own = label.padding(pad)
+        let own = (wide ? AnyView(label.frame(maxWidth: .infinity)) : AnyView(label)).padding(pad)
         if let glass { return own.background(GlassPlate(glass: glass, shape: shape)).opacity(dim) }
         guard let ground else { return own.opacity(dim) }
         return own.background(ground, in: shape).opacity(dim)
@@ -232,14 +236,36 @@ struct QuietButtonStyle: ButtonStyle { func makeBody(configuration c: Configurat
 
 // MARK: Rows
 
+/// Ends in the sign of a link, which a badge keeps clear of.
+protocol LinkLike { var isLinkLike: Bool { get } }
+extension NavigationLink: LinkLike { var isLinkLike: Bool { true } }
+extension Kept: LinkLike { var isLinkLike: Bool { (content as? any LinkLike)?.isLinkLike == true } }
 /// A view with something small at the end of its row.
 struct Badged<V: View>: Made {
     let own: V, badge: Text?
     /// A number is told as it is, whatever its digits look like.
     var told: String?
     func made(_ n: Node) -> some View {
-        if n.inList, let badge { HStack { own; Spacer(minLength: 0); badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }.kept("badged", told ?? badge.words) } else { own }
+        if n.inList, let badge {
+            HStack {
+                own
+                Spacer(minLength: 0)
+                if (own as? any LinkLike)?.isLinkLike == true { Color.clear.frame(width: 2, height: 1) }
+                if n.env.badgeProminence == .increased { badge.foregroundStyle(.white).padding(.horizontal, 6).frame(minWidth: 24, minHeight: 24).background(Color.red, in: Capsule(style: .continuous)).kept("kind", Kind.staticText, badge, true) }
+                else { badge.foregroundStyle(Color(uiColor: .secondaryLabel)) }
+            }
+            .kept("badged", told ?? badge.words)
+        } else { own }
     }
+}
+/// How much a badge in a list asks for attention: the most has a red ground.
+public struct BadgeProminence: Hashable, Sendable { let own: Int; public static let decreased = Self(own: 0), standard = Self(own: 1), increased = Self(own: 2) }
+/// Whether a button is as wide as its words or as its room.
+public struct ButtonSizing: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), fitted = Self(own: 1), flexible = Self(own: 2) }
+extension View {
+    public nonisolated func badgeProminence(_ prominence: BadgeProminence) -> some View { environment(\.badgeProminence, prominence) }
+    /// Only those with a ground are wider for it.
+    public nonisolated func buttonSizing(_ sizing: ButtonSizing) -> some View { environment(\.buttonSizing, sizing) }
 }
 /// What something is called, and what it is worth, at the two ends of a row.
 public struct LabeledContent<Label: View, Content: View>: Basic {

@@ -191,6 +191,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         var inner = env
         for name in ["tabViewStyle", "largeTitle", "barSlides", "drawer", "inStack", "oldStack", "column", "stackName", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "searchLink", "shrinks"] { inner[told: name] = nil }
         if shrinks != nil { inner[told: "shrinks"] = [WeakNode(node: self)] }
+        inner.tabBarPlacement = pages == nil ? .bottomBar : .pageIndicator
         if env.told["tabViewSearchActivation"] != nil { inner[told: "searchLink"] = [SearchLink(own: link, turn: link.now)] }
         func open<V: View>(_ v: V) { kid = grow(kid, v, inner, self) }
         if pages != nil {
