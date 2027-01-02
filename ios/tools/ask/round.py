@@ -527,6 +527,8 @@ def chunk(phone, part):
         return False
     for m, t, sec in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) \(([\d.]+) seconds\)", said):
         DURATIONS["Asks/%s/%s" % (m, t)] = float(sec)
+    for l in set(re.findall(r"(?m)^asked: (.* is closed now)", said)):
+        say("%s: %s" % (phone.letter, l))
     if code == 124:  # the round was over before they were
         over_ = {"Asks/%s/%s" % x for x in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) ", said)}
         part = [(q, [u for u in us if u in over_]) for q, us in part]
