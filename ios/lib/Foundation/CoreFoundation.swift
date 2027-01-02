@@ -26,6 +26,8 @@ public typealias CFTimeInterval = Double
 public typealias CFAbsoluteTime = Double
 public final class CFAllocator: @unchecked Sendable {}
 public let kCFAllocatorDefault: CFAllocator? = nil
+/// Who allocates is one and the same; the last frees nothing.
+public let kCFAllocatorSystemDefault: CFAllocator! = CFAllocator(), kCFAllocatorMalloc: CFAllocator! = CFAllocator(), kCFAllocatorNull: CFAllocator! = CFAllocator()
 public typealias CFNull = NSNull
 nonisolated(unsafe) public let kCFNull: CFNull! = NSNull()
 public let kCFBooleanTrue: CFBoolean! = NSNumber(value: true)
@@ -125,6 +127,8 @@ public func CFGetTypeID(_ of: CFTypeRef) -> CFTypeID {
     case is NSError: CFErrorGetTypeID()
     case is NSURL: CFURLGetTypeID()
     case is NSDate: CFDateGetTypeID()
+    case is InputStream: CFReadStreamGetTypeID()
+    case is OutputStream: CFWriteStreamGetTypeID()
     case is SecTrust: SecTrustGetTypeID()
     case is SecCertificate: SecCertificateGetTypeID()
     case is SecIdentity: SecIdentityGetTypeID()
@@ -141,7 +145,7 @@ public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
     CFIndex(UnsafeRawPointer(Unmanaged.passUnretained(cf!).toOpaque()).load(fromByteOffset: 8, as: UInt32.self))
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
-    let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability"]
+    let names: [CFTypeID: String] = [7: "CFString", 16: "CFNull", 17: "CFSet", 18: "CFDictionary", 19: "CFArray", 20: "CFData", 21: "CFBoolean", 22: "CFNumber", 27: "CFError", 29: "CFURL", 31: "CFReadStream", 32: "CFWriteStream", 42: "CFDate", 72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 78: "SCNetworkReachability", 80: "CFHost", 81: "CFSocket", 84: "CFNetService", 85: "CFNetServiceBrowser", 86: "CFNetServiceMonitor"]
     guard let n = names[id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }

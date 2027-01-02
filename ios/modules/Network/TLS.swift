@@ -7,6 +7,10 @@ public class NWProtocolTLS: NWProtocol {
     public class Options: NWProtocolOptions, @unchecked Sendable { public let securityProtocolOptions = sec_protocol_options_t(); public override init() {} }
     public class Metadata: NWProtocolMetadata, @unchecked Sendable { public let securityProtocolMetadata: sec_protocol_metadata_t; init(_ m: sec_protocol_metadata_t) { securityProtocolMetadata = m } }
 }
+@objc public protocol OS_sec_object: NSObjectProtocol {}
+public typealias sec_object_t = any OS_sec_object
+public func sec_retain(_ o: UnsafeMutableRawPointer!) -> UnsafeMutableRawPointer! { _ = Unmanaged<NSObject>.fromOpaque(o).retain(); return o }
+public func sec_release(_ o: UnsafeMutableRawPointer!) { Unmanaged<NSObject>.fromOpaque(o).release() }
 public typealias sec_protocol_options_t = OS_sec_protocol_options
 public typealias sec_protocol_metadata_t = OS_sec_protocol_metadata
 public typealias sec_trust_t = OS_sec_trust
@@ -14,7 +18,7 @@ public typealias sec_certificate_t = OS_sec_certificate
 public typealias sec_identity_t = OS_sec_identity
 public typealias sec_protocol_verify_complete_t = (Bool) -> Void
 public typealias sec_protocol_verify_t = (sec_protocol_metadata_t, sec_trust_t, @escaping sec_protocol_verify_complete_t) -> Void
-public final class OS_sec_protocol_options: NSObject, @unchecked Sendable {
+public final class OS_sec_protocol_options: NSObject, OS_sec_object, @unchecked Sendable {
     var least = tls_protocol_version_t.TLSv12, most = tls_protocol_version_t.TLSv13, protocols: [String] = [], name: String?, judge: (sec_protocol_verify_t, DispatchQueue)?, choose: (sec_protocol_challenge_t, DispatchQueue)?
     /// Whether the other end has to show a certificate: who listens doesn't ask for one if nobody says so.
     var hint: [UInt8]?, picks: (sec_protocol_pre_shared_key_selection_t, DispatchQueue)?, renews: (sec_protocol_key_update_t, DispatchQueue)?
@@ -28,7 +32,7 @@ public typealias sec_protocol_key_update_complete_t = () -> Void
 public typealias sec_protocol_key_update_t = (sec_protocol_metadata_t, @escaping sec_protocol_key_update_complete_t) -> Void
 public typealias sec_protocol_challenge_complete_t = (sec_identity_t?) -> Void
 public typealias sec_protocol_challenge_t = (sec_protocol_metadata_t, @escaping sec_protocol_challenge_complete_t) -> Void
-public final class OS_sec_protocol_metadata: NSObject, @unchecked Sendable {
+public final class OS_sec_protocol_metadata: NSObject, OS_sec_object, @unchecked Sendable {
     let version: tls_protocol_version_t, suite: tls_ciphersuite_t, chain: [SecCertificate]
     private let chosen: UnsafeMutablePointer<CChar>?, name: UnsafeMutablePointer<CChar>?
     /// The connection itself, for what is only made when somebody asks
@@ -38,9 +42,9 @@ public final class OS_sec_protocol_metadata: NSObject, @unchecked Sendable {
     var negotiated: UnsafePointer<CChar>? { chosen.map { UnsafePointer($0) } }
     var server: UnsafePointer<CChar>? { name.map { UnsafePointer($0) } }
 }
-public final class OS_sec_trust: NSObject, @unchecked Sendable { let trust: SecTrust; init(_ t: SecTrust) { trust = t } }
-public final class OS_sec_certificate: NSObject, @unchecked Sendable { let certificate: SecCertificate; init(_ c: SecCertificate) { certificate = c } }
-public final class OS_sec_identity: NSObject, @unchecked Sendable { let identity: SecIdentity, others: [SecCertificate]; init(_ i: SecIdentity, _ o: [SecCertificate]) { (identity, others) = (i, o) } }
+public final class OS_sec_trust: NSObject, OS_sec_object, @unchecked Sendable { let trust: SecTrust; init(_ t: SecTrust) { trust = t } }
+public final class OS_sec_certificate: NSObject, OS_sec_object, @unchecked Sendable { let certificate: SecCertificate; init(_ c: SecCertificate) { certificate = c } }
+public final class OS_sec_identity: NSObject, OS_sec_object, @unchecked Sendable { let identity: SecIdentity, others: [SecCertificate]; init(_ i: SecIdentity, _ o: [SecCertificate]) { (identity, others) = (i, o) } }
 
 public func sec_trust_create(_ t: SecTrust) -> sec_trust_t? { OS_sec_trust(t) }
 public func sec_trust_copy_ref(_ t: sec_trust_t) -> Unmanaged<SecTrust> { .passRetained(t.trust) }

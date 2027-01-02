@@ -144,11 +144,20 @@ extension _RSANumbers {
     }
 }
 
+/// What the enclave, which is this process, closes its keys with for who keeps them
+public let _enclaveKey = Hashed.sha256.of(Array("Blinkrun's enclave".utf8))
+/// A key as an app gets to keep it: as long as Apple's, both parts of the key and 52 bytes
+public func _enclaveBlob(_ secret: [UInt8], _ both: Int) -> Data {
+    let once = _chance(12)
+    return Data(once + _Cipher.seal(secret + [UInt8](repeating: 0, count: both + 24 - secret.count), key: _enclaveKey, nonce: once, also: [], chacha: true))
+}
 public final class SecKey: NSObject, @unchecked Sendable {
     enum Own { case rsa(_RSANumbers), curve(_Curve, [UInt8], secret: [UInt8]?), twisted([UInt8]) }
     let own: Own
     /// Who may use it, for one that is in the phone's enclave: it is never given out.
     public private(set) var _enclave: SecAccessControl?
+    /// What CryptoKit's keys of the enclave are made from again
+    lazy var blob: Data = _enclaveBlob(bytes, size == 48 ? 145 : 91)
     init(_ own: Own) { self.own = own }
     public convenience init(_sealed c: SecAccessControl, _ bits: Int) { let curve = bits == 384 ? _Curve.p384 : .p256, s = curve.newSecret(); self.init(.curve(curve, curve.publicKey(s)!, secret: s)); _enclave = c }
     /// A new one: of RSA with so many bits, or on a curve
@@ -271,7 +280,7 @@ public func SecKeyCopyAttributes(_ key: SecKey) -> CFDictionary? {
     if let c = key._enclave {
         for n in ["asen", "sens", "snrc", "unwp", "vyrc", "v_Data"] { all[n] = nil }
         for n in ["decr", "extr", "modi"] { all[n] = NSNumber(value: false) }
-        all["next"] = NSNumber(value: true); all["accc"] = c; all["tkid"] = "com.apple.setoken"
+        all["next"] = NSNumber(value: true); all["accc"] = c; all["tkid"] = "com.apple.setoken"; all["toid"] = key.blob
     }
     return all as CFDictionary
 }

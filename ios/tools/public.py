@@ -195,6 +195,8 @@ def main():
                 # (An operator's have names that nobody says.)
                 mine = {w for w, ps in funcs.get(m.group(1).rstrip("?!"), []) if not re.match(r"\w", m.group(1)) or fits(labels, [(l.lower(), has) for l, has in ps])} if m else {None}
                 ok = any((w or "").lower() == owner.lower() for w in mine) if m and m.group(1) == "init" else there(owner, mine)
+                # (Of a type with raw values it is written by nobody.)
+                if m and m.group(1) == "init" and labels == ["rawvalue"] and low.get(owner.lower()): ok = True
             if not ok: out.append(path)
         for k in n.get("children", []): look(k, own)
     for n in json.load(open(index))["interfaceLanguages"]["swift"]: look(n, None)
@@ -207,7 +209,9 @@ def main():
         phone = next((s for s in systems or [] if s["name"] == "iOS"), None)
         if systems and (phone is None or phone.get("deprecatedAt") or phone.get("deprecated") or phone.get("unavailable")): continue
         if phone and [int(n) for n in re.findall(r"\d+", phone.get("introducedAt", "0"))] > SDK: continue
-        said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), d["metadata"].get("title", ""))
+        said = next(("".join(t["text"] for t in q["tokens"]) for s in d.get("primaryContentSections", []) if s.get("kind") == "declarations" for q in s["declarations"] if "iOS" in (q.get("platforms") or ["iOS"])), None)
+        # Without a declaration it isn't in Swift, or is a word of a property list.
+        if said is None: continue
         since = (phone or {}).get("introducedAt", "?")
         by["/".join(p.split("/")[3:-1]) or "(types)"].append(f"{since:>6}  {' '.join(said.split())}")
         count += 1
