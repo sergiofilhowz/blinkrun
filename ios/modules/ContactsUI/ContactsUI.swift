@@ -16,21 +16,42 @@ public let CNContactPhoneNumberKeys = [CNContactPhoneNumbersKey]
     @objc optional func contactPicker(_ p: CNContactPickerViewController, didSelectContactProperties: [CNContactProperty])
 }
 private struct Row: Identifiable { let contact: CNContact, name: String; var id: String { contact.identifier }; var letter: String { let c = contact.familyName.first ?? name.first ?? "#"; return c.isLetter ? c.uppercased() : "#" } }
+/// What a tap on somebody does, by what the app listens to.
+private struct Ways {
+    var may: (CNContact) -> Bool = { _ in true }, picks: (CNContact) -> Bool = { _ in true }, takes: (CNContactProperty) -> Bool = { _ in true }, keys: Set<String>?
+    /// Several people, or several lines of them, are ticked until one is done.
+    var many = false, lines = false
+    var cancel: () -> Void = {}, people: ([CNContact]) -> Void = { _ in }, told: ([CNContactProperty]) -> Void = { _ in }
+}
 private struct People: View {
-    let all: [Row], may: (CNContact) -> Bool, many: Bool, cancel: () -> Void, done: ([CNContact]) -> Void
+    let all: [Row], ways: Ways
     @State private var text = ""
     @State private var chosen: Set<String> = []
+    @State private var ticked: [String: CNContactProperty] = [:]
     private var found: [Row] { text.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(text) } }
+    private var end: some View { Button(String(system: "Done")) { ways.lines ? ways.told(all.flatMap { r in Card.lines(r.contact, ways.keys).compactMap { ticked[$0.id] } }) : ways.people(all.filter { chosen.contains($0.id) }.map(\.contact)) } }
+    @ViewBuilder private func row(_ r: Row) -> some View {
+        let words = Text(r.name).foregroundStyle(Color.primary)
+        if ways.many {
+            Button { if chosen.remove(r.id) == nil { chosen.insert(r.id) } } label: { HStack { Image(systemName: chosen.contains(r.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen.contains(r.id) ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)); words } }
+        } else if !ways.lines, ways.picks(r.contact) {
+            Button { ways.people([r.contact]) } label: { words }
+        } else {
+            NavigationLink {
+                Card(c: r.contact, keys: ways.keys, ticked: ways.lines ? Set(ticked.keys) : nil) { id, p in
+                    if ways.lines { if ticked.removeValue(forKey: id) == nil { ticked[id] = p } } else if ways.takes(p) { ways.told([p]) } else { Card.does(p) }
+                }.toolbar { if ways.lines { ToolbarItem(placement: .confirmationAction) { end } } else { ToolbarItem(placement: .confirmationAction) { Button(String(system: "Cancel"), action: ways.cancel) } } }
+            } label: { words }
+        }
+    }
     var body: some View {
         NavigationStack {
             List {
                 let found = found
-                ForEach(Set(found.map(\.letter)).sorted(), id: \.self) { l in
-                    Section(l) { ForEach(found.filter { $0.letter == l }) { r in Button { if many { if chosen.remove(r.id) == nil { chosen.insert(r.id) } } else { done([r.contact]) } } label: { HStack { if many { Image(systemName: chosen.contains(r.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen.contains(r.id) ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)) }; Text(r.name).foregroundStyle(Color.primary) } }.disabled(!may(r.contact)) } }
-                }
+                ForEach(Set(found.map(\.letter)).sorted(), id: \.self) { l in Section(l) { ForEach(found.filter { $0.letter == l }) { r in row(r).disabled(!ways.may(r.contact)) } } }
             }.listStyle(.plain).overlay { if all.isEmpty { ContentUnavailableView(String(system: "No Contacts"), systemImage: "person.crop.circle") } }
             .searchable(text: $text).navigationTitle(String(system: "Contacts")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(system: "Cancel"), action: cancel) }; if many { ToolbarItem(placement: .confirmationAction) { Button(String(system: "Done")) { done(all.filter { chosen.contains($0.id) }.map(\.contact)) } } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(String(system: "Cancel"), action: ways.cancel) }; if ways.many || ways.lines { ToolbarItem(placement: .confirmationAction) { end } } }
         }
     }
 }
@@ -40,27 +61,53 @@ private struct People: View {
     open override func viewDidLoad() {
         super.viewDidLoad()
         let all = _everybody().map { Row(contact: $0, name: CNContactFormatter.string(from: $0, style: .fullName) ?? String(system: "No Name")) }.sorted { ($0.contact.familyName + $0.name).localizedStandardCompare($1.contact.familyName + $1.name) == .orderedAscending }
-        let enabled = predicateForEnablingContact
         // Of several ways to say what was chosen, the one that the app listens to.
-        let several: ((CNContactPickerViewController, [CNContact]) -> Void)? = delegate?.contactPicker(_:didSelect:), many = several != nil
-        let c = UIHostingController(rootView: People(all: all, may: { enabled?.evaluate(with: $0) != false }, many: many, cancel: { [weak self] in guard let self else { return }; self.delegate?.contactPickerDidCancel?(self); self.dismiss(animated: true) }, done: { [weak self] c in
-            guard let self else { return }
-            if let several { several(self, c) } else if let one = c.first { self.delegate?.contactPicker?(self, didSelect: one) }
-            self.dismiss(animated: true)
-        }))
+        let one: ((CNContactPickerViewController, CNContact) -> Void)? = delegate?.contactPicker(_:didSelect:), several: ((CNContactPickerViewController, [CNContact]) -> Void)? = delegate?.contactPicker(_:didSelect:)
+        let line: ((CNContactPickerViewController, CNContactProperty) -> Void)? = delegate?.contactPicker(_:didSelect:), lines: ((CNContactPickerViewController, [CNContactProperty]) -> Void)? = delegate?.contactPicker(_:didSelectContactProperties:)
+        let enabled = predicateForEnablingContact, whole = predicateForSelectionOfContact, part = predicateForSelectionOfProperty
+        var ways = Ways()
+        (ways.many, ways.lines) = (several != nil, several == nil && lines != nil)
+        ways.keys = displayedPropertyKeys.map(Set.init)
+        ways.may = { enabled?.evaluate(with: $0) != false }
+        ways.picks = { c in whole.map { $0.evaluate(with: c) } ?? (one != nil || line == nil) }
+        ways.takes = { p in part.map { $0.evaluate(with: p) } ?? true }
+        ways.cancel = { [weak self] in guard let self else { return }; self.delegate?.contactPickerDidCancel?(self); self.dismiss(animated: true) }
+        ways.people = { [weak self] c in guard let self else { return }; if let several { several(self, c) } else if let first = c.first { one?(self, first) }; self.dismiss(animated: true) }
+        ways.told = { [weak self] p in guard let self else { return }; if let lines { lines(self, p) } else if let first = p.first { line?(self, first) }; self.dismiss(animated: true) }
+        let c = UIHostingController(rootView: People(all: all, ways: ways))
         addChild(c); c.view.frame = view.bounds; c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(c.view); c.didMove(toParent: self)
     }
 }
 @objc @MainActor public protocol CNContactViewControllerDelegate: NSObjectProtocol { @objc optional func contactViewController(_ c: CNContactViewController, shouldPerformDefaultActionFor: CNContactProperty) -> Bool; @objc optional func contactViewController(_ c: CNContactViewController, didCompleteWith: CNContact?) }
 private struct Card: View {
-    let c: CNContact
-    private func rows<V: NSObject>(_ all: [CNLabeledValue<V>], _ f: @escaping (V) -> String) -> some View { ForEach(all, id: \.identifier) { v in VStack(alignment: .leading) { Text(CNLabeledValue<NSString>.localizedString(forLabel: v.label ?? "")).font(.subheadline); Text(f(v.value)).foregroundStyle(.tint) } } }
+    struct Line: Identifiable { let id: String, key: String, title: String, text: String, whole: CNContactProperty }
+    let c: CNContact, keys: Set<String>?, ticked: Set<String>?
+    var name: String?, message: String?
+    let taps: (String, CNContactProperty) -> Void
+    init(c: CNContact, keys: Set<String>?, ticked: Set<String>? = nil, name: String? = nil, message: String? = nil, taps: @escaping (String, CNContactProperty) -> Void) { (self.c, self.keys, self.ticked, self.name, self.message, self.taps) = (c, keys, ticked, name, message, taps) }
+    static func lines(_ c: CNContact, _ keys: Set<String>?) -> [Line] {
+        func all<V: NSObject>(_ key: String, _ of: @autoclosure () -> [CNLabeledValue<V>], _ f: (V) -> String) -> [Line] {
+            guard keys?.contains(key) != false, c.isKeyAvailable(key) else { return [] }
+            return of().map { Line(id: $0.identifier, key: key, title: CNLabeledValue<NSString>.localizedString(forLabel: $0.label ?? ""), text: f($0.value), whole: CNContactProperty(c, key, $0.value, $0.identifier, $0.label)) }
+        }
+        return all(CNContactPhoneNumbersKey, c.phoneNumbers) { $0.stringValue } + all(CNContactEmailAddressesKey, c.emailAddresses) { String($0) } + all(CNContactUrlAddressesKey, c.urlAddresses) { String($0) }
+            + all(CNContactPostalAddressesKey, c.postalAddresses) { CNPostalAddressFormatter.string(from: $0, style: .mailingAddress) }
+    }
+    /// A number is called, an address is written to.
+    static func does(_ p: CNContactProperty) {
+        let to: String? = switch p.value { case let n as CNPhoneNumber: "tel:" + n.stringValue.filter { $0.isNumber || $0 == "+" }; case let s as NSString: p.key == CNContactEmailAddressesKey ? "mailto:\(s)" : "\(s)"; default: nil }
+        if let u = to.flatMap(URL.init(string:)) { UIApplication.shared.open(u) }
+    }
     var body: some View {
+        let all = Self.lines(c, keys)
         List {
-            Section { VStack { Image(systemName: "person.crop.circle.fill").font(.system(size: 90)).foregroundStyle(.gray); Text(CNContactFormatter.string(from: c, style: .fullName) ?? String(system: "No Name")).font(.title) }.frame(maxWidth: .infinity) }.listRowBackground(Color.clear)
-            if c.isKeyAvailable(CNContactPhoneNumbersKey), !c.phoneNumbers.isEmpty { Section { rows(c.phoneNumbers) { $0.stringValue } } }
-            if c.isKeyAvailable(CNContactEmailAddressesKey), !c.emailAddresses.isEmpty { Section { rows(c.emailAddresses) { String($0) } } }
-            if c.isKeyAvailable(CNContactPostalAddressesKey), !c.postalAddresses.isEmpty { Section { rows(c.postalAddresses) { CNPostalAddressFormatter.string(from: $0, style: .mailingAddress) } } }
+            Section { VStack { Image(systemName: "person.crop.circle.fill").font(.system(size: 90)).foregroundStyle(.gray); Text(CNContactFormatter.string(from: c, style: .fullName) ?? name ?? String(system: "No Name")).font(.title); if let message { Text(message).foregroundStyle(.secondary) } }.frame(maxWidth: .infinity) }.listRowBackground(Color.clear)
+            ForEach([CNContactPhoneNumbersKey, CNContactEmailAddressesKey, CNContactUrlAddressesKey, CNContactPostalAddressesKey], id: \.self) { k in
+                let some = all.filter { $0.key == k }
+                if !some.isEmpty {
+                    Section { ForEach(some) { l in Button { taps(l.id, l.whole) } label: { HStack { VStack(alignment: .leading) { Text(l.title).font(.subheadline).foregroundStyle(Color.primary); Text(l.text).foregroundStyle(.tint) }; if ticked?.contains(l.id) == true { Spacer(); Image(systemName: "checkmark") } } } } }
+                }
+            }
         }
     }
 }
@@ -86,7 +133,7 @@ private struct Written: View {
 }
 @MainActor @preconcurrency open class CNContactViewController: UIViewController {
     private let kind: Int
-    public let contact: CNContact
+    public private(set) var contact: CNContact
     open var displayedPropertyKeys: [Any]?, allowsEditing = true, allowsActions = true, contactStore: CNContactStore?, parentGroup: CNGroup?, parentContainer: CNContainer?, alternateName: String?, message: String?, shouldShowLinkedContacts = false
     open weak var delegate: (any CNContactViewControllerDelegate)?
     private init(_ c: CNContact, _ k: Int) { (contact, kind) = (c, k); super.init(nibName: nil, bundle: nil) }
@@ -94,6 +141,31 @@ private struct Written: View {
     public convenience init(forUnknownContact c: CNContact) { self.init(c, 1) }
     public convenience init(forNewContact c: CNContact?) { self.init(c ?? CNContact(), 2) }
     public required init?(coder: NSCoder) { unready("a contact's screen out of a nib") }
+    private func card() -> UIViewController {
+        if kind == 0, allowsEditing { navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .edit, primaryAction: UIAction { [weak self] _ in self?.edit() }) }
+        let keys = displayedPropertyKeys.map { Set($0.compactMap { $0 as? String }) }
+        return UIHostingController(rootView: Card(c: contact, keys: keys, name: alternateName, message: message) { [weak self] _, p in
+            guard let self, self.delegate?.contactViewController?(self, shouldPerformDefaultActionFor: p) != false, self.allowsActions else { return }
+            Card.does(p)
+        })
+    }
+    private func edit() {
+        let n = UINavigationController()
+        n.viewControllers = [UIHostingController(rootView: Written(contact) { [weak self, weak n] made in
+            n?.dismiss(animated: true)
+            guard let self, let made = made as? CNMutableContact else { return }
+            let r = CNSaveRequest(); r.update(made)
+            do { try (self.contactStore ?? CNContactStore()).execute(r) } catch { _noted("ContactsUI: the contact isn't saved: \(error.localizedDescription)") }
+            self.contact = made
+            self.show(self.card())
+            self.delegate?.contactViewController?(self, didCompleteWith: made)
+        })]
+        present(n, animated: true)
+    }
+    private func show(_ c: UIViewController) {
+        for old in children { old.willMove(toParent: nil); old.view.removeFromSuperview(); old.removeFromParent() }
+        addChild(c); c.view.frame = view.bounds; c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(c.view); c.didMove(toParent: self)
+    }
     open class func descriptorForRequiredKeys() -> CNKeyDescriptor { CNContactVCardSerialization.descriptorForRequiredKeys() }
     open override func viewDidLoad() {
         super.viewDidLoad()
@@ -106,7 +178,7 @@ private struct Written: View {
                 self.delegate?.contactViewController?(self, didCompleteWith: made)
             })
             c = w
-        } else { c = UIHostingController(rootView: Card(c: contact)) }
-        addChild(c); c.view.frame = view.bounds; c.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(c.view); c.didMove(toParent: self)
+        } else { c = card() }
+        show(c)
     }
 }

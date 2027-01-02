@@ -1,3 +1,5 @@
+import ContactsUI
+@_spi(Modules) import Foundation
 import XCTest
 @_spi(Modules) import UIKit
 
@@ -64,5 +66,48 @@ import XCTest
         t.delegate?.tableView?(t, didSelectRowAt: IndexPath(row: 0, section: 0))
         XCTAssertEqual(ears.heard.count, 1)
         XCTAssertNotNil(p.selectedFontDescriptor)
+    }
+    /// Who wants a number of somebody gets it, and not the person; who wants the person gets that at once.
+    func testSomebodyOrTheirNumberIsChosen() async throws {
+        final class Ears: NSObject, CNContactPickerDelegate {
+            var heard: [String] = []
+            func contactPicker(_ p: CNContactPickerViewController, didSelect property: CNContactProperty) { heard.append("\(property.key) \((property.value as? CNPhoneNumber)?.stringValue ?? "-") \(property.contact.givenName)") }
+        }
+        final class WholeEars: NSObject, CNContactPickerDelegate {
+            var heard: [String] = []
+            func contactPicker(_ p: CNContactPickerViewController, didSelect contact: CNContact) { heard.append(contact.givenName) }
+        }
+        _Permissions.set("contacts", .granted)
+        let store = CNContactStore(), ada = CNMutableContact(), made = CNSaveRequest()
+        (ada.givenName, ada.familyName) = ("Ada", "Lovelace")
+        ada.phoneNumbers = ["+1 555 0100", "+1 555 0101"].map { CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: $0)) }
+        ada.emailAddresses = [CNLabeledValue(label: CNLabelHome, value: "ada@example.com")]
+        made.add(ada, toContainerWithIdentifier: nil)
+        try store.execute(made)
+        defer { let r = CNSaveRequest(); r.delete(ada); try? store.execute(r); _Permissions.set("contacts", .undetermined) }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), root = UIViewController()
+        w.rootViewController = root
+        w.isHidden = false
+        func all(_ v: NSObject) -> [NSObject] { v.isAccessibilityElement ? [v] : ((v.accessibilityElements as? [NSObject]) ?? (v as? UIView)?.subviews ?? []).flatMap(all) }
+        func press(_ words: String, in p: UIViewController) async throws {
+            try XCTUnwrap(all(p.view).first { $0.accessibilityLabel?.contains(words) == true }, "\(all(p.view).compactMap(\.accessibilityLabel))").accessibilityActivate()
+            try await Task.sleep(for: .seconds(0.8))
+        }
+        let ears = Ears(), p = CNContactPickerViewController()
+        (p.delegate, p.displayedPropertyKeys) = (ears, [CNContactPhoneNumbersKey])
+        p.predicateForSelectionOfProperty = NSPredicate(format: "key == 'phoneNumbers'")
+        root.present(p, animated: false)
+        try await Task.sleep(for: .seconds(0.3))
+        try await press("Ada", in: p)
+        XCTAssertFalse(all(p.view).contains { $0.accessibilityLabel?.contains("ada@example.com") == true })
+        try await press("0101", in: p)
+        XCTAssertEqual(ears.heard, ["phoneNumbers +1 555 0101 Ada"])
+        XCTAssertNil(root.presentedViewController)
+        let whole = WholeEars(), q = CNContactPickerViewController()
+        q.delegate = whole
+        root.present(q, animated: false)
+        try await Task.sleep(for: .seconds(0.3))
+        try await press("Ada", in: q)
+        XCTAssertEqual(whole.heard, ["Ada"])
     }
 }

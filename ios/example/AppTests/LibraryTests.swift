@@ -64,6 +64,37 @@ extension PhotoTests {
         try await PHPhotoLibrary.shared().performChanges { PHAssetCollectionChangeRequest(for: trip)?.removeAssets([b] as NSArray) }
         XCTAssertEqual(PHAsset.fetchAssets(in: trip, options: nil).firstObject, a)
     }
+    /// Who looks at an album hears what became of that album, step by step, and not of the rest of the library.
+    func testWhatIsDifferentInAnAlbum() async throws {
+        final class Ear: NSObject, PHPhotoLibraryChangeObserver {
+            var album: PHFetchResult<PHAsset>, said: [String] = [], more: XCTestExpectation?
+            init(_ a: PHFetchResult<PHAsset>) { album = a }
+            func photoLibraryDidChange(_ c: PHChange) {
+                let d = c.changeDetails(for: album)
+                DispatchQueue.main.async {
+                    if let d {
+                        var moves: [String] = []
+                        if d.hasMoves { d.enumerateMoves { moves.append("\($0)>\($1)") } }
+                        self.said.append("gone \(Array(d.removedIndexes ?? [])) new \(Array(d.insertedIndexes ?? [])) \(moves)")
+                        self.album = d.fetchResultAfterChanges
+                    } else { self.said.append("same") }
+                    self.more?.fulfill()
+                }
+            }
+        }
+        await open()
+        let a = try await add(10, 10), b = try await add(20, 20), c = try await add(30, 30), l = PHPhotoLibrary.shared()
+        try await l.performChanges { PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: "Trip").addAssets([a, b, c] as NSArray) }
+        let trip = try XCTUnwrap(PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: nil).firstObject), ear = Ear(PHAsset.fetchAssets(in: trip, options: nil))
+        l.register(ear)
+        defer { l.unregisterChangeObserver(ear) }
+        func change(_ f: @escaping @Sendable () -> Void) async throws { let e = expectation(description: "heard"); ear.more = e; try await l.performChanges(f); await fulfillment(of: [e], timeout: 5) }
+        try await change { PHAssetCollectionChangeRequest(for: trip)?.moveAssets(at: [2], to: 0) }
+        XCTAssertEqual(ear.album.objects(at: [0, 1, 2]), [c, a, b])
+        try await change { PHAssetCollectionChangeRequest(for: trip)?.removeAssets([a] as NSArray) }
+        try await change { _ = PHAssetChangeRequest.creationRequestForAsset(from: UIGraphicsImageRenderer(size: CGSize(width: 5, height: 5)).image { _ in }) }
+        XCTAssertEqual(ear.said, ["gone [] new [] [\"2>0\"]", "gone [1] new [] []", "same"])
+    }
 
     fileprivate final class Ear: NSObject { var said: [String] = []; var done: XCTestExpectation?; @objc func image(_ i: UIImage, didFinishSavingWithError e: (any Error)?, contextInfo: UnsafeRawPointer) { said.append("\(i.size.width) \(e == nil)"); done?.fulfill() } }
     func testUIKitPutsAPictureIntoTheLibraryAndSaysSo() async throws {

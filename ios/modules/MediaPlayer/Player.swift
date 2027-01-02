@@ -47,9 +47,10 @@ open class MPMusicPlayerController: NSObject, MPMediaPlayback, @unchecked Sendab
     open class var systemMusicPlayer: MPMusicPlayerController { system }
     open class var applicationQueuePlayer: MPMusicPlayerApplicationController { queued }
     open private(set) var playbackState = MPMusicPlaybackState.stopped
-    open var repeatMode = MPMusicRepeatMode.default, shuffleMode = MPMusicShuffleMode.default, volume: Float = 1
+    /// Measured: one that has nothing repeats nothing and doesn't shuffle, and the thing it plays is none, at place 0.
+    open var repeatMode = MPMusicRepeatMode.none, shuffleMode = MPMusicShuffleMode.off, volume: Float = 1
     open var nowPlayingItem: MPMediaItem?
-    open var indexOfNowPlayingItem: Int { NSNotFound }
+    open var indexOfNowPlayingItem: Int { 0 }
     private var wants = false
     open func setQueue(with q: MPMediaQuery) { wants = true }
     open func setQueue(with c: MPMediaItemCollection) { wants = !c.items.isEmpty }
@@ -58,7 +59,7 @@ open class MPMusicPlayerController: NSObject, MPMediaPlayback, @unchecked Sendab
     open func prepend(_ d: MPMusicPlayerQueueDescriptor) { wants = true }
     open func append(_ d: MPMusicPlayerQueueDescriptor) { wants = true }
     open func prepareToPlay() {}
-    open func prepareToPlay(completionHandler f: @escaping ((any Error)?) -> Void) { DispatchQueue.main.async { f(MPError(.notSupported)) } }
+    open func prepareToPlay(completionHandler f: @escaping ((any Error)?) -> Void) { DispatchQueue.main.async { f(NSError(domain: "MPMusicPlayerControllerErrorDomain", code: 6)) } }
     open var isPreparedToPlay: Bool { false }
     open func play() { if wants { _noted("there is no Music here: MPMusicPlayerController plays nothing") } }
     open func pause() {}
