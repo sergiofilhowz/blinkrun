@@ -2601,7 +2601,7 @@ fn (w: mut Program)->give_all(c: Con, f: u32) bool {
             b = inner
         }
         var mark: u32 = 0
-        if decl != 0 && w.is_of_c(decl) {
+        if decl != 0 && w.is_typed_pointer(b) && w->is_of_c(decl) {
             a = w->as_c_takes(a, b)
             mark = TO_C
         }
@@ -2675,13 +2675,37 @@ fn (w: mut Program)->widen_lists(call: CallInfo, f: u32, fits: []u32) {
 }
 
 // A function of C's: of a module of theirs, or one that our library has in its place, whose
-// functions outside of types all are.
-fn (w: Program).is_of_c(decl: u32) bool {
+// functions outside of types all are, as what its classes have is of Objective-C's.
+fn (w: mut Program)->is_of_c(decl: u32) bool {
     let m: u32 = w.module_of(decl)
-    if w.decl(decl).kind != Dk.Function || w.decl(decl).parent != 0 {
+    let d: Decl = w.decl(decl)
+    if d.kind != Dk.Function && d.kind != Dk.Init {
         return false
     }
-    return w.modules[usize(m)].c != 0 || (m != w.core && w.modules[usize(m)].library)
+    if d.parent == 0 {
+        return w.modules[usize(m)].c != 0 || (m != w.core && w.modules[usize(m)].library)
+    }
+    if m == w.core || !w.modules[usize(m)].library {
+        return false
+    }
+    let holder: u32 = w.subject(w.holder(decl))
+    if w.decl(holder).kind == Dk.Protocol {
+        return w.attribute_of(w.decl(holder).mods, W_OBJC) != 0
+    }
+    if !w.decl(holder).kind.is_class() {
+        return false
+    }
+    let object: u32 = w->object_class()
+    return object != 0 && w->as_type(w->own_type(holder), w.types.at(object).a, NO_GENERICS) != 0
+}
+
+// `UnsafePointer<T>`, `UnsafeMutablePointer<T>` and what may be one
+fn (w: Program).is_typed_pointer(type: u32) bool {
+    let inner: u32 = w.unwrapped(type)
+    if inner != 0 {
+        return w.types.kind(inner) != Kd.Var && w.is_typed_pointer(inner)
+    }
+    return w.is_core(type, W_BIG_UNSAFE_POINTER) || w.is_core(type, W_BIG_UNSAFE_MUTABLE_POINTER)
 }
 
 // The pointer `a` for a parameter `b` of C's (SE-0324): signs don't count there, and bytes that are

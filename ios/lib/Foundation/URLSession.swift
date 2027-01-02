@@ -54,6 +54,7 @@ open class URLSession: NSObject, @unchecked Sendable {
     private let calls: DispatchQueue?
     open var sessionDescription: String?
     open override var description: String { "<__NSURLSessionLocal: \(Unmanaged.passUnretained(self).toOpaque())>" }
+    /// All that were made and aren't over, those too that nobody has resumed
     private(set) var running: [URLSessionTask] = []
     private var last = 0, ending = false, ended = false
     /// Who has been let in, by the space that asked: for as long as the session lives
@@ -79,9 +80,9 @@ open class URLSession: NSObject, @unchecked Sendable {
         last += 1
         t.taskIdentifier = last
         t.session = self
+        running.append(t)
         if let d = delegate as? any URLSessionTaskDelegate { d.urlSession(self, didCreateTask: t) }
     }
-    func begun(_ t: URLSessionTask) { running.append(t) }
     func newIdentifier() -> Int { last += 1; return last }
     func becomes(_ t: URLSessionTask, _ new: URLSessionTask) { if let i = running.firstIndex(where: { $0 === t }) { running[i] = new } }
     func over(_ t: URLSessionTask) { running.removeAll { $0 === t }; if ending { end() } }
@@ -98,10 +99,12 @@ open class URLSession: NSObject, @unchecked Sendable {
     public func reset() async { await withCheckedContinuation { k in reset { k.resume() } } }
     public func flush() async { await withCheckedContinuation { k in flush { k.resume() } } }
     open func getTasksWithCompletionHandler(_ h: @escaping @Sendable ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) -> Void) { let all = lists; call { h(all.0, all.1, all.2) } }
-    open func getAllTasks(completionHandler h: @escaping @Sendable ([URLSessionTask]) -> Void) { let all = running; call { h(all) } }
-    private var lists: ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) { (running.compactMap { $0 is URLSessionUploadTask ? nil : $0 as? URLSessionDataTask }, running.compactMap { $0 as? URLSessionUploadTask }, running.compactMap { $0 as? URLSessionDownloadTask }) }
+    open func getAllTasks(completionHandler h: @escaping @Sendable ([URLSessionTask]) -> Void) { let all = begun; call { h(all) } }
+    /// Of one that nobody has resumed nothing is told, though the session has it.
+    private var begun: [URLSessionTask] { running.filter { $0.load != nil } }
+    private var lists: ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) { let all = begun; return (all.compactMap { $0 is URLSessionUploadTask ? nil : $0 as? URLSessionDataTask }, all.compactMap { $0 as? URLSessionUploadTask }, all.compactMap { $0 as? URLSessionDownloadTask }) }
     public var tasks: ([URLSessionDataTask], [URLSessionUploadTask], [URLSessionDownloadTask]) { get async { lists } }
-    public var allTasks: [URLSessionTask] { get async { running } }
+    public var allTasks: [URLSessionTask] { get async { begun } }
 
     // MARK: Tasks
 
@@ -121,7 +124,7 @@ open class URLSession: NSObject, @unchecked Sendable {
     open func uploadTask(withResumeData d: Data, completionHandler h: @escaping @Sendable (Data?, URLResponse?, (any Error)?) -> Void) -> URLSessionUploadTask { taken(d) { $0.handler = h } }
     private func taken(_ d: Data, _ change: (URLSessionUploadTask) -> Void) -> URLSessionUploadTask {
         // Out of what nobody knows comes one that never does anything nor ends, as Apple's.
-        guard let u = Upload(d) else { let t = URLSessionUploadTask(); add(t); (t.state, t.session) = (.running, nil); return t }
+        guard let u = Upload(d) else { let t = URLSessionUploadTask(); add(t); over(t); (t.state, t.session) = (.running, nil); return t }
         return made(URLSessionUploadTask(), body(u.request, u.bytes.map { Data($0) })) { ($0.again, $0.file) = (u, u.file.map { URL(fileURLWithPath: $0) }); change($0) }
     }
     open func downloadTask(with r: URLRequest) -> URLSessionDownloadTask { made(URLSessionDownloadTask(), r) }
@@ -154,6 +157,7 @@ open class URLSession: NSObject, @unchecked Sendable {
         precondition(!ending && !ended, "Task created in a session that has been invalidated")
         last += 1
         (t.taskIdentifier, t.session) = (last, self)
+        running.append(t)
         if !t.hears({ $0.urlSession(self, didCreateTask: t) }) { (delegate as? any URLSessionTaskDelegate)?.urlSession(self, didCreateTask: t) }
         return t
     }
@@ -253,7 +257,6 @@ open class URLSessionTask: NSObject, NSCopying, ProgressReporting, @unchecked Se
         guard let session, state == .suspended else { return }
         state = .running
         if let load { load.wake(); return }
-        session.begun(self)
         load = Load(self, session)
         load!.start()
     }
@@ -263,7 +266,7 @@ open class URLSessionTask: NSObject, NSCopying, ProgressReporting, @unchecked Se
         // One whose streams somebody has is over, but what feeds them isn't.
         guard let session, state == .running || state == .suspended || (self as? URLSessionStreamTask)?.isCaptured ?? false && load != nil else { return }
         state = .canceling
-        if load == nil { session.begun(self); load = Load(self, session); load!.start(cancelled: true) }
+        if load == nil { load = Load(self, session); load!.start(cancelled: true) }
         load!.stop(load!.failure(-999, info: info))
     }
     open var kindName: String { "Task" }
