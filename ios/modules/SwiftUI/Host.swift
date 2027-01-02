@@ -732,7 +732,10 @@ extension Box {
         case .local: return CGRect(origin: .zero, size: frame.size)
         case .global: return shown(frame)
         case .named(let n):
-            if let m = named(s) { let d = m.toPixels; return converted(to: m).offsetBy(dx: -d.width, dy: -d.height) }
+            if let m = named(s) {
+                let d = m.toPixels, r = converted(to: m).offsetBy(dx: -d.width, dy: -d.height)
+                return CGRect(x: abs(r.minX) < 1e-9 ? 0 : r.minX, y: abs(r.minY) < 1e-9 ? 0 : r.minY, width: r.width, height: r.height)
+            }
             if n == AnyHashable("scrollView"), let r = scrolledRoom { return CGRect(x: -r.minX, y: -r.minY, width: frame.width, height: frame.height) }
             return frame(in: .global)
         }
@@ -751,7 +754,7 @@ extension Box {
     private var toPixels: CGSize {
         let k = env.displayScale, p = isTurned(below: nil) ? frame.origin : shown(frame).origin
         guard k > 0, p.x.isFinite, p.y.isFinite else { return .zero }
-        func way(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k - v }
+        func way(_ v: CGFloat) -> CGFloat { (v * k + (v < 0 ? 0 : 1e-4)).rounded() / k - v }
         return CGSize(width: way(p.x), height: way(p.y))
     }
     /// Something around it is being turned or made larger, or goes elsewhere with what it is turned in.
