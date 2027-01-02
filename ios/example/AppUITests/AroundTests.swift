@@ -45,7 +45,7 @@ final class AroundTests: XCTestCase {
          Other 107 791 188 62
           Other 107 791 94 54
           Other 107 791 188 62
-           Button 111 795 94 54 star Rows
+           Button 111 795 94 54 Rows
             Image 143 800 30 28 star.fill favorite
         """))
         XCTAssertEqual(part(all, "Toolbar"), "Toolbar 0 0 402 874 Toolbar Toolbar\n Other 0 0 402 874")
@@ -54,7 +54,7 @@ final class AroundTests: XCTestCase {
     }
     /// What comes over the app leaves it there, and what the first of them needs stays: a window with nothing in it.
     func testWhatComesOver() {
-        app.tabBars.buttons["heart"].tap()
+        app.tabBars.buttons["Ways"].tap()
         XCTAssertEqual(app.windows.count, 1)
         app.buttons["Sheet"].tap()
         XCTAssertTrue(app.staticTexts["On the sheet"].waitForExistence(timeout: 2))
@@ -80,6 +80,14 @@ final class AroundTests: XCTestCase {
         XCTAssertTrue(alert.waitForNonExistence(timeout: 2))
     }
     private func open(_ screen: String) { app.terminate(); app.launchArguments = ["-screen", screen]; app.launch() }
+    /// Tabs go by their pictures only where they came to a screen that was there already.
+    func testTabsThatCameLater() {
+        XCTAssertEqual(app.tabBars.buttons.allElementsBoundByIndex.map(\.identifier), ["", ""])
+        open("later")
+        app.buttons["Show"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Rows"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.tabBars.buttons.allElementsBoundByIndex.map(\.identifier), ["star", "heart"])
+    }
     /// A day has a circle behind its number, a wheel something for each row that it has, and a box is one place.
     func testWhatIsMadeOfMany() {
         open("made")

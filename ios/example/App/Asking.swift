@@ -87,6 +87,12 @@ struct TreeView: View {
         }
     }
 }
+/// The same, after something else
+struct LaterView: View {
+    @State private var on = false
+    var body: some View { if on { TreeView() } else { Button("Show") { on = true } } }
+}
+
 /// What is made of many things: a month to pick a day from, a wheel, a box, and rows that say what lies under and between them.
 struct MadeView: View {
     let rows: Bool
