@@ -2,15 +2,16 @@
 
 Written by `ios/tools/whole.sh --note`. Tests, time and memory are those of `ios/example`; what comes after them is measured against
 the program of the line above, both over the same tests at the same moment. Seconds of two lines don't compare: the machine does other work too.
+Check is the processor's time for every line of two projects, and at rest what an app has of memory that nobody touches (`speed.sh check idle`).
 
-| Date | What came in | Tests | Time | Memory of a process | Program | Against the line above |
-|---|---|---:|---:|---:|---:|---|
-| 2027-01-01 13:59 | ios-stage-1 of January 1, 2027 | 247 | 22.7s | 115 MB | 28.9 MB | |
-| 2027-01-01 14:16 | store, text, uikit, net, data, actors, speed, ask, xctest | 254 | 33.4s | 117 MB | 29.1 MB | +2.2 % processor, -0.9 % memory, +0.7 % size |
-| 2027-01-01 14:32 | stage-1, apps, ask, net, uikit, xctest, symbols, graphics, text | 300 | 48.1s | 129 MB | 32.2 MB | +2.2 % processor, +5.1 % memory, +10.7 % size GROWN |
-| 2027-01-01 15:07 | pixels, actors, store, uikit, apps, speed, text, stage-1 | 354 | 41.8s | 137 MB | 34.4 MB | -56.1 % processor, +4.3 % memory, +6.8 % size GROWN |
-| 2027-01-01 15:27 | symbols, text, net, boards, speed, actors, ask, graphics | 371 | 41.3s | 125 MB | 34.3 MB | +8.9 % processor, -2.6 % memory, -0.2 % size GROWN |
-| 2027-01-01 16:24 | suites, apps, boards, charts, store, graphics, net, xctest, uikit, data, symbols, speed, ask, stage-1 | 486 | 24.5s | 141 MB | 37.1 MB | +12.8 % processor, -2.0 % memory, +8.1 % size GROWN |
-| 2027-01-01 20:08 | stage-1 and all branches, up to net 3038dc9e, text 9ce15625, speed 190b5e7b | 964 | 46.1s | 322 MB | 67.0 MB | +9.3 % processor, -9.8 % memory, +80.5 % size GROWN |
-| 2027-01-01 21:35 | up to stage-1 b215690d, actors ba7100e6, apps 44152089, charts 6e0cfa0a, graphics 8504a42f, net 86f5d71b, pixels e41aaaad, speed e8538c40, store 875a8d29, suites a9b024da, text 02cb8bd0, uikit 28edaaca, web 051e7381 | 1122 | 55.7s | 340 MB | 69.2 MB | -0.2 % processor, +3.9 % memory, +3.3 % size |
-| 2027-01-01 23:02 | up to stage-1 409dfa75, actors 6a8eaac4, ask 9276b16c, charts 7759a5f9, data fdca68a8, graphics c79debdd, speed a13ef17d, store d189aa73, text fd3b82c3, web de2ab0f8 | 1295 | 1.1m | 395 MB | 70.7 MB | -0.4 % processor, +0.8 % memory, +2.1 % size |
+| Date | What came in | Tests | Time | Memory of a process | Program | Check | At rest | Against the line above |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| 2027-01-01 13:59 | ios-stage-1 of January 1, 2027 | 247 | 22.7s | 115 MB | 28.9 MB | | | |
+| 2027-01-01 14:16 | store, text, uikit, net, data, actors, speed, ask, xctest | 254 | 33.4s | 117 MB | 29.1 MB | | | +2.2 % processor, -0.9 % memory, +0.7 % size |
+| 2027-01-01 14:32 | stage-1, apps, ask, net, uikit, xctest, symbols, graphics, text | 300 | 48.1s | 129 MB | 32.2 MB | | | +2.2 % processor, +5.1 % memory, +10.7 % size GROWN |
+| 2027-01-01 15:07 | pixels, actors, store, uikit, apps, speed, text, stage-1 | 354 | 41.8s | 137 MB | 34.4 MB | | | -56.1 % processor, +4.3 % memory, +6.8 % size GROWN |
+| 2027-01-01 15:27 | symbols, text, net, boards, speed, actors, ask, graphics | 371 | 41.3s | 125 MB | 34.3 MB | | | +8.9 % processor, -2.6 % memory, -0.2 % size GROWN |
+| 2027-01-01 16:24 | suites, apps, boards, charts, store, graphics, net, xctest, uikit, data, symbols, speed, ask, stage-1 | 486 | 24.5s | 141 MB | 37.1 MB | | | +12.8 % processor, -2.0 % memory, +8.1 % size GROWN |
+| 2027-01-01 20:08 | stage-1 and all branches, up to net 3038dc9e, text 9ce15625, speed 190b5e7b | 964 | 46.1s | 322 MB | 67.0 MB | | | +9.3 % processor, -9.8 % memory, +80.5 % size GROWN |
+| 2027-01-01 21:35 | up to stage-1 b215690d, actors ba7100e6, apps 44152089, charts 6e0cfa0a, graphics 8504a42f, net 86f5d71b, pixels e41aaaad, speed e8538c40, store 875a8d29, suites a9b024da, text 02cb8bd0, uikit 28edaaca, web 051e7381 | 1122 | 55.7s | 340 MB | 69.2 MB | | | -0.2 % processor, +3.9 % memory, +3.3 % size |
+| 2027-01-01 23:02 | up to stage-1 409dfa75, actors 6a8eaac4, ask 9276b16c, charts 7759a5f9, data fdca68a8, graphics c79debdd, speed a13ef17d, store d189aa73, text fd3b82c3, web de2ab0f8 | 1295 | 1.1m | 395 MB | 70.7 MB | | | -0.4 % processor, +0.8 % memory, +2.1 % size |

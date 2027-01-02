@@ -229,8 +229,7 @@ extension BoardCoder {
         if let b = n.bool("adjustsFontForContentSizeCategory") { v.adjustsFontForContentSizeCategory = b }
         if let d = n.kid("dataDetectorTypes") {
             var all: UIDataDetectorTypes = []
-            if d.bool("phoneNumber") == true { all.insert(.phoneNumber) }
-            if d.bool("link") == true { all.insert(.link) }
+            for (k, one) in [("phoneNumber", UIDataDetectorTypes.phoneNumber), ("link", .link), ("address", .address), ("calendarEvent", .calendarEvent), ("shipmentTrackingNumber", .shipmentTrackingNumber), ("flightNumber", .flightNumber), ("lookupSuggestion", .lookupSuggestion)] where d.bool(k) == true { all.insert(one) }
             v.dataDetectorTypes = all
             tell(d)
         }

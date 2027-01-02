@@ -109,7 +109,7 @@ extension CTFont {
         (["ur", "ks"], [(13, 5), (15, 5.5), (16, 7), (17, 7), (20, 7.5), (22, 10), (28, 13), (34, 14)], 0.746),
         (["si", "hy"], [(0, 0), (100, 13.45)], 0.7512),
     ]
-    /// The language of the phone, whatever the app is translated to, and then the same if its letters need such room.
+    /// The language of the phone, whatever the app is translated to, and the same if its letters need such room.
     private static let language = Locale.preferredLanguages.first.flatMap { Locale(identifier: $0).language.languageCode?.identifier } ?? "en"
     @_spi(Modules) public nonisolated(unsafe) static var spoken = needs.contains { $0.of.contains(language) } ? language : nil
     /// Sums that are a hair more than they should be in some languages, which a pixel more comes of where they are rounded up.

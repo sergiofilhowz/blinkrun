@@ -205,10 +205,11 @@ open class NSTextAttachment: NSObject, NSSecureCoding {
     /// Who makes its view, which one attachment has one of.
     private var maker: NSTextAttachmentViewProvider?
     func maker(_ parent: UIView?, _ l: any NSTextLocation, _ c: NSTextContainer?) -> NSTextAttachmentViewProvider? { if maker == nil { maker = viewProvider(for: parent, location: l, textContainer: c) }; return maker }
-    /// How much room it has in a line.
-    func room(_ a: [NSAttributedString.Key: Any], _ i: Int, _ width: CGFloat) -> CGRect {
-        let r = CGRect(x: 0, y: 0, width: width, height: 0), l = Mark(i)
-        return maker(nil, l, nil)?.attachmentBounds(for: a, location: l, textContainer: nil, proposedLineFragment: r, position: .zero) ?? attachmentBounds(for: a, location: l, textContainer: nil, proposedLineFragment: r, position: .zero)
+    /// How much room it has in a line of a container, which a text that has none is given one for.
+    func room(_ a: [NSAttributedString.Key: Any], _ i: Int, _ width: CGFloat, in own: NSTextContainer? = nil) -> CGRect {
+        let r = CGRect(x: 0, y: 0, width: width, height: 0), l = Mark(i), c = own ?? NSTextContainer(size: CGSize(width: width, height: 1e7))
+        if own == nil { c.lineFragmentPadding = 0 }
+        return maker(nil, l, own)?.attachmentBounds(for: a, location: l, textContainer: c, proposedLineFragment: r, position: .zero) ?? attachmentBounds(for: a, location: l, textContainer: c, proposedLineFragment: r, position: .zero)
     }
     open func viewProvider(for parent: UIView?, location: any NSTextLocation, textContainer: NSTextContainer?) -> NSTextAttachmentViewProvider? {
         guard usesTextAttachmentView, let c = fileType.flatMap({ Self.textAttachmentViewProviderClass(forFileType: $0) }) as? NSTextAttachmentViewProvider.Type else { return nil }
@@ -299,6 +300,39 @@ extension NSAttributedString {
             let some = attributedSubstring(from: NSRange(location: 0, length: end)).lines(width: s.width > 0 ? s.width : .infinity, font: font)
             return CGSize(width: some.bare, height: t.lines[fit - 1].top + t.lines[fit - 1].height)
         }())
+    }
+}
+
+nonisolated extension NSAttributedString {
+    /// Whether there is a picture in a part of it.
+    public func containsAttachments(in r: NSRange) -> Bool {
+        var has = false
+        enumerateAttribute(.attachment, in: r) { a, one, stop in
+            guard a != nil else { return }
+            has = has || (string as NSString).range(of: "\u{FFFC}", range: one).length > 0
+            stop.pointee = ObjCBool(has)
+        }
+        return has
+    }
+}
+nonisolated extension NSMutableAttributedString {
+    /// A paragraph has the style that it begins with all along, and only its own letter a picture. Words that their font lacks keep it all the same: another one writes them.
+    public func fixAttributes(in r: NSRange) {
+        guard r.length > 0 else { return }
+        let all = string as NSString, whole = all.paragraphRange(for: r)
+        beginEditing()
+        var at = whole.location
+        while at < NSMaxRange(whole) {
+            let one = all.paragraphRange(for: NSRange(location: at, length: 0)), first = attribute(.paragraphStyle, at: at, effectiveRange: nil), same = NSRange(location: at, length: one.length)
+            var has = NSRange()
+            _ = attribute(.paragraphStyle, at: at, longestEffectiveRange: &has, in: same)
+            if has.length < same.length { if let first { addAttribute(.paragraphStyle, value: first, range: same) } else { removeAttribute(.paragraphStyle, range: same) } }
+            at = NSMaxRange(one)
+        }
+        var bare: [NSRange] = []
+        enumerateAttribute(.attachment, in: r) { a, one, _ in if a != nil { for i in one.location..<NSMaxRange(one) where all.character(at: i) != 0xFFFC { bare.append(NSRange(location: i, length: 1)) } } }
+        for one in bare { removeAttribute(.attachment, range: one) }
+        endEditing()
     }
 }
 
@@ -452,6 +486,8 @@ open class NSLayoutManager: NSObject {
     var overlay: [(range: NSRange, a: [NSAttributedString.Key: Any])] = [] { didSet { painted = nil } }
     /// How a text view has its links.
     var links: [NSAttributedString.Key: Any] = [:] { didSet { if !(links as NSDictionary).isEqual(oldValue as NSDictionary) { painted = nil } } }
+    /// What a text view found in its text, which looks like a link.
+    var finds: [NSRange] = [] { didSet { if finds != oldValue { painted = nil } } }
     private var painted: NSTextStorage?
     var folds: [NSRange] = []
     private var looks: NSTextStorage? {
@@ -460,6 +496,7 @@ open class NSLayoutManager: NSObject {
         let whole = NSRange(location: 0, length: s.length)
         var at: [NSRange] = []
         if !links.isEmpty { s.enumerateAttribute(.link, in: whole) { v, r, _ in if v != nil { at.append(r) } } }
+        if !links.isEmpty { at += finds.map { NSIntersectionRange($0, whole) } }
         if overlay.isEmpty, at.isEmpty { painted = s; return s }
         let all = NSTextStorage(attributedString: s)
         for r in at { all.addAttributes(links, range: r) }
@@ -505,7 +542,7 @@ open class NSLayoutManager: NSObject {
         let text = storage.lines(width: endless ? .infinity : max(0, size.width - 2 * pad), atMost: c.maximumNumberOfLines, font: .bare, hidden: hidden(storage)) { way in
             (way.sides, way.isNewer, way.usualHyphens) = (startsParagraphsApart, startsParagraphsApart, usesDefaultHyphenation ? 1 : 0)
             (way.isOlder, way.asLettersAre, way.leading) = (!startsParagraphsApart, !writes, usesFontLeading ? .all : .none)
-            (way.cutting, way.pad) = (cutting(c), pad)
+            (way.cutting, way.pad, way.container) = (cutting(c), pad, c)
             if let delegate {
                 way.mayEnd = { $1 ? delegate.layoutManager(self, shouldBreakLineByHyphenatingBeforeCharacterAt: $0) : delegate.layoutManager(self, shouldBreakLineByWordBeforeCharacterAt: $0) }
                 let units = Array(storage.string.utf16)
@@ -988,7 +1025,7 @@ open class NSLayoutManager: NSObject {
     open func drawsOutsideLineFragment(forGlyphAt i: Int) -> Bool { outside.contains(i) }
     open func setDrawsOutsideLineFragment(_ b: Bool, forGlyphAt i: Int) { if b { outside.insert(i) } else { outside.remove(i) } }
     /// Less than nothing for what is no attachment.
-    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return (a[.attachment] as? NSTextAttachment)?.room(a, i, max(0, (textContainers.first?.size.width ?? 0) - 2 * pad)).size ?? CGSize(width: -1, height: -1) }
+    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return (a[.attachment] as? NSTextAttachment)?.room(a, i, max(0, (textContainers.first?.size.width ?? 0) - 2 * pad), in: textContainers.first).size ?? CGSize(width: -1, height: -1) }
     open func fractionOfDistanceThroughGlyph(for p: CGPoint, in c: NSTextContainer) -> CGFloat { var part: CGFloat = 0; _ = glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: &part); return part }
     open func firstUnlaidGlyphIndex() -> Int { lines.count }
     /// Each place in a letter's line that a caret may be at, and where that is from the line's left end.

@@ -1,5 +1,6 @@
 @_spi(Modules) import Foundation
 @_spi(Modules) import SwiftUI
+@_spi(Modules) import UIKit
 
 // What stands at a place of a map: views that are as large as they are at every height, and what opens over one that is chosen.
 
@@ -58,6 +59,8 @@ public let MKMapViewDefaultAnnotationViewReuseIdentifier = "MKMapViewDefaultAnno
     var room: CGRect { frame }
     /// Where what opens over it stands: the middle of its upper edge.
     var crown: CGPoint { CGPoint(x: frame.midX + calloutOffset.x, y: frame.minY + calloutOffset.y) }
+    /// It is on the map for the first time.
+    func comes() {}
     override open func accessibilityActivate() -> Bool { map?.chosen(by: self); return map != nil }
 }
 
@@ -72,6 +75,12 @@ public let MKMapViewDefaultAnnotationViewReuseIdentifier = "MKMapViewDefaultAnno
     open var glyphImage: UIImage? { didSet { setNeedsLayout() } }
     open var selectedGlyphImage: UIImage? { didSet { setNeedsLayout() } }
     open var animatesWhenAdded = false
+    override func comes() {
+        guard animatesWhenAdded, window != nil, UIView.areAnimationsEnabled else { return }
+        // Out of its tip
+        balloon.transform = CGAffineTransform(translationX: 0, y: balloon.bounds.height / 2).scaledBy(x: 0.01, y: 0.01)
+        UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.7, initialSpringVelocity: 0) { self.balloon.transform = .identity }
+    }
     override open var annotation: (any MKAnnotation)? { didSet { setNeedsLayout() } }
     let balloon = Balloon(), name = MapLabel(), under = MapLabel()
     private let spot = Spot()
@@ -118,6 +127,14 @@ public let MKMapViewDefaultAnnotationViewReuseIdentifier = "MKMapViewDefaultAnno
         under.center = CGPoint(x: bounds.midX, y: name.frame.minY + 12.67 + under.bounds.height / 2)
     }
     private var tintColorOfMarker: UIColor { .systemRed }
+    override open var accessibilityLabel: String? { get { super.accessibilityLabel.flatMap { $0.isEmpty ? nil : $0 } ?? String(system: "Map pin") } set { super.accessibilityLabel = newValue } }
+    /// The letters in it are there for a test by themselves, in the middle of the disc.
+    func word(in v: UIView) -> MapPiece? {
+        guard let w = glyphText ?? (annotation as? MKClusterAnnotation).map({ "\($0.memberAnnotations.count)" }) else { return nil }
+        let r = convert(balloon.frame, to: nil), k = (r.width - 14.0 / 3) * 2 / 3, p = MapPiece(v, AskedPart(.staticText, [], frame: CGRect(x: r.midX - k / 2, y: r.minY + r.width / 2 - k / 2, width: k, height: k)))
+        p.accessibilityLabel = w
+        return p
+    }
     /// As SwiftUI says it: any style, with what is around the map
     var ink: (any ShapeStyle)?, env = EnvironmentValues()
     override var crown: CGPoint { isSelected ? CGPoint(x: frame.midX + calloutOffset.x, y: frame.maxY - Balloon.lift - Balloon.grown.height + calloutOffset.y) : super.crown }
@@ -151,13 +168,12 @@ final class Balloon: UIView {
         p.close()
         return p
     }
-    /// From the upper edge to the lower one. Red is measured; another colour goes as far up and down in lightness.
+    /// From the upper edge to the lower one. The red of who has no colour is one of its own; another colour is a little lighter above and darker below.
     static func shades(_ c: UIColor) -> [UIColor] {
         if c == .systemRed { return [UIColor(red: 1, green: 0.435, blue: 0.655, alpha: 1), UIColor(red: 0.84, green: 0.055, blue: 0.18, alpha: 1)] }
         var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
         c.getRed(&r, green: &g, blue: &b, alpha: &a)
-        func mixed(_ w: CGFloat, _ k: CGFloat) -> UIColor { UIColor(red: (r + (1 - r) * w) * k, green: (g + (1 - g) * w) * k, blue: (b + (1 - b) * w) * k, alpha: a) }
-        return [mixed(0.28, 1), mixed(0, 0.85)]
+        return [1.154, 0.843].map { k in UIColor(red: min(1, r * k), green: min(1, g * k), blue: min(1, b * k), alpha: a) }
     }
     override func layoutSubviews() { super.layoutSubviews(); layer.shadowPath = Self.outline(bounds).cgPath; (layer.shadowOffset, layer.shadowRadius) = isLarge ? (CGSize(width: 0, height: 4), 6) : (CGSize(width: 0, height: 2), 3) }
     override func draw(_ r: CGRect) {
@@ -167,8 +183,8 @@ final class Balloon: UIView {
         let disc = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.width).insetBy(dx: edge, dy: edge), k = disc.width / 60
         c.saveGState()
         UIBezierPath(ovalIn: disc).addClip()
-        if let style { _inks(CGPath(rect: disc, transform: nil), style, nil, env, in: c) }
-        else if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: Self.shades(fill).map { $0.resolvedColor(with: traitCollection).cgColor } as CFArray, locations: nil) { c.drawLinearGradient(g, start: CGPoint(x: disc.midX, y: disc.minY), end: CGPoint(x: disc.midX, y: disc.maxY), options: []) }
+        if let style, !(style is Color) { _inks(CGPath(rect: disc, transform: nil), style, nil, env, in: c) }
+        else if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: Self.shades((style as? Color).map { UIColor($0) } ?? fill).map { $0.resolvedColor(with: traitCollection).cgColor } as CFArray, locations: nil) { c.drawLinearGradient(g, start: CGPoint(x: disc.midX, y: disc.minY), end: CGPoint(x: disc.midX, y: disc.maxY), options: []) }
         c.restoreGState()
         if let word {
             let t = NSAttributedString(string: word, attributes: [.font: UIFont.systemFont(ofSize: (word.count > 2 ? 22 : 29) * k, weight: .semibold), .foregroundColor: ink]), s = t.size()
@@ -219,6 +235,11 @@ final class MapLabel: UIView {
         addSubview(balloon)
     }
     open var animatesDrop = false
+    override func comes() {
+        guard animatesDrop, window != nil, UIView.areAnimationsEnabled else { return }
+        transform = CGAffineTransform(translationX: 0, y: -frame.maxY)
+        UIView.animate(withDuration: 0.5, delay: 0, options: .curveEaseIn) { self.transform = .identity }
+    }
     open var pinTintColor: UIColor! = .systemRed { didSet { balloon.fill = pinTintColor ?? .systemRed; balloon.setNeedsDisplay() } }
     open class func redPinColor() -> UIColor { .systemRed }
     open class func greenPinColor() -> UIColor { .systemGreen }

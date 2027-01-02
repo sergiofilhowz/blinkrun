@@ -144,7 +144,7 @@ extension UIViewController: UITraitChangeObservable {
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
     /// What it was made of, which is what it says of itself.
-    private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat), kept(String, String) }
+    private enum Kind { case core, rgb, gray, p3, asked, tint, of(AnyHashable), named(String), paler(UIColor, CGFloat), kept(String, String) }
     private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
     private init(_ k: Kind, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, k) }
     public init(cgColor: CGColor) { (own, asked, kind) = (cgColor, nil, .core) }
@@ -157,6 +157,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     public convenience init?(named n: String) { self.init(named: n, in: nil, compatibleWith: nil) }
     public convenience init?(named n: String, in b: Bundle?, compatibleWith: UITraitCollection?) { guard let c = Catalogue.of(b).colour(n) else { return nil }; self.init(c) }
     public init(dynamicProvider: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, dynamicProvider, .asked) }
+    /// Another module's colour, made anew each time: two of the same one are equal.
+    @_spi(Modules) public init(of: AnyHashable, _ f: @escaping (UITraitCollection) -> UIColor) { (own, asked, kind) = (nil, f, .of(of)) }
     public convenience init(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha), .rgb) }
     public convenience init(white: CGFloat, alpha: CGFloat) { self.init(CGColor(gray: white, alpha: alpha), .gray) }
     public convenience init(displayP3Red red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { self.init(CGColor(colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!, components: [red, green, blue, alpha])!, .p3) }
@@ -194,8 +196,8 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
     @MainActor public func setFill() { UIGraphicsGetCurrentContext()?.setFillColor(cgColor) }
     @MainActor public func setStroke() { UIGraphicsGetCurrentContext()?.setStrokeColor(cgColor) }
     @MainActor public func set() { setFill(); setStroke() }
-    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; if case .kept(let a, let b) = kind, case .kept(let c, let d) = other.kind { return a == c && b == d }; return self === other || own != nil && own == other.own }
-    public override var hash: Int { if case .kept(let n, _) = kind { n.hashValue } else { own.hashValue } }
+    public override func isEqual(_ other: Any?) -> Bool { guard let other = other as? UIColor else { return false }; if case .kept(let a, let b) = kind, case .kept(let c, let d) = other.kind { return a == c && b == d }; if case .of(let a) = kind, case .of(let b) = other.kind { return a == b }; return self === other || own != nil && own == other.own }
+    public override var hash: Int { switch kind { case .kept(let n, _): n.hashValue; case .of(let c): c.hashValue; default: own.hashValue } }
     public override var description: String {
         func all(_ space: String, _ v: [CGFloat]) -> String { ([space] + v.map { String(format: "%g", Double($0)) }).joined(separator: " ") }
         func thing(_ name: String, _ more: String = "") -> String { "<\(name): 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))\(more)>" }
@@ -206,7 +208,7 @@ public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @un
         case .p3: return all("UIDisplayP3ColorSpace", c)
         case .core where own?.pattern != nil: return "kCGColorSpaceModelPattern 0x\(String(UInt(bitPattern: ObjectIdentifier(own!.pattern!)), radix: 16))"
         case .core: return all(c.count == 2 ? "kCGColorSpaceModelMonochrome" : "kCGColorSpaceModelRGB", c)
-        case .asked: return thing("UIDynamicProviderColor")
+        case .asked, .of: return thing("UIDynamicProviderColor")
         case .tint: return thing("UITintColor")
         case .named(let n): return thing(Self.plain.contains(n) ? "UIDynamicSystemColor" : "UIDynamicCatalogSystemColor", "; name = \(n)Color")
         case .kept(let n, _): return thing("UIDynamicCatalogColor", "; name = \(n)")

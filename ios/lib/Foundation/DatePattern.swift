@@ -180,6 +180,12 @@ struct DatePattern {
         }
         return v == 0 ? nil : (last > 0 && v == last * 1000 ? last : v, long)
     }
+    /// The nearest thousandth of a second, which may be in the next one.
+    static func nearest(_ d: Date) -> Date {
+        let t = d.timeIntervalSinceReferenceDate
+        guard t != t.rounded(.down), abs(t) < 1e12 else { return d }
+        return Date(timeIntervalSinceReferenceDate: ((t + 978_307_200) * 1000 + 0.5).rounded(.down) / 1000 - 978_307_200)
+    }
     /// The part of the day that an hour is in, as the language has them.
     private static func part(_ hour: Int, _ sharp: Bool, _ locale: Locale) -> String {
         for r in LocaleText.world("parts:" + (locale.languageCode ?? "en")) {

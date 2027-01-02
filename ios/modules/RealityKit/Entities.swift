@@ -29,6 +29,10 @@ public protocol TransientComponent: Component {}
     /// The parts that aren't a place, by their kind
     fileprivate(set) var parts: [ObjectIdentifier: any Component] = [:]
     fileprivate var place = Transform.identity
+    /// What forces have given it since the last beat
+    var pushed: PhysicsMotionComponent?
+    /// Which way it falls: as the nearest above it says that has a simulation of its own
+    var gravity: SIMD3<Float> { var e: Entity? = self; while let one = e { if let s = one.part(PhysicsSimulationComponent.self) { return one.convert(direction: s.gravity, to: nil) }; e = one.parent }; return SIMD3(0, -9.81, 0) }
     public fileprivate(set) weak var parent: Entity?
     fileprivate(set) var kids: [Entity] = []
     /// The scene that it is in by itself, not by something above it
@@ -102,6 +106,7 @@ public protocol TransientComponent: Component {}
     func part<T: Component>(_ t: T.Type) -> T? { t == Transform.self ? place as? T : parts[ObjectIdentifier(t)] as? T }
     func set(_ c: any Component) {
         if let t = c as? Transform { place = t; touch(); return }
+        (c as? any Undone)?.refuse()
         let k = ObjectIdentifier(type(of: c)), isNew = parts[k] == nil
         parts[k] = c
         mark += 1

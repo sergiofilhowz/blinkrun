@@ -233,10 +233,10 @@ extension UIColor {
     public convenience init(_ c: Color) {
         switch c.own {
         case .fixed(let r): self.init(cgColor: r.cgColor)
-        case .ui(let u): self.init(dynamicProvider: { u.resolvedColor(with: $0) })
-        case .primary: self.init(dynamicProvider: { UIColor.label.resolvedColor(with: $0) })
-        case .secondary: self.init(dynamicProvider: { UIColor.secondaryLabel.resolvedColor(with: $0) })
-        default: self.init(dynamicProvider: { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.resolve(in: e).cgColor) })
+        case .ui(let u): self.init(of: u) { u.resolvedColor(with: $0) }
+        case .primary: self.init(of: c) { UIColor.label.resolvedColor(with: $0) }
+        case .secondary: self.init(of: c) { UIColor.secondaryLabel.resolvedColor(with: $0) }
+        default: self.init(of: c) { t in var e = EnvironmentValues(); e.colorScheme = t.userInterfaceStyle == .dark ? .dark : .light; return UIColor(cgColor: c.resolve(in: e).cgColor) }
         }
     }
 }

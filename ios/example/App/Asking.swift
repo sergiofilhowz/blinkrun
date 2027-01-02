@@ -39,6 +39,18 @@ struct RollingView: View {
         }
     }
 }
+/// Lazy stacks and a group that an app says something of
+struct SaidView: View {
+    var body: some View {
+        VStack {
+            ScrollView { Text("rolls") }.frame(height: 100).accessibilityIdentifier("plain")
+            LazyVGrid(columns: [GridItem(.fixed(60)), GridItem(.fixed(60))], spacing: 0) { ForEach(0..<4) { Text("cell \($0)").frame(height: 20) } }.accessibilityLabel("cells").accessibilityIdentifier("grid")
+            LazyVStack(spacing: 0) { ForEach(0..<2) { Text("all \($0)") } }.accessibilityElement(children: .combine).accessibilityIdentifier("combined")
+            LazyVStack(spacing: 0) { ForEach(0..<2) { Text("gone \($0)") } }.accessibilityHidden(true).accessibilityIdentifier("gone")
+            VStack(spacing: 0) { Text("head"); Text("foot") }.accessibilityElement(children: .contain).accessibilityLabel("both").accessibilityIdentifier("group")
+        }
+    }
+}
 struct OverView: View {
     @State private var sheet = false
     @State private var cover = false

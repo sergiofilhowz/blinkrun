@@ -181,6 +181,6 @@ public enum _LocationOnce {
         func yes() { if !Satellites.mayKnow { Satellites.once = true; Satellites.told() }; then() }
         guard !Satellites.mayKnow, _Permissions.status("location button") == .undetermined, let show = _Permissions.show else { return yes() }
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
-        show("location button", "Share Current Location?", "“\(name)” gets your current location each time you tap this button.", ["Not Now", "OK"]) { if $0 == 1 { _Permissions.set("location button", .granted); yes() } else { then() } }
+        show("location button", "“\(name)” can only access your location when you choose to share it", "When you share your location with this app, a blue location indicator will appear in the status bar.", ["Not Now", "OK"]) { if $0 == 1 { _Permissions.set("location button", .granted); yes() } else { then() } }
     }
 }

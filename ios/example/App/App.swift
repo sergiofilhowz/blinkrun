@@ -69,6 +69,7 @@ struct ExampleApp: App {
             case "barred": BarredView()
             case "played": PlayedView()
             case "rolling": RollingView()
+            case "said": SaidView()
             case "audited": AuditedView().ignoresSafeArea()
             case "page": PageView().ignoresSafeArea()
             case "finding": FindingView()
