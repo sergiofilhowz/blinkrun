@@ -12,6 +12,7 @@ public struct EKError: _BridgedStoredNSError, @unchecked Sendable {
     @_foreign("EKErrorCode") public enum Code: Int, Sendable, _ErrorCodeProtocol { public typealias _ErrorType = EKError; case eventNotMutable, noCalendar, noStartDate, noEndDate, datesInverted, internalFailure, calendarReadOnly, durationGreaterThanRecurrence, alarmGreaterThanRecurrence, startDateTooFarInFuture, startDateCollidesWithOtherOccurrence, objectBelongsToDifferentStore, invitesCannotBeMoved, invalidSpan, calendarHasNoSource, calendarSourceCannotBeModified, calendarIsImmutable, sourceDoesNotAllowCalendarAddDelete, recurringReminderRequiresDueDate, structuredLocationsNotSupported, reminderLocationsNotSupported, alarmProximityNotSupported, calendarDoesNotAllowEvents, calendarDoesNotAllowReminders, sourceDoesNotAllowReminders, sourceDoesNotAllowEvents, priorityIsInvalid, invalidEntityType, procedureAlarmsNotMutable, eventStoreNotAuthorized, osNotSupported, invalidInviteReplyCalendar, notificationsCollectionFlagNotSet, sourceMismatch, notificationCollectionMismatch, notificationSavedWithoutCollection, reminderAlarmContainsEmailOrUrl }
     public init(_ c: Code, userInfo: [String: Any] = [:]) { self.init(_nsError: NSError(domain: Self.errorDomain, code: Int(c.rawValue), userInfo: Self.info(c).merging(userInfo) { $1 })) }
     public static var errorDomain: String { EKErrorDomain }
+    public static let eventNotMutable = Code.eventNotMutable, noCalendar = Code.noCalendar, noStartDate = Code.noStartDate, noEndDate = Code.noEndDate, datesInverted = Code.datesInverted, internalFailure = Code.internalFailure, calendarReadOnly = Code.calendarReadOnly, durationGreaterThanRecurrence = Code.durationGreaterThanRecurrence, alarmGreaterThanRecurrence = Code.alarmGreaterThanRecurrence, startDateTooFarInFuture = Code.startDateTooFarInFuture, startDateCollidesWithOtherOccurrence = Code.startDateCollidesWithOtherOccurrence, objectBelongsToDifferentStore = Code.objectBelongsToDifferentStore, invitesCannotBeMoved = Code.invitesCannotBeMoved, invalidSpan = Code.invalidSpan, calendarHasNoSource = Code.calendarHasNoSource, calendarSourceCannotBeModified = Code.calendarSourceCannotBeModified, calendarIsImmutable = Code.calendarIsImmutable, sourceDoesNotAllowCalendarAddDelete = Code.sourceDoesNotAllowCalendarAddDelete, recurringReminderRequiresDueDate = Code.recurringReminderRequiresDueDate, structuredLocationsNotSupported = Code.structuredLocationsNotSupported, reminderLocationsNotSupported = Code.reminderLocationsNotSupported, alarmProximityNotSupported = Code.alarmProximityNotSupported, calendarDoesNotAllowEvents = Code.calendarDoesNotAllowEvents, calendarDoesNotAllowReminders = Code.calendarDoesNotAllowReminders, sourceDoesNotAllowReminders = Code.sourceDoesNotAllowReminders, sourceDoesNotAllowEvents = Code.sourceDoesNotAllowEvents, priorityIsInvalid = Code.priorityIsInvalid, invalidEntityType = Code.invalidEntityType, procedureAlarmsNotMutable = Code.procedureAlarmsNotMutable, eventStoreNotAuthorized = Code.eventStoreNotAuthorized, osNotSupported = Code.osNotSupported, invalidInviteReplyCalendar = Code.invalidInviteReplyCalendar, notificationsCollectionFlagNotSet = Code.notificationsCollectionFlagNotSet, sourceMismatch = Code.sourceMismatch, notificationCollectionMismatch = Code.notificationCollectionMismatch, notificationSavedWithoutCollection = Code.notificationSavedWithoutCollection, reminderAlarmContainsEmailOrUrl = Code.reminderAlarmContainsEmailOrUrl
     private static func info(_ code: Code) -> [String: Any] { [NSLocalizedDescriptionKey: words(code)] }
     private static func words(_ code: Code) -> String {
         switch code {
@@ -69,6 +70,7 @@ public final class EKCalendar: EKObject, @unchecked Sendable {
     var own: KeptCalendar
     unowned let store: EKEventStore
     public init(for e: EKEntityType, eventStore: EKEventStore) { (own, store) = (KeptCalendar(forReminders: e == .reminder), eventStore) }
+    public convenience init(forEntityType e: EKEntityType, eventStore: EKEventStore) { self.init(for: e, eventStore: eventStore) }
     init(_ k: KeptCalendar, _ s: EKEventStore) { (own, store) = (k, s); super.init(); (isNew, hasChanges) = (false, false) }
     public var source: EKSource! { get { store.sources.first { $0.sourceIdentifier == own.source } } set { own.source = newValue?.sourceIdentifier } }
     public var title: String { get { own.title } set { own.title = newValue } }
@@ -83,7 +85,11 @@ public final class EKCalendar: EKObject, @unchecked Sendable {
     public override func isEqual(_ o: Any?) -> Bool { (o as? EKCalendar)?.own.id == own.id }
     public override var hash: Int { own.id.hashValue }
 }
-public final class EKParticipant: EKObject, @unchecked Sendable { public let url = URL(string: "mailto:")!, name: String? = nil, participantStatus = EKParticipantStatus.unknown, participantRole = EKParticipantRole.unknown, participantType = EKParticipantType.unknown, isCurrentUser = false }
+public final class EKParticipant: EKObject, @unchecked Sendable { public let url = URL(string: "mailto:")!, name: String? = nil, participantStatus = EKParticipantStatus.unknown, participantRole = EKParticipantRole.unknown, participantType = EKParticipantType.unknown, isCurrentUser = false
+    /// Whom of the address book it is
+    public var contactPredicate: NSPredicate { NSPredicate(format: "emailAddresses.value CONTAINS %@", url.absoluteString.replacingOccurrences(of: "mailto:", with: "")) }
+}
+@_foreign public enum EKParticipantScheduleStatus: Int, Sendable { case none, pending, sent, delivered, recipientNotRecognized, noPrivileges, deliveryFailed, cannotDeliver, recipientNotAllowed }
 
 struct KeptSpot: Codable, Equatable { var title: String?, at: [Double]?, radius = 0.0 }
 public final class EKStructuredLocation: EKObject, NSCopying, @unchecked Sendable {
@@ -113,7 +119,10 @@ public final class EKAlarm: EKObject, NSCopying, @unchecked Sendable {
 
 // MARK: Again and again
 
-public final class EKRecurrenceDayOfWeek: NSObject, NSCopying, @unchecked Sendable {
+public final class EKRecurrenceDayOfWeek: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(dayOfTheWeek.rawValue, forKey: "day"); c.encode(weekNumber, forKey: "week") }
+    public convenience init?(coder c: NSCoder) { guard let d = EKWeekday(rawValue: c.decodeInteger(forKey: "day")) else { return nil }; self.init(dayOfTheWeek: d, weekNumber: c.decodeInteger(forKey: "week")) }
     public let dayOfTheWeek: EKWeekday, weekNumber: Int
     public init(dayOfTheWeek: EKWeekday, weekNumber: Int) { (self.dayOfTheWeek, self.weekNumber) = (dayOfTheWeek, weekNumber) }
     public convenience init(_ d: EKWeekday) { self.init(dayOfTheWeek: d, weekNumber: 0) }
@@ -122,7 +131,11 @@ public final class EKRecurrenceDayOfWeek: NSObject, NSCopying, @unchecked Sendab
     public override func isEqual(_ o: Any?) -> Bool { (o as? EKRecurrenceDayOfWeek).map { $0.dayOfTheWeek == dayOfTheWeek && $0.weekNumber == weekNumber } ?? false }
     public override var hash: Int { dayOfTheWeek.rawValue * 100 + weekNumber }
 }
-public final class EKRecurrenceEnd: NSObject, NSCopying, @unchecked Sendable {
+public final class EKRecurrenceEnd: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
+    public static var supportsSecureCoding: Bool { true }
+    public func encode(with c: NSCoder) { c.encode(endDate as NSDate?, forKey: "date"); c.encode(occurrenceCount, forKey: "count") }
+    public init?(coder c: NSCoder) { (endDate, occurrenceCount) = (c.decodeObject(of: NSDate.self, forKey: "date") as Date?, c.decodeInteger(forKey: "count")) }
+    public convenience init(endDate: Date) { self.init(end: endDate) }
     public let endDate: Date?, occurrenceCount: Int
     public init(end: Date) { (endDate, occurrenceCount) = (end, 0) }
     public init(occurrenceCount: Int) { (endDate, self.occurrenceCount) = (nil, occurrenceCount) }
@@ -134,6 +147,8 @@ struct KeptRule: Codable, Equatable { var often = 0, step = 1, days: [[Int]]?, m
 public final class EKRecurrenceRule: EKObject, NSCopying, @unchecked Sendable {
     var own: KeptRule
     init(_ k: KeptRule) { own = k }
+    public convenience init(recurrenceWithFrequency f: EKRecurrenceFrequency, interval: Int, end: EKRecurrenceEnd?) { self.init(recurrenceWith: f, interval: interval, end: end) }
+    public convenience init(recurrenceWithFrequency f: EKRecurrenceFrequency, interval: Int, daysOfTheWeek a: [EKRecurrenceDayOfWeek]?, daysOfTheMonth b: [NSNumber]?, monthsOfTheYear c: [NSNumber]?, weeksOfTheYear d: [NSNumber]?, daysOfTheYear e: [NSNumber]?, setPositions g: [NSNumber]?, end: EKRecurrenceEnd?) { self.init(recurrenceWith: f, interval: interval, daysOfTheWeek: a, daysOfTheMonth: b, monthsOfTheYear: c, weeksOfTheYear: d, daysOfTheYear: e, setPositions: g, end: end) }
     public convenience init(recurrenceWith f: EKRecurrenceFrequency, interval: Int, end: EKRecurrenceEnd?) { self.init(recurrenceWith: f, interval: interval, daysOfTheWeek: nil, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: end) }
     public convenience init(recurrenceWith f: EKRecurrenceFrequency, interval: Int, daysOfTheWeek: [EKRecurrenceDayOfWeek]?, daysOfTheMonth: [NSNumber]?, monthsOfTheYear: [NSNumber]?, weeksOfTheYear: [NSNumber]?, daysOfTheYear: [NSNumber]?, setPositions: [NSNumber]?, end: EKRecurrenceEnd?) {
         self.init(KeptRule(often: f.rawValue, step: max(1, interval), days: daysOfTheWeek?.map { [$0.dayOfTheWeek.rawValue, $0.weekNumber] }, monthDays: daysOfTheMonth?.map(\.intValue), yearMonths: monthsOfTheYear?.map(\.intValue), yearWeeks: weeksOfTheYear?.map(\.intValue), yearDays: daysOfTheYear?.map(\.intValue), places: setPositions?.map(\.intValue), until: end?.endDate, count: end?.occurrenceCount ?? 0))

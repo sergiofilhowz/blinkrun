@@ -30,8 +30,17 @@ IN_A_ROW modules__ModelIO_SceneKit_Bridges_swift[] = {
 IN_A_ROW modules__Metal_SpriteKit_Renderer_swift[] = {
 #embed "../../ios/modules/_Metal_SpriteKit/Renderer.swift" suffix(,)
 10};
+IN_A_ROW modules__Intents_UserNotifications_Messages_swift[] = {
+#embed "../../ios/modules/_Intents_UserNotifications/Messages.swift" suffix(,)
+10};
+IN_A_ROW modules__EventKit_MapKit_Locations_swift[] = {
+#embed "../../ios/modules/_EventKit_MapKit/Locations.swift" suffix(,)
+10};
 IN_A_ROW modules__CoreML_Vision_Models_swift[] = {
 #embed "../../ios/modules/_CoreML_Vision/Models.swift" suffix(,)
+10};
+IN_A_ROW modules__CoreLocation_UserNotifications_Places_swift[] = {
+#embed "../../ios/modules/_CoreLocation_UserNotifications/Places.swift" suffix(,)
 10};
 IN_A_ROW modules__CoreData_SwiftUI_Fetching_swift[] = {
 #embed "../../ios/modules/_CoreData_SwiftUI/Fetching.swift" suffix(,)
@@ -1481,6 +1490,9 @@ IN_A_ROW modules_EventKit_Things_swift[] = {
 10};
 IN_A_ROW modules_EventKit_Store_swift[] = {
 #embed "../../ios/modules/EventKit/Store.swift" suffix(,)
+10};
+IN_A_ROW modules_EventKit_Rooms_swift[] = {
+#embed "../../ios/modules/EventKit/Rooms.swift" suffix(,)
 10};
 IN_A_ROW modules_DeviceCheck_DeviceCheck_swift[] = {
 #embed "../../ios/modules/DeviceCheck/DeviceCheck.swift" suffix(,)
@@ -4100,6 +4112,7 @@ static const struct {
     {"modules/DeveloperToolsSupport/Resources.swift", modules_DeveloperToolsSupport_Resources_swift, sizeof modules_DeveloperToolsSupport_Resources_swift - 1},
     {"modules/DeviceActivity/DeviceActivity.swift", modules_DeviceActivity_DeviceActivity_swift, sizeof modules_DeviceActivity_DeviceActivity_swift - 1},
     {"modules/DeviceCheck/DeviceCheck.swift", modules_DeviceCheck_DeviceCheck_swift, sizeof modules_DeviceCheck_DeviceCheck_swift - 1},
+    {"modules/EventKit/Rooms.swift", modules_EventKit_Rooms_swift, sizeof modules_EventKit_Rooms_swift - 1},
     {"modules/EventKit/Store.swift", modules_EventKit_Store_swift, sizeof modules_EventKit_Store_swift - 1},
     {"modules/EventKit/Things.swift", modules_EventKit_Things_swift, sizeof modules_EventKit_Things_swift - 1},
     {"modules/EventKitUI/Controllers.swift", modules_EventKitUI_Controllers_swift, sizeof modules_EventKitUI_Controllers_swift - 1},
@@ -4583,7 +4596,10 @@ static const struct {
     {"modules/_Contacts_CoreLocation/Placemarks.swift", modules__Contacts_CoreLocation_Placemarks_swift, sizeof modules__Contacts_CoreLocation_Placemarks_swift - 1},
     {"modules/_Contacts_MapKit/Placemarks.swift", modules__Contacts_MapKit_Placemarks_swift, sizeof modules__Contacts_MapKit_Placemarks_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
+    {"modules/_CoreLocation_UserNotifications/Places.swift", modules__CoreLocation_UserNotifications_Places_swift, sizeof modules__CoreLocation_UserNotifications_Places_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
+    {"modules/_EventKit_MapKit/Locations.swift", modules__EventKit_MapKit_Locations_swift, sizeof modules__EventKit_MapKit_Locations_swift - 1},
+    {"modules/_Intents_UserNotifications/Messages.swift", modules__Intents_UserNotifications_Messages_swift, sizeof modules__Intents_UserNotifications_Messages_swift - 1},
     {"modules/_Metal_SpriteKit/Renderer.swift", modules__Metal_SpriteKit_Renderer_swift, sizeof modules__Metal_SpriteKit_Renderer_swift - 1},
     {"modules/_ModelIO_SceneKit/Bridges.swift", modules__ModelIO_SceneKit_Bridges_swift, sizeof modules__ModelIO_SceneKit_Bridges_swift - 1},
     {"modules/_PassKit_SwiftUI/Buttons.swift", modules__PassKit_SwiftUI_Buttons_swift, sizeof modules__PassKit_SwiftUI_Buttons_swift - 1},
