@@ -4,23 +4,27 @@ import CoreML
 /// A model of Core ML begins with the number of its form; all else is no model at all.
 private func refused(_ d: Data, _ what: String) -> NSError {
     if d.first == 8 { unready(what) }
-    return NSError(domain: "NLNaturalLanguageErrorDomain", code: 7, userInfo: [NSLocalizedDescriptionKey: "Unsupported model"])
+    return NSError(domain: "com.apple.NLModelContainer", code: 2)
 }
+private func wrong(_ code: Int, _ words: String) -> NSError { NSError(domain: "NLNaturalLanguageErrorDomain", code: code, userInfo: [NSLocalizedDescriptionKey: words]) }
 /// Terms and what they are. An app's own, which a tagger asks before all else.
 open class NLGazetteer: NSObject, @unchecked Sendable {
     private struct Held: Codable { var language: String?, terms: [String: [String]] }
     private let labels: [String: String]
-    public let data: Data, language: NLLanguage?
+    /// An iPhone never tells the language here, though a tagger goes by it.
+    public var language: NLLanguage? { nil }
+    public let data: Data
+    let tongue: NLLanguage?
     /// How many words its longest term has
     let longest: Int
     private init(held h: Held) throws {
         var all: [String: String] = [:]
-        for (label, terms) in h.terms.sorted(by: { $0.key < $1.key }) { for t in terms { all[Self.plain(t)] = label } }
-        (labels, language, data) = (all, h.language.map { NLLanguage($0) }, try JSONEncoder().encode(h))
+        for (label, terms) in h.terms.sorted(by: { $0.key < $1.key }) { for t in terms where all[Self.plain(t)] == nil { all[Self.plain(t)] = label } }
+        (labels, tongue, data) = (all, h.language.map { NLLanguage($0) }, try JSONEncoder().encode(h))
         longest = all.keys.map { NLTokenizer.cut($0, .word).count }.max() ?? 0
         super.init()
     }
-    private static func plain(_ s: String) -> String { s.lowercased() }
+    private static func plain(_ s: String) -> String { s.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
     public convenience init(dictionary d: [String: [String]], language l: NLLanguage?) throws { try self.init(held: Held(language: l?.rawValue, terms: d)) }
     /// One that was written here; Create ML has a form of its own.
     public convenience init(data d: Data) throws {
@@ -52,13 +56,13 @@ open class NLEmbedding: NSObject, @unchecked Sendable {
     open class func currentSentenceEmbeddingRevision(for l: NLLanguage) -> Int { known.contains(l) ? 1 : 0 }
     /// One that was written here; Create ML has a form of its own.
     public convenience init(contentsOf u: URL) throws {
-        let d = try Data(contentsOf: u)
+        guard let d = try? Data(contentsOf: u) else { throw wrong(1, "Could not find embedding file") }
         guard let h = try? JSONDecoder().decode(Held.self, from: d) else { throw refused(d, "a table of how near words are to each other, made by Create ML") }
         self.init(held: h)
     }
     open class func write(_ d: [String: [Double]], language l: NLLanguage?, revision: Int, to u: URL) throws {
-        let n = d.values.first?.count ?? 0
-        guard n > 0, d.values.allSatisfy({ $0.count == n }) else { throw NSError(domain: "NLNaturalLanguageErrorDomain", code: 7, userInfo: [NSLocalizedDescriptionKey: "The vectors of a word embedding must all be of one length"]) }
+        guard let n = d.values.first?.count, n > 0 else { throw wrong(4, "Embedding dictionary is missing data") }
+        guard d.values.allSatisfy({ $0.count == n }) else { throw wrong(4, "Embedding dictionary has mismatched dimensions") }
         try JSONEncoder().encode(Held(language: l?.rawValue, revision: revision, words: d)).write(to: u)
     }
     open var dimension: Int { held.words.first?.value.count ?? 0 }
@@ -71,7 +75,7 @@ open class NLEmbedding: NSObject, @unchecked Sendable {
     private static func apart(_ a: [Double], _ b: [Double]) -> Double {
         var (ab, aa, bb) = (0.0, 0.0, 0.0)
         for (x, y) in zip(a, b) { ab += x * y; aa += x * x; bb += y * y }
-        return aa > 0 && bb > 0 ? max(0, 2 - 2 * ab / (aa * bb).squareRoot()).squareRoot() : 2
+        return aa > 0 && bb > 0 ? max(0, 2 - 2 * ab / (aa * bb).squareRoot()).squareRoot() : 2.squareRoot()
     }
     /// As far as can be if it doesn't know one of them.
     open func distance(between a: String, and b: String, distanceType: NLDistanceType = .cosine) -> NLDistance {
@@ -101,22 +105,30 @@ open class NLEmbedding: NSObject, @unchecked Sendable {
     public let rawValue: String
     public init(_ s: String) { rawValue = s }
     public init(rawValue: String) { self.rawValue = rawValue }
-    public static let languages = Self("languages"), scripts = Self("scripts"), revision = Self("revision")
+    public static let languages = Self("Languages"), scripts = Self("Scripts"), revision = Self("Revision")
 }
 /// What each word of a sentence means there, as numbers. A phone gets what it needs for that from Apple; one that can't says that it isn't there, and so
 /// it is here.
 open class NLContextualEmbedding: NSObject, @unchecked Sendable {
     @_foreign("NLContextualEmbeddingAssetsResult") public enum AssetsResult: Int, Sendable { case available, notAvailable, error }
-    private static let latin: [NLLanguage] = [.croatian, .czech, .danish, .dutch, .english, .finnish, .french, .german, .hungarian, .indonesian, .italian, .norwegian, .polish, .portuguese, .romanian, .slovak, .swedish, .spanish, .turkish, .vietnamese]
-    private static let all: [(script: NLScript, languages: [NLLanguage])] = [(.latin, latin), (.cyrillic, [.bulgarian, .kazakh, .russian, .ukrainian]), (.simplifiedChinese, [.simplifiedChinese, .traditionalChinese, .japanese, .korean]), (.arabic, [.arabic]), (.thai, [.thai]), (.devanagari, [.hindi, .marathi])]
+    /// The one that knows a language, and by what name an iPhone knows it
+    private static let all: [(id: String, scripts: [NLScript], languages: [NLLanguage])] = [
+        ("5C45D94E-BAB4-4927-94B6-8B5745C46289", [.latin], "cs da de en es fi fr hr hu id it nb nl pl pt ro sk sv tr vi".split(separator: " ").map { NLLanguage(String($0)) }),
+        ("FCDCF262-68F6-4446-8C4E-371491BC04A2", [.cyrillic], [.bulgarian, .ukrainian, .russian, .kazakh]),
+        ("12784592-5D67-4F4C-83D6-A346519146AE", [.simplifiedChinese, .traditionalChinese, .japanese, .korean], [.japanese, .korean, .simplifiedChinese, .traditionalChinese]),
+        ("8D8CD1B6-1D0E-4ADF-8D75-B5FD5F125186", [.arabic], [.arabic, NLLanguage("ars")]), ("54877656-5B75-40D8-95C8-75759FCBEF2F", [.thai], [.thai]),
+        ("FC4A7469-2001-45D6-9AD7-A7110800DBCA", [.bengali, .devanagari, .gujarati, .kannada, .malayalam, .tamil, .telugu, .gurmukhi], "hi mr bn ur pa ta te gu kn ml".split(separator: " ").map { NLLanguage(String($0)) }),
+    ]
     public let languages: [NLLanguage], scripts: [NLScript], modelIdentifier: String
-    private init(_ one: (script: NLScript, languages: [NLLanguage])) { (languages, scripts, modelIdentifier) = (one.languages, [one.script], "nl.contextual.\(one.script.rawValue)"); super.init() }
-    public convenience init?(language l: NLLanguage) { guard let one = Self.all.first(where: { $0.languages.contains(l) }) else { return nil }; self.init(one) }
-    public convenience init?(script s: NLScript) { guard let one = Self.all.first(where: { $0.script == s }) else { return nil }; self.init(one) }
-    public convenience init?(modelIdentifier m: String) { guard let one = Self.all.first(where: { "nl.contextual.\($0.script.rawValue)" == m }) else { return nil }; self.init(one) }
+    private init(_ one: (id: String, scripts: [NLScript], languages: [NLLanguage])) { (languages, scripts, modelIdentifier) = (one.languages, one.scripts, one.id); super.init() }
+    private convenience init?(_ f: ((id: String, scripts: [NLScript], languages: [NLLanguage])) -> Bool) { guard let one = Self.all.first(where: f) else { return nil }; self.init(one) }
+    public convenience init?(language l: NLLanguage) { self.init { $0.languages.contains(l) } }
+    public convenience init?(script s: NLScript) { self.init { $0.scripts.contains(s) } }
+    public convenience init?(modelIdentifier m: String) { self.init { $0.id == m } }
+    /// Who asks for nothing gets nothing.
     open class func contextualEmbeddings(forValues d: [NLContextualEmbeddingKey: Any]) -> [NLContextualEmbedding] {
-        all.filter { one in
-            (d[.languages] as? [NLLanguage] ?? []).allSatisfy { one.languages.contains($0) } && (d[.scripts] as? [NLScript] ?? []).allSatisfy { $0 == one.script } && (d[.revision] as? Int ?? 1) == 1
+        d.isEmpty ? [] : all.filter { one in
+            (d[.languages] as? [NLLanguage] ?? []).allSatisfy { one.languages.contains($0) } && (d[.scripts] as? [NLScript] ?? []).allSatisfy { one.scripts.contains($0) } && (d[.revision] as? Int ?? 1) == 1
         }.map { NLContextualEmbedding($0) }
     }
     open var dimension: Int { 512 }
@@ -125,10 +137,9 @@ open class NLContextualEmbedding: NSObject, @unchecked Sendable {
     open var hasAvailableAssets: Bool { false }
     open func requestAssets(completionHandler f: @escaping @Sendable (AssetsResult, (any Error)?) -> Void) { DispatchQueue.global().async { f(.notAvailable, nil) } }
     open func requestAssets() async throws -> AssetsResult { .notAvailable }
-    private static let lacks = NSError(domain: "NLNaturalLanguageErrorDomain", code: 7, userInfo: [NSLocalizedDescriptionKey: "Failed to load embedding model"])
-    open func load() throws { throw Self.lacks }
+    open func load() throws { throw wrong(7, "Failed to load embedding model") }
     open func unload() {}
-    open func embeddingResult(for s: String, language: NLLanguage?) throws -> NLContextualEmbeddingResult { throw Self.lacks }
+    open func embeddingResult(for s: String, language: NLLanguage?) throws -> NLContextualEmbeddingResult { throw wrong(8, "Failed to load contextual embedding") }
 }
 /// Nobody has one without what it is made with.
 open class NLContextualEmbeddingResult: NSObject, @unchecked Sendable {

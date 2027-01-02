@@ -987,9 +987,14 @@ import XCTest
         t.string = "An apple and a passion fruit in New York"
         t.setGazetteers([g], for: own)
         let s = t.string!
-        XCTAssertEqual(t.tags(in: s.startIndex..<s.endIndex, unit: .word, scheme: own, options: .omitWhitespace).map { $0.0?.rawValue ?? "-" }, ["-", "fruit", "-", "-", "fruit", "fruit", "-", "city", "city"])
+        XCTAssertEqual(t.tags(in: s.startIndex..<s.endIndex, unit: .word, scheme: own, options: .omitWhitespace).map { $0.0?.rawValue ?? "-" }, ["Other", "fruit", "Other", "Other", "fruit", "fruit", "Other", "city", "city"])
+        XCTAssertEqual(t.tags(in: s.startIndex..<s.endIndex, unit: .word, scheme: own, options: [.omitWhitespace, .joinNames]).map { String(s[$0.1]) }, ["An", "apple", "and", "a", "passion fruit", "in", "New York"])
+        // A table for one language is silent in another.
+        t.string = "Une apple et une pomme dans la ville"
+        t.setGazetteers([try NLGazetteer(dictionary: ["fruit": ["apple"]], language: .english)], for: own)
+        XCTAssertEqual(t.tag(at: t.string!.range(of: "apple")!.lowerBound, unit: .word, scheme: own).0?.rawValue, "Other")
         XCTAssertEqual(try NLGazetteer(data: g.data).label(for: "new york"), "city")
-        XCTAssertThrowsError(try NLGazetteer(data: Data([1, 2, 3])))
+        XCTAssertThrowsError(try NLGazetteer(data: Data([1, 2, 3]))) { XCTAssertEqual(($0 as NSError).domain, "com.apple.NLModelContainer") }
     }
     func testWordsAreAsFarApartAsTheirVectorsAre() throws {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent("places")
