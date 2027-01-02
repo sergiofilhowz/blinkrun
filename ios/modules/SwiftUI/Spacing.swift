@@ -35,10 +35,16 @@ public struct ViewSpacing: Sendable {
         return most
     }
     public mutating func formUnion(_ o: ViewSpacing, edges: Edge.Set = .all) {
-        if edges.contains(.top) { top += o.top }
-        if edges.contains(.bottom) { bottom += o.bottom }
-        if edges.contains(.leading) { leading += o.leading }
-        if edges.contains(.trailing) { trailing += o.trailing }
+        if edges.contains(.top) { Self.add(o.top, to: &top) }
+        if edges.contains(.bottom) { Self.add(o.bottom, to: &bottom) }
+        if edges.contains(.leading) { Self.add(o.leading, to: &leading) }
+        if edges.contains(.trailing) { Self.add(o.trailing, to: &trailing) }
+    }
+    /// Of several lines of text only the highest counts.
+    private static func add(_ more: [Rim], to all: inout [Rim]) {
+        for r in more where !all.contains(r) {
+            if case .words(let over, let under, _) = r, let i = all.firstIndex(where: { if case .words = $0 { true } else { false } }), case .words(let o, let u, _) = all[i] { if over + under > o + u { all[i] = r } } else { all.append(r) }
+        }
     }
     public func union(_ o: ViewSpacing, edges: Edge.Set = .all) -> ViewSpacing { var s = self; s.formUnion(o, edges: edges); return s }
     /// The same with these edges as those of a view without words.
