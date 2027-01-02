@@ -342,6 +342,8 @@ extension UITextViewDelegate {
 @MainActor @preconcurrency open class UITextView: UIScrollView, UITextInput, UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting {
     /// SwiftUI's field that grows is one of these.
     @_spi(Modules) public var isField = false
+    /// And this is what it shows as long as nothing is in it.
+    @_spi(Modules) public var prompt: NSAttributedString? { didSet { if prompt != oldValue { setNeedsDisplay() } } }
     public let textStorage: NSTextStorage, textContainer: NSTextContainer
     let laying: NSLayoutManager
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (nil, textStorage.string, []) }
@@ -575,6 +577,10 @@ extension UITextViewDelegate {
         }
         laying.links = linkTextAttributes
         if !isEditable, !dataDetectorTypes.isEmpty, textStorage.length > 0 { unready("finding links, numbers and dates in a text view by itself: dataDetectorTypes") as Void }
+        if textStorage.length == 0, let prompt, prompt.length > 0 {
+            let f = font ?? .systemFont(ofSize: 17)
+            seen { prompt.write(prompt.lines(width: textContainer.size.width, font: f), at: CGPoint(x: textContainerInset.left, y: textContainerInset.top), font: f, color: Looks.ink(.placeholderText, traitCollection), into: list) }
+        }
         let all = laying.glyphRange(forBoundingRect: bounds.offsetBy(dx: -corner.x, dy: -corner.y), in: textContainer)
         if all.length > 0 {
             // By the layout manager, which may be an app's own.

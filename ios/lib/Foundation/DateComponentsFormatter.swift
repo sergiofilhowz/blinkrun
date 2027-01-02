@@ -2,7 +2,7 @@
 
 open class DateComponentsFormatter: Formatter, @unchecked Sendable {
     /// Reads nothing back.
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { false }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSDateComponentsFormatterUnitsStyle") public enum UnitsStyle: Int, Sendable { case positional, abbreviated, short, full, spellOut, brief }
     @_foreign("NSDateComponentsFormatterZeroFormattingBehavior") public struct ZeroFormattingBehavior: OptionSet, Hashable, Sendable {
         public let rawValue: UInt

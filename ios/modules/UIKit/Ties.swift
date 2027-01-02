@@ -105,7 +105,7 @@ struct Side {
             if !one.translatesAutoresizingMaskIntoConstraints {
                 let o = open(in: v is UIScrollView ? nil : i)
                 visit(one, count(one, Item(view: one, at: o.at, long: o.long, space: space)))
-            } else if one.tied?.crossed ?? 0 > 0 { visit(one, still(one, space)) }
+            } else if one.tied?.crossed ?? 0 > 0 || one.fillsWhatIsTied { visit(one, still(one, space)) }
         }
         if let t = v.tied {
             for g in t.guides { _ = gap(g, in: space, of: v is UIScrollView ? nil : i) }
@@ -122,6 +122,7 @@ struct Side {
     }
     /// One that has a frame of its own, in the view that it is in.
     private func still(_ v: UIView, _ space: Int) -> Int {
+        if v.fillsWhatIsTied, let up = v.superview, let n = number(up) { return count(v, Item(view: v, at: items[n].at, long: items[n].long, space: space, stands: true)) }
         let b = v.layer.bounds.size, p = v.layer.position, k = v.layer.anchorPoint
         var at = [Sum(p.x - k.x * b.width), Sum(p.y - k.y * b.height)]
         if let up = v.superview, !(up is UIScrollView), let n = number(up) { for a in 0...1 { at[a].add(items[n].at[a]); at[a].n -= a == 0 ? up.bounds.minX : up.bounds.minY } }

@@ -76,6 +76,8 @@ struct Reader {
     bad: bool,
     // Of the last paint that was skipped
     sees: ?Looked,
+    // Whether a blur of the last filters sees only what is inside of its layer's bounds
+    firm: bool,
 }
 
 fn Reader.over(bytes: []u8) Reader {
@@ -89,7 +91,14 @@ fn Reader.over(bytes: []u8) Reader {
         }
     }
     let end: usize = words.len()
-    return Reader{ words: own words, at: 0, end: end, bad: bytes.len() % 4 != 0, sees: null }
+    return Reader{
+        words: own words,
+        at: 0,
+        end: end,
+        bad: bytes.len() % 4 != 0,
+        sees: null,
+        firm: false,
+    }
 }
 
 fn (r: mut Reader)->word() u32 {
@@ -229,6 +238,7 @@ fn (r: mut Reader)->blend() gfx::Blend!ListError {
 
 fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
     var out = List<gfx::Filter>.new()
+    r.firm = false
     for _ in 0..<r->count(1) {
         let kind: u32 = r->word()
         match kind {
@@ -266,6 +276,11 @@ fn (r: mut Reader)->filters() List<gfx::Filter>!ListError {
             6 => out->push(gfx::Filter.ToLinear)
             7 => out->push(gfx::Filter.FromLinear)
             8 => out->push(try r->shade())
+            9 => {
+                let sigma: f32 = math::max(r->number(), 0.0)
+                out->push(gfx::Filter.Blur{ x: sigma, y: sigma })
+                r.firm = true
+            }
             _ => return ListError.Unknown{ what: "filter", code: kind }
         }
     }

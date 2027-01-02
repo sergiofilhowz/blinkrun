@@ -159,7 +159,7 @@ extension LocaleData {
 /// What the three below do alike: a measure in units that grow with it, named as a language does.
 open class LengthFormatter: Formatter, @unchecked Sendable {
     /// Reads nothing back.
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { false }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSLengthFormatterUnit") public enum Unit: Int, Sendable { case millimeter = 8, centimeter = 9, meter = 11, kilometer = 14, inch = 1281, foot, yard, mile }
     open var numberFormatter: NumberFormatter! = plain()
     open var unitStyle = Formatter.UnitStyle.medium
@@ -211,7 +211,7 @@ open class LengthFormatter: Formatter, @unchecked Sendable {
 }
 open class MassFormatter: Formatter, @unchecked Sendable {
     /// Reads nothing back.
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { false }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSMassFormatterUnit") public enum Unit: Int, Sendable { case gram = 11, kilogram = 14, ounce = 1537, pound, stone }
     open var numberFormatter: NumberFormatter! = plain()
     open var unitStyle = Formatter.UnitStyle.medium
@@ -249,7 +249,7 @@ open class MassFormatter: Formatter, @unchecked Sendable {
 }
 open class EnergyFormatter: Formatter, @unchecked Sendable {
     /// Reads nothing back.
-    open override func getObjectValue(_ out: UnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: UnsafeMutablePointer<NSString?>?) -> Bool { false }
+    open override func getObjectValue(_ out: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for s: String, errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?) -> Bool { false }
     @_foreign("NSEnergyFormatterUnit") public enum Unit: Int, Sendable { case joule = 11, kilojoule = 14, calorie = 1793, kilocalorie }
     open var numberFormatter: NumberFormatter! = plain()
     open var unitStyle = Formatter.UnitStyle.medium
