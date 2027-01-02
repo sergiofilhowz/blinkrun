@@ -74,7 +74,7 @@ public struct GraphicsContext: @unchecked Sendable {
         let own: Text, env: EnvironmentValues
         public var shading = Shading.foreground
         private func lines(_ s: CGSize) -> TextLines { drawn(in: s).1 }
-        func drawn(in s: CGSize) -> (NSAttributedString, TextLines) { MainActor.assumeIsolated { let t = own.attributed(env); return (t, t.lines(width: s.width.isFinite ? s.width : .infinity, atMost: env.lineLimit ?? 0, font: env.words)) } }
+        func drawn(in s: CGSize) -> (NSAttributedString, TextLines) { MainActor.assumeIsolated { let t = own.attributed(env).inOneColour; return (t, t.lines(width: s.width.isFinite ? s.width : .infinity, atMost: env.lineLimit ?? 0, font: env.words)) } }
         /// Where its words are, for whoever draws them: the words, their lines, where these begin, and the room of it all
         @MainActor func place<R>(_ r: CGRect?, _ at: CGPoint, _ anchor: UnitPoint, _ f: (NSAttributedString, TextLines, CGPoint, CGRect) -> R) -> R {
             let size = r?.size ?? CGSize(width: CGFloat.infinity, height: .infinity), all = measure(in: size), from = r?.origin ?? CGPoint(x: at.x - all.width * anchor.x, y: at.y - all.height * anchor.y), (text, laid) = drawn(in: size)

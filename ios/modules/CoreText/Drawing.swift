@@ -93,13 +93,28 @@ extension CTFont: SizedFont {
     /// The line under words: how far its middle is below the one they stand on, as a number below zero, and how thick it is.
     var underline: (position: CGFloat, thickness: CGFloat) {
         if let face { return (face.under.position * size, face.under.thickness * size) }
-        guard let file, let post = file.tables["post"] else { return (-size * 0.135, size * (0.0625 + 0.0885 * max(-0.4, weight))) }
+        guard let file, let post = file.tables["post"] else { return ownUnderline }
         func i16(_ at: Int) -> CGFloat { at + 1 < file.bytes.count ? CGFloat(Int16(bitPattern: UInt16(file.bytes[at]) << 8 | UInt16(file.bytes[at + 1]))) : 0 }
         return (i16(post + 8) * size / CGFloat(file.unitsPerEm), i16(post + 10) * size / CGFloat(file.unitsPerEm))
     }
 
+    /// That of the system's fonts, as an iPhone tells it: with serifs it is thinner for its size the larger the letters are, and where all letters are as wide it is the same for every weight.
+    private var ownUnderline: (position: CGFloat, thickness: CGFloat) {
+        switch system {
+        case .mono: return (-size * 0.09766, size * 0.04883)
+        case .serif:
+            let bold = Self.between(weight, [(0, 0), (0.23, 0.18), (0.3, 0.315), (0.4, 0.512), (0.56, 0.767), (0.62, 1)])
+            let thin = Self.between(size, [(11, 0.04639), (20, 0.0434), (28, 0.0409), (48, 0.03508), (80, 0.02705), (200, 0.01084)]), fat = Self.between(size, [(11, 0.0703), (20, 0.0659), (28, 0.06229), (48, 0.05379), (80, 0.04203), (200, 0.01836)])
+            let up = Self.between(size, [(11, 0.1162), (20, 0.11555), (28, 0.11504), (48, 0.11377), (80, 0.11201), (200, 0.1085)]), low = Self.between(size, [(11, 0.1058), (20, 0.1075), (28, 0.10893), (48, 0.11229), (80, 0.11694), (200, 0.12628)])
+            return (-size * (up + (low - up) * bold), size * (thin + (fat - thin) * bold))
+        default:
+            return (-size * Self.between(weight, [(-0.8, 0.16944), (-0.6, 0.16553), (-0.4, 0.15752), (0, 0.15137), (0.23, 0.146), (0.3, 0.14209), (0.4, 0.13672), (0.56, 0.12891), (0.62, 0.12207)]),
+                size * Self.between(weight, [(-0.8, 0.02156), (-0.6, 0.02957), (-0.4, 0.04599), (0, 0.05859), (0.23, 0.07113), (0.3, 0.08024), (0.4, 0.09277), (0.56, 0.111), (0.62, 0.12695)]))
+        }
+    }
+
     /// The line through words: how far its middle is above the one they stand on.
-    public var strike: CGFloat { isSystem ? size * 0.264 + 0.3 : xHeightOfFile / 2 }
+    public var strike: CGFloat { xHeightOfFile / 2 }
 
     /// Where there is ink of glyphs and letters that are written, y down. An accent is no wider than its letter.
     private func inks(_ glyphs: [(CGGlyph, CGPoint)], _ letters: [ListLetter]) -> [CGRect] {

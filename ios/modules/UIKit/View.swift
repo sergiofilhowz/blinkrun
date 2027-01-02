@@ -799,7 +799,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var now: UIImage? { runs.flatMap { r in frames.map { $0[min($0.count - 1, Int(((Frame.time - r.at) / lasts).truncatingRemainder(dividingBy: 1) * Double($0.count) + 1e-6))] } } }
     public override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
     public required init?(coder: NSCoder) { super.init(coder: coder); coder.nib?.read(self) }
-    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.applyingSymbolConfiguration(c) } ?? (adjustsImageSizeForAccessibilityContentSizeCategory ? i?.grown(traitCollection) : i) }
+    private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.shown(by: c) } ?? (adjustsImageSizeForAccessibilityContentSizeCategory ? i?.grown(traitCollection) : i) }
     /// All of what it shows, with what of a symbol is over and under the letters
     var whole: CGSize { shown?.size ?? .zero }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { (shown ?? animationImages?.first)?.size ?? super.sizeThatFits(size) }

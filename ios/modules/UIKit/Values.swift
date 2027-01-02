@@ -701,6 +701,7 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
         public class func preferringMulticolor() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.isMany = true; return c }
         public class func preferringMonochrome() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .plain; return c }
         public class func preferringHierarchical() -> SymbolConfiguration { let c = SymbolConfiguration(pointSize: 0); c.way = .tiers(nil); return c }
+        var inOneWay: SymbolConfiguration { isMany ? Self.init(pointSize, weight, scale, way, false, draws, isSoft).with(traitCollection, locale) : self }
         /// Whether a variable value draws a line, where there is one, and doesn't light steps
         private(set) var draws: Bool?
         public convenience init(variableValueMode m: SymbolVariableValueMode) { self.init(pointSize: 0); draws = m == .automatic ? nil : m == .draw }
@@ -714,10 +715,10 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
         public func configurationWithoutScale() -> Self { Self.init(pointSize, weight, .default, way, isMany, draws, isSoft).with(traitCollection, locale) }
         fileprivate override func twin() -> Configuration { Self.init(pointSize, weight, scale, way, isMany, draws, isSoft) }
         required init(_ p: CGFloat, _ w: SymbolWeight, _ s: SymbolScale, _ i: Way?, _ m: Bool, _ d: Bool?, _ g: Bool?) { (pointSize, weight, scale) = (p, w, s); super.init(); (way, isMany, draws, isSoft) = (i, m, d, g) }
-        /// What the other one says, and for the rest what this one does
+        /// What the other one says, and for the rest what this one does. The weight of a style of words goes after one that somebody said.
         public override func applying(_ other: Configuration?) -> Self {
             guard let o = other as? SymbolConfiguration else { return super.applying(other) }
-            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws, o.isSoft ?? isSoft).with(o.traitCollection ?? traitCollection, o.locale ?? locale)
+            return Self.init(o.pointSize > 0 ? o.pointSize : pointSize, o.weight == .unspecified || o.isOfStyle && weight != .unspecified && !isOfStyle ? weight : o.weight, o.scale.rawValue < 1 ? scale : o.scale, o.way ?? way, o.isMany || isMany && o.way != .plain, o.draws ?? draws, o.isSoft ?? isSoft).with(o.traitCollection ?? traitCollection, o.locale ?? locale)
         }
         public func isEqual(to o: SymbolConfiguration?) -> Bool { o.map { $0.pointSize == pointSize && $0.weight == weight && $0.scale == scale && $0.way == way && $0.isMany == isMany && $0.draws == draws && $0.isSoft == isSoft } ?? false }
         public override func isEqual(_ o: Any?) -> Bool { isEqual(to: o as? SymbolConfiguration) }
@@ -809,8 +810,14 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     func take(_ a: UIImageAsset) { var m = more ?? More(); m.asset = a; more = m }
     private func say(_ c: SymbolConfiguration) { symbolLook = c.over(symbolLook); var m = more ?? More(); m.said = m.said?.applying(c) ?? c; more = m }
     public private(set) var symbolLook = Symbol.Look()
-    /// A symbol in the large scale, if nobody said in which.
-    var inLarge: UIImage { symbolName != nil && symbolLook.scale == .medium && (more?.said?.scale.rawValue ?? 0) < 1 ? with(look: Symbol.Look(size: symbolLook.size, weight: symbolLook.weight, scale: .large)) : self }
+    /// A symbol as somebody wants it who shows it: what it says itself goes before that, and its colours also before those that the symbol has.
+    func shown(by c: SymbolConfiguration) -> UIImage {
+        guard symbolName != nil, more?.said != nil || symbolLook == Symbol.Look() else { return self }
+        let i = with(look: c.look), own = more?.said
+        i.more?.said = nil
+        i.say(own.map { (own?.way == nil ? c : c.inOneWay).applying($0) } ?? c)
+        return i
+    }
     public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
     /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.

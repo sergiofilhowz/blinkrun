@@ -1113,9 +1113,9 @@ extension UIView {
     open func closestPosition(to p: CGPoint) -> UITextPosition? { if isLent { return nil }; fit(); return Place(laying.closest(CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer)) }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
     open func characterRange(at p: CGPoint) -> UITextRange? {
-        guard hasText else { return nil }
-        fit()
-        return Span((text as NSString).rangeOfComposedCharacterSequence(at: min(textStorage.length - 1, laying.characterIndex(for: CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer, fractionOfDistanceBetweenInsertionPoints: nil))))
+        // The one before the place that is closest: measured.
+        guard hasText, let to = closestPosition(to: p), at(to) > 0 else { return nil }
+        return Span((text as NSString).rangeOfComposedCharacterSequence(at: at(to) - 1))
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let i = textContainerInset, was = textContainer.size, wide = size.width > 0 && size.width < 1e6 ? max(0, size.width - i.left - i.right) : .greatestFiniteMagnitude
@@ -1305,14 +1305,14 @@ extension UITextFieldDelegate {
     }
     private func relook(_ k: NSAttributedString.Key, _ v: Any?) { if let looks, let v { looks.addAttribute(k, value: v, range: NSRange(location: 0, length: looks.length)) }; typing?[k] = v; redo() }
     /// Its words as they were laid out last, which a caret asks for many times.
-    private var laid: (words: String, secret: Bool, width: CGFloat, text: NSAttributedString, lines: TextLines)?
+    private var laid: (words: String, secret: Bool, width: CGFloat, text: NSAttributedString, lines: TextLines, short: TextLines?)?
     private func redo() { laid = nil; setNeedsLayout(); setNeedsDisplay() }
     /// What all words look like besides the font, the colour and the side.
     private var others: [NSAttributedString.Key: Any] = [:]
     open var defaultTextAttributes: [NSAttributedString.Key: Any] {
         get {
             var a = others
-            (a[.font], a[.foregroundColor]) = (ownFont, ownColor)
+            (a[.font], a[.foregroundColor]) = (looks == nil ? font : ownFont, ownColor)
             let p = (a[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
             p.alignment = textAlignment
             a[.paragraphStyle] = p
@@ -1339,7 +1339,18 @@ extension UITextFieldDelegate {
     /// What the whole field says, and of words that look by themselves what the first of them does.
     private var ownFont: UIFont? = .systemFont(ofSize: 17), ownColor: UIColor? = .label
     private func first(_ k: NSAttributedString.Key) -> Any? { looks.flatMap { $0.length > 0 ? $0.attribute(k, at: 0, effectiveRange: nil) : nil } }
-    open var font: UIFont? { get { first(.font) as? UIFont ?? ownFont } set { ownFont = newValue; relook(.font, newValue) } }
+    /// The one that the app said. Words that were made smaller to fit tell of the smaller one.
+    private var givenFont: UIFont? { first(.font) as? UIFont ?? ownFont }
+    private var isFitting = false
+    open var font: UIFont? {
+        get {
+            guard adjustsFontSizeToFitWidth, !isFitting, !words.isEmpty, !isSecureTextEntry, bounds.width > 0 else { return givenFont }
+            isFitting = true
+            defer { isFitting = false }
+            return laying().text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+        }
+        set { ownFont = newValue; relook(.font, newValue) }
+    }
     open var textColor: UIColor? { get { first(.foregroundColor) as? UIColor ?? ownColor } set { ownColor = newValue; relook(.foregroundColor, newValue) } }
     open var adjustsFontSizeToFitWidth = false { didSet { redo() } }
     open var minimumFontSize: CGFloat = 0 { didSet { redo() } }
@@ -1364,19 +1375,19 @@ extension UITextFieldDelegate {
     /// Some words as they look: a secret as its points, and smaller where they may be and have no room.
     private func dressed(_ shown: String, _ room: CGFloat? = nil) -> NSAttributedString {
         var a = others
-        a[.font] = font ?? .systemFont(ofSize: 17)
+        a[.font] = givenFont ?? .systemFont(ofSize: 17)
         a[.paragraphStyle] = nil
         let t = NSMutableAttributedString(string: isSecureTextEntry ? String(repeating: "\u{2022}", count: shown.count) : shown, attributes: a), all = NSRange(location: 0, length: t.length)
         if !isSecureTextEntry, let looks, looks.length == t.length { looks.enumerateAttributes(in: all) { a, r, _ in t.addAttributes(a, range: r) }; t.removeAttribute(.paragraphStyle, range: all) }
         for (i, one) in heads.enumerated() where i < t.length { t.addAttribute(.attachment, value: one, range: NSRange(location: i, length: 1)) }
         guard adjustsFontSizeToFitWidth, let room, room > 0, t.length > 0 else { return t }
-        // As much smaller as there is need for, but no smaller than it may be.
-        let size = (font ?? .systemFont(ofSize: 17)).pointSize, least = min(1, max(0.05, minimumFontSize / size))
-        var fonts: [(NSRange, UIFont)] = [], k: CGFloat = 1
+        // Whole points smaller, until 12 are left beside the words: measured. Never smaller than it may be.
+        let own = (givenFont ?? .systemFont(ofSize: 17)).pointSize, least = min(own, max(1, minimumFontSize))
+        var fonts: [(NSRange, UIFont)] = [], size = own
         t.enumerateAttribute(.font, in: all) { f, r, _ in fonts.append((r, f as! UIFont)) }
-        while k > least, t.lines(font: font ?? .systemFont(ofSize: 17)).size.width > room {
-            k = max(least, k - 0.02)
-            for (r, f) in fonts { t.addAttribute(.font, value: f.withSize(f.pointSize * k), range: r) }
+        while size > least, t.lines(font: givenFont ?? .systemFont(ofSize: 17)).size.width.rounded(.up) + 12 >= room {
+            size = max(least, size.rounded(.up) - 1)
+            for (r, f) in fonts { t.addAttribute(.font, value: f.withSize(f.pointSize * size / own), range: r) }
         }
         return t
     }
@@ -1387,7 +1398,7 @@ extension UITextFieldDelegate {
     private func follows() {
         if stays { return }
         let was = push, room = box.width
-        defer { if push != was { setNeedsDisplay(); choosing.shows() } }
+        defer { if push != was { setNeedsDisplay(); choosing.shows() }; beds() }
         guard isEditing, room > 0, !words.isEmpty else { return push = 0 }
         push = 0
         let whole = (isSecureTextEntry ? Self.dot.step * (font?.pointSize ?? 17) * CGFloat(words.count) : lines().size.width) + 2
@@ -1396,7 +1407,7 @@ extension UITextFieldDelegate {
         push = max(0, min(whole - room, at < was ? at : at + 2 > was + room ? at + 2 - room : was))
     }
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
-    private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
+    private func grow() { if adjustsFontForContentSizeCategory, let f = givenFont?.again(traitCollection) { font = f } }
     override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
     override var hasLine: Bool { true }
     override func line(last: Bool, wide: CGFloat?) -> (part: CGFloat, more: CGFloat) { (font ?? .systemFont(ofSize: 17)).middle(traitCollection.displayScale) }
@@ -1525,7 +1536,6 @@ extension UITextFieldDelegate {
 
     open weak var inputDelegate: (any UITextInputDelegate)?
     open lazy var tokenizer: any UITextInputTokenizer = _UITextInputControllerTokenizer(textInput: self)
-    open var textInputView: UIView { self }
     private func at(_ p: UITextPosition) -> Int { (p as! Place).at }
     private func range(_ r: UITextRange) -> NSRange { (r as? Span)?.range ?? NSRange(location: at(r.start), length: at(r.end) - at(r.start)) }
     open func text(in r: UITextRange) -> String? { let r = range(r), a = max(r.location, heads.count); return (words as NSString).substring(with: NSRange(location: a, length: max(0, NSMaxRange(r) - a))) }
@@ -1552,12 +1562,20 @@ extension UITextFieldDelegate {
     open func baseWritingDirection(for: UITextPosition, in: UITextStorageDirection) -> NSWritingDirection { .natural }
     open func setBaseWritingDirection(_ d: NSWritingDirection, for: UITextRange) {}
     private var box: CGRect { isEditing ? editingRect(forBounds: bounds) : textRect(forBounds: bounds) }
-    private func lines() -> TextLines { laying().lines }
+    /// Where nobody writes, words without room end in dots.
+    private func lines() -> TextLines {
+        let all = laying()
+        guard !isEditing, let laid, all.lines.size.width > laid.width + 0.01 else { return all.lines }
+        if let l = laid.short { return l }
+        let l = all.text.lines(width: laid.width, atMost: 1, font: givenFont ?? .systemFont(ofSize: 17)) { $0.isLabel = true }
+        self.laid?.short = l
+        return l
+    }
     private func laying() -> (text: NSAttributedString, lines: TextLines) {
         let room = box.width
         if let laid, laid.words == words, laid.secret == isSecureTextEntry, laid.width == room { return (laid.text, laid.lines) }
-        let t = dressed(words, room), l = t.lines(font: font ?? .systemFont(ofSize: 17))
-        laid = (words, isSecureTextEntry, room, t, l)
+        let t = dressed(words, room), l = t.lines(font: givenFont ?? .systemFont(ofSize: 17))
+        laid = (words, isSecureTextEntry, room, t, l, nil)
         return (t, l)
     }
     /// The points of a secret are larger than the letter, and as far from one another.
@@ -1565,7 +1583,8 @@ extension UITextFieldDelegate {
     private func pen(_ i: Int) -> CGFloat {
         if isSecureTextEntry { let step = Self.dot.step * (font?.pointSize ?? 17), rest = max(0, box.width - step * CGFloat(words.count)); return box.minX - push + (textAlignment == .center ? rest / 2 : textAlignment == .right ? rest : 0) + step * CGFloat((words as NSString).substring(to: min(i, words.utf16.count)).count) }
         let l = lines(), rest = max(0, box.width - l.size.width)
-        return box.minX - push + rest * side(l) + (l.lines.first.map { l.caret(min(i, $0.range.upperBound), in: $0) } ?? 0)
+        // What the dots stand for ends where they do.
+        return box.minX - push + rest * side(l) + (l.lines.first.map { l.size.width < laying().lines.size.width && i >= $0.range.upperBound ? l.size.width : l.caret(min(i, $0.range.upperBound), in: $0) } ?? 0)
     }
     /// Where its line is, from 0 at the left to 1 at the right. What is read from the right stands there, and while there is nothing in it, all where the app is.
     private func side(_ l: TextLines) -> CGFloat {
@@ -1587,29 +1606,52 @@ extension UITextFieldDelegate {
         }
         return out
     }
-    fileprivate func rect(_ a: Int, _ b: Int) -> CGRect {
-        let h = (font?.lineHeight ?? 0) + max(0, font?.leading ?? 0), x = pen(a), y = (box.midY - h / 2 + 0.01).rounded(.down)
-        return CGRect(x: x, y: y, width: a == b ? 2 : pen(b) - x, height: (box.midY + h / 2 - 0.01).rounded(.up) - y)
+    /// How high its line is: of letters in several sizes as high as the largest. It begins where the line of the first ones would if they were alone: measured.
+    private var high: CGFloat {
+        var (up, down) = (font?.ascender ?? 0, -(font?.descender ?? 0))
+        if let looks, !isSecureTextEntry, looks.length > 0 { laying().text.enumerateAttribute(.font, in: NSRange(location: 0, length: laying().text.length)) { f, _, _ in if let f = f as? UIFont { (up, down) = (max(up, f.ascender), max(down, -f.descender)) } } }
+        return up + down
     }
-    open func firstRect(for r: UITextRange) -> CGRect { r.isEmpty ? caretRect(for: r.start) : shown(at(r.start), at(r.end)).first ?? .null }
+    fileprivate func rect(_ a: Int, _ b: Int) -> CGRect {
+        let more = max(0, font?.leading ?? 0), from = box.midY - ((font?.lineHeight ?? 0) + more) / 2, x = pen(a), y = (from + 0.01).rounded(.down)
+        return CGRect(x: x, y: y, width: a == b ? 2 : pen(b) - x, height: (from + high + more - 0.01).rounded(.up) - y)
+    }
+    /// The view that its words lie in: as large as the room for them, and while somebody writes as long as they are. Who asks where the caret or the words are hears it in its space.
+    private var bedding: UIView?
+    open var textInputView: UIView { if bedding == nil { let v = UIView(); v.isUserInteractionEnabled = false; insertSubview(v, at: 0); bedding = v }; beds(); return bedding! }
+    private func beds() { if let bedding { let b = box, r = CGRect(x: b.minX - push, y: b.minY, width: isEditing && push > 0 ? max(b.width, (isSecureTextEntry ? pen(words.utf16.count) - pen(0) : lines().size.width) + 2) : b.width, height: b.height); if bedding.frame != r { bedding.frame = r } } }
+    private var corner: CGPoint { CGPoint(x: box.minX - push, y: box.minY) }
+    open func firstRect(for r: UITextRange) -> CGRect { r.isEmpty ? empty(at(r.start)) : shown(at(r.start), at(r.end)).first ?? .null }
+    /// Nothing chosen, which is as high as the letters are.
+    private func empty(_ i: Int) -> CGRect { let c = caretRect(for: Place(i)); return CGRect(x: max(0, px(pen(i) - corner.x)), y: c.minY + 1, width: 0, height: px(font?.lineHeight ?? 0)) }
     open func caretRect(for p: UITextPosition) -> CGRect {
-        let high = px((font?.lineHeight ?? 0) + 2, .down)
-        return CGRect(x: max(box.minX, px(pen(at(p)) - 1)), y: px(box.midY - (font?.lineHeight ?? 0) / 2 - 1), width: 2, height: high)
+        CGRect(x: max(0, px(pen(at(p)) - corner.x - 1)), y: px(box.midY - (font?.lineHeight ?? 0) / 2 - 1) - corner.y, width: 2, height: isSecureTextEntry ? font?.lineHeight ?? 0 : px(high + 2, .down))
     }
     private func shown(_ a: Int, _ b: Int) -> [CGRect] {
-        let top = caretRect(for: Place(a)).minY, end = px(top + 1 + (font?.lineHeight ?? 0)) + 2.0 / 3
-        return spans(a, b).map { CGRect(x: px($0.minX), y: top, width: px($0.maxX) - px($0.minX), height: end - top) }
+        let top = caretRect(for: Place(a)).minY, end = px(top + 1 + high) + 2.0 / 3
+        return spans(a, b).map { CGRect(x: px($0.minX - corner.x), y: top, width: px($0.maxX) - px($0.minX), height: end - top) }
     }
-    open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { let all = r.isEmpty ? [] : shown(at(r.start), at(r.end)); return all.enumerated().map { Picked($1, first: $0 == 0, last: $0 == all.count - 1) } }
-    open func closestPosition(to p: CGPoint) -> UITextPosition? { (0...words.utf16.count).min { abs(pen($0) - p.x) < abs(pen($1) - p.x) }.map { Place($0) } }
+    open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { let all = r.isEmpty ? [empty(at(r.start))] : shown(at(r.start), at(r.end)); return all.enumerated().map { Picked($1, first: $0 == 0, last: $0 == all.count - 1) } }
+    open func closestPosition(to p: CGPoint) -> UITextPosition? { Place(index(CGPoint(x: p.x + corner.x, y: p.y + corner.y))) }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
-    open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
+    /// The letter before the place that is closest, and under the line the last one.
+    open func characterRange(at p: CGPoint) -> UITextRange? {
+        let i = p.y > box.height ? words.utf16.count : at(closestPosition(to: p)!)
+        return i == 0 ? nil : Span((words as NSString).rangeOfComposedCharacterSequence(at: i - 1))
+    }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
-        let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
+        let f = givenFont ?? .systemFont(ofSize: 17), px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
+        func whole(_ s: String) -> String { s.contains("\n") ? s.replacingOccurrences(of: "\n", with: " ") : s }
+        func wide(_ t: NSAttributedString, _ step: CGFloat) -> CGFloat { (t.lines(font: f).whole.width * step - 0.002).rounded(.up) / step }
+        // In whole points, a prompt and words that say how they look in whole px. It has room for its prompt also when there are words in it.
+        var w = words.isEmpty ? 0 : wide(dressed(whole(words)), looks == nil || givenFont?.lineHeight != self.high ? 1 : px)
+        if let p = placeholder, !p.isEmpty { w = max(w, wide(NSAttributedString(string: whole(p), attributes: [.font: f]), px)) } else if words.isEmpty { w = wide(NSAttributedString(string: " ", attributes: [.font: f]), 1) }
+        let line = looks == nil ? f.lineHeight : max(f.lineHeight, self.high)
         // Apple's at the twelve sizes of text: a line in whole pixels and a little more, whatever room its style wants between lines. With nothing in it, it isn't lower than 22, nor than what it asks for.
-        let tall = ((font?.lineHeight ?? 0) * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0), high = words.isEmpty ? empty : tall
-        return borderStyle == .roundedRect ? CGSize(width: w.rounded(.up) + 28, height: max(34, high + 8)) : CGSize(width: w.rounded(.up) + (background == nil ? 2 : 4) * side, height: high + (borderStyle == .line ? 8 : borderStyle == .bezel ? 10 : 0))
+        let high = words.isEmpty ? empty : adjustsFontSizeToFitWidth ? line.rounded(.up) : (line * px - 0.002).rounded(.up) / px + (isSecureTextEntry ? 0 : 5 / 3.0)
+        // And what it leaves free around words in a room of 100 points, also by an app's own function, and as much again for its border.
+        let room = textRect(forBounds: CGRect(x: 0, y: 0, width: 100, height: 100)), more: CGFloat = borderStyle == .none ? 0 : borderStyle == .bezel ? 5 : 4
+        return CGSize(width: w + 100 - room.width + 2 * side, height: max(borderStyle == .roundedRect ? 34 : 0, high + 100 - room.height + more))
     }
     /// How high it is with nothing in it.
     @_spi(Modules) public var empty: CGFloat {
@@ -1621,8 +1663,17 @@ extension UITextFieldDelegate {
     open func borderRect(forBounds r: CGRect) -> CGRect { r }
     open func textRect(forBounds r: CGRect) -> CGRect { inner(r) }
     open func editingRect(forBounds r: CGRect) -> CGRect { inner(r) }
-    open func placeholderRect(forBounds r: CGRect) -> CGRect { textRect(forBounds: r) }
-    open func clearButtonRect(forBounds r: CGRect) -> CGRect { let s = (font?.pointSize ?? 17) + 8 / 3.0; return mirrored(CGRect(x: r.maxX - 16 / 3.0 - s, y: ((r.midY - s / 2) * 3 + 0.01).rounded(.down) / 3, width: s, height: s), in: r) }
+    /// As high as the prompt's line, in the middle of the room for words.
+    open func placeholderRect(forBounds r: CGRect) -> CGRect {
+        let t = textRect(forBounds: r), h = attributedPlaceholder.map { $0.length == 0 ? 0 : px(($0.attribute(.font, at: 0, effectiveRange: nil) as? UIFont ?? givenFont ?? .systemFont(ofSize: 17)).lineHeight) } ?? 0
+        return CGRect(x: t.minX, y: px(t.midY - h / 2), width: t.width, height: h)
+    }
+    /// As wide as its picture, 19 points before it is there.
+    private var wipeSide: CGFloat { wipe != nil ? Symbol("xmark.circle.fill").size(Symbol.Look(size: givenFont?.pointSize ?? 17)).width : 19 }
+    private func wipeRoom(_ r: CGRect) -> CGRect { let s = wipeSide; return CGRect(x: r.maxX - 5 - s, y: r.midY - s / 2, width: s, height: s) }
+    /// On whole points: measured.
+    private func wipeRect(_ r: CGRect) -> CGRect { let w = wipeRoom(r); return mirrored(CGRect(x: (w.minX + 0.01).rounded(), y: (w.minY + 0.01).rounded(), width: w.width, height: w.height), in: r) }
+    open func clearButtonRect(forBounds r: CGRect) -> CGRect { wipeRect(r) }
     /// As large as it would like to be; only what has no wish keeps the size that it was given.
     private func wish(_ v: UIView?) -> CGSize { v?.systemLayoutSizeFitting(.zero) ?? .zero }
     open func leftViewRect(forBounds r: CGRect) -> CGRect { let s = wish(leftView); return mirrored(CGRect(x: r.minX, y: r.midY - s.height / 2, width: s.width, height: s.height), in: r) }
@@ -1633,17 +1684,18 @@ extension UITextFieldDelegate {
     var clears: Bool { shows(clearButtonMode) && !words.isEmpty && isEnabled && !(rightView != nil && shows(rightViewMode)) }
     override open var part: AskedPart? { clears ? AskedPart(nil, [AskedPiece(self, .button, String(system: "Clear text"), clearButtonRect(forBounds: bounds))]) : super.part }
     private var side: CGFloat { switch borderStyle { case .none: 0; case .line: 2; case .bezel, .roundedRect: 7 } }
-    /// The room of the words, between what stands beside them.
+    /// The room of the words, between what stands beside them, and a little under the upper border and over the lower one.
     func inner(_ r: CGRect) -> CGRect {
         var (left, right) = (r.minX + side, r.maxX - side)
-        if leftView != nil, shows(leftViewMode) { left = mirrored(leftViewRect(forBounds: r), in: r).maxX + (borderStyle == .none ? 0 : 7) }
-        if rightView != nil, shows(rightViewMode) { right = mirrored(rightViewRect(forBounds: r), in: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = mirrored(clearButtonRect(forBounds: r), in: r).minX - 3 - (effectiveUserInterfaceLayoutDirection == .rightToLeft ? side : 0) }
-        // The bezel's upper edge is a point thicker than its lower one.
-        return mirrored(CGRect(x: left, y: r.minY + (borderStyle == .bezel ? 1 : 0), width: max(0, right - left), height: r.height), in: r)
+        if leftView != nil, shows(leftViewMode) { left = mirrored(leftViewRect(forBounds: r), in: r).maxX + side }
+        if rightView != nil, shows(rightViewMode) { right = mirrored(rightViewRect(forBounds: r), in: r).minX } else if clears { let own = clearButtonRect(forBounds: r); right = (own == wipeRect(r) ? wipeRoom(r) : mirrored(own, in: r)).minX - 3 - side }
+        let (top, low): (CGFloat, CGFloat) = switch borderStyle { case .none: (0, 0); case .line, .roundedRect: (2, 2); case .bezel: (4, 1) }
+        return mirrored(CGRect(x: left, y: r.minY + top, width: max(0, right - left), height: max(0, r.height - top - low)), in: r)
     }
     open override func layoutSubviews() {
         super.layoutSubviews()
         follows()
+        beds()
         for (v, mode, r) in [(leftView, leftViewMode, leftViewRect(forBounds: bounds)), (rightView, rightViewMode, rightViewRect(forBounds: bounds))] {
             guard let v else { continue }
             if shows(mode) { if v.superview !== self { addSubview(v) }; v.frame = r } else if v.superview === self { v.removeFromSuperview() }
@@ -1692,21 +1744,23 @@ extension UITextFieldDelegate {
         let t = traitCollection
         func ink(_ c: UIColor, _ share: CGFloat = 1) -> CGColor { Looks.ink(c, t, share) }
         bed(into: list)
-        let font = font ?? .systemFont(ofSize: 17), box = words.isEmpty ? placeholderRect(forBounds: bounds) : self.box, empty = words.isEmpty
+        let box = box, empty = words.isEmpty
         list.save()
-        list.clip(.rect(box.insetBy(dx: -1, dy: -4)))
+        list.clip(.rect(wide(empty ? placeholderRect(forBounds: bounds).union(box) : box)))
         defer { list.restore() }
         if isEditing, NSMaxRange(picked) > heads.count, picked.length > 0 { let a = max(picked.location, heads.count); for r in parts(NSRange(location: a, length: NSMaxRange(picked) - a)) { list.fill(.rect(r), .color(Looks.choice(self))) } }
         letters(into: list, scale: scale)
         if isEditing, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
     }
+    /// Letters may stand out at the sides by a little, above and below as far as they go.
+    private func wide(_ r: CGRect) -> CGRect { r.insetBy(dx: -1, dy: -1000) }
     /// Some of its letters alone, where they are.
     func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat) {
         list.save()
         let p = CGMutablePath()
         for one in parts(r) { p.addRect(one.insetBy(dx: -1, dy: -4)) }
         list.clip(.path(p))
-        list.clip(.rect(box.insetBy(dx: -1, dy: -4)))
+        list.clip(.rect(wide(box)))
         letters(into: list, scale: scale)
         list.restore()
     }
@@ -1736,14 +1790,16 @@ extension UITextFieldDelegate {
             for i in 0..<words.count { list.fill(.ellipse(CGRect(x: ((pen(0) + (CGFloat(i) * Self.dot.step + Self.dot.start) * size) * scale).rounded() / scale, y: ((box.midY - d / 2) * scale).rounded() / scale, width: d, height: d)), .color(ink(textColor ?? .label))) }
         } else if shown.length > 0 {
             var l = empty ? shown.lines(font: font) : lines()
-            // Where nobody writes, words without room end in dots.
-            if !isEditing || empty, l.size.width > box.width + 0.01 { l = shown.lines(width: box.width, atMost: 1, font: font) { $0.isLabel = true } }
-            let rest = box.width - l.size.width, x = max(0, rest) * side(l) - (empty ? 0 : push), one = l.lines.first, high = (one?.ascent ?? 0) + (one?.descent ?? 0)
-            // The letters are in the middle; what a line has besides them is under it.
+            // A prompt without room ends in dots, as words do where nobody writes.
+            if empty ? l.size.width > box.width + 0.01 : !isEditing && box.width != laid?.width && l.size.width > box.width + 0.01 { l = shown.lines(width: box.width, atMost: 1, font: font) { $0.isLabel = true } }
+            let rest = box.width - l.size.width, x = max(0, rest) * side(l) - (empty ? 0 : push), one = l.lines.first, high = looks != nil && !empty ? font.lineHeight : (one?.ascent ?? 0) + (one?.descent ?? 0)
+            // The letters are in the middle; what a line has besides them is under it, and so is what some of them have more than the first.
             let y = ((box.midY - high / 2) * scale).rounded() / scale - (one.map { $0.baseline - $0.ascent } ?? 0)
+            // Words that don't begin at the side begin at the px before: measured.
+            let from = ((box.minX + x) * scale + 0.01).rounded(.down) / scale
             // As with a label on glass.
-            if empty, let vibrance { Looks.lit(vibrance, dark: t.userInterfaceStyle == .dark, into: list) { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: $0, into: list) } }
-            else { seen { shown.write(l, at: CGPoint(x: ((box.minX + x) * scale).rounded() / scale, y: y), font: font, color: empty ? ink(.placeholderText) : ink(textColor ?? .label), into: list) } }
+            if empty, let vibrance { Looks.lit(vibrance, dark: t.userInterfaceStyle == .dark, into: list) { shown.write(l, at: CGPoint(x: from, y: y), font: font, color: $0, into: list) } }
+            else { seen { shown.write(l, at: CGPoint(x: from, y: y), font: font, color: empty ? ink(.placeholderText) : ink(textColor ?? .label), into: list) } }
         }
     }
 
@@ -1821,6 +1877,8 @@ extension UITextField: Choosable {
     var chosen: NSRange { get { picked } set { move(to: newValue) } }
     var takesCaret: Bool { true }
     var takesChoice: Bool { isEnabled }
+    /// For a place in the field itself
+    func index(_ p: CGPoint) -> Int { (0...words.utf16.count).min { abs(pen($0) - p.x) < abs(pen($1) - p.x) } ?? 0 }
     func edge(_ i: Int) -> CGRect { rect(i, i).offsetBy(dx: 1, dy: 0) }
     func parts(_ r: NSRange) -> [CGRect] {
         let end = NSMaxRange(r), all = r.length > 0 ? spans(r.location, end) : []
