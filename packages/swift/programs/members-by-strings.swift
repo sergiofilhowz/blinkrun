@@ -5,7 +5,7 @@ import UIKit
 
 var wrong = 0
 func same<T: Equatable>(_ a: T, _ b: T, _ line: Int = #line) { if a != b { print("line \(line): \(a), not \(b)"); wrong += 1 } }
-@MainActor func made(_ name: String) -> NSObject? { (NSClassFromString(name) as? NSObject.Type)?.init() }
+func made(_ name: String) -> NSObject? { (NSClassFromString(name) as? NSObject.Type)?.init() }
 
 // A class by its name, its values by theirs
 let stepper = made("UIStepper")
