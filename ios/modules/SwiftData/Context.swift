@@ -86,6 +86,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     /// Models that were in the store already when they were inserted: they count as new ones until something is saved.
     private var again: [NSManagedObject] = []
     public var hasChanges: Bool { _core.hasChanges || !again.isEmpty }
+    func isNew(_ o: NSManagedObject) -> Bool { again.contains(o) }
     public var autosaveEnabled: Bool { didSet { if autosaveEnabled { listen(); plan() } } }
     public var undoManager: UndoManager? { get { core.undoManager } set { core.undoManager = newValue } }
     public var author: String? { get { core.transactionAuthor } set { core.transactionAuthor = newValue } }
@@ -100,7 +101,10 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public func insert<T: PersistentModel>(_ m: T) {
         let o = m._$o
         if let c = o.managedObjectContext, c !== core { fatalError("Illegal attempt to insert a model in to a different model context. Model \(m.persistentModelID) is already bound to \(String(describing: m.modelContext)) but insert was called on \(self)") }
-        if o.managedObjectContext == nil { o.enter(self); return }
+        if o.managedObjectContext == nil {
+            guard core._takesBack(o) else { o.enter(self); return }
+            _noted("\(type(of: m)): a model that was deleted and saved is inserted again. SwiftData says that it is in the context, and doesn't save it; a new one would be saved.")
+        }
         core.insert(o)
         if !o.isInserted, !again.contains(o) { again.append(o) }
     }
