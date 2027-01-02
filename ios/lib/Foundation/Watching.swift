@@ -208,7 +208,7 @@ extension NSObject {
             if let new = c.new { change[.newKey] = solid(new) as AnyObject }
             if let old = c.old { change[.oldKey] = solid(old) as AnyObject }
             if let indexes = c.indexes { change[.indexesKey] = indexes }
-            if c.prior { change[.notificationIsPriorKey] = true }
+            if c.prior { change[.notificationIsPriorKey] = NSNumber(value: true) }
             observer.observeValue(forKeyPath: path, of: self, change: change, context: context)
         }
         Named.all.append(Named(who: ObjectIdentifier(observer), path: path, context: context, watch: watch))
@@ -243,19 +243,17 @@ final class LiveArray: NSMutableArray, @unchecked Sendable {
         let all = NSMutableArray(array: now as! [Any])
         KeyWatchers.will(of, path, bySetter: true, kind, at)
         f(all)
-        of.setValue(NSArray(array: all), forKey: path)
+        of.setValue(all, forKey: path)
         KeyWatchers.did(of, path, bySetter: true)
     }
+    // Several that are added at the end, and all that go, are told one by one, as Apple does.
     override var count: Int { now.count }
     override func object(at i: Int) -> Any { now.object(at: i) }
     override func add(_ x: Any) { insert(x, at: count) }
     override func insert(_ x: Any, at i: Int) { change(.insertion, [i]) { $0.insert(x, at: i) } }
     override func insert(_ all: [Any], at places: IndexSet) { change(.insertion, places) { $0.insert(all, at: places) } }
-    override func addObjects(from all: [Any]) { if !all.isEmpty { insert(all, at: IndexSet(integersIn: count..<count + all.count)) } }
     override func removeObject(at i: Int) { change(.removal, [i]) { $0.removeObject(at: i) } }
     override func removeObjects(at places: IndexSet) { if !places.isEmpty { change(.removal, places) { $0.removeObjects(at: places) } } }
-    override func removeObjects(in r: NSRange) { removeObjects(at: IndexSet(integersIn: r.location..<r.upperBound)) }
-    override func removeAllObjects() { removeObjects(at: IndexSet(integersIn: 0..<count)) }
     override func replaceObject(at i: Int, with x: Any) { change(.replacement, [i]) { $0.replaceObject(at: i, with: x) } }
     override func replaceObjects(at places: IndexSet, with all: [Any]) { change(.replacement, places) { $0.replaceObjects(at: places, with: all) } }
 }

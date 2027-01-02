@@ -344,7 +344,8 @@ fn with_capital(word: String) String {
     return out
 }
 
-// The member of a class, not of those above it, that has this name: a method, or a variable.
+// The member of a class, not of those above it, that has this name: a method, or a variable. One of
+// the class itself if `statics`.
 pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool, statics: bool) u32 {
     if variable {
         let atom: u32 = w.p.atoms->intern(name.bytes())

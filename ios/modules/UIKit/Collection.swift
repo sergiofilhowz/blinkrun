@@ -866,7 +866,7 @@ import CoreGraphics
         let keys = shown.keys.filter { !$0.isPlate }.sorted(by: order)
         keys.first.map { plate($0.path.section) }
         // What blurs at the top of the screen, and at the bottom.
-        if adjustedContentInset.top > 0 { all += [AskedPiece(self, .other, bounds, in: [AskedPiece(self, .other, CGRect(x: 0, y: bounds.minY, width: bounds.width, height: adjustedContentInset.top + 40), in: [])]), AskedPiece(self, .other, bounds, in: [])] }
+        if !Asked.isDeep, adjustedContentInset.top > 0 { all += [AskedPiece(self, .other, bounds, in: [AskedPiece(self, .other, CGRect(x: 0, y: bounds.minY, width: bounds.width, height: adjustedContentInset.top + 40), in: [])]), AskedPiece(self, .other, bounds, in: [])] }
         for k in keys {
             plate(k.path.section)
             let v = shown[k]!

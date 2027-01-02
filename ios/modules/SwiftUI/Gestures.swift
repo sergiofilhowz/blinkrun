@@ -72,7 +72,7 @@ public struct FocusInteractions: OptionSet, Sendable { public let rawValue: Int;
 extension View {
     public nonisolated func gesture<G: Gesture>(_ g: G, including: GestureMask = .all) -> some View { kept("gesture", g, including) }
     public nonisolated func gesture<G: Gesture>(_ g: G, isEnabled: Bool) -> some View { kept("gesture", g, isEnabled) }
-    public nonisolated func gesture<G: UIGestureRecognizerRepresentable>(_ g: G) -> some View { kept("gesture", g) }
+    public nonisolated func gesture<G: UIGestureRecognizerRepresentable>(_ g: G) -> some View { kept("recognizer", Recognizing(g)) }
     public nonisolated func highPriorityGesture<G: Gesture>(_ g: G, including: GestureMask = .all) -> some View { kept("highPriorityGesture", g, including) }
     public nonisolated func highPriorityGesture<G: Gesture>(_ g: G, isEnabled: Bool) -> some View { kept("highPriorityGesture", g, isEnabled) }
     public nonisolated func simultaneousGesture<G: Gesture>(_ g: G, including: GestureMask = .all) -> some View { kept("simultaneousGesture", g, including) }

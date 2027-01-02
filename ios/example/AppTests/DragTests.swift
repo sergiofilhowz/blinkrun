@@ -290,13 +290,13 @@ import XCTest
         XCTAssertEqual(said, ["text has 10+15"])
     }
     /// What goes with the finger: as it was, larger, with a sign of what would become of it.
+    private func px(_ x: CGFloat, _ y: CGFloat) -> [Int] {
+        let i = UIScreen.main.picture().cgImage!, c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        c.draw(i.cropping(to: CGRect(x: (x * 3).rounded(.down), y: (y * 3).rounded(.down), width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (0..<3).map { Int(c.data!.load(fromByteOffset: $0, as: UInt8.self)) }
+    }
     func testThePictureGoesWithTheFinger() {
         show(column { row(.clear); Color(red: 1, green: 0, blue: 0).frame(width: 100, height: 50).draggable("x"); Color.white.frame(width: 402, height: 250); row(.white).dropDestination(for: String.self) { _, _ in true } }.background(.white))
-        func px(_ x: CGFloat, _ y: CGFloat) -> [Int] {
-            let i = UIScreen.main.picture().cgImage!, c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            c.draw(i.cropping(to: CGRect(x: (x * 3).rounded(.down), y: (y * 3).rounded(.down), width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            return (0..<3).map { Int(c.data!.load(fromByteOffset: $0, as: UInt8.self)) }
-        }
         let f = Finger(CGPoint(x: 201, y: 125), in: window)
         f.down(); wait(1.2)
         XCTAssertEqual(px(201 + 53, 125), [255, 0, 0])
@@ -313,7 +313,8 @@ import XCTest
     }
 
     private final class Ends: NSObject, UIDragInteractionDelegate, UIDropInteractionDelegate {
-        var said: [String] = [], words: [String] = []
+        var said: [String] = [], words: [String] = [], seen: UITargetedDragPreview?
+        func dragInteraction(_ i: UIDragInteraction, previewForLifting: UIDragItem, session: any UIDragSession) -> UITargetedDragPreview? { seen }
         func dragInteraction(_ i: UIDragInteraction, itemsForBeginning s: any UIDragSession) -> [UIDragItem] { said.append("asked"); return [UIDragItem(itemProvider: NSItemProvider(object: "from UIKit" as NSString))] }
         func dragInteraction(_ i: UIDragInteraction, sessionWillBegin s: any UIDragSession) { said.append("begins") }
         func dragInteraction(_ i: UIDragInteraction, session s: any UIDragSession, didEndWith o: UIDropOperation) { said.append("ended \(o.rawValue)") }
@@ -334,6 +335,23 @@ import XCTest
         wait(0.1)
         XCTAssertEqual(ends.said.filter { !$0.hasPrefix("ended") }, ["asked", "begins", "enters", "drops at 40"])
         XCTAssertEqual(ends.words, ["from UIKit"])
+    }
+    /// What is lifted may be a view that is nowhere, at a place that the app says, and turned.
+    func testWhatIsLiftedLiesWhereTheAppSays() {
+        let ends = Ends(), from = UIView(frame: CGRect(x: 0, y: 100, width: 402, height: 100)), c = UIViewController(), own = UIView(frame: CGRect(x: 0, y: 0, width: 80, height: 20))
+        from.addInteraction(UIDragInteraction(delegate: ends))
+        own.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        c.view.backgroundColor = .white
+        c.view.addSubview(from)
+        window.rootViewController = c
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        ends.seen = UITargetedDragPreview(view: own, parameters: UIDragPreviewParameters(), target: UIDragPreviewTarget(container: from, center: CGPoint(x: 100, y: 50), transform: CGAffineTransform(rotationAngle: .pi / 2)))
+        let f = Finger(CGPoint(x: 100, y: 150), in: window)
+        f.down(); wait(1.2)
+        XCTAssertEqual(px(100, 115), [255, 0, 0])
+        XCTAssertGreaterThan(px(135, 150)[1], 200)
+        f.up(); wait(0.5)
     }
     func testWhatIsCarriedSaysItsTypes() async throws {
         func types(_ t: some Transferable) -> [String] { let p = NSItemProvider(); p.register(t); return p.registeredTypeIdentifiers }

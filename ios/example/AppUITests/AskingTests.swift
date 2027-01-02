@@ -248,7 +248,23 @@ final class OverTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Behind it"].exists)
     }
     func testUnderACover() throws { try look(under: "Cover", "On the cover") }
+    /// A tap goes to where the button is, whatever lies over it, and nobody complains: what lies there has the finger.
+    func testATapOnWhatIsCovered() {
+        let below = app.buttons["Below"]
+        below.tap()
+        XCTAssertEqual(below.value as? String, "1")
+        app.buttons["Cover"].tap()
+        XCTAssertTrue(app.staticTexts["On the cover"].waitForExistence(timeout: 2))
+        XCTAssertTrue(below.waitForExistence(timeout: 1))
+        XCTAssertFalse(below.isHittable)
+        below.tap()
+        below.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        below.swipeUp()
+        XCTAssertEqual(below.value as? String, "1")
+        XCTAssertTrue(app.staticTexts["On the cover"].exists)
+    }
 }
+
 /// What scrolls has one thing in it that is as large as it can scroll over, and a lazy stack is one more around its rows.
 final class RollingTests: XCTestCase {
     func testWhatIsInWhatScrolls() throws {

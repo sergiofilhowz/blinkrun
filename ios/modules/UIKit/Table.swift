@@ -417,6 +417,10 @@ import CoreGraphics
         UIView.performWithoutAnimation { (c.layer.cornerRadius, c.layer.maskedCorners, c.layer.masksToBounds) = (r, m, r > 0) }
         c.setNeedsLayout()
     }
+    open override func adjustedContentInsetDidChange() {
+        super.adjustedContentInsetDidChange()
+        if style == .plain, let c = cells[IndexPath(row: 0, section: 0)] { lines(of: c) }
+    }
     /// The lines of a row, which depend on where it is and on the one after it.
     func lines(of c: UITableViewCell) {
         guard let i = indexPath(for: c) ?? nil, let p = parts?[i.section] else { return c.lines(top: false, bottom: false, whole: false) }
@@ -424,7 +428,8 @@ import CoreGraphics
         let last = i.row == p.rows.count - 1, next = cells[IndexPath(row: i.row + 1, section: i.section)], bare = c.isMarked || !last && next?.isMarked == true && !edits || c.isCarried
         c.isLast = last
         switch style {
-        case .plain: c.lines(top: false, bottom: !bare && !(last && p.foot > 0), whole: false)
+        // The very first has one over it too, if the table goes on under a bar and nothing else comes first.
+        case .plain: c.lines(top: i == IndexPath(row: 0, section: 0) && p.head == 0 && tableHeaderView == nil && adjustedContentInset.top > 0 && !c.isMarked, bottom: !bare && !(last && p.foot > 0), whole: false)
         case .grouped: c.lines(top: i.row == 0 && !c.isMarked, bottom: !bare, whole: last)
         case .insetGrouped: c.lines(top: false, bottom: !bare && !last, whole: false)
         }
