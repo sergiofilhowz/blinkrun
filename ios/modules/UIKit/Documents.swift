@@ -8,11 +8,14 @@ extension NSAttributedString {
     @_foreign("NSAttributedStringDocumentType") public nonisolated struct DocumentType: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         public static let plain = Self(rawValue: "NSPlainText"), rtf = Self(rawValue: "NSRTF"), rtfd = Self(rawValue: "NSRTFD"), html = Self(rawValue: "NSHTML")
     }
     @_foreign("NSAttributedStringDocumentAttributeKey") public nonisolated struct DocumentAttributeKey: NamedText, Hashable, Sendable {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+        public static let cocoaVersionDocumentAttribute = Self(rawValue: "CocoaRTFVersion"), defaultFontExcluded = Self(rawValue: "DefaultFontExcluded")
         public static let documentType = Self(rawValue: "DocumentType"), characterEncoding = Self(rawValue: "CharacterEncoding"), defaultAttributes = Self(rawValue: "DefaultAttributes"), paperSize = Self(rawValue: "PaperSize"), paperMargin = Self(rawValue: "PaperMargin")
         public static let viewSize = Self(rawValue: "ViewSize"), viewZoom = Self(rawValue: "ViewZoom"), viewMode = Self(rawValue: "ViewMode"), readOnly = Self(rawValue: "ReadOnly"), backgroundColor = Self(rawValue: "BackgroundColor"), hyphenationFactor = Self(rawValue: "HyphenationFactor")
         public static let defaultTabInterval = Self(rawValue: "DefaultTabInterval"), textLayoutSections = Self(rawValue: "NSTextLayoutSectionsAttribute"), textScaling = Self(rawValue: "TextScaling"), sourceTextScaling = Self(rawValue: "SourceTextScaling"), defaultAttributesSource = Self(rawValue: "DefaultAttributesSource")
@@ -21,7 +24,9 @@ extension NSAttributedString {
         public let rawValue: String
         public init(rawValue: String) { self.rawValue = rawValue }
         public static let documentType = Self(rawValue: "DocumentType"), characterEncoding = Self(rawValue: "CharacterEncoding"), defaultAttributes = Self(rawValue: "DefaultAttributes"), targetTextScaling = Self(rawValue: "TargetTextScaling"), sourceTextScaling = Self(rawValue: "SourceTextScaling")
+        public init(_ rawValue: String) { self.rawValue = rawValue }
         static let baseURL = Self(rawValue: "BaseURL")
+        public static let textKit1ListMarkerFormatDocumentOption = Self(rawValue: "TextKit1ListMarkerFormat")
     }
     public nonisolated convenience init(data d: Data, options o: [DocumentReadingOptionKey: Any] = [:], documentAttributes known: AutoreleasingUnsafeMutablePointer<NSDictionary?>?) throws {
         let (t, a) = try Documents.read(d, o)

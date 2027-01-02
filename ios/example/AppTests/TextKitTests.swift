@@ -886,6 +886,58 @@ import XCTest
         v.undoManager?.undo()
         XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 2, effectiveRange: nil))
     }
+    func testChosenWordsGetBoldAndUnderlined() {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        (v.font, v.text, v.selectedRange) = (.systemFont(ofSize: 17), "one two three", NSRange(location: 4, length: 3))
+        func traits(_ i: Int) -> UIFontDescriptor.SymbolicTraits { (v.textStorage.attribute(.font, at: i, effectiveRange: nil) as! UIFont).fontDescriptor.symbolicTraits }
+        XCTAssertFalse(v.canPerformAction(#selector(UIResponder.toggleBoldface(_:)), withSender: nil))
+        v.allowsEditingTextAttributes = true
+        XCTAssertTrue(v.canPerformAction(#selector(UIResponder.toggleBoldface(_:)), withSender: nil))
+        XCTAssertFalse(v.canPerformAction(#selector(UIResponder.alignCenter(_:)), withSender: nil))
+        v.toggleBoldface(nil)
+        v.toggleUnderline(nil)
+        XCTAssertTrue(traits(4).contains(.traitBold) && !traits(3).contains(.traitBold) && !traits(7).contains(.traitBold))
+        XCTAssertEqual(v.textStorage.attribute(.underlineStyle, at: 5, effectiveRange: nil) as? Int, 1)
+        XCTAssertEqual(v.selectedRange, NSRange(location: 4, length: 3))
+        // As not all of these are, all get it, and then none.
+        v.selectedRange = NSRange(location: 0, length: 7)
+        v.toggleBoldface(nil)
+        XCTAssertTrue(traits(0).contains(.traitBold) && traits(5).contains(.traitBold))
+        v.toggleBoldface(nil)
+        XCTAssertFalse(traits(0).contains(.traitBold) || traits(5).contains(.traitBold))
+        // What is done in one turn goes back at once.
+        v.undoManager?.undo()
+        XCTAssertFalse(traits(4).contains(.traitBold))
+        XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 5, effectiveRange: nil))
+    }
+    func testWhatATextIsCalledByOthers() throws {
+        XCTAssertEqual(NSAttributedString.DocumentType("NSRTF"), .rtf)
+        let t = NSMutableAttributedString(string: "ab\u{FFFC}")
+        t.addAttribute(.attachment, value: NSTextAttachment(), range: NSRange(location: 2, length: 1))
+        XCTAssertFalse(t.prefersRTFD(in: NSRange(location: 0, length: 2)))
+        XCTAssertTrue(t.prefersRTFD(in: NSRange(location: 0, length: 3)))
+        // Names of UIKit's in a text of Swift's, there and back.
+        var s = AttributedString("words")
+        s.uiKit.textItemTag = "tag"
+        let old = NSAttributedString(s)
+        XCTAssertEqual(old.attribute(.textItemTag, at: 0, effectiveRange: nil) as? String, "tag")
+        XCTAssertEqual(try AttributedString(old, including: \.uiKit).uiKit.textItemTag, "tag")
+        let p = UIPasteConfiguration(typeIdentifiersForAcceptingClass: NSString.self), n = p.acceptableTypeIdentifiers.count
+        p.addTypeIdentifiers(forAccepting: NSURL.self)
+        XCTAssertGreaterThan(p.acceptableTypeIdentifiers.count, n)
+        XCTAssertEqual(UITraitCollection(resolvesNaturalAlignmentWithBaseWritingDirection: false).resolvesNaturalAlignmentWithBaseWritingDirection, false)
+    }
+    func testItemsOfAMenuComeFromWhoHasTheFocus() {
+        final class Own: UITextView { override func provider(for e: UIDeferredMenuElement) -> UIDeferredMenuElement.Provider? { e.identifier.rawValue == "mine" ? .init { $0([UIAction(title: "Of the text") { _ in }]) } : nil } }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), v = Own(frame: w.bounds)
+        w.addSubview(v)
+        w.makeKeyAndVisible()
+        v.becomeFirstResponder()
+        let one = UIDeferredMenuElement.usingFocus(identifier: .init("mine"), shouldCacheItems: false), other = UIDeferredMenuElement.usingFocus(identifier: .init("other"), shouldCacheItems: false)
+        XCTAssertEqual(v.provider(for: one) != nil, true)
+        XCTAssertNil(v.provider(for: other))
+        w.isHidden = true
+    }
     func testATextKeepsRoomForWordsToCome() throws {
         let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
         (v.font, v.text, v.selectedRange) = (.systemFont(ofSize: 17), "one two", NSRange(location: 3, length: 0))

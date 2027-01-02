@@ -714,7 +714,7 @@ extension NSAttributedString {
             var r = NSRange()
             let a = attributes(at: at, effectiveRange: &r), end = max(at + 1, min(units.count, NSMaxRange(r)))
             let one = a[.attachment] as? NSTextAttachment
-            if let one { stands.append((runs.count, at, one, a)) }
+            if let one { stands.append((runs.count, at, one, a)) } else if units[at] == 0xFFFC, a[.adaptiveImageGlyph] != nil { unready("a picture that stands for a letter (NSAdaptiveImageGlyph)") as Void }
             let font = NSAttributedString.Key.shaped(a[.font] as? CTFont ?? usual, a)
             runs.append(.init(count: end - at, font: font, kern: CGFloat(number(a[.tracking]) ?? number(a[.kern]) ?? 0), lift: NSAttributedString.Key.lift(a, font), room: one == nil ? nil : .zero, tall: a[.tall] as? CTFont, language: a[.language] as? String ?? Self.spoken, hyphenates: font.isOfStyle, typeset: a[.typeset] as? String, follows: a[.tightened] != nil && at > 0 && runs.last?.font == font))
             if a[.tracking] == nil, let k = number(a[.kern]), k == 0 { runs[runs.count - 1].pairs = false }

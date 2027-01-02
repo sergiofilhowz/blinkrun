@@ -350,13 +350,22 @@ extension AttributeScopes {
         public enum TrackingAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.Tracking" }
         public enum BaselineOffsetAttribute: AttributedStringKey { public typealias Value = CGFloat; public static let name = "SwiftUI.BaselineOffset" }
         public let font: FontAttribute, foregroundColor: ForegroundColorAttribute, backgroundColor: BackgroundColorAttribute, strikethroughStyle: StrikethroughStyleAttribute, underlineStyle: UnderlineStyleAttribute, kern: KerningAttribute, tracking: TrackingAttribute, baselineOffset: BaselineOffsetAttribute
+        public enum AdaptiveImageGlyphAttribute: AttributedStringKey { public typealias Value = AttributedString.AdaptiveImageGlyph; public static let name = NSAttributedString.Key.adaptiveImageGlyph.rawValue }
+        public let adaptiveImageGlyph: AdaptiveImageGlyphAttribute, lineHeight: CoreTextAttributes.LineHeightAttribute, alignment: CoreTextAttributes.TextAlignmentAttribute
         public let foundation: FoundationAttributes
+    }
+    /// What lines and paragraphs are, in names that all of Apple's texts share.
+    public enum CoreTextAttributes {
+        public enum LineHeightAttribute: AttributedStringKey { public typealias Value = AttributedString.LineHeight; public static let name = "CTLineHeight" }
+        public enum TextAlignmentAttribute: AttributedStringKey { public typealias Value = AttributedString.TextAlignment; public static let name = "CTTextAlignment" }
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
 }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.SwiftUIAttributes, T>) -> T { self[T.self] } }
 
 extension AttributedString {
+    /// The side that a paragraph stands at, whatever way it is read.
+    public enum TextAlignment: Hashable, Sendable { case left, right, center }
     /// How far a line is from the next.
     public struct LineHeight: Hashable, Sendable {
         enum Own: Hashable, Sendable { case normal, exact(CGFloat), times(CGFloat), lead(CGFloat) }

@@ -136,11 +136,18 @@ import CoreGraphics
     open func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) { next?.pressesCancelled(presses, with: event) }
     open func motionBegan(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
     @objc(motionEnded:withEvent:) open func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
+    open func motionCancelled(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {}
+    /// The keys of a headset go to who plays something (MPRemoteCommandCenter); nobody is told here.
+    open func remoteControlReceived(with event: UIEvent?) {}
+    open var inputAccessoryViewController: UIInputViewController? { nil }
+    /// Which keyboard was used last for that name is forgotten; none is remembered here.
+    public class func clearTextInputContextIdentifier(_ identifier: String) {}
+    open func provider(for deferredElement: UIDeferredMenuElement) -> UIDeferredMenuElement.Provider? { nil }
 
     open var keyCommands: [UIKeyCommand]? { nil }
     open var undoManager: UndoManager? { next?.undoManager }
     open var editingInteractionConfiguration: UIEditingInteractionConfiguration { .default }
-    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:", "pasteAndGo:", "pasteAndSearch:", "increaseSize:", "decreaseSize:", "makeTextWritingDirectionLeftToRight:", "makeTextWritingDirectionRightToLeft:", "find:", "findAndReplace:", "findNext:", "findPrevious:", "useSelectionForFind:", "duplicate:", "move:", "rename:", "export:", "printContent:"]
+    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:", "pasteAndGo:", "pasteAndSearch:", "increaseSize:", "decreaseSize:", "makeTextWritingDirectionLeftToRight:", "makeTextWritingDirectionRightToLeft:", "find:", "findAndReplace:", "findNext:", "findPrevious:", "useSelectionForFind:", "duplicate:", "move:", "rename:", "export:", "printContent:", "alignCenter:", "alignJustified:", "alignLeft:", "alignRight:", "newFromPasteboard:", "performClose:", "toggleInspector:", "toggleSidebar:", "showWritingTools:", "updateTextAttributesWithConversionHandler:"]
     /// Whether this one takes the action itself: any that its class declares, and the standard ones only if another class than this has them.
     open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         guard let has = action._holder(in: self) else { return false }
@@ -184,6 +191,16 @@ import CoreGraphics
     open func rename(_ sender: Any?) {}
     open func export(_ sender: Any?) {}
     open func printContent(_ sender: Any?) {}
+    open func alignCenter(_ sender: Any?) {}
+    open func alignJustified(_ sender: Any?) {}
+    open func alignLeft(_ sender: Any?) {}
+    open func alignRight(_ sender: Any?) {}
+    open func newFromPasteboard(_ sender: Any?) {}
+    open func performClose(_ sender: Any?) {}
+    open func toggleInspector(_ sender: Any?) {}
+    open func toggleSidebar(_ sender: Any?) {}
+    open func showWritingTools(_ sender: Any) {}
+    @objc(updateTextAttributesWithConversionHandler:) open func updateTextAttributes(conversionHandler: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) {}
     open func buildMenu(with builder: any UIMenuBuilder) {}
     open func validate(_ command: UICommand) {}
     open func updateUserActivityState(_ activity: NSUserActivity) {}
@@ -252,6 +269,16 @@ import CoreGraphics
     @objc optional func rename(_ sender: Any?)
     @objc optional func export(_ sender: Any?)
     @objc optional func printContent(_ sender: Any?)
+    @objc optional func alignCenter(_ sender: Any?)
+    @objc optional func alignJustified(_ sender: Any?)
+    @objc optional func alignLeft(_ sender: Any?)
+    @objc optional func alignRight(_ sender: Any?)
+    @objc optional func newFromPasteboard(_ sender: Any?)
+    @objc optional func performClose(_ sender: Any?)
+    @objc optional func toggleInspector(_ sender: Any?)
+    @objc optional func toggleSidebar(_ sender: Any?)
+    @objc optional func showWritingTools(_ sender: Any)
+    @objc(updateTextAttributesWithConversionHandler:) optional func updateTextAttributes(conversionHandler: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any])
 }
 extension UIResponder: UIResponderStandardEditActions {}
 @_foreign public nonisolated enum UIEditingInteractionConfiguration: Int, Sendable { case none, `default` }

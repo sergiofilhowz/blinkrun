@@ -24,6 +24,7 @@ public final class UITextAlternatives: NSObject, Sendable {
 @_foreign public nonisolated enum UITextAlternativeStyle: Int, Sendable { case none, lowConfidence }
 /// What a keyboard proposes for an answer. Nobody proposes anything here.
 @MainActor @preconcurrency open class UIInputSuggestion: NSObject { override init() { super.init() } }
+@MainActor @preconcurrency open class UISmartReplySuggestion: UIInputSuggestion { open var smartReply: String { "" } }
 /// Room that a text keeps for words that are still to come.
 @MainActor @preconcurrency open class UITextPlaceholder: NSObject {
     private final class Gap: NSTextAttachment { override func image(forBounds b: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { UIImage() } }
@@ -57,7 +58,40 @@ open nonisolated class NSAdaptiveImageGlyph: NSObject, NSCopying, NSSecureCoding
     open override func isEqual(_ o: Any?) -> Bool { (o as? NSAdaptiveImageGlyph)?.imageContent == imageContent }
     open override var hash: Int { imageContent.hashValue }
 }
-extension NSAttributedString.Key { public static let adaptiveImageGlyph = NSAttributedString.Key("CTAdaptiveImageProvider") }
+extension NSAttributedString.Key { public static let adaptiveImageGlyph = NSAttributedString.Key("CTAdaptiveImageProvider"), textHighlightStyle = NSAttributedString.Key("NSTextHighlightStyle"), textHighlightColorScheme = NSAttributedString.Key("NSTextHighlightColorScheme") }
+extension Notification.Name { public static let unsupportedAttributeAddedNotification = Notification.Name("NSTextContentStorageUnsupportedAttributeAddedNotification") }
+extension NSAttributedString {
+    @_foreign("NSTextHighlightStyle") public nonisolated struct TextHighlightStyle: NamedText, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+        public static let `default` = Self(rawValue: "NSTextHighlightStyleDefault")
+    }
+    @_foreign("NSTextHighlightColorScheme") public nonisolated struct TextHighlightColorScheme: NamedText, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+        public static let `default` = Self(rawValue: "NSTextHighlightColorSchemeDefault"), purple = Self(rawValue: "NSTextHighlightColorSchemePurple"), pink = Self(rawValue: "NSTextHighlightColorSchemePink")
+        public static let orange = Self(rawValue: "NSTextHighlightColorSchemeOrange"), mint = Self(rawValue: "NSTextHighlightColorSchemeMint"), blue = Self(rawValue: "NSTextHighlightColorSchemeBlue")
+    }
+    @_foreign("NSTextLayoutSectionKey") public nonisolated struct TextLayoutSectionKey: NamedText, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public static let orientation = Self(rawValue: "NSTextLayoutSectionOrientation"), range = Self(rawValue: "NSTextLayoutSectionRange")
+    }
+}
+extension AttributedString {
+    public struct AdaptiveImageGlyph: Hashable, Sendable {
+        let own: NSAdaptiveImageGlyph
+        public init(_ g: NSAdaptiveImageGlyph) { own = g }
+        public init(imageContent: Data) { own = NSAdaptiveImageGlyph(imageContent: imageContent) }
+        public var imageContent: Data { own.imageContent }
+        public var contentIdentifier: String { own.contentIdentifier }
+        public var contentDescription: String { own.contentDescription }
+        public static var contentType: UTType { NSAdaptiveImageGlyph.contentType }
+    }
+}
+extension NSAdaptiveImageGlyph { public convenience init(_ g: AttributedString.AdaptiveImageGlyph) { self.init(imageContent: g.imageContent) } }
 extension NSAttributedString {
     public convenience init(adaptiveImageGlyph g: NSAdaptiveImageGlyph, attributes a: [NSAttributedString.Key: Any] = [:]) { self.init(string: "\u{FFFC}", attributes: a.merging([.adaptiveImageGlyph: g]) { $1 }) }
 }

@@ -13,6 +13,8 @@ public nonisolated enum UITraitActiveAppearance: UITraitDefinition { public stat
 public nonisolated enum UITraitSceneCaptureState: UITraitDefinition { public static let defaultValue = UISceneCaptureState.inactive }
 public nonisolated enum UITraitToolbarItemPresentationSize: UITraitDefinition { public static let defaultValue = UINSToolbarItemPresentationSize.unspecified }
 public nonisolated enum UITraitTypesettingLanguage: UITraitDefinition { public static let defaultValue: Locale.Language? = nil }
+/// Where words with no side of their own stand: by the first letter of their paragraph, or as the phone is read.
+public nonisolated struct UITraitResolvesNaturalAlignmentWithBaseWritingDirection: UITraitDefinition { public static let defaultValue = true }
 public nonisolated enum UITraitImageDynamicRange: UITraitDefinition { public static let defaultValue = UIImage.DynamicRange.standard }
 
 extension UIMutableTraits {
@@ -22,6 +24,7 @@ extension UIMutableTraits {
     public var sceneCaptureState: UISceneCaptureState { get { self[UITraitSceneCaptureState.self] } set { self[UITraitSceneCaptureState.self] = newValue } }
     public var toolbarItemPresentationSize: UINSToolbarItemPresentationSize { get { self[UITraitToolbarItemPresentationSize.self] } set { self[UITraitToolbarItemPresentationSize.self] = newValue } }
     public var typesettingLanguage: Locale.Language? { get { self[UITraitTypesettingLanguage.self] } set { self[UITraitTypesettingLanguage.self] = newValue } }
+    public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { get { self[UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] } set { self[UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] = newValue } }
     public var imageDynamicRange: UIImage.DynamicRange { get { self[UITraitImageDynamicRange.self] } set { self[UITraitImageDynamicRange.self] = newValue } }
     public var userInterfaceIdiom: UIUserInterfaceIdiom { get { self[UITraitUserInterfaceIdiom.self] } set { self[UITraitUserInterfaceIdiom.self] = newValue } }
     public var layoutDirection: UIUserInterfaceLayoutDirection { get { self[UITraitLayoutDirection.self] } set { self[UITraitLayoutDirection.self] = newValue } }
@@ -35,10 +38,12 @@ extension UITraitCollection {
     public var sceneCaptureState: UISceneCaptureState { self[UITraitSceneCaptureState.self] }
     public var toolbarItemPresentationSize: UINSToolbarItemPresentationSize { self[UITraitToolbarItemPresentationSize.self] }
     public var typesettingLanguage: Locale.Language? { self[UITraitTypesettingLanguage.self] }
+    public var resolvesNaturalAlignmentWithBaseWritingDirection: Bool { self[UITraitResolvesNaturalAlignmentWithBaseWritingDirection.self] }
     public var imageDynamicRange: UIImage.DynamicRange { self[UITraitImageDynamicRange.self] }
 
     public convenience init(userInterfaceIdiom v: UIUserInterfaceIdiom) { self.init { $0.userInterfaceIdiom = v } }
     public convenience init(verticalSizeClass v: UIUserInterfaceSizeClass) { self.init { $0.verticalSizeClass = v } }
+    public convenience init(resolvesNaturalAlignmentWithBaseWritingDirection v: Bool) { self.init { $0.resolvesNaturalAlignmentWithBaseWritingDirection = v } }
     public convenience init(layoutDirection v: UIUserInterfaceLayoutDirection) { self.init { $0.layoutDirection = v } }
     public convenience init(accessibilityContrast v: UIAccessibilityContrast) { self.init { $0.accessibilityContrast = v } }
     public convenience init(userInterfaceLevel v: UIUserInterfaceLevel) { self.init { $0.userInterfaceLevel = v } }

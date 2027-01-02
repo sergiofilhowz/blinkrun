@@ -121,12 +121,17 @@ extension UITextDropDelegate {
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidExit: any UIDropSession) {}
     public func textDroppableView(_ v: UIView & UITextDroppable, dropSessionDidEnd: any UIDropSession) {}
 }
-@MainActor @preconcurrency public final class UIPasteConfiguration: NSObject, NSCopying {
+@MainActor @preconcurrency open class UIPasteConfiguration: NSObject, NSCopying, NSSecureCoding {
     public var acceptableTypeIdentifiers: [String]
     public override init() { acceptableTypeIdentifiers = []; super.init() }
     public init(acceptableTypeIdentifiers a: [String]) { acceptableTypeIdentifiers = a; super.init() }
     public convenience init(forAccepting t: any NSItemProviderReading.Type) { self.init(acceptableTypeIdentifiers: t.readableTypeIdentifiersForItemProvider) }
+    public convenience init(typeIdentifiersForAcceptingClass t: any NSItemProviderReading.Type) { self.init(forAccepting: t) }
     public func addAcceptableTypeIdentifiers(_ a: [String]) { acceptableTypeIdentifiers += a }
+    public func addTypeIdentifiers(forAccepting t: any NSItemProviderReading.Type) { addAcceptableTypeIdentifiers(t.readableTypeIdentifiersForItemProvider) }
+    public nonisolated class var supportsSecureCoding: Bool { true }
+    public required init?(coder c: NSCoder) { acceptableTypeIdentifiers = c.decodeObject(of: [NSArray.self, NSString.self], forKey: "acceptableTypeIdentifiers") as? [String] ?? []; super.init() }
+    public func encode(with c: NSCoder) { c.encode(acceptableTypeIdentifiers as NSArray, forKey: "acceptableTypeIdentifiers") }
     public func copy(with zone: NSZone? = nil) -> Any { UIPasteConfiguration(acceptableTypeIdentifiers: acceptableTypeIdentifiers) }
 }
 @MainActor @preconcurrency public protocol UIPasteConfigurationSupporting: NSObjectProtocol { var pasteConfiguration: UIPasteConfiguration? { get set } }

@@ -695,6 +695,7 @@ extension UITextViewDelegate {
             seen {
                 UIGraphicsPushContext(ctx)
                 if let m = newer?.layout, m.isDrawnByFragments { m.draw(all, at: corner, in: ctx) } else {
+                    marks(all, at: corner)
                     laying.drawBackground(forGlyphRange: all, at: corner)
                     laying.drawGlyphs(forGlyphRange: all, at: corner)
                 }
@@ -703,6 +704,16 @@ extension UITextViewDelegate {
             ctx.write(into: list)
         }
         if isFirstResponder, isEditable, picked.length == 0 { Looks.caret(into: list, in: edge(picked.location), of: self) }
+    }
+    // MARK: Words marked as with a pen
+    /// How they look, if an app says it. Apple's own colours aren't known yet.
+    open var textHighlightAttributes: [NSAttributedString.Key: Any]! { didSet { setNeedsDisplay() } }
+    open func drawTextHighlightBackground(for r: NSTextRange, origin: CGPoint) { unready("words marked as with a pen (textHighlightStyle)") }
+    private func marks(_ g: NSRange, at corner: CGPoint) {
+        let r = laying.characterRange(forGlyphRange: g, actualGlyphRange: nil)
+        textStorage.enumerateAttribute(.textHighlightStyle, in: NSIntersectionRange(r, NSRange(location: 0, length: textStorage.length)), options: []) { v, r, _ in
+            if v != nil, let one = NSTextRange(location: Mark(r.location), end: Mark(NSMaxRange(r))) { drawTextHighlightBackground(for: one, origin: corner) }
+        }
     }
     /// Some of its letters alone, where they are.
     func letters(_ r: NSRange, into list: DisplayList, scale: CGFloat) {
@@ -797,9 +808,32 @@ extension UITextViewDelegate {
         case "find:", "findNext:", "findPrevious:": findInteraction != nil
         case "findAndReplace:": findInteraction != nil && isEditable
         case "useSelectionForFind:": findInteraction != nil && picked.length > 0
+        case "toggleBoldface:", "toggleItalics:", "toggleUnderline:": isEditable && allowsEditingTextAttributes
+        case "pasteAndMatchStyle:": isEditable && allowsEditingTextAttributes && UIPasteboard.general.hasStrings
         default: super.canPerformAction(action, withSender: sender)
         }
     }
+    /// All of the chosen words get the trait unless all have it.
+    private func toggle(_ t: UIFontDescriptor.SymbolicTraits) {
+        let usual = UIFont.systemFont(ofSize: 17)
+        var all = true
+        if picked.length > 0 { textStorage.enumerateAttribute(.font, in: picked, options: []) { f, _, stop in if !(f as? UIFont ?? usual).fontDescriptor.symbolicTraits.contains(t) { all = false; stop.pointee = true } } }
+        else { all = (typingAttributes[.font] as? UIFont ?? usual).fontDescriptor.symbolicTraits.contains(t) }
+        updateTextAttributes { a in
+            let f = a[.font] as? UIFont ?? usual, d = f.fontDescriptor
+            return a.merging([.font: d.withSymbolicTraits(all ? d.symbolicTraits.subtracting(t) : d.symbolicTraits.union(t)).map { UIFont(descriptor: $0, size: f.pointSize) } ?? f]) { $1 }
+        }
+    }
+    open override func toggleBoldface(_ sender: Any?) { toggle(.traitBold) }
+    open override func toggleItalics(_ sender: Any?) { toggle(.traitItalic) }
+    open override func toggleUnderline(_ sender: Any?) {
+        func has(_ v: Any?) -> Bool { (v as? Int ?? 0) != 0 }
+        var all = true
+        if picked.length > 0 { textStorage.enumerateAttribute(.underlineStyle, in: picked, options: []) { v, _, stop in if !has(v) { all = false; stop.pointee = true } } } else { all = has(typingAttributes[.underlineStyle]) }
+        updateTextAttributes { a in var a = a; a[.underlineStyle] = all ? nil : NSUnderlineStyle.single.rawValue; return a }
+    }
+    /// The words alone, as one writes here.
+    open override func pasteAndMatchStyle(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { insertText(s) } }
     open override func find(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: false) }
     open override func findAndReplace(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: true) }
     open override func findNext(_ sender: Any?) { findInteraction?.findNext() }
@@ -1005,7 +1039,7 @@ extension UITextViewDelegate {
     open func dictationRecordingDidEnd() {}
     open func dictationRecognitionFailed() {}
     /// New looks for what is chosen, or for what is written next where nothing is.
-    open func updateTextAttributes(conversionHandler f: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) {
+    open override func updateTextAttributes(conversionHandler f: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) {
         guard picked.length > 0 else { typingAttributes = f(typingAttributes); return }
         let was = textStorage.attributedSubstring(from: picked), new = NSMutableAttributedString(attributedString: was)
         was.enumerateAttributes(in: NSRange(location: 0, length: was.length), options: []) { a, r, _ in new.setAttributes(f(a), range: r) }

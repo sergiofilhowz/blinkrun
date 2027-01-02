@@ -326,6 +326,8 @@ extension NSAttributedString {
 
 nonisolated extension NSAttributedString {
     /// Whether there is a picture in a part of it.
+    /// Pictures and files don't go into plain RTF.
+    public func prefersRTFD(in r: NSRange) -> Bool { containsAttachments(in: r) }
     public func containsAttachments(in r: NSRange) -> Bool {
         var has = false
         enumerateAttribute(.attachment, in: r) { a, one, stop in

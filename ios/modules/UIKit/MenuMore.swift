@@ -10,6 +10,28 @@
     private init(keeps: Bool, _ make: @escaping (@escaping ([UIMenuElement]) -> Void) -> Void) { (self.make, self.keeps) = (make, keeps); super.init(String(system: "Loading…"), nil) }
     public convenience init(_ elementProvider: @escaping (@escaping ([UIMenuElement]) -> Void) -> Void) { self.init(keeps: true, elementProvider) }
     public class func uncached(_ elementProvider: @escaping (@escaping ([UIMenuElement]) -> Void) -> Void) -> UIDeferredMenuElement { UIDeferredMenuElement(keeps: false, elementProvider) }
+    public nonisolated struct Identifier: RawRepresentable, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+        public init(_ rawValue: String) { self.rawValue = rawValue }
+    }
+    /// Who has elements for one that asks who has the focus.
+    @MainActor @preconcurrency open class Provider: NSObject {
+        let make: (@escaping ([UIMenuElement]) -> Void) -> Void
+        public init(_ elementProvider: @escaping (@escaping ([UIMenuElement]) -> Void) -> Void) { make = elementProvider; super.init() }
+    }
+    public private(set) var identifier = Identifier("")
+    /// Its elements come from the first one that has some, from who takes the keys on up.
+    public class func usingFocus(identifier: Identifier, shouldCacheItems: Bool) -> UIDeferredMenuElement {
+        weak var made: UIDeferredMenuElement?
+        let one = UIDeferredMenuElement(keeps: shouldCacheItems) { done in
+            var at: UIResponder? = UIApplication.shared.keyWindow?.first ?? UIApplication.shared
+            while let r = at, let made { if let p = r.provider(for: made) { return p.make(done) }; at = r.next }
+            done([])
+        }
+        (made, one.identifier) = (one, identifier)
+        return one
+    }
     func ask(_ then: @escaping ([UIMenuElement]) -> Void) {
         make { [weak self] all in
             if let self, keeps { kept = all }
