@@ -124,21 +124,27 @@ enum Moving {
 
 /// Who a model is, wherever it is: in another context, or in a text that was kept
 public struct PersistentIdentifier: Hashable, Comparable, Identifiable, Codable, Sendable, _Keyed, CustomStringConvertible {
-    public struct ID: Hashable, Comparable, Sendable { let url: URL; public static func < (a: ID, b: ID) -> Bool { a.url.absoluteString < b.url.absoluteString } }
+    public struct ID: Hashable, Comparable, Sendable, CustomStringConvertible {
+        let url: URL, said: String
+        public static func == (a: ID, b: ID) -> Bool { a.url == b.url }
+        public func hash(into h: inout Hasher) { h.combine(url) }
+        public static func < (a: ID, b: ID) -> Bool { a.url.absoluteString < b.url.absoluteString }
+        public var description: String { "ID(backing: SwiftData.PersistentIdentifier.PersistentIdentifierBacking.\(said))" }
+    }
     /// The object's, or what was read from a text
     private let own: NSManagedObjectID?, read: String, number: Int64, store: String?
     public let entityName: String
     init(_ i: NSManagedObjectID) { (own, read, number, store, entityName) = (i, "", i._number, nil, i.entity.name ?? "") }
     private var text: String { own?._text ?? read }
     private var address: URL { URL(string: text) ?? URL(fileURLWithPath: "/") }
-    public var id: ID { ID(url: address) }
+    public var id: ID { ID(url: address, said: own?.isTemporaryID == true ? "temporaryIdentifier(SwiftData.TemporaryPersistentIdentifierImplementation)" : "managedObjectID(\(own?.description ?? "<\(read)>"))") }
     public var storeIdentifier: String? { store ?? own?.persistentStore?.identifier ?? (own?.isTemporaryID == false ? address.host : nil) }
     public var _keptKey: NSManagedObjectID? { own ?? found }
     private var found: NSManagedObjectID? { ModelContainer.all.lazy.compactMap { $0()?.coordinator.managedObjectID(forURIRepresentation: address) }.first }
     public static func == (a: Self, b: Self) -> Bool { if a.number != b.number { return false }; if let x = a.own, let y = b.own { return x._is(y) }; return a.text == b.text }
     public func hash(into h: inout Hasher) { h.combine(number) }
     public static func < (a: Self, b: Self) -> Bool { a.id < b.id }
-    public var description: String { "PersistentIdentifier(id: SwiftData.PersistentIdentifier.ID(url: \(address)), implementation: SwiftData.PersistentIdentifierImplementation)" }
+    public var description: String { "PersistentIdentifier(id: SwiftData.PersistentIdentifier.\(id))" }
     private enum Keys: CodingKey { case implementation }
     private struct Written: Codable { let primaryKey: String, uriRepresentation: URL, isTemporary: Bool, storeIdentifier: String?, entityName: String }
     public init(from d: any Decoder) throws {

@@ -24,7 +24,8 @@ came of it. The questions are `ios-store-swiftdata`, `-gone` (answered), `-more`
 - ~~`delete(model:where:)` marks them like `delete`~~ It deletes them in the store at once. What becomes of models that are held, and of new
   ones that fit [deleting of `-rest`]
 - ~~A deleted model still answers after `save()` with what it had; `isDeleted` is false again then~~ So it is [deleted, deleting]
-- `#Predicate`: ~~a half-open range that is made in it, and `contains` of an array that a model keeps, work~~ they end the app. What the store
+- `#Predicate`: ~~a half-open range that is made in it, and `contains` of an array that a model keeps, work~~ they end the app: the first with
+  Apple's words, the second, where Apple's has none, with ours. What the store
   refuses (computed and `@Transient` variables, parts of a `Codable` value, `rawValue`), and that it throws `SwiftDataError.unsupportedPredicate`, where
   Apple may end the app; that values of an enum can be compared [badpath of `-more`, place, kind, value, enum, raw of `-rest`]
 - ~~A model whose context is gone, or whose row is, ends the app when it is asked for something, with Apple's words~~ So it is [lazy]

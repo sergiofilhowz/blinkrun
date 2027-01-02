@@ -42,6 +42,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public var container: ModelContainer { if let home { return home }; isGone() }
     public let _core: NSManagedObjectContext
     var core: NSManagedObjectContext { if hasEnded { isGone() }; return _core }
+    /// Apple's ends without a word, but for `save()`.
     private func isGone() -> Never { fatalError("The ModelContainer of this main context is gone, and the context with it. Keep the container for as long as the context is used: the context doesn't") }
     private var listeners: [any NSObjectProtocol] = [], isPlanned = false
     /// Who works with it from afar goes to where it was made.
@@ -107,6 +108,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
     public func rollback() { again = []; core.rollback() }
     public func transaction(block: () throws -> Void) throws { try block(); try save() }
     public func save() throws {
+        if home == nil { fatalError("ModelContext.save() called after its ModelContainer has been deallocated") }
         NotificationCenter.default.post(name: Self.willSave, object: self)
         guard hasChanges else { return }
         var about: [AnyHashable: Any] = [:]
