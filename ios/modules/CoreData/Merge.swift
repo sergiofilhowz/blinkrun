@@ -15,6 +15,16 @@ open class NSMergeConflict: NSObject, @unchecked Sendable {
         // What it was made from, and what the coordinator has by now; nobody looks into the file.
         (objectSnapshot, cachedSnapshot, persistedSnapshot) = (o._row.map { o._snapshot($0) }, now.map { o._snapshot($0) } ?? [:], nil)
     }
+    /// Of one that the coordinator has as it was read, where the file has another since
+    init(_ o: NSManagedObject, _ now: _Row?, asRead had: _Row) {
+        (sourceObject, newVersionNumber, oldVersionNumber, _now) = (o, now.map { Int($0.version) } ?? 0, Int(had.version), now)
+        (objectSnapshot, cachedSnapshot, persistedSnapshot) = (nil, o._snapshot(had), now.map { o._snapshot($0) })
+    }
+    /// Of one that the coordinator has read anew, and the object hasn't
+    init(_ o: NSManagedObject, _ now: _Row?, readAnew had: _Row) {
+        (sourceObject, newVersionNumber, oldVersionNumber, _now) = (o, Int(had.version), Int(o._row?.version ?? 0), now)
+        (objectSnapshot, cachedSnapshot, persistedSnapshot) = (o._row.map { o._snapshot($0) }, o._snapshot(had), nil)
+    }
     open override var description: String { "NSMergeConflict (0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16))) for NSManagedObject (0x\(String(UInt(bitPattern: ObjectIdentifier(sourceObject)), radix: 16))) with objectID '\(sourceObject.objectID)' with oldVersion = \(oldVersionNumber) and newVersion = \(newVersionNumber == 0 ? "<deleted>" : "\(newVersionNumber)") and old object snapshot = \(NSDictionary(dictionary: objectSnapshot ?? [:])) and new cached row = \(cachedSnapshot.map { "\(NSDictionary(dictionary: $0))" } ?? "(null)")" }
 }
 open class NSConstraintConflict: NSObject, @unchecked Sendable {
@@ -117,6 +127,12 @@ extension NSManagedObjectContext {
             let now = shelf.row(o._id._key.table - s._base, o._id._key.pk)
             if now === old || now?.version == old.version { continue }
             if now == nil, o._isGoing { continue }
+            if _owner == nil, !o._isGoing, let had = s._older.row(o._id._key) {
+                if had.version != old.version { all.append(NSMergeConflict(o, now, readAnew: had)); if policy.mergeType != .errorMergePolicyType { s._older.drop(o._id._key) }; continue }
+                all.append(NSMergeConflict(o, now, asRead: had))
+                s._older.drop(o._id._key)
+                continue
+            }
             all.append(NSMergeConflict(o, now))
         }
         if !all.isEmpty { try policy.resolve(optimisticLockingConflicts: all); processPendingChanges() }

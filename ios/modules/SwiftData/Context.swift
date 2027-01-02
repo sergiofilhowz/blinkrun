@@ -58,7 +58,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         _core = NSManagedObjectContext(concurrencyType: main ? .mainQueueConcurrencyType : .confinementConcurrencyType)
         _core.persistentStoreCoordinator = c.coordinator
         _core.mergePolicy = NSMergePolicy.overwrite
-        autosaveEnabled = true
+        autosaveEnabled = isOfMain
         _core._owner = self
         _core._showsAll = true
         listen()

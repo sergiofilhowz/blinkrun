@@ -45,12 +45,15 @@ came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more`, `-rest` (
 - ~~The texts and codes of errors; that `save()` and a container throw errors of Core Data where `SwiftDataError` has none~~ So it is; to save
   into what may only be read is 513 and no error of Core Data's own [errors]
 - `Schema` and its parts: ~~what is said of a class has the order of the class, a list or a set of plain values is transformable, a table isn't,
-  enums and structs are composite; `originalName` is empty if none was said~~ [schema]. Lists of lists, of structs and of enums, tables of such,
-  how an inverse is shown, what a class below another has [lists, tables, described, below of `ios-store-parts`]
+  enums and structs are composite; `originalName` is empty if none was said; lists of lists, of structs and of enums, how an inverse is shown~~
+  [schema; lists, described of `ios-store-parts`]. ~~`properties` has the order of the class too~~ That one is by the names, and has twice what a class
+  has from the one above [lists, below]. Tables, and what of Foundation's Apple's can't look into and ends at: `TimeZone` is known [tables and the next
+  eight of `ios-store-parts-two`]
 - ~~`ModelConfiguration`: the file `default.store` in Application Support, and what it says of itself~~ So it is. ~~`erase()` takes the files away~~
-  They stay, empty [files]. What a container is good for after it [erased of `ios-store-parts`]
-- ~~An actor with `@ModelActor` runs on the main thread when it was made there, and else on a queue of its own~~ So it is, and its context doesn't
-  save by itself [actor]; that it is the executor that turns this off [autosaves of `ios-store-parts`]
+  They stay, empty [files]. What a container is good for after it [erased of `ios-store-parts-two`]
+- An actor with `@ModelActor` runs on the main thread when it was made there, and else on a queue of its own: so it was [actor], but one made elsewhere
+  was on the main thread as well when it was asked from there [queue of `ios-store-parts`]; asked again [queue of `ios-store-parts-two`]. ~~Its context
+  doesn't save by itself, and it is the executor that turns this off~~ So it is; nor does any context that wasn't made on the main thread [autosaves]
 - ~~History: what a transaction lists, and that `deleteHistory` takes exactly those that fit~~ So it is; the changes of one save are by their
   entities, not in the order in which they were made [history]
 - ~~A migration plan runs the stages from the version that the file is of; a file of no version of the plan is taken as it is~~ So it is. ~~What
@@ -70,6 +73,9 @@ came of it. The questions are `ios-store-swiftdata`, `-gone`, `-more`, `-rest` (
   `NSDetailedErrorsKey`, which is another word than the one the errors are kept under; ~~what CloudKit's and Core Data's objects and StoreKit's states
   say of themselves~~ [`ios-store-words`]. Still ours: the words for what came after iOS 18 (bundles, suites, offers that keep somebody), and a fetch
   request that says more than its limit, size of a batch and kind
+- Two coordinators of one file, in Core Data: ~~a row is the newest at any time~~ a coordinator gives what it has read until the row is fetched again or
+  `stalenessInterval` is over, and a conflict tells of both [stale, fresh of `ios-store-coredata-silent`; twice of `-coredata-three`]. What
+  `shouldRefreshRefetchedObjects` changes, a batch and a merge of another coordinator's notice, and when the store's own metadata is written [`ios-store-others`]
 - Migration by a mapping: what comes after the objects are made [whole, removed, inferred of `ios-store-mapping`]; ~~its progress goes on when an entity is
   done~~ once it has begun; ~~what is removed is passed over~~ it is made like any other if somebody fetches it, which fails; ~~the new store is another
   one~~ it is the same, with all that an app wrote beside its objects
