@@ -390,7 +390,7 @@ extension NSTextLayoutManagerDelegate {
         var stop = ObjCBool(false), at = line.location
         let s = words, last = NSMaxRange(line)
         while at < last, !stop.boolValue {
-            let next = min(last, NSMaxRange(s.rangeOfComposedCharacterSequence(at: at)))
+            let next = min(last, NSMaxRange(s.letter(at: at)))
             block(inner.pen(at), place(at), true, &stop)
             if !stop.boolValue { block(next < last ? inner.pen(next) : inner.pen(at) + inner.width(at: at), place(at), false, &stop) }
             at = next
@@ -695,7 +695,7 @@ enum TextBits {
         let at = forward ? i : i - 1
         guard at >= 0, at < s.length else { return nil }
         switch k {
-        case .letter: return s.rangeOfComposedCharacterSequence(at: at)
+        case .letter: return s.letter(at: at)
         case .paragraph: return s.paragraphRange(for: NSRange(location: at, length: 0))
         default: return all(s, s.paragraphRange(for: NSRange(location: at, length: 0)), k).first { NSLocationInRange(at, $0) }
         }

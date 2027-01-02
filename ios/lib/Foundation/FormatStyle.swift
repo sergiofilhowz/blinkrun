@@ -25,7 +25,7 @@ public struct FormatStyleCapitalizationContext: Codable, Hashable, Sendable {
     var meant: Formatter.Context { [.unknown, .standalone, .listItem, .beginningOfSentence, .middleOfSentence][how] }
     func apply(_ s: String) -> String { how == 1 || how == 2 || how == 3 ? s.prefix(1).uppercased() + s.dropFirst() : s }
 }
-public struct StringStyle: FormatStyle, Sendable { public init() {}; public func format(_ v: String) -> String { v } }
+public struct StringStyle: FormatStyle, Sendable { init() {}; public func format(_ v: String) -> String { v } }
 
 // MARK: Numbers
 

@@ -143,12 +143,12 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
 
     open func hasPrefix(_ s: String) -> Bool { held.hasPrefix(s) }
     open func hasSuffix(_ s: String) -> Bool { held.hasSuffix(s) }
-    open func contains(_ s: String) -> Bool { !s.isEmpty && held.contains(s) }
+    open func contains(_ s: String) -> Bool { range(of: s).location != NSNotFound }
     open func range(of s: String, options: CompareOptions = []) -> NSRange { range(of: s, options: options, range: NSRange(location: 0, length: length)) }
     open func range(of s: String, options: CompareOptions = [], range r: NSRange, locale: Locale? = nil) -> NSRange {
         if options.contains(.regularExpression) { return said(held.range(of: s, options: options, range: range(r))) }
         let text = held, part = range(r)
-        return said(text.find(s, options, from: part.lowerBound, to: part.upperBound, loose: true))
+        return said(text.find(s, options, from: part.lowerBound, to: part.upperBound, loose: true, locale: locale))
     }
     open func rangeOfCharacter(from set: CharacterSet, options: CompareOptions = []) -> NSRange { said(held.rangeOfCharacter(from: set, options: options)) }
     open func rangeOfCharacter(from set: CharacterSet, options: CompareOptions = [], range r: NSRange) -> NSRange { said(held.rangeOfCharacter(from: set, options: options, range: range(r))) }
@@ -158,6 +158,9 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         let a = rangeOfComposedCharacterSequence(at: r.location)
         return r.length < 2 ? a : NSUnionRange(a, rangeOfComposedCharacterSequence(at: r.upperBound - 1))
     }
+    /// As far as a caret goes at once, and what a stroke of the delete key takes of what is there
+    @_spi(Modules) public final func letter(at i: Int) -> NSRange { said(held.letter(places.index(i, held))) }
+    @_spi(Modules) public final func deleted(at i: Int) -> NSRange { said(held.deleted(places.index(i, held))) }
     open func lineRange(for r: NSRange) -> NSRange { said(held.lineRange(for: range(r))) }
     open func paragraphRange(for r: NSRange) -> NSRange { said(held.paragraphRange(for: range(r))) }
     open func getLineStart(_ start: UnsafeMutablePointer<Int>?, end: UnsafeMutablePointer<Int>?, contentsEnd: UnsafeMutablePointer<Int>?, for r: NSRange) {
@@ -174,7 +177,6 @@ open class NSString: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Expr
         withoutActuallyEscaping(f) { f in held.enumerateLines { line, stop in var s = ObjCBool(stop); f(line, &s); stop = s.boolValue } }
     }
     open func enumerateSubstrings(in r: NSRange, options: EnumerationOptions = [], using f: @escaping (String?, NSRange, NSRange, UnsafeMutablePointer<ObjCBool>) -> Void) {
-        if options.rawValue & 255 == 6 { unready("what one stroke of the delete key takes: enumerateSubstrings(options: .byDeletionClusters)") }
         withoutActuallyEscaping(f) { f in held.enumerateSubstrings(in: range(r), options: options) { s, a, b, stop in var stopped = ObjCBool(stop); f(s, self.said(a), self.said(b), &stopped); stop = stopped.boolValue } }
     }
 
@@ -345,7 +347,7 @@ open class NSMutableString: NSString, @unchecked Sendable {
             return all.count
         }
         var all: [Range<String.Index>] = [], from = within.lowerBound
-        while let one = text.find(a, o.subtracting(.backwards), from: from, to: within.upperBound) { all.append(one); from = one.upperBound }
+        while let one = text.find(a, o.subtracting(.backwards), from: from, to: within.upperBound, loose: true), !one.isEmpty { all.append(one); from = one.upperBound }
         if writesOwn {
             if !all.isEmpty { held = text.replacingOccurrences(of: a, with: b, options: o, range: within) }
         } else {

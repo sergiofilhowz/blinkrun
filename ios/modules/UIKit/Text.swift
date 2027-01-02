@@ -771,9 +771,9 @@ open class NSLayoutManager: NSObject {
     private func whole(_ i: Int) -> Int {
         let s = (textStorage?.string ?? "") as NSString
         guard startsParagraphsApart, i > 0, i < s.length else { return i }
-        var i = s.rangeOfComposedCharacterSequence(at: i).location
+        var i = s.letter(at: i).location
         // Consonants that are written as one are one there.
-        while i > 0, (0x900..<0xE00).contains(s.character(at: i)), [0x4D, 0x0D].contains(s.character(at: i - 1) & 0x7F) { i = s.rangeOfComposedCharacterSequence(at: i - 1).location }
+        while i > 0, (0x900..<0xE00).contains(s.character(at: i)), [0x4D, 0x0D].contains(s.character(at: i - 1) & 0x7F) { i = s.letter(at: i - 1).location }
         return i
     }
     /// The caret before the letter at `i`. In the older layout it goes down to where the next paragraph begins.
@@ -815,7 +815,7 @@ open class NSLayoutManager: NSObject {
         return ends(r.upperBound - 1) ? place(p) : r.upperBound
     }
     private func ends(_ i: Int) -> Bool { let s = (textStorage?.string ?? "") as NSString; return i < s.length && (s.character(at: i) == 10 || s.character(at: i) == 13) }
-    private func units(_ i: Int) -> Int { max(1, NSMaxRange(((textStorage?.string ?? "") as NSString).rangeOfComposedCharacterSequence(at: i)) - i) }
+    private func units(_ i: Int) -> Int { max(1, NSMaxRange(((textStorage?.string ?? "") as NSString).letter(at: i)) - i) }
 
     open func ensureLayout(for: NSTextContainer) { _ = lines }
     open func ensureLayout(forCharacterRange: NSRange) { _ = lines }
@@ -1121,7 +1121,7 @@ open class NSLayoutManager: NSObject {
         guard !l.rects.isEmpty else { return 0 }
         let r = l.text.lines[line(of: i, l)].range, s = (textStorage?.string ?? "") as NSString
         var all: [(CGFloat, Int)] = [], at = r.lowerBound
-        while at < r.upperBound { all.append((pen(at), at)); at = max(at + 1, NSMaxRange(s.rangeOfComposedCharacterSequence(at: at))) }
+        while at < r.upperBound { all.append((pen(at), at)); at = max(at + 1, NSMaxRange(s.letter(at: at))) }
         if r.isEmpty || !ends(r.upperBound - 1) {
             let line = l.text.lines[line(of: i, l)]
             all.append((r.isEmpty ? pen(r.upperBound) : l.text.ways == nil ? pen(r.upperBound - 1) + l.text.advances[r.upperBound - 1] : pad + line.x + l.text.caret(r.upperBound, in: line), r.upperBound))

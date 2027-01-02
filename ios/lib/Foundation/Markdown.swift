@@ -194,7 +194,7 @@ struct Markdown {
         for l in lines {
             var s = l
             if let (c, n) = mark { if let f = fence(s), f.0 == c, f.1 >= n, f.2.isEmpty { mark = nil }; continue }
-            while true { if indent(s) < 4, s.trimmed.hasPrefix(">") { s = String(s.trimmed.dropFirst()); text = false } else if let one = item(s), !isRule(s) { s = one.width < s.utf8.count ? drop(s, one.width) : ""; text = false } else { break } }
+            while true { if indent(s) < 4, s.trimmed.hasPrefix(">") { s = String(s.trimmed.dropFirst()); text = false } else if let one = item(s), !isRule(s) { s = String(decoding: Array(s.utf8).dropFirst(one.width), as: UTF8.self); text = false } else { break } }
             if let f = fence(s) { mark = (f.0, f.1); text = false } else if s.allSatisfy({ $0.isWhitespace }) || heading(s) != nil || isRule(s) { text = false } else if text || indent(s) < 4 { text = html(s, inText: text) == nil }
         }
         return mark == nil && text

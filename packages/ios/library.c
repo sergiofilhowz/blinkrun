@@ -2577,6 +2577,9 @@ IN_A_ROW lib_Foundation_TextCheckingResults_swift[] = {
 IN_A_ROW lib_Foundation_SystemWords_swift[] = {
 #embed "../../ios/lib/Foundation/SystemWords.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_StringSought_swift[] = {
+#embed "../../ios/lib/Foundation/StringSought.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_StringSearch_swift[] = {
 #embed "../../ios/lib/Foundation/StringSearch.swift" suffix(,)
 10};
@@ -4311,6 +4314,7 @@ static const struct {
     {"lib/Foundation/StringFormat.swift", lib_Foundation_StringFormat_swift, sizeof lib_Foundation_StringFormat_swift - 1},
     {"lib/Foundation/StringMore.swift", lib_Foundation_StringMore_swift, sizeof lib_Foundation_StringMore_swift - 1},
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift - 1},
+    {"lib/Foundation/StringSought.swift", lib_Foundation_StringSought_swift, sizeof lib_Foundation_StringSought_swift - 1},
     {"lib/Foundation/SystemWords.swift", lib_Foundation_SystemWords_swift, sizeof lib_Foundation_SystemWords_swift - 1},
     {"lib/Foundation/TextCheckingResults.swift", lib_Foundation_TextCheckingResults_swift, sizeof lib_Foundation_TextCheckingResults_swift - 1},
     {"lib/Foundation/TextPieces.swift", lib_Foundation_TextPieces_swift, sizeof lib_Foundation_TextPieces_swift - 1},

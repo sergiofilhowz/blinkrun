@@ -134,7 +134,7 @@ final class _UITextInputControllerTokenizer: UITextInputStringTokenizer {
         case .document: return whole(NSRange(location: 0, length: n), onward)
         case .character:
             // Going on, only a letter of several units has places in it.
-            let some = onward && i < n ? s.rangeOfComposedCharacterSequence(at: i) : !onward && i > 0 ? s.rangeOfComposedCharacterSequence(at: i - 1) : nil, starts = i < n ? s.rangeOfComposedCharacterSequence(at: i) : nil
+            let some = onward && i < n ? s.letter(at: i) : !onward && i > 0 ? s.letter(at: i - 1) : nil, starts = i < n ? s.letter(at: i) : nil
             if onward { return (some.flatMap { i + 1 < NSMaxRange($0) ? $0 : nil }, some.map { NSMaxRange($0) }, i > 0 && starts.map { $0.location == i } ?? true) }
             return (some, some?.location, starts.map { $0.location == i && $0.length > 1 } ?? false)
         default: break
@@ -182,7 +182,7 @@ final class _UITextInputControllerTokenizer: UITextInputStringTokenizer {
         var all: [NSRange] = [], at = r.location
         func signs(to end: Int) {
             while at < end {
-                let one = s.rangeOfComposedCharacterSequence(at: at)
+                let one = s.letter(at: at)
                 if let c = s.substring(with: one).unicodeScalars.first, c.properties.isEmojiPresentation || one.length > 1 && c.properties.isEmoji && c.value > 0xFF { all.append(one) }
                 at = NSMaxRange(one)
             }
@@ -814,7 +814,7 @@ extension UITextViewDelegate {
         if let marked { return put("", in: marked) }
         guard picked.length == 0 else { return put("", in: picked) }
         guard picked.location > 0 else { return }
-        put("", in: (textStorage.string as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
+        put("", in: (textStorage.string as NSString).deleted(at: picked.location - 1))
     }
     open override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         // Who isn't being written in does none of it but to find.
@@ -914,7 +914,7 @@ extension UITextViewDelegate {
         var i = at(p)
         for _ in 0..<abs(offset) {
             guard onward ? i < s.length : i > 0 else { return nil }
-            let one = s.rangeOfComposedCharacterSequence(at: onward ? i : i - 1)
+            let one = s.letter(at: onward ? i : i - 1)
             i = onward ? NSMaxRange(one) : one.location
         }
         return Place(i)
@@ -939,15 +939,15 @@ extension UITextViewDelegate {
     /// The letter at a place with its marks, and the consonants that a sign between them makes one in the scripts of India.
     private static func joined(_ s: NSString, _ i: Int) -> NSRange {
         func joins(_ i: Int) -> Bool { i > 0 && i < s.length && [0x94D, 0x9CD, 0xACD, 0xB4D, 0xC4D, 0xD4D].contains(s.character(at: i - 1)) && s.character(at: i) >> 7 == s.character(at: i - 1) >> 7 }
-        var r = s.rangeOfComposedCharacterSequence(at: i)
-        while joins(r.location) { r = NSUnionRange(s.rangeOfComposedCharacterSequence(at: r.location - 1), r) }
-        while joins(NSMaxRange(r)) { r = NSUnionRange(r, s.rangeOfComposedCharacterSequence(at: NSMaxRange(r))) }
+        var r = s.letter(at: i)
+        while joins(r.location) { r = NSUnionRange(s.letter(at: r.location - 1), r) }
+        while joins(NSMaxRange(r)) { r = NSUnionRange(r, s.letter(at: NSMaxRange(r))) }
         return r
     }
     private func pieces(_ r: UITextRange) -> [CGRect] {
         fit()
         let s = text as NSString, whole = range(r)
-        func begin(_ i: Int) -> Int { i < s.length ? s.rangeOfComposedCharacterSequence(at: i).location : i }
+        func begin(_ i: Int) -> Int { i < s.length ? s.letter(at: i).location : i }
         var all = NSRange(location: begin(whole.location), length: 0)
         all.length = begin(NSMaxRange(whole)) - all.location
         // The older layout takes all of the letters that are joined where it begins and where it ends.
@@ -991,7 +991,7 @@ extension UITextViewDelegate {
     open func characterRange(at p: CGPoint) -> UITextRange? {
         guard hasText else { return nil }
         fit()
-        return Span((text as NSString).rangeOfComposedCharacterSequence(at: min(textStorage.length - 1, laying.characterIndex(for: CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer, fractionOfDistanceBetweenInsertionPoints: nil))))
+        return Span((text as NSString).letter(at: min(textStorage.length - 1, laying.characterIndex(for: CGPoint(x: p.x - corner.x, y: p.y - corner.y), in: textContainer, fractionOfDistanceBetweenInsertionPoints: nil))))
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let i = textContainerInset, was = textContainer.size, wide = size.width > 0 && size.width < 1e6 ? max(0, size.width - i.left - i.right) : .greatestFiniteMagnitude
@@ -1355,7 +1355,7 @@ extension UITextFieldDelegate {
         guard picked.location > 0 else { return }
         // A token is chosen first, and goes with the next.
         if picked.location <= heads.count { if !keepsHeads { move(to: NSRange(location: picked.location - 1, length: 1)) }; return }
-        put("", in: (words as NSString).rangeOfComposedCharacterSequence(at: picked.location - 1))
+        put("", in: (words as NSString).deleted(at: picked.location - 1))
     }
     open override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         switch action.name {
@@ -1464,7 +1464,7 @@ extension UITextFieldDelegate {
     open func selectionRects(for r: UITextRange) -> [UITextSelectionRect] { let all = r.isEmpty ? [] : shown(at(r.start), at(r.end)); return all.enumerated().map { Picked($1, first: $0 == 0, last: $0 == all.count - 1) } }
     open func closestPosition(to p: CGPoint) -> UITextPosition? { (0...words.utf16.count).min { abs(pen($0) - p.x) < abs(pen($1) - p.x) }.map { Place($0) } }
     open func closestPosition(to p: CGPoint, within r: UITextRange) -> UITextPosition? { closestPosition(to: p).map { Place(min(max(at($0), at(r.start)), at(r.end))) } }
-    open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).rangeOfComposedCharacterSequence(at: $0)) } }
+    open func characterRange(at p: CGPoint) -> UITextRange? { let i = (0..<words.utf16.count).last { pen($0) <= p.x }; return i.map { Span((words as NSString).letter(at: $0)) } }
     open override func sizeThatFits(_ size: CGSize) -> CGSize {
         let f = font ?? .systemFont(ofSize: 17), held = words.isEmpty ? placeholder ?? "" : words, shown = held.isEmpty ? " " : held.contains("\n") ? held.replacingOccurrences(of: "\n", with: " ") : held
         let w = (words.isEmpty ? NSAttributedString(string: shown, attributes: [.font: f]) : dressed(shown)).lines(font: f).whole.width, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale

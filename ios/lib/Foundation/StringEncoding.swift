@@ -169,6 +169,10 @@ private func unescaped(_ s: String) -> String? {
 }
 /// The characters from 0x80 up.
 private func highHalf(_ e: String.Encoding) -> [Unicode.Scalar?] {
+    HighHalves.lock.withLock { if let all = HighHalves.known[e.rawValue] { return all }; let all = workedOut(e); HighHalves.known[e.rawValue] = all; return all }
+}
+private enum HighHalves { nonisolated(unsafe) static var known: [UInt: [Unicode.Scalar?]] = [:]; static let lock = NSLock() }
+private func workedOut(_ e: String.Encoding) -> [Unicode.Scalar?] {
     if let (name, _) = olderNames[e.rawValue] {
         // ISO's have nothing but controls below 0xA0, where Windows' has letters.
         let isISO = e.rawValue >> 4 == 0x8000020 || e.rawValue >> 4 == 0x8000021

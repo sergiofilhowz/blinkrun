@@ -92,7 +92,10 @@ extension StringProtocol {
     /// Where what holds a range starts, ends, and ends without its mark.
     private func around(_ r: Range<Index>, _ paragraphs: Bool) -> (start: Index, end: Index, contentsEnd: Index) {
         let all = unicodeScalars
-        var from = r.lowerBound, to = r.upperBound
+        /// Half of a character of two units is in that character.
+        func first(_ i: Index) -> Index { i > startIndex && i < endIndex ? all.index(before: all.index(after: i)) : i }
+        var from = first(r.lowerBound), to = first(r.upperBound)
+        if to < r.upperBound { to = all.index(after: to) }
         if from > startIndex, from < endIndex, all[from] == "\n", all[all.index(before: from)] == "\r" { from = all.index(before: from) }
         while from > startIndex { let i = all.index(before: from); if ends(all[i], paragraphs) { break }; from = i }
         // A range that ends just after a mark ends there.
@@ -120,23 +123,61 @@ extension StringProtocol {
         let first = composed(r.lowerBound)
         return r.isEmpty ? first : first.lowerBound..<composed(unicodeScalars.index(before: r.upperBound)).upperBound
     }
-    /// The letter that a place is in and the marks on it. Consonants of India that are written as one are letters of their own here, which a
-    /// `Character` has together, as it has a Thai letter and its AM; and a vowel of Burma's stays with its letter.
-    private func composed(_ i: Index) -> Range<Index> {
+    /// Nothing around a place is anything but a letter by itself.
+    private func isAlone(_ i: Index) -> Bool {
+        let all = unicodeScalars
+        guard all[i].value < 0x300 else { return false }
+        let next = all.index(after: i)
+        return next == endIndex || all[next].value < 0x300
+    }
+    /// The letter that a place is in with the marks on it, as far as a caret goes at once. Consonants that are written as one are letters of their
+    /// own here, which a `Character` has together, as it has a Thai letter and its AM; a vowel of Burma's stays with its letter, and what
+    /// keeps two letters apart is with neither.
+    func letter(_ i: Index) -> Range<Index> {
+        let all = unicodeScalars
+        if isAlone(i) { let i = all.index(before: all.index(after: i)); return i..<all.index(after: i) }
         let next = index(after: i)
         var from = index(before: next), to = next
-        let all = unicodeScalars
         func isMark(_ i: Index) -> Bool { all[i].value >= 0x900 && [.nonspacingMark, .spacingMark, .enclosingMark].contains(all[i].properties.generalCategory) }
+        if all[from] == "\r", to > all.index(after: from) { let middle = all.index(after: from); return i < middle ? from..<middle : middle..<to }
         while from > startIndex, isMark(from) { from = index(before: from) }
         while to < endIndex, isMark(to) { to = index(after: to) }
-        guard (0x900..<0xF00).contains(all[from].value) else { return from..<to }
-        var at = from, before: UInt32 = 0
+        var at = from, before: Unicode.Scalar?
         while at < to {
-            let c = all[at].value
-            if c == 0xE33 || c == 0xEB3 || before & 0x7F == 0x4D || before == 0xDCA, c != 0x200D, !isMark(at) { if at > i { return from..<at }; from = at }
-            if c != 0x200D { before = c }
+            let c = all[at]
+            if let b = before, c.value != 0x200D, c.value >= 0x80 || b.value >= 0x80, c.value == 0xE33 || c.value == 0xEB3 || c.value == 0x200C || b.value == 0x200C || b.isVirama && !isMark(at) { if at > i { return from..<at }; from = at }
+            if c.value != 0x200D { before = c }
             at = all.index(after: at)
         }
+        return from..<to
+    }
+    /// With the consonants that a virama makes one with it. Tamil writes two pairs as one, and the others one after the other.
+    private func composed(_ i: Index) -> Range<Index> {
+        let one = letter(i), all = unicodeScalars
+        if one.upperBound == endIndex || all[one.upperBound].value < 0x80 && isAlone(one.lowerBound), one.lowerBound == startIndex || all[all.index(before: one.lowerBound)].value < 0x300 { return one }
+        /// Whether what ends here goes on with the letter behind it
+        func goesOn(_ r: Range<Index>) -> Bool {
+            guard r.upperBound < endIndex, all[r.upperBound].properties.isAlphabetic else { return false }
+            var k = all.index(before: r.upperBound), joins = false
+            if all[k].value == 0x200D, k > r.lowerBound { k = all.index(before: k); joins = true }
+            guard all[k].isVirama, k > r.lowerBound else { return joins }
+            guard all[k].value == 0xBCD else { return true }
+            return switch (all[all.index(before: k)].value, all[r.upperBound].value) { case (0xB95, 0xBB7), (0xBB6, 0xBB0), (0xBB8, 0xBB0): true; default: false }
+        }
+        var from = one, to = one
+        while from.lowerBound > startIndex, case let p = letter(all.index(before: from.lowerBound)), goesOn(p) { from = p }
+        while goesOn(to) { to = letter(to.upperBound) }
+        return from.lowerBound..<to.upperBound
+    }
+    /// What a stroke of the delete key takes of a letter: from Hebrew to Mongolian one sign after the other, elsewhere all of it.
+    func deleted(_ i: Index) -> Range<Index> {
+        let one = letter(i), all = unicodeScalars
+        func isApart(_ c: Unicode.Scalar) -> Bool { c.value >= 0x530 && c.value < 0x1950 && !(c.value >= 0x1100 && c.value < 0x1200) }
+        guard all[one.lowerBound..<one.upperBound].contains(where: isApart) else { return one }
+        var from = all.index(before: all.index(after: i))
+        if all[from].value == 0x200D, from > one.lowerBound { from = all.index(before: from) }
+        var to = all.index(after: from)
+        if to < one.upperBound, all[to].value == 0x200D { to = all.index(after: to) }
         return from..<to
     }
     public func enumerateLines(invoking f: @escaping (String, inout Bool) -> Void) {
@@ -150,7 +191,9 @@ extension StringProtocol {
         switch o.rawValue & 0xFF {
         case 0, 1:
             while i < r.upperBound { let a = around(i..<i, o.rawValue & 0xFF == 1); pieces.append((Swift.max(a.start, r.lowerBound)..<Swift.min(a.contentsEnd, r.upperBound), Swift.max(a.start, r.lowerBound)..<Swift.min(a.end, r.upperBound))); i = a.end }
-        case 2: while i < r.upperBound { let one = unicodeScalars[i] == "\r" ? i..<unicodeScalars.index(after: i) : unicodeScalars[i] == "\n" ? i..<unicodeScalars.index(after: i) : rangeOfComposedCharacterSequence(at: i); pieces.append((one, one)); i = one.upperBound }
+        case 2, 5, 6:
+            let kind = o.rawValue & 0xFF
+            while i < r.upperBound { let one = kind == 2 ? rangeOfComposedCharacterSequence(at: i) : kind == 5 ? letter(i) : deleted(i); pieces.append((one, one)); i = one.upperBound }
         case 3, 4:
             let words = o.rawValue & 0xFF == 3
             var gap = i
@@ -186,6 +229,10 @@ extension StringProtocol {
         default: return TransformNames.all.ask(t.meant, reverse: reverse).map { Transform.string($0.apply(unicodeScalars.map { $0.value })) }
         }
     }
+}
+extension Unicode.Scalar {
+    /// A sign that takes the vowel of a consonant and joins it to the next
+    fileprivate var isVirama: Bool { value >= 0x94D && properties.canonicalCombiningClass.rawValue == 9 }
 }
 public struct StringTransform: NamedText, Hashable, Sendable {
     public let rawValue: String
