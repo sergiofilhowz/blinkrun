@@ -501,6 +501,7 @@ fn (r: mut Runner)->message_of(info: u64, name: String, what: u64) u64 {
                     pack: r.m->pack_of(at),
                     type: at,
                     b: type,
+                    called: 0,
                 },
             )
             let made: u64 = r->make(id)

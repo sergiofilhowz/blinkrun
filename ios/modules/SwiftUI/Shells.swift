@@ -76,7 +76,7 @@ extension ListNode {
                 circle = [box.shell(c.asked, [c])]
                 room = CGRect(x: r.minX + (env.layoutDirection == .rightToLeft ? 0 : 44), y: r.minY, width: r.width - 44, height: r.height)
             }
-            more.inside = [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(3, room, inside, byPlace: true)] + circle
+            more.inside = [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)] + circle
             more.byPlace = false
             v.more = more
             add(v)
