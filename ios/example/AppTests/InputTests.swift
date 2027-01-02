@@ -40,6 +40,20 @@ import XCTest
         tap(40, 150); tap(40, 250)
         XCTAssertEqual(said, ["beside", "one", "usual"])
     }
+    private struct Lit: View {
+        @GestureState private var far = 0
+        let say: (String) -> Void
+        var body: some View { Color.red.gesture(GestureStateGesture(base: DragGesture(), state: $far) { v, now, _ in now = Int(v.translation.width) }).onChange(of: far) { say("\(far)") } }
+    }
+    func testAGestureWithAStateIsMadeByItsNameToo() {
+        show(Lit { self.said.append($0) })
+        let f = Finger(CGPoint(x: 100, y: 300), in: window)
+        f.down(); f.move(to: CGPoint(x: 130, y: 300))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        f.up()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertEqual(said, ["30", "0"])
+    }
     func testEachFingerIsToldByItselfForAsLongAsItIsThere() {
         var ids: [SpatialEventCollection.Event.ID] = []
         func tell(_ what: String, _ all: SpatialEventCollection) {

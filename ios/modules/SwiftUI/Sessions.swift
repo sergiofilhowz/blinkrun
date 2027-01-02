@@ -89,14 +89,14 @@ extension Offer {
         guard let own = gives() else { return nil }
         guard let id = own.ids.first else { return own.items.isEmpty ? nil : own }
         let of = type(of: id.base)
-        guard let k = around.firstIndex(where: { ($0.box.values.first as? Crate).map { $0.of == of && $0.space == space } == true }) else { return own.items.isEmpty ? nil : own }
-        let chosen = around[k...].lazy.compactMap { $0.box.values.first as? Crated }.first { $0.of == of && $0.space == space }?.ids() ?? []
+        guard let k = around.firstIndex(where: { $0.box.name == "dragContainer" && ($0.box.values[0] as? Crate).map { $0.of == of && $0.space == space } == true }) else { return own.items.isEmpty ? nil : own }
+        let chosen = around[k...].lazy.compactMap { $0.box.name == "dragContainerSelection" ? $0.box.values[0] as? Crated : nil }.first { $0.of == of && $0.space == space }?.ids() ?? []
         let all = (around[k].box.values[0] as! Crate).gives(chosen.contains(id) ? chosen : [id])
         return all.items.isEmpty ? nil : all
     }
     /// What the views around it say of how it may end, and who of them is told of its way.
     @MainActor static func watched(_ d: Dragging, _ ids: [AnyHashable], _ around: [Reached]) {
-        let how = around.lazy.compactMap { $0.box.values.first as? DragConfiguration }.first { _ in true } ?? DragConfiguration()
+        let how = around.first { $0.box.name == "dragConfiguration" }?.box.values[0] as? DragConfiguration ?? DragConfiguration()
         d.localContext = Luggage(ids, how.operationsWithinApp.move ? [.copy, .move] : .copy)
         let who = around.filter { $0.box.name == "onDragSessionUpdated" }, then = d.tell
         if who.isEmpty { return }
