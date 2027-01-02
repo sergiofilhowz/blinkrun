@@ -204,6 +204,8 @@ open class NSMigrationManager: NSObject, @unchecked Sendable {
         }
         try _run(m.entityMappings)
         try _destination!.save()
+        // Also where there was nothing to write
+        if let new = _destination!.persistentStoreCoordinator?.persistentStores.first, let m = new._untold { new._shelf!.metadata = m; try new._shelf!.writeMeta(); new._untold = nil }
         isDone = true
         _is(at: 1)
     }

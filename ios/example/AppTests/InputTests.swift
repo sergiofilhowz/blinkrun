@@ -26,11 +26,11 @@ import XCTest
             box(.pink).onLongPressGesture(minimumDuration: 0, inputKinds: .pointer, perform: say("long")) { _ in self.said.append("held") }
         }.frame(height: 774, alignment: .top))
         for y in stride(from: 150.0, to: 600, by: 100) { tap(40, y) }
-        XCTAssertEqual(said, ["finger 40", "around", "outer"])
+        XCTAssertEqual(said, ["finger 40", "around", "outer", "held", "held"])
         said = []
         for y in stride(from: 150.0, to: 600, by: 100) { tap(40, y, .pencil) }
-        XCTAssertEqual(said, ["pencil", "inner", "drawn"])
-        XCTAssertEqual(GestureInputKinds.all.subtracting([.directTouch, .indirectTouch]), [.pencil, .pointer])
+        XCTAssertEqual(said, ["pencil", "inner", "drawn", "held", "held"])
+        XCTAssertTrue(GestureInputKinds.all.isSuperset(of: [.directTouch, .indirectTouch, .pencil, .pointer]))
     }
     func testANamedGestureIsOneAsAnyOther() {
         show(VStack(spacing: 0) {
@@ -60,6 +60,7 @@ import XCTest
             said.append(what + all.map { e in
                 if !ids.contains(e.id) { ids.append(e.id) }
                 XCTAssertEqual(all[e.id], e)
+                XCTAssertEqual(e.inputDevicePose?.altitude, .degrees(90))
                 return " \(ids.firstIndex(of: e.id)!) \(e.kind) \(e.phase) \(Int(e.location.x)),\(Int(e.location.y))"
             }.joined())
         }
@@ -74,6 +75,9 @@ import XCTest
         XCTAssertEqual(said[1], "now 0 touch active 110,50")
         XCTAssertTrue(said.contains("now 0 touch active 110,50 1 touch ended 200,60"), "\(said)")
         XCTAssertEqual(said.last, "over 0 touch ended 110,50")
+        // Another gesture counts from the first again.
+        tap(50, 250)
+        XCTAssertEqual(said.last, "over 0 touch ended 50,50")
     }
     /// Nobody holds a pencil over a phone, or a pointer: what waits for one waits.
     private struct Tools: View {
@@ -93,9 +97,10 @@ import XCTest
         tap(200, 300)
         XCTAssertEqual(said.sorted(), ["true true false", "true true true"])
     }
+    private final class Heard { var from: CGFloat?, speed: CGFloat? }
     private struct Early: ScrollTargetBehavior {
-        var on = true
-        func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { t.rect.origin.y = 30 }
+        var on = true, heard = Heard()
+        func updateTarget(_ t: inout ScrollTarget, context: TargetContext) { (heard.from, heard.speed) = (context.originalTarget.rect.minY, context.velocity.dy); t.rect.origin.y = 30 }
         func properties(context: PropertiesContext) -> Properties { var p = Properties(); p.limitsScrolls = on; return p }
     }
     private func scrolls(_ b: some ScrollTargetBehavior) -> UIScrollView {
@@ -107,12 +112,15 @@ import XCTest
         XCTAssertTrue(scrolls(AnyScrollTargetBehavior(.paging)).isPagingEnabled)
         XCTAssertEqual(scrolls(AnyScrollTargetBehavior(.viewAligned)).decelerationRate, .fast)
         XCTAssertEqual(scrolls(AnyScrollTargetBehavior(Early(on: false))).decelerationRate, .normal)
-        let v = scrolls(Early())
+        let heard = Heard(), v = scrolls(Early(heard: heard))
         XCTAssertEqual(v.decelerationRate, .fast)
         let f = Finger(CGPoint(x: 200, y: 600), in: window)
         f.down(); f.move(to: CGPoint(x: 200, y: 560)); f.move(to: CGPoint(x: 200, y: 520)); f.up()
         let end = Date(timeIntervalSinceNow: 5)
         while v.contentOffset.y != 30, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
         XCTAssertEqual(v.contentOffset.y, 30)
+        // From where the finger came, and as UIKit says it: in points for a thousandth of a second.
+        XCTAssertEqual(heard.from, 0)
+        XCTAssertTrue((0...20).contains(heard.speed!), "\(heard.speed!)")
     }
 }

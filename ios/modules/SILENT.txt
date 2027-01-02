@@ -271,9 +271,6 @@ UIKit UILabel.preferredVibrancy: measured: its words on a blur are the same with
 UIKit UITextView.usesStandardTextScaling: measured: what is seen is the same, for a phone's text has that scale anyway
 
 # What only changes how fast a store answers, or is the store's own.
-CoreData NSPropertyDescription.isIndexed: an index changes how fast a store finds, and nothing that it finds
-CoreData NSEntityDescription.compoundIndexes: an index changes how fast a store finds, and nothing that it finds
-CoreData NSManagedObjectContext.stalenessInterval: how old a row may be that is used again; here it is the newest at any time
 CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigration(): nothing is put off here, a store is migrated whole when it is added
 CoreData NSPersistentStoreCoordinator.finishDeferredLightweightMigrationTask(): nothing is put off here, a store is migrated whole when it is added
 CoreData NSManagedObject.didAccessValue(): the end of what `willAccessValue` began, which has made the object whole

@@ -97,6 +97,14 @@ final class Leads: Doing {
     override func ended() { if let node { stack?.lead(node, nil, off: nil) } }
 }
 
+/// Which screen there is for a value of some kind.
+final class Knows: Doing {
+    let of: (AnyHashable) -> (any View)?
+    nonisolated init(_ of: @escaping (AnyHashable) -> (any View)?) { self.of = of }
+    /// What is said now may make another screen of a value that is there already.
+    override func began(after old: Doing?) { if old != nil { node?.ups().lazy.compactMap { $0 as? any Navigates }.first(where: { _ in true })?.looksAgain(nil) } }
+}
+
 /// What the views of a screen say for its bars, the outermost first.
 @MainActor struct Notes {
     /// `isFlush`: it has no room at its sides. `rank`: the less, the sooner it goes where there is no room for all.
@@ -237,6 +245,8 @@ extension Notes {
     /// Whether what a link leads to lies over it: its row is marked for so long, until a finger lets that go away.
     func leads(_ n: Node, _ v: Any?) -> Bool
     func back()
+    /// This link may lead to something else now, or whoever knows what there is for a value.
+    func looksAgain(_ link: Node?)
     /// While something says so, a screen of its own over the others.
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?)
 }
@@ -465,6 +475,8 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private var spare: Node?, isSpareSeen = true, hadLinks = false, /* what is made now is one */ isColumn = false
     /// All that changed is what a link leads to.
     private var relinked = false
+    /// A link was made anew since it was asked where the links lead to.
+    private var looked = false
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
     /// What is over a screen: a large title, or something else that a list begins right after.
     private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, isSolid: Bool, named: Called.Same?, slides: Slides?, climbs: Bool }
@@ -523,7 +535,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
 
     override func again() {
         guard let view else { return }
-        busy = true
+        (busy, looked) = (true, false)
         defer { busy = false }
         if let out = merges {
             root = grow(root, view.content, { var e = env; e[told: "inStack"] = [true]; return e }(), self)
@@ -581,7 +593,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
             if old == nil { host?.begins(n, .pushed) }
             i += 1
         }
-        func put(_ all: [Step], by: Node?) { for s in all { put(by.map { [AnyHashable(ObjectIdentifier($0)), s.id] as AnyHashable } ?? s.id, s.to ?? s.value.flatMap { destination($0) } ?? Text(""), s.env, by) } }
+        func put(_ all: [Step], by: Node?) { for s in all { put(by.map { [AnyHashable(ObjectIdentifier($0)), s.id] as AnyHashable } ?? s.id, (looked ? links.first { $0.id == s.id }?.to() : nil) ?? s.to ?? s.value.flatMap { destination($0) } ?? Text(""), s.env, by) } }
         if let c = columns {
             for k in 0...c.rest.count {
                 if k > 0 {
@@ -729,8 +741,9 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     /// The view for a value, by what the screens so far say of its kind.
     private func destination(_ v: AnyHashable) -> (any View)? {
         var found: (any View)?
-        func look(_ n: Node) { guard found == nil else { return }; if let t = n as? any Told, t.toldName == "navigationDestination", let f = t.toldValues[0] as? (AnyHashable) -> (any View)? { found = f(v) }; n.kids.forEach { look($0) } }
-        for n in kids where n !== spare { look(n) }
+        func look(_ n: Node) { guard found == nil else { return }; if let t = n as? any Told, t.toldName == "navigationDestination", let k = t.toldValues[0] as? Knows { found = k.of(v) }; n.kids.forEach { look($0) } }
+        // What is said of it may hang on what the app keeps, which nobody else may have asked for.
+        reading { for n in kids where n !== spare { look(n) } }
         return found
     }
     private struct Led: Hashable { let by: ObjectIdentifier, no: Int }
@@ -764,6 +777,14 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
             return changed()
         }
         if let l = links.popLast() { l.off?() } else if let way = view?.way { way.set(Array(way.get().dropLast())) } else if !own.isEmpty { own.removeLast() }
+        changed()
+    }
+    func looksAgain(_ link: Node?) {
+        if let flowing { flowing.looksAgain(link) }
+        guard link.map({ n in links.contains { ($0.id.base as? Led)?.by == ObjectIdentifier(n) } }) ?? (deep > links.count) else { return }
+        // One screen says it while it is made anew: those over it come after it.
+        if busy { looked = true; return }
+        if !waiting { relinked = true }
         changed()
     }
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?) {

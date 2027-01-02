@@ -1,7 +1,7 @@
 @_spi(Modules) import UIKit
 
 // Two views beside each other, or one over the other, as the screen has room for them: made for a phone that folds. This one doesn't:
-// what is said of its fold is never asked here.
+// what is said of its fold is never asked here, and nobody hears of one.
 
 nonisolated public struct ArrangementView<Primary: View, Secondary: View>: Basic {
     let primary: Primary, secondary: Secondary
@@ -15,25 +15,40 @@ extension ArrangementView: Made {
 public struct ArrangementViewStyleConfiguration { public typealias Primary = Given; public typealias Secondary = Given; public let primary: Primary, secondary: Secondary }
 @MainActor @preconcurrency public protocol ArrangementViewStyle { associatedtype Body: View; typealias Configuration = ArrangementViewStyleConfiguration; @ViewBuilder @MainActor @preconcurrency func makeBody(configuration: Configuration) -> Body }
 nonisolated public struct AutomaticArrangementViewStyle: ArrangementViewStyle { public nonisolated init() {}; public func makeBody(configuration c: Configuration) -> some View { SplitArrangementViewStyle().makeBody(configuration: c) } }
-/// One after the other, along the longer side.
+/// One after the other. On a phone that stands the second is under the first, whatever their shape, and on one that lies there is only the first.
+/// Elsewhere they go along the longer side.
 nonisolated public struct SplitArrangementViewStyle: ArrangementViewStyle {
     private var along: Axis.Set = [.horizontal, .vertical]
     public nonisolated init() {}
     public nonisolated func axes(_ a: Axis.Set) -> Self { var s = self; s.along = a; return s }
     public func makeBody(configuration c: Configuration) -> some View {
-        GeometryReader { g in
-            let axis = g.size.width > g.size.height ? Axis.horizontal : .vertical
-            // Where it may not be split there is only the first.
-            if along.contains(axis == .horizontal ? .horizontal : .vertical) { Halves(axis: axis) { c.primary; c.secondary }.environment(\.splitArrangementAxis, axis) } else { c.primary.frame(maxWidth: .infinity, maxHeight: .infinity) }
+        BySides { across, down in
+            let only = c.primary.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if across == .compact, down == .compact { only.environment(\.splitArrangementAxis, .horizontal) }
+            else if across == .compact { if along.contains(.vertical) { Halves(axis: .vertical) { c.primary; c.secondary } } else { only } }
+            else {
+                GeometryReader { g in
+                    let axis = g.size.width > g.size.height ? Axis.horizontal : .vertical
+                    // Where it may not be split there is only the first.
+                    if along.contains(axis == .horizontal ? .horizontal : .vertical) { Halves(axis: axis) { c.primary; c.secondary }.environment(\.splitArrangementAxis, axis) } else { only }
+                }
+            }
         }
     }
+}
+private struct BySides<C: View>: View {
+    @ViewBuilder let of: (UserInterfaceSizeClass?, UserInterfaceSizeClass?) -> C
+    @Environment(\.horizontalSizeClass) private var across
+    @Environment(\.verticalSizeClass) private var down
+    init(@ViewBuilder _ f: @escaping (UserInterfaceSizeClass?, UserInterfaceSizeClass?) -> C) { of = f }
+    var body: some View { of(across, down) }
 }
 /// The first over the second.
 nonisolated public struct OverlayArrangementViewStyle: ArrangementViewStyle {
     public nonisolated init() {}
     /// It says along which a fold may part them.
     public nonisolated func axes(_ a: Axis.Set) -> Self { self }
-    public func makeBody(configuration c: Configuration) -> some View { ZStack { c.secondary; c.primary.environment(\.overlayArrangementZIndex, 1) } }
+    public func makeBody(configuration c: Configuration) -> some View { ZStack { c.secondary; c.primary } }
 }
 extension ArrangementViewStyle where Self == AutomaticArrangementViewStyle { public nonisolated static var automatic: Self { Self() } }
 extension ArrangementViewStyle where Self == SplitArrangementViewStyle { public nonisolated static var split: Self { Self() } }
@@ -94,6 +109,6 @@ public struct DeviceHinge: Hashable, Sendable {
 }
 public struct DeviceHingeContext: Equatable, Sendable { public var hinge: DeviceHinge? }
 extension View {
-    /// Told once that there is none.
-    public nonisolated func onHingeChange(isEnabled: Bool = true, _ f: @escaping (DeviceHingeContext, DeviceHingeContext) -> Void) -> some View { onAppear { if isEnabled { f(DeviceHingeContext(), DeviceHingeContext()) } } }
+    /// There is none that could change.
+    public nonisolated func onHingeChange(isEnabled: Bool = true, _ f: @escaping (DeviceHingeContext, DeviceHingeContext) -> Void) -> some View { self }
 }

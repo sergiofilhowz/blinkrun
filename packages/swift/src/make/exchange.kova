@@ -221,7 +221,7 @@ pub fn (m: Maker).imp_at(at: u64) ?u32 {
 pub fn (m: mut Maker)->selector_type() u32 {
     let module: u32 = m.w->module_named("Foundation")
     let atom: u32 = m.w.p.atoms->intern("Selector".bytes())
-    return m.w->own_type(m.w.global_named(module, atom))
+    return m.w->own_type(m.w->global_named(module, atom))
 }
 
 fn (m: mut Maker)->object_type() u32 {

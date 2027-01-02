@@ -20,11 +20,14 @@ public struct FetchDescriptor<T: PersistentModel> {
         r._origin = self
         return r
     }
-    /// Whether another asks for the same
+    /// Whether another asks for the same things
     public func _isSame(_ d: Self) -> Bool {
         func says(_ p: Predicate<T>?) -> [_Asked] { p.map { [$0._says] } ?? [] }
         return says(predicate) == says(d.predicate) && sortBy == d.sortBy && fetchLimit == d.fetchLimit && fetchOffset == d.fetchOffset && includePendingChanges == d.includePendingChanges
     }
+}
+extension FetchDescriptor: Equatable {
+    public static func == (a: Self, b: Self) -> Bool { a._isSame(b) && a.propertiesToFetch == b.propertiesToFetch && a.relationshipKeyPathsForPrefetching == b.relationshipKeyPathsForPrefetching }
 }
 
 /// What a fetch in batches gives: models come when they are asked for.
@@ -58,7 +61,7 @@ public class ModelContext: Equatable, CustomDebugStringConvertible {
         _core = NSManagedObjectContext(concurrencyType: main ? .mainQueueConcurrencyType : .confinementConcurrencyType)
         _core.persistentStoreCoordinator = c.coordinator
         _core.mergePolicy = NSMergePolicy.overwrite
-        autosaveEnabled = true
+        autosaveEnabled = isOfMain
         _core._owner = self
         _core._showsAll = true
         listen()

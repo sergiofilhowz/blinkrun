@@ -171,9 +171,22 @@ open class NSEntityDescription: NSObject, NSCopying, NSCoding, @unchecked Sendab
     open var versionHashModifier: String?
     open var renamingIdentifier: String? { get { _was ?? name } set { _was = newValue } }
     final var _was: String?
-    open var indexes: [NSFetchIndexDescription] = [] { didSet { for i in indexes { i.entity = self } } }
-    open var compoundIndexes: [[Any]] = []
-    open var coreSpotlightDisplayNameExpression = NSExpression(forConstantValue: "")
+    private var ownIndexes: [NSFetchIndexDescription] = []
+    /// Also those that a property or `compoundIndexes` asks for, in the way of before there were any of these
+    open var indexes: [NSFetchIndexDescription] {
+        get { ownIndexes + _own.filter { p in p.isIndexed && !ownIndexes.contains { $0.name == p.name } }.map { index(of: [$0]) } }
+        set { ownIndexes = newValue; for i in newValue { i.entity = self } }
+    }
+    private func index(of all: [NSPropertyDescription]) -> NSFetchIndexDescription {
+        let i = NSFetchIndexDescription(name: all.map(\.name).joined(separator: "_"), elements: all.map { NSFetchIndexElementDescription(property: $0, collationType: .binary) })
+        i.entity = self
+        return i
+    }
+    open var compoundIndexes: [[Any]] {
+        get { ownIndexes.filter { $0.elements.count > 1 }.map { $0.elements.compactMap(\.property) } }
+        set { ownIndexes = ownIndexes.filter { $0.elements.count < 2 } + newValue.map { all in index(of: all.compactMap { $0 as? NSPropertyDescription ?? ($0 as? String).flatMap { propertiesByName[$0] } }) } }
+    }
+    open var coreSpotlightDisplayNameExpression = NSExpression(forKeyPath: "")
     private var ownConstraints: [[Any]] = []
     open var uniquenessConstraints: [[Any]] {
         get { (superentity?.uniquenessConstraints ?? []) + ownConstraints }

@@ -197,14 +197,18 @@ class ScrollNode: OneNode, Scrolls {
     private var margins = EdgeInsets(), ofBars = EdgeInsets(), refresh: (@Sendable () async -> Void)?, phases: [Any] = [], saidPhase = false, behavior: (any ScrollTargetBehavior)?
     /// Somebody, or itself, moves it, or nobody any more.
     func went(_ from: UIScrollView.Going, _ to: UIScrollView.Going) {
+        if to == .held { began = view.contentOffset }
         guard !phases.isEmpty else { return }
         func phase(_ g: UIScrollView.Going) -> ScrollPhase { switch g { case .stands: .idle; case .held: .interacting; case .coasts: .decelerating; case .glides: .animating } }
         for f in phases {
             if let f = f as? (ScrollPhase, ScrollPhase) -> Void { f(phase(from), phase(to)) }
-            if let f = f as? (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void { f(phase(from), phase(to), ScrollPhaseChangeContext(geometry: ScrollGeometry(view), velocity: nil)) }
+            if let f = f as? (ScrollPhase, ScrollPhase, ScrollPhaseChangeContext) -> Void { f(phase(from), phase(to), ScrollPhaseChangeContext(geometry: ScrollGeometry(view), velocity: .zero)) }
         }
     }
-    /// Where a finger that let go has it come to rest, as what the app said of its targets has it.
+    /// Where it was as the finger came
+    private var began = CGPoint.zero
+    /// Where a finger that let go has it come to rest, as what the app said of its targets has it. That hears where it was before, and how far
+    /// it goes in a thousandth of a second.
     func lands(_ to: CGPoint, _ from: CGPoint, _ speed: CGPoint) -> CGPoint {
         // A drawer over all else is open or closed, and so is a large title.
         let open = -view.contentInset.top - view.slid, closed = open + view.drawer
@@ -219,7 +223,7 @@ class ScrollNode: OneNode, Scrolls {
         var target = ScrollTarget(rect: led(rect(to)))
         ViewAlignedScrollTargetBehavior.aligns = { [weak self] in self?.starts ?? [] }
         defer { ViewAlignedScrollTargetBehavior.aligns = nil }
-        behavior.updateTarget(&target, context: ScrollTargetBehaviorContext(originalTarget: ScrollTarget(rect: led(rect(from))), velocity: CGVector(dx: env.isTurned ? -speed.x : speed.x, dy: speed.y), contentSize: view.contentSize, containerSize: room, axes: axes, env: env))
+        behavior.updateTarget(&target, context: ScrollTargetBehaviorContext(originalTarget: ScrollTarget(rect: led(rect(began))), velocity: CGVector(dx: (env.isTurned ? -speed.x : speed.x) / 1000, dy: speed.y / 1000), contentSize: view.contentSize, containerSize: room, axes: axes, env: env))
         let a = facing(target.anchor ?? .topLeading), r = led(target.rect)
         return CGPoint(x: axes.contains(.horizontal) ? r.minX + (r.width - room.width) * a.x - i.left : to.x, y: axes.contains(.vertical) ? r.minY + (r.height - room.height) * a.y - i.top : to.y)
     }

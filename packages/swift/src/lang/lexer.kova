@@ -1,5 +1,6 @@
-import std::stack
 import std
+import std::math
+import std::stack
 
 // Tokens, one at a time as the parser asks for them. `#if` is settled here: what isn't for this
 // program is skipped as if it weren't in the file, so the parser never meets a directive.
@@ -396,13 +397,33 @@ fn (p: Parser).look_beside(at: usize, seen: mut Seen) usize {
     return at + 1
 }
 
-// Which bytes may mean something in a block that is passed over
-fn telling() [256]bool {
-    var all = [256]bool.filled(false)
-    for b in ['{', '}', '"', '#', '/', 'o'] {
-        all[usize(b)] = true
+const LANES: usize = 16
+
+// The next byte from `i` on that may mean something in a block that is passed over: a brace, `"`,
+// `#`, `/`, or the begin of `override`. Most of a library is passed over like this.
+fn (p: Parser).next_telling(i: usize) usize {
+    let src: []u8 = p.src.bytes()
+    var at: usize = i
+    for at + LANES < src.len() {
+        let b: u8x16 = u8x16.load(src[at..<(at + LANES)])
+        let after: u8x16 = u8x16.load(src[(at + 1)..<(at + 1 + LANES)])
+        let braces: mask8x16 = (b == u8x16.filled('{')) | (b == u8x16.filled('}'))
+        // These two differ in one bit.
+        let quotes: mask8x16 = (b | u8x16.filled(1)) == u8x16.filled('#')
+        let override: mask8x16 = (b == u8x16.filled('o')) & (after == u8x16.filled('v'))
+        let all: mask8x16 = braces | quotes | override | (b == u8x16.filled('/'))
+        if all.any() {
+            return at + usize(math::trailing_zeros(all.to_bits()))
+        }
+        at += LANES
     }
-    return all
+    for at < src.len() {
+        match src[at] {
+            '{', '}', '"', '#', '/', 'o' => return at
+            _ => at += 1
+        }
+    }
+    return at
 }
 
 // The same as `past_group`, and what is seen on the way
@@ -437,9 +458,11 @@ fn (p: Parser).past_group_noting(i: usize, seen: mut Seen) usize {
                     continue
                 }
             }
-        } else if braces && !p.telling[usize(src[at])] {
-            at += 1
-            continue
+        } else if braces {
+            at = p.next_telling(at)
+            if at == src.len() {
+                break
+            }
         }
         match src[at] {
             '{' => {
