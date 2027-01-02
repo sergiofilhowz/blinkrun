@@ -756,7 +756,7 @@ import CoreGraphics
             ready[i] = c
             measure(i)
             ready[i] = nil
-            UIView.performWithoutAnimation { c.frame = CGRect(origin: .zero, size: place(i).size); c.isLast = style == .insetGrouped && i.row == parts![i.section].rows.count - 1; c.layoutIfNeeded() }
+            UIView.performWithoutAnimation { c.frame = CGRect(origin: .zero, size: place(i).size); c.isLast = style == .insetGrouped && i.row == parts![i.section].rows.count - 1; c.setNeedsLayout(); c.layoutIfNeeded() }
             out[i] = FarRow(c, i, self)
             put(away: c)
         }
