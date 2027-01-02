@@ -4,7 +4,7 @@ import Network
 nonisolated(unsafe) var only = ""
 let lock = NSRecursiveLock()
 func tell(_ s: String) { lock.withLock { Swift.print(s) } }
-func part(_ n: String, _ f: () async throws -> Void) async { if only == "" || only == n { tell("== \(n)"); do { try await f() } catch { tell("threw \(error)") } } }
+func part(_ n: String, _ f: () async throws -> Void) async { if only == "" || only == n { do { try await f() } catch { tell("threw \(error)") } } }
 func breathe(_ ms: Int) async { try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000) }
 func err(_ e: NWError?) -> String { e.map { "\($0)" } ?? "nil" }
 final class Two: @unchecked Sendable {

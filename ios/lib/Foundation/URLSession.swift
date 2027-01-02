@@ -53,6 +53,7 @@ open class URLSession: NSObject, @unchecked Sendable {
     /// The queue that was made here, where there was none: who is called on it asks in vain which one it is, as on Apple's systems.
     private let calls: DispatchQueue?
     open var sessionDescription: String?
+    open override var description: String { "<__NSURLSessionLocal: \(Unmanaged.passUnretained(self).toOpaque())>" }
     private(set) var running: [URLSessionTask] = []
     private var last = 0, ending = false, ended = false
     /// Who has been let in, by the space that asked: for as long as the session lives
