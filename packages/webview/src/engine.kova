@@ -77,6 +77,7 @@ pub fn (seat: mut Seat)->run_pages(io: std::Io) {
     }
     var engine: Engine = Engine.new(own line)
     engine->open_fonts(io)
+    web::set_clocks_ahead(ahead())
     engine->serve(io)
 }
 
@@ -229,6 +230,12 @@ fn (e: mut Engine)->wait(io: std::Io) {
     let due: f64 = e.next_deadline()
     let now: f64 = clock()
     var heard: ?Heard = null
+    if !awaits(e.line.pages) && due > now && e.wires.len() == 0 && rests(due - now) {
+        web::set_clocks_ahead(ahead())
+        if !awaits(e.line.pages) {
+            return
+        }
+    }
     if awaits(e.line.pages) || due == f64.INF {
         heard = e.line.hears.receive(io)
     } else if due > now {
