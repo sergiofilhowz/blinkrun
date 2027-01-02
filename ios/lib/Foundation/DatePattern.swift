@@ -48,13 +48,14 @@ struct DatePattern {
     typealias Names = [String: [String]]
 
     /// `told` hears which bytes each field is.
-    func text(_ d: Date, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], context: Formatter.Context = .unknown, told: ((UInt8, Int, Int) -> Void)? = nil) -> String {
+    func text(_ d: Date, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], context: Formatter.Context = .unknown, spelled: Bool = false, told: ((UInt8, Int, Int) -> Void)? = nil) -> String {
         // Counted from 1970, as an iPhone writes them: of a moment less than that count can tell apart from the next second, it's that second.
         let d = Date(timeIntervalSince1970: d.timeIntervalSince1970), l = locale.held.dated(cal.identifier), w = cal.wall(d), p = cal.parts(w.day), month = cal.month(p), leaps = cal.identifier == .hebrew && cal.length(p.year, 6) > 0
         var out: [UInt8] = []
         out.reserveCapacity(24)
         let digits = l.digits
         var named = false, begun = false
+        let quarter = ((cal.identifier == .chinese ? month.number : p.month) - 1) / 3
         func name(_ key: String, _ other: String, _ i: Int) { named = true; let all = names[key] ?? l.find(key) ?? names[other] ?? l.list(other); if i < all.count { out += all[i].utf8 } }
         /// A month by its name. The Hebrew Adar is another in a leap year, and the Chinese leap months say that they are.
         func monthly(_ key: String, _ other: String, _ width: Int) {
@@ -76,17 +77,20 @@ struct DatePattern {
             defer { if !begun { begun = true; if context != .unknown, out.count > from, l.raises(c, n, context) { out.replaceSubrange(from..., with: LocaleData.raised(String(decoding: out[from...], as: UTF8.self)).utf8) } } }
             // What is between machines, -05:00, has the digits of ASCII everywhere.
             let plain = c == 88 || c == 120 || c == 90 && n != 4
+            defer {
+                if spelled, !named, out.count > from, let n = Int(String(decoding: out[from...], as: UTF8.self)), let s = DatePattern.spelled(n, c, cal.identifier, l.language) { named = true; out.removeLast(out.count - from); out += s.utf8 }
+            }
             defer { if digits != nil, !named, !plain { let own = l.ownDigits(Array(out[from...])); out.removeLast(out.count - from); out += own } }
             switch c {
             case 121, 117: // y u
-                let y = c == 117 ? p.year : more(.year)
-                if n == 2, c == 121 { Civil.put(abs(y) % 100, 2, &out) } else { Civil.put(y, n, &out) }
+                let y = c == 121 ? more(.year) : cal.identifier == .chinese || cal.identifier == .ethiopicAmeteAlem ? cal.ofWeeks(p.year) : p.year
+                if n == 2, c == 121, !(spelled && cal.identifier == .hebrew && l.language == "he") { Civil.put(abs(y) % 100, 2, &out) } else { Civil.put(y, n, &out) }
             case 89: let y = more(.yearForWeekOfYear); if n == 2 { Civil.put(abs(y) % 100, 2, &out) } else { Civil.put(y, n, &out) }
             case 114: Civil.put(cal.related(p.year), n, &out) // the year of ours in which it begins
             case 85: if let all = l.find("cycleyears"), all.count == 60 { named = true; out += all[(more(.year) - 1) % 60].utf8 } else { Civil.put(more(.year), n, &out) }
             case 77: n > 2 ? monthly(n == 3 ? "Ma" : n == 4 ? "Mw" : "Mn", "Mw", n == 3 ? 1 : n == 4 ? 0 : 2) : monthNumber(n)
             case 76: n > 2 ? monthly(n == 3 ? "La" : n == 4 ? "Lw" : "Ln", n == 3 ? "Ma" : n == 4 ? "Mw" : "Mn", n == 3 ? 1 : n == 4 ? 0 : 2) : monthNumber(n)
-            case 100: Civil.put(p.day, n, &out)
+            case 100: if n == 3, cal.identifier == .chinese, l.language == "zh" || l.language == "yue" { named = true; out += DatePattern.moonDay(p.day).utf8 } else { Civil.put(p.day, n, &out) }
             case 68: Civil.put(p.ofYear, n, &out)
             case 69: name(n <= 3 ? "Ea" : n == 4 ? "Ew" : n == 5 ? "En" : "Es", "Ea", p.weekday - 1)
             case 99, 101: // c e
@@ -109,9 +113,9 @@ struct DatePattern {
                 let part = c == 98 ? w.second / 3600 == 12 && sharp ? "noon" : "" : DatePattern.part(w.second / 3600, sharp, locale)
                 if let s = part.isEmpty ? nil : l.name(n <= 3 ? "Ba" : n == 4 ? "Bw" : "Bn", part) ?? l.name("Ba", part) ?? l.name("Bw", part) { named = true; out += s.utf8 } else { fallthrough }
             case 97: name(n <= 3 ? "aa" : n == 4 ? "aw" : "an", "aw", w.second >= 43200 ? 1 : 0)
-            case 71: name(n <= 3 ? "Ga" : n == 4 ? "Gw" : "Gn", "Ga", cal.identifier == .japanese ? cal.modern(more(.era)) : more(.era))
-            case 81: n > 2 ? name(n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", "Qa", (p.month - 1) / 3) : Civil.put((p.month - 1) / 3 + 1, n, &out)
-            case 113: n > 2 ? name(n == 3 ? "qa" : n == 4 ? "qw" : "qn", n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", (p.month - 1) / 3) : Civil.put((p.month - 1) / 3 + 1, n, &out)
+            case 71: if cal.identifier == .chinese { Civil.put(more(.era), 1, &out) } else { name(n <= 3 ? "Ga" : n == 4 ? "Gw" : "Gn", "Ga", cal.identifier == .japanese ? cal.place(ofEra: more(.era), in: l) : more(.era)) }
+            case 81: n > 2 ? name(n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", "Qa", quarter) : Civil.put(quarter + 1, n, &out)
+            case 113: n > 2 ? name(n == 3 ? "qa" : n == 4 ? "qw" : "qn", n == 3 ? "Qa" : n == 4 ? "Qw" : "Qn", quarter) : Civil.put(quarter + 1, n, &out)
             case 119: Civil.put(more(.weekOfYear), n, &out)
             case 87: Civil.put(more(.weekOfMonth), n, &out)
             case 70: Civil.put((p.day - 1) / 7 + 1, n, &out)
@@ -128,6 +132,53 @@ struct DatePattern {
         let ms = ((d.timeIntervalSinceReferenceDate + 978_307_200) * 1000).rounded(.down)
         guard abs(ms) < 1e18 else { return 0 }
         return min(max(Int(ms) - (d.seconds + 978_307_200) * 1000, 0), 999)
+    }
+    /// A day of the Chinese month as its calendars have it: 初一, 廿三.
+    static func moonDay(_ n: Int) -> String {
+        let all = Array("一二三四五六七八九十")
+        return n == 20 ? "二十" : n == 30 ? "三十" : ["初", "十", "廿"][(n - 1) / 10 == 1 && n % 10 > 0 ? 1 : n < 11 ? 0 : 2] + String(all[(n - 1) % 10])
+    }
+    /// A number of a date in letters, where a language writes them so for a calendar: all of the Hebrew one, and the days of the Chinese one in Japan.
+    static func spelled(_ n: Int, _ c: UInt8, _ kind: Calendar.Identifier, _ language: String?) -> String? {
+        guard n > 0 else { return nil }
+        if kind == .chinese, language == "ja", c == 100 {
+            let all = Array("一二三四五六七八九十"), tens = n / 10, rest = n % 10
+            return (tens > 1 ? String(all[tens - 1]) : "") + (tens > 0 ? "十" : "") + (rest > 0 ? String(all[rest - 1]) : "")
+        }
+        guard kind == .hebrew, language == "he", !"hHkKmsSaAbB".utf8.contains(c) else { return nil }
+        // The year of this millennium goes without its thousands.
+        var n = (c == 121 || c == 89 || c == 85) && n > 5000 && n < 6000 ? n - 5000 : n, head = ""
+        func letters(_ v: Int) -> String {
+            var v = v, s = ""
+            while v >= 400 { s += "ת"; v -= 400 }
+            if v >= 100 { s += ["ק", "ר", "ש"][v / 100 - 1]; v %= 100 }
+            if v == 15 || v == 16 { return s + (v == 15 ? "טו" : "טז") }
+            if v >= 10 { s += String(Array("יכלמנסעפצ")[v / 10 - 1]); v %= 10 }
+            if v > 0 { s += String(Array("אבגדהוזחט")[v - 1]) }
+            return s
+        }
+        if n >= 1000 { head = letters(n / 1000) + "׳"; n %= 1000 }
+        let s = letters(n)
+        return head + (s.isEmpty ? "" : s.count == 1 ? s + "׳" : s.dropLast() + "״" + s.suffix(1))
+    }
+    /// A number in Hebrew letters, as they are written above, and how long it is.
+    private static func hebrew(_ b: ArraySlice<UInt8>) -> (Int, Int)? {
+        var v = 0, long = 0, last = 0, ends = false
+        for u in String(decoding: b.prefix(24), as: UTF8.self).unicodeScalars {
+            let n: Int
+            switch u.value {
+            case 0x5d0...0x5d8: n = Int(u.value) - 0x5cf
+            case 0x5d9, 0x5db, 0x5dc, 0x5de, 0x5e0, 0x5e1, 0x5e2, 0x5e4, 0x5e6: n = ([0x5d9, 0x5db, 0x5dc, 0x5de, 0x5e0, 0x5e1, 0x5e2, 0x5e4, 0x5e6].firstIndex(of: u.value)! + 1) * 10
+            case 0x5e7...0x5ea: n = Int(u.value - 0x5e6) * 100
+            case 0x5f4, 0x22: if v == 0 { return nil }; ends = true; long += UTF8.width(u); continue
+            // After thousands more letters come, else it ends there.
+            case 0x5f3, 0x27: if v == 0 { return nil }; long += UTF8.width(u); last = v; v *= 1000; continue
+            default: return v == 0 ? nil : (last > 0 && v == last * 1000 ? last : v, long)
+            }
+            v += n; long += UTF8.width(u)
+            if ends { return (v, long) }
+        }
+        return v == 0 ? nil : (last > 0 && v == last * 1000 ? last : v, long)
     }
     /// The part of the day that an hour is in, as the language has them.
     private static func part(_ hour: Int, _ sharp: Bool, _ locale: Locale) -> String {
@@ -169,7 +220,8 @@ struct DatePattern {
     /// What a text says, or nil; `end` is where the reading stopped. Lenient, a 30 February is 1 March. `exact`: what is between the fields has to be just so.
     func read(_ said: String, _ cal: Calendar, _ locale: Locale, _ names: Names = [:], lenient: Bool = false, exact: Bool = false, century: Date? = nil, base: Date? = nil, year: Int = 2000, end: UnsafeMutablePointer<Int>? = nil) -> Date? {
         let l = locale.held.dated(cal.identifier), b = Array(said.utf8)
-        var i = 0, c = DateComponents(), pm: Bool?, twelve = false, zone: TimeZone?, fraction = 0.0, yearIsShort = false, summer: Bool?, ofDay: Int?
+        var i = 0, c = DateComponents(), pm: Bool?, twelve = false, zone: TimeZone?, fraction = 0.0, yearIsShort = false, summer: Bool?, ofDay: Int?, told = 0
+        let hebrew = cal.identifier == .hebrew, months = cal.maximumRange(of: .month)!.upperBound - 1
 
         func white(_ k: Int) -> Int { // how long the space there is
             if k < b.count { if b[k] == 32 || b[k] == 9 { return 1 }; if b[k] == 0xc2, k + 1 < b.count, b[k + 1] == 0xa0 { return 2 }; if b[k] == 0xe2, k + 2 < b.count, b[k + 1] == 0x80, b[k + 2] == 0xaf || b[k + 2] == 0x89 { return 3 } }
@@ -179,8 +231,18 @@ struct DatePattern {
         func number(_ most: Int = 18) -> Int? {
             let minus = lenient && most == 18 && i < b.count && b[i] == 45, from = minus ? i + 1 : i
             var v = 0, k = from
-            while k < b.count, k - from < most, b[k] >= 48, b[k] <= 57 { v = v * 10 + Int(b[k] - 48); k += 1 }
-            if k == from { return nil }
+            told = 0
+            while k < b.count, told < most {
+                if b[k] >= 48, b[k] <= 57 { v = v * 10 + Int(b[k] - 48); k += 1; told += 1; continue }
+                // The digits of every script are read.
+                guard b[k] >= 0xd9, let u = String(decoding: b[k..<min(k + 4, b.count)], as: UTF8.self).unicodeScalars.first, u.properties.numericType == .decimal else { break }
+                v = v * 10 + Int(u.properties.numericValue!); k += UTF8.width(u); told += 1
+            }
+            if k == from {
+                guard hebrew, l.language == "he", most == 18, let (n, long) = DatePattern.hebrew(b[i...]) else { return nil }
+                i += long
+                return n
+            }
             i = k
             return minus ? -v : v
         }
@@ -205,6 +267,11 @@ struct DatePattern {
             return plain || String(decoding: b[i..<i + u.count], as: UTF8.self).lowercased() == s.lowercased() ? u.count : 0
         }
         func list(_ k: String) -> [String]? { names[k] ?? l.find(k) }
+        /// What says of a month that it is a leap one, before or after its name or number.
+        func leap(_ before: Bool = false) {
+            guard cal.identifier == .chinese else { return }
+            for form in l.list("leap") where form.hasPrefix("{0}") != before { let n = here(form.replacingOccurrences(of: "{0}", with: "")); if n > 0 { i += n; c.isLeapMonth = true; return } }
+        }
         /// The long names and the short ones; `exact`, those of the length that the pattern asks for.
         func lists(_ k: [String], _ n: Int) -> [[String]?] { k.filter { !exact || $0.hasSuffix(n == 4 ? "w" : n == 6 ? "s" : "a") }.map { list($0) } }
 
@@ -261,15 +328,27 @@ struct DatePattern {
             spaces()
             let from = i
             var ok = most == 18 || i + n <= b.count
-            func take(_ range: ClosedRange<Int>, _ set: (Int) -> Void) { if let v = number(most), lenient || range.contains(v) && (most == 18 || i - from == n) { set(v) } else { ok = false } }
+            func take(_ range: ClosedRange<Int>, _ set: (Int) -> Void) { if let v = number(most), lenient || range.contains(v) && (most == 18 || told == n) { set(v) } else { ok = false } }
             switch f {
+            case 85: if let k = named([list("cycleyears")]) { (c.era, c.year) = (nil, k + 1) } else { take(1...60) { (c.era, c.year) = (nil, $0) } }
             case 121, 117, 89, 114:
-                guard let v = number(most), lenient || (v > 0 || f != 121) && (most == 18 || i - from == n) else { ok = false; break }
-                if n <= 2, i - from == 2, f == 121, v >= 0 { yearIsShort = true }
+                guard var v = number(most), lenient || (v > 0 || f != 121) && (most == 18 || told == n) else { ok = false; break }
+                if n <= 2, told == 2, f == 121, v >= 0, cal.identifier != .japanese, cal.identifier != .chinese { yearIsShort = true }
+                if f == 114, cal.almanac != nil {
+                    guard cal.identifier == .chinese else { unready("reading a year of ours in the calendar \(cal.identifier.cldr)") }
+                    v += 2637
+                    if c.year == nil { (c.era, c.year) = ((v - 1) / 60 + 1, (v - 1) % 60 + 1) }
+                    break
+                }
+                // In their letters the years of this millennium go without it.
+                if hebrew, told == 0, v < 1000 { v += 5000 }
                 if f == 89 { c.yearForWeekOfYear = v } else { c.year = v }
             case 77, 76:
-                if n <= 2 { take(1...12) { c.month = $0 } } else if let k = named(lists(["Mw", "Ma", "Lw", "La"], n)) { c.month = k + 1 } else if lenient { take(1...12) { c.month = $0 } } else { ok = false }
-            case 100: take(1...31) { c.day = $0 }
+                // The number of a Hebrew month is its place in the year, which is another from Adar on in one of thirteen; while the year isn't known it is taken for such a one.
+                leap(true)
+                if n <= 2 { take(1...months) { c.month = hebrew && $0 > 5 && c.year.map { cal.length($0, 6) == 0 } ?? false ? $0 + 1 : $0 }; leap() }
+                else if let k = named(lists(["Mw", "Ma", "Lw", "La"], n)) { c.month = hebrew && k == 13 ? 7 : k + 1; leap() } else if lenient { take(1...12) { c.month = $0 } } else { ok = false }
+            case 100: if n == 3, cal.identifier == .chinese, l.language == "zh" || l.language == "yue", let k = named([(1...30).map(DatePattern.moonDay)]) { c.day = k + 1 } else { take(1...(cal.ours ? 31 : 32)) { c.day = $0 } }
             case 68: take(1...366) { c.dayOfYear = $0 }
             case 65: take(0...86_399_999) { ofDay = $0 }
             case 104, 75: take(0...(f == 75 ? 11 : 12)) { c.hour = f == 104 && $0 == 12 ? 0 : $0; twelve = true }
@@ -288,7 +367,11 @@ struct DatePattern {
             case 97, 98, 66: if let k = named([list("aw"), list("an")]) { pm = k == 1 } else { ok = false }
             case 69, 99, 101:
                 if f != 69, n <= 2 { take(1...7) { c.weekday = ($0 - 1 + cal.firstWeekday - 1) % 7 + 1 } } else if let k = named(lists(["Ew", "Ea", "cw", "ca", "Es"], n)) { c.weekday = k + 1 } else { ok = false }
-            case 71: if let k = named([list("Ga"), list("Gw"), list("Gn")]) { c.era = k } else { ok = false }
+            case 71 where cal.identifier == .chinese: take(1...83333) { c.era = $0 }
+            case 71:
+                // Most languages have the names of Japan's latest eras only.
+                guard let k = named([list("Ga"), list("Gw"), list("Gn")]) else { ok = false; break }
+                c.era = cal.identifier == .japanese ? k + 237 - l.list("Ga").count : k
             case 81, 113: if n <= 2 { take(1...4) { c.quarter = $0 } } else if let k = named(lists(["Qw", "Qa", "qw", "qa"], n)) { c.quarter = k + 1 } else { ok = false }
             case 119: take(1...53) { c.weekOfYear = $0 }
             case 87: take(1...6) { c.weekOfMonth = $0 }
@@ -334,7 +417,7 @@ struct DatePattern {
             c.year = k < start ? k + 100 : k
         }
         let hasDay = [c.year, c.month, c.day, c.weekday, c.dayOfYear, c.weekOfYear, c.yearForWeekOfYear, c.quarter].contains { $0 != nil }
-        let from = base ?? own.date(from: DateComponents(year: year == 1970 ? own.component(.year, from: Date(timeIntervalSince1970: 0)) : year, month: 1, day: 1))!, b0 = own.dateComponents([.year, .month, .day], from: from)
+        let from = base ?? cal.almanac.map { _ in Date(timeIntervalSinceReferenceDate: -366 * 86400) } ?? own.date(from: DateComponents(year: year == 1970 ? own.component(.year, from: Date(timeIntervalSince1970: 0)) : year, month: 1, day: 1))!, b0 = own.dateComponents([.year, .month, .day], from: from)
         if let q = c.quarter, c.month == nil { c.month = q * 3 - 2; c.quarter = nil }
         if c.yearForWeekOfYear == nil, c.year == nil { c.year = b0.year }
         if c.weekOfYear != nil || c.yearForWeekOfYear != nil {
@@ -344,9 +427,10 @@ struct DatePattern {
             // A weekday next to a whole date says nothing new.
             if c.day != nil { c.weekday = nil } else if c.weekday == nil { c.day = hasDay && base == nil ? 1 : b0.day } else { if c.weekOfMonth == nil { c.weekdayOrdinal = c.weekdayOrdinal ?? 1 } }
         }
-        if !lenient, let m = c.month, let d = c.day, let y = c.year, d > cal.length(cal.identifier == .gregorian ? y : own.component(.year, from: from), m) { end?.pointee = 0; return nil }
+        if !lenient, cal.almanac == nil, let m = c.month, let d = c.day, let y = c.year, d > cal.length(cal.identifier == .gregorian ? y : own.component(.year, from: from), m) { end?.pointee = 0; return nil }
         if let base { let b1 = own.dateComponents([.hour, .minute, .second], from: base); c.hour = c.hour ?? b1.hour; c.minute = c.minute ?? b1.minute; c.second = c.second ?? b1.second }
         guard var d = own.date(from: c) else { return nil }
+        if !lenient, cal.almanac != nil, let day = c.day, own.component(.day, from: d) != day { end?.pointee = 0; return nil }
         // An hour that the clocks went over isn't one.
         if !lenient, c.hour != nil || c.minute != nil { let w = own.dateComponents([.hour, .minute], from: d); if w.hour != c.hour ?? 0 || w.minute != c.minute ?? 0 { end?.pointee = 0; return nil } }
         if fraction > 0 { d = DatePattern.since1970(d, Int((fraction * 1000).rounded())); fraction = 0 }
@@ -555,6 +639,7 @@ struct PatternFinder {
             case 67: pieces.append(.field(hour, n % 2 == 1 ? 1 : 2))
             case 74: pieces.append(.field(hour, n)); bare = true
             case 108: pieces.append(.field(c, n))
+            case 114 where l.almanac != nil: pieces.append(.field(121, 4)) // other calendars have none of these
             default: pieces.append(p)
             }
         }
@@ -614,7 +699,7 @@ extension LocaleData {
     func styled(date: Int, time: Int) -> String {
         let k = "#\(date)\(time)"
         if let p = formats[k] { return p }
-        let all = find("Da") ?? list("D"), t = time == 0 ? nil : clock(all[4 - time]), d = date == 0 ? nil : inDigits(date, all[8 - date]) ?? all[8 - date]
+        let all = find("Da") ?? list("D"), times = almanac == nil ? all : usual("Da") + usual("D"), t = time == 0 ? nil : clock(times[4 - time]), d = date == 0 ? nil : inDigits(date, all[8 - date]) ?? all[8 - date]
         var out = d ?? t ?? ""
         if let d, let t { out = PatternFinder.text(PatternFinder.joined(self, date: DatePattern(d, quoted: true).pieces, time: DatePattern(t, quoted: true).pieces, width: 4 - date, at: true)) }
         formats[k] = out

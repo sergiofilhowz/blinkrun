@@ -191,7 +191,7 @@ struct TextFinder {
             guard i < all.upperBound else { break }
             if [32, 160].contains(u[i]) { i += 1; if i + 1 < all.upperBound, [45, 0x2013].contains(u[i]), u[i + 1] == 32 { i += 2 } }
             else if [45, 46, 47, 0x2010, 0x2011, 0x2013].contains(u[i]) { i += 1 }
-            else if u[i] != 40 { break }
+            else if u[i] != 40, !(u[i - 1] == 41 && TextFinder.isDigit(u[i])) { break } // (555)123-4567
         }
         while let e = ends.last {
             let after: UInt16 = e < all.upperBound ? u[e] : 32
