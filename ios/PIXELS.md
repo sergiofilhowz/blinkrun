@@ -111,7 +111,7 @@ The program ends with code 86 and the name of what it was asked for. It never sh
 - Layers: their `filters` and the compositing filters that aren't blend modes, transitions by names that Apple doesn't document (a page that curls aside), an animation of a key it doesn't know, particles with other contents than a `CGImage`.
 - Text: more than 2048 different emoji in lines of CoreText, columns of CoreText in a shape with a hole or around others, and tabs there that end or centre words.
 - SwiftUI: the backdrop of a `Canvas` for anything but to fill a path, a symbol in gradients of its colours, the ground behind the dots of pages, default toolbar items other than the search field, tokens and suggestions of a search field, a table with room for a second column.
-- UIKit: compiled nibs and storyboards, pictures of an app's own for search bars, a text view with a border, the effects of the lines of tables and lists, a `UIPageViewController` whose pages curl and a screen that comes as one (`.partialCurl`).
+- UIKit: compiled nibs and storyboards, pictures of an app's own for search bars, the effects of the lines of tables and lists, a `UIPageViewController` whose pages curl and a screen that comes as one (`.partialCurl`).
 - The keyboard of emoji, writing by voice, some return keys, and in the menu over a selection what belongs to other apps: Look Up, Translate, Share….
 - Films and sound: the picture of a film, `AVPlayer` and `AVSampleBufferDisplayLayer`.
 - Web pages, a second scene, a `CGImage` with 16 bits a part, and of PDF and SVG what `unready` names.
