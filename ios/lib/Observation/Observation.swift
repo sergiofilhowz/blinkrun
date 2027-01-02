@@ -18,12 +18,12 @@ public struct ObservationRegistrar: Sendable {
     /// The variable is read.
     public func _observed(_ key: Int) { if let now = Reading.now { now.add(heard, key) } }
     /// The variable is about to change.
-    public func _changing(_ key: Int) { if !heard.waiting.isEmpty { heard.tell(key) } }
+    public func _changing(_ key: Int) { if heard.isKnown { _beforeItChanges?() }; if !heard.waiting.isEmpty { heard.tell(key) } }
     /// Any of them may be different.
     public func _changingAll() { for key in Set(heard.waiting.map(\.key)) { heard.tell(key) } }
     /// It is set: to the same again, maybe.
-    public func _changes<T: Equatable>(_ key: Int, _ old: T, _ new: T) { if !heard.waiting.isEmpty && old != new { heard.tell(key) } }
-    public func _moves(_ key: Int, _ old: AnyObject, _ new: AnyObject) { if !heard.waiting.isEmpty && old !== new { heard.tell(key) } }
+    public func _changes<T: Equatable>(_ key: Int, _ old: T, _ new: T) { if heard.isKnown && old != new { _changing(key) } }
+    public func _moves(_ key: Int, _ old: AnyObject, _ new: AnyObject) { if heard.isKnown && old !== new { _changing(key) } }
 
     private func number(_ path: AnyKeyPath) -> Int { path._parts.first?.what ?? 0 }
 }
@@ -38,9 +38,14 @@ extension ObservationRegistrar: Hashable, Codable {
 /// Whether anybody wants to hear of what is read now
 public var _isReading: Bool { Reading.now != nil }
 
+/// Done before anything that somebody has ever waited for changes, while who waits has heard of an earlier change and hasn't looked again yet
+@_spi(Modules) nonisolated(unsafe) public var _beforeItChanges: (() -> Void)?
+
 /// Who waits for a change of an object
 final class Heard: @unchecked Sendable {
     var waiting: [(key: Int, who: Waiting)] = []
+    /// Somebody has waited for it, now or before.
+    var isKnown = false
     func tell(_ key: Int) {
         var all: [Waiting] = []
         for one in waiting where one.key == key { all.append(one.who) }
@@ -52,7 +57,7 @@ final class Waiting {
     private var change: (() -> Void)?, places: [WeakHeard] = []
     init(_ change: @escaping () -> Void) { self.change = change }
     func wait(_ at: [(heard: Heard, key: Int)]) {
-        for one in at { one.heard.waiting.append((one.key, self)); places.append(WeakHeard(heard: one.heard)) }
+        for one in at { one.heard.isKnown = true; one.heard.waiting.append((one.key, self)); places.append(WeakHeard(heard: one.heard)) }
     }
     func fire() {
         guard let change else { return }

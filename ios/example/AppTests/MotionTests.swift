@@ -10,6 +10,60 @@ import XCTest
 
     // MARK: Curves and springs
 
+    /// Each of two things that change in one turn changes in its own way, also when one view reads both, and when somebody who is told of a change makes them.
+    func testEachChangeHasItsOwnAnimation() async throws {
+        @Observable @MainActor final class Seen { var x = 0.0; var y = 0.0; var pokes = 0 }
+        @MainActor final class Says { var set: (Double?, Double?) -> Void = { _, _ in }; var go: () -> Void = {}; var log: [String: [Double]] = [:] }
+        struct Logs: ViewModifier, Animatable {
+            let name: String, says: Says
+            var animatableData: Double
+            func body(content: Content) -> some View { let _ = says.log[name, default: []].append(animatableData); content.opacity(0.5 + animatableData / 200) }
+        }
+        struct Both: View {
+            let x: Double, y: Double, says: Says
+            var body: some View { HStack { Color.red.modifier(Logs(name: "x", says: says, animatableData: x)); Color.blue.modifier(Logs(name: "y", says: says, animatableData: y)) } }
+        }
+        struct Observed: View { let m: Seen, says: Says; var body: some View { Both(x: m.x, y: m.y, says: says).onChange(of: m.pokes) { says.go() } } }
+        struct States: View {
+            let m: Seen, says: Says
+            @State private var x = 0.0
+            @State private var y = 0.0
+            var body: some View { Both(x: x, y: y, says: says).onChange(of: m.pokes) { says.go() }.onAppear { says.set = { a, b in if let a { x = a }; if let b { y = b } } } }
+        }
+        let window = UIWindow(windowScene: UIApplication.shared.connectedScenes.first as! UIWindowScene)
+        defer { window.isHidden = true }
+        for isObserved in [true, false] {
+            let m = Seen(), says = Says()
+            window.rootViewController = isObserved ? UIHostingController(rootView: AnyView(Observed(m: m, says: says))) : UIHostingController(rootView: AnyView(States(m: m, says: says)))
+            if isObserved { says.set = { a, b in if let a { m.x = a }; if let b { m.y = b } } }
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(50))
+            for inside in [false, true] {
+                func goes(_ way: @escaping () -> Void) async throws -> [String] {
+                    says.set(0, 0)
+                    try await Task.sleep(for: .milliseconds(50))
+                    says.log = [:]
+                    if inside { says.go = way; m.pokes += 1 } else { way() }
+                    try await Task.sleep(for: .milliseconds(700))
+                    return ["x", "y"].map { n in
+                        let between = (says.log[n] ?? []).filter { $0 != 0 && $0 != 100 }
+                        return between.isEmpty ? "jumps" : between.count > 24 ? "long" : between[0] < 50 ? "moves" : "moves on"
+                    }
+                }
+                let name = "\(isObserved ? "observed" : "states")\(inside ? ", in a change" : "")", quick = Animation.linear(duration: 0.2), slow = Animation.linear(duration: 0.6)
+                var all = try await goes { says.set(nil, 100); withAnimation(quick) { says.set(100, nil) } }
+                XCTAssertEqual(all, ["moves", "jumps"], name)
+                all = try await goes { withAnimation(quick) { says.set(100, nil) }; says.set(nil, 100) }
+                XCTAssertEqual(all, ["moves", "jumps"], name)
+                all = try await goes { withAnimation(quick) { says.set(100, nil) }; withAnimation(slow) { says.set(nil, 100) } }
+                XCTAssertEqual(all, ["moves", "long"], name)
+                all = try await goes { says.set(50, nil); withAnimation(quick) { says.set(100, nil) } }
+                XCTAssertEqual(all, ["moves on", "jumps"], name)
+            }
+        }
+    }
+
     /// Asks another animation where it would be, as one that an app makes can.
     private struct Asks: CustomAnimation {
         nonisolated(unsafe) static var all: [Double] = []

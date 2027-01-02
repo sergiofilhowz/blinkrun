@@ -1,3 +1,4 @@
+@_spi(Modules) import Observation
 import Native
 
 // The tree of a screen. A view is a value that is made again and again; a node is the place it has in the tree, and stays
@@ -189,7 +190,7 @@ enum Reading {
     /// Reads something that it is asked again for when that changes: what a view keeps, and what an `@Observable` has.
     final func reading(_ f: () -> Void) { Reading.by(self) { withObservationTracking(f) { [weak self] in self?.changedFromAnywhere() } } }
     nonisolated final func changedFromAnywhere() {
-        if Thread.isMainThread { return MainActor.assumeIsolated { changed() } }
+        if Thread.isMainThread { return MainActor.assumeIsolated { host?.part(); changed() } }
         nonisolated(unsafe) let m = Moving.elsewhere
         DispatchQueue.main.async { let was = Moving.now; if let m { Moving.now = m }; self.changed(); Moving.now = was }
     }
@@ -305,7 +306,7 @@ struct WeakNode { weak var node: Node? }
 /// A value that nodes read: a change of it asks them again.
 final class Cell<T>: @unchecked Sendable {
     private var made: T?, make: (() -> T)?
-    private var readers: [ObjectIdentifier: WeakNode] = [:]
+    private var readers: [ObjectIdentifier: WeakNode] = [:], isKnown = false
     init(_ v: T) { made = .some(v) }
     /// A value that is made when somebody asks for it: that of a view which never shows isn't.
     init(later make: @escaping () -> T) { self.make = make }
@@ -316,8 +317,10 @@ final class Cell<T>: @unchecked Sendable {
     /// One of its own for a place in the tree, with the same value to begin with.
     var fresh: Cell { if made == nil, let make { return Cell(later: make) }; return Cell(own) }
     var value: T {
-        get { if let now = Reading.now, Thread.isMainThread, readers[ObjectIdentifier(now)]?.node !== now { readers[ObjectIdentifier(now)] = WeakNode(node: now) }; return own }
+        get { if let now = Reading.now, Thread.isMainThread, readers[ObjectIdentifier(now)]?.node !== now { readers[ObjectIdentifier(now)] = WeakNode(node: now); isKnown = true }; return own }
         set {
+            // Somebody has read it, and has heard already that it changed.
+            if isKnown, readers.isEmpty, let parts = _beforeItChanges, !alike(own, newValue) { parts() }
             guard !readers.isEmpty else { own = newValue; return }
             // What was changed before, in another way, is on its way with the values there were then.
             if Thread.isMainThread { MainActor.assumeIsolated { for one in readers.values { one.node?.host?.part() } } }

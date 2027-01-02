@@ -1,3 +1,4 @@
+@_spi(Modules) import Observation
 @_spi(Modules) import UIKit
 
 // A tree in a view of UIKit: it is asked again when something it read changes, and laid out when its view is.
@@ -50,11 +51,33 @@
     func traitsChanged() { root.show(nil, environment()) }
     func wait(_ n: Node) {
         let m = Moving.now
+        if late.isEmpty { Self.lates.append(WeakHost(it: self)); _beforeItChanges = Self.parts }
         if let last = late.last, Moving.alike(last.how, m) { late[late.count - 1].nodes.append(n) } else { late.append(Batch(how: m, nodes: [n])) }
         view.setNeedsLayout()
     }
-    /// Something is about to change in another way than what waits: that goes first.
-    func part() { if !busy, let last = late.last, !Moving.alike(last.how, Moving.now) { pass() } }
+    private struct WeakHost { weak var it: Host? }
+    /// Those in which something waits
+    private static var lates: [WeakHost] = []
+    private func isDone() { Self.lates.removeAll { $0.it == nil || $0.it === self }; if Self.lates.isEmpty { _beforeItChanges = nil } }
+    private static let parts: () -> Void = { if Thread.isMainThread { MainActor.assumeIsolated { for one in lates { one.it?.part() } } } }
+    /// Something is about to change in another way than what waits: that goes first, also where somebody who is told of the last change makes both.
+    func part() {
+        guard let last = late.last, !Moving.alike(last.how, Moving.now) else { return }
+        if !busy { return pass() }
+        guard acting else { return }
+        let own = (motion, isStill, overrides, calm, scrolls, saying, changed), now = Moving.now
+        acting = false
+        Moving.now = nil
+        while renew() { lays(); parted = true }
+        Moving.now = now
+        acting = true
+        (motion, isStill, overrides, calm, scrolls, saying, changed) = own
+    }
+    /// The app is told of something in the middle of a turn, and nothing is being made or laid out.
+    private var acting = false
+    /// That was done just now: who hears of it does before the next is made anew.
+    private var parted = false
+    private func acts(_ f: () -> Void) { let was = acting; acting = true; f(); acting = was }
     /// Counts what was changed in the tree: who went through all of it needn't again while nothing was.
     private(set) var changes = 0
     /// Something looks different, and is where it was.
@@ -97,6 +120,7 @@
         late.removeFirst()
         for i in late.indices { late[i].nodes.removeAll { $0.gone } }
         late.removeAll { $0.nodes.isEmpty }
+        if late.isEmpty { isDone() }
         return true
     }
 
@@ -280,18 +304,13 @@
         // A menu that is open says what has changed too.
         var changed = false
         for round in 0..<60 {
-            if renew() { changed = true }
-            let whole = view.bounds, i = safeInsets, keys = keysTop
-            // Where the margins are more than there is, what is clear begins after the first of them and is nothing.
-            let all = CGRect(x: whole.minX + i.left, y: whole.minY + i.top, width: max(0, whole.width - i.left - i.right), height: max(0, whole.height - i.top - i.bottom))
-            // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
-            let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
+            if parted { (parted, changed) = (false, true) } else if renew() { changed = true }
             // Who asked for a change hears of other elements before they are laid out: the scroll view still stands where it did.
             if follows, round < 20, view.window != nil {
-                inWaves(watching.compactMap { ($0.node as? any Settling).flatMap { $0.acts && !$0.isTold && !$0.gone ? $0 : nil } }) { $0.hears() }
+                inWaves(watching.compactMap { ($0.node as? any Settling).flatMap { $0.acts && !$0.isTold && !$0.gone ? $0 : nil } }) { n in acts { _ = n.hears() } }
                 if !late.isEmpty { continue }
             }
-            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); follow(); stir() }
+            lays()
             watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts || $0.isTold) } }
             // The rows that come into sight are made before anybody hears of how far it scrolled.
@@ -309,20 +328,31 @@
             if unplaced_, round < 40 { continue }
             for f in again { f() }
             let heard = !fresh.isEmpty
-            if !tell(all.compactMap { $0.acts && !$0.node.gone && !$0.node.isTold ? $0.node : nil }, mayWait: round < 20) { continue }
-            for one in all.reversed() where one.node.isTold && !one.node.gone { one.node.settle(self) }
+            var isHeard = true
+            acts { isHeard = tell(all.compactMap { $0.acts && !$0.node.gone && !$0.node.isTold ? $0.node : nil }, mayWait: round < 20) }
+            if !isHeard { continue }
+            acts { for one in all.reversed() where one.node.isTold && !one.node.gone { one.node.settle(self) } }
             rouses = false
             if heard { advance() }
             // Who came is told before who went.
             let left = went; went = []
-            for f in left { f() }
+            acts { for f in left { f() } }
             focusing?.settle(self)
             if once { once = false; continue }
             if late.isEmpty, !unplaced_, changed, let menu = MenuReader.shown, menu.isIn(self) { changed = false; after.append { [weak menu] in menu?.again() } }
-            if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; for f in all { f() } }
+            if late.isEmpty, !unplaced_ { if after.isEmpty { draw(); return overKeysLook() }; let all = after; after = []; acts { for f in all { f() } } }
         }
         // Sizes that never come to rest are no reason to leave a canvas empty.
         draw()
+    }
+    /// What has been made anew gets its place.
+    private func lays() {
+        let whole = view.bounds, i = safeInsets, keys = keysTop
+        // Where the margins are more than there is, what is clear begins after the first of them and is nothing.
+        let all = CGRect(x: whole.minX + i.left, y: whole.minY + i.top, width: max(0, whole.width - i.left - i.right), height: max(0, whole.height - i.top - i.bottom))
+        // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
+        let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
+        if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); follow(); stir() }
     }
     /// Those of lazy containers that are in sight again and say where they are, if they still are once all is in its place
     var back: [() -> Void] = []
