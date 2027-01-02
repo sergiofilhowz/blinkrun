@@ -193,12 +193,17 @@ final class SwiftDataNamesTests: XCTestCase {
         XCTAssertEqual(ask(1), ask(1))
         XCTAssertNotEqual(ask(1), ask(2))
         XCTAssertNotEqual(ask(1), ask(1) { $0.sortBy = [] })
+        let one = ask(1) { $0.predicate = #Predicate { $0.number > 1 } }
+        XCTAssertFalse(one == one, "no two that have a condition are the same, not even one and itself")
 
         let u = Schema.Unique<Track>([\.name], [\.name, \.album]), i = Schema.Index<Track>([\.name], [\.album, \.name])
         XCTAssertEqual(try JSONDecoder().decode(Schema.Unique<Track>.self, from: JSONEncoder().encode(u)).constraints, [[\.name], [\.name, \.album]])
         XCTAssertEqual(try JSONDecoder().decode(Schema.Index<Track>.self, from: JSONEncoder().encode(i)).indices.count, 2)
         XCTAssertEqual(Set([u, Schema.Unique<Track>([\.name], [\.name, \.album])]).count, 1)
         XCTAssertFalse(u == Schema.Unique<Track>([\.name]))
+        XCTAssertEqual([u.name, i.name], ["Schema.Unique", "Schema.Index"])
+        XCTAssertEqual(u.debugDescription, "Unique - constraints: [[\\Track.name], [\\Track.name, \\Track.album]]")
+        XCTAssertEqual(String(decoding: try JSONEncoder().encode(Schema.Index<Track>(.rtree([\.number]))), as: UTF8.self), #"{"indices":[["r-tree","number"]]}"#)
 
         let x = ModelContext(try ModelContainer(for: Track.self, Remark.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)))
         x.insert(Track("Blue", "Sea", 1))

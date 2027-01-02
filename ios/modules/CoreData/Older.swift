@@ -9,7 +9,7 @@ public let NSCoreDataVersionNumber_iPhoneOS_3_0 = 241.0, NSCoreDataVersionNumber
 
 public let NSPersistentStoreUbiquitousContentNameKey = "NSPersistentStoreUbiquitousContentNameKey", NSPersistentStoreUbiquitousContentURLKey = "NSPersistentStoreUbiquitousContentURLKey", NSPersistentStoreUbiquitousPeerTokenOption = "NSPersistentStoreUbiquitousPeerTokenOption", NSPersistentStoreRemoveUbiquitousMetadataOption = "NSPersistentStoreRemoveUbiquitousMetadataOption"
 public let NSPersistentStoreUbiquitousContainerIdentifierKey = "NSPersistentStoreUbiquitousContainerIdentifierKey", NSPersistentStoreRebuildFromUbiquitousContentOption = "NSPersistentStoreRebuildFromUbiquitousContentOption", NSPersistentStoreUbiquitousTransitionTypeKey = "NSPersistentStoreUbiquitousTransitionTypeKey"
-public enum NSPersistentStoreUbiquitousTransitionType: UInt, Sendable { case accountAdded = 1, accountRemoved, contentRemoved, initialImportCompleted }
+@_foreign public enum NSPersistentStoreUbiquitousTransitionType: UInt, Sendable { case accountAdded = 1, accountRemoved, contentRemoved, initialImportCompleted }
 extension NSNotification.Name { public static let NSPersistentStoreDidImportUbiquitousContentChanges = Self("com.apple.coredata.ubiquity.importer.didfinishimport") }
 
 extension NSPersistentStoreCoordinator: NSLocking {

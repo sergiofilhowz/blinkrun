@@ -3,12 +3,12 @@ import Combine
 
 // What an app says of the things it keeps: entities, what each of them has, and how they belong together.
 
-public enum NSAttributeType: UInt, Sendable {
+@_foreign public enum NSAttributeType: UInt, Sendable {
     case undefinedAttributeType = 0, integer16AttributeType = 100, integer32AttributeType = 200, integer64AttributeType = 300, decimalAttributeType = 400, doubleAttributeType = 500, floatAttributeType = 600
     case stringAttributeType = 700, booleanAttributeType = 800, dateAttributeType = 900, binaryDataAttributeType = 1000, UUIDAttributeType = 1100, URIAttributeType = 1200, transformableAttributeType = 1800, objectIDAttributeType = 2000, compositeAttributeType = 2100
 }
-public enum NSDeleteRule: UInt, Sendable { case noActionDeleteRule = 0, nullifyDeleteRule, cascadeDeleteRule, denyDeleteRule }
-public enum NSFetchIndexElementType: UInt, Sendable { case binary = 0, rTree }
+@_foreign public enum NSDeleteRule: UInt, Sendable { case noActionDeleteRule = 0, nullifyDeleteRule, cascadeDeleteRule, denyDeleteRule }
+@_foreign public enum NSFetchIndexElementType: UInt, Sendable { case binary = 0, rTree }
 
 open class NSPropertyDescription: NSObject, NSCopying, NSCoding, @unchecked Sendable {
     open internal(set) unowned(unsafe) var entity: NSEntityDescription

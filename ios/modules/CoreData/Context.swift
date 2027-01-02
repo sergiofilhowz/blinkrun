@@ -3,7 +3,7 @@ import Dispatch
 // Where an app works with its objects. Nothing that is done here is seen elsewhere until it is saved: into the store, or into the context
 // above this one.
 
-public enum NSManagedObjectContextConcurrencyType: UInt, Sendable { case confinementConcurrencyType = 0, privateQueueConcurrencyType, mainQueueConcurrencyType }
+@_foreign public enum NSManagedObjectContextConcurrencyType: UInt, Sendable { case confinementConcurrencyType = 0, privateQueueConcurrencyType, mainQueueConcurrencyType }
 extension NSNotification.Name {
     public static let NSManagedObjectContextObjectsDidChange = Self("NSObjectsChangedInManagingContextNotification"), NSManagedObjectContextWillSave = Self("NSManagingContextWillSaveChangesNotification"), NSManagedObjectContextDidSave = Self("NSManagingContextDidSaveChangesNotification")
     public static let NSManagedObjectContextDidSaveObjectIDs = Self("NSManagedObjectContextDidSaveObjectIDsNotification"), NSManagedObjectContextDidMergeChangesObjectIDs = Self("NSManagedObjectContextDidMergeChangesObjectIDsNotification")
