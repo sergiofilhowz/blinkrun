@@ -247,19 +247,19 @@ pub fn (p: mut Page)->window_screen(vm: mut jsvm::Vm) jsvm::Value {
 }
 
 pub fn (p: Page).screen_width() i32 {
-    return i32(p.options.screen.width)
+    return i32(p.options.own_screen().width)
 }
 
 pub fn (p: Page).screen_height() i32 {
-    return i32(p.options.screen.height)
+    return i32(p.options.own_screen().height)
 }
 
 pub fn (p: Page).screen_avail_width() i32 {
-    return i32(p.options.screen.width)
+    return i32(p.options.own_screen().width)
 }
 
 pub fn (p: Page).screen_avail_height() i32 {
-    return i32(p.options.screen.height)
+    return i32(p.options.own_screen().height)
 }
 
 pub fn (_: Page).screen_avail_left() i32 {
@@ -305,35 +305,100 @@ pub fn (p: mut Page)->window_visual_viewport(vm: mut jsvm::Vm) jsvm::Value {
     return p->single(mut vm, CLASS_VISUAL_VIEWPORT)
 }
 
+// That of a frame is its window.
+fn (p: Page).seen_part() ?SeenPart {
+    if p.frame != MAIN_FRAME {
+        return null
+    }
+    return p.options.part
+}
+
 pub fn (p: mut Page)->visual_viewport_width() f64 {
     p->fit_window()
+    let part: ?SeenPart = p.seen_part()
+    if part != null {
+        return part.size.width
+    }
     return p.seen_size().width
 }
 
 pub fn (p: mut Page)->visual_viewport_height() f64 {
     p->fit_window()
+    let part: ?SeenPart = p.seen_part()
+    if part != null {
+        return part.size.height
+    }
     return p.seen_size().height
 }
 
 pub fn (p: mut Page)->visual_viewport_scale() f64 {
     p->fit_window()
+    let part: ?SeenPart = p.seen_part()
+    if part != null {
+        return part.scale
+    }
     return p.page_scale()
 }
 
-pub fn (_: Page).visual_viewport_offset_left() f64 {
-    return 0.0
+pub fn (p: Page).visual_viewport_offset_left() f64 {
+    let part: ?SeenPart = p.seen_part()
+    if part == null {
+        return 0.0
+    }
+    return part.past.x
 }
 
-pub fn (_: Page).visual_viewport_offset_top() f64 {
-    return 0.0
+pub fn (p: Page).visual_viewport_offset_top() f64 {
+    let part: ?SeenPart = p.seen_part()
+    if part == null {
+        return 0.0
+    }
+    return part.past.y
 }
 
 pub fn (p: mut Page)->visual_viewport_page_left() f64 {
-    return p->window_scroll_x()
+    return p->window_scroll_x() + p.visual_viewport_offset_left()
 }
 
 pub fn (p: mut Page)->visual_viewport_page_top() f64 {
-    return p->window_scroll_y()
+    return p->window_scroll_y() + p.visual_viewport_offset_top()
+}
+
+// The app shows another part of the window, or all of it again. The page hears of it in the next
+// frame, like a browser's.
+pub fn (t: mut Tab)->shows_part(part: ?SeenPart) {
+    let p: mut Page = mut t.page
+    if p.options.part != part {
+        p.options.part = part
+        p.view.tells_part = true
+        p.frames.wanted = true
+    }
+}
+
+// What `visualViewport` says when something of it is another than in the frame before. A page that
+// begins hears nothing: it was never otherwise.
+fn (p: mut Page)->tell_part(vm: mut jsvm::Vm) {
+    if p.frame != MAIN_FRAME || !(p.options.in_app || p.view.tells_part) || p.view.version == 0 {
+        return
+    }
+    let part: SeenPart = (
+        p.options.part
+        ?? SeenPart{ past: Point{ x: 0.0, y: 0.0 }, size: p.seen_size(), scale: p.page_scale() }
+    )
+    let was: SeenPart = p.view.part_told ?? part
+    p.view.part_told = part
+    if was.size != part.size || was.scale != part.scale {
+        p->fire_at_part(mut vm, "resize")
+    }
+    if was.past != part.past {
+        p->fire_at_part(mut vm, "scroll")
+    }
+}
+
+fn (p: mut Page)->fire_at_part(vm: mut jsvm::Vm, kind: String) {
+    let target = Target{ class: CLASS_VISUAL_VIEWPORT, handle: 1 }
+    p->fire_named(mut vm, target, kind, EVENT_PLAIN)
+    p->checkpoint(mut vm)
 }
 
 // ---- bars ----------------------------------------------------------------------------------------------------------------------------

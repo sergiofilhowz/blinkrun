@@ -81,6 +81,8 @@ pub struct State {
     pub by_address: Map<String, u32>,
     // What an `img`, `canvas` or `video` shows.
     pub by_node: Map<dom::NodeId, u32>,
+    // Drawings over that: the controls of a film.
+    pub over: Map<dom::NodeId, u32>,
     pub broken: Set<dom::NodeId>,
     pub controls: Map<dom::NodeId, Control>,
     // What an `input type=color` shows, where that isn't what its attribute says.
@@ -110,6 +112,7 @@ pub fn State.new() State {
         resized: List<Resized>.new(),
         by_address: Map<String, u32>.new(),
         by_node: Map<dom::NodeId, u32>.new(),
+        over: Map<dom::NodeId, u32>.new(),
         broken: Set<dom::NodeId>.new(),
         controls: Map<dom::NodeId, Control>.new(),
         colors: Map<dom::NodeId, gfx::Color>.new(),

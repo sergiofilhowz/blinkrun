@@ -122,6 +122,7 @@ extension UITextSearching {
     open override var allowsReplacementForCurrentlyHighlightedResult: Bool { supportsReplacement && hands.may() }
     open override func performSearch(query q: String, options o: UITextSearchOptions?) {
         guard !q.isEmpty else { return invalidateFoundResults() }
+        // Who is searched may need a while, and until then it is at none.
         (options, at, next) = (o ?? UITextSearchOptions(), nil, nil)
         hands.clear()
         hands.search(q, options)
@@ -188,7 +189,7 @@ extension UIFindInteractionDelegate {
     public var isFindNavigatorVisible: Bool { bar != nil }
     public var searchText: String? { didSet { if let bar, bar.field.text != searchText { bar.field.text = searchText } } }
     public var replacementText: String? { didSet { if let bar, bar.other.text != replacementText { bar.other.text = replacementText } } }
-    public var optionsMenuProvider: (([UIMenuElement]) -> UIMenu?)?
+    public var optionsMenuProvider: (([UIMenuElement]) -> UIMenu?)? { didSet { if optionsMenuProvider != nil { unready("an app's own menu in the bar that finds words") as Void } } }
     /// Heard when the bar comes and goes, by whoever it is.
     @_spi(Modules) public var turned: ((Bool) -> Void)?
     private func begin() -> UIFindSession? {

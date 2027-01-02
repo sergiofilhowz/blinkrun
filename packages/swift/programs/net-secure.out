@@ -293,8 +293,10 @@ GET https LOCALHOST /
    200 3 x22
    session asked: NSURLAuthenticationMethodServerTrust localhost https nil secure true proxy false fails 0 nothing true sender true trust 1
    session metrics http/1.1 tls 772 suite 4865 dates true true reused false order true connect true
+alert [2, 48]
 open 1.2
 open 1.3
+alert [2, 48]
 alert [2, 70]
 open 1.2
 -- bodies

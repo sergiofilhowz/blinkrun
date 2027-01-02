@@ -90,7 +90,14 @@ extension URL {
             let url: URL
             var bytes: URLSession.AsyncBytes.AsyncIterator?
             init(url: URL) { self.url = url }
-            public mutating func next() async throws -> UInt8? { if bytes == nil { bytes = try await URLSession.shared.bytes(from: url).0.makeAsyncIterator() }; return try await bytes!.next() }
+            public mutating func next() async throws -> UInt8? {
+                if bytes == nil {
+                    let (all, r) = try await URLSession.shared.bytes(from: url)
+                    if let r = r as? HTTPURLResponse, r.statusCode >= 400 { throw NSError(domain: NSURLErrorDomain, code: -1011) }
+                    bytes = all.makeAsyncIterator()
+                }
+                return try await bytes!.next()
+            }
         }
         public func makeAsyncIterator() -> AsyncIterator { AsyncIterator(url: url) }
     }

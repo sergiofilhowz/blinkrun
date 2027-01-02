@@ -15,10 +15,10 @@ B true
   did set D 0 3
   did set B 0 4
 D B
-3 D 3 | 3 B
+3 D 1 | 3 B
   set D
 5
-5 DB
+3 DB
 D
 Wrong(word: "B")
 ["D"] 1

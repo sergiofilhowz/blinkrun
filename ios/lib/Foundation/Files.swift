@@ -151,8 +151,7 @@ extension Data {
     }
     public init(contentsOf url: URL, options: ReadingOptions = []) throws {
         if url.scheme?.lowercased() == "data" { self = try Data.inside(url); return }
-        guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme, userInfo: [NSURLErrorKey: url]) }
-        self.init(try Files.load(url.path))
+        if url.isFileURL { self.init(try Files.load(url.path)) } else { self = try NSURLConnection.contents(url).0 }
     }
     /// `data:text/plain;base64,aGk=`
     static func inside(_ url: URL) throws -> Data {
@@ -187,7 +186,10 @@ open class FileHandle: NSObject, @unchecked Sendable {
         if handler(events) == nil { return }
         stack = _spawn { [weak self] in
             while let file = self?.fileDescriptor, file >= 0, self?.handler(events) != nil {
-                if _waitFiles([(file, events)])[0] != 0, let h = self, h.fileDescriptor == file { h.handler(events)?(h) }
+                let came = _waitFiles([(file, events)])[0]
+                // Somebody else has closed it.
+                if came & 32 != 0 { break }
+                if came != 0, let h = self, h.fileDescriptor == file { h.handler(events)?(h) }
             }
             if events == 1 { self?.reader = 0 } else { self?.writer = 0 }
         }
@@ -198,7 +200,7 @@ open class FileHandle: NSObject, @unchecked Sendable {
 
     public init(fileDescriptor f: Int32, closeOnDealloc: Bool) { (fileDescriptor, closes) = (f, closeOnDealloc) }
     public convenience init(fileDescriptor f: Int32) { self.init(fileDescriptor: f, closeOnDealloc: false) }
-    deinit { leave(); if closes, fileDescriptor >= 0 { _ = _native_close(fileDescriptor) } }
+    deinit { leave(); if closes, fileDescriptor >= 0 { leaveFile(fileDescriptor) } }
     private convenience init(_ url: URL, _ flags: Int32) throws {
         let f = _native_open(url.path, flags | 0o2000000, 0)
         guard f >= 0 else { var e = CocoaError.file(-f, url.path, reading: false).userInfo; e[NSURLErrorKey] = nil; throw CocoaError(-f == 2 ? .fileNoSuchFile : CocoaError.file(-f, url.path, reading: flags == 0).code, userInfo: e) }
@@ -249,7 +251,7 @@ open class FileHandle: NSObject, @unchecked Sendable {
     open func seek(toOffset n: UInt64) throws { _ = try move(Int(n), 0) }
     open func truncate(atOffset n: UInt64) throws { let e = _native_truncate(fileDescriptor, Int(n)); if e < 0 { throw failed(-e, reading: false) }; _ = try move(Int(n), 0) }
     open func synchronize() throws { let e = _native_sync(fileDescriptor); if e < 0 { throw failed(-e, reading: false) } }
-    open func close() throws { if fileDescriptor >= 0 { leave(); _ = _native_close(fileDescriptor); fileDescriptor = -1 } }
+    open func close() throws { if fileDescriptor >= 0 { leave(); leaveFile(fileDescriptor); fileDescriptor = -1 } }
 
     open var availableData: Data {
         let n = 1 << 16

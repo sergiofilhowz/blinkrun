@@ -342,7 +342,7 @@ pub fn StyleEngine.new(document: dom::NodeId, environment: Environment) StyleEng
         fonts_moved: false,
         uses_viewport: false,
     }
-    e.tables->set_scale(environment.scale)
+    e.tables->take_environment(environment)
     // Style 0 is the initial one: what has no box reads as it.
     e.styles->push(e.tables.initial_style())
     e.essence_of->push(e->keep_essence(e.styles[0].essence()))
@@ -848,11 +848,21 @@ pub fn (e: mut StyleEngine)->set_base(address: String) {
 pub fn (e: mut StyleEngine)->set_environment(environment: Environment) {
     if environment != e.environment {
         e.environment = environment
-        e.tables->set_scale(environment.scale)
-        e.tables.least_font = f64(environment.least_font)
-        e.tables.in_app = environment.in_app
+        e.tables->take_environment(environment)
         e.styles[0] = e.tables.initial_style()
         e.stale = true
+    }
+}
+
+fn (t: mut StyleTables)->take_environment(environment: Environment) {
+    t->set_scale(environment.scale)
+    t.least_font = f64(environment.least_font)
+    t.in_app = environment.in_app
+    t.saves_ink = environment.saves_ink
+    if t.edges != environment.edges {
+        t.edges = environment.edges
+        t.substituted->clear()
+        t.replaced->clear()
     }
 }
 

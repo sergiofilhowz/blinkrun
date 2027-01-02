@@ -149,33 +149,37 @@ public enum _Nearby {
     private final class Door {
         private let file = _socket(2, 1)
         let port: UInt16
-        private var stack = 0, lines: [Int32] = [], over = false
+        private final class Line { let file: Int32; var isOver = false; init(_ f: Int32) { file = f }; func close() { isOver = true; _ = _native_close(file) } }
+        private var stack = 0, lines: [Line] = [], over = false
         init?() {
             guard file >= 0, _bind(file, _Address(v4: [127, 0, 0, 1], port: 0)) == 0, _listen(file, 64) == 0, let p = _ownAddress(file)?.port else { if file >= 0 { _ = _native_close(file) }; return nil }
             port = p
             stack = _spawn { [self] in
                 while !over {
-                    let now = lines, there = _waitFiles([(file, 1)] + now.map { ($0, 1) })
+                    let now = lines, there = _waitFiles([(file, 1)] + now.map { ($0.file, 1) })
                     if over { break }
                     for (i, l) in now.enumerated() where there[i + 1] != 0 {
                         // Nobody says anything here: it has ended.
-                        lines.removeAll { $0 == l }
-                        _ = _native_close(l)
+                        lines.removeAll { $0 === l }
+                        l.close()
                     }
                     while there[0] != 0, case let (one, _) = _accept(file), one >= 0 {
-                        lines.append(one)
-                        for (n, o) in offers.sorted(by: { $0.key < $1.key }) { give(one, record(1, n, o)) }
+                        let l = Line(one)
+                        lines.append(l)
+                        for (n, o) in offers.sorted(by: { $0.key < $1.key }) { give(l, record(1, n, o)) }
                     }
                 }
-                for l in lines + [file] { _ = _native_close(l) }
+                for l in lines { l.close() }
+                _ = _native_close(file)
             }
         }
         func say(_ r: [UInt8]) { for l in lines { give(l, r) } }
-        private func give(_ l: Int32, _ r: [UInt8]) {
+        private func give(_ l: Line, _ r: [UInt8]) {
             var at = 0
-            while at < r.count {
-                let n = r.withUnsafeBytes { _send(l, $0.baseAddress! + at, r.count - at) }
-                if n >= 0 { at += n } else if n != -35 || _waitFile(l, 4, until: _now(0) + 1_000_000_000) == 0 { return }
+            // While this waits for room the line may end, and its number be another's.
+            while at < r.count, !l.isOver {
+                let n = r.withUnsafeBytes { _send(l.file, $0.baseAddress! + at, r.count - at) }
+                if n >= 0 { at += n } else if n != -35 || _waitFile(l.file, 4, until: _now(0) + 1_000_000_000) == 0 { return }
             }
         }
         func close() { over = true; _wake(stack) }

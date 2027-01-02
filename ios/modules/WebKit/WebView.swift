@@ -13,7 +13,7 @@ struct Stand {
 @MainActor @preconcurrency open class WKWebView: UIView {
     let id = Pages.number()
     public let configuration: WKWebViewConfiguration
-    private let scroll = WKScrollView()
+    let scroll = WKScrollView()
     public var scrollView: UIScrollView { scroll }
     private(set) lazy var content = WKContentView(self)
     public let backForwardList = WKBackForwardList()
@@ -23,8 +23,23 @@ struct Stand {
     open weak var uiDelegate: (any WKUIDelegate)?
     open var allowsBackForwardNavigationGestures = false { didSet { if allowsBackForwardNavigationGestures != oldValue { swipe?.ends(); swipe = allowsBackForwardNavigationGestures ? PageSwipe(self) : nil } } }
     private var swipe: PageSwipe?
-    open var obscuredContentInsets = UIEdgeInsets.zero { didSet { if obscuredContentInsets != .zero, obscuredContentInsets != oldValue { unready("a web page that is told of bars over it (`obscuredContentInsets`)") as Void } } }
-    open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false
+    /// The one of the page that plays over the whole screen
+    var film: PageFilm?
+    /// Where it is while an element of the page fills the screen
+    var room: PageRoom?
+    /// What the app's own bars take of the page's window; until it says so, those of the phone do.
+    open var obscuredContentInsets = UIEdgeInsets.zero { didSet { hasBars = true; if obscuredContentInsets != oldValue { measures(); looksElsewhere() } } }
+    private var hasBars = false
+    open var allowsLinkPreview = true, isInspectable = false
+    /// The bar over the keys that finds words
+    open var isFindInteractionEnabled = false {
+        didSet {
+            guard isFindInteractionEnabled != oldValue else { return }
+            if isFindInteractionEnabled { let i = UIFindInteraction(sessionDelegate: finds); findInteraction = i; addInteraction(i) } else if let i = findInteraction { findInteraction = nil; removeInteraction(i) }
+        }
+    }
+    open private(set) var findInteraction: UIFindInteraction?
+    private(set) lazy var finds = PageFinds(self)
     open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
     /// How much larger the page is laid out than it says itself, in the same room
     open var pageZoom: CGFloat = 1 { didSet { if pageZoom != oldValue { measures() } } }
@@ -44,7 +59,10 @@ struct Stand {
         super.init(coder: coder)
         sets()
     }
+    /// The phone may be turned half round, and every size stays.
+    @objc private func wasTurned() { measures() }
     private func sets() {
+        NotificationCenter.default.addObserver(self, selector: #selector(wasTurned), name: UIApplication.didChangeStatusBarOrientationNotification, object: nil)
         backgroundColor = .white
         scroll.web = self
         scroll.frame = bounds
@@ -67,7 +85,7 @@ struct Stand {
 
     /// A page runs from the first thing that it is given on.
     private(set) var isOpen = false
-    private func opens() {
+    func opens() {
         guard !isOpen else { return }
         isOpen = true
         Pages.views[id] = Pages.Held(view: self)
@@ -85,26 +103,30 @@ struct Stand {
         if judges { behaves() }
         dresses()
         scripts()
-        if !configuration.userContentController.rules.isEmpty { rules() }
+        if !configuration.userContentController.rules.isEmpty || configuration.others != nil { rules() }
         listens()
         looksElsewhere()
     }
     /// How its pages are to be
     private var ways: Note {
         var n = Note()
-        let size = room, screen = UIScreen.main.bounds.size
+        let size = windowSize, screen = UIScreen.main.bounds.size
         for x in [size.width / pageZoom, size.height / pageZoom, screen.width, screen.height, pixels] { n.real(x) }
         n.text(agent)
+        n.text(named(Self.desktop, ""))
         n.text(Locale.preferredLanguages.first ?? "en-US")
         n.text(TimeZone.current.identifier)
+        n.zoom = pageZoom
+        n.edges(corners)
         // Each page is asked for with its own word on scripts.
         n.flag(true)
         n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
         n.real(configuration.preferences.minimumFontSize)
         n.flag(configuration.preferences.isElementFullscreenEnabled)
+        n.byte(configuration.films)
         return n
     }
-    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize); n.flag(configuration.preferences.isElementFullscreenEnabled); n.flag(judges) } } }
+    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.text(named(Self.desktop, "")); n.real(configuration.preferences.minimumFontSize); n.flag(configuration.preferences.isElementFullscreenEnabled); n.byte(configuration.films); n.flag(judges) } } }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
@@ -135,13 +157,21 @@ struct Stand {
     open override func cut(_ sender: Any?) { content.holds.edits("Cut") }
     open override func paste(_ sender: Any?) { content.holds.edits("Paste") }
     open override func selectAll(_ sender: Any?) { content.holds.picks(.all, thenOffers: true) }
-    var agent: String { customUserAgent ?? WKWebView.agent + (configuration.applicationNameForUserAgent.map { $0.isEmpty ? "" : " " + $0 } ?? " Mobile/15E148") }
+    var agent: String { named(Self.agent, "Mobile/15E148") }
+    private func named(_ agent: String, _ usual: String) -> String {
+        if let own = customUserAgent, !own.isEmpty { return own }
+        let name = configuration.applicationNameForUserAgent ?? usual
+        return name.isEmpty ? agent : agent + " " + name
+    }
     /// WebKit says the same of every phone of late.
-    private static let agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+    private static var agent: String { "Mozilla/5.0 (\(WKWebViewConfiguration.hasSmallScreen ? "iPhone; CPU iPhone OS" : "iPad; CPU OS") 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)" }
+    private static let desktop = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+    /// The page is none of the app's own domains, and the app has nothing to say there.
+    private var isBarred = false
     /// Of the configuration's scripts and handlers
     func scripts() {
         guard isOpen else { return }
-        let all = configuration.userContentController.userScripts
+        let all = isBarred ? [] : configuration.userContentController.userScripts
         tells(.scripts) { n in
             n.word(UInt32(all.count))
             for s in all { n.flag(s.injectionTime == .atDocumentEnd); n.flag(s.isForMainFrameOnly); n.word(s.world.id); n.text(s.source) }
@@ -149,12 +179,12 @@ struct Stand {
     }
     func rules() {
         guard isOpen else { return }
-        let all = configuration.userContentController.rules.map { $0.told() }
+        let all = (configuration.userContentController.rules + [configuration.others].compactMap(\.self)).map { $0.told() }
         tells(.usesRules) { n in n.word(UInt32(all.count)); for x in all { n.word(x) } }
     }
     func listens() {
         guard isOpen else { return }
-        let all = configuration.userContentController.handlers
+        let all = isBarred ? [] : configuration.userContentController.handlers
         tells(.listens) { n in
             n.word(UInt32(all.count))
             for h in all { n.text(h.name); n.flag(h.to is any WKScriptMessageHandlerWithReply); n.word(h.world.id) }
@@ -165,17 +195,45 @@ struct Stand {
 
     private var pixels: CGFloat { let s = traitCollection.displayScale; return s > 0 ? s : UIScreen.main.scale }
     /// What the page calls its window: without what bars and the phone's corners take, unless it wants to be under them too.
-    private var room: CGSize { let i = scroll.contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
-    private var told: (CGSize, CGFloat, Bool, CGFloat)?
-    open override func layoutSubviews() { super.layoutSubviews(); measures() }
-    open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); measures() }
+    private var windowSize: CGSize { let i = hasBars ? obscuredContentInsets : scroll.contentInsetAdjustmentBehavior == .never ? .zero : clear; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
+    /// Between the window and what of the page is seen
+    private var bars: UIEdgeInsets { hasBars ? obscuredContentInsets : scroll.adjustedContentInset }
+    /// A page that goes on under the phone's bars and corners (`viewport-fit=cover`) hears how much they take: `env(safe-area-inset-top)`.
+    private var isUnder = false
+    private var corners: UIEdgeInsets { isUnder ? clear : .zero }
+    /// What the phone's bars and corners take. SwiftUI counts the keys to it, and a page has its window as it was before they came.
+    private var clear: UIEdgeInsets { var i = safeAreaInsets; if let calm { i.bottom = min(i.bottom, calm) }; return i }
+    private var calm: CGFloat?
+    private func goesUnder(_ on: Bool) {
+        guard on != isUnder else { return }
+        isUnder = on
+        if !scroll.isSet {
+            let was = scroll.adjustedContentInset, at = scroll.contentOffset
+            scroll.adjusts(on ? .never : .always)
+            let now = scroll.adjustedContentInset
+            scroll.contentOffset = CGPoint(x: at.x + was.left - now.left, y: at.y + was.top - now.top)
+        }
+        measures()
+    }
+    private var told: (CGSize, CGFloat, Bool, CGFloat, UIEdgeInsets)?, screen = (CGSize.zero, 0)
+    open override func layoutSubviews() { super.layoutSubviews(); makesRoom(); measures(); looksElsewhere() }
+    open override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        makesRoom()
+        if !Keyboard.isThere || safeAreaInsets.bottom < over { calm = safeAreaInsets.bottom }
+        // As a phone turns this comes before the new frame, and the page must not hear of a window that there never was.
+        setNeedsLayout()
+        if wasOver, !Keyboard.isThere { wasOver = false; staysWithin() }
+    }
     open override func didMoveToWindow() { super.didMoveToWindow(); measures(); looksElsewhere() }
     open override var isOpaque: Bool { didSet { measures(); wears() } }
     func measures() {
-        guard isOpen, told == nil || told! != (room, pixels, isOpaque, pageZoom) else { return }
+        let way = UIApplication.shared.statusBarOrientation, held = way == .landscapeRight ? 90 : way == .landscapeLeft ? -90 : 0, now = (UIScreen.main.bounds.size, held)
+        guard isOpen, told == nil || now != screen || told! != (windowSize, pixels, isOpaque, pageZoom, corners) else { return }
+        screen = now
         if let told, told.3 != pageZoom { seen = (.zero, 0) }
-        told = (room, pixels, isOpaque, pageZoom)
-        tells(.sizes) { n in n.long(room.width); n.long(room.height); n.real(pixels); n.flag(isOpaque) }
+        told = (windowSize, pixels, isOpaque, pageZoom, corners)
+        tells(.sizes) { n in n.long(windowSize.width); n.long(windowSize.height); n.real(now.0.width); n.real(now.0.height); n.word(UInt32(bitPattern: Int32(held))); n.real(pixels); n.flag(isOpaque); n.edges(corners) }
         looksElsewhere()
     }
     private func dresses() {
@@ -185,31 +243,85 @@ struct Stand {
     }
     private func wears() { scroll.backgroundColor = under ?? (isOpaque ? base ?? .systemBackground : .clear) }
     private var seen = (CGRect.zero, CGFloat(0))
-    /// Nothing is painted of a page that is in no window.
     /// Whether something of it still moves after the finger has left
     var isCoasting: Bool { scroll.isDecelerating || content.parts.values.contains { $0.isDecelerating } }
+    /// And whether one moves it
+    var isMoving: Bool { isCoasting || scroll.isDragging || content.parts.values.contains { $0.isDragging } }
+    /// Nothing is painted of a page that is in no window.
     func looksElsewhere() {
         content.holds.shows()
         guard isOpen, !isResizing else { return }
-        let zoom = scroll.zoomScale, i = scroll.adjustedContentInset, b = scroll.bounds
+        let zoom = scroll.zoomScale, i = bars, b = scroll.bounds
         // The page is where the part is that no bar is over; its picture goes on under them.
         let at = CGRect(x: (b.minX + i.left) / zoom, y: (b.minY + i.top) / zoom, width: window == nil ? 0 : b.width / zoom, height: window == nil ? 0 : b.height / zoom)
-        guard seen != (at, zoom) else { return }
+        let open = CGSize(width: windowSize.width / zoom, height: max(0, min(windowSize.height, b.height - i.top - keys)) / zoom)
+        guard seen != (at, zoom) || open != self.open else { return }
         seen = (at, zoom)
-        tells(.scrolls) { n in n.long(at.minX); n.long(at.minY); n.long(at.width); n.long(at.height); n.real(zoom * pageZoom) }
+        self.open = open
+        let isWhole = zoom == scale && open.height >= windowSize.height / zoom - 0.5
+        tells(.scrolls) { n in n.long(at.minX); n.long(at.minY); n.long(at.width); n.long(at.height); n.real(zoom * pageZoom); n.long(open.width); n.long(open.height); n.real(zoom); n.flag(isWhole) }
     }
+    /// What is left of the page's window, which goes on under the keys (`visualViewport`)
+    private var open = CGSize.zero
+    /// How much of it the phone's keys are over, while somebody writes into the page or looks for words in it
+    private var keys: CGFloat = 0
+    @_spi(Modules) open override func keyboardMoved() { super.keyboardMoved(); makesRoom() }
+    private func makesRoom() {
+        let now = content.isFirstResponder || findInteraction?.isFindNavigatorVisible == true ? over : 0
+        guard now != keys else { return }
+        keys = now
+        scroll.covered = now
+        scroll.setNeedsLayout()
+        scroll.layoutIfNeeded()
+        wasOver = true
+        staysWithin()
+        looksElsewhere()
+    }
+    private var over: CGFloat { Keyboard.isThere && window != nil ? max(0, convert(bounds, to: nil).maxY - Keyboard.top(in: window)) : 0 }
+    /// Where it could only be for the keys it stays no longer than they do; SwiftUI takes back what it has given for them a bit later.
+    private func staysWithin() {
+        let i = scroll.adjustedContentInset, end = max(-i.top, scroll.contentSize.height + i.bottom - scroll.bounds.height)
+        if scroll.contentOffset.y > end, !scroll.isDragging { scroll.contentOffset.y = end }
+    }
+    private var wasOver = false
+    /// A field that somebody writes into is in the middle of what the keys leave, and its letters have 16 points at least where fingers could make them as large.
+    func goes(toField box: CGRect, caret: CGRect, _ font: CGFloat) {
+        let was = scroll.zoomScale, i = scroll.adjustedContentInset, page = content.bounds.size
+        let k = WKWebViewConfiguration.hasSmallScreen && font > 0 && range.least < range.most ? max(range.least, min(16 / (font * pageZoom), range.most)) : was
+        func place(_ box: (CGFloat, CGFloat), _ caret: (CGFloat, CGFloat), _ room: CGFloat, _ whole: CGFloat) -> CGFloat {
+            let middle = ((box.0 + box.1) * k - room) / 2, seen = max(caret.1 * k + 8 - room, min(middle, caret.0 * k - 8))
+            return max(0, min(seen, whole * k - room))
+        }
+        let x = place((box.minX, box.maxX), (caret.minX, caret.maxX), scroll.bounds.width - i.left - i.right, page.width), y = place((box.minY, box.maxY), (caret.minY, caret.maxY), scroll.bounds.height - i.top - i.bottom, page.height)
+        UIView.animate(withDuration: 0.25) { [self] in
+            if k != was { scroll.setZoomScale(k, animated: false) }
+            scroll.contentOffset = CGPoint(x: x - i.left, y: y - i.top)
+        }
+    }
+    /// The caret doesn't go under the keys as somebody writes.
+    func keepsSeen(_ caret: CGRect) {
+        guard !caret.isNull, keys > 0 else { return }
+        let k = scroll.zoomScale, i = scroll.adjustedContentInset, top = scroll.bounds.minY + i.top, end = scroll.bounds.maxY - i.bottom
+        if caret.maxY * k + 8 > end { scroll.contentOffset.y += caret.maxY * k + 8 - end } else if caret.minY * k < top { scroll.contentOffset.y -= top - caret.minY * k }
+    }
+    /// How large fingers may make the page, as it says itself
+    private var range: (least: CGFloat, most: CGFloat) = (1, 1)
     /// The page is as large as it says, at the scale that it says, as long as nobody has made it larger.
     private var scale: CGFloat = 1
     /// What the scroll view does on the way to another size is nothing that the page hears of.
     private var isResizing = false
     private func takesSize(_ r: inout Reader) {
-        let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), told = (least: r.real(), most: r.real()), was = scroll.zoomScale
+        let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), told = (least: CGFloat(r.real()), most: CGFloat(r.real())), was = scroll.zoomScale
+        range = told
         // The app may say that fingers make any page larger, up to five times.
         let least = configuration.ignoresViewportScaleLimits ? min(told.least, 1) : told.least, most = configuration.ignoresViewportScaleLimits ? max(told.most, 5) : told.most
-        let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
+        let stays = was != self.scale, i = bars, shown = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         // Where the page couldn't go yet when it was told, it can now perhaps.
-        let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - room.height / was) || seen.0.minX > max(0, before.width - room.width / was)
+        let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - windowSize.height / was) || seen.0.minX > max(0, before.width - windowSize.width / was)
         self.scale = scale
+        goesUnder(r.flag())
+        // Of a page that has just come: what was shown of the one before it is no matter.
+        let corner = r.flag() ? .zero : shown, room = bars
         isResizing = true
         let k = stays ? max(least, min(was, most)) : scale
         content.transform = .identity
@@ -221,7 +333,7 @@ struct Stand {
         content.center = .zero
         scroll.contentSize = CGSize(width: size.width * k, height: size.height * k)
         // At another scale of its own the page shows the same corner as before, not the same middle.
-        if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - room.width)) - i.left, y: max(0, min(corner.y * k, scroll.contentSize.height - room.height)) - i.top) }
+        if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - windowSize.width)) - room.left, y: max(0, min(corner.y * k, scroll.contentSize.height - windowSize.height)) - room.top) }
         if isShort { seen = (.zero, 0) }
         isResizing = false
         looksElsewhere()
@@ -258,6 +370,9 @@ struct Stand {
 
     /// What the app has begun, by its own number, until the page has one for it; what is under way, by the page's; and what is there and not done.
     private var asked: [UInt32: WKNavigation] = [:], trips: [UInt32: WKNavigation] = [:], here: WKNavigation?, frames: [UInt32: URLRequest] = [:]
+    /// Pictures of a page that the app wants to be seen only when it is whole; the one before it is seen until then.
+    private var waiting: [Reader] = []
+    private func showsWhole() { let all = waiting; waiting = []; for var r in all { hears(.tiles, &r) } }
     /// Whether all of the document has come: what is drawn from then on is more than its beginning.
     private var isRead = false, hasAnswer = false, begun = ContinuousClock.now
     private func trip(_ id: UInt32) -> WKNavigation { if let n = trips[id] { return n }; let n = WKNavigation(); trips[id] = n; return n }
@@ -274,14 +389,17 @@ struct Stand {
         r.zoom = pageZoom
         switch kind {
         case .tiles:
+            if here != nil, configuration.suppressesIncrementalRendering { return waiting.append(r) }
             let c = content.takes(&r)
             if c != base { base = c; wears() }
             swipe?.isDrawn()
             if isRead, stand.step == .committed, begun.duration(to: .now) > .milliseconds(100) { turns { $0.progress = max($0.progress, 0.8) } }
         case .size: takesSize(&r)
         case .scroll:
-            let i = scroll.adjustedContentInset, k = scroll.zoomScale
-            scroll.setContentOffset(CGPoint(x: r.long() * k - i.left, y: r.long() * k - i.top), animated: false)
+            let i = bars, ends = scroll.adjustedContentInset, k = scroll.zoomScale, x = r.long(), y = r.long()
+            // For the caret of somebody who writes: the page doesn't know that keys are over its window.
+            if r.flag(), keys > 0, content.field != nil { seen = (.zero, 0); return looksElsewhere() }
+            scroll.setContentOffset(CGPoint(x: max(-ends.left, x * k - i.left), y: max(-ends.top, y * k - i.top)), animated: false)
         case .parts: content.takesParts(&r)
         case .action: decides(&r)
         case .response: shows(&r)
@@ -301,6 +419,7 @@ struct Stand {
             let id = r.word(), t = trip(id), to = r.text()
             trips[id] = nil
             here = t
+            if isFindInteractionEnabled { finds.ends() }
             (isRead, begun) = (false, .now)
             turns { s in s.url = to; s.step = .committed; if hasAnswer { s.progress = max(s.progress, 0.5) } }
             navigationDelegate?.webView(self, didCommit: t)
@@ -308,6 +427,7 @@ struct Stand {
         case .finished:
             guard let t = here else { return }
             here = nil
+            showsWhole()
             turns { s in if s.step == .committed { s.step = .finished; s.progress = 1 } }
             detects()
             navigationDelegate?.webView(self, didFinish: t)
@@ -318,6 +438,7 @@ struct Stand {
                 // What is there was stopped before it was whole.
                 guard let t = here else { return }
                 here = nil
+                showsWhole()
                 turns { s in (s.step, s.progress) = (.finished, 1) }
                 navigationDelegate?.webView(self, didFail: t, withError: e)
                 return
@@ -349,8 +470,10 @@ struct Stand {
         case .chooses: Choice.begins(&r, in: self)
         case .chosen: content.holds.chose(&r)
         case .copied: takesCopied(&r)
+        case .found: finds.hears(&r)
+        case .film: PageFilm.hears(&r, in: self)
+        case .fills: fills(r.flag())
         case .goesWithin: asksToMove(&r)
-        case .lacks: unready("a page's \(r.text())") as Void
         case .answer, .task, .taskEnds, .cookiesMoved, .kept, .saved, .challenge: break
         }
     }
@@ -449,13 +572,18 @@ struct Stand {
         func say(_ p: WKNavigationActionPolicy, _ how: WKWebpagePreferences) {
             let stays = p == .allow && frame == 1 && !configuration.lets(q.url), p = stays ? .cancel : p
             if p != .allow, isOurs { turns { $0.asked = nil } }
-            if p == .allow, frame == 1, q.url?.scheme?.lowercased() == "http", how.preferredHTTPSNavigationPolicy != .keepAsRequested { unready("a web page that is asked for over HTTPS first (`preferredHTTPSNavigationPolicy`)") as Void }
-            if p == .allow, frame == 1, how.preferredContentMode == .desktop { unready("a web page as on a Mac (`preferredContentMode`)") as Void }
+            if p == .allow, frame == 1, configuration.bars(q.url) != isBarred { isBarred.toggle(); scripts(); listens() }
+            if how.isLockdownModeEnabled { unready("web pages in Lockdown Mode (`isLockdownModeEnabled`)") as Void }
+            let isDesktop = frame == 1 && (how.preferredContentMode == .desktop || how.preferredContentMode == .recommended && !WKWebViewConfiguration.hasSmallScreen)
+            if isDesktop { trips[id]?.effectiveContentMode = .desktop }
             let saved = p == .download ? WKDownload(q, a.sourceFrame, self, byUser: cause == 1 || cause == 2) : nil
             var n = Note(.decides, 0)
             n.word(question)
-            n.byte(saved != nil ? 2 : p != .allow ? 0 : frame == 1 && !how.allowsContentJavaScript ? 3 : 1)
-            if let saved { n.word(saved.number) }
+            n.byte(saved != nil ? 2 : p != .allow ? 0 : 1)
+            if let saved { n.word(saved.number) } else if p == .allow {
+                // As `Manner.of` of secure.kova reads it
+                n.byte(frame != 1 ? 0 : (how.allowsContentJavaScript ? 0 : 1) | (isDesktop ? 2 : 0) | (isDesktop && WKWebViewConfiguration.hasSmallScreen ? 4 : 0) | UInt8(how.preferredHTTPSNavigationPolicy.rawValue) * 8)
+            }
             Pages.tell(n)
             if let saved { navigationDelegate?.webView(self, navigationAction: a, didBecome: saved) }
             if stays { navigationDelegate?.webView(self, didFailProvisionalNavigation: trips.removeValue(forKey: id) ?? WKNavigation(), withError: WKError(.navigationAppBoundDomain)) }
@@ -538,6 +666,7 @@ struct Stand {
     }
     private var calls: [UInt32: (Result<Any?, any Error>) -> Void] = [:]
     private func runs(_ s: String, _ arguments: [String: Any]?, _ f: WKFrameInfo?, _ w: WKContentWorld, _ done: @escaping (Result<Any?, any Error>) -> Void) {
+        if isBarred { return done(.failure(WKError(.javaScriptAppBoundDomain))) }
         var given = Note()
         if let arguments {
             given.word(UInt32(arguments.count))
@@ -596,6 +725,11 @@ struct Stand {
         let dots = pixels, at = CGRect(x: (part.minX + scroll.bounds.minX) / k, y: (part.minY + scroll.bounds.minY) / k, width: part.width / k, height: part.height / k)
         snaps(at, k * width / part.width * dots, opaque: isOpaque) { done(UIImage(cgImage: $0, scale: dots, orientation: .up), nil) }
     }
+    /// The page's own picture at a place, as large as its file says; nobody hears of one that is gone.
+    func takes(pictureAt p: CGPoint, _ frame: UInt32, _ done: @escaping (UIImage) -> Void) {
+        let n = Pages.later { r in if r.flag() { done(UIImage(cgImage: CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word())))) } }
+        tells(.takesPicture) { o in o.word(n); o.word(frame); o.long(p.x); o.long(p.y) }
+    }
     /// A part of the page, in points of its own, with so many dots for each
     func snaps(_ part: CGRect, _ dots: CGFloat, opaque: Bool, _ done: @escaping (CGImage) -> Void) {
         let n = Pages.later { r in done(CGImage(painted: r.word(), width: Int(r.word()), height: Int(r.word()))) }
@@ -620,13 +754,11 @@ struct Stand {
         return PagePiece.all(&r, in: content)
     }
 
-    // MARK: What isn't there yet
+    // MARK: On paper
 
+    open override func viewPrintFormatter() -> UIViewPrintFormatter { PageOnPaper(self) }
     open func pdf(configuration: WKPDFConfiguration = .init()) async throws -> Data { try await paper(configuration) }
     open func createPDF(configuration: WKPDFConfiguration = .init(), completionHandler: @escaping @MainActor (Result<Data, any Error>) -> Void) { Task { do { completionHandler(.success(try await paper(configuration))) } catch { completionHandler(.failure(error)) } } }
-    open func closeAllMediaPresentations(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
-    open func setAllMediaPlaybackSuspended(_ on: Bool, completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
-    open func pauseAllMediaPlayback(completionHandler: (@MainActor () -> Void)? = nil) { completionHandler?() }
     public class func handlesURLScheme(_ s: String) -> Bool { ["http", "https", "file", "about", "data", "blob", "ftp"].contains(s.lowercased()) }
 }
 
@@ -636,11 +768,12 @@ enum Trouble {
     @MainActor static var given: [UInt32: any Error] = [:]
     @MainActor static func of(_ said: String, _ url: String) -> any Error {
         if said.hasPrefix("app:"), let n = UInt32(said.dropFirst(4)), let e = given.removeValue(forKey: n) { return e }
-        let name = said.prefix { $0 != "\n" }, known = all.first { "net::ERR_" + $0.0 == name }
+        if said == "asks for plain" { unready("the question whether a web page may go on without HTTPS (`userMediatedFallbackToHTTP`)") as Void }
+        let name = said.prefix { $0 != "\n" }, known = all.first { "net::ERR_" + $0.0 == name || $0.0 == name }
         var more: [String: Any] = [:]
         more[NSURLErrorFailingURLErrorKey] = URL(string: url)
         // Those of WebKit's own say less than those of the network.
-        let own: (Int, String)? = ["interrupted": (102, "Frame load interrupted"), "blocked": (104, "The URL was blocked by a content blocker"), "net::ERR_UNSAFE_PORT": (103, "Not allowed to use restricted network port")][said]
+        let own: (Int, String)? = ["interrupted": (102, "Frame load interrupted"), "blocked": (104, "The URL was blocked by a content blocker"), "net::ERR_UNSAFE_PORT": (103, "Not allowed to use restricted network port"), "only secure": (305, "Navigation failed because the request was for an HTTP URL with HTTPS-Only enabled")][said]
         if let own {
             more[NSLocalizedDescriptionKey] = own.1
             return NSError(domain: "WebKitErrorDomain", code: own.0, userInfo: more)
@@ -651,6 +784,7 @@ enum Trouble {
         return NSError(domain: NSURLErrorDomain, code: known?.1 ?? -1, userInfo: more)
     }
     private static let all: [(String, Int, String)] = [
+        ("insecure", -1022, "The resource could not be loaded because the App Transport Security policy requires the use of a secure connection."),
         ("ABORTED", -999, "cancelled"), ("TIMED_OUT", -1001, "The request timed out."), ("CONNECTION_TIMED_OUT", -1001, "The request timed out."), ("UNKNOWN_URL_SCHEME", -1002, "unsupported URL"), ("INVALID_URL", -1000, "bad URL"),
         ("NAME_NOT_RESOLVED", -1003, "A server with the specified hostname could not be found."), ("CONNECTION_REFUSED", -1004, "Could not connect to the server."), ("CONNECTION_RESET", -1005, "The network connection was lost."), ("CONNECTION_CLOSED", -1005, "The network connection was lost."),
         ("EMPTY_RESPONSE", -1005, "The network connection was lost."), ("TOO_MANY_REDIRECTS", -1007, "too many HTTP redirects"), ("INTERNET_DISCONNECTED", -1009, "The Internet connection appears to be offline."), ("FILE_NOT_FOUND", -1100, "The requested URL was not found on this server."), ("ACCESS_DENIED", -1102, "You do not have permission to access the requested resource."),

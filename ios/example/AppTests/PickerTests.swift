@@ -11,6 +11,20 @@ import XCTest
     }
     private func find<V: UIView>(_ k: V.Type, in v: UIView) -> [V] { (v as? V).map { [$0] } ?? v.subviews.flatMap { find(k, in: $0) } }
 
+    /// A date has less room than a time, a time alone where a month would be has more, and a month is as high as its width says, also in a stack.
+    func testHowHighPickersOfDatesAre() {
+        let w = UIWindow.ofThePhone(), c = UIViewController(), all = [(UIDatePicker.Mode.date, UIDatePickerStyle.compact), (.time, .compact), (.dateAndTime, .compact), (.date, .inline), (.time, .inline), (.date, .wheels)].map { m, k in let d = UIDatePicker(); (d.datePickerMode, d.preferredDatePickerStyle) = (m, k); return d }
+        let s = UIStackView(arrangedSubviews: all)
+        (s.axis, s.translatesAutoresizingMaskIntoConstraints) = (.vertical, false)
+        w.rootViewController = c
+        c.view.addSubview(s)
+        NSLayoutConstraint.activate([s.topAnchor.constraint(equalTo: c.view.topAnchor), s.leadingAnchor.constraint(equalTo: c.view.leadingAnchor), s.widthAnchor.constraint(equalTo: c.view.widthAnchor)])
+        w.makeKeyAndVisible()
+        w.layoutIfNeeded()
+        for (d, h) in zip(all, [103 / 3.0, 36, 36, 1124 / 3.0, 52, 216]) { XCTAssertEqual(d.frame.height, h, accuracy: 0.01) }
+        w.isHidden = true
+    }
+
     func testTheColourOfAWellIsChosen() async throws {
         let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874)), c = UIViewController(), well = UIColorWell(frame: CGRect(x: 100, y: 100, width: 28, height: 28))
         w.rootViewController = c

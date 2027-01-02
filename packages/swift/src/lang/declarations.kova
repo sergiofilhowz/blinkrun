@@ -635,13 +635,15 @@ fn (p: mut Parser)->function_name() u32 {
     }
 }
 
+const OF_SUBSCRIPT: String = "expected '(' for subscript parameters"
+
 fn (p: mut Parser)->function_rest(kind: Nk, at: u32, name: u32, mods: u32, made: u32) u32 {
     let generics: u32 = p->generics()
     var opens = "expected '(' in argument list of function declaration"
     if kind == Nk.Init {
         opens = "expected '(' for initializer parameters"
     } else if kind == Nk.Subscript {
-        opens = "expected '(' for subscript parameters"
+        opens = OF_SUBSCRIPT
     }
     let parameters: u32 = p->parameters(opens)
     let e: Effects = p->effects()
@@ -728,9 +730,25 @@ pub fn (p: mut Parser)->parameters(text: String) u32 {
         var value: u32 = 0
         if p->take(Tk.Colon) {
             type = p->type_whole()
+            let changes: bool = p->is_given(type, text != OF_SUBSCRIPT)
             if p.operator(W_OP_ELLIPSIS) {
                 p->next()
                 more = 1
+                if changes {
+                    p->mind(at, "'inout' must not be used on variadic parameters", false)
+                }
+            }
+            if changes && p.is(Tk.Assign) {
+                var name: u32 = second
+                if name == 0 {
+                    name = first
+                }
+                let told: String = p.atoms.name(name).clone()
+                p->mind(
+                    p.tok.at,
+                    "cannot provide default value to inout parameter '${told}'",
+                    false,
+                )
             }
         }
         if p->take(Tk.Assign) {
@@ -896,6 +914,7 @@ fn (p: mut Parser)->enum_parameters() u32 {
             p->next()
         }
         let type: u32 = p->type_whole()
+        p->is_given(type, false)
         var value: u32 = 0
         if p->take(Tk.Assign) {
             value = p->expression_after("expected initial value after '='")

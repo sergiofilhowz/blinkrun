@@ -83,13 +83,20 @@ def together(*calls):
         return list(all.map(lambda c: simctl(*c), calls))
 
 
+# The only two in which the owner lets us write (on 2027-01-01), and only these keys and the list of keyboards: never on the Mac itself, in no other simulator.
+WRITABLE = ("D5BABC67-9F52-463A-A48A-803E9C8B8C1C", "D4F0F897-7E1A-4731-B6B5-08E93F938861")
+WANTED = ((".GlobalPreferences", "AppleLocale", "en_US", ("en_US",)), (".GlobalPreferences", "AppleLanguages", ["en-US"], ("-array", "en-US")),
+          ("com.apple.keyboard.preferences", "DidShowContinuousPathIntroduction", True, ("-bool", "true")))
+KEYBOARDS = {"ar": "ar@sw=Arabic;hw=Automatic", "he": "he_IL@sw=Hebrew;hw=Automatic", "emoji": "emoji@sw=Emoji"}
+
+
 class Phone:
     """One of our simulators."""
     def __init__(self, letter, udid, name):
         self.letter, self.udid, self.name = letter, udid, name
         self.dark = self.anew = self.resting = False
         self.over = 0  # when it's done with what it is at, about
-        self.falls, self.has, self.opening = 0, set(), None
+        self.falls, self.has, self.opening, self.keyboards = 0, set(), None, ""
 
     def is_ours(self):
         """Whether what has this number still is what we made: nobody else's is ever touched."""
@@ -115,12 +122,13 @@ class Phone:
         simctl("bootstatus", self.udid, "-b", limit=400)
         if simctl("getenv", self.udid, "HOME")[0]:  # it was just about to close
             simctl("bootstatus", self.udid, "-b", limit=400)
+        self.settle()
         there = together(("listapps", self.udid), *self.look())[0][1]
         together(*[("uninstall", self.udid, b) for b in set(re.findall(r'"(dev\.blinkrun\.ask\.[\w.-]+)" *=', there))])  # of the round before, which has no time for it
         say("simulator %s is open" % self.letter)
 
     def keeps(self, file, key):
-        """What the phone has written down for itself. This only reads: nothing of it is ever changed from here."""
+        """What the phone has written down for itself; this only reads."""
         try:
             with open(os.path.join(DEVICES, self.udid, "data/Library/Preferences", file + ".plist"), "rb") as f:
                 return plistlib.load(f).get(key)
@@ -135,6 +143,60 @@ class Phone:
     def marked(self):
         """Once a test has pressed the keys of a keyboard (`typeKey`), the phone remembers that it has one, and from its next start on it shows none of its own."""
         return bool(self.keeps("com.apple.keyboard.preferences", "HardwareKeyboardLastSeen"))
+
+    def defaults(self, *asked):
+        """`defaults` inside the phone, several at once: each is (what, file, key, value…). What they say, or None where it isn't there."""
+        if self.udid not in WRITABLE or not self.is_ours():
+            raise SystemExit("nothing may be written in " + self.udid)
+        done = together(*[("spawn", self.udid, "defaults", what, "-g" if file == ".GlobalPreferences" else file, key, *value) for what, file, key, *value in asked])
+        return [None if code else " ".join(said.split()) for code, said in done]
+
+    def settle(self):
+        """In en_US, as all that is compared with it. What was there before is told in the log. Nothing happens if it's so already."""
+        if self.udid not in WRITABLE:
+            return
+        wrong = [w for w in WANTED if self.keeps(*w[:2]) != w[2]]
+        if wrong:
+            reads = [("read", file, key) for file, key, _, _ in wrong]
+            was = self.defaults(*reads)
+            self.defaults(*[("write", file, key, *value) for file, key, _, value in wrong])
+            for (_, file, key), a, b in zip(reads, was, self.defaults(*reads)):
+                say("%s: %s %s was %s, is %s" % (self.letter, file, key, a or "not there", b or "not there"))
+        left = os.path.exists(self.lent())
+        if left:  # of a round that was cut off while a question had its own keyboards
+            self.back()
+        if wrong or left:
+            simctl("shutdown", self.udid)
+            simctl("bootstatus", self.udid, "-b", limit=400)
+
+    def lent(self):
+        return os.path.join(BUILD, "keyboards-%s.json" % self.letter)
+
+    def back(self):
+        """The list of keyboards as it was; mostly there was none, and the system chooses."""
+        was = json.loads(read(self.lent()))
+        if was is None:
+            self.defaults(("delete", ".GlobalPreferences", "AppleKeyboards"))
+        else:
+            self.defaults(("write", ".GlobalPreferences", "AppleKeyboards", "-array", *was))
+        os.unlink(self.lent())
+        say("%s: its keyboards are as before: %s" % (self.letter, self.defaults(("read", ".GlobalPreferences", "AppleKeyboards"))[0] or "the system's choice"))
+
+    def typing(self, which):
+        """The keyboards that a question asks for (`keyboards: ar he emoji`) beside the English one; and the phone's own again for who comes after it."""
+        if which == self.keyboards:
+            return
+        if os.path.exists(self.lent()):
+            self.back()
+        if which:
+            was = self.keeps(".GlobalPreferences", "AppleKeyboards")
+            write(self.lent(), json.dumps(was))
+            self.defaults(("write", ".GlobalPreferences", "AppleKeyboards", "-array", "en_US@sw=QWERTY;hw=Automatic", *[KEYBOARDS[k] for k in which.split()]))
+            say("%s: its keyboards were %s, are %s" % (self.letter, was or "the system's choice", self.defaults(("read", ".GlobalPreferences", "AppleKeyboards"))[0] or "not there"))
+        self.keyboards = which
+        simctl("shutdown", self.udid)
+        simctl("bootstatus", self.udid, "-b", limit=400)
+        together(("ui", self.udid, "appearance", "dark" if self.dark else "light"), self.bar())
 
     def turn(self, dark):
         """XCUIDevice makes the simulator dark only seconds later, if at all, so that is done from outside, for all that want it in one go."""
@@ -394,6 +456,11 @@ def units(q):
     return [(u, DURATIONS.get(u) or max(sec, most / 5 if most > 60 else 0)) for u, sec in all if u not in had]  # who asks for five minutes will need one
 
 
+def typed(q):
+    """The keyboards that it asks for, which are only there for it."""
+    return " ".join(k for k in re.findall(r"\w+", q.settings.get("keyboards", "")) if k in KEYBOARDS)
+
+
 def nights(q):
     """Those of its units for which the phone is dark."""
     return {"Asks/%s/%s" % (q.module, t) for t, cs, _ in q.launches() if "dark" in cs[0][1]}
@@ -581,7 +648,8 @@ def turn(q):
 
 
 TYPES = re.compile(r"typeText|typeKey|XCUIKeyboardKey|[bB]ecomeFirstResponder|FocusState|defaultFocus|searchFields|[tT]extFields|textViews|\.keyboards")
-SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker|WKWebView|\bWeb(View|Page)\b
+SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker
+    |type\s*=\s*[\\"']*(?:datetime-local|date|time|month|week)\b # a page has the app's language and region, but for these fields of it
     |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteControl|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
 
 
@@ -593,7 +661,7 @@ def kept(folder):
         return None
     if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in listed):
         return "hold.txt"
-    said = "\n".join(read(f) for f in glob.glob(os.path.join(folder, "**/*.swift"), recursive=True))
+    said = "\n".join(read(f) for end in ("swift", "html", "htm", "js") for f in glob.glob(os.path.join(folder, "**/*." + end), recursive=True))
     if re.search(r"\btypeKey\b", said):
         return "it uses typeKey, after which a phone shows no keyboard of its own any more"
     if os.path.isdir(os.path.join(folder, "Project")) and "XCUIApplication" not in said:  # words for the compiler: nobody opens its app
@@ -710,7 +778,7 @@ class Errands:
     def __init__(self, plan, until, first, more=(), soft=0):
         self.all, self.until, self.first, self.lock = [], until, first, threading.Condition()
         # `more` is for a phone that has nothing of the plan to do, and on the first one until `soft`, when other work begins there.
-        self.more, self.soft = [(q, units(q), False, False) for q in more if not q.quiet and not nights(q) and "phone" not in q.settings], soft
+        self.more, self.soft = [(q, units(q), False, False, "") for q in more if not q.quiet and not nights(q) and "phone" not in q.settings and not typed(q)], soft
         self.alone = self.gone = False  # whether the first phone is at something quiet, and whether it's done with everything
         self.at = {}  # which phone a question is on: on one only, as all that it says goes into one folder
         for quiet in True, False:
@@ -718,7 +786,7 @@ class Errands:
                 for q, us in plan:
                     mine = [u for u in us if (u[0] in nights(q)) == dark]
                     if mine and q.quiet == quiet:
-                        self.all.append((q, mine, dark, quiet))
+                        self.all.append((q, mine, dark, quiet, typed(q)))
 
     def beside(self, phone, spare):
         """What of `more` can be done by then."""
@@ -792,7 +860,7 @@ class Errands:
 def ready(phone, errand):
     """Its apps are put on the phone."""
     if errand:
-        new = [q for q, _, _, _ in errand[0] if q.module not in phone.has]
+        new = [q for q, *_ in errand[0] if q.module not in phone.has]
         for q, (code, said) in zip(new, together(*[("install", phone.udid, os.path.join(PRODUCTS, q.module + ".app")) for q in new])):
             if code:
                 fail(q, "it can't be installed: " + said)
@@ -811,8 +879,9 @@ def serve(phone, errands):
             while now:
                 part, seconds, dark = now
                 phone.busy, phone.ahead, phone.over = True, seconds, passed() + seconds
+                phone.typing(part[0][4])
                 following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
-                todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
+                todo = [(q, [u for u, _ in us]) for q, us, *_ in part if units(q)]
                 if todo and passed() + seconds > HARD - 45:  # what was before it took far longer than thought: it's for the next round
                     todo = []
                 if todo:
@@ -823,6 +892,7 @@ def serve(phone, errands):
                 errands.done(part, phone, [e[0].name for e in now[0]] if now else [])
                 now = now or ready(phone, errands.next(phone))
     finally:
+        phone.typing("")
         if phone is PHONES[0]:
             errands.gone = True
 
@@ -940,6 +1010,10 @@ if __name__ == "__main__":
             say("%s: %s" % (p.letter, "; ".join(x for x in ("its region is " + p.region() if p.region() else "", "it has seen a keyboard with keys, so it shows none of its own" if p.marked() else "") if x)))
         p.opening = threading.Thread(target=p.open, daemon=True)
         p.opening.start()
+    if any(p.region() for p in PHONES):  # before it's decided who goes
+        for p in PHONES:
+            p.opening.join()
+            say("%s: its region is %s" % (p.letter, p.region() or "en_US"))
     try:
         rest = []
         while True:

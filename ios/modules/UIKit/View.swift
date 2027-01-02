@@ -18,6 +18,8 @@ import CoreGraphics
 }
 
 @MainActor @preconcurrency open class UIView: UIResponder, CALayerDelegate, UITraitEnvironment, UICoordinateSpace, UIAccessibilityIdentification {
+    /// How it goes on paper
+    open func viewPrintFormatter() -> UIViewPrintFormatter { UIViewPrintFormatter(self) }
     @_foreign public nonisolated enum ContentMode: Int, Sendable { case scaleToFill, scaleAspectFit, scaleAspectFill, redraw, center, top, bottom, left, right, topLeft, topRight, bottomLeft, bottomRight }
     @_foreign public nonisolated enum TintAdjustmentMode: Int, Sendable { case automatic, normal, dimmed }
     @_foreign("UIViewAutoresizing") public nonisolated struct AutoresizingMask: OptionSet, Sendable {
@@ -150,6 +152,7 @@ import CoreGraphics
         if let first = window?.first, first === self || (first as? UIView)?.isDescendant(of: self) == true { first.resignFirstResponder() }
         from.subviews.removeAll { $0 === self }
         layer.removeFromSuperlayer()
+        layer.isWrittenAbove = false
         superview = nil
         enter(nil)
         didMoveToSuperview()
@@ -187,7 +190,9 @@ import CoreGraphics
     open var clipsToBounds: Bool { get { layer.masksToBounds } set { layer.masksToBounds = newValue } }
     open var backgroundColor: UIColor? { didSet { let was = oldValue; Motion.now?.meter?.keep { [weak self] in self?.backgroundColor = was }; if (oldValue == nil) != (backgroundColor == nil), isOpaque { setNeedsDisplay() }; grounds() } }
     /// Gives its colour to its layer.
-    func grounds() { layer.backgroundColor = backgroundColor?.resolvedColor(with: traitCollection).cgColor }
+    func grounds() { layer.backgroundColor = isDye ? nil : backgroundColor?.resolvedColor(with: traitCollection).cgColor; if isDye { (sequence(first: self, next: \.superview).first { $0 is Stage })?.setNeedsDisplay() } }
+    /// What a controller shows on a piece of glass has no ground: its colour is that of a second piece, as large as it is, which a test finds in it.
+    final var isDye = false { didSet { if isDye != oldValue { grounds() } } }
     private var ownTint: UIColor?
     final var givenTint: UIColor? { ownTint }
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
@@ -429,7 +434,8 @@ import CoreGraphics
                 all = CGRect(x: a.x, y: a.y, width: max(0, b.x - a.x), height: max(0, b.y - a.y))
             }
         }
-        let own = convert(bounds, to: ground)
+        // By its frame: where it is scrolled to makes no difference, not even of a rounding, which a scroll view would follow for ever.
+        let own = self === ground ? bounds : superview?.convert(layer.frame, to: ground) ?? bounds
         // One that is smaller than that says all of it: measured.
         let isOut = own.minY < ground.bounds.minY || own.minX < ground.bounds.minX || own.maxY > ground.bounds.maxY || own.maxX > ground.bounds.maxX
         func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, isOut ? min(most, n) : n) }

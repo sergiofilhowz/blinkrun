@@ -29,10 +29,12 @@ import CoreGraphics
 @_spi(Modules) @MainActor public final class RowSide {
     public struct Button {
         public let title: String, symbol: String?
+        /// What an app calls it, for a test
+        public let name: String?
         let picture: UIImage?, ground: CGColor
         public let press: () -> Void
         /// `picture`: one that is no symbol.
-        public init(title: String, symbol: String?, picture: UIImage? = nil, ground: CGColor, press: @escaping () -> Void) { (self.title, self.symbol, self.picture, self.ground, self.press) = (title, symbol, picture, ground, press) }
+        public init(title: String, symbol: String?, picture: UIImage? = nil, ground: CGColor, name: String? = nil, press: @escaping () -> Void) { (self.title, self.symbol, self.picture, self.ground, self.name, self.press) = (title, symbol, picture, ground, name, press) }
         var hasPicture: Bool { symbol != nil || picture != nil }
         func size(_ l: Symbol.Look) -> CGSize { symbol.map { Symbol($0).size(l) } ?? picture?.size ?? .zero }
         func write(into list: DisplayList, in r: CGRect, look: Symbol.Look, _ c: CGColor) { if let symbol { Symbol(symbol).write(into: list, in: r, look: look, .color(c)) } else { picture?.withRenderingMode(.alwaysTemplate).write(into: list, in: r, tint: c) } }
@@ -68,9 +70,11 @@ import CoreGraphics
     private var broad: CGFloat { buttons.reduce(60) { max($0, words($1).1.size.width) } }
     private func words(_ b: Button) -> (NSAttributedString, TextLines) { let s = NSAttributedString(string: b.title, attributes: [.font: Self.font]); return (s, s.lines(font: Self.font)) }
     private static let look = Symbol.Look(size: 13), large = Symbol.Look(size: 17.5, weight: 0.23)
-    /// In a table all are as wide as the widest, unless that one is long. In a list of SwiftUI's each is as wide as what it says.
+    private var isOfWords: Bool { buttons.allSatisfy { !$0.hasPicture && !$0.title.isEmpty } }
+    /// In a table all are as wide as the widest, unless that one is long. In a list of SwiftUI's each with a picture is as wide as what it says.
     private func width(_ b: Button, _ r: CGRect) -> CGFloat {
-        if !isOfTable { return own(b, r) }
+        // Of a list's only those with words alone.
+        if !isOfTable, !isOfWords { return own(b, r) }
         let most = buttons.reduce(0) { max($0, own($1, r)) }
         return most <= 100 ? most : own(b, r)
     }
@@ -78,13 +82,13 @@ import CoreGraphics
         if isTall(r) { return broad }
         if b.title.isEmpty { return 60 }
         let w = (words(b).1.size.width * 3 - 0.01).rounded(.up) / 3, p = b.size(Self.look).width
-        if !isOfTable { return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0)) }
+        if !isOfTable, !isOfWords { return max(44, (isFull ? 28.333 : 24) + w + p + (p > 0 ? 5 : 0)) }
         return p > 0 ? 28.667 + w + p + 5 : 24 + w
     }
     /// What is between the edge and the first.
     private var edge: CGFloat { isOfTable ? 10 : 31 / 3.0 }
     /// How far aside the row is when it stays open.
-    public func total(_ r: CGRect) -> CGFloat { buttons.reduce(edge) { $0 + width($1, r) + 10 } }
+    public func total(_ r: CGRect) -> CGFloat { buttons.reduce(isOfWords ? 10 : edge) { $0 + width($1, r) + 10 } }
     /// The first takes something away: a finger has to go farther for that.
     public var isHard = false
     /// How far the finger is from the edge that it goes to
@@ -192,9 +196,9 @@ import CoreGraphics
 
 extension Looks {
     /// Red and round, with a line across: takes a row away.
-    @_spi(Modules) public static func minus(into list: DisplayList, at p: CGPoint, _ t: UITraitCollection) {
-        list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 10.833, y: p.y - 10.833, width: 21.667, height: 21.667), transform: nil)), .color(ink(.systemRed, t)))
-        list.fill(capsule(CGRect(x: p.x - 5.5, y: p.y - 0.833, width: 11, height: 1.667)), .color(CGColor(gray: 1, alpha: 1)))
+    @_spi(Modules) public static func minus(into list: DisplayList, at p: CGPoint, grown k: CGFloat = 1, _ t: UITraitCollection) {
+        list.fill(.path(CGPath(ellipseIn: CGRect(x: p.x - 10.833 * k, y: p.y - 10.833 * k, width: 21.667 * k, height: 21.667 * k), transform: nil)), .color(ink(.systemRed, t)))
+        list.fill(capsule(CGRect(x: p.x - 5.5 * k, y: p.y - 0.833 * k, width: 11 * k, height: 1.667 * k)), .color(CGColor(gray: 1, alpha: 1)))
     }
     /// Three lines, to hold a row by.
     @_spi(Modules) public static func handle(into list: DisplayList, at p: CGPoint, wide: CGFloat = 21.333, thick: CGFloat = 1.333, apart: CGFloat = 4.667, _ t: UITraitCollection) {

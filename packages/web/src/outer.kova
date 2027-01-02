@@ -50,6 +50,9 @@ pub struct Media implements std::Equality {
     pub forced_colors: bool = false,
     pub contrast: Contrast = Contrast.NoPreference,
     pub print: bool = false,
+    // On paper: what is behind letters stays white, as WebKit does unless its app or the page
+    // (`print-color-adjust`) wants it otherwise.
+    pub saves_ink: bool = false,
 }
 
 // Runs before the scripts of every new document.
@@ -72,6 +75,15 @@ pub struct AppHandler implements std::Equality {
     // The app has an answer to each message.
     pub answers: bool = false,
     pub world: u32 = 0,
+}
+
+// The part of a page's window that is to be seen: fingers have made the page larger, or the phone's
+// keys are over it. `visualViewport` tells of it, and the page's layout knows nothing.
+pub struct SeenPart implements std::Equality {
+    // From the corner of the window, in px of the page as the size.
+    pub past: Point,
+    pub size: Size,
+    pub scale: f64,
 }
 
 // How a tab is. Every field can change later, with the function of its name.
@@ -109,12 +121,24 @@ pub struct TabOptions {
     // The page is in a web view of an app, where it meets WebKit's ways and no Chromium's. Who
     // shows it is asked before every navigation, see given.kova.
     pub in_app: bool = false,
+    // See `Leave`; and who the page says that it is as on a computer.
+    pub is_desktop: bool = false,
+    pub is_wide: bool = false,
+    pub desktop_agent: String = "",
+    // How a phone in an app is turned, in degrees: 90 or -90 when it lies.
+    pub held: i32 = 0,
+    // What bars and corners take of a page that goes on under them: see `css::Environment`.
+    pub edges: [4]f32 = [0.0, 0.0, 0.0, 0.0],
+    // What the app shows of its window, null while that is all of it.
+    pub part: ?SeenPart = null,
     // Scripts open windows only for a user who has just done something.
     pub blocks_popups: bool = false,
     // No letters are smaller than this.
     pub least_font: f64 = 0,
     // Whether elements may fill the window: an app allows it or doesn't.
     pub fills_window: bool = true,
+    // What may play, and where.
+    pub films: FilmWays = FilmWays{ .. },
     // What is chosen has this ground in an app, null for the browser's own colours.
     pub chosen_ground: ?gfx::Color = null,
     // What is in `window.webkit.messageHandlers`.
