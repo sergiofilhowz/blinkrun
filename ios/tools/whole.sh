@@ -5,7 +5,7 @@
 #
 #   embedded   packages/ios/library.c has every file of ios/lib and ios/modules
 #   types      the types of every line of our modules, and what each gives on to who imports it alone (exports.txt)
-#   example    the types of ios/example, and its tests, each that is announced being in what is reported
+#   example    the types of ios/example, and its tests, each that is announced being in what is reported; and those of ios/bound
 #   said       what tests that fail are told with, beside Apple's words (ios/tools/said)
 #   programs, c, refused, offline     the scripts of these names in packages/swift/tools, and deep.py with the third
 #   macros     what macros of a package write, and what they may not do (ios/tools/macros)
@@ -106,6 +106,7 @@ part() {
     example)
         # What no test calls is never made, so that its types are looked at by themselves.
         "$ios" check ios/example >"$out/example-types.log" 2>&1 || { tail -30 "$out/example-types.log"; return 1; }
+        { "$ios" check ios/bound && BLINKRUN_NETWORK=off "$ios" test ios/bound --offline --output "$out/bound"; } >"$out/bound.log" 2>&1 || { tail -30 "$out/bound.log"; return 1; }
         BLINKRUN_NETWORK=off "$ios" test ios/example --offline -j "${JOBS:-8}" --output "$out/example"
         local code=$?
         counted "$out/example.log" "$out/example" && return $code ;;

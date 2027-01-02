@@ -17,6 +17,14 @@ struct LocalNavigation {
     held: ?LocalContent,
 }
 
+// What the app says of a document when it lets the page go there.
+pub struct Leave {
+    pub scripts: bool = true,
+    // It says that it is on a computer, and it is as wide as there, whatever it says of phones.
+    pub as_desktop: bool = false,
+    pub as_wide: bool = false,
+}
+
 // A window that a link or a form wants, while the app thinks about it.
 struct WishedWindow {
     id: u32,
@@ -239,14 +247,14 @@ pub fn (t: mut Tab)->act_for_user() {
 // The app lets a navigation of a frame go on: a document that was there all the time is shown, and
 // true says that the request may go out for others, unless the page itself doesn't want to be left.
 // Without `scripts` the document that comes runs none of its own.
-pub fn (t: mut Tab)->go_on(frame: u32, id: u32, scripts: bool) bool {
+pub fn (t: mut Tab)->go_on(frame: u32, id: u32, leave: Leave) bool {
     if !t->enter(frame) {
         return false
     }
     let goes: bool
     let tab: ?mut Tab = mut t->frame_tab_mut(frame)
     if tab != null {
-        goes = tab->goes_on(id, scripts)
+        goes = tab->goes_on(id, leave)
     } else {
         goes = false
     }
@@ -254,7 +262,7 @@ pub fn (t: mut Tab)->go_on(frame: u32, id: u32, scripts: bool) bool {
     return goes
 }
 
-fn (t: mut Tab)->goes_on(id: u32, scripts: bool) bool {
+fn (t: mut Tab)->goes_on(id: u32, leave: Leave) bool {
     let wish: ?WishedWindow = t.page->take_wish(id)
     if wish != null {
         t.page->open_tab(wish.address, wish.target, wish.features, wish.how.clone(), wish.is_known)
@@ -272,7 +280,7 @@ fn (t: mut Tab)->goes_on(id: u32, scripts: bool) bool {
         return false
     }
     if t.page.navigation.pending != null {
-        t.page.navigation.pending.is_silenced = !scripts
+        t.page.navigation.pending.leave = leave
         if t.page.navigation.pending.cuts {
             t.page->cut_short(mut t.vm)
         }
@@ -500,6 +508,11 @@ pub fn (p: Page).scale_range() [2]f64 {
         return [1.0, 1.0]
     }
     return [phone.least, phone.most]
+}
+
+// Whether the page wants to go on under the bars and corners of the phone.
+pub fn (p: Page).covers_edges() bool {
+    return p.phone != null && p.phone.asks.covers
 }
 
 // Whether a page can be made of an answer, by its type. WebKit says so also of one to keep.

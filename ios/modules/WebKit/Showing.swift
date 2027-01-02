@@ -15,6 +15,7 @@ final class WKScrollView: UIScrollView {
     /// What the app itself has said of the room around the page is left alone.
     var isSet = false
     override var contentInsetAdjustmentBehavior: ContentInsetAdjustmentBehavior { didSet { isSet = true; web?.measures() } }
+    func adjusts(_ b: ContentInsetAdjustmentBehavior) { let was = isSet; contentInsetAdjustmentBehavior = b; isSet = was }
 }
 
 /// A part of the page that scrolls by itself. The page's picture has what is in it, this has the bars and the ways of the fingers.

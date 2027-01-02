@@ -18,6 +18,23 @@ import Native
     private static var later: [UInt32: (inout Reader) -> Void] = [:]
     static func later(_ take: @escaping (inout Reader) -> Void) -> UInt32 { let n = number(); later[n] = take; return n }
 
+    /// Whom the app may speak to so that anybody can read it, by its Info.plist (`NSAppTransportSecurity`)
+    private static func tellGuards() {
+        func yes(_ a: Any?) -> Bool? { (a as? Bool) ?? (a as? NSNumber)?.boolValue }
+        let rules = Bundle.main.infoDictionary?["NSAppTransportSecurity"] as? [String: Any] ?? [:], named = rules["NSExceptionDomains"] as? [String: Any] ?? [:]
+        // What is said of web content goes before what is said of all.
+        let isOpen = Bundle.main.bundleIdentifier == nil || (yes(rules["NSAllowsArbitraryLoadsInWebContent"]) ?? yes(rules["NSAllowsArbitraryLoads"]) ?? false)
+        var n = Note(.guards, 0)
+        n.flag(isOpen)
+        n.word(UInt32(named.count))
+        for (k, v) in named {
+            let v = v as? [String: Any] ?? [:]
+            n.text(k.lowercased())
+            n.flag(yes(v["NSIncludesSubdomains"]) ?? false)
+            n.flag(yes(v["NSExceptionAllowsInsecureHTTPLoads"]) ?? yes(v["NSTemporaryExceptionAllowsInsecureHTTPLoads"]) ?? false)
+        }
+        tell(n)
+    }
     static func tell(_ n: Note) {
         guard let (good, bell) = _native_host(40, n.bytes) else { unready("web pages outside of `blinkrun ios`") }
         guard good, ears == nil, !isGone else { return }
@@ -26,6 +43,7 @@ import Native
         all.setEventHandler { MainActor.assumeIsolated { hear() } }
         all.resume()
         ears = all
+        tellGuards()
     }
     /// How wide the letters of the system's font are, before the first page needs them
     static func tellLetters() {
@@ -108,7 +126,7 @@ extension Says {
     /// The page stands still until it has its answer.
     var stands: Bool { self == .dialog || self == .popup || self == .goesWithin }
 }
-enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, holds, picks, edits, hasCopied, snaps = 50, finds, reads, film, films, fills, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
+enum Asks: UInt8 { case opens = 1, closes, sizes, scrolls, looks, stores, letters, scrollsPart, ways, loads = 10, shows, goes, reloads, stops, keeps, recalls, decides = 20, heads, feeds, ends, runs = 30, scripts, listens, replies, rules, usesRules, saves, dropsSaved, touches = 40, types, presses, focuses, pans, chooses, holds, picks, edits, hasCopied, snaps = 50, finds, reads, film, films, fills, guards, cookies = 60, setsCookie, dropsCookie, records, clears, shutsCookies }
 
 struct Note {
     private(set) var bytes: [UInt8]
@@ -122,6 +140,8 @@ struct Note {
     mutating func word(_ x: UInt32) { withUnsafeBytes(of: x.littleEndian) { bytes.append(contentsOf: $0) } }
     mutating func real(_ x: Double) { withUnsafeBytes(of: x.bitPattern.littleEndian) { bytes.append(contentsOf: $0) } }
     mutating func long(_ x: CGFloat) { real(x / zoom) }
+    /// From above clockwise
+    mutating func edges(_ e: UIEdgeInsets) { for x in [e.top, e.right, e.bottom, e.left] { long(x) } }
     mutating func data(_ x: [UInt8]) { word(UInt32(x.count)); bytes.append(contentsOf: x) }
     mutating func adds(_ n: Note) { bytes.append(contentsOf: n.bytes) }
     mutating func adds(bytes b: [UInt8]) { bytes.append(contentsOf: b) }

@@ -86,5 +86,6 @@ The machines aren't the same: a Ryzen 7 of 8 cores here, a Mac mini with an M5 P
 ## For who works on it
 
 - `example/` is a small app whose tests are those of the modules: `blinkrun ios test ios/example`.
+- `bound/` is another, for what an app says in its Info.plist that would hold for all of the first one's pages.
 - `gallery/` has screens that are taken here and in Apple's simulator, and compared.
 - `tools/` writes tables out of what Apple's simulator was asked, and `packages/ios/tools/embed.py` puts modules and library into the program. They are Python, and nobody else needs them.

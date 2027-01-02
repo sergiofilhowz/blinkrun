@@ -158,7 +158,12 @@ extension CALayerDelegate {
         CGAffineTransform(translationX: -bounds.minX - anchorPoint.x * bounds.width, y: -bounds.minY - anchorPoint.y * bounds.height).concatenating(transform.flat).concatenating(CGAffineTransform(translationX: position.x, y: position.y))
     }
     open var frame: CGRect {
-        get { bounds.applying(toSuper) }
+        get {
+            // Where its bounds begin makes no difference, not even of a rounding.
+            guard transform.flat.isIdentity else { return bounds.applying(toSuper) }
+            let size = bounds.size
+            return CGRect(x: position.x - anchorPoint.x * size.width, y: position.y - anchorPoint.y * size.height, width: size.width, height: size.height)
+        }
         set {
             let old = frame
             if transform.flat.isIdentity { bounds.size = newValue.size } else { bounds.size = CGRect(origin: .zero, size: newValue.size).applying(CGAffineTransform(a: transform.m11, b: transform.m12, c: transform.m21, d: transform.m22, tx: 0, ty: 0).inverted()).size }

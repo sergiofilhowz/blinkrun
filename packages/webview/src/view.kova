@@ -20,6 +20,8 @@ struct Said implements std::Equality {
     scale: f64 = 0,
     least: f64 = 0,
     most: f64 = 0,
+    // The page wants to go on under bars.
+    covers: bool = false,
     // `theme-color` as RGBA, 0 for none
     theme: u32 = 0,
     // The origin of the page, "null" for one that nobody shares
@@ -219,6 +221,7 @@ fn (v: mut View)->obey(word: own List<u8>) {
             v.tab->behave(
                 web::AppWays{
                     user_agent: r->text(),
+                    desktop_agent: r->text(),
                     least_font: r->real(),
                     fills_window: r->flag(),
                     films: r->film_ways(),
@@ -358,9 +361,14 @@ fn (v: mut View)->take_size(r: mut Reader) {
     let size = web::Size{ width: r->real(), height: r->real() }
     v.screen_scale = r->real()
     v.is_opaque = r->flag()
+    v.tab->take_edges(r->edges())
     if size.width > 0 && size.height > 0 {
         v.tab->set_viewport(size)
     }
+}
+
+fn (r: mut Reader)->edges() [4]f32 {
+    return [f32(r->real()), f32(r->real()), f32(r->real()), f32(r->real())]
 }
 
 fn (v: mut View)->take_scroll(r: mut Reader) {
@@ -621,6 +629,7 @@ fn (v: mut View)->tell_state(news: TitleNews) bool {
         let range: [2]f64 = v.tab.page.scale_range()
         now.least = range[0]
         now.most = range[1]
+        now.covers = v.tab.page.covers_edges()
     }
     if now == v.said {
         return is_last
@@ -632,6 +641,7 @@ fn (v: mut View)->tell_state(news: TitleNews) bool {
         || v.said.scale != before.scale
         || v.said.least != before.least
         || v.said.most != before.most
+        || v.said.covers != before.covers
     ) {
         var size: Note = Note.new(SAYS_SIZE, v.id)
         size->real(v.said.width)
@@ -639,6 +649,8 @@ fn (v: mut View)->tell_state(news: TitleNews) bool {
         size->real(v.said.scale)
         size->real(v.said.least)
         size->real(v.said.most)
+        size->flag(v.said.covers)
+        size->flag(news == TitleNews.Anew)
         v.say(size)
     }
     var note: Note = Note.new(SAYS_STATE, v.id)

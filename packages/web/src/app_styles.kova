@@ -30,6 +30,7 @@ fn (p: mut Page)->hide_all(selector: String) {
 pub struct AppWays {
     // The name of the browser.
     pub user_agent: String,
+    pub desktop_agent: String,
     // How small letters may be.
     pub least_font: f64,
     // Whether elements may fill the window.
@@ -43,6 +44,7 @@ pub fn (t: mut Tab)->behave(ways: AppWays) {
 
 fn (p: mut Page)->behave(ways: AppWays) {
     p.options.user_agent = ways.user_agent.clone()
+    p.options.desktop_agent = ways.desktop_agent.clone()
     p.options.fills_window = ways.fills_window
     p.options.films = ways.films
     if p.options.least_font != ways.least_font {
@@ -51,5 +53,20 @@ fn (p: mut Page)->behave(ways: AppWays) {
     }
     for child in mut p.children {
         child.tab.page->behave(ways)
+    }
+}
+
+// What lies over the edges of the window.
+pub fn (t: mut Tab)->take_edges(edges: [4]f32) {
+    t.page->take_edges(edges)
+}
+
+fn (p: mut Page)->take_edges(edges: [4]f32) {
+    if p.options.edges != edges {
+        p.options.edges = edges
+        p->styles_changed()
+    }
+    for child in mut p.children {
+        child.tab.page->take_edges(edges)
     }
 }

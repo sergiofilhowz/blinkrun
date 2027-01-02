@@ -47,6 +47,7 @@ const APP_READS: u8 = 52
 const APP_FILM: u8 = 53
 const APP_FILMS: u8 = 54
 const APP_FILLS: u8 = 55
+const APP_GUARDS: u8 = 56
 const APP_COOKIES: u8 = 60
 const APP_SETS_COOKIE: u8 = 61
 const APP_DROPS_COOKIE: u8 = 62

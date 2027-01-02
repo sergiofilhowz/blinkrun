@@ -37,8 +37,8 @@ pub struct PendingNavigation {
     maker: ?Sender = null,
     // In an app: the page that is there reads on until the app has let it go.
     cuts: bool = false,
-    // The app wants no scripts in the document that comes.
-    is_silenced: bool = false,
+    // What the app has said of the document that comes.
+    leave: Leave = Leave{ .. },
     // What a service worker calls the document that will come, "" when it was not asked.
     client: String = "",
     weight: ?Weight = null,
@@ -791,7 +791,11 @@ fn (p: mut Page)->arrive(vm: mut jsvm::Vm, pending: PendingNavigation, is_renewe
     } else {
         charset = charset::UTF_8
     }
-    if p.options.scripts && ((p.data.denied & SANDBOX_SCRIPTS) != 0 || pending.is_silenced) {
+    if p.options.in_app && !p.has_parent {
+        p.options.is_desktop = pending.leave.as_desktop
+        p.options.is_wide = pending.leave.as_wide
+    }
+    if p.options.scripts && ((p.data.denied & SANDBOX_SCRIPTS) != 0 || !pending.leave.scripts) {
         p.options.scripts = false
         p.data.is_silenced = true
     }

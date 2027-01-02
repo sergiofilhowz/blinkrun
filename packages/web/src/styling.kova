@@ -118,6 +118,7 @@ fn (o: TabOptions).environment() css::Environment {
     it.scripting = o.scripts
     it.least_font = f32(o.least_font)
     it.in_app = o.in_app
+    it.edges = o.edges
     // Where touch is emulated there is no mouse to Chromium's media queries; a `mobile` page alone
     // has one.
     if o.touch {

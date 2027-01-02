@@ -172,6 +172,11 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
   say so. Otherwise it is in the app's own player over the whole screen: the page has its clock, the player has one, and each hears what somebody does with the other. The controls in a page are drawn by the page, over it.
 - **The whole screen.** An element that wants it waits until the app has made room: the web view goes into a window of its own, an empty view keeps its place, and the page hears `fullscreenchange` when its window has the new size. One in a frame takes
   the frame along.
+- **How large a page's window is.** What the phone's bars and corners leave, or the app's own once it has said `obscuredContentInsets`. A page with `viewport-fit=cover` goes on under them, and hears how much they take
+  (`env(safe-area-inset-top)`), unless the app has said itself how the scroll view adjusts. A page as on a Mac is 980 points wide on a phone, whatever it says of its viewport, and is told of a Mac (`navigator.userAgent`, `platform`).
+- **Safely.** With `preferredHTTPSNavigationPolicy` a page is asked for over HTTPS once the app has let it go, and without it after that where the policy allows it. What the Info.plist says of plain HTTP (`NSAppTransportSecurity`) holds for
+  pages, what they load and their sockets, and `NSAllowsArbitraryLoadsInWebContent` goes before `NSAllowsArbitraryLoads`. A view that stays with the app's own domains (`WKAppBoundDomains`) fails elsewhere; one that doesn't say so goes
+  there, but the app has no scripts and no ears there.
 - **Order.** What an app hears of a navigation comes in the order that Apple's answers show (`ios-web-order`): the action, the start, the response, the commit, the end, and between them the observers. A script's result comes before what the
   script led to. The title comes by itself, mostly after the end.
 - **Safari and signing in.** `SFSafariViewController` and `ASWebAuthenticationSession` are a `WKWebView` of the library with Safari's bars around it. A PDF is drawn by the library's own reader, page under page.
@@ -185,8 +190,9 @@ What differs from an iPhone's, and is known:
 - A navigation that waits for the app's answer takes the place of the one before it at once; WebKit keeps that one until the answer is there.
 - A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
 - A PDF has no text to find and no links.
-- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. A desktop page, the camera, proxies, links for what is
-  found in plain text (`dataDetectorTypes`), HTTPS before HTTP and `obscuredContentInsets` are missing by name, each where a page needs it.
+- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. The camera, proxies, links for what is
+  found in plain text (`dataDetectorTypes`) and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+- `upgradeKnownHostsToHTTPS` changes nothing: WebKit has a list of such hosts, we have none. Who a page as on a Mac says that it is, and what fails for want of HTTPS, is from what is known of WebKit too.
 - Nothing of a film is decoded, in a page as little as in a player: it is black, and goes by the clock. What it looks like with its controls, and in which order its events come, is from what is known of WebKit, not yet from Apple's answers.
 
 ## Without a network

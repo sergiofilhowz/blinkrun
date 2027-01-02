@@ -109,6 +109,12 @@ pub struct TabOptions {
     // The page is in a web view of an app, where it meets WebKit's ways and no Chromium's. Who
     // shows it is asked before every navigation, see given.kova.
     pub in_app: bool = false,
+    // See `Leave`; and who the page says that it is as on a computer.
+    pub is_desktop: bool = false,
+    pub is_wide: bool = false,
+    pub desktop_agent: String = "",
+    // What bars and corners take of a page that goes on under them: see `css::Environment`.
+    pub edges: [4]f32 = [0.0, 0.0, 0.0, 0.0],
     // Scripts open windows only for a user who has just done something.
     pub blocks_popups: bool = false,
     // No letters are smaller than this.

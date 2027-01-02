@@ -426,7 +426,8 @@ import CoreGraphics
                 all = CGRect(x: a.x, y: a.y, width: max(0, b.x - a.x), height: max(0, b.y - a.y))
             }
         }
-        let own = convert(bounds, to: ground)
+        // By its frame: where it is scrolled to makes no difference, not even of a rounding, which a scroll view would follow for ever.
+        let own = self === ground ? bounds : superview?.convert(frame, to: ground) ?? bounds
         // One that is smaller than that says all of it: measured.
         let isOut = own.minY < ground.bounds.minY || own.minX < ground.bounds.minX || own.maxY > ground.bounds.maxY || own.maxX > ground.bounds.maxX
         func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, isOut ? min(most, n) : n) }

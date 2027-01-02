@@ -13,7 +13,7 @@ struct Stand {
 @MainActor @preconcurrency open class WKWebView: UIView {
     let id = Pages.number()
     public let configuration: WKWebViewConfiguration
-    private let scroll = WKScrollView()
+    let scroll = WKScrollView()
     public var scrollView: UIScrollView { scroll }
     private(set) lazy var content = WKContentView(self)
     public let backForwardList = WKBackForwardList()
@@ -27,7 +27,9 @@ struct Stand {
     var film: PageFilm?
     /// Where it is while an element of the page fills the screen
     var room: PageRoom?
-    open var obscuredContentInsets = UIEdgeInsets.zero { didSet { if obscuredContentInsets != .zero, obscuredContentInsets != oldValue { unready("a web page that is told of bars over it (`obscuredContentInsets`)") as Void } } }
+    /// What the app's own bars take of the page's window; until it says so, those of the phone do.
+    open var obscuredContentInsets = UIEdgeInsets.zero { didSet { hasBars = true; if obscuredContentInsets != oldValue { measures(); looksElsewhere() } } }
+    private var hasBars = false
     open var allowsLinkPreview = true, isInspectable = false, isFindInteractionEnabled = false
     open var customUserAgent: String? { didSet { if customUserAgent != oldValue { behaves() } } }
     /// How much larger the page is laid out than it says itself, in the same room
@@ -99,8 +101,11 @@ struct Stand {
         let size = windowSize, screen = UIScreen.main.bounds.size
         for x in [size.width / pageZoom, size.height / pageZoom, screen.width, screen.height, pixels] { n.real(x) }
         n.text(agent)
+        n.text(named(Self.desktop, ""))
         n.text(Locale.preferredLanguages.first ?? "en-US")
         n.text(TimeZone.current.identifier)
+        n.zoom = pageZoom
+        n.edges(corners)
         // Each page is asked for with its own word on scripts.
         n.flag(true)
         n.flag(!configuration.preferences.javaScriptCanOpenWindowsAutomatically)
@@ -109,7 +114,7 @@ struct Stand {
         n.byte(configuration.films)
         return n
     }
-    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.real(configuration.preferences.minimumFontSize); n.flag(configuration.preferences.isElementFullscreenEnabled); n.byte(configuration.films); n.flag(judges) } } }
+    func behaves() { if isOpen { tells(.ways) { n in n.text(agent); n.text(named(Self.desktop, "")); n.real(configuration.preferences.minimumFontSize); n.flag(configuration.preferences.isElementFullscreenEnabled); n.byte(configuration.films); n.flag(judges) } } }
     func tells(_ kind: Asks, _ more: (inout Note) -> Void) {
         opens()
         var n = Note(kind, id)
@@ -140,13 +145,21 @@ struct Stand {
     open override func cut(_ sender: Any?) { content.holds.edits("Cut") }
     open override func paste(_ sender: Any?) { content.holds.edits("Paste") }
     open override func selectAll(_ sender: Any?) { content.holds.picks(.all, thenOffers: true) }
-    var agent: String { customUserAgent ?? WKWebView.agent + (configuration.applicationNameForUserAgent.map { $0.isEmpty ? "" : " " + $0 } ?? " Mobile/15E148") }
+    var agent: String { named(Self.agent, "Mobile/15E148") }
+    private func named(_ agent: String, _ usual: String) -> String {
+        if let own = customUserAgent, !own.isEmpty { return own }
+        let name = configuration.applicationNameForUserAgent ?? usual
+        return name.isEmpty ? agent : agent + " " + name
+    }
     /// WebKit says the same of every phone of late.
-    private static let agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+    private static var agent: String { "Mozilla/5.0 (\(WKWebViewConfiguration.hasSmallScreen ? "iPhone; CPU iPhone OS" : "iPad; CPU OS") 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)" }
+    private static let desktop = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"
+    /// The page is none of the app's own domains, and the app has nothing to say there.
+    private var isBarred = false
     /// Of the configuration's scripts and handlers
     func scripts() {
         guard isOpen else { return }
-        let all = configuration.userContentController.userScripts
+        let all = isBarred ? [] : configuration.userContentController.userScripts
         tells(.scripts) { n in
             n.word(UInt32(all.count))
             for s in all { n.flag(s.injectionTime == .atDocumentEnd); n.flag(s.isForMainFrameOnly); n.word(s.world.id); n.text(s.source) }
@@ -159,7 +172,7 @@ struct Stand {
     }
     func listens() {
         guard isOpen else { return }
-        let all = configuration.userContentController.handlers
+        let all = isBarred ? [] : configuration.userContentController.handlers
         tells(.listens) { n in
             n.word(UInt32(all.count))
             for h in all { n.text(h.name); n.flag(h.to is any WKScriptMessageHandlerWithReply); n.word(h.world.id) }
@@ -170,17 +183,33 @@ struct Stand {
 
     private var pixels: CGFloat { let s = traitCollection.displayScale; return s > 0 ? s : UIScreen.main.scale }
     /// What the page calls its window: without what bars and the phone's corners take, unless it wants to be under them too.
-    private var windowSize: CGSize { let i = scroll.contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
-    private var told: (CGSize, CGFloat, Bool, CGFloat)?
+    private var windowSize: CGSize { let i = hasBars ? obscuredContentInsets : scroll.contentInsetAdjustmentBehavior == .never ? .zero : safeAreaInsets; return CGSize(width: max(0, bounds.width - i.left - i.right), height: max(0, bounds.height - i.top - i.bottom)) }
+    /// Between the window and what of the page is seen
+    private var bars: UIEdgeInsets { hasBars ? obscuredContentInsets : scroll.adjustedContentInset }
+    /// A page that goes on under the phone's bars and corners (`viewport-fit=cover`) hears how much they take: `env(safe-area-inset-top)`.
+    private var isUnder = false
+    private var corners: UIEdgeInsets { isUnder ? safeAreaInsets : .zero }
+    private func goesUnder(_ on: Bool) {
+        guard on != isUnder else { return }
+        isUnder = on
+        if !scroll.isSet {
+            let was = scroll.adjustedContentInset, at = scroll.contentOffset
+            scroll.adjusts(on ? .never : .always)
+            let now = scroll.adjustedContentInset
+            scroll.contentOffset = CGPoint(x: at.x + was.left - now.left, y: at.y + was.top - now.top)
+        }
+        measures()
+    }
+    private var told: (CGSize, CGFloat, Bool, CGFloat, UIEdgeInsets)?
     open override func layoutSubviews() { super.layoutSubviews(); measures() }
     open override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); measures() }
     open override func didMoveToWindow() { super.didMoveToWindow(); measures(); looksElsewhere() }
     open override var isOpaque: Bool { didSet { measures(); wears() } }
     func measures() {
-        guard isOpen, told == nil || told! != (windowSize, pixels, isOpaque, pageZoom) else { return }
+        guard isOpen, told == nil || told! != (windowSize, pixels, isOpaque, pageZoom, corners) else { return }
         if let told, told.3 != pageZoom { seen = (.zero, 0) }
-        told = (windowSize, pixels, isOpaque, pageZoom)
-        tells(.sizes) { n in n.long(windowSize.width); n.long(windowSize.height); n.real(pixels); n.flag(isOpaque) }
+        told = (windowSize, pixels, isOpaque, pageZoom, corners)
+        tells(.sizes) { n in n.long(windowSize.width); n.long(windowSize.height); n.real(pixels); n.flag(isOpaque); n.edges(corners) }
         looksElsewhere()
     }
     private func dresses() {
@@ -196,7 +225,7 @@ struct Stand {
     func looksElsewhere() {
         content.holds.shows()
         guard isOpen, !isResizing else { return }
-        let zoom = scroll.zoomScale, i = scroll.adjustedContentInset, b = scroll.bounds
+        let zoom = scroll.zoomScale, i = bars, b = scroll.bounds
         // The page is where the part is that no bar is over; its picture goes on under them.
         let at = CGRect(x: (b.minX + i.left) / zoom, y: (b.minY + i.top) / zoom, width: window == nil ? 0 : b.width / zoom, height: window == nil ? 0 : b.height / zoom)
         guard seen != (at, zoom) else { return }
@@ -211,10 +240,13 @@ struct Stand {
         let size = CGSize(width: r.long(), height: r.long()), scale = r.real(), told = (least: r.real(), most: r.real()), was = scroll.zoomScale
         // The app may say that fingers make any page larger, up to five times.
         let least = configuration.ignoresViewportScaleLimits ? min(told.least, 1) : told.least, most = configuration.ignoresViewportScaleLimits ? max(told.most, 5) : told.most
-        let stays = was != self.scale, i = scroll.adjustedContentInset, corner = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
+        let stays = was != self.scale, i = bars, shown = CGPoint(x: (scroll.contentOffset.x + i.left) / was, y: (scroll.contentOffset.y + i.top) / was)
         // Where the page couldn't go yet when it was told, it can now perhaps.
         let before = content.bounds.size, isShort = seen.0.minY > max(0, before.height - windowSize.height / was) || seen.0.minX > max(0, before.width - windowSize.width / was)
         self.scale = scale
+        goesUnder(r.flag())
+        // Of a page that has just come: what was shown of the one before it is no matter.
+        let corner = r.flag() ? .zero : shown, room = bars
         isResizing = true
         let k = stays ? max(least, min(was, most)) : scale
         content.transform = .identity
@@ -226,7 +258,7 @@ struct Stand {
         content.center = .zero
         scroll.contentSize = CGSize(width: size.width * k, height: size.height * k)
         // At another scale of its own the page shows the same corner as before, not the same middle.
-        if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - windowSize.width)) - i.left, y: max(0, min(corner.y * k, scroll.contentSize.height - windowSize.height)) - i.top) }
+        if k != was { scroll.contentOffset = CGPoint(x: max(0, min(corner.x * k, scroll.contentSize.width - windowSize.width)) - room.left, y: max(0, min(corner.y * k, scroll.contentSize.height - windowSize.height)) - room.top) }
         if isShort { seen = (.zero, 0) }
         isResizing = false
         looksElsewhere()
@@ -285,8 +317,8 @@ struct Stand {
             if isRead, stand.step == .committed, begun.duration(to: .now) > .milliseconds(100) { turns { $0.progress = max($0.progress, 0.8) } }
         case .size: takesSize(&r)
         case .scroll:
-            let i = scroll.adjustedContentInset, k = scroll.zoomScale
-            scroll.setContentOffset(CGPoint(x: r.long() * k - i.left, y: r.long() * k - i.top), animated: false)
+            let i = bars, ends = scroll.adjustedContentInset, k = scroll.zoomScale
+            scroll.setContentOffset(CGPoint(x: max(-ends.left, r.long() * k - i.left), y: max(-ends.top, r.long() * k - i.top)), animated: false)
         case .parts: content.takesParts(&r)
         case .action: decides(&r)
         case .response: shows(&r)
@@ -455,13 +487,17 @@ struct Stand {
         func say(_ p: WKNavigationActionPolicy, _ how: WKWebpagePreferences) {
             let stays = p == .allow && frame == 1 && !configuration.lets(q.url), p = stays ? .cancel : p
             if p != .allow, isOurs { turns { $0.asked = nil } }
-            if p == .allow, frame == 1, q.url?.scheme?.lowercased() == "http", how.preferredHTTPSNavigationPolicy != .keepAsRequested { unready("a web page that is asked for over HTTPS first (`preferredHTTPSNavigationPolicy`)") as Void }
-            if p == .allow, frame == 1, how.preferredContentMode == .desktop { unready("a web page as on a Mac (`preferredContentMode`)") as Void }
+            if p == .allow, frame == 1, configuration.bars(q.url) != isBarred { isBarred.toggle(); scripts(); listens() }
+            let isDesktop = frame == 1 && (how.preferredContentMode == .desktop || how.preferredContentMode == .recommended && !WKWebViewConfiguration.hasSmallScreen)
+            if isDesktop { trips[id]?.effectiveContentMode = .desktop }
             let saved = p == .download ? WKDownload(q, a.sourceFrame, self, byUser: cause == 1 || cause == 2) : nil
             var n = Note(.decides, 0)
             n.word(question)
-            n.byte(saved != nil ? 2 : p != .allow ? 0 : frame == 1 && !how.allowsContentJavaScript ? 3 : 1)
-            if let saved { n.word(saved.number) }
+            n.byte(saved != nil ? 2 : p != .allow ? 0 : 1)
+            if let saved { n.word(saved.number) } else if p == .allow {
+                // As `Manner.of` of secure.kova reads it
+                n.byte(frame != 1 ? 0 : (how.allowsContentJavaScript ? 0 : 1) | (isDesktop ? 2 : 0) | (isDesktop && WKWebViewConfiguration.hasSmallScreen ? 4 : 0) | UInt8(how.preferredHTTPSNavigationPolicy.rawValue) * 8)
+            }
             Pages.tell(n)
             if let saved { navigationDelegate?.webView(self, navigationAction: a, didBecome: saved) }
             if stays { navigationDelegate?.webView(self, didFailProvisionalNavigation: trips.removeValue(forKey: id) ?? WKNavigation(), withError: WKError(.navigationAppBoundDomain)) }
@@ -544,6 +580,7 @@ struct Stand {
     }
     private var calls: [UInt32: (Result<Any?, any Error>) -> Void] = [:]
     private func runs(_ s: String, _ arguments: [String: Any]?, _ f: WKFrameInfo?, _ w: WKContentWorld, _ done: @escaping (Result<Any?, any Error>) -> Void) {
+        if isBarred { return done(.failure(WKError(.javaScriptAppBoundDomain))) }
         var given = Note()
         if let arguments {
             given.word(UInt32(arguments.count))
@@ -639,11 +676,12 @@ enum Trouble {
     @MainActor static var given: [UInt32: any Error] = [:]
     @MainActor static func of(_ said: String, _ url: String) -> any Error {
         if said.hasPrefix("app:"), let n = UInt32(said.dropFirst(4)), let e = given.removeValue(forKey: n) { return e }
-        let name = said.prefix { $0 != "\n" }, known = all.first { "net::ERR_" + $0.0 == name }
+        if said == "asks for plain" { unready("the question whether a web page may go on without HTTPS (`userMediatedFallbackToHTTP`)") as Void }
+        let name = said.prefix { $0 != "\n" }, known = all.first { "net::ERR_" + $0.0 == name || $0.0 == name }
         var more: [String: Any] = [:]
         more[NSURLErrorFailingURLErrorKey] = URL(string: url)
         // Those of WebKit's own say less than those of the network.
-        let own: (Int, String)? = ["interrupted": (102, "Frame load interrupted"), "blocked": (104, "The URL was blocked by a content blocker"), "net::ERR_UNSAFE_PORT": (103, "Not allowed to use restricted network port")][said]
+        let own: (Int, String)? = ["interrupted": (102, "Frame load interrupted"), "blocked": (104, "The URL was blocked by a content blocker"), "net::ERR_UNSAFE_PORT": (103, "Not allowed to use restricted network port"), "only secure": (305, "Navigation failed because the request was for an HTTP URL with HTTPS-Only enabled")][said]
         if let own {
             more[NSLocalizedDescriptionKey] = own.1
             return NSError(domain: "WebKitErrorDomain", code: own.0, userInfo: more)
@@ -654,6 +692,7 @@ enum Trouble {
         return NSError(domain: NSURLErrorDomain, code: known?.1 ?? -1, userInfo: more)
     }
     private static let all: [(String, Int, String)] = [
+        ("insecure", -1022, "The resource could not be loaded because the App Transport Security policy requires the use of a secure connection."),
         ("ABORTED", -999, "cancelled"), ("TIMED_OUT", -1001, "The request timed out."), ("CONNECTION_TIMED_OUT", -1001, "The request timed out."), ("UNKNOWN_URL_SCHEME", -1002, "unsupported URL"), ("INVALID_URL", -1000, "bad URL"),
         ("NAME_NOT_RESOLVED", -1003, "A server with the specified hostname could not be found."), ("CONNECTION_REFUSED", -1004, "Could not connect to the server."), ("CONNECTION_RESET", -1005, "The network connection was lost."), ("CONNECTION_CLOSED", -1005, "The network connection was lost."),
         ("EMPTY_RESPONSE", -1005, "The network connection was lost."), ("TOO_MANY_REDIRECTS", -1007, "too many HTTP redirects"), ("INTERNET_DISCONNECTED", -1009, "The Internet connection appears to be offline."), ("FILE_NOT_FOUND", -1100, "The requested URL was not found on this server."), ("ACCESS_DENIED", -1102, "You do not have permission to access the requested resource."),

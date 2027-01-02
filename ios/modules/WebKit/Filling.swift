@@ -39,7 +39,7 @@ extension WKWebView {
         w.rootViewController = self
         window = w
         loadViewIfNeeded()
-        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scroll.adjusts(.never)
         web.translatesAutoresizingMaskIntoConstraints = true
         web.frame = view.bounds
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -57,7 +57,7 @@ extension WKWebView {
         state = .exitingFullscreen
         hiding?.invalidate()
         if tells { web.tells(.fills) { $0.flag(false) } }
-        web.scrollView.contentInsetAdjustmentBehavior = behaviour
+        web.scroll.adjusts(behaviour)
         if let home = place.superview {
             home.insertSubview(web, aboveSubview: place)
             (web.frame, web.autoresizingMask, web.translatesAutoresizingMaskIntoConstraints) = (place.frame, place.autoresizingMask, held.isEmpty)

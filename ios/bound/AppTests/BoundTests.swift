@@ -1,0 +1,81 @@
+import Testing
+import WebKit
+
+/// What an app's Info.plist says of its web views. No page here is asked for from anywhere: the app gives them itself, under the address that it says.
+@MainActor struct BoundTests {
+    final class Ears: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var heard: [String] = [], rests: CheckedContinuation<Void, Never>?, how = WKWebpagePreferences.UpgradeToHTTPSPolicy.keepAsRequested
+        let web: WKWebView
+        init(limits: Bool) {
+            let c = WKWebViewConfiguration()
+            c.websiteDataStore = .nonPersistent()
+            c.limitsNavigationsToAppBoundDomains = limits
+            c.userContentController.addUserScript(WKUserScript(source: "document.title = 'ours'", injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            web = WKWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480), configuration: c)
+            super.init()
+            web.configuration.userContentController.add(self, name: "told")
+            web.navigationDelegate = self
+        }
+        func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, preferences p: WKWebpagePreferences, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+            heard.append("may \(a.request.url!)")
+            p.preferredHTTPSNavigationPolicy = how
+            decisionHandler(.allow, p)
+        }
+        func webView(_ w: WKWebView, didFinish n: WKNavigation!) { heard.append("finishes"); rest() }
+        func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { heard.append("fails \((e as NSError).domain) \((e as NSError).code)"); rest() }
+        func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { heard.append("told \(m.body)") }
+        private func rest() { rests?.resume(); rests = nil }
+        /// What is heard of a page with this address
+        func shows(_ url: String) async -> [String] {
+            heard = []
+            await withCheckedContinuation { rests = $0; web.loadSimulatedRequest(URLRequest(url: URL(string: url)!), responseHTML: "<title>theirs</title><script>window.webkit?.messageHandlers?.told?.postMessage('hello')</script>") }
+            return heard
+        }
+        func asks(_ url: String) async -> [String] {
+            heard = []
+            await withCheckedContinuation { rests = $0; web.load(URLRequest(url: URL(string: url)!)) }
+            return heard
+        }
+        func says(_ s: String) async -> String { do { return "\(try await web.evaluateJavaScript(s) ?? "nothing")" } catch { return "\((error as NSError).domain) \((error as NSError).code)" } }
+    }
+
+    /// A view that stays with the app's own domains
+    @Test func aViewThatStays() async {
+        let e = Ears(limits: true)
+        #expect(await e.shows("https://bound.example/a") == ["may https://bound.example/a", "told hello", "finishes"])
+        #expect(await e.says("document.title") == "ours")
+        #expect(await e.shows("https://www.bound.example/") == ["may https://www.bound.example/", "told hello", "finishes"])
+        for other in ["https://elsewhere.example/", "https://unbound.example/", "https://bound.example.org/"] { #expect(await e.shows(other) == ["may \(other)", "fails WKErrorDomain 13"]) }
+        // The page that was there is there still.
+        #expect(e.web.url?.absoluteString == "https://www.bound.example/")
+        #expect(await e.says("location.host") == "www.bound.example")
+        // What is no site is the app's own.
+        await withCheckedContinuation { e.rests = $0; e.web.loadHTMLString("<p>words", baseURL: nil) }
+        #expect(await e.says("document.title") == "ours")
+    }
+
+    /// One that goes anywhere has no say there.
+    @Test func aViewThatGoesAnywhere() async {
+        let e = Ears(limits: false)
+        #expect(await e.shows("https://elsewhere.example/") == ["may https://elsewhere.example/", "finishes"])
+        #expect(e.web.title == "theirs")
+        #expect(await e.says("document.title") == "WKErrorDomain 14")
+        await withCheckedContinuation { e.rests = $0; e.web.loadHTMLString("<p>words", baseURL: nil) }
+        #expect(await e.says("document.title") == "ours")
+    }
+
+    /// Without HTTPS only those are spoken to that are named. No name here leads anywhere, and there may be no network.
+    @Test func whoIsSpokenToWithoutHTTPS() async {
+        let e = Ears(limits: false), nowhere = ["fails NSURLErrorDomain -1003", "fails NSURLErrorDomain -1009"], barred = "fails NSURLErrorDomain -1022"
+        #expect(await e.asks("http://secret.example/").last == barred)
+        #expect(nowhere.contains(await e.asks("http://plain.example/").last!))
+        #expect(nowhere.contains(await e.asks("http://www.plain.example/").last!))
+        #expect(nowhere.contains(await e.asks("https://secret.example/").last!))
+        // With HTTPS tried first, and without it after that, if the app wants it so.
+        e.how = .automaticFallbackToHTTP
+        #expect(await e.asks("http://secret.example/") == ["may http://secret.example/", barred])
+        #expect(nowhere.contains(await e.asks("http://plain.example/").last!))
+        e.how = .errorOnFailure
+        #expect(await e.asks("http://plain.example/").last == "fails WebKitErrorDomain 305")
+    }
+}
