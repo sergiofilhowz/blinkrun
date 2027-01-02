@@ -591,6 +591,9 @@ IN_A_ROW modules_UIKit_Collation_swift[] = {
 IN_A_ROW modules_UIKit_Coasting_swift[] = {
 #embed "../../ios/modules/UIKit/Coasting.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_ChosenWords_swift[] = {
+#embed "../../ios/modules/UIKit/ChosenWords.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Choosing_swift[] = {
 #embed "../../ios/modules/UIKit/Choosing.swift" suffix(,)
 10};
@@ -971,6 +974,9 @@ IN_A_ROW modules_SwiftUI_Columns_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Clips_swift[] = {
 #embed "../../ios/modules/SwiftUI/Clips.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_Chosen_swift[] = {
+#embed "../../ios/modules/SwiftUI/Chosen.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Choosing_swift[] = {
 #embed "../../ios/modules/SwiftUI/Choosing.swift" suffix(,)
@@ -4506,6 +4512,7 @@ static const struct {
     {"modules/SwiftUI/Bridge.swift", modules_SwiftUI_Bridge_swift, sizeof modules_SwiftUI_Bridge_swift - 1},
     {"modules/SwiftUI/Carrying.swift", modules_SwiftUI_Carrying_swift, sizeof modules_SwiftUI_Carrying_swift - 1},
     {"modules/SwiftUI/Choosing.swift", modules_SwiftUI_Choosing_swift, sizeof modules_SwiftUI_Choosing_swift - 1},
+    {"modules/SwiftUI/Chosen.swift", modules_SwiftUI_Chosen_swift, sizeof modules_SwiftUI_Chosen_swift - 1},
     {"modules/SwiftUI/Clips.swift", modules_SwiftUI_Clips_swift, sizeof modules_SwiftUI_Clips_swift - 1},
     {"modules/SwiftUI/Columns.swift", modules_SwiftUI_Columns_swift, sizeof modules_SwiftUI_Columns_swift - 1},
     {"modules/SwiftUI/Concentric.swift", modules_SwiftUI_Concentric_swift, sizeof modules_SwiftUI_Concentric_swift - 1},
@@ -4633,6 +4640,7 @@ static const struct {
     {"modules/UIKit/Catalogue.swift", modules_UIKit_Catalogue_swift, sizeof modules_UIKit_Catalogue_swift - 1},
     {"modules/UIKit/Cells.swift", modules_UIKit_Cells_swift, sizeof modules_UIKit_Cells_swift - 1},
     {"modules/UIKit/Choosing.swift", modules_UIKit_Choosing_swift, sizeof modules_UIKit_Choosing_swift - 1},
+    {"modules/UIKit/ChosenWords.swift", modules_UIKit_ChosenWords_swift, sizeof modules_UIKit_ChosenWords_swift - 1},
     {"modules/UIKit/Coasting.swift", modules_UIKit_Coasting_swift, sizeof modules_UIKit_Coasting_swift - 1},
     {"modules/UIKit/Collation.swift", modules_UIKit_Collation_swift, sizeof modules_UIKit_Collation_swift - 1},
     {"modules/UIKit/Collection.swift", modules_UIKit_Collection_swift, sizeof modules_UIKit_Collection_swift - 1},

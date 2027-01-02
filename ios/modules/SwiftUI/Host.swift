@@ -486,7 +486,15 @@ final class HostView: UIView, AskedHost {
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
-    override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), host.read(), byPlace: true)] : nil, byPlace: true) }
+    override var part: AskedPart? {
+        guard Asked.isDeep else { return AskedPart(byPlace: true) }
+        let b = host.shown, r = convert(bounds, to: nil), all = b.shell(r, host.read(), byPlace: true)
+        guard let words = host.canvas.chosen?.told(by: b) else { return AskedPart(nil, [all], byPlace: true) }
+        // Measured: two that are as large as a handle, and nowhere.
+        var p = AskedPart(nil, [words, all])
+        p.before = [0, 1].map { _ in b.shell(CGRect(x: 0, y: 0, width: 16.5, height: 16.5)) }
+        return p
+    }
     override func sizeThatFits(_ size: CGSize) -> CGSize { around(ProposedViewSize(size)) }
     /// What it shows and the margins around that, which the bars, the hour and the app's own make.
     private func around(_ p: ProposedViewSize) -> CGSize {

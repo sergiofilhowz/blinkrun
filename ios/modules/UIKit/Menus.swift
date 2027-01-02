@@ -88,6 +88,8 @@ import CoreGraphics
     public static func inline(_ groups: [[UIMenuElement]]) -> [UIMenuElement] { groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) } }
     /// A finger next to the row of a selection sends it away. Who only asks what is at a place doesn't.
     static func landed(_ p: CGPoint, in w: UIWindow) { if let s = now, s.window === w, s.cells?.frame.contains(s.convert(p, from: w)) == false { close() } }
+    /// Whether that is a part of the menu that is open.
+    static func holds(_ v: UIView) -> Bool { now.map { v.isDescendant(of: $0) } == true }
     public static func close() { guard let s = now else { return }; (now, list) = (nil, nil); s.leaves(); let f = s.gone; s.gone = nil; f?() }
 }
 
@@ -959,7 +961,7 @@ final class MenuCells: UIView {
 private final class MenuCell: UIControl {
     static let font = UIFont.own(.subheadline)
     private let own: UIMenuElement, text: NSAttributedString, lines: TextLines
-    var wide: CGFloat { (own.title.isEmpty ? 24 : (lines.size.width * 3 - 0.01).rounded(.up) / 3) + 32 }
+    var wide: CGFloat { (own.title.isEmpty ? 24 : (lines.size.width * 3 - 0.001).rounded(.up) / 3) + 32 }
     init(_ e: UIMenuElement, _ s: MenuStage) {
         (own, text) = (e, NSAttributedString(string: e.title, attributes: [.font: Self.font]))
         lines = text.lines(font: Self.font)

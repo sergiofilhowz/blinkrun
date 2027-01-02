@@ -91,7 +91,9 @@ extension ListNode {
                 room = CGRect(x: r.minX + (turned ? after : before), y: r.minY, width: r.width - before - after, height: r.height)
             }
             let moved = row?.side.map { $0.aside.to > 0 } == true ? [box.shell(r)] : []
-            more.inside = moved + [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)] + marks
+            let words = box.canvas?.chosen?.told(by: box)
+            let own = words.map { box.shells(2, room, [$0, box.shell(room, inside, byPlace: true)]) } ?? box.shells(inside.isEmpty ? 4 : 3, room, inside, byPlace: true)
+            more.inside = moved + [box.shell(r, row.map { [onGlass || $0.under != nil ? box.shell(r, [box.shells($0.under != nil ? 2 : 1, r, [])]) : box.shell(r)] } ?? []), own] + marks
             more.byPlace = false
             v.more = more
             add(v)
