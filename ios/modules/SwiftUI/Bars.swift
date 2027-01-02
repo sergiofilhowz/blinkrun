@@ -276,6 +276,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
         turn = PageTurn(page: page, buttons: buttons, back: back)
         zoomed = back ? screen.own.first?.node?.zooms : nil
+        if zoomed != nil { turn!.isZoom = true }
         turn?.marks()
     }
     // MARK: A bar that goes as one scrolls
@@ -332,10 +333,10 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     }
     /// How many lie over the first one, but for that.
     private var deep: Int { over.count - (pull == nil ? 0 : 1) }
-    private func draws() -> PagePull? {
+    private func draws(_ grip: PagePull.Grip?) -> PagePull? {
         // An app that decides itself whether a finger may, may say so at any time.
         guard let host, let screen, deep > 0, pull == nil, turn?.isMoving != true else { return nil }
-        let p = PagePull(width: screen.frame.width) { [weak self] in
+        let p = PagePull(width: screen.frame.width, grip: grip) { [weak self] in
             guard let self else { return }
             // The path is shorter from here on, and the row that led there goes back to how it was.
             if pull?.goes == true { back() }
@@ -345,6 +346,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         var page = DisplayList(), buttons = PageTurn.Buttons()
         let scale = host.view.traitCollection.displayScale
         host.view.seen { Box.drawn { (page, buttons) = screen.picture(scale) } }
+        zoomed = grip == nil ? nil : screen.own.first?.node?.zooms
         drawnAway = top
         if let drawnAway { leaving.append(drawnAway) }
         (turn, pull) = (PageTurn(page: page, buttons: buttons, back: true, pull: p), p)
@@ -552,7 +554,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     /// What is in a screen finds it as it is made.
     private func meetsUIKit() {
         guard finger == nil, let host else { return }
-        finger = PageFinger(on: host.view) { [weak self] in self?.may($0) == true } begins: { [weak self] in self?.draws() }
+        finger = PageFinger(on: host.view) { [weak self] in self?.may($0) == true } zooms: { [weak self] in self?.screen?.own.first?.node?.zooms != nil } begins: { [weak self] in self?.draws($0) }
         let c = StackController(finger: { [weak self] in self?.finger }, deep: { [weak self] in self?.deep ?? 0 }, goes: { [weak self] in self?.goes(to: $0) }, changed: { [weak self] in self?.reshaped() })
         controller = c
         host.controller?.addChild(c)
@@ -1053,7 +1055,7 @@ final class ScreenBox: Box, Drawn {
         // It goes on under what isn't safe, if it reaches that.
         let safe = canvas?.view.safeAreaInsets ?? .zero, top = frame.minY <= whole.minY + safe.top + 0.5 ? whole.minY : frame.minY, end = frame.maxY >= whole.maxY - safe.bottom - 0.5 ? whole.maxY : frame.maxY
         var t = t, away: ZoomKey?
-        if t.back, t.pull == nil, let k = (node as? any Turns)?.zoomed, let n = own.first?.node, let v = canvas?.view, let s = ZoomSource(k, under: n) { (t.zoom, away) = (s.zoom(in: v, pen.scale), k) }
+        if t.back, let k = (node as? any Turns)?.zoomed, let n = own.first?.node, let v = canvas?.view, let s = ZoomSource(k, under: n) { (t.zoom, away) = (s.zoom(in: v, pen.scale), k) }
         t.look(into: pen.list, CGRect(x: frame.minX, y: top, width: frame.width, height: end - top), ground: Looks.ink(.systemBackground, env.traits), scale: pen.scale, turned: turned, buttons: parts(pen.scale)) { ZoomSource.without(away) { page(pen) } }
     }
     /// What there is of it only as long as one doesn't search, or as one does.
