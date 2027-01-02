@@ -4,7 +4,7 @@ import Native
 // The protocols that a NetworkConnection is made of, one within the other, and what each of them is told to be: `TLS { TCP { IP() } }`.
 //
 // From Apple's public pages, and the bytes and metadata beside Apple's: TLV and Coder write the head of a message with the high byte
-// first, four bytes for the kind (0 for Coder) and four for the length, and Coder none over datagrams. UNMEASURED: the metadata of Framer.
+// first, four bytes for the kind (0 for Coder) and four for the length, and Coder none over datagrams.
 
 public protocol NetworkMetadataProtocol {}
 public protocol ConnectionStorage { init() }
@@ -24,7 +24,10 @@ public protocol MessageProtocol: OneToOneProtocol {
     associatedtype ContentType
     associatedtype LegacyMessage
     static func _content(_ d: Data) throws -> ContentType
+    /// Whether who goes through its messages comes to an end with the last, and not to an error
+    static var _endsQuietly: Bool { get }
 }
+extension MessageProtocol { public static var _endsQuietly: Bool { self is any DatagramProtocol.Type } }
 extension MessageProtocol where ContentType == Data { public static func _content(_ d: Data) throws -> Data { d } }
 public protocol DatagramProtocol: MessageProtocol {}
 
@@ -245,6 +248,7 @@ public struct Coder<Sending: Encodable, Receiving: Decodable, CoderType: Network
     public typealias LegacyMessage = NWConnection.ContentContext
     public struct Metadata: NetworkMetadataProtocol, Sendable { public let isComplete: Bool, lastMessage: Bool, other: [NWProtocolMetadata] }
     public static func _metadata(_ m: _Came) -> Metadata { Metadata(isComplete: m.whole, lastMessage: m.last, other: m.protocols) }
+    public static var _endsQuietly: Bool { true }
     public static func _content(_ d: Data) throws -> Receiving { try CoderType().makeDecoder().decode(Receiving.self, from: d) }
     public let _stack: _Stack
     /// Messages keep theirs; of a stream each thing has a kind, which is 0, and its length before it.
@@ -262,8 +266,8 @@ public struct Framer<T: FramerProtocol>: MessageProtocol {
     public typealias BelowProtocol = any NetworkProtocolOptions
     public typealias ContentType = Data
     public typealias LegacyMessage = NWProtocolFramer.Message
-    public struct Metadata: NetworkMetadataProtocol, Sendable { public let isComplete: Bool, lastMessage: Bool, other: [NWProtocolMetadata] }
-    public static func _metadata(_ m: _Came) -> Metadata { Metadata(isComplete: m.whole, lastMessage: m.last, other: m.protocols) }
+    public struct Metadata: NetworkMetadataProtocol, Sendable { public let framer: NWProtocolFramer.Message, isComplete: Bool, lastMessage: Bool, other: [NWProtocolMetadata] }
+    public static func _metadata(_ m: _Came) -> Metadata { Metadata(framer: m.message ?? NWProtocolFramer.Message(definition: T.definition), isComplete: m.whole, lastMessage: m.last, other: m.protocols) }
     public var _stack: _Stack { let o = options; return below.with(tells: true) { o } }
     public var options = NWProtocolFramer.Options(definition: T.definition)
     private let below: _Stack

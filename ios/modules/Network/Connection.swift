@@ -133,6 +133,13 @@ public final class NWConnection: CustomDebugStringConvertible, @unchecked Sendab
                 if listened { return fail(error as! NWError) }
                 wire?.close()
                 wire = nil
+                // What was asked for before hears that this try failed; what is asked for from now on waits for the next.
+                if currentPath?.status == .satisfied {
+                    let (who, what) = (asked, outs)
+                    (asked, outs) = ([], [])
+                    for a in who { answer(a, nil, nil, true, error as! NWError) }
+                    for o in what { tell(o.done, error as! NWError) }
+                }
                 become(.waiting(error as! NWError))
                 NWConnection.waiting[ObjectIdentifier(self)] = self
                 while !cancels, !restarts { _park() }
