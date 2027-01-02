@@ -37,7 +37,7 @@ def finish(q, out, more=False):
     """Takes away what only was there to get along with each other, but for how each case went if there's `more` to come. Gives the cases that have no answer, and writes down how each went."""
     went = {}
     notes = os.path.join(out, "asked.cases")
-    if os.path.exists(notes) or q.launches() and not more:
+    if os.path.exists(notes) or q.launches() and not more and not os.path.exists(os.path.join(out, "cases.txt")):  # it may come here twice
         for l in read(notes).splitlines() if os.path.exists(notes) else ():
             went[l.split(":")[0]] = l
         seen = {}
