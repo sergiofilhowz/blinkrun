@@ -189,10 +189,10 @@ final class FieldNode: Node, UITextFieldDelegate_ {
         field.borderStyle = (env.told("textFieldStyle") as (any BorderLook)?) != nil ? .roundedRect : .none
         let f = env.words
         if !same(field.font, f) { field.font = f; resize() }
-        let prompt = given.prompt ?? given.label as? Text
+        let label = firstWords(of: given.label), prompt = given.prompt ?? label
         field.placeholder = prompt?.words
-        field.attributedPlaceholder = prompt?.attributed(env)
-        (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, (given.label as? Text)?.words ?? given.prompt?.words, text)
+        field.attributedPlaceholder = prompt?.asked(env)
+        (field.isAccessibilityElement, field.accessibilityLabel, field.accessibilityValue) = (true, label?.words ?? given.prompt?.words, text)
         field.textAlignment = env.writingSide(text)
         telling = true
         let other = field.text != text
@@ -227,7 +227,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             let f = env.words, px = env.displayScale, up = { (v: CGFloat) in (v * px - 0.002).rounded(.up) / px }, more: CGFloat = field.borderStyle == .roundedRect ? 1 : 0
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
             // No lower than a line of its style, and than UIKit's field
-            let h = words == 0 ? field.bare : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
+            let h = field.text?.isEmpty ?? true ? field.empty : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
             return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + 8 * more))
         }]
     }
@@ -244,7 +244,7 @@ private final class FieldEar: NSObject, UITextFieldDelegate {
 }
 /// Words over many lines: an editor, or a field that grows.
 final class AreaNode: Node {
-    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?, grows: Bool; var rich: RichWords? }
+    struct Given { let text: Binding<String>, selection: Binding<TextSelection?>?, prompt: Text?; var label: (any View)?; let grows: Bool; var rich: RichWords? }
     private let area = UITextView(frame: .zero), of: (Any) -> Given
     private lazy var ear = AreaEar(self)
     private var given: Given!, telling = false, spaced: CGFloat = 0
@@ -253,12 +253,13 @@ final class AreaNode: Node {
     override func again() {
         var text = "", picked: TextSelection?, rich: (text: AttributedString, at: AttributedTextSelection?)?
         Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue; rich = given.rich.map { ($0.text.wrappedValue, $0.selection?.wrappedValue) } } onChange: { [weak self] in self?.changedFromAnywhere() } }
+        let asks = given.prompt ?? given.label.flatMap { firstWords(of: $0) }
         dress(area, env)
         area.isEditable = env.isEnabled
-        // An editor has a ground of its own, but for a plain one.
-        let isBare = given.grows || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
+        // An editor has a ground of its own, but for a plain one and one in a row.
+        let isBare = given.grows || inList || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
         area.backgroundColor = isBare ? .clear : .systemBackground
-        (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, given.prompt?.words, text, given.grows)
+        (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, asks?.words, text, given.grows)
         if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
         area.showsHorizontalScrollIndicator = given.grows
         let f = env.words
@@ -278,7 +279,7 @@ final class AreaNode: Node {
         }
         if let r = picked?.range(in: text) ?? rich.flatMap({ r in r.at.map { RichWords.range($0, in: r.text) } }), area.selectedRange != r { area.selectedRange = r }
         if let rich { writes(rich.at ?? here(rich.text), rich.text) }
-        area.prompt = given.prompt.map { prompted($0, side) }
+        area.prompt = asks.map { prompted($0, side) }
         telling = false
         if !given.grows { finds() }
     }
@@ -330,7 +331,7 @@ final class AreaNode: Node {
     func enters(_ s: String) -> Bool { if given.grows, s == "\n", env[told: "submitLabel"] != nil, env[told: "onSubmit"] != nil { submit(env); return true }; return false }
     /// What an empty field shows, in its font and with what was said of these words alone; they stand as those of the field will.
     private func prompted(_ t: Text, _ side: NSTextAlignment) -> NSAttributedString {
-        let m = NSMutableAttributedString(attributedString: t.attributed(env)), p = NSMutableParagraphStyle()
+        let m = NSMutableAttributedString(attributedString: t.asked(env)), p = NSMutableParagraphStyle()
         (p.lineSpacing, p.alignment) = (env.lineSpacing, side)
         m.addAttribute(.paragraphStyle, value: p, range: NSRange(location: 0, length: m.length))
         return m
@@ -344,6 +345,8 @@ final class AreaNode: Node {
             guard let self else { return .zero }
             // Where nobody says how high, as in a list, it is as high as its words.
             if !given.grows { return CGSize(width: p.width ?? 0, height: p.height ?? area.sizeThatFits(CGSize(width: p.width ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).height) }
+            // An empty one that is asked what it would like wants nothing.
+            if p.width == nil, p.height == nil, area.text.isEmpty, !bordered { return .zero }
             let (s, least) = high(p.width.map { $0.isFinite ? max(0, $0 - 2 * by.width) : .infinity } ?? .infinity)
             return CGSize(width: p.width ?? s.width + 2 * by.width, height: max(least, min(s.height, (p.height ?? .infinity) - 2 * by.height)) + 2 * by.height)
         }
@@ -356,9 +359,9 @@ final class AreaNode: Node {
     /// How tall so many lines are, and how tall at least, whatever it is offered. Each has the space to the next one, the last one too, and it all
     /// ends at a whole point; but where lines are counted, the last one goes without, and nothing is rounded.
     private func high(_ width: CGFloat, all: Bool = false) -> (whole: CGSize, least: CGFloat) {
-        let f = env.words, shown: String = area.text.isEmpty ? given.prompt?.words ?? "" : area.text
+        let f = env.words
         func lines(_ s: String, _ width: CGFloat) -> TextLines { NSAttributedString(string: s, attributes: [.font: f]).lines(width: width, font: f) }
-        let s = lines(shown, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - one
+        let s = lines(area.text, width), count = CGFloat(max(1, s.lines.count)), one = lines("x", .infinity).size.height, next = lines("x\nx", .infinity).size.height - one
         func counted(_ n: Int) -> CGFloat { one + CGFloat(n - 1) * (next + spaced) }
         var h = (count * next + (count - 1) * spaced - 0.001).rounded(.up)
         let least: Int? = env.told("leastLines")
@@ -383,6 +386,15 @@ private final class AreaEar: NSObject, UITextViewDelegate {
 // MARK: Who has the keyboard
 
 extension Node {
+    /// What a field asks for where nobody said: the first words of its label, whatever else that has.
+    func firstWords(of v: any View) -> Text? {
+        if let t = v as? Text { return t }
+        if v is EmptyView { return nil }
+        func first(_ n: Node) -> Text? { if let l = n as? any Leafy { return l.leaf as? Text }; for k in n.kids { if let t = first(k) { return t } }; return nil }
+        let n = growAny(nil, v, env)
+        defer { n.end() }
+        return first(n)
+    }
     /// The first field under it, or a view of the app's that can take the keyboard.
     var firstField: UIResponder? {
         for b in boxes { if let v = b.field { return v } }

@@ -7,7 +7,7 @@ import QuartzCore
 
 /// What letters are filled with when that isn't one colour: a gradient, a picture.
 @_spi(Modules) public final class HeldInk: @unchecked Sendable {
-    let make: (CGRect) -> Ink
+    public let make: (CGRect) -> Ink
     /// It spans all the lines, whichever letters it is for: what they cover, and not all the room that they have.
     @MainActor static var room: CGRect { if let found { return found }; let r = find(); found = r; return r }
     @MainActor private static var found: CGRect?, find: () -> CGRect = { .zero }

@@ -1003,9 +1003,9 @@ extension UIFont {
 /// What is in it has one ink, whatever its own colours are.
 @MainActor @preconcurrency open class UIVibrancyEffect: UIVisualEffect {
     let blur: UIBlurEffect, style: UIVibrancyEffectStyle
-    /// The old one, which has no style: what is below much brighter or darker in its own colour.
+    /// Without a style it is that of words of the second level; on the old blurs what is below, much brighter or darker in its own colour.
     private let isOld: Bool
-    public init(blurEffect: UIBlurEffect) { (blur, style, isOld) = (blurEffect, .label, blurEffect.style.rawValue < UIBlurEffectStyle.systemUltraThinMaterial.rawValue); super.init() }
+    public init(blurEffect: UIBlurEffect) { (blur, style, isOld) = (blurEffect, .secondaryLabel, blurEffect.style.rawValue < UIBlurEffectStyle.systemUltraThinMaterial.rawValue); super.init() }
     public init(blurEffect: UIBlurEffect, style: UIVibrancyEffectStyle) { (blur, self.style, isOld) = (blurEffect, style, false); super.init() }
     /// Made of what lies below.
     func ink(_ t: UITraitCollection, _ r: CGRect) -> Ink {

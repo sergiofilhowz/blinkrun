@@ -64,6 +64,16 @@ public enum ListFilter {
         let (r, g, b): (CGFloat, CGFloat, CGFloat) = (0.2126, 0.7152, 0.0722), t = 1 - s
         return .colors([r * t + s, g * t, b * t, 0, 0, r * t, g * t + s, b * t, 0, 0, r * t, g * t, b * t + s, 0, 0, 0, 0, 0, 1, 0])
     }
+    /// Changes of colours that follow each other are one: nothing is cut off at black and white between them.
+    public static func joined(_ all: [ListFilter]) -> [ListFilter] {
+        all.reduce(into: []) { out, one in
+            guard case .colors(let b) = one, case .colors(let a)? = out.last else { return out.append(one) }
+            out[out.count - 1] = .colors((0..<20).map { n in
+                let (i, j) = (n / 5 * 5, n % 5)
+                return (0..<4).reduce(j == 4 ? b[i + 4] : 0) { $0 + b[i + $1] * a[$1 * 5 + j] }
+            })
+        }
+    }
     /// Black that is as opaque as a colour is light, however opaque that was; `luminance` counts what is half gone for half.
     public static var lightness: ListFilter { .colors([CGFloat](repeating: 0, count: 15) + [0.2126, 0.7152, 0.0722, 0, 0]) }
     /// It makes other colours of colours, and leaves how opaque they are.

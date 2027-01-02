@@ -792,6 +792,8 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     func take(_ a: UIImageAsset) { var m = more ?? More(); m.asset = a; more = m }
     private func say(_ c: SymbolConfiguration) { symbolLook = c.over(symbolLook); var m = more ?? More(); m.said = m.said?.applying(c) ?? c; more = m }
     public private(set) var symbolLook = Symbol.Look()
+    /// A symbol in the large scale, if nobody said in which.
+    var inLarge: UIImage { symbolName != nil && symbolLook.scale == .medium && (more?.said?.scale.rawValue ?? 0) < 1 ? with(look: Symbol.Look(size: symbolLook.size, weight: symbolLook.weight, scale: .large)) : self }
     public var size: CGSize { points ?? symbolName.map { Symbol($0).size(symbolLook) } ?? .zero }
     public var symbolName: String? { if case .symbol(let name) = own { name } else { nil } }
     /// Of one of Core Image: its px are made when it is drawn, and who asks for them gets none.
@@ -848,7 +850,8 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
         let list = DisplayList()
         // Drawn by an app, one that looks the other way from right to left does that too.
         if UITraitCollection.current.layoutDirection == .rightToLeft, turns { list.mirror(in: r) }
-        write(into: list, in: r, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a)
+        // A template is a shape for the colour that one fills with here.
+        write(into: list, in: r, tint: renderingMode == .alwaysTemplate ? ctx.pen.fill : nil, blend: blendMode, opacity: alpha, by: ctx.interpolationQuality.way, per: edges == nil || ctx.base.a <= 0 ? nil : ctx.base.a)
         ctx.add(.list(list))
     }
     /// It looks the other way where one reads from the right.

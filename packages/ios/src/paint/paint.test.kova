@@ -267,6 +267,26 @@ test "a layer that says nothing of its bounds gets those of what is in it" (sim:
     ]).painted(sim.io())
     let alone: gfx::Surface = mixed_list([0, n(0.5), 0, 0]).painted(sim.io())
     testing::expect(whole.pixels == alone.pixels)
+    // What a blur adds around it, too
+    let wide: gfx::Surface = mixed_list([
+        0,
+        n(0.5),
+        1,
+        n(0.0),
+        n(0.0),
+        n(80.0),
+        n(100.0),
+        1,
+        0,
+        n(3.0),
+    ]).painted(sim.io())
+    let soft: gfx::Surface = mixed_list([0, n(0.5), 0, 1, 0, n(3.0)]).painted(sim.io())
+    for i in 0..<wide.pixels.len() {
+        let a: u32 = wide.pixels[i]
+        let b: u32 = soft.pixels[i]
+        testing::expect((a >> 24) == (b >> 24))
+        testing::expect((a & 255) <= (b & 255) + 1 && (b & 255) <= (a & 255) + 1)
+    }
 
     var m = Maker.new(1000, 1000, 1.0)
     m->mixture()

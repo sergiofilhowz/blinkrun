@@ -140,7 +140,7 @@ struct Chevron: View {
     var body: some View {
         let size = size, k = size.height / 14
         Sketch(width: size.width - 0.667, height: size.height, mirrors: true) { r, e, pen in
-            let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 2.5 * k, y: r.midY - 3 * k) : CGPoint(x: r.minX + (black && e.isTurned ? 2 : 0.33) * k, y: r.midY - 6 * k)
+            let m = CGMutablePath(), at = open ? CGPoint(x: r.midX - 6.167 * k, y: r.midY - 2.333 * k) : CGPoint(x: black ? r.midX + 0.667 - 3.5 * k : r.minX + 0.33 * k, y: r.midY - 6 * k)
             func to(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: at.x + x * k, y: at.y + y * k) }
             m.move(to: to(1, 1))
             m.addLine(to: to(6, 6))

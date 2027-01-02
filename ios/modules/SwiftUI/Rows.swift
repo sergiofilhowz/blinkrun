@@ -361,7 +361,8 @@ final class RowBox: Around {
             if kind == .table { pen.one { $0.list.fill(.rounded(r, 26), .color(isChosen ? e.tintInk : Looks.ink(.systemGray4, e.traits))) } } else { pen.one { $0.list.fill(.rect(r), .color(Looks.ink(.systemGray4, e.traits))) } }
             if faint { list.restore() }
         }
-        own.write(pen)
+        // A cell shows nothing beyond its edges.
+        list.save(); list.clip(.rect(r)); own.write(pen); list.restore()
         signs(pen)
         let ink = Ink.color(Looks.ink(.separator, e.traits))
         // Between two rows a colour of the one under it counts where the one over it has none.
