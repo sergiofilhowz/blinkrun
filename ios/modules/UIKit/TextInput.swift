@@ -755,7 +755,7 @@ extension UITextViewDelegate {
     override var roomGiven: CGFloat? { get { room } set { room = newValue } }
     override var wrapsWords: Bool { !isScrollEnabled }
 
-    open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default
+    open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default, passwordRules: UITextInputPasswordRules?
     open var autocapitalizationType = UITextAutocapitalizationType.sentences, autocorrectionType = UITextAutocorrectionType.default, spellCheckingType = UITextSpellCheckingType.default, smartQuotesType = UITextSmartQuotesType.default, smartDashesType = UITextSmartDashesType.default, smartInsertDeleteType = UITextSmartInsertDeleteType.default, inlinePredictionType = UITextInlinePredictionType.default
     open var keyboardType = UIKeyboardType.default, keyboardAppearance = UIKeyboardAppearance.default, returnKeyType = UIReturnKeyType.default, enablesReturnKeyAutomatically = false, isSecureTextEntry = false, textContentType: UITextContentType!
     open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?
@@ -1151,7 +1151,7 @@ extension UITextFieldDelegate {
         }
     }
 
-    open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default
+    open var writingToolsBehavior = UIWritingToolsBehavior.default, mathExpressionCompletionType = UITextMathExpressionCompletionType.default, passwordRules: UITextInputPasswordRules?
     open var autocapitalizationType = UITextAutocapitalizationType.sentences, autocorrectionType = UITextAutocorrectionType.default, spellCheckingType = UITextSpellCheckingType.default, smartQuotesType = UITextSmartQuotesType.default, smartDashesType = UITextSmartDashesType.default, smartInsertDeleteType = UITextSmartInsertDeleteType.default, inlinePredictionType = UITextInlinePredictionType.default
     open var keyboardType = UIKeyboardType.default, keyboardAppearance = UIKeyboardAppearance.default, returnKeyType = UIReturnKeyType.default, enablesReturnKeyAutomatically = false, isSecureTextEntry = false, textContentType: UITextContentType!
     open weak var textDragDelegate: (any UITextDragDelegate)?, textDropDelegate: (any UITextDropDelegate)?, pasteDelegate: (any UITextPasteDelegate)?

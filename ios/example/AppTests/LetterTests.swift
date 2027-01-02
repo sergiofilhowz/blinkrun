@@ -194,4 +194,15 @@ import XCTest
         XCTAssertEqual(held.last, 36.667, accuracy: 0.01)
         XCTAssertEqual(UIFont.preferredFont(forTextStyle: .extraLargeTitle).leading, -0.961, accuracy: 0.001)
     }
+    /// A feature of a font by the numbers that Apple's tables have for it
+    func testFeaturesByTheirNumbers() {
+        func wide(_ s: String, _ kind: Int?, _ which: Int = 0) -> CGFloat {
+            let d = UIFont.systemFont(ofSize: 17).fontDescriptor, f = UIFont(descriptor: kind.map { k in d.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: k, .selector: which]]]) } ?? d, size: 17)
+            return NSAttributedString(string: s, attributes: [.font: f]).size().width
+        }
+        XCTAssertLessThan(wide("1111", nil), wide("0000", nil) - 4)
+        XCTAssertEqual(wide("1111", kNumberSpacingType, kMonospacedNumbersSelector), wide("0000", kNumberSpacingType, kMonospacedNumbersSelector), accuracy: 0.001)
+        XCTAssertEqual(wide("1111", kNumberSpacingType, kProportionalNumbersSelector), wide("1111", nil), accuracy: 0.001)
+        XCTAssertEqual([kStylisticAltSixOnSelector, kStylisticAltTwentyOffSelector, kUpperCaseSmallCapsSelector, kContextualAlternatesOffSelector], [12, 41, 1, 1])
+    }
 }

@@ -251,8 +251,7 @@ public final class CTFont: NSObject, NSSecureCoding, @unchecked Sendable {
             func value(_ k: CFString) -> Any? { one[AnyHashable(k as NSString)] ?? one[AnyHashable(k as String)] }
             let n = number(value(kCTFontOpenTypeFeatureValue)).map { UInt32(max(0, $0)) }, kind = number(value(kCTFontFeatureTypeIdentifierKey)), which = number(value(kCTFontFeatureSelectorIdentifierKey))
             if let tag = value(kCTFontOpenTypeFeatureTag) as? String ?? (value(kCTFontOpenTypeFeatureTag) as? NSString).map({ $0 as String }) { on.append((tag, n ?? 1)) }
-            // Apple's own numbers: digits as wide as each other, letters that are never one, and never changed by those beside them.
-            else if kind == 6, which == 0 { on.append(("tnum", 1)) } else if kind == 1, which == 3 { on += [("liga", 0), ("clig", 0)] } else if kind == 36, which == 1 { on.append(("calt", 0)) }
+            else if let kind, let which { on += Feature.tags(Int(kind), Int(which)) }
         }
         return on
     }()

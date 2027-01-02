@@ -696,6 +696,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
     open var adjustsFontSizeToFitWidth = false { didSet { setNeedsDisplay() } }
     open var minimumScaleFactor: CGFloat = 0 { didSet { setNeedsDisplay() } }
+    /// Words run past in a focused button of a television alone.
+    open var enablesMarqueeWhenAncestorFocused = false
     open var preferredMaxLayoutWidth: CGFloat = 0 { didSet { if preferredMaxLayoutWidth != oldValue { resized() } } }
     open var allowsDefaultTighteningForTruncation = false { didSet { setNeedsDisplay() } }
     open var baselineAdjustment = UIBaselineAdjustment.alignBaselines { didSet { setNeedsDisplay() } }
