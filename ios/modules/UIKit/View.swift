@@ -85,6 +85,9 @@ import CoreGraphics
         guard autoresizesSubviews else { return }
         for one in subviews where !one.autoresizingMask.isEmpty { one.follow(old, bounds.size) }
     }
+    /// Where its upper view's new sizes brought it, before that was put on whole pixels: the next one goes on from there.
+    private var followed: Followed?
+    private final class Followed { let exact: CGRect, given: CGRect; init(_ e: CGRect, _ g: CGRect) { (exact, given) = (e, g) } }
     private func follow(_ old: CGSize, _ new: CGSize) {
         func fit(_ at: CGFloat, _ size: CGFloat, _ was: CGFloat, _ now: CGFloat, _ before: Bool, _ own: Bool, _ after: Bool) -> (CGFloat, CGFloat) {
             let parts = (before ? at : 0) + (own ? size : 0) + (after ? was - at - size : 0), extra = now - was, count = CGFloat([before, own, after].count { $0 })
@@ -92,10 +95,18 @@ import CoreGraphics
             func share(_ part: CGFloat) -> CGFloat { parts > 0 ? extra * part / parts : extra / count }
             return (at + (before ? share(at) : 0), size + (own ? share(size) : 0))
         }
-        let m = autoresizingMask, f = frame
+        let m = autoresizingMask, now = frame, f = followed?.given == now ? followed!.exact : now
         let (x, w) = fit(f.minX, f.width, old.width, new.width, m.contains(.flexibleLeftMargin), m.contains(.flexibleWidth), m.contains(.flexibleRightMargin))
         let (y, h) = fit(f.minY, f.height, old.height, new.height, m.contains(.flexibleTopMargin), m.contains(.flexibleHeight), m.contains(.flexibleBottomMargin))
-        frame = CGRect(x: x, y: y, width: w, height: h)
+        func isWhole(_ v: CGFloat) -> Bool { v == v.rounded(.down) }
+        if isWhole(x), isWhole(w), isWhole(y), isWhole(h), w >= 0, h >= 0 { followed = nil; frame = CGRect(x: x, y: y, width: w, height: h); return }
+        // It begins on a pixel, and as many whole ones as fit up to where it ended are its own.
+        let px = max(1, traitCollection.displayScale)
+        func down(_ v: CGFloat) -> CGFloat { (v * px + 0.001).rounded(.down) / px }
+        func pixels(_ at: CGFloat, _ size: CGFloat, _ goes: Bool) -> (CGFloat, CGFloat) { let a = down(at); return goes ? (a, max(0, down(at + size - a))) : (at, size) }
+        let (a, c) = pixels(x, w, old.width != new.width), (b, d) = pixels(y, h, old.height != new.height)
+        frame = CGRect(x: a, y: b, width: c, height: d)
+        followed = Followed(CGRect(x: x, y: y, width: w, height: h), frame)
     }
     open func convert(_ p: CGPoint, to view: UIView?) -> CGPoint { layer.convert(p, to: (view ?? window)?.layer) }
     open func convert(_ p: CGPoint, from view: UIView?) -> CGPoint { layer.convert(p, from: (view ?? window)?.layer) }
@@ -623,6 +634,11 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 }
 
 @MainActor @preconcurrency open class UIImageView: UIView {
+    /// The button that it is in has a kind, and says itself what it is.
+    var isNameless = false
+    /// What its picture is called, unless it has a name of its own.
+    open override var accessibilityLabel: String? { get { super.accessibilityLabel ?? (isNameless ? nil : image?.accessibilityLabel) } set { super.accessibilityLabel = newValue } }
+    open override var accessibilityIdentifier: String? { get { super.accessibilityIdentifier ?? (isNameless ? nil : image?.accessibilityIdentifier) } set { super.accessibilityIdentifier = newValue } }
     open var image: UIImage? { didSet { if image !== oldValue, !CALayer.isQuiet { layer.changes { [self, old = oldValue] in let new = image; image = old; return { self.image = new } }; changed(); if image?.images != nil { run() } else if oldValue?.images != nil, animationImages == nil { stopAnimating() } } } }
     open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
@@ -733,16 +749,20 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     var lead: CGFloat = 0 { didSet { if lead != oldValue { resized() } } }
     /// How words lie that an app gave no look of their own.
     private var style: NSParagraphStyle { let p = NSMutableParagraphStyle(); p.firstLineHeadIndent = lead; (p.alignment, p.lineBreakMode, p.lineBreakStrategy) = (textAlignment, lineBreakMode == .byCharWrapping && numberOfLines != 1 ? .byCharWrapping : .byWordWrapping, lineBreakStrategy); return p }
-    private func words(_ width: CGFloat, most: Int? = nil) -> CGSize {
+    private func words(_ width: CGFloat, most: Int? = nil, shaded: Bool = true) -> CGSize {
         let numberOfLines = most ?? numberOfLines
         let all = rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])
         if all.length == 0 { return .zero }
         // What its own shadow falls on is a part of it.
-        let more = rich == nil && shadowColor != nil ? CGSize(width: abs(shadowOffset.width), height: abs(shadowOffset.height)) : .zero
+        let more = shaded && rich == nil && shadowColor != nil ? CGSize(width: abs(shadowOffset.width), height: abs(shadowOffset.height)) : .zero
         let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
         return CGSize(width: (min(s.width, room) * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
     }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let s = words(numberOfLines == 1 ? 0 : size.width)
+        // The shadow of several lines has no more room than they have.
+        return numberOfLines != 1 && size.width > 0 ? CGSize(width: min(s.width, max(size.width, words(size.width, shaded: false).width)), height: s.height) : s
+    }
     /// How wide its one line is where there is only so much room
     func cut(to room: CGFloat) -> CGFloat {
         (rich ?? NSAttributedString(string: text ?? "", attributes: [.font: font as Any, .paragraphStyle: style])).lines(width: max(1, room), atMost: 1, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }.size.width
@@ -753,7 +773,12 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var shadowColor: UIColor? { didSet { resized() } }
     open var shadowOffset = CGSize(width: 0, height: -1) { didSet { if shadowOffset != oldValue { resized() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue { setNeedsDisplay() } } }
-    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect { let s = words(b.width, most: n); return CGRect(x: b.minX, y: b.minY + min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3), width: min(b.width, s.width), height: min(b.height, s.height)) }
+    open func textRect(forBounds b: CGRect, limitedToNumberOfLines n: Int) -> CGRect {
+        let s = words(b.width, most: n), up = min(0, (((b.height - s.height) / 2) * 3).rounded(.down) / 3)
+        // The words are in the middle of what they and their shadow take.
+        let shade = rich == nil && shadowColor != nil ? (abs(shadowOffset.height) / 2 * 3).rounded(.up) / 3 : 0
+        return CGRect(x: b.minX, y: b.minY + up + shade, width: min(b.width, s.width), height: min(b.height, s.height))
+    }
     open func drawText(in r: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let list = DisplayList()
@@ -803,8 +828,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         // An alignment of the label holds where the text has none of its own.
         if rich == nil { m.addAttribute(.paragraphStyle, value: style, range: all) }
         let (t, font) = fitted(m, r.size)
-        // One line begins on a whole px.
-        let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px).rounded() / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
+        // One line begins on a whole px, and a label that may shrink its words takes the next one.
+        let px = max(1, traitCollection.displayScale), rest = (r.height - t.size.height) / 2, y = r.minY + (numberOfLines == 1 ? (rest * px - (adjustsFontSizeToFitWidth ? 0.01 : 0)).rounded(adjustsFontSizeToFitWidth ? .up : .toNearestOrAwayFromZero) / px : rest), color = (isEnabled ? isHighlighted ? highlightedTextColor ?? textColor : textColor : UIColor.tertiaryLabel) ?? .label
         // A label's own shadow has hard edges.
         let shade = rich == nil ? shadowColor?.resolvedColor(with: traitCollection).cgColor : nil
         if let shade { list.layer(filters: [.shadow(shadowOffset, 0, shade)]) }

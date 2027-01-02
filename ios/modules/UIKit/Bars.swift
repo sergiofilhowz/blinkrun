@@ -220,6 +220,7 @@ final class BarButton: UIControl {
     open weak var delegate: (any UINavigationBarDelegate)? { willSet { if newValue != nil, stack != nil { fatalError("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Cannot manually set the delegate on a UINavigationBar managed by a controller.'") } } }
     open var items: [UINavigationItem]? = [] { didSet { changed() } }
     open var topItem: UINavigationItem? { items?.last }
+    open override var accessibilityIdentifier: String? { get { super.accessibilityIdentifier ?? topItem?.title } set { super.accessibilityIdentifier = newValue } }
     open var backItem: UINavigationItem? { items.flatMap { $0.count > 1 ? $0[$0.count - 2] : nil } }
     open func setItems(_ all: [UINavigationItem]?, animated: Bool) { items = all }
     open func pushItem(_ i: UINavigationItem, animated: Bool) {
@@ -559,6 +560,7 @@ final class BarButton: UIControl {
     open var compactAppearance: UIToolbarAppearance? { didSet { setNeedsDisplay() } }
     open var compactScrollEdgeAppearance: UIToolbarAppearance? { didSet { setNeedsDisplay() } }
     open weak var delegate: (any UIToolbarDelegate)?
+    open override var accessibilityIdentifier: String? { get { super.accessibilityIdentifier ?? "Toolbar" } set { super.accessibilityIdentifier = newValue } }
     open var barStyle = UIBarStyle.default { didSet { overrideUserInterfaceStyle = barStyle == .black ? .dark : .unspecified } }
     private var grounds: [Int: UIImage] = [:], lines: [Int: UIImage] = [:]
     open func setBackgroundImage(_ i: UIImage?, forToolbarPosition p: UIBarPosition, barMetrics m: UIBarMetrics) { grounds[m.rawValue] = i; setNeedsDisplay() }

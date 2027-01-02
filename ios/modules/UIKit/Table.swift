@@ -134,12 +134,14 @@ import CoreGraphics
         else if toldSays.has("tableView:estimatedHeightForRowAt:") { for r in 0..<p.rows.count { let h = told!.tableView(self, estimatedHeightForRowAt: IndexPath(row: r, section: s)); if h >= 0, h != p.rows.each { p.rows.think(r, h) } } }
         return p
     }
+    /// What Interface Builder writes into every table with groups is no wish: words there take the room that they need.
+    private func usual(_ h: CGFloat) -> CGFloat { !isPlain && h == 18 ? Self.automaticDimension : h }
     /// The room of a header and a footer.
     func dress(_ p: inout Part, _ s: Int) {
         p.asksHead = toldSays.has("tableView:viewForHeaderInSection:")
         p.asksFoot = toldSays.has("tableView:viewForFooterInSection:")
-        let h = toldSays.has("tableView:heightForHeaderInSection:") ? told!.tableView(self, heightForHeaderInSection: s) : sectionHeaderHeight
-        let f = toldSays.has("tableView:heightForFooterInSection:") ? told!.tableView(self, heightForFooterInSection: s) : sectionFooterHeight
+        let h = toldSays.has("tableView:heightForHeaderInSection:") ? told!.tableView(self, heightForHeaderInSection: s) : usual(sectionHeaderHeight)
+        let f = toldSays.has("tableView:heightForFooterInSection:") ? told!.tableView(self, heightForFooterInSection: s) : usual(sectionFooterHeight)
         (p.headIsSure, p.footIsSure, p.gap) = (true, true, 0)
         if h >= 0 { p.head = p.title != nil || p.asksHead || !isPlain ? h : 0 }
         // How many lines a title has is seen when it is.
