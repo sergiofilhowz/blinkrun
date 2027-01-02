@@ -8,6 +8,8 @@ struct Form {
     /// Where the style begins and ends, when that isn't the form's own box.
     var room: CGRect?
     var view: (AnyView, CGRect)?
+    /// A sign on a line, which is the form before it or before the others of its signs, and hides that.
+    var isKnot = false
 }
 /// Lines and words of the axes, and the app's own views among them; `way` is the axis that they belong to.
 struct Wire { let from: CGPoint, to: CGPoint, stroke: StrokeStyle, ink: any ShapeStyle; let way: Axis }
@@ -29,9 +31,9 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
     /// The bars of a stack that have others past them
     private var covered: Set<Int> = []
     private(set) lazy var inks = Kinds(said.ink, marks.compactMap(\.look.inkBy))
-    private(set) lazy var signs = Kinds(said.symbol, marks.compactMap(\.look.symbolBy))
+    private(set) lazy var signs = Kinds(said.symbol, marks.compactMap(\.look.symbolBy), onLines: marks.contains { $0.kind == .line && $0.look.symbolBy != nil })
     private(set) lazy var strokes = Kinds(said.line, marks.compactMap(\.look.lineBy))
-    private(set) lazy var sizes = Kinds(said.size, marks.compactMap(\.look.sizeBy))
+    private(set) lazy var sizes = Kinds(said.size, marks.compactMap(\.look.sizeBy), fromZero: true)
     private lazy var lanes: [Axis: [Datum]] = [:]
     /// From where to where the data goes on a scale that goes by it, and whether notes have made that longer.
     private var raw: [Axis: (Double, Double)] = [:], wide = false
@@ -160,6 +162,7 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
         var s = Scale(law, 0, 1)
         s.isMoment = (given?.first ?? own.first?.from).map { if case .moment = $0 { true } else { false } } ?? false
         s.isWhole = !own.isEmpty && own.allSatisfy(\.isWhole)
+        s.sinks = s.isMoment && a == .vertical && own.contains { $0.unit != nil }
         s.calendar = own.lazy.compactMap { $0.unit?.calendar }.first ?? env.calendar
         if let given {
             let all = given.compactMap(\.along)
@@ -186,9 +189,9 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
     }
     /// A domain that the data gives ends at marks of the axis.
     private func rounded(_ a: Double, _ b: Double, _ s: inout Scale, _ marks: AxisMarkValues?, _ seen: Double?) -> (Double, Double) {
-        guard a != b else { return a == 0 ? (0, 1) : (a, a) }
+        guard a != b else { return (a, a) }
         if case .log = s.law { return (pow(10, log10(a).rounded(.down)), pow(10, log10(b).rounded(.up))) }
-        if case .symmetric(let c) = s.law { let all = Ticks.powers(a, b, past: c, outside: true); return (all.first!, all.last!) }
+        if case .symmetric = s.law { let all = Ticks.powers(a, b, outside: true); return (all.first!, all.last!) }
         if case .stride(let step)? = marks?.own, step > 0 { return ((a / step).rounded(.down) * step, (b / step).rounded(.up) * step) }
         var n = Measures.ticks, least = s.isWhole ? 1.0 : 0
         if case .automatic(let wanted, let step)? = marks?.own { n = wanted ?? n; least = max(step ?? 0, least) }
@@ -218,10 +221,15 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
     struct Mark { let datum: Datum, parts: [Part], index: Int, next: Datum? }
     struct Axis_ {
         let way: Axis, position: AxisMarkPosition, preset: AxisMarkPreset, marks: [Mark], pace: Ticks.Pace?
-        /// Names beside a plot are in it, each on the line where its step begins, unless the app says where they are.
+        /// Names beside a plot are in it, unless the app asks for another way: on the line where their step begins, as always. At its end they are past it, and have no room of their own.
         var within = false
         /// Two of its moments would be called the same.
         var longer = false
+        /// Very large and very small numbers are said with the power of ten that they have.
+        var isFar: Bool { let all = numbers; return all.contains { $0 >= 1e6 } || (all.min() ?? 1) < 9.99e-5 }
+        /// The decimals that are left then, at least one.
+        var parts: Int { max(1, numbers.map { Measures.decimals($0 / pow(10, (log10($0) + 1e-9).rounded(.down))) }.max() ?? 1) }
+        private var numbers: [Double] { marks.compactMap { if case .number(let n) = $0.datum, n != 0 { abs(n) } else { nil } } }
         /// All numbers of an axis have as many decimals as the one that needs the most of them.
         var decimals: Int { marks.map { if case .number(let n) = $0.datum { Measures.decimals(n) } else { 0 } }.max() ?? 0 }
     }
@@ -234,9 +242,9 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
         switch way.axis { case .none: return []; case .usual: markingsOf(AxisMarks(), AxisLook(), &all); case .these(let c): for one in c { markingsOf(one, AxisLook(), &all) } }
         return all.map { m in
             let (values, pace) = values(m.values, s, long.map { $0.axis == a ? Double($0.by) : 1 } ?? 1)
-            let within = a == .vertical && s.isNames && m.position == .automatic && m.preset == .automatic
+            let isNames = a == .vertical && s.isNames, within = isNames && m.preset == .automatic
             let all = values.compactMap { if case .moment(let d) = $0 { Measures.words(d, pace, env, s.calendar) } else { nil } }
-            return Axis_(way: a, position: within ? .leading : m.position, preset: m.preset, marks: values.enumerated().map { i, d in Mark(datum: d, parts: m.parts(AxisValue(index: i, count: values.count, own: d)), index: i, next: i + 1 < values.count ? values[i + 1] : nil) }, pace: pace, within: within, longer: Set(all).count < all.count)
+            return Axis_(way: a, position: isNames && m.position == .automatic ? .leading : m.position, preset: m.preset, marks: values.enumerated().map { i, d in Mark(datum: d, parts: m.parts(AxisValue(index: i, count: values.count, own: d)), index: i, next: i + 1 < values.count ? values[i + 1] : nil) }, pace: pace, within: within, longer: Set(all).count < all.count)
         }
     }
     /// `by`: how many times as long as what is seen of it the scale is.
@@ -250,7 +258,7 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
             if s.isNames { return (s.names, nil) }
             if s.isMoment { let (all, p) = Ticks.moments(moment(a), moment(b), about: about(n), s.calendar); return (all.map { .moment($0) }, p) }
             if case .log = s.law { var all: [Datum] = [], p = log10(a).rounded(.up); while p <= log10(b) + 1e-9 { all.append(.number(pow(10, p))); p += 1 }; return (all, nil) }
-            if case .symmetric(let c) = s.law { return (Ticks.powers(a, b, past: c).map { .number($0) }, nil) }
+            if case .symmetric = s.law { return (Ticks.powers(a, b).map { .number($0) }, nil) }
             guard a < b else { return ([], nil) }
             let wanted = n ?? Measures.ticks, least = max(least ?? 0, s.isWhole ? 1 : 0), own = by > 1 ? Ticks.step(0, (b - a) / by, about: wanted, least: least) : s.step_.flatMap { $0.about == wanted ? $0.by : nil }
             return (Ticks.multiples(own ?? Ticks.step(a, b, about: wanted, least: least), a, b).map { .number($0) }, nil)
@@ -267,12 +275,12 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
             let side = l.side, s = _measured(l.view, env, ProposedViewSize(width: room.width, height: nil)), align = l.align ?? (side.x != 0 && side.y == 0 ? .top : side.y == 0 ? .center : .leading), (kx, ky) = align.parts
             var at = CGRect(x: (room.width - s.width) * kx, y: (room.height - s.height) * ky, width: s.width, height: s.height)
             switch (side.x, side.y) {
-            case (0, 1...): at.origin.y = room.height - s.height; r.size.height -= s.height + (l.spacing ?? Measures.legend)
-            case (0, ..<0): at.origin.y = 0; r.origin.y += s.height + (l.spacing ?? Measures.legend); r.size.height -= r.minY
+            case (0, 1...): at.origin.y = room.height - s.height; r.size.height -= s.height + l.gap
+            case (0, ..<0): at.origin.y = 0; r.origin.y += s.height + l.gap; r.size.height -= r.minY
             case (..<0, 0): at.origin.x = 0; r.origin.x += s.width + (l.spacing ?? Measures.legendBeside); r.size.width -= r.minX
             case (1..., 0): at.origin.x = room.width - s.width; r.size.width -= s.width + (l.spacing ?? Measures.legendBeside)
             // In a corner, or in the middle, it takes no room from the plot.
-            default: if side.x != 0 { at.origin = CGPoint(x: side.x < 0 ? 0 : room.width - s.width, y: side.y < 0 ? 0 : room.height - s.height) }
+            default: if side.x != 0 { let n = Measures.away; at.origin = CGPoint(x: side.x < 0 ? n : room.width - s.width - n, y: side.y < 0 ? n : room.height - s.height - n) }
             }
             views.append(Shown(view: l.view, at: at))
         }
@@ -291,7 +299,7 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
         var plot = r, xs: [Axis_] = [], ys: [Axis_] = []
         for _ in 0..<2 {
             x.start = plot.minX; x.end = plot.maxX; y.start = plot.maxY; y.end = plot.minY
-            if y.isNames { swap(&y.start, &y.end) }
+            if y.isNames || y.sinks { swap(&y.start, &y.end) }
             xs = axis(.horizontal, x); ys = axis(.vertical, y)
             plot = r
             // Several at one side share its room.
@@ -321,7 +329,7 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
         }
         // From here on places are in the plot.
         ends(&x, said.x.scale, field.width, down: false)
-        ends(&y, said.y.scale, field.height, down: !y.isNames)
+        ends(&y, said.y.scale, field.height, down: !(y.isNames || y.sinks))
         // Upwards the last of it is seen first.
         if rolls == .vertical, !y.isNames { lift = field.height - plot.height }
         for one in xs { write(one, x, .horizontal) }
@@ -348,7 +356,7 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
         case .usual:
             switch d {
             case .name(let n): return Text(verbatim: n)
-            case .number(let n): return Text(verbatim: n == 0 ? n.formatted(.number.locale(env.locale)) : n.formatted(.number.precision(.fractionLength(a.decimals)).locale(env.locale)))
+            case .number(let n): return Text(verbatim: n == 0 ? n.formatted(.number.locale(env.locale)) : s.isLinear && a.isFar ? n.formatted(.number.notation(.scientific).precision(.fractionLength(a.parts)).locale(env.locale)) : n.formatted(.number.precision(.fractionLength(a.decimals)).locale(env.locale)))
             case .moment(let m): return Text(verbatim: Measures.words(m, a.pace, env, s.calendar, longer: a.longer))
             }
         }
@@ -414,7 +422,7 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
                     guard n > 0 else { continue }
                     for at in all { wire(flat ? CGPoint(x: at, y: edge) : CGPoint(x: edge, y: at), flat ? CGPoint(x: at, y: to) : CGPoint(x: to, y: at), stroke, p.look, from: edge) }
                 case .label(let l):
-                    let own = measure(l, p.look, m.datum, s, a), size = turned(l, own), gapX = l.x ?? Measures.beside, gapY = l.y ?? Measures.below, above = first != (a.preset == .inset || a.within)
+                    let own = measure(l, p.look, m.datum, s, a), size = turned(l, own), gapX = l.x ?? Measures.beside, gapY = l.y ?? Measures.below, above = first != (a.preset == .inset || a.within && first)
                     var r = CGRect(origin: .zero, size: size), space: CGFloat?
                     if flat {
                         // Where the words of an axis that runs along are: in the middle of their name, or of their time if that is asked for, and else beside their line.
@@ -427,11 +435,11 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
                             r.origin.x = at + gapX
                             if at > field.width - 0.01 || r.maxX > whole { continue }
                             // A moment stays between its line and the next, and is cut if it's longer.
-                            if s.isMoment, l.turn == .automatic, case .usual = l.own { space = (span?.1 ?? field.width) - r.minX; if space! < min(size.width, 2 * size.height) { continue } }
+                            if s.isMoment, l.turn == .automatic, case .usual = l.own { space = (span?.1 ?? whole) - r.minX; if space! < min(size.width, 2 * size.height) { continue } }
                         }
                     } else {
                         r.origin.x = above ? edge - gapX - size.width : edge + gapX
-                        let at = a.within ? span!.0 : s.isNames ? (span!.0 + span!.1) / 2 : at
+                        let at = s.isNames ? span!.0 : at
                         switch l.anchor?.y { case 1?: r.origin.y = at - gapY - size.height; if at < 0.01 { continue }; case 0?: r.origin.y = at + gapY; if at > whole - 0.01 { continue }; default: r.origin.y = at - size.height / 2 }
                     }
                     said.append(Said_(at: r, own: own, label: l, mark: m, look: p.look, room: space))
@@ -476,28 +484,37 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
 
     // MARK: The legend
 
-    private func legend() -> (view: AnyView, side: AnnotationPosition, align: Alignment?, spacing: CGFloat?)? {
+    private func legend() -> (view: AnyView, side: AnnotationPosition, align: Alignment?, spacing: CGFloat?, gap: CGFloat)? {
         var side = AnnotationPosition.automatic, align: Alignment?, spacing: CGFloat?
         switch said.legend {
         case .none: return nil
         case .usual: break
-        case .at(let p, let a, let gap, let own): (side, align, spacing) = (p, a, gap); if let own { return (own, side.isAutomatic ? .bottom : side, align, spacing) }
+        case .at(let p, let a, let gap, let own): (side, align, spacing) = (p, a, gap); if let own { return (AnyView(own.foregroundStyle(.tint)), side.isAutomatic ? .bottom : side, align, spacing, spacing ?? _room(over: own, env)) }
         }
         if side.isAutomatic { side = .bottom }
         let upright = side.y == 0 && side.x != 0
-        var all: [AnyView] = [], used = Set<Int>()
+        var all: [AnyView] = [], keys: [Key] = [], used = Set<Int>()
         func names(_ k: Kinds) -> [Datum] { if case .names(let all) = k.domain { all } else { [] } }
         let kinds = [inks, signs, strokes], words = kinds.map(names)
         // What says the same thing in several ways is said once.
         for i in kinds.indices where !words[i].isEmpty && !used.contains(i) {
             let same = kinds.indices.filter { words[$0] == words[i] }
             used.formUnion(same)
-            all.append(AnyView(Keys(all: words[i].map { d in Key(name: word(d), ink: i == 0 ? inks.ink(d) : TintShapeStyle(), sign: same.contains(1) ? signs.sign(d) : nil, stroke: same.contains(2) ? strokes.stroke(d) : nil) }, upright: upright)))
+            keys += words[i].map { d in Key(name: word(d), ink: i == 0 ? inks.ink(d) : TintShapeStyle(), sign: same.contains(1) ? signs.sign(d) : nil, stroke: same.contains(2) ? strokes.stroke(d) : nil) }
         }
-        if case .lengths(let a, let b) = inks.domain, a < b { all.append(AnyView(Heat(ink: inks.heat, all: Ticks.multiples(Ticks.step(a, b, about: Measures.ticks), a, b).map { (CGFloat(($0 - a) / (b - a)) * 120, word(.number($0))) }))) }
-        if case .lengths(let a, let b) = sizes.domain, a < b { all.append(AnyView(Keys(all: Ticks.multiples(Ticks.step(a, b, about: Measures.ticks), a, b).map { Datum.number($0) }.filter { sizes.size($0) > 0 }.map { Key(name: word($0), ink: TintShapeStyle(), size: CGSize(area: sizes.size($0)).width) }, upright: upright))) }
+        if case .lengths(let a, let b) = inks.domain, a < b {
+            // It goes on to the next round numbers, with the colours of its ends.
+            let n = Ticks.numbers(a, b, about: Measures.ticks), from = n.first!, whole = n.last! - from
+            let stops = inks.heat.stops.map { Gradient.Stop(color: $0.color, location: CGFloat((a - from + Double($0.location) * (b - a)) / whole)) }
+            all.append(AnyView(Heat(ink: Gradient(stops: stops), all: n.map { (CGFloat(($0 - from) / whole) * 120, word(.number($0))) })))
+        }
+        if case .lengths(let a, let b) = sizes.domain, a < b {
+            keys += Ticks.numbers(a, b, about: Measures.ticks).map { Datum.number($0) }.filter { sizes.size($0) > 0 }.map { Key(name: word($0), ink: TintShapeStyle(), size: CGSize(area: sizes.size($0)).width) }
+        }
+        if !keys.isEmpty { all.insert(AnyView(Keys(all: keys, upright: upright)), at: 0) }
         guard !all.isEmpty else { return nil }
-        return (all.count == 1 ? all[0] : AnyView(VStack(alignment: .leading, spacing: Measures.key) { ForEach(all.indices, id: \.self) { all[$0] } }), side, align, spacing)
+        let gap = keys.isEmpty ? 8 : _room(over: Text(verbatim: " ").font(Measures.words), env)
+        return (all.count == 1 ? all[0] : AnyView(VStack(alignment: .leading, spacing: Measures.key) { ForEach(all.indices, id: \.self) { all[$0] } }), side, align, spacing, spacing ?? gap)
     }
     func word(_ d: Datum) -> String { switch d { case .name(let s): s; case .number(let n): n.formatted(.number.locale(env.locale)); case .moment(let m): m.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: env.locale)) } }
 
@@ -519,29 +536,21 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
         if let e = ends[i], (a == .vertical) == upright[i] { return (s.at(e.0), s.at(e.1)) }
         switch side(i, a) {
         case .at(let t):
+            // A rectangle that is at one value is as thick as a bar.
             let isLong = m.kind == .bar || m.kind == .rectangle
             if let (p, q) = s.band(t) {
-                let (p, q) = (min(p, q) + (s.isNames && m.kind == .bar ? a == .vertical ? under.y : under.x : 0), max(p, q)), (l, h) = lane(m, a, p, q), w = isLong ? size.of(h - l, or: (h - l) * (m.kind == .rectangle ? 1 : Measures.bar)) : 0
+                let (p, q) = (min(p, q) + (s.isNames && isLong ? a == .vertical ? under.y : under.x : 0), max(p, q)), (l, h) = lane(m, a, p, q), w = isLong ? size.of(h - l, or: (h - l) * Measures.bar) : 0
                 return ((l + h - w) / 2, (l + h + w) / 2)
             }
             guard let c = s.at(t) else { return nil }
             // Between two numbers there is no step that it could have a share of.
-            let w = !isLong ? 0 : m.kind == .rectangle ? size.of(near(a), or: near(a)) : { switch size.own { case .fixed(let n): n; case .ratio: 0; default: Measures.bare } }()
+            let w = !isLong ? 0 : { switch size.own { case .fixed(let n): n; case .ratio: 0; default: Measures.bare } }()
             let (l, h) = lane(m, a, c - w / 2, c + w / 2)
             return (l, h)
         case .between(let p, let q): return s.at(p).flatMap { p in s.at(q).map { (p, $0) } }
         case .fixed(let p, let q): return m.kind == .point || m.kind == .rule && p == q && p != nil ? (p ?? length / 2, q ?? length / 2) : (p ?? 0, q ?? length)
         case .none: return (0, length)
         }
-    }
-    private var nears: [Axis: CGFloat] = [:]
-    /// How far the nearest two values of an axis are from each other.
-    private func near(_ a: Axis) -> CGFloat {
-        if let n = nears[a] { return n }
-        let s = a == .horizontal ? x : y, all = Set(marks.indices.flatMap { side($0, a).told.compactMap { $0.from.along } }).sorted()
-        let n = zip(all, all.dropFirst()).map { abs(s.at($1) - s.at($0)) }.min() ?? 20
-        nears[a] = n
-        return n
     }
     private func draw() {
         struct Key: Hashable { let kind: Int, parts: [Datum?] }
@@ -588,6 +597,8 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
         let box = CGRect(x: at.x - s.width / 2, y: at.y - s.height / 2, width: s.width, height: s.height)
         let sign = m.look.symbolBy.map { .shape(signs.sign($0.from)) } ?? m.look.symbol ?? Sign.shape(BasicChartSymbolShape.circle)
         switch sign {
+        // On a line only its rim is seen, and nothing of the line under it.
+        case .shape(let s as BasicChartSymbolShape) where m.kind == .line: add((s.rim == nil ? s.strokeBorder(lineWidth: Measures.rim) : s).path(in: box), m, [i]); forms[forms.count - 1].isKnot = true
         case .shape(let s): add(s.path(in: box), m, [i])
         case .view(let v):
             let n = _measured(v, env), r = CGRect(x: at.x - n.width / 2, y: at.y - n.height / 2, width: n.width, height: n.height)
@@ -627,7 +638,7 @@ struct Shown { let view: AnyView, at: CGRect; var way: Axis?, rolls = false, isN
     private func sector(_ i: Int) {
         guard let t = turns[i] else { return }
         let m = marks[i], (mid, whole) = pie
-        let outer = m.outer.of(whole, or: whole), inner: CGFloat = switch m.inner.own { case .automatic: 0; case .ratio(let r): whole * r; case .inset(let n): max(0, outer - n); case .fixed(let n): n }
+        let outer: CGFloat = if case .inset(let n) = m.outer.own { max(0, whole - n) } else { m.outer.of(whole, or: whole) }, inner: CGFloat = switch m.inner.own { case .automatic: 0; case .ratio(let r): outer * r; case .inset(let n): max(0, outer - n); case .fixed(let n): n }
         let from = t.0 * 2 * .pi - .pi / 2, to = t.1 * 2 * .pi - .pi / 2
         let p = Path(sector: mid, inner, outer, from, to, inset: m.inset ?? 0, corner: m.look.corner ?? 0)
         boxes[i] = p.boundingRect
@@ -697,8 +708,7 @@ extension Path {
         let (o0, o1) = (a + off(outer), b - off(outer))
         guard o1 > o0, outer > 0 else { return }
         if inner <= 0 {
-            let tip = b - a < .pi ? at(inset / CGFloat(sin((b - a) / 2)), (a + b) / 2) : mid
-            move(to: inset > 0 ? tip : mid)
+            move(to: inset > 0 ? at(inset / CGFloat(sin((b - a) / 2)), (a + b) / 2) : mid)
             addLine(to: at(outer, o0)); addArc(center: mid, radius: outer, startAngle: .radians(o0), endAngle: .radians(o1), clockwise: false)
             closeSubpath()
             return
@@ -722,23 +732,25 @@ extension Path {
 struct Kinds {
     enum Domain { case none, names([Datum]), lengths(Double, Double) }
     let said: ScaleSaid, domain: Domain
+    /// Lines have other signs than points.
+    var onLines = false
     private let index: [Datum: Int]
-    init(_ s: ScaleSaid, _ all: [Told]) {
-        said = s
+    init(_ s: ScaleSaid, _ all: [Told], fromZero: Bool = false, onLines: Bool = false) {
+        (said, self.onLines) = (s, onLines)
         var given: [Datum]?
         switch s.domain?.own { case .these(let d): given = d; case .ends(let a, let b): given = [a, b]; default: break }
         let lengths = s.type?.own != .category && (given?.first ?? all.first?.from)?.along != nil && { if case .these = s.domain?.own { false } else { true } }()
         if all.isEmpty && given == nil { (domain, index) = (.none, [:]); return }
         if lengths {
             let v = (given ?? all.map(\.from)).compactMap(\.along)
-            (domain, index) = (.lengths(given == nil ? min(0, v.min() ?? 0) : v.first ?? 0, given == nil ? v.max() ?? 1 : v.last ?? 1), [:])
+            (domain, index) = (.lengths(given == nil ? (fromZero ? min(0, v.min() ?? 0) : v.min() ?? 0) : v.first ?? 0, given == nil ? v.max() ?? 1 : v.last ?? 1), [:])
             return
         }
         var names: [Datum] = [], at: [Datum: Int] = [:]
         for d in (given ?? []) + all.map(\.from) where at[d] == nil { at[d] = names.count; names.append(d) }
         (domain, index) = (.names(names), at)
     }
-    private func part(_ d: Datum) -> Double { if case .lengths(let a, let b) = domain, let v = d.along, a != b { return max(0, min(1, (v - a) / (b - a))) }; return 0 }
+    private func part(_ d: Datum, past: Bool = false) -> Double { if case .lengths(let a, let b) = domain, let v = d.along, a != b { return max(0, past ? (v - a) / (b - a) : min(1, (v - a) / (b - a))) }; return 0 }
     func ink(_ d: Datum) -> any ShapeStyle {
         if let v = said.of?(d) as? any ShapeStyle { return v }
         if case .lengths = domain { return Measures.heat(heat, part(d)) }
@@ -751,7 +763,8 @@ struct Kinds {
         if let v = said.of?(d) as? any ChartSymbolShape { return v }
         let i = index[d] ?? 0
         if let all = said.all as? [any ChartSymbolShape], !all.isEmpty { return all[i % all.count] }
-        return Measures.signs[i % Measures.signs.count]
+        let usual = onLines ? Measures.knots : Measures.signs
+        return usual[i % usual.count]
     }
     func stroke(_ d: Datum) -> StrokeStyle? {
         if let v = said.of?(d) as? StrokeStyle { return v }
@@ -760,7 +773,7 @@ struct Kinds {
     }
     func size(_ d: Datum) -> CGFloat {
         if let v = said.of?(d) as? CGFloat { return v }
-        if case .lengths = domain { let r = said.all?.first as? ClosedRange<CGFloat> ?? Measures.sizes; return r.lowerBound + (r.upperBound - r.lowerBound) * CGFloat(part(d)) }
+        if case .lengths = domain { let r = said.all?.first as? ClosedRange<CGFloat> ?? Measures.sizes; return r.lowerBound + (r.upperBound - r.lowerBound) * CGFloat(part(d, past: true)) }
         let all = said.all as? [CGFloat] ?? [], i = index[d] ?? 0
         return all.isEmpty ? Measures.point * CGFloat(i + 1) : all[i % all.count]
     }

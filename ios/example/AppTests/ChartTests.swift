@@ -63,6 +63,27 @@ import XCTest
         show(Chart { PointMark(x: .value("x", 0), y: .value("y", 1)); PointMark(x: .value("x", 7), y: .value("y", 2)); PointMark(x: .value("x", 10), y: .value("y", 3)) })
         XCTAssertEqual(all(window).filter { $0.accessibilityValue == "2" }.first?.accessibilityLabel, "7 to 8")
     }
+    func testMarksAtOnePlaceAreHeardAsOne() throws {
+        struct Sold: Identifiable { let id: Int, day: Int, kind: String, n: Double }
+        let sold = (0..<12).map { Sold(id: $0, day: $0 / 3, kind: ["One", "Two", "Three"][$0 % 3], n: Double(($0 * 7) % 9 + 1)) }
+        func all(_ o: NSObject) -> [NSObject] { [o] + ((o.accessibilityElements as? [NSObject]) ?? (o as? UIView)?.subviews ?? []).flatMap(all) }
+        func values(_ c: some View) -> [String] { show(c); return all(window).compactMap(\.accessibilityValue) }
+        XCTAssertEqual(values(Chart(sold) { BarMark(x: .value("Day", "\($0.day)"), y: .value("Count", $0.n)).foregroundStyle(by: .value("Kind", $0.kind)) }), Array(repeating: "total 15, 3 Kinds", count: 4))
+        XCTAssertEqual(values(Chart(sold) { PointMark(x: .value("Day", $0.day), y: .value("Count", $0.n)) }), ["varies between 1 and 8, 3 values", "varies between 2 and 9, 3 values", "varies between 7 and 3, 3 values", "varies between 1 and 8, 3 values"])
+        XCTAssertEqual(values(Chart(0..<9, id: \.self) { RectangleMark(x: .value("Column", "\($0 % 3)"), y: .value("Row", "\($0 / 3)")).foregroundStyle(by: .value("Heat", $0)) }), ["average 3, 3 Rows", "average 4, 3 Rows", "average 5, 3 Rows"])
+        // A rule is heard first, and its note isn't heard at all.
+        XCTAssertEqual(values(Chart { LineMark(x: .value("x", 0), y: .value("y", 1)); LineMark(x: .value("x", 1), y: .value("y", 2)); RuleMark(y: .value("Mean", 1.5)).annotation { Text("Mean") } }), ["1.5", "1", "2"])
+        XCTAssertFalse(all(window).contains { $0.accessibilityLabel == "Mean" })
+    }
+    func testSignsAreAsLargeAsEachOther() {
+        // What a circle of the area 1 needs
+        XCTAssertEqual(BasicChartSymbolShape.square.perceptualUnitRect.width, 1.1283791670955126, accuracy: 1e-12)
+        let all: [BasicChartSymbolShape] = [.square, .triangle, .diamond, .pentagon, .plus, .cross, .asterisk], r = CGRect(x: 0, y: 0, width: 100, height: 100)
+        for (s, size) in zip(all, [91.46, 109.14, 109.96, 108.51, 113.8, 98.61, 109.15]) { XCTAssertEqual(s.path(in: r).boundingRect.width, size, accuracy: 0.01) }
+        // A rim is inside of them, and has a hole.
+        XCTAssertFalse(BasicChartSymbolShape.square.strokeBorder(lineWidth: 10).path(in: r).contains(CGPoint(x: 50, y: 50)))
+        XCTAssertEqual(BasicChartSymbolShape.square.strokeBorder(lineWidth: 10).path(in: r).boundingRect.width, 91.46, accuracy: 0.01)
+    }
     /// The scales of a chart, as its proxy tells them.
     private func scales(_ c: some View) async throws -> ChartProxy {
         let h = Held()

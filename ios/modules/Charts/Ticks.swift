@@ -22,11 +22,11 @@ enum Ticks {
         return (0...Int(last - first)).map { (first + Double($0)) * step }
     }
     static func numbers(_ a: Double, _ b: Double, about n: Int, least: Double = 0) -> [Double] { multiples(step(a, b, about: n, least: least, outside: true), a, b, outside: (true, true)) }
-    /// The powers of ten on both sides of zero, from the first that is larger than what a symmetric scale takes for small.
-    static func powers(_ a: Double, _ b: Double, past c: Double, outside: Bool = false) -> [Double] {
+    /// The powers of ten on both sides of zero, from ten on, however steep a symmetric scale is at zero.
+    static func powers(_ a: Double, _ b: Double, outside: Bool = false) -> [Double] {
         func side(_ far: Double) -> [Double] {
             guard far > 0 else { return [] }
-            var out: [Double] = [], p = pow(10, log10(max(c, .leastNormalMagnitude)).rounded(.down) + 1)
+            var out: [Double] = [], p = 10.0
             while p <= far * (1 + 1e-9) { out.append(p); p *= 10 }
             if outside, (out.last ?? 0) < far * (1 - 1e-9) { out.append(p) }
             return out
