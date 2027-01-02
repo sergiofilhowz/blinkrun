@@ -169,6 +169,19 @@ import XCTest
         try await pull(from: CGPoint(x: 3, y: 400), by: CGPoint(x: 90, y: 0)) { XCTAssertEqual(ink(), there, accuracy: 4) }
         XCTAssertEqual(ink(), 0)
     }
+    /// Where an app keeps what it scrolls out of the bars' way by itself, that lies under the bar also at rest, and a line is where the bar ends.
+    func testALineIsUnderTheBarOfAPageWithoutInsets() {
+        for (how, seen) in [(.automatic, false), (.never, true)] as [(UIScrollView.ContentInsetAdjustmentBehavior, Bool)] {
+            let c = UIViewController(), s = UIScrollView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            c.title = "Bar"
+            (c.view.backgroundColor, s.contentInsetAdjustmentBehavior, s.contentSize) = (.white, how, CGSize(width: 402, height: 2000))
+            c.view.addSubview(s)
+            show(UINavigationController(rootViewController: c))
+            let p = Pixels(UIGraphicsImageRenderer(size: CGSize(width: 402, height: 130), format: .init(for: UITraitCollection(displayScale: 3))).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) })
+            XCTAssertEqual(p.at(30, 115.8)[0] < 240, seen)
+            XCTAssertEqual(p.at(30, 116.2)[0], 255)
+        }
+    }
     /// The row that led to a screen is marked while that comes and lies there, and a moment longer once it goes.
     private struct Rows: View {
         let told: Told

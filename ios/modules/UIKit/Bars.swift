@@ -341,7 +341,12 @@ final class BarButton: UIControl {
     }
     /// How much of a large title is away, or how far it is pulled down with the page; and how far that has gone under the bar.
     private var up: CGFloat { over > 0 ? -over : max(0, folded - folds.field) }
-    private var gone: CGFloat { up + max(0, page.map { $0.contentOffset.y + $0.adjustedContentInset.top } ?? 0) }
+    private var gone: CGFloat {
+        guard let page else { return up }
+        // Where the app keeps what it scrolls out of the bars' way by itself, all that lies under this one counts, also at rest.
+        let free = page.contentInsetAdjustmentBehavior == .never ? max(page.adjustedContentInset.top, convert(CGPoint(x: 0, y: head), to: page).y - page.bounds.minY) : page.adjustedContentInset.top
+        return up + max(0, page.contentOffset.y + free)
+    }
 
     private func dress() {
         dressed = true
