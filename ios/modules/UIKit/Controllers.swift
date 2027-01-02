@@ -672,7 +672,15 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
         public func resolvedValue(in c: any UISheetPresentationControllerDetentResolutionContext) -> CGFloat? { own(c) }
         @_spi(Modules) public func height(_ most: CGFloat, in t: UITraitCollection? = nil) -> CGFloat { own(Most(most, t ?? UIScreen.main.traitCollection)) ?? 0 }
     }
-    open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?, prefersEdgeAttachedInCompactHeight = false, widthFollowsPreferredContentSizeWhenEdgeAttached = false
+    // What an app says while it is there shows at once, and moves only within `animateChanges`.
+    open var detents: [Detent] = [.large()] { didSet { again() } }
+    open var selectedDetentIdentifier: Detent.Identifier? { didSet { if selectedDetentIdentifier != oldValue { again() } } }
+    open var prefersGrabberVisible = false { didSet { if prefersGrabberVisible != oldValue { again() } } }
+    open var preferredCornerRadius: CGFloat? { didSet { if preferredCornerRadius != oldValue { again() } } }
+    open var largestUndimmedDetentIdentifier: Detent.Identifier? { didSet { if largestUndimmedDetentIdentifier != oldValue { again() } } }
+    open var prefersEdgeAttachedInCompactHeight = false { didSet { if prefersEdgeAttachedInCompactHeight != oldValue { again() } } }
+    open var prefersScrollingExpandsWhenScrolledToEdge = true, widthFollowsPreferredContentSizeWhenEdgeAttached = false
+    private func again() { presentedViewController.stage?.setNeedsLayout() }
     @_foreign("UISheetPresentationControllerPlacement") public nonisolated enum Placement: Int, Sendable { case automatic, leading, center, trailing }
     // Where it floats on a large screen. On a phone it is at the lower edge, as wide as that.
     open weak var sourceView: UIView? { didSet { if sourceView != nil, Phone.current.idiom == .pad { unready("a sheet over a view: sourceView") as Void } } }
