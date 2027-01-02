@@ -766,7 +766,7 @@ extension UINavigationControllerDelegate {
     /// The controller's view with the bars over it.
     private final class Screens: UIView, ToolGround {
         private unowned let own: UINavigationController
-        private let room = Panel(wraps: true)
+        private let room = Panel()
         private(set) weak var shown: UIViewController?
         /// It has no stack any more, and hears with the next layout that it goes.
         fileprivate var last: UIViewController?
@@ -1078,7 +1078,7 @@ extension UIBarButtonItem {
         if let own = words ?? title.flatMap({ $0.isEmpty ? nil : $0 }) ?? image?.accessibilityLabel, !own.isEmpty { return own }
         switch kind {
         case nil: return symbol.map(SymbolWords.low)
-        case .trash?: return String(system: "Delete")
+        case .trash?: return String(system: "Delete", as: "button")
         case .done?: return String(system: "Done")
         case .cancel?: return String(system: "Cancel")
         case .stop?: return String(system: "Stop")

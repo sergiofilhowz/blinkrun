@@ -16,6 +16,13 @@
         return s == .local ? CGPoint(x: p.x - own.minX, y: p.y - own.minY) : CGPoint(x: p.x - own.minX + there.minX, y: p.y - own.minY + there.minY)
     }
 }
+extension Point {
+    /// The other way round: a place of one of these spaces, in the window
+    func inWindow(_ q: CGPoint, _ s: CoordinateSpace) -> CGPoint {
+        let there = box.frame(in: s), all = box.frame(in: .global)
+        return s == .local ? CGPoint(x: q.x + all.minX, y: q.y + all.minY) : CGPoint(x: q.x - there.minX + all.minX, y: q.y - there.minY + all.minY)
+    }
+}
 /// How fast a finger is: as its last step, by a fourth, and for the rest as the one before.
 struct Pace {
     private(set) var speed = CGSize.zero
@@ -169,6 +176,17 @@ extension Heard: Felt {
 }
 extension MappedGesture: Felt {
     func feel() -> Feel<Value> { let inner = own.felt(), map = map; return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { inner.drags($0) }, pairs: inner.pairs, taps: inner.taps, end: { inner.stop() }) { p in switch inner.follow(p) { case .waiting: .waiting; case .failed: .failed; case .changed(let v): .changed(map(v)); case .ended(let v): .ended(map(v)) } } }
+}
+extension AimedGesture: Felt {
+    func feel() -> Feel<Value> {
+        let inner = own.felt(), aim = aim, join = join
+        var at: Any?, hasLooked = false
+        return Following(wants: { inner.wants }, sure: { inner.sure }, drags: { at != nil && inner.drags($0) }, pairs: inner.pairs, taps: inner.taps, end: { inner.stop() }) { p in
+            if !hasLooked { hasLooked = true; at = aim(p.place(p.start, .global)) }
+            guard let at else { return .failed }
+            switch inner.follow(p) { case .waiting: return .waiting; case .failed: return .failed; case .changed(let v): return .changed(join(v, at, p.inWindow)); case .ended(let v): return .ended(join(v, at, p.inWindow)) }
+        }
+    }
 }
 extension GestureStateGesture: Felt {
     func feel() -> Feel<Value> {
@@ -509,18 +527,21 @@ extension Box {
     }
 }
 extension Host {
-    /// A finger is no point: a button has what comes down as far from it as half the finger's radius, ten points or more, before what holds that button.
+    /// A finger is no point: a button or words with a tap have what comes down beside them, before what holds them. It is 20 points to a side, and less to a corner.
     private func beside(_ p: CGPoint, _ f: UITouch, _ on: Box?, _ top: Box) -> Box? {
         guard f.type == .direct else { return nil }
-        let far = max(10, f.majorRadius / 2), holds = on.flatMap { sequence(first: $0, next: \.over).first { $0 is PressBox } }
+        func hears(_ b: Box) -> Bool { b is PressBox || (b as? Marked).map { $0.name == "onTapGesture" && $0.env.isEnabled } == true }
+        let far: CGFloat = 20, holds = on.flatMap { sequence(first: $0, next: \.over).first { hears($0) || ($0 as? Marked)?.name.hasSuffix("esture") == true } }
         if let holds, holds === on { return nil }
         var best: (box: Box, off: CGFloat)?
         func look(_ b: Box) {
             guard b.canvas === top.canvas || b.canvas == nil else { return }
             if let m = b as? Marked, m.name == "allowsHitTesting" && m.values[0] as? Bool == false || m.name == "hidden" || m.name == "opacity" && (m.values[0] as? Double ?? 1) < 0.01 { return }
-            if let q = b as? PressBox, q !== holds, let n = q.pressed, !n.isOff, q.canvas === top.canvas {
-                let off = hypot(max(q.frame.minX - p.x, p.x - q.frame.maxX, 0), max(q.frame.minY - p.y, p.y - q.frame.maxY, 0))
-                if !q.frame.contains(p), off <= far, off < best?.off ?? .infinity { best = (q, off) }
+            if hears(b), b !== holds, b.canvas === top.canvas, (b as? PressBox).map({ $0.pressed?.isOff == false }) ?? true {
+                let q = b
+                // What is as far away as that is the first of it, but not its end.
+                let x = max(q.frame.minX - p.x, p.x - q.frame.maxX, 0), y = max(q.frame.minY - p.y, p.y - q.frame.maxY, 0), ends = p.x > q.frame.maxX || p.y > q.frame.maxY
+                if !q.frame.contains(p), ends ? x + y < far - 0.01 : x + y <= far + 0.01, x + y < best?.off ?? .infinity { best = (q, x + y) }
             }
             b.inside.forEach(look)
         }

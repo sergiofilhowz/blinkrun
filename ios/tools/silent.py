@@ -2,8 +2,9 @@
 """What an app may set and nobody reads: the silent gaps of ios/modules and ios/lib/Foundation.
 
 The rule is that what is missing says so (`unready`, exit code 86). A property that is stored and never read
-again breaks it, and so does a modifier of SwiftUI that is kept under a name which nothing looks for. This finds
-both by their names, so it is a lower bound: a name that stands anywhere else counts as read.
+again breaks it, and so does a modifier of SwiftUI that is kept under a name which nothing looks for, and a function
+that has nothing in it and that nobody here calls. This finds them by their names, so it is a lower bound: a name
+that stands anywhere else counts as read.
 
     ios/tools/silent.py [module...]     what is silent and has no reason written down; exit code 1 if there is any
     ios/tools/silent.py --all [...]     also what has one
@@ -21,6 +22,8 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 REASONS = os.path.join(ROOT, "modules", "SILENT.txt")
 OWNER = re.compile(r"(?:@[\w()., :]+ )*(?:open |public |final |nonisolated |indirect )*(class|struct|extension|enum|actor|protocol) ([\w.]+)")
 STORED = re.compile(r"(?:open|public)((?: nonisolated| final| weak| unowned| override| static)*) var ([^{}\n]*)(\{.*)?")
+# One that an app may write anew is called by somebody; and one of SwiftUI's that gives back what it is asked of does nothing.
+EMPTY = re.compile(r"(?:^|[{;] *)[^/\"]*?\b(?:open|public)\b[^/\"]*?\bfunc (\w+)[(<].*\{ *(?:self)? *\}(?: *\})?$")
 WORD = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
 
 
@@ -54,11 +57,14 @@ def silent():
     does = set(re.findall(r"class (\w+)[^\n{]*: (?:\w+, )*Doing\b", "\n".join("\n".join(lines) for module, lines in every if module == "SwiftUI")))
     kept = collections.Counter()
     done = set()
+    nothing = collections.defaultdict(list)
     for module, lines in every:
         owner = kind = None
         for line in lines:
             if m := OWNER.match(line):
                 kind, owner = m[1], m[2]
+            if kind != "protocol" and (m := EMPTY.search(line)) and "override" not in line:
+                nothing[m[1]].append((module, owner if module != "SwiftUI" or "some View" not in line else "View"))
             if module == "SwiftUI":
                 for one, other, first in re.findall(r'(?:kept\("(\w+)"|look\("(\w+)",)(?:,? (?:\w+: )?(\w+))?', line):
                     name = one or other
@@ -83,6 +89,7 @@ def silent():
             lists.update(re.findall(r'"(\w+)"', block))
         strings.update(re.findall(r'"(\w+)"', text))
     found += [("SwiftUI", "View", name) for name in sorted(kept) if name not in done and strings[name] <= kept[name] + lists[name]]
+    found += [(module, owner, name + "()") for name, where in nothing.items() if told[name] <= len(where) for module, owner in dict.fromkeys(where)]
     return found
 
 

@@ -87,6 +87,40 @@ struct TreeView: View {
         }
     }
 }
+/// Rows with buttons at their sides, each as wide as the widest of its side
+struct SwipedView: View {
+    @State private var told = "nothing"
+    var body: some View {
+        List(0..<3) { n in
+            Text("Row \(n)")
+                .swipeActions { Button("Own") { told = "own \(n)" }; Button("Go") { told = "go \(n)" } }
+                .swipeActions(edge: .leading) { Button("Go") { told = "first \(n)" } }
+        }
+        Text(told).accessibilityIdentifier("told")
+    }
+}
+
+/// Rows while a list is edited, which can be taken away, carried elsewhere, both or neither
+struct SignsView: View {
+    @State private var all = ["A", "B"]
+    @State private var text = ""
+    var body: some View {
+        TabView {
+            Tab("List", systemImage: "star") {
+                NavigationStack {
+                    List {
+                        ForEach(all, id: \.self) { Text($0) }.onDelete { all.remove(atOffsets: $0) }.onMove { all.move(fromOffsets: $0, toOffset: $1) }
+                        ForEach(["C"], id: \.self) { Text($0) }.onDelete { _ in }
+                        ForEach(["D"], id: \.self) { Text($0) }.onMove { _, _ in }
+                        Text("E")
+                    }.searchable(text: $text).environment(\.editMode, .constant(.active))
+                }
+            }
+            Tab("Other", systemImage: "heart") { Text("Nothing") }
+        }
+    }
+}
+
 /// The same, after something else
 struct LaterView: View {
     @State private var on = false
@@ -327,4 +361,26 @@ struct ItemsView: UIViewControllerRepresentable {
         return UINavigationController(rootViewController: c)
     }
     func updateUIViewController(_ c: UINavigationController, context: Context) {}
+}
+/// What a finger beside it still takes hold of, and what of a bar it doesn't
+struct ReachView: View {
+    @State private var told = "-"
+    @State private var n = 0
+    @State private var text = ""
+    private func say(_ s: String) { n += 1; told = "\(s) \(n)" }
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 72) {
+                Text(told).accessibilityIdentifier("told")
+                Button("Small") { say("Small") }
+                VStack(spacing: 16) { Button("Upper") { say("Upper") }; Button("Lower") { say("Lower") } }
+                Text("Words").onTapGesture { say("Words") }
+                HStack { Spacer(); Button("Inner") { say("Inner") }; Spacer() }.frame(height: 120).contentShape(Rectangle()).onTapGesture { say("Row") }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .navigationTitle("Reach")
+            .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Left") { say("Left") } } }
+            .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always))
+        }
+    }
 }

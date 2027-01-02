@@ -295,7 +295,10 @@ import Network
             for _ in 0 ..< 400 where s.resultCount != n { try await Task.sleep(for: .milliseconds(5)) }
             return s.resultCount == n
         }
-        #expect(try await finds("one", 4) && s.highlightedResultIndex == 0)
+        // Who searches by himself is at none of them until he goes on to the first.
+        #expect(try await finds("one", 4) && s.highlightedResultIndex == NSNotFound)
+        i.findNext()
+        #expect(s.highlightedResultIndex == 0)
         #expect(e.web.scrollView.contentOffset.y <= 0)
         i.findNext()
         i.findNext()

@@ -152,7 +152,7 @@ private extension UIButton.ButtonType {
         put(titleLabel, !(titleLabel.text ?? "").isEmpty)
         put(imageView, imageView.image != nil)
     }
-    private func px(_ v: CGFloat) -> CGFloat { let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3; return (v * px - 0.001).rounded(.up) / px }
+    private func px(_ v: CGFloat) -> CGFloat { let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale; return (v * px - 0.001).rounded(.up) / px }
     /// A title takes whole points: all of its lines, or what it is cut to where there is less room.
     private func title(_ room: CGFloat? = nil) -> CGSize {
         let l = label
@@ -176,7 +176,7 @@ private extension UIButton.ButtonType {
     open func titleRect(forContentRect c: CGRect) -> CGRect { spots(c).title }
     private func spots(_ c: CGRect) -> (image: CGRect, title: CGRect) {
         dress()
-        let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : 3, turned = effectiveUserInterfaceLayoutDirection == .rightToLeft, h = effectiveContentHorizontalAlignment, v = contentVerticalAlignment
+        let px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale, turned = effectiveUserInterfaceLayoutDirection == .rightToLeft, h = effectiveContentHorizontalAlignment, v = contentVerticalAlignment
         let ir = c.inset(by: imageEdgeInsets), tr = c.inset(by: titleEdgeInsets), i = CGSize(width: max(0, min(picture.width, ir.width)), height: max(0, min(picture.height, ir.height))), t = title(max(0, tr.width - min(picture.width, max(0, c.width))))
         // Measured: half a pixel goes up for the words, and down for the picture.
         func snap(_ x: CGFloat, _ up: Bool) -> CGFloat { (up ? (x * px).rounded(.toNearestOrAwayFromZero) : ((x * px) - 0.5 - 1e-6).rounded(.up)) / px }

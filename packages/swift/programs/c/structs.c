@@ -29,6 +29,14 @@ static struct Words far(int depth, struct Words x) { return depth ? far(depth - 
 
 struct Node { struct Node *next; int value; };
 
+// More pieces in a part than the whole has: small things beside an address
+union Small { struct { unsigned char kind, symbol; unsigned short state; unsigned char rows : 4, more : 4, a, b, c; } data; const int *to; };
+static union Small passed(union Small from) {
+    union Small to;
+    to.data = from.data;
+    return to;
+}
+
 int main(void) {
     printf("%zu %zu %zu %zu %zu %zu %zu\n", sizeof(struct Byte), sizeof(struct Pair), sizeof(struct Mixed),
         sizeof(struct Reals), sizeof(struct Big), sizeof(struct Nested), sizeof(union Any));
@@ -65,5 +73,10 @@ int main(void) {
     struct Big *chosen = sum > 100 ? &two[0] : &two[1];
     b = *chosen = two[1];
     printf("%s %d\n", b.name, two[0].at.a);
+    union Small small = { .data = { 1, 5, 300, 3, 9, 7, 8, 200 } };
+    small = passed(small);
+    printf("%d %d %d %d %d %d\n", small.data.kind, small.data.symbol, small.data.state, small.data.rows, small.data.more, small.data.c);
+    small.to = &sum;
+    printf("%d\n", *passed(small).to);
     return 0;
 }
