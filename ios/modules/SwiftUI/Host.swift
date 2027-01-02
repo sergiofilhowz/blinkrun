@@ -397,7 +397,7 @@
         guard lastTop != keysTop || lastFocus !== first else { return }
         (lastTop, lastFocus) = (keysTop, first)
         // Of what is written in only the line of the caret.
-        let caret = (here as? any UITextInput).flatMap { i in i.selectedTextRange.map { i.caretRect(for: $0.end) } } ?? here.bounds
+        let caret = (here as? any UITextInput).flatMap { i in i.selectedTextRange.map { i.textInputView.convert(i.caretRect(for: $0.end), to: here) } } ?? here.bounds
         for v in sequence(first: here, next: \.superview) { if let s = v as? HostingScrollView, s.isScrollEnabled { s.scrollRectToVisible(here.convert(caret.insetBy(dx: 0, dy: -4), to: s), animated: false) }; if v === view { break } }
     }
     private var lastTop: CGFloat?

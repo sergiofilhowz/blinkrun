@@ -170,10 +170,13 @@ private extension UIButton.ButtonType {
         titleLabel.textColor = isPicked && colors[state] == nil ? .systemBackground : currentTitleColor
         titleLabel.shadowColor = currentTitleShadowColor
         titleLabel.alpha = isPicked ? 1 : pale
-        // The system's button shows a symbol large, unless the app said of its scale.
-        func large(_ i: UIImage) -> UIImage { (i.renderingMode == .automatic ? i.withRenderingMode(.alwaysTemplate) : i).inLarge }
-        let sized = currentPreferredSymbolConfiguration.flatMap { c in currentImage?.symbolName == nil ? nil : currentImage?.applyingSymbolConfiguration(c) }, image = system ? currentImage?.seen(traitCollection) : currentImage
-        imageView.image = system ? (sized ?? image).map(large) : sized ?? image
+        // The system's button prefers a symbol large, unless the app prefers something: what that leaves out is as usual.
+        let wish = system ? currentPreferredSymbolConfiguration?.inOneWay ?? UIImage.SymbolConfiguration(scale: .large) : currentPreferredSymbolConfiguration
+        imageView.image = currentImage.map { i in
+            var i = system ? i.seen(traitCollection) : i
+            if system, i.renderingMode == .automatic { i = i.withRenderingMode(.alwaysTemplate) }
+            return wish.map { i.shown(by: $0) } ?? i
+        }
         if adjustsImageSizeForAccessibilityContentSizeCategory { imageView.image = imageView.image?.grown(traitCollection) }
         imageView.tintColor = isPicked ? .systemBackground : system && !isEnabled ? .tertiaryLabel : tintColor
         imageView.alpha = isPicked ? 1 : fades ? 0.5 : pale
@@ -193,6 +196,12 @@ private extension UIButton.ButtonType {
         if l.adjustsFontSizeToFitWidth, room > 0 { return l.shrunk(CGSize(width: room, height: max(1, bounds.height))) }
         let cut = l.numberOfLines == 1 ? CGSize(width: l.cut(to: room), height: all.height) : whole(l.sizeThatFits(CGSize(width: room, height: 0)))
         return CGSize(width: max(0, min(room, cut.width.rounded(.up))), height: cut.height)
+    }
+    /// Measured: for words with looks of their own a button is as high as their lines are, to the next px, though its label has whole points.
+    private var linesHigh: CGFloat? {
+        guard let a = attributedTitle(for: state), a.length > 0 else { return nil }
+        let px = max(1, traitCollection.displayScale), all = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        return (a.boundingRect(with: all, options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).height * px).rounded() / px
     }
     private var picture: CGSize { shown.superview == nil ? .zero : shown.image!.size }
     open func backgroundRect(forBounds b: CGRect) -> CGRect { b }
@@ -235,7 +244,7 @@ private extension UIButton.ButtonType {
         if let look { return look.places(nil).size }
         dress()
         // Words alone have some room over them and under them, beside a picture they have none, nor over one.
-        let i = picture, t = title(), e = contentEdgeInsets, font = label.font!, line = t.height > 0 ? t.height : font.lineHeight.rounded(.up), ground = currentBackgroundImage?.size ?? .zero
+        let i = picture, t = title(), e = contentEdgeInsets, font = label.font!, line = t.height > 0 ? linesHigh ?? t.height : font.lineHeight.rounded(.up), ground = currentBackgroundImage?.size ?? .zero
         var s = CGSize(width: i.width + t.width, height: line)
         if i.width > 0 {
             // A symbol stands on the line that the words stand on, whether there are any or not.

@@ -24,7 +24,7 @@ import CoreGraphics
     }
     var placeID: ObjectIdentifier { ObjectIdentifier(own) }
     /// The words go to a place over the finger, that it doesn't cover.
-    private func index(_ d: any UIDropSession) -> Int { let p = d.location(in: own); return (own.closestPosition(to: CGPoint(x: p.x, y: p.y - 20)) as? Place)?.at ?? own.whole.length }
+    private func index(_ d: any UIDropSession) -> Int { let p = d.location(in: own); return own.index(CGPoint(x: p.x, y: p.y - 20)) }
     var dropPosition: UITextPosition { Place(index(dropSession)) }
     var suggestedProposal: UITextDropProposal { UITextDropProposal(operation: home == nil ? .copy : .move) }
     var isSameView: Bool { home != nil }
@@ -41,7 +41,7 @@ import CoreGraphics
         return what
     }
     private func inWindow(_ r: CGRect) -> CGRect { own.convert(r, to: nil) }
-    private func caret(_ i: Int) -> CGRect { inWindow(own.caretRect(for: Place(i))) }
+    private func caret(_ i: Int) -> CGRect { own.textInputView.convert(own.caretRect(for: Place(i)), to: nil) }
     func gets(_ d: Dragging) {
         let how = proposal, i = index(d)
         if let v = droppable { v.textDropDelegate?.textDroppableView(v, willPerformDrop: self) }

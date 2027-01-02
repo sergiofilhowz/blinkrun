@@ -186,7 +186,7 @@ extension EnvironmentValues {
         case let g as Gradient: return dye(LinearGradient(gradient: g, startPoint: .top, endPoint: .bottom))
         case let g as AnyGradient: return dye(LinearGradient(any: g, startPoint: .top, endPoint: .bottom))
         // One without a length is all its last colour.
-        case let g as LinearGradient: return both(g.gradient) { stops, r in g.from == g.to ? .color(stops.last?.color ?? .clear) : .linear(stops, r.at(g.from, self), r.at(g.to, self)) }
+        case let g as LinearGradient: return both(g.gradient) { stops, r in let a = r.at(g.from, self), b = r.at(g.to, self); return a == b ? .color(stops.last?.color ?? .clear) : .linear(stops, a, b) }
         case let g as RadialGradient: return both(g.gradient) { stops, r in g.from == g.to ? .color(stops.last?.color ?? .clear) : .radial(stops, r.at(g.center, self), g.from, r.at(g.center, self), g.to) }
         case let g as EllipticalGradient: return both(g.gradient) { stops, r in stretched(r) { s, t in g.from == g.to ? .color(stops.last?.color ?? .clear) : .radial(stops, s.at(g.center, self), g.from, s.at(g.center, self), g.to, t) } }
         case let g as AngularGradient:
@@ -987,8 +987,7 @@ extension GraphicsContext {
             case .text(let t, let r, let at, let anchor):
                 let d = dye(t.shading, t.env)
                 t.place(r, at, anchor) { text, lines, from, room in
-                    let ink = d.words(d.isSpread ? text.inked(lines, at: from, font: t.env.words, apart: true, scale: pen.scale) : room)
-                    list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: ink, apart: true, scale: pen.scale, into: list) }
+                    list.shaded(d, e) { text.write(lines, at: from, font: t.env.words, ink: d.words(room), apart: true, scale: pen.scale, into: list) }
                 }
             case .image(let i, let r, let at, let anchor):
                 let size = r?.size ?? i.size, to = CGRect(origin: r?.origin ?? CGPoint(x: at.x - size.width * anchor.x, y: at.y - size.height * anchor.y), size: size)
