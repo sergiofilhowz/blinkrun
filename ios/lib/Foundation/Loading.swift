@@ -303,7 +303,14 @@ final class Load {
         }
         now = nil
         switch request.url?.scheme?.lowercased() {
-        case "http", "https": return try http()
+        case "http", "https":
+            // What has no path has the shortest one from here on.
+            if let u = request.url, u.path(percentEncoded: true).isEmpty, var c = URLComponents(url: u, resolvingAgainstBaseURL: true) {
+                c.path = "/"
+                request.url = c.url
+                task.currentRequest = request
+            }
+            return try http()
         case "file": try file()
         case "data": try data()
         case "about":
@@ -691,14 +698,20 @@ final class Load {
         if !session.settings.usesClassicLoadingMode {
             later = ["content-length", "user-agent", "accept", "accept-language", "priority", "accept-encoding", "upload-draft-interop-version", "upload-complete", "cookie", "connection"].filter { !own.contains($0) }
         } else if task is URLSessionWebSocketTask {
-            later = ["pragma", "user-agent", "sec-websocket-key", "sec-websocket-version", "upgrade", "accept", "sec-websocket-extensions", "accept-language", "accept-encoding", "connection"]
+            // One more of the app's has the table be another.
+            let more = own.contains { !["pragma", "cookie", "sec-websocket-protocol"].contains($0) }
+            later = ["pragma"] + (more ? ["accept-encoding"] : []) + ["user-agent", "sec-websocket-protocol", "sec-websocket-key", "sec-websocket-version", "upgrade", "accept", "sec-websocket-extensions", "authorization", "accept-language"] + (more ? [] : ["accept-encoding"]) + ["connection"]
         } else if names.count < 7 {
             later = ["accept", "accept-language", "connection", "accept-encoding", "user-agent"]
         } else if names.contains("upload-complete") {
             later = ["content-type", "upload-draft-interop-version", "connection", "upload-complete", "accept", "cookie", "accept-language", "content-length", "accept-encoding", "user-agent"]
+        } else if own.contains("content-type"), own.subtracting(["content-type", "accept", "authorization"]).isEmpty, names.contains("content-length") {
+            // What an app says to a server of JSON
+            later = own.contains("authorization") ? ["content-type", "cookie", "user-agent", "connection", "accept", "accept-language", "authorization", "accept-encoding", "content-length"]
+                : ["content-type", "connection", "accept", "cookie", "user-agent", "content-length", "accept-language", "accept-encoding"]
         } else {
-            let early = names.contains("content-length") || names.contains("authorization")
-            later = ["content-type"] + (early ? ["connection"] : []) + ["proxy-connection", "accept", "cookie", "user-agent", "accept-language", "content-length", "authorization", "accept-encoding"] + (early ? [] : ["connection"])
+            let early = !["content-length", "authorization", "referer", "priority"].allSatisfy { !names.contains($0) }
+            later = ["content-type"] + (early ? ["connection"] : []) + ["proxy-connection", "accept", "cookie", "user-agent", "accept-language", "content-length", "authorization", "referer", "priority", "accept-encoding"] + (early ? [] : ["connection"])
         }
         return all.enumerated().sorted { a, b in
             func place(_ i: Int) -> Int { names[i] == "host" ? -2 : later.firstIndex(of: names[i]) ?? -1 }

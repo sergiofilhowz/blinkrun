@@ -46,7 +46,8 @@ enum Kinds {
             guard let v = v as? [String: Any] else { continue }
             if h == k || yes(v["NSIncludesSubdomains"]) && h.hasSuffix("." + k) { return !yes(v["NSExceptionAllowsInsecureHTTPLoads"]) && !yes(v["NSTemporaryExceptionAllowsInsecureHTTPLoads"]) }
         }
-        if isNear(h) { return false }
+        // Unless it is said to be as strict there
+        if isNear(h) { return rules["NSAllowsLocalNetworking"].map { !yes($0) } ?? false }
         // That everything may be loaded doesn't hold where a finer rule is there, whatever that says.
         return !yes(rules["NSAllowsArbitraryLoads"]) || ["NSAllowsLocalNetworking", "NSAllowsArbitraryLoadsInWebContent", "NSAllowsArbitraryLoadsForMedia"].contains { rules[$0] != nil }
     }
