@@ -181,6 +181,8 @@ extension TextFieldStyle where Self == PlainTextFieldStyle { public nonisolated 
 extension TextFieldStyle where Self == RoundedBorderTextFieldStyle { public nonisolated static var roundedBorder: Self { Self() } }
 @MainActor @preconcurrency public protocol TextEditorStyle {}
 public struct PlainTextEditorStyle: TextEditorStyle { public nonisolated init() {} }
+public struct AutomaticTextEditorStyle: TextEditorStyle { public nonisolated init() {} }
+extension TextEditorStyle where Self == AutomaticTextEditorStyle { public nonisolated static var automatic: Self { Self() } }
 extension TextEditorStyle where Self == PlainTextEditorStyle { public nonisolated static var plain: Self { Self() } }
 public struct SubmitLabel: Sendable { let own: UIReturnKeyType; public static let done = Self(own: .done), go = Self(own: .go), send = Self(own: .send), join = Self(own: .join), route = Self(own: .route), search = Self(own: .search), `return` = Self(own: .default), next = Self(own: .next), `continue` = Self(own: .continue) }
 public struct SubmitTriggers: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let text = Self(rawValue: 1), search = Self(rawValue: 2) }
