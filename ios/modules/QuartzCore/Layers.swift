@@ -3,7 +3,10 @@
 
 public func CACurrentMediaTime() -> CFTimeInterval { ProcessInfo.processInfo.systemUptime }
 
-@_foreign public struct CATransform3D: Equatable, Sendable {
+/// Who is asked whether two are the same is `CATransform3DEqualToTransform`: of itself it has no `==`, and an app may give it one.
+@_foreign public struct CATransform3D: Sendable {
+    static func == (a: Self, b: Self) -> Bool { CATransform3DEqualToTransform(a, b) }
+    static func != (a: Self, b: Self) -> Bool { !CATransform3DEqualToTransform(a, b) }
     public var m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44: CGFloat
     public init() { (m11, m12, m13, m14, m21, m22, m23, m24, m31, m32, m33, m34, m41, m42, m43, m44) = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }
     public init(m11: CGFloat, m12: CGFloat, m13: CGFloat, m14: CGFloat, m21: CGFloat, m22: CGFloat, m23: CGFloat, m24: CGFloat, m31: CGFloat, m32: CGFloat, m33: CGFloat, m34: CGFloat, m41: CGFloat, m42: CGFloat, m43: CGFloat, m44: CGFloat) {

@@ -1,0 +1,10 @@
+added [] []
+layout []
+display []
+shown [] []
+changed ["lineWidth"] ["bounds"] []
+layout ["bounds", "position"]
+display ["lineWidth"]
+shown ["lineWidth"] ["bounds", "position"]
+true true
+exit 0

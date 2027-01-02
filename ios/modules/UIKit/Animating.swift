@@ -66,7 +66,7 @@ import os
     func move(_ l: CALayer, _ key: String, _ a: Any, _ b: Any, adds: Bool = false) {
         let s = CASpringAnimation(keyPath: key)
         (s.stiffness, s.damping, s.initialVelocity, s.duration) = (speed * speed, 2 * speed * damping, push, lasts)
-        let rests = adds ? (b as? CGPoint) == .zero : (b as? CATransform3D).map { $0 == l.transform } ?? ((b as? Int) == 1)
+        let rests = adds ? (b as? CGPoint) == .zero : (b as? CATransform3D).map { CATransform3DEqualToTransform($0, l.transform) } ?? ((b as? Int) == 1)
         (s.fromValue, s.toValue, s.isAdditive, s.beginTime, s.fillMode) = (a, b, adds, from, rests ? .backwards : .both)
         l.add(s, forKey: "swing " + key)
     }
