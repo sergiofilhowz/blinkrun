@@ -99,6 +99,27 @@ import XCTest
         for (x, y, red) in [(0.0, 0.0, 255), (199, 0, 128), (0, 49, 128), (100, 25, 128), (199, 49, 0), (100, 0, 191)] { XCTAssertEqual(Double(p.at(x, y)[0]), Double(red), accuracy: 3, "\(x), \(y)") }
     }
 
+    /// Places out of order, beyond the ends, one colour alone and points that are the same, as a phone shows them.
+    func testALayersOddGradients() {
+        let red = UIColor(red: 1, green: 0, blue: 0, alpha: 1).cgColor, green = UIColor(red: 0, green: 1, blue: 0, alpha: 1).cgColor, blue = UIColor(red: 0, green: 0, blue: 1, alpha: 1).cgColor
+        func row(_ colors: [CGColor], _ at: [NSNumber]?, _ type: CAGradientLayerType = .axial, _ from: CGPoint = .zero, _ to: CGPoint = CGPoint(x: 1, y: 0)) -> Pixels {
+            let l = CAGradientLayer()
+            (l.frame, l.type, l.startPoint, l.endPoint, l.colors, l.locations) = (CGRect(x: 0, y: 0, width: 100, height: 50), type, from, to, colors, at)
+            return Pixels(UIGraphicsImageRenderer(size: l.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { l.render(in: $0.cgContext) })
+        }
+        func same(_ p: Pixels, _ all: [(Double, Double, [Int])], line: UInt = #line) {
+            for (x, y, c) in all { for i in 0..<3 { XCTAssertEqual(Double(p.at(x, y)[i]), Double(c[i]), accuracy: 3, "\(x), \(y)", line: line) } }
+        }
+        same(row([red, green, blue], [0.8, 0.2, 1]), [(10, 5, [255, 0, 0]), (78, 5, [255, 0, 0]), (82, 5, [0, 56, 199]), (99, 5, [0, 1, 254])])
+        same(row([red, green, blue], [-0.5, 0.5, 1.5]), [(0, 5, [127, 128, 0]), (25, 5, [63, 192, 0]), (50, 5, [0, 254, 1]), (99, 5, [0, 128, 127])])
+        same(row([red, green, blue], [0.25, 0.5]), [(20, 5, [255, 0, 0]), (50, 5, [0, 254, 1]), (75, 5, [0, 126, 129])])
+        XCTAssertEqual(row([red], nil).at(50, 25)[3], 0)
+        let p = CGPoint(x: 0.3, y: 0.3)
+        same(row([red, blue], nil, .axial, p, p), [(20, 5, [0, 0, 255]), (45, 5, [0, 0, 255]), (55, 5, [255, 0, 0]), (20, 25, [255, 0, 0]), (5, 25, [0, 0, 255])])
+        same(row([red, blue], nil, .radial, p, p), [(30, 15, [255, 0, 0]), (90, 45, [255, 0, 0])])
+        same(row([red, green, blue, red], nil, .conic, p, p), [(5, 5, [64, 191, 0]), (90, 45, [64, 191, 0])])
+    }
+
     /// Inks are no lights: what they make together is duller than the numbers say.
     func testInksOnPaper() throws {
         let c = try XCTUnwrap(CGColor(colorSpace: XCTUnwrap(CGColorSpace(name: CGColorSpace.genericCMYK)), components: [0, 0, 0.5, 0.25, 1])?.converted(to: XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)), intent: .defaultIntent, options: nil)?.components)

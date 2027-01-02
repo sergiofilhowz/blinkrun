@@ -303,20 +303,57 @@ extension CAShapeLayer {
     }
 }
 extension CAGradientLayer {
-    func paintGradient(into list: DisplayList) {
+    /// Where each of so many colours lies
+    private func places(_ n: Int) -> [CGFloat] { (0..<n).map { i in locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? CGFloat(i) / CGFloat(n - 1) } }
+    /// A place has what lies between the first colour beyond it and the one that is said before that.
+    private func colour(_ all: [CGColor], _ at: [CGFloat], _ t: CGFloat, before next: Int? = nil) -> CGColor {
+        guard let i = next ?? at.firstIndex(where: { t < $0 }) else { return all[all.count - 1] }
+        guard i > 0, at[i] > at[i - 1] else { return all[i] }
+        let a = all[i - 1].rgba, b = all[i].rgba, p = min(1, max(0, (t - at[i - 1]) / (at[i] - at[i - 1])))
+        func mix(_ v: CGFloat, _ w: CGFloat) -> CGFloat { v + (w - v) * p }
+        return p == 0 ? all[i - 1] : p == 1 ? all[i] : CGColor(red: mix(a.red, b.red), green: mix(a.green, b.green), blue: mix(a.blue, b.blue), alpha: mix(a.alpha, b.alpha))
+    }
+    /// The colours from 0 to 1: what goes back is left out, and what begins or ends outside is cut there. `soft`: as far as one px reaches, over which a
+    /// step from one to another fades.
+    private func stops(_ all: [CGColor], _ at: [CGFloat], soft: CGFloat) -> [Ink.Stop] {
+        var out: [(color: CGColor, at: CGFloat)] = at[0] < 0 ? [] : [(all[0], min(1, at[0]))], far = at[0], last = at[0] < 0 ? -1 : 0
+        for i in all.indices.dropFirst() where at[i] > far {
+            let from = max(0, far), to = min(1, at[i])
+            if from < to {
+                if last != i - 1 { out.append((colour(all, at, from, before: i), from)) }
+                out.append((colour(all, at, to, before: i), to))
+                last = i
+            }
+            far = at[i]
+        }
+        if out.isEmpty || far < 1 && last != all.count - 1 { out.append((all[all.count - 1], max(0, far))) }
+        for i in out.indices.dropFirst() where soft > 0 && out[i].at == out[i - 1].at && out[i].at > 0 && out[i].at < 1 {
+            let t = out[i].at
+            out[i - 1].at = max(i > 1 ? out[i - 2].at : 0, t - soft / 2)
+            out[i].at = min(i + 1 < out.count ? out[i + 1].at : 1, t + soft / 2)
+        }
+        return CGGradient(layer: out).stops
+    }
+    func paintGradient(into list: DisplayList, _ scale: CGFloat) {
         let all = (colors ?? []).map { $0 as! CGColor }
-        guard !all.isEmpty, !bounds.isEmpty else { return }
-        let stops: [Ink.Stop] = CGGradient(layer: all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }).stops
+        // One colour alone is none.
+        guard all.count > 1, !bounds.isEmpty else { return }
         // It is made in a square of 1 by 1 and drawn out with it: from corner to corner, the other two corners have the same colour.
         let a = startPoint, b = endPoint, room = CGAffineTransform(a: bounds.width, b: 0, c: 0, d: bounds.height, tx: bounds.minX, ty: bounds.minY)
+        let x = b.x - a.x, y = b.y - a.y, far = x * x + y * y, at = places(all.count)
+        let stops = stops(all, at, soft: type == .axial && far > 0 ? 1.06 * (abs(x) / bounds.width + abs(y) / bounds.height) / far / scale : 0)
         switch type {
         case .radial:
             // An ellipse, whose half width and height the end point says.
             let rx = abs(b.x - a.x), ry = abs(b.y - a.y)
-            guard rx > 0, ry > 0 else { return }
+            guard rx > 0, ry > 0 else { return list.fill(outline, .color(all[0]), smooth: isSmooth) }
             list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y).concatenating(room)), smooth: isSmooth)
+        // Two points that are one lead nowhere: a quarter of the way round, and along a line what lies before it has the last colour.
+        case .conic where far == 0: list.fill(outline, .color(colour(all, at, 0.25)), smooth: isSmooth)
         case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x), room), smooth: isSmooth)
-        default: list.fill(outline, .linear(stops, a, b, room), smooth: isSmooth)
+        default:
+            let near: CGFloat = far == 0 ? 1e-4 : 0
+            list.fill(outline, .linear(stops, CGPoint(x: a.x + near, y: a.y + near), CGPoint(x: b.x - near, y: b.y - near), room), smooth: isSmooth)
         }
     }
 }

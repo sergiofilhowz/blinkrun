@@ -160,6 +160,17 @@ import XCTest
             try same(Color.red.secondary, .systemRed.withAlphaComponent(0.5), "a level below a colour")
         }
     }
+    /// What a `Text` says of its own level is a paler first style, where anything else takes the second of two.
+    func testWordsPaleByThemselves() throws {
+        func ink(_ v: some View) throws -> [UInt8] {
+            let p = Pixels(try XCTUnwrap(ImageRenderer(content: v.font(.system(size: 80, weight: .black)).frame(width: 60, height: 60).foregroundStyle(.green, .purple)).uiImage)); return p.at(30, 30)
+        }
+        func alike(_ a: [UInt8], _ b: UIColor, _ what: String) throws { XCTAssertEqual(a, try ink(Rectangle().fill(Color(uiColor: b))), what) }
+        try alike(ink(Text("I").foregroundStyle(.secondary)), .systemGreen.withAlphaComponent(0.5), "said to the words")
+        try alike(ink(Text("I").foregroundStyle(.placeholder)), .systemGreen.withAlphaComponent(0.5), "a hint too")
+        try alike(ink(Text("I").foregroundStyle(.primary)), .systemGreen, "the first")
+        try alike(ink(Rectangle().fill(.secondary)), .systemPurple, "a shape")
+    }
     func testAListOfCards() {
         for dark in [false, true] {
             show(List(0..<3) { i in HStack(spacing: 0) { Text("Row \(i)"); Rectangle().fill(.secondary).frame(width: 10, height: 10); Rectangle().fill(Color.secondary).frame(width: 10, height: 10) }.frame(width: 300, alignment: .trailing) }, dark: dark)

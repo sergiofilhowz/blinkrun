@@ -304,5 +304,5 @@ public final class CADisplayLink: NSObject, @unchecked Sendable {
         guard let o = o as? CAGradientLayer else { return }
         (colors, locations, startPoint, endPoint, type) = (o.colors, o.locations, o.startPoint, o.endPoint, o.type)
     }
-    open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintGradient(into: list) }
+    open override func paint(into list: DisplayList, scale: CGFloat) { super.paint(into: list, scale: scale); paintGradient(into: list, scale) }
 }
