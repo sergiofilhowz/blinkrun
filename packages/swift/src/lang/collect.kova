@@ -716,6 +716,7 @@ fn (w: Program).accessor_flags(list: u32) u32 {
                 }
             }
             W_WILL_SET, W_DID_SET => flags |= D_OBSERVED
+            W_INIT => flags |= D_COMPUTED
             _ => {
                 flags |= D_COMPUTED
                 if a.b != 0 && (w.node(a.b).a & MOD_MUTATING) != 0 {
@@ -834,6 +835,7 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
     var gets: u32 = 0
     var sets: u32 = 0
     var watches: u32 = 0
+    let starts: bool = w.init_among(bind) != 0
     for item in w.p.tree.items(list).clone() {
         let a: Node = w.node(item)
         let word: String = w.name_of(a.a).clone()
@@ -850,6 +852,7 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
                 twice = watches == a.a
                 watches = a.a
             }
+            W_INIT => {}
             _ => {
                 twice = a.a == W_GET && gets == W_GET
                 if gets != W_GET {
@@ -886,11 +889,21 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
     }
     if fixed && w.p.tree.count(list) > 0 {
         w->problem(bind, "a `let` is kept as it is: it has no getter, and nothing to observe")
-    } else if gets != 0 && n.b != 0 {
+    } else if gets != 0 && n.b != 0 && !starts && !w.is_elsewhere_written(bind, list) {
         w->problem(bind, "what has a getter isn't kept, and has no value to begin with")
-    } else if gets != 0 && w.node(n.a).kind != Nk.PatternTyped {
+    } else if gets != 0 && w.node(n.a).kind != Nk.PatternTyped && n.b == 0 {
         w->problem(bind, "what has a getter says its type")
     }
+}
+
+// Whether a macro has written the accessors of a variable: what it has at first says its type then.
+fn (w: Program).is_elsewhere_written(bind: u32, list: u32) bool {
+    for x in w.p.tree.items(list) {
+        if w.node(x).at < w.node(bind).at || w.node(x).at >= w.node(bind).end {
+            return true
+        }
+    }
+    return false
 }
 
 // `@objc(save:to:error:)` has a name for each value that Objective-C gives: what throws and what is
@@ -1276,7 +1289,8 @@ fn (w: Program).wraps(attribute: u32) bool {
         W_BIG_IBACTION,
         W_BIG_IBSEGUE_ACTION,
         W_BIG_IBDESIGNABLE => return false
-        _ => return !w.no_wrappers.contains(name)
+        // (That of a package's macro was asked about before.)
+        _ => return !w.no_wrappers.contains(name) && w.answered.get(attribute) == null
     }
 }
 
@@ -1411,6 +1425,8 @@ fn (w: mut Program)->member(subject: u32, id: u32) {
     w.members->put(key, id)
     if d.kind == Dk.Var && (d.flags & (D_STATIC | D_COMPUTED | D_REQUIREMENT | D_OVERRIDE)) == 0 {
         w.nominals[usize(w.decl(subject).info)].fields->push(id)
+    } else if (d.flags & D_STATIC) == 0 && w.init_accessor(id) != 0 {
+        w.nominals[usize(w.decl(subject).info)].starters->push(id)
     }
     if (d.flags & D_REQUIREMENT) != 0 {
         w.nominals[usize(w.decl(subject).info)].asks->push(id)

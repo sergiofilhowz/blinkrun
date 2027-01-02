@@ -1443,7 +1443,9 @@ fn (w: mut Program)->type_in(base: u32, name: u32, at: Where) u32 {
                     }
                     let under: u32 = w->alias_type(decl)
                     let pack: u32 = w.types->make(Kd.Pack, 0, [base])
-                    return w->substitute(under, w->generics_of(protocol), pack, g)
+                    // Its `Self` is that of the protocol which has it: one above this, perhaps.
+                    let whose: u32 = w.type_around(decl)
+                    return w->substitute(under, w->generics_of(whose), pack, g)
                 }
                 if decl != 0 {
                     return w->member_type(base, name, g)

@@ -209,16 +209,22 @@ public struct NavigationPath: Equatable {
 extension Covers { func lingers(_ n: Node) -> Bool { false } }
 /// The values that lead to the screens, wherever the app keeps them.
 struct Way { let get: () -> [AnyHashable], set: ([AnyHashable]) -> Void }
-public struct NavigationStack<Content: View>: Basic {
-    let content: Content, way: Way?, columns: Columns?
-    nonisolated init(content: Content, way: Way?, columns: Columns?) { (self.content, self.way, self.columns) = (content, way, columns) }
-    public nonisolated init(@ViewBuilder root: () -> Content) { self.init(content: root(), way: nil, columns: nil) }
-    public nonisolated init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Content) { self.init(content: root(), way: Way(get: { path.wrappedValue.all }, set: { path.wrappedValue.all = $0 }), columns: nil) }
-    public nonisolated init<D>(path: Binding<D>, @ViewBuilder root: () -> Content) where D: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, D.Element: Hashable {
-        self.init(content: root(), way: Way(get: { path.wrappedValue.map { AnyHashable($0) } }, set: { path.wrappedValue = D($0.compactMap { $0.base as? D.Element }) }), columns: nil)
+public struct NavigationStack<Data, Root: View>: Basic {
+    let content: Root, way: Way?, columns: Columns?
+    nonisolated init(content: Root, way: Way?, columns: Columns?) { (self.content, self.way, self.columns) = (content, way, columns) }
+    public nonisolated init(path: Binding<Data>, @ViewBuilder root: () -> Root) where Data: MutableCollection & RandomAccessCollection & RangeReplaceableCollection, Data.Element: Hashable {
+        self.init(content: root(), way: Way(get: { path.wrappedValue.map { AnyHashable($0) } }, set: { path.wrappedValue = Data($0.compactMap { $0.base as? Data.Element }) }), columns: nil)
     }
 }
-extension NavigationStack: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { StackNode<Content>(Self.self, up, host, env) { $0 as! Self } } }
+extension NavigationStack where Data == NavigationPath {
+    public nonisolated init(@ViewBuilder root: () -> Root) { self.init(content: root(), way: nil, columns: nil) }
+    public nonisolated init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) { self.init(content: root(), way: Way(get: { path.wrappedValue.all }, set: { path.wrappedValue.all = $0 }), columns: nil) }
+}
+extension NavigationStack: Grown {
+    static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node {
+        StackNode<Root>(Self.self, up, host, env) { let v = $0 as! Self; return NavigationStack<NavigationPath, Root>(content: v.content, way: v.way, columns: v.columns) }
+    }
+}
 
 /// A bar at the top that goes as one scrolls: up instead of down; back only where all begins; and what it had is free.
 struct Slides: Equatable { let up: Bool, stays: Bool, frees: Bool }
@@ -247,8 +253,8 @@ struct Slides: Equatable { let up: Bool, stays: Bool, frees: Bool }
 }
 
 final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, Stacked, Shrinking {
-    private let of: (Any) -> NavigationStack<C>
-    init(_ t: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> NavigationStack<C>) { self.of = of; super.init(t, up, host, env) }
+    private let of: (Any) -> NavigationStack<NavigationPath, C>
+    init(_ t: Any.Type, _ up: Node?, _ host: Host?, _ env: EnvironmentValues, _ of: @escaping (Any) -> NavigationStack<NavigationPath, C>) { self.of = of; super.init(t, up, host, env) }
     private(set) var turn: PageTurn?, rest: Rest?, zoomed: ZoomKey?
     private var screen: ScreenBox?
     /// Keeps how the screen looks, before another one comes.
@@ -351,7 +357,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         guard let host, deep > 0, pull == nil, turn?.isMoving != true, let screen, host.shows(self), !host.drags(10) else { return false }
         return screen.hasBack && screen.frame.contains(p)
     }
-    private var view: NavigationStack<C>?, root: Node?
+    private var view: NavigationStack<NavigationPath, C>?, root: Node?
     /// The screens over the first: of the app's path, or of links.
     private var own: [AnyHashable] = [], links: [Link_] = [], over: [(id: AnyHashable, node: Node, of: WeakNode?)] = [], back_: Node?, called: Node?
     /// The last column as long as it doesn't show. Apple's makes it with the first, and it counts as if it showed until one has been there, or somewhere else, and is back.

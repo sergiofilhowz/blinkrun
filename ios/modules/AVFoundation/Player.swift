@@ -71,7 +71,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     /// Where it was the last time that it began, stopped or went elsewhere, and when that was.
     private var place = 0.0, since = 0.0, speed: Float = 0, ending: Timer?, watches: [Watch] = []
 
-    @MainActor public override init() { super.init() }
+    public nonisolated override init() { super.init() }
     public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init(); playerItem?.player = self; playerItem?.start() }
     public convenience init(url: URL) { self.init(playerItem: AVPlayerItem(url: url)) }
     open private(set) var currentItem: AVPlayerItem? { didSet { changed(\AVPlayer.currentItem, from: oldValue, to: currentItem) } }

@@ -547,6 +547,9 @@ fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u
         return m->finish_call(m->native(native, r, args, self, result), r.mark)
     }
     if (d.flags & lang::D_SYNTHETIC) != 0 && !m.is_class(r.self_type) {
+        if m.w.nominals[usize(m.w.decl(m.decl_of(r.self_type)).info)].starters.len() > 0 {
+            return m->join_started(r, args)
+        }
         return m->join_fields(r, args)
     }
     let how: u32 = m->how_of(r.decl, type)
@@ -652,6 +655,11 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
             if m.w.decl(f.decl).name == p.name {
                 let v: Val = m->first_value(f.decl, f.type, r.self_type)
                 return v
+            }
+        }
+        for one in m.w.nominals[usize(m.w.decl(m.decl_of(r.self_type)).info)].starters.clone() {
+            if m.w.decl(one).name == p.name {
+                return m->first_value(one, type, r.self_type)
             }
         }
         return Val.nothing(type)

@@ -315,15 +315,21 @@ fn (w: Program).is_implied(node: u32) bool {
     }
 }
 
-// Solves a value that is tested for nil: an optional of something, whatever it is.
-fn (w: mut Program)->solve_tested(node: u32, scope: u32) u32 {
+// Solves a value that is tested for nil: an optional of something, whatever it is. With `goes` it
+// only goes to one, as what isn't optional does too, for a price.
+fn (w: mut Program)->solve_tested(node: u32, scope: u32, goes: bool) u32 {
     let from: Solver = Solver.new(u32(w.vars.len()))
     let saved: Solver = mem::replace(mut w.s, own from)
     w.s.scope = scope
     w.s.ctx = saved.ctx
     w.s.place = saved.place
     let type: u32 = w->visit(node)
-    w->relate(w->head(type), w->optional(w->new_var(node)), Ck.Equal, node)
+    let tested: u32 = w->optional(w->new_var(node))
+    if goes {
+        w->convert(type, tested, node)
+    } else {
+        w->relate(w->head(type), tested, Ck.Equal, node)
+    }
     let out: u32 = w->finish(node, type)
     w->leave(own saved)
     return out
@@ -360,6 +366,31 @@ fn (w: mut Program)->solve_partly(node: u32, written: u32, scope: u32, tested: b
         w->note_written(written, w->generics_of(w.types.at(out).a), list, at)
     }
     return out
+}
+
+// Solves the value of an `if let`. Of an `f` that gives no optional, and another that does, it is
+// the other one that is meant.
+fn (w: mut Program)->solve_let(node: u32, scope: u32) u32 {
+    let logged: usize = w.log.len()
+    let told: usize = w.problems.len()
+    let given: u32 = w->solve(node, 0, scope)
+    if given == T_ERROR || w.unwrapped(given) != 0 {
+        return given
+    }
+    let noted: List<Note> = w.log[logged..].clone()
+    let from: usize = w->said_in(told, node)
+    let problems: List<Problem> = w.problems[from..].clone()
+    w.log->keep_first(logged)
+    w->forget(told, node)
+    let again: u32 = w->solve_tested(node, scope, true)
+    if w.unwrapped(again) != 0 && w->said_in(told, node) == w.problems.len() {
+        return again
+    }
+    w.log->keep_first(logged)
+    w->forget(told, node)
+    w.log->append(own noted)
+    w.problems->append(own problems)
+    return given
 }
 
 // Solves the value that a pattern takes apart. `let (a, b) = f()`: an `f` that doesn't give as many
@@ -480,10 +511,35 @@ fn (w: Program).takes_goal(node: u32) bool {
 // Whether an expression begins with what only its place says: `.b(1, 2)`, `old ? nil : .c`
 fn (w: Program).leaves_implied(node: u32) bool {
     let n: Node = w.node(node)
-    if n.kind == Nk.Ternary {
-        return w.leaves_implied(n.b) || w.leaves_implied(n.c)
+    match n.kind {
+        Nk.Ternary => return w.leaves_implied(n.b) || w.leaves_implied(n.c)
+        // `return [.b]` after one that gives a `[E]`
+        Nk.ArrayLiteral => {
+            for one in w.p.tree.items(n.a) {
+                if !w.leaves_implied(one) {
+                    return false
+                }
+            }
+            return w.p.tree.count(n.a) > 0
+        }
+        Nk.DictionaryLiteral => {
+            for i in 0..<(w.p.tree.count(n.a) / 2) {
+                if !w.leaves_implied(w.p.tree.item(n.a, 2 * i + 1)) {
+                    return false
+                }
+            }
+            return w.p.tree.count(n.a) > 0
+        }
+        Nk.Tuple => {
+            for one in w.p.tree.items(n.a) {
+                if w.leaves_implied(w.node(one).b) {
+                    return true
+                }
+            }
+            return false
+        }
+        _ => return w.is_implied(node)
     }
-    return w.is_implied(node)
 }
 
 // Solves what a loop goes through where the type of its elements is written,
@@ -2019,11 +2075,11 @@ fn (w: mut Program)->conditions(list: u32, scope: u32) u32 {
                     type = w->solve_name(node, pattern.a, at)
                     w->keep_name(node)
                 } else if wanted == 0 && w.is_implied(n.b) {
-                    type = w->solve_tested(n.b, at)
+                    type = w->solve_tested(n.b, at, false)
+                } else if wanted == 0 {
+                    type = w->solve_let(n.b, at)
                 } else {
-                    type = w->solve(n.b, wanted, at)
-                }
-                if wanted != 0 {
+                    w->solve(n.b, wanted, at)
                     type = wanted
                 }
                 var inner: u32 = w.unwrapped(type)
@@ -2171,9 +2227,23 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
     w.p.tree->set_b(node, 0)
 }
 
+// Whether these are what `unwrap_locals` made of a wrapped variable: a closure's body may be looked
+// at more than once.
+fn (w: Program).is_unfolded(node: u32) bool {
+    for bind in w.p.tree.items(w.node(node).a) {
+        let pattern: Node = w.node(w.node(bind).a)
+        if pattern.kind == Nk.PatternTyped && w.node(pattern.b).kind == Nk.TypeOf {
+            return true
+        }
+    }
+    return false
+}
+
 fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
     w->say_local_plugins(node)
-    w->check_vars(node, false, 0, true)
+    if !w.is_unfolded(node) {
+        w->check_vars(node, false, 0, true)
+    }
     if w.node(node).b != 0 && w.has_wrapper(w.node(node).b) {
         w->unwrap_locals(node, scope)
     }
@@ -3338,7 +3408,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         }
         // What an `@Entry` has at first is looked at in its key.
         let away: u32 = D_LOCAL | D_SYNTHETIC | D_WRAPPED | D_COMPUTED
-        let elsewhere: bool = (d.flags & away) != 0
+        let elsewhere: bool = (d.flags & away) != 0 && w.init_accessor(decl) == 0
         if n.b != 0 && !elsewhere && w.is_first(decl) {
             // Its value sees `self` only if it is made later.
             var inside: u32 = 0
@@ -3393,7 +3463,7 @@ fn (w: mut Program)->check_accessors(decl: u32) {
         var result: u32 = T_VOID
         var builder: u32 = 0
         match a.a {
-            W_SET, W_WILL_SET, W_DID_SET => {
+            W_SET, W_WILL_SET, W_DID_SET, W_INIT => {
                 var name: u32 = w.field(a.c, AC_NAME)
                 if name == 0 {
                     name = W_NEW_VALUE
