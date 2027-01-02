@@ -733,7 +733,12 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
     public func withTintColor(_ c: UIColor) -> UIImage { withTintColor(c, renderingMode: .automatic) }
     /// A picture is made on any thread, as its bytes are; what draws it here is the main actor's by name only.
     private func anywhere<T>(_ make: @MainActor () -> T) -> T { withoutActuallyEscaping(make) { unsafeBitCast($0, to: (() -> T).self)() } }
-    public func preparingThumbnail(of size: CGSize) -> UIImage? { anywhere { pixels(size, scale: scale) }.map { UIImage(cgImage: $0, scale: scale, orientation: .up) } }
+    /// As large as it fits into that.
+    public func preparingThumbnail(of room: CGSize) -> UIImage? {
+        guard size.width > 0, size.height > 0, room.width > 0, room.height > 0 else { return nil }
+        let k = min(room.width / size.width, room.height / size.height), to = CGSize(width: max(1, (size.width * k * scale).rounded()) / scale, height: max(1, (size.height * k * scale).rounded()) / scale)
+        return anywhere { pixels(to, scale: scale) }.map { i in if let own = cgImage { i.asShown(of: own) }; return UIImage(cgImage: i, scale: scale, orientation: .up) }
+    }
     public func byPreparingThumbnail(ofSize size: CGSize) async -> UIImage? { await MainActor.run { preparingThumbnail(of: size) } }
     public func preparingForDisplay() -> UIImage? { UIImage(as: self) }
     public func resizableImage(withCapInsets c: UIEdgeInsets, resizingMode m: ResizingMode = .tile) -> UIImage { let i = with(); i.edges = Edges(caps: c, tiles: m == .tile); return i }

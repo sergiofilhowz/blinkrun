@@ -70,7 +70,8 @@ extension CALayer {
     /// From its own space to its superlayer's, depth and all.
     var toSuper3D: CATransform3D {
         let t = CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
-        return turnsOver ? CATransform3D(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * bounds.midX, ty: 0)).then(t) : t
+        let side = turnsOver ? CATransform3D(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * bounds.midX, ty: 0)).then(t) : t
+        return isGeometryFlipped ? CATransform3D(over).then(side) : side
     }
     /// The part of its own space that it and those in it may draw on.
     var extent: CGRect {
@@ -79,7 +80,6 @@ extension CALayer {
         if !masksToBounds {
             let turns = copies.map { around($0).flat }
             for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.extent.applying(one.toSuper).applying(t)) } }
-            if isGeometryFlipped { r = r.union(r.offsetBy(dx: 0, dy: bounds.minY + bounds.maxY - r.minY - r.maxY)) }
         }
         return r
     }
@@ -219,17 +219,24 @@ extension CALayer {
             return list.restore()
         }
         guard let image = contents as? CGImage else { unready("a layer's contents of the kind \(type(of: contents))") }
-        let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
-        let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), to = CALayer.place(size, in: bounds, contentsGravity)
+        // Where y goes up, so do a part of the picture and what is stretched of it, though not the picture.
+        func own(_ r: CGRect) -> CGRect { contentsAreFlipped() ? r : CGRect(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height) }
+        let w = CGFloat(image.width), h = CGFloat(image.height), part = own(contentsRect), from = CGRect(x: part.minX * w, y: part.minY * h, width: part.width * w, height: part.height * h)
+        let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), to = placed(size)
         let way: ListSampling = minificationFilter == .nearest ? .nearest : minificationFilter == .trilinear ? .halves(CGFloat(minificationFilterBias)) : .linear, larger: ListSampling = magnificationFilter == .nearest ? .nearest : .linear
         guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, by: way, larger: larger, smooth: isSmooth, beyond: holds(to)) }
         // Its edges keep their size, and what is between them stretches.
-        let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
+        let c = own(contentsCenter), left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
         let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
         let us = [from.minX, from.minX + c.minX * from.width, from.minX + c.maxX * from.width, from.maxX], vs = [from.minY, from.minY + c.minY * from.height, from.minY + c.maxY * from.height, from.maxY]
-        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: DisplayList.stretched(CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), of: from, to: CGSize(width: r.width * contentsScale, height: r.height * contentsScale)), to: r, by: way, larger: larger) } }
+        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), to: r, by: way, larger: larger) } }
     }
-    /// Where something of a size goes in a room.
+    /// Where a picture of a size goes. Its gravity is meant as if y went up: where that isn't turned over, the top is below.
+    func placed(_ s: CGSize) -> CGRect {
+        let r = CALayer.place(s, in: bounds, contentsGravity)
+        return contentsAreFlipped() ? CGRect(x: r.minX, y: bounds.minY + bounds.maxY - r.maxY, width: r.width, height: r.height) : r
+    }
+    /// Where something of a size goes in a room, by what one sees.
     public static func place(_ s: CGSize, in r: CGRect, _ g: CALayerContentsGravity) -> CGRect {
         func at(_ x: CGFloat, _ y: CGFloat, _ s: CGSize) -> CGRect { CGRect(x: r.minX + (r.width - s.width) * x, y: r.minY + (r.height - s.height) * y, width: s.width, height: s.height) }
         switch g {
@@ -299,10 +306,25 @@ extension CAShapeLayer {
     }
 }
 extension CAGradientLayer {
+    /// A context mixes them as any gradient of which no space is said: in that of the screens of long ago, with what it can't hold cut off.
+    /// Numbers of no screen in particular are mixed as they are, and each px goes through that space by itself.
+    private static func inContext(_ all: [(color: CGColor, at: CGFloat)]) -> [Ink.Stop] {
+        var all = all
+        if all.allSatisfy({ $0.color.colorSpace?.name as String? == "kCGColorSpaceDeviceRGB" }) {
+            let given = all
+            for (a, b) in zip(given, given.dropFirst()) where b.at > a.at && a.color != b.color {
+                let x = a.color.components ?? [], y = b.color.components ?? []
+                for k in 1..<16 { let t = CGFloat(k) / 16; if let c = CGColor(colorSpace: a.color.colorSpace!, components: zip(x, y).map { $0 + ($1 - $0) * t }) { all.append((c, a.at + (b.at - a.at) * t)) } }
+            }
+            all = all.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
+        }
+        return CGGradient(colorsSpace: nil, colors: all.map(\.color) as CFArray, locations: all.map(\.at))?.stops ?? []
+    }
     func paintGradient(into list: DisplayList) {
         let all = (colors ?? []).map { $0 as! CGColor }
         guard !all.isEmpty, !bounds.isEmpty else { return }
-        let stops: [Ink.Stop] = CGGradient(layer: all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }).stops
+        let given: [(color: CGColor, at: CGFloat)] = all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }
+        let stops: [Ink.Stop] = list.isOfContext ? Self.inContext(given) : CGGradient(layer: given).stops
         // It is made in a square of 1 by 1 and drawn out with it: from corner to corner, the other two corners have the same colour.
         let a = startPoint, b = endPoint, room = CGAffineTransform(a: bounds.width, b: 0, c: 0, d: bounds.height, tx: bounds.minX, ty: bounds.minY)
         switch type {

@@ -9,7 +9,6 @@ import Foundation
     override var spreads: Bool { true }
     override func writeLayers(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
         var turn = sublayerTransform == CATransform3DIdentity ? CATransform3DIdentity : around(sublayerTransform)
-        if let flip { turn = turn.then(CATransform3D(flip)) }
         if let under { turn = turn.then(under) }
         // What is farther from who looks comes first, by the middle of each.
         let all = (sublayers ?? []).filter { !$0.isHidden }.enumerated().map { i, one in
@@ -208,6 +207,7 @@ extension CALayer {
     }
     open override func draw(in ctx: CGContext) {
         var y = bounds.minY
+        if !contentsAreFlipped() { ctx.concatenate(over) }
         ctx.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
         for l in lines(in: bounds.height) {
             let (up, down, lead) = l.room, wide = l.width - CGFloat(CTLineGetTrailingWhitespaceWidth(l))
