@@ -154,15 +154,25 @@ public final class NWPathMonitor: AsyncSequence, @unchecked Sendable {
     }
 }
 
-public enum NWError: Error, Equatable, Sendable { case posix(POSIXErrorCode), dns(Int32), tls(OSStatus), wifiAware(Int32) }
+// The errors of DNS, which apps compare with by these names
+public typealias DNSServiceErrorType = Int32
+public let kDNSServiceErr_NoError = 0
+public let kDNSServiceErr_Unknown = -65537, kDNSServiceErr_NoSuchName = -65538, kDNSServiceErr_NoMemory = -65539, kDNSServiceErr_BadParam = -65540, kDNSServiceErr_BadReference = -65541
+public let kDNSServiceErr_BadState = -65542, kDNSServiceErr_BadFlags = -65543, kDNSServiceErr_Unsupported = -65544, kDNSServiceErr_NotInitialized = -65545, kDNSServiceErr_AlreadyRegistered = -65547
+public let kDNSServiceErr_NameConflict = -65548, kDNSServiceErr_Invalid = -65549, kDNSServiceErr_Firewall = -65550, kDNSServiceErr_Incompatible = -65551, kDNSServiceErr_BadInterfaceIndex = -65552
+public let kDNSServiceErr_Refused = -65553, kDNSServiceErr_NoSuchRecord = -65554, kDNSServiceErr_NoAuth = -65555, kDNSServiceErr_NoSuchKey = -65556, kDNSServiceErr_NATTraversal = -65557
+public let kDNSServiceErr_DoubleNAT = -65558, kDNSServiceErr_BadTime = -65559, kDNSServiceErr_BadSig = -65560, kDNSServiceErr_BadKey = -65561, kDNSServiceErr_Transient = -65562
+public let kDNSServiceErr_ServiceNotRunning = -65563, kDNSServiceErr_NATPortMappingUnsupported = -65564, kDNSServiceErr_NATPortMappingDisabled = -65565, kDNSServiceErr_NoRouter = -65566, kDNSServiceErr_PollingMode = -65567
+public let kDNSServiceErr_Timeout = -65568, kDNSServiceErr_DefunctConnection = -65569, kDNSServiceErr_PolicyDenied = -65570, kDNSServiceErr_NotPermitted = -65571
+
+public enum NWError: Error, Equatable, Sendable { case posix(POSIXErrorCode), dns(DNSServiceErrorType), tls(OSStatus), wifiAware(Int32) }
 extension NWError: CustomNSError, CustomDebugStringConvertible {
     private static let names: [Int32: String] = [-65571: "NotPermitted", -65570: "PolicyDenied", -65569: "DefunctConnection", -65568: "Timeout", -65567: "PollingMode", -65566: "NoRouter", -65565: "NATPortMappingDisabled", -65564: "NATPortMappingUnsupported", -65563: "ServiceNotRunning", -65562: "Transient", -65561: "BadKey", -65560: "BadSig", -65559: "BadTime", -65558: "DoubleNAT", -65557: "NATTraversal", -65556: "NoSuchKey", -65555: "NoAuth", -65554: "NoSuchRecord", -65553: "Refused", -65552: "BadInterfaceIndex", -65551: "Incompatible", -65550: "Firewall", -65549: "Invalid", -65548: "NameConflict", -65547: "AlreadyRegistered", -65545: "NotInitialized", -65544: "Unsupported", -65543: "BadFlags", -65542: "BadState", -65541: "BadReference", -65540: "BadParam", -65539: "NoMemory", -65538: "NoSuchName", -65537: "Unknown"]
-    private static let secure: [OSStatus: String] = [-9800: "SSL protocol error", -9808: "bad certificate format", -9810: "Internal error", -9813: "cert chain not verified by root", -9816: "connection closed without notice", -9824: "handshake failure", -9836: "bad protocol version", -9858: "handshake failed"]
     private var words: String {
         switch self {
         case .posix(let c): String(cString: strerror(c.rawValue))
         case .dns(let c): NWError.names[c] ?? "<INVALID ERROR CODE>"
-        case .tls(let c): NWError.secure[c] ?? SecCopyErrorMessageString(c, nil)! as String
+        case .tls(let c): SecCopyErrorMessageString(c, nil)! as String
         case .wifiAware(let c): unready("an error of Wi-Fi Aware, \(c)")
         }
     }
