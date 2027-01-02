@@ -1,3 +1,5 @@
+import std::mem
+
 // Declarations, their modifiers and attributes.
 
 // A word that can begin a declaration, or stand before it. The rest is decided by `declares`.
@@ -843,15 +845,44 @@ fn (p: mut Parser)->type_rest(
     if kind == Nk.Enum || kind == Nk.Extension {
         place = "at end of"
     }
+    let open: u32 = p.tok.at
     if kind == Nk.Protocol {
         p->want_last(Tk.LeftBrace, "expected '{' in protocol type")
     } else {
         p->want_last(Tk.LeftBrace, "expected '{' in ${what}")
     }
-    let members: u32 = p->member_items()
+    var members: u32 = 0
+    if p.leaves && p.failure == null && !p.is(Tk.RightBrace) {
+        members = p->members_or_none(open)
+    } else {
+        members = p->member_items()
+    }
     p->close(Tk.RightBrace, "expected '}' ${place} ${what}")
     let record: u32 = p.tree->list([generics, inherits, requirements, members, subject])
     return p->node(kind, at, name, mods, record)
+}
+
+// The members of a library's type, or what says that they wait for who asks for them. Its types
+// can't wait: a name is looked for among them without anybody asking for the type.
+fn (p: mut Parser)->members_or_none(open: u32) u32 {
+    var seen = Seen.new()
+    seen.of_type = true
+    let past: usize = p.past_group_noting(usize(open), mut seen)
+    p.overrides->append(own seen.overrides)
+    if seen.types || p.byte(past - 1) != '}' || open + 1 >= OPERATED {
+        // Where its blocks end is known by now.
+        let around: List<[2]u32> = mem::replace(mut p.blocks, own seen.blocks)
+        let members: u32 = p->member_items()
+        p.blocks = own around
+        return members
+    }
+    p.overriding->append(own seen.overriding)
+    // The brace is the token that comes next.
+    p->close_at(past - 1)
+    if seen.operators {
+        return UNREAD | OPERATED | (open + 1)
+    }
+    return UNREAD | (open + 1)
 }
 
 fn (p: mut Parser)->member_items() u32 {

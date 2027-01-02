@@ -261,29 +261,125 @@ fn (p: Parser).opens_string(i: usize) bool {
 
 // Past the bracket that closes the one at `i`; strings and comments inside count for nothing.
 pub fn (p: Parser).past_group(i: usize) usize {
-    var none = List<u32>.new()
-    return p.past_group_noting(i, mut none)
+    var seen = Seen.new()
+    return p.past_group_noting(i, mut seen)
 }
 
-// The same; `overrides` gets where `override` is said in it.
-pub fn (p: Parser).past_group_noting(i: usize, overrides: mut List<u32>) usize {
+// What is looked for in a group that is passed over
+struct Seen {
+    // Where `override` is said in it, but for what is right in a type
+    overrides: List<u32>,
+    // The group is the block of a type, and this is asked too:
+    of_type: bool,
+    // Where each block that is right in it begins and where it is over, in their order
+    blocks: List<[2]u32>,
+    // Whether a word is right in it, and not deeper, that begins a type, an alias or an associated
+    // type: it may be a name, but none is missing.
+    types: bool,
+    // Whether an operator is written right in it
+    operators: bool,
+    // Where `override` is said right in it
+    overriding: List<u32>,
+}
+
+fn Seen.new() Seen {
+    return Seen{
+        overrides: List<u32>.new(),
+        of_type: false,
+        blocks: List<[2]u32>.new(),
+        types: false,
+        operators: false,
+        overriding: List<u32>.new(),
+    }
+}
+
+// Looks at a word that is right in a type.
+fn (p: Parser).look_at(from: usize, end: usize, seen: mut Seen) {
+    match p.src[from] {
+        's', 'e', 'a', 'p', 't' => {
+            match p.src[from..<end] {
+                "struct", "enum", "actor", "protocol", "typealias", "associatedtype" => {
+                    seen.types = true
+                }
+                _ => {}
+            }
+        }
+        'o' => {
+            if p.src[from..<end] == "override" {
+                seen.overriding->push(u32(from))
+            }
+        }
+        'c' => {
+            if p.src[from..<end] == "class" {
+                // `class func` and `class var` are members of its own.
+                let next: usize = p.past_blanks(end)
+                match p.src[next..<p.word_end(next)] {
+                    "func", "var" => {}
+                    _ => seen.types = true
+                }
+            }
+        }
+        'f' => {
+            if p.src[from..<end] == "func" {
+                // `≠` is an operator, `é` the begin of a name.
+                let first: u8 = p.byte(p.past_blanks(end))
+                seen.operators = (
+                    seen.operators || first >= 128 || (first != '`' && !is_name_byte(first))
+                )
+            }
+        }
+        _ => {}
+    }
+}
+
+// Which bytes may mean something in a block that is passed over
+fn telling() [256]bool {
+    var all = [256]bool.filled(false)
+    for b in ['{', '}', '"', '#', '/', 'o'] {
+        all[usize(b)] = true
+    }
+    return all
+}
+
+// The same as `past_group`, and what is seen on the way
+fn (p: Parser).past_group_noting(i: usize, seen: mut Seen) usize {
     if stack::is_low() {
         // `"\("\("…")")"`: it ends nowhere.
         return p.src.len()
     }
+    let src: []u8 = p.src.bytes()
     var at: usize = i
     var depth: usize = 0
     // A body ends with its brace, whatever is wrong with the other brackets in it.
     let braces: bool = p.byte(i) == '{'
-    for at < p.src.len() {
-        match p.src[at] {
-            '{' => depth += 1
+    for at < src.len() {
+        if seen.of_type && depth == 1 {
+            if is_name_byte(src[at]) {
+                let end: usize = p.word_end(at)
+                p.look_at(at, end, mut seen)
+                at = end
+                continue
+            }
+        } else if braces && !p.telling[usize(src[at])] {
+            at += 1
+            continue
+        }
+        match src[at] {
+            '{' => {
+                depth += 1
+                if seen.of_type && depth == 2 {
+                    seen.blocks->push([u32(at), 0])
+                }
+            }
             '(', '[' => depth += usize(!braces)
             ')', '}', ']' => {
-                if p.src[at] == '}' || !braces {
+                if src[at] == '}' || !braces {
                     depth -= 1
                     if depth == 0 {
                         return at + 1
+                    }
+                    if seen.of_type && depth == 1 {
+                        seen.blocks[seen.blocks.len() - 1][1] = u32(at) + 1
                     }
                 }
             }
@@ -323,8 +419,8 @@ pub fn (p: Parser).past_group_noting(i: usize, overrides: mut List<u32>) usize {
                 }
             }
             'o' => {
-                if p.src[at..].starts_with("override ") {
-                    overrides->push(u32(at))
+                if p.byte(at + 1) == 'v' && p.src[at..].starts_with("override ") {
+                    seen.overrides->push(u32(at))
                 }
             }
             _ => {}
@@ -334,29 +430,57 @@ pub fn (p: Parser).past_group_noting(i: usize, overrides: mut List<u32>) usize {
     return at
 }
 
-// The name that is declared after the words that stand at a place: `override public func f()`;
-// or 0.
+// Where `override` is said in a part of the text that was left unread.
+pub fn (p: Parser).overriding_in(from: usize, to: usize) []u32 in p {
+    var first: usize = 0
+    var end: usize = p.overriding.len()
+    for first < end {
+        let half: usize = (first + end) / 2
+        if usize(p.overriding[half]) < from {
+            first = half + 1
+        } else {
+            end = half
+        }
+    }
+    for end < p.overriding.len() && usize(p.overriding[end]) < to {
+        end += 1
+    }
+    return p.overriding[first..<end]
+}
+
+// The name that is declared after the words that stand at a place: `override public func f()`.
+// `init` is one; 0 where it can't be told that quickly.
 pub fn (p: mut Parser)->name_declared(i: usize) u32 {
     var at: usize = i
     for _ in 0..<8 {
         let from: usize = at
+        if p.byte(at) == '@' {
+            at += 1
+        }
         for p.is_name_part(at) {
             at += 1
         }
-        let word: u32 = p.atoms->intern(p.src[from..<at])
-        for p.byte(at) == ' ' || p.byte(at) == '\n' || p.byte(at) == '`' {
-            at += 1
+        if at == from {
+            return 0
         }
-        if word == W_SUBSCRIPT {
+        let word: u32 = p.atoms->intern(p.src[from..<at])
+        if word == W_SUBSCRIPT || word == W_INIT {
             return word
         }
-        if at == from || word == W_INIT {
-            return 0
+        if p.byte(at) == '(' {
+            // `private(set)`, `@objc(name)`
+            at = p.past_group(at)
+        }
+        for p.byte(at) == ' ' || p.byte(at) == '\n' || p.byte(at) == '`' {
+            at += 1
         }
         if word == W_FUNC || word == W_VAR || word == W_LET {
             let name: usize = at
             for p.is_name_part(at) {
                 at += 1
+            }
+            if at == name {
+                return 0
             }
             return p.atoms->intern(p.src[name..<at])
         }

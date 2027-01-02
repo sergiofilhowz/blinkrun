@@ -287,7 +287,13 @@ pub const FN_KIND: usize = 7
 pub const TY_GENERICS: usize = 0
 pub const TY_INHERITS: usize = 1
 pub const TY_WHERE: usize = 2
+// Who wants the members of a type asks `members_in` of `Program` for them.
 pub const TY_MEMBERS: usize = 3
+// They haven't been read yet: what is left is where they begin. They end with the type's last
+// brace.
+pub const UNREAD: u32 = 0x80000000
+// Operators are among them.
+pub const OPERATED: u32 = 0x40000000
 // what an extension extends; the primary associated types of a protocol, a list of names
 pub const TY_SUBJECT: usize = 4
 
