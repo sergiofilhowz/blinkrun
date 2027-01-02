@@ -1,0 +1,70 @@
+nothing:a ["a", "a", "a", "a", "[\"a\"]", "", "nothing:a", "nil", "nil", "nothing:", "nothing:a/x", "false"]
+  as NSURL ["nil", "nil", "nil", "nil", "nil", "a", "nil"]
+  from NSURL ["", "", "", "", "[]", "", "nothing:a", "nil", "nil", "nothing:a", "nothing:a/x", "false"]
+  request ["", "", "", "", "[]", "", "nothing:a", "nil", "nil", "nothing:a", "nothing:a/x", "false"] ["", "", "", "", "[]", "", "nothing:a", "nil", "nil", "nothing:a", "nothing:a/x", "false"]
+  mutable   
+mailto:joe@a.test?subject=b ["joe@a.test", "joe@a.test", "joe@a.test", "joe@a.test", "[\"joe@a.test\"]", "test", "mailto:joe@a.test?subject=b", "nil", "subject=b", "mailto:?subject=b", "mailto:joe@a.test/x?subject=b", "false"]
+  as NSURL ["nil", "nil", "nil", "nil", "nil", "joe@a.test?subject=b", "nil"]
+  from NSURL ["", "", "", "", "[]", "", "mailto:joe@a.test?subject=b", "nil", "nil", "mailto:joe@a.test?subject=b", "mailto:joe@a.test/x?subject=b", "false"]
+  request ["", "", "", "", "[]", "", "mailto:joe@a.test?subject=b", "nil", "nil", "mailto:joe@a.test?subject=b", "mailto:joe@a.test/x?subject=b", "false"] ["", "", "", "", "[]", "", "mailto:joe@a.test?subject=b", "nil", "nil", "mailto:joe@a.test?subject=b", "mailto:joe@a.test/x?subject=b", "false"]
+  mutable   
+data:text/plain,abc ["text/plain,abc", "text/plain,abc", "text/plain,abc", "plain,abc", "[\"text\", \"plain,abc\"]", "", "data:text/plain,abc", "nil", "nil", "data:text/", "data:text/plain,abc/x", "false"]
+  as NSURL ["nil", "nil", "nil", "nil", "nil", "text/plain,abc", "nil"]
+  from NSURL ["", "", "", "", "[]", "", "data:text/plain,abc", "nil", "nil", "data:text/plain,abc", "data:text/plain,abc/x", "false"]
+  request ["", "", "", "", "[]", "", "data:text/plain,abc", "nil", "nil", "data:text/plain,abc", "data:text/plain,abc/x", "false"] ["", "", "", "", "[]", "", "data:text/plain,abc", "nil", "nil", "data:text/plain,abc", "data:text/plain,abc/x", "false"]
+  mutable   
+about:blank ["blank", "blank", "blank", "blank", "[\"blank\"]", "", "about:blank", "nil", "nil", "about:", "about:blank/x", "false"]
+  as NSURL ["nil", "nil", "nil", "nil", "nil", "blank", "nil"]
+  from NSURL ["", "", "", "", "[]", "", "about:blank", "nil", "nil", "about:blank", "about:blank/x", "false"]
+  request ["", "", "", "", "[]", "", "about:blank", "nil", "nil", "about:blank", "about:blank/x", "false"] ["", "", "", "", "[]", "", "about:blank", "nil", "nil", "about:blank", "about:blank/x", "false"]
+  mutable   
+tel:123 ["123", "123", "123", "123", "[\"123\"]", "", "tel:123", "nil", "nil", "tel:", "tel:123/x", "false"]
+  as NSURL ["nil", "nil", "nil", "nil", "nil", "123", "nil"]
+  from NSURL ["", "", "", "", "[]", "", "tel:123", "nil", "nil", "tel:123", "tel:123/x", "false"]
+  request ["", "", "", "", "[]", "", "tel:123", "nil", "nil", "tel:123", "tel:123/x", "false"] ["", "", "", "", "[]", "", "tel:123", "nil", "nil", "tel:123", "tel:123/x", "false"]
+  mutable   
+nothing:/a ["/a", "/a", "/a", "a", "[\"/\", \"a\"]", "", "nothing:/a", "nil", "nil", "nothing:/", "nothing:/a/x", "false"]
+  as NSURL ["/a", "/a", "a", "[\"/\", \"a\"]", "", "/a", "nil"]
+  from NSURL ["/a", "/a", "/a", "a", "[\"/\", \"a\"]", "", "nothing:/a", "nil", "nil", "nothing:/", "nothing:/a/x", "false"]
+  request ["/a", "/a", "/a", "a", "[\"/\", \"a\"]", "", "nothing:/a", "nil", "nil", "nothing:/", "nothing:/a/x", "false"] ["/a", "/a", "/a", "a", "[\"/\", \"a\"]", "", "nothing:/a", "nil", "nil", "nothing:/", "nothing:/a/x", "false"]
+  mutable /a /a /a
+a:b/c ["b/c", "b/c", "b/c", "c", "[\"b\", \"c\"]", "", "a:b/c", "nil", "nil", "a:b/", "a:b/c/x", "false"]
+  as NSURL ["nil", "nil", "nil", "nil", "nil", "b/c", "nil"]
+  from NSURL ["", "", "", "", "[]", "", "a:b/c", "nil", "nil", "a:b/c", "a:b/c/x", "false"]
+  request ["", "", "", "", "[]", "", "a:b/c", "nil", "nil", "a:b/c", "a:b/c/x", "false"] ["", "", "", "", "[]", "", "a:b/c", "nil", "nil", "a:b/c", "a:b/c/x", "false"]
+  mutable   
+a:b/c.d/ ["b/c.d", "b/c.d", "b/c.d/", "c.d", "[\"b\", \"c.d\"]", "d", "a:b/c.d/", "nil", "nil", "a:b/", "a:b/c.d/x", "true"]
+  as NSURL ["nil", "nil", "nil", "nil", "nil", "b/c.d/", "nil"]
+  from NSURL ["", "", "", "", "[]", "", "a:b/c.d/", "nil", "nil", "a:b/c.d/", "a:b/c.d/x", "true"]
+  request ["", "", "", "", "[]", "", "a:b/c.d/", "nil", "nil", "a:b/c.d/", "a:b/c.d/x", "true"] ["", "", "", "", "[]", "", "a:b/c.d/", "nil", "nil", "a:b/c.d/", "a:b/c.d/x", "true"]
+  mutable   
+session GET /drop -1005 3
+connection GET /drop -1005 3
+classic GET /drop -1005 3
+session HEAD /drop -1005 3
+connection HEAD /drop -1005 3
+classic HEAD /drop -1005 3
+session PUT /drop -1005 1
+connection PUT /drop -1005 1
+classic PUT /drop -1005 1
+session POST /drop -1005 1
+connection POST /drop -1005 1
+classic POST /drop -1005 1
+session DELETE /drop -1005 1
+connection DELETE /drop -1005 1
+classic DELETE /drop -1005 1
+session GET /once 200 2 2
+connection GET /once 200 2 2
+classic GET /once 200 2 2
+session POST /once -1005 1
+connection POST /once -1005 1
+classic POST /once -1005 1
+session GET /part -1017 3
+connection GET /part -1017 3
+classic GET /part -1017 3
+session GET /half -1005 1
+connection GET /half -1005 1
+classic GET /half -1005 1
+kept session 2
+kept connection 2
+exit 0

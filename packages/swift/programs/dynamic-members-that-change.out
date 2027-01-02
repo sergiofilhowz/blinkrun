@@ -1,0 +1,7 @@
+set 42
+get
+set 43
+get
+set ab
+43 ab
+exit 0

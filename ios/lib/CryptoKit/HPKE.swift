@@ -106,7 +106,7 @@ public enum HPKE: Sendable {
             try self.init(recipientKey, ciphersuite, info, (key.sharedSecretFromKeyAgreement, key.publicKey.hpkeRepresentation(kem: ciphersuite.kem)), presharedKey, presharedKeyIdentifier)
         }
         public init<PK: HPKEKEMPublicKey>(recipientKey: PK, ciphersuite: Ciphersuite, info: Data) throws {
-            _ = try recipientKey.hpkeRepresentation(kem: ciphersuite.kem)
+            // A suite for other keys is taken too, as by Apple's.
             let r = try recipientKey.encapsulate()
             encapsulatedKey = r.encapsulated
             context = Context(ciphersuite, r.sharedSecret.sb.bytes, Array(info), nil, [], known: false)
@@ -134,7 +134,6 @@ public enum HPKE: Sendable {
         public init<SK: HPKEDiffieHellmanPrivateKey>(privateKey: SK, ciphersuite: Ciphersuite, info: Data, encapsulatedKey: Data, authenticatedBy key: SK.PublicKey) throws { try self.init(privateKey, ciphersuite, info, encapsulatedKey, key, nil, Data()) }
         public init<SK: HPKEDiffieHellmanPrivateKey>(privateKey: SK, ciphersuite: Ciphersuite, info: Data, encapsulatedKey: Data, authenticatedBy key: SK.PublicKey, presharedKey: SymmetricKey, presharedKeyIdentifier: Data) throws { try self.init(privateKey, ciphersuite, info, encapsulatedKey, key, presharedKey, presharedKeyIdentifier) }
         public init<SK: HPKEKEMPrivateKey>(privateKey: SK, ciphersuite: Ciphersuite, info: Data, encapsulatedKey: Data) throws {
-            _ = try privateKey.publicKey.hpkeRepresentation(kem: ciphersuite.kem)
             context = Context(ciphersuite, try privateKey.decapsulate(encapsulatedKey).sb.bytes, Array(info), nil, [], known: false)
         }
         public mutating func open<C: DataProtocol, A: DataProtocol>(_ ciphertext: C, authenticating aad: A) throws -> Data {

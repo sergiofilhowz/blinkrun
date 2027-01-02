@@ -182,6 +182,9 @@ scripts. An app without a web view has nothing of it: no thread, no realm, no me
   pages, what they load and their sockets, and `NSAllowsArbitraryLoadsInWebContent` goes before `NSAllowsArbitraryLoads`. A view that stays with the app's own domains (`WKAppBoundDomains`) fails elsewhere; one that doesn't say so goes
   there, but the app has no scripts and no ears there.
 - **All or nothing.** With `suppressesIncrementalRendering` the pictures of a page wait until it is whole. One that is loaded without what it asks for (`loadsSubresources`) has a list of rules of ours that blocks the rest.
+- **On paper.** What `viewPrintFormatter()` gives of a web view is the page laid out anew for the sheets, with what it says for `print`, a third smaller than on the screen; afterwards it is as it was. A line, a picture and what the page wants
+  together are on one sheet whole. What is behind the words is left out unless the app (`shouldPrintBackgrounds`) or the page (`print-color-adjust`) wants it. Each sheet is a picture of two dots for each point, with its words over it without ink, as in
+  the PDF of a whole page.
 - **Order.** What an app hears of a navigation comes in the order that Apple's answers show (`ios-web-order`): the action, the start, the response, the commit, the end, and between them the observers. A script's result comes before what the
   script led to. The title comes by itself, mostly after the end.
 - **Safari and signing in.** `SFSafariViewController` and `ASWebAuthenticationSession` are a `WKWebView` of the library with Safari's bars around it. A PDF is drawn by the library's own reader, page under page.
@@ -195,8 +198,11 @@ What differs from an iPhone's, and is known:
 - A navigation that waits for the app's answer takes the place of the one before it at once; WebKit keeps that one until the answer is there.
 - A custom scheme's handler gets no preflight, a download that broke off isn't taken up again, and how far an inner part is pulled over its end isn't seen.
 - A PDF has no text to find and no links.
-- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. The camera, proxies, links for what is
-  found in plain text (`dataDetectorTypes`), Lockdown Mode, the reading list and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+- A link that is held has no picture of the page behind it, and Safari has no reader. What a menu over a page has is from what is known of WebKit, not yet from Apple's answers. The camera, proxies, Lockdown Mode, the reading list and the page that asks whether to go on without HTTPS (`userMediatedFallbackToHTTP`) are missing by name, each where a page needs it.
+- With `dataDetectorTypes` addresses of the web and of mail and telephone numbers become links once, when the page is there; dates, postal addresses, parcels and flights stay text, as does what is in a frame of another site, and a
+  note says so. What the links are like is from what is known of WebKit, not yet from Apple's answers.
+- On paper what is fixed is there once, not on each sheet, and a margin that a sheet ends in goes on at the top of the next one. How large a page is printed, where it is cut and what is left out is from what is known of WebKit, not yet from
+  Apple's answers. HTML without a web view (`UIMarkupTextPrintFormatter`) is missing by name.
 - A page that is in no window goes on as it was, whatever `inactiveSchedulingPolicy` says.
 - Some settings have nothing to change here, as on a simulator: there is no other device to play on (AirPlay), no list of dangerous pages (`isFraudulentWebsiteWarningEnabled`) nor of sites that need a hand (`isSiteSpecificQuirksModeEnabled`), no Screen
   Time and no Writing Tools; the keyboard guesses no words (`allowsInlinePredictions`) and has no stickers (`supportsAdaptiveImageGlyph`).
@@ -204,6 +210,12 @@ What differs from an iPhone's, and is known:
 - How the words that the bar has found are marked, and that another page puts the bar away, is from what is known of WebKit. `find(_:configuration:)` looks only in the page itself, not in its frames. Neither looks in what stands in a field.
 - `upgradeKnownHostsToHTTPS` changes nothing: WebKit has a list of such hosts, we have none. Who a page as on a Mac says that it is, and what fails for want of HTTPS, is from what is known of WebKit too.
 - Nothing of a film is decoded, in a page as little as in a player: it is black, and goes by the clock. What it looks like with its controls, and in which order its events come, is from what is known of WebKit, not yet from Apple's answers.
+
+## Whose file it is
+
+With `BLINKRUN_FILES=1` in the environment that a program begins with (`-e BLINKRUN_FILES=1`, for tests `TEST_RUNNER_BLINKRUN_FILES=1` around the command), it is written to standard error where the program closes, reads or writes a number that no
+file has, reads from what can't be read (`EINVAL`), or one module closes what another has opened: what the file is, who does it, who opened it, who closed it, and the same of the one that had the number before. Whoever closes a number twice mostly
+closes somebody else's the second time, who then fails where nothing is wrong. It is `packages/swift/src/run/files.kova`; off, it costs nothing.
 
 ## Without a network
 

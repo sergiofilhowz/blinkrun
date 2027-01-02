@@ -66,7 +66,8 @@ import XCTest
         XCTAssertEqual(nav.navigationBar.frame, CGRect(x: 0, y: -54, width: 402, height: 54))
         XCTAssertEqual(c.tableView.contentOffset.y, -62)
         XCTAssertFalse(nav.navigationBar.isHidden)
-        try await Task.sleep(for: .milliseconds(400))
+        // It goes up in a third of a second, and later than that on a machine with much to do.
+        for _ in 0..<50 where !nav.navigationBar.isHidden { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(nav.navigationBar.isHidden)
         nav.setNavigationBarHidden(false, animated: false)
         w.layoutIfNeeded()

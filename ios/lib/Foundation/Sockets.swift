@@ -91,6 +91,7 @@ extension Load {
     }
     private func open(_ t: URLSessionWebSocketTask) throws {
         let key = Data((0..<16).map { _ in UInt8.random(in: 0...255) }).base64EncodedString(), session = session
+        try mayGoOpenly()
         let answer = try exchange([("Upgrade", "websocket"), ("Connection", "Upgrade"), ("Sec-WebSocket-Key", key), ("Sec-WebSocket-Version", "13"), ("Sec-WebSocket-Extensions", "permessage-deflate")], false)
         let r = answer.response, link = link!
         t.response = r
@@ -216,12 +217,14 @@ open class URLSessionStreamTask: URLSessionTask, @unchecked Sendable {
     private func time(_ t: TimeInterval) -> UInt64 { t > 0 && t < 1e9 ? _now(0) + UInt64(t * 1e9) : .max }
     open func readData(ofMinLength a: Int, maxLength b: Int, timeout: TimeInterval, completionHandler h: @escaping @Sendable (Data?, Bool, (any Error)?) -> Void) {
         if let gone { session?.call { h(nil, false, gone) }; return }
+        if captures || isCaptured { return tooLate { h(nil, $0 == nil, $0) } }
         reads.append(Reading(least: a, most: b, until: time(timeout), done: h))
         load?.wake()
     }
     public func readData(ofMinLength a: Int, maxLength b: Int, timeout: TimeInterval) async throws -> (Data?, Bool) { try await withCheckedThrowingContinuation { k in readData(ofMinLength: a, maxLength: b, timeout: timeout) { d, end, e in if let e { k.resume(throwing: e) } else { k.resume(returning: (d, end)) } } } }
     open func write(_ d: Data, timeout: TimeInterval, completionHandler h: @escaping @Sendable ((any Error)?) -> Void) {
         if let gone { session?.call { h(gone) }; return }
+        if captures || isCaptured { return tooLate(h) }
         writes.append(Writing(bytes: d.array, until: time(timeout), done: h))
         load?.wake()
     }
@@ -229,6 +232,13 @@ open class URLSessionStreamTask: URLSessionTask, @unchecked Sendable {
     /// What was asked for before is done, and then the connection is two streams, and the task is over.
     open func captureStreams() { if gone == nil { captures = true; load?.wake() } }
     fileprivate var captures = false
+    /// What is asked for after the streams were does nothing, and says so once they are there.
+    fileprivate var late: [((any Error)?) -> Void] = []
+    private func tooLate(_ h: @escaping ((any Error)?) -> Void) { if isCaptured { session?.call { h(nil) } } else { late.append(h) } }
+    /// Where it is the body of an answer: what came of it and wasn't read yet
+    var body: Pair?
+    var soonest: UInt64 { min(reads.first?.until ?? .max, writes.first?.until ?? .max) }
+    fileprivate var halved = false, deaf = false
     fileprivate(set) var isCaptured = false
     /// A connection that is there already
     var given: Link?
@@ -255,36 +265,63 @@ extension Load {
     private func tell(_ body: @escaping (any URLSessionStreamDelegate) -> Void) { tell { (d: any URLSessionTaskDelegate) in if let d = d as? any URLSessionStreamDelegate { body(d) } else { Unheard.say() } } }
     func stream(_ t: URLSessionStreamTask) throws {
         do { try both(t) } catch {
-            let e = Load.unmarked(error as NSError), (r, w) = (t.reads, t.writes)
-            t.gone = e
-            if let b = t.begun { t.begun = nil; session.call { b(e, true) } }
-            (t.reads, t.writes) = ([], [])
-            // The delegate hears of it first.
-            after = { [session] in session.call { for x in r { x.done(nil, false, e) }; for x in w { x.done(e) } } }
+            leave(t, error)
             throw error
         }
+    }
+    func leave(_ t: URLSessionStreamTask, _ error: any Error) {
+        let e = Load.unmarked(error as NSError), (r, w, l) = (t.reads, t.writes, t.late)
+        t.gone = e
+        if let b = t.begun { t.begun = nil; session.call { b(e, true) } }
+        (t.reads, t.writes, t.late) = ([], [], [])
+        if let b = t.body { b.over = true; b.reads.callAll(); b.input?.tell([]); if !t.isCaptured { close(t, 3) } }
+        // The delegate hears of it first.
+        after = { [session] in session.call { for x in r { x.done(nil, false, e) }; for x in w { x.done(e) }; for x in l { x(e) } } }
+    }
+    private func close(_ t: URLSessionStreamTask, _ ends: Int) {
+        let session = session
+        if ends & 1 != 0, !t.deaf { t.deaf = true; tell { $0.urlSession(session, readClosedFor: t) } }
+        if ends & 2 != 0, !t.halved { t.halved = true; tell { $0.urlSession(session, writeClosedFor: t) } }
+    }
+    private func captured(_ t: URLSessionStreamTask, _ two: (InputStream, OutputStream)) {
+        let (i, o) = two, session = session, late = t.late
+        (t.captures, t.isCaptured, t.state, t.late) = (false, true, .completed, [])
+        tell { $0.urlSession(session, streamTask: t, didBecome: i, outputStream: o) }
+        if !late.isEmpty { session.call { for l in late { l(nil) } } }
+    }
+    /// What the body of an answer became is read as it is unpacked. The request is long gone, so what is written waits until its time is over.
+    func serve(_ t: URLSessionStreamTask) {
+        let b = t.body!, session = session, now = _now(0)
+        while let r = t.reads.first, !b.held.isEmpty || b.over {
+            let n = min(r.most - r.got.count, b.held.count)
+            t.reads[0].got += b.held[..<n]
+            b.held.removeFirst(n)
+            t.countOfBytesReceived += Int64(n)
+            if t.reads[0].got.count < r.least, !b.over { break }
+            let d = t.reads.removeFirst().got, end = d.isEmpty && b.over
+            session.call { r.done(end ? nil : Data(whole: d), end, nil) }
+            if end { close(t, 1) }
+        }
+        if let r = t.reads.first, r.until <= now { t.reads.removeFirst(); let e = failure(-1001, stream: (-2102, 4)); session.call { r.done(Data(whole: r.got), false, e) } }
+        if let w = t.writes.first, w.until <= now { t.writes.removeFirst(); let e = failure(-1001, stream: (-2102, 4)); session.call { w.done(e) } }
+        if t.reads.isEmpty, t.closesRead { close(t, 1) }
+        if t.writes.isEmpty, t.closesWrite { close(t, 2) }
+        if t.captures, t.reads.isEmpty, t.writes.isEmpty { b.taken = { [weak self] in self?.wake() }; b.endsAtOnce = true; captured(t, Stream.pair(b, Pair(1 << 17))) }
+    }
+    /// All of the body is here: it's over once both ends are closed, or somebody else has them.
+    func stay(_ t: URLSessionStreamTask) throws {
+        t.body!.over = true
+        t.body!.reads.callAll()
+        t.body!.input?.tell([])
+        try check()
+        while !t.isCaptured, !(t.halved && t.deaf) { try wait(patient: true) }
     }
     private func both(_ t: URLSessionStreamTask) throws {
         now = URLSessionTaskTransactionMetrics(request)
         if let l = t.given { t.given = nil; has(l) } else if link == nil { _ = try connect(request.url!, fresh: false) }
         let link = link!, session = session
         if let b = t.begun { let all = t.before == nil; session.call { b(nil, all) } }
-        var halved = false, deaf = false
-        while true {
-            if let b = t.before, b == (0, 0), link.secure == nil { try secure(t.name ?? t.host); if let b = t.begun { session.call { b(nil, true) } } }
-            let waits = t.before != nil && link.secure == nil
-            while let w = t.writes.first, !waits || t.before!.writes > 0 {
-                if link.owes { let n = link.secure!.flush(); if n == -35 { break }; if n < 0 { throw failure(-1005) } }
-                let n = w.at == w.bytes.count ? 0 : w.bytes.withUnsafeBytes { link.give($0.baseAddress! + w.at, $0.count - w.at) }
-                if n == -35 { break }
-                // Only who wrote it hears that it didn't go.
-                if n < 0 { t.writes.removeFirst(); if waits { t.before!.writes -= 1 }; session.call { w.done(POSIXError(_nsError: NSError(domain: NSPOSIXErrorDomain, code: -n))) }; continue }
-                t.writes[0].at += n
-                t.countOfBytesSent += Int64(n)
-                if t.writes[0].at == w.bytes.count { t.writes.removeFirst(); if waits { t.before!.writes -= 1 }; session.call { w.done(nil) } }
-            }
-            if link.owes { let n = link.secure!.flush(); if n < 0, n != -35 { throw failure(-1005) } }
-            if t.closesWrite, !halved, t.writes.isEmpty, !link.owes { halved = true; link.secure?.close(); _ = _shutdown(link.file, 1); tell { $0.urlSession(session, writeClosedFor: t) } }
+        func reading(_ waits: Bool) throws {
             while let r = t.reads.first, !waits || t.before!.reads > 0 {
                 if link.count == 0, !t.ended {
                     let n = link.fill()
@@ -296,15 +333,34 @@ extension Load {
                 t.countOfBytesReceived += Int64(n)
                 if t.reads[0].got.count >= r.least || t.ended { if waits { t.before!.reads -= 1 }; let d = t.reads.removeFirst().got, end = d.isEmpty && t.ended; session.call { r.done(end ? nil : Data(whole: d), end, nil) } }
             }
+        }
+        while true {
+            if let b = t.before, b == (0, 0), link.secure == nil { try secure(t.name ?? t.host); if let b = t.begun { session.call { b(nil, true) } } }
+            let waits = t.before != nil && link.secure == nil
+            // What has come already is read before anything is sent.
+            if link.count > 0 { try reading(waits) }
+            while let w = t.writes.first, !waits || t.before!.writes > 0 {
+                if link.owes { let n = link.secure!.flush(); if n == -35 { break }; if n < 0 { throw failure(-1005) } }
+                let n = w.at == w.bytes.count ? 0 : w.bytes.withUnsafeBytes { link.give($0.baseAddress! + w.at, $0.count - w.at) }
+                if n == -35 { break }
+                // Only who wrote it hears that it didn't go.
+                if n < 0 { t.writes.removeFirst(); if waits { t.before!.writes -= 1 }; session.call { w.done(POSIXError(_nsError: NSError(domain: NSPOSIXErrorDomain, code: -n))) }; continue }
+                t.writes[0].at += n
+                t.countOfBytesSent += Int64(n)
+                if t.writes[0].at == w.bytes.count { t.writes.removeFirst(); if waits { t.before!.writes -= 1 }; session.call { w.done(nil) } }
+            }
+            if link.owes { let n = link.secure!.flush(); if n < 0, n != -35 { throw failure(-1005) } }
+            if t.closesWrite, !t.halved, t.writes.isEmpty, !link.owes { link.secure?.close(); _ = _shutdown(link.file, 1); close(t, 2) }
+            try reading(waits)
             if waits, t.before! == (0, 0) { continue }
             if t.captures, t.reads.isEmpty, t.writes.isEmpty, !link.owes {
-                let (i, o) = Stream.pair(Wire(hand()!, t.host, t.port))
-                (t.captures, t.isCaptured) = (false, true)
-                return tell { $0.urlSession(session, streamTask: t, didBecome: i, outputStream: o) }
+                let w = Wire(hand()!, t.host, t.port)
+                w.come.endsAtOnce = true
+                return captured(t, Stream.pair(w))
             }
-            if t.closesRead, !deaf, t.reads.isEmpty { deaf = true; tell { $0.urlSession(session, readClosedFor: t) } }
-            if halved && deaf { return }
-            let soon = min(t.reads.first?.until ?? .max, t.writes.first?.until ?? .max, limit)
+            if t.closesRead, t.reads.isEmpty { close(t, 1) }
+            if t.halved && t.deaf { return }
+            let soon = min(t.soonest, limit)
             if t.reads.isEmpty && t.writes.isEmpty && !link.owes { _wakeAt(_currentStack(), soon == .max ? 0 : soon); _park() } else { _ = _waitFiles([(link.file, (t.reads.isEmpty ? 0 : 1) | (t.writes.isEmpty && !link.owes ? 0 : 4))], until: soon) }
             try check()
             let now = _now(0)

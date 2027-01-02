@@ -15,9 +15,8 @@ extension BoardCoder {
         if let h = n.number("rowHeight") { t.rowHeight = h }
         if let c = n.whole("sectionIndexMinimumDisplayRowCount") { t.sectionIndexMinimumDisplayRowCount = c }
         if let h = n.number("estimatedRowHeight") { t.estimatedRowHeight = h }
-        // What Interface Builder writes into every table with groups is no wish: words there take the room that they need.
-        if let h = n.number("sectionHeaderHeight"), t.style == .plain || h != 18 { t.sectionHeaderHeight = h }
-        if let h = n.number("sectionFooterHeight"), t.style == .plain || h != 18 { t.sectionFooterHeight = h }
+        if let h = n.number("sectionHeaderHeight") { t.sectionHeaderHeight = h }
+        if let h = n.number("sectionFooterHeight") { t.sectionFooterHeight = h }
         if let h = n.number("estimatedSectionHeaderHeight") { t.estimatedSectionHeaderHeight = h }
         if let h = n.number("estimatedSectionFooterHeight") { t.estimatedSectionFooterHeight = h }
         if let s = n["separatorStyle"] { t.separatorStyle = s == "none" ? .none : .singleLine }

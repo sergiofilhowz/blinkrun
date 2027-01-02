@@ -72,12 +72,15 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
         .filter { a in a.activityType.map { excludedActivityTypes?.contains($0) != true } ?? true } }
     /// One of those that come later, in their order, and what the app calls all of it
     var name: String?
+    /// What the app shows of it
+    var face: UIImage? { didSet { if let face { head.show(face) } } }
     private var late: [Int: Any] = [:]
     func brings(_ o: Any, at i: Int) {
         late[i] = o
         activityItems = late.sorted { $0.key < $1.key }.map(\.value)
-        (shown, all) = (placeholders, able)
-        if isViewLoaded { head.show(shown.first, name); told.map(head.show); table.reloadData() }
+        shown = placeholders
+        all = able
+        if isViewLoaded { head.show(shown.first, name); told.map(head.show); if let face { head.show(face) }; table.reloadData() }
     }
     private let head = ShareHead()
     private lazy var table = UITableView(frame: .zero, style: .insetGrouped)
@@ -156,6 +159,7 @@ private final class ShareHead: UIView {
         default: break
         }
     }
+    func show(_ face: UIImage) { picture.image = face }
     /// The picture comes when it is loaded.
     func show(_ said: any Introduces) {
         let all = said.introduced

@@ -1,5 +1,5 @@
 // Loading by way of proxies: of the web, tunnels and SOCKS, by the dictionary of a session and by its ProxyConfigurations, for an NWConnection too, with
-// servers in this same program. UNMEASURED
+// servers in this same program. As Apple's, but for the order of what two do at once
 import Foundation
 import CFNetwork
 import Network
@@ -30,7 +30,7 @@ final class Server: @unchecked Sendable {
     func head(_ c: NWConnection, _ had: Data = Data(), _ f: @escaping @Sendable (String, Data) -> Void) {
         if let r = had.range(of: Data("\r\n\r\n".utf8)) {
             let h = String(decoding: had[..<r.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
-            log.add("heard " + h.map { $0.hasPrefix("User-Agent") ? "User-Agent" : $0 }.joined(separator: " | ").replacingOccurrences(of: ":\(port)", with: ":port")); f(h[0], had[r.upperBound...]); return
+            log.add("heard " + h.map { one in ["User-Agent", "Sec-WebSocket-Key"].first { one.hasPrefix($0) } ?? one }.joined(separator: " | ").replacingOccurrences(of: ":\(port)", with: ":port")); f(h[0], had[r.upperBound...]); return
         }
         c.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [self] d, _, end, e in if let d { head(c, had + d, f) } else if end || e != nil { log.add("ends" + (had.isEmpty ? "" : " after \(had.count)")); c.cancel() } }
     }
@@ -180,7 +180,7 @@ func asks() async {
     await part("web sockets") {
         let l = Log(), s = try await web(l, connect: "HTTP/1.1 403 No\r\nContent-Length: 0\r\n\r\n"), c = URLSessionConfiguration.ephemeral; c.connectionProxyDictionary = on("HTTP", s.port, on("HTTPS", s.port))
         let ears = Ears(l, nil), session = URLSession(configuration: c, delegate: ears, delegateQueue: nil); await withCheckedContinuation { k in ears.done = k; session.webSocketTask(with: URL(string: "ws://a.test/chat")!).resume() }; await withCheckedContinuation { k in ears.done = k; session.webSocketTask(with: URL(string: "wss://a.test/chat")!).resume() }
-        print("== web sockets"); for x in l.l.withLock({ l.all }) { print("  " + x.replacingOccurrences(of: "\(s.port)", with: "<proxy>")) }; session.invalidateAndCancel(); s.stop()
+        /* when the first one ends isn't in step with when the second begins */ print("== web sockets"); for x in l.l.withLock({ l.all }) where x != "ends" { print("  " + x.replacingOccurrences(of: "\(s.port)", with: "<proxy>")) }; session.invalidateAndCancel(); s.stop()
     }
 }
 func opt<T>(_ v: T?) -> String { v.map { "\($0)" } ?? "nil" }

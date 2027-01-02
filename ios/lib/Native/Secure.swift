@@ -9,7 +9,8 @@
 public final class _Secure {
     public enum Phase: Int { case shaking, judging, open, over, failed, signing }
     public enum Key: UInt8 { case p256, p384, p521, rsa }
-    private let one: Int, file: Int32
+    private let one: Int
+    private var file: Int32
     /// Whether there is something to send that the socket hasn't taken yet
     public private(set) var owes = true
     /// What signs for this side where it has shown a certificate: by the number that TLS has for the way, and nothing where it can't
@@ -23,6 +24,8 @@ public final class _Secure {
         one = all.withUnsafeBytes { _tls(0, 0, Int(bitPattern: $0.baseAddress), all.count) }
     }
     deinit { _ = _tls(9, one, 0, 0) }
+    /// The socket is closed, and its number may be another's: nothing more is read or sent.
+    public func leave() { file = -1 }
     private func tell(_ what: Int, _ b: [UInt8]) { _ = b.withUnsafeBytes { _tls(what, one, Int(bitPattern: $0.baseAddress), b.count) } }
     /// Who this side is: its certificates, its own first. It has to be known before the handshake needs it.
     public func show(_ key: Key, _ chain: [[UInt8]]) { tell(11, [key.rawValue] + chain.flatMap { [UInt8($0.count >> 16), UInt8($0.count >> 8 & 255), UInt8($0.count & 255)] + $0 }) }
@@ -40,7 +43,7 @@ public final class _Secure {
         return fact(4) != 0 ? _Secure.heard[n] ?? -9802 : _Secure.found[n] ?? -9838
     }
     private static let heard = [0: -9805, 10: -9819, 20: -9820, 21: -9821, 22: -9822, 30: -9823, 40: -9824, 41: -9825, 42: -9808, 43: -9826, 44: -9827, 45: -9828, 46: -9825, 47: -9830, 48: -9831, 49: -9832, 50: -9833, 51: -9834, 60: -9835, 70: -9836, 71: -9837, 80: -9838, 86: -9860, 90: -9839, 100: -9840, 110: -9800, 111: -9800, 112: -9800, 113: -9800, 114: -9808, 115: -9864, 116: -9829]
-    private static let found = [10: -9856, 20: -9846, 22: -9847, 40: -9858, 47: -9830, 50: -9859, 51: -9845, 70: -9836, 80: -9810, 109: -9858, 115: -9864, 116: -9829]
+    private static let found = [10: -9856, 20: -9846, 22: -9847, 40: -9858, 47: -9830, 50: -9859, 51: -9845, 70: -9836, 80: -9810, 109: -9858, 115: -9864, 116: -9863]
     private func name(_ what: Int) -> [UInt8] {
         let n = _tls(what, one, 0, 0)
         return [UInt8](unsafeUninitializedCapacity: n) { room, count in count = n == 0 ? 0 : _tls(what, one, Int(bitPattern: room.baseAddress), n) }

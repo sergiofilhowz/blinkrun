@@ -121,7 +121,9 @@ extension NSAttributedString {
             let b = one.room(a, range.lowerBound, 1e7)
             one.image(for: b, attributes: a, location: Mark(range.lowerBound), textContainer: nil)?.write(into: list, in: CGRect(x: x + from + b.minX, y: y - b.maxY, width: b.width, height: b.height), tint: ink(a[.foregroundColor]) ?? { if case .color(let c) = color { c } else { .black } }())
         }
-        let main = (a[.heldInk] as? HeldInk)?.make(HeldInk.room) ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
+        // What is below is seen by each part for itself.
+        func own(_ i: Ink) -> Ink { if case .below(let all, _) = i { return .below(all, CGRect(x: x + from, y: y - line.ascent, width: stop - from, height: line.ascent + line.descent)) }; return i }
+        let main = (a[.heldInk] as? HeldInk).map { own($0.make(HeldInk.room)) } ?? ink(a[.foregroundColor]).map { .color($0) } ?? (a[.link] != nil ? .color(tint ?? UIColor.tintColor.cgColor) : color)
         // Lines under words: as thick as the font says, to whole px, and below the letters.
         func rule(_ style: Int, _ c: Ink, _ middle: CGFloat, _ thick: CGFloat) {
             guard style & 0xF != 0 else { return }
@@ -175,7 +177,7 @@ extension UIImage {
                 }
                 if said?.isMany == true { dye = .own(i) }
             }
-            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, draws: said?.draws, opacity: opacity, blend: blend, moving: moving)
+            s.write(into: list, in: r, look: symbolLook, dye, value: more?.value.map { CGFloat($0) }, draws: said?.draws, opacity: opacity, blend: blend, moving: moving, soft: said?.isSoft == true)
         case .lines(let v) where v.pixels == nil || abs(r.width - v.size.width) + abs(r.height - v.size.height) < 0.01: v.write(into: list, in: r, tint: renderingMode == .alwaysTemplate || self.tint != nil && renderingMode != .alwaysOriginal ? ink : nil, blend: blend, opacity: opacity)
         case .pixels, .marks, .lines:
             guard let image = if case .lines(let v) = own { v.pixels } else if case .pixels(let c) = own { c } else { cgImage } else { return }
@@ -214,18 +216,26 @@ extension UIImage {
 nonisolated struct Edges {
     let caps: UIEdgeInsets, tiles: Bool
     func pieces(_ size: CGSize, _ r: CGRect) -> [(CGRect, CGRect)]? {
+        // Where there is no room for both edges they share what there is.
+        func less(_ a: CGFloat, _ b: CGFloat, _ room: CGFloat) -> CGFloat { a + b > room && a + b > 0 ? room / (a + b) : 1 }
+        let kx = less(caps.left, caps.right, r.width), ky = less(caps.top, caps.bottom, r.height)
         let xs = [0, caps.left, size.width - caps.right, size.width], ys = [0, caps.top, size.height - caps.bottom, size.height]
-        let us = [r.minX, r.minX + caps.left, r.maxX - caps.right, r.maxX], vs = [r.minY, r.minY + caps.top, r.maxY - caps.bottom, r.maxY]
+        let us = [r.minX, r.minX + caps.left * kx, r.maxX - caps.right * kx, r.maxX], vs = [r.minY, r.minY + caps.top * ky, r.maxY - caps.bottom * ky, r.maxY]
         var out: [(CGRect, CGRect)] = []
         for i in 0..<3 {
             for k in 0..<3 where xs[i + 1] > xs[i] && ys[k + 1] > ys[k] && us[i + 1] > us[i] && vs[k + 1] > vs[k] {
                 let from = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]), to = CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k])
-                guard tiles else { out.append((from, to)); continue }
+                // Only between the edges is it repeated.
+                let across = tiles && i == 1, down = tiles && k == 1
                 var y = to.minY
                 while y < to.maxY - 0.001 {
-                    let h = min(from.height, to.maxY - y)
+                    let h = down ? min(from.height, to.maxY - y) : to.height
                     var x = to.minX
-                    while x < to.maxX - 0.001 { let w = min(from.width, to.maxX - x); out.append((CGRect(x: from.minX, y: from.minY, width: w, height: h), CGRect(x: x, y: y, width: w, height: h))); x += w }
+                    while x < to.maxX - 0.001 {
+                        let w = across ? min(from.width, to.maxX - x) : to.width
+                        out.append((CGRect(x: from.minX, y: from.minY, width: across ? w : from.width, height: down ? h : from.height), CGRect(x: x, y: y, width: w, height: h)))
+                        x += w
+                    }
                     y += h
                 }
             }
@@ -249,21 +259,27 @@ extension UIView {
     }
     /// Where a picture of a size goes, as `contentMode` says.
     func place(_ s: CGSize) -> CGRect {
-        let g: CALayerContentsGravity = switch contentMode {
+        let r = CALayer.place(s, in: bounds, contentMode.gravity)
+        return CGRect(x: r.minX, y: bounds.minY + bounds.maxY - r.maxY, width: r.width, height: r.height)
+    }
+}
+extension UIView.ContentMode {
+    /// What it is to a layer, to which y goes up: its top is what one sees below.
+    nonisolated var gravity: CALayerContentsGravity {
+        switch self {
         case .scaleToFill, .redraw: .resize
         case .scaleAspectFit: .resizeAspect
         case .scaleAspectFill: .resizeAspectFill
         case .center: .center
-        case .top: .top
-        case .bottom: .bottom
+        case .top: .bottom
+        case .bottom: .top
         case .left: .left
         case .right: .right
-        case .topLeft: .topLeft
-        case .topRight: .topRight
-        case .bottomLeft: .bottomLeft
-        case .bottomRight: .bottomRight
+        case .topLeft: .bottomLeft
+        case .topRight: .bottomRight
+        case .bottomLeft: .topLeft
+        case .bottomRight: .topRight
         }
-        return CALayer.place(s, in: bounds, g)
     }
 }
 

@@ -39,6 +39,9 @@ IN_A_ROW modules_XCUIAutomation_Location_swift[] = {
 IN_A_ROW modules_XCUIAutomation_Interruptions_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Interruptions.swift" suffix(,)
 10};
+IN_A_ROW modules_XCUIAutomation_Home_swift[] = {
+#embed "../../ios/modules/XCUIAutomation/Home.swift" suffix(,)
+10};
 IN_A_ROW modules_XCUIAutomation_Elements_swift[] = {
 #embed "../../ios/modules/XCUIAutomation/Elements.swift" suffix(,)
 10};
@@ -122,6 +125,9 @@ IN_A_ROW modules_WebKit_Filling_swift[] = {
 10};
 IN_A_ROW modules_WebKit_Downloads_swift[] = {
 #embed "../../ios/modules/WebKit/Downloads.swift" suffix(,)
+10};
+IN_A_ROW modules_WebKit_Detecting_swift[] = {
+#embed "../../ios/modules/WebKit/Detecting.swift" suffix(,)
 10};
 IN_A_ROW modules_WebKit_Choices_swift[] = {
 #embed "../../ios/modules/WebKit/Choices.swift" suffix(,)
@@ -699,6 +705,9 @@ IN_A_ROW modules_SwiftUI_Tables_swift[] = {
 IN_A_ROW modules_SwiftUI_TabContents_swift[] = {
 #embed "../../ios/modules/SwiftUI/TabContents.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_SystemFormats_swift[] = {
+#embed "../../ios/modules/SwiftUI/SystemFormats.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Symbols_swift[] = {
 #embed "../../ios/modules/SwiftUI/Symbols.swift" suffix(,)
 10};
@@ -756,6 +765,9 @@ IN_A_ROW modules_SwiftUI_Pressing_swift[] = {
 IN_A_ROW modules_SwiftUI_Presenting_swift[] = {
 #embed "../../ios/modules/SwiftUI/Presenting.swift" suffix(,)
 10};
+IN_A_ROW modules_SwiftUI_Pinning_swift[] = {
+#embed "../../ios/modules/SwiftUI/Pinning.swift" suffix(,)
+10};
 IN_A_ROW modules_SwiftUI_Picked_swift[] = {
 #embed "../../ios/modules/SwiftUI/Picked.swift" suffix(,)
 10};
@@ -794,6 +806,9 @@ IN_A_ROW modules_SwiftUI_Menus_swift[] = {
 10};
 IN_A_ROW modules_SwiftUI_Looks_swift[] = {
 #embed "../../ios/modules/SwiftUI/Looks.swift" suffix(,)
+10};
+IN_A_ROW modules_SwiftUI_LiveText_swift[] = {
+#embed "../../ios/modules/SwiftUI/LiveText.swift" suffix(,)
 10};
 IN_A_ROW modules_SwiftUI_Letters_swift[] = {
 #embed "../../ios/modules/SwiftUI/Letters.swift" suffix(,)
@@ -1095,6 +1110,9 @@ IN_A_ROW modules_QuartzCore_Emitters_swift[] = {
 IN_A_ROW modules_QuartzCore_Drawing_swift[] = {
 #embed "../../ios/modules/QuartzCore/Drawing.swift" suffix(,)
 10};
+IN_A_ROW modules_QuartzCore_Curl_swift[] = {
+#embed "../../ios/modules/QuartzCore/Curl.swift" suffix(,)
+10};
 IN_A_ROW modules_QuartzCore_Animations_swift[] = {
 #embed "../../ios/modules/QuartzCore/Animations.swift" suffix(,)
 10};
@@ -1289,6 +1307,9 @@ IN_A_ROW modules_MapKit_AnnotationViews_swift[] = {
 10};
 IN_A_ROW modules_ManagedSettings_ManagedSettings_swift[] = {
 #embed "../../ios/modules/ManagedSettings/ManagedSettings.swift" suffix(,)
+10};
+IN_A_ROW modules_LocalAuthentication_Rights_swift[] = {
+#embed "../../ios/modules/LocalAuthentication/Rights.swift" suffix(,)
 10};
 IN_A_ROW modules_LocalAuthentication_LocalAuthentication_swift[] = {
 #embed "../../ios/modules/LocalAuthentication/LocalAuthentication.swift" suffix(,)
@@ -2399,6 +2420,9 @@ IN_A_ROW lib_Foundation_ErrorCodes_swift[] = {
 10};
 IN_A_ROW lib_Foundation_DispatchData_swift[] = {
 #embed "../../ios/lib/Foundation/DispatchData.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_DiscreteFormatStyle_swift[] = {
+#embed "../../ios/lib/Foundation/DiscreteFormatStyle.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_Decimal_swift[] = {
 #embed "../../ios/lib/Foundation/Decimal.swift" suffix(,)
@@ -3690,6 +3714,7 @@ static const struct {
     {"lib/Foundation/DatePattern.swift", lib_Foundation_DatePattern_swift, sizeof lib_Foundation_DatePattern_swift - 1},
     {"lib/Foundation/DateStyle.swift", lib_Foundation_DateStyle_swift, sizeof lib_Foundation_DateStyle_swift - 1},
     {"lib/Foundation/Decimal.swift", lib_Foundation_Decimal_swift, sizeof lib_Foundation_Decimal_swift - 1},
+    {"lib/Foundation/DiscreteFormatStyle.swift", lib_Foundation_DiscreteFormatStyle_swift, sizeof lib_Foundation_DiscreteFormatStyle_swift - 1},
     {"lib/Foundation/DispatchData.swift", lib_Foundation_DispatchData_swift, sizeof lib_Foundation_DispatchData_swift - 1},
     {"lib/Foundation/ErrorCodes.swift", lib_Foundation_ErrorCodes_swift, sizeof lib_Foundation_ErrorCodes_swift - 1},
     {"lib/Foundation/Errors.swift", lib_Foundation_Errors_swift, sizeof lib_Foundation_Errors_swift - 1},
@@ -4060,6 +4085,7 @@ static const struct {
     {"modules/LinkPresentation/LinkPresentation.swift", modules_LinkPresentation_LinkPresentation_swift, sizeof modules_LinkPresentation_LinkPresentation_swift - 1},
     {"modules/LiveCommunicationKit/LiveCommunicationKit.swift", modules_LiveCommunicationKit_LiveCommunicationKit_swift, sizeof modules_LiveCommunicationKit_LiveCommunicationKit_swift - 1},
     {"modules/LocalAuthentication/LocalAuthentication.swift", modules_LocalAuthentication_LocalAuthentication_swift, sizeof modules_LocalAuthentication_LocalAuthentication_swift - 1},
+    {"modules/LocalAuthentication/Rights.swift", modules_LocalAuthentication_Rights_swift, sizeof modules_LocalAuthentication_Rights_swift - 1},
     {"modules/ManagedSettings/ManagedSettings.swift", modules_ManagedSettings_ManagedSettings_swift, sizeof modules_ManagedSettings_ManagedSettings_swift - 1},
     {"modules/MapKit/AnnotationViews.swift", modules_MapKit_AnnotationViews_swift, sizeof modules_MapKit_AnnotationViews_swift - 1},
     {"modules/MapKit/Camera.swift", modules_MapKit_Camera_swift, sizeof modules_MapKit_Camera_swift - 1},
@@ -4125,6 +4151,7 @@ static const struct {
     {"modules/PushKit/PushKit.swift", modules_PushKit_PushKit_swift, sizeof modules_PushKit_PushKit_swift - 1},
     {"modules/PushToTalk/PushToTalk.swift", modules_PushToTalk_PushToTalk_swift, sizeof modules_PushToTalk_PushToTalk_swift - 1},
     {"modules/QuartzCore/Animations.swift", modules_QuartzCore_Animations_swift, sizeof modules_QuartzCore_Animations_swift - 1},
+    {"modules/QuartzCore/Curl.swift", modules_QuartzCore_Curl_swift, sizeof modules_QuartzCore_Curl_swift - 1},
     {"modules/QuartzCore/Drawing.swift", modules_QuartzCore_Drawing_swift, sizeof modules_QuartzCore_Drawing_swift - 1},
     {"modules/QuartzCore/Emitters.swift", modules_QuartzCore_Emitters_swift, sizeof modules_QuartzCore_Emitters_swift - 1},
     {"modules/QuartzCore/Kinds.swift", modules_QuartzCore_Kinds_swift, sizeof modules_QuartzCore_Kinds_swift - 1},
@@ -4225,6 +4252,7 @@ static const struct {
     {"modules/SwiftUI/Lazy.swift", modules_SwiftUI_Lazy_swift, sizeof modules_SwiftUI_Lazy_swift - 1},
     {"modules/SwiftUI/Lent.swift", modules_SwiftUI_Lent_swift, sizeof modules_SwiftUI_Lent_swift - 1},
     {"modules/SwiftUI/Letters.swift", modules_SwiftUI_Letters_swift, sizeof modules_SwiftUI_Letters_swift - 1},
+    {"modules/SwiftUI/LiveText.swift", modules_SwiftUI_LiveText_swift, sizeof modules_SwiftUI_LiveText_swift - 1},
     {"modules/SwiftUI/Looks.swift", modules_SwiftUI_Looks_swift, sizeof modules_SwiftUI_Looks_swift - 1},
     {"modules/SwiftUI/Menus.swift", modules_SwiftUI_Menus_swift, sizeof modules_SwiftUI_Menus_swift - 1},
     {"modules/SwiftUI/Meshes.swift", modules_SwiftUI_Meshes_swift, sizeof modules_SwiftUI_Meshes_swift - 1},
@@ -4238,6 +4266,7 @@ static const struct {
     {"modules/SwiftUI/Parts.swift", modules_SwiftUI_Parts_swift, sizeof modules_SwiftUI_Parts_swift - 1},
     {"modules/SwiftUI/Phases.swift", modules_SwiftUI_Phases_swift, sizeof modules_SwiftUI_Phases_swift - 1},
     {"modules/SwiftUI/Picked.swift", modules_SwiftUI_Picked_swift, sizeof modules_SwiftUI_Picked_swift - 1},
+    {"modules/SwiftUI/Pinning.swift", modules_SwiftUI_Pinning_swift, sizeof modules_SwiftUI_Pinning_swift - 1},
     {"modules/SwiftUI/Presenting.swift", modules_SwiftUI_Presenting_swift, sizeof modules_SwiftUI_Presenting_swift - 1},
     {"modules/SwiftUI/Pressing.swift", modules_SwiftUI_Pressing_swift, sizeof modules_SwiftUI_Pressing_swift - 1},
     {"modules/SwiftUI/Recognizers.swift", modules_SwiftUI_Recognizers_swift, sizeof modules_SwiftUI_Recognizers_swift - 1},
@@ -4257,6 +4286,7 @@ static const struct {
     {"modules/SwiftUI/State.swift", modules_SwiftUI_State_swift, sizeof modules_SwiftUI_State_swift - 1},
     {"modules/SwiftUI/Styles.swift", modules_SwiftUI_Styles_swift, sizeof modules_SwiftUI_Styles_swift - 1},
     {"modules/SwiftUI/Symbols.swift", modules_SwiftUI_Symbols_swift, sizeof modules_SwiftUI_Symbols_swift - 1},
+    {"modules/SwiftUI/SystemFormats.swift", modules_SwiftUI_SystemFormats_swift, sizeof modules_SwiftUI_SystemFormats_swift - 1},
     {"modules/SwiftUI/TabContents.swift", modules_SwiftUI_TabContents_swift, sizeof modules_SwiftUI_TabContents_swift - 1},
     {"modules/SwiftUI/Tables.swift", modules_SwiftUI_Tables_swift, sizeof modules_SwiftUI_Tables_swift - 1},
     {"modules/SwiftUI/Tabs.swift", modules_SwiftUI_Tabs_swift, sizeof modules_SwiftUI_Tabs_swift - 1},
@@ -4449,6 +4479,7 @@ static const struct {
     {"modules/WeatherKit/WeatherKit.swift", modules_WeatherKit_WeatherKit_swift, sizeof modules_WeatherKit_WeatherKit_swift - 1},
     {"modules/WebKit/Challenges.swift", modules_WebKit_Challenges_swift, sizeof modules_WebKit_Challenges_swift - 1},
     {"modules/WebKit/Choices.swift", modules_WebKit_Choices_swift, sizeof modules_WebKit_Choices_swift - 1},
+    {"modules/WebKit/Detecting.swift", modules_WebKit_Detecting_swift, sizeof modules_WebKit_Detecting_swift - 1},
     {"modules/WebKit/Downloads.swift", modules_WebKit_Downloads_swift, sizeof modules_WebKit_Downloads_swift - 1},
     {"modules/WebKit/Filling.swift", modules_WebKit_Filling_swift, sizeof modules_WebKit_Filling_swift - 1},
     {"modules/WebKit/Films.swift", modules_WebKit_Films_swift, sizeof modules_WebKit_Films_swift - 1},
@@ -4477,6 +4508,7 @@ static const struct {
     {"modules/XCUIAutomation/Application.swift", modules_XCUIAutomation_Application_swift, sizeof modules_XCUIAutomation_Application_swift - 1},
     {"modules/XCUIAutomation/Audits.swift", modules_XCUIAutomation_Audits_swift, sizeof modules_XCUIAutomation_Audits_swift - 1},
     {"modules/XCUIAutomation/Elements.swift", modules_XCUIAutomation_Elements_swift, sizeof modules_XCUIAutomation_Elements_swift - 1},
+    {"modules/XCUIAutomation/Home.swift", modules_XCUIAutomation_Home_swift, sizeof modules_XCUIAutomation_Home_swift - 1},
     {"modules/XCUIAutomation/Interruptions.swift", modules_XCUIAutomation_Interruptions_swift, sizeof modules_XCUIAutomation_Interruptions_swift - 1},
     {"modules/XCUIAutomation/Location.swift", modules_XCUIAutomation_Location_swift, sizeof modules_XCUIAutomation_Location_swift - 1},
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},

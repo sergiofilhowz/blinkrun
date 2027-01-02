@@ -15,7 +15,7 @@ class Link {
     /// What is small goes at once: it isn't kept until the other end has said that it has what went before.
     init(_ k: String, _ f: Int32) { (key, file) = (k, f); if f >= 0 { (own, peer) = (_ownAddress(f), _peerAddress(f)); _ = _setOption(f, 6, 1, 1) } }
     deinit { close() }
-    func close() { if file >= 0 { secure?.close(); _ = _native_close(file); file = -1 }; secure = nil; room?.deallocate(); room = nil; (from, to, mark) = (0, 0, nil) }
+    func close() { if file >= 0 { secure?.close(); secure?.leave(); _ = _native_close(file); file = -1 }; secure = nil; room?.deallocate(); room = nil; (from, to, mark) = (0, 0, nil) }
     /// Nobody waits for it: it needs no memory.
     func rest() { room?.deallocate(); room = nil; (from, to, mark) = (0, 0, nil); idle = _now(0) }
     /// Whether the other end is still there and has said nothing that wasn't asked for. A secured one may have: what its next time is to be like.
