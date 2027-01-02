@@ -325,15 +325,14 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return m->owed(home)
         }
         lang::Nk.Cast => {
-            let to: u32 = m->type_of_node(n.b)
             let v: Val = m->expr(n.a)
             m.node = node
             match n.c {
                 0 => return m->convert(v, type)
-                1 => return m->cast(v, to)
-                2 => return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+                1 => return m->cast_to(v, n.b)
+                2 => return m->unwrap(m->cast_to(v, n.b), code::TRAP_CAST)
                 _ => {
-                    let made: Val = m->cast(v, to)
+                    let made: Val = m->cast_to(v, n.b)
                     return m->has_some(made)
                 }
             }
@@ -787,17 +786,16 @@ fn (m: Maker).member_around() u32 {
     return ctx
 }
 
-// Whether that is one of a class, or of an extension of it
-fn (m: Maker).is_in_class() bool {
-    let ctx: u32 = m.member_around()
-    return ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind == lang::Dk.Class
-}
-
 // `Self`: of an object, its own class
 fn (m: mut Maker)->self_meta(type: u32) Val {
     let of: u32 = m.w.types.at(type).a
     if !m.is_class(of) {
         return m->meta(of)
+    }
+    // A closure has it from where it was made.
+    let kept: ?Bind = m.find(m.decl_of(of))
+    if kept != null {
+        return kept.val.as_type(type)
     }
     let ctx: u32 = m.member_around()
     // In a protocol's extension it is what the caller knows the value as, not what it turns out to
@@ -813,10 +811,6 @@ fn (m: mut Maker)->self_meta(type: u32) Val {
             if m.kind_of(v.type) == lang::Kd.Meta && v.n == 1 {
                 return Val.words(type, [v.v[0]])
             }
-        }
-        let held: ?Bind = m.find(OWN_CLASS)
-        if held != null && held.val.n == 1 {
-            return m->loaded(held.val).as_type(type)
         }
     }
     return m->meta(of)
@@ -977,8 +971,13 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
         m.c->put(no)
         m->close(mark)
     }
-    m->settle(m->nil(type), home)
-    m.c->jump(done)
+    if m.w->is_of_every_object(decl) {
+        let name: String = m.w.name_of(m.w.decl(decl).name)
+        m->unready("`${name}` asked of an `AnyObject` whose class isn't below NSObject")
+    } else {
+        m->settle(m->nil(type), home)
+        m.c->jump(done)
+    }
     m.c->put(done)
     return m->owed(home)
 }

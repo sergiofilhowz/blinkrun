@@ -54,7 +54,8 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
         while let one = at { if one == type { return true }; at = _native_superclass(one) }
         return false
     }
-    open class var superclass: AnyClass? { _native_superclass(self) }
+    open class func superclass() -> AnyClass? { _native_superclass(self) }
+    open var superclass: AnyClass? { _native_superclass(Swift.type(of: self)) }
     open class func description() -> String { className(self) }
     open class func initialize() {}
 
