@@ -104,7 +104,7 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         if gone.isEmpty, come.isEmpty, moved.isEmpty, updated.isEmpty { parts = new; return }
         guard let d = delegate else { parts = new; return }
         let me = _any
-        if hearsSnapshots(d) { parts = new; tell(d, new, updated); return }
+        if hearsSnapshots(d) { parts = new; tell(d, new, keptNow.filter { ($0 as? NSManagedObject).map { touched.contains($0) } ?? false }); return }
         d.controllerWillChangeContent?(me)
         parts = new
         d.controller?(me, didChangeContentWith: CollectionDifference(ids(gone, was, old, come, now, new))!)
@@ -116,13 +116,15 @@ open class NSFetchedResultsController<ResultType: NSFetchRequestResult>: NSObjec
         for o in updated { d.controller?(me, didChange: o, at: was[ObjectIdentifier(o)], for: .update, newIndexPath: now[ObjectIdentifier(o)]) }
         d.controllerDidChangeContent?(me)
     }
+    /// What a snapshot calls the section of a list that has none, as Apple's does
+    private static var only: String { "d69e6c783a242772974cfc99189691b88e9d37c3" }
     private func hearsSnapshots(_ d: any NSFetchedResultsControllerDelegate) -> Bool {
         let hears: ((NSFetchedResultsController<any NSFetchRequestResult>, NSDiffableDataSourceSnapshotReference) -> Void)? = d.controller(_:didChangeContentWith:)
         return hears != nil
     }
     private func tell(_ d: any NSFetchedResultsControllerDelegate, _ new: [Section], _ updated: [AnyObject]) {
         let s = NSDiffableDataSourceSnapshotReference()
-        s._sections = new.map { ($0.name, $0.all.compactMap { ($0 as? NSManagedObject)?._id ?? $0 as? NSManagedObjectID }) }
+        s._sections = new.map { (sectionNameKeyPath == nil ? Self.only : $0.name, $0.all.compactMap { ($0 as? NSManagedObject)?._id ?? $0 as? NSManagedObjectID }) }
         s._reloaded = updated.compactMap { ($0 as? NSManagedObject)?._id }
         d.controller?(_any, didChangeContentWith: s)
     }
