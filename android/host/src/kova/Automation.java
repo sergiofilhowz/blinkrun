@@ -95,11 +95,11 @@ final class Automation {
     static Bitmap picture() {
         Bitmap b = Bitmap.createBitmap(Screen.width, Screen.height, Bitmap.Config.ARGB_8888); b.eraseColor(Color.BLACK);
         onMain(() -> {
-            Canvas c = new Canvas(b); c.setDensity(Screen.dpi);
+            Canvas c = Render.on(b); c.setDensity(Screen.dpi);
             for (Screen.Window w : Screen.shown()) {
                 ViewRootImpl r = Screen.root(w.client); View v = r == null ? null : r.getView(); if (v == null || v.getWidth() == 0) continue;
                 if ((w.at.flags & WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) c.drawColor(Color.argb((int) (255 * w.at.dimAmount), 0, 0, 0));
-                Rect f = Screen.frame(r); int s = c.save(); c.translate(f.left, f.top + panned(v)); v.draw(c); c.restoreToCount(s);
+                Rect f = Screen.frame(r); int s = c.save(); c.translate(f.left, f.top + panned(v)); Render.draw(v, c); c.restoreToCount(s);
             }
         });
         return b;
@@ -120,7 +120,7 @@ final class Automation {
                 ViewRootImpl root = Screen.root(w.client); if (root == null || root.getView() == null || root.mSurface != from && own.getLong(root.mSurface) != own.getLong(from)) continue;
                 View v = root.getView(); Rect src = r <= l || b <= t ? new Rect(0, 0, v.getWidth(), v.getHeight()) : new Rect(l, t, r, b);
                 request.getDestinationBitmap(src.width(), src.height()); Field f = HardwareRenderer.CopyRequest.class.getDeclaredField("mDestinationBitmap"); f.setAccessible(true);
-                Bitmap to = (Bitmap) f.get(request); to.eraseColor(0); Canvas c = new Canvas(to); c.scale(to.getWidth() / (float) src.width(), to.getHeight() / (float) src.height()); c.translate(-src.left, panned(v) - src.top); v.draw(c); keep(to);
+                Bitmap to = (Bitmap) f.get(request); to.eraseColor(0); Canvas c = Render.on(to); c.scale(to.getWidth() / (float) src.width(), to.getHeight() / (float) src.height()); c.translate(-src.left, panned(v) - src.top); Render.draw(v, c); keep(to);
                 request.onCopyFinished(0); return;
             }
             request.onCopyFinished(3); // ERROR_SOURCE_NO_DATA
