@@ -40,7 +40,7 @@ final class Render {
         }
         static synchronized void nEnd(Object self, long animator) { Run r = all.get(animator); if (r != null) { long id = r.id = ++runs; Device.system(0, () -> end(animator, id)); } }
         /** How far it is, from 0 to 1, before its interpolator. */
-        static synchronized float at(RenderNodeAnimator a) { for (Run r : all.values()) if (r.of == a) return r.id == 0 ? 0 : r.ms == 0 ? 1 : Math.max(0, Math.min(1, (SystemClock.uptimeMillis() - r.from) / (float) r.ms)); return 1; }
+        private static synchronized float at(RenderNodeAnimator a) { for (Run r : all.values()) if (r.of == a) return r.id == 0 ? 0 : r.ms == 0 ? 1 : Math.max(0, Math.min(1, (SystemClock.uptimeMillis() - r.from) / (float) r.ms)); return 1; }
         private static void end(long animator, long id) throws Exception {
             RenderNodeAnimator of; synchronized (Animator.class) { Run r = all.get(animator); if (r == null || r.id != id) return; all.remove(animator); of = r.of; }
             Method m = RenderNodeAnimator.class.getDeclaredMethod("callOnFinished", RenderNodeAnimator.class); m.setAccessible(true); m.invoke(null, of);

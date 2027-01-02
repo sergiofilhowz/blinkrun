@@ -102,7 +102,7 @@ public final class Device {
             try { Class.forName(type); } catch (ClassNotFoundException e) { continue; }
             put(s.substring(0, at), type);
         }
-        put("package", Packages.service()); put("accessibility", Automation.accessibility()); put("connectivity", Net.service()); put("audio", Sound.service()); put("notification", Notices.service()); put("content", Messages.content()); put("clipboard", Clips.clipboard()); put("input", new Fake(android.hardware.input.IInputManager.class).on("injectInputEvent", a -> Automation.inject((InputEvent) a[0])).on("injectInputEventToTarget", a -> Automation.inject((InputEvent) a[0])).on("getInputDeviceIds", a -> Automation.keyboards()).on("getInputDevice", a -> Automation.keyboard((Integer) a[0]))); put("activity", manager()); put("activity_task", Activities.service()); put("window", Screen.manager());
+        put("package", Packages.service()); put("accessibility", Automation.accessibility()); put("connectivity", Net.service()); put("audio", Sound.service()); put("notification", Notices.service()); put("content", Messages.content()); put("clipboard", Clips.clipboard()); put("android.system.keystore2.IKeystoreService/default", Keys.service()); put("input", new Fake(android.hardware.input.IInputManager.class).on("injectInputEvent", a -> Automation.inject((InputEvent) a[0])).on("injectInputEventToTarget", a -> Automation.inject((InputEvent) a[0])).on("getInputDeviceIds", a -> Automation.keyboards()).on("getInputDevice", a -> Automation.keyboard((Integer) a[0]))); put("activity", manager()); put("activity_task", Activities.service()); put("window", Screen.manager());
         put("display", new Fake(android.hardware.display.IDisplayManager.class).on("getDisplayInfo", a -> (Integer) a[0] == 0 ? Screen.info() : null).on("getDisplayIds", a -> new int[] {0})
             .on("getPreferredWideGamutColorSpaceId", a -> 0).on("getOverlaySupport", a -> android.hardware.OverlayProperties.getDefault()).on("getStableDisplaySize", a -> new android.graphics.Point(Screen.width, Screen.height)));
         put("input_method", Edges.manager());
@@ -114,6 +114,7 @@ public final class Device {
         manager.on("getService2", a -> wrap(service((String) a[0]))).on("checkService2", a -> wrap(service((String) a[0])));
         manager.on("addService", a -> { services.put((String) a[0], (IBinder) a[1]); return null; });
         Field f = ServiceManager.class.getDeclaredField("sServiceManager"); f.setAccessible(true); f.set(null, manager.proxy);
+        android.security.keystore2.AndroidKeyStoreProvider.install();     // ZygoteInit does it
     }
 
     static IBinder service(String name) {
