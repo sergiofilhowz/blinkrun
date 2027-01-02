@@ -43,7 +43,7 @@ import CoreGraphics
     }
     private func go(_ up: Bool) { let v = now; step(up); if now != v, isContinuous { tell(.valueChanged, nil) } }
     open override func beginTracking(_ t: UITouch, with event: UIEvent?) -> Bool {
-        let up = (t.location(in: self).x >= 47) != (effectiveUserInterfaceLayoutDirection == .rightToLeft)
+        let up = (t.location(in: self).x >= bounds.width / 2) != (effectiveUserInterfaceLayoutDirection == .rightToLeft)
         (goesUp, turns, was) = (up, 0, now)
         go(up)
         if autorepeat { again(after: 0.5) }
@@ -65,8 +65,9 @@ import CoreGraphics
     open func setBackgroundImage(_ i: UIImage?, for s: State) { unready("the pictures of a stepper") }
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State) { unready("the pictures of a stepper") }
     open override var part: AskedPart? {
-        func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, String(system: name), name: name, mirrored(CGRect(x: x, y: 0, width: 47, height: 32), in: CGRect(origin: .zero, size: Looks.stepperSize)), enabled: on) }
-        return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(47, "Increment", isEnabled && more)])
+        func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, String(system: name), name: name, mirrored(CGRect(x: x, y: 0, width: bounds.width / 2, height: 32), in: bounds), enabled: on) }
+        // Each has half of it, also where it is wider than what is seen.
+        return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(bounds.width / 2, "Increment", isEnabled && more)])
     }
 }
 

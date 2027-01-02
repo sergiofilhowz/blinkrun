@@ -215,6 +215,33 @@ final class AroundTests: XCTestCase {
         let inside = app.navigationBars["Second"].children(matching: .any).allElementsBoundByIndex.map(\.label)
         XCTAssertEqual(inside, ["First", "What is asked", "Second", "Save"])
     }
+    /// A menu with no delegate has what the system knows and the view says to be able to do, and what is chosen is done by the view.
+    func testTheSystemSuggestsWhatAViewCanDo() {
+        barred("suggested")
+        app.buttons["Open"].tap()
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 2))
+        XCTAssertEqual(app.menuItems.allElementsBoundByIndex.map(\.label), ["Copy", "Delete", "Format"])
+        // To ask what is next to it does nothing to it; a finger there sends it away.
+        XCTAssertTrue(app.buttons["Increment"].isHittable)
+        XCTAssertTrue(app.menuItems["Copy"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
+        XCTAssertFalse(app.menuItems["Copy"].exists)
+        app.buttons["Open"].tap()
+        app.menuItems["Delete"].tap()
+        XCTAssertTrue(app.staticTexts["Deleted"].waitForExistence(timeout: 2))
+    }
+    /// Each of a stepper's buttons has half of it, however wide it is.
+    func testAWideStepperIsHalfAndHalf() {
+        barred("suggested")
+        let one = app.steppers.firstMatch
+        XCTAssertEqual(one.frame.width, 402)
+        XCTAssertEqual(one.buttons.allElementsBoundByIndex.map { [$0.frame.minX, $0.frame.width] }, [[0, 201], [201, 201]])
+        one.buttons["Increment"].tap()
+        one.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Steps 2"].exists)
+        one.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Steps 1"].exists)
+    }
     /// Words of a configuration are the cell's own; those of a row that can be moved end eight points before its handle; what an app has over the
     /// tabs is with them.
     func testRowsOfUIKitAndWhatIsOverItsTabs() {

@@ -83,6 +83,8 @@ import CoreGraphics
     public static var aboutWords: [[UIMenuElement]] { [[later(String(system: "Look Up"), "info.circle", "looking up a word"), later(String(system: "Translate"), "translate", "a translation"), later(String(system: "Search Web"), "magnifyingglass", "a search in the web for a word")], [later(String(system: "Share…"), "square.and.arrow.up", "sharing a word")]] }
     /// Groups of the menu of a selection, the first of which has what one does to the words.
     public static func inline(_ groups: [[UIMenuElement]]) -> [UIMenuElement] { groups.enumerated().filter { !$0.element.isEmpty }.map { UIMenu(options: .displayInline, preferredElementSize: $0.offset == 0 ? .medium : .large, children: $0.element) } }
+    /// A finger next to the row of a selection sends it away. Who only asks what is at a place doesn't.
+    static func landed(_ p: CGPoint, in w: UIWindow) { if let s = now, s.window === w, s.cells?.frame.contains(s.convert(p, from: w)) == false { close() } }
     public static func close() { guard let s = now else { return }; (now, list) = (nil, nil); s.leaves(); let f = s.gone; s.gone = nil; f?() }
 }
 
@@ -329,7 +331,7 @@ final class MenuStage: UIView {
     func back() { guard panels.count > 1 else { return Menus.close() }; panels.removeLast().removeFromSuperview(); panels.last?.opened = nil; setNeedsLayout() }
     /// What was chosen happens once the menu is gone.
     func choose(_ e: UIMenuElement, _ row: MenuRow?) {
-        if let m = e as? UIMenu, let row { return open(m, from: row) }
+        if let m = e as? UIMenu { guard let row else { unready("what a menu in the row of a selection opens") }; return open(m, from: row) }
         let stays = e.flags.contains(.keepsMenuPresented), who = who
         // Of a menu in which one alone is chosen, the one before isn't any more.
         if let all = panels.last.flatMap({ $0.menu.only(e) }) { for o in all { o.mark = o === e ? .on : .off } }
@@ -358,8 +360,8 @@ final class MenuStage: UIView {
         if panels.count > 1, panels.dropLast().contains(where: { $0.frame.contains(p) }) { back() } else if panels.last?.frame.contains(p) != true, cells?.frame.contains(p) != true { Menus.close() }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? {
-        // The menu of a selection takes no more than its own place: any other finger goes on to where it is, and the menu goes.
-        if let cells { return cells.frame.contains(p) ? super.hitTest(p, with: event) : { Menus.close(); return nil }() }
+        // The menu of a selection takes no more than its own place: any other finger goes on to where it is, and the menu goes (see `landed`).
+        if let cells { return cells.frame.contains(p) ? super.hitTest(p, with: event) : nil }
         if let last = panels.last, last.frame.contains(p) { return super.hitTest(p, with: event) }
         return bounds.contains(p) ? self : nil
     }

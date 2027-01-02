@@ -6,7 +6,7 @@ import Foundation
 
 @MainActor enum Board {
     /// Over everything, the keys too.
-    final class Pane: UIWindow { override var canBecomeKey: Bool { false } }
+    class Pane: UIWindow { override var canBecomeKey: Bool { false } }
     private struct Question { let what: String, title: String, message: String?, answers: [String], then: (Int) -> Void }
     private(set) static var pane: Pane?
     private static var waiting: [Question] = []

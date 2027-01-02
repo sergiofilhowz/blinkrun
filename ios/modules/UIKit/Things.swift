@@ -108,7 +108,9 @@ final class AskedPiece: UIAccessibilityElement {
         func over() -> Thing { let w = Thing(UIApplication.shared); (w.kind, w.frame) = (.window, t.frame); w.kids = Keyboard.over.map { of($0, true) } ?? []; return w }
         let seen = UIWindow.seen.filter { !($0 is Board.Pane) }
         if Asked.isDeep {
-            t.kids = seen.filter { $0 !== Keyboard.window }.flatMap { all($0) } + (Shells.hasEffects ? [Shells.effects(t.frame)] : []) + seen.filter { $0 === Keyboard.window }.flatMap { all($0) }
+            // That of the effects is over the app's usual windows, and under what it has over those.
+            let own = seen.filter { $0 !== Keyboard.window }
+            t.kids = own.filter { $0.windowLevel.rawValue < 10 }.flatMap { all($0) } + (Shells.hasEffects ? [Shells.effects(t.frame)] : []) + own.filter { $0.windowLevel.rawValue >= 10 }.flatMap { all($0) } + seen.filter { $0 === Keyboard.window }.flatMap { all($0) }
             return t.deepened()
         }
         t.kids = seen.flatMap { ($0 === Keyboard.window && !$0.isHidden ? [over()] : []) + all($0) }

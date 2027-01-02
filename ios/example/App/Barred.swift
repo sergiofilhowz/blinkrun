@@ -29,6 +29,7 @@ struct BarredView: View {
         case "kit": KitRows().ignoresSafeArea()
         case "floats": Floating().ignoresSafeArea()
         case "prompted": Prompted().ignoresSafeArea()
+        case "suggested": Suggested().ignoresSafeArea()
         case "pages":
             VStack(spacing: 0) {
                 TabView { ForEach(0..<4) { Text("Page \($0)") } }.tabViewStyle(.page)
@@ -65,6 +66,35 @@ private struct OverAPlace: UIViewControllerRepresentable {
         func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
             UIMenu(children: ["Copy", "Paste", "Look at it"].map { UIAction(title: $0) { _ in } })
         }
+    }
+    func makeUIViewController(context: Context) -> Shown { Shown() }
+    func updateUIViewController(_ c: Shown, context: Context) {}
+}
+/// What the system suggests by itself for a view that can do some things, with no delegate; and a stepper as wide as the screen.
+private struct Suggested: UIViewControllerRepresentable {
+    final class Able: UIView {
+        let said = UILabel()
+        override var canBecomeFirstResponder: Bool { true }
+        override func canPerformAction(_ a: Selector, withSender sender: Any?) -> Bool { [#selector(copy(_:)), #selector(delete(_:)), #selector(toggleUnderline(_:))].contains(a) }
+        override func copy(_ sender: Any?) { said.text = "Copied" }
+        override func delete(_ sender: Any?) { said.text = "Deleted" }
+        override func toggleUnderline(_ sender: Any?) { said.text = "Underlined" }
+    }
+    final class Shown: UIViewController {
+        private let able = Able(), menu = UIEditMenuInteraction(delegate: nil), steps = UIStepper(), count = UILabel()
+        override func loadView() { view = able }
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.addInteraction(menu)
+            steps.addAction(UIAction { [weak self] _ in guard let self else { return }; count.text = "Steps \(Int(steps.value))" }, for: .valueChanged)
+            let open = UIButton(configuration: .plain(), primaryAction: UIAction(title: "Open") { [weak self] _ in self?.menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: 200, y: 400))) })
+            let all = UIStackView(arrangedSubviews: [able.said, count, steps, open])
+            all.axis = .vertical
+            all.frame = CGRect(x: 0, y: 500, width: 402, height: 200)
+            all.distribution = .fillEqually
+            view.addSubview(all)
+        }
+        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); able.becomeFirstResponder() }
     }
     func makeUIViewController(context: Context) -> Shown { Shown() }
     func updateUIViewController(_ c: Shown, context: Context) {}
