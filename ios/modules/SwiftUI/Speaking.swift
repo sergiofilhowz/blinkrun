@@ -108,6 +108,7 @@ extension Box {
             return [voice {
                 $0.accessibilityLabel = t.text.spoken ?? words
                 $0.accessibilityTraits = Asked.isOn && !env.isEnabled ? [.staticText, .notEnabled] : .staticText
+                if t.text.looks.contains(where: { $0.name == "accessibilityHeading" }) { $0.accessibilityTraits.insert(.header) }
                 // Who draws the words itself may ask for room around them.
                 if Asked.isOn, let r = env.renderer { let m = r.displayPadding; $0.more = AskedPart(frame: t.seen(t.frame.inset(by: UIEdgeInsets(top: -m.top, left: -(t.turned ? m.trailing : m.leading), bottom: -m.bottom, right: -(t.turned ? m.leading : m.trailing))))) }
                 if Asked.isOn { let links = t.links; if !links.isEmpty { $0.more = AskedPart(nil, links.map { l in t.piece(.link, l.words, name: l.to.absoluteString, at: t.seen(l.rects.reduce(.null) { $0.union($1) })) }, frame: $0.more?.frame) } }
