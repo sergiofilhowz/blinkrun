@@ -38,8 +38,11 @@ extension Tab: Made { func made(_ n: Node) -> some View { let l = label, room = 
 struct Begins<C: View>: Basic { let content: C }
 extension Begins: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { BeginsNode<C>(Self.self, up, host, env) } }
 @MainActor protocol Beginning: Node { func begin() }
+@MainActor enum Trees { static var made: Int32 = 0 }
 final class BeginsNode<C: View>: OneNode, Beginning {
     override var begins: Bool { true }
+    private let count: Int32 = { Trees.made += 1; return Trees.made }()
+    override var no: Int32 { count }
     private var view: C?, hasBegun = false
     override func take(_ v: Any, _ env: EnvironmentValues) { (view, self.env, waiting) = ((v as? Begins<C>)?.content, env, false); again() }
     override func again() { if hasBegun, let view { kid = grow(kid, view, env, self) } }
@@ -66,7 +69,7 @@ extension TabViewStyle where Self == DefaultTabViewStyle { public nonisolated st
 extension TabViewStyle where Self == PageTabViewStyle { public nonisolated static var page: Self { Self() }; public nonisolated static func page(indexDisplayMode: PageTabViewStyle.IndexDisplayMode) -> Self { Self(indexDisplayMode: indexDisplayMode) } }
 
 /// Has a row of tabs of its own.
-@MainActor protocol Tabbed: Node { var hasRow: Bool { get }; var seeks: Bool { get }; func isNamed(_ i: Int) -> Bool }
+@MainActor protocol Tabbed: Node { var hasRow: Bool { get }; func isNamed(_ i: Int) -> Bool; /* Whether a screen is in the tab to search in, which stands apart from the others, and whether in the one that shows: both are asked as the screens are made. */ func hasApart(_ n: Node) -> Bool; func hasShown(_ n: Node) -> Bool }
 extension TabView: Grown { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { TabsNode<Selection, Content>(Self.self, up, host, env) } }
 
 /// What the row shows of a tab.
@@ -135,8 +138,39 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         return S.self == Int.self ? i as? S : nil
     }
     private func tag(_ i: Int) -> S? { tag(tabs[i], i) }
-    /// Whether one of them is for a search
-    var seeks: Bool { faces.contains { $0.isSearch } }
+    // MARK: A tab to search in
+    /// Which one it is, if the app ties it to the search. It stands apart from the others then, a circle at the end of the row.
+    private var apart: Int? { env.told["tabViewSearchActivation"] == nil ? nil : faces.firstIndex { $0.isSearch } }
+    func hasApart(_ n: Node) -> Bool { env.told["tabViewSearchActivation"] != nil && n.ups().prefix { $0 !== self }.contains { n in (n as? any Told).map { $0.toldName == "tabRole" && $0.toldValues.first as? TabRole == .search } == true } }
+    private weak var showing: Node?
+    func hasShown(_ n: Node) -> Bool { showing.map { s in n.ups().contains { $0 === s } } == true }
+    /// What is asked for around all of the tabs
+    private var ofAll: Seek? {
+        for n in ups() where n !== self { if n is any Tabbed || n is any Navigates { break }; if let t = n as? any Told, t.toldName == "searchable" { return t.toldValues[1] as? Seek } }
+        return nil
+    }
+    /// The search in that tab, while there is one: the row is small then, with the tab before it, and the field is beside that.
+    private var sought: Seek? {
+        guard let i = apart, i == seen, tabs.indices.contains(i) else { return nil }
+        func look(_ n: Node) -> Seek? {
+            if let t = n as? any Told, t.toldName == "searchable" { return t.toldValues[1] as? Seek }
+            for k in n.kids where (n as? any Covers)?.covers(k) != true { if let s = look(k) { return s } }
+            return nil
+        }
+        return (tabs[i].node.flatMap(look) ?? ofAll).flatMap { $0.on ? $0 : nil }
+    }
+    private var isSeeking = false
+    /// The tab to search in begins the search: the tab before it, and whether it is that which shows.
+    private let link = SearchLink.Turn()
+    private var before = 0, isSought = false
+    private func goesBack() {
+        guard isSought, tabs.indices.contains(before) else { return }
+        if let s = view?.selection { if let t = tag(before) { s.wrappedValue = t } } else { inMore = place(before) >= most; if inMore { over = before } else { at = before } }
+        changed()
+        reshaped()
+    }
+    /// Another tab shows: the field of a search around all of them is that one's now.
+    private func passesOn() { if ofAll != nil { for t in tabs { t.node?.each { if $0 is any Navigates { $0.changed(); $0.reshaped() } } } } }
     /// Tabs that came to a screen that was there already go by their pictures, where none has a picture of the app's own. Those that a screen has from
     /// its beginning don't, as 24 of 26 apps had it at Apple's; the other two are written as others that hadn't.
     private lazy var came = host?.isNew == false
@@ -173,10 +207,15 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         if !order.isEmpty { at = order[max(0, min(place(at), most - 1))] }
         if faces.count <= 5 { (inMore, over) = (false, nil); more?.end(); more = nil } else if let o = over, place(o) < most || o >= faces.count { over = nil }
         if let i = seen, tabs.indices.contains(i) {
+            showing = tabs[i].node
             tabs[i].node?.beginning?.begin()
             if env.told["tabViewSearchActivation"] != nil {
-                if !faces[i].isSearch { before = i } else if !isSought { link.now += 1; link.leave = { [weak self] in self?.goesBack() }; changed() }
+                if !faces[i].isSearch { before = i } else if !isSought {
+                    let leave = { [weak self] in _ = self?.goesBack() }
+                    if let o = ofAll { o.turn.leave = leave; host?.settled(o.begins) } else { link.now += 1; link.leave = leave; changed() }
+                }
                 isSought = faces[i].isSearch
+                (ofAll?.turn ?? link).isIn = isSought
             }
         }
         // It is made once it shows.
@@ -186,7 +225,7 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
                 .navigationDestination(for: Int.self) { [weak self] i in Seat { if let self, self.tabs.indices.contains(i) { [self.tabs[i]] } else { [] } } }
             var e = inner
             e[told: "stackName"] = [String(system: "More", as: "tab")]
-            more = grow(more, NavigationStack(content: list, way: way, columns: nil), e, self)
+            more = grow(more, NavigationStack<NavigationPath, _>(content: list, way: way, columns: nil), e, self)
         }
         var e = env
         scheme = said.scheme
@@ -198,17 +237,9 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
             func open<V: View>(_ v: V) { accessory = grow(accessory, AccessoryPlate(content: v), a, self) }
             open(v)
         } else { accessory?.end(); accessory = nil }
-        row = grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More", as: "tab"), picture: "ellipsis")] : []), at: inMore ? most : place(at), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: Stamps.tab(env.traits) ?? env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
-        if was != at || wasIn != inMore { reshaped() }
-    }
-    /// The tab to search in begins the search, if the app ties them: the tab before it, and whether it is that which shows.
-    private let link = SearchLink.Turn()
-    private var before = 0, isSought = false
-    private func goesBack() {
-        guard isSought, tabs.indices.contains(before) else { return }
-        if let s = view?.selection { if let t = tag(before) { s.wrappedValue = t } } else { inMore = place(before) >= most; if inMore { over = before } else { at = before } }
-        changed()
-        reshaped()
+        isSeeking = sought != nil
+        row = isSeeking && faces.indices.contains(before) ? grow(row, TabRow(faces: [faces[before]], at: nil, apart: nil, isSmall: true, isFull: false, tint: .primary) { [weak self] _ in self?.sought?.ends() }, e, self) : grow(row, TabRow(faces: order.prefix(most).map { faces[$0] } + (faces.count > 5 ? [TabFace(words: String(system: "More", as: "tab"), picture: "ellipsis")] : []), at: inMore ? most : place(at), apart: apart.map(place), isSmall: isSmall, isFull: accessory != nil, tint: scheme == nil ? Color(cgColor: Stamps.tab(env.traits) ?? env.tintInk) : Color(uiColor: .label)) { [weak self] in self?.pick($0) }, e, self)
+        if was != at || wasIn != inMore { passesOn(); reshaped() }
     }
     private func pick(_ i: Int) {
         // Small, it only gets large again.
@@ -271,19 +302,19 @@ final class TabsNode<S: Hashable, C: View>: Node, Covers, Tabbed, Settling, Shri
         if let style = pages { return tabs.map { PagesBox($0, dots: { [weak self] in guard style.dots.own != 2, let n = self?.turned.count, n > 1 else { return 0 }; return n }, count: { [weak self] in self?.turned.count ?? 0 }, self) } }
         // One that has another name or badge since the row was made.
         let said = said
-        if tabs.map(Self.face) != faces || said.scheme != scheme { changed() }
+        if tabs.map(Self.face) != faces || said.scheme != scheme || (sought != nil) != isSeeking { changed() }
         guard tabs.indices.contains(at) else { return [Filling_([], self)] }
         let own = inMore ? more?.boxes.first : nil
-        return [TabsBox(own ?? tabs[at], lent: inMore ? { [weak self] in self?.overSeat?.reshaped() } : nil, row: said.hidden || faces.allSatisfy { $0 == TabFace() } ? nil : row?.boxes.first, accessory: accessory?.boxes.first, isSmall: isSmall, self)]
+        return [TabsBox(own ?? tabs[at], lent: inMore ? { [weak self] in self?.overSeat?.reshaped() } : nil, row: said.hidden || faces.allSatisfy { $0 == TabFace() } ? nil : row?.boxes.first, accessory: accessory?.boxes.first, isSmall: isSmall || isSeeking, isSeeking: isSeeking, isApart: apart != nil, hasSearch: faces.contains { $0.isSearch }, self)]
     }
     override func ended() { view = nil }
 }
 final class TabsBox: Box {
-    let own: Box, row: Box?, accessory: Box?, isSmall: Bool
+    let own: Box, row: Box?, accessory: Box?, isSmall: Bool, isSeeking: Bool, isApart: Bool, hasSearch: Bool
     /// What is told when something in a tab changes that shows in another place of the tree
     private let lent: (() -> Void)?
     private var forgets = false
-    init(_ own: Box, lent: (() -> Void)? = nil, row: Box?, accessory: Box?, isSmall: Bool, _ n: Node) { (self.own, self.lent, self.row, self.accessory, self.isSmall) = (own, lent, row, accessory, isSmall); super.init(n) }
+    init(_ own: Box, lent: (() -> Void)? = nil, row: Box?, accessory: Box?, isSmall: Bool, isSeeking: Bool, isApart: Bool, hasSearch: Bool, _ n: Node) { (self.own, self.lent, self.row, self.accessory, self.isSmall, self.isSeeking, self.isApart, self.hasSearch) = (own, lent, row, isSeeking ? nil : accessory, isSmall, isSeeking, isApart, hasSearch); super.init(n) }
     override func forget() { super.forget(); if let lent, !forgets { forgets = true; lent(); forgets = false } }
     override var inside: [Box] { [own] + [accessory, row].compactMap { $0 } }
     override func measure(_ p: ProposedViewSize) -> CGSize { p.replacingUnspecifiedDimensions() }
@@ -298,8 +329,8 @@ final class TabsBox: Box {
         // What an app has over the row is beside it once that is small.
         if let row, isSmall {
             let y = end - high + 7, p = ProposedViewSize(width: 48, height: 48)
-            row.put(CGPoint(x: frame.minX + 28, y: y), p, g, by: self)
-            accessory?.put(CGPoint(x: frame.minX + 90, y: y), ProposedViewSize(width: max(0, frame.width - 118), height: 48), g, by: self)
+            row.put(CGPoint(x: frame.minX + 28, y: y), isApart && !isSeeking ? ProposedViewSize(width: max(0, frame.width - 56), height: 48) : p, g, by: self)
+            if !isSeeking { accessory?.put(CGPoint(x: frame.minX + 90, y: y), ProposedViewSize(width: max(0, frame.width - 118 - (isApart ? 62 : 0)), height: 48), g, by: self) }
         } else {
             if let row { let p = ProposedViewSize(width: frame.width - 42, height: nil), s = row.size(p); row.put(CGPoint(x: frame.midX - s.width / 2, y: end - high), p, g, by: self) }
             accessory?.put(CGPoint(x: frame.minX + 21, y: end - (row == nil ? 62 : up)), ProposedViewSize(width: max(0, frame.width - 42), height: 48), g, by: self)
@@ -335,23 +366,42 @@ final class SeatNode: Node {
 extension Node { var seat: SeatNode? { self as? SeatNode ?? kids.lazy.compactMap(\.seat).first } }
 /// The row itself: 62 high, each tab as wide as its name asks, and all of them no wider than the screen lets.
 struct TabRow: View {
-    /// Small there is only the tab that shows, without its name; full the row is as wide as what is over it.
-    let faces: [TabFace], at: Int, isSmall: Bool, isFull: Bool, tint: Color, pick: (Int) -> Void
+    /// Small there is only the tab that shows, without its name; full the row is as wide as what is over it. That to search in may stand apart, a circle at the end. While somebody searches there is the one before it, and none shows.
+    let faces: [TabFace], at: Int?, apart: Int?, isSmall: Bool, isFull: Bool, tint: Color, pick: (Int) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.verticalSizeClass) private var tall
-    var body: some View { if isSmall { small } else if tall == .compact { lying } else { standing } }
+    private var main: [Int] { faces.indices.filter { $0 != apart } }
+    var body: some View {
+        let lies = tall == .compact
+        if let apart {
+            HStack(spacing: 0) {
+                row(lies)
+                Spacer(minLength: 8)
+                circle(apart, isSmall ? 48 : lies ? 44 : 62)
+            }
+        } else { row(lies) }
+    }
+    @ViewBuilder private func row(_ lies: Bool) -> some View { if isSmall { small } else if lies { lying } else { standing } }
+    private func circle(_ i: Int, _ wide: CGFloat) -> some View {
+        Button { pick(i) } label: { TabPicture(face: faces[i]).foregroundStyle(i == at ? tint : Color(uiColor: .label)).frame(width: wide, height: wide).contentShape(Circle()) }
+            .buttonStyle(QuietButtonStyle())
+            .accessibilityLabel(faces[i].words).accessibilityValue(faces[i].told).accessibilityAddTraits(i == at ? .isSelected : [])
+            .background(GlassPlate(glass: .regular, shape: AnyShape(Circle())))
+            .overlay(alignment: .topTrailing) { if let b = faces[i].badge { TabBadge(words: b).fixedSize() } }
+    }
     @ViewBuilder private var small: some View {
-        if faces.indices.contains(at) {
-            Button { pick(at) } label: { TabPicture(face: faces[at]).foregroundStyle(tint).frame(width: 48, height: 48).contentShape(Rectangle()) }
+        let i = at.flatMap { main.contains($0) ? $0 : nil } ?? main.first
+        if let i {
+            Button { pick(i) } label: { TabPicture(face: faces[i]).foregroundStyle(i == at ? tint : Color(uiColor: .label)).frame(width: 48, height: 48).contentShape(Rectangle()) }
                 .buttonStyle(QuietButtonStyle())
-                .accessibilityLabel(faces[at].words).accessibilityValue(String(system: "Collapsed")).accessibilityAddTraits(.isSelected)
+                .accessibilityLabel(faces[i].words).accessibilityValue(String(system: "Collapsed")).accessibilityAddTraits(i == at ? .isSelected : [])
                 .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
         }
     }
     /// The name of a tab beside its picture, and each as wide as they are
     private var lying: some View {
         HStack(spacing: 4) {
-            ForEach(faces.indices, id: \.self) { i in
+            ForEach(main, id: \.self) { i in
                 Button { pick(i) } label: { LyingTabFaceView(face: faces[i], on: i == at, tint: tint).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: scheme == .dark) } } }
@@ -362,10 +412,10 @@ struct TabRow: View {
         .background(GlassPlate(glass: .regular, shape: AnyShape(Capsule(style: .continuous))))
     }
     @ViewBuilder private var standing: some View {
-        let (wide, over) = isFull && faces.count < 4 ? Looks.fullTabs(faces.count) : Looks.tabs(faces.map(\.words)), dark = scheme == .dark
+        let main = main, (wide, over) = isFull && apart == nil && main.count < 4 ? Looks.fullTabs(main.count) : Looks.tabs(main.map { faces[$0].words }, in: apart == nil ? 352 : 282), dark = scheme == .dark
         HStack(spacing: -over) {
-            ForEach(faces.indices, id: \.self) { i in
-                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: wide[i], height: 54).contentShape(Rectangle()) }
+            ForEach(Array(main.enumerated()), id: \.element) { k, i in
+                Button { pick(i) } label: { TabFaceView(face: faces[i], on: i == at, tint: tint).frame(width: wide[k], height: 54).contentShape(Rectangle()) }
                     .buttonStyle(QuietButtonStyle())
                     .background { if i == at { Sketch { r, _, pen in Looks.tabOn(into: pen.list, pen.snap(r), dark: dark) } } }
                     .accessibilityLabel(faces[i].words).accessibilityValue(faces[i].told).accessibilityAddTraits(i == at ? .isSelected : [])

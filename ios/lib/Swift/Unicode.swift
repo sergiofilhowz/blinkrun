@@ -391,16 +391,16 @@ extension Unicode.ASCII {
     static var encodedReplacementCharacter: EncodedScalar { return EncodedScalar(0x1A) }
     static func encode(_ x: Unicode.Scalar) -> EncodedScalar? { return x.value < 0x80 ? EncodedScalar(UInt8(x.value)) : nil }
     static func decode(_ source: EncodedScalar) -> Unicode.Scalar { return Unicode.Scalar(_value: UInt32(source[0])) }
-    typealias ForwardParser = Parser
-    typealias ReverseParser = Parser
-    struct Parser: Unicode._UnicodeParser, Sendable {
+    @frozen struct Parser: Unicode._UnicodeParser, Sendable {
         typealias Encoding = Unicode.ASCII
         init() {}
         mutating func parseScalar<I: IteratorProtocol>(from input: inout I) -> Unicode.ParseResult<CollectionOfOne<UInt8>> where I.Element == UInt8 {
-            guard let x = input.next() else { return .emptyInput }
-            return x < 0x80 ? .valid(EncodedScalar(x)) : .error(length: 1)
+            guard let n = input.next() else { return .emptyInput }
+            return n < 0x80 ? .valid(CollectionOfOne(n)) : .error(length: 1)
         }
     }
+    typealias ForwardParser = Parser
+    typealias ReverseParser = Parser
 }
 extension Unicode.UTF8 {
     typealias EncodedScalar = _ValidUTF8Buffer

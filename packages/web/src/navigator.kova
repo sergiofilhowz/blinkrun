@@ -13,6 +13,14 @@ pub fn (p: mut Page)->window_client_information(vm: mut jsvm::Vm) jsvm::Value {
 }
 
 pub fn (p: Page).user_agent() String in p {
+    return p.agent_of(p.options.is_desktop)
+}
+
+// Who a document says that it is, which may come yet.
+pub fn (p: Page).agent_of(desktop: bool) String in p {
+    if desktop {
+        return p.options.desktop_agent
+    }
     if p.options.user_agent == "" {
         return HEADLESS_AGENT
     }
@@ -43,7 +51,10 @@ pub fn (_: Page).navigator_product_sub() String {
     return "20030107"
 }
 
-pub fn (_: Page).navigator_vendor() String {
+pub fn (p: Page).navigator_vendor() String {
+    if p.options.in_app {
+        return "Apple Computer, Inc."
+    }
     return "Google Inc."
 }
 
@@ -51,7 +62,16 @@ pub fn (_: Page).navigator_vendor_sub() String {
     return ""
 }
 
-pub fn (_: Page).navigator_platform() String {
+pub fn (p: Page).navigator_platform() String {
+    if p.options.is_desktop {
+        return "MacIntel"
+    }
+    if p.options.in_app {
+        if p.options.user_agent.contains("iPad") {
+            return "iPad"
+        }
+        return "iPhone"
+    }
     return "Linux x86_64"
 }
 

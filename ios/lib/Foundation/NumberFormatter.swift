@@ -40,7 +40,6 @@ open class NumberFormatter: Formatter, @unchecked Sendable {
     open var paddingPosition = PadPosition.beforePrefix
     open var nilSymbol = ""
     open var zeroSymbol: String?
-    open var localizesFormat = true
     open class func defaultFormatterBehavior() -> Behavior { .behavior10_4 }
 
     // MARK: What the style says

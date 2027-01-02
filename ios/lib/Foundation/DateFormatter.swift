@@ -64,14 +64,13 @@ open class DateFormatter: Formatter, @unchecked Sendable {
             guard timeStyle != .none else { return day }
             let l = spoken
             let p = PatternFinder.joined(l, date: [.text("'" + day.replacingOccurrences(of: "'", with: "''") + "'")], time: DatePattern(l.styled(date: 0, time: Int(timeStyle.rawValue)), quoted: true).pieces, width: 4 - Int(dateStyle.rawValue), at: true)
-            return DatePattern(PatternFinder.text(p)).text(d, used, locale, ownNames)
+            return DatePattern(PatternFinder.text(p)).text(d, used, locale, ownNames, context: formattingContext)
         }
-        return pattern.text(d, used, locale, ownNames)
+        return pattern.text(d, used, locale, ownNames, context: formattingContext)
     }
     private func relative(_ d: Date) -> String? {
         let c = used, days = c.wall(d).day - c.wall(Date()).day
-        guard let s = locale.held.name("rwday", "\(days)"), !s.isEmpty else { return nil }
-        return locale.held.find("cap") == nil ? s : s.prefix(1).uppercased() + s.dropFirst()
+        return locale.held.near(days)
     }
     open func date(from s: String) -> Date? {
         var end = 0
@@ -242,3 +241,11 @@ struct ISOReader {
         return fraction == 0 ? d : strict ? d + fraction : DatePattern.since1970(d, Int(fraction * 1000 + 1e-6))
     }
 }
+extension LocaleData {
+    /// A day by how near it is, as it stands alone
+    func near(_ days: Int) -> String? {
+        guard let s = name("rwday", "\(days)"), !s.isEmpty else { return nil }
+        return find("cap") == nil ? s : LocaleData.raised(s)
+    }
+}
+extension Locale { @_spi(Modules) public var nameOfToday: String? { held.near(0) } }

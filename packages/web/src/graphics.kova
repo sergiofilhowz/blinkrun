@@ -105,6 +105,7 @@ fn (p: mut Page)->run_graphics_step(vm: mut jsvm::Vm, task: Task) {
         }
         STEP_TRACK_LIST => p->fire_track_list(mut vm, task.a, task.b, task.value)
         STEP_MEDIA_FRAME => p->tell_frame(mut vm, task.a)
+        STEP_FILM_HIDES => p->film_hides(task.a)
         _ => {}
     }
 }

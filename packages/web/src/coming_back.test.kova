@@ -1,0 +1,76 @@
+import jslib
+import jsvm
+import std::testing
+
+// Runs a script, lets time pass and gives each document that is asked for a long page; then what
+// `shown` is.
+fn (tab: mut Tab)->after(template: Tab, now: mut f64, script: String, shown: String) String {
+    let done: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, script, "")
+    testing::expect(done.error == null)
+    for _ in 0..<4 {
+        now.* += 100.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+        for it in tab->take_io() {
+            match it {
+                IoRequest.Fetch => {
+                    let page = "<!doctype html><div style='height: 3000px'></div><p id=end>"
+                    tab->finish(
+                        IoEvent.Head{
+                            id: it.request.id,
+                            answer: answer_as(it.request.ask.url, "text/html"),
+                        },
+                    )
+                    tab->finish(
+                        IoEvent.Body{ id: it.request.id, bytes: List<u8>.from(page.bytes()) },
+                    )
+                    tab->finish(IoEvent.End{ id: it.request.id })
+                }
+                _ => {}
+            }
+        }
+    }
+    let value: jsvm::Value!jsvm::Thrown = tab.vm->evaluate(mut tab.page, shown, "")
+    if value.error != null {
+        return "threw"
+    }
+    return tab.vm.text(value).clone()
+}
+
+test "a page that one comes back to is where it was left" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    let where = "location.pathname + location.hash + ' ' + scrollY"
+    testing::expect(tab->after(template, mut now, "location = 'http://a.test/1'", where) == "/1 0")
+    testing::expect(tab->after(template, mut now, "scrollTo(0, 700)", where) == "/1 700")
+    testing::expect(tab->after(template, mut now, "location = '/2'", where) == "/2 0")
+    testing::expect(tab->after(template, mut now, "scrollTo(0, 50)", where) == "/2 50")
+    testing::expect(tab->after(template, mut now, "history.back()", where) == "/1 700")
+    testing::expect(tab->after(template, mut now, "history.forward()", where) == "/2 50")
+    testing::expect(tab->after(template, mut now, "location.reload()", where) == "/2 50")
+    // It goes before what the address names.
+    testing::expect(tab->after(template, mut now, "location = '/3#end'", where) != "/3#end 0")
+    testing::expect(tab->after(template, mut now, "scrollTo(0, 20)", where) == "/3#end 20")
+    testing::expect(tab->after(template, mut now, "location = '/4'", where) == "/4 0")
+    testing::expect(tab->after(template, mut now, "history.back()", where) == "/3#end 20")
+    // Unless the page sees to it itself.
+    let itself = "history.scrollRestoration = 'manual'; scrollTo(0, 90)"
+    testing::expect(tab->after(template, mut now, itself, where) == "/3#end 90")
+    testing::expect(tab->after(template, mut now, "location = '/5'", where) == "/5 0")
+    testing::expect(tab->after(template, mut now, "history.back()", where) != "/3#end 90")
+}
+
+// What stands in the box of a control.
+fn (s: Stage).shown_in(id: String) String in s {
+    return s.tab.page.view.contents.values.get(s.id(id)) ?? ""
+}
+
+test "a date field shows the day that its markup gives" {
+    let markup = "<!doctype html><input type=date value=2027-03-05 id=d><input type=time value=14:30 id=t><input type=date id=e>"
+    var s: Stage = Stage.of(markup)
+    s.tab->render(1000.0)
+    testing::expect(s.shown_in("d") == "03/05/2027")
+    testing::expect(s.shown_in("t") == "02:30\u{202F}PM")
+    testing::expect(s.shown_in("e") == "mm/dd/yyyy")
+}

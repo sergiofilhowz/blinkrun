@@ -152,6 +152,7 @@ import CoreGraphics
         if let first = window?.first, first === self || (first as? UIView)?.isDescendant(of: self) == true { first.resignFirstResponder() }
         from.subviews.removeAll { $0 === self }
         layer.removeFromSuperlayer()
+        layer.isWrittenAbove = false
         superview = nil
         enter(nil)
         didMoveToSuperview()
@@ -431,7 +432,8 @@ import CoreGraphics
                 all = CGRect(x: a.x, y: a.y, width: max(0, b.x - a.x), height: max(0, b.y - a.y))
             }
         }
-        let own = convert(bounds, to: ground)
+        // By its frame: where it is scrolled to makes no difference, not even of a rounding, which a scroll view would follow for ever.
+        let own = self === ground ? bounds : superview?.convert(layer.frame, to: ground) ?? bounds
         // One that is smaller than that says all of it: measured.
         let isOut = own.minY < ground.bounds.minY || own.minX < ground.bounds.minX || own.maxY > ground.bounds.maxY || own.maxX > ground.bounds.maxX
         func part(_ n: CGFloat, _ most: CGFloat) -> CGFloat { max(0, isOut ? min(most, n) : n) }
@@ -736,7 +738,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         // What its own shadow falls on is a part of it.
         let more = rich == nil && shadowColor != nil ? CGSize(width: abs(shadowOffset.width), height: abs(shadowOffset.height)) : .zero
         let room = width > 0 && width < 1e6 ? width : .infinity, t = all.lines(width: room, atMost: numberOfLines, font: font) { $0.isLabel = true; $0.cutting = lineBreakMode }, s = t.whole, px = traitCollection.displayScale > 0 ? traitCollection.displayScale : Phone.current.scale
-        return CGSize(width: (s.width * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
+        return CGSize(width: (min(s.width, room) * px - 0.001).rounded(.up) / px + more.width, height: (s.height * px - 0.001).rounded(.up) / px + more.height)
     }
     open override func sizeThatFits(_ size: CGSize) -> CGSize { words(numberOfLines == 1 ? 0 : size.width) }
     /// How wide its one line is where there is only so much room

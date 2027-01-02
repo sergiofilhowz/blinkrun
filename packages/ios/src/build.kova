@@ -276,6 +276,11 @@ fn lay_app(plan: project::Plan, output: String, io: std::Io) String!Failure {
                 try lay_model(one.from, "${into}/${one.to}", m.name, io)
                 continue
             }
+            if one.from.ends_with(".xcmappingmodel") {
+                let to = "${into}/${one.to.trim_suffix(".xcmappingmodel")}.cdm"
+                try copy("${one.from}/xcmapping.xml", to, io)
+                continue
+            }
             if one.from.ends_with(".mlmodel") || one.from.ends_with(".mlpackage") {
                 try lay_learned(one.from, "${into}/${one.to}", io)
                 continue

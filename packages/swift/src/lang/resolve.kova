@@ -883,12 +883,12 @@ fn (w: mut Program)->read_name(node: u32, n: Node, at: Where) u32 {
     let found: u32 = w->type_named(n.a, at.ctx, at.file)
     w->check_available(found, node, at.ctx)
     if found == 0 {
-        var more = ""
-        if n.a == W_BIG_ENTRY {
-            more = ": `@Entry` is for extensions of `EnvironmentValues`, `ContainerValues`, "
-            more->append("`Transaction` and `FocusedValues`")
+        if n.a == W_BIG_ENTRY && n.at > 0 && w.p.src[usize(n.at) - 1] == '@' {
+            let text = "'@Entry' macro can only attach to var declarations inside extensions of EnvironmentValues, ContainerValues, Transaction, or FocusedValues (from macro 'Entry ')"
+            w->problem_from(node, n.at - 1, text)
+        } else {
+            w->problem(node, "cannot find type '${w.name_of(n.a)}' in scope")
         }
-        w->problem(node, "cannot find type '${w.name_of(n.a)}' in scope${more}")
         return T_ERROR
     }
     return w->apply_name(node, found, 0, n.b, at)
@@ -1462,7 +1462,9 @@ fn (w: mut Program)->type_in(base: u32, name: u32, at: Where) u32 {
                     }
                     let under: u32 = w->alias_type(decl)
                     let pack: u32 = w.types->make(Kd.Pack, 0, [base])
-                    return w->substitute(under, w->generics_of(protocol), pack, g)
+                    // Its `Self` is that of the protocol which has it: one above this, perhaps.
+                    let whose: u32 = w.type_around(decl)
+                    return w->substitute(under, w->generics_of(whose), pack, g)
                 }
                 if decl != 0 {
                     return w->member_type(base, name, g)

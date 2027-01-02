@@ -37,7 +37,7 @@ class A: P {
     var mine: String { get { "\(kept) \(Box<Self>().word)" } set { kept = newValue.count + Self.count([Self()]) * 10 } }
     var watched = 0 { didSet { print("  did set", Box<Self>().word, oldValue, watched) } }
     lazy var slow = Box<Self>().word
-    subscript(i: Int, more: inout Int) -> String { more += i; return "\(more) \(Box<Self>().word)" }
+    subscript(i: Int, more: Int) -> String { "\(i + more) \(Box<Self>().word)" }
     subscript(i: Int) -> String { get { "\(i) \(Box<Self>().word)" } set { kept = i + newValue.count; print("  set", Box<Self>().word) } }
     class func swap(_ a: inout Int, _ b: inout String) { a += 1; b += Box<Self>().word }
     class func fails(_ yes: Bool) throws -> Self { if yes { throw Wrong(word: Box<Self>().word) }; return made() }
@@ -72,7 +72,7 @@ func test() async throws {
     d.watched = 3; b.watched = 4
     print(d.slow, b.slow)
     var n = 1, s = ""
-    print(d[2, &n], n, "|", b[3]); d[4] = "x"; print(d.kept)
+    print(d[2, n], n, "|", b[3]); d[4] = "x"; print(d.kept)
     D.swap(&n, &s); B.swap(&n, &s); print(n, s)
     do { print(type(of: try D.fails(false))); _ = try B.fails(true) } catch { print(error) }
     print(await D.waits().map { "\(type(of: $0))" }, await A.waits().count)

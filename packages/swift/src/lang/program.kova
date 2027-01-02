@@ -167,6 +167,8 @@ pub struct Nominal {
     pub conforms: List<u32>,
     // Stored variables and cases, in order
     pub fields: List<u32>,
+    // Variables that give fields their first value, in order
+    pub starters: List<u32>,
     pub cases: List<u32>,
     // The associated types that a protocol asks for, and its other requirements
     pub associated: List<u32>,
@@ -542,8 +544,6 @@ pub struct Program {
     pub hidden: Map<u64, u32>,
     // The storage of a wrapped variable: the call that makes it
     pub wrappers: Map<u32, u32>,
-    // What is set where the `init` among its accessors is called for it, by node
-    pub begins: Map<u32, bool>,
     // The wrapped variables of classes whose wrappers go by the object that they are in: what reads
     // and writes them so, or 0
     through: Map<u32, u32>,
@@ -755,7 +755,6 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         picks: List<Pick>.new(),
         hidden: Map<u64, u32>.new(),
         wrappers: Map<u32, u32>.new(),
-        begins: Map<u32, bool>.new(),
         through: Map<u32, u32>.new(),
         through_of: Map<u32, u32>.new(),
         unwatched: Map<u32, u32>.new(),
@@ -872,6 +871,7 @@ fn empty_nominal(decl: u32) Nominal {
         extensions: List<u32>.new(),
         conforms: List<u32>.new(),
         fields: List<u32>.new(),
+        starters: List<u32>.new(),
         cases: List<u32>.new(),
         associated: List<u32>.new(),
         asks: List<u32>.new(),
@@ -1120,6 +1120,56 @@ pub fn (w: Program).module_at(place: u32) u32 {
         }
     }
     return 0
+}
+
+// What `#sourceLocation(file: "x", line: 7)` says of a place after it: the file, and the line as
+// text. Or nothing
+pub fn (w: Program).moved_to(place: u32) List<String> {
+    var out = List<String>.new()
+    if w.p.moves.len() == 0 {
+        return out
+    }
+    // What a macro wrote has its own, which is not of the file that the macro is in.
+    let written: [2]u32 = w.p.graft_at(place)
+    var at: u32 = place
+    if written[1] == 0 {
+        at = w.written_at(place)
+    }
+    var from: u32 = 0
+    var found = false
+    for one in w.p.moves.items() {
+        if one >= at || one < from || w.p.graft_at(one)[0] != written[0] {
+            continue
+        }
+        if written[1] != 0 || w.file_name(one) == w.file_name(at) {
+            from = one
+            found = true
+        }
+    }
+    if !found {
+        return out
+    }
+    let text: String = w.p.src[usize(from)..<w.p.past_group(w.p.past_to_group(usize(from)))]
+    var parts = List<String>.new()
+    for one in text.split("\"") {
+        parts->push(one.clone())
+    }
+    if parts.len() < 3 {
+        // `#sourceLocation()`: as it was before
+        return out
+    }
+    var line: usize = 0
+    for c in parts[2].bytes() {
+        if c >= '0' && c <= '9' {
+            line = line * 10 + usize(c - '0')
+        }
+    }
+    for c in w.p.src.bytes()[usize(from)..<usize(at)] {
+        line += usize(c == '\n')
+    }
+    out->push(parts[1].clone())
+    out->push("${line - usize(line > 0)}")
+    return out
 }
 
 // `path:line:column`

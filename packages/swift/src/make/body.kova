@@ -478,9 +478,11 @@ pub fn (m: mut Maker)->overridden(decl: u32, pack: u32) Above {
     var at: u32 = m.w->superclass(m->self_of(decl, pack), lang::NO_GENERICS)
     for at != 0 {
         at = m->plain_type(at)
-        let one: u32 = m.w->member_named(m.decl_of(at), d.name)
-        if one != 0 && m.w.decl(one).kind == lang::Dk.Var {
-            return Above{ decl: one, pack: m->pack_of(at), type: at }
+        // There may be functions of that name beside it.
+        for one in m.w->members_of(m.decl_of(at), d.name) {
+            if m.w.decl(one).kind == lang::Dk.Var {
+                return Above{ decl: one, pack: m->pack_of(at), type: at }
+            }
         }
         at = m.w->superclass(at, lang::NO_GENERICS)
     }
@@ -548,11 +550,7 @@ fn (m: mut Maker)->set_body(decl: u32) Val {
     let f: Frame = m.frames[m.at]
     let new: Val = m.setting
     let none: Val = Val.nothing(lang::T_VOID)
-    var own_set: u32 = m.accessor(decl, lang::W_SET)
-    if m.expanding == lang::W_INIT {
-        m.expanding = 0
-        own_set = m.accessor(decl, lang::W_INIT)
-    }
+    let own_set: u32 = m.accessor(decl, lang::W_SET)
     if own_set != 0 {
         let name: u32 = m.local_at(own_set)
         if name != 0 {
@@ -948,6 +946,7 @@ fn (m: mut Maker)->init_statements(decl: u32) {
         }
         m->statement(m.w.p.tree.item(list, i))
         m->mind_made(decl, m.w.p.tree.item(list, i))
+        m->mind_started(m.w.p.tree.item(list, i))
     }
 }
 
@@ -1045,6 +1044,9 @@ fn (m: mut Maker)->set_first_values(type: u32, self: Val) {
             m->now_set(m.at, field)
         }
         m->close(mark)
+    }
+    if m.w.nominals[info].starters.len() > 0 {
+        m->start_all(type, self, List<Val>.new(), List<i32>.new())
     }
     m->close(before)
     m.whole = whole
@@ -2204,7 +2206,7 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
     m->push_frame(key.decl, m.w->generics_of(key.decl), pack, key.b)
     m.frames[0].inst = id
     m.node = d.node
-    let seen: u32 = m->type_by_open(key.decl, key.pack, key.b, which - 1)
+    let seen: u32 = m->type_by_open(key.decl, key.pack, which, key.b)
     let real: u32 = m->type_of_decl(key.decl, pack, key.b)
     let result: u32 = m.w.types.result(seen)
     var list = List<u32>.new()

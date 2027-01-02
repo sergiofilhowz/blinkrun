@@ -668,9 +668,36 @@ fn (w: mut Program)->give(node: u32, f: mut Walk) {
         w->give_run(run, node, mut f)
         return
     }
-    if !w->give_through(node, mut f) {
-        w->pass(node, mut f)
+    if f.how == MAKES || f.how == ADDS {
+        if f.depth == 0 && f.first_missing() != 0 && w->give_by_other(node, mut f) {
+            return
+        }
     }
+    w->pass(node, mut f)
+}
+
+// `self.x = …` where `x` has an `init` that gives fields their values: until all have one, it is
+// that which is called. Whether it is.
+fn (w: mut Program)->give_by_other(node: u32, f: mut Walk) bool {
+    let n: Node = w.node(node)
+    let main: Pick = w.picked_at(node)
+    if main.decl == 0 || main.how == HOW_ITEM || w.init_accessor(main.decl) == 0 {
+        return false
+    }
+    let of_self: bool = (
+        (n.kind == Nk.Name && w.self_at(node) == f.self)
+        || (n.kind == Nk.Member && n.a != 0 && w.is_own_self(n.a, f))
+    )
+    if !of_self {
+        return false
+    }
+    for field in w.started_by(main.decl) {
+        let run: Run = w->run_at(field, f)
+        if run.found {
+            w->give_run(run, node, mut f)
+        }
+    }
+    return true
 }
 
 fn (f: Walk).is_field(run: Run) bool {
@@ -748,37 +775,6 @@ fn (w: mut Program)->begin_init(block: u32, f: mut Walk) {
     f.made = f.leaves.len()
     f.leaves->push(Leaf{ decl: 0, once: false })
     put_bit(mut f.now.missing, f.made, f.how != MAKES)
-}
-
-// `self.x = …` where `x` has an `init` among its accessors: while what that one is for has no value
-// yet, it is called, and not the setter.
-fn (w: mut Program)->give_through(node: u32, f: mut Walk) bool {
-    let n: Node = w.node(node)
-    let decl: u32 = w.picked_at(node).decl
-    if f.how == NO_INIT || f.depth > 0 || decl == 0 || w.decl(decl).kind != Dk.Var {
-        return false
-    }
-    let bare: bool = n.kind == Nk.Name && w.self_at(node) == f.self && f.self != 0
-    if !bare && !(n.kind == Nk.Member && n.a != 0 && w.is_own_self(n.a, f)) {
-        return false
-    }
-    var all = List<Run>.new()
-    var waits = false
-    for one in w.given_through(decl) {
-        let run: Run = w->run_at(one, f)
-        for i in run.from..<(run.from + run.count) {
-            waits = waits || has_bit(f.now.missing, i)
-        }
-        all->push(run)
-    }
-    if !waits {
-        return false
-    }
-    for run in all {
-        w->give_run(run, node, mut f)
-    }
-    w.begins->put(node, true)
-    return true
 }
 
 // Whether `self.init` or `super.init` is called somewhere in it

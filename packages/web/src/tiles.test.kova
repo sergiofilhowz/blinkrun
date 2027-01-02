@@ -7,6 +7,10 @@ fn (s: mut Stage)->tiled(k: mut Tiling, top: f64, scale: f64) TileNews {
     return s.tab->paint_tiles(mut k, seen, seen, scale, true)
 }
 
+fn (s: Stage).is_tiled(k: Tiling, top: f64) bool {
+    return k.is_of(s.tab, Rect{ x: 0.0, y: top, width: 800.0, height: 600.0 }, 1.0, true)
+}
+
 test "pieces that look as they did stay" {
     var s = Stage.of(
         "<body style='margin:0'><div id=a style='height:600px;background:#f00'></div><div style='height:900px;background:#0f0'></div><div id=f style='position:fixed;top:0;left:0;width:9px;height:9px'></div>",
@@ -29,6 +33,16 @@ test "pieces that look as they did stay" {
     testing::expect(s->tiled(mut k, 300.0, 1.0).fresh.len() == 1)
     // All of it at another scale.
     testing::expect(s->tiled(mut k, 300.0, 2.0).gone.len() == 2)
+}
+
+// The page is there already when its window comes.
+test "where a script went is painted once it is seen" {
+    var s = Stage.of("<body style='margin:0'><div style='height:3000px;background:#0f0'></div>")
+    var k: Tiling = Tiling.new(0)
+    s->said("scrollTo(0, 2000)")
+    s->tiled(mut k, 0.0, 1.0)
+    testing::expect(s.is_tiled(k, 0.0) && !s.is_tiled(k, 2000.0))
+    testing::expect(s->tiled(mut k, 2000.0, 1.0).fresh.len() > 0)
 }
 
 test "the sign of a picture that is broken has a look" {
@@ -63,9 +77,9 @@ test "what is chosen, highlighted or put into a control is painted" {
         s->said(what)
         now += 16.0
         s.tab->render(now)
-        testing::expect(!k.is_of(s.tab, 1.0, true))
+        testing::expect(!s.is_tiled(k, 0.0))
         testing::expect(s->tiled(mut k, 0.0, 1.0).fresh.len() == 1)
-        testing::expect(k.is_of(s.tab, 1.0, true))
+        testing::expect(s.is_tiled(k, 0.0))
     }
     // As the phone draws it.
     s.tab->color_choice(gfx::Color{ r: 0.0, g: 0.0, b: 1.0, a: 0.2 })

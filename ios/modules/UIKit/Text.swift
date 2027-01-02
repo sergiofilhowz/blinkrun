@@ -594,11 +594,14 @@ open class NSLayoutManager: NSObject {
     func segments(_ r: NSRange, toTheEdge: Bool) -> [(range: NSRange, rect: CGRect, base: CGFloat, line: NSRange)] {
         let l = lines
         guard !l.rects.isEmpty else { return [] }
+        if toTheEdge, r.length > 0 {
+            return chosen(r).map { a, n in let one = l.text.lines[n].range, from = max(one.lowerBound, r.location); return (NSRange(location: from, length: max(0, min(one.upperBound, NSMaxRange(r)) - from)), a, l.bases[n] - (l.tops[n] - l.rects[n].minY), NSRange(one)) }
+        }
         return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l)).flatMap { n -> [(range: NSRange, rect: CGRect, base: CGFloat, line: NSRange)] in
-            let one = l.text.lines[n].range, from = max(one.lowerBound, r.location), own = NSRange(location: from, length: max(0, min(one.upperBound, NSMaxRange(r)) - from))
+            let whole = l.text.lines[n], one = whole.range, from = max(one.lowerBound, r.location), own = NSRange(location: from, length: max(0, min(one.upperBound, NSMaxRange(r)) - from))
             let row = row(n, l)
             if own.length == 0 { return [(own, CGRect(x: pen(from), y: row.rect.minY, width: 0, height: row.rect.height), row.base, NSRange(one))] }
-            return pieces(own, toTheEdge: toTheEdge && (NSMaxRange(r) > one.upperBound || ends(one.upperBound - 1)), to: row.x + row.width).map { (own, CGRect(x: $0.minX, y: row.rect.minY, width: $0.width, height: row.rect.height), row.base, NSRange(one)) }
+            return pieces(own, to: pad(n, l) + whole.x + max(whole.width, whole.whole)).map { (own, CGRect(x: $0.minX, y: row.rect.minY, width: $0.width, height: row.rect.height), row.base, NSRange(one)) }
         }
     }
     func isLeftward(paragraphAt i: Int) -> Bool { let l = lines; return l.text.ways.map { l.count > 0 && $0.level(ofParagraphAt: min(i, l.count - 1)) & 1 == 1 } ?? false }
@@ -657,6 +660,8 @@ open class NSLayoutManager: NSObject {
         let n = line(of: i, l), one = l.text.lines[n]
         return CGRect(x: pen(i), y: l.rects[n].minY + l.bases[n] - one.ascent, width: 2, height: one.ascent + one.descent + one.named + (startsParagraphsApart ? 0 : max(0, l.rects[n].maxY - l.used[n].maxY)))
     }
+    /// How high the line is that a letter stands in, with what its paragraph keeps free under it or without.
+    func height(at i: Int, whole: Bool) -> CGFloat { let l = lines; guard !l.rects.isEmpty else { return 0 }; let n = line(of: i, l); return whole ? l.rects[n].height : l.used[n].maxY - l.rects[n].minY }
     /// The place between two letters that is closest to a point.
     func place(_ p: CGPoint, in c: NSTextContainer? = nil) -> Int {
         let l = lines, some = own(c, l)
@@ -667,6 +672,15 @@ open class NSLayoutManager: NSObject {
         if let ways = l.text.ways, !one.range.isEmpty, x < 0 || x > one.width { let end = one.range.upperBound; return (x < 0) == (ways.level(ofParagraphAt: i) & 1 == 1) ? ends(end - 1) ? end - 1 : end : i }
         while i < one.range.upperBound, !ends(i) { i = min(one.range.upperBound, i + units(i)); let d = abs(l.text.caret(whole(i), in: one) - x); if d < far { (best, far) = (i, d) } }
         return best
+    }
+    /// The same for who asks for a place and not for a letter: under the text is its end, and a line ends after its blanks.
+    func closest(_ p: CGPoint, in c: NSTextContainer? = nil) -> Int {
+        let l = lines, some = own(c, l)
+        guard let last = some.last, p.y < l.rects[last].maxY else { return place(p, in: c) == 0 && l.count == 0 ? 0 : l.text.unlaid }
+        let i = place(p, in: c), n = line(at: p.y, l, some, x: p.x), one = l.text.lines[n], end = one.range.upperBound
+        guard !one.range.isEmpty, l.text.ways == nil, i < end, !ends(end - 1) else { return i }
+        let x = p.x - pad(n, l) - one.x
+        return abs(l.text.pens[end - 1] + l.text.advances[end - 1] - x) < abs(l.text.caret(i, in: one) - x) ? end : i
     }
     /// Where a line ends that a point is past the end of.
     func end(before p: CGPoint) -> Int? {
@@ -714,37 +728,67 @@ open class NSLayoutManager: NSObject {
     }
     open func glyphRange(forBoundingRectWithoutAdditionalLayout r: CGRect, in c: NSTextContainer) -> NSRange { glyphRange(forBoundingRect: r, in: c) }
     /// A piece for each line that the range is in.
-    private func pieces(_ r: NSRange, toTheEdge: Bool, to end: CGFloat? = nil, in c: NSTextContainer? = nil) -> [CGRect] {
+    private func pieces(_ r: NSRange, to end: CGFloat? = nil, in c: NSTextContainer? = nil) -> [CGRect] {
         let l = lines, some = c.map { own($0, l) } ?? l.rects.indices
         guard !some.isEmpty, r.location < l.text.unlaid || l.text.unlaid == l.count else { return [] }
         return (line(of: r.location, l)...line(of: max(r.location, NSMaxRange(r) - 1), l)).flatMap { n -> [CGRect] in
             guard some.contains(n) else { return [] }
-            let pad = pad(n, l), one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r)), x = pen(from), onward = toTheEdge && to == one.range.upperBound && (end != nil || NSMaxRange(r) > to || to > from && ends(to - 1))
-            if let ways = l.text.ways, from < to {
+            let pad = pad(n, l), one = l.text.lines[n], from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r)), x = pen(from)
+            if l.text.ways != nil, from < to {
                 // Words of both kinds are in parts, and those that touch are one.
                 // The blanks that a line ends in go out past its edge, and aren't seen there.
-                var all = l.text.parts(from..<to).map { (from: max(pad, pad + one.x + $0.from), to: pad + one.x + $0.to) }.sorted { $0.from < $1.from }
-                let leftward = ways.level(ofParagraphAt: one.range.lowerBound) & 1 == 1
-                if onward, !leftward { all.append((pad + one.x + one.width, l.rects[n].maxX - pad)) }
-                if onward, leftward, one.x > 0 { all.insert((pad, pad + one.x), at: 0) }
-                // The older layout begins the last line of several at its right edge, wherever its words are.
-                if toTheEdge, leftward, !startsParagraphsApart, r.location < one.range.lowerBound, to == NSMaxRange(r), let first = all.indices.last { all[first].to = max(all[first].to, l.rects[n].maxX - pad) }
+                let all = l.text.parts(from..<to).map { (from: max(pad, pad + one.x + $0.from), to: pad + one.x + $0.to) }.sorted { $0.from < $1.from }
                 var out: [CGRect] = []
                 for a in all where a.to > a.from { if let b = out.last, a.from <= b.maxX + 0.01 { out[out.count - 1].size.width = max(b.maxX, a.to) - b.minX } else { out.append(CGRect(x: a.from, y: l.rects[n].minY, width: a.to - a.from, height: l.rects[n].height)) } }
                 return out
             }
-            let last = to == one.range.upperBound, end = last && !onward && end != nil ? max(x, end!) : onward ? l.rects[n].maxX - pad : last && (to == 0 || ends(to - 1) || toTheEdge == false) ? max(x, pad + one.x + one.width) : max(x, last ? pad + one.x + one.width : pen(to))
+            let end = to == one.range.upperBound ? max(x, end ?? pad + one.x + one.width) : max(x, pen(to))
             return [CGRect(x: x, y: l.rects[n].minY, width: max(0, end - x), height: l.rects[n].height)]
         }
     }
+    /// What is seen of a choice, and the line of each: one that begins above a line and goes on under it has all of the container's width there, wherever the
+    /// letters are. In the newer layout the space over a line belongs to it and shapes take nothing away, in the older one whole lines are one piece.
+    func chosen(_ r: NSRange, in c: NSTextContainer? = nil) -> [(rect: CGRect, line: Int)] {
+        let l = lines, some = c.map { own($0, l) } ?? l.rects.indices
+        guard !some.isEmpty, r.length > 0, r.location < l.text.unlaid || l.text.unlaid == l.count else { return [] }
+        let (first, last) = (line(of: r.location, l), line(of: NSMaxRange(r) - 1, l)), isNewer = startsParagraphsApart, isTable = !l.text.boxes.isEmpty
+        var out: [(rect: CGRect, line: Int)] = [], low: CGFloat = 0, under: CGFloat = 0, top = -CGFloat.infinity
+        for n in first...last where some.contains(n) {
+            let one = l.text.lines[n], box = textContainers[one.page], pad = box.lineFragmentPadding, whole = isNewer && !isTable
+            let left = whole ? pad : l.rects[n].minX + pad, right = whole ? box.size.width - pad : l.rects[n].maxX - pad, from = max(one.range.lowerBound, r.location), to = min(one.range.upperBound, NSMaxRange(r))
+            let isFirst = n == first, isNewline = to > from && to == one.range.upperBound && ends(to - 1), isLast = n == last && !isNewline && NSMaxRange(r) <= one.range.upperBound, leftward = isLeftward(paragraphAt: one.range.lowerBound), x = pad + one.x
+            var all: [(from: CGFloat, to: CGFloat)]
+            if !isFirst, !isLast {
+                all = isNewer && leftward && isNewline && one.x > 0 ? [(left, x), (x, right)] : [(left, right)]
+                if isNewer, !isTable, to - from == 1, isNewline, one.x == 0 { out.append((CGRect(x: left, y: 0, width: 0, height: 0), n)) }
+            } else if l.text.ways != nil, from < to {
+                // Words of both kinds are in parts, and those that touch are one.
+                all = l.text.parts(from..<to).map { (max(left, x + $0.from), min(right, x + $0.to)) }.sorted { $0.0 < $1.0 }
+                if isLast, !isFirst { if leftward { all[all.count - 1].to = right } else { all[0].from = left } }
+                if !isLast { if leftward { all.insert((left, max(left, x)), at: 0) } else { all.append((x + one.width, right)) } }
+            } else { all = [(isFirst ? pen(from) : left, !isLast ? right : to == one.range.upperBound ? min(right, x + max(one.width, one.full)) : pen(to))] }
+            let y = l.rects[n].minY
+            if y > top { (low, top, under) = (under, y, y) }
+            let high = isNewer && !isTable ? (l.rects[n].height > 0 ? l.tops[n] + row(n, l).rect.height : y) : n == last ? l.used[n].maxY : l.rects[n].maxY, up = isNewer && !isTable ? isFirst || out.isEmpty ? l.tops[n] : low : y
+            under = max(under, high)
+            for (i, a) in all.enumerated() {
+                let own = CGRect(x: a.from, y: up, width: max(0, a.to - a.from), height: high - up)
+                if i > 0, a.to <= a.from { continue }
+                if i > 0, !(isNewer && leftward && isNewline && i == 1), let b = out.last, a.from <= b.rect.maxX + 0.01 { out[out.count - 1].rect.size.width = max(b.rect.maxX, a.to) - b.rect.minX; continue }
+                if !isNewer, !isTable, let b = out.last, b.rect.minX == own.minX, b.rect.width == own.width, abs(b.rect.maxY - own.minY) < 0.01 { out[out.count - 1] = (b.rect.union(own), b.line); continue }
+                out.append((own, n))
+            }
+        }
+        return out
+    }
     /// What goes on past a line takes that one up to its edge, and what goes to the end of a text the empty line there too.
     open func boundingRect(forGlyphRange r: NSRange, in c: NSTextContainer) -> CGRect {
-        let l = lines, some = own(c, l), all = pieces(r, toTheEdge: false, in: c)
+        let l = lines, some = own(c, l), all = pieces(r, in: c)
         var out = all.dropFirst().reduce(all.first ?? .zero) { $0.union($1) }
         guard !all.isEmpty, r.length > 0 else { return out }
         for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where some.contains(n) {
             let one = l.text.lines[n], at = l.rects[n], pad = pad(n, l)
-            if NSMaxRange(r) > one.range.upperBound { out = out.union(CGRect(x: isLeftward(paragraphAt: one.range.lowerBound) ? at.minX + pad : out.maxX, y: at.minY, width: 0, height: 0)).union(CGRect(x: isLeftward(paragraphAt: one.range.lowerBound) ? out.maxX : at.maxX - pad, y: at.minY, width: 0, height: 0)) }
+            if NSMaxRange(r) > one.range.upperBound { out = out.union(CGRect(x: at.minX + pad, y: at.minY, width: max(0, at.width - 2 * pad), height: 0)) }
             else if NSMaxRange(r) == one.range.upperBound, l.text.ways == nil { out.size.width = max(out.width, pad + one.x + one.full - out.minX) }
         }
         if let extra, NSMaxRange(r) >= l.count, some.contains(extra) { out = out.union(CGRect(x: 0, y: l.rects[extra].minY, width: l.rects[extra].maxX - c.lineFragmentPadding, height: l.rects[extra].height)) }
@@ -756,7 +800,7 @@ open class NSLayoutManager: NSObject {
         guard !l.rects.isEmpty, r.length > 0 else { return .zero }
         return (line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l)).reduce(.null) { all, n in let one = l.text.lines[n]; return all.union(CGRect(x: l.rects[n].minX + pad(n, l) + one.x, y: l.rects[n].minY, width: one.whole, height: l.rects[n].height)) }
     }
-    open func enumerateEnclosingRects(forGlyphRange r: NSRange, withinSelectedGlyphRange: NSRange, in c: NSTextContainer, using f: @escaping (CGRect, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); for one in pieces(r, toTheEdge: true, in: c) { f(one, &stop); if stop.boolValue { return } } }
+    open func enumerateEnclosingRects(forGlyphRange r: NSRange, withinSelectedGlyphRange: NSRange, in c: NSTextContainer, using f: @escaping (CGRect, UnsafeMutablePointer<ObjCBool>) -> Void) { var stop = ObjCBool(false); for one in chosen(r, in: c) { f(one.rect, &stop); if stop.boolValue { return } } }
     /// Whether no container had room for a letter; all those that have none are told of then.
     private func isLeftOut(_ i: Int, _ l: Laid, _ r: NSRangePointer?) -> Bool {
         if l.rects.isEmpty { return true }
@@ -842,11 +886,7 @@ open class NSLayoutManager: NSObject {
             guard let c = v as? UIColor else { return }
             ctx.saveGState()
             ctx.setFillColor(c.cgColor)
-            // The whole lines between the first and the last are one piece.
-            var all: [CGRect] = []
-            for one in self.pieces(part, toTheEdge: true).map({ $0.offsetBy(dx: p.x, dy: p.y) }) {
-                if let last = all.last, last.minX == one.minX, last.width == one.width, abs(last.maxY - one.minY) < 0.01 { all[all.count - 1] = last.union(one) } else { all.append(one) }
-            }
+            let all = self.chosen(part).map { $0.rect.offsetBy(dx: p.x, dy: p.y) }
             self.fillBackgroundRectArray(all, count: all.count, forCharacterRange: part, color: c)
             ctx.restoreGState()
         }

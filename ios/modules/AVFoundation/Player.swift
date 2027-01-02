@@ -16,6 +16,8 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     public let asset: AVAsset
     public init(asset: AVAsset) { self.asset = asset }
     public convenience init(url: URL) { self.init(asset: AVURLAsset(url: url)) }
+    /// One whose film somebody else has read already
+    @_spi(Modules) public init(_ known: Film, of url: URL) { (asset, film, asked, status) = (AVURLAsset(url: url), known, true, .readyToPlay) }
     /// The player it is in.
     @MainActor weak var player: AVPlayer?
     private var film: Film?, asked = false
@@ -70,7 +72,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
     /// Where it was the last time that it began, stopped or went elsewhere, and when that was.
     private var place = 0.0, since = 0.0, speed: Float = 0, ending: Timer?, watches: [Watch] = []
 
-    @MainActor public override init() { super.init() }
+    public nonisolated override init() { super.init() }
     public init(playerItem: AVPlayerItem?) { currentItem = playerItem; super.init(); playerItem?.player = self; playerItem?.start() }
     public convenience init(url: URL) { self.init(playerItem: AVPlayerItem(url: url)) }
     open private(set) var currentItem: AVPlayerItem? { didSet { changed(\AVPlayer.currentItem, from: oldValue, to: currentItem) } }

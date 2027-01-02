@@ -296,8 +296,6 @@ pub struct Request {
     pub mark: u32,
     // `pack` with those marked that the function is to be made for what is in them, or 0
     pub open: u32,
-    // The frame of the `init` that this is set in by the `init` among its accessors, + 1
-    pub begins: usize,
 }
 
 fn Request.of(decl: u32, pack: u32, self_type: u32, mark: u32) Request {
@@ -308,7 +306,6 @@ fn Request.of(decl: u32, pack: u32, self_type: u32, mark: u32) Request {
         above: false,
         mark: mark,
         open: 0,
-        begins: 0,
     }
 }
 
@@ -550,6 +547,9 @@ fn (m: mut Maker)->call_init(r: Request, args: own List<Val>, self: Val, type: u
         return m->finish_call(m->native(native, r, args, self, result), r.mark)
     }
     if (d.flags & lang::D_SYNTHETIC) != 0 && !m.is_class(r.self_type) {
+        if m.w.nominals[usize(m.w.decl(m.decl_of(r.self_type)).info)].starters.len() > 0 {
+            return m->join_started(r, args)
+        }
         return m->join_fields(r, args)
     }
     let how: u32 = m->how_of(r.decl, type)
@@ -655,6 +655,11 @@ pub fn (m: mut Maker)->default_value(r: Request, i: usize, type: u32) Val {
             if m.w.decl(f.decl).name == p.name {
                 let v: Val = m->first_value(f.decl, f.type, r.self_type)
                 return v
+            }
+        }
+        for one in m.w.nominals[usize(m.w.decl(m.decl_of(r.self_type)).info)].starters.clone() {
+            if m.w.decl(one).name == p.name {
+                return m->first_value(one, type, r.self_type)
             }
         }
         return Val.nothing(type)
@@ -787,7 +792,7 @@ pub fn (m: mut Maker)->call_open(r: Request, args: own List<Val>, self: Val) Val
         pack = r.pack
         at = m->to_be_opened(r.decl, pack)
     }
-    let type: u32 = m->type_by_open(r.decl, pack, r.self_type, at - 1)
+    let type: u32 = m->type_by_open(r.decl, pack, at, r.self_type)
     let which: ?usize = m->opened_by(r.decl, at - 1)
     if which == null {
         m->unready("`${m.shown_name(r.decl)}` for an `any`")
@@ -828,8 +833,7 @@ pub fn (m: mut Maker)->call_open(r: Request, args: own List<Val>, self: Val) Val
 // `any Hashable`.
 pub fn (m: mut Maker)->type_by_any(decl: u32, pack: u32, any: u32) u32 {
     let type: u32 = m.w->type_of(decl)
-    let hides: bool = m.w.types.has(type, lang::HAS_MEMBER | lang::HAS_OPAQUE)
-    if !hides || m.kind_of(any) != lang::Kd.Any {
+    if !m.w.types.has(type, lang::HAS_MEMBER | lang::HAS_OPAQUE) || m.kind_of(any) != lang::Kd.Any {
         return m->type_of_decl(decl, pack, any)
     }
     let opened: u32 = m.w.types->make(lang::Kd.Opened, any, [0])
@@ -843,15 +847,16 @@ pub fn (m: mut Maker)->type_by_any(decl: u32, pack: u32, any: u32) u32 {
     return m->plain_type(m.w->erase(out))
 }
 
-// The same of a function that is made for what is in the `any` of the type argument `at`.
-pub fn (m: mut Maker)->type_by_open(decl: u32, pack: u32, self: u32, at: u32) u32 {
+// The type of a function that is made for what is in the `any` of the type argument `at`, for who
+// calls it: `some P` is another one for each, so an `any P`.
+pub fn (m: mut Maker)->type_by_open(decl: u32, pack: u32, at: u32, self: u32) u32 {
     let type: u32 = m.w->type_of(decl)
     if !m.w.types.has(type, lang::HAS_OPAQUE) {
         return m->type_of_decl(decl, pack, self)
     }
     var parts: List<u32> = m.w.types.list_of(pack).clone()
-    if m.kind_of(parts[usize(at)]) == lang::Kd.Any {
-        parts[usize(at)] = m.w.types->make(lang::Kd.Opened, parts[usize(at)], [0])
+    if m.kind_of(parts[usize(at - 1)]) != lang::Kd.Opened {
+        parts[usize(at - 1)] = m.w.types->make(lang::Kd.Opened, parts[usize(at - 1)], [0])
     }
     let inside: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
     let g: u32 = m.w->generics_of(decl)

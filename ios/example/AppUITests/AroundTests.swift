@@ -109,4 +109,64 @@ final class AroundTests: XCTestCase {
         XCTAssertEqual(["A", "None", "Red"].map { row($0).otherElements.count }, [7, 5, 7])
         XCTAssertEqual(app.cells.allElementsBoundByIndex.last!.otherElements.count, 6)
     }
+    /// The buttons at the side of a row are beside it, not in it, and no line is over or under a row that was moved aside.
+    func testARowThatIsMovedAside() {
+        open("swiped")
+        let list = app.collectionViews.firstMatch, row = app.cells.containing(.staticText, identifier: "Row 1").firstMatch, was = row.frame
+        func lines() -> [CGFloat] { list.children(matching: .other).allElementsBoundByIndex.map(\.frame).filter { $0.height == 1 }.map(\.minY) }
+        XCTAssertEqual(lines(), [was.minY - 1, was.maxY - 1])
+        row.swipeLeft()
+        XCTAssertEqual(row.buttons.count, 0)
+        XCTAssertEqual(row.children(matching: .other).count, 3)
+        XCTAssertEqual(was.minX - row.frame.minX, 133.333, accuracy: 0.4)
+        XCTAssertEqual(list.buttons.allElementsBoundByIndex.map(\.label), ["Go", "Own"])
+        XCTAssertEqual(app.buttons["Go"].frame.width, app.buttons["Own"].frame.width, accuracy: 0.7)
+        XCTAssertEqual(app.buttons["Own"].frame.width, 51.667, accuracy: 0.4)
+        XCTAssertEqual(lines(), [])
+        app.buttons["Go"].tap()
+        XCTAssertEqual(app.staticTexts["told"].label, "go 1")
+        XCTAssertEqual(lines(), [was.minY - 1, was.maxY - 1])
+        row.swipeRight()
+        XCTAssertEqual(row.frame.minX - was.minX, 61.333, accuracy: 0.4)
+        app.buttons["Go"].tap()
+        XCTAssertEqual(app.staticTexts["told"].label, "first 1")
+    }
+    /// While a list is edited a row has its signs beside what is in it, and says what the sign does. Under a field in the bar the first row begins at once.
+    func testSignsOfRows() {
+        open("signs")
+        func row(_ i: Int) -> XCUIElement { app.cells.element(boundBy: i) }
+        XCTAssertEqual(app.cells.allElementsBoundByIndex.map { $0.staticTexts.firstMatch.label }, ["Remove, A", "Remove, B", "Remove, C", "D", "E"])
+        XCTAssertEqual((0..<5).map { row($0).images.allElementsBoundByIndex.map(\.identifier) },
+                       [["line.horizontal.3", "minus.circle.fill", "minus.circle.fill"], ["line.horizontal.3", "minus.circle.fill", "minus.circle.fill"], ["minus.circle.fill", "minus.circle.fill"], ["line.horizontal.3"], []])
+        XCTAssertEqual(row(0).buttons.firstMatch.label, "Reorder A")
+        XCTAssertEqual(row(0).buttons.firstMatch.frame.minX, 340.5, accuracy: 0.2)
+        XCTAssertEqual((0..<5).map { row($0).children(matching: .other).element(boundBy: 1).frame.size.width }, [282, 282, 326, 326, 370])
+        XCTAssertEqual(row(0).frame.minY, 170, accuracy: 0.1)
+    }
+    /// A finger has a width: 20 points to each side a button or words with a tap still have it, less to a corner, and of two the nearer one.
+    func testAFingerBesideAButton() {
+        open("reach")
+        func tap(_ e: XCUIElement, _ x: CGFloat, _ y: CGFloat) -> String {
+            let told = app.staticTexts["told"], was = told.label, r = e.frame
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x < 0 ? r.minX + x : x > 0 ? r.maxX + x : r.midX, dy: y < 0 ? r.minY + y : y > 0 ? r.maxY + y : r.midY)).tap()
+            return told.label == was ? "no" : String(told.label.prefix { $0 != " " })
+        }
+        let small = app.buttons["Small"], words = app.staticTexts["Words"], upper = app.buttons["Upper"], inner = app.buttons["Inner"]
+        XCTAssertEqual([-4, -18, -20, -22, 4, 18, 20].map { tap(small, 0, $0) }, ["Small", "Small", "Small", "no", "Small", "Small", "no"])
+        XCTAssertEqual([-18, -22, 18, 20].map { tap(small, $0, 0) }, ["Small", "no", "Small", "no"])
+        XCTAssertEqual([4, 8, 12, 15].map { tap(small, $0, $0) }, ["Small", "Small", "no", "no"])
+        XCTAssertEqual([4, 7, 9, 12].map { tap(upper, 0, $0) }, ["Upper", "Upper", "Lower", "Lower"])
+        XCTAssertEqual([-18, -22].map { tap(words, $0, 0) }, ["Words", "no"])
+        XCTAssertEqual([8, 30].map { tap(inner, $0, 0) }, ["Inner", "Row"])
+    }
+    /// The glass in a field to search in is there, but the field has the finger; and so it is with what is around a button of words in a bar.
+    func testWhatIsCoveredInABar() {
+        open("reach")
+        let bar = app.navigationBars.firstMatch, field = bar.searchFields.firstMatch, around = bar.otherElements
+        XCTAssertTrue(field.isHittable)
+        XCTAssertTrue(field.images["magnifyingglass"].exists)
+        XCTAssertFalse(field.images["magnifyingglass"].isHittable)
+        XCTAssertTrue(bar.buttons["Left"].isHittable)
+        XCTAssertEqual(around.allElementsBoundByIndex.map(\.isHittable), [true, false])
+    }
 }

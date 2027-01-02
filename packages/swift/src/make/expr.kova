@@ -979,8 +979,25 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
         m->close(mark)
     }
     if m.w->is_of_every_object(decl) {
-        let name: String = m.w.name_of(m.w.decl(decl).name)
-        m->unready("`${name}` asked of an `AnyObject` whose class isn't below NSObject")
+        // `_EveryObject` of our Foundation, which has nothing but the object, answers for it.
+        let other: u32 = m.w->of_every_object(decl)
+        if other == 0 {
+            let name: String = m.w.name_of(m.w.decl(decl).name)
+            m->unready("`${name}` asked of an `AnyObject` whose class isn't below NSObject")
+        } else {
+            let mark: u32 = m.mark()
+            let stands: u32 = m->self_of(other, none)
+            var v: Val = Val.nothing(lang::T_VOID)
+            if m.w.decl(other).kind == lang::Dk.Var {
+                v = m->read_member(other, none, self.as_type(stands), stands, false)
+            } else {
+                let as_one: Val = self.as_type(stands)
+                v = m->function_value(other, none, as_one, stands, m.w.unwrapped(type))
+            }
+            m->settle(m->convert(v, type), home)
+            m->close(mark)
+            m.c->jump(done)
+        }
     } else {
         m->settle(m->nil(type), home)
         m.c->jump(done)
@@ -2755,6 +2772,7 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
         parts->push(one.clone())
     }
     let count: usize = parts.len()
+    let moved: List<String> = m.w.moved_to(at)
     match name {
         lang::W_LINE, lang::W_COLUMN => {
             if count < 3 {
@@ -2764,6 +2782,8 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
             var which: usize = count - 2
             if name == lang::W_COLUMN {
                 which = count - 1
+            } else if moved.len() > 0 {
+                return m->number_value(read_number(moved[1], false, true), type)
             }
             return m->number_value(read_number(parts[which], false, true), type)
         }
@@ -2787,7 +2807,10 @@ pub fn (m: mut Maker)->place_value(name: u32, type: u32) Val {
             return m->text_literal(m.expected_text(n.b), type)
         }
         _ => {
-            let path: String = m.w.file_name(at).clone()
+            var path: String = m.w.file_name(at).clone()
+            if moved.len() > 0 {
+                path = moved[0].clone()
+            }
             if name != lang::W_FILE_ID {
                 return m->text_literal(path, type)
             }

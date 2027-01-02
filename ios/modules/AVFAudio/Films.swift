@@ -41,6 +41,13 @@ import Foundation
         return CGSize(width: abs(r.width), height: abs(r.height))
     }
 
+    /// One that somebody else has read, of whom only this is known
+    public static func known(_ size: CGSize, _ duration: CMTime) -> Film {
+        var t = Track()
+        (t.isPicture, t.size, t.duration) = (true, size, duration)
+        return Film(duration: duration, tracks: [t])
+    }
+
     public static func read(_ f: FilmPieces) throws -> Film {
         let d = [UInt8](try f.part(0, 64))
         func says(_ s: String, _ at: Int) -> Bool { d.count >= at + s.utf8.count && Array(d[at..<at + s.utf8.count]) == Array(s.utf8) }

@@ -221,11 +221,6 @@ pub struct Maker {
     opened: Set<u64>,
     // The accessor that is being put in place of a call
     expanding: u32,
-    // Something is set that the `init` among its accessors is called for
-    begins: bool,
-    // The `self`s of such `init`s that are gone through, each with the frame of the `init` of the
-    // type
-    beginning: List<[2]usize>,
     // What the setter that is being made gets
     setting: Val,
     // By the name of a member, the classes that override one; and names that classes in functions
@@ -415,8 +410,6 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         by_class: Map<u32, bool>.new(),
         opened: Set<u64>.new(),
         expanding: 0,
-        begins: false,
-        beginning: List<[2]usize>.new(),
         setting: Val.nothing(lang::T_VOID),
         overriders: Map<u32, List<u32>>.new(),
         overrides: Set<u32>.new(),
