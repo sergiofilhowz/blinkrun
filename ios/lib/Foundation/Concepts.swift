@@ -47,7 +47,7 @@ extension AttributedString {
         /// What goes to the places that the text leaves open
         nonisolated(unsafe) public var replacements: [any CVarArg]?
         public var concepts: [InflectionConcept]?
-        /// Whether all of it is bent, without being told to word by word
+        /// (On an iPhone it changes nothing by itself: what is bent are the words of `^[3 cup](inflect: true)`.)
         public var inflect = false, applyReplacementIndexAttribute = false
         public init() {}
         public static func termsOfAddressConcept(_ t: [TermOfAddress]) -> Self { var o = Self(); o.concepts = [.termsOfAddress(t)]; return o }
@@ -58,17 +58,17 @@ extension AttributedString {
     public struct InterpolationOptions: OptionSet, Sendable {
         public let rawValue: UInt
         public init(rawValue: UInt) { self.rawValue = rawValue }
-        /// With its own alone
+        /// With its own alone, says the documentation. On an iPhone it has those around it all the same.
         public static let insertAttributesWithoutMerging = Self(rawValue: 1)
     }
     public init(localized v: String.LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(v, o.formatting, table, bundle, locale, more: o) }
     public init(localized k: StaticString, defaultValue v: String.LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil) { self.init(v, o.formatting, table, bundle, locale, key: "\(k)", more: o) }
     public init(localized r: LocalizedStringResource, options o: LocalizationOptions) { self.init(r, more: o) }
-    public init<S: AttributeScope>(localized v: String.LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: S.Type) { self = AttributedString(v, o.formatting, table, bundle, locale, keys: Array(S.keys.values), more: o).only(S.keys) }
+    public init<S: AttributeScope>(localized v: String.LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: S.Type) { self = AttributedString(v, o.formatting, table, bundle, locale, keys: Array(S.keys.values), more: o) }
     public init<S: AttributeScope>(localized v: String.LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: KeyPath<AttributeScopes, S.Type>) { self.init(localized: v, options: o, table: table, bundle: bundle, locale: locale, including: S.self) }
-    public init<S: AttributeScope>(localized k: StaticString, defaultValue v: String.LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: S.Type) { self = AttributedString(v, o.formatting, table, bundle, locale, key: "\(k)", keys: Array(S.keys.values), more: o).only(S.keys) }
+    public init<S: AttributeScope>(localized k: StaticString, defaultValue v: String.LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: S.Type) { self = AttributedString(v, o.formatting, table, bundle, locale, key: "\(k)", keys: Array(S.keys.values), more: o) }
     public init<S: AttributeScope>(localized k: StaticString, defaultValue v: String.LocalizationValue, options o: LocalizationOptions, table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: KeyPath<AttributeScopes, S.Type>) { self.init(localized: k, defaultValue: v, options: o, table: table, bundle: bundle, locale: locale, including: S.self) }
-    public init<S: AttributeScope>(localized r: LocalizedStringResource, options o: LocalizationOptions, including scope: S.Type) { self = AttributedString(r, keys: Array(S.keys.values), more: o).only(S.keys) }
+    public init<S: AttributeScope>(localized r: LocalizedStringResource, options o: LocalizationOptions, including scope: S.Type) { self = AttributedString(r, keys: Array(S.keys.values), more: o) }
     public init<S: AttributeScope>(localized r: LocalizedStringResource, options o: LocalizationOptions, including scope: KeyPath<AttributeScopes, S.Type>) { self.init(localized: r, options: o, including: S.self) }
 
     /// With the words that were told to be bent, by the numbers beside them and by who or what is spoken of.

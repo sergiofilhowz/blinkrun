@@ -122,7 +122,13 @@ extension Bundle {
 extension String {
     /// What is between the parts of a text to be translated, as its key has them: `%lld files`.
     public struct LocalizationValue: ExpressibleByStringInterpolation, Equatable, Codable, Sendable {
-        struct Value: Equatable, Codable, Sendable { let mark: String, held: Between }
+        /// A place for a value that isn't known yet: LocalizationOptions.replacements brings it.
+        public enum Placeholder: Codable, Hashable, Sendable {
+            case int, uint, float, double, object
+            var mark: String { switch self { case .int: "%lld"; case .uint: "%llu"; case .float: "%f"; case .double: "%lf"; case .object: "%@" } }
+        }
+        /// `open`: nothing but a place, in which its mark stays until something is put there.
+        struct Value: Equatable, Codable, Sendable { let mark: String, held: Between; var open = false }
         var key: String
         private var values: [Value], plain: Bool
         public init(_ s: String) { (key, values, plain) = (s, [], true) }
@@ -143,13 +149,14 @@ extension String {
             public mutating func appendInterpolation(_ s: AttributedSubstring) { appendInterpolation(AttributedString(s)) }
             public mutating func appendInterpolation(_ s: AttributedSubstring, options: AttributedString.InterpolationOptions) { appendInterpolation(AttributedString(s), options: options) }
             public mutating func appendInterpolation(_ r: LocalizedStringResource) { add("%@", .words(r.said)) }
+            public mutating func appendInterpolation(placeholder p: Placeholder) { appendInterpolation(placeholder: p, specifier: p.mark) }
+            public mutating func appendInterpolation(placeholder p: Placeholder, specifier: String) { key += specifier; values.append(Value(mark: specifier, held: .words(specifier), open: true)) }
         }
-        /// With other values than it was given, or the first ones of a text that only leaves places for them
+        /// With values for the places that it left open, in their order
         func with(_ given: [any CVarArg]?) -> Self {
-            guard let given else { return self }
-            var out = self
-            out.values = given.enumerated().map { i, v in Value(mark: i < values.count ? values[i].mark : "%@", held: Between.number(v)?.held ?? .words("\(v)")) }
-            out.plain = false
+            guard let given, values.contains(where: \.open) else { return self }
+            var out = self, next = given.makeIterator()
+            for i in values.indices where values[i].open { if let v = next.next() { out.values[i] = Value(mark: values[i].mark, held: Between.number(v)?.held ?? .words("\(v)")) } }
             return out
         }
         /// In the words of a table, of this key or of another that stands for it; or in its own, if the table has none. `spoken`: in the language of
@@ -187,9 +194,8 @@ extension String {
 }
 extension AttributedString {
     private init(words s: (String, [Filling]), _ options: FormattingOptions, _ language: String, _ keys: [any AttributedStringKey.Type], _ more: LocalizationOptions?) {
-        let read = (try? AttributedString(markdown: s.0, options: MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace), baseURL: nil, keys: keys)) ?? AttributedString(s.0)
+        let read = (try? AttributedString(markdown: s.0, options: MarkdownParsingOptions(allowsExtendedAttributes: true, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible), baseURL: nil, keys: keys)) ?? AttributedString(s.0)
         self = read.filled(s.1, numbered: options.contains(.applyReplacementIndexAttribute))
-        if more?.inflect == true { self[AttributeScopes.FoundationAttributes.InflectionRuleAttribute.self] = .automatic }
         self = inflected(language, more?.concepts ?? [])
         self[AttributeScopes.FoundationAttributes.LanguageIdentifierAttribute.self] = language
     }

@@ -11,18 +11,44 @@ extension AttributedString.Runs {
     public typealias AttributesSlice4<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey> = [(T.Value?, U.Value?, V.Value?, W.Value?, Range<AttributedString.Index>)]
     public typealias AttributesSlice5<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey, X: AttributedStringKey> = [(T.Value?, U.Value?, V.Value?, W.Value?, X.Value?, Range<AttributedString.Index>)]
     /// Stretches in which all of some keys have the same values
-    private func alike(_ names: [String]) -> [(look: AttributeContainer, range: Range<AttributedString.Index>)] {
+    private func alike(_ keys: [any AttributedStringKey.Type]) -> [(look: AttributeContainer, range: Range<AttributedString.Index>)] {
         var out: [(look: AttributeContainer, range: Range<AttributedString.Index>)] = []
-        for r in self {
-            if let l = out.last, names.allSatisfy({ l.look.all[$0] == r.attributes.all[$0] }) { out[out.count - 1].range = l.range.lowerBound..<r.range.upperBound } else { out.append((r.attributes, r.range)) }
+        for r in pieces(keys.map { $0.runBoundaries }) {
+            if !r.fresh, let l = out.last, keys.allSatisfy({ l.look.all[$0.name] == r.look.all[$0.name] }) { out[out.count - 1].range = l.range.lowerBound..<r.range.upperBound } else { out.append((r.look, r.range)) }
         }
         return out
     }
-    public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey>(_: T.Type, _: U.Type, _: V.Type) -> [(T.Value?, U.Value?, V.Value?, Range<AttributedString.Index>)] { alike([T.name, U.name, V.name]).map { ($0[T.self], $0[U.self], $0[V.self], $1) } }
+    /// The stretches, cut where a key that holds for paragraphs or for one character begins anew: there even the same value is another stretch.
+    func pieces(_ bounds: [AttributedString.AttributeRunBoundaries?]) -> [(look: AttributeContainer, range: Range<AttributedString.Index>, fresh: Bool)] {
+        var cuts: Set<Int> = []
+        for case let b? in bounds {
+            switch b {
+            case .paragraph: for p in whole.paragraphs(range) { cuts.insert(p.lowerBound) }
+            case .character(let c): for at in whole.places(of: c, range) { cuts.insert(at.lowerBound); cuts.insert(at.upperBound) }
+            }
+        }
+        if cuts.isEmpty { return map { ($0.attributes, $0.range, false) } }
+        let places = cuts.sorted()
+        var out: [(look: AttributeContainer, range: Range<AttributedString.Index>, fresh: Bool)] = [], n = 0
+        for r in self {
+            var from = r.range.lowerBound.at
+            let to = r.range.upperBound.at
+            while from < to {
+                while n < places.count, places[n] < from { n += 1 }
+                let fresh = n < places.count && places[n] == from
+                if fresh { n += 1 }
+                let next = Swift.min(to, n < places.count ? places[n] : to)
+                out.append((r.attributes, .init(at: from, mark: whole.mark)..<(.init(at: next, mark: whole.mark)), fresh))
+                from = next
+            }
+        }
+        return out
+    }
+    public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey>(_: T.Type, _: U.Type, _: V.Type) -> [(T.Value?, U.Value?, V.Value?, Range<AttributedString.Index>)] { alike([T.self, U.self, V.self]).map { ($0[T.self], $0[U.self], $0[V.self], $1) } }
     public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey>(_: KeyPath<AttributeDynamicLookup, T>, _: KeyPath<AttributeDynamicLookup, U>, _: KeyPath<AttributeDynamicLookup, V>) -> [(T.Value?, U.Value?, V.Value?, Range<AttributedString.Index>)] { self[T.self, U.self, V.self] }
-    public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey>(_: T.Type, _: U.Type, _: V.Type, _: W.Type) -> [(T.Value?, U.Value?, V.Value?, W.Value?, Range<AttributedString.Index>)] { alike([T.name, U.name, V.name, W.name]).map { ($0[T.self], $0[U.self], $0[V.self], $0[W.self], $1) } }
+    public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey>(_: T.Type, _: U.Type, _: V.Type, _: W.Type) -> [(T.Value?, U.Value?, V.Value?, W.Value?, Range<AttributedString.Index>)] { alike([T.self, U.self, V.self, W.self]).map { ($0[T.self], $0[U.self], $0[V.self], $0[W.self], $1) } }
     public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey>(_: KeyPath<AttributeDynamicLookup, T>, _: KeyPath<AttributeDynamicLookup, U>, _: KeyPath<AttributeDynamicLookup, V>, _: KeyPath<AttributeDynamicLookup, W>) -> [(T.Value?, U.Value?, V.Value?, W.Value?, Range<AttributedString.Index>)] { self[T.self, U.self, V.self, W.self] }
-    public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey, X: AttributedStringKey>(_: T.Type, _: U.Type, _: V.Type, _: W.Type, _: X.Type) -> [(T.Value?, U.Value?, V.Value?, W.Value?, X.Value?, Range<AttributedString.Index>)] { alike([T.name, U.name, V.name, W.name, X.name]).map { ($0[T.self], $0[U.self], $0[V.self], $0[W.self], $0[X.self], $1) } }
+    public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey, X: AttributedStringKey>(_: T.Type, _: U.Type, _: V.Type, _: W.Type, _: X.Type) -> [(T.Value?, U.Value?, V.Value?, W.Value?, X.Value?, Range<AttributedString.Index>)] { alike([T.self, U.self, V.self, W.self, X.self]).map { ($0[T.self], $0[U.self], $0[V.self], $0[W.self], $0[X.self], $1) } }
     public subscript<T: AttributedStringKey, U: AttributedStringKey, V: AttributedStringKey, W: AttributedStringKey, X: AttributedStringKey>(_: KeyPath<AttributeDynamicLookup, T>, _: KeyPath<AttributeDynamicLookup, U>, _: KeyPath<AttributeDynamicLookup, V>, _: KeyPath<AttributeDynamicLookup, W>, _: KeyPath<AttributeDynamicLookup, X>) -> [(T.Value?, U.Value?, V.Value?, W.Value?, X.Value?, Range<AttributedString.Index>)] { self[T.self, U.self, V.self, W.self, X.self] }
 }
 extension AttributedString {
@@ -80,16 +106,14 @@ extension AttributedStringProtocol {
     public func replacingAttributes(_ a: AttributeContainer, with b: AttributeContainer) -> AttributedString { var s = own; s.replaceAttributes(a, with: b); return s }
     public func index(_ i: AttributedString.Index, offsetByRuns n: Int) -> AttributedString.Index {
         let w = characters.whole, at = i.at >= w.text.utf8.count ? w.parts.count : w.part(i.at), to = at + n
-        return to >= w.parts.count ? endIndex : .init(at: w.parts[to].start)
+        return to >= w.parts.count ? endIndex : .init(at: w.parts[to].start, mark: w.mark)
     }
     public static func == <T: AttributedStringProtocol>(a: Self, b: T) -> Bool { a.own == b.own }
 }
 extension AttributedString.Index {
-    /// Whether it is where a character of this text begins, or at its end
-    public func isValid(within s: some AttributedStringProtocol) -> Bool {
-        let v = s.characters
-        return at >= v.range.lowerBound && at <= v.range.upperBound && (at == v.whole.text.utf8.count || v.whole.text.utf8[v.whole.place(at)] & 0xC0 != 0x80)
-    }
+    /// Whether it is a place in this text, whose words haven't changed since, and not its end
+    public func isValid(within s: some AttributedStringProtocol) -> Bool { let v = s.characters; return (mark == 0 || mark == v.whole.mark) && v.range.contains(at) }
+    public func isValid(within s: DiscontiguousAttributedSubstring) -> Bool { (mark == 0 || mark == s.whole.mark) && s.ranges.contains(self) }
 }
 
 // MARK: Attributes that end, and those of whole paragraphs
@@ -106,15 +130,98 @@ extension AttributedString {
     /// What an attribute always holds for as a whole
     public enum AttributeRunBoundaries: Hashable, Sendable { case paragraph, character(Character) }
 }
+extension AttributedString {
+    /// The paragraphs that a part touches, each whole with what ends it
+    func paragraphs(_ r: Range<Int>) -> [Range<Int>] {
+        let bytes = text.utf8
+        return bytes.withContiguousStorageIfAvailable { b in
+            /// Whether a paragraph ends before `i`
+            func ends(_ i: Int) -> Bool { b[i - 1] == 10 || b[i - 1] == 13 && !(i < b.count && b[i] == 10) || b[i - 1] == 0xA9 && i > 2 && b[i - 2] == 0x80 && b[i - 3] == 0xE2 }
+            var out: [Range<Int>] = [], from = r.lowerBound
+            while from > 0, !ends(from) { from -= 1 }
+            repeat {
+                var to = from
+                while to < b.count { to += 1; if ends(to) { break } }
+                if to > from { out.append(from..<to) }
+                from = to
+            } while from < r.upperBound
+            return out
+        } ?? []
+    }
+    /// Where a character stands by itself, as one sign of Unicode's
+    func places(of c: Character, _ r: Range<Int>) -> [Range<Int>] {
+        guard let sign = c.unicodeScalars.first else { return [] }
+        var out: [Range<Int>] = [], at = r.lowerBound
+        for u in text[place(r.lowerBound)..<place(r.upperBound)].unicodeScalars { let n = UTF8.width(u); if u == sign { out.append(at..<at + n) }; at += n }
+        return out
+    }
+    /// The stretches of a part that have one value under a key, next to each other
+    func stretches(_ name: String, _ r: Range<Int>) -> [Stretch] {
+        guard !parts.isEmpty, !r.isEmpty else { return [] }
+        var out: [Stretch] = []
+        for i in part(r.lowerBound)..<parts.count where parts[i].start < r.upperBound { let v = parts[i].look.all[name]; if out.last?.value != v || out.isEmpty { out.append(Stretch(start: Swift.max(parts[i].start, r.lowerBound), value: v)) } }
+        return out
+    }
+    struct Stretch: Equatable { let start: Int, value: AnyHashable? }
+    /// Before other words come: what ends with its words goes from all of the stretch that they cut
+    mutating func end(with r: Range<Int>) {
+        let size = text.utf8.count
+        for (name, rule) in Bound.all where rule.ends {
+            let all = stretches(name, 0..<size)
+            for (i, s) in all.enumerated() where s.value != nil && s.start < r.upperBound {
+                let to = i + 1 < all.count ? all[i + 1].start : size
+                if to > r.lowerBound { look(s.start..<to) { $0.all[name] = nil } }
+            }
+        }
+    }
+    /// What holds for whole paragraphs or for one character is put there, and nowhere else. `names`: of the keys that were set in `r`, which
+    /// then go to all of a paragraph; without them other words came, and a paragraph is as its first character.
+    mutating func fit(_ r: Range<Int>, _ names: Set<String>? = nil) {
+        for (name, rule) in Bound.all where names?.contains(name) ?? true {
+            switch rule.boundaries {
+            case nil: break
+            case .paragraph?:
+                for p in paragraphs(r) {
+                    let all = stretches(name, p)
+                    if all.count < 2 { continue }
+                    let v = names == nil ? all[0].value : all.last { $0.start <= Swift.max(p.lowerBound, r.lowerBound) }!.value
+                    lay(p) { $0.all[name] = v }
+                }
+            case .character(let c)?:
+                if r.isEmpty { continue }
+                var from = r.lowerBound
+                for at in places(of: c, r) + [r.upperBound..<r.upperBound] {
+                    if from < at.lowerBound, stretches(name, from..<at.lowerBound).contains(where: { $0.value != nil }) { lay(from..<at.lowerBound) { $0.all[name] = nil } }
+                    from = at.upperBound
+                }
+            }
+        }
+    }
+}
 /// The keys whose attributes don't just stay where they were put, by their names. Most apps have none.
 enum Bound {
-    struct Rules { let inherited: Bool, boundaries: AttributedString.AttributeRunBoundaries?, conditions: Set<AttributedString.AttributeInvalidationCondition>? }
+    /// `ends`: with the words that it's for. `after`: the keys that take it along when they change.
+    struct Rules { let inherited: Bool, boundaries: AttributedString.AttributeRunBoundaries?, ends: Bool, after: [String] }
     nonisolated(unsafe) private(set) static var all: [String: Rules] = [:]
     private static let lock = NSLock()
     static func know<K: AttributedStringKey>(_: K.Type) {
         let inherited = K.inheritedByAddedText, boundaries = K.runBoundaries, conditions = K.invalidationConditions
         if inherited, boundaries == nil, conditions == nil { return }
-        lock.withLock { if all[K.name] == nil { all[K.name] = Rules(inherited: inherited, boundaries: boundaries, conditions: conditions) } }
+        lock.withLock { if all[K.name] == nil { all[K.name] = Rules(inherited: inherited && conditions?.contains(.textChanged) != true, boundaries: boundaries, ends: conditions?.contains(.textChanged) ?? false, after: (conditions ?? []).compactMap { $0.key }) } }
+    }
+    static func know(_ keys: some Sequence<any AttributedStringKey.Type>) { for k in keys { know(k) } }
+    /// What goes because something else changed, unless it was set with it. `ruled` gets the keys that have to be put into their bounds.
+    static func settle(_ was: AttributeContainer, _ now: inout AttributeContainer, _ given: AttributeContainer?, _ ruled: inout Set<String>) {
+        var again = true
+        while again {
+            again = false
+            for (name, rule) in all where !rule.after.isEmpty {
+                guard let v = now.all[name], was.all[name] == v, given?.all[name] == nil, rule.after.contains(where: { was.all[$0] != now.all[$0] }) else { continue }
+                now.all[name] = nil
+                again = true
+            }
+        }
+        for (name, rule) in all where rule.boundaries != nil && (was.all[name] != now.all[name] || given?.all[name] != nil) { ruled.insert(name) }
     }
 }
 extension AttributeContainer {
@@ -144,8 +251,6 @@ extension AttributedString {
     @frozen public enum WritingDirection: Hashable, Codable, Sendable, CaseIterable { case leftToRight, rightToLeft }
 }
 extension AttributeScopes.FoundationAttributes {
-    @frozen public enum WritingDirectionAttribute: CodableAttributedStringKey { public typealias Value = AttributedString.WritingDirection; public static let name = "Foundation.WritingDirectionAttribute" }
-    public var writingDirection: WritingDirectionAttribute { unsafeBitCast((), to: WritingDirectionAttribute.self) }
     public var agreementArgument: AgreementArgumentAttribute { agreeWithArgument }
     public var agreementConcept: AgreementConceptAttribute { agreeWithConcept }
 }

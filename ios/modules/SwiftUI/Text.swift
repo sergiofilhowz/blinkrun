@@ -331,6 +331,8 @@ extension AttributeScopes {
     }
     public var swiftUI: SwiftUIAttributes.Type { SwiftUIAttributes.self }
 }
+/// The scope that goes over to and from an NSAttributedString by itself: see _LooksOfModule.
+final class _Looks: _LooksOfModule { override class var scope: any AttributeScope.Type { AttributeScopes.SwiftUIAttributes.self } }
 extension AttributeDynamicLookup { public subscript<T: AttributedStringKey>(dynamicMember path: KeyPath<AttributeScopes.SwiftUIAttributes, T>) -> T { self[T.self] } }
 
 extension AttributedString {

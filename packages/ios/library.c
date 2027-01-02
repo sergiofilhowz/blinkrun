@@ -2691,6 +2691,9 @@ IN_A_ROW lib_Foundation_AttributedRanges_swift[] = {
 IN_A_ROW lib_Foundation_AttributedMore_swift[] = {
 #embed "../../ios/lib/Foundation/AttributedMore.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_AttributeValues_swift[] = {
+#embed "../../ios/lib/Foundation/AttributeValues.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_AttributeScopes_swift[] = {
 #embed "../../ios/lib/Foundation/AttributeScopes.swift" suffix(,)
 10};
@@ -3877,6 +3880,7 @@ static const struct {
     {"lib/Foundation/Associated.swift", lib_Foundation_Associated_swift, sizeof lib_Foundation_Associated_swift - 1},
     {"lib/Foundation/AsyncText.swift", lib_Foundation_AsyncText_swift, sizeof lib_Foundation_AsyncText_swift - 1},
     {"lib/Foundation/AttributeScopes.swift", lib_Foundation_AttributeScopes_swift, sizeof lib_Foundation_AttributeScopes_swift - 1},
+    {"lib/Foundation/AttributeValues.swift", lib_Foundation_AttributeValues_swift, sizeof lib_Foundation_AttributeValues_swift - 1},
     {"lib/Foundation/AttributedMore.swift", lib_Foundation_AttributedMore_swift, sizeof lib_Foundation_AttributedMore_swift - 1},
     {"lib/Foundation/AttributedRanges.swift", lib_Foundation_AttributedRanges_swift, sizeof lib_Foundation_AttributedRanges_swift - 1},
     {"lib/Foundation/AttributedString.swift", lib_Foundation_AttributedString_swift, sizeof lib_Foundation_AttributedString_swift - 1},

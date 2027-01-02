@@ -50,8 +50,9 @@ struct MarkedLooks: Decodable {
     static func looks(_ s: String, _ keys: [any AttributedStringKey.Type], _ to: inout AttributeContainer) throws {
         let d = JSONDecoder()
         d.allowsJSON5 = true
+        d.assumesTopLevelDictionary = true
         d.userInfo[Self.keys] = keys
-        to.merge(try d.decode(MarkedLooks.self, from: Data("{\(s)}".utf8)).all)
+        to.merge(try d.decode(MarkedLooks.self, from: Data(s.utf8)).all)
     }
 }
 struct LookName: CodingKey {
@@ -62,13 +63,7 @@ struct LookName: CodingKey {
 }
 
 extension AttributedString {
-    /// Without what the scope has no name for.
-    func only(_ keys: [String: any AttributedStringKey.Type]) -> AttributedString {
-        var out = self
-        out.look(0..<text.utf8.count) { $0.all = $0.all.filter { keys[$0.key] != nil } }
-        return out
-    }
-    public init<S: AttributeScope>(markdown s: String, including scope: S.Type, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { self = try AttributedString(markdown: s, options: o, baseURL: baseURL, keys: Array(S.keys.values)).only(S.keys) }
+    public init<S: AttributeScope>(markdown s: String, including scope: S.Type, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { self = try AttributedString(markdown: s, options: o, baseURL: baseURL, keys: Array(S.keys.values), isScoped: true) }
     public init<S: AttributeScope>(markdown s: String, including scope: KeyPath<AttributeScopes, S.Type>, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { try self.init(markdown: s, including: S.self, options: o, baseURL: baseURL) }
     public init<S: AttributeScope>(markdown d: Data, including scope: S.Type, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { try self.init(markdown: String(decoding: d, as: UTF8.self), including: S.self, options: o, baseURL: baseURL) }
     public init<S: AttributeScope>(markdown d: Data, including scope: KeyPath<AttributeScopes, S.Type>, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { try self.init(markdown: d, including: S.self, options: o, baseURL: baseURL) }
@@ -76,55 +71,15 @@ extension AttributedString {
     public init<S: AttributeScope>(contentsOf u: URL, including scope: KeyPath<AttributeScopes, S.Type>, options o: MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { try self.init(contentsOf: u, including: S.self, options: o, baseURL: baseURL) }
 
     // A text that is translated
-    public init<S: AttributeScope>(localized v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: S.Type) { self = AttributedString(v, options, table, bundle, locale, keys: Array(S.keys.values)).only(S.keys) }
+    public init<S: AttributeScope>(localized v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: S.Type) { self = AttributedString(v, options, table, bundle, locale, keys: Array(S.keys.values)) }
     public init<S: AttributeScope>(localized v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: KeyPath<AttributeScopes, S.Type>) { self.init(localized: v, options: options, table: table, bundle: bundle, locale: locale, including: S.self) }
-    public init<S: AttributeScope>(localized k: StaticString, defaultValue v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: S.Type) { self = AttributedString(v, options, table, bundle, locale, key: "\(k)", keys: Array(S.keys.values)).only(S.keys) }
+    public init<S: AttributeScope>(localized k: StaticString, defaultValue v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: S.Type) { self = AttributedString(v, options, table, bundle, locale, key: "\(k)", keys: Array(S.keys.values)) }
     public init<S: AttributeScope>(localized k: StaticString, defaultValue v: String.LocalizationValue, options: FormattingOptions = [], table: String? = nil, bundle: Bundle? = nil, locale: Locale? = nil, comment: StaticString? = nil, including scope: KeyPath<AttributeScopes, S.Type>) { self.init(localized: k, defaultValue: v, options: options, table: table, bundle: bundle, locale: locale, including: S.self) }
-    public init<S: AttributeScope>(localized r: LocalizedStringResource, including scope: S.Type) { self = AttributedString(r, keys: Array(S.keys.values)).only(S.keys) }
+    public init<S: AttributeScope>(localized r: LocalizedStringResource, including scope: S.Type) { self = AttributedString(r, keys: Array(S.keys.values)) }
     public init<S: AttributeScope>(localized r: LocalizedStringResource, including scope: KeyPath<AttributeScopes, S.Type>) { self.init(localized: r, including: S.self) }
 }
 extension NSAttributedString {
     public convenience init(contentsOf u: URL, options o: AttributedString.MarkdownParsingOptions = .init(), baseURL: URL? = nil) throws { self.init(try AttributedString(contentsOf: u, options: o, baseURL: baseURL)) }
-    public convenience init<S: AttributeScope>(_ s: AttributedString, including scope: S.Type) throws { self.init(s.only(S.keys)) }
-    public convenience init<S: AttributeScope>(_ s: AttributedString, including scope: KeyPath<AttributeScopes, S.Type>) throws { try self.init(s, including: S.self) }
-}
-extension AttributeContainer {
-    public init<S: AttributeScope>(_ d: [NSAttributedString.Key: Any], including scope: S.Type) throws { self.init(d.filter { S._has($0.key.rawValue) }) }
-    public init<S: AttributeScope>(_ d: [NSAttributedString.Key: Any], including scope: KeyPath<AttributeScopes, S.Type>) throws { try self.init(d, including: S.self) }
-}
-
-extension Dictionary where Key == NSAttributedString.Key, Value == Any {
-    public init<S: AttributeScope>(_ c: AttributeContainer, including scope: S.Type) throws { self = Dictionary(c).filter { S._has($0.key.rawValue) } }
-    public init<S: AttributeScope>(_ c: AttributeContainer, including scope: KeyPath<AttributeScopes, S.Type>) throws { try self.init(c, including: S.self) }
-}
-
-// MARK: Written and read with a scope
-
-/// Which attributes go with a text when it is written.
-public struct AttributeScopeCodableConfiguration: Sendable { let keys: [String: any AttributedStringKey.Type] }
-extension AttributeScope {
-    public static var encodingConfiguration: AttributeScopeCodableConfiguration { AttributeScopeCodableConfiguration(keys: keys) }
-    public static var decodingConfiguration: AttributeScopeCodableConfiguration { AttributeScopeCodableConfiguration(keys: keys) }
-}
-extension AttributeScopeCodableConfiguration {
-    /// Each key that can be written knows how, also one that nobody has told of before.
-    func asked<T>(_ f: () throws -> T) rethrows -> T {
-        func code<K: CodableAttributedStringKey>(_: K.Type) { AttributeScopes.code(K.self) }
-        for case let key as any CodableAttributedStringKey.Type in keys.values where AttributeScopes.coded[key.name] == nil { code(key) }
-        return try f()
-    }
-}
-extension AttributedString: CodableWithConfiguration {
-    public func encode(to e: any Encoder, configuration c: AttributeScopeCodableConfiguration) throws { try c.asked { try only(c.keys).encode(to: e) } }
-    public init(from d: any Decoder, configuration c: AttributeScopeCodableConfiguration) throws { self = try c.asked { try AttributedString(from: d) }.only(c.keys) }
-}
-extension AttributeContainer: CodableWithConfiguration {
-    public func encode(to e: any Encoder, configuration c: AttributeScopeCodableConfiguration) throws { var own = self; own.all = all.filter { c.keys[$0.key] != nil }; try c.asked { try own.encode(to: e) } }
-    public init(from d: any Decoder, configuration c: AttributeScopeCodableConfiguration) throws { self = try c.asked { try AttributeContainer(from: d) }; all = all.filter { c.keys[$0.key] != nil } }
-}
-
-extension CodableConfiguration where ConfigurationProvider: AttributeScope {
-    public init(wrappedValue: T, from configurationProvider: KeyPath<AttributeScopes, ConfigurationProvider.Type>) { self.init(wrappedValue: wrappedValue) }
 }
 
 // MARK: Apple's other scopes
