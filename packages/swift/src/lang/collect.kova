@@ -2,6 +2,7 @@
 // anywhere; their other members once the type is asked for one.
 
 import std::math
+import std::mem
 
 // A module by its name; made when it is first named.
 pub fn (w: mut Program)->module(name: u32) u32 {
@@ -68,6 +69,7 @@ pub fn (w: mut Program)->add_file(path: String, text: String, module: u32, held:
             inner: List<u32>.new(),
             late: List<u32>.new(),
             main: path.ends_with("/main.swift") || path == "main.swift",
+            ..
         },
     )
     let file: u32 = u32(w.files.len()) - 1
@@ -98,7 +100,9 @@ fn (w: mut Program)->say_failure() bool {
 
 fn (w: mut Program)->collect(file: u32) {
     w.files[usize(file)].sees->push(w.files[usize(file)].module)
-    w->collect_from(w.node(w.files[usize(file)].block).a, file)
+    let left: List<u32> = mem::replace(mut w.p.left, List<u32>.new())
+    w->collect_from(w.node(w.files[usize(file)].block).a, left, file)
+    w.files[usize(file)].left = w.p.tree->list(left)
     if w.files[usize(file)].main {
         w->open_guards(file)
     }
@@ -130,11 +134,17 @@ fn (w: mut Program)->open_guards(file: u32) {
     }
 }
 
-fn (w: mut Program)->collect_from(list: u32, file: u32) {
+// `left`: what was left unread among these, for each its name and where it begins
+fn (w: mut Program)->collect_from(list: u32, left: []u32, file: u32) {
     let module: u32 = w.files[usize(file)].module
+    var next: usize = 0
     for i in 0..<w.p.tree.count(list) {
         let item: u32 = w.p.tree.item(list, i)
         let n: Node = w.node(item)
+        for next < left.len() && left[next + 1] < n.at {
+            w->leave_global(file, left[next], left[next + 1])
+            next += 2
+        }
         match n.kind {
             Nk.Import => w->see_import(file, n)
             Nk.Struct, Nk.Class, Nk.Enum, Nk.Actor, Nk.Protocol => {
@@ -148,6 +158,65 @@ fn (w: mut Program)->collect_from(list: u32, file: u32) {
             Nk.PrecedenceGroup => w->declare_group(item)
             _ => {}
         }
+    }
+    for next < left.len() {
+        w->leave_global(file, left[next], left[next + 1])
+        next += 2
+    }
+}
+
+// Puts a function or a variable among what a library's module has that is read only if somebody
+// asks for its name.
+fn (w: mut Program)->leave_global(file: u32, name: u32, at: u32) {
+    let key: u64 = pair(w.files[usize(file)].module, name)
+    w.left->push(Left{ at: at, parent: file, next: w.globals.get(key) ?? 0 })
+    w.globals->put(key, WAITS | (u32(w.left.len()) - 1))
+}
+
+// The last declared of that name of what a module has, or 0, with the others behind it, as
+// `first_member` gives it
+pub fn (w: mut Program)->first_global(module: u32, name: u32) u32 {
+    let key: u64 = pair(module, name)
+    let first: u32 = w.globals.get(key) ?? 0
+    if first < WAITS {
+        return first
+    }
+    var all: List<Left> = w.waiting_from(first)
+    w.globals->put(key, all[all.len() - 1].next)
+    for let one = all->pop() {
+        let before: u32 = u32(w.decls.len())
+        let item: u32 = w.p->member_left(one.at, w.files[usize(one.parent)].to)
+        w->say_failure()
+        w->collect_from(w.p.tree->list([item]), [], one.parent)
+        w.check_seen(before, name, one.at)
+    }
+    return w.globals.get(key) ?? 0
+}
+
+// The same for who can't have anything read: types, macros and aliases are never left.
+pub fn (w: Program).known_global(module: u32, name: u32) u32 {
+    var at: u32 = w.globals.get(pair(module, name)) ?? 0
+    for at >= WAITS {
+        at = w.left[usize(at & ~WAITS)].next
+    }
+    return at
+}
+
+// Those that wait from one on, the last one first
+fn (w: Program).waiting_from(first: u32) List<Left> {
+    var out = List<Left>.new()
+    var at: u32 = first
+    for at >= WAITS {
+        out->push(w.left[usize(at & ~WAITS)])
+        at = out[out.len() - 1].next
+    }
+    return out
+}
+
+// What was read has to be what was noted.
+fn (w: Program).check_seen(first: u32, name: u32, at: u32) {
+    if first == u32(w.decls.len()) || w.decl(first).name != name {
+        panic("${w.place_of(at)}: something else than was seen")
     }
 }
 
@@ -231,9 +300,9 @@ fn (n: Node).as_kind(kind: Nk) Node {
 }
 
 fn (w: mut Program)->global(module: u32, decl: u32) {
-    let key: u64 = pair(module, w.decl(decl).name)
-    w.decls[usize(decl)].next = w.globals.get(key) ?? 0
-    w.globals->put(key, decl)
+    let name: u32 = w.decl(decl).name
+    w.decls[usize(decl)].next = w->first_global(module, name)
+    w.globals->put(pair(module, name), decl)
 }
 
 fn (w: mut Program)->see_import(file: u32, n: Node) {
@@ -1592,24 +1661,18 @@ fn (w: mut Program)->leave_unread(subject: u32, parent: u32, name: u32, at: u32)
 // it, each at the `next` of the one after it. What was left unread of them is read for that.
 pub fn (w: mut Program)->first_member(decl: u32, name: u32) u32 {
     let key: u64 = pair(decl, name)
-    var at: u32 = w.members.get(key) ?? 0
-    if at < WAITS {
-        return at
+    let first: u32 = w.members.get(key) ?? 0
+    if first < WAITS {
+        return first
     }
-    var all = List<Left>.new()
-    for at >= WAITS {
-        all->push(w.left[usize(at & ~WAITS)])
-        at = all[all.len() - 1].next
-    }
-    w.members->put(key, at)
+    var all: List<Left> = w.waiting_from(first)
+    w.members->put(key, all[all.len() - 1].next)
     for let one = all->pop() {
-        let first: u32 = u32(w.decls.len())
+        let before: u32 = u32(w.decls.len())
         let item: u32 = w.p->member_left(one.at, w.node(w.decl(one.parent).node).end - 1)
         w->say_failure()
         w->open_member(item, one.parent, decl, w.decl(one.parent).file)
-        if first == u32(w.decls.len()) || w.decl(first).name != name {
-            panic("${w.place_of(one.at)}: something else than was seen")
-        }
+        w.check_seen(before, name, one.at)
     }
     return w.members.get(key) ?? 0
 }

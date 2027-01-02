@@ -1334,7 +1334,7 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
         let c: u32 = m.w->conformance(type, protocol, lang::NO_GENERICS)
         if c >= 2 && m.w.conformances[usize(c - 2)].place != 0 {
             let place: u32 = m.w.conformances[usize(c - 2)].place
-            for one in m.w.globals_beside(place, m.w.decl(decl).name) {
+            for one in m.w->globals_beside(place, m.w.decl(decl).name) {
                 // It may be written of a class above.
                 var of: u32 = type
                 for of != 0 {

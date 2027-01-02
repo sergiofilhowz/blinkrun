@@ -20,6 +20,14 @@ pub fn (w: mut Program)->check_modules(modules: []u32) usize {
         }
     }
     w->check_all_standing(ours)
+    for i in 0..<w.files.len() {
+        if modules.contains(w.files[i].module) {
+            let left: u32 = w.files[i].left
+            for k in 0..<(w.p.tree.count(left) / 2) {
+                w->first_global(w.files[i].module, w.p.tree.item(left, 2 * k))
+            }
+        }
+    }
     // Types first: opening them declares their members, which come after them.
     var id: u32 = 1
     for id < u32(w.decls.len()) {

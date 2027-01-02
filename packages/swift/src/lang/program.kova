@@ -186,8 +186,8 @@ pub struct Asked implements std::Equality, std::Hash {
     pub protocol: u32,
 }
 
-// A member of a library's type that wasn't read yet: where it begins, in which type or extension,
-// and the member of that name that was there before it
+// Something in a library that wasn't read yet: where it begins, in which type, extension or file,
+// and what was there before it under that name
 pub struct Left {
     pub at: u32,
     pub parent: u32,
@@ -253,6 +253,8 @@ pub struct SourceFile {
     pub late: List<u32>,
     // Whether its statements are the program
     pub main: bool,
+    // Of a library's what was left unread: a list of names and places
+    pub left: u32 = 0,
 }
 
 pub struct Module {

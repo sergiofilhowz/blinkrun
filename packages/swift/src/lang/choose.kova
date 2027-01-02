@@ -28,7 +28,7 @@ fn (w: mut Program)->look_up(base: u32, name: u32, how: u8) {
             }
         }
         Kd.Module => {
-            var at: u32 = w.globals.get(pair(t.a, name)) ?? 0
+            var at: u32 = w->first_global(t.a, name)
             for at != 0 {
                 if w.visible(at, file) {
                     w.s.choices->push(Choice{ decl: at, base: 0, how: how })
@@ -37,7 +37,7 @@ fn (w: mut Program)->look_up(base: u32, name: u32, how: u8) {
             }
             for i in 0..<w.modules[usize(t.a)].exports.len() {
                 let other: u32 = w.modules[usize(t.a)].exports[i]
-                var more: u32 = w.globals.get(pair(other, name)) ?? 0
+                var more: u32 = w->first_global(other, name)
                 for more != 0 {
                     if w.visible(more, file) {
                         w.s.choices->push(Choice{ decl: more, base: 0, how: how })
@@ -3992,7 +3992,7 @@ fn (w: mut Program)->writes_operator(type: u32, operator: u32) bool {
 fn (w: mut Program)->look_globals(name: u32, file: u32) {
     for i in 0..<w.files[usize(file)].sees.len() {
         let m: u32 = w.files[usize(file)].sees[i]
-        var at: u32 = w.globals.get(pair(m, name)) ?? 0
+        var at: u32 = w->first_global(m, name)
         for at != 0 {
             if w.visible(at, file) && !w.has_choice(at, 0) {
                 w.s.choices->push(Choice{ decl: at, base: 0, how: HOW_PLAIN })

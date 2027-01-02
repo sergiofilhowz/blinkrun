@@ -312,7 +312,7 @@ fn (w: mut Program)->check_ask(who: Debtor, ask: u32) String {
     }
     if w.is_operator(a.name) {
         // `func == (a: X, b: X)` beside the type
-        for one in w.globals_beside(who.place, a.name) {
+        for one in w->globals_beside(who.place, a.name) {
             if w->answers(who, one, ask, who.type) == ANSWERS {
                 if w->is_answer_seen(who, one, w->said_access(one), asker) {
                     return ""

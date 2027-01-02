@@ -103,7 +103,7 @@ fn (w: mut Program)->equals_by_raw(decl: u32, place: u32) bool {
     if w->conformance_of(decl, raw) == 0 {
         return false
     }
-    for one in w.globals_beside(raw, W_OP_EQUAL) {
+    for one in w->globals_beside(raw, W_OP_EQUAL) {
         let g: u32 = w->generics_of(one)
         if (
             w.generics[usize(g)].owner == one
@@ -1076,14 +1076,14 @@ fn (w: mut Program)->has_for_two(decl: u32, place: u32, name: u32) bool {
         }
         at = w.decl(at).next
     }
-    for one in w.globals_beside(decl, name) {
+    for one in w->globals_beside(decl, name) {
         if w.takes_two(one, decl) {
             return true
         }
     }
     if w.module_of(place) != w.module_of(decl) {
         // `extension Theirs: Equatable {}`, and the operator beside it
-        for one in w.globals_beside(place, name) {
+        for one in w->globals_beside(place, name) {
             if w.takes_two(one, decl) {
                 return true
             }
@@ -1101,7 +1101,7 @@ fn (w: mut Program)->has_from_beside(decl: u32, place: u32, name: u32) bool {
         if w.module_of(c.protocol) == w.core {
             continue
         }
-        for one in w.globals_beside(c.protocol, name) {
+        for one in w->globals_beside(c.protocol, name) {
             let g: u32 = w->generics_of(one)
             if (
                 w.generics[usize(g)].owner == one
@@ -1617,7 +1617,7 @@ fn (w: mut Program)->has_own_ways(container: String, name: String) bool {
     let holder: u32 = w.p.atoms->intern(container.bytes())
     let first: u32 = w.p.atoms->intern(name.bytes())
     let second: u32 = w.p.atoms->intern("${name}IfPresent".bytes())
-    for one in w.globals_beside(w.core_type(W_BIG_EQUATABLE), holder) {
+    for one in w->globals_beside(w.core_type(W_BIG_EQUATABLE), holder) {
         for name_of_it in [first, second] {
             for way in w->members_of(one, name_of_it) {
                 if (
