@@ -511,7 +511,7 @@ final class KeysView: UIView {
                 one = piece(k, .button, String(system: name).lowercased(), name == "Next" ? "Next:" : name == "Continue" ? nil : name, enabled: input?.enablesReturnKeyAutomatically != true || input!.hasText)
             case .space: one = piece(k, .key, "space", "space")
             case .emoji:
-                let r = CGRect(x: 8.477, y: bounds.height - 68.301, width: 68.085, height: 68.735)
+                let r = CGRect(x: 8.477, y: bounds.height - (lies ? 65.301 : 68.301), width: 68.085, height: 68.735)
                 beside.insert(AskedPiece(self, .button, "Emoji", r, in: [AskedPiece(self, .staticText, "", CGRect(origin: r.origin, size: .zero), isOn: true)]), at: 0)
                 continue
             case .talk: beside += [voice(low, true), voice(low, true)]; continue
@@ -555,12 +555,13 @@ final class KeysView: UIView {
             let page = AskedPiece(self, .other, nil, name: "CenterPageView", row, in: parts)
             guesses = [AskedPiece(self, .other, nil, name: "SystemInputAssistantView", row, in: [Asked.isDeep ? box(row, [page]) : page])]
         }
+        // What is in the corners is beside the keys on a phone that lies, and under them on one that stands.
         if Asked.isDeep {
             let low = CGRect(x: 0, y: r.minY, width: bounds.width, height: bounds.height - r.minY), back = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height + 1)
-            return AskedPart(.other, guesses + [Shells.deep(3, back, [], box), box(r, [AskedPiece(self, .keyboard, r, in: [box(r, [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])])]), box(low, beside)])
+            let board = box(r, [AskedPiece(self, .keyboard, r, in: [box(r, [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])])]), corners = box(low, beside)
+            return AskedPart(.other, guesses + [Shells.deep(3, back, [], box)] + (lies ? [corners, board] : [board, corners]))
         }
         let board = [AskedPiece(self, .keyboard, r, in: [AskedPiece(self, .other, nil, name: "UIKeyboardLayoutStar Preview", r, in: keys)])]
-        // What is in the corners is beside the keys on a phone that lies, and under them on one that stands.
         return AskedPart(.other, guesses + (lies ? beside + board : board + beside))
     }
     /// Each key is heard and found by its name.
