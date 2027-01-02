@@ -160,6 +160,38 @@ import XCTest
         XCTAssertEqual(goes(700), 33_600)
         XCTAssertEqual(goes(0), 0)
     }
+    /// How long the whole is goes by the first two things first, and by all that were there only once that makes another tenth. What is over the first
+    /// row counts as long as it is, and headers that nobody has seen yet as rows.
+    func testHowLongSectionsAre() {
+        func long(head: CGFloat, first: CGFloat = 40) -> [CGFloat] {
+            struct Shown: View {
+                let head: CGFloat, first: CGFloat
+                var body: some View {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(0..<50, id: \.self) { k in
+                                Section { ForEach(0..<20, id: \.self) { Color.gray.frame(height: k == 0 && $0 == 0 ? first : 40) } } header: { Color.yellow.frame(height: head) } footer: { Color.blue.frame(height: 40) }
+                            }
+                        }
+                    }.id(head + first)
+                }
+            }
+            window.frame.size = CGSize(width: 402, height: 812)
+            let c = UIHostingController(rootView: Shown(head: 40, first: 40))
+            window.rootViewController = c
+            wait()
+            c.rootView = Shown(head: head, first: first)
+            wait()
+            let v = scroll(in: window)!, was = v.contentSize.height
+            for k in 1...6 { v.contentOffset.y = CGFloat(k) * 400; wait() }
+            return [was, v.contentSize.height]
+        }
+        XCTAssertEqual(long(head: 50), [44_010, 44_010])
+        XCTAssertEqual(long(head: 20), [43_980, 43_980])
+        XCTAssertEqual(long(head: 100), [44_060, 44_060])
+        // By the first row alone it would be 54,990.
+        XCTAssertEqual(long(head: 40, first: 50)[0], 44_763, accuracy: 100)
+    }
     /// With an animation too nothing in sight moves, not even on the way.
     func testNothingMovesOnTheWay() {
         func picture() -> Data { UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) } }

@@ -116,7 +116,7 @@ import XCTest
         d.sizeToFit()
         c.view.addSubview(d)
         shows(c)
-        let all = Asked.tree().filter { $0.kind == .button && d.frame.contains($0.frame) && $0.frame.width < d.frame.width }.map(\.frame).sorted { $0.minX < $1.minX }
+        let all = Asked.tree().filter { $0.kind == .button && d.frame.contains($0.frame) && $0.frame.width < d.frame.width - 1 }.map(\.frame).sorted { $0.minX < $1.minX }
         XCTAssertEqual(all.count, 2)
         XCTAssertEqual([all[0].minX, all[1].maxX], [d.frame.minX, d.frame.maxX])
         // A time is shorter than a date.

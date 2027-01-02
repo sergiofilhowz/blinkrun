@@ -318,9 +318,9 @@ extension Averaging {
         }
         mean.grew = false
         // Nobody could go on to what is there if the end that was said came first.
-        let to = (box.canvas?.view as? UIScrollView)?.bounds.maxOn(axis) ?? 0, from = by.frame.origin[axis]
-        let ends = last.map { !($0 is RunBox || $0.core is LateBox) && $0.frame.origin[axis] < to } ?? false || whole > mean.told ?? 0 && to > from + (mean.told ?? 0) - 0.01
-        guard anyhow || mean.told == nil || ends || grew && (whole > mean.told! * 1.1 || whole < mean.told! / 1.1) else { return }
+        let to = (box.canvas?.view as? UIScrollView)?.bounds.maxOn(axis) ?? 0, from = by.frame.origin[axis], told = mean.told ?? long
+        let ends = last.map { !($0 is RunBox || $0.core is LateBox) && $0.frame.origin[axis] < to } ?? false || whole > told && to > from + told - 0.01
+        guard anyhow || ends || grew && (whole > told * 1.1 || whole < told / 1.1) else { return }
         guard whole != mean.told || now != used else { return }
         (mean.one, mean.told) = (now, whole)
         putsAnew(h)
@@ -561,8 +561,9 @@ extension Lazy {
             let all = lengths(now.from, now.to)
             guard !all.isEmpty else { return }
             me.mean.seen = now
-            me.mean.add(all, Host.reads ? 2 : 3)
-            me.tell(h, anyhow: true)
+            // In an app that has just begun how long it is is told anew with what is in sight, and elsewhere as later on.
+            me.mean.add(all, Host.reads || !h.isNew ? 2 : 3)
+            me.tell(h, anyhow: h.isNew)
             me.mean.add(all)
             me.mean.asks = false
         }

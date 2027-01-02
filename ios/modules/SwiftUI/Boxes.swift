@@ -494,7 +494,7 @@ final class Cells: Arranged, Runs {
     override func arrange(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) { lay(p) }
     private func lay(_ p: ProposedViewSize) -> (size: CGSize, spots: [Spot]) {
         let across = axis.other, lanes = lengths(p[across])
-        var plan: Plan = (p, lanes, 0, [:], [:])
+        var plan: Plan = (p, lanes, 0, [:], [:]), begins = false
         defer { self.plan = plan }
         guard !lanes.isEmpty else { return (.zero, []) }
         if let a = averaging, let w = p[across], w.isFinite, !alike(a.mean.across, w) || a.mean.count == 0 {
@@ -503,8 +503,9 @@ final class Cells: Arranged, Runs {
             let first = all.lazy.filter { !self.isWide($0) }.prefix(2 * lanes.count).prefix { !($0.core is LateBox) }.enumerated().map { ($0 / lanes.count, $1.size(ProposedViewSize(axis, nil, lanes[$0 % lanes.count].length))[axis]) }
             a.mean.add((0..<2).compactMap { n in first.filter { $0.0 == n }.map(\.1).max() })
             a.mean.one = a.mean.now
+            begins = all.contains { $0.core is LateBox }
         }
-        let mean = averaging?.mean
+        var mean = averaging?.mean
         var spots = [Spot](repeating: Spot(at: .zero, p: p), count: all.count), pen: CGFloat = 0, lane = 0, unseen = 0
         // Of the row that isn't full yet: its boxes, and how long it is at least. Those without boxes may begin in the row of others, and end in one that others go on with.
         enum Part { case cell, head, tail }
@@ -606,6 +607,13 @@ final class Cells: Arranged, Runs {
         if !row.isEmpty { end() }
         var size = CGSize.zero
         lengths = (pen, unseen)
+        // First of all it goes by the first two rows alone, and what is over them.
+        if begins, let one = mean?.one {
+            var last = -CGFloat.infinity, rows = 0, told = pen
+            for b in all { if let l = plan.lines[ObjectIdentifier(b)], l.at > last + 0.01 { last = l.at; if !isWide(b) { rows += 1 }; if rows > (isWide(b) ? 0 : 2) { told += one - l.length } } }
+            averaging!.mean.told = told
+            mean!.told = told
+        }
         size[axis] = (mean.flatMap { alike($0.across, p[across]) ? $0.told : nil } ?? lengths.whole).rounded(.up); size[across] = lanes.last.map { $0.at + $0.length } ?? 0
         // It is as wide as it may be, and its columns are in there as it says.
         if let whole = p[across], whole.isFinite, whole > size[across] {
