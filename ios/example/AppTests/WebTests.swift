@@ -485,6 +485,22 @@ import Network
         _ = watch
     }
 
+    /// A bar of progress watches the key: it goes up to 1 with each page.
+    @Test func whoWatchesHowFarAPageIs() async throws {
+        let e = Ears()
+        var seen: [(old: Double?, new: Double?, now: Double)] = []
+        let watch = e.web.observe(\.estimatedProgress, options: [.old, .new]) { w, c in MainActor.assumeIsolated { seen.append((c.oldValue, c.newValue, w.estimatedProgress)) } }
+        await e.show("<p>one")
+        for _ in 0 ..< 400 where e.web.estimatedProgress < 1 { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(seen.last?.new == 1)
+        #expect(seen.allSatisfy { $0.new == $0.now && $0.old != nil })
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { $0.now <= $1.now }, "it never goes back while one page loads")
+        let n = seen.count
+        watch.invalidate()
+        await e.show("<p>two")
+        #expect(seen.count == n, "who has stopped hears nothing")
+    }
+
     /// A delegate that says of each page whether its scripts run
     final class Silent: NSObject, WKNavigationDelegate {
         var quiet = ""
