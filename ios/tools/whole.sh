@@ -186,8 +186,10 @@ speed() {
     processor() { awk 'NF == 2 {n = $1 + $2; if (!least || n < least) least = n} END{printf "%.1f", least}' "$out/speed-$1"-*.time; }
     memory() { sed -n 's/.*of processor, \([0-9]*\) MB at most.*/\1/p' "$out/alone-$1.log"; }
     # How long every line of two projects takes to check, and what an app has of memory that nobody touches: the one that speed.sh has.
-    env -u BLINKRUN_NETWORK python3 ios/tools/speed.py check idle --runs 3 --ios "$ios" --against "$last/ios" --json "$out/rest.json" >"$out/rest.log" 2>&1
-    rest() { python3 -c 'import json, sys; print("%.2f" % min(json.load(open(sys.argv[1]))[sys.argv[2]][int(sys.argv[3])][sys.argv[4]]))' "$out/rest.json" "$@"; }
+    # Checking takes a quarter of a second, so it takes many runs until the least of them is the same each time.
+    env -u BLINKRUN_NETWORK python3 ios/tools/speed.py check --runs 15 --ios "$ios" --against "$last/ios" --json "$out/check.json" >"$out/rest.log" 2>&1
+    env -u BLINKRUN_NETWORK python3 ios/tools/speed.py idle --runs 3 --ios "$ios" --against "$last/ios" --json "$out/idle.json" >>"$out/rest.log" 2>&1
+    rest() { python3 -c 'import json, sys; print("%.3f" % min(json.load(open(sys.argv[1]))[sys.argv[2]][int(sys.argv[3])][sys.argv[4]]))' "$out/$1.json" "$@"; }
     awk -v p="$(processor last)" -v q="$(processor now)" -v m="$(memory last)" -v n="$(memory now)" -v s="$(stat -c %s "$last/ios")" -v t="$(stat -c %s "$ios")" \
         -v c="$(rest check 1 'processor s')" -v d="$(rest check 0 'processor s')" -v r="$(rest idle 1 'memory MB')" -v i="$(rest idle 0 'memory MB')" '
         function by(new, old) { return old > 0 ? (new/old-1)*100 : 0 }
