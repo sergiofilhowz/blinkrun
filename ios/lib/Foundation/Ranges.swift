@@ -388,15 +388,13 @@ open class NSIndexPath: NSObject, NSCopying, @unchecked Sendable {
     open var length: Int { held.count }
     open override var description: String { "<\(type(of: self)): \(ObjectBox.at(self))> {length = \(held.count), path = \(held.map { "\($0)" }.joined(separator: " - "))}" }
     open func index(atPosition p: Int) -> Int { p < held.count ? held[p] : NSNotFound }
-    open func compare(_ o: IndexPath) -> ComparisonResult { held.compare(o) }
-    open override func isEqual(_ o: Any?) -> Bool { (o as? NSIndexPath)?.held == held || o as? IndexPath == held }
-    open override var hash: Int { held.hashValue }
-}
-extension NSIndexPath {
     public convenience init(row: Int, section: Int) { self.init(indexPath: IndexPath(row: row, section: section)) }
     public convenience init(item: Int, section: Int) { self.init(indexPath: IndexPath(item: item, section: section)) }
     public var section: Int { held.section }
     public var row: Int { held.row }
     public var item: Int { held.item }
+    open func compare(_ o: IndexPath) -> ComparisonResult { held.compare(o) }
+    open override func isEqual(_ o: Any?) -> Bool { (o as? NSIndexPath)?.held == held || o as? IndexPath == held }
+    open override var hash: Int { held.hashValue }
 }
 extension IndexPath: ObjectBridged { public func _bridgeToObjectiveC() -> NSIndexPath { NSIndexPath(indexPath: self) }; public static func from(_ o: NSIndexPath) -> IndexPath? { o.held } }

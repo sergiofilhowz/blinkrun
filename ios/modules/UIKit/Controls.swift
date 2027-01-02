@@ -4,6 +4,10 @@ import CoreGraphics
 
 // Buttons, switches and what turns while one waits.
 
+private extension UIButton.ButtonType {
+    /// What the system's own are called
+    var says: String? { switch self { case .detailDisclosure, .infoLight, .infoDark: "More Info"; case .contactAdd: "add"; case .close: "close"; default: nil } }
+}
 @MainActor @preconcurrency open class UIButton: UIControl {
     @_foreign("UIButtonType") public nonisolated enum ButtonType: Int, Sendable { case custom, system, detailDisclosure, infoLight, infoDark, contactAdd, close = 7; public static let roundedRect = Self.system }
     private var titles: [State: String] = [:], words: [State: NSAttributedString] = [:], images: [State: UIImage] = [:], grounds: [State: UIImage] = [:], colors: [State: UIColor] = [:], shades: [State: UIColor] = [:], sizes: [State: UIImage.SymbolConfiguration] = [:]
@@ -112,7 +116,7 @@ import CoreGraphics
     open var currentTitleColor: UIColor { colors[state] ?? (isEnabled || buttonType == .custom ? colors[.normal] : nil) ?? (buttonType == .custom ? .white : isEnabled ? tintColor : .tertiaryLabel) }
     open var currentTitle: String? { title(for: state) }
     open var currentImage: UIImage? { image(for: state) }
-    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? ([.detailDisclosure, .infoLight, .infoDark].contains(buttonType) ? "More Info" : currentImage?.accessibilityLabel ?? currentImage?.named?.name), look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
+    override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { (look?.said.title ?? currentTitle ?? attributedTitle(for: state)?.string ?? (buttonType.says.map { String(system: $0) } ?? currentImage?.accessibilityLabel ?? currentImage?.named?.name), look?.said.subtitle, ((isSelected ? [.button, .selected] : .button) as UIAccessibilityTraits).union(isEnabled ? [] : .notEnabled)) }
 
     open override var isEnabled: Bool { didSet { changed() } }
     open override var isHighlighted: Bool { didSet { if isHighlighted != oldValue { changed() } } }

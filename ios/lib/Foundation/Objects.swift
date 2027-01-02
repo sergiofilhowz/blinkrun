@@ -60,6 +60,8 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
 
     // By name: `Runtime.swift` has how.
     open func responds(to selector: Selector!) -> Bool { _message(self, selector.name, 0) != nil }
+    /// Who is asked for what this one hasn't
+    open func forwardingTarget(for selector: Selector!) -> Any? { nil }
     open class func responds(to selector: Selector!) -> Bool { _classMessage(self, selector.name) != nil }
     open class func instancesRespond(to selector: Selector!) -> Bool { _answers(self, selector.name) }
     open func value(forKey key: String) -> Any? { key == "self" ? self : (_message(self, key, 1) ?? _message(self, "is" + key.prefix(1).uppercased() + key.dropFirst(), 1)).map { $0(self, nil, nil).map { $0 as AnyObject } } ?? value(forUndefinedKey: key) }

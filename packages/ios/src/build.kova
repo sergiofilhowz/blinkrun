@@ -48,6 +48,10 @@ fn add_library(all: mut sources::Sources, io: std::Io) !Failure {
 // Reads some modules and nothing that they import.
 fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Failure {
     var all: sources::Sources = sources::Sources.new()
+    var names = Set<String>.new()
+    for m in modules {
+        names->add(m.name.clone())
+    }
     for m in modules {
         if m.files.len() == 0 && m.headers != "" {
             all->add_c(m.name, m.headers, m.c_flags, m.c_files.clone(), m.needs.clone())
@@ -64,12 +68,14 @@ fn modules_of(modules: List<project::Module>, io: std::Io) sources::Sources!Fail
         if m.bundle != "" {
             files->push(accessor_of(m.bundle))
         }
-        if m.gives.len() > 0 {
-            var text = ""
-            for one in m.gives {
-                text->append("#if canImport(${one})\n@_exported import ${one}\n#endif\n")
+        var shown = ""
+        for one in m.shown {
+            if names.contains(one) || library::has(one, io) {
+                shown->append("@_exported import ${one}\n")
             }
-            files->push(sources::File{ path: "${m.name}.h", text: own text, .. })
+        }
+        if shown != "" {
+            files->push(sources::File{ path: "ImportedByHeader.swift", text: own shown, .. })
         }
         let symbols: ?String = m.symbols(shows_screens(files), io)
         if symbols != null {

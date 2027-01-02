@@ -1,6 +1,7 @@
 import c
 import std
 import std::env
+import std::fs
 import std::ptr
 import swiftc::sources
 
@@ -100,4 +101,26 @@ fn files_of(module: String) List<sources::File> {
         }
     }
     return files
+}
+
+// Whether there is a module of this name.
+pub fn has(module: String, io: std::Io) bool {
+    let folder: String = env::get("BLINKRUN_IOS_LIBRARY", io) ?? ""
+    if folder != "" {
+        return (
+            is_there("${folder}/lib/${module}", io) || is_there("${folder}/modules/${module}", io)
+        )
+    }
+    for i in 0..<count() {
+        let path: String = name_of(i) ?? ""
+        if path.starts_with("lib/${module}/") || path.starts_with("modules/${module}/") {
+            return true
+        }
+    }
+    return false
+}
+
+fn is_there(at: String, io: std::Io) bool {
+    let found: ?fs::Stat!std::IoError = fs::stat(at, io)
+    return found.error == null && found != null
 }

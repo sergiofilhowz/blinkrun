@@ -38,6 +38,7 @@ extension Mark {
 
 /// Keeps what is drawn, in order, until somebody wants the pixels: those of a context without memory of its own are only made then.
 public final class CGContext: @unchecked Sendable {
+    public var edrTargetHeadroom: Float { 0 }
     public let width: Int, height: Int, bitsPerComponent: Int, bytesPerRow: Int, colorSpace: CGColorSpace?, bitmapInfo: CGBitmapInfo
     public private(set) var marks: [(mark: Mark, pen: Pen)] = []
     public private(set) var pen = Pen()
@@ -191,7 +192,7 @@ public final class CGContext: @unchecked Sendable {
     public func setShadow(offset: CGSize, blur: CGFloat) { pen.shadow = (offset, blur, CGColor(gray: 0, alpha: 1 / 3)) }
     public var interpolationQuality: CGInterpolationQuality { get { pen.interpolation } set { pen.interpolation = newValue } }
     /// How much brighter than white what is drawn may be; only a space that goes on above white takes it.
-    public func setEDRTargetHeadroom(_ h: Float) -> Bool {
+    @discardableResult public func setEDRTargetHeadroom(_ h: Float) -> Bool {
         guard let s = colorSpace, s.isHDR || s.isExtended else { return false }
         unready("a picture that is brighter than white")
     }

@@ -105,8 +105,16 @@ extension UIDragInteractionDelegate {
         d.items = delegate.dragInteraction(self, itemsForBeginning: d)
         guard let first = d.items.first else { return nil }
         let seen = delegate.dragInteraction(self, previewForLifting: first, session: d), shown = seen?.view ?? view
-        d.picture = DragPicture(shown, seen?.parameters)
-        d.room = CGRect(origin: shown.convert((seen?.parameters.visiblePath?.bounds ?? shown.bounds).origin, to: nil), size: d.picture.size)
+        let part = seen?.parameters.visiblePath?.bounds ?? shown.bounds
+        if let t = seen?.target, shown.window == nil || t.container !== shown.superview || t.center != shown.center || !t.transform.isIdentity {
+            // It is lifted from where the app says, and as it says, wherever the view itself may be.
+            d.picture = DragPicture(shown, seen?.parameters, by: t.transform)
+            let moved = part.offsetBy(dx: -shown.bounds.midX, dy: -shown.bounds.midY).applying(t.transform)
+            d.room = CGRect(origin: t.container.convert(CGPoint(x: t.center.x + moved.minX, y: t.center.y + moved.minY), to: nil), size: d.picture.size)
+        } else {
+            d.picture = DragPicture(shown, seen?.parameters)
+            d.room = CGRect(origin: shown.convert(part.origin, to: nil), size: d.picture.size)
+        }
         if let own = first.previewProvider { d.preview = { own().map { DragPicture($0.view, $0.parameters) } } }
         d.lifts = { [weak self] in if let self { delegate.dragInteraction(self, willAnimateLiftWith: DropMoves(), session: d) } }
         d.tell = { [weak self] what in
@@ -186,12 +194,12 @@ extension UITargetedPreview {
     var place: CGRect { let s = size, k = target.transform, at = target.container.convert(target.center, to: nil), w = s.width * hypot(k.a, k.b), h = s.height * hypot(k.c, k.d); return CGRect(x: at.x - w / 2, y: at.y - h / 2, width: w, height: h) }
 }
 extension DragPicture {
-    /// A view, or what its parameters leave of it.
-    @MainActor init(_ v: UIView, _ how: UIPreviewParameters?) {
+    /// A view, or what its parameters leave of it, turned or scaled by `by`.
+    @MainActor init(_ v: UIView, _ how: UIPreviewParameters?, by: CGAffineTransform = .identity) {
         v.layoutIfNeeded()
-        let path = how?.visiblePath?.cgPath, r = path?.boundingBoxOfPath ?? v.bounds, ground = how?.backgroundColor.map { Looks.ink($0, v.traitCollection) }
-        let here = [CGAffineTransform(translationX: -r.minX, y: -r.minY)]
-        self.init(size: r.size, shape: (how?.shadowPath?.cgPath ?? path)?.copy(using: here)) { list, scale, _ in
+        let path = how?.visiblePath?.cgPath, r = path?.boundingBoxOfPath ?? v.bounds, all = r.applying(by), ground = how?.backgroundColor.map { Looks.ink($0, v.traitCollection) }
+        let here = [by.concatenating(CGAffineTransform(translationX: -all.minX, y: -all.minY))]
+        self.init(size: all.size, shape: (how?.shadowPath?.cgPath ?? path)?.copy(using: here)) { list, scale, _ in
             list.save()
             list.transform(here[0])
             if let path { list.clip(.path(path)) }
@@ -293,6 +301,8 @@ extension DragPicture {
             self.menu?()
         }
     }
+    /// From when it is let go until it is over for both ends
+    var whole = 0.5
     /// How far the finger goes before anything is carried.
     private static let least: CGFloat = 10
     public func go(to p: CGPoint) {
@@ -358,9 +368,9 @@ extension DragPicture {
         if told { place?.left(self) }
         (place, operation) = (nil, .cancel)
         if begun { tell(.ends(.cancel)) }
-        // A text has done with what it doesn't get before the picture is back.
-        for one in visited where one is TextDrop { one.over(self) }
-        visited.removeAll { $0 is TextDrop }
+        // A text and a list have done with what they don't get before the picture is back.
+        for one in visited where one is TextDrop || one is Dock { one.over(self) }
+        visited.removeAll { $0 is TextDrop || $0 is Dock }
         if let returns { figure?.sinks(); figure?.rests(on: returns) } else { figure?.returns() }
         lands {}
         end()
@@ -368,7 +378,7 @@ extension DragPicture {
     /// It is over for both ends when the picture has come to rest.
     private func lands(_ then: @escaping () -> Void) {
         let (begun, all) = (begun, visited)
-        Frame.after(0.5) {
+        Frame.after(whole) {
             then()
             if begun { self.tell(.ended(self.operation)) } else { self.undone?() }
             for one in all { one.over(self) }

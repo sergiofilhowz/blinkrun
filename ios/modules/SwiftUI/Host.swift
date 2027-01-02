@@ -448,7 +448,7 @@ final class HostView: UIView, AskedHost {
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { host.finger(t, self, host.shown) }
     override var accessibilityElements: [Any]? { get { host.read() } set {} }
-    override var part: AskedPart? { AskedPart(byPlace: true) }
+    override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), host.read(), byPlace: true)] : nil, byPlace: true) }
     override func sizeThatFits(_ size: CGSize) -> CGSize { host.size(ProposedViewSize(size)) }
     override func takes(_ url: URL) -> Bool {
         var found = false
@@ -468,6 +468,8 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     public var rootView: Content { didSet { if isViewLoaded { hostView.host.show(rootView) } } }
     public init(rootView: Content) { self.rootView = rootView; super.init(nibName: nil, bundle: nil) }
     public required init?(coder: NSCoder) { unready("a controller out of a nib") }
+    /// For a class of an app's own that a storyboard makes: it says itself what it shows.
+    public init?(coder: NSCoder, rootView: Content) { self.rootView = rootView; super.init(coder: coder) }
     private var hostView: HostView { loadViewIfNeeded(); return own }
     private lazy var own = HostView(frame: UIScreen.main.bounds)
     var tells: (inout EnvironmentValues) -> Void = { _ in } { didSet { if isViewLoaded { own.host.more = tells; own.host.traitsChanged() } } }
@@ -504,6 +506,7 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []
+    public var _disableSafeArea: Bool { get { safeAreaRegions == [] } set { safeAreaRegions = newValue ? [] : .all } }
     public var safeAreaRegions = SafeAreaRegions.all { didSet { if isViewLoaded { own.host.regions = safeAreaRegions; own.host.unplaced() } } }
     open override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); scheme(); if sizingOptions.contains(.preferredContentSize) { let s = own.intrinsicContentSize; if s != preferredContentSize { preferredContentSize = s } } }
 }

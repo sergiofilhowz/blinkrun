@@ -44,6 +44,8 @@ extension UIImage {
     public var symbolConfiguration: SymbolConfiguration? { more?.said ?? (isSymbolImage ? .unspecified : nil) }
     public var traitCollection: UITraitCollection { .current }
     public var imageAsset: UIImageAsset? { more?.asset ?? UIImageAsset(self) }
+    /// What an app is sure to have: it ends without it.
+    public convenience init(imageLiteralResourceName n: String) { guard let i = Catalogue.of(nil).picture(n) else { fatalError("Unexpectedly found nil while unwrapping an Optional value: there is no picture \(n)") }; self.init(as: i) }
     public convenience init?(named n: String, in b: Bundle?, with c: Configuration?) { guard let i = Catalogue.of(b).picture(n) else { return nil }; self.init(as: i); if let c { take(c) }; if let s = symbolName, size == .zero, !Symbol.isKnown(s) { return nil } }
     public convenience init?(systemName n: String, compatibleWith t: UITraitCollection?) { self.init(systemName: n) }
     public convenience init?(systemName n: String, variableValue v: Double, configuration c: Configuration? = nil) { self.init(systemName: n, withConfiguration: c); var m = more ?? More(); m.value = v; more = m }

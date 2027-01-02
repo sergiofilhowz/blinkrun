@@ -19,24 +19,6 @@ import XCTest
     }
     private func plane(_ c: UIColor, _ r: CGRect) -> CALayer { let l = CALayer(); (l.frame, l.backgroundColor) = (r, c.cgColor); return l }
 
-    /// What is in a layer whose y goes up begins at its foot; a picture in it stands on its feet.
-    func testALayerWhoseYGoesUp() {
-        let l = plane(.white, CGRect(x: 10, y: 10, width: 60, height: 40)), low = plane(.red, CGRect(x: 0, y: 0, width: 10, height: 10)), shown = plane(.white, CGRect(x: 30, y: 0, width: 20, height: 20))
-        l.isGeometryFlipped = true
-        l.addSublayer(low)
-        let f = UIGraphicsImageRendererFormat()
-        f.scale = 1
-        shown.contents = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20), format: f).image { c in UIColor.green.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 10)); UIColor.blue.setFill(); c.fill(CGRect(x: 0, y: 10, width: 20, height: 10)) }.cgImage
-        l.addSublayer(shown)
-        let p = picture { $0.addSublayer(l) }
-        check(p, 15, 45, [255, 0, 0])
-        check(p, 15, 15, [255, 255, 255])
-        check(p, 50, 35, [0, 255, 0])
-        check(p, 50, 45, [0, 0, 255])
-        XCTAssertEqual(l.frame, CGRect(x: 10, y: 10, width: 60, height: 40))
-        XCTAssertEqual(low.convert(CGPoint.zero, to: l), .zero)
-        XCTAssertNotEqual(CALayer().contentsAreFlipped(), l.contentsAreFlipped())
-    }
     func testAReplicatorShowsWhatItHasManyTimes() {
         let l = CAReplicatorLayer()
         l.frame = CGRect(x: 0, y: 0, width: 100, height: 20)
@@ -59,6 +41,31 @@ import XCTest
         check(q, 95, 50, [64, 64, 255])
         check(q, 50, 95, [128, 128, 255])
         check(q, 5, 50, [191, 191, 255])
+    }
+    /// In a layer whose y goes up what it holds lies as from its lower edge, and a picture stands upright for all that.
+    func testALayerWhoseYGoesUp() {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { c in UIColor.green.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 20)); UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 20, height: 5)) }
+        let up = CALayer(), a = plane(.blue, CGRect(x: 10, y: 10, width: 20, height: 30)), b = plane(.red, CGRect(x: 0, y: 0, width: 20, height: 10)), c = CALayer()
+        let whole = CALayer()
+        let p = picture { all in
+            whole.frame = all.bounds
+            (up.frame, up.isGeometryFlipped) = (all.bounds, true)
+            a.addSublayer(b)
+            (c.frame, c.contents) = (CGRect(x: 50, y: 10, width: 20, height: 20), image.cgImage)
+            up.addSublayer(a); up.addSublayer(c)
+            whole.addSublayer(up)
+            all.addSublayer(whole)
+        }
+        let h = up.bounds.height
+        check(p, 15, h - 35, [0, 0, 255], "ten from the lower edge")
+        check(p, 15, h - 15, [255, 0, 0], "what is in it, too")
+        check(p, 15, h - 5, [255, 255, 255], "under it")
+        check(p, 60, h - 28, [255, 0, 0], "the picture's upper edge")
+        check(p, 60, h - 12, [0, 255, 0], "its lower one")
+        XCTAssertEqual(b.convert(b.bounds, to: up), CGRect(x: 10, y: 10, width: 20, height: 10))
+        XCTAssertEqual(a.convert(a.bounds, to: whole), CGRect(x: 10, y: h - 40, width: 20, height: 30))
+        XCTAssertTrue(whole.hitTest(CGPoint(x: 15, y: h - 15)) === b)
+        XCTAssertEqual([up, a, whole].map { $0.contentsAreFlipped() }, [true, true, false])
     }
     /// What is in a plain layer is flattened into it, and what is in this one keeps its distance.
     func testATransformLayerKeepsItsDepth() {
@@ -294,6 +301,23 @@ import XCTest
         }
         check(p, 20, 50, [255, 255, 255])
         XCTAssertGreaterThan(p.at(80, 50)[2], 200)
+    }
+    /// The first thing that is added is the last that happens to a mark: it is turned, and what comes out of that is blurred or moved.
+    func testACanvasTurnsItsMarksAndTakesWhatIsBehindThem() {
+        let p = canvas { c, _ in
+            var t = ProjectionTransform(CGAffineTransform(translationX: 40, y: 0))
+            t.m13 = 0.0025
+            c.addFilter(.projectionTransform(t))
+            c.fill(Path(CGRect(x: 0, y: 0, width: 40, height: 100)), with: .color(.red))
+        }
+        // 40 at the left, and 80 / 1.1 at the right.
+        check(p, 38, 50, [255, 255, 255]); check(p, 42, 50, [255, 56, 60]); check(p, 71, 50, [255, 56, 60]); check(p, 75, 50, [255, 255, 255])
+        let q = canvas { c, _ in
+            c.fill(Path(CGRect(x: 0, y: 0, width: 50, height: 100)), with: .color(.red))
+            c.addFilter(.colorInvert())
+            c.fill(Path(CGRect(x: 20, y: 20, width: 20, height: 20)), with: .backdrop)
+        }
+        check(q, 30, 30, [0, 199, 195]); check(q, 30, 60, [255, 56, 60])
     }
     func testACanvasHasItsViewsAndClips() {
         let r = ImageRenderer(content: Canvas { c, _ in
