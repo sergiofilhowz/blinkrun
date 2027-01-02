@@ -277,7 +277,13 @@ extension UIInputViewAudioFeedback { public var enableInputClicksWhenVisible: Bo
     public func hideMenu() { if isMenuVisible { Menus.close() } }
     public func update() {}
 }
-@MainActor @preconcurrency public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }; static let english = UITextInputMode("en-US"); public class var activeInputModes: [UITextInputMode] { [english] }; public nonisolated static let currentInputModeDidChangeNotification = Notification.Name("UITextInputCurrentInputModeDidChangeNotification") }
+@MainActor @preconcurrency public final class UITextInputMode: NSObject { public let primaryLanguage: String?; init(_ l: String) { primaryLanguage = l }
+    /// The keyboards that there are: that of the phone's language, and the English one and emoji beside one that isn't written with Latin letters.
+    static let all: [UITextInputMode] = KeyTongue.modes.map { UITextInputMode($0) }
+    public class var activeInputModes: [UITextInputMode] { all }
+    /// The one that is used
+    static var now: UITextInputMode? { all.count > 1 && Keyboard.isAway ? all[1] : all.first }
+    public nonisolated static let currentInputModeDidChangeNotification = Notification.Name("UITextInputCurrentInputModeDidChangeNotification") }
 extension UIResponder { public var inputAssistantItem: UITextInputAssistantItem { UITextInputAssistantItem() } }
 
 /// A place in one of the module's own texts, counted in UTF-16.

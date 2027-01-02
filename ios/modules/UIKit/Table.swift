@@ -549,6 +549,8 @@ import CoreGraphics
     }
     open func reloadSectionIndexTitles() { askedIndex = false; setNeedsLayout() }
     private func indexed() {
+        let stood = index?.superview != nil
+        defer { if stood != (index?.superview != nil) { for c in cells.values { c.setNeedsLayout() } } }
         if !askedIndex {
             askedIndex = true
             index?.removeFromSuperview()

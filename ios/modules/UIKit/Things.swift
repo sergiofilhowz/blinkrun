@@ -72,10 +72,10 @@ final class AskedPiece: UIAccessibilityElement {
     /// What lies under a menu or a sheet, or beside what takes all of one's attention, is told too. Whoever looks for an element finds it there;
     /// only a snapshot is without it.
     @MainActor static var seesBelow = false
-    /// What a test of the interface would find: how deep it is, its kind, what it says, and where it is
-    @MainActor public static func tree() -> [(depth: Int, kind: Kind, label: String, frame: CGRect)] {
-        var out: [(depth: Int, kind: Kind, label: String, frame: CGRect)] = []
-        func go(_ t: Thing, _ d: Int) { out.append((d, t.kind, t.label, t.frame)); for k in t.kids { go(k, d + 1) } }
+    /// What a test of the interface would find: how deep it is, its kind, what it says, where it is, what the app calls it and its value
+    @MainActor public static func tree() -> [(depth: Int, kind: Kind, label: String, frame: CGRect, name: String, value: String)] {
+        var out: [(depth: Int, kind: Kind, label: String, frame: CGRect, name: String, value: String)] = []
+        func go(_ t: Thing, _ d: Int) { out.append((d, t.kind, t.label, t.frame, t.identifier, t.value ?? "")); for k in t.kids { go(k, d + 1) } }
         go(Thing.whole(), 0)
         return out
     }

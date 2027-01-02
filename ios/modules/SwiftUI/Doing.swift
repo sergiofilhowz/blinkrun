@@ -317,6 +317,7 @@ private let quiet: Set<String> = ["animation", "transaction", "holding", "previe
         if let e = v[0] as? VerticalEdge { return Inset(side, e == .top ? .top : .bottom, Alignment(horizontal: v[1] as! HorizontalAlignment, vertical: .center), number(2), b, n, isBar: name == "safeAreaBar") }
         return Inset(side, v[0] as! HorizontalEdge == .leading ? .leading : .trailing, Alignment(horizontal: .center, vertical: v[1] as! VerticalAlignment), number(2), b, n, isBar: name == "safeAreaBar")
     case "ignoresSafeArea": return Bleeding(v[1] as! Edge.Set, v[0] as! SafeAreaRegions, b, n)
+    case "ofControl": return said { $0.isOfControl = true }
     case "fixedSize": return FixedSize(v[0] as! Bool, v[1] as! Bool, b, n)
     case "aspectRatio": return Aspect(number(0), fill: v[1] as! ContentMode == .fill, b, n)
     case "offset": return Moved(v[0] as! CGSize, b, n)

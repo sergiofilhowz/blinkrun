@@ -77,7 +77,7 @@ extension Box {
                 if let v = out.first as? Voiced {
                     let beside = marks(b, named: all)
                     // What is read of one that can be taken away says so first.
-                    if b.sign != nil, let one = v.more!.inside?.lazy.compactMap({ $0 as? Voiced }).first(where: { !$0.isMore }), one.more?.kind != .button, let l = one.accessibilityLabel, !l.isEmpty { one.accessibilityLabel = String(system: "Remove") + ", " + l }
+                    if b.sign != nil, let one = v.more!.inside?.lazy.compactMap({ $0 as? Voiced }).first(where: { !$0.isMore }), one.more?.kind != .button, let l = one.accessibilityLabel, !l.isEmpty { one.accessibilityLabel = String(system: "Remove") + String(system: ", ") + l }
                     v.more!.inside? += beside
                 }
                 return out
@@ -108,7 +108,7 @@ extension Box {
             let r = CGRect(x: h.midX - 14.167, y: mid - 22, width: 27, height: 44)
             out.append(piece(.button, String(system: "Reorder {0}", name), at: seen(r), in: [piece(.image, String(system: "drag"), name: "line.horizontal.3", at: seen(CGRect(x: r.minX, y: mid - 7.5, width: 27, height: 15)))]))
         }
-        if let s = b.sign { out.append(ring("remove", "minus.circle.fill", s.midX)) }
+        if let s = b.sign { out.append(ring(String(system: "remove"), "minus.circle.fill", s.midX)) }
         if let c = b.circle { out.append(ring(b.isChosen ? String(system: "selected") : String(system: "Circle"), b.isChosen ? "checkmark.circle.fill" : "circle", c.x)) }
         return out
     }
@@ -324,12 +324,12 @@ extension Marked {
             return [one]
         case "sought":
             // The field with its glass and what empties it.
-            let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, String(system: "Search"), name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 19.333))
+            let field = all.first { $0 is UITextField } as? UITextField, glass = piece(.image, String(system: "Search", as: "image"), name: "magnifyingglass", at: CGRect(x: frame.minX + 12, y: frame.midY - 10, width: 20.667, height: 19.333))
             // The field has the finger.
             glass.more?.isCovered = true
             let isUp = frame.midY < (env.verticalSizeClass == .compact ? 110 : canvas?.view.window?.bounds.midY ?? 0)
             return [voice {
-                $0.accessibilityLabel = words(values[0]) ?? String(system: "Search")
+                $0.accessibilityLabel = words(values[0]) ?? String(system: "Search", as: "tab")
                 // A token counts as its words and the sign that stands for it.
                 let tokens = all.compactMap { ($0 as? Voiced)?.more?.kind == .other ? $0.accessibilityLabel : nil }.map { $0 + String(system: ", ") + "\u{FFFC}" }.joined()
                 $0.accessibilityValue = tokens + (field?.text ?? "")

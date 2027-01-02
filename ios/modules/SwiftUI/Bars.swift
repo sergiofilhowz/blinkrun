@@ -584,7 +584,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         var e = n.menu?.node.env ?? top?.env ?? env
         e[told: "barScheme"] = n.scheme.map { [$0] }
         e.dress(forBar: .principal)
-        called = grow(called, CalledTitle(named: named, font: UINavigationBar.words(large: false)[.font] as? UIFont ?? .systemFont(ofSize: env.barWords - (n.hasUnder ? 2 : 0), weight: .semibold)), e, self)
+        called = grow(called, CalledTitle(named: named, font: UINavigationBar.words(large: false)[.font] as? UIFont ?? .own(.headline, .semibold, size: env.barWords - (n.hasUnder ? 2 : 0))), e, self)
     }
     private func drop(to count: Int) {
         slids.removeLast(max(0, slids.count - count - 1))
@@ -793,11 +793,11 @@ final class ScreenBox: Box, Drawn {
         shows = !notes.hidden && !sought && (notes.title != nil || back != nil || seek.map { $0.at != .bottom } == true || !at(.leading, .cancel, .trailing, .confirm, .automatic, .principal).isEmpty)
         self.large = large && shows
         (self.called, name) = (shows && middle.isEmpty ? called : nil, shows || seek?.on == true ? notes.title : nil)
-        title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .systemFont(ofSize: n.env.barWords - (notes.hasUnder ? 2 : 0), weight: .semibold), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
-        big = large && shows ? notes.title.map { TitleBox($0, .systemFont(ofSize: BarSize.title(n.env.textSize), weight: .bold), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
+        title = shows && middle.isEmpty && called == nil && !notes.noTitle ? notes.title.map { TitleBox($0, .own(.headline, .semibold, size: n.env.barWords - (notes.hasUnder ? 2 : 0)), notes.scheme, said: UINavigationBar.words(large: false), n) } : nil
+        big = large && shows ? notes.title.map { TitleBox($0, .own(.largeTitle, .bold, size: BarSize.title(n.env.textSize)), notes.scheme, said: UINavigationBar.words(large: true), n) } : nil
         let wide = at(.largeSubtitle).flatMap(\.boxes).first, small = at(.subtitle).flatMap(\.boxes).first, text = notes.under
-        line = shows && middle.isEmpty && !notes.noTitle ? small ?? text.map { TitleBox($0, .systemFont(ofSize: 12), notes.scheme, ink: .secondaryLabel, n) } : nil
-        bigLine = large && shows ? wide ?? text.map { TitleBox($0, .systemFont(ofSize: 11, weight: .medium), notes.scheme, ink: .secondaryLabel, n) } : nil
+        line = shows && middle.isEmpty && !notes.noTitle ? small ?? text.map { TitleBox($0, .own(.caption1), notes.scheme, ink: .secondaryLabel, n) } : nil
+        bigLine = large && shows ? wide ?? text.map { TitleBox($0, .own(.caption2, .medium), notes.scheme, ink: .secondaryLabel, n) } : nil
         more = bigLine == nil ? 0 : notes.more
         super.init(n)
         func pieces(_ all: [(bare: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)]) -> [Piece] {
@@ -976,7 +976,7 @@ final class ScreenBox: Box, Drawn {
             one.put(CGPoint(x: middle(s.width), y: top), p, g, by: self)
             if let line, let below { line.put(CGPoint(x: middle(below.width), y: top + 18), p, g, by: self) }
         }
-        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? 3.67 : bigLine is TitleBox ? 6.67 : 11.5)), p, g, by: self)
+        if let big { let p = ProposedViewSize(width: frame.width - 32, height: nil); big.put(CGPoint(x: frame.minX + 16, y: y + Self.high + (bigLine == nil ? BarSize.lead(env.textSize) : bigLine is TitleBox ? 6.67 : 11.5)), p, g, by: self)
             if let bigLine { let s = bigLine.size(p); bigLine.put(CGPoint(x: bigLine is TitleBox ? frame.minX + 16 : frame.midX - s.width / 2, y: big.frame.minY + 38.333), p, g, by: self) }
         }
         func lay(field f: Piece, _ r: CGRect) {

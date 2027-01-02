@@ -834,6 +834,9 @@ final class Centred: Around {
 }
 /// The same place and size, with something more said of it.
 final class Said: Around {
+    /// The name of a control and the control beside it keep others as far away as the control by itself does.
+    var isOfControl = false
+    override var rims: ViewSpacing { isOfControl ? ViewSpacing() : own.rims }
     var rank: Double?, over_: Double?, values: [ObjectIdentifier: Any] = [:], guides: [(id: any AlignmentID.Type, of: (ViewDimensions) -> CGFloat)] = []
     override var priority: Double { rank ?? own.priority }
     override var depth: Double { over_ ?? own.depth }
