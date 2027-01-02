@@ -37,6 +37,44 @@ import XCTest
         XCTAssertEqual(c.map(\.priority.rawValue), [1000, 250, 1000])
         XCTAssertTrue(c[1].secondItem === b && c[2].firstItem === b && c[2].secondItem === a)
     }
+    /// How far a line is below another one, or from an edge, by the letters that stand there. Measured on an iPhone.
+    func testLinesOfLetters() {
+        let box = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 600)), plain = UIView()
+        func label(_ f: UIFont) -> UILabel { let l = UILabel(); (l.font, l.text) = (f, "Long"); l.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(l); return l }
+        func pixels(_ c: [NSLayoutConstraint]) -> [Int] { c.map { Int(($0.constant * 3).rounded()) } }
+        func column(_ f: String, _ v: [String: Any]) -> [NSLayoutConstraint] { NSLayoutConstraint.constraints(withVisualFormat: "V:" + f, options: .spacingBaselineToBaseline, metrics: nil, views: v) }
+        box.addSubview(plain)
+        for (f, far) in [(UIFont.systemFont(ofSize: 11), [44, 40, 21]), (.systemFont(ofSize: 17), [67, 61, 32]), (.systemFont(ofSize: 28), [111, 101, 52]), (.systemFont(ofSize: 60), [237, 215, 110]), (.preferredFont(forTextStyle: .body), [67, 66, 32]), (UIFont(name: "Helvetica Neue", size: 24)!, [93, 86, 41])] {
+            XCTAssertEqual(pixels(column("|-[l]-[m]-|", ["l": label(f), "m": label(f)])), far, "\(f)")
+        }
+        let l = label(.systemFont(ofSize: 17)), m = label(.systemFont(ofSize: 28)), all = column("|-[l]-[a]-[m]-|", ["l": l, "a": plain, "m": m])
+        XCTAssertEqual(pixels(all), [67, 32, 111, 52])
+        XCTAssertEqual(all.map(\.firstAttribute), [.firstBaseline, .firstBaseline, .firstBaseline, .bottom])
+        XCTAssertEqual(all.map(\.secondAttribute), [.top, .lastBaseline, .lastBaseline, .lastBaseline])
+        XCTAssertEqual(pixels(column("|[l]-30-[m]|", ["l": l, "m": m])), [0, 90, 0])
+        let k = m.firstBaselineAnchor.constraint(equalToSystemSpacingBelow: l.lastBaselineAnchor, multiplier: 1)
+        XCTAssertEqual(pixels([k, m.firstBaselineAnchor.constraint(equalToSystemSpacingBelow: l.lastBaselineAnchor, multiplier: 2), l.firstBaselineAnchor.constraint(equalToSystemSpacingBelow: m.lastBaselineAnchor, multiplier: 1)]), [93, 185, 69])
+        XCTAssertEqual(pixels([l.firstBaselineAnchor.constraint(equalToSystemSpacingBelow: box.safeAreaLayoutGuide.topAnchor, multiplier: 1), plain.topAnchor.constraint(equalToSystemSpacingBelow: l.lastBaselineAnchor, multiplier: 1), plain.topAnchor.constraint(equalToSystemSpacingBelow: box.topAnchor, multiplier: 2)]), [67, 32, 48])
+        // It goes with the letters that are there later.
+        NSLayoutConstraint.activate([k, l.topAnchor.constraint(equalTo: box.topAnchor)])
+        box.layoutIfNeeded()
+        let line = m.frame.minY + UIFont.systemFont(ofSize: 28).ascender
+        m.font = .systemFont(ofSize: 40)
+        box.layoutIfNeeded()
+        XCTAssertEqual(pixels([k]), [127])
+        XCTAssertEqual(m.frame.minY + m.font.ascender - line, 127 / 3 - 31, accuracy: 0.7)
+        k.constant = 50
+        box.layoutIfNeeded()
+        XCTAssertEqual(pixels([k]), [150])
+    }
+    /// A phone takes more without brackets than the grammar says.
+    func testARuleWithoutBrackets() {
+        let v: [String: Any] = ["a": UIView(), "b": UIView()]
+        func one(_ f: String) -> NSLayoutConstraint { NSLayoutConstraint.constraints(withVisualFormat: f, metrics: ["gap": 12], views: v)[0] }
+        XCTAssertEqual([one("[a]->=10-[b]").relation, one("[a]-==gap-[b]").relation], [.greaterThanOrEqual, .equal])
+        XCTAssertEqual([one("[a]->=10-[b]").constant, one("[a]-==gap-[b]").constant, one("[a]-(-5)-[b]").constant], [10, 12, -5])
+        XCTAssertEqual(one("[a]-10@300-[b]").priority.rawValue, 300)
+    }
     /// A place comes before a length, and the margins are those of the guide.
     func testInWhichOrderTheyAre() {
         let box = UIView(), a = UIView(), b = UIView()

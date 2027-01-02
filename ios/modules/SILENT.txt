@@ -472,3 +472,4 @@ CloudKit CKSyncEngine.cancelOperations(): none goes on for longer than it takes 
 # The search of the whole phone.
 CoreSpotlight CSUserQuery.prepareProtectionClasses(): the index is in memory and always ready
 CoreSpotlight CSUserQuery.userEngaged(): the phone learns from it what to show first another time; here the order is that of the words
+UIKit UIInputView.allowsSelfSizing: a bar over the keys that has a height of its own keeps that, whether this is said or not

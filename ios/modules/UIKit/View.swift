@@ -812,7 +812,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var shown: UIImage? { if animationImages != nil, let now { return now }; let i = isHighlighted ? highlightedImage ?? image : image; return preferredSymbolConfiguration.flatMap { c in i?.symbolName == nil ? nil : i?.shown(by: c) } ?? (adjustsImageSizeForAccessibilityContentSizeCategory ? i?.grown(traitCollection) : i) }
     /// All of what it shows, with what of a symbol is over and under the letters
     var whole: CGSize { shown?.size ?? .zero }
-    open override func sizeThatFits(_ size: CGSize) -> CGSize { (shown ?? animationImages?.first)?.size ?? super.sizeThatFits(size) }
+    open override func sizeThatFits(_ size: CGSize) -> CGSize { (shown ?? animationImages?.first)?.size ?? .zero }
     /// It is lined up by what its picture is lined up by: a symbol's badge and what of it is over or under the capitals of its line stay out of that.
     open override var alignmentRectInsets: UIEdgeInsets { shown?.alignmentRectInsets ?? .zero }
     open override var intrinsicContentSize: CGSize { (shown ?? animationImages?.first).map { i in let s = i.size, e = i.alignmentRectInsets; return CGSize(width: s.width - e.left - e.right, height: s.height - e.top - e.bottom) } ?? super.intrinsicContentSize }

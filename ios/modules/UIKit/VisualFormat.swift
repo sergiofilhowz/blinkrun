@@ -18,7 +18,7 @@ import CoreGraphics
 
     // MARK: Letters
 
-    private func fails(_ why: String) -> Never { fatalError("Unable to parse constraint format: \n\(why) \n\(String(text)) \n\(String(repeating: " ", count: at))^") }
+    private func fails(_ why: String) -> Never { _raise(.invalidArgumentException, "Unable to parse constraint format: \n\(why) \n\(String(text)) \n\(String(repeating: " ", count: at))^") }
     private var next: Character? { at < text.count ? text[at] : nil }
     private mutating func take(_ s: String) -> Bool {
         let all = Array(s)
@@ -37,11 +37,13 @@ import CoreGraphics
         return CGFloat(n)
     }
     /// A number, or the name of one
-    private mutating func amount() -> CGFloat {
-        if let n = number() { return n }
-        let from = at, less = next == "-", name = word()
-        guard !less, !name.isEmpty else { at = from; fails("Expected a number or a key from the metrics dictionary, but encountered something else") }
-        guard let n = metric(name) else { at = from; fails("\(name) is not a key in the metrics dictionary.") }
+    private mutating func amount(bare: Bool = false) -> CGFloat {
+        if !(bare && next == "-"), let n = number() { return n }
+        let from = at
+        if next == "-" { fails("Cannot tell if this - is a minus sign or an accidental extra bar in the connection. Use parentheses around negative numbers.") }
+        let name = word()
+        guard !name.isEmpty else { at = from; fails("Expected a number or a key from the metrics dictionary, but encountered something else") }
+        guard let n = metric(name) else { fails("Encountered metric with name \"\(name)\", but value was not specified in metrics or views dictionaries") }
         return n
     }
     private func metric(_ s: String) -> CGFloat? {
@@ -58,11 +60,11 @@ import CoreGraphics
 
     // MARK: Parts
 
-    private mutating func rule(gap: Bool) -> Rule {
+    private mutating func rule(gap: Bool, bare: Bool = false) -> Rule {
         var r = Rule()
         if take(">=") { r.how = .greaterThanOrEqual } else if take("<=") { r.how = .lessThanOrEqual } else { _ = take("==") }
         let from = at, name = word()
-        if !gap, !name.isEmpty, Double(name) == nil, metrics[name] == nil, let v = views[name] { r.view = v as AnyObject } else { at = from; r.more = amount() }
+        if !gap, !name.isEmpty, Double(name) == nil, metrics[name] == nil, let v = views[name] { r.view = v as AnyObject } else { at = from; r.more = amount(bare: bare) }
         if take("@") { r.weight = UILayoutPriority(Float(amount())) }
         return r
     }
@@ -76,19 +78,20 @@ import CoreGraphics
     private mutating func space() -> Gap {
         guard take("-") else { return .none }
         if next == "[" || next == "|" { return .usual }
-        // Without brackets it is one number or name and no more, by the grammar in Apple's documentation.
-        let all = take("(") ? rules(gap: true) : [Rule(more: amount())]
+        guard next != nil else { fails("Expected more input") }
+        // Without brackets it is one rule and no more, whose number isn't below nothing: a phone takes more than the grammar in Apple's documentation has.
+        let all = take("(") ? rules(gap: true) : [rule(gap: true, bare: true)]
         want("-", "Expected a '-' here. That is how you give a value for the gap between two views.")
         return .rules(all)
     }
     private mutating func named() -> (AnyObject, [Rule]) {
         want("[", "Expected a view")
-        let from = at, name = word()
+        let name = word()
         guard !name.isEmpty else { fails("Expected a view name here") }
-        guard let v = views[name] else { at = from; fails("\(name) is not a key in the views dictionary.") }
+        guard let v = views[name] else { fails("\(name) is not a key in the views dictionary.") }
         let it = v as AnyObject
         let long = take("(") ? rules(gap: false) : []
-        want("]", long.isEmpty ? "Expected a ']' here" : Self.long)
+        want("]", long.isEmpty ? "Expected a ']' here. That is how you give the end of a view." : Self.long)
         return (it, long)
     }
 
@@ -96,10 +99,12 @@ import CoreGraphics
 
     private typealias Side = NSLayoutConstraint.Attribute
     private var sides: (from: Side, to: Side) {
-        if upright { return (.top, .bottom) }
+        if upright { return onLines ? (.firstBaseline, .lastBaseline) : (.top, .bottom) }
         if options.contains(.directionLeftToRight) { return (.left, .right) }
         return options.contains(.directionRightToLeft) ? (.right, .left) : (.leading, .trailing)
     }
+    /// Each stands on a line, and is so far from the line before it.
+    private var onLines: Bool { upright && options.contains(.spacingBaselineToBaseline) }
     private mutating func tie(_ a: AnyObject, _ x: Side, _ b: AnyObject?, _ y: Side, _ r: Rule) {
         let c = NSLayoutConstraint(item: a, attribute: x, relatedBy: r.how, toItem: b, attribute: y, multiplier: 1, constant: r.more)
         c.priority = r.weight
@@ -113,10 +118,11 @@ import CoreGraphics
     private mutating func go(from a: AnyObject, _ outer: Bool, to b: AnyObject, _ last: Bool, _ g: Gap) {
         // From right to left the next one is before the one that was.
         let back = !upright && options.contains(.directionRightToLeft), (from, to) = sides
-        let x = last ? to : from, y = outer ? from : to
+        let x = last ? onLines ? .bottom : to : from, y = outer ? onLines ? .top : from : to
         var all = [Rule()], a = a, b = b
         switch g {
         case .none: break
+        case .usual where onLines: tie(b, x, a, y, Rule()); made.last!.lines = 1; return
         case .usual: if outer { a = (a as! UIView).layoutMarginsGuide } else if last { b = (b as! UIView).layoutMarginsGuide } else { all[0].more = 8 }
         case .rules(let some): all = some
         }
@@ -130,8 +136,8 @@ import CoreGraphics
         return up
     }
     private mutating func all() -> [NSLayoutConstraint] {
+        if text.isEmpty { _raise(.invalidArgumentException, "Unable to parse constraint format: It's an empty string.") }
         if take("V:") { upright = true } else { _ = take("H:") }
-        if upright, options.contains(.spacingBaselineToBaseline) { unready("constraints in the visual format from baseline to baseline") }
         var before: Gap?, chain: [AnyObject] = []
         if take("|") { before = space() }
         while true {
@@ -142,9 +148,8 @@ import CoreGraphics
             if at == text.count { break }
             before = space()
             if take("|") { go(from: v, false, to: around(v), true, before!); break }
-            if at == text.count { fails("Expected a view") }
         }
-        if at < text.count { fails("Unexpected characters after the end of the format") }
+        if at < text.count { fails("Expected the end of the format string") }
         aligns(chain)
         return made
     }
@@ -153,7 +158,7 @@ import CoreGraphics
         let edges = [Side.left, .right, .top, .bottom, .leading, .trailing, .centerX, .centerY, .lastBaseline, .firstBaseline].filter { options.rawValue >> UInt($0.rawValue) & 1 == 1 }
         for a in edges {
             let across = switch a { case .top, .bottom, .centerY, .lastBaseline, .firstBaseline: true; default: false }
-            guard across != upright else { fails("Options mask required views to be aligned on \(upright ? "a horizontal" : "a vertical") edge, which is not allowed for layout that is also \(upright ? "vertical" : "horizontal").") }
+            guard across != upright else { fails("Options mask required views to be aligned on a \(upright ? "vertical" : "horizontal") edge, which is not allowed for layout that is also \(upright ? "vertical" : "horizontal").") }
         }
         for (one, next) in zip(all, all.dropFirst()) { for a in edges { tie(one, a, next, a, Rule()) } }
     }

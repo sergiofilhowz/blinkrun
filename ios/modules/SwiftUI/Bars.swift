@@ -669,7 +669,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         e.dress(forBar: .leading)
         // It is called by the screen that it leads to.
         let to = Notes(under: deep > 1 ? over[deep - 2].node : root).title.flatMap { $0.isEmpty ? nil : $0 } ?? String(system: "Back")
-        back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.backward") }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
+        back_ = grow(back_, Button(action: { [weak self] in self?.back() }) { Image(systemName: "chevron.backward").fontWeight(.semibold) }.accessibilityLabel(Text(verbatim: to)).accessibilityIdentifier("BackButton"), e, self)
     }
     /// The title, if it can be touched.
     private func title() {

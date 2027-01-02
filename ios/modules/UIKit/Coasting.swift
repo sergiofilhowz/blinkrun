@@ -120,10 +120,11 @@ extension UIScrollView {
     }
     /// Whether it can go on with the finger, and isn't at that end yet.
     private func goesOn(_ d: CGPoint) -> Bool { let e = ends, o = contentOffset; return abs(d.x) > abs(d.y) ? d.x > 0 ? o.x > e.x.lowerBound + 0.5 : o.x < e.x.upperBound - 0.5 : d.y > 0 ? o.y > e.y.lowerBound + 0.5 : o.y < e.y.upperBound - 0.5 }
-    /// At its end it leaves a new finger to one around it that can go on.
+    /// At its end it leaves a new finger to one around it that goes the same way, also where that is at its own end and only gives a little. Measured; what is pulled to get new things keeps it.
     private func isParents(_ d: CGPoint) -> Bool {
         guard abs(d.x) > abs(d.y) ? transfersHorizontalScrollingToParent : transfersVerticalScrollingToParent, !goesOn(own(d)) else { return false }
-        return sequence(first: self as UIView, next: \.superview).dropFirst().contains { v in (v as? UIScrollView).map { $0.isScrollEnabled && $0.goesOn($0.own(d)) } ?? false }
+        let flat = abs(d.x) > abs(d.y), fresh = !flat && d.y > 0 && refreshControl != nil
+        return sequence(first: self as UIView, next: \.superview).dropFirst().contains { v in (v as? UIScrollView).map { $0.isScrollEnabled && ($0.goesOn($0.own(d)) || !fresh && (flat ? $0.goes.x : $0.goes.y)) } ?? false }
     }
     private var sheet: Stage? { sequence(first: self as UIView, next: \.superview).first(where: { $0 is Stage }) as? Stage }
     var isInSheet: Bool { !(self is Wheel) && sheet?.way == .sheet }
