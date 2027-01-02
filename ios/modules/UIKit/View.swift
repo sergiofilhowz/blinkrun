@@ -209,7 +209,8 @@ import CoreGraphics
     open var tintColor: UIColor! { get { ownTint ?? superview?.tintColor ?? .tintColor } set { ownTint = newValue; tintColorDidChange() } }
     open var tintAdjustmentMode = TintAdjustmentMode.automatic
     open func tintColorDidChange() { for one in subviews where one.ownTint == nil { one.tintColorDidChange() } }
-    open var contentMode = ContentMode.scaleToFill, clearsContextBeforeDrawing = true, tag = 0
+    open var contentMode = ContentMode.scaleToFill { didSet { if contentMode != oldValue { layer.contentsGravity = contentMode.gravity } } }
+    open var clearsContextBeforeDrawing = true, tag = 0
     open var semanticContentAttribute = UISemanticContentAttribute.unspecified { didSet { if semanticContentAttribute != oldValue { goesTheOtherWay() } } }
     /// What lies in it, and what it draws, is turned over.
     private func goesTheOtherWay() { tiesChanged(); setNeedsLayout(); setNeedsDisplay() }
@@ -377,7 +378,14 @@ import CoreGraphics
     /// Its first corner stays where it is, or its middle if it is turned or larger than it is.
     open func sizeToFit() { guard transform == .identity else { bounds.size = sizeThatFits(bounds.size); return }; let at = frame.origin; bounds.size = sizeThatFits(bounds.size); let now = frame.origin; if now != at { center = CGPoint(x: center.x + at.x - now.x, y: center.y + at.y - now.y) } }
     open var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric) }
-    open func invalidateIntrinsicContentSize() { if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() } }
+    open func invalidateIntrinsicContentSize() {
+        if !translatesAutoresizingMaskIntoConstraints { superview?.tiesChanged() }
+        if isHosted { Self.hosts[ObjectIdentifier(self)]?() }
+    }
+    /// It stands in a tree of SwiftUI, which hears when it wants another size.
+    @_spi(Modules) public final func tellsOfSize(_ changed: (() -> Void)?) { isHosted = changed != nil; Self.hosts[ObjectIdentifier(self)] = changed }
+    final var isHosted = false
+    private static var hosts: [ObjectIdentifier: () -> Void] = [:]
     public static let noIntrinsicMetric: CGFloat = -1
     public nonisolated static let layoutFittingCompressedSize = CGSize.zero, layoutFittingExpandedSize = CGSize(width: 10_000, height: 10_000)
     open func systemLayoutSizeFitting(_ size: CGSize) -> CGSize { systemLayoutSizeFitting(size, withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel) }
@@ -493,7 +501,7 @@ import CoreGraphics
         let reach = layer.reach
         guard isUserInteractionEnabled, !isHidden, alpha >= 0.01 || reach != .going && layer.presentation()!.opacity >= 0.01, point(inside: p, with: event) else { return nil }
         if reach == .alone { return self }
-        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : one.layer.presentation()!.convert(p, from: layer), with: event) { return hit } }
+        for one in subviews.reversed() { if let hit = one.hitTest(one.layer.reach == .going ? one.convert(p, from: self) : p.applying(one.layer.presentation()!.toSuper.inverted()), with: event) { return hit } }
         return self
     }
     open private(set) var gestureRecognizers: [UIGestureRecognizer]?
@@ -597,6 +605,8 @@ open class UIFocusEffect: NSObject {}
 @MainActor @preconcurrency public protocol UIFocusItemContainer: AnyObject { var coordinateSpace: any UICoordinateSpace { get } }
 @MainActor @preconcurrency public protocol UIFocusItem: UIFocusEnvironment { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
 extension UIView {
+    /// Whether somebody writes in it, or in something that is in it.
+    var holdsFocus: Bool { (window?.holder as? UIView)?.isDescendant(of: self) == true }
     /// Whether something in it waited for a link.
     @objc @_spi(Modules) open func takes(_ url: URL) -> Bool { false }
 }
@@ -643,7 +653,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var highlightedImage: UIImage? { didSet { if isHighlighted { changed() } } }
     open var isHighlighted = false { didSet { if isHighlighted != oldValue, highlightedImage != nil { changed() } } }
     open var preferredSymbolConfiguration: UIImage.SymbolConfiguration? { didSet { if preferredSymbolConfiguration !== oldValue { changed() } } }
-    private func changed() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+    private func changed() { setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints || isHosted { invalidateIntrinsicContentSize() } }
     /// How dark it is while the button that it is in is pressed
     var shade: CGFloat? { didSet { if shade != oldValue { setNeedsDisplay() } } }
     /// Moves that are on, and the symbol that goes as another one comes: SymbolEffects.swift
@@ -856,7 +866,7 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
         let low = (end.baseline * px).rounded() / px
         return last ? (1, low - (l.size.height * px - 0.001).rounded(.up) / px) : (0, l.lines.count == 1 ? low : ((low - end.baseline + one.baseline) * px).rounded() / px)
     }
-    private func resized() { guard !CALayer.isQuiet else { return }; setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints { invalidateIntrinsicContentSize() } }
+    private func resized() { guard !CALayer.isQuiet else { return }; setNeedsDisplay(); if !translatesAutoresizingMaskIntoConstraints || isHosted { invalidateIntrinsicContentSize() } }
 }
 /// Where the words of one line stand in a control that has them in its middle.
 extension UIFont {

@@ -93,7 +93,7 @@ pub struct Parser {
     pub lost: Set<u32>,
     // Where `override` is said in the body of a function: in a class that is declared there
     pub overrides: List<u32>,
-    // The types that say `inout` where it has no place, and a `STRAY_…`
+    // The types that say `inout` or the like where it has no place, and a `STRAY_…`
     pub strays: List<[2]u32>,
     // Where a macro or the attributes of a declaration begin, if a comment may be before it: where
     // that is

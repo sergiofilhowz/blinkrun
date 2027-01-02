@@ -99,7 +99,7 @@ extension UIScrollViewDelegate {
         return false
     }
     /// Whether what is under that edge fades, where it doesn't go by how far it has scrolled
-    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { nil }
+    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { said(e)?.isHidden == true ? false : nil }
     /// It goes only from side to side. Bars that are over it then count for nothing.
     @_spi(Modules) open var isAcross: Bool { mainWay == .horizontal || mainWay == nil && contentSize.width > bounds.width && contentSize.height <= bounds.height && !alwaysBounceVertical }
     /// Where its content begins, from its own top

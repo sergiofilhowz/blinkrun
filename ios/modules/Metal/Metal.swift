@@ -83,6 +83,9 @@ public protocol MTLCommandBuffer: NSObjectProtocol {
     func waitUntilScheduled()
     func waitUntilCompleted()
 }
+extension MTLCommandBuffer {
+    public func completed() async { await withCheckedContinuation { c in if status.rawValue >= MTLCommandBufferStatus.completed.rawValue { c.resume() } else { addCompletedHandler { _ in c.resume() } } } }
+}
 public protocol MTLCommandEncoder: NSObjectProtocol {
     var label: String? { get set }
     func endEncoding()

@@ -46,7 +46,11 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
             }
             return p
         }
-        self.init(Box(0, 0, c.width, c.height), raw: bare ? nil : { b, _ in read(b, false) }) { b, r in read(b, !r.plain && !bare) }
+        self.init(Box(0, 0, c.width, c.height), raw: bare ? nil : { b, _ in read(b, false) }) { b, r in
+            let p = read(b, !r.isCoded && !bare)
+            if !bare, !r.isCoded, !r.isLight { for i in 0..<p.count { p.px[i] = r.taken(p.px[i]) } }
+            return p
+        }
         (cgImage, colorSpace, isNearest) = (c, bare ? nil : c.colorSpace, options?[.nearestSampling] as? Bool ?? false)
         if let p = options?[.properties] as? [String: Any] { properties = p }
     }
@@ -186,8 +190,8 @@ public class CIImage: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public func insertingIntermediate() -> CIImage { self }
     public func insertingIntermediate(cache: Bool) -> CIImage { self }
     public func settingProperties(_ p: [AnyHashable: Any]) -> CIImage { let i = CIImage(like: self); for (k, v) in p { if let k = k as? String { i.properties[k] = v } }; return i }
-    public func matchedToWorkingSpace(from s: CGColorSpace) -> CIImage? { mapped { _ in { c in Light.from(c) } } }
-    public func matchedFromWorkingSpace(to s: CGColorSpace) -> CIImage? { colored { _ in { c in Four(Light.curve(c.x), Light.curve(c.y), Light.curve(c.z), c.w) } } }
+    public func matchedToWorkingSpace(from s: CGColorSpace) -> CIImage? { let n = Numbers(s); return colored { k in { c in straight(k.taken(n.light(of: c))) } } }
+    public func matchedFromWorkingSpace(to s: CGColorSpace) -> CIImage? { let n = Numbers(s); return colored { k in k.toLight { c in n.from(light: c) } } }
     public func orientationTransform(for o: CGImagePropertyOrientation) -> CGAffineTransform {
         let w = CGFloat(box.width), h = CGFloat(box.height)
         return switch o {

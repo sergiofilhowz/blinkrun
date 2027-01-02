@@ -520,6 +520,13 @@ import Network
             let ours = (words as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: CGFloat(size), weight: weight)]).width
             #expect(abs(try await wide("\(css) \(size)px -apple-system") - ours) < 1, "\(size) \(css)")
         }
+        // Those of Times are as wide as in an app, which aren't on every machine.
+        for (css, name) in [("", "TimesNewRomanPSMT"), ("bold", "TimesNewRomanPS-BoldMT"), ("italic", "TimesNewRomanPS-ItalicMT"), ("italic bold", "TimesNewRomanPS-BoldItalicMT")] {
+            let ours = (words as NSString).size(withAttributes: [.font: UIFont(name: name, size: 20)!]).width
+            #expect(abs(try await wide("\(css) 20px serif") - ours) < 2, "\(name)")
+        }
+        #expect(try await wide("16px Georgia") > wide("16px serif"))
+        #expect(try await wide("16px ui-serif") != wide("16px ui-sans-serif"))
         #expect(try await wide("16px nobody") == wide("16px Times"))
         #expect(try await wide("16px Inter, Helvetica") == wide("16px Arial"))
         #expect(try await wide("16px Courier") > wide("16px Helvetica"))
@@ -797,6 +804,19 @@ import Network
         #expect((color(300, 200)[2] < 150) == grounds && color(20, 200)[2] == 255)
         // The page on the screen is as it was.
         #expect(try await e.web.evaluateJavaScript("innerWidth + ' ' + document.querySelector('.s').offsetHeight + ' ' + matchMedia('print').matches") as? String == "320 100 false")
+    }
+
+    /// Addresses and telephone numbers that a page has as text only become links where an app wants them; what is a link, or no text to read, stays as it is.
+    @Test func textThatBecomesLinks() async {
+        let some = "<p>Call (415) 555-0132, or see www.<b>example</b>.org.</p><a href='about:x'>www.example.org</a><button>www.example.org</button><pre>jane@example.com</pre><iframe srcdoc='<p>https://example.com/a?b=c</p>'></iframe>"
+        for (kinds, links) in [(.all, ["about:x", "http://www.example.org", "http://www.example.org", "http://www.example.org", "https://example.com/a?b=c", "mailto:jane@example.com", "tel:4155550132"]), (.phoneNumber, ["about:x", "tel:4155550132"]), ([], ["about:x"])] as [(WKDataDetectorTypes, [String])] {
+            let e = Ears { c, _ in c.dataDetectorTypes = kinds }
+            await e.show(some)
+            let all = "[...document.links, ...frames[0].document.links].map(a => a.getAttribute('href')).sort()"
+            for _ in 0 ..< 200 { if (try? await e.web.evaluateJavaScript(all) as? [String]) == links { break }; try? await Task.sleep(for: .milliseconds(5)) }
+            #expect((try? await e.web.evaluateJavaScript(all) as? [String]) == links)
+            #expect((try? await e.web.evaluateJavaScript("document.querySelector('p').textContent") as? String) == "Call (415) 555-0132, or see www.example.org.")
+        }
     }
 
     /// A server that lets nobody in who hasn't the word
