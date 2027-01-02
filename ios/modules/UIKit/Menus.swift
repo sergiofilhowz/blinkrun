@@ -14,10 +14,11 @@ import CoreGraphics
     public static func renew(_ m: UIMenu) { now?.renews(m) }
     /// The menu of a selection is a list of all its words: the keys have no row over them as long as it is.
     fileprivate(set) static weak var list: MenuStage? { didSet { if oldValue !== list { Keyboard.update(again: true) } } }
-    /// What was held gets a ground, and the corners of all of them unless it has a shape of its own, in the places of its view.
+    /// What was held gets the corners of all of them unless it has a shape of its own, and a ground only from an app that says one: else its shadow is that of
+    /// what is seen of it. All in the places of its view.
     public struct Lifted {
-        let path: CGPath?, ground: UIColor, hides: (Bool) -> Void
-        public init(path: CGPath? = nil, ground: UIColor = .systemBackground, hides: @escaping (Bool) -> Void) { (self.path, self.ground, self.hides) = (path, ground, hides) }
+        let path: CGPath?, ground: UIColor, shadow: CGPath?, round: CGFloat, hides: (Bool) -> Void
+        public init(path: CGPath? = nil, ground: UIColor = .clear, shadow: CGPath? = nil, round: CGFloat = 15, hides: @escaping (Bool) -> Void) { (self.path, self.ground, self.shadow, self.round, self.hides) = (path, ground, shadow, round, hides) }
     }
     /// What an app shows over a menu in place of what was held, or alone where the menu has nothing in it.
     public struct Shown {
@@ -54,16 +55,16 @@ import CoreGraphics
     }
     /// The menu of a view that is held, which is lifted as the app says, and from where it says, and isn't where it was as long as it is there.
     static func open(_ m: UIMenu, of p: UITargetedPreview, by who: AnyObject?, shown: Shown?, gone: @escaping () -> Void) {
-        let v = p.view, t = p.target, own = p.parameters.visiblePath?.cgPath, ground = p.parameters.backgroundColor ?? .systemBackground
+        let v = p.view, t = p.target, own = p.parameters.visiblePath?.cgPath, ground = p.parameters.backgroundColor ?? .clear, shade = p.parameters.shadowPath?.cgPath
         let hides = { [weak v] (away: Bool) -> Void in v?.layer.away = away }, lifted = { [weak v] () -> [NSObject] in shown.map { [$0.controller.view] } ?? v.map { [$0] } ?? [] }
         if v.window != nil, t.container === v.superview ?? v, t.center == v.center {
-            open(m, at: own?.boundingBoxOfPath ?? v.bounds, of: v, by: who, lift: { [weak v] list, scale in v?.layer.writeOwn(into: list, scale: scale) }, looks: Lifted(path: own, ground: ground, hides: hides), lifted: lifted, shown: shown, gone: gone)
+            open(m, at: own?.boundingBoxOfPath ?? v.bounds, of: v, by: who, lift: { [weak v] list, scale in v?.layer.writeOwn(into: list, scale: scale) }, looks: Lifted(path: own, ground: ground, shadow: shade, hides: hides), lifted: lifted, shown: shown, gone: gone)
         } else {
             // Somewhere else than the view is, which needn't be anywhere.
             var there = CGAffineTransform(translationX: -v.bounds.midX, y: -v.bounds.midY).concatenating(t.transform).concatenating(CGAffineTransform(translationX: t.center.x, y: t.center.y))
             let path = own?.copy(using: &there), place = there
             v.layoutIfNeeded()
-            open(m, at: path?.boundingBoxOfPath ?? v.bounds.applying(place), of: t.container, by: who, lift: { list, scale in list.save(); list.transform(place); v.layer.writeOwn(into: list, scale: scale); list.restore() }, looks: Lifted(path: path, ground: ground, hides: hides), lifted: lifted, shown: shown, gone: gone)
+            open(m, at: path?.boundingBoxOfPath ?? v.bounds.applying(place), of: t.container, by: who, lift: { list, scale in list.save(); list.transform(place); v.layer.writeOwn(into: list, scale: scale); list.restore() }, looks: Lifted(path: path, ground: ground, shadow: shade?.copy(using: &there), hides: hides), lifted: lifted, shown: shown, gone: gone)
         }
     }
     /// The menu of a selection: a row over the point, or under it where there is no room.
@@ -280,10 +281,10 @@ final class MenuStage: UIView {
         var y = from.minY
         if lift != nil {
             // On the side with more room; what reaches the edge of the screen has it at its own edge.
-            // It is in the middle of what is in the middle of the screen, and else along the edge that leaves it room.
+            // It is in the middle of what is in the middle of the screen, and else along the edge that leaves it room, as far as the screen lets it.
             let r = raised, top = all.minY + 16, end = all.maxY - 16
-            if abs(off) <= 20 { x = ((r.midX - MenuPanel.wide / 2) * 3).rounded() / 3 }
-            else if from.minX < 16 { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.minX + MenuPanel.wide <= bounds.width - 16 ? r.minX : max(16, r.maxX - MenuPanel.wide) }
+            if abs(off) <= 10 { x = ((r.midX - MenuPanel.wide / 2) * 3).rounded() / 3 }
+            else if from.minX < 16 { x = 16 } else if abs(r.midX - bounds.midX) > 10 { x = r.midX < bounds.midX ? min(r.minX, bounds.width - 16 - MenuPanel.wide) : max(16, r.maxX - MenuPanel.wide) }
             y = raised.maxY + 16
             if isBare {} else if r.minY - all.minY > all.maxY - r.maxY + 0.5, r.maxY + max(0, top - (r.minY - 16 - high)) <= end { y = max(top, r.minY - 16 - high); moved = y - (r.minY - 16 - high); up = true }
             else if y + high > end { moved = end - high - y; y += moved }
@@ -344,15 +345,17 @@ final class MenuStage: UIView {
         guard let lift else { return }
         list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: traitCollection.userInterfaceStyle == .dark ? 0.48 : 0.2)))
         let r = raised.offsetBy(dx: 0, dy: moved), k = r.width / max(1, from.width), there = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: r.midX - from.midX * k, ty: r.midY - from.midY * k)
-        let shape = shown == nil ? looks.flatMap { l in l.own.path?.copy(using: [CGAffineTransform(translationX: l.zero.x, y: l.zero.y).concatenating(there)]) }.map { Outline.path($0) } ?? .rounded(r, 14, smooth: true) : .rounded(r, 32, smooth: true)
-        list.shadow(shape, .zero, sigma: 22, CGColor(gray: 0, alpha: 0.3), hollow: true)
+        func placed(_ p: CGPath?) -> Outline? { looks.flatMap { l in p?.copy(using: [CGAffineTransform(translationX: l.zero.x, y: l.zero.y).concatenating(there)]) }.map { Outline.path($0) } }
+        let shape = shown == nil ? placed(looks?.own.path) ?? .rounded(r, looks?.own.round ?? 15, smooth: true) : .rounded(r, 32, smooth: true), shade = CGColor(gray: 0, alpha: 0.3), ground = looks.map { Looks.ink($0.own.ground, traitCollection) }, isBare = shown == nil && (ground?.alpha ?? 0) < 1 && looks?.own.shadow == nil
+        if isBare { list.layer(filters: [.shadow(.zero, 22, shade)]) } else { list.shadow(placed(looks?.own.shadow) ?? shape, .zero, sigma: 22, shade, hollow: looks?.own.shadow == nil) }
         if shown != nil { return }
         list.save()
         list.clip(shape)
-        if let looks { list.fill(.rect(r), .color(Looks.ink(looks.own.ground, traitCollection))) }
+        if let ground { list.fill(.rect(r), .color(ground)) }
         list.transform(there)
         lift(list, scale)
         list.restore()
+        if isBare { list.restore() }
     }
     /// A tap next to all of them sends them away; one on a menu that another covers leads back to it.
     override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) {
@@ -505,7 +508,7 @@ final class MenuPanel: UIView {
         let s = Growth.at(g.swing.time, g.goes ? Growth.leaving : Growth.coming), r = g.from.offsetBy(dx: -frame.minX, dy: -frame.minY), small = CGSize(width: max(36, r.width / 2), height: min(36, max(24, r.height)))
         let w = small.width + (bounds.width - small.width) * s.w, h = small.height + (bounds.height - small.height) * s.h
         let x = r.midX + (bounds.midX - r.midX) * s.x, y = r.midY + (bounds.midY - r.midY) * s.y
-        let drop = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h), end = min(34, min(w, h) / 2), shape = Outline.rounded(drop, end + (min(w, h) / 2 - end) * s.bend, smooth: true)
+        let drop = CGRect(x: x - w / 2, y: y - h / 2, width: w, height: h), end = min(32, min(w, h) / 2), shape = Outline.rounded(drop, end + (min(w, h) / 2 - end) * s.bend, smooth: true)
         if s.glass > 0 {
             list.layer(opacity: s.glass)
             Looks.glass(into: list, shape, as: glass, dark: dark)
@@ -561,7 +564,7 @@ final class MenuPanel: UIView {
         room.transform = CGAffineTransform(scaleX: k, y: k)
         room.center = CGPoint(x: bounds.midX, y: bounds.midY)
         room.alpha = under ? 0.5 : 1
-        (room.layer.cornerRadius, room.layer.cornerCurve) = (min(34, r.height / 2), .continuous)
+        (room.layer.cornerRadius, room.layer.cornerCurve) = (min(32, r.height / 2), .continuous)
         room.isScrollEnabled = high > r.height + 0.5
         room.showsVerticalScrollIndicator = !under
         room.contentSize = CGSize(width: r.width, height: high)
@@ -592,18 +595,18 @@ final class MenuPanel: UIView {
     }
     private var lines: [CGFloat] = [], isPut = false
     private let glow = Looks.Glow(0.155, spread: 92)
-    fileprivate func touched(_ p: CGPoint?) { glow.show(p, on: self, min(34, bounds.height / 2)) }
+    fileprivate func touched(_ p: CGPoint?) { glow.show(p, on: self, min(32, bounds.height / 2)) }
     /// Where a row is on the stage, when nothing covers it.
     func place(of row: MenuRow) -> CGRect { stage.convert(row.bounds, from: row) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
-        let dark = traitCollection.userInterfaceStyle == .dark, r = min(34, bounds.height / 2)
+        let dark = traitCollection.userInterfaceStyle == .dark, r = min(32, bounds.height / 2)
         if let growth { return paint(growth, into: list, dark: dark, scale: scale) }
         Looks.glass(into: list, .rounded(bounds, r, smooth: true), as: glass, dark: dark)
         paintLines(into: list, dark: dark)
     }
     private func paintLines(into list: DisplayList, dark: Bool) {
         guard !lines.isEmpty else { return }
-        let r = min(34, bounds.height / 2)
+        let r = min(32, bounds.height / 2)
         let k = isUnder ? Self.under : 1, ink = CGColor(gray: dark ? 1 : 0, alpha: 0.08 * (isUnder ? 0.5 : 1))
         list.save()
         list.clip(.rounded(bounds, r, smooth: true))
@@ -630,8 +633,10 @@ extension Looks {
         let s = Symbol(name), look = Symbol.Look(size: size, weight: weight.rawValue, scale: grade), z = s.size(look)
         s.write(into: list, in: CGRect(x: ((p.x - z.width / 2) * scale).rounded() / scale, y: ((p.y - z.height / 2) * scale).rounded() / scale, width: z.width, height: z.height), look: look, .color(ink))
     }
-    /// A picture of an app's in a row: in the ink of the words if it is only a shape.
-    static func menu(_ e: UIMenuElement?, _ t: UITraitCollection, _ i: UIImage, in r: CGRect, into list: DisplayList) {
+    /// A picture of an app's in a row, no larger than 36 x 30: in the ink of the words if it is only a shape.
+    static func menu(_ e: UIMenuElement?, _ t: UITraitCollection, _ i: UIImage, at p: CGPoint, into list: DisplayList, scale: CGFloat) {
+        func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
+        let s = i.size, k = min(1, 36 / max(1, s.width), 30 / max(1, s.height)), r = CGRect(x: snap(p.x - s.width * k / 2), y: snap(p.y - s.height * k / 2), width: s.width * k, height: s.height * k)
         if i.renderingMode == .alwaysTemplate { menu(e, t, into: list) { i.write(into: list, in: r, tint: $0) } } else { i.write(into: list, in: r) }
     }
     /// Draws words or a picture of a menu, or its soft words, as a second line has them. What is soft or can't be chosen takes light
@@ -726,12 +731,10 @@ final class MenuRow: UIControl {
     func fit(_ w: CGFloat) -> CGFloat { let t = texts; return max(Self.high, (t.reduce(21.667 + (t.count > 1 ? Self.gap : 0)) { $0 + $1.1.size.height }).rounded()) }
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let texts = texts, mid = bounds.midY
-        func snap(_ v: CGFloat) -> CGFloat { (v * scale).rounded() / scale }
         if isHighlighted { list.fill(.rounded(bounds.insetBy(dx: 10, dy: 0), 24, smooth: true), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.107))) }
         let image = image, x = left + (image == nil && !(own is UIDeferredMenuElement) ? 0 : 36)
         if let image, image.symbolName == nil {
-            let s = image.size, k = min(1, 24 / max(s.width, s.height))
-            Looks.menu(own, traitCollection, image, in: CGRect(x: snap(x - 24 - s.width * k / 2), y: snap(mid - s.height * k / 2), width: s.width * k, height: s.height * k), into: list)
+            Looks.menu(own, traitCollection, image, at: CGPoint(x: x - 24, y: mid), into: list, scale: scale)
         }
         Looks.menu(own, traitCollection, into: list) { ink in
             func symbol(_ n: String, _ size: CGFloat, _ weight: UIFont.Weight, _ x: CGFloat, _ y: CGFloat = mid) { Looks.symbol(n, size, weight, at: CGPoint(x: x, y: y), ink, into: list, scale: scale) }
@@ -856,8 +859,7 @@ private final class MenuTile: UIControl {
         let image = own.seen
         if let back { list.fill(kind != .small ? .rounded(back, kind == .medium ? 22 : 8, smooth: true) : Looks.capsule(back), .color(traitCollection.userInterfaceStyle == .dark ? CGColor(gray: 1, alpha: 0.15) : CGColor(gray: 0, alpha: 0.122))) }
         if let image, image.symbolName == nil {
-            let z = image.size, k = min(1, 24 / max(z.width, z.height))
-            Looks.menu(own, traitCollection, image, in: CGRect(x: m.x - z.width * k / 2, y: m.y - z.height * k / 2, width: z.width * k, height: z.height * k), into: list)
+            Looks.menu(own, traitCollection, image, at: CGPoint(x: m.x, y: kind == .medium ? m.y : spot("circle").midY), into: list, scale: scale)
         }
         Looks.menu(own, traitCollection, into: list) { ink in
             if let n = image?.symbolName { let r = spot(n); Looks.symbol(n, 17, .regular, at: CGPoint(x: r.midX, y: r.midY), ink, into: list, scale: scale) }

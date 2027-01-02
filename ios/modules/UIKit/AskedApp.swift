@@ -27,7 +27,7 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
     /// What the last look at the app found, by number
     private static var seen: [Thing] = []
     /// Since when somebody waits for the app to be at rest, or until when for the screen to come to rest as another one
-    private static var waits: Double?, stirs: Double?
+    private static var waits: Double?, stirs: Double?, since: Double?, pause = Double.infinity
     /// The last time that something moved or was done to the app
     private static var moved = 0.0
     private static var shown: DisplayList?, due = 0.0, isWoken = false, looks = false
@@ -59,7 +59,9 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
         (shown, due) = (list, CACurrentMediaTime() + 1 / 60)
         if Frame.moves || !same && !Frame.plays { moved = now }
         // Something may go round for ever.
-        if let w = waits, now - moved >= 0.05 || now - w >= 3 { waits = nil; answer("1") }
+        if let w = waits {
+            if now - moved >= 0.05 || now - w >= 3 { (waits, since) = (nil, nil); answer("1") } else if now >= pause { waits = nil; answer("0") }
+        }
         // What goes on and on isn't worth a look each time.
         if let s = stirs, !same && !Frame.moves || now >= s { stirs = nil; answer("1") }
         if Frame.moves || waits != nil || stirs != nil { wake(1 / 60) }
@@ -113,7 +115,8 @@ public func _socketAddress(_ path: String, _ f: (UnsafePointer<sockaddr>, sockle
             out.append(0x1D)
             for one in Audit.of(seen, UInt64(rest) ?? 0) { out += Array("\(one.at)\u{1F}\(one.type)\u{1F}\(one.compact)\u{1F}\(one.detail)".utf8); out.append(0x1E) }
             return answer(out)
-        case "rest": waits = CACurrentMediaTime(); return
+        // With how long this one waits at most: it asks again then, as if it had never stopped.
+        case "rest": let now = CACurrentMediaTime(); (waits, since, pause) = (since ?? now, since ?? now, now + (n.first ?? .infinity)); return
         case "stir": stirs = CACurrentMediaTime() + n[0]; return
         case "state": return answer("\(UIApplication.shared.applicationState.rawValue)")
         case "hit": if let p = one()?.hit() { return answer("\(Double(p.x)) \(Double(p.y))") }

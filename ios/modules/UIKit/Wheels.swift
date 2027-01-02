@@ -484,7 +484,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         let back = isTurned, first = c == 0
         func ends(_ a: CGFloat, _ b: CGFloat) -> (CGFloat, CGFloat, CGFloat) { back ? (0, at.left + a, at.left + b) : (1, at.right - a, at.right - b) }
         switch p {
-        case .hours: return back ? (0, at.right - 26, at.right - 25.7) : (1, at.left + 26, at.left + 25.7)
+        case .hours: return back ? (0, at.right - 28.7, at.right - 25.2) : (1, at.left + 28.7, at.left + 25.2)
         case .minute where datePickerMode == .countDownTimer: return back ? (0, at.right - 29, at.right - 25.5) : (1, at.left + 29, at.left + 25.5)
         case .month: return back ? (1, at.right, at.right - (first ? 6.7 : 4.5)) : (0, at.left, at.left + (first ? 6.7 : 4.5))
         case .dayOfMonth: return first ? ends(19.5, 16.2) : ends(20, 23.3)
@@ -499,10 +499,12 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         // What a timer counts stands still beside its wheels.
         if mid, datePickerMode == .countDownTimer, let view, r == view.selectedRow(inComponent: c) {
             let hours = wheels.parts[c] == .hours, s = beside(hours, r), l = s.lines(font: .systemFont(ofSize: 17)), at = view.sides(c), back = isTurned
-            s.write(l, at: CGPoint(x: back ? at.right - (hours ? 35 : 34.5) - l.size.width : at.left + (hours ? 35 : 34.5), y: bounds.midY - l.size.height / 2), font: .systemFont(ofSize: 17, weight: .semibold), color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+            s.write(l, at: CGPoint(x: back ? at.right - (hours ? 35 : 34.5) - l.size.width : at.left + (hours ? 35 : 34.5), y: bounds.midY - l.size.height / 2 + 1), font: .systemFont(ofSize: 17, weight: .semibold), color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
         }
-        let p = wheels.parts[c], at = spot(p, c), font = UIFont.systemFont(ofSize: mid ? 23.5 : 21), s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
-        s.write(l, at: CGPoint(x: (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled ? .label : .tertiaryLabel, traitCollection), into: list)
+        let p = wheels.parts[c], at = spot(p, c), size: CGFloat = mid ? 23.5 : 21, counts = datePickerMode == .countDownTimer, font = counts ? UIFont.monospacedDigitSystemFont(ofSize: size, weight: .regular) : .systemFont(ofSize: size), s = NSAttributedString(string: words(p, r), attributes: [.font: font]), l = s.lines(font: font)
+        // No time at all can't be counted.
+        let never = counts && p == .minute && r % round(p) == 0 && view?.selectedRow(inComponent: 0) == 0
+        s.write(l, at: CGPoint(x: (mid ? at.mid : at.pale) - l.size.width * at.line, y: room.midY - l.size.height / 2), font: font, color: Looks.ink(isEnabled && !never ? .label : .tertiaryLabel, traitCollection), into: list)
     }
     // MARK: Its plates and its month
 

@@ -225,7 +225,7 @@ extension UIContextMenuInteractionDelegate {
         let said = c.actionProvider?(usual), shown = c.shows()
         guard let m = said ?? (shown == nil ? nil : UIMenu()) else { return }
         // Apple's order: what is lifted, then that it comes.
-        let lifted = delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? UITargetedPreview(view: view), moves = MenuMoves(shown)
+        let lifted = delegate?.contextMenuInteraction(self, configuration: c, highlightPreviewForItemWithIdentifier: c.identifier) ?? .plain(view), moves = MenuMoves(shown)
         delegate?.contextMenuInteraction(self, willDisplayMenuFor: c, animator: moves)
         moves.go()
         let taps = { [weak self] in

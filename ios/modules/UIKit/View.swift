@@ -867,7 +867,18 @@ extension UIFont {
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial, systemUltraThinMaterialLight, systemThinMaterialLight, systemMaterialLight, systemThickMaterialLight, systemChromeMaterialLight, systemUltraThinMaterialDark, systemThinMaterialDark, systemMaterialDark, systemThickMaterialDark, systemChromeMaterialDark }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject {}
-@MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect { public typealias Style = UIBlurEffectStyle; public let style: Style; public init(style: Style) { self.style = style; super.init() } }
+@MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect {
+    public typealias Style = UIBlurEffectStyle
+    public let style: Style
+    public init(style: Style) { self.style = style; super.init() }
+    /// Which material, and its look: those of the system go by the light around them, unless their name says which one.
+    func look(dark: Bool) -> (level: Int, dark: Bool) {
+        switch style {
+        case .extraLight: (6, false); case .light: (7, false); case .dark: (8, true); case .regular: dark ? (8, true) : (7, false); case .prominent: dark ? (8, true) : (6, false)
+        default: { n in ([0, 1, 2, 3, 5][n % 5], n < 5 ? dark : n >= 10) }(style.rawValue - UIBlurEffectStyle.systemUltraThinMaterial.rawValue)
+        }
+    }
+}
 /// The glass of the system's bars and buttons.
 @MainActor @preconcurrency open class UIGlassEffect: UIVisualEffect {
     @_foreign public nonisolated enum Style: Int, Sendable { case regular, clear }
@@ -879,10 +890,16 @@ extension UIFont {
 /// What is in it has one ink, whatever its own colours are.
 @MainActor @preconcurrency open class UIVibrancyEffect: UIVisualEffect {
     let blur: UIBlurEffect, style: UIVibrancyEffectStyle
-    public convenience init(blurEffect: UIBlurEffect) { self.init(blurEffect: blurEffect, style: .label) }
-    public init(blurEffect: UIBlurEffect, style: UIVibrancyEffectStyle) { (blur, self.style) = (blurEffect, style); super.init() }
-    /// The colours that the system has for the same use. That it takes them from what lies below isn't measured yet.
-    func ink(_ t: UITraitCollection) -> Ink { .color(([UIColor.label, .secondaryLabel, .tertiaryLabel, .quaternaryLabel, .systemFill, .secondarySystemFill, .tertiarySystemFill, .separator][style.rawValue]).resolvedColor(with: t).cgColor) }
+    /// The old one, which has no style: what is below much brighter or darker in its own colour.
+    private let isOld: Bool
+    public init(blurEffect: UIBlurEffect) { (blur, style, isOld) = (blurEffect, .label, blurEffect.style.rawValue < UIBlurEffectStyle.systemUltraThinMaterial.rawValue); super.init() }
+    public init(blurEffect: UIBlurEffect, style: UIVibrancyEffectStyle) { (blur, self.style, isOld) = (blurEffect, style, false); super.init() }
+    /// Made of what lies below.
+    func ink(_ t: UITraitCollection, _ r: CGRect) -> Ink {
+        let (level, dark) = blur.look(dark: t.userInterfaceStyle == .dark)
+        if isOld { let k: CGFloat = dark ? 2.77 : 1.664, less: CGFloat = dark ? 0 : -0.664; return .below([.colors([k, 0, 0, 0, less, 0, k, 0, 0, less, 0, 0, k, 0, less, 0, 0, 0, 1, 0])], r) }
+        return .below(Looks.lit([Looks.Lit.label, .second, .third, .fourth, .fill, .secondFill, .thirdFill, .line][style.rawValue], on: level, dark: dark), r)
+    }
 }
 /// Glasses that lie near each other, as one.
 @MainActor @preconcurrency open class UIGlassContainerEffect: UIVisualEffect { open var spacing: CGFloat = 0; public override init() { super.init() } }
@@ -891,8 +908,8 @@ extension UIFont {
     private func tell() {
         switch effect {
         case let e as UIVibrancyEffect:
-            let ink = e.ink(traitCollection)
-            contentView.layer.around = { l, list, own in list.layer(); list.fill(.rect(l.bounds), ink); list.layer(blend: .destinationIn); own(list); list.restore(); list.restore() }
+            let t = traitCollection
+            contentView.layer.around = { l, list, own in list.layer(); list.fill(.rect(l.bounds), e.ink(t, l.bounds)); list.layer(blend: .destinationIn); own(list); list.restore(); list.restore() }
         case let e as UIGlassContainerEffect: contentView.layer.around = { _, list, own in GlassPool.draw(into: list, spacing: e.spacing, own) }
         default: contentView.layer.around = nil
         }
@@ -906,12 +923,11 @@ extension UIFont {
     open override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         tell()
         let dark = traitCollection.userInterfaceStyle == .dark, radii = [UIRectCorner.topLeft, .topRight, .bottomRight, .bottomLeft].map { min(effectiveRadius(corner: $0), bounds.width / 2, bounds.height / 2) }
-        // Glass has round ends where nobody says anything about its corners.
-        let shape: Outline = radii.contains { $0 > 0 } ? .rounded(bounds, radii, smooth: layer.cornerCurve == .continuous) : effect is UIGlassEffect && cornerConfiguration == nil ? Looks.capsule(bounds) : .rect(bounds)
+        // Glass is made in the shape of its corners. A blur is there in all of the room, and only what cuts the view cuts it too.
+        let shape: Outline = effect is UIGlassEffect && radii.contains { $0 > 0 } ? .rounded(bounds, radii, smooth: layer.cornerCurve == .continuous) : .rect(bounds)
         if let e = effect as? UIBlurEffect {
-            // Those of the system go by the light around them, unless their name says which one.
-            let n = e.style.rawValue - UIBlurEffectStyle.systemUltraThinMaterial.rawValue, level = switch e.style { case .extraLight: 6; case .light: 7; case .dark: 8; case .regular: dark ? 8 : 7; case .prominent: dark ? 8 : 6; default: [0, 1, 2, 3, 5][n % 5] }
-            list.backdrop(Looks.material(level, dark: n < 5 ? dark : n >= 10), in: shape)
+            let (level, dark) = e.look(dark: dark)
+            list.backdrop(Looks.material(level, dark: dark), in: shape)
         } else if let e = effect as? UIGlassEffect { Looks.glass(into: list, shape, clear: e.style == .clear, tint: e.tintColor?.resolvedColor(with: traitCollection).cgColor, dark: dark) }
     }
 }
