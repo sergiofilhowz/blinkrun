@@ -505,7 +505,7 @@ extension NSOrderedSet {
     public func enumerateObjects(options: NSEnumerationOptions, using f: (Any, Int, UnsafeMutablePointer<ObjCBool>) -> Void) { eachUntilStopped(options.contains(.reverse) ? Array(list.indices.reversed()) : Array(list.indices)) { f(list[$0], $0, $1) } }
 }
 
-open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
+open class NSSortDescriptor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     public let key: String?, ascending: Bool, keyPath: AnyKeyPath?
     public private(set) var selector: Selector?
     let how: Comparator, value: (Any) -> Any?
@@ -538,8 +538,22 @@ open class NSSortDescriptor: NSObject, NSCopying, @unchecked Sendable {
     }
     public convenience init(key: String?, ascending: Bool) { self.init(key: key, ascending: ascending, comparator: NSSortDescriptor.natural); _isOwn = false }
     public func copy(with zone: NSZone? = nil) -> Any { self }
+    public class var supportsSecureCoding: Bool { true }
+    /// One with a comparator of the app's can't be kept: nobody knows what it does.
+    public func encode(with c: NSCoder) {
+        if _isOwn, selector == nil { _raise(.invalidArgumentException, "NSSortDescriptors using comparator blocks cannot be encoded") }
+        c.encode(key, forKey: "NSKey"); c.encode(ascending, forKey: "NSAscending"); c.encode(selector?.name ?? "compare:", forKey: "NSSelector")
+    }
+    public required convenience init?(coder c: NSCoder) {
+        self.init(key: c.decodeObject(of: NSString.self, forKey: "NSKey").map { String($0) }, ascending: c.decodeBool(forKey: "NSAscending"), selector: c.decodeObject(of: NSString.self, forKey: "NSSelector").map { Selector(String($0)) })
+        isShut = c.requiresSecureCoding
+    }
+    /// What comes out of an archive calls nothing until the app says that it may.
+    private var isShut = false
+    open func allowEvaluation() { isShut = false }
     open var comparator: Comparator { how }
     open func compare(_ a: Any, to b: Any) -> ComparisonResult {
+        if isShut { _raise(.invalidArgumentException, "NSSortDescriptor evaluation forbidden: -allowEvaluation wasn't called") }
         let r: ComparisonResult
         switch (value(a), value(b)) {
         case (nil, nil): r = .orderedSame
@@ -730,37 +744,46 @@ public protocol NSDiscardableContent: AnyObject {
 }
 /// What was used longest ago goes first when there is too much.
 open class NSCache<KeyType: AnyObject, ObjectType: AnyObject>: NSObject, @unchecked Sendable {
-    private struct Entry { var object: ObjectType, cost: Int, used: Int }
+    private struct Entry { var object: ObjectType, cost: Int, used: Int, content: (any NSDiscardableContent)? }
     private var entries: [ObjectKey: Entry] = [:], turn = 0, cost = 0
     open var name = ""
     open var totalCostLimit = 0 { didSet { trim() } }
     open var countLimit = 0 { didSet { trim() } }
+    /// What has thrown its content away is then no longer in here.
     open var evictsObjectsWithDiscardedContent = true
     open weak var delegate: (any NSCacheDelegate)?
     public override init() {}
     open func object(forKey k: KeyType) -> ObjectType? {
         let key = ObjectKey(k, weakly: true)
         guard let one = entries[key] else { return nil }
+        if let c = one.content, evictsObjectsWithDiscardedContent, c.isContentDiscarded() { out(entries.removeValue(forKey: key)!); return nil }
         // The order is only of use when there is a limit.
         if countLimit > 0 || totalCostLimit > 0 { turn += 1; entries[key]!.used = turn }
         return one.object
     }
     open func setObject(_ o: ObjectType, forKey k: KeyType) { setObject(o, forKey: k, cost: 0) }
     open func setObject(_ o: ObjectType, forKey k: KeyType, cost g: Int) {
-        removeObject(forKey: k)
+        let key = ObjectKey(k, weakly: false)
+        if let one = entries.removeValue(forKey: key) { if one.object === o { cost -= one.cost } else { out(one) } }
         turn += 1; cost += g
-        entries[ObjectKey(k, weakly: false)] = Entry(object: o, cost: g, used: turn)
+        entries[key] = Entry(object: o, cost: g, used: turn, content: o as? any NSDiscardableContent)
         trim()
     }
-    open func removeObject(forKey k: KeyType) { if let one = entries.removeValue(forKey: ObjectKey(k, weakly: true)) { cost -= one.cost } }
-    open func removeAllObjects() { entries = [:]; cost = 0 }
+    open func removeObject(forKey k: KeyType) { if let one = entries.removeValue(forKey: ObjectKey(k, weakly: true)) { out(one) } }
+    open func removeAllObjects() { let all = entries; entries = [:]; for one in all.values { out(one) } }
+    /// Whoever leaves, for whatever reason, throws its content away, and the delegate hears of it.
+    private func out(_ one: Entry) {
+        cost -= one.cost
+        one.content?.discardContentIfPossible()
+        (delegate as? any NSCacheDelegate)?.cache(unsafeBitCast(self, to: NSCache<AnyObject, AnyObject>.self), willEvictObject: one.object)
+    }
     /// Down to a little under the limit, so that the next ones don't look for the oldest again.
     private func trim() {
         guard countLimit > 0 && entries.count > countLimit || totalCostLimit > 0 && cost > totalCostLimit else { return }
         let roomy = countLimit > 64 ? countLimit - countLimit / 16 : countLimit
         for (k, one) in entries.sorted(by: { $0.value.used < $1.value.used }) {
             guard entries.count > 1, countLimit > 0 && entries.count > roomy || totalCostLimit > 0 && cost > totalCostLimit else { return }
-            entries[k] = nil; cost -= one.cost
+            entries[k] = nil; out(one)
         }
     }
 }

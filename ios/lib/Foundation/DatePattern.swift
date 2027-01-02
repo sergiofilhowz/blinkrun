@@ -433,7 +433,7 @@ struct DatePattern {
             // A weekday next to a whole date says nothing new.
             if c.day != nil { c.weekday = nil } else if c.weekday == nil { c.day = hasDay && base == nil ? 1 : b0.day } else { if c.weekOfMonth == nil { c.weekdayOrdinal = c.weekdayOrdinal ?? 1 } }
         }
-        if !lenient, cal.almanac == nil, let m = c.month, let d = c.day, let y = c.year, d > cal.length(cal.identifier == .gregorian ? y : own.component(.year, from: from), m) { end?.pointee = 0; return nil }
+        if !lenient, cal.almanac == nil, let m = c.month, let d = c.day, let y = c.year, d > cal.length(cal.identifier == .gregorian ? y : own.component(.year, from: from), m), !(m == 2 && d == 29 && y % 4 == 0 && y < cal.turn ?? y) { end?.pointee = 0; return nil }
         if let base { let b1 = own.dateComponents([.hour, .minute, .second], from: base); c.hour = c.hour ?? b1.hour; c.minute = c.minute ?? b1.minute; c.second = c.second ?? b1.second }
         guard var d = own.date(from: c) else { return nil }
         if !lenient, cal.almanac != nil, let day = c.day, own.component(.day, from: d) != day { end?.pointee = 0; return nil }

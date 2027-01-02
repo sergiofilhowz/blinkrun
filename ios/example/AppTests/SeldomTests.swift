@@ -25,7 +25,8 @@ final class SeldomTests: XCTestCase {
 
     /// Of the examples in RFC 6570
     func testAnAddressWithHoles() throws {
-        let v: [URL.Template.VariableName: URL.Template.Value] = ["who": "fred", "hello": "Hello World!", "x": "1024", "y": "768", "empty": "", "path": "/foo/bar", "list": .list(["red", "green", "blue"]), "keys": .associativeList([("semi", ";"), ("dot", "."), ("comma", ",")])]
+        let given: [(String, URL.Template.Value)] = [("who", "fred"), ("hello", "Hello World!"), ("x", "1024"), ("y", "768"), ("empty", ""), ("path", "/foo/bar"), ("list", .list(["red", "green", "blue"])), ("keys", .associativeList([("semi", ";"), ("dot", "."), ("comma", ",")]))]
+        let v = Dictionary(uniqueKeysWithValues: given.map { (URL.Template.VariableName($0.0), $0.1) })
         for (form, filled) in [
             ("{who}", "fred"), ("{hello}", "Hello%20World%21"), ("{+hello}", "Hello%20World!"), ("a{#path,x}/here", "a#/foo/bar,1024/here"), ("{x,y}", "1024,768"), ("{who:3}", "fre"), ("{/list*}", "/red/green/blue"), ("X{.list}", "X.red,green,blue"),
             ("{;x,y,empty}", ";x=1024;y=768;empty"), ("{?x,y,empty}", "?x=1024&y=768&empty="), ("{?none,y}", "?y=768"), ("?fixed=yes{&x}", "?fixed=yes&x=1024"), ("{?keys*}", "?semi=%3B&dot=.&comma=%2C"), ("{?keys}", "?keys=semi,%3B,dot,.,comma,%2C"), ("{list*}", "red,green,blue"),

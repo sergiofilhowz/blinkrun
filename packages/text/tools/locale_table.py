@@ -501,7 +501,7 @@ def patch(n, part, out):
     if part == 'core':
         # A date of middling length and a time are joined as long ones are.
         if l in ('en', 'fr'): item('Dt', 2, out['Dt'].split('|')[1])
-        if l == 'en': swap('Ma La', ('Sept', 'Sep'))
+        if l == 'en': swap('Ma La', ('Sept', 'Sep')); item('A', 5, '{0}, {1}')
         if l == 'pl': out['Dt'] = "|".join(["{1} 'o' {0}"] * 3 + ['{1}, {0}'])
         if n == 'en_CA': out['aw'] = out['aa'] = 'AM|PM'
         if l == 'sv': out['S'] += '|MMM~MMM|MMMM~MMMM'; out['Dt'] = '{1} {0}|{1} {0}|{1} {0}|{1} {0}'; item('D', 0, "'kl'. HH:mm:ss zzzz"); swap('S', ('~LLLL', '~MMMM'))

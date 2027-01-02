@@ -27,7 +27,9 @@ public struct Calendar: Hashable, Codable, CustomStringConvertible, CustomDebugS
     private var first: Int?, days: Int?
     private var auto = false
     /// What is before 15 October 1582 is of the Julian calendar, and so has Apple's ISO 8601.
-    var julian: Bool { true }
+    var julian: Bool { turn == nil }
+    /// The year in which a DateFormatter was told that the Gregorian calendar began. Whatever it is, an iPhone counts the days of all times by it; only which years have a 29 February goes by the other before.
+    var turn: Int?
 
     public init(identifier: Identifier) {
         self.identifier = identifier

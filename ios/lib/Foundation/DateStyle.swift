@@ -276,14 +276,16 @@ extension Date {
         public enum TimeZoneSeparator: String, Codable, Sendable { case omitted = "", colon = ":" }
         public enum DateTimeSeparator: String, Codable, Sendable { case space = " ", standard = "'T'" }
         public var dateSeparator: DateSeparator, dateTimeSeparator: DateTimeSeparator, timeSeparator = TimeSeparator.colon, timeZoneSeparator = TimeZoneSeparator.omitted, includingFractionalSeconds = false, timeZone: TimeZone
-        private var said: UInt = 0
+        /// What of a date was asked for, in the order that an archive has: the year, the month, the week, the day, the time and the zone
+        private var fields: UInt = 0
+        private static let all: [ISO8601DateFormatter.Options] = [.withYear, .withMonth, .withWeekOfYear, .withDay, .withTime, .withTimeZone]
         public init(dateSeparator: DateSeparator = .dash, dateTimeSeparator: DateTimeSeparator = .standard, timeZone: TimeZone = .gmt) { (self.dateSeparator, self.dateTimeSeparator, self.timeZone) = (dateSeparator, dateTimeSeparator, timeZone) }
         public init(dateSeparator: DateSeparator = .dash, dateTimeSeparator: DateTimeSeparator = .standard, timeSeparator: TimeSeparator = .colon, timeZoneSeparator: TimeZoneSeparator = .omitted, includingFractionalSeconds: Bool = false, timeZone: TimeZone = .gmt) {
             self.init(dateSeparator: dateSeparator, dateTimeSeparator: dateTimeSeparator, timeZone: timeZone)
             (self.timeSeparator, self.timeZoneSeparator, self.includingFractionalSeconds) = (timeSeparator, timeZoneSeparator, includingFractionalSeconds)
         }
         private func with(_ f: (inout Self) -> Void) -> Self { var s = self; f(&s); return s }
-        private func adding(_ o: ISO8601DateFormatter.Options) -> Self { with { $0.said |= o.rawValue } }
+        private func adding(_ o: ISO8601DateFormatter.Options) -> Self { with { $0.fields |= 1 << UInt(Self.all.firstIndex(of: o)!) } }
         public func year() -> Self { adding(.withYear) }
         public func month() -> Self { adding(.withMonth) }
         public func day() -> Self { adding(.withDay) }
@@ -294,8 +296,8 @@ extension Date {
         public func dateTimeSeparator(_ s: DateTimeSeparator) -> Self { with { $0.dateTimeSeparator = s } }
         public func timeSeparator(_ s: TimeSeparator) -> Self { with { $0.timeSeparator = s } }
         public func timeZoneSeparator(_ s: TimeZoneSeparator) -> Self { with { $0.timeZoneSeparator = s } }
-        private var options: ISO8601DateFormatter.Options {
-            var o = said == 0 ? [.withYear, .withMonth, .withDay, .withTime, .withTimeZone] : ISO8601DateFormatter.Options(rawValue: said)
+        var options: ISO8601DateFormatter.Options {
+            var o = ISO8601DateFormatter.Options(fields == 0 ? [.withYear, .withMonth, .withDay, .withTime, .withTimeZone] : Self.all.enumerated().filter { fields >> UInt($0.offset) & 1 != 0 }.map(\.element))
             if dateSeparator == .dash { o.insert(.withDashSeparatorInDate) }
             if timeSeparator == .colon { o.insert(.withColonSeparatorInTime) }
             if timeZoneSeparator == .colon { o.insert(.withColonSeparatorInTimeZone) }
@@ -312,20 +314,26 @@ extension Date {
     public struct HTTPFormatStyle: ParseableFormatStyle, Foundation.ParseStrategy, Sendable {
         public init() {}
         private static let pattern = DatePattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'")
-        private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         private var calendar: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = .gmt; return c }
         public func format(_ d: Date) -> String { HTTPFormatStyle.pattern.text(d, calendar, Locale(identifier: "en_US_POSIX")) }
         public var parseStrategy: Self { self }
         public func parse(_ s: String) throws -> Date { guard let (_, d) = start(s) else { throw unformatted(s, format(.now)) }; return d }
         /// The name of the day may be missing or that of another, and nothing else. A 31 February is 3 March, and a leap second the one before.
         func start(_ s: String) -> (end: Int, value: Date)? {
+            guard var (end, c) = HTTPFormatStyle.parts(s) else { return nil }
+            c.weekday = nil
+            return calendar.date(from: c).map { (end, $0) }
+        }
+        /// As they stand there: that there is such a day nobody asks.
+        static func parts(_ s: String) -> (end: Int, value: DateComponents)? {
             let u = Array(s.utf8.prefix(29)), from = u.count > 3 && u[3] == 44 ? 5 : 0
             guard u.count >= from + 24, zip(from..., "00 MMM 0000 00:00:00 GMT".utf8).allSatisfy({ i, want in want == 48 ? u[i] >= 48 && u[i] <= 57 : want == 77 || u[i] == want }) else { return nil }
             func number(_ at: Int, _ count: Int = 2) -> Int { u[(from + at)...].prefix(count).reduce(0) { $0 * 10 + Int($1) - 48 } }
             func name(_ at: Int) -> String { String(decoding: u[at..<at + 3], as: UTF8.self) }
             let day = number(0), hour = number(12), minute = number(15), second = number(18)
-            guard let month = HTTPFormatStyle.months.firstIndex(of: name(from + 3)), from == 0 || u[4] == 32 && HTTPFormatStyle.days.contains(name(0)), 1...31 ~= day, hour < 24, minute < 60, second <= 60 else { return nil }
-            return calendar.date(from: DateComponents(year: number(7, 4), month: month + 1, day: day, hour: hour, minute: minute, second: min(second, 59))).map { (from + 24, $0) }
+            guard let month = HTTPFormatStyle.months.firstIndex(of: name(from + 3)), from == 0 || u[4] == 32 && HTTPFormatStyle.days.contains(name(0)), hour < 24, minute < 60, second <= 60 else { return nil }
+            return (from + 24, DateComponents(year: number(7, 4), month: month + 1, day: day, hour: hour, minute: minute, second: min(second, 59), weekday: from == 0 ? nil : HTTPFormatStyle.days.firstIndex(of: name(0))! + 1))
         }
     }
 }
