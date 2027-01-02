@@ -1,3 +1,4 @@
+import jslib
 import std::testing
 
 fn (s: mut Stage)->found(words: String, ask: FindAsk) String {
@@ -22,4 +23,55 @@ test "words in a page" {
     // Not from one paragraph to the next.
     testing::expect(s->found("here a", FindAsk{ .. }) == "none")
     testing::expect(s->found("", FindAsk{ .. }) == "none")
+}
+
+fn (s: mut Stage)->places(words: String, ask: FindAsk) String {
+    return s.tab->places_told(words, ask)
+}
+
+fn (t: mut Tab)->places_told(words: String, ask: FindAsk) String {
+    let found: FoundWords = t->find_all(words, ask)
+    var out = ""
+    for place in found.places {
+        out->append("${place.len()} ")
+    }
+    out->append("next ${found.next}")
+    return out
+}
+
+test "all of some words" {
+    var s = Stage.of(
+        "<p id=a>One one alone</p><p>o<b>n</b>e, t\u{f3}one aaaa</p><p style='display:none'>one",
+    )
+    testing::expect(s->places("one", FindAsk{ .. }) == "1 1 1 1 1 next 0")
+    testing::expect(s->places("one", FindAsk{ minds_case: true, .. }) == "1 1 1 1 next 0")
+    testing::expect(s->places("one", FindAsk{ from_starts: true, .. }) == "1 1 1 next 0")
+    testing::expect(s->places("o", FindAsk{ from_starts: true, .. }) == "1 1 1 next 0")
+    testing::expect(s->places("o", FindAsk{ whole: true, .. }) == "next 0")
+    testing::expect(s->places("aa", FindAsk{ .. }) == "1 1 next 0")
+    testing::expect(s->places("", FindAsk{ .. }) == "next 0")
+    // From what is chosen on.
+    testing::expect(s->found("alone", FindAsk{ .. }) == "alone One one alone 8")
+    testing::expect(s->places("one", FindAsk{ .. }) == "1 1 1 1 1 next 2")
+}
+
+// What is scrolled away in a box of the page has no place until somebody goes there.
+test "only what shows of them has a place" {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(TabOptions{ .. })
+    var now: f64 = tab.page.clock.origin + 60000.0
+    tab->run_tasks(template, now)
+    tab->set_content(
+        tab.page.frame,
+        "<p>one</p><div style='overflow:auto;height:40px'><p style='margin-top:200px'>one</p></div><iframe height=40 srcdoc='<p>one<p style=margin-top:200px>one'></iframe>",
+    )
+    for _ in 0..<4 {
+        now += 16.0
+        tab->run_tasks(template, now)
+        tab->render(now)
+    }
+    testing::expect(tab->places_told("one", FindAsk{ .. }) == "1 0 1 0 next 0")
+    tab->show_word("one", FindAsk{ .. }, 1)
+    tab->show_word("one", FindAsk{ .. }, 3)
+    testing::expect(tab->places_told("one", FindAsk{ .. }) == "1 1 0 1 next 0")
 }

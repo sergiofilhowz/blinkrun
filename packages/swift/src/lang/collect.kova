@@ -619,7 +619,15 @@ fn (w: mut Program)->declare_type(node: u32, parent: u32, file: u32) u32 {
         && n.kind != Nk.Enum
         && w.has_attribute(n.b, W_BIG_OBSERVABLE)
     ) {
-        w->problem(node, "`@Observable` is for a class")
+        let a: u32 = w.attribute_of(n.b, W_BIG_OBSERVABLE)
+        let kind: String = n.kind.said_kind()
+        w->problem(
+            a,
+            "'@Observable' cannot be applied to ${kind} type '${w.name_of(n.a)}' (from macro 'Observable ')",
+        )
+    }
+    if n.b != 0 && n.kind != Nk.Protocol && w.has_attribute(n.b, W_BIG_MODEL) {
+        w->check_as_model(n)
     }
     w.decls[usize(id)].info = u32(w.nominals.len())
     w.nominals->push(empty_nominal(id))
@@ -717,6 +725,7 @@ fn (w: Program).accessor_flags(list: u32) u32 {
                 }
             }
             W_WILL_SET, W_DID_SET => flags |= D_OBSERVED
+            W_INIT => flags |= D_COMPUTED
             _ => {
                 flags |= D_COMPUTED
                 if a.b != 0 && (w.node(a.b).a & MOD_MUTATING) != 0 {
@@ -740,7 +749,7 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
     if !w.modules[usize(w.files[usize(file)].module)].library || w.whole {
         let asked: bool = w.decl(parent).kind == Dk.Protocol
         w->check_optional(node, w.node(node).b, parent)
-        w->check_vars(node, asked, w.is_observable(w.subject(parent)))
+        w->check_vars(node, asked, w.subject(parent), false)
     }
     let n: Node = w.node(node)
     for i in 0..<w.p.tree.count(n.a) {
@@ -772,8 +781,11 @@ fn (w: mut Program)->declare_vars(node: u32, parent: u32, file: u32, more: u32) 
         } else if n.b != 0 && (flags & D_COMPUTED) == 0 && w.has_wrapper(n.b) {
             flags |= D_WRAPPED
             if parent == 0 && !w.is_task_local(n.b) {
-                let why = "a property wrapper is for a variable of a type or of a function"
-                w->problem(w.wrapper_of(n.b), "${why}, not for one of a file")
+                let x: u32 = w.wrapper_of(n.b)
+                // `@State` is a macro of Apple's, which says nothing of it (measured).
+                if w.name_of(w.node(x).a) != "State" {
+                    w->problem(x, "property wrappers are not yet supported in top-level code")
+                }
             }
         }
         if w.is_watched(n.b) && (flags & D_COMPUTED) == 0 {
@@ -832,6 +844,7 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
     var gets: u32 = 0
     var sets: u32 = 0
     var watches: u32 = 0
+    let starts: bool = w.init_among(bind) != 0
     for item in w.p.tree.items(list).clone() {
         let a: Node = w.node(item)
         let word: String = w.name_of(a.a).clone()
@@ -848,6 +861,7 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
                 twice = watches == a.a
                 watches = a.a
             }
+            W_INIT => {}
             _ => {
                 twice = a.a == W_GET && gets == W_GET
                 if gets != W_GET {
@@ -884,11 +898,21 @@ fn (w: mut Program)->check_gets(bind: u32, list: u32, asked: bool, fixed: bool) 
     }
     if fixed && w.p.tree.count(list) > 0 {
         w->problem(bind, "a `let` is kept as it is: it has no getter, and nothing to observe")
-    } else if gets != 0 && n.b != 0 {
+    } else if gets != 0 && n.b != 0 && !starts && !w.is_elsewhere_written(bind, list) {
         w->problem(bind, "what has a getter isn't kept, and has no value to begin with")
-    } else if gets != 0 && w.node(n.a).kind != Nk.PatternTyped {
+    } else if gets != 0 && w.node(n.a).kind != Nk.PatternTyped && n.b == 0 {
         w->problem(bind, "what has a getter says its type")
     }
+}
+
+// Whether a macro has written the accessors of a variable: what it has at first says its type then.
+fn (w: Program).is_elsewhere_written(bind: u32, list: u32) bool {
+    for x in w.p.tree.items(list) {
+        if w.node(x).at < w.node(bind).at || w.node(x).at >= w.node(bind).end {
+            return true
+        }
+    }
+    return false
 }
 
 // `@objc(save:to:error:)` has a name for each value that Objective-C gives: what throws and what is
@@ -972,9 +996,35 @@ fn (w: Program).is_elsewhere(mods: u32) bool {
     return false
 }
 
-// What can't be said of several variables at once.
-pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
+// What Apple's `@Model` says of what it stands at.
+fn (w: mut Program)->check_as_model(n: Node) {
+    let a: u32 = w.attribute_of(n.b, W_BIG_MODEL)
+    let name: String = w.name_of(n.a).clone()
+    if n.kind != Nk.Class {
+        w->problem(
+            a,
+            "'@Model' cannot be applied to ${n.kind.said_kind()} type '${name}' (from macro 'Model ')",
+        )
+    }
+    if w.p.tree.count(w.field(n.c, TY_INHERITS)) > 0 {
+        return
+    }
+    for one in w.p.tree.items(w.field(n.c, TY_MEMBERS)) {
+        // What is behind an `#if` or a macro isn't looked through.
+        match w.node(one).kind {
+            Nk.Init => return
+            _ => {}
+        }
+    }
+    w->problem(a, "@Model requires an initializer be provided for '${name}' (from macro 'Model ')")
+}
+
+// What can't be said of several variables at once, and what Apple's macros say of one. `holder`:
+// the type that they are in, or 0
+pub fn (w: mut Program)->check_vars(node: u32, asked: bool, holder: u32, local: bool) {
     let n: Node = w.node(node)
+    let model: bool = holder != 0 && w.is_model(holder)
+    let observable: bool = model || (holder != 0 && w.is_observable(holder))
     let count: usize = w.p.tree.count(n.a)
     for i in 0..<count {
         let bind: u32 = w.p.tree.item(n.a, i)
@@ -1015,8 +1065,8 @@ pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
         w->problem(pattern, "getter/setter can only be defined for a single variable")
         return
     }
-    if observable && lazy && !ignored {
-        w->problem(node, "a `lazy` variable of an `@Observable` class is `@ObservationIgnored`")
+    if observable && lazy && !ignored && (!model || !w.has_attribute(mods, W_BIG_TRANSIENT)) {
+        w->problem(mods, "'lazy' cannot be used on a computed property")
     }
     if count == 1 && named {
         return
@@ -1030,7 +1080,11 @@ pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
             w->problem(mods, "'lazy' cannot destructure an initializer")
         }
     }
-    if observable && n.c == 0 && !fixed && !ignored && named {
+    if model {
+        if n.c == 0 && !fixed && named && (mods == 0 || w.is_persisted(mods)) {
+            w->refuse_several("_PersistedProperty", names)
+        }
+    } else if observable && n.c == 0 && !fixed && !ignored && named {
         w->refuse_several("ObservationTracked", names)
     }
     if mods == 0 || w.has_attribute(mods, W_BIG_ENTRY) {
@@ -1042,9 +1096,30 @@ pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
             // Macros of Apple's: what they write is for one variable, and `State` looks by itself
             // as well (measured).
             "State" => {
+                if local {
+                    w->problem(x, "property wrapper can only apply to a single variable")
+                    continue
+                }
+                let hole: bool = w.node(pattern).kind == Nk.PatternHole
+                if hole {
+                    w->problem(pattern, "property declaration does not bind any variables")
+                } else if !named && count == 1 {
+                    w->problem(
+                        pattern,
+                        "Expected an identifier for the property (from macro 'State ')",
+                    )
+                } else {
+                    w->problem(
+                        x,
+                        "'@State' can only be applied to a 'var' declaration with a simple name (from macro 'State ')",
+                    )
+                }
+                w->refuse_several(said, names)
+            }
+            "Query" => {
                 w->problem(
                     x,
-                    "'@State' can only be applied to a 'var' declaration with a simple name (from macro 'State ')",
+                    "@Query can only be applied to a 'var' declaration with a simple name (from macro 'Query ')",
                 )
                 w->refuse_several(said, names)
             }
@@ -1052,7 +1127,6 @@ pub fn (w: mut Program)->check_vars(node: u32, asked: bool, observable: bool) {
             "ComputedProperty",
             "DeferredProperty",
             "ObservationIgnored",
-            "Query",
             "TaskLocal" => w->refuse_several(said, names)
             // These only look at what they stand beside.
             "Attribute", "Guide", "NSManaged", "Previewable", "Relationship", "Transient" => {}
@@ -1122,26 +1196,49 @@ fn (w: mut Program)->can_be_entry(n: Node, bind: u32, subject: u32) bool {
     }
     let may_be_nil: bool = type == Nk.TypeOptional || type == Nk.TypeForced
     let focused: bool = w.decl(subject).name == W_BIG_FOCUSED_VALUES
+    let x: u32 = w.attribute_of(n.b, W_BIG_ENTRY)
+    let several: bool = w.p.tree.count(n.a) != 1
+    // Said as Apple's macro does, in the place that it points to (measured).
     var wrong = ""
-    if n.c != 0 {
-        wrong = "`@Entry` is for a `var`"
-    } else if w.p.tree.count(n.a) != 1 || pattern.kind != Nk.PatternName {
-        wrong = "`@Entry` is for one variable that has a name"
+    var place: u32 = b.a
+    if several || pattern.kind != Nk.PatternName {
+        var names = List<u32>.new()
+        for one in w.p.tree.items(n.a) {
+            w.names_in(w.node(one).a, mut names)
+        }
+        if w.node(w.p.tree.item(n.a, 0)).a == b.a {
+            if several {
+                place = x
+                wrong = "'@Entry' can only be applied to a 'var' declaration with a simple name"
+            } else {
+                wrong = "Expected an identifier for the property"
+            }
+            w->refuse_several("Entry", names)
+        } else {
+            return false
+        }
+    } else if n.c != 0 {
+        place = x
+        wrong = "'@Entry' can only be applied to a 'var' declaration"
     } else if (w.node(n.b).a & (MOD_STATIC | MOD_CLASS)) != 0 {
-        wrong = "`@Entry` isn't for what is `static`"
+        place = x
+        wrong = "'@Entry' cannot be applied to a static member"
     } else if (w.accessor_flags(b.c) & D_COMPUTED) != 0 {
-        wrong = "`@Entry` is for a variable that is kept, not for one that is worked out"
+        place = w.p.tree.item(b.c, 0)
+        wrong = "'@Entry' can only be applied to a stored property"
     } else if focused && type == Nk.Missing {
-        wrong = "an `@Entry` of `FocusedValues` says its type"
+        wrong = "Property missing a type annotation"
     } else if focused && !may_be_nil {
-        wrong = "the type of an `@Entry` of `FocusedValues` ends in `?`"
+        place = w.node(b.a).b
+        wrong = "custom 'FocusedValues' entry must be Optional"
     } else if focused && b.b != 0 && w.node(b.b).kind != Nk.NilLiteral {
-        wrong = "what an `@Entry` of `FocusedValues` has at first is `nil`"
+        place = b.b
+        wrong = "default value for custom 'FocusedValues' entry must be 'nil'"
     } else if b.b == 0 && !may_be_nil {
-        wrong = "an `@Entry` says what it has at first"
+        wrong = "Property missing a default value"
     }
     if wrong != "" {
-        w->problem(bind, wrong)
+        w->problem(place, "${wrong} (from macro 'Entry ')")
         return false
     }
     return true
@@ -1201,7 +1298,8 @@ fn (w: Program).wraps(attribute: u32) bool {
         W_BIG_IBACTION,
         W_BIG_IBSEGUE_ACTION,
         W_BIG_IBDESIGNABLE => return false
-        _ => return !w.no_wrappers.contains(name)
+        // (That of a package's macro was asked about before.)
+        _ => return !w.no_wrappers.contains(name) && w.answered.get(attribute) == null
     }
 }
 
@@ -1336,6 +1434,8 @@ fn (w: mut Program)->member(subject: u32, id: u32) {
     w.members->put(key, id)
     if d.kind == Dk.Var && (d.flags & (D_STATIC | D_COMPUTED | D_REQUIREMENT | D_OVERRIDE)) == 0 {
         w.nominals[usize(w.decl(subject).info)].fields->push(id)
+    } else if (d.flags & D_STATIC) == 0 && w.init_accessor(id) != 0 {
+        w.nominals[usize(w.decl(subject).info)].starters->push(id)
     }
     if (d.flags & D_REQUIREMENT) != 0 {
         w.nominals[usize(w.decl(subject).info)].asks->push(id)

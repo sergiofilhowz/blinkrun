@@ -47,3 +47,33 @@ test "typed values are computed" {
     testing::expect(computed(LENGTH, "", "--x:2em;font-size:var(--x)", "font-size") == "10px")
     testing::expect(computed(LENGTH, "", "--x:2em;font-size:var(--x)", "--x") == "1px")
 }
+
+test "what the corners of a phone take" {
+    var d: dom::Dom = dom::Dom.new()
+    let document: dom::NodeId = d->create_document(true)
+    html::parse(
+        mut d,
+        document,
+        "<!doctype html><p style='margin-top:env(safe-area-inset-top,7px);padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 1px)'>",
+        true,
+    )
+    var now: Environment = Environment.desktop(400.0, 800.0, 3.0)
+    var e: StyleEngine = StyleEngine.new(document, now)
+    e->load_style_elements(mut d)
+    var states: NodeStates = NodeStates.new()
+    e->update(mut d, mut states)
+    let node: dom::NodeId = d.first_element(d.last_element(d.document_element(document)))
+    testing::expect(
+        e->computed_text(d, states, node, PseudoElement.None, "padding", null) == "0px 0px 1px",
+    )
+    now.edges = [62.0, 0.0, 34.0, 0.0]
+    e->set_environment(now)
+    e->update(mut d, mut states)
+    testing::expect(StyleEngine.new(document, now).tables.edges == now.edges)
+    testing::expect(
+        e->computed_text(d, states, node, PseudoElement.None, "margin-top", null) == "62px",
+    )
+    testing::expect(
+        e->computed_text(d, states, node, PseudoElement.None, "padding", null) == "62px 0px 35px",
+    )
+}

@@ -586,6 +586,7 @@ struct Unmanaged<Instance: AnyObject> {
     func takeUnretainedValue() -> Instance { return _value }
     func retain() -> Unmanaged<Instance> { _retain(_value); return self }
     func release() { _release(_value) }
+    func autorelease() -> Unmanaged<Instance> { _Lent.add(_value); _release(_value); return self }
     func _withUnsafeGuaranteedRef<R: ~Copyable, E: Error>(_ body: (Instance) throws(E) -> R) throws(E) -> R { return try body(_value) }
 }
 

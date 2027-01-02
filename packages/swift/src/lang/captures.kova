@@ -260,7 +260,7 @@ fn (w: Program).is_in_setter(node: u32) bool {
     }
     let mods: u32 = a.b
     match a.a {
-        W_SET, W_WILL_SET, W_DID_SET, W_X_MODIFY, W_MUTATE => {
+        W_SET, W_WILL_SET, W_DID_SET, W_X_MODIFY, W_MUTATE, W_INIT => {
             return mods == 0 || (w.node(mods).a & MOD_NONMUTATING) == 0
         }
         _ => return mods != 0 && (w.node(mods).a & MOD_MUTATING) != 0

@@ -557,6 +557,14 @@ fn (p: mut Page)->run_view_events(vm: mut jsvm::Vm) {
         p->fire(mut vm, WINDOW_TARGET, CLASS_EVENT, p.names.resize, EVENT_PLAIN)
         p->checkpoint(mut vm)
     }
+    if p.view.part_resized {
+        p.view.part_resized = false
+        p->fire_at_part(mut vm, "resize")
+    }
+    if p.view.part_moved {
+        p.view.part_moved = false
+        p->fire_at_part(mut vm, "scroll")
+    }
     p->run_scrolling(mut vm)
     p->images_see_window(mut vm)
     p->run_media_queries(mut vm)

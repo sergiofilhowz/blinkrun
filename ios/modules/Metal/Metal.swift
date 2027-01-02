@@ -1,11 +1,6 @@
 @_exported import Foundation
 
-// The names of Metal, for apps that draw by it where they can. There is no such machine here: `MTLCreateSystemDefaultDevice()` has
-// none to give, as on a Mac without a graphics card, and an app does what it does then. So nothing here is ever made but what an app
-// fills in itself, the descriptors.
-
-/// None: an app that draws by Metal draws in its other way, or says that it can't.
-public func MTLCreateSystemDefaultDevice() -> (any MTLDevice)? { nil }
+// The names of Metal: what a device makes, what is asked of it and what an app fills in. `Processor.swift` has the one device there is.
 
 // MARK: What a device makes
 

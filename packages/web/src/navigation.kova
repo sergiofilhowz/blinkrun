@@ -37,8 +37,8 @@ pub struct PendingNavigation {
     maker: ?Sender = null,
     // In an app: the page that is there reads on until the app has let it go.
     cuts: bool = false,
-    // The app wants no scripts in the document that comes.
-    is_silenced: bool = false,
+    // What the app has said of the document that comes.
+    leave: Leave = Leave{ .. },
     // What a service worker calls the document that will come, "" when it was not asked.
     client: String = "",
     weight: ?Weight = null,
@@ -703,9 +703,7 @@ fn (p: Page).list_detached(out: mut List<PageEvent>) {
 
 // Takes over from the page before it what belongs to the frame.
 fn (p: mut Page)->inherit(old: mut Page) {
-    if old.options.in_app {
-        old->keep_scroll()
-    }
+    old->keep_scroll()
     p.above = mem::replace(mut old.above, List<Above>.new())
     p.remote.watched = old.remote.watched
     var losses = List<RemoteNews>.new()
@@ -793,7 +791,11 @@ fn (p: mut Page)->arrive(vm: mut jsvm::Vm, pending: PendingNavigation, is_renewe
     } else {
         charset = charset::UTF_8
     }
-    if p.options.scripts && ((p.data.denied & SANDBOX_SCRIPTS) != 0 || pending.is_silenced) {
+    if p.options.in_app && !p.has_parent {
+        p.options.is_desktop = pending.leave.as_desktop
+        p.options.is_wide = pending.leave.as_wide
+    }
+    if p.options.scripts && ((p.data.denied & SANDBOX_SCRIPTS) != 0 || !pending.leave.scripts) {
         p.options.scripts = false
         p.data.is_silenced = true
     }
@@ -838,7 +840,7 @@ fn (p: mut Page)->arrive(vm: mut jsvm::Vm, pending: PendingNavigation, is_renewe
         p.loading.wanted = pending.address.clone()
     }
     p->enter_history(address, pending.address, pending.kind, pending.item)
-    if p.options.in_app && (pending.item != null || pending.kind == NavigationKind.Reload) {
+    if pending.item != null || pending.kind == NavigationKind.Reload {
         let entry: HistoryEntry = p.history.entries[p.history.index]
         if !entry.manual {
             p.scrolling.back_to = entry.scroll
