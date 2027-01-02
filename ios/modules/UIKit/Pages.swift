@@ -50,7 +50,8 @@ extension UIPageViewControllerDelegate {
 
     private let scroll = Turner()
     private var now: UIViewController?, before: UIViewController?, after: UIViewController?, asked = (before: false, after: false)
-    open var viewControllers: [UIViewController]? { now.map { [$0] } ?? [] }
+    /// The one that an app put there is its page from then on, also while it comes.
+    open var viewControllers: [UIViewController]? { ((byApp ? coming : nil) ?? now).map { [$0] } ?? [] }
     /// The one that a finger or the app brings, and what is to be said then.
     private var coming: UIViewController?, there: (() -> Void)?, away: (() -> Void)?, done: ((Bool) -> Void)?, byApp = false
 
@@ -82,12 +83,15 @@ extension UIPageViewControllerDelegate {
             let was = now
             now = c
             forget()
+            if c.parent !== self { takesIn(c); c.didMove(toParent: self) }
             let there = seen && was !== c ? c.coming(false) { place() } : nil
             if isViewLoaded, there == nil { place() }
-            if was !== c { was.map(leaves) }
+            // (Where it would have moved and can't, the other isn't told that it goes.)
+            if was !== c, let was { if animated { out(was) { was.viewIfLoaded?.removeFromSuperview(); was.quits() } } else { leaves(was) } }
             there?()
             if dots != nil { point() }
-            if let completion { DispatchQueue.main.async { completion(true) } }
+            // Before there is a view nobody hears that it is done.
+            if isViewLoaded { completion?(true) }
             return
         }
         if direction == .forward { after = c } else { before = c }
@@ -222,7 +226,7 @@ extension UIPageViewControllerDelegate {
         (there, away) = (nil, nil)
         here?()
         gone?()
-        var wants = false
+        var wants = false, alone = false
         if turned {
             let forward = c === after
             // Where it began there was nothing on the other side, as somebody had said.
@@ -230,7 +234,7 @@ extension UIPageViewControllerDelegate {
             leaves((forward ? before : after) ?? UIViewController())
             (before, after, asked) = forward ? (was, nil, (true, false)) : (nil, was, (false, true))
             // One that the app put there is the only one, as long as nobody is asked for more.
-            if byApp, dataSource == nil { forget() }
+            if byApp, dataSource == nil { (before, after, asked, alone) = (nil, nil, (false, false), true) }
         }
         place()
         // It counts by itself, and only asks for a page that the app put there.
@@ -241,6 +245,7 @@ extension UIPageViewControllerDelegate {
         if told { delegate?.pageViewController(self, didFinishAnimating: true, previousViewControllers: [was], transitionCompleted: turned) }
         if wants, told { ask(before != nil, other: false); edges() }
         then?(true)
+        if alone, was !== now, was !== coming { leaves(was) }
     }
     /// A dot is pressed.
     private func turn() {

@@ -59,7 +59,7 @@ fn (w: Program).said_plugin(macro: u32) String {
     let said: String = w.p.src[usize(w.node(d.node).at)..<usize(w.node(d.node).end)]
     var of: String = "'${name}'"
     var parts = List<String>.new()
-    for x in said.split("\"") {
+    for x in said[(said.index_of("#externalMacro") ?? 0)..].split("\"") {
         parts->push(x.clone())
     }
     if parts.len() > 4 && said.contains("#externalMacro") {
@@ -87,6 +87,9 @@ fn (w: mut Program)->check_attributes(modules: []u32) {
         if d.kind == Dk.Var && d.node != 0 {
             w->check_wrapped(id - 1)
         }
+        if d.kind.is_type() && w.has_attribute(d.mods, W_RESULT_BUILDER) {
+            w->check_builder(id - 1)
+        }
         let list: u32 = w.node(d.mods).b
         for i in 0..<w.p.tree.count(list) {
             let x: u32 = w.p.tree.item(list, i)
@@ -99,6 +102,58 @@ fn (w: mut Program)->check_attributes(modules: []u32) {
             }
         }
     }
+}
+
+// A result builder joins what is in a block: all at once, or one after the other. A function that
+// has more parameters, for which nobody gives anything, doesn't do for the second.
+fn (w: mut Program)->check_builder(decl: u32) {
+    let type: u32 = w->own_type(decl)
+    if w->builder_has(type, W_BUILD_BLOCK) {
+        return
+    }
+    if !w->builder_has(type, W_BUILD_PARTIAL_BLOCK) {
+        w->problem_at_name(
+            decl,
+            "result builder must provide at least one static 'buildBlock' method",
+        )
+        return
+    }
+    let all: List<u32> = w->members_of(decl, W_BUILD_PARTIAL_BLOCK)
+    if all.len() == 0 {
+        return
+    }
+    var missing = ""
+    if !w->has_labels(all, [W_ACCUMULATED, W_NEXT]) {
+        missing = "buildPartialBlock(accumulated:next:)"
+    }
+    if !w->has_labels(all, [W_FIRST]) {
+        missing = "buildPartialBlock(first:)"
+    }
+    if missing.len() == 0 {
+        return
+    }
+    let name: String = w.name_of(w.decl(decl).name).clone()
+    let access: String = told_level(w->said_access(decl))
+    w->problem_at_name(
+        decl,
+        "result builder must provide at least one static '${missing}' as accessible as result builder type '${name}' (which is ${access})",
+    )
+}
+
+// Whether one of these functions takes just what is called so.
+fn (w: mut Program)->has_labels(all: []u32, labels: []u32) bool {
+    for one in all {
+        w->type_of(one)
+        let d: Decl = w.decl(one)
+        var same: bool = usize(d.count) == labels.len()
+        for i in 0..<labels.len() {
+            same = same && w.params[usize(d.info) + i].label == labels[i]
+        }
+        if same {
+            return true
+        }
+    }
+    return false
 }
 
 // A property wrapper is for a variable that keeps something.

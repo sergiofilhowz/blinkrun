@@ -404,7 +404,8 @@ struct KeyedDecodingContainer<K: CodingKey>: KeyedDecodingContainerProtocol {
     func decode(_ type: UInt64.Type, forKey key: K) throws -> UInt64 { return try _box.decode(type, key) }
     func decode(_ type: Int128.Type, forKey key: K) throws -> Int128 { return try _box.decode(type, key) }
     func decode(_ type: UInt128.Type, forKey key: K) throws -> UInt128 { return try _box.decode(type, key) }
-    func decode<T: Decodable>(_ type: T.Type, forKey key: K) throws -> T { return try _box.decodeAny(type, key) }
+    // By what is known of the type: a class below it that is given isn't made.
+    func decode<T: Decodable>(_ type: T.Type, forKey key: K) throws -> T { return try _box.decodeAny(T.self, key) }
     func decodeIfPresent(_ type: Bool.Type, forKey key: K) throws -> Bool? { return try _box.decodeIfPresent(type, key) }
     func decodeIfPresent(_ type: String.Type, forKey key: K) throws -> String? { return try _box.decodeIfPresent(type, key) }
     func decodeIfPresent(_ type: Double.Type, forKey key: K) throws -> Double? { return try _box.decodeIfPresent(type, key) }
@@ -421,7 +422,7 @@ struct KeyedDecodingContainer<K: CodingKey>: KeyedDecodingContainerProtocol {
     func decodeIfPresent(_ type: UInt64.Type, forKey key: K) throws -> UInt64? { return try _box.decodeIfPresent(type, key) }
     func decodeIfPresent(_ type: Int128.Type, forKey key: K) throws -> Int128? { return try _box.decodeIfPresent(type, key) }
     func decodeIfPresent(_ type: UInt128.Type, forKey key: K) throws -> UInt128? { return try _box.decodeIfPresent(type, key) }
-    func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: K) throws -> T? { return try _box.decodeAnyIfPresent(type, key) }
+    func decodeIfPresent<T: Decodable>(_ type: T.Type, forKey key: K) throws -> T? { return try _box.decodeAnyIfPresent(T.self, key) }
     func nestedContainer<NestedKey: CodingKey>(keyedBy type: NestedKey.Type, forKey key: K) throws -> KeyedDecodingContainer<NestedKey> { return try _box.nested(type, key) }
     func nestedUnkeyedContainer(forKey key: K) throws -> any UnkeyedDecodingContainer { return try _box.nestedUnkeyed(key) }
     func superDecoder() throws -> any Decoder { return try _box.superDecoder() }

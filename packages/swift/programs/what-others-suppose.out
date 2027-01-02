@@ -1,0 +1,13 @@
+equal paths true
+another width false false false
+sections 1 0
+sections 1
+images true true
+placeholder Optional("Held")
+Optional(UIExtendedSRGBColorSpace 0 0 1 1)
+nil
+Optional("Plain") Optional(["NSColor", "NSFont", "NSParagraphStyle", "NSShadow"])
+before a layout (0.0, 0.0, 0.0, 0.0)
+10.0 Optional(["CTFeatureSelectorIdentifier 0", "CTFeatureTypeIdentifier 6"])
+contains true true
+exit 0

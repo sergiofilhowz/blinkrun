@@ -81,6 +81,11 @@ fn (w: mut Program)->look_in(type: u32, name: u32, by_type: bool, file: u32) {
     }
     match t.kind {
         Kd.Nominal => w->look_in_nominal(type, name, by_type, file)
+        Kd.Function => {
+            if (t.a & FUN_ERASED) != 0 && name == W_ISOLATION {
+                w->look_in(w->core_of(W_X_PLACED, []), name, by_type, file)
+            }
+        }
         Kd.Dynamic => {
             w->look_in(t.a, name, by_type, file)
             // What a protocol has for everyone has this very `Self`.
@@ -678,6 +683,9 @@ fn (w: mut Program)->pick_from(var_type: u32, first: u32, call: u32, node: u32) 
     w->keep_labelled(usize(first), node)
     if call == 0 && w.s.places.contains(node) {
         w->keep_variables(usize(first))
+        if w.node(node).kind == Nk.Member {
+            w->keep_settable(usize(first), node)
+        }
     }
     if call != 0 {
         // What can't take these arguments isn't meant.
@@ -768,7 +776,12 @@ fn (w: mut Program)->open_decl(c: Choice, node: u32, call: u32) [2]u32 {
             self = w->head(w.types.at(self).a)
         }
         if w.decl(subject).kind == Dk.Protocol {
-            args->push(self)
+            var whose: u32 = self
+            if w.types.kind(self) == Kd.Any && w.types.has(type, HAS_MEMBER) {
+                // `kind.live` of an `any P.Type`: of what is in it
+                whose = w.types->make(Kd.Opened, self, [w.s.opened])
+            }
+            args->push(whose)
         } else {
             let as_it: u32 = w->as_type(w->clear(self), subject, w.env)
             if as_it != 0 {
@@ -1620,14 +1633,13 @@ fn (w: mut Program)->is_beside_pointer(call: CallInfo, i: usize) bool {
 
 // Whether the arguments, as far as they are known, can go to the parameters of a choice.
 fn (w: mut Program)->plausible(c: Choice, call: u32) bool {
-    if (
-        c.decl == 0
-        || c.how == HOW_ITEM
-        || c.how == HOW_DYNAMIC
-        || c.how == HOW_SELF
-        || c.how == HOW_CURRIED
-    ) {
+    if c.decl == 0 || c.how == HOW_ITEM || c.how == HOW_DYNAMIC || c.how == HOW_SELF {
         return true
+    }
+    if c.how == HOW_CURRIED {
+        // `Q.merge(q)` gives a function: it isn't the `merge(with:)` that gives a `Q`.
+        let goal: u32 = w->result_goal(w.given_by(call), 0)
+        return goal == 0 || w.types.kind(goal) != Kd.Nominal
     }
     let kind: Dk = w.decl(c.decl).kind
     if kind.names_type() || kind == Dk.Var || kind == Dk.Module {
@@ -2664,7 +2676,7 @@ fn (w: mut Program)->give_all(c: Con, f: u32) bool {
     }
     // (What the getter of a subscript throws is in no type: who reads the notes asks it.)
     if w.catching && (w.types.at(f).a & FUN_THROWS) != 0 && w.decl(decl).kind != Dk.Subscript {
-        w->note(Nt.Throws, c.node, w.types.part(f, 1), 0, 0, 0)
+        w->note(Nt.Throws, c.node, w.types.part(f, 1), decl, 0, 0)
     }
     let does: u8 = effects_of(w.types.at(f).a)
     if does != 0 {
@@ -4226,6 +4238,7 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
     var first: u32 = 0xFFFFFFFF
     var wished: u32 = 0
     var chained: u32 = 0
+    var unthrown: u32 = 0
     var guard: usize = 0
     for at != 0 && guard < 5000 {
         guard += 1
@@ -4240,6 +4253,10 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
                 let a: u32 = w->head(c.a)
                 let b: u32 = w->head(c.b)
                 if a == v && b == v {
+                    continue
+                }
+                if b == v && c.c == OF_NO_ERROR {
+                    unthrown = w->clear(a)
                     continue
                 }
                 if b == v {
@@ -4362,6 +4379,9 @@ fn (w: mut Program)->bounds_of(v: u32) Bounds {
             list->push(w.types.part(out.lower, 2 * i + 1))
         }
         out.lower = w.types->make(Kd.Tuple, 0, list)
+    }
+    if out.lower == 0 {
+        out.lower = unthrown
     }
     if out.upper == 0 && out.lower == 0 {
         // `let all: Names? = list?.reduce(into: [:]) { … }`
@@ -4487,18 +4507,22 @@ fn (w: mut Program)->nearer(a: u32, b: u32) u32 {
 }
 
 // Of one class twice, whether nothing that is known says that they are of other things: a `Box<A>`
-// is no `Box<B>`, whatever an `A` goes to.
+// is no `Box<B>`, whatever an `A` goes to. The `V` of a declaration may be anything.
 fn (w: mut Program)->is_of_the_same(a: u32, b: u32) bool {
     for i in 0..<usize(w.types.at(a).count) {
         let p: u32 = w->head(w.types.part(a, i))
         let q: u32 = w->head(w.types.part(b, i))
-        let known: bool = !w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR)
-        if p == q || !known || !w.is_plain(p) || !w.is_plain(q) {
+        if p == q || !w.is_plain(p) || !w.is_plain(q) {
             continue
         }
-        // `KeyPath<Root, List<Value>>`, where the `Value` is for the call to say
-        let alike: bool = w.types.kind(p) == Kd.Nominal && w.types.at(p).a == w.types.at(q).a
-        if !alike || !w->is_of_the_same(p, q) {
+        let inner: bool = w.types.kind(p) == Kd.Nominal && w.types.kind(q) == Kd.Nominal
+        if inner && w.types.at(p).a == w.types.at(q).a {
+            if !w->is_of_the_same(p, q) {
+                return false
+            }
+            continue
+        }
+        if !w.types.has(p, HAS_VAR) && !w.types.has(q, HAS_VAR) {
             return false
         }
     }
@@ -5140,6 +5164,17 @@ fn (w: mut Program)->next_step() Step {
         }
         if (
             info.kind == V_PLAIN
+            && rank == 120
+            && b.literals == 0
+            && w.types.kind(b.upper) == Kd.Nominal
+            && !w.types.has(b.upper, HAS_VAR)
+            && w->takes_implicit(v)
+        ) {
+            // `on ? .none : .all(list.map { … })`: where the whole goes says what both are of.
+            rank = 26
+        }
+        if (
+            info.kind == V_PLAIN
             && rank > 205
             && b.lower == 0
             && b.literals != 0
@@ -5313,6 +5348,27 @@ fn (w: mut Program)->has_implicit() bool {
         if c.kind == Ck.Implicit && !c.done {
             let base: u32 = w->head(c.a)
             if w.types.kind(base) == Kd.Var {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+// Whether a `.x` of which nothing else says what it is of goes there as it is.
+fn (w: mut Program)->takes_implicit(v: u32) bool {
+    for place in 0..<w.s.cons_in.count(w.s.cons.len()) {
+        let c: Con = w.s.cons[w.s.cons_in.at(place)]
+        if c.kind != Ck.Implicit || c.done {
+            continue
+        }
+        var at: u32 = w->head(c.a)
+        for _ in 0..<4 {
+            if at == 0 || w.types.kind(at) != Kd.Var {
+                break
+            }
+            at = w->goes_between(at, 0)
+            if at == v {
                 return true
             }
         }

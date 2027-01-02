@@ -1,2 +1,16 @@
-(Int) -> A (Reached<Int>) -> B (Later<Int>) -> C (Hidden<Int>) -> D
+1 1
+ab
+false 2 3
+7
+made 5
+set 6
+6
+made 1
+set 2
+2
+made nil
+nil on bool Optional(3) many int nil nil
+made 3
+set 4
+4
 exit 0

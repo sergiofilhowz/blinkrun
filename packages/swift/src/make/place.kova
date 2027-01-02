@@ -168,7 +168,7 @@ fn (m: mut Maker)->place_of(node: u32) Val {
             let no: u32 = m.c->label()
             m->when_case(whole, CASE_SOME, yes, no)
             m.c->put(no)
-            m->leave_to(chain.mark)
+            m->leave_chain(chain.mark)
             m.c->jump(chain.none)
             m.c->put(yes)
             return m->inside(whole)
@@ -338,6 +338,18 @@ pub fn (m: mut Maker)->write_back_to(mark: u32) {
         count -= 1
     }
     m->write_back(count)
+}
+
+// The end of `a?.b = x` where there is no `a`, while the others go on: what was opened for it ends
+// as it does when it was changed.
+fn (m: mut Maker)->leave_chain(mark: u32) {
+    let top: u32 = m.top
+    let writes: List<u32> = m.writes.clone()
+    m->nest()
+    m->write_back_to(mark)
+    m->close(mark)
+    m.top = top
+    m.writes = own writes
 }
 
 // Puts back what was read to be changed since there were `count` of them.
@@ -798,14 +810,25 @@ fn (m: mut Maker)->end_modify(w: Write) {
     let accessor: u32 = m.yields(w.r.decl)
     let block: u32 = m->block_of(m.w.field(m.w.node(accessor).c, lang::AC_BODY))
     let list: u32 = m.w.node(block).a
+    // A `return` in what follows ends it here.
+    let done: u32 = m.c->label()
+    let mark: u32 = m.mark()
+    m.frames[w.frame].base = mark
+    m.frames[w.frame].exit = done
+    m->nest()
     var on = false
     for i in 0..<m.w.p.tree.count(list) {
         let one: u32 = m.w.p.tree.item(list, i)
-        if on {
+        if on && !m.c.ended() {
             m->statement(one)
         }
         on = on || one == w.stopped
     }
+    if !m.c.ended() {
+        m->close(mark)
+        m.c->jump(done)
+    }
+    m.c->put(done)
     m->close_frame(w.frame)
     m.at = at
     m.node = node
@@ -880,6 +903,16 @@ fn (m: mut Maker)->aim(node: u32) Aim {
 fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
     let p: lang::Pick = x.main
     let d: lang::Decl = m.w.decl(p.decl)
+    let first: u32 = m.w.firsts.get(node) ?? 0
+    let wrapper: ?Bind = m.find(first)
+    if first != 0 && wrapper != null {
+        // It makes the wrapper.
+        var out: Aim = Aim.at(wrapper.val)
+        out.place.shaky = true
+        out.safe = true
+        out.r = Request.of(first, 0, 0, m.mark())
+        return out
+    }
     if (d.flags & lang::D_LOCAL) != 0 && m.w.holder(p.decl) == 0 {
         let found: ?Bind = m.find(p.decl)
         if found == null && (d.flags & lang::D_COMPUTED) != 0 {

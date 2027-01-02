@@ -95,6 +95,7 @@ fn read_workspace(
     file: String,
     wanted: String,
     configuration: String,
+    traits: ?List<String>,
     io: std::Io,
 ) Plan!ProjectError {
     let w: Workspace = try Workspace.open(file, io)
@@ -122,7 +123,7 @@ fn read_workspace(
         return try read_xcode_with(w.projects[0], "", configuration, w, pins, io)
     }
     if w.projects.len() == 0 && w.packages.len() == 1 {
-        return try read_package(w.packages[0], io)
+        return try read_package(w.packages[0], traits, io)
     }
     return wrong("${file} has no app for an iPhone: name one of its projects")
 }

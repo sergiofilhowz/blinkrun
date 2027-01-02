@@ -75,11 +75,11 @@ import XCTest
         (turns.fromValue, turns.toValue) = (over(0.6), over(0))
         let t = try at(0.25, turns).transform, to = over(0.45)
         for (a, b) in [(t.m11, to.m11), (t.m12, to.m12), (t.m21, to.m21), (t.m22, to.m22), (t.m33, to.m33)] { XCTAssertEqual(a, b, accuracy: 1e-4) }
-        // By jumps along a path it is only ever at the points of it.
+        // By jumps along a path it is only ever where a piece of it begins.
         let way = CGMutablePath(), jumps = CAKeyframeAnimation(keyPath: "position")
         way.move(to: CGPoint(x: 10, y: 10)); way.addLine(to: CGPoint(x: 50, y: 10)); way.addLine(to: CGPoint(x: 50, y: 90))
         (jumps.path, jumps.keyTimes, jumps.calculationMode) = (way, [0, 0.4, 0.8], .discrete)
-        for (when, where_) in [(0.1, CGPoint(x: 10, y: 10)), (0.39, CGPoint(x: 10, y: 10)), (0.6, CGPoint(x: 50, y: 10)), (0.9, CGPoint(x: 50, y: 90))] { XCTAssertEqual(try at(when, jumps).position, where_, "at \(when)") }
+        for (when, where_) in [(0.1, CGPoint(x: 10, y: 10)), (0.39, CGPoint(x: 10, y: 10)), (0.6, CGPoint(x: 50, y: 10)), (0.9, CGPoint(x: 50, y: 10))] { XCTAssertEqual(try at(when, jumps).position, where_, "at \(when)") }
     }
 
     func testAReplicatorShowsWhatItHasManyTimes() {

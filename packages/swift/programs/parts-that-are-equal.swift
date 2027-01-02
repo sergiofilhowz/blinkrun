@@ -19,7 +19,7 @@ func partsThatAreEqual() {
     var s = x; s.setValue(nil, for: .year)
     var t = x; t.isLeapMonth = true; var r = y; r.calendar = nil
     print("\(x == y) \(x == z) \(x == u) \(x == v) \(x == w) \(x == t) \(x == r) \(s == DateComponents()) \(y == DateComponents(calendar: local, year: 2027))")
-    print("\(x.hashValue == r.hashValue) \(x.hashValue == u.hashValue) \(w.month as Any) \(u.isLeapMonth as Any) \(x.isLeapMonth as Any)")
+    print("\(x.hashValue == r.hashValue) \(x.hashValue == u.hashValue) \(Set([x, y, z, u, v, r]).count) \(w.month as Any) \(u.isLeapMonth as Any) \(x.isLeapMonth as Any)")
     print("\((x as NSDateComponents).isEqual(u as NSDateComponents)) \((x as NSDateComponents).isEqual(y as NSDateComponents)) \((a() as NSDateComponents) == (b() as NSDateComponents))")
     func a() -> DateComponents { local.dateComponents(all, from: Date(timeIntervalSinceReferenceDate: 0), to: Date(timeIntervalSinceReferenceDate: 60)) }
     func b() -> DateComponents { local.dateComponents(without, from: Date(timeIntervalSinceReferenceDate: 0), to: Date(timeIntervalSinceReferenceDate: 60)) }

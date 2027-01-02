@@ -292,6 +292,8 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated func baselineOffset(_ k: CGFloat) -> Text { look("baselineOffset", k) }
     public nonisolated func customAttribute<T: TextAttribute>(_ a: T) -> Text { look("customAttribute", a) }
     public nonisolated func speechSpellsOutCharacters(_ on: Bool = true) -> Text { look("speechSpellsOutCharacters", on) }
+    public nonisolated func speechAdjustedPitch(_ by: Double) -> Text { look("speechAdjustedPitch", by) }
+    public nonisolated func speechAnnouncementsQueued(_ on: Bool = true) -> Text { look("speechAnnouncementsQueued", on) }
     public nonisolated func speechAlwaysIncludesPunctuation(_ on: Bool = true) -> Text { look("speechAlwaysIncludesPunctuation", on) }
     public nonisolated func speechAdjustedPitch(_ by: Double) -> Text { look("speechAdjustedPitch", by) }
     public nonisolated func speechAnnouncementsQueued(_ on: Bool = true) -> Text { look("speechAnnouncementsQueued", on) }
@@ -300,6 +302,7 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated func accessibilityLabel(_ k: LocalizedStringKey) -> Text { accessibilityLabel(Text(k)) }
     @_disfavoredOverload public nonisolated func accessibilityLabel(_ r: LocalizedStringResource) -> Text { accessibilityLabel(Text(r)) }
     @_disfavoredOverload public nonisolated func accessibilityLabel<S: StringProtocol>(_ s: S) -> Text { accessibilityLabel(Text(s)) }
+    public nonisolated func accessibilityHeading(_ l: AccessibilityHeadingLevel) -> Text { look("accessibilityHeading", l) }
     public nonisolated func accessibilityTextContentType(_ t: AccessibilityTextContentType) -> Text { look("accessibilityTextContentType", t) }
 
 }

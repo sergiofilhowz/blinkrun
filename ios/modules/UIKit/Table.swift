@@ -197,7 +197,7 @@ import CoreGraphics
         let h = toldSays.has("tableView:heightForRowAt:") ? told!.tableView(self, heightForRowAt: i) : still?[i.section].highs[i.row] ?? rowHeight
         return h >= 0 ? h : nil
     }
-    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; parts = (0..<n).map(read); (sure, past) = (0, nil); (laidWidth, wasFree) = (bounds.width, free) } }
+    func known() { if parts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 1; parts = (0..<n).map(read); (sure, past) = (0, nil); (laidWidth, wasFree) = (bounds.width, free) } }
     /// All that is said of heights is asked again.
     private func renew() {
         guard parts != nil else { return }

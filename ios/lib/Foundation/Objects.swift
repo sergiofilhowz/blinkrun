@@ -80,6 +80,15 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     open class func setVersion(_ n: Int) { _versions[ObjectIdentifier(self)] = n }
     open class func debugDescription() -> String { description() }
     open class func hash() -> Int { ObjectIdentifier(self).hashValue }
+    /// A class is an object as well: `UIApplication.value(forKeyPath: "sharedApplication.delegate")`.
+    open class func value(forKey key: String) -> Any? {
+        guard let call = _classMessage(self, key) else { _raise(NSExceptionName("NSUnknownKeyException"), "[<\(className(self)) \(Unmanaged.passUnretained(self as AnyObject).toOpaque())> valueForUndefinedKey:]: this class is not key value coding-compliant for the key \(key).") }
+        return call(self, nil, nil).map { $0 as AnyObject }
+    }
+    open class func value(forKeyPath path: String) -> Any? {
+        guard let dot = path.firstIndex(of: ".") else { return value(forKey: path) }
+        return (value(forKey: String(path[..<dot])) as? NSObject)?.value(forKeyPath: String(path[path.index(after: dot)...]))
+    }
     open class func instancesRespond(to selector: Selector!) -> Bool { _answers(self, selector.name) }
     open func value(forKey key: String) -> Any? {
         if key == "self" { return self }

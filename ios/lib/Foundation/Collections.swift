@@ -124,6 +124,12 @@ open class NSArray: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, Seque
         get { isOurs ? own : (0..<count).map { object(at: $0) } }
         _modify { yield &own }
     }
+    /// For who asks by address: what isn't an object becomes one that stays.
+    final func address(at i: Int) -> UnsafeRawPointer {
+        let v = object(at: i), o = v as AnyObject
+        if isOurs, !(type(of: v) is AnyClass) { own[i] = o }
+        return UnsafeRawPointer(Unmanaged.passUnretained(o).toOpaque())
+    }
     public override init() { own = [] }
     public init(array: [Any]) { own = solids(array) }
     public convenience init(objects: UnsafePointer<AnyObject>?, count: Int) { self.init(array: Array(UnsafeBufferPointer(start: objects, count: objects == nil ? 0 : count))) }
@@ -256,6 +262,15 @@ open class NSDictionary: NSObject, NSCopying, NSMutableCopying, NSSecureCoding, 
     private var table: [AnyHashable: Any]
     fileprivate final var isOurs: Bool { let t = type(of: self); return t == NSDictionary.self || t == NSMutableDictionary.self || t == _CFDictionary.self }
     private(set) var plain: [String: Any]?
+    /// Objects that were made for who asks by address for what isn't one: they stay as long as the dictionary.
+    private var lent: [AnyHashable: AnyObject] = [:]
+    final func address(_ v: Any, lentFor key: AnyHashable, asKey: Bool) -> UnsafeRawPointer {
+        if type(of: v) is AnyClass { return UnsafeRawPointer(Unmanaged.passUnretained(v as AnyObject).toOpaque()) }
+        let place: AnyHashable = asKey ? [key] as [AnyHashable] : key
+        let o = lent[place] ?? v as AnyObject
+        lent[place] = o
+        return UnsafeRawPointer(Unmanaged.passUnretained(o).toOpaque())
+    }
     fileprivate(set) var held: [AnyHashable: Any] {
         // What a class of somebody else's has is behind its `keyEnumerator` and its `object(forKey:)`.
         get { if !isOurs { return gathered() }; settle(); return table }

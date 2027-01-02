@@ -118,6 +118,8 @@ struct Walk {
     // Above 0 where a loop is gone through only for what it gives
     quiet: u32,
     functions: List<u32>,
+    // The `x` and the `$x` of an `@Wrapper var x: T` that gets its value later, by its `_x`
+    shown: Map<u32, u32>,
     // What each variable of the body was given first, or last if that is always the same
     values: Map<u32, u32>,
     // Of an `init`: what it does, its `self`, its fields among the leaves, and the one that stands
@@ -233,6 +235,7 @@ fn (w: mut Program)->check_ways() {
             label: 0,
             quiet: 0,
             functions: List<u32>.new(),
+            shown: Map<u32, u32>.new(),
             values: Map<u32, u32>.new(),
             how: NO_INIT,
             self: way.self,
@@ -668,12 +671,40 @@ fn (w: mut Program)->give(node: u32, f: mut Walk) {
         w->give_run(run, node, mut f)
         return
     }
+    if n.kind == Nk.Name && w->give_wrapped(node, mut f) {
+        return
+    }
     if f.how == MAKES || f.how == ADDS {
         if f.depth == 0 && f.first_missing() != 0 && w->give_by_other(node, mut f) {
             return
         }
     }
     w->pass(node, mut f)
+}
+
+// The first `x = …` of an `@Wrapper var x: T` in a body makes its wrapper of that. Whether it is
+// one.
+fn (w: mut Program)->give_wrapped(node: u32, f: mut Walk) bool {
+    let under: u32 = f.shown.get(w.picked_at(node).decl) ?? 0
+    if under == 0 {
+        return false
+    }
+    let run: Run = w->run_at(under, f)
+    if (
+        !run.found
+        || run.from < f.base
+        || !has_bit(f.now.missing, run.from)
+        || has_bit(f.now.given, run.from)
+    ) {
+        return false
+    }
+    let type: u32 = w->type_of(under)
+    if !w->wraps_value(type, w.decl(w.s.ctx).file) {
+        return false
+    }
+    w.firsts->put(node, under)
+    w->give_run(run, node, mut f)
+    return true
 }
 
 // `self.x = …` where `x` has an `init` that gives fields their values: until all have one, it is
@@ -1124,6 +1155,9 @@ fn (w: mut Program)->pass_name(node: u32, inner: u32, f: mut Walk) {
     let run: Run = w->run_at(main.decl, f)
     if run.found {
         w->use_run(run, node, mut f)
+    } else if f.shown.contains(main.decl) {
+        let under: Run = w->run_at(f.shown.get(main.decl) ?? 0, f)
+        w->use_run(under, node, mut f)
     } else if w.decl(main.decl).kind == Dk.Function && f.functions.contains(main.decl) {
         w->pass_function(main.decl, node, mut f)
     }
@@ -1598,6 +1632,16 @@ fn (w: Program).is_nil(node: u32) bool {
 fn (w: mut Program)->walk_var(n: Node, f: mut Walk) {
     for i in 0..<w.p.tree.count(n.a) {
         let b: Node = w.node(w.p.tree.item(n.a, i))
+        if b.b == 0 && w.under_types.contains(w.node(b.a).b) {
+            let under: u32 = w.bound_at(w.name_in(b.a))
+            for k in (i + 1)..<w.p.tree.count(n.a) {
+                let next: Node = w.node(w.p.tree.item(n.a, k))
+                if next.c == 0 {
+                    break
+                }
+                f.shown->put(w.bound_at(w.name_in(next.a)), under)
+            }
+        }
         if b.b != 0 {
             w->pass(b.b, mut f)
         } else if b.c == 0 && !f.now.dead && w.decl(w.s.ctx).name != W_MAIN {

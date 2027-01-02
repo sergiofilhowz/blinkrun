@@ -56,7 +56,7 @@ import CoreGraphics
 
     // MARK: How many there are
     var counts: [Int]?
-    func known() { if counts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 0; counts = (0..<n).map { max(0, source!.collectionView(self, numberOfItemsInSection: $0)) } } }
+    func known() { if counts == nil { let n = source.map { max(0, $0.numberOfSections(in: self)) } ?? 1; counts = (0..<n).map { max(0, source?.collectionView(self, numberOfItemsInSection: $0) ?? 0) } } }
     open var numberOfSections: Int { known(); return counts!.count }
     open func numberOfItems(inSection s: Int) -> Int { known(); return counts!.indices.contains(s) ? counts![s] : 0 }
     func isThere(_ i: IndexPath) -> Bool { known(); return i.count == 2 && counts!.indices.contains(i.section) && i.item >= 0 && i.item < counts![i.section] }
@@ -297,6 +297,8 @@ import CoreGraphics
             settleOffset()
             hall()
             all = bounds.width > 0 && bounds.height > 0 ? plan.layoutAttributesForElements(in: bounds) ?? [] : []
+            // Without a data source it has a section, but nobody who would give that a header.
+            if source == nil { all.removeAll { $0.representedElementCategory == .supplementaryView } }
             guard measure(all) else { break }
             prepare()
             if let was, let now = plan.layoutAttributesForItem(at: was.indexPath) { let d = now.frame.minY - was.frame.minY - lag; if d != 0 { lag += d; pulled.y += d; super.bounds.origin.y += d; delegate?.scrollViewDidScroll(self) } }

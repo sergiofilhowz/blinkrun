@@ -573,6 +573,10 @@ pub struct Program {
     pub never: Set<u32>,
     // The storage of a wrapped variable: the call that makes it
     pub wrappers: Map<u32, u32>,
+    // `@Wrapper var x: T` in a body: the type of its `_x`, by the node that stands for it; and
+    // where the first `x = …` makes that one, which it is
+    under_types: Map<u32, u32>,
+    pub firsts: Map<u32, u32>,
     // The wrapped variables of classes whose wrappers go by the object that they are in: what reads
     // and writes them so, or 0
     through: Map<u32, u32>,
@@ -783,6 +787,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         hidden: Map<u64, u32>.new(),
         never: Set<u32>.new(),
         wrappers: Map<u32, u32>.new(),
+        under_types: Map<u32, u32>.new(),
+        firsts: Map<u32, u32>.new(),
         through: Map<u32, u32>.new(),
         through_of: Map<u32, u32>.new(),
         entries: List<u32>.new(),
@@ -1208,18 +1214,26 @@ pub fn (w: Program).type_around(decl: u32) u32 {
 
 // Where something was written that is copied into a text that nobody wrote. Before a copy it says
 // `/*@1234*/`, its place, and `/*@*/` where the copy ends. What is no copy stands where the macro
-// does that it came from.
+// does that it came from, which another one may have written.
 fn (w: Program).written_at(at: u32) u32 {
-    let from: u32 = w.copied_from(at)
-    if from != at {
-        return from
-    }
-    for g in w.p.grafts {
-        if at >= g[0] && at <= g[1] {
-            return w.node(g[2]).at
+    var place: u32 = at
+    for _ in 0..<16 {
+        let from: u32 = w.copied_from(place)
+        if from != place {
+            return from
+        }
+        var within = false
+        for g in w.p.grafts {
+            if !within && place >= g[0] && place <= g[1] {
+                place = w.node(g[2]).at
+                within = true
+            }
+        }
+        if !within {
+            return place
         }
     }
-    return at
+    return place
 }
 
 fn (w: Program).copied_from(at: u32) u32 {

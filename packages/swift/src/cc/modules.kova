@@ -291,6 +291,9 @@ pub fn (w: mut World)->variable_in(id: u32, name: String) ?u64 {
     if w.decls[usize(d)].kind != Dk.Var {
         return null
     }
+    if name == "swift_task_enqueueGlobal_hook" {
+        return raw::here() + AT_POOL_HOOK
+    }
     return w->address_of_global(d)
 }
 

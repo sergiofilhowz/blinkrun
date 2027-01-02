@@ -1632,6 +1632,9 @@ IN_A_ROW modules_MapKit_AnnotationViews_swift[] = {
 IN_A_ROW modules_ManagedSettings_ManagedSettings_swift[] = {
 #embed "../../ios/modules/ManagedSettings/ManagedSettings.swift" suffix(,)
 10};
+IN_A_ROW modules_MachO_MachO_swift[] = {
+#embed "../../ios/modules/MachO/MachO.swift" suffix(,)
+10};
 IN_A_ROW modules_LocalAuthentication_Rights_swift[] = {
 #embed "../../ios/modules/LocalAuthentication/Rights.swift" suffix(,)
 10};
@@ -4802,6 +4805,7 @@ static const struct {
     {"modules/LocalAuthentication/Environment.swift", modules_LocalAuthentication_Environment_swift, sizeof modules_LocalAuthentication_Environment_swift - 1},
     {"modules/LocalAuthentication/LocalAuthentication.swift", modules_LocalAuthentication_LocalAuthentication_swift, sizeof modules_LocalAuthentication_LocalAuthentication_swift - 1},
     {"modules/LocalAuthentication/Rights.swift", modules_LocalAuthentication_Rights_swift, sizeof modules_LocalAuthentication_Rights_swift - 1},
+    {"modules/MachO/MachO.swift", modules_MachO_MachO_swift, sizeof modules_MachO_MachO_swift - 1},
     {"modules/ManagedSettings/ManagedSettings.swift", modules_ManagedSettings_ManagedSettings_swift, sizeof modules_ManagedSettings_ManagedSettings_swift - 1},
     {"modules/MapKit/AnnotationViews.swift", modules_MapKit_AnnotationViews_swift, sizeof modules_MapKit_AnnotationViews_swift - 1},
     {"modules/MapKit/Camera.swift", modules_MapKit_Camera_swift, sizeof modules_MapKit_Camera_swift - 1},

@@ -2242,12 +2242,31 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
         list->append(w.p.tree.items(attribute.b))
         let args: u32 = w.p.tree->list(list)
         let made: u32 = w->like(attribute, Nk.TypeValue, attribute.c, 0)
-        let call: u32 = w->like(attribute, Nk.Call, made, args)
+        var call: u32 = w->like(attribute, Nk.Call, made, args)
         let plain: String = w.name_of(name.a).clone()
         let under: u32 = w.p.atoms->intern("_${plain}".bytes())
-        let pattern: u32 = w->like(name, Nk.PatternName, under, 0)
+        var pattern: u32 = w->like(name, Nk.PatternName, under, 0)
+        var said: u32 = 0
+        if value == 0 && w.node(b.a).kind == Nk.PatternTyped {
+            said = w.node(b.a).b
+        }
+        var type: u32 = 0
+        if said == 0 {
+            type = w->solve(call, 0, at)
+        } else if w.p.tree.count(attribute.b) > 0 {
+            type = w->solve_wrapped(call, said, at, true)
+        } else {
+            let first: [2]u32 = w->solve_bare(call, attribute, said, at)
+            call = first[0]
+            type = first[1]
+        }
+        if said != 0 && type != T_ERROR {
+            // Without a call it gets its value further down: `@Binding var x: Int`
+            let typed: u32 = w->like(attribute, Nk.TypeOf, 0, 0)
+            w.under_types->put(typed, type)
+            pattern = w->like(name, Nk.PatternTyped, pattern, typed)
+        }
         binds->push(w->like(b, Nk.Bind, pattern, call))
-        let type: u32 = w->solve(call, 0, at)
         if w.types.kind(type) != Kd.Nominal {
             continue
         }
@@ -2288,6 +2307,58 @@ fn (w: mut Program)->unwrap_locals(node: u32, scope: u32) {
     w.p.tree->set_b(node, 0)
 }
 
+// Solves the wrapper of a variable with what is written for the variable: `@Shared(.stored("n"))
+// var n: Int?`. `called` is whether it is made there, or only named.
+fn (w: mut Program)->solve_wrapped(node: u32, written: u32, scope: u32, called: bool) u32 {
+    let from: Solver = Solver.new(u32(w.vars.len()))
+    let saved: Solver = mem::replace(mut w.s, own from)
+    w.s.scope = scope
+    w.s.ctx = saved.ctx
+    w.s.place = saved.place
+    var type: u32 = 0
+    if called {
+        type = w->visit(node)
+    } else {
+        type = w->written(node)
+    }
+    let holes: bool = w.open_holes
+    w.open_holes = true
+    let into: u32 = w->type_at(written, w.s.ctx)
+    w.open_holes = holes
+    w->note_vars()
+    let value: u32 = w->result_of(Ck.Member, type, W_WRAPPED_VALUE, 0, written)
+    w->equal(value, into, written)
+    let out: u32 = w->finish(node, type)
+    w->leave(own saved)
+    return out
+}
+
+// The same where neither a value nor arguments are written: made of nothing, or of the `nil` that a
+// `T?` has, or later. Gives the call, or 0, and the type.
+fn (w: mut Program)->solve_bare(call: u32, attribute: Node, written: u32, scope: u32) [2]u32 {
+    let problems: usize = w.problems.len()
+    let logged: usize = w.log.len()
+    let type: u32 = w->solve_wrapped(call, written, scope, true)
+    if type != T_ERROR {
+        return [call, type]
+    }
+    w->forget(problems, call)
+    w.log->keep_first(logged)
+    if w.is_maybe(written) {
+        let none: u32 = w->like(attribute, Nk.NilLiteral, 0, 0)
+        let given: u32 = w->like(attribute, Nk.Argument, W_WRAPPED_VALUE, none)
+        let args: u32 = w.p.tree->list([given])
+        let second: u32 = w->like(attribute, Nk.Call, w.node(call).a, args)
+        let made: u32 = w->solve_wrapped(second, written, scope, true)
+        if made != T_ERROR {
+            return [second, made]
+        }
+        w->forget(problems, second)
+        w.log->keep_first(logged)
+    }
+    return [0, w->solve_wrapped(attribute.c, written, scope, false)]
+}
+
 // Whether these are what `unwrap_locals` made of a wrapped variable: a closure's body may be looked
 // at more than once.
 fn (w: Program).is_unfolded(node: u32) bool {
@@ -2325,7 +2396,9 @@ fn (w: mut Program)->local_vars(node: u32, scope: u32) u32 {
                 some: Some.Result,
                 whose: w.s.ctx,
             }
-            if w.node(pattern.b).kind == Nk.TypeOf {
+            if w.node(pattern.b).kind == Nk.TypeOf && w.node(pattern.b).a == 0 {
+                type = w.under_types.get(pattern.b) ?? T_ERROR
+            } else if w.node(pattern.b).kind == Nk.TypeOf {
                 type = w->solve(w.node(pattern.b).a, 0, at)
             } else if b.b != 0 && w->leaves_open(pattern.b, here) {
                 type = w->solve_partly(b.b, pattern.b, at, false)
@@ -2543,7 +2616,9 @@ fn (w: mut Program)->thrown_by(from: usize) {
             if w.is_never(error) {
                 continue
             }
-        } else if w.log[i].what != Nt.Throws {
+        } else if w.log[i].what != Nt.Throws || w.is_never(error) {
+            continue
+        } else if (w.decl(w.log[i].b).flags & D_RETHROWS) != 0 && !w->gets_throwing(from, i) {
             continue
         }
         let at: u32 = w.node(w.log[i].node).at
@@ -2561,6 +2636,43 @@ fn (w: mut Program)->thrown_by(from: usize) {
             w->throws(error)
         }
     }
+}
+
+// Whether the call that the note `at` is of is given a function that throws. What its values are is
+// in the notes from `from` on.
+fn (w: mut Program)->gets_throwing(from: usize, at: usize) bool {
+    let n: Node = w.node(w.log[at].node)
+    if n.kind != Nk.Call {
+        return true
+    }
+    for i in 0..<w.p.tree.count(n.b) {
+        var value: u32 = w.node(w.p.tree.item(n.b, i)).b
+        for w.node(value).kind == Nk.Paren {
+            value = w.node(value).a
+        }
+        if w->takes_anything(w.log[at].b, i, w.node(w.p.tree.item(n.b, i)).a) {
+            continue
+        }
+        if w.node(value).kind == Nk.Closure {
+            if w->shape_of(value).throws {
+                return true
+            }
+            continue
+        }
+        for k in from..<w.log.len() {
+            if w.log[k].what == Nt.Type && w.log[k].node == value {
+                let type: u32 = w.log[k].a
+                if w.types.kind(type) == Kd.Nominal || w.types.kind(type) == Kd.Tuple {
+                    continue
+                }
+                let error: u32 = w->thrown_by_type(type)
+                if !w.is_never(error) {
+                    return true
+                }
+            }
+        }
+    }
+    return false
 }
 
 fn (w: mut Program)->catch_scope(node: u32, error: u32, scope: u32) u32 {
@@ -3284,10 +3396,20 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
     if w.decl(subject).kind == Dk.Protocol {
         return 0
     }
+    let given: u32 = w->type_of(decl)
+    if d.kind == Dk.Var && w.is_never(given) {
+        // `var body: Never { fatalError() }` builds nothing.
+        return 0
+    }
     w->trace(subject)
     let info: usize = usize(w.decl(subject).info)
     let count: usize = w.nominals[info].conforms.len()
+    var asked = false
     for i in 0..<(3 * count) {
+        if asked && i == 2 * count {
+            // It is what one beside it asks for, and not one that is said elsewhere.
+            return 0
+        }
         let c: Conformance = w.conformances[usize(w.nominals[info].conforms[i % count])]
         let beside: bool = c.place == holder
         let named: bool = beside && c.by == c.protocol
@@ -3300,6 +3422,7 @@ fn (w: mut Program)->asked_builder(decl: u32) u32 {
         for at != 0 {
             let a: Decl = w.decl(at)
             if (a.flags & D_REQUIREMENT) != 0 && a.kind == d.kind {
+                asked = true
                 let found: u32 = w->builder_in(a.mods, at)
                 if found != 0 {
                     // `@Build<Self>`: as this type answers it

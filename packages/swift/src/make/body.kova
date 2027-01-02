@@ -1809,6 +1809,7 @@ fn (m: mut Maker)->make_closure(id: u32, key: Key) {
     m->entry(list)
     m->may_turn()
     m.frames[frame].home = m.homes.get(key.node) ?? lang::Home.Anywhere
+    m.frames[frame].shared = m.actors_in.get(key.node) ?? 0
     m->open_context(key.node, context)
     if (m.w.types.at(key.b).a & lang::FUN_ASYNC) != 0 {
         if m.w.node(key.node).kind == lang::Nk.Closure {
@@ -2231,7 +2232,13 @@ fn (m: mut Maker)->make_open(id: u32, key: Key) {
         which = m->to_be_opened(key.decl, key.pack)
     }
     var parts: List<u32> = m.w.types.list_of(key.pack).clone()
+    let opened: u32 = parts[usize(which - 1)]
     parts[usize(which - 1)] = key.type
+    if m.kind_of(opened) == lang::Kd.Opened && m.w.types.part(opened, 0) != 0 {
+        for i in 0..<parts.len() {
+            parts[i] = m.w->opened_as(parts[i], m.w.types.part(opened, 0), key.type)
+        }
+    }
     let marked: u32 = m.w.types->make(lang::Kd.Pack, 0, parts)
     let pack: u32 = m->plain_type(marked)
     m->push_frame(key.decl, m.w->generics_of(key.decl), pack, key.b)
@@ -2673,8 +2680,9 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
     if known != null {
         return known
     }
-    let at: u64 = m.data->room(INFO_BYTES, 16)
-    raw::fill(at, 0, INFO_BYTES)
+    // What is before it is an enum's.
+    let at: u64 = m.data->room(INFO_BYTES + 16, 16) + 16
+    raw::fill(at - 16, 0, INFO_BYTES + 16)
     m.infos->put(type, at)
     m.info_types->put(at, type)
     let boxed: bool = m.kind_of(type) == lang::Kd.Stored
@@ -2693,14 +2701,36 @@ pub fn (m: mut Maker)->info(type: u32) u64 {
         }
     } else {
         let l: Layout = m->layout(type)
+        raw::set64(at, m.metadata_kind(type))
         raw::set32(at + 24, l.size)
         raw::set32(at + 28, l.stride())
+        if l.kind == Lk.Enum {
+            m->describe_enum(at, type, l)
+        }
         if !l.plain && !m->is_object_form(type) {
             let id: u32 = m->instance(Key.for_type(Ik.EndAt, type, 0))
             raw::set64(at + 40, m.entries[usize(id)])
         }
     }
     return at
+}
+
+// What the first word says of a type whose address is read, in Apple's numbers: packages ask it
+// whether something is a struct. A class has its own there.
+fn (m: Maker).metadata_kind(type: u32) u64 {
+    match m.kind_of(type) {
+        lang::Kd.Tuple => return 769
+        lang::Kd.Function => return 770
+        lang::Kd.Any => return 771
+        lang::Kd.Meta => return 772
+        _ => {}
+    }
+    match m.sort_of(type) {
+        1, SORT_C_TEXT => return 512
+        3, SORT_C_ENUM => return 513
+        6 => return 514
+        _ => return 768
+    }
 }
 
 // What a value is to who looks at it from outside: 0 nothing to say, 1 struct, 2 class, 3 enum, 4

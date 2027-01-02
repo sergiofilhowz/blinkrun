@@ -47,7 +47,7 @@ open class NSExpression: NSObject, NSCopying, NSSecureCoding, @unchecked Sendabl
     public convenience init(forMinusSet a: NSExpression, with b: NSExpression) { self.init(.sets("MINUS", a, b)) }
 
     open var expressionType: ExpressionType {
-        switch _own { case .constant: .constantValue; case .object: .evaluatedObject; case .variable: .variable; case .path(let of, _): of.map { $0.expressionType == ._word } ?? false ? .function : .keyPath; case .list: .aggregate; case .block: .block; case .sub: .subquery; case .either: .conditional; case .any: .anyKey; case .word: ._word; case .sets(let n, _, _): n == "UNION" ? .unionSet : n == "MINUS" ? .minusSet : .intersectSet; default: .function }
+        switch _own { case .constant: .constantValue; case .object: .evaluatedObject; case .variable: .variable; case .path(let of, _): of.map { $0.expressionType == ._word || $0.expressionType == .variable } ?? false ? .function : .keyPath; case .list: .aggregate; case .block: .block; case .sub: .subquery; case .either: .conditional; case .any: .anyKey; case .word: ._word; case .sets(let n, _, _): n == "UNION" ? .unionSet : n == "MINUS" ? .minusSet : .intersectSet; default: .function }
     }
     open var constantValue: Any? { if case .constant(let v) = _own { return v }; return nil }
     /// Words of the language itself: a key that is one of them is written with a `#`.

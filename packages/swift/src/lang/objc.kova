@@ -442,7 +442,7 @@ pub fn (w: mut Program)->objc_member(class: u32, name: String, variable: bool, s
                 (d.kind == Dk.Function || d.kind == Dk.Var)
                 && ((d.flags & D_STATIC) != 0) == statics
             ) {
-                if w.objc_name(one) == name {
+                if w.objc_name(one) == name && !w.has_attribute(d.mods, W_NONOBJC) {
                     return one
                 }
             }
@@ -535,7 +535,7 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
     }
     for i in 1..<u32(w.decls.len()) {
         let d: Decl = w.decl(i)
-        if d.kind == Dk.Class && d.mods != 0 && w.objc_given(d) == name {
+        if d.kind == kind && d.mods != 0 && w.objc_given(d) == name {
             return i
         }
     }
@@ -549,8 +549,8 @@ pub fn (w: mut Program)->type_by_name(name: String, kind: Dk) u32 {
         let atom: u32 = w.p.atoms->intern(one.bytes())
         for i in 0..<u32(w.modules.len()) {
             let found: u32 = w->global_named(i, atom)
-            let is_class: bool = found != 0 && w.decl(found).kind == Dk.Class
-            if !w.modules[usize(i)].library || !is_class {
+            let is_one: bool = found != 0 && w.decl(found).kind == kind
+            if !w.modules[usize(i)].library || !is_one {
                 continue
             }
             if w->is_foreign(found) {

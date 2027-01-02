@@ -1,0 +1,114 @@
+import swiftc::code
+import swiftc::lang
+import swiftc::raw
+
+// What is known of an enum in the places where Apple's has it: packages read which case a value is
+// of, and what it holds, by the address of its type. Before it lies the address of its witnesses,
+// after its kind that of its description.
+
+// What a table of witnesses has up to the last of those of an enum
+pub const WITNESSES: u64 = 112
+
+// How its number is read, which only who answers as a witness looks at: where it is, how wide, how
+// many cases there are, which of them no number says, and the number of each in Apple's order
+pub const HOW: u64 = WITNESSES
+
+pub const NUMBERS: u64 = WITNESSES + 16
+
+const DESCRIPTION: u64 = 28
+
+const FIELDS: u64 = 16
+
+const FIELD: u64 = 12
+
+// A reference in a name to what is at an address: it, and which of its cases
+const REFERENCE: u8 = 0x1F
+
+const NAMED: u64 = 16
+
+// The places of its cases in the order in which Apple's number them: those that hold something
+// first.
+pub fn (m: Maker).ordered_cases(l: Layout) List<usize> {
+    var out = List<usize>.new()
+    for full in [true, false] {
+        for i in 0..<usize(l.fields) {
+            if (m.case_at(l, i).type != 0) == full {
+                out->push(i)
+            }
+        }
+    }
+    return out
+}
+
+pub fn (m: mut Maker)->describe_enum(at: u64, type: u32, l: Layout) {
+    let order: List<usize> = m.ordered_cases(l)
+    let count: u64 = u64(order.len())
+    let table: u64 = m.data->room(NUMBERS + count * 8, 16)
+    raw::fill(table, 0, NUMBERS + count * 8)
+    raw::set64(at - 8, table)
+    raw::set64(table + 64, u64(l.size))
+    raw::set64(table + 72, u64(l.stride()))
+    raw::set32(table + 80, l.align - 1)
+    raw::set32(table + 84, l.niche.count)
+    for i, name in ["rt.enum_tag", "rt.enum_project", "rt.enum_inject"] {
+        raw::set64(table + 88 + u64(i) * 8, m.runtime.get(name) ?? 0)
+    }
+    raw::set32(table + HOW, l.tag.at)
+    var width: u32 = 0
+    if l.how != Ek.None {
+        width = code::size_of(l.tag.w)
+    }
+    raw::set32(table + HOW + 4, width)
+    raw::set32(table + HOW + 8, u32(count))
+    raw::set32(table + HOW + 12, u32(count))
+    var names: u64 = 0
+    for k, which in order {
+        let one: CaseAt = m.case_at(l, which)
+        var number: u64 = u64.wrap(one.number)
+        if l.how == Ek.Niche {
+            number = u64(one.order)
+            if which == usize(l.full) {
+                raw::set32(table + HOW + 12, u32(k))
+            }
+        }
+        raw::set64(table + NUMBERS + u64(k) * 8, number)
+        names += u64(m.w.name_of(m.w.decl(one.decl).name).bytes().len()) + 1 + NAMED
+    }
+    let whole: u64 = DESCRIPTION + FIELDS + count * FIELD
+    let told: u64 = m.data->room(whole + names, 8)
+    raw::fill(told, 0, whole + names)
+    raw::set64(at + 8, told)
+    // An enum, that somebody knows by its name
+    raw::set32(told, 0x52)
+    if m.w.types.at(type).count > 0 {
+        raw::set32(told, 0xD2)
+    }
+    let fields: u64 = told + DESCRIPTION
+    raw::set32(told + 16, u32(fields - (told + 16)))
+    raw::set16(fields + 8, 2)
+    raw::set16(fields + 10, u16(FIELD))
+    raw::set32(fields + 12, u32(count))
+    var free: u64 = told + whole
+    var holding: u32 = 0
+    for k, which in order {
+        let one: CaseAt = m.case_at(l, which)
+        let field: u64 = fields + FIELDS + u64(k) * FIELD
+        if one.type != 0 {
+            holding += 1
+            if m.kind_of(one.type) == lang::Kd.Stored {
+                raw::set32(field, 1)
+            }
+            raw::set8(free, REFERENCE)
+            raw::set64(free + 1, at)
+            raw::put(free + 9, "${k}".bytes())
+            raw::set32(field + 4, u32(free - (field + 4)))
+            free += NAMED
+        }
+        let name: String = m.w.name_of(m.w.decl(one.decl).name).clone()
+        raw::put(free, name.bytes())
+        raw::set32(field + 8, u32(free - (field + 8)))
+        free += u64(name.bytes().len()) + 1
+    }
+    raw::set32(told + 20, holding)
+    raw::set32(told + 24, u32(count) - holding)
+}

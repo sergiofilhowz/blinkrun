@@ -1,0 +1,44 @@
+Plain 513 true true
+holding 0 empty 3 generic false
+0 a -
+1 b -
+2 c -
+Mixed 513 true true
+holding 3 empty 2 generic false
+3 none -
+0 text false String t true
+1 number false Int 4 true
+2 both false (a: Int, b: String) (a: 1, b: "b") true
+4 other -
+Tree 513 true true
+holding 2 empty 1 generic false
+0 leaf true Int 3 true
+1 node true (Tree, Tree) (main.Tree.leaf(1), main.Tree.end) true
+2 end -
+One<String> 513 true true
+holding 1 empty 1 generic true
+0 one false String s true
+1 zero -
+One<Int> 513 true true
+holding 1 empty 1 generic true
+0 one false Int 5 true
+1 zero -
+Alone 513 true true
+holding 1 empty 0 generic false
+0 it false Double 1.5 true
+Named 513 true true
+holding 1 empty 0 generic false
+0 named false (x: String, y: Int) (x: "x", y: 2) true
+Optional<Int> 514 true true
+holding 1 empty 1 generic true
+0 some false Int 3 true
+1 none -
+Optional<String> 514 true true
+holding 1 empty 1 generic true
+0 some false String q true
+1 none -
+Result<Int, Error> 513 true true
+holding 2 empty 0 generic true
+0 success false Int 7 true
+1 failure false Error Error Domain=NSCocoaErrorDomain Code=4 "The file doesn’t exist." true
+exit 0

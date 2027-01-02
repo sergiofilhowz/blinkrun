@@ -7,7 +7,7 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
     public var description: String { name }
     @discardableResult public func send(to target: AnyObject, _ a: Any? = nil, _ b: Any? = nil) -> Any? {
         if let call = _message(target, name, 0) { return call(target, a, b) }
-        if let type = target as? AnyClass, let call = _classMessage(type, name) { return call(type, a, b) }
+        if let type = target as? AnyClass ?? (target as? ClassObject)?.type, let call = _classMessage(type, name) { return call(type, a, b) }
         // What a class hasn't, another object may have for it.
         if let other = (target as? NSObject)?.forwardingTarget(for: self) as AnyObject?, other !== target { return send(to: other, a, b) }
         unknown(to: target)
@@ -91,16 +91,48 @@ private enum Letters {
         return p
     }
 }
+/// A class where an object is asked for that has what all objects have
+final class ClassObject: NSObject {
+    let type: AnyClass
+    init(_ t: AnyClass) { type = t }
+    override func responds(to s: Selector!) -> Bool { _classMessage(type, s.name) != nil }
+    override var description: String { className(type) }
+}
+func _classObject(_ type: Any.Type) -> any NSObjectProtocol { ClassObject(type as! AnyClass) }
+
+/// A protocol as an object: one of Apple's, or one of the program that says `@objc`.
+public final class Protocol: NSObject, @unchecked Sendable {
+    let type: Any.Type, name: String
+    init?(_ n: String) { guard let t = _protocolNamed(n == "NSObject" ? "NSObjectProtocol" : n) else { return nil }; (type, name) = (t, n) }
+    public override func isEqual(_ o: Any?) -> Bool { (o as? Protocol)?.type == type }
+    public override var hash: Int { ObjectIdentifier(type).hashValue }
+}
+public func objc_getProtocol(_ name: UnsafePointer<CChar>) -> Protocol? { Protocol(String(cString: name)) }
+public func NSProtocolFromString(_ name: String) -> Protocol? { Protocol(name) }
+public func NSStringFromProtocol(_ p: Protocol) -> String { p.name }
+@_native("rt.goes") private func _goes(_ type: Int, _ to: Int) -> Int
+private nonisolated(unsafe) var added: [ObjectIdentifier: [Protocol]] = [:]
+/// What is added counts for who asks by `class_conformsToProtocol`: Swift's `is` goes by what was declared.
+@discardableResult public func class_addProtocol(_ c: AnyClass?, _ p: Protocol) -> Bool {
+    guard let c, !class_conformsToProtocol(c, p) else { return false }
+    added[ObjectIdentifier(c), default: []].append(p)
+    return true
+}
+public func class_conformsToProtocol(_ c: AnyClass?, _ p: Protocol?) -> Bool { c.map { c in p.map { added[ObjectIdentifier(c)]?.contains($0) == true || _goes(word(c), unsafeBitCast($0.type, to: Int.self)) != 0 } ?? false } ?? false }
 @discardableResult public func object_setClass(_ object: Any?, _ c: AnyClass) -> AnyClass? { unready("object_setClass") }
 
 extension NSObjectProtocol {
-    @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
+    @discardableResult public func perform(_ selector: Selector!) -> Unmanaged<AnyObject>! { perform(selector, with: nil, with: nil) }
+    @discardableResult public func perform(_ selector: Selector!, with a: Any!) -> Unmanaged<AnyObject>! { perform(selector, with: a, with: nil) }
+    @discardableResult public func perform(_ selector: Selector!, with a: Any!, with b: Any!) -> Unmanaged<AnyObject>! {
         guard let object = self as? NSObject else { unready("perform of what isn't an NSObject") }
         return object.perform(selector, with: a, with: b)
     }
 }
 extension NSObject {
-    @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
+    @discardableResult public func perform(_ selector: Selector!) -> Unmanaged<AnyObject>! { perform(selector, with: nil, with: nil) }
+    @discardableResult public func perform(_ selector: Selector!, with a: Any!) -> Unmanaged<AnyObject>! { perform(selector, with: a, with: nil) }
+    @discardableResult public func perform(_ selector: Selector!, with a: Any!, with b: Any!) -> Unmanaged<AnyObject>! {
         selector.send(to: self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
     }
     public func perform(_ selector: Selector, with a: Any?, afterDelay delay: TimeInterval, inModes modes: [RunLoop.Mode] = [.default]) {

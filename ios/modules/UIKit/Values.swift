@@ -596,7 +596,6 @@ open nonisolated class UIBezierPath: NSObject, NSCopying, NSSecureCoding, @unche
         guard let o = o as? UIBezierPath else { return false }
         return o === self || own == o.own && lineWidth == o.lineWidth && lineCapStyle == o.lineCapStyle && lineJoinStyle == o.lineJoinStyle && miterLimit == o.miterLimit && usesEvenOddFillRule == o.usesEvenOddFillRule && flatness == o.flatness && dash == o.dash
     }
-    open override var hash: Int { own.hashValue }
     private var dash: (lengths: [CGFloat], phase: CGFloat) = ([], 0)
     public override init() { super.init() }
     open func copy(with zone: NSZone? = nil) -> Any {

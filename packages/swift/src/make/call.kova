@@ -335,6 +335,27 @@ fn (m: mut Maker)->marked_pack(decl: u32, said: u32, pack: u32) u32 {
     if !some {
         return 0
     }
+    // What is said by one of them, `V` in a `some P<V>`, is only known when that one is.
+    let f: Frame = m.frames[m.at]
+    let of: List<u32> = m.w.types.list_of(said).clone()
+    for i, one in of {
+        if i >= list.len() || m.kind_of(one) == lang::Kd.Opened {
+            continue
+        }
+        for k, by in of {
+            if k >= list.len() || m.kind_of(by) != lang::Kd.Opened {
+                continue
+            }
+            let mark: u32 = m.w.types.part(by, 0)
+            if (
+                m.kind_of(list[k]) == lang::Kd.Opened
+                && m.w->opened_as(one, mark, lang::T_ANY) != one
+            ) {
+                list[k] = m.w.types->make(lang::Kd.Opened, m.w.types.at(list[k]).a, [mark])
+                list[i] = m.w->substitute_self(one, f.g, f.pack, lang::NO_GENERICS, f.self_type)
+            }
+        }
+    }
     return m.w.types->make(lang::Kd.Pack, 0, list)
 }
 
@@ -362,10 +383,53 @@ pub fn is_static(d: lang::Decl) bool {
     return (d.flags & lang::D_STATIC) != 0
 }
 
+// The function of the library that has the symbol which `@_silgen_name("f")` says of one without a
+// body, or 0.
+fn (m: mut Maker)->said_elsewhere(decl: u32) u32 {
+    let own_one: lang::Decl = m.w.decl(decl)
+    if own_one.kind != lang::Dk.Function || own_one.mods == 0 || own_one.node == 0 {
+        return 0
+    }
+    if m.w.field(m.w.node(own_one.node).c, lang::FN_BODY) != 0 {
+        return 0
+    }
+    let word: u32 = m.w.p.atoms->intern("_silgen_name".bytes())
+    let said: u32 = m.w.attribute_of(own_one.mods, word)
+    if said == 0 {
+        return 0
+    }
+    let name: String = m.attribute_text(said)
+    for i in 1..<m.w.decls.len() {
+        let d: lang::Decl = m.w.decl(u32(i))
+        if (
+            d.kind != lang::Dk.Function
+            || d.mods == 0
+            || !m.w.modules[usize(m.w.module_of(u32(i)))].library
+        ) {
+            continue
+        }
+        let other: u32 = m.w.attribute_of(d.mods, word)
+        if other == 0 || m.attribute_text(other) != name {
+            continue
+        }
+        m.w->type_of(u32(i))
+        if m.w.decl(u32(i)).count == own_one.count {
+            return u32(i)
+        }
+    }
+    return 0
+}
+
 // Calls a function, a subscript's getter, a case or an `init`. `args` are values of the parameters'
 // types, `self` the value, or the place of it where it may be changed.
 pub fn (m: mut Maker)->call(r: Request, args: own List<Val>, self: Val) Val {
     let d: lang::Decl = m.w.decl(r.decl)
+    let other: u32 = m->said_elsewhere(r.decl)
+    if other != 0 {
+        var there: Request = r
+        there.decl = other
+        return m->call(there, own args, self)
+    }
     let way: u8 = m->crossing(r.decl)
     if way != 0 {
         m->go_across(way, r.decl, self, args)

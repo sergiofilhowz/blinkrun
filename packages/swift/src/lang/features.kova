@@ -1,0 +1,51 @@
+// What `#if hasFeature(…)`, `#if $…` and `#if hasAttribute(…)` say of a Swift 6.4 whoever asks.
+// What a module asks for beside that is among what its files are read with. `six`: they are in the
+// language mode of Swift 6, which has what Swift 5 may ask for.
+fn has_feature(name: String, six: bool) bool {
+    match name {
+        "AsyncAwait", "EffectfulProp", "MarkerProtocol", "Actors", "ConcurrentFunctions" => {
+            return true
+        }
+        "RethrowsProtocol", "GlobalActors", "Sendable", "InheritActorContext" => return true
+        "ImplicitSelfCapture", "UnsafeInheritExecutor", "PrimaryAssociatedTypes2" => return true
+        "SpecializeAttributeWithAvailability", "UnavailableFromAsync" => return true
+        "NoAsyncAvailability", "AssociatedTypeAvailability", "Macros" => return true
+        "FreestandingExpressionMacros", "FreestandingMacros", "AttachedMacros" => return true
+        "ExtensionMacros", "ExtensionMacroAttr", "ExpressionMacroDefaultArguments" => return true
+        "MoveOnly", "MoveOnlyResilientTypes", "MoveOnlyPartialConsumption" => return true
+        "ParameterPacks", "LexicalLifetimes", "RetroactiveAttribute" => return true
+        "TypedThrows", "OptionalIsolatedParameters", "AssociatedTypeImplements" => return true
+        "BitwiseCopyable", "BitwiseCopyable2", "NoncopyableGenerics" => return true
+        "NoncopyableGenerics2", "ConformanceSuppression", "SendingArgsAndResults" => return true
+        "BorrowingSwitch", "IsolatedAny", "IsolatedAny2", "ObjCImplementation" => return true
+        "NonescapableTypes", "MemorySafetyAttributes", "ValueGenericsNameLookup" => return true
+        "AsyncExecutionBehaviorAttributes", "InlineArrayTypeSugar" => return true
+        "NonexhaustiveAttribute", "SE427NoInferenceOnExtension" => return true
+        "ConciseMagicFile", "ForwardTrailingClosures", "StrictConcurrency" => return six
+        "BareSlashRegexLiterals", "DeprecateApplicationMain" => return six
+        "ImportObjcForwardDeclarations", "DisableOutwardActorInference" => return six
+        "IsolatedDefaultValues", "GlobalConcurrency", "InferSendableFromCaptures" => return six
+        "ImplicitOpenExistentials", "RegionBasedIsolation", "DynamicActorIsolation" => return six
+        "NonfrozenEnumExhaustivity", "GlobalActorIsolatedTypesUsability" => return six
+        _ => return false
+    }
+}
+
+// Those of the library alone, which begin with a `_`, aren't told of.
+fn has_attribute(name: String) bool {
+    match name {
+        "available", "attached", "freestanding", "autoclosure", "escaping" => return true
+        "convention", "discardableResult", "dynamicCallable", "dynamicMemberLookup" => return true
+        "frozen", "globalActor", "inlinable", "usableFromInline", "inline", "main" => return true
+        "testable", "objc", "nonobjc", "objcMembers", "propertyWrapper" => return true
+        "resultBuilder", "requires_stored_property_inits" => return true
+        "warn_unqualified_access", "UIApplicationMain", "NSApplicationMain" => return true
+        "unchecked", "preconcurrency", "Sendable", "retroactive", "backDeployed" => return true
+        "NSCopying", "NSManaged", "GKInspectable", "IBAction", "IBOutlet" => return true
+        "IBDesignable", "IBInspectable", "IBSegueAction", "isolated", "concurrent" => return true
+        "unsafe", "safe", "unknown", "implementation", "abi", "nonexhaustive" => return true
+        "specialized", "export", "c", "section", "used", "exclusivity" => return true
+        "differentiable", "derivative", "transpose", "noDerivative" => return true
+        _ => return false
+    }
+}

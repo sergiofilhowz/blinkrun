@@ -382,6 +382,15 @@ ssize_t readlinkat(int folder, const char *path, char *to, size_t n) {
     return CALL4(readlinkat, OWN_FOLDER(folder), path, to, n);
 }
 int chmod(const char *path, mode_t mode) { return (int)CALL2(chmod, path, mode); }
+int lchmod(const char *path, mode_t mode) {
+    struct stat s;
+    if (lstat(path, &s)) return -1;
+    if (!S_ISLNK(s.st_mode)) return chmod(path, mode);
+    // A link has no mode of its own here.
+    if ((mode & 07777) != 0755 && (mode & 07777) != 0777)
+        __native_fail("not ready: lchmod of a link, with a mode of its own", 86);
+    return 0;
+}
 int fchmod(int file, mode_t mode) { return (int)CALL2(fchmod, file, mode); }
 int fchmodat(int folder, const char *path, mode_t mode, int flags) {
     return (int)CALL3(fchmodat, OWN_FOLDER(folder), path, mode);

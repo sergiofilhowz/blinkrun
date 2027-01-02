@@ -44,7 +44,7 @@ open class UserDefaults: NSObject, @unchecked Sendable {
     private var more: [String] = []
     private var volatile: [String: [String: Any]] = [:]
     nonisolated(unsafe) private static var one: UserDefaults?
-    open class var standard: UserDefaults { if let one { return one }; let d = UserDefaults(name: mine); one = d; return d }
+    @objc(standardUserDefaults) open class var standard: UserDefaults { if let one { return one }; let d = UserDefaults(name: mine); one = d; return d }
     open class func resetStandardUserDefaults() { one?.synchronize(); one = nil }
     private init(name: String) { self.name = name }
     public convenience override init() { self.init(name: UserDefaults.mine) }
@@ -61,6 +61,8 @@ open class UserDefaults: NSObject, @unchecked Sendable {
         for m in more { if let v = UserDefaults.domain(m).values[k] { return v } }
         return UserDefaults.domain(UserDefaults.globalDomain).values[k] ?? UserDefaults.domain(UserDefaults.registrationDomain).values[k]
     }
+    /// What it was asked for by, as Apple's says to who knows the name of this
+    @objc func _identifier() -> String? { name }
     open func string(forKey k: String) -> String? { let v = object(forKey: k); return v as? String ?? (v as? NSNumber)?.stringValue }
     open func array(forKey k: String) -> [Any]? { object(forKey: k) as? [Any] }
     open func dictionary(forKey k: String) -> [String: Any]? { object(forKey: k) as? [String: Any] }
@@ -81,7 +83,7 @@ open class UserDefaults: NSObject, @unchecked Sendable {
     open func bool(forKey k: String) -> Bool { let v = object(forKey: k); return (v as? NSNumber)?.boolValue ?? (v as? String).map { ["1", "true", "yes"].contains($0.lowercased()) } ?? false }
     open func url(forKey k: String) -> URL? {
         let v = object(forKey: k)
-        if let s = v as? String { return s.isEmpty ? nil : URL(fileURLWithPath: Paths.trimmed(Paths.squeezed(Paths.expanded(s))), isDirectory: false) }
+        if let s = v as? String { return s.isEmpty ? nil : URL(fileURLWithPath: Paths.trimmed(Paths.squeezed(Paths.expanded(s)))) }
         return (v as? Data).flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSURL.self, from: $0) }?.held
     }
 

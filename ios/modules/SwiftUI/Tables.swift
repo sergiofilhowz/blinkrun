@@ -22,8 +22,22 @@ struct ColumnOf {
     associatedtype TableColumnSortComparator: SortComparator = Self.TableColumnBody.TableColumnSortComparator
     associatedtype TableColumnBody: TableColumnContent
     @TableColumnBuilder<TableRowValue, TableColumnSortComparator> @MainActor @preconcurrency var tableColumnBody: TableColumnBody { get }
+    nonisolated static func _makeContent(content: _GraphValue<Self>, inputs: _TableColumnInputs) -> _TableColumnOutputs
 }
-@MainActor private func columns(_ c: some TableColumnContent) -> [ColumnOf] { (c as? any Columned)?.columns ?? columns(c.tableColumnBody) }
+extension TableColumnContent {
+    public nonisolated static func _makeContent(content: _GraphValue<Self>, inputs: _TableColumnInputs) -> _TableColumnOutputs {
+        let c = content.value
+        return MainActor.assumeIsolated { _TableColumnOutputs(columns: (c as? any Columned)?.columns ?? SwiftUI.columns(c.tableColumnBody)) }
+    }
+}
+/// A value that a view or a part of one is made of
+public struct _GraphValue<Value> {
+    nonisolated(unsafe) let value: Value
+    public subscript<U>(_ p: KeyPath<Value, U>) -> _GraphValue<U> { _GraphValue<U>(value: value[keyPath: p]) }
+}
+public struct _TableColumnInputs {}
+public struct _TableColumnOutputs: @unchecked Sendable { var columns: [ColumnOf] }
+@MainActor private func columns<C: TableColumnContent>(_ c: C) -> [ColumnOf] { C._makeContent(content: _GraphValue(value: c), inputs: _TableColumnInputs()).columns }
 extension Never: Identifiable { public var id: Never { fatalError() } }
 extension Never: TableColumnContent { public typealias TableRowValue = Never; public typealias TableColumnSortComparator = Never; public var tableColumnBody: Never { return fatalError() } }
 /// One that says itself what its columns are

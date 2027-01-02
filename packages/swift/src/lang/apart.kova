@@ -442,8 +442,9 @@ fn (w: mut Program)->solve_group(now: Writing, cons: []u32, vars: []u32) Solved 
             out.binds->push(type)
         }
         for n in best.notes[m.notes..] {
-            // What is said of a variable of another group may come to mean another one.
-            if n.what != Nt.Texts {
+            // What is said of a variable of another group may come to mean another one. (Who throws
+            // is a declaration.)
+            if n.what != Nt.Texts && n.what != Nt.Throws {
                 out.open = out.open || w.types.has(n.b, HAS_VAR) || w.types.has(n.c, HAS_VAR)
             }
             out.notes->push(n)

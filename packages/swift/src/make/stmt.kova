@@ -1729,6 +1729,9 @@ fn (m: mut Maker)->build(p: lang::Pick, node: u32, given: []Val) Val {
             if at < given.len() {
                 args->push(m->convert(given[at], to))
                 at += 1
+            } else {
+                // `file: StaticString = #file`
+                args->push(m->default_value(r, i, to))
             }
             continue
         }
@@ -1759,7 +1762,9 @@ fn (m: mut Maker)->append_to(array: Val, v: Val) {
         }
         m.w->type_of(one)
         let d: lang::Decl = m.w.decl(one)
-        if d.count == 1 && m.w.params[usize(d.info)].label == 0 {
+        // (Others may give arrays one more.)
+        let core: bool = m.w.module_of(one) == m.w.core_module()
+        if core && d.count == 1 && m.w.params[usize(d.info)].label == 0 {
             var place: Val = array
             place.shaky = true
             let r: Request = Request.of(one, m->pack_of(array.type), array.type, mark)

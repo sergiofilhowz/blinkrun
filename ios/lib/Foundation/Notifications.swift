@@ -49,7 +49,7 @@ open class NotificationCenter: NSObject, @unchecked Sendable {
     }
     private var named: [NSNotification.Name: [Observer]] = [:], all: [Observer] = [], count = 0
     private static let one = NotificationCenter()
-    open class var `default`: NotificationCenter { one }
+    @objc(defaultCenter) open class var `default`: NotificationCenter { one }
     public override init() {}
 
     /// `owner`: whose it is, so that it ends with it and `removeObserver(owner)` finds it.
