@@ -93,6 +93,16 @@ public struct GeometryProxy: Sendable {
     let own: Spot
     /// What a window's own buttons take of each corner. A phone has none.
     public var containerCornerInsets: RectangleCornerInsets { RectangleCornerInsets() }
+    /// How round its corners are to be to lie in those of the shape around it, if there is one that says how round its own are.
+    public var concentricCornerRadii: RectangleCornerRadii? { concentricCornerRadii(in: CGRect(origin: .zero, size: size)) }
+    public func concentricCornerRadii(in frame: CGRect) -> RectangleCornerRadii? {
+        let own = own
+        own.asked = true
+        return MainActor.assumeIsolated { own.box.flatMap { b in
+            let w = Within(box: b, shift: b.frame.origin, mirrored: b.env.layoutDirection == .rightToLeft ? b.frame.width : nil)
+            return w.around(frame)?.shape is any RoundedRectangularShape ? w.corners(frame) : nil
+        } }
+    }
     public func frame(in s: some CoordinateSpaceProtocol) -> CGRect { frame(in: s.coordinateSpace) }
     @_disfavoredOverload public func frame(in s: CoordinateSpace) -> CGRect { let own = own, size = size; if s != .local { own.asked = true }; return MainActor.assumeIsolated { own.box?.frame(in: s) ?? CGRect(origin: .zero, size: size) } }
     public func bounds(of s: NamedCoordinateSpace) -> CGRect? { let own = own; own.asked = true; return MainActor.assumeIsolated { own.box.flatMap { me in s == .scrollView ? me.scrolledRoom : sequence(first: me, next: \.over).compactMap { $0 as? Marked }.first { $0.name == "coordinateSpace" && ($0.values[0] as? NamedCoordinateSpace) == s }.map { $0.converted(to: me) } } } }

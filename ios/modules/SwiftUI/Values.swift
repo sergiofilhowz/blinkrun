@@ -36,6 +36,11 @@ public enum VerticalEdge: Int8, CaseIterable, Sendable { case top, bottom; publi
 public struct EdgeInsets: Hashable, Sendable {
     /// As much at each edge as keeps clear of the corners at both of its ends too.
     public func inset(by c: RectangleCornerInsets) -> EdgeInsets { EdgeInsets(top: top + max(c.topLeading.height, c.topTrailing.height), leading: leading + max(c.topLeading.width, c.bottomLeading.width), bottom: bottom + max(c.bottomLeading.height, c.bottomTrailing.height), trailing: trailing + max(c.topTrailing.width, c.bottomTrailing.width)) }
+    /// Only at some of them
+    public func inset(by corners: RectangleCornerInsets, edges: Edge.Set) -> EdgeInsets {
+        let all = inset(by: corners)
+        return EdgeInsets(top: edges.contains(.top) ? all.top : top, leading: edges.contains(.leading) ? all.leading : leading, bottom: edges.contains(.bottom) ? all.bottom : bottom, trailing: edges.contains(.trailing) ? all.trailing : trailing)
+    }
     public var top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat
     public init() { (top, leading, bottom, trailing) = (0, 0, 0, 0) }
     public init(top: CGFloat, leading: CGFloat, bottom: CGFloat, trailing: CGFloat) { (self.top, self.leading, self.bottom, self.trailing) = (top, leading, bottom, trailing) }
