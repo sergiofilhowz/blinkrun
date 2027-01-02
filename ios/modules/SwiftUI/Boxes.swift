@@ -179,7 +179,7 @@ struct Ground {
     final var onPixels: CGRect {
         let k = env.displayScale, r = frame
         guard k > 0, r.minX.isFinite, r.minY.isFinite, r.width.isFinite, r.height.isFinite else { return r }
-        func at(_ v: CGFloat) -> CGFloat { (v * k + 1e-4).rounded() / k }
+        func at(_ v: CGFloat) -> CGFloat { (v * k + (v < 0 ? 0 : 1e-4)).rounded() / k }
         let x = at(r.minX), y = at(r.minY)
         return CGRect(x: x, y: y, width: at(r.maxX) - x, height: at(r.maxY) - y)
     }
@@ -790,6 +790,8 @@ final class Bleeding: Around {
         let room = bled(frame, g, edges, of), q = ProposedViewSize(width: proposal.width.map { $0 + room.width - frame.width }, height: proposal.height.map { $0 + room.height - frame.height })
         var g = g
         if g.bare == nil, of.contains(.container) { g.bare = g.safe }
+        // Who doesn't mind the keyboard isn't told of it either.
+        if edges.contains(.bottom), of.contains(.keyboard), let end = g.own, let b = g.bare { g.bare!.size.height = max(b.height, end - b.minY) }
         g.safe = bled(g.safe, g, edges, of)
         if edges.contains(.bottom), of.contains(.keyboard) { g.own = nil }
         // It begins where its room does, or ends there if only the far edge is one that it goes under. Nobody puts it in the middle.

@@ -78,6 +78,22 @@ final class SpotlightTests: XCTestCase {
         XCTAssertEqual(Set(items), ["1", "2", "3"]); XCTAssertEqual(items.last, "3")
         XCTAssertEqual(ways, ["seaside"])
     }
+    func testAnActivityTellsWhatItIsAbout() {
+        let a = NSUserActivity(activityType: "dev.blinkrun.read"), other = NSUserActivity(activityType: "dev.blinkrun.read"), s = CSSearchableItemAttributeSet(contentType: .text)
+        XCTAssertNil(a.contentAttributeSet)
+        a.contentAttributeSet?.relatedUniqueIdentifier = "nobody"
+        XCTAssertNil(a.contentAttributeSet)
+        (s.title, s.relatedUniqueIdentifier) = ("A house", "1")
+        a.contentAttributeSet = s
+        s.title = "Another"
+        XCTAssertEqual(a.contentAttributeSet?.title, "A house")
+        XCTAssertFalse(a.contentAttributeSet === s)
+        a.contentAttributeSet?.relatedUniqueIdentifier = "2"
+        XCTAssertEqual(a.contentAttributeSet?.relatedUniqueIdentifier, "2")
+        XCTAssertNil(other.contentAttributeSet)
+        a.contentAttributeSet = nil
+        XCTAssertNil(a.contentAttributeSet)
+    }
     func testAnArchive() throws {
         let i = item("1", "a") { $0.keywords = ["k"]; $0.startDate = Date(timeIntervalSinceReferenceDate: 5); $0.primaryRecipients = [CSPerson(displayName: "Ana", handles: ["a@example.com"], handleIdentifier: "emailAddresses")] }
         let back = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: CSSearchableItem.self, from: NSKeyedArchiver.archivedData(withRootObject: i, requiringSecureCoding: true)))

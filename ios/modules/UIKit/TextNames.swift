@@ -25,6 +25,8 @@ public final class UITextAlternatives: NSObject, Sendable {
 /// What a keyboard proposes for an answer. Nobody proposes anything here.
 @MainActor @preconcurrency open class UIInputSuggestion: NSObject { override init() { super.init() } }
 @MainActor @preconcurrency open class UISmartReplySuggestion: UIInputSuggestion { open var smartReply: String { "" } }
+/// What a keyboard makes of words that look for photos. This one guesses no such thing, and so nobody gets one.
+@MainActor @preconcurrency public final class UIPhotoSearchSuggestion: UIInputSuggestion { public let whoValues: [String] = [], whatValues: [String] = [], whereValues: [String] = [], whenValues: [String] = [] }
 /// Room that a text keeps for words that are still to come.
 @MainActor @preconcurrency open class UITextPlaceholder: NSObject {
     private final class Gap: NSTextAttachment { override func image(forBounds b: CGRect, textContainer: NSTextContainer?, characterIndex: Int) -> UIImage? { UIImage() } }

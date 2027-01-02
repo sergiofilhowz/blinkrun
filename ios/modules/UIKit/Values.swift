@@ -625,6 +625,11 @@ open nonisolated class UIBezierPath: NSObject, NSCopying, NSSecureCoding, @unche
     open func append(_ p: UIBezierPath) { own.addPath(p.own) }
     open func apply(_ t: CGAffineTransform) { own = own.mutableCopy(using: [t])! }
     open func setLineDash(_ p: UnsafePointer<CGFloat>?, count: Int, phase: CGFloat) { dash = (p.map { Array(UnsafeBufferPointer(start: $0, count: count)) } ?? [], phase) }
+    open func getLineDash(_ p: UnsafeMutablePointer<CGFloat>?, count: UnsafeMutablePointer<Int>?, phase: UnsafeMutablePointer<CGFloat>?) {
+        if let p { for (i, x) in dash.0.enumerated() { p[i] = x } }
+        count?.pointee = dash.0.count
+        phase?.pointee = dash.1
+    }
     open var isEmpty: Bool { own.isEmpty }
     open var bounds: CGRect { own.boundingBoxOfPath }
     open var currentPoint: CGPoint { own.currentPoint }
@@ -660,6 +665,7 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     public class Configuration: NSObject, NSCopying, @unchecked Sendable {
         public internal(set) var traitCollection: UITraitCollection?, locale: Locale?
         public override init() { super.init() }
+        public required init?(coder: NSCoder) { unready("how a picture is drawn out of an archive") }
         public convenience init(traitCollection t: UITraitCollection) { self.init(); traitCollection = t }
         public convenience init(locale l: Locale?) { self.init(); locale = l }
         /// What the other one says, and for the rest what this one does
@@ -673,6 +679,7 @@ public nonisolated final class UIImage: NSObject, NSSecureCoding, @unchecked Sen
     }
     public final class SymbolConfiguration: Configuration, @unchecked Sendable {
         public let pointSize: CGFloat, weight: SymbolWeight, scale: SymbolScale
+        public required init?(coder: NSCoder) { unready("how a symbol is drawn out of an archive") }
         public init(pointSize: CGFloat, weight: SymbolWeight = .unspecified, scale: SymbolScale = .default) { (self.pointSize, self.weight, self.scale) = (pointSize, weight, scale) }
         public convenience init(textStyle s: UIFont.TextStyle, scale: SymbolScale = .default) { self.init(font: UIFont.preferredFont(forTextStyle: s), scale: Self.scale(scale)); isOfStyle = true }
         /// Beside very large words it isn't larger than they are, and beside the largest it is smaller.

@@ -319,8 +319,8 @@ extension ForEach: TableRowContent where Content: TableRowContent {
     public typealias TableRowValue = Content.TableRowValue
     public typealias TableRowBody = Never
     public var tableRowBody: Never { return fatalError() }
-    public nonisolated init<V>(_ data: Data, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TableRowValue { self.init(data: data, id: { $0.id }, content: content) }
-    public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TableRowValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
+    @_disfavoredOverload public nonisolated init<V>(_ data: Data, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where Data.Element: Identifiable, ID == Data.Element.ID, V == Content.TableRowValue { self.init(data: data, id: { $0.id }, content: content) }
+    @_disfavoredOverload public nonisolated init<V>(_ data: Data, id: KeyPath<Data.Element, ID>, @TableRowBuilder<V> content: @escaping (Data.Element) -> Content) where V == Content.TableRowValue { self.init(data: data, id: { $0[keyPath: id] }, content: content) }
 }
 extension ForEach where Data.Element: Identifiable, ID == Data.Element.ID, Content == TableRow<Data.Element> { public nonisolated init(_ data: Data) { self.init(data: data, id: { $0.id }, content: { TableRow($0) }) } }
 extension ForEach: Rowed where Content: TableRowContent { func rows(_ c: @escaping CellOf) -> AnyView { let f = content; return AnyView(ForEach<Data, ID, AnyView>(data: data, id: id) { SwiftUI.rows(f($0), c) }) } }

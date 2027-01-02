@@ -19,13 +19,13 @@ final class HostedBox: Box {
         if g.canvas.isAway(view) { return g.canvas.add(view, frame, g) }
         surround(view, g)
         if bleeds, let s = view as? UIScrollView {
-            let room = bled(frame, g, env.told("largeTitle") == true ? .bottom : .vertical), k = max(1, env.displayScale)
-            let top = (room.minY * k).rounded() / k, i = UIEdgeInsets(top: room.minY < frame.minY ? frame.minY - top : 0, left: 0, bottom: max(0, room.maxY - frame.maxY), right: 0), was = s.contentInset
-            s.contentInsetAdjustmentBehavior = .never
-            if was != i {
-                s.contentInset = i
-                if s.contentOffset.y <= -was.top + 0.01 { s.contentOffset.y = -i.top }
-            }
+            // Over the keys it ends.
+            let room = bled(frame, g, env.told("largeTitle") == true ? .bottom : .vertical, .container), k = max(1, env.displayScale)
+            let top = (room.minY * k).rounded() / k, was = s.adjustedContentInset
+            s.contentInsetAdjustmentBehavior = .always
+            s.keepsClear(of: UIEdgeInsets(top: room.minY < frame.minY ? frame.minY - top : 0, left: 0, bottom: max(0, room.maxY - frame.maxY), right: 0))
+            let now = s.adjustedContentInset
+            if was != now, s.contentOffset.y <= -was.top + 0.01 { s.contentOffset.y = -now.top }
             return g.canvas.add(s, CGRect(x: (room.minX * k).rounded() / k, y: top, width: room.width, height: room.maxY - top), g)
         }
         if let bare = g.bare {
@@ -228,7 +228,7 @@ final class FieldNode: Node, UITextFieldDelegate_ {
             let words = NSAttributedString(string: field.text?.isEmpty ?? true ? field.placeholder ?? "" : field.text!, attributes: [.font: f]).size().width
             // No lower than a line of its style, and than UIKit's field
             let h = field.text?.isEmpty ?? true ? field.empty : given.secret ? up(f.lineHeight) : max(up(f.lineHeight + max(0, f.leading)), up(f.lineHeight) + 5 / 3)
-            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + 8 * more))
+            return CGSize(width: p.width ?? (words == 0 ? NSAttributedString(string: " ", attributes: [.font: f]).size().width.rounded(.up) : up(words)) + 28 * more, height: max(34 * more, h + (field.text?.isEmpty ?? true || given.secret ? 8 : 25 / 3) * more))
         }]
     }
     override func ended() { if field.isFirstResponder { field.resignFirstResponder() }; field.removeFromSuperview() }
@@ -255,12 +255,13 @@ final class AreaNode: Node {
         Reading.by(self) { withObservationTracking { text = given.text.wrappedValue; picked = given.selection?.wrappedValue; rich = given.rich.map { ($0.text.wrappedValue, $0.selection?.wrappedValue) } } onChange: { [weak self] in self?.changedFromAnywhere() } }
         let asks = given.prompt ?? given.label.flatMap { firstWords(of: $0) }
         dress(area, env)
-        area.isEditable = env.isEnabled
+        (area.isEditable, area.allowsEditingTextAttributes) = (env.isEnabled, given.rich != nil)
         // An editor has a ground of its own, but for a plain one and one in a row.
         let isBare = given.grows || inList || (env.told("scrollContentBackground") as Visibility?) == .hidden || env.told["textEditorStyle"]?.first is PlainTextEditorStyle
         area.backgroundColor = isBare ? .clear : .systemBackground
         (area.isAccessibilityElement, area.accessibilityLabel, area.accessibilityValue, area.isField) = (true, asks?.words, text, given.grows)
-        if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false }
+        // Nothing of it is seen outside of it, the ends of its caret neither.
+        if given.grows { area.textContainerInset = .zero; area.textContainer.lineFragmentPadding = 0; area.isScrollEnabled = false; area.clipsToBounds = true }
         area.showsHorizontalScrollIndicator = given.grows
         let f = env.words
         if !same(area.font, f) { area.font = f; resize() }
@@ -312,8 +313,37 @@ final class AreaNode: Node {
     }
     private func typed(_ r: RichWords) {
         let old = r.text.wrappedValue, now = area.text ?? ""
-        if String(old.characters) != now { r.text.wrappedValue = RichWords.written(now, in: old, (r.selection?.wrappedValue ?? AttributedTextSelection(insertionPoint: old.endIndex)).typingAttributes(in: old)); if String(r.text.wrappedValue.characters) != now { changed() } }
+        var new = String(old.characters) == now ? old : RichWords.written(now, in: old, (r.selection?.wrappedValue ?? AttributedTextSelection(insertionPoint: old.endIndex)).typingAttributes(in: old))
+        new = dressed(new)
+        if new != old {
+            // With the first change by hand all of the text gets looks that it may have here.
+            if let b: Bounds = env.told("attributedTextFormattingDefinition") { new = new.held(by: b) }
+            r.text.wrappedValue = new
+            if String(r.text.wrappedValue.characters) != now { changed() }
+        }
         resize()
+    }
+    /// A text with what somebody did to its looks in the editor: bold letters, leaning ones, lines under them, other sizes.
+    private func dressed(_ t: AttributedString) -> AttributedString {
+        let want = looks(t), has = area.attributedText!, whole = NSRange(location: 0, length: want.length)
+        guard whole.length > 0, has.length == want.length else { return t }
+        var out = t
+        has.enumerateAttributes(in: whole) { a, r, _ in
+            want.enumerateAttributes(in: r) { b, r, _ in
+                guard let f = a[.font] as? UIFont, let g = b[.font] as? UIFont, let at = Range(r, in: t) else { return }
+                let now = f.fontDescriptor.symbolicTraits, was = g.fontDescriptor.symbolicTraits
+                func lined(_ k: NSAttributedString.Key) -> Text.LineStyle?? { let n = a[k] as? Int ?? 0; return n == b[k] as? Int ?? 0 ? nil : .some(n == 0 ? nil : .init(nsUnderlineStyle: NSUnderlineStyle(rawValue: n))) }
+                var font = t[at].font ?? env.font ?? .default, isOther = false
+                if now.contains(.traitBold) != was.contains(.traitBold) { (font, isOther) = (font.bold(now.contains(.traitBold)), true) }
+                if now.contains(.traitItalic) != was.contains(.traitItalic) { (font, isOther) = (font.italic(now.contains(.traitItalic)), true) }
+                if f.pointSize != g.pointSize { (font, isOther) = (font.pointSize(f.pointSize), true) }
+                if isOther { out[at].font = font }
+                if let l = lined(.underlineStyle) { out[at].underlineStyle = l }
+                if let l = lined(.strikethroughStyle) { out[at].strikethroughStyle = l }
+                if let p = (a[.paragraphStyle] as? NSParagraphStyle)?.alignment, p != (b[.paragraphStyle] as? NSParagraphStyle)?.alignment { out[at][AttributeScopes.CoreTextAttributes.TextAlignmentAttribute.self] = p == .left ? .left : p == .right ? .right : p == .center ? .center : nil }
+            }
+        }
+        return out
     }
     func typed() { guard !telling else { return }; if let r = given.rich { return typed(r) }; let now = area.text ?? ""; if given.text.wrappedValue != now { given.text.wrappedValue = now; if given.text.wrappedValue != now { changed() } }; resize() }
     func picked() {

@@ -349,10 +349,14 @@ class _Job {
     var executor: (any TaskExecutor)?
     // What is to be done when it has ended
     var ends: [() -> Void] = []
+    // The stack that tells those who hear that it is cancelled, while it does, and who waits for its end
+    var teller = 0
+    var untold: [Int] = []
     init() {}
     func cancel() {
         if cancelled { return }
         cancelled = true
+        teller = _currentStack()
         let all = handlers, jobs = children
         handlers = [:]
         // The last one first, and those of a group as they came
@@ -360,7 +364,19 @@ class _Job {
             all[at]?()
             for one in jobs where one.at == at { one.job.cancel() }
         }
+        teller = 0
+        let more = untold
+        untold = []
+        for one in more { _wake(one) }
         if sleeping != 0 { _rouse(sleeping) }
+    }
+    // One who hears of it uses what stands in the scope it was given to, so that doesn't end while they are told. As Apple's
+    // lock on a task's records: the thread is kept meanwhile.
+    func drop(_ id: Int) {
+        handlers[id] = nil
+        if teller == 0 || teller == _currentStack() { return }
+        untold.append(_currentStack())
+        while teller != 0 { _park() }
     }
     func number() -> Int { heard += 1; return heard }
     func finish() {
@@ -535,7 +551,7 @@ func withTaskCancellationHandler<T>(operation: () async throws -> T, onCancel ha
     }
     let id = job.number()
     job.handlers[id] = withoutActuallyEscaping(handler) { $0 }
-    defer { job.handlers[id] = nil }
+    defer { job.drop(id) }
     return try await operation()
 }
 

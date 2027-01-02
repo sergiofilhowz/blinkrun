@@ -68,25 +68,35 @@ final class Stage: UIView {
             if Asked.isDeep {
                 // Under one that leaves the rest to be used it is there only with all else that is under it.
                 if all.isEmpty, hidesBelow || Asked.seesBelow { all = [box(wide, [])] }
-                let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
+                let r = plate.frame, grip = grab.map { AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: stands?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), $0) }
                 return AskedPart(.other, all + [box(r, (grip.map { [$0] } ?? []) + [box(r, [view])] + (isGlass ? [!isBare ? Shells.glass(r, box) : box(r, [])] : []))])
             }
-            if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: s.now?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
+            if let r = grab { all.append(AskedPiece(plate, .button, String(system: "Sheet Grabber"), value: stands?.identifier == .large ? String(system: "Expanded") : String(system: "Half screen"), r)) }
             return AskedPart(.other, all + [view])
         }
     }
-    override func keyboardMoved() { super.keyboardMoved(); setNeedsLayout() }
+    override func keyboardMoved() {
+        super.keyboardMoved()
+        setNeedsLayout()
+        guard way == .sheet, !goes, let c = shown else { return }
+        let writes = Keyboard.isThere && Keyboard.at === hall && (Keyboard.at?.first as? UIView)?.isDescendant(of: c.view) == true, up = writes && panel == nil && !fills && heights.count > 1
+        if up != isLifted { isLifted = up; resized() }
+    }
+    /// While somebody writes in it, it stands as high as it gets, whatever was chosen.
+    private var isLifted = false
+    private var stands: UISheetPresentationController.Detent? { isLifted ? heights.last?.at : shown?.sheet.now }
     /// What shares is a sheet of its own kind: as high as its rows, off all edges, and nothing under it gets darker.
     private var panel: UIActivityViewController? { shown as? UIActivityViewController }
     private func placePanel(_ safe: UIEdgeInsets) {
         let all = heights, low = all[0].high, high = reach.map { max($0, low) } ?? all.first { $0.at.identifier == shown?.sheet.now?.identifier }?.high ?? low
         isGlass = high < full
         // On its way up it gets as wide as the screen.
-        let off: CGFloat = isGlass ? 9 * max(0, min(1, (full - 10 - high) / max(1, full - 10 - low))) : 0
-        plate.bounds = CGRect(x: 0, y: 0, width: bounds.width - 2 * off, height: high)
+        let share = isGlass ? max(0, min(1, (full - 10 - high) / max(1, full - 10 - low))) : 0, off = 9 * share
+        plate.bounds = CGRect(x: 0, y: 0, width: bounds.width - (bounds.width - UIActivityViewController.wide(bounds.size)) * share, height: high)
         plate.center = CGPoint(x: bounds.midX, y: bounds.maxY - off - high / 2 + (reach.map { max(0, low - $0) } ?? 0))
-        plate.corners = fills ? [0, 0, 0, 0] : [38, 38, 55, 55]
-        plate.safe = fills ? safe : UIEdgeInsets(top: 0, left: 0, bottom: isGlass ? 0 : safe.bottom, right: 0)
+        let foot: CGFloat = bounds.width > bounds.height ? 38 : 55
+        plate.corners = [38, 38, foot, foot]
+        plate.safe = UIEdgeInsets(top: 0, left: 0, bottom: isGlass ? 0 : safe.bottom, right: 0)
         plate.overBar = 0
     }
 
@@ -108,7 +118,7 @@ final class Stage: UIView {
         switch way {
         case .sheet where panel != nil: placePanel(safe)
         case .sheet:
-            let s = c.sheet, most = bounds.height - safe.top - safe.bottom, own = fills ? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
+            let s = c.sheet, most = bounds.height - safe.top - safe.bottom, own = fills ? most : isLifted ? stands?.height(most, in: hall?.traitCollection) ?? most : s.height(most), r = fills ? 0 : s.preferredCornerRadius, all = heights, low = all[0].high
             let high = reach.map { max($0, low) } ?? (own < most && low < full ? own + safe.bottom : full), down = reach.map { max(0, low - $0) } ?? 0
             isGlass = high < full
             if isGlass {
@@ -171,7 +181,7 @@ final class Stage: UIView {
     private var heights: [(high: CGFloat, at: UISheetPresentationController.Detent)] {
         guard let s = shown?.sheet else { return [] }
         let safe = edges, most = bounds.height - safe.top - safe.bottom, full = full
-        if let panel { return (fills ? [] : [(panel.low(bounds.width - 18), s.detents[0])]) + (panel.hasMore || fills ? [(full, s.detents.last!)] : []) }
+        if let panel { let w = UIActivityViewController.wide(bounds.size); return (panel.isBig ? [] : [(min(panel.low(w), bounds.height - 18), s.detents[0])]) + (panel.isBig || panel.hasMore(w) ? [(full, s.detents.last!)] : []) }
         if fills { return [(full, s.now ?? .large())] }
         // A middle one is none there.
         if isAtEdge, s.detents.allSatisfy({ $0.identifier == .medium || $0.identifier == .large }) { return [(full, s.detents.last!)] }
@@ -206,7 +216,13 @@ final class Stage: UIView {
         let all = heights, soon = now - speed * 0.1
         let next = speed > 1000 ? all.last { $0.high < now - 0.5 } : speed < -1000 ? all.first { $0.high > now + 0.5 } ?? all.last : all.min { abs($0.high - soon) < abs($1.high - soon) }
         if speed > 1000 ? next == nil : soon < (next?.high ?? 0) && soon < all[0].high / 2 {
-            if !c.isModalInPresentation, how.delegate?.presentationControllerShouldDismiss(how) != false { return sendAway(c, how, push: Double(speed / max(1, now))) }
+            if !c.isModalInPresentation, how.delegate?.presentationControllerShouldDismiss(how) != false {
+                guard panel != nil else { return sendAway(c, how, push: Double(speed / max(1, now))) }
+                // The delegate doesn't hear of this.
+                push = Double(speed / max(1, now))
+                c.presentingViewController?.dismiss(animated: true) { c.leftByHand() }
+                return
+            }
             how.delegate?.presentationControllerDidAttemptToDismiss(how)
         }
         stand((next ?? all[0]).at, speed)
@@ -214,6 +230,7 @@ final class Stage: UIView {
     private func stand(_ d: UISheetPresentationController.Detent, _ speed: CGFloat = 0) {
         guard let how = shown?.sheet else { return }
         let was = how.now?.identifier
+        isLifted = false
         how.selectedDetentIdentifier = d.identifier
         finds(speed)
         guard was != d.identifier else { return }
@@ -228,7 +245,7 @@ final class Stage: UIView {
     }
     /// From where it is to where it is to stand.
     private func finds(_ speed: CGFloat) {
-        guard let how = shown?.sheet, let from = reach, let to = heights.first(where: { $0.at.identifier == how.now?.identifier })?.high else { return }
+        guard let from = reach, let at = stands, let to = heights.first(where: { $0.at.identifier == at.identifier })?.high else { return }
         guard goal != to else { return }
         moving?.invalidate()
         guard abs(from - to) > 0.1 || abs(speed) > 1 else { (reach, goal, moving) = (nil, nil, nil); return place() }
@@ -253,8 +270,9 @@ final class Stage: UIView {
     private func sendAway(_ c: UIViewController, _ how: UIPresentationController, push: Double = 0) {
         self.push = push
         how.delegate?.presentationControllerWillDismiss(how)
-        c.leftByHand()
-        c.presentingViewController?.dismiss(animated: true) { how.delegate?.presentationControllerDidDismiss(how); if let p = how as? UIPopoverPresentationController { (p.delegate as? any UIPopoverPresentationControllerDelegate)?.popoverPresentationControllerDidDismissPopover(p) } }
+        let late = panel != nil
+        if !late { c.leftByHand() }
+        c.presentingViewController?.dismiss(animated: true) { if late { c.leftByHand() }; how.delegate?.presentationControllerDidDismiss(how); if let p = how as? UIPopoverPresentationController { (p.delegate as? any UIPopoverPresentationControllerDelegate)?.popoverPresentationControllerDidDismissPopover(p) } }
     }
     private var push = 0.0
     /// What has the tint below it is grey while it is there, from the moment when it comes to that when it goes, if nothing below can be used.
@@ -340,7 +358,7 @@ final class Stage: UIView {
     }
     /// The app says that what is below can be used while it is as high as it is.
     private var isOpen: Bool {
-        guard way == .sheet, let c = shown, case let s = c.sheet, panel == nil, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = s.now else { return false }
+        guard way == .sheet, let c = shown, case let s = c.sheet, panel == nil, let free = s.largestUndimmedDetentIdentifier, let most = s.detents.first(where: { $0.identifier == free }), let now = stands else { return false }
         return now.height(1000) <= most.height(1000)
     }
     /// How dark it makes what is below.
@@ -360,7 +378,8 @@ final class Stage: UIView {
     override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
         let dark = traitCollection.userInterfaceStyle == .dark, share = share, shade = shade * share * rest
         if shade > 0 { list.fill(.rect(bounds), .color(CGColor(gray: 0, alpha: shade))) }
-        guard isGlass, !isBare, share > 0 else { return }
+        // What shares has its rim and its shadow as a page too.
+        guard isGlass || panel != nil, !isBare, share > 0 else { return }
         list.save()
         defer { list.restore() }
         if share != 1, let tip {
@@ -375,7 +394,7 @@ final class Stage: UIView {
         }
         defer { if share < 1, way != .sheet { list.restore() } }
         let r = plate.frame, k = r.width / plate.bounds.width, shape = Outline.rounded(r, plate.corners.map { $0 * k }, smooth: true)
-        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, sheet: way == .sheet, body: shape, dark: dark)
+        Looks.glass(into: list, tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, sheet: way == .sheet && panel == nil, body: shape, dark: dark)
         if way == .popover, let c = shown?.popoverPresentationController?.backgroundColor { list.fill(tip.map { .path(Looks.balloon(r, plate.corners[0] * k, $0)) } ?? shape, .color(Looks.ink(c, traitCollection))) }
         if let v = shown?.viewIfLoaded, v.isDye, let c = v.backgroundColor { Looks.glass(into: list, shape, tint: Looks.ink(c, traitCollection), small: 0, shade: false, dark: dark) }
     }
@@ -525,6 +544,7 @@ extension UIViewController {
         // What is asked for from then on is the other one. Its own delegate is asked no more.
         (other.adapted, other.modalPresentationStyle) = (nil, adapted ?? .automatic)
         other.isStandIn = true
+        other.settlesHow()
         if other.presentationController?.delegate == nil { other.presentationController?.delegate = d }
         return other
     }
@@ -552,7 +572,7 @@ extension UIPopoverPresentationController {
     /// of SwiftUI's is in the middle then. As measured for 264 places on a phone.
     func place(_ size: CGSize, in s: UIView, safe: UIEdgeInsets, end: CGFloat) -> (CGRect, tip: CGPoint?) {
         let m = popoverLayoutMargins, (most, least) = (max(10, m.left), max(10, m.right)), high = max(10, safe.top) + max(0, m.top - 10), all = CGRect(x: 0, y: high, width: s.bounds.width, height: end - high - max(0, m.bottom - 10)), (left, right, arrow) = (safe.left + most, all.maxX - safe.right - least, Self.arrow)
-        let whole = sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? all, from = whole.intersection(all), (x, y) = (from.midX, from.midY)
+        let whole = sourceView.map { let r = follows?() ?? sourceRect; return $0.convert(r.isNull ? $0.bounds : r, to: s) } ?? (sourceItem ?? barButtonItem)?.frame(in: s) ?? all, from = whole.intersection(all), (x, y) = (from.midX, from.midY)
         var best: (r: CGRect, tip: CGPoint, to: UIPopoverArrowDirection, far: CGFloat, half: CGFloat)?
         /// Where a side begins that is that long, which is whole points from where what it comes from does, and how far that is from where it would be: 1 is as far as its arrow can go.
         func along(_ start: CGFloat, _ high: CGFloat, _ long: CGFloat, _ from: CGFloat, _ to: CGFloat) -> (at: CGFloat, far: CGFloat) { let mid = start + high / 2, at = min(max(start + ((high - long) / 2 + 1e-4).rounded(.down), from), to - long); return (at, abs(min(max(mid - long / 2, from), to - long) + long / 2 - mid) / max(1, long / 2 - arrow)) }

@@ -3,6 +3,7 @@ import gfx
 import net
 import std
 import std::mem
+import web
 
 // The side of the app: it says what it wants and goes on, and takes what the pages have said when
 // the bell rings. The pages run on a thread of their own, which begins with the first thing that is
@@ -58,7 +59,9 @@ pub struct Door {
     pictures: std::Receiver<Moved>,
 }
 
-pub fn Door.open(fonts: own Typefaces, is_offline: bool) Door {
+// `hour`: where waits are passed over, see `kv_hour` in `c.h`; or 0.
+pub fn Door.open(fonts: own Typefaces, is_offline: bool, hour: u64) Door {
+    share_hour(hour)
     // More than anybody says before the pages come to hear it: who says more waits for them.
     let line = std::Channel<Heard>.new(4096)
     let pictures = std::Channel<Moved>.new(4096)
@@ -184,6 +187,7 @@ fn ask(pages: u64, note: Note) List<u8> {
     say(pages, note.framed(), 0)
     var answer = List<u8>.filled(c::kv_pages_answered(pages), 0)
     c::kv_pages_take_answer(pages, mut answer, answer.len())
+    web::set_clocks_ahead(ahead())
     return answer
 }
 
@@ -220,11 +224,22 @@ fn is_heard_here(port: u16) bool {
     return c::kv_pages_listens(port)
 }
 
-// The time of the pages is so many milliseconds ahead of the machine's: said before the first of
-// them.
 #c(never_blocks)
-pub fn set_ahead(ms: f64) {
-    c::kv_pages_set_ahead(ms)
+fn share_hour(hour: u64) {
+    c::kv_pages_share(hour)
+}
+
+// Whether somebody passes over the time that there is nothing to do: then so many milliseconds have
+// gone by, or something has come, or it is as if they had begun anew.
+#c(never_blocks)
+fn rests(ms: f64) bool {
+    return c::kv_pages_rest(ms)
+}
+
+// By how much that is ahead of the machine's: it only goes on while the pages rest.
+#c(never_blocks)
+fn ahead() f64 {
+    return c::kv_pages_ahead()
 }
 
 #c(never_blocks)

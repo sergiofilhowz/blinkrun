@@ -143,6 +143,7 @@ public final class CTLine: _CTKind, @unchecked Sendable {
         defer {
             if units.contains(where: { $0 >= 0x900 && $0 < 0x1800 }) { spaceSyllables(units); joinSyllables(units) }
             settle()
+            if text.length > 0 { annotate() }
             if let ways { arrange(ways, units) }
         }
         while at < units.count {
@@ -285,6 +286,14 @@ public final class CTRun: _CTKind, @unchecked Sendable {
         for (k, near) in closes where k + 1 < glyphs.count { out.advances[k] -= near; out.advances[k + 1] += near; out.places[k + 1] -= near }
         return out
     }
+    /// The small words over its letters and beside them, if it is the first that they belong to. How much higher or lower it is for them.
+    var notes: [RubyLine] = [], over: CGFloat = 0, under: CGFloat = 0
+    /// How much of its first advance is before the glyph, where a line begins, and how much of its last one lies under small words of the next run.
+    var opens: CGFloat = 0, cedes: CGFloat = 0
+    /// How far its letters are over the line that they stand on
+    var raised: CGFloat { number(looks[.init(kCTBaselineOffsetAttributeName as String)]).map { CGFloat($0) } ?? 0 }
+    /// What is told of how far a glyph takes the pen
+    func told(_ k: Int) -> CGFloat { advances[k] - (k == 0 ? opens : 0) - (k + 1 == advances.count ? cedes : 0) }
     /// How many letters that aren't there it stands for, where a line was cut.
     var covers: Int?
     /// Where its line begins in the text that this one was cut from: who asks for letters' places is told those of the text.
@@ -296,22 +305,26 @@ public final class CTRun: _CTKind, @unchecked Sendable {
         let out = CTRun(font, source, looks, start + by)
         out.writer = writer
         out.isLeftward = isLeftward
-        var pen = places.first ?? 0
+        (out.over, out.under) = (over, under)
+        var pen = (places.first ?? 0) - opens
         for k in glyphs.indices {
             defer { pen += advances[k] }
             guard keep(indices[k]) else { continue }
             if let w = words[k] { out.words[out.glyphs.count] = w }
             out.pairs[out.glyphs.count] = pairs[k]
+            if k == 0 { (out.notes, out.opens) = (notes, opens) }
+            out.cedes = k + 1 == advances.count ? cedes : 0
             out.glyphs.append(glyphs[k]); out.texts.append(texts[k]); out.indices.append(indices[k] + by); out.places.append(places[k]); out.ups.append(ups[k]); out.advances.append(advances[k]); out.pens.append(pen)
         }
         return out
     }
     func part(_ r: CFRange) -> Range<Int> { r.location..<(r.length == 0 ? glyphs.count : r.location + r.length) }
     /// How high it stands and how low it hangs, and what is left free under it.
-    var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { delegate.map { ($0.calls.getAscent($0.ref), $0.calls.getDescent($0.ref), 0) } ?? { let h = font.heights(of: letters, up: font.ascentOfCore, for: source); return (h.up, h.down, h.lead) }() }
+    var heights: (up: CGFloat, down: CGFloat, lead: CGFloat) { let h = bare; return (h.up + over, h.down + under, h.lead) }
+    private var bare: (up: CGFloat, down: CGFloat, lead: CGFloat) { delegate.map { ($0.calls.getAscent($0.ref), $0.calls.getDescent($0.ref), 0) } ?? { let h = font.heights(of: letters, up: font.ascentOfCore, for: source); return (h.up, h.down, h.lead) }() }
     private var letters: [UInt32] { texts.flatMap { $0.unicodeScalars.map(\.value) } }
     /// How high it stands in a frame or a text layer.
-    var high: CGFloat { delegate == nil ? font.heights(of: letters, up: font.ascentOfFrames, for: source).up : heights.up }
+    var high: CGFloat { delegate == nil ? font.heights(of: letters, up: font.ascentOfFrames, for: source).up + over : heights.up }
     var delegate: CTRunDelegate? { looks[.init(kCTRunDelegateAttributeName as String)] as? CTRunDelegate }
     /// A colour of Core Text's own, or of UIKit under the name that it uses.
     private func ink(_ own: CFString, _ kits: String) -> CGColor? { (looks[.init(own as String)] ?? looks[.init(kits)]).map { ($0 as? any CoreColored)?.cgColor ?? ($0 as! CGColor) } }
@@ -320,7 +333,7 @@ public final class CTRun: _CTKind, @unchecked Sendable {
         ctx.saveGState()
         let at = ctx.textPosition, left = places[first], wide = r.reduce(0) { $0 + advances[$1] }
         // What lies under the letters, and how far they are off their line, goes by where y goes up here, whichever way up the letters are.
-        let off = number(looks[.init(kCTBaselineOffsetAttributeName as String)]).map { CGFloat($0) } ?? 0
+        let off = raised
         if off != 0 { ctx.textPosition.y += off }
         if let c = ink(kCTBackgroundColorAttributeName, "NSBackgroundColor") { let (up, down, _) = heights; ctx.saveGState(); ctx.setFillColor(c); ctx.fill(CGRect(x: at.x + left, y: at.y + off - down, width: wide, height: up + down)); ctx.restoreGState() }
         if let s = (looks[.init("NSShadow")] as? any CoreShaded)?.cast { ctx.setShadow(offset: s.offset, blur: s.blur, color: s.color) }
@@ -354,6 +367,7 @@ public final class CTRun: _CTKind, @unchecked Sendable {
         }
         ctx.restoreButClips()
         if looks[.init("NSStrikethrough")] != nil { ctx.saveGState(); if off != 0 { ctx.textPosition.y += off }; ctx.setFillColor(ink(kCTForegroundColorAttributeName, "NSColor") ?? .black); rule("NSStrikethrough", ink("NSStrikethroughColor" as CFString, "NSStrikethroughColor"), source.strike); ctx.restoreGState() }
+        if first == 0 { for n in notes { ctx.textPosition = CGPoint(x: at.x + left, y: at.y + n.up); for run in n.runs { run.draw(ctx, run.glyphs.indices) } } }
         ctx.textPosition = at
     }
 }
@@ -416,8 +430,8 @@ public func CTFontGetUnderlinePosition(_ f: CTFont) -> CGFloat { f.underline.pos
 public func CTRunGetStatus(_ r: CTRun) -> CTRunStatus { r.isLeftward ? .rightToLeft : [] }
 public func CTRunGetAttributes(_ r: CTRun) -> CFDictionary { Dictionary(uniqueKeysWithValues: r.looks.map { ($0.key.rawValue as NSString, $0.key.rawValue == kCTFontAttributeName as String && !(r.writer ?? "").isEmpty ? r.font.lent(as: r.writer!) : $0.value) }) as NSDictionary as CFDictionary }
 public func CTRunGetStringIndices(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CFIndex>) { for (i, k) in r.part(range).enumerated() { out[i] = r.base + r.indices[k] } }
-public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { for (i, k) in r.part(range).enumerated() { out[i] = CGPoint(x: r.places[k], y: r.ups[k]) } }
-public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { for (i, k) in r.part(range).enumerated() { out[i] = CGSize(width: r.advances[k], height: 0) } }
+public func CTRunGetPositions(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGPoint>) { for (i, k) in r.part(range).enumerated() { out[i] = CGPoint(x: r.places[k], y: r.ups[k] + r.raised) } }
+public func CTRunGetAdvances(_ r: CTRun, _ range: CFRange, _ out: UnsafeMutablePointer<CGSize>) { for (i, k) in r.part(range).enumerated() { out[i] = CGSize(width: r.told(k), height: 0) } }
 public func CTRunDraw(_ r: CTRun, _ ctx: CGContext, _ range: CFRange) { r.draw(ctx, r.part(range)) }
 public final class CTTypesetter: _CTKind, @unchecked Sendable {
     public var _cfType: CFTypeID { 302 }

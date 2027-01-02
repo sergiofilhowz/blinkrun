@@ -264,7 +264,7 @@ final class RowBox: Around {
         asks = edits && (n as? ListNode)?.choice?.many == true
         (deletes, moves) = (edits && deeds.deletes && !asks, edits && deeds.moves)
         if deletes || asks { own.leading += 40 }
-        if moves { own.trailing += 37 }
+        if moves { own.trailing += 32 }
         super.init(Flexible(.init(most: .infinity), .init(least: n.env.defaultMinListRowHeight), .leading, RowRoom(own, b, n), n), n)
     }
     /// It is as wide as the list, and what needs more room than that goes out at both sides.
@@ -316,7 +316,7 @@ final class RowBox: Around {
     /// Where the sign is that takes it away.
     var sign: CGRect? { deletes ? CGRect(x: turned ? frame.maxX - insets.leading - 23 : frame.minX + insets.leading + 1.333, y: frame.midY - 10.833, width: 21.667, height: 21.667) : nil }
     /// Where the handle is that it is carried by.
-    var handle: CGRect? { moves ? CGRect(x: turned ? frame.minX + insets.trailing + 0.667 : frame.maxX - insets.trailing - 22, y: frame.midY - 5.333, width: 21.333, height: 10.667) : nil }
+    var handle: CGRect? { moves ? CGRect(x: turned ? frame.minX + insets.trailing + 1.357 : frame.maxX - insets.trailing - 22.807, y: frame.midY - 5.473, width: 21.45, height: 10.946) : nil }
     func says(_ name: String, _ v: Bool? = nil) -> Bool {
         func look(_ b: Box) -> Bool { if let m = b as? Marked, m.name == name { return v == nil || m.values[0] as? Bool == v }; return b.inside.contains(where: look) }
         return look(own)
@@ -328,7 +328,7 @@ final class RowBox: Around {
         pen.list.layer(opacity: part)
         if let sign { Looks.minus(into: pen.list, at: CGPoint(x: sign.midX - k * 40 * (1 - part), y: mid), env.traits) }
         if let circle { Looks.choice(into: pen.list, at: CGPoint(x: circle.x - k * 40 * (1 - part), y: mid), on: isChosen, tint: Looks.ink(UIColor(cgColor: env.tintInk), env.traits), env.traits) }
-        if let handle { let x = handle.midX + k * 40 * (1 - part); Looks.handle(into: pen.list, at: CGPoint(x: pen.snap(x), y: mid), env.traits) }
+        if let handle { let x = handle.midX + k * 40 * (1 - part); Looks.handle(into: pen.list, at: CGPoint(x: x, y: mid), env.traits) }
         pen.list.restore()
     }
     func look(_ pen: Pen) {
@@ -380,8 +380,8 @@ final class RowBox: Around {
         func line(_ from: CGFloat, _ to: CGFloat, _ y: CGFloat) { all.append(CGRect(x: from, y: y, width: to - from, height: 1)) }
         if kind == .whole, first, !bare.contains(.top) { line(r.minX, r.maxX, r.minY) }
         // Under a bar a plain list has one over its very first row.
-        // `listRowInsets` don't move the end of a line.
-        let gap = (kind.side > 0 ? kind.inset + (moves ? 37 : 0) : 16) + (self.list?.keeps.trailing ?? 0)
+        // `listRowInsets` don't move the end of a line, nor does the handle of a row that can be carried.
+        let gap = (kind.side > 0 ? kind.inset : 16) + (self.list?.keeps.trailing ?? 0)
         let end = said(.listRowSeparatorTrailing) ?? (turned ? r.minX + gap : r.maxX - gap)
         if kind == .plain, isVeryFirst, !isLit, !bare.contains(.top) { line(turned ? end : text, turned ? text : end, r.minY) }
         // The line goes with what is next to it too.

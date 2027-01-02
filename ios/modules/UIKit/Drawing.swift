@@ -17,6 +17,7 @@ import QuartzCore
     public init(filters: [ListFilter] = [], share: CGFloat = 1, blend: CGBlendMode = .normal, _ make: @escaping (CGRect) -> Ink) { (self.filters, self.share, self.blend, self.make) = (filters, share, blend, make) }
     var isLayer: Bool { !filters.isEmpty || share < 1 || blend != .normal }
 }
+extension NSAttributedString.Key { static let ruby = NSAttributedString.Key(kCTRubyAnnotationAttributeName as String) }
 extension NSAttributedString.Key { @_spi(Modules) public static let heldInk = NSAttributedString.Key("BlinkrunInk"), dots = NSAttributedString.Key("BlinkrunDots") }
 
 extension NSAttributedString {
@@ -131,6 +132,10 @@ extension NSAttributedString {
     /// Letters that are written alike, in parts where not all go to the right.
     @MainActor private func write(_ a: [NSAttributedString.Key: Any], _ units: [UInt16], _ range: Range<Int>, _ t: TextLines, stop: CGFloat, _ x: CGFloat, _ y: CGFloat, _ usual: UIFont, _ color: Ink, _ tint: CGColor?, _ line: TextLines.Line, into list: DisplayList) {
         let wants = t.rooms[range.lowerBound]
+        if let words = t.rubies[range.lowerBound] {
+            let main = list.inked == nil ? a[.foregroundColor].flatMap { ($0 as? UIColor)?.cgColor }.map { Ink.color($0) } ?? color : .color(.black)
+            for w in words { w.font.write(Array(w.text.utf16)[...], pens: { _ in 0 }, x: x + t.pens[range.lowerBound] + w.at.x, y: y - w.at.y, ink: w.color.map { .color($0) } ?? main, into: list) }
+        }
         guard let ways = t.ways else { return write(a, units, range, wants, { t.pens[$0] }, t.pens[range.lowerBound], stop: stop, x, y, usual, color, tint, line, into: list) }
         var units = units
         for (i, c) in ways.turned where range.contains(i) { units[i] = c }

@@ -265,7 +265,7 @@ final class KeysView: UIView {
     private var words: [String] {
         guard hasRow, !isLogin, input?.autocorrectionType != .no else { return ["", "", ""] }
         let s = before
-        if s.isEmpty { return tongue.isEnglish ? ["I", "The", "I\u{2019}m"] : ["", "", ""] }
+        if s.isEmpty { return tongue.isEnglish && !(input is UISearchTextField) ? ["I", "The", "I\u{2019}m"] : ["", "", ""] }
         guard let last = s.split(whereSeparator: \.isWhitespace).last, s.last?.isWhitespace == false else { return ["", "", ""] }
         let one = quotes.0 + last + quotes.1
         return tongue.turns ? ["", "", one] : [one, "", ""]

@@ -22,6 +22,8 @@ public nonisolated struct UIBarButtonItemVisibilityPriority: RawRepresentable, H
 }
 extension UINavigationItem {
     @_foreign("UINavigationItemTitleAlignment") public nonisolated enum TitleAlignment: Int, Sendable { case automatic, leading, center }
+    /// In the middle is where a phone has it anyway.
+    public var titleAlignment: TitleAlignment { get { more?.stands ?? .automatic } set { if newValue == .leading { unready("a title at the start of its bar") }; says(\.stands, newValue) } }
     public var navigationBarMinimization: UIBarMinimization { get { more?.shrinks ?? UIBarMinimization() } set { if [.onScrollDown, .onScrollUp].contains(newValue.minimizationBehavior) { unready("a bar at the top that grows small while one scrolls") as Void }; says(\.shrinks, newValue) } }
     /// Only a phone that folds has such a bar.
     public var verticalBarCompressionBehavior: UIVerticalBarCompressionBehavior { get { more?.squeezes ?? .automatic } set { says(\.squeezes, newValue) } }

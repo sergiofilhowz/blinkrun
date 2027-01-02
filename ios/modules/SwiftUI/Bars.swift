@@ -317,29 +317,6 @@ struct Slides: Equatable { let up: Bool, stays: Bool, frees: Bool; var rests = f
     }
 }
 
-/// A large title gives way to the small one in a time of its own, once it is all under the bar, wherever the finger is by then: it fades where it goes on with
-/// the page, and the small one comes from below it, out of a blur, as the bar gets its veil. Measured on Apple's simulator (iOS 27.2).
-@MainActor final class Handover {
-    private var isOver: Bool?, began = 0.0, from: (small: CGFloat, large: CGFloat) = (0, 1)
-    /// How much there is of the small one and of its veil, and how much is left of the large one.
-    private func now() -> (small: CGFloat, large: CGFloat) {
-        let to: CGFloat = isOver == true ? 1 : 0, t = Frame.time - began
-        guard t < 1 else { return (to, 1 - to) }
-        func left(_ response: Double, _ damping: Double) -> CGFloat {
-            let w = 2 * .pi / response, d = damping * w, b = w * (1 - damping * damping).squareRoot()
-            return b < 0.001 ? (1 + w * t) * exp(-w * t) : exp(-d * t) * (cos(b * t) + d / b * sin(b * t))
-        }
-        let small = to + (from.small - to) * left(0.45, 1), large = 1 - to + (from.large - 1 + to) * left(0.25, 0.8)
-        return (max(0, min(1, small)), max(0, min(1, large)))
-    }
-    func at(_ over: Bool, moves: Bool) -> (small: CGFloat, large: CGFloat) {
-        if isOver != over { (from, began) = isOver == nil || !moves ? ((over ? 1 : 0, over ? 0 : 1), 0) : (now(), Frame.time); isOver = over }
-        let n = now()
-        if began > 0, Frame.time - began < 1 { Frame.moves = true }
-        return n
-    }
-}
-
 /// Has a bar whose buttons may have no room.
 @MainActor protocol Overflows: Node { func refits() }
 
@@ -480,7 +457,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private var looked = false
     private struct Link_ { let id: AnyHashable, to: () -> any View, off: (() -> Void)? }
     /// What is over a screen: a large title, or something else that a list begins right after.
-    private struct Head: Equatable { let large: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, isSolid: Bool, named: Called.Same?, slides: Slides?, climbs: Bool }
+    private struct Head: Equatable { let large: Bool, /* what the next one takes over, be there a title or not */ leans: Bool, tall: CGFloat, tight: Bool, drawer: Seek.At?, closes: Bool, scheme: ColorScheme?, isSolid: Bool, named: Called.Same?, slides: Slides?, climbs: Bool }
     private var heads: [Head] = []
     private lazy var goesBack = DismissAction { [weak self] in self?.back() }
     private var top: Node? { deep > 0 ? over[deep - 1].node : root }
@@ -651,8 +628,8 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         if was !== top {
             // A screen that one comes back to has its bar again, and what is in it makes room.
             if slid > 0, heads.count <= deep || heads[deep].slides?.rests != true { (top?.firstScroll?.scroll)?.contentOffset.y -= slid; slids[deep] = 0; slide = nil }
-            // Who has the focus in a screen that another one covers gets it back.
-            if let was, !was.gone, let host, let from = host.hearer, from.ups().contains(where: { $0 === was }) { focus.append((WeakNode(node: was), WeakField(field: host.view.window?.holder))) }
+            // Who has the focus in a screen that another one covers gets it back, but for the field that one searches with.
+            if let was, !was.gone, let host, let from = host.hearer, from.env.told["searchField"] == nil, from.ups().contains(where: { $0 === was }) { focus.append((WeakNode(node: was), WeakField(field: host.view.window?.holder))) }
             if let i = focus.lastIndex(where: { $0.screen.node === top }) { let to = focus[i].field; focus.removeSubrange(i...); host?.settled { _ = to.field?.becomeFirstResponder() } }
             reshaped()
         }
@@ -732,15 +709,15 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     private func head(_ i: Int, _ n: Notes) -> Head {
         let at = n.seeks(in: self), under = at == .under || at == .pulled
         let large = !n.isSought && isLarge(i, n)
-        return Head(large: large, tall: large ? ScreenBox.tall(env) + n.more : 0, tight: large || n.slides != nil || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true && !n.climbs, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same, slides: n.slides, climbs: n.climbs)
+        return Head(large: large, leans: leans(i, n), tall: large ? ScreenBox.tall(env) + n.more : 0, tight: large || n.slides != nil || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true && !n.climbs, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same, slides: n.slides, climbs: n.climbs)
     }
     private func isLarge(_ i: Int, _ n: Notes) -> Bool {
         // A phone on its side has no room for it.
         if env.verticalSizeClass == .compact { return false }
-        // One without a title has no room for one, whatever the screen before it has.
-        guard n.title != nil || i == 0 && !n.items.isEmpty || n.mode == .large else { return false }
-        return switch n.mode { case .large?: true; case .inline?: false; default: i == 0 || heads[i - 1].large }
+        // A screen that is pushed and has no title leaves no room for one. The first does, for the sake of its buttons.
+        return (n.title != nil || i == 0 && !n.items.isEmpty) && leans(i, n)
     }
+    private func leans(_ i: Int, _ n: Notes) -> Bool { switch n.mode { case .large?: true; case .inline?: false; default: i == 0 || heads[i - 1].leans } }
     /// The view for a value, by what the screens so far say of its kind.
     private func destination(_ v: AnyHashable) -> (any View)? {
         var found: (any View)?
@@ -840,8 +817,10 @@ extension EnvironmentValues {
         self[told: "inBar"] = [at]
         self[told: "labelStyle"] = [IconOnlyLabelStyle()]
         self[told: "imageScale"] = [Image.Scale.large]
-        (font, controlSize, lineLimit, multilineTextAlignment) = (.system(size: barWords, weight: .medium), .regular, 1, .leading)
+        (font, controlSize, lineLimit, multilineTextAlignment) = (barFont, .regular, 1, .leading)
     }
+    /// What the words of a bar are written with, but for who confirms: that is heavier.
+    var barFont: Font { .system(size: barWords).weight(.medium) }
 }
 extension Plate {
     /// Black on the bar's glass, and white on the tint of the one that confirms.
@@ -857,6 +836,8 @@ extension Plate {
 /// Words in a bar, that no view has.
 final class TitleBox: Box, Drawn {
     let words: String, font: UIFont, scheme: ColorScheme?, looks: [NSAttributedString.Key: Any], ink: UIColor
+    /// Under a large title
+    var isSmall = false
     /// `said`: what the app said of all such words
     init(_ w: String, _ f: UIFont, _ s: ColorScheme? = nil, said: [NSAttributedString.Key: Any] = [:], ink: UIColor = .label, _ n: Node) { (words, font, scheme, looks, self.ink) = (w, said[.font] as? UIFont ?? f, s, said, ink); super.init(n) }
     private var string: NSAttributedString { NSAttributedString(string: words, attributes: looks.merging([.font: font]) { a, _ in a }) }
@@ -865,7 +846,7 @@ final class TitleBox: Box, Drawn {
         let s = string.lines(width: p.width ?? .infinity, atMost: 1, font: font).size
         // Words that are cut off take all the room there is.
         let isCut = p.width.map { string.lines(width: .infinity, atMost: 1, font: font).size.width > $0 + 0.34 } == true
-        return CGSize(width: isCut ? p.width! : up(s.width), height: up(s.height) + (font.pointSize > 17 ? 0 : 1 / 3))
+        return CGSize(width: isCut ? p.width! : up(s.width), height: up(s.height) + (font.pointSize > 17 || isSmall ? 0 : 1 / 3))
     }
     func look(_ pen: Pen) { let s = string, l = s.lines(width: frame.width + 0.5, atMost: 1, font: font); s.write(l, at: CGPoint(x: pen.snap(frame.minX), y: pen.snap(frame.minY + (frame.height - l.size.height) / 2)), font: font, color: Looks.ink(ink, env.lit(scheme).traits), into: pen.list) }
 }
@@ -944,6 +925,7 @@ final class ScreenBox: Box, Drawn {
         let wide = at(.largeSubtitle).flatMap(\.boxes).first, small = at(.subtitle).flatMap(\.boxes).first, text = notes.under
         line = shows && middle.isEmpty && !notes.noTitle ? small ?? text.map { TitleBox($0, .own(.caption1), notes.scheme, ink: .secondaryLabel, n) } : nil
         bigLine = large && shows ? wide ?? text.map { TitleBox($0, .own(.caption2, .medium), notes.scheme, ink: .secondaryLabel, n) } : nil
+        (bigLine as? TitleBox)?.isSmall = true
         self.more = bigLine == nil ? 0 : notes.more
         super.init(n)
         func pieces(_ all: [(bare: Bool, flush: Bool, at: ToolbarItemPlacement.Own, boxes: [Box], parts: Bool)]) -> [Piece] {
@@ -1288,14 +1270,11 @@ final class ScreenBox: Box, Drawn {
         if up > 0 { rising(list, pen) }
         defer { if up > 0 { list.restore() } }
         for one in middle { one.write(pen) }
-        guard hand.small > 0, title ?? called != nil else { return }
-        if hand.small < 1 {
-            list.layer(opacity: hand.small, filters: [.blur(4 * (1 - hand.small))])
-            list.transform(CGAffineTransform(translationX: 0, y: 14.5 * (1 - hand.small)))
+        guard title ?? called != nil else { return }
+        Handover.small(hand.small, into: list) {
+            if let title { title.look(pen) } else { called?.write(pen) }
+            line?.write(pen)
         }
-        if let title { title.look(pen) } else { called?.write(pen) }
-        line?.write(pen)
-        if hand.small < 1 { list.restore() }
     }
     /// What stands in a bar that gets small goes up with what is under it, and fades and loses its edges on the way. Measured on Apple's simulator (iOS 27.2).
     private func rising(_ list: DisplayList, _ pen: Pen) {
@@ -1305,7 +1284,7 @@ final class ScreenBox: Box, Drawn {
     /// On glass the prompt is made of what is under it.
     private func prompt(_ b: Box, _ v: CGFloat?) { if let f = (b as? HostedBox)?.view as? UITextField {
         f.vibrance = v
-        f.attributedPlaceholder = v != nil ? nil : f.placeholder.map { NSAttributedString(string: $0, attributes: [.font: f.font ?? .systemFont(ofSize: 17), .foregroundColor: UIColor.secondaryLabel]) }
+        f.attributedPlaceholder = f.placeholder.map { NSAttributedString(string: $0, attributes: v != nil ? [.font: f.font ?? .systemFont(ofSize: 17)] : [.font: f.font ?? .systemFont(ofSize: 17), .foregroundColor: UIColor.secondaryLabel]) }
     } else { b.inside.forEach { prompt($0, v) } } }
     /// The field as it comes out under the title: a bar first, and words once it is nearly as high as it will be.
     private func drawer(_ b: Box, _ pen: Pen) {

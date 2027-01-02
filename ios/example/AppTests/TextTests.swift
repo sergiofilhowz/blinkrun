@@ -81,7 +81,11 @@ import XCTest
         w.layoutIfNeeded()
         still.becomeFirstResponder()
         for _ in 0..<5 { still.insertText("\n") }
-        XCTAssertEqual(low(still, in: s), 196, accuracy: 0.4)
+        // An empty last line has the room under the text in sight, too; other lines four points.
+        XCTAssertEqual(low(still, in: s), 188.67, accuracy: 0.4)
+        s.contentOffset.y = 0
+        still.insertText("x")
+        XCTAssertEqual(low(still, in: s), 196.67, accuracy: 0.4)
         still.resignFirstResponder()
     }
     /// An editor is as high as its words where nobody says how high, and a view of UIKit that grows gets the room that it wants.
