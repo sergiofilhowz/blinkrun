@@ -626,9 +626,17 @@ extension UITextViewDelegate {
         case "paste:": isEditable && UIPasteboard.general.numberOfItems > 0
         case "selectAll:": hasText && picked.length < textStorage.length
         case "select:": hasText && picked.length == 0
+        case "find:", "findNext:", "findPrevious:": findInteraction != nil
+        case "findAndReplace:": findInteraction != nil && isEditable
+        case "useSelectionForFind:": findInteraction != nil && picked.length > 0
         default: super.canPerformAction(action, withSender: sender)
         }
     }
+    open override func find(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: false) }
+    open override func findAndReplace(_ sender: Any?) { findInteraction?.presentFindNavigator(showingReplace: true) }
+    open override func findNext(_ sender: Any?) { findInteraction?.findNext() }
+    open override func findPrevious(_ sender: Any?) { findInteraction?.findPrevious() }
+    open override func useSelectionForFind(_ sender: Any?) { if picked.length > 0 { findInteraction?.searchText = (text as NSString).substring(with: picked) } }
     open override func copy(_ sender: Any?) { if picked.length > 0 { UIPasteboard.general.string = (text as NSString).substring(with: picked) } }
     open override func cut(_ sender: Any?) { copy(sender); if isEditable { put("", in: picked) } }
     open override func paste(_ sender: Any?) { if isEditable, let s = UIPasteboard.general.string { insertText(s) } }

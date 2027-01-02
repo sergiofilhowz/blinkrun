@@ -38,6 +38,20 @@ import XCTest
         XCTAssertNil(i.activeFindSession)
         w.isHidden = true
     }
+    func testItIsFoundByTheActionsOfAMenu() throws {
+        let (t, w) = text(), i = try XCTUnwrap(t.findInteraction)
+        XCTAssertTrue(t.canPerformAction(#selector(UIResponder.find(_:)), withSender: nil))
+        XCTAssertFalse(t.canPerformAction(#selector(UIResponder.useSelectionForFind(_:)), withSender: nil))
+        t.selectedRange = NSRange(location: 40, length: 3)
+        t.useSelectionForFind(nil)
+        XCTAssertEqual(i.searchText, "dog")
+        t.find(nil)
+        XCTAssertTrue(i.isFindNavigatorVisible)
+        i.dismissFindNavigator()
+        t.isFindInteractionEnabled = false
+        XCTAssertFalse(t.canPerformAction(#selector(UIResponder.find(_:)), withSender: nil))
+        w.isHidden = true
+    }
     func testWhatIsFoundIsReplaced() throws {
         let (t, w) = text(), i = try XCTUnwrap(t.findInteraction)
         i.presentFindNavigator(showingReplace: true)

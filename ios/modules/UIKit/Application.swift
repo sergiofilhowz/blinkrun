@@ -293,7 +293,7 @@ extension UIApplication {
 
 @MainActor @preconcurrency open class UIScene: UIResponder {
     @_foreign public nonisolated enum ActivationState: Int, Sendable { case unattached = -1, foregroundActive, foregroundInactive, background }
-    @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem? }
+    @MainActor @preconcurrency public final class ConnectionOptions: NSObject { public internal(set) var urlContexts: Set<UIOpenURLContext> = [], userActivities: Set<NSUserActivity> = [], handoffUserActivityType: String?, sourceApplication: String?, shortcutItem: UIApplicationShortcutItem?, notificationResponse: UNNotificationResponse? }
     @MainActor @preconcurrency public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
     public let session: UISceneSession
     open var activationState = ActivationState.foregroundActive, title: String! = "", delegate: (any UISceneDelegate)?

@@ -140,7 +140,7 @@ import CoreGraphics
     open var keyCommands: [UIKeyCommand]? { nil }
     open var undoManager: UndoManager? { next?.undoManager }
     open var editingInteractionConfiguration: UIEditingInteractionConfiguration { .default }
-    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:"]
+    @_spi(Modules) public static let edits: Set<String> = ["cut:", "copy:", "paste:", "pasteAndMatchStyle:", "select:", "selectAll:", "delete:", "toggleBoldface:", "toggleItalics:", "toggleUnderline:", "find:", "findAndReplace:", "findNext:", "findPrevious:", "useSelectionForFind:"]
     /// Whether this one takes the action itself: any that its class declares, and the standard ones only if another class than this has them.
     open func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         guard let has = action._holder(in: self) else { return false }
@@ -166,6 +166,11 @@ import CoreGraphics
     open func toggleBoldface(_ sender: Any?) {}
     open func toggleItalics(_ sender: Any?) {}
     open func toggleUnderline(_ sender: Any?) {}
+    open func find(_ sender: Any?) {}
+    open func findAndReplace(_ sender: Any?) {}
+    open func findNext(_ sender: Any?) {}
+    open func findPrevious(_ sender: Any?) {}
+    open func useSelectionForFind(_ sender: Any?) {}
     open func buildMenu(with builder: any UIMenuBuilder) {}
     open func validate(_ command: UICommand) {}
     open func updateUserActivityState(_ activity: NSUserActivity) {}
