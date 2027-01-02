@@ -505,7 +505,20 @@ final class BarButton: UIControl {
             return PageTurn.Button(at: p.frame.offsetBy(dx: frame.minX, dy: frame.minY), plate: plate, sign: sign)
         }
     }
-    func paint(into list: DisplayList, scale: CGFloat, buttons: Bool) {
+    /// Whether words stand large under the bar now.
+    var hasLarge: Bool { isLarge && up < tall && (topItem?.largeTitle ?? title)?.isEmpty == false }
+    /// Those alone.
+    func paintLarge(into list: DisplayList, scale: CGFloat) {
+        guard isLarge, up < tall, let title = topItem?.largeTitle ?? title else { return }
+        let up = (up * scale).rounded() / scale, look = look(scrolled: isOver), ink = Looks.ink(.label, traitCollection)
+        let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .own(.largeTitle, .bold, size: BarSize.title(traitCollection)), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
+        list.save()
+        if up > 0 { list.clip(.rect(CGRect(x: 0, y: head, width: bounds.width, height: tall))) }
+        s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > big ? 6.67 : BarSize.lead(traitCollection)) - up), size: l.size)).origin, font: f, color: ink, into: list)
+        if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + big - 7 - up), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
+        list.restore()
+    }
+    func paint(into list: DisplayList, scale: CGFloat, buttons: Bool, large shows: Bool = true) {
         let dark = traitCollection.userInterfaceStyle == .dark, gone = (gone * scale).rounded() / scale, up = (up * scale).rounded() / scale, large = isLarge, over = convert(CGPoint.zero, to: window).y, r = CGRect(x: -2, y: -max(over, 0) - 2, width: bounds.width + 4, height: max(over, 0) + 2 + head)
         let share = max(0, min(1, (gone - (large ? isStacked && folds.field == 0 ? tall : 36 : 0)) / 16)), look = look(scrolled: share > 0)
         // All that the bar is high, with a large title and what is under it.
@@ -516,14 +529,7 @@ final class BarButton: UIControl {
         }
         let ink = Looks.ink(.label, traitCollection)
         if let (s, l, r) = asks { s.write(l, at: r.origin, font: .own(.footnote), color: ink, into: list) }
-        if large, up < tall, let title = topItem?.largeTitle ?? title {
-            let said = look.largeTitleTextAttributes.merging(largeTitleTextAttributes ?? [:]) { a, _ in a }, f = said[.font] as? UIFont ?? .own(.largeTitle, .bold, size: BarSize.title(traitCollection)), s = NSAttributedString(string: title, attributes: said.merging([.font: f]) { a, _ in a }), l = s.lines(width: bounds.width - 32, atMost: 1, font: f)
-            list.save()
-            if up > 0 { list.clip(.rect(CGRect(x: 0, y: head, width: bounds.width, height: tall))) }
-            s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + (tall > big ? 6.67 : BarSize.lead(traitCollection)) - up), size: l.size)).origin, font: f, color: ink, into: list)
-            if let (s, l, f) = bigUnder { s.write(l, at: mirrored(CGRect(origin: CGPoint(x: 16, y: head + big - 7 - up), size: l.size)).origin, font: f, color: Looks.ink(.secondaryLabel, traitCollection), into: list) }
-            list.restore()
-        }
+        if shows { paintLarge(into: list, scale: scale) }
         if !buttons, let v = topItem?.titleView { list.save(); list.transform(CGAffineTransform(translationX: v.frame.minX, y: v.frame.minY)); v.layer.writeOwn(into: list, scale: scale); list.restore() }
         if buttons { for p in lead + trail { p.paint(self, into: list) } }
         if let at, let (s, l, f) = words(bounds.width - 32) {
@@ -802,7 +808,7 @@ extension UINavigationControllerDelegate {
             // One that grows out of a view of this one: that isn't in the picture of the screen.
             let k = traitCollection.displayScale, grows = back || pull != nil ? nil : next.flatMap { n in n.preferredTransition?.source(on: shown, of: n) }, zoom = grows.map { PageTurn.Zoom($0, in: self, scale: k) }
             grows?.view.layer.away = true
-            seen { kept = PageTurn(page: page(k), buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(k), back: back, pull: pull) }
+            seen { kept = PageTurn(page: page(k), buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(k), back: back, pull: pull); kept?.wasLarge = own.navigationBar.hasLarge }
             grows?.view.layer.away = false
             kept?.zoom = zoom
         }
@@ -836,10 +842,10 @@ extension UINavigationControllerDelegate {
         /// The app goes somewhere else while a finger has one of its screens: that screen is where the finger leads to.
         func stops() { guard let p = pull else { return }; p.by.stops(); ends(p.by.goes ?? true) }
         override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { stops() } }
-        private func page(_ scale: CGFloat) -> DisplayList {
+        private func page(_ scale: CGFloat, large: Bool = true) -> DisplayList {
             let list = DisplayList(), bar = own.navigationBar
             room.layer.writeOwn(into: list, scale: scale)
-            if !bar.isHidden { list.transform(CGAffineTransform(translationX: 0, y: bar.frame.minY)); bar.paint(into: list, scale: scale, buttons: false) }
+            if !bar.isHidden { list.transform(CGAffineTransform(translationX: 0, y: bar.frame.minY)); bar.paint(into: list, scale: scale, buttons: false, large: large) }
             return list
         }
         override func paint(_ layer: CALayer, into list: DisplayList, scale: CGFloat) {
@@ -850,7 +856,14 @@ extension UINavigationControllerDelegate {
                 if !own.isNavigationBarHidden { for b in own.navigationBar.buttons(scale) { list.append(b.plate); list.append(b.sign) } }
                 return
             }
-            turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, buttons: own.isNavigationBarHidden ? [] : own.navigationBar.buttons(scale)) { list.append(page(scale)) }
+            // A large title that a finger leads back to is where it belongs from the start, over both screens, unless the upper one has one too.
+            let bar = own.navigationBar, stands = turn.pull != nil && turn.back && !turn.wasLarge && !turn.isZoom && !bar.isHidden && bar.hasLarge
+            turn.look(into: list, bounds, ground: Looks.ink(.systemBackground, traitCollection), scale: scale, turned: effectiveUserInterfaceLayoutDirection == .rightToLeft, buttons: own.isNavigationBarHidden ? [] : bar.buttons(scale)) { list.append(page(scale, large: !stands)) }
+            guard stands, let pull = turn.pull else { return }
+            list.layer(opacity: pull.goes == false ? max(0, min(1, pull.part * 4)) : 1)
+            list.transform(CGAffineTransform(translationX: 0, y: bar.frame.minY))
+            bar.paintLarge(into: list, scale: scale)
+            list.restore()
         }
         func show(_ c: UIViewController?) {
             if let p = ownPass, let c, c === p.to, shown !== c { ownPass = nil; host.kept = nil; return passes(p.passing, c, p.before) }

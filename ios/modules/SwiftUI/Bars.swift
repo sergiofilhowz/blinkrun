@@ -220,8 +220,8 @@ extension Notes {
 /// Has screens one over the other, and shows the last.
 @MainActor protocol Navigates: Node {
     func go(from n: Node, _ v: Any?, _ to: (() -> any View)?)
-    /// Whether what a link leads to lies over it: its row is marked for so long, until a finger lets that go away.
-    func leads(_ n: Node, _ v: Any?) -> Bool
+    /// How much the row of a link is marked: all of it while what it leads to lies over it, or comes, and less and less once that has begun to go.
+    func leads(_ n: Node, _ v: Any?) -> CGFloat
     func back()
     /// While something says so, a screen of its own over the others.
     func lead(_ by: AnyObject, _ to: (() -> any View)?, off: (() -> Void)?)
@@ -378,7 +378,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         let p = PagePull(width: screen.frame.width, grip: grip) { [weak self] in
             guard let self else { return }
             // The path is shorter from here on, and the row that led there goes back to how it was.
-            if pull?.goes == true { back() }
+            if pull?.goes == true { if let last = over.last { marked = (over.count - 1, last.id, Frame.time - 0.06) }; back() }
             if pull?.goes != nil { self.host?.redrawn() }
             self.screen?.canvas?.view.setNeedsDisplay()
         } over: { [weak self] _ in self?.drawn() }
@@ -492,7 +492,10 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         /// What shows now is kept once, as something else comes.
         func turns(_ back: Bool) { if !turned { turned = true; self.turns(back: back) } }
         let mine = columns == nil ? steps : []
-        if columns == nil, mine.map(\.id) != over.map(\.id) { turns(mine.count < over.count) }
+        if columns == nil, mine.map(\.id) != over.map(\.id) {
+            if mine.count > over.count { marked = (over.count, mine[over.count].id, .infinity) } else if mine.count < over.count, pull == nil { marked = (mine.count, over[mine.count].id, Frame.time) }
+            turns(mine.count < over.count)
+        }
         var inner = env
         inner[told: "inStack"] = [true]
         if columns != nil { inner[told: "column"] = [WeakNode(node: self)] }
@@ -685,13 +688,19 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
     }
     private struct Led: Hashable { let by: ObjectIdentifier, no: Int }
     private var ledCount = 0
-    func leads(_ n: Node, _ v: Any?) -> Bool {
-        guard pull?.goes != true, let from = screen(of: n) else { return false }
+    func leads(_ n: Node, _ v: Any?) -> CGFloat {
+        guard let from = screen(of: n) else { return 0 }
         let at = from === root ? 0 : (over.firstIndex { $0.node === from } ?? over.count) + 1
-        guard at < over.count else { return false }
-        if let l = over[at].id.base as? Led { return l.by == ObjectIdentifier(n) }
-        return (v as? AnyHashable).map { over[at].id == [AnyHashable(at), $0] as AnyHashable } ?? false
+        func isIt(_ id: AnyHashable) -> Bool { if let l = id.base as? Led { return l.by == ObjectIdentifier(n) }; return (v as? AnyHashable).map { id == [AnyHashable(at), $0] as AnyHashable } ?? false }
+        if at < over.count, pull?.goes != true { return isIt(over[at].id) ? 1 : 0 }
+        guard let marked, marked.at == at, isIt(marked.id) else { return 0 }
+        // As the screen goes its row is marked a moment longer, and pale soon.
+        let left = min(1, 1 - (Frame.time - marked.since - 0.06) / 0.11)
+        if left > 0, left < 1 || marked.since < .infinity { Frame.moves = true }
+        return max(0, left)
     }
+    /// What lay, or will lie, over a screen, and since when it goes.
+    private var marked: (at: Int, id: AnyHashable, since: Double)?
     /// The stack that put the last screen here, if that is one in a column.
     private var flowing: (any Navigates)? { over.last?.of?.node as? any Navigates }
     func go(from n: Node, _ v: Any?, _ to: (() -> any View)?) {
