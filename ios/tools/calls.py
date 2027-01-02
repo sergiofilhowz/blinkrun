@@ -168,7 +168,12 @@ def asks(owner, kind, said, more):
             body += f"; {call} = new"
         needs = "" if free or isStatic or said.kind in ("init", "case") else "var me = self; _ = me; "
         g = f"<{', '.join(said.generics)}>" if said.generics else ""
-        w = f" where {', '.join(said.where)}" if said.where else ""
+        where = list(said.where)
+        # (What has an ID can be told apart, which its declaration takes as said.)
+        for t in dict.fromkeys(re.findall(r"(?<![\w.])([\w.]+)\.ID\b", " ".join(where + [a[1] for a in args]))):
+            if t in " ".join(said.generics) and not any(re.match(re.escape(t) + r"\s*:\s*Identifiable", x) for x in where + said.generics): where.append(f"{t}: Identifiable")
+        w = f" where {', '.join(where)}" if where else ""
+        more = more + [f"{t}: Identifiable" for t in dict.fromkeys(re.findall(r"(?<![\w.])([\w.]+)\.ID\b", " ".join(more))) if not any(re.match(re.escape(t) + r"\s*:\s*Identifiable", x) for x in more)]
         effects = (" async" if "async" in said.effects else "") + (" throws" if "throws" in said.effects else "")
         static = "static " if not free and (isStatic or said.kind in ("init", "case")) else ""
         one = f"{alone}{static}func t_{g}({', '.join(takes)}){effects}{w} {{ {needs}{body} }}"

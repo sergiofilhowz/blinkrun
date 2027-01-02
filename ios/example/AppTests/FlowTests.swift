@@ -75,4 +75,44 @@ import XCTest
         show(Kept(m: m)); try await tap("Row 1"); XCTAssertNotNil(look("Count 0")); m.count = 1
         try await Task.sleep(for: .milliseconds(200)); XCTAssertNotNil(look("Count 1"))
     }
+
+    // MARK: Lists of what may be changed
+
+    private struct Leaf: Identifiable, Hashable { let id: Int; var name: String; var on = false; var inside: [Leaf]? }
+    private struct Tree: View {
+        @State private var all = [Leaf(id: 1, name: "One", inside: [Leaf(id: 2, name: "Two"), Leaf(id: 3, name: "Three")]), Leaf(id: 4, name: "Four")]
+        var body: some View {
+            VStack { Text("On: \(all.flatMap { [$0] + ($0.inside ?? []) }.filter(\.on).map(\.name).joined(separator: " "))"); List($all, children: \.inside) { $one in Button("Turn \(one.name)") { one.on.toggle() }.buttonStyle(.borderless) } }
+        }
+    }
+    /// What is in a branch is changed through the branch.
+    func testATreeWhoseRowsChangeIt() async throws {
+        show(Tree())
+        let row = try XCTUnwrap(look("Turn One")).accessibilityFrame
+        for p in [CGPoint(x: 361, y: row.midY), CGPoint(x: 60, y: row.midY)] { let f = Finger(p, in: w); f.down(); f.up(); try await Task.sleep(for: .milliseconds(600)) }
+        XCTAssertNotNil(look("On: One"))
+        try await tap("Turn Three")
+        XCTAssertNotNil(look("On: One Three"))
+    }
+    private struct Picks: View {
+        @State private var all = [Leaf(id: 1, name: "One"), Leaf(id: 2, name: "Two")]
+        @State private var some: Set<Int> = [1]
+        @State private var one: Int?
+        var body: some View {
+            VStack { List($all, selection: $some) { $l in Text(l.name) }; List($all, id: \.id, selection: $one) { $l in Button("To \(l.name)") { l.name += "!" } }; List(0..<2, selection: $some) { Text("A \($0)"); Text("B \($0)") } }
+        }
+    }
+    func testListsWithAChoice() async throws {
+        show(Picks())
+        try await tap("To Two")
+        XCTAssertNotNil(look("Two!")); XCTAssertNotNil(look("One"))
+        // Of numbers, what is said of each is one row.
+        let a = try XCTUnwrap(look("A 1")).accessibilityFrame, b = try XCTUnwrap(look("B 1")).accessibilityFrame
+        XCTAssertEqual(a.midY, b.midY, accuracy: 0.5); XCTAssertLessThan(a.maxX, b.minX)
+    }
+    func testWordsOfStyles() {
+        show(VStack { Text("H").accessibilityHeading(.h1); Text(12.5, format: .currency(code: "EUR").attributed).environment(\.locale, Locale(identifier: "de_DE")); Text("A").accessibilityLabel("Alpha") })
+        XCTAssertTrue(look("H")?.accessibilityTraits.contains(.header) == true)
+        XCTAssertNotNil(look("12,50\u{a0}€")); XCTAssertNotNil(look("Alpha")); XCTAssertNil(look("A"))
+    }
 }

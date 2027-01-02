@@ -230,7 +230,9 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated init(_ i: DateInterval) { own = .between(i.start, i.end) }
     public nonisolated init(timerInterval r: ClosedRange<Date>, pauseTime: Date? = nil, countsDown: Bool = true, showsHours: Bool = true) { own = .span(r, pauseTime, countsDown, showsHours) }
     public nonisolated init<S: NSObject>(_ v: S, formatter f: Formatter) { own = .key(LocalizedStringKey(stringInterpolation: { var i = LocalizedStringKey.StringInterpolation(literalCapacity: 0, interpolationCount: 1); i.appendInterpolation(v, formatter: f); return i }())) }
-    public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatOutput == String { own = .formed(Formed(v, format)) }
+    public nonisolated init<S: ReferenceConvertible>(_ v: S, formatter f: Formatter) { self.init(v as! NSObject, formatter: f) }
+    public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == String { own = .formed(Formed(v, format)) }
+    public nonisolated init<F: FormatStyle>(_ v: F.FormatInput, format: F) where F.FormatInput: Equatable, F.FormatOutput == AttributedString { own = .live(Live(v, format)) }
     nonisolated var words: String { switch own { case .verbatim(let s): s; case .key(let k): k.words(Whereabouts()); case .formed(let f): f.said; case .between(let a, let b): Self.say(a, b, Whereabouts()); case .attributed(let a): String(a.characters); case .image: "\u{FFFC}"; case .live(let l): String(l.say(Date(), Whereabouts()).characters); case .date(let d, _): "\(d)"; case .span(let r, _, _, _): "\(r)"; case .both(let a, let b): a.words + b.words } }
     /// The words that somebody wrote, which aren't those of a date.
     nonisolated var wrote: String { switch own { case .verbatim, .key: words; case .both(let a, let b): a.wrote + b.wrote; default: "" } }
@@ -275,7 +277,13 @@ public struct Text: Equatable, Basic, @unchecked Sendable {
     public nonisolated func customAttribute<T: TextAttribute>(_ a: T) -> Text { look("customAttribute", a) }
     public nonisolated func speechSpellsOutCharacters(_ on: Bool = true) -> Text { look("speechSpellsOutCharacters", on) }
     public nonisolated func speechAlwaysIncludesPunctuation(_ on: Bool = true) -> Text { look("speechAlwaysIncludesPunctuation", on) }
+    public nonisolated func speechAdjustedPitch(_ by: Double) -> Text { look("speechAdjustedPitch", by) }
+    public nonisolated func speechAnnouncementsQueued(_ on: Bool = true) -> Text { look("speechAnnouncementsQueued", on) }
+    public nonisolated func accessibilityHeading(_ l: AccessibilityHeadingLevel) -> Text { look("accessibilityHeading", l) }
     public nonisolated func accessibilityLabel(_ t: Text) -> Text { look("accessibilityLabel", t) }
+    public nonisolated func accessibilityLabel(_ k: LocalizedStringKey) -> Text { accessibilityLabel(Text(k)) }
+    @_disfavoredOverload public nonisolated func accessibilityLabel(_ r: LocalizedStringResource) -> Text { accessibilityLabel(Text(r)) }
+    @_disfavoredOverload public nonisolated func accessibilityLabel<S: StringProtocol>(_ s: S) -> Text { accessibilityLabel(Text(s)) }
     public nonisolated func accessibilityTextContentType(_ t: AccessibilityTextContentType) -> Text { look("accessibilityTextContentType", t) }
 
 }

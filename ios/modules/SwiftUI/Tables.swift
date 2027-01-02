@@ -305,12 +305,18 @@ extension OutlineGroup where Parent: TableRowContent, Parent == Leaf {
         })
     }
 }
-extension OutlineGroup where Data.Element: Identifiable, ID == Data.Element.ID, Parent == TableRow<Data.Element>, Leaf == TableRow<Data.Element>, Subgroup == TableRow<Data.Element> {
-    /// Its rows are those of the table, each with what is in it under it.
-    public nonisolated init<DataElement>(_ data: Data, children: KeyPath<DataElement, Data?>) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element {
-        func all(_ d: Data) -> [One] { d.map { e in One(id: e.id, leaf: { TableRow(e) }, inner: nil, under: e[keyPath: children].map { d in { all(d) } }) } }
-        self.all = all(data)
+/// Its rows are those of the table, each with what is in it under it.
+extension OutlineGroup where ID == Data.Element.ID, Parent: TableRowContent, Parent == Leaf, Leaf == Subgroup, Data.Element == Parent.TableRowValue, Data.Element: Identifiable {
+    nonisolated private init(of root: some Sequence<Data.Element>, _ id: @escaping (Data.Element) -> ID, _ children: @escaping (Data.Element) -> Data?, _ row: @escaping (Data.Element) -> Leaf) {
+        func all(_ d: some Sequence<Data.Element>) -> [One] { d.map { e in One(id: id(e), leaf: { row(e) }, inner: nil, under: children(e).map { d in { all(d) } }) } }
+        self.all = all(root)
     }
+    public nonisolated init<DataElement>(_ data: Data, children: KeyPath<DataElement, Data?>) where ID == DataElement.ID, Parent == TableRow<DataElement>, Leaf == TableRow<DataElement>, Subgroup == TableRow<DataElement>, DataElement: Identifiable, DataElement == Data.Element { self.init(of: data, { $0.id }, { $0[keyPath: children] }) { TableRow($0) } }
+    public nonisolated init<DataElement>(_ root: DataElement, children: KeyPath<DataElement, Data?>) where ID == DataElement.ID, Parent == TableRow<DataElement>, Leaf == TableRow<DataElement>, Subgroup == TableRow<DataElement>, DataElement: Identifiable, DataElement == Data.Element { self.init(of: CollectionOfOne(root), { $0.id }, { $0[keyPath: children] }) { TableRow($0) } }
+    public nonisolated init<DataElement>(_ data: Data, children: KeyPath<DataElement, Data?>, @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(of: data, { $0.id }, { $0[keyPath: children] }, content) }
+    public nonisolated init<DataElement>(_ root: DataElement, children: KeyPath<DataElement, Data?>, @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(of: CollectionOfOne(root), { $0.id }, { $0[keyPath: children] }, content) }
+    public nonisolated init<DataElement>(_ data: Data, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>, @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(of: data, { $0[keyPath: id] }, { $0[keyPath: children] }, content) }
+    public nonisolated init<DataElement>(_ root: DataElement, id: KeyPath<DataElement, ID>, children: KeyPath<DataElement, Data?>, @TableRowBuilder<DataElement> content: @escaping (DataElement) -> Leaf) where ID == DataElement.ID, DataElement: Identifiable, DataElement == Data.Element { self.init(of: CollectionOfOne(root), { $0[keyPath: id] }, { $0[keyPath: children] }, content) }
 }
 extension OutlineSubgroupChildren: TableRowContent { public typealias TableRowValue = Never; public typealias TableRowBody = Never; public var tableRowBody: Never { return fatalError() } }
 extension Optional: TableRowContent where Wrapped: TableRowContent { public typealias TableRowBody = Never; public var tableRowBody: Never { return fatalError() } }

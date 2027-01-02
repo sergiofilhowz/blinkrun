@@ -12,6 +12,12 @@ final class Live: Equatable, @unchecked Sendable {
         say = { write(at($1).format(source.value($0))) }
         next = { now, w in at(w).discreteInput(after: source.value(now)).flatMap(source.moment) }
     }
+    /// What says the same at any time, in the language around it.
+    init<F: FormatStyle>(_ v: F.FormatInput, _ style: F) where F.FormatOutput == AttributedString {
+        key = AnyHashable([AnyHashable(style.format(v)), AnyHashable(style)])
+        say = { style.taken(to: $1.locale, $1.zone, $1.calendar).format(v) }
+        next = { _, _ in nil }
+    }
     static func == (a: Live, b: Live) -> Bool { a === b || a.key == b.key }
 }
 
