@@ -30,6 +30,8 @@ pub struct Environment implements std::Equality {
     pub fullscreen: bool,
     // No letters are smaller than this.
     pub least_font: f32,
+    // A web view of an app, where sheets may say what only WebKit knows.
+    pub in_app: bool,
 }
 
 pub fn Environment.desktop(width: f32, height: f32, scale: f32) Environment {
@@ -52,6 +54,7 @@ pub fn Environment.desktop(width: f32, height: f32, scale: f32) Environment {
         scripting: true,
         fullscreen: false,
         least_font: 0.0,
+        in_app: false,
     }
 }
 

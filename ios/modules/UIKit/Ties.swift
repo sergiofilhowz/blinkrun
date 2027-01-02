@@ -89,7 +89,7 @@ struct Side {
     private func open(in up: Int? = nil) -> (at: [Sum], long: [Sum]) {
         var at = [Sum(), Sum()]
         for a in 0...1 { let v = solvers[a].unknown(free: true); if let up, up >= 0 { at[a] = items[up].at[a] }; at[a].add(v, 1) }
-        return (at, [Sum(solvers[0].unknown(free: false)), Sum(solvers[1].unknown(free: false))])
+        return (at, [Sum(solvers[0].unknown(free: false, length: true)), Sum(solvers[1].unknown(free: false, length: true))])
     }
     /// Something with no view: a guide, or the room between two views.
     func gap(_ guide: UILayoutGuide? = nil, in space: Int, of up: Int? = nil) -> Int { let o = open(in: up); items.append(Item(guide: guide, at: o.at, long: o.long, space: space)); return items.count - 1 }
@@ -185,34 +185,10 @@ struct Side {
         if r == .lessThanOrEqual { sum.scale(-1) }
         rules.append(Rule(axis: s.axis, weight: p, sum: sum, equal: r == .equal, from: from))
     }
-    /// The way from one line to another is as long as something else, or as another way.
-    private func tieWays(_ c: NSLayoutConstraint, _ axis: Int) {
-        guard Side(c.firstAttribute).axis == axis else { return }
-        var sum = Sum(-c.constant)
-        func add(_ way: Stretch?, _ one: AnyObject?, _ a: NSLayoutAttribute, _ k: Double) -> Bool {
-            guard let way else {
-                let s = Side(a)
-                guard s.kind != .none else { return true }
-                guard let (i, g) = item(one, other: nil, s) else { return false }
-                self.add(i, s, g, k, into: &sum)
-                return true
-            }
-            let turned = (NSLayoutConstraint.view(way.from)?.superview ?? root).effectiveUserInterfaceLayoutDirection == .rightToLeft
-            let s = Side(way.starts, turned: turned), t = Side(way.ends, turned: turned), k = turned && way.starts.readsAlong ? -k : k
-            guard let (i, gi) = item(way.from, other: way.to, s), let (j, gj) = item(way.to, other: way.from, t) else { return false }
-            let same = common(items[i].space, items[j].space)
-            self.add(j, t, gj, k, into: &sum); lift(&sum, s.axis, k, from: items[j].space, to: same)
-            self.add(i, s, gi, -k, into: &sum); lift(&sum, s.axis, -k, from: items[i].space, to: same)
-            return true
-        }
-        guard add(c.span, c.firstItem, c.firstAttribute, 1), add(c.other, c.secondItem, c.secondAttribute, -c.multiplier) else { return }
-        if c.relation == .lessThanOrEqual { sum.scale(-1) }
-        rules.append(Rule(axis: axis, weight: c.priority.rawValue, sum: sum, equal: c.relation == .equal, from: c))
-    }
     private func tie(_ c: NSLayoutConstraint, _ axis: Int) {
-        if c.span != nil || c.other != nil { return tieWays(c, axis) }
         let turned = (root === c.firstItem ? root : NSLayoutConstraint.view(c.firstItem)?.superview ?? root).effectiveUserInterfaceLayoutDirection == .rightToLeft
         let s = Side(c.firstAttribute, turned: turned), t = Side(c.secondAttribute, turned: turned)
+        if c.spans != nil { if s.axis == axis { far(c, turned) }; return }
         guard s.axis == axis, let (i, gi) = item(c.firstItem, other: c.secondItem, s) else { return }
         // Where it reads from the right, farther on is farther to the left.
         let flips = turned && (c.firstAttribute.readsAlong || c.secondAttribute.readsAlong), r = !flips || c.relation == .equal ? c.relation : c.relation == .lessThanOrEqual ? .greaterThanOrEqual : .lessThanOrEqual, far = flips ? -c.constant : c.constant
@@ -220,6 +196,26 @@ struct Side {
         // One that is gone says nothing any more.
         guard let (j, gj) = item(c.secondItem, other: c.firstItem, t) else { return }
         tie(i, s, r, j, t, c.multiplier, far, c.priority.rawValue, gi, gj, from: c)
+    }
+    /// One that measures how far it is from one place to another.
+    private func far(_ c: NSLayoutConstraint, _ turned: Bool) {
+        typealias Place = (i: Int, side: Side, guide: UILayoutGuide?, times: Double)
+        func places(_ span: AnchorGap?, _ one: AnyObject?, _ a: NSLayoutAttribute, _ k: Double) -> [Place]? {
+            guard let span else { let s = Side(a, turned: turned); return item(one, other: nil, s).map { [($0.0, s, $0.1, k)] } }
+            let from = Side(span.begins, turned: turned), to = Side(span.ends, turned: turned), k = turned && (span.begins.readsAlong || span.ends.readsAlong) ? -k : k
+            guard let a = item(span.from, other: span.to, from), let b = item(span.to, other: span.from, to) else { return nil }
+            return [(b.0, to, b.1, k), (a.0, from, a.1, -k)]
+        }
+        guard var all = places(c.spans?.0, c.firstItem, c.firstAttribute, 1) else { return }
+        if c.secondAttribute != .notAnAttribute { guard let more = places(c.spans?.1, c.secondItem, c.secondAttribute, -c.multiplier) else { return }; all += more }
+        var sum = Sum(-c.constant)
+        let those = all.filter { $0.side.kind != .length }, same = those.dropFirst().reduce(those.first.map { items[$0.i].space } ?? -1) { common($0, items[$1.i].space) }
+        for p in all {
+            add(p.i, p.side, p.guide, p.times, into: &sum)
+            if p.side.kind != .length { lift(&sum, p.side.axis, p.times, from: items[p.i].space, to: same) }
+        }
+        if c.relation == .lessThanOrEqual { sum.scale(-1) }
+        rules.append(Rule(axis: Side(c.firstAttribute).axis, weight: c.priority.rawValue, sum: sum, equal: c.relation == .equal, from: c))
     }
     private func wide(_ i: Int) -> Double { wides?[i] ?? 0 }
     /// What a view says of its own size
@@ -299,7 +295,7 @@ struct Side {
         func size(_ i: Int) -> CGSize { CGSize(width: snap(solvers[0].value(items[i].long[0])), height: snap(solvers[1].value(items[i].long[1]))) }
         func rect(_ i: Int, in up: UIView, _ e: UIEdgeInsets) -> CGRect {
             let x = edges(i, 0, e.left, e.right), y = edges(i, 1, e.top, e.bottom), b = up.bounds
-            var r = CGRect(x: x.0, y: y.0, width: x.1 - x.0, height: y.1 - y.0)
+            var r = CGRect(x: x.0, y: y.0, width: snap(x.1 - x.0), height: snap(y.1 - y.0))
             if !(up is UIScrollView), let n = number(up), n > 0 { r.origin.x += b.minX - edges(n, 0).0; r.origin.y += b.minY - edges(n, 1).0 }
             return r
         }

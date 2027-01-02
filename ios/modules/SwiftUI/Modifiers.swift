@@ -121,6 +121,8 @@ extension View {
     public nonisolated func colorScheme(_ s: ColorScheme) -> some View { kept("environment", Env { $0.colorScheme = s }) }
     public nonisolated func redacted(reason: RedactionReasons) -> some View { kept("redacted", reason) }
     public nonisolated func unredacted() -> some View { kept("unredacted") }
+    /// A widget dims it while it waits for what comes next. An app's own views never wait.
+    public nonisolated func invalidatableContent(_ on: Bool = true) -> some View { self }
     public nonisolated func privacySensitive(_ on: Bool = true) -> some View { kept("privacySensitive", on) }
     public nonisolated func imageScale(_ s: Image.Scale) -> some View { kept("imageScale", s) }
     public nonisolated func statusBarHidden(_ h: Bool = true) -> some View { kept("statusBarHidden", h) }
@@ -224,6 +226,10 @@ extension View {
     public nonisolated func scrollIndicatorsFlash(onAppear: Bool) -> some View { kept("scrollIndicatorsFlash", Flashes(0, first: onAppear)) }
     public nonisolated func scrollIndicatorsFlash(trigger: some Equatable) -> some View { kept("scrollIndicatorsFlash", Self.flashes(trigger)) }
     private nonisolated static func flashes<V: Equatable>(_ v: V) -> Doing { Flashes(v, first: false) }
+    /// The bar that finds words in an editor in it.
+    public nonisolated func findNavigator(isPresented: Binding<Bool>) -> some View { kept("findNavigator", isPresented) }
+    public nonisolated func findDisabled(_ off: Bool = true) -> some View { kept("findDisabled", off) }
+    public nonisolated func replaceDisabled(_ off: Bool = true) -> some View { kept("replaceDisabled", off) }
     public nonisolated func scrollDisabled(_ d: Bool) -> some View { kept("scrollDisabled", d) }
     public nonisolated func scrollClipDisabled(_ d: Bool = true) -> some View { kept("scrollClipDisabled", d) }
     public nonisolated func scrollBounceBehavior(_ b: ScrollBounceBehavior, axes: Axis.Set = [.vertical]) -> some View { kept("scrollBounceBehavior", b, axes) }
@@ -293,7 +299,7 @@ extension View {
     public nonisolated func navigationBarHidden(_ h: Bool) -> some View { kept("navigationBarHidden", h) }
     public nonisolated func navigationBarBackButtonHidden(_ h: Bool = true) -> some View { kept("navigationBarBackButtonHidden", h) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(for: D.Type, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", { (v: AnyHashable) -> (any View)? in (v.base as? D).map { destination($0) } }) }
-    public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: @escaping () -> C) -> some View { kept("navigationDestination", Leads({ isPresented.wrappedValue ? destination() : nil }, off: { isPresented.wrappedValue = false })) }
+    public nonisolated func navigationDestination<C: View>(isPresented: Binding<Bool>, @ViewBuilder destination: () -> C) -> some View { let there = destination(); return kept("navigationDestination", Leads({ isPresented.wrappedValue ? there : nil }, off: { isPresented.wrappedValue = false })) }
     public nonisolated func navigationDestination<D: Hashable, C: View>(item: Binding<D?>, @ViewBuilder destination: @escaping (D) -> C) -> some View { kept("navigationDestination", Leads({ item.wrappedValue.map { destination($0) } }, off: { item.wrappedValue = nil })) }
     public nonisolated func toolbar<V: View>(@ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }
     public nonisolated func toolbar<V: View>(id: String, @ViewBuilder content: () -> V) -> some View { kept("toolbar", content()) }

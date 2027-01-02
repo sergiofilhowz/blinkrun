@@ -56,7 +56,7 @@ The second of several styles that are given (`foregroundStyle(a, b)`) is what `.
 - **SwiftUI**: text, images, shapes, gradients (linear, radial, elliptical, angular), materials, glass, masks, blends, 3D turns, `Canvas` with its filters, layers and views, text renderers; stacks, grids, lists, forms, scroll views; buttons, toggles, sliders, steppers, pickers, date pickers, menus, fields, search; navigation and tab bars, toolbars, sheets, alerts, popovers; transitions, animations, keyframes, matched geometry; drag and drop.
 - **UIKit**: views, labels, text views with selection, loupe and handles, controls, bars, sheets, alerts, menus, scroll views, date pickers, drag and drop.
 - **Layers**: shapes, gradients, words, replicators, particles, rooms of three dimensions, parts of something larger; lines and columns of CoreText.
-- **Around it**: status bar, home indicator, keyboard, light and dark, right to left.
+- **Around it**: status bar, home indicator, keyboard, light and dark, right to left. Apple's simulator shows the home indicator only now and then when a test or `simctl` drives it: in about one launch of ten, by no rule that an app has a part in, and sometimes it fades within three seconds. So the pictures of tests and of `shot` are without it, and the live screen has it, as a phone in somebody's hand.
 - **Pictures**: `ImageRenderer`, `UIGraphicsImageRenderer`, `render(in:)`, `drawHierarchy`, `pngData`, `jpegData`; PNG, JPEG, WebP, GIF, TIFF, BMP and HEIC (its pictures, tiles, films and opacity) are read by Kova; AVIF isn't, and HEIC isn't written.
 
 ## What doesn't, and says so

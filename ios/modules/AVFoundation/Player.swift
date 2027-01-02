@@ -95,7 +95,7 @@ open class AVPlayerItem: NSObject, @unchecked Sendable {
             follow()
         }
     }
-    open var defaultRate: Float = 1, volume: Float = 1, isMuted = false, actionAtItemEnd = ActionAtItemEnd.pause, automaticallyWaitsToMinimizeStalling = true, allowsExternalPlayback = true, preventsDisplaySleepDuringVideoPlayback = true
+    open dynamic var defaultRate: Float = 1, volume: Float = 1, isMuted = false, actionAtItemEnd = ActionAtItemEnd.pause, automaticallyWaitsToMinimizeStalling = true, allowsExternalPlayback = true, preventsDisplaySleepDuringVideoPlayback = true
     open var status: Status { .readyToPlay }
     open var error: (any Error)? { nil }
     open func play() { rate = defaultRate }

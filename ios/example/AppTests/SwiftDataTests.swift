@@ -167,6 +167,38 @@ private final class Turns: @unchecked Sendable { var now = 0, most = 0, times = 
         try c.save()
         XCTAssertEqual(try c.fetchCount(FetchDescriptor<Novel>()), 0)
     }
+    /// Of two with the same name the newer one's values win, and the object that was there first stays the one that stands for them.
+    func testOnlyOneOfAName() throws {
+        let c = try container().mainContext, first = Novelist("Ann"), second = Novelist("Ann")
+        c.autosaveEnabled = false
+        c.insert(first)
+        try c.save()
+        c.insert(second)
+        try c.save()
+        XCTAssertTrue(try c.fetch(FetchDescriptor<Novelist>()) == [first])
+        XCTAssertTrue(second.modelContext === c, "it stays where it was put, without a row")
+        XCTAssertFalse(c.hasChanges)
+    }
+    /// What a context doesn't wait for, and what it waits for although nothing of it comes to be
+    func testWhatCountsAsAChange() throws {
+        let c = try container().mainContext, b = Novel("One"), gone = Novel("Two")
+        c.autosaveEnabled = false
+        c.insert(b)
+        try c.save()
+        c.insert(b)
+        XCTAssertEqual(c.insertedModelsArray.count, 1, "inserted again, it counts again")
+        c.rollback()
+        XCTAssertFalse(c.hasChanges)
+        c.insert(gone)
+        c.delete(gone)
+        XCTAssertTrue(gone.isDeleted && gone.modelContext === c)
+        XCTAssertEqual([c.insertedModelsArray.count, c.deletedModelsArray.count], [1, 1])
+        try c.save()
+        try c.delete(model: Novel.self)
+        XCTAssertFalse(c.hasChanges, "that is done in the store at once")
+        XCTAssertEqual(try c.fetchCount(FetchDescriptor<Novel>()), 0)
+        XCTAssertThrowsError(try c.fetchIdentifiers(FetchDescriptor<Novel>(sortBy: [SortDescriptor(\.title)])), "they come from the store, and what waits has no place among them")
+    }
     func testAnActorWritesAndOthersSeeIt() async throws {
         let k = try container(), id = try await Clerk(modelContainer: k).write(20)
         XCTAssertEqual(try k.mainContext.fetchCount(FetchDescriptor<Novel>()), 20)

@@ -96,6 +96,7 @@ extension NSObjectProtocol {
     @MainActor @preconcurrency public static var prefersActionSliderAlternative: Bool { false }
     @MainActor @preconcurrency public static var hearingDevicePairedEar: HearingDeviceEar { [] }
     @_foreign("UIAccessibilityHearingDeviceEar") public nonisolated struct HearingDeviceEar: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let left = Self(rawValue: 2), right = Self(rawValue: 4), both: Self = [.left, .right] }
+    @MainActor @preconcurrency public static var isGuidedAccessEnabled: Bool { false }
     @MainActor @preconcurrency public static func focusedElement(using: AssistiveTechnologyIdentifier?) -> Any? { nil }
     @MainActor @preconcurrency public static func convertToScreenCoordinates(_ r: CGRect, in view: UIView) -> CGRect { view.convert(r, to: UIScreen.main.coordinateSpace) }
     @_foreign public nonisolated struct AssistiveTechnologyIdentifier: Hashable, Sendable { public let rawValue: String; public static let notificationVoiceOver = Self(rawValue: "UIAccessibilityNotificationVoiceOverIdentifier") }

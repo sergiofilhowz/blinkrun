@@ -390,16 +390,20 @@ final class Hairline: UIView {
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let indent = CGFloat(indentationLevel) * indentationWidth, lead = (start > 0 ? 16 : 20) + indent, right = held ? 8 : side
-        var x = lead, tall = one
+        var x = lead
+        let tall = one
         if let p = picture {
             if let i = p.image {
-                let s = p.intrinsicContentSize, symbol = i.symbolName != nil, left = (start > 0 ? 16 : side) + indent, column = symbol ? sizes.column : 0, at = left + (column > 0 ? (column - s.width) / 2 : 0), px = max(1, traitCollection.displayScale)
+                let symbol = i.symbolName != nil
+                var s = p.intrinsicContentSize
+                // One that is higher than the row gets as small as that; the row doesn't grow for it.
+                if !symbol, h > 0, s.height > h { s = CGSize(width: s.width * h / s.height, height: h) }
+                let left = (start > 0 ? 16 : side) + indent, column = symbol ? sizes.column : 0, at = left + (column > 0 ? (column - s.width) / 2 : 0), px = max(1, traitCollection.displayScale)
                 // A symbol is put where it is lined up, which leaves out what of it is over and under the letters.
                 var r = p.frame(forAlignmentRect: CGRect(x: at, y: (h - s.height) / 2 - (symbol ? 1 / 6 : 0), width: s.width, height: s.height))
                 r.origin.y = (r.minY * px - 0.01).rounded() / px
                 put(p, r)
                 x = max(left + column, at + s.width) + 15
-                if !symbol { tall = max(tall, s.height + 1) }
             } else { put(p, .zero) }
         }
         let wide = max(0, w - x - right)

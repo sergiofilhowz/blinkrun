@@ -52,7 +52,7 @@ open class ProcessInfo: NSObject, @unchecked Sendable {
     open var isiOSAppOnMac: Bool { false }
     open func beginActivity(options: ActivityOptions = [], reason: String) -> any NSObjectProtocol { NSString(holding: reason) }
     open func endActivity(_ activity: any NSObjectProtocol) {}
-    open func performActivity(options: ActivityOptions = [], reason: String, using f: () -> Void) { f() }
+    open func performActivity(options: ActivityOptions = [], reason: String, using f: @escaping () -> Void) { f() }
     open func disableSuddenTermination() {}
     open func enableSuddenTermination() {}
     open func disableAutomaticTermination(_ reason: String) {}

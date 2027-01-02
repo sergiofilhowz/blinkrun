@@ -1,4 +1,4 @@
-// What an app takes from the Objective-C runtime: methods by their names, values by their keys, and who watches them.
+// What an app takes from the Objective-C runtime: methods by their names, values by their keys.
 
 public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConvertible, Sendable {
     public let name: String
@@ -6,15 +6,14 @@ public struct Selector: Hashable, ExpressibleByStringLiteral, CustomStringConver
     public init(stringLiteral name: String) { self.name = name }
     public var description: String { name }
     @discardableResult public func send(to target: AnyObject, _ a: Any? = nil, _ b: Any? = nil) -> Any? {
-        guard let call = _message(target, name, 0) else {
-            // What a class hasn't, another object may have for it.
-            if let other = (target as? NSObject)?.forwardingTarget(for: self) as AnyObject?, other !== target { return send(to: other, a, b) }
-            unknown(to: target)
-        }
-        return call(target, a, b)
+        if let call = _message(target, name, 0) { return call(target, a, b) }
+        if let type = target as? AnyClass, let call = _classMessage(type, name) { return call(type, a, b) }
+        // What a class hasn't, another object may have for it.
+        if let other = (target as? NSObject)?.forwardingTarget(for: self) as AnyObject?, other !== target { return send(to: other, a, b) }
+        unknown(to: target)
     }
     func unknown(to target: AnyObject) -> Never { _raise(.invalidArgumentException, "-[\(className(type(of: target))) \(name)]: unrecognized selector sent to instance \(Unmanaged.passUnretained(target).toOpaque())") }
-    public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil || (target as? NSObject)?.responds(to: self) == true }
+    public func fits(_ target: AnyObject) -> Bool { _message(target, name, 0) != nil || (target as? AnyClass).map { _classMessage($0, name) != nil } ?? false || (target as? NSObject)?.responds(to: self) == true }
     /// The class that has it, of the target's own and those above it
     public func _holder(in target: AnyObject) -> Any.Type? { _messageHolder(target, name) }
 }
@@ -62,7 +61,7 @@ extension NSObject {
     /// What a class itself has: `sharedApplication` of a `UIApplication` that only an app may ask for
     @discardableResult public class func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
         guard let call = _classMessage(self, selector.name) else { _raise(.invalidArgumentException, "+[\(className(self)) \(selector.name)]: unrecognized selector sent to class \(Unmanaged.passUnretained(self as AnyObject).toOpaque())") }
-        return call(NSNull(), a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
+        return call(self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
     }
     @discardableResult public func perform(_ selector: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>? {
         selector.send(to: self, a, b).map { let one = $0 as AnyObject; _Lent.add(one); return Unmanaged.passUnretained(one) }
@@ -113,157 +112,4 @@ extension NotificationCenter {
         let owner = observer as AnyObject
         observe(name, object, owner: owner) { [weak owner] note in if let owner { selector.send(to: owner, note) } }
     }
-}
-
-// MARK: Watching a key
-
-@_foreign public struct NSKeyValueObservingOptions: OptionSet, Sendable {
-    public let rawValue: UInt
-    public init(rawValue: UInt) { self.rawValue = rawValue }
-    public static let new = Self(rawValue: 1), old = Self(rawValue: 2), initial = Self(rawValue: 4), prior = Self(rawValue: 8)
-}
-@_foreign public enum NSKeyValueChange: UInt, Sendable { case setting = 1, insertion, removal, replacement }
-@_foreign public struct NSKeyValueChangeKey: Hashable, RawRepresentable, Sendable {
-    public let rawValue: String
-    public init(rawValue: String) { self.rawValue = rawValue }
-    public static let kindKey = Self(rawValue: "kind"), newKey = Self(rawValue: "new"), oldKey = Self(rawValue: "old"), indexesKey = Self(rawValue: "indexes"), notificationIsPriorKey = Self(rawValue: "notificationIsPrior")
-}
-public struct NSKeyValueObservedChange<Value> {
-    public typealias Kind = NSKeyValueChange
-    public let kind: Kind, newValue: Value?, oldValue: Value?, indexes: IndexSet?, isPrior: Bool
-}
-public final class NSKeyValueObservation: NSObject, @unchecked Sendable {
-    private var end: (() -> Void)?
-    init(_ end: @escaping () -> Void) { self.end = end }
-    public func invalidate() { end?(); end = nil }
-    deinit { end?() }
-}
-
-/// Who watches keys, of whatever objects: nobody pays for it who isn't watched.
-/// Who came last hears first of what has changed, and last of what will.
-enum KeyWatchers {
-    struct One { let id: Int, key: AnyKeyPath?, name: String?, told: (Told) -> Void }
-    /// What one hears: that it will change or has, from what and into what. Of a list only a part may change: which, and how.
-    struct Told { let prior: Bool, old: Any?, new: Any?; var kind = NSKeyValueChange.setting, at: IndexSet? }
-    static var all: [ObjectIdentifier: [One]] = [:]
-    static var before: [ObjectIdentifier: [String: Any]] = [:]
-    static var last = 0
-    /// A list is being changed in part, and who is told of that isn't told that there is another one.
-    static var inPart: (object: ObjectIdentifier, name: String)?
-    static func add(_ object: AnyObject, _ key: AnyKeyPath?, _ name: String?, _ told: @escaping (Told) -> Void) -> Int {
-        last += 1
-        if _dynamicTold == nil { _dynamicTold = { set($0, $1, $2, $3) } }
-        all[ObjectIdentifier(object), default: []].append(One(id: last, key: key, name: name, told: told))
-        return last
-    }
-    static func remove(_ object: ObjectIdentifier, _ id: Int) {
-        all[object]?.removeAll { $0.id == id }
-        if all[object]?.isEmpty ?? false { all[object] = nil }
-    }
-    /// A `dynamic` variable has a new value.
-    static func set(_ object: AnyObject, _ name: String, _ old: Any, _ new: Any) {
-        guard let who = all[ObjectIdentifier(object)], inPart?.object != ObjectIdentifier(object) || inPart?.name != name else { return }
-        let mine = who.filter { $0.name == name || $0.key?._name == name }
-        for one in mine { one.told(Told(prior: true, old: old, new: nil)) }
-        for one in mine.reversed() { one.told(Told(prior: false, old: old, new: new)) }
-    }
-    /// Changes a list, or a set where there are no places, in part. `old` and `new` are what goes and what comes.
-    static func change(_ object: NSObject, _ name: String, _ kind: NSKeyValueChange, _ at: IndexSet?, old: Any?, new: () -> Any?, by act: () -> Void) {
-        let mine = all[ObjectIdentifier(object)]?.filter { $0.name == name || $0.key?._name == name } ?? []
-        for one in mine { one.told(Told(prior: true, old: old, new: nil, kind: kind, at: at)) }
-        let was = inPart
-        inPart = (ObjectIdentifier(object), name)
-        act()
-        inPart = was
-        if mine.isEmpty { return }
-        let new = new()
-        for one in mine.reversed() { one.told(Told(prior: false, old: old, new: new, kind: kind, at: at)) }
-    }
-    static func willChange(_ object: NSObject, _ name: String) {
-        guard let who = all[ObjectIdentifier(object)], who.contains(where: { $0.name == name }) else { return }
-        let old = object.value(forKey: name)
-        before[ObjectIdentifier(object), default: [:]][name] = old
-        for one in who where one.name == name { one.told(Told(prior: true, old: old, new: nil)) }
-    }
-    static func didChange(_ object: NSObject, _ name: String) {
-        guard let who = all[ObjectIdentifier(object)], who.contains(where: { $0.name == name }) else { return }
-        let old = before[ObjectIdentifier(object)]?.removeValue(forKey: name), new = object.value(forKey: name)
-        for one in who.reversed() where one.name == name { one.told(Told(prior: false, old: old, new: new)) }
-    }
-}
-extension NSObjectProtocol where Self: NSObject {
-    public func observe<Value>(_ key: KeyPath<Self, Value>, options: NSKeyValueObservingOptions = [], changeHandler: @escaping (Self, NSKeyValueObservedChange<Value>) -> Void) -> NSKeyValueObservation {
-        let me = ObjectIdentifier(self)
-        let id = KeyWatchers.add(self, key, nil) { [weak self] t in
-            guard let self, !t.prior || options.contains(.prior) else { return }
-            changeHandler(self, NSKeyValueObservedChange(kind: t.kind, newValue: options.contains(.new) && !t.prior ? t.new as? Value : nil, oldValue: options.contains(.old) ? t.old as? Value : nil, indexes: t.at, isPrior: t.prior))
-        }
-        if options.contains(.initial) { changeHandler(self, NSKeyValueObservedChange(kind: .setting, newValue: options.contains(.new) ? self[keyPath: key] : nil, oldValue: nil, indexes: nil, isPrior: false)) }
-        return NSKeyValueObservation { KeyWatchers.remove(me, id) }
-    }
-    public func willChangeValue<Value>(for key: KeyPath<Self, Value>) { _changes(key, self[keyPath: key], true) }
-    public func didChangeValue<Value>(for key: KeyPath<Self, Value>) { _changes(key, self[keyPath: key], false) }
-    private func _changes<Value>(_ key: KeyPath<Self, Value>, _ value: Value, _ prior: Bool) {
-        guard let who = KeyWatchers.all[ObjectIdentifier(self)] else { return }
-        for one in prior ? who : who.reversed() where one.key == key { one.told(.init(prior: prior, old: prior ? value : nil, new: prior ? nil : value)) }
-    }
-    /// A class of ours says that a key has a new value.
-    public func changed<Root, Value>(_ key: KeyPath<Root, Value>, from old: Value, to new: Value) {
-        guard !KeyWatchers.all.isEmpty, let who = KeyWatchers.all[ObjectIdentifier(self)] else { return }
-        for one in who.reversed() where one.key == key || one.name != nil && one.name == key._name { one.told(.init(prior: false, old: old, new: new)) }
-    }
-}
-extension NSObject {
-    public func addObserver(_ observer: NSObject, forKeyPath path: String, options: NSKeyValueObservingOptions = [], context: UnsafeMutableRawPointer?) {
-        let id = KeyWatchers.add(self, nil, path) { [weak self, weak observer] t in
-            guard let self, let observer, !t.prior || options.contains(.prior) else { return }
-            var change: [NSKeyValueChangeKey: Any] = [.kindKey: t.kind.rawValue]
-            if options.contains(.new), !t.prior, t.kind != .removal { change[.newKey] = t.new ?? NSNull() }
-            if options.contains(.old), t.kind != .insertion { change[.oldKey] = t.old ?? NSNull() }
-            if let at = t.at { change[.indexesKey] = NSIndexSet(indexSet: at) }
-            if t.prior { change[.notificationIsPriorKey] = true }
-            observer.observeValue(forKeyPath: path, of: self, change: change, context: context)
-        }
-        Named.all.append((ObjectIdentifier(self), ObjectIdentifier(observer), path, id))
-        if options.contains(.initial) { observer.observeValue(forKeyPath: path, of: self, change: options.contains(.new) ? [.kindKey: NSKeyValueChange.setting.rawValue, .newKey: value(forKeyPath: path) ?? NSNull()] : [.kindKey: NSKeyValueChange.setting.rawValue], context: context) }
-    }
-    public func removeObserver(_ observer: NSObject, forKeyPath path: String, context: UnsafeMutableRawPointer? = nil) {
-        guard let i = Named.all.lastIndex(where: { $0.of == ObjectIdentifier(self) && $0.who == ObjectIdentifier(observer) && $0.path == path }) else { return }
-        KeyWatchers.remove(ObjectIdentifier(self), Named.all.remove(at: i).id)
-    }
-}
-private enum Named { static var all: [(of: ObjectIdentifier, who: ObjectIdentifier, path: String, id: Int)] = [] }
-
-// MARK: Lists behind a key
-
-extension NSObject {
-    /// The list behind a key as one that may be changed: who watches the key is told which part of it did.
-    public func mutableArrayValue(forKey key: String) -> NSMutableArray { KeyedArray(self, key) }
-    public func mutableArrayValue(forKeyPath path: String) -> NSMutableArray {
-        guard let dot = path.lastIndex(of: "."), let of = value(forKeyPath: String(path[..<dot])) as? NSObject else { return mutableArrayValue(forKey: path) }
-        return of.mutableArrayValue(forKey: String(path[path.index(after: dot)...]))
-    }
-}
-/// A list isn't changed where it is: its object is given another one each time.
-private final class KeyedArray: NSMutableArray, @unchecked Sendable {
-    private let object: NSObject, key: String
-    init(_ o: NSObject, _ k: String) { (object, key) = (o, k); super.init() }
-    required convenience init?(coder: NSCoder) { nil }
-    required convenience init(arrayLiteral all: Any...) { fatalError("the list behind a key isn't made of a literal") }
-    private var now: NSArray { let v = object.value(forKey: key); return v as? NSArray ?? NSArray(array: v as? [Any] ?? []) }
-    override var count: Int { now.count }
-    override func object(at i: Int) -> Any { now.object(at: i) }
-    private func change(_ kind: NSKeyValueChange, _ at: IndexSet, _ act: (NSMutableArray) -> Void) {
-        KeyWatchers.change(object, key, kind, at, old: kind == .insertion ? nil : now.objects(at: at), new: { kind == .removal ? nil : now.objects(at: at) }) {
-            let next = now.mutableCopy() as! NSMutableArray
-            act(next)
-            object.setValue(next, forKey: key)
-        }
-    }
-    override func insert(_ x: Any, at i: Int) { change(.insertion, [i]) { $0.insert(x, at: i) } }
-    override func insert(_ all: [Any], at places: IndexSet) { change(.insertion, places) { $0.insert(all, at: places) } }
-    override func removeObject(at i: Int) { change(.removal, [i]) { $0.removeObject(at: i) } }
-    override func removeObjects(at i: IndexSet) { change(.removal, i) { $0.removeObjects(at: i) } }
-    override func replaceObject(at i: Int, with x: Any) { change(.replacement, [i]) { $0.replaceObject(at: i, with: x) } }
-    override func replaceObjects(at i: IndexSet, with all: [Any]) { change(.replacement, i) { $0.replaceObjects(at: i, with: all) } }
 }

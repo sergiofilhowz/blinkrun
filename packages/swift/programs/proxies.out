@@ -1,0 +1,453 @@
+== http
+  connection 1
+  heard GET http://a.test/one?q=1 HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one?q=1#f
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+  heard GET http://a.test/two HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/two
+  data "hi"
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
+  completed nil
+  heard GET http://b.test:8080/ HTTP/1.1 | Host: b.test:8080 | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://b.test:8080
+  data "hi"
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
+  completed nil
+== a body
+  connection 1
+  heard POST http://a.test/p HTTP/1.1 | Host: a.test | Content-Type: application/x-www-form-urlencoded | Connection: keep-alive | Accept: */* | Proxy-Connection: keep-alive | User-Agent | Accept-Language: en-US,en;q=0.9 | Content-Length: 4 | Accept-Encoding: gzip, deflate
+  body "body"
+  response 200 http://a.test/p
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== one's own machine
+  connection 1
+  heard GET /direct HTTP/1.1 | Host: 127.0.0.1:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://127.0.0.1:<proxy>/direct
+  data "hi"
+  way: proxy false again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+  connection 2
+  heard GET /named HTTP/1.1 | Host: localhost:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://localhost:<proxy>/named
+  data "hi"
+  way: proxy false again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== exceptions
+  connection 1
+  heard GET http://a.test/a HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/a
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== who closes
+  connection 1
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+  connection 2
+  heard GET http://a.test/two HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/two
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== 502
+  connection 1
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 502 http://a.test/one
+  data "bad"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 502
+  completed nil
+== by the names of streams
+  way: proxy false again false nil to nil names true connects false secures false status 0
+  completed NSURLErrorDomain -1003 A server with the specified hostname could not be found. below kCFErrorDomainCFNetwork -1003 ["_kCFStreamErrorCodeKey=8", "_kCFStreamErrorDomainKey=12"] 12 8
+== only enabled for http
+  way: proxy false again false nil to nil names true connects false secures false status 0
+  completed NSURLErrorDomain -1003 A server with the specified hostname could not be found. below kCFErrorDomainCFNetwork -1003 ["_kCFStreamErrorCodeKey=8", "_kCFStreamErrorDomainKey=12"] 12 8
+== https
+  connection 1
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  session is asked NSURLAuthenticationMethodServerTrust host near.test 443 protocol https realm nil proxy false nil failures 0 proposed nil response 0 error nil
+  heard GET /one HTTP/1.1 | Host: near.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate, br
+  response 200 https://near.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures true status 200
+  completed nil
+  connection 3
+  heard CONNECT near.test:<server> HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  session is asked NSURLAuthenticationMethodServerTrust host near.test port protocol https realm nil proxy false nil failures 0 proposed nil response 0 error nil
+  heard POST /two HTTP/1.1 | Host: near.test:port | Content-Type: application/x-www-form-urlencoded | Connection: keep-alive | Accept: */* | User-Agent | Accept-Language: en-US,en;q=0.9 | Content-Length: 4 | Accept-Encoding: gzip, deflate, br
+  response 200 https://near.test:<server>/two
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures true status 200
+  completed nil
+== connect 403
+  connection 1
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== connect 502
+  connection 1
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== connect closes
+  connection 1
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== connect nonsense
+  connection 1
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== connect 1.0
+  connection 1
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1200 A TLS error caused the secure connection to fail. below kCFErrorDomainCFNetwork -1200 ["_kCFNetworkCFStreamSSLErrorOriginalValue=-9816", "_kCFStreamErrorCodeKey=-9816", "_kCFStreamErrorDomainKey=3", "_kCFStreamPropertySSLClientCertificateState=0"] 3 -9816
+== with http's own
+  connection 1
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  session is asked NSURLAuthenticationMethodServerTrust host near.test 443 protocol https realm nil proxy false nil failures 0 proposed nil response 0 error nil
+  heard GET /one HTTP/1.1 | Host: near.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate, br
+  response 200 https://near.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures true status 200
+  completed nil
+  connection 3
+  heard GET http://near.test/two HTTP/1.1 | Host: near.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://near.test/two
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== 407 with a credential
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true http failures 0 proposed nil response 407 error nil
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Proxy-Authorization: Basic am9lOnB3 | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 407
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
+  completed nil
+  heard GET http://a.test/two HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic am9lOnB3 | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/two
+  data "hi"
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
+  completed nil
+== 407 to connect with a credential
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 0 proposed nil response 407 error nil
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic am9lOnB3
+  session is asked NSURLAuthenticationMethodServerTrust host near.test 443 protocol https realm nil proxy false nil failures 0 proposed nil response 0 error nil
+  heard GET /one HTTP/1.1 | Host: near.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate, br
+  response 200 https://near.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures true status 200
+  completed nil
+== 407 without
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true http failures 0 proposed nil response 407 error nil
+  response 407 http://a.test/one
+  data "who"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 407
+  completed nil
+  heard GET http://a.test/two HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/two
+  data "hi"
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
+  completed nil
+== 407 to connect without
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 0 proposed nil response 407 error nil
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== 407 in the dictionary
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Proxy-Authorization: Basic YW5uOmtleQ== | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 407
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
+  completed nil
+  heard GET http://a.test/two HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic YW5uOmtleQ== | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/two
+  data "hi"
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 200
+  completed nil
+== 407 to connect in the dictionary
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic YW5uOmtleQ==
+  session is asked NSURLAuthenticationMethodServerTrust host near.test 443 protocol https realm nil proxy false nil failures 0 proposed nil response 0 error nil
+  heard GET /one HTTP/1.1 | Host: near.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate, br
+  response 200 https://near.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures true status 200
+  completed nil
+== 407 for ever
+  connection 1
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true http failures 0 proposed nil response 407 error nil
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Proxy-Authorization: Basic am9lOnB3 | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true http failures 1 proposed joe response 407 error nil
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Proxy-Authorization: Basic am9lOnB3 | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true http failures 2 proposed joe response 407 error nil
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 407
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 407
+  way: proxy true again true http/1.1 to 127.0.0.1 names false connects false secures false status 407
+  completed NSURLErrorDomain -999 cancelled - -
+  connection 2
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 0 proposed nil response 407 error nil
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic am9lOnB3
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 1 proposed joe response 407 error nil
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic am9lOnB3
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 2 proposed joe response 407 error nil
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -999 cancelled - -
+== socks
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 a.test port 80
+  heard GET /one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+  connection 2
+  greets 0501
+  ways 00
+  asks 05010001 01020304 port 80
+  heard GET /three HTTP/1.1 | Host: 1.2.3.4 | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://1.2.3.4/three
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== socks https
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 near.test port 443
+  session is asked NSURLAuthenticationMethodServerTrust host near.test 443 protocol https realm nil proxy false nil failures 0 proposed nil response 0 error nil
+  heard GET /one HTTP/1.1 | Host: near.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate, br
+  response 200 https://near.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures true status 200
+  completed nil
+== socks login
+  connection 1
+  greets 0502
+  ways 0002
+  login 1 ann key
+  asks 05010003 a.test port 80
+  heard GET /one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== socks login refused
+  connection 1
+  greets 0502
+  ways 0002
+  login 1 ann key
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1005 The network connection was lost. below kCFErrorDomainCFNetwork -1005 ["_kCFStreamErrorCodeKey=-4", "_kCFStreamErrorDomainKey=4"] 4 -4
+== socks login without
+  connection 1
+  greets 0501
+  ways 00
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1005 The network connection was lost. below kCFErrorDomainCFNetwork -1005 ["_kCFStreamErrorCodeKey=-4", "_kCFStreamErrorDomainKey=4"] 4 -4
+== socks no way
+  connection 1
+  greets 0501
+  ways 00
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1005 The network connection was lost. below kCFErrorDomainCFNetwork -1005 ["_kCFStreamErrorCodeKey=-4", "_kCFStreamErrorDomainKey=4"] 4 -4
+== socks answers 1
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 a.test port 80
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1005 The network connection was lost. below kCFErrorDomainCFNetwork -1005 ["_kCFStreamErrorCodeKey=-4", "_kCFStreamErrorDomainKey=4"] 4 -4
+== socks answers 2
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 a.test port 80
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1005 The network connection was lost. below kCFErrorDomainCFNetwork -1005 ["_kCFStreamErrorCodeKey=-4", "_kCFStreamErrorDomainKey=4"] 4 -4
+== socks answers 4
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 a.test port 80
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1005 The network connection was lost. below kCFErrorDomainCFNetwork -1005 ["_kCFStreamErrorCodeKey=-4", "_kCFStreamErrorDomainKey=4"] 4 -4
+== socks answers 5
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 a.test port 80
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1005 The network connection was lost. below kCFErrorDomainCFNetwork -1005 ["_kCFStreamErrorCodeKey=-4", "_kCFStreamErrorDomainKey=4"] 4 -4
+== http before socks
+  connection 1
+  heard GET http://a.test/one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | Proxy-Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== nobody at HTTP
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 306 There was a problem communicating with the web proxy server (HTTP). - -
+== nobody at HTTPS
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== nobody at SOCKS
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -1004 Could not connect to the server. below kCFErrorDomainCFNetwork -1004 ["_kCFStreamErrorCodeKey=61", "_kCFStreamErrorDomainKey=1"] 1 61
+== no port
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 306 There was a problem communicating with the web proxy server (HTTP). - -
+== connect for https
+  connection 1
+  heard CONNECT near.test:443 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  session is asked NSURLAuthenticationMethodServerTrust host near.test 443 protocol https realm nil proxy false nil failures 0 proposed nil response 0 error nil
+  heard GET /one HTTP/1.1 | Host: near.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate, br
+  response 200 https://near.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures true status 200
+  completed nil
+== connect for http
+  connection 1
+  heard CONNECT near.test:80 HTTP/1.1 | Host: near.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  heard GET /one HTTP/1.1 | Host: near.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://near.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== socks
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 a.test port 80
+  heard GET /one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== socks with a credential
+  connection 1
+  greets 0502
+  ways 0002
+  login 1 ann key
+  asks 05010003 a.test port 80
+  heard GET /one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== 407
+  connection 1
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 0 proposed nil response 407 error nil
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic am9lOnB3
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 1 proposed joe response 407 error nil
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic am9lOnB3
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 2 proposed joe response 407 error nil
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed NSURLErrorDomain -999 cancelled - -
+== 407 with a credential
+  connection 1
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive | Proxy-Authorization: Basic YW5uOmtleQ==
+  task is asked NSURLAuthenticationMethodHTTPBasic host proxy port protocol nil realm here proxy true https failures 1 proposed ann response 407 error nil
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== excluded
+  connection 1
+  heard GET /one HTTP/1.1 | Host: localhost:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://localhost:<proxy>/one
+  data "hi"
+  way: proxy false again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== not matched
+  connection 1
+  heard GET /one HTTP/1.1 | Host: localhost:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://localhost:<proxy>/one
+  data "hi"
+  way: proxy false again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== matched, 403
+  connection 1
+  heard CONNECT a.test:80 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== nobody there
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+== nobody there, failover
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+  connection 1
+  heard GET /one HTTP/1.1 | Host: localhost:port | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://localhost:<server>/one
+  data "hi"
+  way: proxy false again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+== two
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 a.test port 80
+  heard GET /one HTTP/1.1 | Host: a.test | Accept: */* | Accept-Language: en-US,en;q=0.9 | Connection: keep-alive | User-Agent | Accept-Encoding: gzip, deflate
+  response 200 http://a.test/one
+  data "hi"
+  way: proxy true again false http/1.1 to 127.0.0.1 names true connects true secures false status 200
+  completed nil
+SOCKSv5 a.test:1 | HTTP CONNECT a.test:1 | true [] false
+== connection through connect
+  state preparing
+  connection 1
+  heard CONNECT a.test:7 HTTP/1.1 | Host: a.test:7 | Proxy-Connection: keep-alive
+  state ready
+  got "welcome" nil
+  path a.test:7
+  report proxy true true 127.0.0.1:<proxy>
+  state cancelled
+== connection through socks
+  state preparing
+  connection 1
+  greets 0501
+  ways 00
+  asks 05010003 a.test port 7
+  state ready
+  got "welcome" nil
+  path a.test:7
+  report proxy true true 127.0.0.1:<proxy>
+  state cancelled
+nil 0
+nil 0
+true true
+false nil
+true x true true http://a.test
+== web sockets
+  connection 1
+  heard CONNECT a.test:80 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+  connection 2
+  ends
+  heard CONNECT a.test:443 HTTP/1.1 | Host: a.test | User-Agent | Connection: keep-alive | Proxy-Connection: keep-alive
+  way: proxy true again false nil to nil names true connects true secures false status 0
+  completed kCFErrorDomainCFNetwork 310 There was a problem communicating with the secure web proxy server (HTTPS). - -
+exit 0

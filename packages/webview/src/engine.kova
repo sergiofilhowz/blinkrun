@@ -426,6 +426,7 @@ fn (r: mut Reader)->tab_options() web::TabOptions {
         in_app: true,
         blocks_popups: r->flag(),
         least_font: r->real(),
+        fills_window: r->flag(),
         ..
     }
 }

@@ -360,7 +360,7 @@ struct _Reader {
     private enum Word: Equatable { case name(String), text(String), number(Double, Bool), sign(String), hole(String), variable(String), end }
     private var words: [Word] = [], at = 0, given: [Any], used = 0
     private let whole: String
-    init(_ s: String, _ g: [Any]) { (whole, given) = (s, g); split() }
+    init(_ s: String, _ g: [Any]) { (whole, given) = (s, solids(g)); split() }
     private func wrong() -> Never { fatalError("Unable to parse the format string \"\(whole)\"") }
     private mutating func split() {
         let c = Array(whole)

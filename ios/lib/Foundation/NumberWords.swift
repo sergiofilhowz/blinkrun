@@ -99,10 +99,12 @@ final class NumberWords {
     }
     private func parts(_ s: Substring) -> [Part] {
         var out: [Part] = [], text = "", i = s.startIndex
+        // By code points: what joins two letters may stand right behind a sign, and would be one with it.
+        let u = s.unicodeScalars
         func flush() { if !text.isEmpty { out.append(.text(text)); text = "" } }
         while i < s.endIndex {
-            let c = s[i], rest = s[i...]
-            if rest.hasPrefix("$("), let end = rest.range(of: ")$") {
+            let c = u[i]
+            if c == "$", case let rest = s[i...], rest.hasPrefix("$("), let end = rest.range(of: ")$") {
                 flush()
                 let inner = rest[rest.index(i, offsetBy: 2)..<end.lowerBound], comma = inner.firstIndex(of: ",")!
                 var cases: [(String, String)] = [], at = inner.index(after: comma)
@@ -111,18 +113,18 @@ final class NumberWords {
                 i = end.upperBound
                 continue
             }
-            let after = rest.dropFirst()
+            let after = u[i...].dropFirst()
             if c == "<" || c == ">" || c == "=", let n = after.first, n == c && c != "=" || n == "%" || n == "#" || n == "0", let end = after.firstIndex(of: c) {
                 flush()
-                let by = after[..<end], how: By = by.isEmpty ? .own : by.hasPrefix("%") ? .set(String(by)) : .pattern(String(by))
-                i = s.index(after: end)
-                let again = i < s.endIndex && s[i] == c && (c == "<" && !by.isEmpty || c == ">" && by.isEmpty)
-                if again { i = s.index(after: i) }
+                let by = String(after[..<end]), how: By = by.isEmpty ? .own : by.hasPrefix("%") ? .set(by) : .pattern(by)
+                i = u.index(after: end)
+                let again = i < s.endIndex && u[i] == c && (c == "<" && !by.isEmpty || c == ">" && by.isEmpty)
+                if again { i = u.index(after: i) }
                 out.append(c == "<" ? .times(how, zeros: again) : c == ">" ? .rest(how, before: again) : .same(how))
                 continue
             }
-            text.append(c)
-            i = s.index(after: i)
+            text.unicodeScalars.append(c)
+            i = u.index(after: i)
         }
         flush()
         return out

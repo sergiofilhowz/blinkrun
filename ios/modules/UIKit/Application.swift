@@ -292,7 +292,7 @@ extension UIApplication {
     @MainActor @preconcurrency public final class ActivationRequestOptions: NSObject { public var requestingScene: UIScene? }
     public let session: UISceneSession
     open var activationState = ActivationState.foregroundActive, title: String! = "", delegate: (any UISceneDelegate)?
-    public required init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }
+    public init(session: UISceneSession, connectionOptions: ConnectionOptions) { self.session = session; super.init(); session.scene = self }
     open func open(_ url: URL, options: Any?, completionHandler: ((Bool) -> Void)? = nil) { UIApplication.shared.open(url, completionHandler: completionHandler) }
     public nonisolated static let willConnectNotification = Notification.Name("UISceneWillConnectNotification"), didDisconnectNotification = Notification.Name("UISceneDidDisconnectNotification"), didActivateNotification = Notification.Name("UISceneDidActivateNotification"), willDeactivateNotification = Notification.Name("UISceneWillDeactivateNotification"), willEnterForegroundNotification = Notification.Name("UISceneWillEnterForegroundNotification"), didEnterBackgroundNotification = Notification.Name("UISceneDidEnterBackgroundNotification")
 }

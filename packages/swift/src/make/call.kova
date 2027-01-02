@@ -1196,7 +1196,16 @@ fn (m: mut Maker)->find_witness(decl: u32, pack: u32, type: u32) Found {
             if (m.w.decl(one).flags & lang::D_REQUIREMENT) != 0 {
                 continue
             }
-            let made: Found = m->answers(one, decl, pack, type, type)
+            var made: Found = m->answers(one, decl, pack, type, type)
+            var of: u32 = type
+            for made.decl == 0 && of != 0 && m.is_class(of) {
+                // What gives a `Self` gives the class that conforms, where one under it is asked.
+                of = m.w->superclass(of, lang::NO_GENERICS)
+                if of != 0 {
+                    of = m->plain_type(of)
+                    made = m->answers(one, decl, pack, type, of)
+                }
+            }
             if made.decl == 0 {
                 continue
             }
@@ -1268,7 +1277,8 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
     let g: u32 = m.w->generics_of(one)
     var args = List<u32>.new()
     let subject: u32 = m.w.subject(m.w.holder(one))
-    if m.w.decl(subject).kind == lang::Dk.Protocol {
+    let shared: bool = m.w.decl(subject).kind == lang::Dk.Protocol
+    if shared {
         args->push(type)
     } else if !beside {
         args->append(m.w.types.list_of(holder))
@@ -1301,8 +1311,14 @@ fn (m: mut Maker)->answers(one: u32, asked: u32, pack: u32, type: u32, holder: u
         }
         let around: u32 = m.w.types->make(lang::Kd.Pack, 0, all)
         let above: u32 = m->type_of_decl(asked, around, holder)
+        if shared {
+            args[0] = holder
+        }
         if !m->matches(given, above, g, mut args, holder, 0) {
             return none
+        }
+        if shared {
+            args[0] = type
         }
     }
     for i in first..<count {

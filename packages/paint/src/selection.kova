@@ -193,6 +193,9 @@ fn (state: State).ground_of(
     is_highlight: bool,
     ink: gfx::Color,
 ) gfx::Color {
+    if !is_highlight && state.chosen != null {
+        return state.chosen
+    }
     if s != null && (is_highlight || t.chooses_colors(s)) {
         if s.background_color.exact == CURRENT {
             return ink
@@ -207,6 +210,9 @@ fn (state: State).ground_of(
 
 // The colour of the text of a part, null for the one that it has below the part.
 fn (state: State).text_of(t: css::StyleTables, s: ?css::Style, is_highlight: bool) ?gfx::Color {
+    if !is_highlight && state.chosen != null {
+        return null
+    }
     if s != null && (is_highlight || t.chooses_colors(s)) {
         let given: ?css::Value = value_given(t, s, css::P_COLOR)
         if t.gives_color(s) && (given == null || !given.is_keyword(css::KW_CURRENTCOLOR)) {

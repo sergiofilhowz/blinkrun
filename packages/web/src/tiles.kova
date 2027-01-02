@@ -30,6 +30,7 @@ pub struct Tiling {
     // The number of the last piece.
     pub next: u32,
     version: u64,
+    marks: u64,
     scroll: Point,
     base: gfx::Color,
     opaque: bool,
@@ -60,6 +61,7 @@ pub fn Tiling.new(first: u32) Tiling {
         tiles: List<Tile>.new(),
         next: first,
         version: 0,
+        marks: 0,
         scroll: Point{ x: 0.0, y: 0.0 },
         base: gfx::WHITE,
         opaque: true,
@@ -85,6 +87,7 @@ pub fn (k: Tiling).is_of(t: Tab, scale: f64, opaque: bool) bool {
         && k.scale == scale
         && k.opaque == opaque
         && k.version == t.page.version()
+        && k.marks == t.page.marks_now()
         && k.scroll == t.page.scroll_offset(t.page.document)
     )
 }
@@ -272,6 +275,7 @@ fn (p: mut Page)->painted_tiles(
     tiling.base = under
     tiling.owes = owes
     tiling.version = p.version()
+    tiling.marks = p.marks_now()
     tiling.scroll = scroll
     news.base = under
     return news

@@ -100,11 +100,41 @@ fn (w: Program).last_name(n: Node) u32 {
 
 // Where a declaration has its name, or what stands for it: the word `extension`
 fn (w: Program).place_of_decl(decl: u32) u32 {
-    let d: Decl = w.decl(decl)
-    var node: u32 = d.node
-    if w.node(node).kind == Nk.Bind {
-        node = w.node(node).a
+    return w.place_of_node(w.decl(decl).node)
+}
+
+fn (w: Program).place_of_node(node: u32) u32 {
+    let n: Node = w.node(node)
+    if n.kind == Nk.Bind {
+        return w.node(n.a).at
     }
+    let at: u32 = w.place_of_word(node)
+    match n.kind {
+        Nk.Function,
+        Nk.Struct,
+        Nk.Class,
+        Nk.Enum,
+        Nk.Actor,
+        Nk.Protocol,
+        Nk.TypeAlias,
+        Nk.Macro => {
+            // Its name comes after the word.
+            var i: usize = usize(at)
+            for i < usize(n.end) && !is_space(w.p.src[i]) {
+                i += 1
+            }
+            for i < usize(n.end) && is_space(w.p.src[i]) {
+                i += 1
+            }
+            return u32(i)
+        }
+        _ => return at
+    }
+}
+
+// Where the word is that says what is declared: `func`, `extension`. Attributes and modifiers may
+// stand on lines before it.
+fn (w: Program).place_of_word(node: u32) u32 {
     let n: Node = w.node(node)
     var word = ""
     match n.kind {
@@ -119,28 +149,26 @@ fn (w: Program).place_of_decl(decl: u32) u32 {
         Nk.Subscript => word = "subscript"
         Nk.Deinit => word = "deinit"
         Nk.Extension => word = "extension"
+        Nk.Import => word = "import"
+        Nk.Operator => word = "operator"
+        Nk.PrecedenceGroup => word = "precedencegroup"
+        Nk.EnumCase => word = "case"
+        Nk.Associated => word = "associatedtype"
+        Nk.Macro => word = "macro"
+        Nk.Var => {
+            word = "var"
+            if n.c != 0 {
+                word = "let"
+            }
+        }
         _ => return n.at
     }
-    // Attributes and modifiers may stand on lines before it.
     var i: usize = usize(n.at)
-    if d.mods != 0 && usize(w.node(d.mods).end) > i {
-        i = usize(w.node(d.mods).end)
+    if n.b != 0 && usize(w.node(n.b).end) > i {
+        i = usize(w.node(n.b).end)
     }
-    let end: usize = usize(n.end)
-    for i + word.len() <= end {
+    for i + word.len() <= usize(n.end) {
         if w.p.src[i..<(i + word.len())] == word {
-            if (
-                n.kind == Nk.Init
-                || n.kind == Nk.Subscript
-                || n.kind == Nk.Deinit
-                || n.kind == Nk.Extension
-            ) {
-                return u32(i)
-            }
-            i += word.len()
-            for i < end && is_space(w.p.src[i]) {
-                i += 1
-            }
             return u32(i)
         }
         i += 1

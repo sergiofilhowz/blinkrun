@@ -1,4 +1,4 @@
-import Foundation
+@_spi(Modules) import Foundation
 import CoreGraphics
 
 // What the items of bars can say besides their words, pictures and places: badges, groups, subtitles, looks for each state, and what an app says once of all of them.
@@ -35,6 +35,8 @@ extension UIBarButtonItem {
         public static func string(_ s: String) -> Badge { Badge(kind: .words(s)) }
         public static func indicator() -> Badge { Badge(kind: .dot) }
         public var stringValue: String? { switch kind { case .count(let n): n.formatted(); case .words(let s): s; case .dot: nil } }
+        /// A voice says how many of what.
+        var said: String { switch kind { case .count(let n): String(system: "{0} items", one: "{0} item", n); case .words(let s): s; case .dot: String(system: "New items") } }
     }
     /// What few of them say
     final class More {

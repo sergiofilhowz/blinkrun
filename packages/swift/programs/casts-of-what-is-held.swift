@@ -3,7 +3,7 @@ import Foundation
 func f(_ k: Any?) -> [String: any Sendable]? { guard let a = k as? [CFString: any Sendable] else { return nil }; return a as [String: any Sendable] }
 print(f(["a": 1]) ?? [:])
 let n: [NSString: Any] = ["b": 2], l = [NSNumber(value: 1), 2] as [NSNumber], s: Set<NSString> = ["x"]
-print((n as [String: Any])["b"] ?? 0, l as [Int], s as Set<String>, (["k": ["z" as NSString]] as [String: [NSString]]) as [String: [String]])
+print((n as [String: Any])["b"] ?? 0, l as? [Int] ?? [], s as Set<String>, (["k": ["z" as NSString]] as [String: [NSString]]) as [String: [String]])
 protocol U { var d: [String: String] { get } }
 struct T: U { var n: String; var d: [String: String] { ["t": n] } }
 func |<Key: Any, Value: Any> (l: Dictionary<Key, Value>, r: Dictionary<Key, Value>) -> Dictionary<Key, Any> {

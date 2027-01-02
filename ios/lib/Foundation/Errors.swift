@@ -246,6 +246,7 @@ open class NSError: NSObject, NSCopying, NSSecureCoding, Error, @unchecked Senda
         5124|Your invitation couldn’t be sent.|||You don’t have permission to share this.
         5375|Sorry, your invitation couldn’t be sent.|
         133020|Could not merge changes.|
+        134110|An error occurred during persistent store migration.|
         """
 }
 public typealias NSErrorPointer = UnsafeMutablePointer<NSError?>?
@@ -333,6 +334,11 @@ public struct URLError: _BridgedStoredNSError, @unchecked Sendable {
     public static var errorDomain: String { NSURLErrorDomain }
     public var failingURL: URL? { userInfo[NSURLErrorFailingURLErrorKey] as? URL }
     public var failureURLString: String? { userInfo[NSURLErrorFailingURLStringErrorKey] as? String }
+    /// What the server showed of itself, where that is what went wrong
+    public var failureURLPeerTrust: SecTrust? { userInfo[NSURLErrorFailingURLPeerTrustErrorKey] as? SecTrust }
+    /// With these a download or an upload that broke off goes on where it was.
+    public var downloadTaskResumeData: Data? { userInfo[NSURLSessionDownloadTaskResumeData] as? Data }
+    public var uploadTaskResumeData: Data? { userInfo[NSURLSessionUploadTaskResumeData] as? Data }
     public enum BackgroundTaskCancelledReason: Int, Sendable { case userForceQuitApplication, backgroundUpdatesDisabled, insufficientSystemResources }
     public enum NetworkUnavailableReason: Int, Sendable { case cellular, expensive, constrained }
     public var backgroundTaskCancelledReason: BackgroundTaskCancelledReason? { (userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] as? Int).flatMap(BackgroundTaskCancelledReason.init) }

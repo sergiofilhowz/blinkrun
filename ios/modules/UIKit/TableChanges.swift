@@ -51,7 +51,7 @@ import CoreGraphics
 extension UITableView {
     open func beginUpdates() { depth += 1 }
     open func endUpdates() { guard depth > 0 else { return }; depth -= 1; if depth == 0 { let c = batch ?? Changes(); batch = nil; change(c, nil) } }
-    open func performBatchUpdates(_ updates: (() -> Void)?, completion: ((Bool) -> Void)? = nil) {
+    open func performBatchUpdates(@_noescape _ updates: (() -> Void)?, completion: ((Bool) -> Void)? = nil) {
         known()
         depth += 1
         updates?()

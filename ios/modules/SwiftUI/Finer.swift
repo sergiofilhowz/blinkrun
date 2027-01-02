@@ -102,6 +102,7 @@ public struct PreviewModifierContent: View { public var body: some View { EmptyV
     @ViewBuilder func body(content: Content, context: Context) -> Body
 }
 extension PreviewModifier where Context == Void { public static func makeSharedContext() async throws {} }
+extension PreviewTrait where T == Preview.ViewTraits { @MainActor @preconcurrency public static func modifier(_ m: some PreviewModifier) -> PreviewTrait { PreviewTrait() } }
 
 // MARK: Said of a dialog, a field or a text, and seen elsewhere only
 
@@ -118,10 +119,6 @@ extension View {
     public nonisolated func textSelectionAffinity(_ a: TextSelectionAffinity) -> some View { kept("textSelectionAffinity", a) }
     /// The button over chosen words that leads to Writing Tools, which no simulator has
     public nonisolated func writingToolsAffordanceVisibility(_ v: Visibility) -> some View { self }
-    /// The bar that finds words in an editor. Until somebody asks for it there is nothing to see.
-    public nonisolated func findNavigator(isPresented: Binding<Bool>) -> some View { onChange(of: isPresented.wrappedValue, initial: true) { _, on in if on { unready("the bar that finds words in a text") } } }
-    public nonisolated func findDisabled(_ d: Bool = true) -> some View { self }
-    public nonisolated func replaceDisabled(_ d: Bool = true) -> some View { self }
 }
 
 // MARK: Glass that comes and goes

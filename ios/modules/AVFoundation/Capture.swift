@@ -231,7 +231,7 @@ open class AVCaptureSession: NSObject, @unchecked Sendable {
 open class AVCaptureMultiCamSession: AVCaptureSession, @unchecked Sendable { open class var isMultiCamSupported: Bool { false }; open var hardwareCost: Float { 0 }; open var systemPressureCost: Float { 0 } }
 @MainActor @preconcurrency open class AVCaptureVideoPreviewLayer: CALayer, @unchecked Sendable {
     open var session: AVCaptureSession?, videoGravity = AVLayerVideoGravity.resizeAspect
-    public required init() { super.init() }
+    public override init() { super.init() }
     public override init(layer: Any) { super.init(layer: layer) }
     public init(session s: AVCaptureSession) { session = s; super.init() }
     public init(sessionWithNoConnection s: AVCaptureSession) { session = s; super.init() }

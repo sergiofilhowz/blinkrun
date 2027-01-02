@@ -25,7 +25,7 @@ class Parts<Input> {
 }
 // It has what the one above it has.
 @resultBuilder
-final class PartsOf<Input, Output>: Parts<Input> {}
+final class PartsToo<Input>: Parts<Input> {}
 
 struct AfterNothing<A: Reader, B: Reader>: Reader where A.Input == B.Input, A.Output == Void {
     let a: A, b: B
@@ -71,13 +71,8 @@ struct Take<Input: Collection>: Reader where Input.SubSequence == Input {
 }
 struct Maybe<Input, Of: Reader>: Reader where Of.Input == Input {
     let of: Of
-    init(@Parts<Input> _ of: () -> Of) { self.of = of() }
+    init(@PartsToo<Input> _ of: () -> Of) { self.of = of() }
     func read(_ input: inout Input) -> Of.Output?? { .some(of.read(&input)) }
-}
-struct Same<Input, Output, Of: Reader>: Reader where Of.Input == Input, Of.Output == Output {
-    let of: Of
-    init(_ input: Input.Type = Input.self, @PartsOf<Input, Output> _ of: () -> Of) { self.of = of() }
-    func read(_ input: inout Input) -> Output? { of.read(&input) }
 }
 struct Made<Of: Reader, Output>: Reader {
     let of: Of
@@ -99,7 +94,7 @@ var text = "ab12-cd;e"[...]
 // By what it is in
 let inside = Read(Substring.self) {
     Maybe { Take(2) { $0.isLetter || $0 == "_" } }
-    Same { Take { $0.isNumber } }
+    Take { $0.isNumber }
 }
 if let (letters, digits) = inside.read(&text) { print(letters ?? "-", digits, text) }
 // By what comes before it

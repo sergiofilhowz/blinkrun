@@ -22,16 +22,18 @@ public func _messageTrying(_ object: AnyObject, _ name: String) -> ((AnyObject, 
     return _findTrying(&found, object, name, 4) ? found : nil
 }
 
-@_native("rt.message") func _findShared(_ out: inout (AnyObject, Any?, Any?) -> Any?, _ at: UnsafePointer<Int>, _ name: String, _ what: Int) -> Bool
-/// What a class itself has of this name: a method, or a variable to read. What calls it is given any object.
-public func _classMessage(_ type: Any.Type, _ name: String) -> ((AnyObject, Any?, Any?) -> Any?)? {
-    var found: (AnyObject, Any?, Any?) -> Any? = { _, _, _ in nil }, word = unsafeBitCast(type, to: Int.self)
-    return _findShared(&found, &word, name, 5) || _findShared(&found, &word, name, 6) ? found : nil
+@_native("rt.message") func _findOfClass(_ out: inout (AnyClass, Any?, Any?) -> Any?, _ type: Int, _ name: String, _ what: Int) -> Bool
+/// What a class itself has of this name: a method, `class func` or `static func`, or a variable to read
+public func _classMessage(_ type: AnyClass, _ name: String) -> ((AnyClass, Any?, Any?) -> Any?)? {
+    var found: (AnyClass, Any?, Any?) -> Any? = { _, _, _ in nil }
+    return _findOfClass(&found, unsafeBitCast(type, to: Int.self), name, 5) || _findOfClass(&found, unsafeBitCast(type, to: Int.self), name, 7) ? found : nil
 }
+
+@_native("rt.message") func _findOfObjects(_ out: inout (AnyObject, Any?, Any?) -> Any?, _ type: Int, _ name: String, _ what: Int) -> Bool
 /// Whether the objects of a class have a method of this name
-public func _messageOf(_ type: Any.Type, _ name: String) -> Bool {
-    var found: (AnyObject, Any?, Any?) -> Any? = { _, _, _ in nil }, word = unsafeBitCast(type, to: Int.self)
-    return _findShared(&found, &word, name, 0)
+public func _answers(_ type: AnyClass, _ name: String) -> Bool {
+    var found: (AnyObject, Any?, Any?) -> Any? = { _, _, _ in nil }
+    return _findOfObjects(&found, unsafeBitCast(type, to: Int.self), name, 6)
 }
 
 @_native("rt.message_holder") func _holder(_ object: AnyObject, _ name: String) -> Int
