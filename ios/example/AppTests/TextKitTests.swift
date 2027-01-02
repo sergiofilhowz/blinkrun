@@ -25,6 +25,33 @@ import XCTest
         return all
     }
 
+    /// The lines of a justified paragraph are chosen all together, and a word more stands in one where the blanks can make the room. The older layout takes what fits.
+    func testJustifiedLinesAreChosenTogether() {
+        let fox = "The quick brown fox jumps over the lazy dog and runs away from it, and then it comes back to sleep with the dog until the sun is up."
+        func ends(_ s: String, _ width: CGFloat, hyphens: Float = 0) -> [Int] {
+            let p = NSMutableParagraphStyle(); (p.alignment, p.hyphenationFactor) = (.justified, hyphens)
+            let all = newer(s, width, [.paragraphStyle: p]); var out: [Int] = []
+            all.1.enumerateTextLayoutFragments(from: nil, options: .ensuresLayout) { f in
+                for line in f.textLineFragments { out.append(NSMaxRange(line.characterRange)); XCTAssertLessThanOrEqual(line.typographicBounds.width, width + 0.01) }
+                return true
+            }
+            return out
+        }
+        XCTAssertEqual(ends(fox, 100), [10, 16, 26, 40, 53, 67, 79, 90, 104, 118, 132])
+        XCTAssertEqual(ends(fox, 116), [10, 16, 31, 44, 58, 71, 85, 99, 112, 129, 132])
+        XCTAssertEqual(ends(fox, 150), [16, 35, 53, 71, 90, 108, 129, 132])
+        // 151.59 wide with its blanks as they are
+        XCTAssertEqual(ends("Nobody knows why.", 150), [17])
+        XCTAssertEqual(ends("Nobody knows why.", 149), [13, 17])
+        XCTAssertEqual(lines("Nobody knows why.", 150) { $0.alignment = .justified }.count, 2)
+        let label = UILabel(), p = NSMutableParagraphStyle(); p.alignment = .justified
+        (label.attributedText, label.numberOfLines) = (NSAttributedString(string: "Nobody knows why.", attributes: [.font: font, .paragraphStyle: p]), 0)
+        XCTAssertEqual(label.sizeThatFits(CGSize(width: 150, height: 1e4)), CGSize(width: 150, height: 61.0 / 3))
+        // Words that are cut cost nothing there, and no line is wider than its room with its hyphen.
+        let long = "Internationalization notwithstanding, extraordinary circumstances necessitate unconventional countermeasures."
+        for w in stride(from: CGFloat(60), through: 220, by: 2) { XCTAssertEqual(ends(long, w, hyphens: 1).last, long.utf16.count) }
+        XCTAssertEqual(ends(long, 76, hyphens: 1), [7, 13, 21, 28, 38, 45, 52, 58, 66, 71, 78, 83, 90, 97, 103, 109])
+    }
     func testAParagraphIsAFragmentWithLines() {
         let (k, l, c) = newer(words)
         XCTAssertNil(c.layoutManager)
