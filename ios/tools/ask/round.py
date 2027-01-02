@@ -12,6 +12,7 @@ sys.dont_write_bytecode = True
 from project import Question, Wrong, allowed, finish, generate, limit, owner, read, write
 
 BEGAN = time.time()
+LONGEST = 8 * 60  # what a launch may take at most when a round ends in the middle of it
 SOFT, HARD = 15 * 60, 24 * 60  # no more questions after the first; whatever runs is ended after the second
 INCOMING, OUT, WORK, ROOT, DERIVED = (os.path.join(BUILD, x) for x in ("incoming", "out", "work", "project", "DerivedData"))
 PRODUCTS = os.path.join(DERIVED, "Build/Products/Debug-iphonesimulator")
@@ -514,6 +515,15 @@ def noted(phone):
     return "region %s: bar 09:41, no suggestions (or not always)\n" % phone.region() if phone.region() else ""
 
 
+def begun_last(said, all):
+    """The launch that was under way when the round was over, and for how many seconds, of `all` that there were."""
+    began = re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' started", said)
+    done = re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) \(([\d.]+) seconds\)", said)
+    if not began or began[-1] in [d[:2] for d in done]:
+        return None, 0
+    return "Asks/%s/%s" % began[-1], all - sum(float(d[2]) for d in done)
+
+
 def chunk(phone, part):
     """Runs some launches of some questions on a phone in one go: a list of a question and the names of its units. Gives whether anything ran."""
     began, questions = time.time(), [q for q, _ in part]
@@ -540,6 +550,12 @@ def chunk(phone, part):
         say("%s: %s" % (phone.letter, l))
     if code == 124:  # the round was over before they were
         over_ = {"Asks/%s/%s" % x for x in re.findall(r"(?m)^Test Case '-\[Asks\.(\w+) (\w+)\]' (?:passed|failed) ", said)}
+        cut, took = begun_last(said, time.time() - began)
+        if cut:  # one that takes this long would never get done: it's answered with what it has. Any other gets more time in the next round
+            DURATIONS[cut] = took if took > LONGEST else 1.5 * took
+            if took > LONGEST:
+                over_.add(cut)
+                say("%s took %d s already, so what it has is its answer" % (cut, took))
         part = [(q, [u for u in us if u in over_]) for q, us in part]
         part = [(q, us) for q, us in part if us]
         say("%s was cut off: %d launches are over" % (phone.letter, len(over_)))
@@ -574,7 +590,8 @@ def chunk(phone, part):
             if printed.strip():
                 text += "\n--- the app printed, opened with %s:\n%s" % (os.path.basename(f)[:-4], printed)
             os.unlink(f)
-        for name, what in (("tests.txt", told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) if text != noted(phone) else text + "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
+        ended = "".join("%s was ended after %d s, more than one launch gets: ask for fewer cases at a time, or say `apart`\n" % (u, took) for u in us if code == 124 and u == cut)
+        for name, what in (("tests.txt", ended + told(mine) or "no test of it ran\n"), ("log.txt", plain(NOISE.sub("", text) if text != noted(phone) else text + "\n".join(said.splitlines()[-80:]), q)), ("crash.txt", plain(crashes(began, q.module), q))):
             if what:
                 with open(os.path.join(to, name), "a", encoding="utf-8") as f:  # after what the parts before this one had
                     f.write(what)
