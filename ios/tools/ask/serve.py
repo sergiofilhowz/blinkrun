@@ -75,7 +75,7 @@ def push():
             continue
         folder = os.path.join(Q, name)
         # By the reader as it is now, not as it was when this began.
-        r = subprocess.run([sys.executable, os.path.join(HERE, "ask"), "check", folder], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        r = subprocess.run([sys.executable, os.path.join(HERE, "ask"), "check", folder, "--quick"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         if r.returncode:
             no(name, r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "not a question yet", when)
             continue
