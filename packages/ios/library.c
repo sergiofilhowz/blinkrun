@@ -123,6 +123,9 @@ IN_A_ROW modules_WebKit_Filling_swift[] = {
 IN_A_ROW modules_WebKit_Downloads_swift[] = {
 #embed "../../ios/modules/WebKit/Downloads.swift" suffix(,)
 10};
+IN_A_ROW modules_WebKit_Detecting_swift[] = {
+#embed "../../ios/modules/WebKit/Detecting.swift" suffix(,)
+10};
 IN_A_ROW modules_WebKit_Choices_swift[] = {
 #embed "../../ios/modules/WebKit/Choices.swift" suffix(,)
 10};
@@ -4437,6 +4440,7 @@ static const struct {
     {"modules/WeatherKit/WeatherKit.swift", modules_WeatherKit_WeatherKit_swift, sizeof modules_WeatherKit_WeatherKit_swift - 1},
     {"modules/WebKit/Challenges.swift", modules_WebKit_Challenges_swift, sizeof modules_WebKit_Challenges_swift - 1},
     {"modules/WebKit/Choices.swift", modules_WebKit_Choices_swift, sizeof modules_WebKit_Choices_swift - 1},
+    {"modules/WebKit/Detecting.swift", modules_WebKit_Detecting_swift, sizeof modules_WebKit_Detecting_swift - 1},
     {"modules/WebKit/Downloads.swift", modules_WebKit_Downloads_swift, sizeof modules_WebKit_Downloads_swift - 1},
     {"modules/WebKit/Filling.swift", modules_WebKit_Filling_swift, sizeof modules_WebKit_Filling_swift - 1},
     {"modules/WebKit/Films.swift", modules_WebKit_Films_swift, sizeof modules_WebKit_Films_swift - 1},
