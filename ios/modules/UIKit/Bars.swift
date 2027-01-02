@@ -682,6 +682,7 @@ extension UINavigationControllerDelegate {
             // The next layout shows who is the last then.
             if let v { v.isDue = true; v.setNeedsLayout() }
             if let outer { outer.names() }
+            tabBarController?.clears()
         }
     }
     /// One stack within another, as the columns of a UISplitViewController are on a phone: there is only the bar of the outer one, which has

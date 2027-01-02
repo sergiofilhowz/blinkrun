@@ -324,6 +324,10 @@ extension UITabBarControllerDelegate {
     open var customizationIdentifier: String?, customizableViewControllers: [UIViewController]?
     open var isTabBarHidden: Bool { get { hides } set { setTabBarHidden(newValue, animated: false) } }
     private var hides = false
+    /// A screen that was pushed doesn't want the bar, which is hidden as soon as that is said, and back as soon as it is gone.
+    /// What the app says of the bar in between stays.
+    fileprivate var isPushedAway = false { didSet { if oldValue != isPushedAway { tabBar.isHidden = isPushedAway } } }
+    func clears() { isPushedAway = ((inMore ? more : controller(now)) as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
     open func setTabBarHidden(_ h: Bool, animated: Bool) { hides = h; viewIfLoaded?.setNeedsLayout() }
 
     // MARK: Which one shows
@@ -364,6 +368,7 @@ extension UITabBarControllerDelegate {
     private var seat: Seat? { viewIfLoaded as? Seat }
     var hasBar: Bool { seat?.hasBar ?? false }
     private func shows() {
+        clears()
         tabBar.selectedItem = inMore ? moreItem : now < most ? item(now) : nil
         let told = said
         said = nil
@@ -484,11 +489,12 @@ extension UITabBarControllerDelegate {
             }
         }
         /// Whether a screen that was pushed doesn't want the bar
-        private var away: Bool { own.hides || (shown as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
+        private var away: Bool { own.hides || own.isPushedAway }
         /// What its bar leaves of the screen
         private var clear: UIEdgeInsets { var i = safeAreaInsets; if hasBar, own.tabBar.isTranslucent || shown?.goesUnder(.bottom, clear: false) != true { i.bottom = high }; if plate != nil, !(hasBar && own.tabBar.isSmall) { i.bottom = hasBar ? i.bottom + 56 : 62 }; return i }
         /// As high where it ends above the screen's edge as it is there
-        private var high: CGFloat { BarSize.tabs + max(safeAreaInsets.bottom, window?.safeAreaInsets.bottom ?? 0) }
+        /// A window without a scene says that nothing is kept clear, and its bar is as high as the phone's all the same.
+        private var high: CGFloat { BarSize.tabs + max(safeAreaInsets.bottom, window.map { $0.windowScene == nil ? Phone.current.safeArea.bottom : $0.safeAreaInsets.bottom } ?? 0) }
         var hasBar: Bool { !away && !own.tabBar.isHidden }
         /// Where the view of a screen goes: up to the bar, if it doesn't go on under it
         private func place(_ c: UIViewController) -> CGRect {

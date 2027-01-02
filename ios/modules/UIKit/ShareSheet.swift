@@ -94,7 +94,9 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
     func brings(_ o: Any, at i: Int) {
         late[i] = o
         activityItems = late.sorted { $0.key < $1.key }.map(\.value)
-        (shown, all) = (placeholders, able)
+        // What can be done goes by what is there now: one after the other.
+        shown = placeholders
+        all = able
         if isViewLoaded { fill(); stage?.setNeedsLayout() }
     }
     private let page = SharePage()
