@@ -416,7 +416,7 @@ open class FileManager: NSObject, @unchecked Sendable {
         guard !v.isEmpty else { throw CocoaError.file(_native_error(), p, reading: true) }
         return [.systemSize: NSNumber(value: v[0]), .systemFreeSize: NSNumber(value: v[2]), .systemNodes: NSNumber(value: v[3]), .systemFreeNodes: NSNumber(value: v[4]), .systemNumber: NSNumber(value: Files.stat(p)?[3] ?? 0)]
     }
-    open func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey]?, options: UInt = 0) -> [URL]? { [URL(fileURLWithPath: "/", isDirectory: true)] }
+    open func mountedVolumeURLs(includingResourceValuesForKeys keys: [URLResourceKey]?, options: VolumeEnumerationOptions = []) -> [URL]? { [URL(fileURLWithPath: "/", isDirectory: true)] }
 
     open func getRelationship(_ out: UnsafeMutablePointer<URLRelationship>, ofDirectoryAt folder: URL, toItemAt other: URL) throws {
         let a = Paths.real(folder.path), b = Paths.real(other.path)

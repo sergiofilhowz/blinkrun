@@ -18,7 +18,8 @@
 #
 # What each part wrote is in kova-out/whole/<part>.log. With --note, when all is well, the last line says how the tests of the
 # example do beside those of the last time it was given, in processor time, memory and the program's size: both programs run
-# the same tests at the same moment, three times each, so that whatever else the machine does weighs on both. That
+# the same tests at the same moment, three times each, so that whatever else the machine does weighs on both; and once more in
+# one process after the other, for the memory. That
 # goes to ios/tools/SPEED.md under NAME.
 #
 # What it and all that it starts make for themselves is in a folder of its own under TMPDIR (default: ~/.cache/blinkrun/tmp), which
@@ -173,11 +174,17 @@ speed() {
         (TIMEFORMAT='%U %S'; time BLINKRUN_NETWORK=off "$one" test "$last/example" --offline -j 4 --output "$out/speed/$who-$i" >"$out/speed-$who-$i.log" 2>&1) 2>"$out/speed-$who-$i.time" &
         pids+=($!)
     done; done
+    # Of several processes the most that one has goes up and down by a third, by which tests met in it. Of one alone it stays within 1 %.
+    for who in last now; do
+        one=$ios
+        [ $who = last ] && one=$last/ios
+        BLINKRUN_NETWORK=off "$one" test "$last/example" --offline -j 1 --output "$out/speed/$who-alone" >"$out/alone-$who.log" 2>&1 &
+        pids+=($!)
+    done
     for one in "${pids[@]}"; do wait "$one"; done
-    # The least of three is the one that others disturbed least. The most memory that a process has goes up and down by which tests met
-    # in one: of it the middle one is taken.
+    # The least of three is the one that others disturbed least.
     processor() { awk 'NF == 2 {n = $1 + $2; if (!least || n < least) least = n} END{printf "%.1f", least}' "$out/speed-$1"-*.time; }
-    memory() { sed -n 's/.*of processor, \([0-9]*\) MB at most.*/\1/p' "$out/speed-$1"-*.log | sort -n | sed -n 2p; }
+    memory() { sed -n 's/.*of processor, \([0-9]*\) MB at most.*/\1/p' "$out/alone-$1.log"; }
     # How long every line of two projects takes to check, and what an app has of memory that nobody touches: the one that speed.sh has.
     env -u BLINKRUN_NETWORK python3 ios/tools/speed.py check idle --runs 3 --ios "$ios" --against "$last/ios" --json "$out/rest.json" >"$out/rest.log" 2>&1
     rest() { python3 -c 'import json, sys; print("%.2f" % min(json.load(open(sys.argv[1]))[sys.argv[2]][int(sys.argv[3])][sys.argv[4]]))' "$out/rest.json" "$@"; }
@@ -304,6 +311,7 @@ if [ -n "$note" ] && [ $bad -eq 0 ]; then
 
 Written by `ios/tools/whole.sh --note`. Tests, time and memory are those of `ios/example`; what comes after them is measured against
 the program of the line above, both over the same tests at the same moment. Seconds of two lines don't compare: the machine does other work too.
+The memory against the line above is that of one process that runs all tests: of several it goes up and down by a third by itself.
 Check is the processor's time for every line of two projects, and at rest what an app has of memory that nobody touches (`speed.sh check idle`).
 
 | Date | What came in | Tests | Time | Memory of a process | Program | Check | At rest | Against the line above |

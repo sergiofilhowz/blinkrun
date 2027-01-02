@@ -70,19 +70,22 @@ open class NSURLConnection: NSObject, @unchecked Sendable {
     public var currentRequest: URLRequest { originalRequest }
     /// It is held until all has been said.
     private var delegate: AnyObject?, ear: Ear?, task: URLSessionDataTask?, queue: OperationQueue?, loops: [(RunLoop, RunLoop.Mode)] = [], isOver = false
+    /// A loop has something to wait for in those modes as long as it goes on.
+    private let port = Port()
     public convenience init?(request: URLRequest, delegate: Any?) { self.init(request: request, delegate: delegate, startImmediately: true) }
     public init?(request r: URLRequest, delegate d: Any?, startImmediately: Bool) {
         (originalRequest, delegate) = (r, d.map { $0 as AnyObject })
         super.init()
         if startImmediately { start() }
     }
-    open func schedule(in l: RunLoop, forMode m: RunLoop.Mode) { queue = nil; loops.append((l, m)) }
-    open func unschedule(from l: RunLoop, forMode m: RunLoop.Mode) { loops.removeAll { $0.0 === l && $0.1 == m } }
-    open func setDelegateQueue(_ q: OperationQueue?) { queue = q; if q != nil { loops = [] } }
+    open func schedule(in l: RunLoop, forMode m: RunLoop.Mode) { queue = nil; loops.append((l, m)); if ear != nil { l.add(port, forMode: m) } }
+    open func unschedule(from l: RunLoop, forMode m: RunLoop.Mode) { loops.removeAll { $0.0 === l && $0.1 == m }; l.remove(port, forMode: m) }
+    open func setDelegateQueue(_ q: OperationQueue?) { queue = q; if q != nil { leave(); loops = [] } }
     open func start() {
         guard ear == nil, !isOver else { return }
         if queue == nil, loops.isEmpty { loops = [(.current, .default)] }
         ear = Ear(self)
+        for (l, m) in loops { l.add(port, forMode: m) }
         // The delegate sees the first request too, before it goes.
         ask(originalRequest, { [self] in
             // Who is told not to says no more.
@@ -101,7 +104,8 @@ open class NSURLConnection: NSObject, @unchecked Sendable {
     }
     /// Nothing more is said.
     open func cancel() { guard !isOver else { return }; isOver = true; let t = task; end(); t?.cancel() }
-    private func end() { isOver = true; (delegate, ear) = (nil, nil) }
+    private func end() { isOver = true; (delegate, ear) = (nil, nil); leave() }
+    private func leave() { for (l, m) in loops { l.remove(port, forMode: m) } }
 
     fileprivate func say(_ body: @escaping (any NSURLConnectionDelegate) -> Void) {
         let go: @Sendable () -> Void = { [self] in if !isOver, let d = delegate as? any NSURLConnectionDelegate { body(d) } }

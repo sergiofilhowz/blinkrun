@@ -89,4 +89,25 @@ final class SeldomTests: XCTestCase {
         NotificationCenter.default.removeObserver(a)
         NotificationCenter.default.removeObserver(b)
     }
+    func testARuleThatRepeatsIsWrittenInShort() throws {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .gmt
+        var rule = Calendar.RecurrenceRule(calendar: calendar, frequency: .monthly, end: .afterOccurrences(2))
+        rule.weekdays = [.nth(2, .friday)]; rule.months = [2, 3, 4]
+        let text = try JSONSerialization.jsonObject(with: JSONEncoder().encode(rule)) as? [String: Any]
+        XCTAssertEqual(text?["end"] as? [String: Int], ["count": 2])
+        XCTAssertEqual(text?["frequency"] as? Int, 5)
+        XCTAssertEqual(text?["months"] as? [Int], [2, 3, 4])
+        XCTAssertEqual((text?["weekdays"] as? [[String: Any]])?.first as NSDictionary?, ["n": 2, "weekday": "fri"])
+        XCTAssertEqual(try JSONDecoder().decode(Calendar.RecurrenceRule.self, from: JSONEncoder().encode(rule)), rule)
+        // Of a range only what is in it counts.
+        let start = Date(timeIntervalSince1970: 1_704_067_200), days = Calendar.RecurrenceRule(calendar: calendar, frequency: .daily, end: .afterOccurrences(2))
+        XCTAssertEqual(Array(days.recurrences(of: start, in: start.addingTimeInterval(86400 * 3)..<start.addingTimeInterval(86400 * 9))).map { $0.timeIntervalSince(start) / 86400 }, [3, 4])
+    }
+    func testAResourceWithoutATag() async {
+        let request = NSBundleResourceRequest(tags: ["nobody"])
+        XCTAssertEqual(request.loadingPriority, 0.5)
+        let there = await request.conditionallyBeginAccessingResources()
+        XCTAssertFalse(there)
+        do { try await request.beginAccessingResources(); XCTFail("found") } catch { XCTAssertEqual((error as NSError).code, NSBundleOnDemandResourceInvalidTagError) }
+    }
 }

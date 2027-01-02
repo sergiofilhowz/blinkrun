@@ -49,4 +49,33 @@ final class AlmanacTests: XCTestCase {
         XCTAssertEqual(said(.japanese, "ja_JP", .long), "令和5年11月14日")
         XCTAssertEqual(said(.hebrew, "en_US", .long), "1 Kislev 5784")
     }
+    /// A language abroad: days in digits alone are as the country has them, in templates, styles and from one day to another; what has a word in it stays the language's.
+    func testALanguageAbroad() {
+        let days = DateIntervalFormatter(), f = DateFormatter()
+        var day = Calendar(identifier: .gregorian); day.timeZone = TimeZone(identifier: "UTC")!
+        let from = Date(timeIntervalSince1970: 1773068825), to = from.addingTimeInterval(3 * 86400)
+        for (id, forms, spans, zoned) in [
+            ("da_US", "M/y MM.y M/d/y dd.MM.y M/d MMMM", ["3/9/2026 – 3/12/2026", "3/9 – 3/12"], "h.mm.ss a zzzz"),
+            ("pt_US", "M/y MM/y M/d/y dd/MM/y M/d LLLL", ["3/9/2026 – 3/12/2026", "3/9 – 3/12"], "h:mm:ss a zzzz"),
+            ("cs_CH", "M.y MM/y d.M.y dd.MM.y d.M. LLLL", ["09.–12.03.2026", "09.–12.03."], "H:mm:ss zzzz"),
+            ("da_TH", "M/y MM/y d/M/y dd/MM/y d/M MMMM", ["9–12/3/2026", "9/3 – 12/3"], "HH.mm.ss zzzz"),
+        ] {
+            let l = Locale(identifier: id)
+            XCTAssertEqual(["yM", "yMM", "yMd", "yMMdd", "Md", "MMMM"].map { DateFormatter.dateFormat(fromTemplate: $0, options: 0, locale: l)! }.joined(separator: " "), forms, id)
+            days.locale = l; days.calendar = day; days.timeZone = day.timeZone
+            XCTAssertEqual(["yMd", "Md"].map { days.dateTemplate = $0; return days.string(from: from, to: to) }.map { $0.replacingOccurrences(of: "\u{2009}", with: " ") }, spans, id)
+            f.locale = l; f.calendar = day; f.dateStyle = .none; f.timeStyle = .full
+            XCTAssertEqual(f.dateFormat.replacingOccurrences(of: "\u{202f}", with: " "), zoned, id)
+        }
+    }
+    /// The sign of euros stands beside their name in the English of much of Europe, and the parts of a day are said at both ends where they were asked for.
+    func testMoneyAndHoursAbroad() {
+        func euros(_ id: String) -> String { 3.formatted(.currency(code: "EUR").presentation(.fullName).precision(.fractionLength(2)).locale(Locale(identifier: id))) }
+        XCTAssertEqual(["en_US", "en_DE", "en_SE", "en_FR"].map(euros).map { $0.replacingOccurrences(of: "\u{a0}", with: " ") }, ["3.00 euros", "3,00 € euros", "€3,00 euros", "€3,00 euros"])
+        XCTAssertEqual(7.formatted(.currency(code: "EUR").presentation(.narrow).precision(.fractionLength(0)).locale(Locale(identifier: "da_CH"))).replacingOccurrences(of: "\u{a0}", with: " "), "7 EUR")
+        let i = DateIntervalFormatter(); i.locale = Locale(identifier: "hi_IN"); i.timeZone = TimeZone(identifier: "UTC")!; i.dateStyle = .none; i.timeStyle = .short
+        let day = Date(timeIntervalSince1970: 1773068825)
+        XCTAssertEqual(i.string(from: day, to: day.addingTimeInterval(3600)).replacingOccurrences(of: "\u{2009}", with: " "), "दोप॰ 3:07 – शाम 4:07")
+        XCTAssertEqual(Locale(identifier: "ru").localizedString(forRegionCode: "US"), "Соединенные Штаты Америки")
+    }
 }
