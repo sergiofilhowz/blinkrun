@@ -833,20 +833,47 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     private var plain: String?, rich: NSAttributedString?
     var isRich: Bool { rich != nil }
     open var text: String? { get { rich?.string ?? plain } set { guard rich != nil || newValue != plain else { return }; remembers(); (plain, rich) = (newValue, nil); resized() } }
-    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); resized() } }
+    open var attributedText: NSAttributedString? { get { rich ?? plain.map { NSAttributedString(string: $0, attributes: [.font: font as Any, .foregroundColor: textColor as Any]) } } set { remembers(); (plain, rich) = (nil, newValue); taking { takes() }; resized() } }
+    /// Its own look is what its words say of their first letter, and stays so for plain ones after them.
+    private func takes() {
+        guard let rich, rich.length > 0 else { return }
+        let a = rich.attributes(at: 0, effectiveRange: nil)
+        if let f = a[.font] as? UIFont { font = f }
+        if let c = a[.foregroundColor] as? UIColor { textColor = c }
+        if let p = a[.paragraphStyle] as? NSParagraphStyle { (textAlignment, lineBreakMode) = (p.alignment, p.lineBreakMode) }
+    }
+    private var isTaking = false
+    private func taking(_ body: () -> Void) { let was = isTaking; isTaking = true; body(); isTaking = was }
+    /// What is said of the label once it has words with a look of their own holds for all of them.
+    private func holds(_ key: NSAttributedString.Key, _ value: Any?) {
+        guard !isTaking, let rich, rich.length > 0 else { return }
+        let m = NSMutableAttributedString(attributedString: rich), all = NSRange(location: 0, length: m.length)
+        if let value { m.addAttribute(key, value: value, range: all) } else { m.removeAttribute(key, range: all) }
+        self.rich = m
+    }
+    private func holds(_ change: (NSMutableParagraphStyle) -> Void) {
+        guard !isTaking, let rich, rich.length > 0 else { return }
+        let m = NSMutableAttributedString(attributedString: rich)
+        rich.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: rich.length)) { p, r, _ in
+            let p = (p as? NSParagraphStyle ?? style).mutableCopy() as! NSMutableParagraphStyle
+            change(p)
+            m.addAttribute(.paragraphStyle, value: p, range: r)
+        }
+        self.rich = m
+    }
     /// How it was, for a transition that is added once it is another.
     private func remembers() {
         layer.changes { [self, old = (plain, rich, font, textColor)] in
             let new = (plain, rich, font, textColor)
-            (plain, rich, font, textColor) = old
-            return { (self.plain, self.rich, self.font, self.textColor) = new }
+            taking { (plain, rich, font, textColor) = old }
+            return { self.taking { (self.plain, self.rich, self.font, self.textColor) = new } }
         }
     }
-    open var font: UIFont! = .systemFont(ofSize: 17) { willSet { remembers() } didSet { resized() } }
-    open var textColor: UIColor! = .label { willSet { remembers() } didSet { if !CALayer.isQuiet { setNeedsDisplay() } } }
-    open var textAlignment = NSTextAlignment.natural { didSet { setNeedsDisplay() } }
+    open var font: UIFont! = .systemFont(ofSize: 17) { willSet { remembers() } didSet { holds(.font, font); resized() } }
+    open var textColor: UIColor! = .label { willSet { remembers() } didSet { holds(.foregroundColor, textColor); if !CALayer.isQuiet { setNeedsDisplay() } } }
+    open var textAlignment = NSTextAlignment.natural { didSet { holds { $0.alignment = textAlignment }; setNeedsDisplay() } }
     open var numberOfLines = 1 { didSet { resized() } }
-    open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { setNeedsDisplay() } }
+    open var lineBreakMode = NSLineBreakMode.byTruncatingTail { didSet { holds { $0.lineBreakMode = lineBreakMode }; setNeedsDisplay() } }
     open var adjustsFontSizeToFitWidth = false { didSet { setNeedsDisplay() } }
     open var minimumScaleFactor: CGFloat = 0 { didSet { setNeedsDisplay() } }
     /// Words run past in a focused button of a television alone.
@@ -857,7 +884,15 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
     open var lineBreakStrategy: NSParagraphStyle.LineBreakStrategy = .standard { didSet { resized() } }
     /// Takes the size again that its font has for its text style, whenever people want their words in another.
     open var adjustsFontForContentSizeCategory = false { didSet { grow() } }
-    private func grow() { if adjustsFontForContentSizeCategory, let f = font?.again(traitCollection) { font = f } }
+    private func grow() { 
+        guard adjustsFontForContentSizeCategory else { return }
+        if let rich, rich.length > 0 {
+            let m = NSMutableAttributedString(attributedString: rich)
+            rich.enumerateAttribute(.font, in: NSRange(location: 0, length: rich.length)) { f, r, _ in if let f = (f as? UIFont)?.again(traitCollection) { m.addAttribute(.font, value: f, range: r) } }
+            if !m.isEqual(to: rich) { self.rich = m }
+        }
+        if let f = font?.again(traitCollection) { taking { font = f } }
+    }
     override func traitsMayHaveChanged() { super.traitsMayHaveChanged(); grow() }
     /// On a phone nothing shows what was cut off, since no pointer rests on it.
     open var showsExpansionTextWhenTruncated = false
