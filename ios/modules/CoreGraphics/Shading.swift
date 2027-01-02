@@ -79,7 +79,7 @@ public final class CGShading: @unchecked Sendable {
     func write(into list: DisplayList, seen: CGRect, scale: CGFloat, blend: CGBlendMode = .normal, opacity: CGFloat = 1, pattern: Bool = false) {
         list.save()
         if let box { list.clip(.rect(box)) }
-        if pattern, let background { list.fill(.rect(seen), .color(background), blend: blend, opacity: opacity) }
+        if let background { list.fill(.rect(seen), .color(background), blend: blend, opacity: opacity) }
         switch kind {
         case .axial, .radial:
             let (bg, bx) = (background, box)

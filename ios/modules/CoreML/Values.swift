@@ -18,7 +18,7 @@ public struct MLModelError: _BridgedStoredNSError, @unchecked Sendable {
 func wrong(_ c: MLModelError.Code, _ words: String) -> NSError { NSError(domain: MLModelErrorDomain, code: c.rawValue, userInfo: [NSLocalizedDescriptionKey: words]) }
 
 @_foreign public enum MLFeatureType: Int, Sendable { case invalid, int64, double, string, image, multiArray, dictionary, sequence, state }
-extension MLFeatureType { var word: String { ["Invalid", "Int64", "Double", "String", "Image", "MultiArray", "Dictionary", "Sequence", "State"][rawValue] } }
+extension MLFeatureType { var word: String { ["Invalid", "Int", "Double", "String", "Image", "MultiArray", "Dictionary", "Sequence", "State"][rawValue] } }
 
 // MARK: One value
 
@@ -48,11 +48,12 @@ open class MLFeatureValue: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     open var dictionaryValue: [AnyHashable: NSNumber] { if case .dictionary(let v) = own { return v }; return [:] }
     open var sequenceValue: MLSequence? { if case .sequence(let v) = own { return v }; return nil }
     open func isEqual(to o: MLFeatureValue) -> Bool {
-        guard type == o.type, isUndefined == o.isUndefined else { return false }
+        guard isUndefined == o.isUndefined, type == o.type || type.rawValue < 3 && o.type.rawValue < 3 else { return false }
         return switch (own, o.own) {
         case (.none, .none): true
         case (.int64(let a), .int64(let b)): a == b
         case (.double(let a), .double(let b)): a == b
+        case (.int64(let a), .double(let b)), (.double(let b), .int64(let a)): Double(a) == b
         case (.string(let a), .string(let b)): a == b
         case (.dictionary(let a), .dictionary(let b)): a == b
         case (.array(let a), .array(let b)): a.isEqual(b)
@@ -65,8 +66,8 @@ open class MLFeatureValue: NSObject, NSCopying, NSSecureCoding, @unchecked Senda
     open override var hash: Int { switch own { case .int64(let v): v.hashValue; case .double(let v): v.hashValue; case .string(let v): v.hashValue; default: type.rawValue } }
     open override var description: String {
         switch own {
-        case .none: "\(type.word) : undefined"
-        case .int64(let v): "Int64 : \(v)"
+        case .none: "\(type.word) : (null)"
+        case .int64(let v): "Int : \(v)"
         case .double(let v): "Double : \(v)"
         case .string(let v): "String : \(v)"
         case .image(let v): "Image : \(v)"
@@ -181,32 +182,67 @@ extension MLFeatureValue {
     public convenience init(cgImage i: CGImage, orientation o: CGImagePropertyOrientation = .up, constraint c: MLImageConstraint, options: [ImageOption: Any]? = nil) throws { try self.init(cgImage: i, orientation: o, pixelsWide: c.pixelsWide, pixelsHigh: c.pixelsHigh, pixelFormatType: c.pixelFormatType, options: options) }
     public convenience init(imageAt u: URL, orientation o: CGImagePropertyOrientation = .up, constraint c: MLImageConstraint, options: [ImageOption: Any]? = nil) throws { try self.init(imageAt: u, orientation: o, pixelsWide: c.pixelsWide, pixelsHigh: c.pixelsHigh, pixelFormatType: c.pixelFormatType, options: options) }
 }
-/// A picture in the size that a model wants: `way` as in Vision's `VNImageCropAndScaleOption`.
+private func canvas(_ p: UnsafeMutableRawPointer?, _ w: Int, _ h: Int, _ row: Int, _ info: UInt32, grey: Bool = false) throws -> CGContext {
+    guard let c = CGContext(data: p, width: w, height: h, bitsPerComponent: 8, bytesPerRow: row, space: grey ? CGColorSpaceCreateDeviceGray() : CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info) else { throw wrong(.generic, "Could not draw into a pixel buffer.") }
+    return c
+}
+private let light: [Float] = (0..<256).map { let v = Float($0) / 255; return v <= 0.04045 ? v / 12.92 : powf((v + 0.055) / 1.055, 2.4) }
+private func seen(_ v: Float) -> UInt8 { UInt8(max(0, min(255, (v <= 0.0031308 ? v * 12.92 : 1.055 * powf(v, 1 / 2.4) - 0.055) * 255 + 0.5))) }
+/// A picture in the size that a model wants: `way` as in Vision's `VNImageCropAndScaleOption`. As Apple's, it is halved as it is
+/// until it is less than twice too large, and then each point is mixed of its four neighbours by their light.
 func picture(_ i: CGImage, _ o: CGImagePropertyOrientation, _ w: Int, _ h: Int, _ format: OSType, _ way: Int, _ part: CGRect) throws -> CVPixelBuffer {
     var made: CVPixelBuffer?
     guard CVPixelBufferCreate(nil, w, h, format, nil, &made) == kCVReturnSuccess, let b = made else { throw wrong(.generic, "Could not create a pixel buffer of \(w) x \(h).") }
     let grey = format == kCVPixelFormatType_OneComponent8
     guard grey || format == kCVPixelFormatType_32BGRA || format == kCVPixelFormatType_32ARGB else { unready("a picture for a model in the format \(format)") }
-    let info = grey ? CGImageAlphaInfo.none.rawValue : format == kCVPixelFormatType_32BGRA ? CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue : CGImageAlphaInfo.premultipliedFirst.rawValue
-    guard let c = CGContext(data: CVPixelBufferGetBaseAddress(b), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b), space: grey ? CGColorSpaceCreateDeviceGray() : CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info) else { throw wrong(.generic, "Could not draw into a pixel buffer.") }
     let turned = o.rawValue > 4, all = turned ? CGSize(width: i.height, height: i.width) : CGSize(width: i.width, height: i.height)
     // The part that is asked for goes from 0 to 1, from the lower left.
-    let cut = CGRect(x: part.minX * all.width, y: part.minY * all.height, width: part.width * all.width, height: part.height * all.height), (kx, ky) = (CGFloat(w) / cut.width, CGFloat(h) / cut.height), k = way == 0 ? max(kx, ky) : min(kx, ky), (sx, sy) = way == 2 ? (kx, ky) : (k, k)
-    c.interpolationQuality = .high
-    c.translateBy(x: (CGFloat(w) - cut.width * sx) / 2, y: (CGFloat(h) - cut.height * sy) / 2)
-    c.scaleBy(x: sx, y: sy)
-    c.translateBy(x: -cut.minX, y: -cut.minY)
-    switch o {
-    case .up: break
-    case .upMirrored: c.concatenate(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: all.width, ty: 0))
-    case .down: c.concatenate(CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: all.width, ty: all.height))
-    case .downMirrored: c.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: all.height))
-    case .left: c.concatenate(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: all.width, ty: 0))
-    case .right: c.concatenate(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: all.height))
-    case .leftMirrored: c.concatenate(CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: all.width, ty: all.height))
-    case .rightMirrored: c.concatenate(CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0))
-    @unknown default: break
+    let cut = CGRect(x: part.minX * all.width, y: (1 - part.maxY) * all.height, width: part.width * all.width, height: part.height * all.height), (kx, ky) = (CGFloat(w) / cut.width, CGFloat(h) / cut.height), k = way == 0 ? max(kx, ky) : min(kx, ky), (sx, sy) = way == 2 ? (kx, ky) : (k, k)
+    func halves(_ s: CGFloat) -> CGFloat { var n: CGFloat = 1; while s * n * 2 <= 1 { n *= 2 }; return n }
+    let (hx, hy) = (halves(sx), halves(sy)), (wide, high) = (max(1, Int((all.width / hx).rounded(.up))), max(1, Int((all.height / hy).rounded(.up))))
+    let first = CGImageAlphaInfo.premultipliedFirst.rawValue, blueFirst = first | CGBitmapInfo.byteOrder32Little.rawValue
+    var from = [UInt8](repeating: 0, count: wide * high * 4), to = [UInt8](repeating: 0, count: w * h * 4)
+    try from.withUnsafeMutableBytes { p in
+        let c = try canvas(p.baseAddress, wide, high, wide * 4, blueFirst)
+        c.interpolationQuality = .medium
+        c.translateBy(x: 0, y: CGFloat(high) - all.height / hy)
+        c.scaleBy(x: 1 / hx, y: 1 / hy)
+        switch o {
+        case .up: break
+        case .upMirrored: c.concatenate(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: all.width, ty: 0))
+        case .down: c.concatenate(CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: all.width, ty: all.height))
+        case .downMirrored: c.concatenate(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: all.height))
+        case .left: c.concatenate(CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: all.width, ty: 0))
+        case .right: c.concatenate(CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: all.height))
+        case .leftMirrored: c.concatenate(CGAffineTransform(a: 0, b: -1, c: -1, d: 0, tx: all.width, ty: all.height))
+        case .rightMirrored: c.concatenate(CGAffineTransform(a: 0, b: 1, c: 1, d: 0, tx: 0, ty: 0))
+        @unknown default: break
+        }
+        c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
     }
-    c.draw(i, in: CGRect(x: 0, y: 0, width: i.width, height: i.height))
+    /// For each point of a side: its two neighbours, and how much of the second. What lies outside of the picture is black.
+    func places(_ n: Int, _ s: CGFloat, _ length: CGFloat, _ from: CGFloat, _ by: CGFloat, _ count: Int) -> [(a: Int, b: Int, t: Float, all: Float)] {
+        let free = (CGFloat(n) - length * s) / 2
+        return (0..<n).map { j in
+            let at = CGFloat(j) + 0.5 - free, x = (from + at / s) / by - 0.5, low = x.rounded(.down)
+            return (max(0, min(count - 1, Int(low))), max(0, min(count - 1, Int(low) + 1)), Float(x - low), Float(max(0, min(1, min(at, length * s - at) + 0.5))))
+        }
+    }
+    let xs = places(w, sx, cut.width, cut.minX, hx, wide), ys = places(h, sy, cut.height, cut.minY, hy, high)
+    try to.withUnsafeMutableBytes { q in
+        from.withUnsafeBufferPointer { p in light.withUnsafeBufferPointer { light in
+            for y in 0..<h { let (top, low, v, _) = ys[y]; for x in 0..<w {
+                let (l, r, u, _) = xs[x], cover = ys[y].all * xs[x].all, at = (y * w + x) * 4
+                for c in 0..<3 {
+                    let a = light[Int(p[(top * wide + l) * 4 + c])] * (1 - u) + light[Int(p[(top * wide + r) * 4 + c])] * u, b = light[Int(p[(low * wide + l) * 4 + c])] * (1 - u) + light[Int(p[(low * wide + r) * 4 + c])] * u
+                    let e = seen(a * (1 - v) + b * v)
+                    q[at + c] = cover < 1 ? UInt8(Float(e) * cover) : e
+                }
+                q[at + 3] = 255
+            } }
+        } }
+        guard let small = try canvas(q.baseAddress, w, h, w * 4, blueFirst).makeImage() else { return }
+        try canvas(CVPixelBufferGetBaseAddress(b), w, h, CVPixelBufferGetBytesPerRow(b), grey ? CGImageAlphaInfo.none.rawValue : format == kCVPixelFormatType_32BGRA ? blueFirst : first, grey: grey).draw(small, in: CGRect(x: 0, y: 0, width: w, height: h))
+    }
     return b
 }

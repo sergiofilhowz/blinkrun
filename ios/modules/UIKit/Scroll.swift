@@ -86,6 +86,8 @@ extension UIScrollViewDelegate {
     /// What of the room around it goes with the content, as a large title does.
     @_spi(Modules) public var loose = UIEdgeInsets.zero
     /// What its own bars keep clear of: the bars of the screen, and not what the app has put around the content.
+    /// Its insets as the bars that say how far it has scrolled have them.
+    @_spi(Modules) open var insetsOfBars: UIEdgeInsets { adjustedContentInset }
     @_spi(Modules) open var roomOfBars: UIEdgeInsets { let i = adjustedContentInset, c = contentInset; return UIEdgeInsets(top: i.top - c.top - loose.top, left: i.left - c.left, bottom: i.bottom - c.bottom, right: i.right - c.right) }
     /// What fades out at its ends, with all that lies over it there; and how much of the room at its top a large title has.
     @_spi(Modules) open var roomUnderBars: UIEdgeInsets { roomOfBars }
@@ -127,7 +129,7 @@ extension UIScrollViewDelegate {
         guard i != was else { return }
         // Nothing that fits stays pushed up as its room changes.
         defer { if going == .stands, contentSize.height + i.top + i.bottom <= bounds.height, contentOffset.y > -i.top { contentOffset.y = -i.top } }
-        guard contentInsetAdjustmentBehavior != .never else { return wasInset = i }
+        guard contentInsetAdjustmentBehavior != .never else { if abs(contentOffset.x + was.left) < 0.5 { contentOffset.x = -i.left }; return wasInset = i }
         if Self.isByHand, i.top > was.top || abs(contentOffset.y + was.top) > 0.5 { (wasInset, wasBars) = (i, i.top - contentInset.top); return insetsChanged() }
         let bars = i.top - contentInset.top, had = wasBars
         (wasInset, wasBars) = (i, bars)
@@ -151,7 +153,7 @@ extension UIScrollViewDelegate {
     /// Whether anybody has seen them yet.
     var hasShownBars: Bool { bars != nil || wasTouched }
     /// A finger was on it, or the keys took some of its room: its bars know then how long it is.
-    var wasTouched = false
+    @_spi(Modules) public var wasTouched = false
     /// Where the content would be if it gave way to the finger altogether.
     var pulled = CGPoint.zero
     /// Whether a finger has moved it since somebody last wanted to know.

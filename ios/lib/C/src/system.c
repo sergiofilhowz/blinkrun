@@ -7,6 +7,7 @@
 #include <limits.h>
 #include <poll.h>
 #include <pwd.h>
+#include <sched.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -286,8 +287,16 @@ int pipe2(int ends[2], int flags) {
     for (int i = 0; i < 2; i++) __fork_closes_is(ends[i], flags & O_CLOFORK);
     return 0;
 }
-int fsync(int file) { return (int)CALL1(fsync, file); }
-int fdatasync(int file) { return (int)CALL1(fdatasync, file); }
+// Other threads go on while one waits for the disk. Here one thread runs all of them, which waits itself: so they go first. A database
+// that tells of a change after it was written counts on that.
+int fsync(int file) {
+    sched_yield();
+    return (int)CALL1(fsync, file);
+}
+int fdatasync(int file) {
+    sched_yield();
+    return (int)CALL1(fdatasync, file);
+}
 void sync(void) { CALL0(sync); }
 int ftruncate(int file, off_t size) { return (int)CALL2(ftruncate, file, size); }
 int truncate(const char *path, off_t size) { return stays(AT_FDCWD, path, 0) ? -1 : (int)CALL2(truncate, path, size); }

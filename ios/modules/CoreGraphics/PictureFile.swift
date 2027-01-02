@@ -22,7 +22,7 @@ import Foundation
     public let data: Data
     public internal(set) var type = "", frames: [Frame] = []
     /// What holds for the whole file, by kind.
-    public internal(set) var says: [String: [String: Any]] = [:]
+    public internal(set) var says: [String: [String: Any]] = [:], extra: [String: Any] = [:]
     public internal(set) var exif: [UInt8]?, xmp: [UInt8]?, iptc: [UInt8]?, profile: [UInt8]?
     public private(set) var dpi: (CGFloat, CGFloat)?
     /// Nothing but a guess was there for the colours when there is none of them: these files are taken to be in sRGB.

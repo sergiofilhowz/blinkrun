@@ -556,6 +556,43 @@ pub fn (m: Maker).is_open(type: u32) bool {
 
 // ---- `as?` ----
 
+// The value as the type that is written at `node`. `Self` in a class is the class of whoever is
+// asked, which may be one below that around it.
+pub fn (m: mut Maker)->cast_to(v: Val, node: u32) Val {
+    let to: u32 = m->type_of_node(node)
+    let made: Val = m->cast(v, to)
+    if (
+        m.w.types.kind(m.w.facts.at(node).type) != lang::Kd.Dynamic
+        || !m.is_class(to)
+        || (m.w.decl(m.decl_of(to)).flags & lang::D_FINAL) != 0
+    ) {
+        return made
+    }
+    let whose: Val = m->self_meta(m.w.types->make(lang::Kd.Meta, to, []))
+    let kept: Val = m->steady(made)
+    let home: Val = m->home(made.type)
+    let some: u32 = m.c->label()
+    let yes: u32 = m.c->label()
+    let no: u32 = m.c->label()
+    let done: u32 = m.c->label()
+    m->nest()
+    m->when_case(kept, CASE_SOME, some, no)
+    m.c->put(some)
+    let mark: u32 = m.mark()
+    let one: Val = m->loaded(m->inside(kept))
+    let is: Val = m->call_runtime("meta_cast", [m->class_word(one.v[0]), whose.v[0]], 1)
+    m.c->when(is.v[0], yes, no)
+    m.c->put(yes)
+    m->settle(m->some(one), home)
+    m->close(mark)
+    m.c->jump(done)
+    m.c->put(no)
+    m->settle(m->nil(made.type), home)
+    m.c->jump(done)
+    m.c->put(done)
+    return m->owed(home)
+}
+
 // The value as a `to`, in an optional of it.
 pub fn (m: mut Maker)->cast(v: Val, to: u32) Val {
     let one: Val = m->solid(v)

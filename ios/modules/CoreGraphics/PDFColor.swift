@@ -242,8 +242,9 @@ struct PDFBits {
             let (a, b, c) = (pow(at(0), g[0]), pow(at(1), g[1]), pow(at(2), g[2]))
             return Self.seen(m[0] * a + m[3] * b + m[6] * c, m[1] * a + m[4] * b + m[7] * c, m[2] * a + m[5] * b + m[8] * c, w)
         case .lab(let w, let r):
-            let l = v.first ?? 0, a = v.count > 1 ? max(r[0], min(r[1], v[1])) : 0, b = v.count > 2 ? max(r[2], min(r[3], v[2])) : 0
-            return Self.ofLab(l, a, b, w)
+            // What a file takes for the whole range of a and b becomes that of a profile, which goes from -128 to 128 (measured).
+            func wide(_ i: Int) -> CGFloat { let (x, y) = (r[2 * i - 2], r[2 * i - 1]); return v.count > i && y > x ? (max(x, min(y, v[i])) - x) / (y - x) * 256 - 128 : 0 }
+            return Self.ofLab(v.first ?? 0, wide(1), wide(2), w)
         case .icc(let p, _): return p.rgb(v)
         case .indexed(let base, let top, let all):
             let i = max(0, min(top, Int((v.first ?? 0).isFinite ? v.first ?? 0 : 0))), n = base.count, d = base.decode(8)
@@ -406,6 +407,18 @@ public final class ICCProfile: @unchecked Sendable {
     }
     /// Whether it is sRGB but for what nobody sees.
     public private(set) lazy var isPlain: Bool = count == 3 && table == nil && [[0.2, 0.5, 0.8], [1, 0, 0], [0, 1, 0], [0, 0, 1], [0.1, 0.1, 0.1], [1, 1, 1]].allSatisfy { v in let (r, g, b) = self.rgb(v); return abs(r - v[0]) < 0.006 && abs(g - v[1]) < 0.006 && abs(b - v[2]) < 0.006 }
+    /// The numbers that make this light; nil where the profile is a table, which only goes one way.
+    func numbers(_ xyz: [CGFloat]) -> [CGFloat]? {
+        guard table == nil else { return nil }
+        let strong = count == 1 ? [xyz[1]] : Lights.times(Lights.back(matrix), xyz)
+        return zip(curves, strong).map { c, l in
+            var low: CGFloat = 0, high: CGFloat = 1
+            if Self.of(c, 0) >= l { return 0 }
+            if Self.of(c, 1) <= l { return 1 }
+            for _ in 0..<30 { let m = (low + high) / 2; if Self.of(c, m) < l { low = m } else { high = m } }
+            return (low + high) / 2
+        }
+    }
     /// Its light under the white of D50.
     private func light(_ v: [CGFloat]) -> (CGFloat, CGFloat, CGFloat) {
         func at(_ i: Int) -> CGFloat { i < v.count ? max(0, min(1, v[i])) : 0 }

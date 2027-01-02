@@ -325,15 +325,14 @@ fn (m: mut Maker)->step(node: u32, x: Names, type: u32) Val {
             return m->owed(home)
         }
         lang::Nk.Cast => {
-            let to: u32 = m->type_of_node(n.b)
             let v: Val = m->expr(n.a)
             m.node = node
             match n.c {
                 0 => return m->convert(v, type)
-                1 => return m->cast(v, to)
-                2 => return m->unwrap(m->cast(v, to), code::TRAP_CAST)
+                1 => return m->cast_to(v, n.b)
+                2 => return m->unwrap(m->cast_to(v, n.b), code::TRAP_CAST)
                 _ => {
-                    let made: Val = m->cast(v, to)
+                    let made: Val = m->cast_to(v, n.b)
                     return m->has_some(made)
                 }
             }
@@ -594,8 +593,9 @@ fn (m: mut Maker)->local_computed(decl: u32) Val {
     let list: [_]u32 = [m->local_context(decl)]
     var all = List<u32>.new()
     all->append(list)
-    let id: u32 = m->instance(Key.of(Ik.Getter, decl, m.frames[m.at].pack))
-    let t = Target{ kind: Tk.Entry, at: id, cell: 0, word: 0 }
+    var key: Key = Key.of(Ik.Getter, decl, m.frames[m.at].pack)
+    key.called = m.frames[m.at].called
+    let t = Target{ kind: Tk.Entry, at: m->instance(key), cell: 0, word: 0 }
     return m->finish_call(m->emit_call(t, own all, type, m->getter_how(decl)), mark)
 }
 
@@ -778,16 +778,27 @@ fn (m: mut Maker)->base_type(p: lang::Pick) u32 {
     return base
 }
 
+// The member that the code is in
+fn (m: Maker).member_around() u32 {
+    var ctx: u32 = m.frames[m.at].decl
+    for ctx != 0 && m.w.holder(ctx) == 0 {
+        ctx = m.w.decl(ctx).parent
+    }
+    return ctx
+}
+
 // `Self`: of an object, its own class
 fn (m: mut Maker)->self_meta(type: u32) Val {
     let of: u32 = m.w.types.at(type).a
     if !m.is_class(of) {
         return m->meta(of)
     }
-    var ctx: u32 = m.frames[m.at].decl
-    for ctx != 0 && m.w.holder(ctx) == 0 {
-        ctx = m.w.decl(ctx).parent
+    // A closure has it from where it was made.
+    let kept: ?Bind = m.find(m.decl_of(of))
+    if kept != null {
+        return kept.val.as_type(type)
     }
+    let ctx: u32 = m.member_around()
     // In a protocol's extension it is what the caller knows the value as, not what it turns out to
     // be.
     if ctx != 0 && m.w.decl(m.w.subject(m.w.holder(ctx))).kind != lang::Dk.Protocol {
@@ -961,8 +972,13 @@ fn (m: mut Maker)->read_looked(decl: u32, of: Val) Val {
         m.c->put(no)
         m->close(mark)
     }
-    m->settle(m->nil(type), home)
-    m.c->jump(done)
+    if m.w->is_of_every_object(decl) {
+        let name: String = m.w.name_of(m.w.decl(decl).name)
+        m->unready("`${name}` asked of an `AnyObject` whose class isn't below NSObject")
+    } else {
+        m->settle(m->nil(type), home)
+        m.c->jump(done)
+    }
     m.c->put(done)
     return m->owed(home)
 }
@@ -1937,15 +1953,30 @@ fn (m: mut Maker)->call_named(node: u32, n: lang::Node, name: lang::Node, c: Nam
     }
     let v: Val = m->call(r, args.clone(), self)
     m->write_back(writes)
-    if (
-        m.w.types.has(whole, lang::HAS_DYNAMIC)
-        && m.kind_of(self.type) == lang::Kd.Any
-        && m.is_class(r.self_type)
-    ) {
-        // The `Self` that `Shape` gives is an `any P` where it is asked of an `any P & Shape`.
-        return m->convert(v, m->type_of_node(node))
+    if is_member && m.w.types.has(whole, lang::HAS_DYNAMIC) {
+        return m->as_itself(p, pack, v)
     }
     return v
+}
+
+// What a method that gives `Self` gave, called on an `any P` whose objects are of the method's
+// class: an `any P` too.
+fn (m: mut Maker)->as_itself(p: lang::Pick, pack: u32, v: Val) Val {
+    let base: u32 = m->base_type(p)
+    if m.kind_of(base) != lang::Kd.Any {
+        return v
+    }
+    let whole: u32 = m.w->type_of(p.decl)
+    let g: u32 = m.w->generics_of(p.decl)
+    let type: u32 = m->type_with(m.w.types.result(whole), g, pack, base)
+    if type == v.type {
+        return v
+    }
+    let of: u32 = m.w.unwrapped(type)
+    if of != 0 {
+        return m->cast(v, of)
+    }
+    return m->unwrap(m->cast(v, type), code::TRAP_CAST)
 }
 
 // Whether a call of it does nothing that could end what it is called on.
