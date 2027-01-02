@@ -22,8 +22,6 @@ public final class Face: @unchecked Sendable {
         (letters, pairs, isHidden) = (Int(all[5]) ?? 0, Int(all[6]) ?? 0, all.count > 7)
     }
     public var isItalic: Bool { traits & 1 != 0 }
-    /// Whether letters stay in pairs where only one of the two may be written as one with others: it is an old font, and knows nothing of that.
-    var isOld: Bool { family == "Helvetica" }
     /// Whether it is a font of the writing that a letter is of, among those that aren't Latin, Greek or Cyrillic: then the letter stands as the font says.
     func writes(_ c: UInt32) -> Bool { writings.contains { $0.contains(c) } }
     private lazy var writings: [Range<UInt32>] = {

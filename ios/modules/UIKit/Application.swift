@@ -501,7 +501,9 @@ extension UIApplication {
     /// an app's own window says that less is to be kept clear, as those do that make pictures of screens for tests: measured.
     var rootInsets: UIEdgeInsets {
         var s = safeAreaInsets
-        s.top = max(s.top, windowScene == nil ? Phone.current.statusBar : Phone.current.safeArea.top)
+        // Until the app has come to its scene there is no hour for a window of none.
+        let isEarly = windowScene == nil && UIApplication.shared.connectedScenes.contains { $0.activationState == .unattached }
+        s.top = max(s.top, windowScene != nil ? Phone.current.safeArea.top : isEarly ? 0 : Phone.current.statusBar)
         return s
     }
     public nonisolated static let didBecomeKeyNotification = Notification.Name("UIWindowDidBecomeKeyNotification"), didResignKeyNotification = Notification.Name("UIWindowDidResignKeyNotification"), didBecomeVisibleNotification = Notification.Name("UIWindowDidBecomeVisibleNotification"), didBecomeHiddenNotification = Notification.Name("UIWindowDidBecomeHiddenNotification")

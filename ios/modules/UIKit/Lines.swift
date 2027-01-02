@@ -157,7 +157,7 @@ import CoreGraphics
         pens = [CGFloat](repeating: 0, count: units.count + 1)
         var fonts: [(end: Int, ascent: CGFloat, descent: CGFloat, leading: CGFloat, isSystem: Bool, size: CGFloat)] = [], end = 0
         // In the older layout a picture stands for its letter in all: nothing of the font is over or under it, but for the room between lines.
-        for r in runs { end += r.count; let f = r.tall ?? r.font, more = r.typeset.map(f.room(instead:)) ?? (0, 0), alone = way.isOlder && r.room != nil; fonts.append((end, alone ? max(0, r.room!.maxY) : max(f.ascentOfFile + more.up + r.lift, r.room.map { $0.maxY } ?? 0), alone ? max(0, -r.room!.minY) : max(f.descentOfFile + more.down - r.lift, r.room.map { -$0.minY } ?? 0), f.isSystem || way.leading == .all ? f.leadingOfFile : 0, f.isSystem, f.size)) }
+        for r in runs { end += r.count; let f = r.tall ?? r.font, more = r.typeset.map(f.room(instead:)) ?? (0, 0), alone = way.isOlder && r.room.map { $0.size != .zero } == true; fonts.append((end, alone ? max(0, r.room!.maxY) : max(f.ascentOfFile + more.up + r.lift, r.room.map { $0.maxY } ?? 0), alone ? max(0, -r.room!.minY) : max(f.descentOfFile + more.down - r.lift, r.room.map { -$0.minY } ?? 0), f.isSystem || way.leading == .all ? f.leadingOfFile : 0, f.isSystem, f.size)) }
         var at = 0, start = 0, top: CGFloat = 0, widest: CGFloat = 0, run = 0, fresh = true, room = CGFloat.infinity, row: [Space] = [], rowTop: CGFloat = 0, bottom: CGFloat = 0
         /// How each line lies in its room, whose right end is at `edge`.
         var lying: [(alignment: NSTextAlignment, edge: CGFloat, last: Bool, from: CGFloat, leftward: Bool, right: Bool)] = [], under: CGFloat = 0, free = CGFloat.infinity
@@ -176,7 +176,7 @@ import CoreGraphics
                 let part = max(end, r.lowerBound)..<max(end, r.lowerBound, min(end + run.count, r.upperBound))
                 end += run.count
                 if part.isEmpty { continue }
-                if way.isOlder, let r = run.room { (up, down, low) = (max(up, r.maxY), max(down, -r.minY), max(low, down, run.font.leadingOfFile - r.minY)); continue }
+                if way.isOlder, let r = run.room, r.size != .zero { (up, down, low) = (max(up, r.maxY), max(down, -r.minY), max(low, down, run.font.leadingOfFile - r.minY)); continue }
                 let one = run.room != nil ? (up: run.font.ascentOfFile, down: run.font.descentOfFile, lead: run.font.leadingOfFile, low: run.font.descentOfFile + run.font.leadingOfFile) : run.font.heights(of: String(decoding: units[part], as: UTF16.self).unicodeScalars.lazy.map(\.value), up: run.font.ascentOfFile)
                 up = max(up, one.up + run.lift, run.room.map { $0.maxY } ?? 0); down = max(down, one.down - run.lift, run.room.map { -$0.minY } ?? 0); low = max(low, down, one.low - run.lift)
             }
@@ -779,7 +779,7 @@ extension NSAttributedString {
             if a[.tracking] == nil, let k = number(a[.kern]), k == 0 { runs[runs.count - 1].pairs = false }
             if a[.dots] != nil { runs[runs.count - 1].stands = true }
             if a[.obliqueness] != nil || a[.expansion] != nil { runs[runs.count - 1].plain = a[.font] as? CTFont ?? usual }
-            runs[runs.count - 1].isApart = !font.isOld && (number(a[.ligature]) == 0 || number(a[.tracking]) ?? 0 != 0)
+            runs[runs.count - 1].isApart = !font.staysInPairs && (number(a[.ligature]) == 0 || number(a[.tracking]) ?? 0 != 0)
             let style = a[.paragraphStyle] as? NSParagraphStyle
             if let last = styles.last, last.style === style || last.style == style { styles[styles.count - 1].end = end } else { styles.append((end, style)) }
             let own = a[.paragraph] as? HeldParagraph

@@ -1044,8 +1044,6 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     open func boundingRect(forGlyphRange r: NSRange, in c: NSTextContainer) -> CGRect {
         let l = lines, some = own(c, l), all = pieces(r, in: c)
         var out = all.dropFirst().reduce(all.first ?? .zero) { $0.union($1) }
-        // One that hangs under the letters' feet and has no picture is said to stand as much lower than its line: an editor puts its views there.
-        if r.length == 1, !startsParagraphsApart, let b = room(r.location), (textStorage?.attribute(.attachment, at: r.location, effectiveRange: nil) as? NSTextAttachment)?.image == nil { out.origin.y -= b.minY }
         guard !all.isEmpty, r.length > 0, let storage = textStorage else { return out }
         for n in line(of: r.location, l)...line(of: NSMaxRange(r) - 1, l) where some.contains(n) {
             let one = l.text.lines[n], at = l.rects[n], pad = pad(n, l)
@@ -1263,7 +1261,7 @@ open class NSLayoutManager: NSObject, NSSecureCoding {
     open func drawsOutsideLineFragment(forGlyphAt i: Int) -> Bool { outside.contains(i) }
     open func setDrawsOutsideLineFragment(_ b: Bool, forGlyphAt i: Int) { if b { outside.insert(i) } else { outside.remove(i) } }
     /// Less than nothing for what is no attachment.
-    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return a[.attachment] is NSTextAttachment ? room(i)?.size ?? .zero : CGSize(width: -1, height: -1) }
+    open func attachmentSize(forGlyphAt i: Int) -> CGSize { let a = textStorage?.attributes(at: i, effectiveRange: nil) ?? [:]; return (a[.attachment] is NSTextAttachment ? room(i)?.size : nil).flatMap { $0 == .zero ? nil : $0 } ?? CGSize(width: -1, height: -1) }
     open func fractionOfDistanceThroughGlyph(for p: CGPoint, in c: NSTextContainer) -> CGFloat { var part: CGFloat = 0; _ = glyphIndex(for: p, in: c, fractionOfDistanceThroughGlyph: &part); return part }
     open func firstUnlaidGlyphIndex() -> Int { firstUnlaidCharacterIndex() }
     /// Each place in a letter's line that a caret may be at, and where that is from the line's left end.

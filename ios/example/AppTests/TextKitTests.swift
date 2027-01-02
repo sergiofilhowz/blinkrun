@@ -1419,7 +1419,13 @@ private func XCTAssertEqual(_ a: [CGFloat], _ b: [CGFloat], accuracy: CGFloat, l
             let (t, m, _) = laid(s); withExtendedLifetime(t) { XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, high, accuracy: 0.01) }
         }
         picture.bounds.origin.y = -4
-        do { let (t, m, c) = laid(with("a", "b")); withExtendedLifetime(t) { XCTAssertEqual(m.boundingRect(forGlyphRange: NSRange(location: 1, length: 1), in: c).minY, 4, accuracy: 0.01) } }
+        do { let (t, m, c) = laid(with("a", "b")); withExtendedLifetime(t) { XCTAssertEqual(m.boundingRect(forGlyphRange: NSRange(location: 1, length: 1), in: c).minY, 0, accuracy: 0.01) } }
+        // One that takes no room has no size, and its line is as high as the letters.
+        do {
+            let one = NSTextAttachment(); one.bounds = .zero
+            let (t, m, _) = laid(NSMutableAttributedString(attachment: one, attributes: [.font: font]))
+            withExtendedLifetime(t) { XCTAssertEqual(m.attachmentSize(forGlyphAt: 0), CGSize(width: -1, height: -1)); XCTAssertEqual(m.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height, font.lineHeight, accuracy: 0.01) }
+        }
         // What ends with a line break goes from its first letter to the edge.
         do {
             let (t, m, c) = laid(NSAttributedString(string: "Line 1\nLine 2", attributes: [.font: font]))

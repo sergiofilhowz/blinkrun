@@ -157,7 +157,7 @@ public final class CTLine: _CTKind, @unchecked Sendable {
             // Nothing at all between the letters is not even what the font has between some.
             // Nothing comes nearer to dots that stand for words that had no room.
             let isDots = a[NSAttributedString.Key("BlinkrunDots")] != nil
-            let apart = !font.isOld && (number(a[.init(kCTLigatureAttributeName as String)]) == 0 || number(a[NSAttributedString.Key(rawValue: "CTTracking")]) ?? 0 != 0)
+            let apart = !font.staysInPairs && (number(a[.init(kCTLigatureAttributeName as String)]) == 0 || number(a[NSAttributedString.Key(rawValue: "CTTracking")]) ?? 0 != 0)
             if isDots || apart != wasApart { last = nil }
             wasApart = apart
             defer { if isDots { last = nil } }

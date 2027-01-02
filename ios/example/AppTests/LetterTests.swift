@@ -215,6 +215,17 @@ import XCTest
     }
     /// Two letters come nearer to each other whatever else is said of one of them, but not where its font is another, where it says that it is moved by nothing, or where only one may be
     /// written as one with others. Letters that are made wider are, and what brings them together isn't.
+    /// The lightest letters, the heaviest and those that lean are as near to each other as an iPhone has them, in 2048ths of their size.
+    func testPairsOfEveryWeight() throws {
+        func near(_ s: String, _ size: CGFloat, _ w: UIFont.Weight, leans: Bool = false) throws -> CGFloat {
+            let d = UIFont.systemFont(ofSize: size, weight: w).fontDescriptor, f = UIFont(descriptor: leans ? try XCTUnwrap(d.withSymbolicTraits(d.symbolicTraits.union(.traitItalic))) : d, size: size)
+            func wide(_ s: String) -> CGFloat { CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f])), nil, nil, nil)) }
+            return (wide(s) - s.reduce(0) { $0 + wide(String($1)) }) * 2048 / size
+        }
+        for (s, size, w, leans, by) in [("AV", 17, .ultraLight, false, -139.25), ("AV", 34, .black, false, -200), ("To", 17, .light, false, -209.45), ("AV", 17, .regular, true, -130), ("AV", 34, .regular, true, -230), ("To", 17, .black, true, -140), ("AV", 34, .ultraLight, true, -276.5), (". ", 34, .ultraLight, false, -192.5), (". ", 34, .regular, true, 0)] as [(String, CGFloat, UIFont.Weight, Bool, CGFloat)] {
+            XCTAssertEqual(try near(s, size, w, leans: leans), by, accuracy: 1, "\(s) \(size) \(w.rawValue) \(leans)")
+        }
+    }
     func testPairsGoOnWhereLooksChange() {
         let f = UIFont.systemFont(ofSize: 17)
         func wide(_ a: [NSAttributedString.Key: Any]) -> CGFloat {
