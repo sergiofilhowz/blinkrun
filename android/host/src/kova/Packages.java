@@ -46,13 +46,15 @@ final class Packages {
         return String.join(":", l);
     }
 
+    /** The app's, the tests', or one of the system's that an app may meet. */
+    private static PackageParser.Package named(String name) { PackageParser.Package p = all.get(name); return p != null ? p : Web.named(name); }
     static ApplicationInfo application(String name) {
-        PackageParser.Package p = all.get(name); return p == null ? null : PackageParser.generateApplicationInfo(p, FLAGS, FrameworkPackageUserState.DEFAULT, 0);
+        PackageParser.Package p = named(name); return p == null ? null : PackageParser.generateApplicationInfo(p, FLAGS, FrameworkPackageUserState.DEFAULT, 0);
     }
     static final int FLAGS = PackageManager.GET_META_DATA | PackageManager.GET_SHARED_LIBRARY_FILES;
 
     static PackageInfo info(String name, long flags) {
-        PackageParser.Package p = all.get(name); if (p == null) return null;
+        PackageParser.Package p = named(name); if (p == null) return null;
         Set<String> granted = new HashSet<>(p.requestedPermissions);
         PackageInfo i = PackageParser.generatePackageInfo(p, new int[0], (int) flags | FLAGS, 1, 1, granted, FrameworkPackageUserState.DEFAULT, 0);
         return i;
@@ -145,7 +147,7 @@ final class Packages {
             .on("getNameForUid", a -> all.keySet().iterator().next())
             .on("getPackageUid", a -> all.containsKey(a[0]) ? UID : -1)
             .on("getTargetSdkVersion", a -> all.get(a[0]).applicationInfo.targetSdkVersion)
-            .on("hasSystemFeature", a -> Arrays.asList("android.hardware.touchscreen", "android.hardware.microphone", "android.software.input_methods", "android.software.activities_on_secondary_displays").contains(a[0]))
+            .on("hasSystemFeature", a -> Arrays.asList("android.hardware.touchscreen", "android.hardware.microphone", "android.software.input_methods", "android.software.activities_on_secondary_displays").contains(a[0]) || "android.software.webview".equals(a[0]) && Web.there())
             .on("isPackageAvailable", a -> all.containsKey(a[0]));
     }
 }

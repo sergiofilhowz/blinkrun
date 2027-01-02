@@ -83,6 +83,9 @@ final class Natives {
         }
     }
 
+    /** From now on [target] does what [with] does, another method of the system's with the same arguments. */
+    static native void as(Method target, Method with);
+
     private static int kind(Class<?> c, Method m) {
         String n = m.getName();
         if (c == DisplayEventReceiver.class) {

@@ -105,7 +105,9 @@ public final class Device {
         put("package", Packages.service()); put("accessibility", Automation.accessibility()); put("connectivity", Net.service()); put("audio", Sound.service()); put("notification", Notices.service()); put("content", Messages.content()); put("clipboard", Clips.clipboard()); put("android.system.keystore2.IKeystoreService/default", Keys.service()); put("input", new Fake(android.hardware.input.IInputManager.class).on("injectInputEvent", a -> Automation.inject((InputEvent) a[0])).on("injectInputEventToTarget", a -> Automation.inject((InputEvent) a[0])).on("getInputDeviceIds", a -> Automation.keyboards()).on("getInputDevice", a -> Automation.keyboard((Integer) a[0]))); put("activity", manager()); put("activity_task", Activities.service()); put("window", Screen.manager());
         put("display", new Fake(android.hardware.display.IDisplayManager.class).on("getDisplayInfo", a -> (Integer) a[0] == 0 ? Screen.info() : null).on("getDisplayIds", a -> new int[] {0})
             .on("getPreferredWideGamutColorSpaceId", a -> 0).on("getOverlaySupport", a -> android.hardware.OverlayProperties.getDefault()).on("getStableDisplaySize", a -> new android.graphics.Point(Screen.width, Screen.height)));
-        put("input_method", Edges.manager());
+        put("input_method", Edges.manager()); put("webviewupdate", Web.service());
+        put("batteryproperties", new Fake(IBatteryPropertiesRegistrar.class).on("getProperty", a -> battery((Integer) a[0], (BatteryProperty) a[1])));
+        put("thermalservice", new Fake(IThermalService.class).on("registerThermalStatusListener", a -> true).on("unregisterThermalStatusListener", a -> true).on("registerThermalEventListener", a -> true).on("unregisterThermalEventListener", a -> true));
         Fake power = new Fake(IPowerManager.class).on("isInteractive", a -> true).on("isDisplayInteractive", a -> true); put("power", power);
         put("user", new Fake(IUserManager.class).on("isUserUnlocked", a -> true).on("isUserUnlockingOrUnlocked", a -> true).on("isUserRunning", a -> true).on("getUserSerialNumber", a -> 0));
         Fake manager = new Fake(IServiceManager.class);
@@ -115,6 +117,11 @@ public final class Device {
         manager.on("addService", a -> { services.put((String) a[0], (IBinder) a[1]); return null; });
         Field f = ServiceManager.class.getDeclaredField("sServiceManager"); f.setAccessible(true); f.set(null, manager.proxy);
         android.security.keystore2.AndroidKeyStoreProvider.install();     // ZygoteInit does it
+    }
+
+    /** As the broadcast in Messages says: 80 of 100, on no cable. */
+    private static int battery(int what, BatteryProperty p) {
+        p.setLong(what == BatteryManager.BATTERY_PROPERTY_CAPACITY ? 80 : what == BatteryManager.BATTERY_PROPERTY_STATUS ? BatteryManager.BATTERY_STATUS_DISCHARGING : what == BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER ? 3_200_000 : Long.MIN_VALUE); return 0;
     }
 
     static IBinder service(String name) {

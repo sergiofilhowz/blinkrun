@@ -135,7 +135,7 @@ final class Automation {
     static boolean screenshot(Object to) throws Exception {
         Field f = ScreenCapture.ScreenCaptureListener.class.getDeclaredField("mNativeObject"); f.setAccessible(true);
         Object consumer; synchronized (Automation.class) { consumer = listeners.remove((Long) f.get(to)); }
-        last = picture();
+        last = picture(); keep(last);
         Constructor<HardwareBuffer> c = HardwareBuffer.class.getDeclaredConstructor(long.class); c.setAccessible(true);
         ((java.util.function.ObjIntConsumer<Object>) consumer).accept(new ScreenCapture.ScreenshotHardwareBuffer(c.newInstance(0x100L), ColorSpace.get(ColorSpace.Named.SRGB), false, false), 0);
         return true;

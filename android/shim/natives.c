@@ -84,6 +84,11 @@ JNIEXPORT void JNICALL Java_kova_Natives_replace(JNIEnv *env, jclass c, jclass t
     JNINativeMethod m = {n, s, entries[k]}; (*env)->RegisterNatives(env, target, &m, 1);
 }
 
+// ART's method ends with its code and the way into it. Both methods are of the system, whose code nobody moves
+JNIEXPORT void JNICALL Java_kova_Natives_as(JNIEnv *env, jclass c, jobject target, jobject with) {
+    void **to = (void **)(*env)->FromReflectedMethod(env, target), **from = (void **)(*env)->FromReflectedMethod(env, with); to[2] = from[2]; to[3] = from[3];
+}
+
 extern void kova_clock_report(void) __attribute__((weak));
 extern long kova_clock_offset(void) __attribute__((weak));
 JNIEXPORT jlong JNICALL Java_kova_Natives_ahead(JNIEnv *env, jclass c) { if (kova_clock_report) kova_clock_report(); return kova_clock_offset ? kova_clock_offset() / 1000000 : 0; }
