@@ -495,7 +495,7 @@ import CoreGraphics
     open func traitCollectionDidChange(_ previous: UITraitCollection?) {}
 }
 @MainActor @preconcurrency open class UINavigationItem: NSObject {
-    @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never }
+    @_foreign public nonisolated enum LargeTitleDisplayMode: Int, Sendable { case automatic, always, never, inline }
     weak var owner: UIViewController?
     func changed() { owner?.navigationController?.outermost.navigationBar.changed() }
     /// Where the field of a search is: at the bottom of the screen with the buttons there, or under the title.
@@ -534,7 +534,7 @@ import CoreGraphics
     open var leftBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var rightBarButtonItems: [UIBarButtonItem]? { didSet { changed() } }
     open var hidesBackButton = false { didSet { changed() } }
-    open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { changed() } }
+    open var largeTitleDisplayMode = LargeTitleDisplayMode.automatic { didSet { if largeTitleDisplayMode == .inline { unready("a large title beside the buttons of its bar: LargeTitleDisplayMode.inline") as Void }; changed() } }
     var more: More?
     open var prompt: String? { didSet { if prompt != oldValue { changed() } } }
     open var backBarButtonItem: UIBarButtonItem?, leftItemsSupplementBackButton = false
@@ -644,6 +644,8 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
     @MainActor public final class Detent: NSObject {
         @_foreign public nonisolated struct Identifier: Hashable, Sendable { public let rawValue: String; public init(_ r: String) { rawValue = r }; public init(rawValue r: String) { rawValue = r }; public static let medium = Self("com.apple.UIKit.medium"), large = Self("com.apple.UIKit.large") }
         public let identifier: Identifier
+        /// What is behind it at this height
+        public var backgroundEffect: UIVisualEffect? { didSet { if backgroundEffect != nil { unready("the ground of a sheet by its height: Detent.backgroundEffect") as Void } } }
         private let own: (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?
         private init(_ i: Identifier, _ f: @escaping (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?) { (identifier, own) = (i, f) }
         public class func medium() -> Detent { Detent(.medium) { ($0.maximumDetentValue * 0.56 * 3).rounded() / 3 } }
@@ -653,12 +655,18 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
         @_spi(Modules) public func height(_ most: CGFloat, in t: UITraitCollection? = nil) -> CGFloat { own(Most(most, t ?? UIScreen.main.traitCollection)) ?? 0 }
     }
     open var detents: [Detent] = [.large()], selectedDetentIdentifier: Detent.Identifier?, prefersGrabberVisible = false, preferredCornerRadius: CGFloat?, prefersScrollingExpandsWhenScrolledToEdge = true, largestUndimmedDetentIdentifier: Detent.Identifier?, prefersEdgeAttachedInCompactHeight = false, widthFollowsPreferredContentSizeWhenEdgeAttached = false
+    @_foreign("UISheetPresentationControllerPlacement") public nonisolated enum Placement: Int, Sendable { case automatic, center, leading, trailing }
+    // Where it floats on a large screen. On a phone it is at the lower edge, as wide as that.
+    open weak var sourceView: UIView? { didSet { if sourceView != nil, Phone.current.idiom == .pad { unready("a sheet over a view: sourceView") as Void } } }
+    open var preferredPlacement = Placement.automatic { didSet { if preferredPlacement != .automatic, Phone.current.idiom == .pad { unready("a sheet at a side: preferredPlacement") as Void } } }
+    open var prefersPageSizing = true { didSet { if !prefersPageSizing, Phone.current.idiom == .pad { unready("a sheet as large as its screen wants to be: prefersPageSizing") as Void } } }
     open func animateChanges(_ f: () -> Void) { f(); invalidateDetents() }
     open func invalidateDetents() { presentedViewController.stage?.resized() }
 }
 
 // MARK: The system's own screens: the app gets one, and nothing is drawn or chosen in it
 
+@_foreign public nonisolated enum UIAlertControllerSeverity: Int, Sendable { case `default`, critical }
 @_foreign public nonisolated enum UIAlertControllerStyle: Int, Sendable { case actionSheet, alert }
 @MainActor @preconcurrency open class UIAlertAction: NSObject {
     @_foreign public nonisolated enum Style: Int, Sendable { case `default`, cancel, destructive }
@@ -668,6 +676,8 @@ extension UISheetPresentationControllerDelegate { public func sheetPresentationC
 }
 @MainActor @preconcurrency open class UIAlertController: UIViewController {
     public typealias Style = UIAlertControllerStyle
+    /// Only a Mac shows it.
+    open var severity = UIAlertControllerSeverity.default
     open var message: String?, preferredStyle = Style.alert, preferredAction: UIAlertAction?
     open private(set) var actions: [UIAlertAction] = [], textFields: [UITextField]?
     public convenience init(title: String?, message: String?, preferredStyle: Style) { self.init(nibName: nil, bundle: nil); (self.title, self.message, self.preferredStyle) = (title, message, preferredStyle) }

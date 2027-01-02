@@ -181,7 +181,7 @@ extension UIApplicationDelegate {
         public static let url = Self(own: "URL"), sourceApplication = Self(own: "SourceApplication"), remoteNotification = Self(own: "RemoteNotification"), annotation = Self(own: "Annotation"), location = Self(own: "Location"), userActivityDictionary = Self(own: "UserActivityDictionary"), userActivityType = Self(own: "UserActivityType"), shortcutItem = Self(own: "ShortcutItem"), bluetoothCentrals = Self(own: "BluetoothCentrals"), bluetoothPeripherals = Self(own: "BluetoothPeripherals"), cloudKitShareMetadata = Self(own: "CloudKitShareMetadata")
     }
     @_foreign public nonisolated struct OpenURLOptionsKey: NamedText, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let sourceApplication = Self(rawValue: "UIApplicationOpenURLOptionsSourceApplicationKey"), annotation = Self(rawValue: "UIApplicationOpenURLOptionsAnnotationKey"), openInPlace = Self(rawValue: "UIApplicationOpenURLOptionsOpenInPlaceKey") }
-    @_foreign public nonisolated struct OpenExternalURLOptionsKey: Hashable, Sendable { public let rawValue: String; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
+    @_foreign public nonisolated struct OpenExternalURLOptionsKey: RawRepresentable, Hashable, Sendable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let universalLinksOnly = Self(rawValue: "UIApplicationOpenURLOptionUniversalLinksOnly") }
     @objc(sharedApplication) public static let shared: UIApplication = { let a = UIApplication(); a.connectedScenes = [UIWindowScene(session: UISceneSession(), connectionOptions: UIScene.ConnectionOptions())]; return a }()
     /// What may also run beside an app asks for it by name. Without an app, as in tests that have none, it is nil.
     @discardableResult open nonisolated override class func perform(_ s: Selector!, with a: Any? = nil, with b: Any? = nil) -> Unmanaged<AnyObject>! {
@@ -573,6 +573,7 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
 // MARK: Taps of the motor: felt by nobody
 
 @MainActor @preconcurrency open class UIFeedbackGenerator: NSObject { public override init() { super.init() }; public init(view: UIView) { super.init() }; open func prepare() {} }
+public typealias UIGraphicsDrawingActions = (UIGraphicsRendererContext) -> Void
 @MainActor @preconcurrency open class UIImpactFeedbackGenerator: UIFeedbackGenerator {
     @_foreign("UIImpactFeedbackStyle") public nonisolated enum FeedbackStyle: Int, Sendable { case light, medium, heavy, soft, rigid }
     public let style: FeedbackStyle
@@ -581,6 +582,7 @@ public nonisolated final class UIPasteboard: NSObject, @unchecked Sendable {
     open func impactOccurred() {}
     open func impactOccurred(intensity: CGFloat) {}
     open func impactOccurred(at: CGPoint) {}
+    open func impactOccurred(intensity: CGFloat, at location: CGPoint) {}
 }
-@MainActor @preconcurrency open class UISelectionFeedbackGenerator: UIFeedbackGenerator { open func selectionChanged() {} }
-@MainActor @preconcurrency open class UINotificationFeedbackGenerator: UIFeedbackGenerator { @_foreign("UINotificationFeedbackType") public nonisolated enum FeedbackType: Int, Sendable { case success, warning, error }; open func notificationOccurred(_ t: FeedbackType) {} }
+@MainActor @preconcurrency open class UISelectionFeedbackGenerator: UIFeedbackGenerator { open func selectionChanged() {}; open func selectionChanged(at location: CGPoint) {} }
+@MainActor @preconcurrency open class UINotificationFeedbackGenerator: UIFeedbackGenerator { @_foreign("UINotificationFeedbackType") public nonisolated enum FeedbackType: Int, Sendable { case success, warning, error }; open func notificationOccurred(_ t: FeedbackType) {}; open func notificationOccurred(_ t: FeedbackType, at location: CGPoint) {} }

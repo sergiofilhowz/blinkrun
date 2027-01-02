@@ -227,6 +227,8 @@ import CoreGraphics
     final func turns(_ i: UIImage?) -> Bool { i?.turns == true && effectiveUserInterfaceLayoutDirection == .rightToLeft }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute) -> UIUserInterfaceLayoutDirection { userInterfaceLayoutDirection(for: a, relativeTo: UIApplication.way) }
     open class func userInterfaceLayoutDirection(for a: UISemanticContentAttribute, relativeTo d: UIUserInterfaceLayoutDirection) -> UIUserInterfaceLayoutDirection { switch a { case .unspecified: d; case .forceRightToLeft: .rightToLeft; default: .leftToRight } }
+    /// How it is on paper
+    open func draw(_ rect: CGRect, for formatter: UIViewPrintFormatter) { layer.render(in: UIGraphicsGetCurrentContext()!) }
     open func setNeedsDisplay() { layer.setNeedsDisplay() }
     open func setNeedsDisplay(_ r: CGRect) { layer.setNeedsDisplay(r) }
     open func draw(_ rect: CGRect) {}
@@ -531,8 +533,11 @@ import CoreGraphics
     open var canBecomeFocused: Bool { false }
     open var isFocused: Bool { false }
     open var focusEffect: UIFocusEffect?
+    open var preferredFocusEnvironments: [any UIFocusEnvironment] { [] }
     open func setNeedsFocusUpdate() {}
     open func updateFocusIfNeeded() {}
+    open func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool { true }
+    open func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {}
 
     // MARK: Traits
     open var overrideUserInterfaceStyle = UIUserInterfaceStyle.unspecified { didSet { if oldValue != overrideUserInterfaceStyle { traitsMayHaveChanged() } } }
@@ -621,9 +626,31 @@ final class TraitChanges: UITraitOverrides {
 nonisolated struct Given<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
 
 open class UIFocusEffect: NSObject {}
-@MainActor @preconcurrency public protocol UIFocusEnvironment: NSObjectProtocol { var parentFocusEnvironment: (any UIFocusEnvironment)? { get }; var focusItemContainer: (any UIFocusItemContainer)? { get } }
-@MainActor @preconcurrency public protocol UIFocusItemContainer: AnyObject { var coordinateSpace: any UICoordinateSpace { get } }
-@MainActor @preconcurrency public protocol UIFocusItem: UIFocusEnvironment { var canBecomeFocused: Bool { get }; var frame: CGRect { get } }
+@MainActor @preconcurrency public protocol UIFocusEnvironment: NSObjectProtocol {
+    var preferredFocusEnvironments: [any UIFocusEnvironment] { get }
+    var parentFocusEnvironment: (any UIFocusEnvironment)? { get }
+    var focusItemContainer: (any UIFocusItemContainer)? { get }
+    func setNeedsFocusUpdate()
+    func updateFocusIfNeeded()
+    func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool
+    func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator)
+    func soundIdentifierForFocusUpdate(in context: UIFocusUpdateContext) -> UIFocusSoundIdentifier?
+    var focusGroupIdentifier: String? { get }
+}
+@MainActor @preconcurrency public protocol UIFocusItemContainer: NSObjectProtocol {
+    var coordinateSpace: any UICoordinateSpace { get }
+    func focusItems(in rect: CGRect) -> [any UIFocusItem]
+}
+@MainActor @preconcurrency public protocol UIFocusItem: UIFocusEnvironment {
+    var canBecomeFocused: Bool { get }
+    var isFocused: Bool { get }
+    var frame: CGRect { get }
+    var focusEffect: UIFocusEffect? { get }
+    var focusGroupPriority: UIFocusGroupPriority { get }
+    var focusItemDeferralMode: UIFocusItemDeferralMode { get }
+    var isTransparentFocusItem: Bool { get }
+    func didHintFocusMovement(_ hint: UIFocusMovementHint)
+}
 extension UIView {
     /// Whether somebody writes in it, or in something that is in it.
     var holdsFocus: Bool { (window?.holder as? UIView)?.isDescendant(of: self) == true }
@@ -631,12 +658,32 @@ extension UIView {
     @objc @_spi(Modules) open func takes(_ url: URL) -> Bool { false }
 }
 extension UIFocusEnvironment {
+    public func soundIdentifierForFocusUpdate(in context: UIFocusUpdateContext) -> UIFocusSoundIdentifier? { nil }
+    public var focusGroupIdentifier: String? { parentFocusEnvironment?.focusGroupIdentifier }
     /// Whether one is this one, or within it.
     public func contains(_ one: any UIFocusEnvironment) -> Bool { var at: (any UIFocusEnvironment)? = one; while let now = at { if now === self { return true }; at = now.parentFocusEnvironment }; return false }
+}
+extension UIFocusItem {
+    public var isFocused: Bool { false }
+    public var focusEffect: UIFocusEffect? { nil }
+    public var focusGroupPriority: UIFocusGroupPriority { .ignored }
+    public var focusItemDeferralMode: UIFocusItemDeferralMode { .automatic }
+    public var isTransparentFocusItem: Bool { false }
+    public func didHintFocusMovement(_ hint: UIFocusMovementHint) {}
+}
+extension UIViewController: UIFocusEnvironment {
+    public var parentFocusEnvironment: (any UIFocusEnvironment)? { parent ?? viewIfLoaded?.superview }
+    public var focusItemContainer: (any UIFocusItemContainer)? { viewIfLoaded }
+    @objc open var preferredFocusEnvironments: [any UIFocusEnvironment] { viewIfLoaded.map { [$0] } ?? [] }
+    @objc open func setNeedsFocusUpdate() {}
+    @objc open func updateFocusIfNeeded() {}
+    @objc open func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool { true }
+    @objc open func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {}
 }
 extension UIView: UIFocusItem, UIFocusItemContainer {
     public var parentFocusEnvironment: (any UIFocusEnvironment)? { superview }
     public var focusItemContainer: (any UIFocusItemContainer)? { self }
+    public func focusItems(in rect: CGRect) -> [any UIFocusItem] { subviews.filter { $0.frame.intersects(rect) } }
     public var coordinateSpace: any UICoordinateSpace { self }
     /// Whoever types in here stops. Whether nobody does any more.
     @discardableResult public func endEditing(_ force: Bool) -> Bool {
@@ -658,8 +705,8 @@ extension UIView: UIFocusItem, UIFocusItemContainer {
 @MainActor @preconcurrency public final class UIFocusSystem: NSObject {
     public weak var focusedItem: (any UIFocusItem)?
     static let one = UIFocusSystem()
-    public class func focusSystem(for environment: Any) -> UIFocusSystem? { one }
-    public func requestFocusUpdate(to: Any) {}
+    public class func focusSystem(for environment: any UIFocusEnvironment) -> UIFocusSystem? { one }
+    public func requestFocusUpdate(to environment: any UIFocusEnvironment) {}
     public func updateFocusIfNeeded() {}
 }
 
@@ -897,6 +944,11 @@ extension UIFont {
 }
 @_foreign public nonisolated enum UIBlurEffectStyle: Int, Sendable { case extraLight, light, dark, regular = 4, prominent, systemUltraThinMaterial, systemThinMaterial, systemMaterial, systemThickMaterial, systemChromeMaterial, systemUltraThinMaterialLight, systemThinMaterialLight, systemMaterialLight, systemThickMaterialLight, systemChromeMaterialLight, systemUltraThinMaterialDark, systemThinMaterialDark, systemMaterialDark, systemThickMaterialDark, systemChromeMaterialDark }
 @MainActor @preconcurrency open class UIVisualEffect: NSObject {}
+/// One colour, and nothing of what is behind it
+@MainActor @preconcurrency open class UIColorEffect: UIVisualEffect {
+    let color: UIColor?
+    public init(color c: UIColor?) { color = c; super.init() }
+}
 @MainActor @preconcurrency open class UIBlurEffect: UIVisualEffect {
     public typealias Style = UIBlurEffectStyle
     public let style: Style
@@ -958,6 +1010,7 @@ extension UIFont {
         if let e = effect as? UIBlurEffect {
             let (level, dark) = e.look(dark: dark)
             list.backdrop(Looks.material(level, dark: dark), in: shape)
+        } else if let e = effect as? UIColorEffect { if let c = e.color { list.fill(shape, .color(Looks.ink(c, traitCollection))) }
         } else if let e = effect as? UIGlassEffect { Looks.glass(into: list, shape, clear: e.style == .clear, tint: e.tintColor?.resolvedColor(with: traitCollection).cgColor, dark: dark) }
     }
 }

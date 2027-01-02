@@ -122,6 +122,8 @@ import CoreGraphics
     open var bottomAnchor: NSLayoutYAxisAnchor { .init(self, .bottom) }
     open var centerXAnchor: NSLayoutXAxisAnchor { .init(self, .centerX) }
     open var centerYAnchor: NSLayoutYAxisAnchor { .init(self, .centerY) }
+    public var hasAmbiguousLayout: Bool { false }
+    public func constraintsAffectingLayout(for axis: NSLayoutConstraint.Axis) -> [NSLayoutConstraint] { owningView.map { sequence(first: $0, next: \.superview).flatMap(\.constraints).filter { c in c.ends.contains { $0 === self } && Side(c.firstAttribute).axis == axis.rawValue } } ?? [] }
     open var widthAnchor: NSLayoutDimension { .init(self, .width) }
     open var heightAnchor: NSLayoutDimension { .init(self, .height) }
 }

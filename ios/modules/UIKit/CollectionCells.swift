@@ -236,10 +236,12 @@ public struct UICellAccessory {
     public nonisolated enum LayoutDimension: Hashable, Sendable { case actual, standard, custom(CGFloat) }
     public enum Placement {
         public typealias Position = ([UICellAccessory]) -> Int
+        public static func position(before a: UICellAccessory) -> Position { { all in all.firstIndex { $0.accessoryType == a.accessoryType } ?? 0 } }
+        public static func position(after a: UICellAccessory) -> Position { { all in all.lastIndex { $0.accessoryType == a.accessoryType }.map { $0 + 1 } ?? all.count } }
         case leading(displayed: DisplayedState = .always, at: Position = { $0.count }), trailing(displayed: DisplayedState = .always, at: Position = { _ in 0 })
     }
-    public static func position(before t: AccessoryType) -> Placement.Position { { all in all.firstIndex { $0.accessoryType == t } ?? 0 } }
-    public static func position(after t: AccessoryType) -> Placement.Position { { all in all.lastIndex { $0.accessoryType == t }.map { $0 + 1 } ?? all.count } }
+    public typealias ActionHandler = () -> Void
+    public typealias MenuSelectedElementDidChangeHandler = (UIMenu) -> Void
 
     /// What may be said of all of them
     private struct Said { var hidden: Bool?, wide: LayoutDimension?, tint: UIColor? }

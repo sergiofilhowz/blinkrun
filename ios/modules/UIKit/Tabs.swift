@@ -74,8 +74,20 @@ import CoreGraphics
     open var stackedLayoutAppearance = UITabBarItemAppearance(), inlineLayoutAppearance = UITabBarItemAppearance(style: .inline), compactInlineLayoutAppearance = UITabBarItemAppearance(style: .compactInline)
     open var selectionIndicatorTintColor: UIColor?, selectionIndicatorImage: UIImage?, stackedItemPositioning = UITabBar.ItemPositioning.automatic, stackedItemWidth: CGFloat = 0, stackedItemSpacing: CGFloat = 0
 }
-@MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol { func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) }
-extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) {} }
+@MainActor @preconcurrency public protocol UITabBarDelegate: NSObjectProtocol {
+    func tabBar(_ b: UITabBar, didSelect i: UITabBarItem)
+    func tabBar(_ b: UITabBar, willBeginCustomizing items: [UITabBarItem])
+    func tabBar(_ b: UITabBar, didBeginCustomizing items: [UITabBarItem])
+    func tabBar(_ b: UITabBar, willEndCustomizing items: [UITabBarItem], changed: Bool)
+    func tabBar(_ b: UITabBar, didEndCustomizing items: [UITabBarItem], changed: Bool)
+}
+extension UITabBarDelegate {
+    public func tabBar(_ b: UITabBar, didSelect i: UITabBarItem) {}
+    public func tabBar(_ b: UITabBar, willBeginCustomizing items: [UITabBarItem]) {}
+    public func tabBar(_ b: UITabBar, didBeginCustomizing items: [UITabBarItem]) {}
+    public func tabBar(_ b: UITabBar, willEndCustomizing items: [UITabBarItem], changed: Bool) {}
+    public func tabBar(_ b: UITabBar, didEndCustomizing items: [UITabBarItem], changed: Bool) {}
+}
 
 @MainActor @preconcurrency open class UITabBar: UIView {
     @_foreign public nonisolated enum ItemPositioning: Int, Sendable { case automatic, fill, centered }
@@ -112,6 +124,7 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
         setNeedsDisplay()
     }
     open weak var selectedItem: UITabBarItem? { didSet { if oldValue !== selectedItem { goes(); ones.forEach { $0.setNeedsDisplay() }; setNeedsDisplay() } } }
+    @discardableResult open func endCustomizing(animated: Bool) -> Bool { false }
     open func beginCustomizingItems(_ i: [UITabBarItem]) { unready("tabs that somebody puts in another order") }
     open var isCustomizing: Bool { false }
     open var barTintColor: UIColor? { didSet { setNeedsDisplay() } }
@@ -206,6 +219,16 @@ extension UITabBarDelegate { public func tabBar(_ b: UITabBar, didSelect i: UITa
     func tabBarController(_ t: UITabBarController, animationControllerForTransitionFrom from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)?
     func tabBarController(_ t: UITabBarController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)?
     func tabBarControllerPreferredInterfaceOrientationForPresentation(_ t: UITabBarController) -> UIInterfaceOrientation
+    // Of tabs that somebody puts in another order, and of a sidebar
+    func tabBarController(_ t: UITabBarController, willBeginCustomizing all: [UIViewController])
+    func tabBarController(_ t: UITabBarController, willEndCustomizing all: [UIViewController], changed: Bool)
+    func tabBarController(_ t: UITabBarController, didEndCustomizing all: [UIViewController], changed: Bool)
+    func tabBarControllerWillBeginEditing(_ t: UITabBarController)
+    func tabBarControllerDidEndEditing(_ t: UITabBarController)
+    func tabBarController(_ t: UITabBarController, visibilityDidChangeFor tabs: [UITab])
+    func tabBarController(_ t: UITabBarController, displayOrderDidChangeFor group: UITabGroup)
+    func tabBarController(_ t: UITabBarController, tab: UITab, operationForAcceptingItemsFrom session: any UIDropSession) -> UIDropOperation
+    func tabBarController(_ t: UITabBarController, tab: UITab, acceptItemsFrom session: any UIDropSession)
 }
 extension UITabBarControllerDelegate {
     public func tabBarController(_ t: UITabBarController, shouldSelect c: UIViewController) -> Bool { true }
@@ -217,6 +240,15 @@ extension UITabBarControllerDelegate {
     public func tabBarController(_ t: UITabBarController, animationControllerForTransitionFrom from: UIViewController, to: UIViewController) -> (any UIViewControllerAnimatedTransitioning)? { nil }
     public func tabBarController(_ t: UITabBarController, interactionControllerFor a: any UIViewControllerAnimatedTransitioning) -> (any UIViewControllerInteractiveTransitioning)? { nil }
     public func tabBarControllerPreferredInterfaceOrientationForPresentation(_ t: UITabBarController) -> UIInterfaceOrientation { .portrait }
+    public func tabBarController(_ t: UITabBarController, willBeginCustomizing all: [UIViewController]) {}
+    public func tabBarController(_ t: UITabBarController, willEndCustomizing all: [UIViewController], changed: Bool) {}
+    public func tabBarController(_ t: UITabBarController, didEndCustomizing all: [UIViewController], changed: Bool) {}
+    public func tabBarControllerWillBeginEditing(_ t: UITabBarController) {}
+    public func tabBarControllerDidEndEditing(_ t: UITabBarController) {}
+    public func tabBarController(_ t: UITabBarController, visibilityDidChangeFor tabs: [UITab]) {}
+    public func tabBarController(_ t: UITabBarController, displayOrderDidChangeFor group: UITabGroup) {}
+    public func tabBarController(_ t: UITabBarController, tab: UITab, operationForAcceptingItemsFrom session: any UIDropSession) -> UIDropOperation { .cancel }
+    public func tabBarController(_ t: UITabBarController, tab: UITab, acceptItemsFrom session: any UIDropSession) {}
 }
 /// A tab that makes its screen when it is asked for.
 @MainActor @preconcurrency open class UITab: NSObject {
@@ -225,6 +257,8 @@ extension UITabBarControllerDelegate {
     public init(title: String, image: UIImage?, identifier: String, viewControllerProvider: ((UITab) -> UIViewController)? = nil) { (self.identifier, make, self.title, self.image) = (identifier, viewControllerProvider, title, image); super.init() }
     open var title: String { didSet { dress() } }
     open var image: UIImage? { didSet { dress() } }
+    /// Another picture while it is the one that shows
+    open var selectedImage: UIImage? { didSet { dress() } }
     open var subtitle: String?, userInfo: Any?, isHidden = false, preferredPlacement = Placement.automatic, allowsHiding = false, isHiddenByDefault = false
     /// The group that it is in
     public internal(set) weak var parent: UITabGroup?
@@ -236,10 +270,12 @@ extension UITabBarControllerDelegate {
     private var made: UIViewController?
     open var viewController: UIViewController? { if made == nil { made = make?(self); dress() }; return made }
     let item = UITabBarItem()
-    private func dress() { (item.title, item.image, item.badgeValue, item.isEnabled) = (title, image, badgeValue, isEnabled); made?.tabBarItem = item }
+    private func dress() { (item.title, item.image, item.selectedImage, item.badgeValue, item.isEnabled) = (title, image, selectedImage, badgeValue, isEnabled); made?.tabBarItem = item }
     func dressed() -> UITabBarItem { item.fills = true; dress(); return item }
 }
 @MainActor @preconcurrency open class UISearchTab: UITab {
+    /// Its field has the keys as soon as somebody chooses it, and who cancels is back at the tab before.
+    open var automaticallyActivatesSearch = false
     public init(title: String = String(system: "Search", as: "tab"), image: UIImage? = UIImage(systemName: "magnifyingglass"), identifier: String = "com.apple.UIKit.Search", viewControllerProvider: @escaping (UITab) -> UIViewController) { super.init(title: title, image: image, identifier: identifier, viewControllerProvider: viewControllerProvider) }
 }
 
@@ -328,6 +364,11 @@ extension UITabBarControllerDelegate {
     /// What the app says of the bar in between stays.
     fileprivate var isPushedAway = false { didSet { if oldValue != isPushedAway { tabBar.isHidden = isPushedAway } } }
     func clears() { isPushedAway = ((inMore ? more : controller(now)) as? UINavigationController)?.viewControllers.dropFirst().contains { $0.hidesBottomBarWhenPushed } == true }
+    private func seeks(_ t: UITab, from was: UITab?) {
+        guard let s = t as? UISearchTab, s.automaticallyActivatesSearch, let c = s.viewController, let seeker = ((c as? UINavigationController)?.topViewController ?? c).navigationItem.searchController else { return }
+        seeker.whenOver = { [weak self, weak was, weak t] c in c.whenOver = nil; if let self, let was, selectedTab === t { selectedTab = was } }
+        DispatchQueue.main.async { seeker.isActive = true; seeker.searchBar.searchTextField.becomeFirstResponder() }
+    }
     open func setTabBarHidden(_ h: Bool, animated: Bool) { hides = h; viewIfLoaded?.setNeedsLayout() }
 
     // MARK: Which one shows
@@ -349,7 +390,7 @@ extension UITabBarControllerDelegate {
             inMore = newValue >= most && newValue < count
             folds.small(false)
             if inMore { if let c = controller(newValue) { more.viewControllers = Array(more.viewControllers.prefix(1)) + [c] } } else { now = newValue }
-            if !own.isEmpty, let t = shown.indices.contains(newValue) ? shown[newValue].leaf : nil { said = { [weak self] in if let self { delegate?.tabBarController(self, didSelectTab: t, previousTab: was) } } }
+            if !own.isEmpty, let t = shown.indices.contains(newValue) ? shown[newValue].leaf : nil { said = { [weak self] in if let self { delegate?.tabBarController(self, didSelectTab: t, previousTab: was); seeks(t, from: was) } } }
             shows()
         }
     }

@@ -143,6 +143,8 @@ extension UIViewController: UITraitChangeObservable {
 
 public nonisolated final class UIColor: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     private let own: CGColor?, asked: ((UITraitCollection) -> UIColor)?, kind: Kind
+    /// How much of itself it is, as `withProminence` made it
+    var stands = Prominence.primary
     /// What it was made of, which is what it says of itself.
     private enum Kind { case core, rgb, gray, p3, asked, tint, named(String), paler(UIColor, CGFloat), kept(String, String) }
     private init(_ c: CGColor, _ k: Kind) { (own, asked, kind) = (c, nil, k) }
@@ -594,6 +596,8 @@ public nonisolated final class UIImage: NSObject, @unchecked Sendable {
         private static func scale(_ s: SymbolScale) -> SymbolScale { let i = UITraitCollection.current.preferredContentSizeCategory.place; return i > 8 ? .small : i > 6 && s == .large ? .medium : s }
         /// As large as the font's letters, and as bold
         public convenience init(font f: UIFont, scale: SymbolScale = .default) { self.init(pointSize: f.pointSize, weight: (1...9).compactMap(SymbolWeight.init).min { abs($0.value - f.weight) < abs($1.value - f.weight) }!, scale: scale) }
+        /// As large as it says, and not with the words' size any more: that is fixed here as soon as it is made.
+        public func configurationWithoutTextStyle() -> Self { self }
         public convenience init(scale: SymbolScale) { self.init(pointSize: 0, scale: scale) }
         public convenience init(weight: SymbolWeight) { self.init(pointSize: 0, weight: weight) }
         public class var unspecified: SymbolConfiguration { SymbolConfiguration(pointSize: 0) }

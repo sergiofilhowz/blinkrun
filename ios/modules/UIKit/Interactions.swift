@@ -2,7 +2,6 @@ import CoreGraphics
 
 @MainActor @preconcurrency public protocol UIInteraction: NSObjectProtocol { var view: UIView? { get }; func willMove(to view: UIView?); func didMove(to view: UIView?) }
 @MainActor @preconcurrency open class Interaction: NSObject, UIInteraction { public private(set) weak var view: UIView?; open func willMove(to v: UIView?) {}; open func didMove(to v: UIView?) { view = v }; override init() { super.init() } }
-@MainActor @preconcurrency public final class UIScribbleInteraction: Interaction {}
 @MainActor @preconcurrency public final class UISpringLoadedInteraction: Interaction {}
 
 /// A word about something that a pointer rests on. A phone has no pointer.
@@ -24,7 +23,7 @@ import CoreGraphics
 extension UIToolTipInteractionDelegate { public func toolTipInteraction(_ i: UIToolTipInteraction, configurationAt p: CGPoint) -> UIToolTipConfiguration? { nil } }
 
 // MARK: The pointer
-public enum UIBehavioralStyle: UInt, Sendable { case automatic, pad, mac }
+@_foreign public nonisolated enum UIBehavioralStyle: UInt, Sendable { case automatic, pad, mac }
 @MainActor @preconcurrency public class UIPointerEffect: NSObject, NSCopying {
     public let preview: UITargetedPreview
     public init(preview: UITargetedPreview) { self.preview = preview }
@@ -38,9 +37,9 @@ public enum UIBehavioralStyle: UInt, Sendable { case automatic, pad, mac }
 @MainActor @preconcurrency public final class UIPointerHighlightEffect: UIPointerEffect {}
 @MainActor @preconcurrency public final class UIPointerLiftEffect: UIPointerEffect {}
 @MainActor @preconcurrency public final class UIPointerHoverEffect: UIPointerEffect { public var preferredTintMode = TintMode.overlay, prefersShadow = false, prefersScaledContent = true }
-@MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
+@MainActor @preconcurrency public final class UIPointerRegion: NSObject { public let rect: CGRect, identifier: AnyHashable?; public var latchingAxes: UIAxis = []; public init(rect: CGRect, identifier: AnyHashable? = nil) { (self.rect, self.identifier) = (rect, identifier) } }
 @MainActor @preconcurrency public final class UIPointerRegionRequest: NSObject { public let location: CGPoint, modifiers: UIKeyModifierFlags; public init(location: CGPoint, modifiers: UIKeyModifierFlags = []) { (self.location, self.modifiers) = (location, modifiers) } }
-public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat) }
+public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius: CGFloat = 8), verticalBeam(length: CGFloat), horizontalBeam(length: CGFloat); public static let defaultCornerRadius: CGFloat = 8 }
 @MainActor @preconcurrency public final class UIPointerStyle: NSObject {
     public let shape: UIPointerShape?, axes: UIAxis, hides: Bool
     private init(_ s: UIPointerShape?, _ a: UIAxis, _ h: Bool) { (shape, axes, hides) = (s, a, h) }
@@ -54,6 +53,7 @@ public enum UIPointerShape { case path(UIBezierPath), roundedRect(CGRect, radius
 @MainActor @preconcurrency public final class UIPointerAccessory: NSObject {
     public struct Position: Hashable, Sendable {
         public var offset: CGFloat, angle: CGFloat
+        public static let defaultOffset: CGFloat = 20
         public init(offset: CGFloat, angle: CGFloat) { (self.offset, self.angle) = (offset, angle) }
         private static func at(_ n: CGFloat) -> Position { Position(offset: 20, angle: n * .pi / 4) }
         public static let top = at(0), topRight = at(1), right = at(2), bottomRight = at(3), bottom = at(4), bottomLeft = at(5), left = at(6), topLeft = at(7)
@@ -112,6 +112,8 @@ extension UITextDropDelegate {
 }
 @MainActor @preconcurrency public final class UIPasteConfiguration: NSObject, NSCopying {
     public var acceptableTypeIdentifiers: [String]
+    public func addTypeIdentifiers(forAccepting t: any NSItemProviderReading.Type) { acceptableTypeIdentifiers += t.readableTypeIdentifiersForItemProvider }
+    public func addTypeIdentifiers<T>(forAccepting t: T.Type) where T: _ObjectiveCBridgeable, T._ObjectiveCType: NSItemProviderReading { addTypeIdentifiers(forAccepting: T._ObjectiveCType.self) }
     public override init() { acceptableTypeIdentifiers = []; super.init() }
     public init(acceptableTypeIdentifiers a: [String]) { acceptableTypeIdentifiers = a; super.init() }
     public convenience init(forAccepting t: any NSItemProviderReading.Type) { self.init(acceptableTypeIdentifiers: t.readableTypeIdentifiersForItemProvider) }
@@ -145,11 +147,13 @@ extension UITextPasteDelegate {
     func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu?
     func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect
     func editMenuInteraction(_ i: UIEditMenuInteraction, willDismissMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating)
+    func editMenuInteraction(_ i: UIEditMenuInteraction, willPresentMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating)
 }
 extension UIEditMenuInteractionDelegate {
     public func editMenuInteraction(_ i: UIEditMenuInteraction, menuFor: UIEditMenuConfiguration, suggestedActions a: [UIMenuElement]) -> UIMenu? { UIMenu(children: a) }
     public func editMenuInteraction(_ i: UIEditMenuInteraction, targetRectFor: UIEditMenuConfiguration) -> CGRect { .null }
     public func editMenuInteraction(_ i: UIEditMenuInteraction, willDismissMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {}
+    public func editMenuInteraction(_ i: UIEditMenuInteraction, willPresentMenuFor: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {}
 }
 @MainActor @preconcurrency public final class UIEditMenuInteraction: Interaction {
     public weak var delegate: (any UIEditMenuInteractionDelegate)?
@@ -160,7 +164,9 @@ extension UIEditMenuInteractionDelegate {
         config = c
         open = delegate?.editMenuInteraction(self, menuFor: c, suggestedActions: [])
         guard let open, let view, !open.children.isEmpty else { return }
-        let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null
+        let r = delegate?.editMenuInteraction(self, targetRectFor: c) ?? .null, comes = After()
+        delegate?.editMenuInteraction(self, willPresentMenuFor: c, animator: comes)
+        defer { DispatchQueue.main.async { comes.all.forEach { $0() } } }
         Menus.words(open, at: r.isNull ? CGRect(origin: c.sourcePoint, size: .zero) : r, of: view, by: view, over: c.preferredArrowDirection == .down ? true : c.preferredArrowDirection == .up ? false : nil) { [weak self] in
             guard let self else { return }
             self.open = nil

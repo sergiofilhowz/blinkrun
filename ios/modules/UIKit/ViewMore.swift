@@ -185,15 +185,6 @@ public nonisolated struct UIHoverLiftEffect: UIHoverEffect { public init() {} }
 extension UIHoverEffect where Self == UIHoverAutomaticEffect { public static var automatic: Self { Self() } }
 extension UIHoverEffect where Self == UIHoverHighlightEffect { public static var highlight: Self { Self() } }
 extension UIHoverEffect where Self == UIHoverLiftEffect { public static var lift: Self { Self() } }
-@MainActor @preconcurrency public struct UIShape {
-    let path: (CGRect) -> UIBezierPath
-    public static func fixedRect(_ r: CGRect, cornerRadius c: CGFloat = 0) -> UIShape { UIShape { _ in UIBezierPath(roundedRect: r, cornerRadius: c) } }
-    public static func rect(cornerRadius c: CGFloat = 0) -> UIShape { UIShape { UIBezierPath(roundedRect: $0, cornerRadius: c) } }
-    public static var rect: UIShape { UIShape { UIBezierPath(rect: $0) } }
-    public static var capsule: UIShape { UIShape { UIBezierPath(roundedRect: $0, cornerRadius: min($0.width, $0.height) / 2) } }
-    public static var circle: UIShape { UIShape { r in let n = min(r.width, r.height); return UIBezierPath(ovalIn: CGRect(x: r.midX - n / 2, y: r.midY - n / 2, width: n, height: n)) } }
-    public static func path(_ p: UIBezierPath) -> UIShape { UIShape { _ in p } }
-}
 /// Shows what a finger holds in large, where words are as large as for those who see badly. It isn't shown here.
 @MainActor @preconcurrency public final class UILargeContentViewerInteraction: Interaction {
     public weak var delegate: (any UILargeContentViewerInteractionDelegate)?

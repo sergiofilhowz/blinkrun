@@ -14,7 +14,7 @@ extension UIPencilInteractionDelegate {
     public func pencilInteraction(_ i: UIPencilInteraction, didReceiveTap: UIPencilInteraction.Tap) {}
     public func pencilInteraction(_ i: UIPencilInteraction, didReceiveSqueeze: UIPencilInteraction.Squeeze) {}
 }
-@_foreign public nonisolated struct UIPencilHoverPose: Sendable { public let location: CGPoint, zOffset: CGFloat, azimuthAngle: CGFloat, altitudeAngle: CGFloat, rollAngle: CGFloat }
+@_foreign public nonisolated struct UIPencilHoverPose: Sendable { public let location: CGPoint, zOffset: CGFloat, azimuthAngle: CGFloat, altitudeAngle: CGFloat, rollAngle: CGFloat; public var azimuthUnitVector: CGVector { CGVector(dx: cos(azimuthAngle), dy: sin(azimuthAngle)) } }
 @MainActor @preconcurrency public final class UIPencilInteraction: Interaction {
     @_foreign public nonisolated enum Phase: UInt, Sendable { case began, changed, ended, cancelled }
     public struct Tap: Sendable { public let timestamp: TimeInterval, hoverPose: UIPencilHoverPose? }
@@ -27,12 +27,6 @@ extension UIPencilInteractionDelegate {
     public var isEnabled = true
     public override init() { super.init() }
     public init(delegate d: any UIPencilInteractionDelegate) { delegate = d; super.init() }
-}
-@MainActor @preconcurrency public protocol UIIndirectScribbleInteractionDelegate: NSObjectProtocol {}
-@MainActor @preconcurrency public final class UIIndirectScribbleInteraction<D: UIIndirectScribbleInteractionDelegate>: Interaction {
-    public private(set) weak var delegate: D?
-    public var isHandlingWriting: Bool { false }
-    public init(delegate d: D) { delegate = d; super.init() }
 }
 @MainActor @preconcurrency open class UICanvasFeedbackGenerator: UIFeedbackGenerator { open func alignmentOccurred(at p: CGPoint) {}; open func pathCompleted(at p: CGPoint) {} }
 

@@ -400,4 +400,8 @@ extension UIGestureRecognizerDelegate {
 @MainActor @preconcurrency open class UIHoverGestureRecognizer: UIGestureRecognizer {
     public override init(target: Any?, action: Selector?) { super.init(target: target, action: action) }
     open var zOffset: CGFloat { 0 }
+    open var altitudeAngle: CGFloat { .pi / 2 }
+    open func azimuthAngle(in view: UIView?) -> CGFloat { 0 }
+    open func azimuthUnitVector(in view: UIView?) -> CGVector { CGVector(dx: 1, dy: 0) }
+    open var rollAngle: CGFloat { 0 }
 }

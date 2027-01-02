@@ -17,6 +17,11 @@ import CoreGraphics
     public static let keyboardReturnOrEnter = Self(40), keyboardEscape = Self(41), keyboardDeleteOrBackspace = Self(42), keyboardTab = Self(43), keyboardSpacebar = Self(44), keyboardHyphen = Self(45), keyboardEqualSign = Self(46), keyboardOpenBracket = Self(47), keyboardCloseBracket = Self(48), keyboardBackslash = Self(49), keyboardNonUSPound = Self(50)
     public static let keyboardSemicolon = Self(51), keyboardQuote = Self(52), keyboardGraveAccentAndTilde = Self(53), keyboardComma = Self(54), keyboardPeriod = Self(55), keyboardSlash = Self(56), keyboardCapsLock = Self(57)
     public static let keyboardF1 = Self(58), keyboardF2 = Self(59), keyboardF3 = Self(60), keyboardF4 = Self(61), keyboardF5 = Self(62), keyboardF6 = Self(63), keyboardF7 = Self(64), keyboardF8 = Self(65), keyboardF9 = Self(66), keyboardF10 = Self(67), keyboardF11 = Self(68), keyboardF12 = Self(69)
+    public static let keyboardErrorRollOver = Self(1), keyboardPOSTFail = Self(2), keyboardErrorUndefined = Self(3), keyboardAlternateErase = Self(153), keyboardSysReqOrAttention = Self(154), keyboardCancel = Self(155), keyboardClear = Self(156), keyboardPrior = Self(157)
+    public static let keyboardReturn = Self(158), keyboardSeparator = Self(159), keyboardOut = Self(160), keyboardOper = Self(161), keyboardClearOrAgain = Self(162), keyboardCrSelOrProps = Self(163), keyboardExSel = Self(164), keyboard_Reserved = Self(65535)
+    public static let keyboardInternational6 = Self(140), keyboardInternational7 = Self(141), keyboardInternational8 = Self(142), keyboardInternational9 = Self(143), keyboardLANG6 = Self(149), keyboardLANG7 = Self(150), keyboardLANG8 = Self(151), keyboardLANG9 = Self(152)
+    /// The same keys by what is on them
+    public static let keyboardHangul = Self(144), keyboardKanaSwitch = Self(144), keyboardHanja = Self(145), keyboardAlphanumericSwitch = Self(145), keyboardKatakana = Self(146), keyboardHiragana = Self(147), keyboardZenkakuHankakuKanji = Self(148)
     public static let keyboardInsert = Self(73), keyboardHome = Self(74), keyboardPageUp = Self(75), keyboardDeleteForward = Self(76), keyboardEnd = Self(77), keyboardPageDown = Self(78), keyboardRightArrow = Self(79), keyboardLeftArrow = Self(80), keyboardDownArrow = Self(81), keyboardUpArrow = Self(82)
     public static let keypadNumLock = Self(83), keypadSlash = Self(84), keypadAsterisk = Self(85), keypadHyphen = Self(86), keypadPlus = Self(87), keypadEnter = Self(88), keypad1 = Self(89), keypad2 = Self(90), keypad3 = Self(91), keypad4 = Self(92), keypad5 = Self(93), keypad6 = Self(94), keypad7 = Self(95), keypad8 = Self(96), keypad9 = Self(97), keypad0 = Self(98), keypadPeriod = Self(99)
     public static let keyboardPrintScreen = Self(70), keyboardScrollLock = Self(71), keyboardPause = Self(72), keyboardApplication = Self(101), keyboardPower = Self(102), keypadEqualSign = Self(103), keyboardF13 = Self(104), keyboardF14 = Self(105), keyboardF15 = Self(106), keyboardF16 = Self(107), keyboardF17 = Self(108), keyboardF18 = Self(109), keyboardF19 = Self(110), keyboardF20 = Self(111), keyboardF21 = Self(112), keyboardF22 = Self(113), keyboardF23 = Self(114), keyboardF24 = Self(115)
@@ -37,7 +42,8 @@ import CoreGraphics
 
 @MainActor @preconcurrency open class UIEvent: NSObject {
     @_foreign("UIEventType") public enum EventType: Int, Sendable { case touches, motion, remoteControl, presses, scroll = 10, hover, transform = 14 }
-    @_foreign("UIEventSubtype") public enum EventSubtype: Int, Sendable { case none, motionShake }
+    @_foreign("UIEventSubtype") public enum EventSubtype: Int, Sendable { case none, motionShake, remoteControlPlay = 100, remoteControlPause, remoteControlStop, remoteControlTogglePlayPause, remoteControlNextTrack, remoteControlPreviousTrack
+        case remoteControlBeginSeekingBackward, remoteControlEndSeekingBackward, remoteControlBeginSeekingForward, remoteControlEndSeekingForward }
     @_foreign public struct ButtonMask: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let primary = Self(rawValue: 1), secondary = Self(rawValue: 2); public static func button(_ n: Int) -> Self { Self(rawValue: 1 << (n - 1)) } }
     var touches: Set<UITouch> = [], at = ProcessInfo.processInfo.systemUptime, held: UIKeyModifierFlags = [], buttons: ButtonMask = []
     @MainActor public override init() { super.init() }
@@ -76,23 +82,46 @@ import CoreGraphics
     open func location(in view: UIView?) -> CGPoint { view.map { $0.convert(now, from: nil) } ?? now }
     open func previousLocation(in view: UIView?) -> CGPoint { view.map { $0.convert(before, from: nil) } ?? before }
     open func preciseLocation(in view: UIView?) -> CGPoint { location(in: view) }
+    open func precisePreviousLocation(in view: UIView?) -> CGPoint { previousLocation(in: view) }
+
+    /// What a pencil has: a finger stands straight up, and nothing of it is a guess that is told better later.
+    @_foreign("UITouchProperties") public nonisolated struct Properties: OptionSet, Sendable, Hashable {
+        public let rawValue: Int
+        public init(rawValue: Int) { self.rawValue = rawValue }
+        public static let force = Self(rawValue: 1), azimuth = Self(rawValue: 2), altitude = Self(rawValue: 4), location = Self(rawValue: 8), roll = Self(rawValue: 16)
+    }
+    open var estimatedProperties: Properties { [] }
+    open var estimatedPropertiesExpectingUpdates: Properties { [] }
+    open var estimationUpdateIndex: NSNumber? { nil }
+    open var altitudeAngle: CGFloat { .pi / 2 }
+    open func azimuthAngle(in view: UIView?) -> CGFloat { 0 }
+    open func azimuthUnitVector(in view: UIView?) -> CGVector { CGVector(dx: 1, dy: 0) }
+    open var rollAngle: CGFloat { 0 }
+    open var majorRadiusTolerance: CGFloat { 0 }
 }
 
 @MainActor @preconcurrency open class UIPress: NSObject {
     @_foreign public enum Phase: Int, Sendable { case began, changed, stationary, ended, cancelled }
-    @_foreign("UIPressType") public enum PressType: Int, Sendable { case upArrow, downArrow, leftArrow, rightArrow, select, menu, playPause }
+    @_foreign("UIPressType") public enum PressType: Int, Sendable { case upArrow, downArrow, leftArrow, rightArrow, select, menu, playPause, pageUp = 30, pageDown, tvRemoteOneTwoThree, tvRemoteFourColors }
     var step = Phase.began, own: UIKey?, time = ProcessInfo.processInfo.systemUptime
     @MainActor public override init() { super.init() }
     open var key: UIKey? { own }
     open var phase: Phase { step }
     open var type: PressType { .select }
     open var timestamp: TimeInterval { time }
-    open var responder: UIResponder? { nil }
+    /// Who was the first to hear of it
+    weak var at: UIResponder?
+    open var responder: UIResponder? { at }
+    open var window: UIWindow? { at.flatMap { sequence(first: $0, next: \.next).lazy.compactMap { ($0 as? UIView)?.window ?? $0 as? UIWindow }.first } }
+    open var force: CGFloat { 0 }
+    /// Nothing here knows a key by a gesture.
+    open var gestureRecognizers: [UIGestureRecognizer]? { nil }
 }
 @MainActor @preconcurrency open class UIPressesEvent: UIEvent {
     var presses: Set<UIPress> = [], left: Set<UIPress> = []
     open override var type: EventType { .presses }
     open var allPresses: Set<UIPress> { presses }
+    open func presses(for gesture: UIGestureRecognizer) -> Set<UIPress> { presses.filter { $0.gestureRecognizers?.contains(gesture) == true } }
 }
 
 @MainActor @preconcurrency open class UIResponder: NSObject, UIPasteConfigurationSupporting {

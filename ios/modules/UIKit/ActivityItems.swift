@@ -3,14 +3,15 @@ import Foundation
 
 // What a view or a screen has to share, asked for only once somebody wants to.
 
-@_foreign public nonisolated struct UIActivityItemsConfigurationInteraction: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let share = Self(rawValue: "UIActivityItemsConfigurationInteractionShare"), copy = Self(rawValue: "UIActivityItemsConfigurationInteractionCopy") }
+@_foreign public nonisolated struct UIActivityItemsConfigurationInteraction: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let share = Self(rawValue: "UIActivityItemsConfigurationInteractionShare"), copy = Self(rawValue: "UIActivityItemsConfigurationInteractionCopy") }
 @_foreign public nonisolated struct UIActivityItemsConfigurationMetadataKey: Hashable, Sendable, RawRepresentable {
     public let rawValue: String
     public init(rawValue: String) { self.rawValue = rawValue }
+    public init(_ raw: String) { rawValue = raw }
     public static let title = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyTitle"), messageBody = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyMessageBody"), linkPresentationMetadata = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyLinkPresentationMetadata")
     public static let collaborationModeRestrictions = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyCollaborationModeRestrictions"), shareRecipients = Self(rawValue: "UIActivityItemsConfigurationMetadataKeyShareRecipients")
 }
-@_foreign public nonisolated struct UIActivityItemsConfigurationPreviewIntent: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public static let fullSize = Self(rawValue: "UIActivityItemsConfigurationPreviewIntentFullSize"), thumbnail = Self(rawValue: "UIActivityItemsConfigurationPreviewIntentThumbnail") }
+@_foreign public nonisolated struct UIActivityItemsConfigurationPreviewIntent: Hashable, Sendable, RawRepresentable { public let rawValue: String; public init(rawValue: String) { self.rawValue = rawValue }; public init(_ raw: String) { rawValue = raw }; public static let fullSize = Self(rawValue: "UIActivityItemsConfigurationPreviewIntentFullSize"), thumbnail = Self(rawValue: "UIActivityItemsConfigurationPreviewIntentThumbnail") }
 
 @MainActor @preconcurrency public protocol UIActivityItemsConfigurationReading: NSObjectProtocol {
     var itemProvidersForActivityItemsConfiguration: [NSItemProvider] { get }
