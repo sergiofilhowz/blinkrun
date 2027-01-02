@@ -19,6 +19,14 @@ import os
     public static var sheet: Swing { Swing(18.257, lasts: 0.506) }
     /// One that is pushed off: by this part of its way in a second.
     static func sheet(push: Double) -> Swing { Swing(18.257, push: push, lasts: 0.506) }
+    /// All that is there turns over as another screen comes. How long that takes isn't measured.
+    static var turn: Swing { Swing(1, lasts: 0.75) }
+    /// The layer that holds both shows from here on how the one turns into the other.
+    func turns(_ l: CALayer, back: Bool) {
+        let t = CATransition()
+        (t.type, t.subtype, t.duration, t.timingFunction) = (.flip, back ? .fromLeft : .fromRight, lasts, CAMediaTimingFunction(name: .easeInEaseOut))
+        l.add(t, forKey: kCATransition)
+    }
     public static var question: Swing { Swing(23.08, lasts: 0.4) }
     /// One screen of a stack over the other.
     public static var page: Swing { Swing(20.944, push: 9, lasts: 0.45) }
@@ -65,7 +73,7 @@ import os
     func after(_ f: @escaping () -> Void) { Frame.after(lasts) { f() } }
     /// The same for what an app changes
     public func moves(_ f: @escaping () -> Void, _ done: @escaping () -> Void) { motion.run(f) { _ in done() } }
-    var motion: Motion { Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
+    var motion: Motion { speed == 1 ? Motion(lasts, 0, []) : Motion(lasts, 0, [], (speed * speed, 2 * speed * damping, push)) }
 }
 
 /// One screen that takes the place of another: the picture of the one that goes, and how far the new one is.
@@ -290,8 +298,9 @@ extension UIView {
         let kind = options.rawValue >> 20 & 7
         guard d > 0, areAnimationsEnabled else { performWithoutAnimation(animations ?? {}); if let completion { DispatchQueue.main.async { completion(true) } }; return }
         guard view.window != nil, kind != 0 else { return Motion(d, 0, options).run(animations ?? {}, completion) }
-        if kind != 5 { unready("a transition that turns a view over, or curls it away") as Void }
         let t = CATransition()
+        // 1 and 2 go around an axis from above to below, 6 and 7 around one that lies.
+        if let way = [1: CATransitionSubtype.fromLeft, 2: .fromRight, 6: .fromTop, 7: .fromBottom][kind] { (t.type, t.subtype) = (.flip, way) } else if kind != 5 { unready("a transition that curls a view away") as Void }
         (t.duration, t.timingFunction) = (d, Motion.curve(options))
         view.layer.add(t, forKey: kCATransition)
         // What is changed in it is there at once, under the picture of what was.

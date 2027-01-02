@@ -311,7 +311,7 @@ private struct MoreList: UIViewControllerRepresentable {
         let c = context.coordinator
         c.pick = pick
         c.items = faces.map { f in
-            let i = UITabBarItem(title: f.words, image: f.picture.flatMap { UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0) } ?? f.own?.uiKit, selectedImage: nil)
+            let i = UITabBarItem(title: f.words, image: f.picture.flatMap { UIImage(systemName: Symbol.isKnown($0 + ".fill") ? $0 + ".fill" : $0) } ?? f.own?.uiKit(context.environment), selectedImage: nil)
             i.badgeValue = f.badge
             return i
         }

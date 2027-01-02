@@ -78,7 +78,7 @@ extension CALayerDelegate {
     nonisolated(unsafe) public static var plays = false
     nonisolated(unsafe) public static var pass: (@MainActor () -> Void)?
     nonisolated(unsafe) private static var asked = false, last = 0.0
-    nonisolated(unsafe) static var isPassing = false
+    nonisolated(unsafe) static var isPassing = false, laysOut = false
     nonisolated(unsafe) static var fresh: [(CALayer, CAAnimation)] = []
     /// What is asked for in a turn of the loop is laid out at the end of that turn, before the main queue has what was put into it meanwhile: measured.
     /// What a layout asks for itself waits for the next picture.
@@ -107,15 +107,31 @@ extension CALayerDelegate {
         firsts = []
         for f in begins { f() }
         for f in each.values { f() }
+        laysOut = true
         MainActor.assumeIsolated { pass() }
+        laysOut = false
         // What was set going since the last picture goes from this one on, all at once.
         let t = Frame.time
         for (layer, a) in fresh { a.beginTime = layer.clock(t) }
-        fresh = []
+        (fresh, changed, swapped, held) = ([], [], [], [])
         isPassing = false
         let all = rest
         rest = []
         for f in all { f() }
+    }
+    /// What changed since the last picture, each as what brings back how it was and gives what brings the new one again; whose sublayers
+    /// did; and the views of those that went, for what they showed.
+    nonisolated(unsafe) static var changed: [() -> () -> Void] = [], swapped: Set<ObjectIdentifier> = [], held: [AnyObject] = []
+    /// A transition goes from what was seen last, also if it is added after what it is to show.
+    static func asSeen(_ body: () -> Void) {
+        CALayer.quietly {
+            let was = CALayer.isBack
+            CALayer.isBack = true
+            let again = changed.reversed().map { $0() }
+            body()
+            for f in again.reversed() { f() }
+            CALayer.isBack = was
+        }
     }
     nonisolated(unsafe) private static var rest: [() -> Void] = []
     /// Once what is asked for by now is laid out; `later`: and once the main queue has had its turn after that.
@@ -181,7 +197,7 @@ extension CALayerDelegate {
             changed(\CALayer.frame, from: old, to: newValue)
         }
     }
-    private var toRoot: CGAffineTransform { sequence(first: self) { $0.superlayer }.reduce(.identity) { $0.concatenating($1.toSuper) } }
+    private var toRoot: CGAffineTransform { sequence(first: self) { $0.superlayer }.reduce(.identity) { ((Self.flips ? $1.flip : nil).map { [t = $0] in t.concatenating($0) } ?? $0).concatenating($1.toSuper) } }
     open func convert(_ p: CGPoint, from other: CALayer?) -> CGPoint { p.applying((other?.toRoot ?? .identity).concatenating(toRoot.inverted())) }
     open func convert(_ p: CGPoint, to other: CALayer?) -> CGPoint { p.applying(toRoot.concatenating((other?.toRoot ?? .identity).inverted())) }
     open func convert(_ r: CGRect, from other: CALayer?) -> CGRect { r.applying((other?.toRoot ?? .identity).concatenating(toRoot.inverted())) }
@@ -197,9 +213,11 @@ extension CALayerDelegate {
     public private(set) weak var superlayer: CALayer?
     open var sublayers: [CALayer]? {
         didSet {
-            for one in oldValue ?? [] where one.superlayer === self && !(sublayers ?? []).contains(one) { one.superlayer = nil }
+            let tells = tells
+            for one in oldValue ?? [] where one.superlayer === self && !(sublayers ?? []).contains(one) { one.superlayer = nil; if tells, let d = one.delegate { Frame.held.append(d) } }
             for one in sublayers ?? [] { one.superlayer = self }
-            setNeedsLayout()
+            if tells, Frame.swapped.insert(ObjectIdentifier(self)).inserted { let old = oldValue; Frame.changed.append { [self] in let new = sublayers; sublayers = old; return { self.sublayers = new } } }
+            if !Self.isQuiet { setNeedsLayout() }
         }
     }
     open func addSublayer(_ layer: CALayer) { layer.removeFromSuperlayer(); sublayers = (sublayers ?? []) + [layer] }
@@ -217,7 +235,22 @@ extension CALayerDelegate {
     // MARK: Look
     open var opacity: Float = 1 { didSet { if opacity != oldValue { turned("opacity", oldValue) } } }
     open var isHidden = false { didSet { if isHidden != oldValue { turned("hidden", oldValue) } } }
-    open var masksToBounds = false, isDoubleSided = true, isGeometryFlipped = false, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false, edgeAntialiasingMask: CAEdgeAntialiasingMask = [.layerLeftEdge, .layerRightEdge, .layerBottomEdge, .layerTopEdge]
+    /// In it y goes up: what it holds lies as from its lower edge. Pictures, words and drawings stand upright for all that.
+    open var isGeometryFlipped = false { didSet { if isGeometryFlipped { Self.flips = true }; if isGeometryFlipped != oldValue { Frame.ask() } } }
+    /// Whether there ever was one like that
+    nonisolated(unsafe) private static var flips = false
+    /// From where what is in it lies to where it is seen.
+    final var flip: CGAffineTransform? { isGeometryFlipped ? CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY) : nil }
+    open func contentsAreFlipped() -> Bool { Self.flips && sequence(first: self) { $0.superlayer }.filter(\.isGeometryFlipped).count % 2 == 1 }
+    /// What is a picture of its own stands upright.
+    private func upright(_ list: DisplayList, _ f: () -> Void) {
+        guard contentsAreFlipped() else { return f() }
+        list.save()
+        list.transform(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.minY + bounds.maxY))
+        f()
+        list.restore()
+    }
+    open var masksToBounds = false, isDoubleSided = true, isOpaque = false, allowsGroupOpacity = true, allowsEdgeAntialiasing = false, edgeAntialiasingMask: CAEdgeAntialiasingMask = [.layerLeftEdge, .layerRightEdge, .layerBottomEdge, .layerTopEdge]
     /// A radius of its own for each corner, from the top left clockwise, for the system's own plates.
     @_spi(Modules) public var corners: [CGFloat]?
     open var backgroundColor: CGColor? { didSet { if backgroundColor != oldValue { turned("backgroundColor", oldValue) } } }
@@ -244,7 +277,8 @@ extension CALayerDelegate {
     open func setNeedsDisplay(_ r: CGRect) { display_ = true }
     private var display_ = true, layout_ = false
     open func needsDisplay() -> Bool { display_ }
-    open func displayIfNeeded() { if display_ { display_ = false; display() } }
+    /// What it was is as it was drawn then; what nobody has looked at yet is drawn for that once.
+    open func displayIfNeeded() { if display_, !Self.isBack || drawn == nil { display_ = Self.isBack; display() } }
     /// Its delegate may give it a picture; if not, it is asked to draw one, which is kept as the marks that were made.
     open func display() {
         MainActor.assumeIsolated { delegate?.display(self) }
@@ -273,7 +307,8 @@ extension CALayerDelegate {
     /// Its superlayer writes it among other things, in their order, and not after them. How opaque it is has then been seen to.
     public final var isWrittenAbove = false
     /// What the layer itself shows, between its background and those in it. A kind of layer with a look of its own says it here.
-    open func paint(into list: DisplayList, scale: CGFloat) {
+    open func paint(into list: DisplayList, scale: CGFloat) { upright(list) { paintUpright(into: list, scale: scale) } }
+    private func paintUpright(into list: DisplayList, scale: CGFloat) {
         paintContents(into: list)
         if let drawn {
             list.save()
@@ -290,6 +325,7 @@ extension CALayerDelegate {
     func writeLayers(into list: DisplayList, scale: CGFloat, under: CATransform3D?) {
         let all = (sublayers ?? []).filter { !$0.isWrittenAbove }.enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }
         var turn: CATransform3D? = sublayerTransform == CATransform3DIdentity ? nil : around(sublayerTransform)
+        if let flip { let t = CATransform3D(flip); turn = turn?.then(t) ?? t }
         if let under { turn = turn?.then(under) ?? under }
         for (_, one) in all { one.write(into: list, scale: scale, under: turn) }
     }
@@ -327,7 +363,12 @@ extension CALayerDelegate {
 
     // MARK: Movement
     /// Its values are somebody else's for a moment, and nobody is told.
-    nonisolated(unsafe) static var isQuiet = false
+    @_spi(Modules) nonisolated(unsafe) public internal(set) static var isQuiet = false
+    /// They are for that moment what they were in the last picture.
+    nonisolated(unsafe) static var isBack = false
+    private var tells: Bool { isSeen && !Self.isQuiet && !Frame.laysOut && Frame.pass != nil }
+    /// Something of its look that only its view knows becomes another: see `Frame.changed`.
+    @_spi(Modules) public final func changes(_ back: @escaping () -> () -> Void) { if tells { Frame.changed.append(back) } }
     /// A picture of what is so, without what moves.
     nonisolated(unsafe) static var isStill = false
     static func still(_ body: () -> Void) { let was = isStill; isStill = true; body(); isStill = was }
@@ -350,9 +391,9 @@ extension CALayerDelegate {
         if own.beginTime == 0 { own.beginTime = clock(now); if clock(now + 1) != own.beginTime { Frame.fresh.append((self, own)) } }
         var key = key
         if let t = own as? CATransition {
-            if t.type != .fade { unready("a CATransition of the type \(t.type.rawValue)") as Void }
+            if ![.fade, .push, .moveIn, .reveal, .flip].contains(t.type) { unready("a CATransition of the type \(t.type.rawValue)") as Void }
             key = kCATransition
-            if t.before == nil { t.before = DisplayList(); write(into: t.before!, scale: Self.lastScale) }
+            if t.before == nil { t.keeps(self) }
         }
         own.tally?.lands()
         if let key { stop { $0 == key } }
@@ -408,6 +449,7 @@ extension CALayerDelegate {
     var movesAlone: Set<String> { ["position", "bounds", "opacity", "transform", "sublayerTransform", "backgroundColor", "cornerRadius", "contents", "contentsRect", "shadowOpacity", "shadowRadius", "shadowOffset", "shadowColor", "borderWidth", "borderColor", "zPosition", "anchorPoint"] }
     /// A value has become another: it gets there along the action for it, if there is one.
     final func turned(_ key: String, _ old: Any?) {
+        if tells { Frame.changed.append { [self] in let new = shown(key); show(old, key); return { self.show(new, key) } } }
         // A view's own way of coming and going is another one.
         if key == "hidden", delegate != nil { return }
         guard !Self.isQuiet, delegate != nil || isSeen, !CATransaction.disableActions(), let action = action(forKey: key), !(action is NSNull) else { return }
@@ -448,8 +490,7 @@ extension CALayerDelegate {
         if let t = action as? CATransition {
             let new = shown(key), t = t.copied() as! CATransition
             Self.quietly { show(old, key) }
-            t.before = DisplayList()
-            write(into: t.before!, scale: Self.lastScale)
+            t.keeps(self)
             Self.quietly { show(new, key) }
             return t.run(forKey: key, object: self, arguments: nil)
         }

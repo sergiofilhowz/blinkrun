@@ -1067,7 +1067,8 @@ extension UITextFieldDelegate {
         var (left, right) = (r.minX + side, r.maxX - side)
         if leftView != nil, shows(leftViewMode) { left = mirrored(leftViewRect(forBounds: r), in: r).maxX + (borderStyle == .none ? 0 : 7) }
         if rightView != nil, shows(rightViewMode) { right = mirrored(rightViewRect(forBounds: r), in: r).minX - (borderStyle == .none ? 0 : 7) } else if clears { right = mirrored(clearButtonRect(forBounds: r), in: r).minX - 3 }
-        return mirrored(CGRect(x: left, y: r.minY, width: max(0, right - left), height: r.height), in: r)
+        // The bezel's upper edge is a point thicker than its lower one.
+        return mirrored(CGRect(x: left, y: r.minY + (borderStyle == .bezel ? 1 : 0), width: max(0, right - left), height: r.height), in: r)
     }
     open override func layoutSubviews() {
         super.layoutSubviews()
