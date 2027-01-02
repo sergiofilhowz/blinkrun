@@ -167,3 +167,9 @@ UIKit UIPrintInteractionController.showsPageRange: always shown since iOS 10
 # It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
 UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
 UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while another finger carries it
+
+# What is kept to be quicker the next time: a picture is the same with it and without.
+CoreImage CIContext.clearCaches(): it gives memory back
+CoreImage CIContext.reclaimResources(): it gives memory back
+CoreImage CIImage.insertingIntermediate(): where a step is kept for the next time
+ImageIO CGImageSource.CGImageSourceRemoveCacheAtIndex(): it gives memory back

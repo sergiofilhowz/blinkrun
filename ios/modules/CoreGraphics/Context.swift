@@ -6,7 +6,8 @@ public struct Pen: @unchecked Sendable {
     public var lineWidth: CGFloat = 1, cap = CGLineCap.butt, join = CGLineJoin.miter, miterLimit: CGFloat = 10, dash: [CGFloat] = [], dashPhase: CGFloat = 0
     public var shadow: (offset: CGSize, blur: CGFloat, color: CGColor?)?
     /// In the space of the device.
-    public var clips: [(path: CGPath, rule: CGPathFillRule)] = [], masks: [Veil] = [], interpolation = CGInterpolationQuality.default, antialias = true, textMatrix = CGAffineTransform.identity
+    public var clips: [(path: CGPath, rule: CGPathFillRule)] = [], masks: [Veil] = [], interpolation = CGInterpolationQuality.default, asksForEdges = true, allowsEdges = true, textMatrix = CGAffineTransform.identity
+    var antialias: Bool { asksForEdges && allowsEdges }
     /// How many of them a layer that this is in has done already.
     var done = (clips: 0, masks: 0)
     /// Where patterns start, and what numbers alone are colours of.
@@ -198,8 +199,9 @@ public final class CGContext: @unchecked Sendable {
         guard let s = colorSpace, s.isHDR || s.isExtended else { return false }
         unready("a picture that is brighter than white")
     }
-    public func setShouldAntialias(_ on: Bool) { pen.antialias = on }
-    public func setAllowsAntialiasing(_ on: Bool) {}
+    public func setShouldAntialias(_ on: Bool) { pen.asksForEdges = on }
+    /// Both have to be wanted for edges that are smooth.
+    public func setAllowsAntialiasing(_ on: Bool) { pen.allowsEdges = on }
     public func setShouldSmoothFonts(_ on: Bool) {}
     public func setAllowsFontSmoothing(_ on: Bool) {}
     public func setAllowsFontSubpixelPositioning(_ on: Bool) {}
