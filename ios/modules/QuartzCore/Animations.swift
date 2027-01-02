@@ -163,7 +163,7 @@ open class CATransition: CAAnimation, @unchecked Sendable {
     /// What it showed, in the space of its superlayer, and the part of its own space that was drawn on.
     var before: DisplayList?, drawn = CGRect.zero
     override func fill(_ to: CAAnimation) { super.fill(to); let to = to as! CATransition; (to.type, to.subtype, to.startProgress, to.endProgress, to.before, to.drawn) = (type, subtype, startProgress, endProgress, before, drawn) }
-    func keeps(_ l: CALayer) { let b = DisplayList(); l.write(into: b, scale: CALayer.lastScale); (before, drawn) = (b, l.extent) }
+    func keeps(_ l: CALayer) { Frame.asSeen { let b = DisplayList(); l.write(into: b, scale: CALayer.lastScale); (before, drawn) = (b, l.extent) } }
 }
 
 public final class CATransaction: NSObject {

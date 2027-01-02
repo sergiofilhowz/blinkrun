@@ -89,7 +89,7 @@ extension CALayer {
         for (_, a) in animations where !Self.isStill {
             guard let a = a as? CATransition, let before = a.before, let now = a.moment(clock(Frame.time)) else { continue }
             let p = CGFloat(a.startProgress) + CGFloat(a.timingFunction.map { $0.value(at: now.part) } ?? now.part) * CGFloat(a.endProgress - a.startProgress)
-            if speed != 0 { Frame.moves = true }
+            if clock(Frame.time + 1) != clock(Frame.time) { Frame.moves = true }
             pass(a, before, p, into: list) { show(into: list, scale: scale, under: under) }
             return
         }
@@ -110,17 +110,22 @@ extension CALayer {
             list.restore()
         }
         switch t.type {
-        case .push: lay(p, opacity: 1 - p) { list.append(before) }; lay(p - 1, opacity: p, now)
-        case .moveIn: list.append(before); lay(p - 1, opacity: p, now)
-        case .reveal: now(); lay(p, opacity: 1 - p) { list.append(before) }
+        // The one that comes is all there half of the way on, and from there the other one goes.
+        case .push, .moveIn, .reveal:
+            let old = { lay(t.type == .moveIn ? 0 : p, opacity: min(1, 2 - 2 * p)) { list.append(before) } }, new = { lay(t.type == .reveal ? 0 : p - 1, opacity: min(1, 2 * p), now) }
+            if t.type == .reveal { new(); old() } else { old(); new() }
         case .flip:
-            // One plate with two sides that turns around its middle, seen from as far as it is wide and high.
+            // One plate with two sides turns around its middle, as far back as its near edge needs to stay as high as it was. It is seen from
+            // one and a half times as far as it is wide and high together, and gets darker the less of it is seen.
             let all = (p < 0.5 ? t.drawn : extent).applying(place), m = CGPoint(x: bounds.midX, y: bounds.midY).applying(place), side = way.dx != 0
-            let angle = (p < 0.5 ? p : p - 1) * .pi * (way.dx + way.dy > 0 ? 1 : -1)
+            let part = p < 0.5 ? p : p - 1, angle = part * .pi * (way.dx + way.dy > 0 ? 1 : -1), dim = 1 - 1.5 * abs(part)
             var deep = CATransform3DIdentity
-            deep.m34 = -1 / (w + h)
-            list.turned(all, CATransform3DMakeTranslation(-m.x, -m.y, 0).then(CATransform3DMakeRotation(angle, side ? 0 : -1, side ? 1 : 0, 0)).then(deep).then(CATransform3DMakeTranslation(m.x, m.y, 0)).onPlane)
+            deep.m34 = -1 / (1.5 * (w + h))
+            let back = CATransform3DMakeTranslation(0, 0, -(side ? w : h) / 2 * abs(sin(angle)))
+            list.turned(all, CATransform3DMakeTranslation(-m.x, -m.y, 0).then(CATransform3DMakeRotation(angle, side ? 0 : -1, side ? 1 : 0, 0)).then(back).then(deep).then(CATransform3DMakeTranslation(m.x, m.y, 0)).onPlane)
+            list.layer(filters: [.colors([dim, 0, 0, 0, 0, 0, dim, 0, 0, 0, 0, 0, dim, 0, 0, 0, 0, 0, 1, 0])])
             if p < 0.5 { list.append(before) } else { now() }
+            list.restore()
             list.restore()
         default:
             // Both at once, as much of each as makes one whole.

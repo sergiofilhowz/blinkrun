@@ -264,9 +264,58 @@ import XCTest
         XCTAssertEqual(pass(.reveal, .fromLeft), ["new", "old", "old"])
     }
     func testAViewTurnsOver() {
-        // Its left side comes near, and its right one goes far; once it has turned, the new one's left side is the far one.
-        func pass(_ d: Double) -> [[Int]] { quarter { UIView.transition(with: $0, duration: d, options: [.transitionFlipFromLeft, .curveLinear], animations: nil) } }
-        XCTAssertEqual(pass(1), [[255, 0, 0], [255, 255, 255], [255, 255, 255]])
-        XCTAssertEqual(pass(0.3), [[255, 255, 255], [0, 0, 255], [255, 255, 255]])
+        // Its left side is as high as it was and its right one far; once it has turned, the new one's left side is the far one. Measured on a phone.
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), v = UIView(frame: CGRect(x: 65, y: 40, width: 170, height: 220))
+        w.backgroundColor = .white
+        v.backgroundColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
+        w.addSubview(v)
+        w.isHidden = false
+        Frame.stands = 1000
+        UIView.transition(with: v, duration: 1, options: [.transitionFlipFromLeft, .curveLinear]) { v.backgroundColor = UIColor(red: 0, green: 0, blue: 1, alpha: 1) }
+        /// Its left and its right edge from its middle, how high it is there, and its colour.
+        func plate(_ t: Double) -> [Int] {
+            Frame.stands = 1000 + t
+            let p = seen(w), on = (0..<300).filter { p.at(Double($0) + 0.5, 150.5)[1] < 128 }
+            func high(_ x: Int) -> Int { (0..<300).filter { p.at(Double(x) + 0.5, Double($0) + 0.5)[1] < 128 }.count }
+            let c = p.at(Double(on.first! + on.last!) / 2, 150.5)
+            return [on.first! - 150, on.last! + 1 - 150, high(on.first!), high(on.last!), Int(c[0]), Int(c[2])]
+        }
+        for (t, apple) in [(0.25, [-60, 50, 220, 182, 159, 0]), (0.4, [-26, 20, 220, 172, 102, 0]), (0.6, [-21, 26, 172, 220, 0, 102]), (0.85, [-67, 76, 194, 220, 0, 198])] {
+            XCTAssertLessThanOrEqual(zip(plate(t), apple).map { abs($0 - $1) }.max()!, 1, "\(t): \(plate(t))")
+        }
+        w.isHidden = true
+    }
+    func testATransitionGoesFromWhatWasSeenLast() {
+        // It is added once all is another already.
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), v = UIView(frame: CGRect(x: 100, y: 20, width: 100, height: 60)), l = UILabel(frame: CGRect(x: 0, y: 0, width: 50, height: 60))
+        w.backgroundColor = .white
+        let old = UIView(frame: v.bounds)
+        old.backgroundColor = .red
+        old.addSubview(l)
+        (l.text, l.font, l.textColor) = ("III", .boldSystemFont(ofSize: 40), .black)
+        v.addSubview(old)
+        w.addSubview(v)
+        w.isHidden = false
+        for _ in 0..<20 where old.layer.needsLayout() || w.layer.needsLayout() { turn() }
+        turn()
+        Frame.stands = 1000
+        l.text = ""
+        old.backgroundColor = .green
+        old.removeFromSuperview()
+        let new = UIView(frame: v.bounds)
+        new.backgroundColor = .blue
+        v.addSubview(new)
+        let t = CATransition()
+        (t.type, t.subtype, t.duration, t.timingFunction) = (.reveal, .fromLeft, 1, CAMediaTimingFunction(name: .linear))
+        v.layer.add(t, forKey: nil)
+        XCTAssertEqual(v.subviews, [new])
+        XCTAssertEqual(l.text, "")
+        XCTAssertEqual(old.backgroundColor, .green)
+        XCTAssertNil(old.layer.superlayer)
+        Frame.stands = 1000.25
+        let p = seen(w)
+        // The words, the red that was there, and the blue that comes from under it
+        XCTAssertEqual([(125..<175).map { p.at(Double($0) + 0.5, 50.5) }.min { $0[0] < $1[0] }!, p.at(190, 50), p.at(110, 50)].map { $0.prefix(3).map { $0 > 128 ? 1 : 0 } }, [[0, 0, 0], [1, 0, 0], [0, 0, 1]], "\([130, 190, 110].map { p.at($0, 50) })")
+        w.isHidden = true
     }
 }
