@@ -67,10 +67,9 @@ final class CoreGraphicsTests: XCTestCase {
         var box = CGRect(x: 0, y: 0, width: 200, height: 100)
         let c = try XCTUnwrap(CGContext(consumer: CGDataConsumer(data: data)!, mediaBox: &box, nil))
         for _ in 0..<2 { c.beginPDFPage(nil); c.endPDFPage() }
-        CGPDFContextSetOutline(c, [kCGPDFOutlineChildren: [
-            [kCGPDFOutlineTitle: "One", kCGPDFOutlineDestination: 1, kCGPDFOutlineChildren: [[kCGPDFOutlineTitle: "Inside", kCGPDFOutlineDestination: 2]]],
-            [kCGPDFOutlineTitle: "Two", kCGPDFOutlineDestination: 2],
-        ]] as CFDictionary)
+        let inside: [CFString: Any] = [kCGPDFOutlineTitle: "Inside", kCGPDFOutlineDestination: 2], one: [CFString: Any] = [kCGPDFOutlineTitle: "One", kCGPDFOutlineDestination: 1, kCGPDFOutlineChildren: [inside]]
+        let two: [CFString: Any] = [kCGPDFOutlineTitle: "Two", kCGPDFOutlineDestination: 2]
+        CGPDFContextSetOutline(c, [kCGPDFOutlineChildren: [one, two]] as CFDictionary)
         c.closePDF()
         let d = try XCTUnwrap(CGPDFDocument(CGDataProvider(data: data)!))
         let all = try XCTUnwrap((d.outline as? [String: Any])?[kCGPDFOutlineChildren as String] as? [[String: Any]])
