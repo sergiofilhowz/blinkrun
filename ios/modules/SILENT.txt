@@ -116,31 +116,6 @@ SwiftUI View.previewDisplayName: for Xcode's canvas
 SwiftUI View.sensoryFeedback: felt, not seen; a simulator does nothing
 SwiftUI View.userActivity: for Handoff and Spotlight on other devices
 SwiftUI View.writingToolsBehavior: a simulator has no Apple Intelligence
-QuartzCore CALayer.drawsAsynchronously: on which thread it is drawn
-QuartzCore CALayer.wantsExtendedDynamicRangeContent: brighter than white, which a picture of the screen doesn't have
-QuartzCore CAMetalLayer.allowsNextDrawableTimeout: how long a frame is waited for
-QuartzCore CAMetalLayer.maximumDrawableCount: how many frames are on their way at once
-UIKit NSLayoutManager.allowsNonContiguousLayout: when a text is laid out, not where
-UIKit UIApplication.applicationIconBadgeNumber: on the app's icon; the home screen isn't there
-UIKit UIApplication.isIdleTimerDisabled: a simulator doesn't fall asleep
-UIKit UIDocumentProperties.*: what has one says `unready` itself
-UIKit UIImageView.preferredImageDynamicRange: brighter than white, which a picture of the screen doesn't have
-UIKit UIInputViewController.hasDictationKey: of keyboards that are apps, for the system's row beneath them
-UIKit UITextDropProposal.useFastSameViewOperations: how quickly words that stay in their field move, not where to
-UIKit UITextInputContext.*: what an app expects next, so that the system gets ready
-UIKit UIUpdateLink.wantsImmediatePresentation: how soon a frame is on the glass
-UIKit UIUpdateLink.wantsLowLatencyEventDispatch: how soon a finger is heard
-UIKit UIViewController.interactionActivityTrackingBaseName: a name in Instruments
-
-# What Apple's own words say is without effect.
-UIKit UIPickerView.showsSelectionIndicator: always shown since iOS 7
-UIKit UISwitch.offImage: without effect since iOS 7
-UIKit UISwitch.onImage: without effect since iOS 7
-UIKit UIPrintInteractionController.showsPageRange: always shown since iOS 10
-
-# It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
-UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
-UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while another finger carries it
 SwiftUI View.writingToolsAffordanceVisibility(): a simulator has no Apple Intelligence
 
 # An activity is for other devices, the system's search and Siri: one phone by itself has nobody who takes it up.
@@ -166,3 +141,35 @@ SpriteKit SKLightNode.ambientColor: as soon as a sprite is to be lit, the consol
 SpriteKit SKView.disableDepthStencilBuffer: saves memory, and shows nothing
 SpriteKit SKTileSet.defaultTileGroup: what Xcode's editor fills a new map with
 SpriteKit SKTileSet.defaultTileSize: what Xcode's editor makes a new map of
+
+QuartzCore CALayer.drawsAsynchronously: on which thread it is drawn
+QuartzCore CALayer.wantsExtendedDynamicRangeContent: brighter than white, which a picture of the screen doesn't have
+QuartzCore CAMetalLayer.allowsNextDrawableTimeout: how long a frame is waited for
+QuartzCore CAMetalLayer.maximumDrawableCount: how many frames are on their way at once
+UIKit NSLayoutManager.allowsNonContiguousLayout: when a text is laid out, not where
+UIKit UIApplication.applicationIconBadgeNumber: on the app's icon; the home screen isn't there
+UIKit UIApplication.isIdleTimerDisabled: a simulator doesn't fall asleep
+UIKit UIDocumentProperties.*: what has one says `unready` itself
+UIKit UIImageView.preferredImageDynamicRange: brighter than white, which a picture of the screen doesn't have
+UIKit UIInputViewController.hasDictationKey: of keyboards that are apps, for the system's row beneath them
+UIKit UITextDropProposal.useFastSameViewOperations: how quickly words that stay in their field move, not where to
+UIKit UITextInputContext.*: what an app expects next, so that the system gets ready
+UIKit UIUpdateLink.wantsImmediatePresentation: how soon a frame is on the glass
+UIKit UIUpdateLink.wantsLowLatencyEventDispatch: how soon a finger is heard
+UIKit UIViewController.interactionActivityTrackingBaseName: a name in Instruments
+
+# What Apple's own words say is without effect.
+UIKit UIPickerView.showsSelectionIndicator: always shown since iOS 7
+UIKit UISwitch.offImage: without effect since iOS 7
+UIKit UISwitch.onImage: without effect since iOS 7
+UIKit UIPrintInteractionController.showsPageRange: always shown since iOS 10
+
+# It takes a second finger elsewhere on the screen, and whoever drives a simulator has one.
+UIKit UIDropInteraction.allowsSimultaneousDropSessions: two drags at once
+UIKit UITableViewCell.userInteractionEnabledWhileDragging: to touch a cell while another finger carries it
+
+# What is kept to be quicker the next time: a picture is the same with it and without.
+CoreImage CIContext.clearCaches(): it gives memory back
+CoreImage CIContext.reclaimResources(): it gives memory back
+CoreImage CIImage.insertingIntermediate(): where a step is kept for the next time
+ImageIO CGImageSource.CGImageSourceRemoveCacheAtIndex(): it gives memory back

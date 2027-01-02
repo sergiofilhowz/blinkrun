@@ -56,3 +56,13 @@ final class ProtocolEar: NSObject, URLProtocolClient, @unchecked Sendable {
     func urlProtocol(_ p: URLProtocol, didReceive c: URLAuthenticationChallenge) { hear(.challenge(c)) }
     func urlProtocol(_ p: URLProtocol, didCancel c: URLAuthenticationChallenge) {}
 }
+/// Stands before the protocol where a session's delegate sees who asked
+final class ProtocolSender: NSObject, URLAuthenticationChallengeSender, @unchecked Sendable {
+    private let inner: any URLAuthenticationChallengeSender
+    init(_ s: any URLAuthenticationChallengeSender) { inner = s }
+    func use(_ c: URLCredential, for a: URLAuthenticationChallenge) { inner.use(c, for: a) }
+    func continueWithoutCredential(for a: URLAuthenticationChallenge) { inner.continueWithoutCredential(for: a) }
+    func cancel(_ a: URLAuthenticationChallenge) { inner.cancel(a) }
+    func performDefaultHandling(for a: URLAuthenticationChallenge) { inner.performDefaultHandling(for: a) }
+    func rejectProtectionSpaceAndContinue(with a: URLAuthenticationChallenge) { inner.rejectProtectionSpaceAndContinue(with: a) }
+}

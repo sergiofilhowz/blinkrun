@@ -37,7 +37,7 @@ import CoreGraphics
     /// What scrolled under a bar is seen as through milk, with a line where the bar ends. `over`: a dark bar is over a light page; `low`: it is at the bottom.
     public func scrolled(under r: CGRect, _ share: CGFloat, dark: Bool, over: Bool = false, low: Bool = false, scale: CGFloat) {
         let base: CGFloat = dark ? over ? 0.11 : 0.0446 : 0.73, slope: CGFloat = dark ? over ? 0.32 : 0.28 : 0.27
-        backdrop([.blur(4 * share), .tone(ListTone(1 - 0.3 * share, [base * share, 1 - (1 - slope) * share, 0, 0]))], in: .rect(r))
+        backdrop([.blur(5 * share), .tone(ListTone(1 - 0.3 * share, [base * share, 1 - (1 - slope) * share, 0, 0]))], in: .rect(r))
         fill(.rect(CGRect(x: r.minX, y: low ? r.minY : r.maxY - 1 / scale, width: r.width, height: 1 / scale)), .color(CGColor(gray: dark ? 1 : 0, alpha: 0.1 * share)))
     }
     /// What goes under there fades and loses its edges little by little. `far`: how much lies beyond, which is the same as at the edge.
@@ -220,6 +220,7 @@ final class BarButton: UIControl {
     open weak var delegate: (any UINavigationBarDelegate)? { willSet { if newValue != nil, stack != nil { fatalError("*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Cannot manually set the delegate on a UINavigationBar managed by a controller.'") } } }
     open var items: [UINavigationItem]? = [] { didSet { changed() } }
     open var topItem: UINavigationItem? { items?.last }
+    open override var accessibilityIdentifier: String? { get { super.accessibilityIdentifier ?? topItem?.title } set { super.accessibilityIdentifier = newValue } }
     open var backItem: UINavigationItem? { items.flatMap { $0.count > 1 ? $0[$0.count - 2] : nil } }
     open func setItems(_ all: [UINavigationItem]?, animated: Bool) { items = all }
     open func pushItem(_ i: UINavigationItem, animated: Bool) {
@@ -559,6 +560,7 @@ final class BarButton: UIControl {
     open var compactAppearance: UIToolbarAppearance? { didSet { setNeedsDisplay() } }
     open var compactScrollEdgeAppearance: UIToolbarAppearance? { didSet { setNeedsDisplay() } }
     open weak var delegate: (any UIToolbarDelegate)?
+    open override var accessibilityIdentifier: String? { get { super.accessibilityIdentifier ?? "Toolbar" } set { super.accessibilityIdentifier = newValue } }
     open var barStyle = UIBarStyle.default { didSet { overrideUserInterfaceStyle = barStyle == .black ? .dark : .unspecified } }
     private var grounds: [Int: UIImage] = [:], lines: [Int: UIImage] = [:]
     open func setBackgroundImage(_ i: UIImage?, forToolbarPosition p: UIBarPosition, barMetrics m: UIBarMetrics) { grounds[m.rawValue] = i; setNeedsDisplay() }

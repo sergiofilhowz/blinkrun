@@ -1,0 +1,60 @@
+read -1 Socket is not connected
+recv -1 Socket is not connected
+recv peek -1 Socket is not connected
+recvfrom -1 Socket is not connected
+write -1 Socket is not connected
+send -1 Socket is not connected
+shutdown -1 Socket is not connected
+read after that -1 Socket is not connected
+read nonblocking -1 Socket is not connected
+read inet -1 Socket is not connected
+write inet -1 Socket is not connected
+shutdown inet -1 Socket is not connected
+read kqueue -1 Device not configured
+write kqueue -1 Device not configured
+connect to nothing -1 No such file or directory
+bind 0 
+bind again -1 Invalid argument
+another binds -1 Address already in use
+connect before listen -1 Connection refused
+listen 0 
+read -1 Socket is not connected
+write -1 Socket is not connected
+accept nobody -1 Resource temporarily unavailable
+one too many -1 Connection refused
+connect twice -1 Socket is already connected
+write before accept 1 
+nonblocking -1 Connection refused
+read after the listener went 0 
+write after the listener went -1 Broken pipe
+connect after the listener went -1 Connection refused
+pair 0 
+write 1 
+read 1 
+read end 0 
+write -1 Broken pipe
+close 0 
+close twice -1 Bad file descriptor
+inet pair -1 Operation not supported on socket
+read while closed -1 Bad file descriptor
+close 0 
+the same number true
+recv while closed -1 Bad file descriptor
+close 0 
+the same number true
+close 0 
+the same number true
+revents 0
+poll while closed 0 
+accept while closed -1 Software caused connection abort
+close 0 
+read -1 Resource temporarily unavailable
+write -1 Destination address required
+bind 0 
+send to 1 
+read 1 
+connect 0 
+write 1 
+write after it went -1 Connection reset by peer
+connect after it went -1 Connection refused
+exit 0

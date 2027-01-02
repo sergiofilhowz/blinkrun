@@ -70,7 +70,8 @@ extension CALayer {
     /// From its own space to its superlayer's, depth and all.
     var toSuper3D: CATransform3D {
         let t = CATransform3DMakeTranslation(-bounds.minX - anchorPoint.x * bounds.width, -bounds.minY - anchorPoint.y * bounds.height, 0).then(transform).then(CATransform3DMakeTranslation(position.x, position.y, zPosition))
-        return turnsOver ? CATransform3D(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * bounds.midX, ty: 0)).then(t) : t
+        let side = turnsOver ? CATransform3D(CGAffineTransform(a: -1, b: 0, c: 0, d: 1, tx: 2 * bounds.midX, ty: 0)).then(t) : t
+        return isGeometryFlipped ? CATransform3D(over).then(side) : side
     }
     /// The part of its own space that it and those in it may draw on.
     var extent: CGRect {
@@ -79,7 +80,6 @@ extension CALayer {
         if !masksToBounds {
             let turns = copies.map { around($0).flat }
             for one in sublayers ?? [] where !one.isHidden { for t in turns { r = r.union(one.extent.applying(one.toSuper).applying(t)) } }
-            if isGeometryFlipped { r = r.union(r.offsetBy(dx: 0, dy: bounds.minY + bounds.maxY - r.minY - r.maxY)) }
         }
         return r
     }
@@ -91,13 +91,13 @@ extension CALayer {
             guard let a = a as? CATransition, let before = a.before, let now = a.moment(clock(Frame.time)) else { continue }
             let p = CGFloat(a.startProgress) + CGFloat(a.timingFunction.map { $0.value(at: now.part) } ?? now.part) * CGFloat(a.endProgress - a.startProgress)
             if clock(Frame.time + 1) != clock(Frame.time) { Frame.moves = true }
-            pass(a, before, p, into: list) { show(into: list, scale: scale, under: under) }
+            pass(a, before, p, into: list, scale) { show(into: $0, scale: scale, under: under) }
             return
         }
         show(into: list, scale: scale, under: under)
     }
     /// What was there and what is, as a transition has both of them at this part of its way.
-    private func pass(_ t: CATransition, _ before: DisplayList, _ p: CGFloat, into list: DisplayList, now: () -> Void) {
+    private func pass(_ t: CATransition, _ before: DisplayList, _ p: CGFloat, into list: DisplayList, _ scale: CGFloat, now: (DisplayList) -> Void) {
         let place = toSuper, w = bounds.width, h = bounds.height
         // The way that the new one goes, in the space of the layer above.
         let way: CGVector = switch t.subtype { case .fromRight?: CGVector(dx: -w, dy: 0); case .fromTop?: CGVector(dx: 0, dy: -h); case .fromBottom?: CGVector(dx: 0, dy: h); default: CGVector(dx: w, dy: 0) }
@@ -113,8 +113,13 @@ extension CALayer {
         switch t.type {
         // The one that comes is all there half of the way on, and from there the other one goes.
         case .push, .moveIn, .reveal:
-            let old = { lay(t.type == .moveIn ? 0 : p, opacity: min(1, 2 - 2 * p)) { list.append(before) } }, new = { lay(t.type == .reveal ? 0 : p - 1, opacity: min(1, 2 * p), now) }
+            let old = { lay(t.type == .moveIn ? 0 : p, opacity: min(1, 2 - 2 * p)) { list.append(before) } }, new = { lay(t.type == .reveal ? 0 : p - 1, opacity: min(1, 2 * p)) { now(list) } }
             if t.type == .reveal { new(); old() } else { old(); new() }
+        case .curl: PageCurl(bounds.applying(place), p).write(before, over: { now(list) }, into: list, scale: scale)
+        case .uncurl:
+            let new = DisplayList()
+            now(new)
+            PageCurl(bounds.applying(place), 1 - p).write(new, over: { list.append(before) }, into: list, scale: scale)
         case .flip:
             // One plate with two sides turns around its middle, as far back as its near edge needs to stay as high as it was. It is seen from
             // one and a half times as far as it is wide and high together, and gets darker the less of it is seen.
@@ -125,7 +130,7 @@ extension CALayer {
             let back = CATransform3DMakeTranslation(0, 0, -(side ? w : h) / 2 * abs(sin(angle)))
             list.turned(all, CATransform3DMakeTranslation(-m.x, -m.y, 0).then(CATransform3DMakeRotation(angle, side ? 0 : -1, side ? 1 : 0, 0)).then(back).then(deep).then(CATransform3DMakeTranslation(m.x, m.y, 0)).onPlane)
             list.layer(filters: [.colors([dim, 0, 0, 0, 0, 0, dim, 0, 0, 0, 0, 0, dim, 0, 0, 0, 0, 0, 1, 0])])
-            if p < 0.5 { list.append(before) } else { now() }
+            if p < 0.5 { list.append(before) } else { now(list) }
             list.restore()
             list.restore()
         default:
@@ -135,7 +140,7 @@ extension CALayer {
             list.append(before)
             list.restore()
             list.layer(opacity: p, blend: .plusLighter)
-            now()
+            now(list)
             list.restore()
             list.restore()
         }
@@ -171,7 +176,7 @@ extension CALayer {
         var ends = 0
         if let filters, !filters.isEmpty { unready("the filters of a layer") as Void }
         // The end of a spring is less than what can be seen, and needs no group of its own.
-        let opacity = isWrittenAbove || opacity > 0.998 ? 1 : opacity
+        let own = isWrittenAbove && shareAbove > 0 ? opacity / shareAbove : opacity, opacity = own > 0.998 ? 1 : own
         let blend = mixing
         if opacity < 1 || mask != nil || blend != .normal { list.layer(opacity: CGFloat(opacity), blend: blend); ends += 1 }
         if shadowOpacity > 0, let c = shadowColor, !masksToBounds {
@@ -219,17 +224,24 @@ extension CALayer {
             return list.restore()
         }
         guard let image = contents as? CGImage else { unready("a layer's contents of the kind \(type(of: contents))") }
-        let w = CGFloat(image.width), h = CGFloat(image.height), from = CGRect(x: contentsRect.minX * w, y: contentsRect.minY * h, width: contentsRect.width * w, height: contentsRect.height * h)
-        let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), to = CALayer.place(size, in: bounds, contentsGravity)
+        // Where y goes up, so do a part of the picture and what is stretched of it, though not the picture.
+        func own(_ r: CGRect) -> CGRect { contentsAreFlipped() ? r : CGRect(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height) }
+        let w = CGFloat(image.width), h = CGFloat(image.height), part = own(contentsRect), from = CGRect(x: part.minX * w, y: part.minY * h, width: part.width * w, height: part.height * h)
+        let size = CGSize(width: from.width / contentsScale, height: from.height / contentsScale), to = placed(size)
         let way: ListSampling = minificationFilter == .nearest ? .nearest : minificationFilter == .trilinear ? .halves(CGFloat(minificationFilterBias)) : .linear, larger: ListSampling = magnificationFilter == .nearest ? .nearest : .linear
         guard contentsCenter != CGRect(x: 0, y: 0, width: 1, height: 1) else { return list.image(image, from: from, to: to, by: way, larger: larger, smooth: isSmooth, beyond: holds(to)) }
         // Its edges keep their size, and what is between them stretches.
-        let c = contentsCenter, left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
+        let c = own(contentsCenter), left = c.minX * size.width, right = (1 - c.maxX) * size.width, top = c.minY * size.height, bottom = (1 - c.maxY) * size.height
         let xs = [to.minX, to.minX + left, to.maxX - right, to.maxX], ys = [to.minY, to.minY + top, to.maxY - bottom, to.maxY]
         let us = [from.minX, from.minX + c.minX * from.width, from.minX + c.maxX * from.width, from.maxX], vs = [from.minY, from.minY + c.minY * from.height, from.minY + c.maxY * from.height, from.maxY]
-        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: DisplayList.stretched(CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), of: from, to: CGSize(width: r.width * contentsScale, height: r.height * contentsScale)), to: r, by: way, larger: larger) } }
+        for i in 0..<3 { for k in 0..<3 where us[i + 1] > us[i] && vs[k + 1] > vs[k] { let r = CGRect(x: xs[i], y: ys[k], width: xs[i + 1] - xs[i], height: ys[k + 1] - ys[k]); list.image(image, from: CGRect(x: us[i], y: vs[k], width: us[i + 1] - us[i], height: vs[k + 1] - vs[k]), to: r, by: way, larger: larger) } }
     }
-    /// Where something of a size goes in a room.
+    /// Where a picture of a size goes. Its gravity is meant as if y went up: where that isn't turned over, the top is below.
+    func placed(_ s: CGSize) -> CGRect {
+        let r = CALayer.place(s, in: bounds, contentsGravity)
+        return contentsAreFlipped() ? CGRect(x: r.minX, y: bounds.minY + bounds.maxY - r.maxY, width: r.width, height: r.height) : r
+    }
+    /// Where something of a size goes in a room, by what one sees.
     public static func place(_ s: CGSize, in r: CGRect, _ g: CALayerContentsGravity) -> CGRect {
         func at(_ x: CGFloat, _ y: CGFloat, _ s: CGSize) -> CGRect { CGRect(x: r.minX + (r.width - s.width) * x, y: r.minY + (r.height - s.height) * y, width: s.width, height: s.height) }
         switch g {
@@ -299,20 +311,71 @@ extension CAShapeLayer {
     }
 }
 extension CAGradientLayer {
-    func paintGradient(into list: DisplayList) {
+    /// Where each of so many colours lies
+    private func places(_ n: Int) -> [CGFloat] { (0..<n).map { i in locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? CGFloat(i) / CGFloat(n - 1) } }
+    /// A place has what lies between the first colour beyond it and the one that is said before that.
+    private func colour(_ all: [CGColor], _ at: [CGFloat], _ t: CGFloat, before next: Int? = nil) -> CGColor {
+        guard let i = next ?? at.firstIndex(where: { t < $0 }) else { return all[all.count - 1] }
+        guard i > 0, at[i] > at[i - 1] else { return all[i] }
+        let a = all[i - 1].rgba, b = all[i].rgba, p = min(1, max(0, (t - at[i - 1]) / (at[i] - at[i - 1])))
+        func mix(_ v: CGFloat, _ w: CGFloat) -> CGFloat { v + (w - v) * p }
+        return p == 0 ? all[i - 1] : p == 1 ? all[i] : CGColor(red: mix(a.red, b.red), green: mix(a.green, b.green), blue: mix(a.blue, b.blue), alpha: mix(a.alpha, b.alpha))
+    }
+    /// The colours from 0 to 1: what goes back is left out, and what begins or ends outside is cut there. `soft`: as far as one px reaches, over which a
+    /// step from one to another fades.
+    private func stops(_ all: [CGColor], _ at: [CGFloat], soft: CGFloat, context: Bool) -> [Ink.Stop] {
+        var out: [(color: CGColor, at: CGFloat)] = at[0] < 0 ? [] : [(all[0], min(1, at[0]))], far = at[0], last = at[0] < 0 ? -1 : 0
+        for i in all.indices.dropFirst() where at[i] > far {
+            let from = max(0, far), to = min(1, at[i])
+            if from < to {
+                if last != i - 1 { out.append((colour(all, at, from, before: i), from)) }
+                out.append((colour(all, at, to, before: i), to))
+                last = i
+            }
+            far = at[i]
+        }
+        if out.isEmpty || far < 1 && last != all.count - 1 { out.append((all[all.count - 1], max(0, far))) }
+        for i in out.indices.dropFirst() where soft > 0 && out[i].at == out[i - 1].at && out[i].at > 0 && out[i].at < 1 {
+            let t = out[i].at
+            out[i - 1].at = max(i > 1 ? out[i - 2].at : 0, t - soft / 2)
+            out[i].at = min(i + 1 < out.count ? out[i + 1].at : 1, t + soft / 2)
+        }
+        return context ? Self.inContext(out) : CGGradient(layer: out).stops
+    }
+    /// A context mixes them as any gradient of which no space is said: in that of the screens of long ago, with what it can't hold cut off.
+    /// Numbers of no screen in particular are mixed as they are, and each px goes through that space by itself.
+    private static func inContext(_ all: [(color: CGColor, at: CGFloat)]) -> [Ink.Stop] {
+        var all = all
+        if all.allSatisfy({ $0.color.colorSpace?.name as String? == "kCGColorSpaceDeviceRGB" }) {
+            let given = all
+            for (a, b) in zip(given, given.dropFirst()) where b.at > a.at && a.color != b.color {
+                let x = a.color.components ?? [], y = b.color.components ?? []
+                for k in 1..<16 { let t = CGFloat(k) / 16; if let c = CGColor(colorSpace: a.color.colorSpace!, components: zip(x, y).map { $0 + ($1 - $0) * t }) { all.append((c, a.at + (b.at - a.at) * t)) } }
+            }
+            all = all.enumerated().sorted { ($0.element.at, $0.offset) < ($1.element.at, $1.offset) }.map(\.element)
+        }
+        return CGGradient(colorsSpace: nil, colors: all.map(\.color) as CFArray, locations: all.map(\.at))?.stops ?? []
+    }
+    func paintGradient(into list: DisplayList, _ scale: CGFloat) {
         let all = (colors ?? []).map { $0 as! CGColor }
-        guard !all.isEmpty, !bounds.isEmpty else { return }
-        let stops: [Ink.Stop] = CGGradient(layer: all.enumerated().map { i, c in (c, locations.map { i < $0.count ? CGFloat($0[i].doubleValue) : 1 } ?? (all.count == 1 ? 0 : CGFloat(i) / CGFloat(all.count - 1))) }).stops
+        // One colour alone is none.
+        guard all.count > 1, !bounds.isEmpty else { return }
         // It is made in a square of 1 by 1 and drawn out with it: from corner to corner, the other two corners have the same colour.
         let a = startPoint, b = endPoint, room = CGAffineTransform(a: bounds.width, b: 0, c: 0, d: bounds.height, tx: bounds.minX, ty: bounds.minY)
+        let x = b.x - a.x, y = b.y - a.y, far = x * x + y * y, at = places(all.count)
+        let stops = stops(all, at, soft: type == .axial && far > 0 && !list.isOfContext ? 1.06 * (abs(x) / bounds.width + abs(y) / bounds.height) / far / scale : 0, context: list.isOfContext)
         switch type {
         case .radial:
             // An ellipse, whose half width and height the end point says.
             let rx = abs(b.x - a.x), ry = abs(b.y - a.y)
-            guard rx > 0, ry > 0 else { return }
+            guard rx > 0, ry > 0 else { return list.fill(outline, .color(all[0]), smooth: isSmooth) }
             list.fill(outline, .radial(stops, .zero, 0, .zero, 1, CGAffineTransform(a: rx, b: 0, c: 0, d: ry, tx: a.x, ty: a.y).concatenating(room)), smooth: isSmooth)
+        // Two points that are one lead nowhere: a quarter of the way round, and along a line what lies before it has the last colour.
+        case .conic where far == 0: list.fill(outline, .color(colour(all, at, 0.25)), smooth: isSmooth)
         case .conic: list.fill(outline, .angular(stops, a, atan2(b.y - a.y, b.x - a.x), room), smooth: isSmooth)
-        default: list.fill(outline, .linear(stops, a, b, room), smooth: isSmooth)
+        default:
+            let near: CGFloat = far == 0 ? 1e-4 : 0
+            list.fill(outline, .linear(stops, CGPoint(x: a.x + near, y: a.y + near), CGPoint(x: b.x - near, y: b.y - near), room), smooth: isSmooth)
         }
     }
 }

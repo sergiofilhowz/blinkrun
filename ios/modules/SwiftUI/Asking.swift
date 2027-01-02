@@ -106,7 +106,7 @@ extension Box {
         func ring(_ label: String, _ name: String, _ x: CGFloat) -> NSObject { piece(.image, label, name: name, at: seen(CGRect(x: x - 12.833, y: mid - 13, width: 25.667, height: 25.667))) }
         if let h = b.handle {
             let r = CGRect(x: h.midX - 14.167, y: mid - 22, width: 27, height: 44)
-            out.append(piece(.button, String(system: "Reorder {0}", name), at: seen(r), in: [piece(.image, "drag", name: "line.horizontal.3", at: seen(CGRect(x: r.minX, y: mid - 7.5, width: 27, height: 15)))]))
+            out.append(piece(.button, String(system: "Reorder {0}", name), at: seen(r), in: [piece(.image, String(system: "drag"), name: "line.horizontal.3", at: seen(CGRect(x: r.minX, y: mid - 7.5, width: 27, height: 15)))]))
         }
         if let s = b.sign { out.append(ring("remove", "minus.circle.fill", s.midX)) }
         if let c = b.circle { out.append(ring(b.isChosen ? String(system: "selected") : String(system: "Circle"), b.isChosen ? "checkmark.circle.fill" : "circle", c.x)) }

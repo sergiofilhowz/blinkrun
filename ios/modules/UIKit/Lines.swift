@@ -259,6 +259,20 @@ import CoreGraphics
             lines.removeLast(); lying.removeLast()
             return end
         }
+        /// Where the lines of the paragraph that begins at `from` end, if its language has them chosen all at once.
+        func evened(_ from: Int, _ first: CGFloat, _ rest: CGFloat) -> [Int] {
+            guard ways == nil, !may.isEmpty, !way.isOlder, way.ending == nil, way.around == nil, way.mayEnd == nil, rest > 0, rest.isFinite, let run = one(at: from), run.hyphenates, let language = run.language, language.hasPrefix("de") else { return [] }
+            var end = from, far: [CGFloat] = [0]
+            while end < n, ![10, 13, 0x2028, 0x2029].contains(units[end]) { if units[end] == 9 { return [] }; far.append(far[end - from] + advances[end]); end += 1 }
+            guard far[end - from] > first else { return [] }
+            var cuts = [Bool](repeating: false, count: end - from), word = from
+            for k in from + 1..<end + 1 where k == end || may[k] && units[k - 1] != 0xAD {
+                for (i, c) in (Breaks.hyphens(Array(units[word..<k]), language) ?? []).enumerated() where c { cuts[word - from + i] = true }
+                word = k
+            }
+            let one = Evened(units: units, range: from..<end, first: first, rest: rest, keepsWords: way.alignment == .center, isHeavy: run.font.weight >= 0.3)
+            return one.ends(far, may: { may[$0] && breaks($0) }, cuts: { cuts[$0 - from] || units[$0 - 1] == 0xAD }, hyphen: { let w = sign($0); return w.from + w.width })
+        }
         /// Words of Korean stay whole where a paragraph says so.
         func breaks(_ i: Int) -> Bool {
             func korean(_ u: UInt16) -> Bool { u >= 0x1100 && ((0xAC00...0xD7FB).contains(u) || (0x1100...0x11FF).contains(u) || (0xA960...0xA97C).contains(u)) }
@@ -311,7 +325,7 @@ import CoreGraphics
         }
         /// Where the container that is being filled began.
         var opened = (at: 0, fresh: true)
-        var least = -1
+        var least = -1, chosen: [Int] = []
         unlaid = n
         while true {
             // A container that ends in dots has as many lines as fit, and its last one has them.
@@ -337,10 +351,19 @@ import CoreGraphics
             // Tabs are counted from the edge; from the right, from where the line begins.
             let origin = !swapped ? indent : way.isNewer ? max(0, -way.tail) : way.isOlder ? fresh ? way.first : way.head : 0
             var pen: CGFloat = 0, i = at, seen: CGFloat = 0, spot = -1, spotWidth: CGFloat = 0, soft = -1, ended = false, wrapped = false
-            if fresh { (first, start) = (lines.count, at) }
+            if fresh {
+                (first, start) = (lines.count, at)
+                let other = (way.tail <= 0 ? whole + way.tail : min(way.tail, whole)) - way.head + 0.001
+                chosen = evened(at, room, other)
+            }
+            // The last line that there is room for has what fits, where dots end it.
+            let isLast = way.lines > 0 && lines.count - turned == way.lines - 1 && ![.byWordWrapping, .byCharWrapping].contains(way.cutting)
+            let aim = isLast ? nil : chosen.first { $0 > at }, cuts = aim.map { !may[$0] || units[$0 - 1] == 0xAD } ?? false
+            if let aim, !cuts { least = aim }
             while i < n {
                 let c = units[i]
                 pens[i] = pen
+                if cuts, i == aim { wrapped = true; break }
                 if c == 10 || c == 0x2029 || c == 13 || c == 0x2028 { ended = true; break }
                 if c == 9 { let to = tab(i, origin + pen) - origin; advances[i] = to - pen; pen = to; i += 1; spot = i; spotWidth = seen; continue }
                 pen += advances[i]
@@ -376,6 +399,7 @@ import CoreGraphics
                 var end = way.isOlder || way.isNewer ? (at..<n).first { [10, 13, 0x2028, 0x2029].contains(units[$0]) } ?? n : n
                 if end < n { end += units[end] == 13 && end + 1 < n && units[end + 1] == 10 ? 2 : 1 }
                 switch way.cutting {
+                case _ where cuts && wrapped && i == aim: let w = sign(i); close(at, i, pens[i] + w.from + w.width, indent, last: true, hyphen: pens[i] + w.from)
                 // The only line of a label keeps the letters that fit.
                 case .byWordWrapping where wrapped && spot > at && !way.byLetter && !(way.isLabel && way.lines == 1 && !way.keepsWords): close(at, spot, spotWidth, indent, last: true)
                 case .byWordWrapping, .byCharWrapping: close(at, i, seen, indent, last: true)
@@ -403,9 +427,15 @@ import CoreGraphics
                 while end > at, units[end - 1] == 0x20 { end -= 1 }
                 (spot, spotWidth) = (k, pens[end])
             }
+            if wrapped, cuts, i == aim {
+                let w = sign(i)
+                close(at, i, pens[i] + w.from + w.width, indent, last: false, hyphen: pens[i] + w.from)
+                (at, fresh) = (i, false)
+                continue
+            }
             if wrapped {
                 let asked = way.hyphens > 0 || soft > max(spot, at), sparse = asked && spot > at && spot != least && (soft > spot || pens[spot] < way.hyphens * room)
-                if fresh { before = spot > at && !sparse ? (at, spot, top, widest, wide, rowTop, bottom, run) : nil }
+                if fresh { before = spot > at && !sparse && chosen.isEmpty ? (at, spot, top, widest, wide, rowTop, bottom, run) : nil }
                 least = -1
                 if let c = spot <= at || sparse ? cut(spot > at ? spot : at, i, asked: asked) : nil { close(at, c.at, c.end, indent, last: false, hyphen: c.sign); at = c.at }
                 else if spot > at { close(at, spot, spotWidth, indent, last: false); at = spot }

@@ -346,7 +346,7 @@ final class Hairline: UIView {
         put(&over, top, table?.style == .plain ? CGRect(origin: CGPoint(x: line.minX, y: 0), size: line.size) : CGRect(x: 0, y: 0, width: bounds.width, height: 1))
         put(&under, bottom, whole ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line)
     }
-    private var line: CGRect { let i = separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
+    private var line: CGRect { let i = table == nil && inset == nil ? UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8) : separatorInset; return CGRect(x: flips ? i.right : i.left, y: bounds.height - 1, width: max(0, bounds.width - i.left - i.right), height: 1) }
     /// Of its section
     var isLast = false
     /// The margins that the table has for its rows.
@@ -372,7 +372,7 @@ final class Hairline: UIView {
         func put(_ v: UIView, _ r: CGRect) { let r = flip ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
         let free = clear
         let sizes = RowSizes(traitCollection)
-        var end = w - free.end - (hasHandle ? sizes.handle + 29 : 0), held = false
+        var end = w - free.end - (hasHandle ? sizes.handle + 20 : 0), held = hasHandle
         // Each has a column that is as wide as a symbol.
         // Beside the corners of a phone on its side it is four points nearer to what is kept clear than to the edge of one that stands.
         var at = w - free.end - (hasHandle ? sizes.handle + 37 : free.end > 0 ? 16 : 20)
@@ -404,7 +404,8 @@ final class Hairline: UIView {
         guard words != nil || more != nil || picture != nil else { return one }
         let flip = flips, w = size.width, h = size.height
         func put(_ v: UIView?, _ r: CGRect) { guard !only, let v else { return }; let r = flip && r != .zero ? CGRect(x: w - r.maxX, y: r.minY, width: r.width, height: r.height) : r; if v.frame != r { v.frame = r } }
-        let indent = indent + within.lead, lead = (start > 0 ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
+        // Of one that is in no table, as measured, the words begin four points earlier.
+        let indent = indent + within.lead, lead = (start > 0 || table == nil ? 16 : 20 - near) + indent, right = held ? 8 : side + within.end
         var x = lead
         // Large words need more where a switch is.
         let extra = stacks ? ((edits ? editingAccessoryView : accessoryView) as? UISwitch)?.bounds.height ?? 0 : 0
@@ -490,14 +491,14 @@ final class Hairline: UIView {
     override open var part: AskedPart? {
         let by = table?.sides.aside(of: self).map { $0.side.right ? -$0.side.aside.to : $0.side.aside.to } ?? 0
         func ground(_ inside: [NSObject] = [], _ by: CGFloat = 0) -> NSObject { AskedPiece(self, .other, bounds.offsetBy(dx: by, dy: 0), in: inside) }
-        var inside: [NSObject] = by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
+        var inside: [NSObject] = table == nil ? [] : by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
         if let s = signPlace {
             let picture = AskedPiece(self, .image, String(system: chooses ? "Circle" : sign == .insert ? "add" : "remove"), name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
             inside.append(AskedPiece(self, .button, chooses ? nil : String(system: sign == .insert ? "Insert {0}" : "Remove {0}", name), s.offsetBy(dx: 0, dy: -1), in: [picture], selected: chooses && isSelected))
         }
         // A label or a picture with nothing in it isn't there.
         if let picture, picture.image != nil, picture.superview === contentView { inside.append(picture) }
-        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews.filter { !(($0 as? UILabel).map { $0 === words || $0 === more } == true && ($0 as! UILabel).text?.isEmpty != false || $0 === picture) } as [NSObject] : [contentView]
+        inside += contentView.part == nil && contentView.accessibilityIdentifier == nil ? contentView.subviews.filter { !(($0 as? UILabel).map { $0 === words || $0 === more } == true && ($0 as! UILabel).text?.isEmpty != false || $0 === picture) }.flatMap { $0 is UIListContentView && $0.accessibilityIdentifier == nil ? $0.subviews : [$0] } as [NSObject] : [contentView]
         // The line over all of it is there before what is behind it.
         if let over { if over.frame.minX < 0.5 { inside.insert(over, at: 0) } else { inside.append(over) } }
         // Those without a line have one too, which nobody sees.
@@ -508,7 +509,7 @@ final class Hairline: UIView {
         }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
         inside += ends.reversed() as [NSObject]
-        var p = AskedPart(.cell, inside, byPlace: true)
+        var p = AskedPart(.cell, inside, byPlace: table != nil)
         p.aside = by
         // A finger that is sent to a row goes to its sign.
         if edits, !chooses, sign != .none, let s = signPlace { p.point = convert(CGPoint(x: s.midX, y: s.midY), to: nil) }

@@ -348,7 +348,7 @@ extension MonthView {
             guard let day = day as? AskedPiece, let number = day.part?.inside else { continue }
             let low: CGFloat = picker.hasMarks ? 52 / 3 : 0, r = c.bounds, top = CGRect(x: 0, y: 0, width: r.width, height: r.height - low)
             let d = isView ? c.round : 44, round = CGRect(x: ((r.width - d) * 3 / 2).rounded() / 3, y: ((top.height - d) * 3 / 2).rounded() / 3, width: d, height: d)
-            _ = day.holds([box(c, r, [box(c, top, [box(c, round)] + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews.flatMap(\.subviews))] : []))])
+            _ = day.holds([box(c, r, [box(c, top, (day.accessibilityTraits.contains(.notEnabled) ? [] : [box(c, round)]) + number)] + (low > 0 ? [box(c, CGRect(x: 2, y: top.maxY - 1 / 3, width: r.width - 4, height: low), c.mark?.sign(in: c, under: top.maxY - 1 / 3, low) ?? c.subviews.flatMap(\.subviews))] : []))])
         }
         return whole([all[0], box(self, names), all[1]])
     }

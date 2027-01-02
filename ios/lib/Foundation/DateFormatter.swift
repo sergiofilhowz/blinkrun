@@ -48,7 +48,11 @@ open class DateFormatter: Formatter, @unchecked Sendable {
 
     open var dateFormat: String! { get { said ?? spoken.styled(date: Int(dateStyle.rawValue), time: Int(timeStyle.rawValue)) } set { said = newValue ?? ""; ready = nil } }
     private var spoken: LocaleData { locale.held.dated(ownCalendar?.identifier ?? locale.held.calendar) }
-    open func setLocalizedDateFormatFromTemplate(_ t: String) { said = spoken.pattern(t) }
+    open func setLocalizedDateFormatFromTemplate(_ t: String) {
+        // The form is found for the calendar of the place, also where the formatter was given the Gregorian one: with an era, where that one has it.
+        let l = (locale ?? .current).held, strange = calendar.identifier == .gregorian && l.calendar != .gregorian && !t.contains("G") && t.contains("y")
+        said = spoken.pattern(strange && DatePattern(l.dated(l.calendar).pattern(t)).pieces.contains { if case .field(71, _) = $0 { true } else { false } } ? "G" + t : t)
+    }
     open class func dateFormat(fromTemplate t: String, options: Int, locale: Locale?) -> String? { let l = (locale ?? .current).held; return l.dated(l.calendar).pattern(t) }
     private var pattern: DatePattern {
         let now = dateFormat!

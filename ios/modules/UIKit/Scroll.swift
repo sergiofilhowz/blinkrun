@@ -108,12 +108,14 @@ extension UIScrollViewDelegate {
         return false
     }
     /// Whether what is under that edge fades, where it doesn't go by how far it has scrolled
-    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { nil }
+    @_spi(Modules) open func fading(at e: UIRectEdge) -> Bool? { said(e)?.isHidden == true ? false : nil }
     /// It goes only from side to side. Bars that are over it then count for nothing.
     @_spi(Modules) open var isAcross: Bool { mainWay == .horizontal || mainWay == nil && contentSize.width > bounds.width && contentSize.height <= bounds.height && !alwaysBounceVertical }
     /// Where its content begins, from its own top
     @_spi(Modules) open var contentTop: CGFloat { -contentOffset.y }
-    /// At the bottom of the screen lies a row of the system's over it: tabs, or buttons.
+    /// Tabs lie over it at the bottom of the screen, which stay there when keys come over them.
+    @_spi(Modules) open var isOverTabs: Bool { sequence(first: self as UIResponder, next: \.next).lazy.compactMap { $0 as? UIViewController }.first?.tabBarController?.tabBar.isHidden == false }
+    /// A row of the system's does: tabs, or buttons.
     @_spi(Modules) open var isOverRow: Bool {
         for r in sequence(first: self as UIResponder, next: \.next) { if let c = r as? UIViewController { return c.tabBarController?.tabBar.isHidden == false || c.navigationController?.isToolbarHidden == false } }
         return false

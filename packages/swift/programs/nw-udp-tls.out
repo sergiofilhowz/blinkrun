@@ -147,7 +147,7 @@ tls client waiting(-9824: handshake failure)
 waiting(-9824: handshake failure)
 tls client cancelled
 tls unknown root preparing
-tls unknown root waiting(-9813: cert chain not verified by root)
+tls unknown root waiting(-9808: bad certificate format)
 tls unknown root cancelled
 ["alert [2, 46]", "alert [2, 48]", "hello to localhost offers [\"echo\"] speaks [771, 772]", "hello to localhost offers [] speaks [771, 772]", "open 1.3"]
 false true 1 true

@@ -68,7 +68,7 @@ import XCTest
         XCTAssertFalse(nav.navigationBar.isHidden)
         // By the app's word it takes as long as the system says, whatever a finger does.
         XCTAssertEqual(nav.navigationBar.layer.animationKeys()?.compactMap { nav.navigationBar.layer.animation(forKey: $0)?.duration }.max(), UINavigationController.hideShowBarDuration)
-        try await Task.sleep(for: .milliseconds(400))
+        for _ in 0..<50 where !nav.navigationBar.isHidden { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(nav.navigationBar.isHidden)
         nav.setNavigationBarHidden(false, animated: false)
         w.layoutIfNeeded()

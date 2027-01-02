@@ -24,7 +24,7 @@ private func curve(_ c: [Float]) -> (Float) -> Float { { y in c.reversed().reduc
 /// How light and how red or green, yellow or blue a colour is to the eye, in the white of paper.
 private func lab(_ c: Four) -> Four {
     func f(_ t: Float) -> Float { t > 216 / 24_389 ? cbrt(t) : (24_389 / 27 * t + 16) / 116 }
-    let x = f((0.4360747 * c.x + 0.3850649 * c.y + 0.1430804 * c.z) / 0.9642), y = f(0.2225045 * c.x + 0.7168786 * c.y + 0.0606169 * c.z), z = f((0.0139322 * c.x + 0.0971045 * c.y + 0.7141733 * c.z) / 0.8249)
+    let x = f(0.45235 * c.x + 0.39953 * c.y + 0.148409 * c.z), y = f(0.222488 * c.x + 0.716873 * c.y + 0.060608 * c.z), z = f(0.016868 * c.x + 0.117668 * c.y + 0.865571 * c.z)
     return Four(116 * y - 16, 500 * (x - y), 200 * (y - z), 0)
 }
 private func unlab(_ c: Four) -> Four {
@@ -80,13 +80,13 @@ private let colors: [String: Maker] = [
     "FalseColor": { g in let a = g.color("Color0"), b = g.color("Color1"); return g.image.mapped { k in let a = k.color(a), b = k.color(b); return { c in mix(a, b, within(lightness(straight(c)))) * c.w } } },
     "ColorPosterize": { g in let n = max(2, g.number("Levels")) - 1; return g.image.colored { _ in { c in (c * n + 0.5).rounded(.down) / n } } },
     "ColorThreshold": { g in let t = g.number("Threshold"); return g.image.colored { _ in { c in Four(c.x > t ? 1 : 0, c.y > t ? 1 : 0, c.z > t ? 1 : 0, 0) } } },
-    "ConvertRGBtoLab": { g in let n = g.number("Normalize") != 0; return g.image.colored { _ in { c in let l = lab(c); return n ? Four(l.x / 100, (l.y + 128) / 255, (l.z + 128) / 255, 0) : l } } },
-    "ConvertLabToRGB": { g in let n = g.number("Normalize") != 0; return g.image.colored { _ in { c in unlab(n ? Four(c.x * 100, c.y * 255 - 128, c.z * 255 - 128, 0) : c) } } },
+    "ConvertRGBtoLab": { g in let n = g.number("Normalize") != 0; return g.image.colored { _ in { c in let l = lab(c); return n ? Four(l.x / 100, l.y / 128 + 0.5, l.z / 128 + 0.5, 0) : l } } },
+    "ConvertLabToRGB": { g in let n = g.number("Normalize") != 0; return g.image.colored { _ in { c in unlab(n ? Four(c.x * 100, (c.y - 0.5) * 128, (c.z - 0.5) * 128, 0) : c) } } },
     "LabDeltaE": { g in
-        // By the rule of 1994: in strong colours a difference is harder to see.
+        // By the rule of 1994: in strong colours a difference is harder to see. How strong is the mean of the two, and nothing beside black.
         g.image.joined(g.other("Image2"), to: g.image.box.cut(g.other("Image2").box)) { a, b in
             let p = lab(straight(a)), q = lab(straight(b)), d = p - q, c = (p.y * p.y + p.z * p.z).squareRoot(), e = (q.y * q.y + q.z * q.z).squareRoot(), dc = c - e, dh = max(0, d.y * d.y + d.z * d.z - dc * dc)
-            let sc = 1 + 0.045 * c, sh = 1 + 0.015 * c, v = (d.x * d.x + dc * dc / (sc * sc) + dh / (sh * sh)).squareRoot()
+            let m = (c * e).squareRoot(), sc = 1 + 0.045 * m, sh = 1 + 0.015 * m, v = (d.x * d.x + dc * dc / (sc * sc) + dh / (sh * sh)).squareRoot()
             return Four(v, v, v, 1)
         }
     },
@@ -103,7 +103,7 @@ private let colors: [String: Maker] = [
         }
         let t = (0...1024).map { Light.exact(f(Float($0) / 1024)) }
         func of(_ v: Float) -> Float { let x = within(Light.curve(v)) * 1024, i = min(1023, Int(x)); return t[i] + (t[i + 1] - t[i]) * (x - Float(i)) }
-        return g.image.colored { _ in { Four(of($0.x), of($0.y), of($0.z), 0) } }
+        return g.image.colored { k in k.inLight { Four(of($0.x), of($0.y), of($0.z), 0) } }
     },
     "ColorCube": { g in cubed(g, nil) },
     "ColorCubeWithColorSpace": { g in cubed(g, g.f.space("inputColorSpace")) },
@@ -139,7 +139,7 @@ private let colors: [String: Maker] = [
     "PhotoEffectTonal": { g in
         // Light as numbers of a file have it, weighed as television did.
         let t: [Float] = ([24, 74, 129, 178, 214, 235] as [Float]).map { Light.exact($0 / 255) }
-        return g.image.colored { _ in { c in let y = within(Light.curve(max(0, c.x)) * 0.299 + Light.curve(max(0, c.y)) * 0.587 + Light.curve(max(0, c.z)) * 0.114) * 5, i = min(4, Int(y)); return Four(repeating: t[i] + (t[i + 1] - t[i]) * (y - Float(i))) } }
+        return g.image.colored { k in k.inLight { c in let y = within(Light.curve(max(0, c.x)) * 0.299 + Light.curve(max(0, c.y)) * 0.587 + Light.curve(max(0, c.z)) * 0.114) * 5, i = min(4, Int(y)); return Four(repeating: t[i] + (t[i + 1] - t[i]) * (y - Float(i))) } }
     },
 ]
 /// The second slopes of a curve through points that is straight at both ends.
@@ -157,21 +157,22 @@ private func cubed(_ g: Given, _ space: CGColorSpace?) -> CIImage? {
     let n = Int(g.number("CubeDimension"))
     guard n > 1, let d = g.f["inputCubeData"] as? Data, d.count >= n * n * n * 16 else { return g.image }
     let t = d.withUnsafeBytes { b in (0..<n * n * n).map { Four(b.loadUnaligned(fromByteOffset: $0 * 16, as: Float.self), b.loadUnaligned(fromByteOffset: $0 * 16 + 4, as: Float.self), b.loadUnaligned(fromByteOffset: $0 * 16 + 8, as: Float.self), b.loadUnaligned(fromByteOffset: $0 * 16 + 12, as: Float.self)) } }
-    return g.image.mapped { _ in { c in
+    let own = space.map { Numbers($0) }
+    return g.image.mapped { k in let coded = own.map { n in k.toLight { n.from(light: $0) } }; return { c in
         guard c.w > 0 else { return c }
-        let s = straight(c), p = (space == nil ? s : Four(Light.curve(s.x), Light.curve(s.y), Light.curve(s.z), 0)).clamped(lowerBound: Four(), upperBound: Four(repeating: 1)) * Float(n - 1)
+        let s = straight(c), p = (coded?(s) ?? s).clamped(lowerBound: Four(), upperBound: Four(repeating: 1)) * Float(n - 1)
         let x = min(n - 2, Int(p.x)), y = min(n - 2, Int(p.y)), z = min(n - 2, Int(p.z)), i = (z * n + y) * n + x
         func row(_ i: Int) -> Four { mix(t[i], t[i + 1], p.x - Float(x)) }
         func side(_ i: Int) -> Four { mix(row(i), row(i + n), p.y - Float(y)) }
         var o = mix(side(i), side(i + n * n), p.z - Float(z))
-        if space != nil, o.w > 0 { let q = straight(o); o = covering(Four(Light.exact(q.x), Light.exact(q.y), Light.exact(q.z), o.w)) }
+        if let own, o.w > 0 { o = k.taken(covering(own.light(of: straight(o)))) }
         return o * c.w
     } }
 }
 /// A colour for each of 16 steps of light.
 private func ramped(_ all: [(Float, Float, Float)]) -> Maker { { g in
     let t = all.map { Four(Light.exact($0.0 / 255), Light.exact($0.1 / 255), Light.exact($0.2 / 255), 0) }
-    return g.image.colored { _ in { c in let y = within(Light.curve(max(0, c.x * 0.299 + c.y * 0.587 + c.z * 0.114))) * 15, i = min(14, Int(y)); return mix(t[i], t[i + 1], y - Float(i)) } }
+    return g.image.colored { k in k.inLight { c in let y = within(Light.curve(max(0, c.x * 0.299 + c.y * 0.587 + c.z * 0.114))) * 15, i = min(14, Int(y)); return mix(t[i], t[i + 1], y - Float(i)) } }
 } }
 /// What makes the white of one lamp that of another: the columns of a matrix.
 private func whiter(from a: CIVector, to b: CIVector) -> [Four] {

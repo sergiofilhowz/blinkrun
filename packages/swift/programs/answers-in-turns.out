@@ -1,0 +1,103 @@
+== with a length
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 200 state 1
+  became a stream: old 1 new 1 same id false request /a /a response 200 counts 0 0
+  read one: "hello" end false nil
+  read two: nil end true nil
+  read closed
+  done
+  write closed
+  completed stream task NSURLErrorDomain -999 state 3
+  wrote more: NSURLErrorDomain -999
+  server got end
+== without one
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  completed data task NSURLErrorDomain -999 state 3
+  server got end
+== in chunks
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 200 state 1
+  became a stream: old 1 new 1 same id false request /a /a response 200 counts 0 0
+  read one: "hello" end false nil
+  read two: nil end true nil
+  read closed
+  done
+  write closed
+  completed stream task NSURLErrorDomain -999 state 3
+  wrote more: NSURLErrorDomain -999
+  server got end
+== 101
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 101 state 1
+  became a stream: old 1 new 0 same id true request /a /a response 101 counts 0 -1
+  read one: "hello" end false nil
+  wrote more: nil
+  server got "more"
+  read two: " and on" end false nil
+  done
+  completed stream task NSURLErrorDomain -999 state 3
+  server got end
+== not resumed
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  response 200 state 1
+  became a stream: old 1 new 1 same id false request /a /a response 200 counts 0 0
+  read one: "hello" end false nil
+  done
+  read closed
+  write closed
+  completed stream task NSURLErrorDomain -999 state 3
+  server got end
+== captured
+  server hears GET /a HTTP/1.1 | Connection: keep-alive
+  completed data task NSURLErrorDomain -999 state 3
+  server got end
+== with a credential
+  starts with a client
+  asked h r failures 0 sender is the protocol false
+  sender is told me pw
+  stops
+  answer "in" 200 nil
+  done
+== without one
+  starts with a client
+  asked h r failures 0 sender is the protocol false
+  sender is told the default
+  stops
+  answer "in" 200 nil
+  done
+== twice
+  starts with a client
+  asked h r failures 0 sender is the protocol false
+  not me
+  asked h r failures 1 sender is the protocol false
+  sender is told me pw
+  stops
+  answer "in" 200 nil
+  done
+== default
+  starts with a client
+  asked h r failures 0 sender is the protocol false
+  sender is told the default
+  stops
+  answer "in" 200 nil
+  done
+== rejected
+  starts with a client
+  asked h r failures 0 sender is the protocol false
+  sender is told the default
+  stops
+  answer "in" 200 nil
+  done
+== cancelled
+  starts with a client
+  asked h r failures 0 sender is the protocol false
+  answer nil 0 NSURLErrorDomain -999
+  done
+  stops
+== nobody answers
+  starts with a client
+  sender is told the default
+  stops
+  answer "in" 200 nil
+  done
+exit 0

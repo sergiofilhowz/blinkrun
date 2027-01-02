@@ -1,0 +1,98 @@
+import jslib
+import std::testing
+
+fn on_paper(html: String, ask: PaperAsk) PaperSheets {
+    let template: Tab = Tab.template(jslib::template())
+    var tab: Tab = template.open(
+        TabOptions{ viewport: Size{ width: 320.0, height: 480.0 }, in_app: true, .. },
+    )
+    tab->run_tasks(template, tab.page.clock.origin + 60000.0)
+    tab->set_content(
+        tab.page.frame,
+        "<style>body { margin: 0 } p { margin: 0; height: 40px }</style>${html}",
+    )
+    tab->run_tasks(template, tab.page.clock.origin + 60100.0)
+    tab->render(tab.page.clock.origin + 60100.0)
+    let out: PaperSheets = tab->on_paper(ask)
+    testing::expect(tab.page.window_size().width == 320.0)
+    testing::expect(!tab.page.options.media.print && !tab.page.options.media.saves_ink)
+    return out
+}
+
+// 400 x 200 px of the page on each
+fn small_sheets(grounds: bool) PaperAsk {
+    return PaperAsk{
+        width: 400.0 / WIDER,
+        height: 200.0 / WIDER,
+        has_grounds: grounds,
+        first: 0,
+        count: 9,
+        sharpness: 1.0,
+    }
+}
+
+fn rows(count: usize) String {
+    var out = ""
+    for i in 0..<count {
+        out->append("<p>Row ${i}</p>")
+    }
+    return out
+}
+
+test "lines and pictures go onto the next sheet whole" {
+    let plain: PaperSheets = on_paper(rows(12), small_sheets(true))
+    testing::expect(plain.cuts == [0.0, 200.0, 400.0, 480.0])
+    testing::expect(plain.pictures.len() == 3)
+    testing::expect(plain.words.len() == 12 && plain.words[11].words == "Row 11")
+    testing::expect(plain.words[11].box.y >= 440.0 && plain.words[11].box.y < 480.0)
+    // The fourth row would be cut, and so would what comes after it.
+    let cut: PaperSheets = on_paper(
+        "<p style='height: 70px'>x</p><svg style='display: block' width=10 height=150></svg>${rows(3)}",
+        small_sheets(true),
+    )
+    testing::expect(cut.cuts == [0.0, 70.0, 260.0, 340.0])
+    // One that is higher than a sheet begins where it is and ends where it does.
+    let high: PaperSheets = on_paper(
+        "${rows(1)}<svg style='display: block' width=10 height=450></svg>",
+        small_sheets(true),
+    )
+    testing::expect(high.cuts == [0.0, 200.0, 400.0, 490.0])
+}
+
+test "a page says where a sheet begins and what stays together" {
+    let forced: PaperSheets = on_paper(
+        "${rows(2)}<p style='break-before: page'>a</p><p style='page-break-after: always'>b</p>${rows(1)}",
+        small_sheets(true),
+    )
+    testing::expect(forced.cuts == [0.0, 80.0, 160.0, 200.0])
+    let whole: PaperSheets = on_paper(
+        "${rows(4)}<div style='break-inside: avoid'>${rows(2)}</div><p style='break-after: avoid'>a</p>${rows(4)}",
+        small_sheets(true),
+    )
+    testing::expect(whole.cuts == [0.0, 160.0, 360.0, 440.0])
+}
+
+test "what is wider than the paper is printed smaller" {
+    let wide: PaperSheets = on_paper(
+        "<div style='width: 500px; height: 300px'></div>",
+        small_sheets(true),
+    )
+    testing::expect(wide.scale == 500.0 / (400.0 / WIDER))
+    testing::expect(wide.cuts.len() == 3 && wide.cuts[1] == 250.0)
+    let wider: PaperSheets = on_paper("<div style='width: 5000px'>x</div>", small_sheets(true))
+    testing::expect(wider.scale == WIDEST)
+}
+
+test "grounds are white on paper, and letters can be read there" {
+    let page: String = "<body style='background: #fd6'><p style='background: #00f; color: #ffc'>x</p><p style='background: #00f; print-color-adjust: exact'></p>"
+    for grounds in [true, false] {
+        let it: PaperSheets = on_paper(page, small_sheets(grounds))
+        let width = usize(it.pictures[0].width)
+        // Near the right end: on the first line, on the second one and under them.
+        let first: u32 = it.pictures[0].pixels[width * 10 + width - 5]
+        let second: u32 = it.pictures[0].pixels[width * 45 + width - 5]
+        testing::expect((first == 0xFFFF0000) == grounds)
+        testing::expect(grounds || first == 0xFFFFFFFF)
+        testing::expect(second == 0xFFFF0000)
+    }
+}

@@ -369,7 +369,8 @@ extension UIGestureRecognizerDelegate {
         for (e, far) in [(UIRectEdge.left, p.x - r.minX), (.right, r.maxX - p.x), (.top, p.y - r.minY), (.bottom, r.maxY - p.y)] where edges.contains(e) && far < near { at.insert(e) }
         if at.isEmpty { state = .failed }
     }
-    override func fits(_ d: CGPoint) -> Bool { [(UIRectEdge.left, d.x, d.y), (.right, -d.x, d.y), (.top, d.y, d.x), (.bottom, -d.y, d.x)].contains { at.contains($0.0) && $0.1 > abs($0.2) } }
+    /// It may go along the edge a little more than away from it: 50 degrees are as good as 10, and 60 are too many.
+    override func fits(_ d: CGPoint) -> Bool { [(UIRectEdge.left, d.x, d.y), (.right, -d.x, d.y), (.top, d.y, d.x), (.bottom, -d.y, d.x)].contains { at.contains($0.0) && $0.1 * 1.4 > abs($0.2) } }
     open override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer && !(other is UIScreenEdgePanGestureRecognizer) && !at.isEmpty && state == .possible }
 }
 @MainActor @preconcurrency open class UISwipeGestureRecognizer: UIGestureRecognizer {

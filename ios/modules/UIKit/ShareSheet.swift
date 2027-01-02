@@ -88,6 +88,8 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
     private func may(_ a: UIActivity) -> Bool { a.activityType.map { excludedActivityTypes?.contains($0) != true } != false && a.canPerform(withActivityItems: shown) }
     /// One of those that come later, in their order, and what the app calls all of it
     var name: String?
+    /// What the app shows of it
+    var face: UIImage? { didSet { if let face { page.head.show(face) } } }
     private var late: [Int: Any] = [:]
     func brings(_ o: Any, at i: Int) {
         late[i] = o
@@ -109,6 +111,7 @@ open class UIActivityItemProvider: Operation, UIActivityItemSource, @unchecked S
     private func fill() {
         page.head.show(shown.first, name)
         told.map(page.head.show)
+        if let face { page.head.show(face) }
         page.fill(takers, all, hasLink: shown.contains { ($0 as? URL)?.isFileURL == false })
     }
     /// It stands as high as the screen lets it. There it has a row for each thing that there was no room for.
@@ -315,6 +318,7 @@ private final class ShareHead: UIView {
         case let e: return UTType(filenameExtension: e)?.localizedDescription?.capitalized ?? e.uppercased()
         }
     }
+    func show(_ face: UIImage) { picture.face = .picture(face) }
     /// The picture comes when it is loaded.
     func show(_ said: any Introduces) {
         let all = said.introduced

@@ -349,10 +349,10 @@ class HoldingNode<V: Holding>: OneNode {
 extension HStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { Stack(.horizontal, alignment.id, spacing, all, n) } }
 extension VStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return Stack(.vertical, alignment.id, spacing, all, n) } }
 extension ZStack: Holding { var said: [Any] { [alignment] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment.horizontal); return Pile(alignment, all, n) } }
-extension LazyVStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return LazyStack(.vertical, alignment.id, spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
-extension LazyHStack: Holding { var said: [Any] { [alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { LazyStack(.horizontal, alignment.id, spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
-extension LazyVGrid: Holding { var said: [Any] { [columns, alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return Cells(.vertical, columns, Alignment(horizontal: alignment, vertical: .center), spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
-extension LazyHGrid: Holding { var said: [Any] { [rows, alignment, spacing as Any] }; func box(_ all: [Box], _ n: Node) -> Box { Cells(.horizontal, rows, Alignment(horizontal: .center, vertical: alignment), spacing, all, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
+extension LazyVStack: Holding { var said: [Any] { [alignment, spacing as Any, pinned.rawValue] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return LazyStack(.vertical, alignment.id, spacing, all, pinned, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
+extension LazyHStack: Holding { var said: [Any] { [alignment, spacing as Any, pinned.rawValue] }; func box(_ all: [Box], _ n: Node) -> Box { LazyStack(.horizontal, alignment.id, spacing, all, pinned, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
+extension LazyVGrid: Holding { var said: [Any] { [columns, alignment, spacing as Any, pinned.rawValue] }; func box(_ all: [Box], _ n: Node) -> Box { usesAcross(alignment); return Cells(.vertical, columns, Alignment(horizontal: alignment, vertical: .center), spacing, all, pinned, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
+extension LazyHGrid: Holding { var said: [Any] { [rows, alignment, spacing as Any, pinned.rawValue] }; func box(_ all: [Box], _ n: Node) -> Box { Cells(.horizontal, rows, Alignment(horizontal: .center, vertical: alignment), spacing, all, pinned, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { LazyNode<Self>(Self.self, up, host, env) } }
 extension ViewThatFits: Holding { var said: [Any] { [axes] }; func box(_ all: [Box], _ n: Node) -> Box { Fitting(all, axes, n) }; static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { FitsNode<Self>(Self.self, up, host, env) } }
 /// Only the one that fits is there for who asks whether it shows.
 final class FitsNode<V: Holding>: HoldingNode<V>, Covers {
@@ -406,7 +406,7 @@ final class LazyNode<V: Holding>: HoldingNode<V>, Averaging, Settling {
     var tracks: [GridItem]? { view.said.first as? [GridItem] }
     override var opens: Bool { true }
     override func take(_ v: Any, _ env: EnvironmentValues) { super.take(v, env); mean.asks = true; host?.watch(self) }
-    func settle(_ h: Host) { rouse(h) }
+    func settle(_ h: Host) { rouse(h); for one in (lazyBox as? LazyStack)?.pins ?? (lazyBox as? Cells)?.pins ?? [] { one.slides() } }
 }
 /// Those that go across.
 protocol Lying {}
@@ -431,9 +431,11 @@ final class LazyStack: Box {
     let own: Stack
     /// The first two things in it, but for headers
     private let firsts: [Box]
-    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ n: Node) {
+    let pins: [PinBox]
+    init(_ axis: Axis, _ guide: any AlignmentID.Type, _ gap: CGFloat?, _ all: [Box], _ which: PinnedScrollableViews, _ n: Node) {
         // A section in a lazy stack is its header, its rows and its footer, one after the other.
-        let all = all.flatMap { b in b.section.map { $0.header + $0.rows + $0.footer } ?? [b] }
+        let (all, pins) = PinBox.pinned(all.flatMap { b in b.section.map { $0.header + $0.rows + $0.footer } ?? [b] }, which, axis, n)
+        self.pins = pins
         own = Stack(axis, guide, gap, all.map { b in (b.core as? LateBox).map { RunBox(b, $0, axis, gap ?? b.rims.distance(to: b.rims, along: axis), n) } ?? b }, n)
         firsts = own.all.prefix(2).filter { !($0 is RunBox) && $0.core.node?.isHeader(under: n) != true }
         super.init(n)
@@ -464,17 +466,19 @@ final class LazyStack: Box {
         at[across] += max(0, room[own.guide_] - (own.line(own.guide_, q) ?? own.guide_.defaultValue(in: d)))
         if let a = averaging, a.mean.slid != 0 { if own.all.contains(where: { $0 is RunBox }) { at[own.axis] += a.mean.slid } else { a.mean.slid = 0 } }
         own.put(at, q, g, by: self)
+        for one in pins { one.slides() }
     }
 }
 
 extension Section: Grown where Parent: View, Content: View, Footer: View { static func newNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { SectionNode<Parent, Content, Footer>(Self.self, up, host, env) } }
-@MainActor protocol Sectioned: Node { func isHead(_ n: Node) -> Bool }
+@MainActor protocol Sectioned: Node { func isHead(_ n: Node) -> Bool; func isFoot(_ n: Node) -> Bool }
 final class SectionNode<P: View, C: View, F: View>: Node, Sectioned {
     /// In another section of a list its header and its footer are rows like any other.
     private var isInner: Bool { for n in ups().dropFirst() { if n is any Sectioned { return true }; if n is any Listing { return false } }; return false }
     private var header: Node?, rows: Node?, footer: Node?
     override var kids: [Node] { [header, rows, footer].compactMap { $0 } }
     func isHead(_ n: Node) -> Bool { n === header }
+    func isFoot(_ n: Node) -> Bool { n === footer }
     /// Its rows, also while they are being made
     override func joins(_ kid: Node) -> Bool { kid === rows || header != nil && rows == nil }
     override func take(_ v: Any, _ env: EnvironmentValues) {
@@ -592,8 +596,21 @@ final class LeafNode<V: Leaf>: Node {
         if let view, !same || old != env.looks, isStirred || !same && v is Image { view.begins(self, self.env, to: v, env) }
         if old != env.looks || view == nil, let me = self as? LeafNode<Image> { me.move(view.map { _ in self.env }, env, (v as! Image).symbolName) }
         (view, self.env) = (v, env)
+        if let t = v as? Text { goOn(t) }
         if !same { if old != env.looks || made.map({ $0.count != 1 || !v.takes($0[0]) }) ?? true { reshaped() } } else if old != env.looks { resize() }
     }
+    /// Rings when the words of a text that goes with the clock are others.
+    private var clock: Timer?
+    private func goOn(_ t: Text) {
+        clock?.invalidate(); clock = nil
+        let now = Date()
+        guard let next = t.changes(after: now, env.whereabouts) else { return }
+        // No oftener than the screen shows anything
+        let c = Timer(fire: max(next, now + 1 / 60), interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { if let self, let t = self.view as? Text { self.goOn(t); self.reshaped() } } }
+        clock = c
+        RunLoop.main.add(c, forMode: .common)
+    }
+    override func ended() { super.ended(); clock?.invalidate(); clock = nil }
     override func makeBoxes() -> [Box] { [view.box(self)] }
     override func preference<K: PreferenceKey>(_ key: K.Type) -> K.Value? {
         guard K.self == Text.LayoutKey.self, let b = boxes.first as? TextBox, b.canvas != nil || b.over != nil else { return super.preference(key) }
