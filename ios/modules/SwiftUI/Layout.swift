@@ -199,11 +199,13 @@ public struct ScrollPosition: Equatable, Sendable {
 }
 public enum ScrollPhase: Hashable, Sendable, CustomDebugStringConvertible { case idle, tracking, interacting, decelerating, animating; public var debugDescription: String { switch self { case .idle: "idle"; case .tracking: "tracking"; case .interacting: "interacting"; case .decelerating: "decelerating"; case .animating: "animating" } }; public var isScrolling: Bool { self != .idle } }
 public struct ScrollGeometry: Equatable, Sendable, CustomDebugStringConvertible {
-    public var debugDescription: String { "ScrollGeometry(contentOffset: \(contentOffset), contentSize: \(contentSize), contentInsets: \(contentInsets), containerSize: \(containerSize))" }
+    public var debugDescription: String { "<ScrollGeometry: contentOffset \(contentOffset), contentSize \(contentSize), contentInsets <top: \(contentInsets.top), leading: \(contentInsets.leading), bottom: \(contentInsets.bottom), trailing: \(contentInsets.trailing)>, containerSize \(containerSize), visibleRect \(visibleRect)>" }
     public var contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize
-    public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize) { (self.contentOffset, self.contentSize, self.contentInsets, self.containerSize) = (contentOffset, contentSize, contentInsets, containerSize) }
+    public init(contentOffset: CGPoint, contentSize: CGSize, contentInsets: EdgeInsets, containerSize: CGSize) { (self.contentOffset, self.contentSize, self.contentInsets, self.containerSize) = (contentOffset, contentSize, contentInsets, containerSize); whole = containerSize }
+    /// All that one sees of it. What an app makes up has no more of that than it says there is room.
+    var whole: CGSize
     /// With what lies under bars, which `bounds` leaves out at its end though it begins as early.
-    public var visibleRect: CGRect { CGRect(origin: contentOffset, size: CGSize(width: containerSize.width + contentInsets.leading + contentInsets.trailing, height: containerSize.height + contentInsets.top + contentInsets.bottom)) }
+    public var visibleRect: CGRect { CGRect(origin: contentOffset, size: whole) }
     public var bounds: CGRect { CGRect(origin: contentOffset, size: containerSize) }
 }
 public struct ScrollPhaseChangeContext { public let geometry: ScrollGeometry; public var velocity: CGVector? }

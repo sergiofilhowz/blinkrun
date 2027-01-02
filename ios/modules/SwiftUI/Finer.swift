@@ -26,10 +26,10 @@ extension EnvironmentValues {
     public var autocorrectionDisabled: Bool { get { told("autocorrectionDisabled") ?? false } set { self[told: "autocorrectionDisabled"] = [newValue] } }
     public var lineHeight: AttributedString.LineHeight? { get { told("lineHeight") } set { self[told: "lineHeight"] = newValue.map { [$0] } } }
     public var backgroundStyle: AnyShapeStyle? { get { (told["backgroundStyle"]?.first as? any ShapeStyle).map { $0 as? AnyShapeStyle ?? AnyShapeStyle($0) } } set { self[told: "backgroundStyle"] = newValue.map { [$0] } } }
-    public var contentTransition: ContentTransition { get { told("contentTransition") ?? .identity } set { self[told: "contentTransition"] = [newValue] } }
+    public var contentTransition: ContentTransition { get { told("contentTransition") ?? .usual } set { self[told: "contentTransition"] = [newValue] } }
     public var materialActiveAppearance: MaterialActiveAppearance { get { self[own: appearance] } set { self[own: appearance] = newValue } }
     public var buttonRepeatBehavior: ButtonRepeatBehavior { told("buttonRepeatBehavior") ?? .automatic }
-    public var navigationLinkIndicatorVisibility: Visibility { told("linkSign") ?? .automatic }
+    public var navigationLinkIndicatorVisibility: Visibility { told("linkSign") ?? .hidden }
     /// The keys that the button around it has
     public var keyboardShortcut: KeyboardShortcut? { told("shortcut") }
 }

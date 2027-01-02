@@ -45,8 +45,8 @@ extension DropOperation {
     public struct Set: OptionSet, Hashable, Sendable, CustomStringConvertible {
         public let rawValue: Int
         public init(rawValue: Int) { self.rawValue = rawValue }
-        public static let copy = Self(rawValue: 1), move = Self(rawValue: 2), forbidden = Self(rawValue: 4), cancel = Self(rawValue: 8)
-        public var description: String { told([("copy", .copy), ("move", .move), ("forbidden", .forbidden), ("cancel", .cancel)], of: self) }
+        public static let copy = Self(rawValue: 1), move = Self(rawValue: 2), forbidden = Self(rawValue: 4), /* nothing of it */ cancel = Self(rawValue: 0)
+        public var description: String { let all = [("copy", Self.copy), ("move", .move), ("forbidden", .forbidden)].filter { contains($0.1) }.map(\.0); return "DropOperation.Set(\(all.isEmpty ? "cancel" : all.joined(separator: ", ")))" }
     }
     init(_ o: UIDropOperation) { self = switch o { case .copy: .copy; case .move: .move; case .forbidden: .forbidden; default: .cancel } }
     var kit: UIDropOperation { switch self { case .copy: .copy; case .move: .move; case .forbidden: .forbidden; case .cancel: .cancel } }

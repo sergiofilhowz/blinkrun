@@ -549,6 +549,7 @@ extension ScrollGeometry {
             contentOffset: CGPoint(x: v.contentOffset.x + a.left, y: v.contentOffset.y + a.top - lead), contentSize: v.contentSize,
             contentInsets: EdgeInsets(top: i.top - a.top + lead, leading: i.left - a.left, bottom: i.bottom - a.bottom, trailing: i.right - a.right),
             containerSize: v.isRows ? v.bounds.size : v.bounds.inset(by: i).size)
+        whole = CGSize(width: containerSize.width + contentInsets.leading + contentInsets.trailing, height: containerSize.height + contentInsets.top + contentInsets.bottom)
     }
 }
 final class ScrollWatch<T: Equatable>: Doing {

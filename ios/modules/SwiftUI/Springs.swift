@@ -123,6 +123,10 @@ extension CustomAnimation {
 extension Animation: CustomStringConvertible, CustomDebugStringConvertible {
     public var description: String {
         if case .spring(let s, let over) = own { return "FluidSpringAnimation(response: \(s.response), dampingFraction: \(s.dampingRatio), blendDuration: \(over), delay: 0.0)" }
+        if case .curve(let c, let d) = own, case .bow(let a, let b) = c.own {
+            let (cx, cy) = (3 * a.x, 3 * a.y), (bx, by) = (3 * (b.x - a.x) - cx, 3 * (b.y - a.y) - cy)
+            return "BezierAnimation(duration: \(d), curve: (extension in SwiftUI):SwiftUI.UnitCurve.CubicSolver(ax: \(1 - cx - bx), bx: \(bx), cx: \(cx), ay: \(1 - cy - by), by: \(by), cy: \(cy)))"
+        }
         return "\(own)"
     }
     public var debugDescription: String { "AnyAnimator(\(description))" }
@@ -302,4 +306,9 @@ struct Flow<V: VectorArithmetic> {
 extension UIView {
     /// What is changed moves as it would with SwiftUI.
     public class func animate(_ animation: Animation, changes: () -> Void, completion: (() -> Void)? = nil) { moves(animation.rests, by: { animation.value(at: $0) }, changes, completion) }
+}
+/// What it is made of is not for an app, which sees only what that says of itself.
+extension Animation: CustomReflectable {
+    private struct Base: CustomStringConvertible { let description: String }
+    public var customMirror: Mirror { Mirror(self, children: ["base": Base(description: description)]) }
 }

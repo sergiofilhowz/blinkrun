@@ -64,8 +64,8 @@ extension RenameButton: Made {
 extension RenameButton where Label == SwiftUI.Label<Text, Image> { public nonisolated init() { self.init(own: SwiftUI.Label(String(system: "Rename"), systemImage: "pencil")) } }
 /// What an item of a bar has that others have not: what was said nearest to it counts.
 struct PartLook: Hashable, Sendable {
-    var glass: Visibility?, rank: Double?, isFlush: Bool?
-    func within(_ o: Self) -> Self { Self(glass: glass ?? o.glass, rank: rank ?? o.rank, isFlush: isFlush ?? o.isFlush) }
+    var glass: Visibility?, rank: Double?, isFlush: Bool?, visible: Visibility?, always: Bool?
+    func within(_ o: Self) -> Self { Self(glass: glass ?? o.glass, rank: rank ?? o.rank, isFlush: isFlush ?? o.isFlush, visible: visible ?? o.visible, always: always ?? o.always) }
 }
 public struct ToolbarItemVisibilityPriority: Hashable, Comparable, Sendable {
     public static func < (a: Self, b: Self) -> Bool { a.rank < b.rank }
@@ -111,8 +111,7 @@ extension CustomizableToolbarContent {
     public nonisolated func axisBehavior(_ behavior: ToolbarItemAxisBehavior) -> some CustomizableToolbarContent { self }
     public nonisolated func defaultCustomization() -> some CustomizableToolbarContent { self }
     public nonisolated func defaultCustomization(_ defaultVisibility: Visibility = .automatic, options: ToolbarCustomizationOptions = []) -> some CustomizableToolbarContent {
-        if defaultVisibility == .hidden || !options.isEmpty { let _: Never = unready("an item of a bar that is hidden at first, or always in the menu of its bar (defaultCustomization)") }
-        return self
+        ToolbarPart(content: self, look: PartLook(visible: defaultVisibility, always: options.contains(.alwaysAvailable)))
     }
 }
 public struct ToolbarCustomizationOptions: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static var alwaysAvailable: Self { Self(rawValue: 1) } }

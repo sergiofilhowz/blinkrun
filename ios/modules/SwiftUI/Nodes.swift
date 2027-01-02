@@ -678,7 +678,7 @@ extension Text: Leaf {
         if let a = was.renderer, let b = e.renderer { n.set(4, from: a, was, to: b, e) }
         guard let b = n.old?.first as? TextBox, b.canvas != nil, !b.string.isEqual(to: new.attributed(e)) else { return }
         let how: ContentTransition = e.told("contentTransition") ?? .interpolate
-        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }
+        if let a = n.host?.motion(for: n), how == .interpolate || how == .opacity || how == .usual { n.ways = n.ways ?? [:]; n.ways![3] = MovesWords(b, was, a) }
         else if let a = n.host?.motion(for: n), how.own == 3 {
             let before = (was.told("contentTransition") as ContentTransition?)?.value, down = how.value.flatMap { v in before.map { v < $0 } } ?? how.down
             n.ways = n.ways ?? [:]
