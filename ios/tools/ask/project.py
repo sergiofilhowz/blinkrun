@@ -63,7 +63,7 @@ def owner(f, cases):
 def join(old, new, again):
     """The answers to the cases that were asked again, in `new`, get the rest from the `old` answer."""
     notes = lambda d: dict((l.split(":")[0], l) for l in read(os.path.join(d, "cases.txt")).splitlines()) if os.path.exists(os.path.join(d, "cases.txt")) else {}
-    had, got = notes(old), notes(new)
+    had, got = notes(old), {c: l for c, l in notes(new).items() if c in again}
     all = list(had) + [c for c in got if c not in had]
     for f in sorted(os.listdir(old)):
         to, at = os.path.join(new, f), os.path.join(old, f)
