@@ -18,7 +18,8 @@ public struct PersonNameComponents: Hashable, Codable, Sendable, CustomStringCon
         public var style: Style, locale: Locale
         public init(style: Style = .medium, locale: Locale = .autoupdatingCurrent) { (self.style, self.locale) = (style, locale) }
         public func locale(_ l: Locale) -> Self { Self(style: style, locale: l) }
-        public func format(_ c: PersonNameComponents) -> String { let f = PersonNameComponentsFormatter(); f.locale = locale; f.style = switch style { case .short: .short; case .medium: .medium; case .long: .long; case .abbreviated: .abbreviated }; return f.string(from: c) }
+        var writer: PersonNameComponentsFormatter { let f = PersonNameComponentsFormatter(); f.locale = locale; f.style = switch style { case .short: .short; case .medium: .medium; case .long: .long; case .abbreviated: .abbreviated }; return f }
+        public func format(_ c: PersonNameComponents) -> String { writer.string(from: c) }
     }
 }
 extension FormatStyle where Self == PersonNameComponents.FormatStyle { public static func name(style: PersonNameComponents.FormatStyle.Style) -> Self { Self(style: style) } }
@@ -29,19 +30,26 @@ open class PersonNameComponentsFormatter: Formatter, @unchecked Sendable {
     open var style = Style.default, isPhonetic = false, locale: Locale! = Locale.current
     open class func localizedString(from c: PersonNameComponents, style: Style, options: Options = []) -> String { let f = PersonNameComponentsFormatter(); (f.style, f.isPhonetic) = (style, options.contains(.phonetic)); return f.string(from: c) }
     private static func has(_ s: String, _ r: [ClosedRange<UInt32>]) -> Bool { s.unicodeScalars.contains { c in r.contains { $0.contains(c.value) } } }
-    open func string(from given: PersonNameComponents) -> String {
-        let c = isPhonetic ? given.phoneticRepresentation ?? given : given, all = (c.givenName ?? "") + (c.familyName ?? "")
+    open func string(from given: PersonNameComponents) -> String { string(from: given, marks: false) }
+    /// `marks` say which part of a name each piece is.
+    final func string(from given: PersonNameComponents, marks: Bool) -> String {
+        var c = isPhonetic ? given.phoneticRepresentation ?? given : given, all = (c.givenName ?? "") + (c.familyName ?? "")
         let hangul = Self.has(all, [0xAC00...0xD7AF]), eastern = hangul || Self.has(all, [0x3040...0x30FF, 0x3400...0x9FFF])
         // Where the family comes first, it does so for everyone's name.
         let last = eastern || ["hu", "vi", "ja", "ko", "zh", "yue"].contains((locale ?? .current).language.languageCode?.identifier ?? "")
-        func line(_ p: [String?], _ gap: String = " ") -> String { p.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: gap) }
+        // First letters are taken before the marks are there.
+        if style == .abbreviated, !eastern {
+            func first(_ s: String?) -> String? { s?.first.map { String($0).uppercased() } }
+            if Self.has(all, [0x600...0x6FF]) { if c.givenName != nil { c.familyName = nil }; c.givenName = c.givenName.map { String($0.prefix(1)) }; c.familyName = c.familyName.map { String($0.prefix(1)) } } else { (c.givenName, c.familyName) = (first(c.givenName), first(c.familyName)) }
+        }
+        if marks { (c.givenName, c.familyName, c.middleName, c.namePrefix, c.nameSuffix, c.nickname) = (c.givenName?.marked(24), c.familyName?.marked(25), c.middleName?.marked(26), c.namePrefix?.marked(27), c.nameSuffix?.marked(28), c.nickname?.marked(29)) }
+        func line(_ p: [String?], _ gap: String = " ") -> String { let gap = marks ? gap.marked(30) : gap; return p.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: gap) }
         let name = line(last ? [c.familyName, c.givenName] : [c.givenName, c.familyName], eastern ? "" : " ")
         switch style {
         case .abbreviated:
             // No first letters in Chinese, Japanese and Korean: the family's name, or Korean's given one. Arabic's letters would join, so there is one.
             if eastern { return (hangul ? c.givenName ?? c.familyName : c.familyName ?? c.givenName) ?? "" }
-            let parts = (last ? [c.familyName, c.givenName] : [c.givenName, c.familyName]).compactMap { $0?.first.map { String($0).uppercased() } }
-            return Self.has(all, [0x600...0x6FF]) ? String((c.givenName ?? c.familyName ?? "").prefix(1)) : parts.joined()
+            return line(last ? [c.familyName, c.givenName] : [c.givenName, c.familyName], "")
         case .short: return c.nickname ?? (eastern ? name : c.givenName ?? c.familyName ?? "")
         case .long: return line([c.namePrefix] + (eastern ? [name] : last ? [c.familyName, c.givenName, c.middleName] : [c.givenName, c.middleName, c.familyName]) + [c.nameSuffix])
         default: return name

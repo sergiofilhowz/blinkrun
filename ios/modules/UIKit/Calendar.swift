@@ -12,7 +12,8 @@ import CoreGraphics
     var until: Date? { get }
     /// A day of the month that is seen at first
     var lookedAt: Date { get }
-    func say(_ d: Date, _ template: String, day: DateFormatter.Style, time: DateFormatter.Style) -> String
+    /// By a template; what stands alone may begin with a capital where it has none in a sentence.
+    func say(_ d: Date, _ template: String, alone: Bool) -> String
     func has(_ d: Date) -> Bool
     func isPicked(_ d: Date) -> Bool
     func picks(_ d: Date)
@@ -83,18 +84,19 @@ final class MonthView: UIView {
         let c = own, start = month, count = c.range(of: .day, in: .month, for: start)?.count ?? 30, skip = (c.component(.weekday, from: start) - c.firstWeekday + 7) % 7
         while cells.count > count { cells.removeLast().removeFromSuperview() }
         while cells.count < count { let v = Cell(); v.page = self; cells.append(v); addSubview(v) }
+        let today = c.locale?.nameOfToday ?? "Today"
         for (i, v) in cells.enumerated() {
             let d = c.date(byAdding: .day, value: i, to: start) ?? start
             v.day = d
             v.at = skip + i
-            (v.words, v.isNow, v.isSelected) = ("\(i + 1)", c.isDateInToday(d), picker.isPicked(d))
+            (v.words, v.isNow, v.isSelected) = ((i + 1).formatted(.number.locale(c.locale ?? .current)), c.isDateInToday(d), picker.isPicked(d))
             v.isEnabled = has(d) && picker.has(d)
-            v.accessibilityLabel = (v.isNow ? "Today, " : "") + picker.say(d, "EEEEMMMMd", day: .none, time: .none)
+            v.accessibilityLabel = (v.isNow ? today + ", " : "") + picker.say(d, "EEEEMMMMd", alone: false)
             v.mark = picker.hasMarks ? picker.mark(d) : nil
             v.setNeedsDisplay()
         }
         weeks = (skip + count + 6) / 7
-        title.words = picker.say(start, "yMMMM", day: .none, time: .none)
+        title.words = picker.say(start, "yMMMM", alone: true)
         back.isEnabled = picker.from.map { $0 < start } ?? true
         ahead.isEnabled = picker.until.map { m in c.date(byAdding: .month, value: 1, to: start).map { $0 <= m } ?? true } ?? true
         [title, back, ahead].forEach { $0.setNeedsDisplay() }
@@ -103,7 +105,7 @@ final class MonthView: UIView {
     /// The month with its arrows, and the days.
     var asked: [NSObject] {
         func piece(_ v: Part, _ label: String, _ name: String, _ value: String? = nil, in inside: [NSObject] = []) -> AskedPiece { AskedPiece(v, .button, label, value: value, name: "DatePicker." + name, in: inside, enabled: v.isEnabled) }
-        let parts = [piece(back, String(system: "Previous Month"), "PreviousMonth"), piece(ahead, String(system: "Next Month"), "NextMonth"), piece(title, wheels == nil ? String(system: "Show year picker") : String(system: "Hide year picker"), wheels == nil ? String(system: "Show") : String(system: "Hide"), title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8), in: [])])]
+        let parts = [piece(back, String(system: "Previous Month"), "PreviousMonth"), piece(ahead, String(system: "Next Month"), "NextMonth"), piece(title, wheels == nil ? String(system: "Show year picker") : String(system: "Hide year picker"), wheels == nil ? "Show" : "Hide", title.words, in: [AskedPiece(title, .staticText, title.words, CGRect(x: 4, y: 4, width: title.fit - 67 / 3, height: title.bounds.height - 8), in: [])])]
         let x = isView ? grid(bounds.width).left : 5 / 3, w = isView ? min(391, bounds.width) : bounds.width - 3
         let head = AskedPiece(self, .button, String(system: "Month"), value: title.words, CGRect(x: x, y: 16, width: w, height: 113 / 3), in: parts)
         if let wheels { return [head, wheels] }

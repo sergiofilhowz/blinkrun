@@ -1,0 +1,45 @@
+== en_US
+[-]sign[1]integer[,]integer+groupingSeparator[234]integer[.]decimalSeparator[5]fraction
+[-]sign[€]currency[1]integer[,]integer+groupingSeparator[234]integer[.]decimalSeparator[50]fraction
+[-]sign[1]integer[,]integer+groupingSeparator[234]integer[.]decimalSeparator[50]fraction[ ][euros]currency
+[12]integer[%]percent
+[-]sign[$]currency[1]integer[,]integer+groupingSeparator[234]integer[.]decimalSeparator[50]fraction
+[Tuesday]weekday[, ][March]month[ ][5]day[, ][2024]year[ at ][8]hour[:][24]minute[:][05]second[ ][AM]amPM
+[26]hours[:][03]minutes[:][04]seconds
+[1]days+value[ ]days[day]days+unit[, ][2]hours+value[ ]hours[hours]hours+unit
+[-]sign+value[2]integer+value[ ][meters]unit
+[6 ft, ][0]integer+value[.]decimalSeparator+value[047]fraction+value[ in]
+[Zero]spelled[ ][kB]unit
+[1]integer+value[.]decimalSeparator+value[2]fraction+value[ ][MB]unit[ (][1]integer+exact[,]integer+groupingSeparator+exact[234]integer+exact[,]integer+groupingSeparator+exact[567]integer+exact[ ][bytes]unit[)]
+[Ana]givenName[ ]delimiter[Souza]familyName[ ]delimiter[Jr.]nameSuffix [A]givenName[S]familyName
+== fr_FR
+[-]sign[1]integer[ ]integer+groupingSeparator[234]integer[,]decimalSeparator[5]fraction
+[-]sign[1]integer[ ]integer+groupingSeparator[234]integer[,]decimalSeparator[50]fraction[ ][€]currency
+[-]sign[1]integer[ ]integer+groupingSeparator[234]integer[,]decimalSeparator[50]fraction[ ][euros]currency
+[12]integer[ ][%]percent
+[-]sign[1]integer[ ]integer+groupingSeparator[234]integer[,]decimalSeparator[50]fraction[ ][$US]currency
+[mardi]weekday[ ][5]day[ ][mars]month[ ][2024]year[ à ][8]hour[:][24]minute[:][05]second
+[26]hours[:][03]minutes[:][04]seconds
+[1]days+value[ ]days[jour]days+unit[ et ][2]hours+value[ ]hours[heures]hours+unit
+[-]sign+value[2]integer+value[ ][mètres]unit
+[1 m et ][83]integer+value[ cm]
+[Zéro]spelled[ ][ko]unit
+[1]integer+value[,]decimalSeparator+value[2]fraction+value[ ][Mo]unit[ (][1]integer+exact[ ]integer+groupingSeparator+exact[234]integer+exact[ ]integer+groupingSeparator+exact[567]integer+exact[ ][octets]unit[)]
+[Ana]givenName[ ]delimiter[Souza]familyName[ ]delimiter[Jr.]nameSuffix [A]givenName[S]familyName
+== ar_EG
+[؜][-]sign[١]integer[٬]integer+groupingSeparator[٢٣٤]integer[٫]decimalSeparator[٥]fraction
+[؜][-]sign[‏][١]integer[٬]integer+groupingSeparator[٢٣٤]integer[٫]decimalSeparator[٥٠]fraction[ ][€]currency
+[؜][-]sign[١]integer[٬]integer+groupingSeparator[٢٣٤]integer[٫]decimalSeparator[٥٠]fraction[ ][يورو]currency
+[١٢]integer[٪]percent[؜]
+[؜][-]sign[‏][١]integer[٬]integer+groupingSeparator[٢٣٤]integer[٫]decimalSeparator[٥٠]fraction[ ][US$]currency
+[الثلاثاء]weekday[، ][٥]day[ ][مارس]month[، ][٢٠٢٤]year[، ][٨]hour[:][٢٤]minute[:][٠٥]second[ ][ص]amPM
+[٢٦]hours[:][٠٣]minutes[:][٠٤]seconds
+[يوم]days+unit[ و][ساعتان]hours+unit
+[؜][-]sign+value[٢]integer+value[ ][متر]unit
+[متر ][٨٣]integer+value[ سم]
+[صفر]spelled[ ][كيلوبايت]unit
+[١]integer+value[٫]decimalSeparator+value[٢]fraction+value[ ][م.ب]unit[ (][١]integer+exact[٬]integer+groupingSeparator+exact[٢٣٤]integer+exact[٬]integer+groupingSeparator+exact[٥٦٧]integer+exact[ ][بايت]unit[)]
+[Ana]givenName[ ]delimiter[Souza]familyName[ ]delimiter[Jr.]nameSuffix [A]givenName[S]familyName
+8 fr nil
+["-",{"Foundation.NumberFormatSymbol":1},"€",{"Foundation.NumberFormatSymbol":3},"1",{"Foundation.NumberFormatPart":0},".",{"Foundation.NumberFormatSymbol":2},"50",{"Foundation.NumberFormatPart":1}]
+[-]sign[€]currency[1]integer[.]decimalSeparator[50]fraction

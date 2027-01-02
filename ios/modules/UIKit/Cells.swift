@@ -476,7 +476,7 @@ final class Hairline: UIView {
         func ground(_ inside: [NSObject] = [], _ by: CGFloat = 0) -> NSObject { AskedPiece(self, .other, bounds.offsetBy(dx: by, dy: 0), in: inside) }
         var inside: [NSObject] = by == 0 ? [ground([ground()])] : [ground([], -by), ground([ground()])]
         if let s = signPlace {
-            let picture = AskedPiece(self, .image, chooses ? String(system: "Circle") : sign == .insert ? "add" : "remove", name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
+            let picture = AskedPiece(self, .image, String(system: chooses ? "Circle" : sign == .insert ? "add" : "remove"), name: chooses ? isSelected ? "selected" : "circle" : sign == .insert ? "plus.circle.fill" : "minus.circle.fill", s)
             inside.append(AskedPiece(self, .button, chooses ? nil : String(system: sign == .insert ? "Insert {0}" : "Remove {0}", name), s.offsetBy(dx: 0, dy: -1), in: [picture], selected: chooses && isSelected))
         }
         // A label or a picture with nothing in it isn't there.
@@ -488,7 +488,7 @@ final class Hairline: UIView {
         if let under { inside.append(under) } else { inside.append(AskedPiece(self, .other, isLast ? CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1) : line, in: [])) }
         if handlePlace != nil {
             let r = CGRect(x: flips ? clear.end + 20 : bounds.width - clear.end - 47, y: 0, width: 27, height: bounds.height)
-            inside.append(AskedPiece(self, .button, String(system: "Reorder {0}", name), r, in: [AskedPiece(self, .image, "drag", name: "line.horizontal.3", CGRect(x: r.minX, y: ((r.midY - 7) * 3).rounded() / 3, width: 27, height: 15))]))
+            inside.append(AskedPiece(self, .button, String(system: "Reorder {0}", name), r, in: [AskedPiece(self, .image, String(system: "drag"), name: "line.horizontal.3", CGRect(x: r.minX, y: ((r.midY - 7) * 3).rounded() / 3, width: 27, height: 15))]))
         }
         if let v = edits ? editingAccessoryView : accessoryView { inside.append(v) }
         inside += ends.reversed() as [NSObject]
@@ -504,7 +504,7 @@ final class Hairline: UIView {
     /// What is read of it: all its words.
     private var name: String {
         func look(_ v: UIView) -> [String] { v.isHidden ? [] : v.isAccessibilityElement ? [v.accessibilityLabel].compactMap { $0 } : v.subviews.flatMap(look) }
-        return accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: ", ")
+        return accessibilityLabel ?? look(contentView).filter { !$0.isEmpty }.joined(separator: String(system: ", "))
     }
     override var speech: (label: String?, value: String?, traits: UIAccessibilityTraits)? { nil }
     open override var accessibilityTraits: UIAccessibilityTraits { get { var t = super.accessibilityTraits; if isSelected || accessoryType == .checkmark { t.insert(.selected) }; return t } set { super.accessibilityTraits = newValue } }

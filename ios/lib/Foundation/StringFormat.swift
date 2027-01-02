@@ -7,6 +7,9 @@ extension String {
     public init(format: String, locale: Locale?, arguments: [any CVarArg]) { self = Formatted.text(format, arguments, locale) }
     public static func localizedStringWithFormat(_ format: String, _ args: any CVarArg...) -> String { Formatted.text(format, args, .current) }
 }
+extension NSString {
+    public class func localizedStringWithFormat(_ format: NSString, _ args: any CVarArg...) -> Self { self.init(string: Formatted.text(format as String, args, .current)) }
+}
 // On an iPhone these go to `%@` as the objects that they bridge to.
 extension String: @retroactive CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }
 extension NSObject: CVarArg { public var _cVarArgEncoding: [Int] { [] } public var _varArg: (Int, UInt64) { lentWord(self) } }

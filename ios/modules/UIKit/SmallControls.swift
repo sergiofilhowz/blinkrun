@@ -65,8 +65,8 @@ import CoreGraphics
     open func setBackgroundImage(_ i: UIImage?, for s: State) { unready("the pictures of a stepper") }
     open func setDividerImage(_ i: UIImage?, forLeftSegmentState l: State, rightSegmentState r: State) { unready("the pictures of a stepper") }
     open override var part: AskedPart? {
-        func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, name, name: name, CGRect(x: x, y: 0, width: 47, height: 32), enabled: on) }
-        return AskedPart(.stepper, [half(0, String(system: "Decrement"), isEnabled && less), half(47, String(system: "Increment"), isEnabled && more)])
+        func half(_ x: CGFloat, _ name: String, _ on: Bool) -> NSObject { AskedPiece(self, .button, String(system: name), name: name, CGRect(x: x, y: 0, width: 47, height: 32), enabled: on) }
+        return AskedPart(.stepper, [half(0, "Decrement", isEnabled && less), half(47, "Increment", isEnabled && more)])
     }
 }
 

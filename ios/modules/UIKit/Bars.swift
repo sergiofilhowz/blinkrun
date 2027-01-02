@@ -993,7 +993,7 @@ extension UIBarButtonItem {
         if let own = words ?? title.flatMap({ $0.isEmpty ? nil : $0 }) ?? image?.accessibilityLabel, !own.isEmpty { return own }
         switch kind {
         case nil: return symbol.map(SymbolWords.low)
-        case .trash?: return String(system: "Delete")
+        case .trash?: return String(system: "Delete", as: "button")
         case .done?: return String(system: "Done")
         case .cancel?: return String(system: "Cancel")
         case .stop?: return String(system: "Stop")

@@ -1911,6 +1911,9 @@ IN_A_ROW lib_Foundation_TimeZone_swift[] = {
 IN_A_ROW lib_Foundation_Thread_swift[] = {
 #embed "../../ios/lib/Foundation/Thread.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_TextCheckingResults_swift[] = {
+#embed "../../ios/lib/Foundation/TextCheckingResults.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_SystemWords_swift[] = {
 #embed "../../ios/lib/Foundation/SystemWords.swift" suffix(,)
 10};
@@ -2091,6 +2094,9 @@ IN_A_ROW lib_Foundation_JSON5_swift[] = {
 IN_A_ROW lib_Foundation_ItemProvider_swift[] = {
 #embed "../../ios/lib/Foundation/ItemProvider.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_HostEndings_swift[] = {
+#embed "../../ios/lib/Foundation/HostEndings.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_HTTPMessages_swift[] = {
 #embed "../../ios/lib/Foundation/HTTPMessages.swift" suffix(,)
 10};
@@ -2151,6 +2157,9 @@ IN_A_ROW lib_Foundation_DateComponentsFormatter_swift[] = {
 IN_A_ROW lib_Foundation_Date_swift[] = {
 #embed "../../ios/lib/Foundation/Date.swift" suffix(,)
 10};
+IN_A_ROW lib_Foundation_DataDetector_swift[] = {
+#embed "../../ios/lib/Foundation/DataDetector.swift" suffix(,)
+10};
 IN_A_ROW lib_Foundation_Data_swift[] = {
 #embed "../../ios/lib/Foundation/Data.swift" suffix(,)
 10};
@@ -2198,6 +2207,9 @@ IN_A_ROW lib_Foundation_Bundle_swift[] = {
 10};
 IN_A_ROW lib_Foundation_Bridge_swift[] = {
 #embed "../../ios/lib/Foundation/Bridge.swift" suffix(,)
+10};
+IN_A_ROW lib_Foundation_AttributedStyles_swift[] = {
+#embed "../../ios/lib/Foundation/AttributedStyles.swift" suffix(,)
 10};
 IN_A_ROW lib_Foundation_AttributedString_swift[] = {
 #embed "../../ios/lib/Foundation/AttributedString.swift" suffix(,)
@@ -3389,6 +3401,7 @@ static const struct {
     {"lib/Foundation/AsyncText.swift", lib_Foundation_AsyncText_swift, sizeof lib_Foundation_AsyncText_swift - 1},
     {"lib/Foundation/AttributedRanges.swift", lib_Foundation_AttributedRanges_swift, sizeof lib_Foundation_AttributedRanges_swift - 1},
     {"lib/Foundation/AttributedString.swift", lib_Foundation_AttributedString_swift, sizeof lib_Foundation_AttributedString_swift - 1},
+    {"lib/Foundation/AttributedStyles.swift", lib_Foundation_AttributedStyles_swift, sizeof lib_Foundation_AttributedStyles_swift - 1},
     {"lib/Foundation/Bridge.swift", lib_Foundation_Bridge_swift, sizeof lib_Foundation_Bridge_swift - 1},
     {"lib/Foundation/Bundle.swift", lib_Foundation_Bundle_swift, sizeof lib_Foundation_Bundle_swift - 1},
     {"lib/Foundation/CFHosts.swift", lib_Foundation_CFHosts_swift, sizeof lib_Foundation_CFHosts_swift - 1},
@@ -3405,6 +3418,7 @@ static const struct {
     {"lib/Foundation/CoreFoundation.swift", lib_Foundation_CoreFoundation_swift, sizeof lib_Foundation_CoreFoundation_swift - 1},
     {"lib/Foundation/Credentials.swift", lib_Foundation_Credentials_swift, sizeof lib_Foundation_Credentials_swift - 1},
     {"lib/Foundation/Data.swift", lib_Foundation_Data_swift, sizeof lib_Foundation_Data_swift - 1},
+    {"lib/Foundation/DataDetector.swift", lib_Foundation_DataDetector_swift, sizeof lib_Foundation_DataDetector_swift - 1},
     {"lib/Foundation/Date.swift", lib_Foundation_Date_swift, sizeof lib_Foundation_Date_swift - 1},
     {"lib/Foundation/DateComponentsFormatter.swift", lib_Foundation_DateComponentsFormatter_swift, sizeof lib_Foundation_DateComponentsFormatter_swift - 1},
     {"lib/Foundation/DateFormatter.swift", lib_Foundation_DateFormatter_swift, sizeof lib_Foundation_DateFormatter_swift - 1},
@@ -3425,6 +3439,7 @@ static const struct {
     {"lib/Foundation/Grammar.swift", lib_Foundation_Grammar_swift, sizeof lib_Foundation_Grammar_swift - 1},
     {"lib/Foundation/HTTP2.swift", lib_Foundation_HTTP2_swift, sizeof lib_Foundation_HTTP2_swift - 1},
     {"lib/Foundation/HTTPMessages.swift", lib_Foundation_HTTPMessages_swift, sizeof lib_Foundation_HTTPMessages_swift - 1},
+    {"lib/Foundation/HostEndings.swift", lib_Foundation_HostEndings_swift, sizeof lib_Foundation_HostEndings_swift - 1},
     {"lib/Foundation/ItemProvider.swift", lib_Foundation_ItemProvider_swift, sizeof lib_Foundation_ItemProvider_swift - 1},
     {"lib/Foundation/JSON5.swift", lib_Foundation_JSON5_swift, sizeof lib_Foundation_JSON5_swift - 1},
     {"lib/Foundation/JSONCoders.swift", lib_Foundation_JSONCoders_swift, sizeof lib_Foundation_JSONCoders_swift - 1},
@@ -3485,6 +3500,7 @@ static const struct {
     {"lib/Foundation/StringMore.swift", lib_Foundation_StringMore_swift, sizeof lib_Foundation_StringMore_swift - 1},
     {"lib/Foundation/StringSearch.swift", lib_Foundation_StringSearch_swift, sizeof lib_Foundation_StringSearch_swift - 1},
     {"lib/Foundation/SystemWords.swift", lib_Foundation_SystemWords_swift, sizeof lib_Foundation_SystemWords_swift - 1},
+    {"lib/Foundation/TextCheckingResults.swift", lib_Foundation_TextCheckingResults_swift, sizeof lib_Foundation_TextCheckingResults_swift - 1},
     {"lib/Foundation/Thread.swift", lib_Foundation_Thread_swift, sizeof lib_Foundation_Thread_swift - 1},
     {"lib/Foundation/TimeZone.swift", lib_Foundation_TimeZone_swift, sizeof lib_Foundation_TimeZone_swift - 1},
     {"lib/Foundation/Transforms.swift", lib_Foundation_Transforms_swift, sizeof lib_Foundation_Transforms_swift - 1},

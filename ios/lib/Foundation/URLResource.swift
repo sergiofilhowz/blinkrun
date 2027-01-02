@@ -13,6 +13,7 @@
     public static let isPackageKey = Self(rawValue: "NSURLIsPackageKey"), isReadableKey = Self(rawValue: "NSURLIsReadableKey"), isRegularFileKey = Self(rawValue: "NSURLIsRegularFileKey")
     public static let isSymbolicLinkKey = Self(rawValue: "NSURLIsSymbolicLinkKey"), isSystemImmutableKey = Self(rawValue: "NSURLIsSystemImmutableKey"), isUbiquitousItemKey = Self(rawValue: "NSURLIsUbiquitousItemKey")
     public static let isUserImmutableKey = Self(rawValue: "NSURLIsUserImmutableKey"), isVolumeKey = Self(rawValue: "NSURLIsVolumeKey"), isWritableKey = Self(rawValue: "NSURLIsWritableKey")
+    public static let fileProtectionKey = Self(rawValue: "NSURLFileProtectionKey")
     public static let keysOfUnsetValuesKey = Self(rawValue: "NSURLKeysOfUnsetValuesKey"), labelColorKey = Self(rawValue: "NSURLLabelColorKey"), labelNumberKey = Self(rawValue: "NSURLLabelNumberKey")
     public static let linkCountKey = Self(rawValue: "NSURLLinkCountKey"), localizedLabelKey = Self(rawValue: "NSURLLocalizedLabelKey"), localizedNameKey = Self(rawValue: "NSURLLocalizedNameKey")
     public static let localizedTypeDescriptionKey = Self(rawValue: "NSURLLocalizedTypeDescriptionKey"), nameKey = Self(rawValue: "NSURLNameKey"), parentDirectoryURLKey = Self(rawValue: "NSURLParentDirectoryURLKey")
@@ -71,6 +72,10 @@ public struct URLResourceValues: @unchecked Sendable {
     public var isAliasFile: Bool? { held(.isAliasFileKey) }
     public var isUbiquitousItem: Bool? { held(.isUbiquitousItemKey) }
     public var hasHiddenExtension: Bool? { get { held(.hasHiddenExtensionKey) } set { set(.hasHiddenExtensionKey, newValue) } }
+    public var isUserImmutable: Bool? { get { held(.isUserImmutableKey) } set { set(.isUserImmutableKey, newValue) } }
+    public var isSystemImmutable: Bool? { held(.isSystemImmutableKey) }
+    public var labelNumber: Int? { get { held(.labelNumberKey) } set { set(.labelNumberKey, newValue) } }
+    public var fileProtection: URLFileProtection? { held(.fileProtectionKey) }
     public var isExcludedFromBackup: Bool? { get { held(.isExcludedFromBackupKey) } set { set(.isExcludedFromBackupKey, newValue) } }
     public var creationDate: Date? { get { held(.creationDateKey) } set { set(.creationDateKey, newValue) } }
     public var contentAccessDate: Date? { get { held(.contentAccessDateKey) } set { set(.contentAccessDateKey, newValue) } }
@@ -112,6 +117,12 @@ public struct URLResourceValues: @unchecked Sendable {
     public var volumeSupportsHardLinks: Bool? { held(.volumeSupportsHardLinksKey) }
     public var ubiquitousItemDownloadingStatus: URLUbiquitousItemDownloadingStatus? { held(.ubiquitousItemDownloadingStatusKey) }
 }
+@_foreign("NSURLFileProtectionType") public struct URLFileProtection: NamedText, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+    public static let none = Self(rawValue: "NSURLFileProtectionNone"), complete = Self(rawValue: "NSURLFileProtectionComplete"), completeUnlessOpen = Self(rawValue: "NSURLFileProtectionCompleteUnlessOpen")
+    public static let completeUntilFirstUserAuthentication = Self(rawValue: "NSURLFileProtectionCompleteUntilFirstUserAuthentication"), completeWhenUserInactive = Self(rawValue: "NSURLFileProtectionCompleteWhenUserInactive")
+}
 
 extension URL {
     private static let backup = "user.com.apple.metadata.com_apple_backup_excludeItem"
@@ -149,6 +160,8 @@ extension URL {
             case .isWritableKey: v = _native_access(p, 2) == 0
             case .isExecutableKey: v = _native_access(p, 1) == 0
             case .isExcludedFromBackupKey: v = _native_mark(p, URL.backup) != nil
+            case .labelNumberKey: v = 0
+            case .fileProtectionKey: v = folder || type == Files.fileBit ? URLFileProtection.completeUntilFirstUserAuthentication : nil
             case .creationDateKey, .addedToDirectoryDateKey: v = Files.date(s, 14)
             case .contentAccessDateKey: v = Files.date(s, 8)
             case .contentModificationDateKey: v = Files.date(s, 10)

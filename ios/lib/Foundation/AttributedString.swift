@@ -32,7 +32,8 @@ extension AttributeScopes {
         public enum ImageURLAttribute: CodableAttributedStringKey { public typealias Value = URL; public static let name = "NSImageURL" }
         public enum ListItemDelimiterAttribute: AttributedStringKey { public typealias Value = Character; public static let name = "NSListItemDelimiter" }
         public enum ReplacementIndexAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSReplacementIndex" }
-        public enum PersonNameComponentAttribute: CodableAttributedStringKey { public typealias Value = Int; public static let name = "NSPersonNameComponentKey" }
+        public enum PersonNameComponentAttribute: CodableAttributedStringKey { public enum Component: String, Codable, Sendable { case givenName, familyName, middleName, namePrefix, nameSuffix, nickname, delimiter }; public typealias Value = Component; public static let name = "NSPersonNameComponentKey" }
+        public let personNameComponent: PersonNameComponentAttribute, dateField: DateFieldAttribute, durationField: DurationFieldAttribute, measurement: MeasurementAttribute, byteCount: ByteCountAttribute, numberFormat: NumberFormatAttributes
         public enum AnnouncementPriorityAttribute: AttributedStringKey { public typealias Value = AnnouncementPriority; public static let name = "UIAccessibilitySpeechAttributeAnnouncementPriority" }
         public let listItemDelimiter: ListItemDelimiterAttribute
         public let inflect: InflectionRuleAttribute, morphology: MorphologyAttribute, inflectionAlternative: InflectionAlternativeAttribute, agreeWithArgument: AgreementArgumentAttribute, agreeWithConcept: AgreementConceptAttribute, referentConcept: ReferentConceptAttribute
@@ -510,6 +511,8 @@ extension AttributeScopes {
         add(FoundationAttributes.AlternateDescriptionAttribute.self); add(FoundationAttributes.ImageURLAttribute.self); add(FoundationAttributes.ReplacementIndexAttribute.self); add(FoundationAttributes.PersonNameComponentAttribute.self); add(FoundationAttributes.ListItemDelimiterAttribute.self)
         add(FoundationAttributes.InflectionRuleAttribute.self); add(FoundationAttributes.MorphologyAttribute.self); add(FoundationAttributes.InflectionAlternativeAttribute.self)
         add(FoundationAttributes.AgreementArgumentAttribute.self); add(FoundationAttributes.AgreementConceptAttribute.self); add(FoundationAttributes.ReferentConceptAttribute.self)
+        add(FoundationAttributes.NumberFormatAttributes.NumberPartAttribute.self); add(FoundationAttributes.NumberFormatAttributes.SymbolAttribute.self); add(FoundationAttributes.DateFieldAttribute.self)
+        add(FoundationAttributes.DurationFieldAttribute.self); add(FoundationAttributes.MeasurementAttribute.self); add(FoundationAttributes.ByteCountAttribute.self)
         return all
     }()
     private static func look<K: CodableAttributedStringKey>(_: K.Type) -> CodedLook {

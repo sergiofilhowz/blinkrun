@@ -72,19 +72,19 @@ extension Dimension {
 }
 extension LocaleData {
     /// So many of a unit, whose number is written already.
-    func measure(_ text: String, _ value: Double, digits: Int, _ unit: String?, _ symbol: String, _ width: Int) -> String {
-        guard let unit, let form = form(list(["uw", "us", "un"][width] + unit), value, digits: digits) else { return text + " " + symbol }
-        return form.replacingOccurrences(of: "{0}", with: text)
+    func measure(_ text: String, _ value: Double, digits: Int, _ unit: String?, _ symbol: String, _ width: Int, marks: Bool = false) -> String {
+        let form = unit.flatMap { form(list(["uw", "us", "un"][width] + $0), value, digits: digits) } ?? "{0} " + symbol
+        return marks ? form.filled(text) : form.replacingOccurrences(of: "{0}", with: text)
     }
 }
 /// A measure in the units of a place.
 private struct Measured {
-    let l: LocaleData, width: Int, style: FloatingPointFormatStyle<Double>
+    let l: LocaleData, width: Int, style: FloatingPointFormatStyle<Double>, marks: Bool
 
     private func one(_ v: Double, _ unit: String?, _ symbol: String, _ style: NumberStyling) -> String {
         var value = v, digits = 0
         let text = style.text(NumberDigits(v)) { (value, digits) = ($0, $1) }
-        return l.measure(text, value, digits: digits, unit, symbol, width)
+        return l.measure(text, value, digits: digits, unit, symbol, width, marks: marks)
     }
     func asGiven(_ v: Double, _ u: Dimension) -> String { one(v, u.name, u.symbol, style.how) }
     func chosen(_ v: Double, _ u: Dimension, _ usage: String) -> String {
@@ -123,6 +123,8 @@ private struct Measured {
         let full = (UnitChoice.size[choice.units[counts.count - 2]]! / UnitChoice.size[choice.units[counts.count - 1]]!).rounded()
         if abs(rounded) >= full { counts[counts.count - 1] = 0; counts[counts.count - 2] += rounded < 0 ? -1 : 1 }
         for (i, n) in counts.enumerated() { out.append(one(i == 0 ? n : abs(n), choice.units[i], "", styled(n, last: i == counts.count - 1))) }
+        // Of feet and inches only the last number is told as one, and no unit.
+        if marks { out = out.enumerated().map { i, s in i == out.count - 1 ? s.unmarked(but: Mark.value) : s.unmarked(but: nil) } }
         // Hebrew's `and` has a dash before figures here, and in lists of texts, but not in lengths of time.
         let joined = l.joined(out, ["luw", "lus", "lun"][width])
         return l.language == "he" && out.count == 2 ? joined.replacingOccurrences(of: " ו" + out[1], with: " ו-" + out[1]) : joined
@@ -151,8 +153,9 @@ extension Measurement where UnitType: Dimension {
             (self.width, self.locale, self.usage, self.numberFormatStyle) = (width, locale, usage, numberFormatStyle)
         }
         public func locale(_ l: Locale) -> Self { var s = self; s.locale = l; return s }
-        public func format(_ m: Measurement) -> String {
-            let l = locale.held, m_ = Measured(l: l, width: width.option, style: (numberFormatStyle ?? .number).locale(locale))
+        public func format(_ m: Measurement) -> String { text(m) }
+        func text(_ m: Measurement, marks: Bool = false) -> String {
+            let l = locale.held, m_ = Measured(l: l, width: width.option, style: (numberFormatStyle ?? .number).locale(locale), marks: marks)
             if _hidesScaleName {
                 let to = usage == .asProvided ? nil : UnitChoice.all("temperature", usage.usage == "person" ? "default" : usage.usage, l.measuredIn).first?.units.first == "fahrenheit" ? UnitTemperature.fahrenheit : .celsius
                 let bare = Measurement<UnitTemperature>(value: m.value, unit: m.unit as! UnitTemperature), there = to.map { bare.converted(to: $0).value } ?? m.value
