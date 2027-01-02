@@ -312,6 +312,9 @@ IN_A_ROW modules_UIKit_Status_swift[] = {
 IN_A_ROW modules_UIKit_Stack_swift[] = {
 #embed "../../ios/modules/UIKit/Stack.swift" suffix(,)
 10};
+IN_A_ROW modules_UIKit_Springs_swift[] = {
+#embed "../../ios/modules/UIKit/Springs.swift" suffix(,)
+10};
 IN_A_ROW modules_UIKit_Split_swift[] = {
 #embed "../../ios/modules/UIKit/Split.swift" suffix(,)
 10};
@@ -4602,6 +4605,7 @@ static const struct {
     {"modules/UIKit/SmallControls.swift", modules_UIKit_SmallControls_swift, sizeof modules_UIKit_SmallControls_swift - 1},
     {"modules/UIKit/Solver.swift", modules_UIKit_Solver_swift, sizeof modules_UIKit_Solver_swift - 1},
     {"modules/UIKit/Split.swift", modules_UIKit_Split_swift, sizeof modules_UIKit_Split_swift - 1},
+    {"modules/UIKit/Springs.swift", modules_UIKit_Springs_swift, sizeof modules_UIKit_Springs_swift - 1},
     {"modules/UIKit/Stack.swift", modules_UIKit_Stack_swift, sizeof modules_UIKit_Stack_swift - 1},
     {"modules/UIKit/Status.swift", modules_UIKit_Status_swift, sizeof modules_UIKit_Status_swift - 1},
     {"modules/UIKit/SymbolEffects.swift", modules_UIKit_SymbolEffects_swift, sizeof modules_UIKit_SymbolEffects_swift - 1},
