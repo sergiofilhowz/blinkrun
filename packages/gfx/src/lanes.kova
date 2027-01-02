@@ -54,11 +54,11 @@ fn wholes(v: f32x8) u32x8 {
 }
 
 // Channels of eight px, 0 to 255, premultiplied.
-struct Lanes {
-    r: f32x8,
-    g: f32x8,
-    b: f32x8,
-    a: f32x8,
+pub struct Lanes {
+    pub r: f32x8,
+    pub g: f32x8,
+    pub b: f32x8,
+    pub a: f32x8,
 }
 
 fn Lanes.filled(p: [4]f32) Lanes {
@@ -70,7 +70,7 @@ fn Lanes.filled(p: [4]f32) Lanes {
     }
 }
 
-fn Lanes.from_pixels(p: u32x8) Lanes {
+pub fn Lanes.from_pixels(p: u32x8) Lanes {
     let a: f32x8
     if p.min() >= 0xFF000000 {
         a = f32x8.filled(255.0)
@@ -89,7 +89,7 @@ fn (l: Lanes).is_opaque() bool {
 }
 
 // Rounded to the nearest, halves up.
-fn (l: Lanes).pixels() u32x8 {
+pub fn (l: Lanes).pixels() u32x8 {
     let r: f32x8 = to_byte(l.r)
     let g: f32x8 = to_byte(l.g)
     let b: f32x8 = to_byte(l.b)

@@ -201,6 +201,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
             let now = _Turning.back(b.data, a)
             _values[i] = now
             return now
+        case .any(let t) where _state.contains(.gone): return (t.value as? _Gone).map { $0.object.map { .one($0) } ?? .none } ?? v
         default: return v
         }
     }
@@ -222,6 +223,7 @@ open class NSManagedObject: NSObject, ObservableObject, @unchecked Sendable {
     public final func _become(_ e: NSEntityDescription) -> [(Int, _Kept)] {
         var links: [(Int, _Kept)] = []
         for (i, p) in entity._all.enumerated() where p is NSRelationshipDescription {
+            if case .any = _values[i] { _values[i] = _get(i) }
             switch _values[i] { case .one: links.append((i, _values[i])); _values[i] = .none; case .many(let m?) where m.count > 0: links.append((i, _values[i])); _values[i] = .many(nil); default: break }
         }
         if e !== entity { entity = e; _id = NSManagedObjectID(_id, e) }

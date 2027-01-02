@@ -75,6 +75,19 @@ import XCTest
         try press("Cut")
         XCTAssertEqual(String(t.text.prefix(10)), "The  brown")
     }
+    func testAnAppHearsOfTheMenuOfItsWords() throws {
+        final class Ears: NSObject, UITextViewDelegate {
+            var heard: [String] = []
+            func textView(_ v: UITextView, willPresentEditMenuWith a: any UIEditMenuInteractionAnimating) { heard.append("comes"); a.addCompletion { self.heard.append("is there") } }
+            func textView(_ v: UITextView, willDismissEditMenuWith a: any UIEditMenuInteractionAnimating) { heard.append("goes") }
+        }
+        let t = area(), ears = Ears()
+        t.delegate = ears
+        touch(75, 98); touch(75, 98, taps: 2)
+        XCTAssertEqual(ears.heard, ["comes", "is there"])
+        try press("Copy")
+        XCTAssertEqual(ears.heard, ["comes", "is there", "goes"])
+    }
     func testAllIsChosenFromTheMenuOfTheCaret() throws {
         let t = area()
         t.becomeFirstResponder()
@@ -116,6 +129,24 @@ import XCTest
         f.move(to: CGPoint(x: end.minX + 98, y: end.maxY + 5))
         f.up()
         XCTAssertTrue(chosen(t).hasPrefix("quick brown f"), chosen(t))
+    }
+    /// A finger that holds on to a short word has the end that is nearer along the line, and not the nearer dot.
+    func testWhichHandleAFingerTakes() {
+        let t = area()
+        touch(75, 98); touch(75, 98, taps: 2)
+        XCTAssertEqual(chosen(t), "quick")
+        let a = t.convert(t.caretRect(for: t.selectedTextRange!.start), to: window), b = t.convert(t.caretRect(for: t.selectedTextRange!.end), to: window)
+        func holds(_ x: CGFloat, by: CGFloat) -> String {
+            t.selectedRange = NSRange(location: 4, length: 5)
+            let f = Finger(CGPoint(x: x, y: a.midY + 1), in: window)
+            f.down()
+            RunLoop.main.run(until: Date() + 0.6)
+            for i in 1...4 { f.move(to: CGPoint(x: x + by * CGFloat(i) / 4, y: a.midY + 1)) }
+            f.up()
+            return chosen(t)
+        }
+        XCTAssertEqual(holds((a.midX + b.midX) / 2 + 2, by: 48), "quick brown")
+        XCTAssertEqual(holds((a.midX + b.midX) / 2 - 2, by: -36), "The quick")
     }
     func testTextThatIsOnlyReadAsksForNoKeys() {
         let t = area(editable: false)

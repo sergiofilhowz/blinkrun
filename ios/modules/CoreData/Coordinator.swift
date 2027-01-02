@@ -5,10 +5,10 @@ import Dispatch
 public let NSSQLiteStoreType = "SQLite", NSBinaryStoreType = "Binary", NSInMemoryStoreType = "InMemory"
 public let NSReadOnlyPersistentStoreOption = "NSReadOnlyPersistentStoreOption", NSPersistentStoreTimeoutOption = "NSPersistentStoreTimeoutOption", NSSQLitePragmasOption = "NSSQLitePragmasOption", NSSQLiteAnalyzeOption = "NSSQLiteAnalyzeOption", NSSQLiteManualVacuumOption = "NSSQLiteManualVacuumOption"
 public let NSIgnorePersistentStoreVersioningOption = "NSIgnorePersistentStoreVersioningOption", NSMigratePersistentStoresAutomaticallyOption = "NSMigratePersistentStoresAutomaticallyOption", NSInferMappingModelAutomaticallyOption = "NSInferMappingModelAutomaticallyOption"
-public let NSPersistentStoreFileProtectionKey = "NSPersistentStoreFileProtectionKey", NSPersistentHistoryTrackingKey = "NSPersistentHistoryTrackingKey", NSPersistentStoreRemoteChangeNotificationPostOptionKey = "NSPersistentStoreRemoteChangeNotificationOptionKey", NSBinaryStoreSecureDecodingClasses = "NSBinaryStoreSecureDecodingClasses", NSBinaryStoreInsecureDecodingCompatibilityOption = "NSBinaryStoreInsecureDecodingCompatibilityOption", NSPersistentStoreForceDestroyOption = "NSPersistentStoreForceDestroyOption", NSPersistentStoreConnectionPoolMaxSizeKey = "NSPersistentStoreConnectionPoolMaxSize", NSPersistentStoreModelVersionChecksumKey = "NSPersistentStoreModelVersionChecksumKey", NSCoreDataCoreSpotlightExporter = "NSCoreDataCoreSpotlightExporter", NSPersistentStoreDeferredLightweightMigrationOptionKey = "NSPersistentStoreDeferredLightweightMigrationOptionKey", NSPersistentStoreStagedMigrationManagerOptionKey = "NSPersistentStoreStagedMigrationManagerOptionKey"
-public let NSPersistentStoreURLKey = "storeURL", NSPersistentHistoryTokenKey = "historyToken", NSAddedPersistentStoresKey = "added", NSRemovedPersistentStoresKey = "removed", NSUUIDChangedPersistentStoresKey = "changed"
+public let NSPersistentStoreFileProtectionKey = "NSPersistentStoreFileProtectionKey", NSPersistentHistoryTrackingKey = "NSPersistentHistoryTrackingKey", NSPersistentStoreRemoteChangeNotificationPostOptionKey = "NSPersistentStoreRemoteChangeNotificationOptionKey", NSBinaryStoreSecureDecodingClasses = "NSBinaryStoreSecureDecodingClasses", NSBinaryStoreInsecureDecodingCompatibilityOption = "_NSBinaryStoreInsecureDecodingCompatibilityOption", NSPersistentStoreForceDestroyOption = "NSPersistentStoreForceDestroyOption", NSPersistentStoreConnectionPoolMaxSizeKey = "NSPersistentStoreConnectionPoolMaxSize", NSPersistentStoreModelVersionChecksumKey = "NSStoreModelVersionChecksumKey", NSCoreDataCoreSpotlightExporter = "NSCoreDataCoreSpotlightExporter", NSPersistentStoreDeferredLightweightMigrationOptionKey = "NSPersistentStoreDeferredLightweightMigrationOptionKey", NSPersistentStoreStagedMigrationManagerOptionKey = "NSPersistentStoreStagedMigrationManagerOptionKey"
+public let NSPersistentStoreURLKey = "storeURL", NSPersistentHistoryTokenKey = "historyToken", NSAddedPersistentStoresKey = "added", NSRemovedPersistentStoresKey = "removed", NSUUIDChangedPersistentStoresKey = "changedUUID"
 extension NSNotification.Name {
-    public static let NSPersistentStoreCoordinatorStoresWillChange = Self("NSPersistentStoreCoordinatorStoresWillChange"), NSPersistentStoreCoordinatorStoresDidChange = Self("NSPersistentStoreCoordinatorStoresDidChangeNotification"), NSPersistentStoreCoordinatorWillRemoveStore = Self("_NSPersistentStoreCoordinatorWillRemoveStore"), NSPersistentStoreRemoteChange = Self("NSPersistentStoreRemoteChangeNotification")
+    public static let NSPersistentStoreCoordinatorStoresWillChange = Self("NSPersistentStoreCoordinatorStoresWillChangeNotification"), NSPersistentStoreCoordinatorStoresDidChange = Self("NSPersistentStoreCoordinatorStoresDidChangeNotification"), NSPersistentStoreCoordinatorWillRemoveStore = Self("NSPersistentStoreCoordinatorWillRemoveStoreNotification"), NSPersistentStoreRemoteChange = Self("NSPersistentStoreRemoteChangeNotification")
 }
 
 open class NSPersistentStore: NSObject, @unchecked Sendable {
@@ -151,9 +151,12 @@ open class NSPersistentStoreCoordinator: NSObject, @unchecked Sendable {
         guard c is NSAtomicStore.Type || c is NSIncrementalStore.Type else { unready("a persistent store that is neither an NSAtomicStore nor an NSIncrementalStore: \(type)") }
         (NSPersistentStore._hasOwn, NSPersistentStore._coming) = (true, type)
         let s = c.init(persistentStoreCoordinator: self, configurationName: name, at: url, options: options)
+        // Who is made while it loads is called by its name already.
+        func named() { if let id = s.metadata?[NSStoreUUIDKey] as? String, id != s.identifier { s.identifier = id } }
+        named()
         try s._begins()
+        named()
         let about = s.metadata ?? [:]
-        if let id = about[NSStoreUUIDKey] as? String, id != s.identifier { s.identifier = id }
         if let there = about[NSStoreModelVersionHashesKey] as? [String: Data], !_isOn(options?[NSIgnorePersistentStoreVersioningOption]), let all = managedObjectModel.entities(forConfigurationName: name), there != Dictionary(all.map { ($0.name ?? "", $0.versionHash) }) { $1 } {
             if _isOn(options?[NSMigratePersistentStoresAutomaticallyOption]) { unready("taking a persistent store of an app's own class to another model") }
             throw _wrong(NSPersistentStoreIncompatibleVersionHashError, ["reason": "The model used to open the store is incompatible with the one used to create the store", "metadata": about])

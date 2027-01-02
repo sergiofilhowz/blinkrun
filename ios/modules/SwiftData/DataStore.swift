@@ -143,6 +143,7 @@ final class Bridge: NSIncrementalStore, @unchecked Sendable {
         func find<T: PersistentModel, S: DataStore>(_: T.Type, _ s: S) throws -> [Any] {
             var d = r._origin as? FetchDescriptor<T> ?? FetchDescriptor<T>(), predicate: Predicate<T>?, isSorted = true
             if r.resultType.contains(.countResultType), let n = try? s.fetchCount(DataStoreFetchRequest(descriptor: d, editingState: state(c))) { return [NSNumber(value: n)] }
+            if r.resultType.contains(.managedObjectIDResultType), let all = try? s.fetchIdentifiers(DataStoreFetchRequest(descriptor: d, editingState: state(c))) { return all.compactMap(id) }
             let (from, most) = (d.fetchOffset ?? 0, d.fetchLimit)
             var found: DataStoreFetchResult<T, S.Snapshot>?
             while found == nil {

@@ -165,8 +165,8 @@ extension SubscriptionStoreControlStyle where Self == PagedProminentPickerSubscr
 /// What a plan costs, and what it costs at first
 enum Terms {
     static func pace(_ p: Product) -> String { p.displayPrice + "/" + unit(p.subscription?.subscriptionPeriod) }
-    private static func unit(_ p: Product.SubscriptionPeriod?) -> String { p.map { $0.value == 1 ? $0.unit.localizedDescription : $0.formatted() } ?? "" }
-    private static func time(_ o: Product.SubscriptionOffer) -> String { let p = o.period, n = p.value * max(1, o.periodCount); return "\(n) \(p.unit.localizedDescription)" + (n == 1 ? "" : "s") }
+    private static func unit(_ p: Product.SubscriptionPeriod?) -> String { p.map { $0.value == 1 ? $0.unit.localizedDescription.lowercased() : $0.formatted() } ?? "" }
+    private static func time(_ o: Product.SubscriptionOffer) -> String { let p = o.period, n = p.value * max(1, o.periodCount); return "\(n) \(p.unit.localizedDescription.lowercased())" + (n == 1 ? "" : "s") }
     static func first(_ o: Product.SubscriptionOffer, _ p: Product) -> String {
         switch o.paymentMode {
         case .freeTrial: "\(time(o)) free, then \(pace(p))"
@@ -528,7 +528,7 @@ struct Extras: View {
         }
     }
 }
-extension Product { public struct SubscriptionRelationship: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let current = Self(rawValue: 1), upgrade = Self(rawValue: 2), downgrade = Self(rawValue: 4), crossgrade = Self(rawValue: 8), all: Self = [.current, .upgrade, .downgrade, .crossgrade] } }
+extension Product { public struct SubscriptionRelationship: OptionSet, Sendable { public let rawValue: Int; public init(rawValue: Int) { self.rawValue = rawValue }; public static let current = Self(rawValue: 1), upgrade = Self(rawValue: 8), downgrade = Self(rawValue: 2), crossgrade = Self(rawValue: 4), all: Self = [.current, .upgrade, .downgrade, .crossgrade] } }
 public struct StoreButtonKind: Hashable, Sendable { let name: String; public static let automatic = Self(name: "automatic"), cancellation = Self(name: "cancellation"), policies = Self(name: "policies"), redeemCode = Self(name: "redeemCode"), restorePurchases = Self(name: "restorePurchases"), signIn = Self(name: "signIn") }
 public struct SubscriptionStoreButtonLabel: Hashable, Sendable { let own: Int; public static let automatic = Self(own: 0), action = Self(own: 1), displayName = Self(own: 2), multiline = Self(own: 3), price = Self(own: 4), singleLine = Self(own: 5) }
 public struct SubscriptionStorePolicyKind: Hashable, Sendable { let name: String; public static let privacyPolicy = Self(name: "privacy"), termsOfService = Self(name: "terms") }
@@ -541,7 +541,8 @@ public struct SubscriptionOfferViewStyleConfiguration {
     public let activeOffer: Product.SubscriptionOffer?, icon: Icon, subscriptionStatus: [Product.SubscriptionInfo.Status]
     public var visibleSubscription: Product?
     public let subscriptions: [Product]?
-    let detail: (() -> Void)?, buys: @MainActor () -> Void
+    let asked: Product.ID?, detail: (() -> Void)?, buys: @MainActor () -> Void
+    public var state: Product.CollectionTaskState { subscriptions.map { all in .success(all, unavailable: all.isEmpty ? [asked].compactMap { $0 } : []) } ?? .loading }
     public var subscriptionGroupDisplayName: String { (visibleSubscription ?? subscriptions?.first)?.subscription?.groupDisplayName ?? "" }
     @MainActor public func subscribe() { buys() }
     @MainActor public func displayDetails() { detail?() }
@@ -600,7 +601,7 @@ public struct SubscriptionOfferView<Icon: View, PlaceholderIcon: View>: View {
     }
     public var body: some View {
         let p = plan, offer = p.flatMap { dress.offer(for: $0) }
-        AnyView(offering.style.makeBody(configuration: .init(activeOffer: offer, icon: .init(own: p == nil ? waiting : icon(.unavailable)), subscriptionStatus: states, visibleSubscription: p, subscriptions: given.map { [$0] } ?? found, detail: offering.detail) { if let p { Task { await buy(p, hears, dress, offer); await reads() } } }))
+        AnyView(offering.style.makeBody(configuration: .init(activeOffer: offer, icon: .init(own: p == nil ? waiting : icon(.unavailable)), subscriptionStatus: states, visibleSubscription: p, subscriptions: given.map { [$0] } ?? found, asked: id, detail: offering.detail) { if let p { Task { await buy(p, hears, dress, offer); await reads() } } }))
             .task(id: id ?? group ?? given?.id) { found = Shop.here.goods.filter { g in group.map { $0 == g.subscription?.subscriptionGroupID } ?? (g.id == id) }; await reads() }
     }
     private func reads() async { if let g = group ?? plan?.subscription?.subscriptionGroupID { states = (try? await Product.SubscriptionInfo.status(for: g)) ?? [] } }

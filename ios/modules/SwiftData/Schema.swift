@@ -42,10 +42,12 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
 
     public class Attribute: SchemaProperty, @unchecked Sendable {
         public struct Option: Hashable, Codable, Sendable, CustomDebugStringConvertible {
+            enum Coders: String, Codable { case json }
             let name: String, transformer: String?
+            private var coder: Coders?
             private init(_ n: String, _ t: String? = nil) { (name, transformer) = (n, t) }
             /// A value that encodes itself is kept so here in any case.
-            public static let codable = Self("codable")
+            public static let codable = { var c = Self("codable"); c.coder = .json; return c }()
             public static let spotlight = Self("spotlight"), allowsCloudEncryption = Self("allowsCloudEncryption"), externalStorage = Self("externalStorage"), preserveValueOnDeletion = Self("preserveValueOnDeletion"), ephemeral = Self("ephemeral"), unique = Self("unique")
             public static func transformable(by t: ValueTransformer.Type) -> Self {
                 let n = NSStringFromClass(t)
@@ -53,7 +55,7 @@ public final class Schema: Hashable, Codable, CustomDebugStringConvertible, @unc
                 return Self("transformable", n)
             }
             public static func transformable(by n: String) -> Self { Self("transformable", n) }
-            public var debugDescription: String { transformer.map { "\(name) with \($0 as String?)" } ?? name }
+            public var debugDescription: String { if let coder { return "\(name) with \(Optional(coder))" }; return transformer.map { "\(name) with \($0 as String?)" } ?? name }
         }
         public var name = "", originalName: String, options: [Option], valueType: any Any.Type = Any.self, defaultValue: Any?, hashModifier: String?
         private var mayBeNothing = false

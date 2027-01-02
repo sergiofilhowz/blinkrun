@@ -425,7 +425,6 @@ StoreKit SKOverlay.userDismissible: the card comes from the App Store, and an ap
 StoreKit SKOverlay.adAttributionReengagementURL: the card comes from the App Store, and an app is told that it didn't
 StoreKit SKOverlay.appImpression: the card comes from the App Store, and an app is told that it didn't
 StoreKit SKAdNetwork.registerAppForAdNetworkAttribution(): an app that no ad has brought has nobody to tell
-StoreKit SKDownload.deleteContent(): no good in a `.storekit` file has files at Apple's
 StoreKit SKPaymentQueue.showPriceConsentIfNeeded(): no price goes up by itself here, so nobody has to agree
 BackgroundTasks BGHealthResearchTaskRequest.protectionTypeOfRequiredData: a simulator gives no time in the background and says so to who asks for some
 BackgroundTasks BGTaskScheduler.cancelAllTaskRequests(): none was ever taken, and who asked was told
@@ -433,7 +432,6 @@ BackgroundTasks BGTask.setTaskCompleted(): no task is ever begun, and who asked 
 
 # iCloud, where nobody is signed in.
 CloudKit CKOperation.longLivedOperationWasPersistedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
-CloudKit CKOperationGroup.defaultConfiguration: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
 CloudKit CKModifyRecordsOperation.isAtomic: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
 CloudKit CKModifyRecordsOperation.perRecordSaveBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
 CloudKit CKQueryOperation.recordMatchedBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
@@ -452,7 +450,6 @@ CloudKit CKFetchShareMetadataOperation.perShareMetadataResultBlock: nobody is si
 CloudKit CKFetchShareParticipantsOperation.perShareParticipantResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
 CloudKit CKShareRequestAccessOperation.perShareAccessRequestResultBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
 CloudKit CKSystemSharingUIObserver.systemSharingUIDidSaveShareBlock: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
-CloudKit UICloudSharingController.availablePermissions: the sheet that invites people goes at once, and its delegate is told that nobody is signed in
 CloudKit CKSyncEngine.automaticallySync: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
 CloudKit CKSyncEngine.prioritizedZoneIDs: nobody is signed in to iCloud, as on a simulator without an account, and whoever asks is told so at the end of what was asked
 CloudKit CKSyncEngine.cancelOperations(): none goes on for longer than it takes to say that nobody is signed in

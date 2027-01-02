@@ -38,12 +38,17 @@ extension NSAttributedString {
     }
     /// What of a room laid out lines cover: as far as their letters have ink and a point around that, to whole px. All of it if they have none.
     @_spi(Modules) @MainActor public func inked(_ t: TextLines, at p: CGPoint, font usual: UIFont, apart: Bool = false, scale: CGFloat? = nil) -> CGRect {
-        let list = DisplayList(), k = scale ?? max(1, UITraitCollection.current.displayScale)
-        list.inked = .null
-        write(t, at: p, font: usual, ink: .color(.black), apart: apart, scale: scale, into: list)
-        guard let r = list.inked, !r.isNull else { return CGRect(origin: p, size: t.size) }
+        let k = scale ?? max(1, UITraitCollection.current.displayScale)
+        guard let r = covered(t, at: p, font: usual, apart: apart, scale: scale) else { return CGRect(origin: p, size: t.size) }
         let x = ((r.minX - 1) * k).rounded(.down) / k, y = ((r.minY - 1) * k).rounded(.down) / k
         return CGRect(x: x, y: y, width: ((r.maxX + 1) * k).rounded(.up) / k - x, height: ((r.maxY + 1) * k).rounded(.up) / k - y)
+    }
+    /// What the letters themselves cover, if anything
+    @_spi(Modules) @MainActor public func covered(_ t: TextLines, at p: CGPoint, font usual: UIFont, apart: Bool = true, scale: CGFloat? = nil) -> CGRect? {
+        let list = DisplayList()
+        list.inked = .null
+        write(t, at: p, font: usual, ink: .color(.black), apart: apart, scale: scale, into: list)
+        return list.inked.flatMap { $0.isNull ? nil : $0 }
     }
     /// What stands before an item of a list, which looks as its first letter does.
     @MainActor func mark(_ t: TextLines, _ line: TextLines.Line, _ p: CGPoint, _ usual: UIFont, _ color: Ink, into list: DisplayList) {
@@ -100,7 +105,16 @@ extension NSAttributedString {
             let to = min(range.upperBound, max(at + 1, NSMaxRange(r)))
             a[.backgroundColor] = nil
             // Letters that a delegate took out show nothing.
-            if let hides { var i = at; while i < to { let gone = i < hides.count && hides[i].contains(.null); var k = i; while k < to, (k < hides.count && hides[k].contains(.null)) == gone { k += 1 }; if !gone { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }; i = k } }
+            if let hides {
+                let isGone = { (i: Int) in i < hides.count && (hides[i].contains(.null) || hides[i].contains(.controlCharacter) && units[i] >= 0x20) }
+                var i = at
+                while i < to {
+                    var k = i
+                    while k < to, isGone(k) == isGone(i) { k += 1 }
+                    if !isGone(i) { write(a, units, i..<k, t, stop: k < t.pens.count && k < line.range.upperBound ? t.pens[k] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }
+                    i = k
+                }
+            }
             else { write(a, units, at..<to, t, stop: to < line.range.upperBound ? t.pens[to] : line.width, p.x, p.y, .bare, .color(.black), nil, line, into: list) }
             at = to
         }

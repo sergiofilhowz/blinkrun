@@ -211,12 +211,12 @@ extension EnvironmentValues {
 }
 private let inherited: Set<String> = [
     "contentTransition", "fontWeight", "fontDesign", "fontWidth", "italic", "monospaced", "monospacedDigit", "underline", "strikethrough", "kerning", "tracking", "baselineOffset", "textCase", "lineHeight", "allowsTightening", "textScale", "textVariant", "multilineTextAlignmentStrategy", "writingDirectionStrategy", "attributedTextFormattingDefinition", "textSelection", "typesettingLanguage", "textRenderer",
-    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "paletteSelectionEffect", "linkSign", "sectionIndexLabel", "indexVisibility", "tableColumnHeaders", "indexViewStyle", "toggleStyle", "sliderThumbVisibility", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
+    "foregroundStyle", "foregroundColor", "tint", "backgroundStyle", "buttonStyle", "arrangementViewStyle", "inspected", "navigationSplitViewStyle", "tableStyle", "buttonBorderShape", "buttonRepeatBehavior", "labelStyle", "labelSpacing", "labelRoom", "menuStays", "paletteSelectionEffect", "linkSign", "sectionIndexLabel", "indexVisibility", "tableColumnHeaders", "indexViewStyle", "toggleStyle", "sliderThumbVisibility", "pickerStyle", "datePickerStyle", "textFieldStyle", "textEditorStyle", "textInputBorderShape", "textInputFormattingControlVisibility", "listStyle", "tabViewStyle", "labelsHidden", "progressViewStyle", "inStack", "oldStack", "boxes", "inColumns", "navigationViewStyle", "gaugeStyle", "groupBoxStyle", "controlGroupStyle", "formStyle", "listItemTint", "disclosureGroupStyle", "labeledContentStyle", "menuStyle",
     "keyboardType", "textContentType", "textInputAutocapitalization", "autocorrectionDisabled", "submitLabel", "writingToolsBehavior", "symbolRenderingMode", "symbolVariableValueMode", "symbolColorRenderingMode", "symbolVariant", "symbolEffect", "symbolEffectsRemoved", "imageScale", "scrollClipDisabled", "scrollContentBackground",
     "textSelectionAffinity", "glassTransition", "defaultAppStorage", "fileDialogDefaultDirectory", "fileDialogBrowserOptions", "fileDialogURLEnabled", "scrollTargetBehavior", "contentMargins", "hoverEffectDisabled", "defaultHoverEffect", "scrollInputBehavior", "webViewScrollInputBehavior", "springLoadingBehavior", "listRowSpacing", "listSectionSpacing", "listSectionMargins", "speechSpellsOutCharacters", "searchFocused", "searchToolbarBehavior", "searchSelection", "searchField", "searchScopes", "searchSuggestions", "suggestionsHidden", "scopes", "wipes", "tabAccessory", "tabBarMinimizeBehavior", "tabViewSearchActivation", "privacySensitive", "speechAlwaysIncludesPunctuation", "speechAnnouncementsQueued", "speechAdjustedPitch",
 ]
 /// Said of the one view that is the first to ask: a scroll view, a list.
-private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScrollPhaseChange", "refreshable"]
+private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScrollPhaseChange", "refreshable", "sectionActions"]
 @MainActor private func tell(_ name: String, _ v: [Any], _ e: inout EnvironmentValues, content: some View) {
     if name == "foregroundColor" || name == "foregroundStyle" {
         // A level is one below what was said around it, in an `AnyShapeStyle` too, and paler than the first also if a second was said.
@@ -261,6 +261,7 @@ private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScroll
     case "scrollDismissesKeyboard": e.scrollDismissesKeyboardMode = v[0] as! ScrollDismissesKeyboardMode
     case "controlSize": e.controlSize = v[0] as! ControlSize
     case "labelsVisibility": e.labelsVisibility = v[0] as! Visibility
+    case "keyboardShortcut": e[told: "shortcut"] = (v[0] as? KeyboardShortcut).map { [$0] }
     case "findNavigator": e[told: name] = v
     case "findDisabled", "replaceDisabled": if v[0] as! Bool { e[told: name] = v }
     case "scrollDisabled": if v[0] as! Bool { e.isScrollEnabled = false }
@@ -277,12 +278,16 @@ private let forNext: Set<String> = ["itemMenu", "defaultScrollAnchor", "onScroll
 // MARK: The boxes they put
 
 /// What it says doesn't change where anything is: the look, the voice and the touch of what is inside. Found by name.
+private let turners: Set<String> = ["scaleEffect", "rotationEffect", "transformEffect", "rotation3DEffect", "projectionEffect", "visualEffect", "scrollTransition", "flipsForRightToLeftLayoutDirection", "layoutDirectionBehavior"]
 final class Marked: Around {
-    override func inner(_ p: CGPoint) -> CGPoint? { beforeTurning(p) }
+    override func inner(_ p: CGPoint) -> CGPoint? { turns ? beforeTurning(p) : p }
     let name: String, values: [Any]
+    override var turns: Bool { isTurning }
+    private let isTurning: Bool
+    override var turning3: CATransform3D? { asTurned }
     /// How far a background that goes on under the edges of the screen reaches.
     private(set) var wide: CGRect?
-    init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values) = (name, values); super.init(own, n) }
+    init(_ name: String, _ values: [Any], _ own: Box, _ n: Node) { (self.name, self.values, isTurning) = (name, values, turners.contains(name)); super.init(own, n) }
     override func place(_ g: Ground) {
         var g = g
         if name == "opacity" { g.alpha *= CGFloat(max(0, min(1, values[0] as! Double))) } else if name == "hidden" { g.alpha = 0; g.hidden = true }

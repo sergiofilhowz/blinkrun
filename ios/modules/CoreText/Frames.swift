@@ -51,7 +51,8 @@ extension CTParagraphStyle: ParagraphSaying {
     }
     @_spi(Modules) public var way: UInt32 { switch settings[.baseWritingDirection]?.first { case 0: 1; case 1: 2; default: 0 } }
 }
-public final class CTTextTab: @unchecked Sendable {
+public final class CTTextTab: _CFKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 269 }
     let alignment: CTTextAlignment, location: Double, options: CFDictionary?
     init(_ a: CTTextAlignment, _ l: Double, _ o: CFDictionary?) { (alignment, location, options) = (a, l, o) }
 }
@@ -143,17 +144,34 @@ public func CTLineGetBoundsWithOptions(_ l: CTLine, _ options: CTLineBoundsOptio
     return CGRect(x: 0, y: -down - free, width: l.width, height: up + down + free)
 }
 /// Where there is ink.
-public func CTLineGetImageBounds(_ l: CTLine, _ ctx: CGContext?) -> CGRect {
-    var all = CGRect.null
-    for r in l.runs {
-        for (k, g) in r.glyphs.enumerated() {
-            guard let p = CTFontCreatePathForGlyph(r.font, g, nil), !p.isEmpty else { continue }
-            all = all.union(p.boundingBoxOfPath.offsetBy(dx: r.places[k], dy: r.ups[k]))
-        }
+public func CTLineGetImageBounds(_ l: CTLine, _ ctx: CGContext?) -> CGRect { l.runs.reduce(CGRect.null) { $0.union($1.ink(0..<$1.glyphs.count)) }.seen(ctx) }
+public func CTRunGetImageBounds(_ r: CTRun, _ ctx: CGContext?, _ range: CFRange) -> CGRect { r.ink(r.part(range)).seen(ctx) }
+extension CGRect { fileprivate func seen(_ ctx: CGContext?) -> CGRect { let at = ctx?.textPosition ?? .zero; return isNull ? .zero : offsetBy(dx: at.x, dy: at.y) } }
+extension CTRun {
+    /// The room that the shapes of these glyphs take, from where the line begins
+    fileprivate func ink(_ r: Range<Int>) -> CGRect {
+        var all = CGRect.null
+        for k in r { if let p = CTFontCreatePathForGlyph(font, glyphs[k], nil), !p.isEmpty { all = all.union(p.boundingBoxOfPath.offsetBy(dx: places[k], dy: ups[k])) } }
+        return all
     }
-    let at = ctx?.textPosition ?? .zero
-    return all.isNull ? .zero : all.offsetBy(dx: at.x, dy: at.y)
 }
+/// How far each glyph takes the pen by itself, and how far from there it is put.
+public func CTRunGetBaseAdvancesAndOrigins(_ r: CTRun, _ range: CFRange, _ advances: UnsafeMutablePointer<CGSize>?, _ origins: UnsafeMutablePointer<CGPoint>?) {
+    let all = r.part(range)
+    var pen = r.places.first ?? 0
+    for k in 0..<all.upperBound {
+        if k >= all.lowerBound { advances?[k - all.lowerBound] = CGSize(width: r.advances[k], height: 0); origins?[k - all.lowerBound] = CGPoint(x: r.places[k] - pen, y: r.ups[k]) }
+        pen += r.advances[k]
+    }
+}
+public func CTFrameGetTypeID() -> CFTypeID { 264 }
+public func CTFramesetterGetTypeID() -> CFTypeID { 265 }
+public func CTFontCollectionGetTypeID() -> CFTypeID { 263 }
+public func CTLineGetTypeID() -> CFTypeID { 266 }
+public func CTRunGetTypeID() -> CFTypeID { 267 }
+public func CTRunDelegateGetTypeID() -> CFTypeID { 268 }
+public func CTTextTabGetTypeID() -> CFTypeID { 269 }
+public func CTTypesetterGetTypeID() -> CFTypeID { 302 }
 /// A line no wider than that: it is the same one if it was, and nothing if not even the token fits. Without a token nothing stands for what is missing.
 public func CTLineCreateTruncatedLine(_ l: CTLine, _ width: Double, _ kind: CTLineTruncationType, _ token: CTLine?) -> CTLine? {
     if Double(l.width - l.tail) <= width { return l }
@@ -285,9 +303,10 @@ public func CTRunGetTextMatrix(_ r: CTRun) -> CGAffineTransform { r.font.matrix 
 
 // MARK: Frames
 
-public final class CTFramesetter: @unchecked Sendable { let setter: CTTypesetter; init(_ t: NSAttributedString) { setter = CTTypesetter(t) } }
+public final class CTFramesetter: _CFKind, @unchecked Sendable { public var _cfType: CFTypeID { 265 }; let setter: CTTypesetter; init(_ t: NSAttributedString) { setter = CTTypesetter(t) } }
 /// Lines in a shape. Where each begins counts from the corner at the left and the bottom of the shape's box, y up.
-public final class CTFrame: @unchecked Sendable {
+public final class CTFrame: _CFKind, @unchecked Sendable {
+    public var _cfType: CFTypeID { 264 }
     let path: CGPath, asked: CFRange, lines: [CTLine], origins: [CGPoint], seen: Int, used: CGSize, attributes: CFDictionary?
     fileprivate let isUpright: Bool
     init(_ t: CTTypesetter, _ from: Int, _ length: Int, _ path: CGPath, _ attributes: CFDictionary? = nil) {

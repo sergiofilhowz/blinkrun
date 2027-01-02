@@ -149,7 +149,8 @@ public func CFGetRetainCount(_ cf: CFTypeRef!) -> CFIndex {
     CFIndex(UnsafeRawPointer(Unmanaged.passUnretained(cf!).toOpaque()).load(fromByteOffset: 8, as: UInt32.self))
 }
 public func CFCopyTypeIDDescription(_ id: CFTypeID) -> CFString! {
-    guard let n = _cfNames[id].map({ "CF" + $0 }) ?? [72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 77: "SecIdentity", 87: "SCNetworkReachability"][id] else { unready("CFCopyTypeIDDescription of \(id)") }
+    guard let n = _cfNames[id].map({ "CF" + $0 }) ?? [72: "SecTrust", 73: "SecCertificate", 74: "SecPolicy", 75: "SecKey", 76: "SecAccessControl", 77: "SecIdentity", 87: "SCNetworkReachability",
+        260: "CTFont", 261: "CTFontDescriptor", 262: "CTGlyphInfo", 263: "CTFontCollection", 264: "CTFrame", 265: "CTFramesetter", 266: "CTLine", 267: "CTRun", 268: "CTRunDelegate", 269: "CTTextTab", 301: "CTParagraphStyle", 302: "CTTypesetter", 303: "CTRubyAnnotation"][id] else { unready("CFCopyTypeIDDescription of \(id)") }
     return n as CFString
 }
 public let kCFNumberNaN: CFNumber! = NSNumber(value: Double.nan), kCFNumberPositiveInfinity: CFNumber! = NSNumber(value: Double.infinity), kCFNumberNegativeInfinity: CFNumber! = NSNumber(value: -Double.infinity)

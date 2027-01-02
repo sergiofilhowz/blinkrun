@@ -140,18 +140,18 @@ struct QueryReader {
 // MARK: Who asks
 
 open class CSSearchQueryContext: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
-    public struct SourceOptions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let allowMail = Self(rawValue: 1) }
+    // `SourceOptions`, which Apple lists for iOS too, is a Mac's alone: its compiler says so.
     public override init() { super.init() }
-    open var fetchAttributes: [String] = [], filterQueries: [String] = [], keyboardLanguage: String?, sourceOptions: SourceOptions = []
+    open var fetchAttributes: [String] = [], filterQueries: [String] = [], keyboardLanguage: String?
     public static var supportsSecureCoding: Bool { true }
-    public func encode(with c: NSCoder) { c.encode(fetchAttributes as NSArray, forKey: "fetchAttributes"); c.encode(filterQueries as NSArray, forKey: "filterQueries"); c.encode(keyboardLanguage, forKey: "keyboardLanguage"); c.encode(Int(sourceOptions.rawValue), forKey: "sourceOptions") }
+    public func encode(with c: NSCoder) { c.encode(fetchAttributes as NSArray, forKey: "fetchAttributes"); c.encode(filterQueries as NSArray, forKey: "filterQueries"); c.encode(keyboardLanguage, forKey: "keyboardLanguage") }
     public required init?(coder c: NSCoder) {
         super.init()
         (fetchAttributes, filterQueries) = (c.decodeObject(of: [NSArray.self, NSString.self], forKey: "fetchAttributes") as? [String] ?? [], c.decodeObject(of: [NSArray.self, NSString.self], forKey: "filterQueries") as? [String] ?? [])
-        (keyboardLanguage, sourceOptions) = (c.decodeObject(of: NSString.self, forKey: "keyboardLanguage") as String?, SourceOptions(rawValue: UInt(c.decodeInteger(forKey: "sourceOptions"))))
+        keyboardLanguage = c.decodeObject(of: NSString.self, forKey: "keyboardLanguage") as String?
     }
     open func copy(with: NSZone? = nil) -> Any { let c = CSSearchQueryContext(); c.takes(self); return c }
-    func takes(_ o: CSSearchQueryContext) { (fetchAttributes, filterQueries, keyboardLanguage, sourceOptions) = (o.fetchAttributes, o.filterQueries, o.keyboardLanguage, o.sourceOptions) }
+    func takes(_ o: CSSearchQueryContext) { (fetchAttributes, filterQueries, keyboardLanguage) = (o.fetchAttributes, o.filterQueries, o.keyboardLanguage) }
 }
 open class CSSearchQuery: NSObject, @unchecked Sendable {
     let text: String, context: CSSearchQueryContext?
@@ -189,14 +189,14 @@ open class CSSearchQuery: NSObject, @unchecked Sendable {
 
 // MARK: What somebody writes into a field
 
-public let CSSuggestionHighlightAttributeName = NSAttributedString.Key("CSSuggestionHighlight")
+extension NSAttributedString.Key { public static let suggestionHighlight = Self("CSSuggestionHighlightAttribute") }
 open class CSSuggestion: NSObject, NSCopying, NSSecureCoding, @unchecked Sendable {
     @_foreign("CSSuggestionKind") public enum SuggestionKind: Int, Sendable { case none, custom, `default` }
     let whole: String, mark: NSRange
     public let suggestionKind: SuggestionKind
     init(_ w: String, _ m: NSRange) { (whole, mark, suggestionKind) = (w, m, .default) }
     /// What was written is marked in it.
-    open var localizedAttributedSuggestion: AttributedString { let a = NSMutableAttributedString(string: whole); a.addAttribute(CSSuggestionHighlightAttributeName, value: 1, range: mark); return AttributedString(a) }
+    open var localizedAttributedSuggestion: AttributedString { let a = NSMutableAttributedString(string: whole); a.addAttribute(.suggestionHighlight, value: 1, range: mark); return AttributedString(a) }
     open func compare(_ o: CSSuggestion) -> ComparisonResult { whole.localizedStandardCompare(o.whole) }
     /// The shorter way to a word is the likelier one.
     open func compare(byRank o: CSSuggestion) -> ComparisonResult { whole.count == o.whole.count ? compare(o) : whole.count < o.whole.count ? .orderedAscending : .orderedDescending }

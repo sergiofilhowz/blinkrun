@@ -85,6 +85,8 @@ extension UITextInteractionDelegate {
     func parts(_ r: NSRange) -> [CGRect] { r.length > 0 ? range(r).flatMap { input?.selectionRects(for: $0) }?.map(\.rect).filter { !$0.isEmpty } ?? [] : [] }
     func moves(to r: NSRange) { chosen = r }
     func tells(change: Bool) {}
+    func menuComes(_ a: any UIEditMenuInteractionAnimating) { input?.willPresentEditMenu?(animator: a) }
+    func menuGoes(_ a: any UIEditMenuInteractionAnimating) { input?.willDismissEditMenu?(animator: a) }
     func menu(_ usual: [UIMenuElement]) -> UIMenu? { input.flatMap { i in range(chosen).flatMap { i.editMenu(for: $0, suggestedActions: usual) } } }
     func begins(at p: CGPoint) -> Bool {
         guard by.delegate?.interactionShouldBegin(by, at: p) ?? true else { return false }

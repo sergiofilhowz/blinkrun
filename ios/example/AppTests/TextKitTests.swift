@@ -244,6 +244,44 @@ import XCTest
         XCTAssertEqual(tokens("ภาษาไทยง่าย", kCFStringTokenizerUnitWord), ["ภาษาไทย", "ง่าย"])
     }
     /// Each as a simulator of iOS 27.2 cuts it.
+    /// The ground of marked words reaches two points beyond them, and a view that draws it is still one of the newer layout.
+    func testMarkedWordsHaveAGround() throws {
+        final class Hears: UITextView { var drawn: [NSRange] = []; override func drawTextHighlightBackground(for r: NSTextRange, origin: CGPoint) {
+            guard let m = textLayoutManager else { return }
+            drawn.append(NSRange(location: m.offset(from: m.documentRange.location, to: r.location), length: m.offset(from: r.location, to: r.endLocation)))
+            super.drawTextHighlightBackground(for: r, origin: origin)
+        } }
+        let t = Hears(frame: CGRect(x: 0, y: 0, width: 300, height: 100)), s = NSMutableAttributedString(string: "before marked words after", attributes: [.font: UIFont.systemFont(ofSize: 17), .foregroundColor: UIColor.black])
+        s.addAttributes([.textHighlightStyle: NSAttributedString.TextHighlightStyle.default, .textHighlightColorScheme: NSAttributedString.TextHighlightColorScheme.pink], range: NSRange(location: 7, length: 12))
+        (t.attributedText, t.backgroundColor) = (s, .white)
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+        w.addSubview(t)
+        w.isHidden = false
+        let p = Pixels(UIGraphicsImageRenderer(size: w.bounds.size, format: .init(for: UITraitCollection(displayScale: 1))).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) })
+        XCTAssertEqual(t.drawn.first, NSRange(location: 0, length: 25))
+        XCTAssertNotNil(t.textLayoutManager)
+        let from = t.caretRect(for: try XCTUnwrap(t.position(from: t.beginningOfDocument, offset: 7))).midX, to = t.caretRect(for: try XCTUnwrap(t.position(from: t.beginningOfDocument, offset: 19))).midX
+        func isGround(_ x: CGFloat) -> Bool { let c = p.at(x, 10).prefix(3).map(Int.init); return c[0] > 250 && c[1] < 230 && c[2] < 235 }
+        XCTAssertFalse(isGround(from - 4))
+        XCTAssertTrue(isGround(from + 3))
+        XCTAssertTrue(isGround(to - 1))
+        XCTAssertFalse(isGround(to + 4))
+        w.isHidden = true
+    }
+    /// Where the surroundings say so, a paragraph begins at the side of the phone's language, and not at that of its own words.
+    func testTheSideOfAParagraphMayBeThePhones() throws {
+        let t = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 60)), w = UIWindow(frame: t.frame)
+        t.font = .systemFont(ofSize: 17)
+        t.text = "מילים בעברית"
+        w.addSubview(t)
+        w.isHidden = false
+        XCTAssertGreaterThan(t.caretRect(for: t.beginningOfDocument).minX, 280)
+        t.traitOverrides.resolvesNaturalAlignmentWithBaseWritingDirection = false
+        w.layoutIfNeeded()
+        XCTAssertEqual(t.caretRect(for: t.beginningOfDocument).minX, 101, accuracy: 1)
+        XCTAssertEqual(t.textLayoutManager?.resolvesNaturalAlignmentWithBaseWritingDirection, false)
+        w.isHidden = true
+    }
     func testWordsAreFoundWithoutBlanksAndTagged() {
         func words(_ s: String) -> String {
             let t = NLTokenizer(unit: .word)
@@ -781,6 +819,293 @@ import XCTest
         final class Own: UIView { override func copy(_ sender: Any?) {} }
         XCTAssertTrue(Own().responds(to: #selector(UIResponder.copy(_:))))
         XCTAssertFalse(Own().responds(to: #selector(UIResponder.cut(_:))))
+    }
+
+    /// A table that an app makes of blocks, and a block around paragraphs: their words stand in cells, and an archive has all of it.
+    func testBlocksOfAnAppsOwn() throws {
+        let t = NSTextTable(), text = NSMutableAttributedString(), font = UIFont.systemFont(ofSize: 17)
+        t.numberOfColumns = 2
+        func add(_ words: String, _ b: NSTextBlock) { let p = NSMutableParagraphStyle(); p.textBlocks = [b]; text.append(NSAttributedString(string: words + "\n", attributes: [.paragraphStyle: p, .font: font])) }
+        for (i, w) in ["one", "two", "three", "four"].enumerated() {
+            let c = NSTextTableBlock(table: t, startingRow: i / 2, rowSpan: 1, startingColumn: i % 2, columnSpan: 1)
+            c.setWidth(1, type: .absolute, for: .border)
+            c.setBorderColor(.red, rectEdge: .minYEdge)
+            add(w, c)
+        }
+        let round = NSTextBlock()
+        round.setWidth(10, type: .absolute, for: .padding)
+        round.backgroundColor = .systemGray
+        add("under", round)
+        XCTAssertEqual(round.width(for: .padding, rectEdge: .maxXEdge), 10)
+        XCTAssertEqual(round.width(for: .margin, rectEdge: .maxXEdge), 0)
+        let v = UITextView(usingTextLayoutManager: false)
+        v.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+        v.attributedText = text
+        func at(_ word: String) -> CGRect { v.caretRect(for: v.position(from: v.beginningOfDocument, offset: (v.text as NSString).range(of: word).location)!) }
+        XCTAssertEqual(at("one").minY, at("two").minY)
+        XCTAssertEqual(at("one").minX, at("three").minX)
+        XCTAssertEqual(at("two").minX, at("four").minX)
+        XCTAssertGreaterThan(at("two").minX, at("one").minX + 30)
+        XCTAssertGreaterThan(at("three").minY, at("one").maxY - 2)
+        XCTAssertEqual(at("under").minX - at("one").minX, 9, accuracy: 0.5)
+        let data = try NSKeyedArchiver.archivedData(withRootObject: text, requiringSecureCoding: true), back = try XCTUnwrap(NSKeyedUnarchiver.unarchivedObject(ofClass: NSAttributedString.self, from: data))
+        let cell = try XCTUnwrap((back.attribute(.paragraphStyle, at: 4, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.first as? NSTextTableBlock)
+        XCTAssertEqual([cell.startingRow, cell.startingColumn, cell.table.numberOfColumns], [0, 1, 2])
+        XCTAssertEqual(cell.borderColor(for: .minYEdge), .red)
+    }
+
+    /// A letter that a delegate takes for one that controls the text has the room that the delegate says, and isn't seen.
+    func testAControlLetterHasARoomOfItsOwn() {
+        final class Giver: NSObject, NSLayoutManagerDelegate {
+            func layoutManager(_ m: NSLayoutManager, shouldGenerateGlyphs g: UnsafePointer<CGGlyph>, properties p: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes c: UnsafePointer<Int>, font: UIFont, forGlyphRange r: NSRange) -> Int {
+                var all = Array(UnsafeBufferPointer(start: p, count: r.length))
+                for i in 0..<r.length where (m.textStorage!.string as NSString).character(at: c[i]) == 0x23 { all[i] = .controlCharacter }
+                m.setGlyphs(g, properties: all, characterIndexes: c, font: font, forGlyphRange: r)
+                return r.length
+            }
+            func layoutManager(_ m: NSLayoutManager, shouldUse a: NSLayoutManager.ControlCharacterAction, forControlCharacterAt i: Int) -> NSLayoutManager.ControlCharacterAction { .whitespace }
+            func layoutManager(_ m: NSLayoutManager, boundingBoxForControlGlyphAt g: Int, for c: NSTextContainer, proposedLineFragment: CGRect, glyphPosition: CGPoint, characterIndex: Int) -> CGRect { CGRect(x: 0, y: 0, width: 42, height: 10) }
+        }
+        let s = NSTextStorage(string: "ab#cd", attributes: [.font: UIFont.systemFont(ofSize: 17)]), m = NSLayoutManager(), c = NSTextContainer(size: CGSize(width: 200, height: 100)), giver = Giver()
+        m.delegate = giver
+        s.addLayoutManager(m)
+        m.addTextContainer(c)
+        XCTAssertEqual(m.location(forGlyphAt: 3).x - m.location(forGlyphAt: 2).x, 42, accuracy: 0.01)
+    }
+
+    /// A storage tells everybody of each edit, its delegate in between.
+    func testAStorageTellsEverybody() {
+        final class Hearer: NSObject, NSTextStorageDelegate {
+            var told: [String] = []
+            func textStorage(_ s: NSTextStorage, willProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int) { told.append("will") }
+            func textStorage(_ s: NSTextStorage, didProcessEditing: NSTextStorage.EditActions, range: NSRange, changeInLength: Int) { told.append("did") }
+        }
+        let s = NSTextStorage(string: "some"), hearer = Hearer()
+        s.delegate = hearer
+        let seen = [NSTextStorage.willProcessEditingNotification, NSTextStorage.didProcessEditingNotification].map { name in NotificationCenter.default.addObserver(forName: name, object: s, queue: nil) { _ in hearer.told.append(name == NSTextStorage.willProcessEditingNotification ? "before" : "after") } }
+        s.replaceCharacters(in: NSRange(location: 0, length: 1), with: "S")
+        XCTAssertEqual(hearer.told, ["before", "will", "did", "after"])
+        seen.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    /// Words that are read from the right stand there only where somebody says so.
+    func testNaturalIsByTheWordsOrByThePhone() {
+        func first(_ byWords: Bool) -> CGFloat {
+            let s = NSTextContentStorage(), m = NSTextLayoutManager(), c = NSTextContainer(size: CGSize(width: 200, height: 100))
+            s.addTextLayoutManager(m)
+            m.textContainer = c
+            m.resolvesNaturalAlignmentWithBaseWritingDirection = byWords
+            s.textStorage = NSTextStorage(string: "שלום", attributes: [.font: UIFont.systemFont(ofSize: 17)])
+            m.ensureLayout(for: m.documentRange)
+            var x: CGFloat = -1
+            m.enumerateTextSegments(in: m.documentRange, type: .standard, options: []) { _, r, _, _ in x = r.minX; return true }
+            return x
+        }
+        XCTAssertEqual(first(false), 5)
+        XCTAssertGreaterThan(first(true), 100)
+    }
+    func testWordsComeInWithTheirLooks() {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        (v.font, v.text, v.selectedRange) = (.systemFont(ofSize: 17), "one two three", NSRange(location: 4, length: 3))
+        v.insertAttributedText(NSAttributedString(string: "red", attributes: [.foregroundColor: UIColor.red]))
+        XCTAssertEqual(v.text, "one red three")
+        XCTAssertEqual(v.textStorage.attribute(.foregroundColor, at: 5, effectiveRange: nil) as? UIColor, .red)
+        XCTAssertEqual(v.selectedRange, NSRange(location: 7, length: 0))
+        let all = v.textRange(from: v.beginningOfDocument, to: v.endOfDocument)!
+        XCTAssertEqual((v as any UITextInput).attributedText?(in: all).string, "one red three")
+        XCTAssertEqual(v.textStyling(at: v.selectedTextRange!.start, in: .backward)?[.foregroundColor] as? UIColor, .red)
+        // Apple leaves out what goes by a letter's place in a range.
+        XCTAssertNil((v as any UITextInput).characterOffset?(of: v.endOfDocument, within: all))
+        // New looks for the chosen ones, which can be taken back.
+        v.selectedRange = NSRange(location: 0, length: 3)
+        v.updateTextAttributes { $0.merging([.underlineStyle: 1]) { $1 } }
+        XCTAssertEqual(v.textStorage.attribute(.underlineStyle, at: 2, effectiveRange: nil) as? Int, 1)
+        XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 3, effectiveRange: nil))
+        v.undoManager?.undo()
+        XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 2, effectiveRange: nil))
+    }
+    func testChosenWordsGetBoldAndUnderlined() {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        (v.font, v.text, v.selectedRange) = (.systemFont(ofSize: 17), "one two three", NSRange(location: 4, length: 3))
+        func traits(_ i: Int) -> UIFontDescriptor.SymbolicTraits { (v.textStorage.attribute(.font, at: i, effectiveRange: nil) as! UIFont).fontDescriptor.symbolicTraits }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 400)), bold = #selector(UIResponder.toggleBoldface(_:))
+        w.addSubview(v); w.makeKeyAndVisible(); defer { w.isHidden = true }
+        v.allowsEditingTextAttributes = true
+        // Only where one writes, and if the words may look differently
+        XCTAssertFalse(v.canPerformAction(bold, withSender: nil) || v.canPerformAction(#selector(UIResponder.copy(_:)), withSender: nil))
+        v.becomeFirstResponder()
+        XCTAssertTrue(v.canPerformAction(bold, withSender: nil) && v.canPerformAction(#selector(UIResponder.copy(_:)), withSender: nil))
+        XCTAssertFalse(v.canPerformAction(#selector(UIResponder.selectAll(_:)), withSender: nil))
+        v.allowsEditingTextAttributes = false
+        XCTAssertFalse(v.canPerformAction(bold, withSender: nil))
+        v.toggleBoldface(nil)
+        v.toggleUnderline(nil)
+        XCTAssertTrue(traits(4).contains(.traitBold) && !traits(3).contains(.traitBold) && !traits(7).contains(.traitBold))
+        XCTAssertEqual(v.textStorage.attribute(.underlineStyle, at: 5, effectiveRange: nil) as? Int, 1)
+        XCTAssertEqual(v.selectedRange, NSRange(location: 4, length: 3))
+        XCTAssertEqual(v.undoManager?.undoActionName, "Underline")
+        // The last one of them is bold, and so none is, and then all.
+        v.selectedRange = NSRange(location: 0, length: 7)
+        v.toggleBoldface(nil)
+        XCTAssertFalse(traits(0).contains(.traitBold) || traits(5).contains(.traitBold))
+        v.toggleBoldface(nil)
+        XCTAssertTrue(traits(0).contains(.traitBold) && traits(5).contains(.traitBold))
+        v.increaseSize(nil)
+        XCTAssertEqual((v.textStorage.attribute(.font, at: 2, effectiveRange: nil) as! UIFont).pointSize, 19.72, accuracy: 0.001)
+        v.alignCenter(nil)
+        XCTAssertEqual((v.textStorage.attribute(.paragraphStyle, at: 12, effectiveRange: nil) as? NSParagraphStyle)?.alignment, .center)
+        // What is done in one turn goes back at once.
+        v.undoManager?.undo()
+        XCTAssertFalse(traits(4).contains(.traitBold))
+        XCTAssertNil(v.textStorage.attribute(.underlineStyle, at: 5, effectiveRange: nil))
+    }
+    /// In 2048ths of the size, as a simulator says
+    private func wide(_ s: String, _ f: UIFont) -> CGFloat { CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f])), nil, nil, nil)) / f.pointSize * 2048 }
+    func testLettersThatAreWrittenAsOneHaveTheRoomOfOne() {
+        let f = UIFont.systemFont(ofSize: 17)
+        for (s, w) in [("कोमुनिदाद", 7821.3), ("সাংকেতিক", 8781.8), ("સ્વીકારો", 6354.9), ("ଦକ୍ଷିଣ", 4886.5), ("தெற்கு", 6037.5), ("ఐలాండ్స్", 7645.2), ("ಝಪೋಟೆಕ್", 10555.4), ("രാജ്യം", 5083.1), ("ሶፍትዌር", 7764), ("կղզիներ", 7986), ("အလိုအလျောက်", 14012.4)] {
+            XCTAssertEqual(wide(s, f), w, accuracy: 1.1, s)
+            let l = UILabel()
+            (l.font, l.text) = (f, s)
+            XCTAssertEqual(l.intrinsicContentSize.width, (w * 17 / 2048 * 3 - 0.02).rounded(.up) / 3, accuracy: 0.34, s)
+        }
+        // An Armenian accent stands over its vowel; what follows a lam with its alef, which are one letter, comes nearer to that.
+        XCTAssertEqual(wide("ա՛", f), wide("ա", f), accuracy: 0.1)
+        XCTAssertEqual(wide("բ՛", f), wide("բ", f) + 681, accuracy: 0.6)
+        XCTAssertEqual(wide("لاد", f) - wide("لا", f) - wide("د", f), -32, accuracy: 0.6)
+    }
+    func testDigitsOfOneWidthAreAsWideAsAMinusInTheOtherForms() {
+        for (design, leans, size, own, even, stop) in [(UIFontDescriptor.SystemDesign.rounded, false, 17, 1287, 1283, 565), (.serif, false, 17, 1266.8, 1168.8, 532), (.default, true, 17, 1238, 1276, 556), (.rounded, false, 60, 1250, 1246, 528)] as [(UIFontDescriptor.SystemDesign, Bool, CGFloat, CGFloat, CGFloat, CGFloat)] {
+            var d = UIFont.systemFont(ofSize: size).fontDescriptor.withDesign(design)!
+            if leans { d = d.withSymbolicTraits(.traitItalic)! }
+            let f = UIFont(descriptor: d, size: size), columns = UIFont(descriptor: d.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector]]]), size: size)
+            XCTAssertEqual(wide("0", f), own, accuracy: 1, design.rawValue)
+            for s in ["0", "1", "€", "−"] { XCTAssertEqual(wide(s, columns), even, accuracy: 1, design.rawValue + s) }
+            XCTAssertEqual(wide(".", columns), stop, accuracy: 1, design.rawValue)
+        }
+    }
+    func testRowsOfATableStandByThemselves() {
+        let t = NSTextTable(), m = NSMutableAttributedString()
+        t.numberOfColumns = 2
+        func cell(_ row: Int, _ column: Int, _ words: String, _ width: CGFloat? = nil) {
+            let c = NSTextTableBlock(table: t, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1), p = NSMutableParagraphStyle()
+            if let width { c.setContentWidth(width, type: .absolute) }
+            p.textBlocks = [c]
+            m.append(NSAttributedString(string: words + "\n", attributes: [.paragraphStyle: p, .font: UIFont.systemFont(ofSize: 17)]))
+        }
+        cell(0, 0, "one"); cell(0, 1, "b"); cell(1, 0, "c", 50); cell(1, 1, "d"); cell(2, 1, "alone")
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        v.attributedText = m
+        v.layoutIfNeeded()
+        // Who says no width has as much as another of them, and who is alone in its row has it all.
+        func x(_ i: Int) -> CGFloat { v.caretRect(for: v.position(from: v.beginningOfDocument, offset: i)!).minX }
+        XCTAssertEqual([0, 4, 6, 8, 10].map(x), [4, 149, 4, 54, 4])
+    }
+    func testWhatATextIsCalledByOthers() throws {
+        XCTAssertEqual(NSAttributedString.DocumentType("NSRTF"), .rtf)
+        let t = NSMutableAttributedString(string: "ab\u{FFFC}")
+        t.addAttribute(.attachment, value: NSTextAttachment(), range: NSRange(location: 2, length: 1))
+        XCTAssertFalse(t.prefersRTFD(in: NSRange(location: 0, length: 2)))
+        XCTAssertTrue(t.prefersRTFD(in: NSRange(location: 0, length: 3)))
+        // Names of UIKit's in a text of Swift's, there and back.
+        var s = AttributedString("words")
+        s.uiKit.textItemTag = "tag"
+        let old = NSAttributedString(s)
+        XCTAssertEqual(old.attribute(.textItemTag, at: 0, effectiveRange: nil) as? String, "tag")
+        XCTAssertEqual(try AttributedString(old, including: \.uiKit).uiKit.textItemTag, "tag")
+        let p = UIPasteConfiguration(typeIdentifiersForAcceptingClass: NSString.self), n = p.acceptableTypeIdentifiers.count
+        p.addTypeIdentifiers(forAccepting: NSURL.self)
+        XCTAssertGreaterThan(p.acceptableTypeIdentifiers.count, n)
+        XCTAssertEqual(UITraitCollection(resolvesNaturalAlignmentWithBaseWritingDirection: false).resolvesNaturalAlignmentWithBaseWritingDirection, false)
+    }
+    func testATaggerKnowsTheTermsOfAnApp() throws {
+        let own = NLTagScheme("Goods"), g = try NLGazetteer(dictionary: ["fruit": ["apple", "passion fruit"], "city": ["New York"]], language: nil), t = NLTagger(tagSchemes: [own])
+        XCTAssertEqual(g.label(for: "Apple"), "fruit")
+        XCTAssertNil(g.label(for: "passion"))
+        t.string = "An apple and a passion fruit in New York"
+        t.setGazetteers([g], for: own)
+        let s = t.string!
+        XCTAssertEqual(t.tags(in: s.startIndex..<s.endIndex, unit: .word, scheme: own, options: .omitWhitespace).map { $0.0?.rawValue ?? "-" }, ["Other", "fruit", "Other", "Other", "fruit", "fruit", "Other", "city", "city"])
+        XCTAssertEqual(t.tags(in: s.startIndex..<s.endIndex, unit: .word, scheme: own, options: [.omitWhitespace, .joinNames]).map { String(s[$0.1]) }, ["An", "apple", "and", "a", "passion fruit", "in", "New York"])
+        // A table for one language is silent in another.
+        t.string = "Une apple et une pomme dans la ville"
+        t.setGazetteers([try NLGazetteer(dictionary: ["fruit": ["apple"]], language: .english)], for: own)
+        XCTAssertEqual(t.tag(at: t.string!.range(of: "apple")!.lowerBound, unit: .word, scheme: own).0?.rawValue, "Other")
+        XCTAssertEqual(try NLGazetteer(data: g.data).label(for: "new york"), "city")
+        XCTAssertThrowsError(try NLGazetteer(data: Data([1, 2, 3]))) { XCTAssertEqual(($0 as NSError).domain, "com.apple.NLModelContainer") }
+    }
+    func testWordsAreAsFarApartAsTheirVectorsAre() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("places")
+        try NLEmbedding.write(["north": [0, 1], "far north": [0, 5], "east": [1, 0], "south": [0, -1]], language: .english, revision: 3, to: u)
+        let e = try NLEmbedding(contentsOf: u)
+        XCTAssertEqual([e.dimension, e.vocabularySize, e.revision], [2, 4, 3])
+        XCTAssertEqual(e.distance(between: "north", and: "far north"), 0, accuracy: 1e-6)
+        XCTAssertEqual(e.distance(between: "north", and: "east"), 2.squareRoot(), accuracy: 1e-6)
+        XCTAssertEqual(e.distance(between: "north", and: "south"), 2, accuracy: 1e-6)
+        XCTAssertEqual(e.neighbors(for: "north", maximumCount: 2).map(\.0), ["far north", "east"])
+        XCTAssertNil(e.vector(for: "up"))
+        XCTAssertNil(NLEmbedding.wordEmbedding(for: .thai))
+        XCTAssertFalse(try XCTUnwrap(NLContextualEmbedding(language: .english)).hasAvailableAssets)
+    }
+    func testItemsOfAMenuComeFromWhoHasTheFocus() {
+        final class Own: UITextView { override func provider(for e: UIDeferredMenuElement) -> UIDeferredMenuElement.Provider? { e.identifier.rawValue == "mine" ? .init { $0([UIAction(title: "Of the text") { _ in }]) } : nil } }
+        let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300)), v = Own(frame: w.bounds)
+        w.addSubview(v)
+        w.makeKeyAndVisible()
+        v.becomeFirstResponder()
+        let one = UIDeferredMenuElement.usingFocus(identifier: .init("mine"), shouldCacheItems: false), other = UIDeferredMenuElement.usingFocus(identifier: .init("other"), shouldCacheItems: false)
+        XCTAssertEqual(v.provider(for: one) != nil, true)
+        XCTAssertNil(v.provider(for: other))
+        w.isHidden = true
+    }
+    func testATextKeepsRoomForWordsToCome() throws {
+        let v = UITextView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+        (v.font, v.text, v.selectedRange) = (.systemFont(ofSize: 17), "one two", NSRange(location: 3, length: 0))
+        let after = v.caretRect(for: v.endOfDocument).minX, room = v.insertTextPlaceholder(with: CGSize(width: 50, height: 0))
+        v.layoutIfNeeded()
+        XCTAssertEqual(try XCTUnwrap(room.rects.first).rect.width, 50, accuracy: 0.01)
+        XCTAssertEqual(v.caretRect(for: v.endOfDocument).minX, after + 50, accuracy: 0.5)
+        v.remove(room)
+        XCTAssertEqual(v.text, "one two")
+        XCTAssertEqual(room.rects.count, 0)
+    }
+    func testATextTellsWhoAskedForItsMessages() {
+        let v = UITextView(), other = UITextView()
+        var changed = 0
+        let token = NotificationCenter.default.addObserver(of: v, for: .textDidChange) { m in if m.textView === v { changed += 1 } }
+        v.insertText("four ")
+        other.insertText("other")
+        NotificationCenter.default.removeObserver(token)
+        v.insertText("five ")
+        XCTAssertEqual(changed, 1)
+    }
+    func testAFieldOfAnAppDrawsItsWords() {
+        final class Own: UITextField {
+            var drawn: [String] = []
+            override func drawText(in r: CGRect) { drawn.append("text"); UIColor.red.setFill(); UIRectFill(r) }
+            override func drawPlaceholder(in r: CGRect) { drawn.append("placeholder"); super.drawPlaceholder(in: r) }
+        }
+        let f = Own(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+        (f.backgroundColor, f.placeholder) = (.white, "nothing")
+        func seen() -> Pixels { Pixels(UIGraphicsImageRenderer(size: f.bounds.size).image { f.layer.render(in: $0.cgContext) }) }
+        _ = seen()
+        XCTAssertEqual(f.drawn, ["placeholder"])
+        f.text = "words"
+        let p = seen()
+        XCTAssertEqual(f.drawn, ["placeholder", "text"])
+        let red = p.at(100, 20)
+        XCTAssertTrue(red[0] > 200 && red[1] < 90 && red[2] < 90, "\(red)")
+    }
+    func testWhatIsCarriedOfAText() {
+        let (s, m, c) = (NSTextStorage(string: "one two three four five six", attributes: [.font: UIFont.systemFont(ofSize: 17)]), NSLayoutManager(), NSTextContainer(size: CGSize(width: 80, height: 500)))
+        c.lineFragmentPadding = 0
+        m.addTextContainer(c)
+        s.addLayoutManager(m)
+        let one = UITextDragPreviewRenderer(layoutManager: m, range: NSRange(location: 4, length: 18))
+        XCTAssertGreaterThan(one.firstLineRect.minX, 0)
+        XCTAssertEqual(one.firstLineRect.maxY, one.bodyRect.isEmpty ? one.lastLineRect.minY : one.bodyRect.minY, accuracy: 0.01)
+        XCTAssertLessThan(one.lastLineRect.maxX, 80)
+        XCTAssertGreaterThan(one.image.size.height, 40)
     }
 }
 private struct Coming: TextAttribute {}

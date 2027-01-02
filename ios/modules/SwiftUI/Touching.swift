@@ -11,16 +11,15 @@
     /// The same for a gesture that begins later.
     func since(_ p: Point, _ speed: CGSize, _ as: Phase? = nil) -> Point { Point(phase: `as` ?? phase, at: at, start: p.at, time: time, began: p.time, speed: speed, box: box, two: two) }
     /// A place on the box's canvas, as one of these spaces has it.
-    func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint {
-        let own = box.frame, there = box.frame(in: s), p = s == .global ? p : box.brought(p)
-        return s == .local ? CGPoint(x: p.x - own.minX, y: p.y - own.minY) : CGPoint(x: p.x - own.minX + there.minX, y: p.y - own.minY + there.minY)
-    }
+    func place(_ p: CGPoint, _ s: CoordinateSpace) -> CGPoint { box.place(p, in: s) }
 }
 extension Point {
     /// The other way round: a place of one of these spaces, in the window
     func inWindow(_ q: CGPoint, _ s: CoordinateSpace) -> CGPoint {
-        let there = box.frame(in: s), all = box.frame(in: .global)
-        return s == .local ? CGPoint(x: q.x + all.minX, y: q.y + all.minY) : CGPoint(x: q.x - there.minX + all.minX, y: q.y - there.minY + all.minY)
+        if s == .global { return q }
+        let m = s == .local ? box : box.named(s)
+        guard let m else { let there = box.frame(in: s), all = box.frame(in: .global); return CGPoint(x: q.x - there.minX + all.minX, y: q.y - there.minY + all.minY) }
+        return m.shown(CGRect(x: q.x + m.frame.minX, y: q.y + m.frame.minY, width: 0, height: 0)).origin
     }
 }
 /// How fast a finger is: as its last step, by a fourth, and for the rest as the one before.
@@ -320,6 +319,7 @@ extension Box {
     }
     /// The view that gets a finger there: one of UIKit's, a scroll view's, or the one that all this is in.
     func under(_ p: CGPoint, _ v: UIView, _ e: UIEvent?) -> UIView? {
+        if let h = canvas?.chosen?.hit(p, v, e) { return h }
         let b = hit(p, e), p = b?.brought(p) ?? p
         if let h = b as? HostedBox, h.isHere { return h.view.hitTest(h.view.convert(p, from: v), with: e) ?? v }
         if let s = (b as? ScrollNode.ScrollBox)?.node as? ScrollNode, let inner = s.scroll { return inner.hitTest(inner.convert(p, from: v), with: e) ?? v }
@@ -396,6 +396,7 @@ extension Box {
         (stop, wants) = ({ p.press(false) }, { p.opensMenu && lies ? Menus.rest : nil })
     }
 }
+@MainActor private func chooser(_ g: some Gesture, _ b: Box) -> Rival { Rival(g, b, alone: true) }
 /// A finger, and those that may have it.
 @MainActor final class Touching {
     private var rivals: [Rival], start: CGPoint, began = Date(), last: CGPoint, lastTime = Date(), pace = Pace(), timer: Timer?, lifted = false, after: [() -> Void] = []
@@ -446,6 +447,7 @@ extension Box {
             if !kept, let q = b as? PressBox, !(inRow && q.isRow), let n = q.pressed { if q.env.isEnabled, !n.isOff { usual.append(Rival(press: n, q)) }; kept = !q.env.isEnabled || !n.isOff }
             // A link among the words opens by itself.
             if let t = b as? TextBox, t.env.isEnabled, let l = t.links.first(where: { $0.rects.contains { $0.contains(p) } }) { usual.append(Rival(TapGesture().onEnded { t.env.openURL(l.to) }, t, alone: true)) }
+            if let t = b as? TextBox, t.isChoosable { for g in t.choosing { usual.append(chooser(g, t)) } }
             guard let m = b as? Marked, m.env.isEnabled else { continue }
             // It is for other touches than this.
             if m.isDeaf { continue }

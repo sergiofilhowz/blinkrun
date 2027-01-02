@@ -38,6 +38,26 @@ import XCTest
         try await paste("!")
         XCTAssertEqual(b.told, [NSRange(location: 4, length: 0)])
     }
+    /// Several things come with a space between them, and one where they would run into the words that are there.
+    func testWhatIsPastedStandsApart() {
+        let f = UITextField(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+        window.addSubview(f); window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        f.becomeFirstResponder()
+        func pasted(_ all: [String], at i: Int) -> String? {
+            f.text = "words"
+            let p = f.position(from: f.beginningOfDocument, offset: i)!
+            f.selectedTextRange = f.textRange(from: p, to: p)
+            UIPasteboard.general.strings = all
+            f.paste(nil)
+            return f.text
+        }
+        XCTAssertEqual(pasted(["jay", "no"], at: 5), "words jay no")
+        f.smartInsertDeleteType = .no
+        XCTAssertEqual(pasted(["jay"], at: 5), "wordsjay")
+        (f.smartInsertDeleteType, f.isSecureTextEntry) = (.default, true)
+        XCTAssertEqual(pasted(["jay"], at: 5), "wordsjay")
+    }
     func testProvidersOfEveryKind() async throws {
         let bytes = NSItemProvider()
         bytes.registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) { [d = picture().pngData()] done in done(d, nil); return nil }

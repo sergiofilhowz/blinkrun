@@ -74,6 +74,7 @@
         guard !late.isEmpty else { return false }
         changes += 1
         (motion, isStill, overrides, calm, scrolls) = (late[0].how?.animation, late[0].how?.isStill == true, [:], [], late[0].how?.scrolls ?? ScrollSaid())
+        (saying, changed) = (late[0].how?.said ?? Transaction(), [:])
         turn += 1
         var turns = 0, all: [Node] = []
         while !late[0].nodes.isEmpty, turns < 10_000 {
@@ -109,13 +110,24 @@
         if !overrides.isEmpty, let a = n.told({ overrides[ObjectIdentifier($0)] }) { return a }
         return motion
     }
+    /// All that is said of this change, and what `transaction` makes of it for those under it
+    private var saying = Transaction(), changed: [ObjectIdentifier: Transaction] = [:]
+    func transaction(for n: Node) -> Transaction {
+        guard busy else { return Transaction() }
+        var t = (changed.isEmpty ? nil : n.told { changed[ObjectIdentifier($0)] }) ?? saying
+        (t.animation, t.disablesAnimations) = (motion(for: n), isStill(for: n))
+        return t
+    }
     func moves(under n: Node, _ a: Animation?) { if busy, !isStill { overrides[ObjectIdentifier(n)] = .some(a) } }
     func change(under n: Node, _ f: (inout Transaction) -> Void) {
         guard busy else { return }
-        var t = Transaction(animation: motion(for: n))
+        var t = transaction(for: n)
         t.disablesAnimations = isStill
         let was = t.animation
         f(&t)
+        for (isAway, end) in t.ends { Frame.after((isAway ? t.animation?.rests : t.animation?.lasts) ?? 0, end) }
+        t.ends = []
+        if !t.isPlain || !saying.isPlain { changed[ObjectIdentifier(n)] = t }
         if t.disablesAnimations { calm.insert(ObjectIdentifier(n)) }
         let now = t.disablesAnimations && !isStill ? nil : t.animation
         if now != was { overrides[ObjectIdentifier(n)] = .some(now) }
@@ -248,7 +260,7 @@
     private func go() {
         guard !busy else { return }
         busy = true
-        defer { busy = false; (motion, overrides, calm, isStill, scrolls) = (nil, [:], [], false, ScrollSaid()) }
+        defer { busy = false; (motion, overrides, calm, isStill, scrolls) = (nil, [:], [], false, ScrollSaid()); (saying, changed) = (Transaction(), [:]) }
         turn += 1
         sway()
         // A menu that is open says what has changed too.
@@ -260,7 +272,7 @@
             let all = CGRect(x: whole.minX + i.left, y: whole.minY + i.top, width: max(0, whole.width - i.left - i.right), height: max(0, whole.height - i.top - i.bottom))
             // The keyboard takes from the room at the bottom; how far it would go without is kept for those who don't mind.
             let covered = keys.map { $0 < all.maxY } ?? false, safe = covered ? CGRect(x: all.minX, y: all.minY, width: all.width, height: max(0, keys! - all.minY)) : all, own = covered ? all.maxY : nil
-            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); stir() }
+            if unplaced_ || last.map({ $0 != (whole, safe, own) }) ?? true { unplaced_ = false; last = (whole, safe, own); place(whole, safe, own); follow(); stir() }
             watching.removeAll { $0.node == nil || $0.node!.gone || !$0.node!.watched }
             let all = watching.compactMap { one in (one.node as? any Settling).map { (node: $0, acts: $0.acts || $0.isTold) } }
             // The rows that come into sight are made before anybody hears of how far it scrolled.
@@ -286,6 +298,13 @@
         }
         // Sizes that never come to rest are no reason to leave a canvas empty.
         draw()
+    }
+    /// Elements of a lazy container come or go before what is in sight of it.
+    var follows = false
+    private func follow() {
+        guard follows else { return }
+        follows = false
+        for one in watching { if let n = one.node as? any Lazy, !n.gone { n.follow(self) } }
     }
     /// A lazy container scrolled, or its rows got their views, since anybody was told.
     var rouses = false
@@ -488,7 +507,15 @@ final class HostView: UIView, AskedHost {
     /// A ground of the app's own that is under it, and heard with it
     weak var under: HostView?
     private func read() -> [NSObject] { (under?.host.read() ?? []) + host.read() }
-    override var part: AskedPart? { AskedPart(nil, Asked.isDeep ? [host.shown.shell(convert(bounds, to: nil), read(), byPlace: true)] : nil, byPlace: true) }
+    override var part: AskedPart? {
+        guard Asked.isDeep else { return AskedPart(byPlace: true) }
+        let b = host.shown, r = convert(bounds, to: nil), all = b.shell(r, read(), byPlace: true)
+        guard let words = host.canvas.chosen?.told(by: b) else { return AskedPart(nil, [all], byPlace: true) }
+        // Measured: two that are as large as a handle, and nowhere.
+        var p = AskedPart(nil, [words, all])
+        p.before = [0, 1].map { _ in b.shell(CGRect(x: 0, y: 0, width: 16.5, height: 16.5)) }
+        return p
+    }
     override func sizeThatFits(_ size: CGSize) -> CGSize { around(ProposedViewSize(size)) }
     /// What it shows and the margins around that, which the bars, the hour and the app's own make.
     private func around(_ p: ProposedViewSize) -> CGSize {
@@ -545,9 +572,9 @@ public struct UIHostingControllerSizingOptions: OptionSet, Sendable { public let
         if on.overrideUserInterfaceStyle != want, want != .unspecified || wanted { on.overrideUserInterfaceStyle = want; wanted = want != .unspecified }
     }
     private var wanted = false
-    open override var prefersStatusBarHidden: Bool { (isViewLoaded ? own.host.said(["statusBarHidden"])["statusBarHidden"]?.first as? Bool : nil) ?? super.prefersStatusBarHidden }
+    open override var prefersStatusBarHidden: Bool { (isViewLoaded ? own.host.statusBar.hidden : nil) ?? super.prefersStatusBarHidden }
     open override var prefersHomeIndicatorAutoHidden: Bool { (isViewLoaded ? own.host.said(["persistentSystemOverlays"])["persistentSystemOverlays"]?.first as? Visibility : nil).map { $0 == .hidden } ?? super.prefersHomeIndicatorAutoHidden }
-    open override var preferredStatusBarStyle: UIStatusBarStyle { (isViewLoaded ? own.host.hour : nil) ?? super.preferredStatusBarStyle }
+    open override var preferredStatusBarStyle: UIStatusBarStyle { (isViewLoaded ? own.host.statusBar.style ?? own.host.hour : nil) ?? super.preferredStatusBarStyle }
     open func sizeThatFits(in size: CGSize) -> CGSize { hostView.sizeThatFits(size) }
     open override var keyCommands: [UIKeyCommand]? { let all = (super.keyCommands ?? []) + (isViewLoaded ? own.host.commands : []); return all.isEmpty ? nil : all }
     public var sizingOptions: UIHostingControllerSizingOptions = []
@@ -598,7 +625,7 @@ final class HostContent: UIView, UIContentView, LineStarts {
 @MainActor protocol Showing { func shown(_ margins: EdgeInsets, _ least: CGFloat) -> any View }
 extension UIHostingConfiguration: Showing {
     func shown(_ margins: EdgeInsets, _ low: CGFloat) -> any View {
-        ZStack(alignment: .leading) { under; content.padding(EdgeInsets(top: top ?? margins.top, leading: leading ?? margins.leading, bottom: bottom ?? margins.bottom, trailing: trailing ?? margins.trailing)).frame(minWidth: least.width, minHeight: least.height ?? low, alignment: .leading) }
+        ZStack(alignment: .leading) { under.ignoresSafeArea(); content.padding(EdgeInsets(top: top ?? margins.top, leading: leading ?? margins.leading, bottom: bottom ?? margins.bottom, trailing: trailing ?? margins.trailing)).frame(minWidth: least.width, minHeight: least.height ?? low, alignment: .leading) }
     }
 }
 
@@ -687,26 +714,91 @@ extension Box {
     func frame(in s: CoordinateSpace) -> CGRect {
         switch s {
         case .local: return CGRect(origin: .zero, size: frame.size)
-        case .global: guard let canvas else { return frame }; return canvas.view.convert(frame, to: nil)
+        case .global: return shown(frame)
         case .named(let n):
-            for b in sequence(first: self, next: \.over) {
-                guard let m = b as? Marked, m.name == "coordinateSpace", (m.values[0] as? NamedCoordinateSpace)?.own == s else { continue }
-                return converted(to: m)
-            }
+            if let m = named(s) { return converted(to: m) }
             if n == AnyHashable("scrollView"), let r = scrolledRoom { return CGRect(x: -r.minX, y: -r.minY, width: frame.width, height: frame.height) }
             return frame(in: .global)
         }
     }
+    /// The view around it that named a space so.
+    func named(_ s: CoordinateSpace) -> Box? { sequence(first: self, next: \.over).first { b in (b as? Marked).map { $0.name == "coordinateSpace" && ($0.values[0] as? NamedCoordinateSpace)?.own == s } ?? false } }
     /// What the scroll view it is in shows, from where this box is.
     var scrolledRoom: CGRect? {
         guard let here = canvas?.view, let v = sequence(first: self, next: \.over).lazy.compactMap({ ($0 as? ScrollNode.ScrollBox)?.view }).first(where: { _ in true }) else { return nil }
         let r = v.bounds.inset(by: (v as? HostingScrollView)?.shown ?? v.contentInset)
         return (here === v ? r : v.convert(r, to: here)).offsetBy(dx: -frame.minX, dy: -frame.minY)
     }
-    func converted(to other: Box) -> CGRect {
-        guard let a = canvas?.view, let b = other.canvas?.view else { return frame }
-        let r = a === b ? frame : a.convert(frame, to: b)
-        return r.offsetBy(dx: -other.frame.minX, dy: -other.frame.minY)
+    func converted(to other: Box) -> CGRect { converted(frame, to: other) }
+    /// A part of its canvas, from where another box begins. What is turned on the way is all that holds it then.
+    func converted(_ r: CGRect, to other: Box) -> CGRect {
+        guard let a = canvas?.view, let b = other.canvas?.view else { return r }
+        let end = meets(other)
+        guard isTurned(below: end) || other.isTurned(below: end) else { return (a === b ? r : a.convert(r, to: b)).offsetBy(dx: -other.frame.minX, dy: -other.frame.minY) }
+        return r.through { other.into(out($0, end), end) }.offsetBy(dx: -other.frame.minX, dy: -other.frame.minY)
+    }
+    /// A part of its canvas, or a place there, in the window.
+    func shown(_ r: CGRect) -> CGRect {
+        guard let canvas else { return r }
+        return isTurned(below: nil) ? r.through { out($0, nil) } : canvas.view.convert(r, to: nil)
+    }
+    /// The nearest box that both are in, or one of them if the other is in it.
+    private func meets(_ other: Box) -> Box? {
+        if sequence(first: self, next: \.over).contains(where: { $0 === other }) { return other }
+        let all = Set(sequence(first: other, next: \.over).map(ObjectIdentifier.init))
+        return sequence(first: self, next: \.over).first { all.contains(ObjectIdentifier($0)) }
+    }
+    /// Whether a view around it, in `end`, is drawn larger, turned or moved with what is in it.
+    private func isTurned(below end: Box?) -> Bool {
+        guard self !== end else { return false }
+        var b = over
+        while let one = b, one !== end { if one.turns { return true }; b = one.over }
+        return false
+    }
+    /// A place of its canvas on that of a view around it, or in the window, as all between them make it.
+    private func out(_ p: CGPoint, _ end: Box?) -> CGPoint {
+        guard self !== end else { return p }
+        var p = p, here = canvas!.view, b = over
+        while let one = b, one !== end {
+            if let c = one.canvas?.view, c !== here { p = here.convert(p, to: c); here = c }
+            if one.turns, let t = one.turning3 { p = p.after(t) }
+            b = one.over
+        }
+        return here.convert(p, to: end?.canvas?.view)
+    }
+    /// The way back.
+    private func into(_ p: CGPoint, _ end: Box?) -> CGPoint {
+        guard self !== end else { return p }
+        var all: [Box] = [], b = over
+        while let one = b, one !== end { if one.turns { all.append(one) }; b = one.over }
+        var p = p, here = end?.canvas?.view
+        for one in all.reversed() {
+            guard let c = one.canvas?.view, let t = one.turning3 else { continue }
+            if c !== here { p = c.convert(p, from: here); here = c }
+            p = p.before(t) ?? p
+        }
+        return canvas!.view.convert(p, from: here)
+    }
+    /// Where a place in the window or on its canvas is in a space: as those between it and that space make it.
+    func place(_ p: CGPoint, in s: CoordinateSpace) -> CGPoint {
+        func own(_ b: Box, _ p: CGPoint) -> CGPoint { let p = b.brought(p); return CGPoint(x: p.x - b.frame.minX, y: p.y - b.frame.minY) }
+        guard let canvas else { return p }
+        switch s {
+        case .local: return own(self, p)
+        case .global: return canvas.view.convert(p, to: nil)
+        case .named:
+            if let m = named(s), let c = m.canvas { return own(m, c === canvas ? p : canvas.view.convert(p, to: c.view)) }
+            let there = frame(in: s), p = own(self, p)
+            return CGPoint(x: p.x + there.minX, y: p.y + there.minY)
+        }
+    }
+}
+extension CGRect {
+    /// What holds its corners once they went through this.
+    func through(_ f: (CGPoint) -> CGPoint) -> CGRect {
+        let a = f(origin), b = f(CGPoint(x: maxX, y: minY)), c = f(CGPoint(x: minX, y: maxY)), d = f(CGPoint(x: maxX, y: maxY))
+        let x = min(a.x, b.x, c.x, d.x), y = min(a.y, b.y, c.y, d.y)
+        return CGRect(x: x, y: y, width: max(a.x, b.x, c.x, d.x) - x, height: max(a.y, b.y, c.y, d.y) - y)
     }
 }
 

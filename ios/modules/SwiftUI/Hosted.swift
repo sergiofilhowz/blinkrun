@@ -72,7 +72,7 @@ extension UIView {
 extension UIViewRepresentable { static func viewNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ViewNode<Self>(Self.self, up, host, env) } }
 final class ViewNode<V: UIViewRepresentable>: Node {
     private var view: V?, coordinator: V.Coordinator?, own: V.UIViewType?, slots: [AnyObject?] = []
-    private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
+    private var context: V.Context { var c = V.Context(coordinator: coordinator!); (c.environment, c.transaction) = (env, host?.transaction(for: self) ?? Transaction()); return c }
     override func take(_ v: Any, _ env: EnvironmentValues) {
         // One that is as it was, with the same around it, isn't told again.
         if let view, !waiting, env.stamp == self.env.stamp, alike(view, v as! V) { return }
@@ -109,7 +109,7 @@ final class ViewNode<V: UIViewRepresentable>: Node {
 extension UIViewControllerRepresentable { static func controllerNode(_ up: Node?, _ host: Host?, _ env: EnvironmentValues) -> Node { ControllerNode<Self>(Self.self, up, host, env) } }
 final class ControllerNode<V: UIViewControllerRepresentable>: Node {
     private var view: V?, coordinator: V.Coordinator?, own: V.UIViewControllerType?, slots: [AnyObject?] = []
-    private var context: V.Context { var c = V.Context(coordinator: coordinator!); c.environment = env; return c }
+    private var context: V.Context { var c = V.Context(coordinator: coordinator!); (c.environment, c.transaction) = (env, host?.transaction(for: self) ?? Transaction()); return c }
     override func take(_ v: Any, _ env: EnvironmentValues) { if let view, !waiting, env.stamp == self.env.stamp, alike(view, v as! V) { return }; self.env = env; view = (v as! V); waiting = false; again() }
     override func again() {
         guard var v = view else { return }
@@ -265,12 +265,12 @@ final class AreaNode: Node {
         if !same(area.font, f) { area.font = f; resize() }
         telling = true
         if let rich {
-            let t = Text(rich.text).attributed(env)
+            let t = looks(rich.text)
             if area.attributedText != t { let at = area.selectedRange; area.attributedText = t; area.selectedRange = at; resize() }
         } else if area.text != text { area.text = text; resize() }
         let side = env.writingSide(text)
-        if spaced != env.lineSpacing || area.textAlignment != side { (spaced, area.textAlignment) = (env.lineSpacing, side); resize() }
-        if spaced > 0 {
+        if rich == nil, spaced != env.lineSpacing || area.textAlignment != side { (spaced, area.textAlignment) = (env.lineSpacing, side); resize() }
+        if rich == nil, spaced > 0 {
             let p = NSMutableParagraphStyle()
             (p.lineSpacing, p.alignment) = (spaced, side)
             area.typingAttributes[.paragraphStyle] = p
@@ -290,7 +290,25 @@ final class AreaNode: Node {
     /// What is chosen in the editor, as a selection in an attributed text
     private func here(_ t: AttributedString) -> AttributedTextSelection { Range(area.selectedRange, in: t).map { AttributedTextSelection(range: $0) } ?? AttributedTextSelection() }
     /// The next letters look as the selection says.
-    private func writes(_ s: AttributedTextSelection, _ t: AttributedString) { area.typingAttributes = Text(AttributedString("x", attributes: s.typingAttributes(in: t))).attributed(env).attributes(at: 0, effectiveRange: nil) }
+    private func writes(_ s: AttributedTextSelection, _ t: AttributedString) { area.typingAttributes = looks(AttributedString("x", attributes: s.typingAttributes(in: t))).attributes(at: 0, effectiveRange: nil) }
+    /// A text with looks as the view has it, where every paragraph has a style.
+    private func looks(_ t: AttributedString) -> NSAttributedString {
+        let m = NSMutableAttributedString(attributedString: Text(t).attributed(env)), s = m.string as NSString, side = env.writingSide(m.string)
+        m.enumerateAttribute(.foregroundColor, in: NSRange(location: 0, length: m.length)) { c, r, _ in if c == nil { m.addAttribute(.foregroundColor, value: UIColor.label, range: r) } }
+        var at = 0
+        while at < s.length {
+            let r = s.paragraphRange(for: NSRange(location: at, length: 0)), p = NSMutableParagraphStyle(), own = m.attribute(.paragraph, at: at, effectiveRange: nil) as? HeldParagraph
+            (p.alignment, p.lineSpacing, p.baseWritingDirection) = (own?.side.map { $0 == 0 ? .left : $0 == 1 ? .right : .center } ?? side, env.lineSpacing, own?.way ?? .natural)
+            switch own?.pitch {
+            case .exact(let h)?: (p.minimumLineHeight, p.maximumLineHeight) = (h, h)
+            case .sizes(let k, let more)?: if more == 0 { p.lineHeightMultiple = k } else { p.lineSpacing = more }
+            case nil: break
+            }
+            m.addAttribute(.paragraphStyle, value: p, range: r)
+            at = NSMaxRange(r)
+        }
+        return m
+    }
     private func typed(_ r: RichWords) {
         let old = r.text.wrappedValue, now = area.text ?? ""
         if String(old.characters) != now { r.text.wrappedValue = RichWords.written(now, in: old, (r.selection?.wrappedValue ?? AttributedTextSelection(insertionPoint: old.endIndex)).typingAttributes(in: old)); if String(r.text.wrappedValue.characters) != now { changed() } }

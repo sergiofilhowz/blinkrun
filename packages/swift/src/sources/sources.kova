@@ -305,39 +305,45 @@ fn imports_of(text: String, needs: mut List<String>) {
         if !line.contains("import ") {
             continue
         }
-        var next = false
-        var single = false
-        for word in line.split(" ") {
-            if word.len() == 0 {
-                continue
-            }
-            if next {
-                if KINDS_OF.contains(word) {
-                    single = true
-                    continue
-                }
-                let name: String = first_name(word)
-                if !needs.contains(name) {
-                    needs->push(own name)
-                }
-                if !single && word.contains(".") && !needs.contains(word) {
-                    needs->push(word.clone())
-                }
-                break
-            }
-            if word == "import" {
-                next = true
-            } else if !word.starts_with("@") && !BEFORE.contains(word) {
-                break
-            }
+        for one in line.split(";") {
+            import_of(one, mut needs)
         }
     }
 }
 
-// `Foo` of `Foo.Bar` and `Foo;`
+fn import_of(statement: String, needs: mut List<String>) {
+    var next = false
+    var single = false
+    for word in statement.split(" ") {
+        if word.len() == 0 {
+            continue
+        }
+        if next {
+            if KINDS_OF.contains(word) {
+                single = true
+                continue
+            }
+            let name: String = first_name(word)
+            if !needs.contains(name) {
+                needs->push(own name)
+            }
+            if !single && word.contains(".") && !needs.contains(word) {
+                needs->push(word.clone())
+            }
+            return
+        }
+        if word == "import" {
+            next = true
+        } else if !word.starts_with("@") && !BEFORE.contains(word) {
+            return
+        }
+    }
+}
+
+// `Foo` of `Foo.Bar`
 fn first_name(word: String) String {
     for i, c in word.bytes() {
-        if c == '.' || c == ';' || c == '\r' {
+        if c == '.' || c == '\r' {
             return word[..<i].clone()
         }
     }

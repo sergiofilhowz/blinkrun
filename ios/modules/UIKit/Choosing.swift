@@ -26,6 +26,8 @@ import CoreGraphics
     func tells(change: Bool)
     /// The app's say in the menu.
     func menu(_ usual: [UIMenuElement]) -> UIMenu?
+    func menuComes(_ a: any UIEditMenuInteractionAnimating)
+    func menuGoes(_ a: any UIEditMenuInteractionAnimating)
     /// Whether a finger there may begin, and that one did or is done.
     func begins(at p: CGPoint) -> Bool
     func ends()
@@ -36,6 +38,8 @@ extension Choice {
     func unit(_ i: Int, _ g: UITextGranularity) -> NSRange? { nil }
     func begins(at p: CGPoint) -> Bool { true }
     func ends() {}
+    func menuComes(_ a: any UIEditMenuInteractionAnimating) {}
+    func menuGoes(_ a: any UIEditMenuInteractionAnimating) {}
     var drawsEnds: Bool { false }
 }
 /// A view or a field of the system whose text can be chosen.
@@ -93,6 +97,8 @@ extension Choosable {
         return abs(a.midY - b.midY) < 1 && abs(p.x - a.midX) < abs(p.x - b.midX) ? w.location : NSMaxRange(w)
     }
 
+    /// While something else of the text has its menu, nothing tells what is chosen.
+    var isQuiet = false { didSet { shows(); own.field.setNeedsDisplay() } }
     /// The text has the keyboard from now on.
     func comes() { came = CACurrentMediaTime(); shows() }
     func goes() { close(); shows() }
@@ -107,7 +113,13 @@ extension Choosable {
         case 1:
             if let t = own as? UITextView, let i = t.item(at: p) { return t.takes(i) }
             guard own.takesCaret else { return own.chosen.length > 0 && inside(p) ? turn() : clear() }
-            if !own.keeper.isFirstResponder, !own.keeper.becomeFirstResponder() { return }
+            if !own.keeper.isFirstResponder {
+                // Words that are longer than their field stay where the finger saw them, and don't go to their end first.
+                let long = own as? UITextField
+                long?.stays = true
+                defer { long?.stays = false }
+                if !own.keeper.becomeFirstResponder() { return }
+            }
             if had, own.chosen.length > 0, inside(p) { return turn() }
             let to = stop(p)
             if had, own.chosen.length == 0, own.chosen.location == to { return turn() }
@@ -119,6 +131,13 @@ extension Choosable {
     }
     private func inside(_ p: CGPoint) -> Bool { own.parts(own.chosen).contains { $0.contains(p) } }
     private func clear() { close(); own.chosen = NSRange(location: own.chosen.location, length: 0) }
+    /// Chooses a word without the menu.
+    func takes(wordAt p: CGPoint) {
+        let w = word(index(p))
+        guard w.length > 0, own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
+        close()
+        own.chosen = w
+    }
     private func choose(_ r: NSRange) {
         guard own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
         if r.length > 0 { own.chosen = r }
@@ -153,14 +172,18 @@ extension Choosable {
             return
         }
         if let ends, ends.isHeld { return hold.state == .changed ? ends.goes(ends.convert(p, from: own.field)) : ends.lets() }
-        switch hold.state {
+        holds(hold.state, at: p)
+    }
+    /// A finger that stays takes the caret along, or the words that it goes over where there is none.
+    func holds(_ state: UIGestureRecognizer.State, at p: CGPoint) {
+        switch state {
         case .began, .changed:
             guard own.keeper.isFirstResponder || own.keeper.becomeFirstResponder() else { return }
             close()
             if own.takesCaret { own.chosen = NSRange(location: index(p), length: 0) }
             else {
                 let w = word(index(p)), was = own.chosen
-                if hold.state == .began || was.length == 0 { own.chosen = w } else { let a = min(was.location, w.location); own.chosen = NSRange(location: a, length: max(NSMaxRange(w), hold.state == .began ? 0 : NSMaxRange(was)) - a) }
+                if state == .began || was.length == 0 { own.chosen = w } else { let a = min(was.location, w.location); own.chosen = NSRange(location: a, length: max(NSMaxRange(w), state == .began ? 0 : NSMaxRange(was)) - a) }
             }
             look(at: own.edge(index(p)), p)
         default:
@@ -198,14 +221,21 @@ extension Choosable {
         var r = some ? own.parts(own.chosen).reduce(CGRect.null) { $0.union($1) } : own.edge(own.chosen.location)
         r = r.intersection(own.field.bounds)
         if r.isNull { return }
+        // Measured: a point nearer to a text of SwiftUI's that it is over.
+        if own is ChosenWords { r.origin.y += 1; r.size.height -= 1 }
         isOpen = true
-        Menus.words(m, at: r, of: own.field, by: own.keeper) { [weak self] in self?.isOpen = false; self?.shut = CACurrentMediaTime() }
+        EditMoves.tell { own.menuComes($0) }
+        Menus.words(m, at: r, of: own.field, by: own.keeper) { [weak self] in
+            guard let self else { return }
+            (isOpen, shut) = (false, CACurrentMediaTime())
+            EditMoves.tell { self.own.menuGoes($0) }
+        }
     }
 
     // MARK: The handles
     /// Puts them there, or takes them away, by what is chosen now.
     func shows() {
-        guard own.keeper.isFirstResponder, own.takesChoice, own.chosen.length > 0 || ends?.isHeld == true, let w = own.field.window else { ends?.removeFromSuperview(); ends = nil; return }
+        guard !isQuiet, own.keeper.isFirstResponder, own.takesChoice, own.chosen.length > 0 || ends?.isHeld == true, let w = own.field.window else { ends?.removeFromSuperview(); ends = nil; return }
         if let ends { return ends.setNeedsDisplay() }
         let e = ChoiceEnds(own, self)
         ends = e
@@ -234,14 +264,21 @@ final class ChoiceEnds: UIView {
     /// The end that stays, and how far the finger is from the one that it took.
     private struct Grip { let stays: Int, by: CGPoint, was: NSRange; var moves = false }
     var isHeld: Bool { grip != nil }
-    private func near(_ p: CGPoint, _ most: CGFloat = 22) -> Grip? {
-        let (a, b) = lines, all = [(true, a.map { CGPoint(x: $0.midX, y: $0.minY - Looks.handleOff) }, a), (false, b.map { CGPoint(x: $0.midX, y: $0.maxY + Looks.handleOff) }, b)]
-        let best = all.compactMap { one in one.1.map { (first: one.0, far: hypot($0.x - p.x, $0.y - p.y), line: one.2!) } }.filter { $0.far <= most }.min { $0.far < $1.far }
+    /// A finger that lands has to be near a dot, and one that holds on near a line. Of the two it is the one that is nearer along the words.
+    private func near(_ p: CGPoint, holds: Bool = false) -> Grip? {
+        let (a, b) = lines, off = Looks.handleOff
+        var best: (first: Bool, far: CGFloat, line: CGRect)?
+        for (first, line) in [(true, a), (false, b)] {
+            guard let line else { continue }
+            let far = hypot(line.midX - p.x, max(0, line.minY - off - p.y, p.y - line.maxY - off))
+            guard holds ? far <= 30 : hypot(line.midX - p.x, (first ? line.minY - off : line.maxY + off) - p.y) <= 22 else { continue }
+            if best == nil || far < best!.far { best = (first, far, line) }
+        }
         return best.map { Grip(stays: $0.first ? NSMaxRange(own.chosen) : own.chosen.location, by: CGPoint(x: $0.line.midX - p.x, y: $0.line.midY - p.y), was: own.chosen) }
     }
     override func hitTest(_ p: CGPoint, with event: UIEvent?) -> UIView? { near(p) == nil ? nil : self }
     /// A finger that holds on to what is chosen has an end that is near it.
-    func takes(_ p: CGPoint) -> Bool { grip = near(p, 30); return isHeld }
+    func takes(_ p: CGPoint) -> Bool { grip = near(p, holds: true); return isHeld }
     func goes(_ p: CGPoint) {
         guard let grip else { return }
         // The menu goes once the finger does.

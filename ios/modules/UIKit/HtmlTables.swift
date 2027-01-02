@@ -71,7 +71,7 @@ nonisolated struct HtmlColumn {
 }
 
 nonisolated extension HtmlText {
-    private struct Cell { let node: HtmlNode, look: HtmlLook, row: Int, rows: Int, column: Int, columns: Int, ground: CGColor?, lies: TextCell.Lies }
+    private struct Cell { let node: HtmlNode, look: HtmlLook, row: Int, rows: Int, column: Int, columns: Int, ground: CGColor?, lies: NSTextBlock.VerticalAlignment }
     private struct Grid {
         var cells: [Cell] = [], columns: [HtmlColumn] = [], spacing: CGFloat = 0
         /// What the table itself and the spaces between its cells take.
@@ -102,7 +102,7 @@ nonisolated extension HtmlText {
                 let wide = max(1, min(1000, one.values["colspan"].flatMap { Int($0) } ?? 1)), high = max(1, min(rows.count - y, one.values["rowspan"].flatMap { Int($0) } ?? 1)), own = x..<x + wide
                 for k in own { taken[k] = y + high }
                 while g.columns.count < own.upperBound { g.columns.append(HtmlColumn(fixed: g.columns.count < said.count ? said[g.columns.count] : nil)) }
-                let lies: TextCell.Lies = switch look.lies { case "top", "baseline", "text-top": .top; case "bottom", "text-bottom": .bottom; default: .middle }
+                let lies: NSTextBlock.VerticalAlignment = switch look.lies { case "top", "baseline", "text-top": .top; case "bottom", "text-bottom": .bottom; default: .middle }
                 g.cells.append(Cell(node: one, look: look, row: y, rows: high, column: x, columns: wide, ground: look.ground ?? row.2, lies: lies))
                 let inside = extent(of: one, look), side = sides(look), fixed = look.width ?? one.values["width"].flatMap { $0.hasSuffix("%") ? nil : HtmlSheet.length($0, look.size, bare: true) }
                 let share = look.share ?? one.values["width"].flatMap { $0.hasSuffix("%") ? Double($0.dropLast()).map { CGFloat($0) } : nil }
@@ -127,17 +127,17 @@ nonisolated extension HtmlText {
         return max(least, said ?? min(room, HtmlColumn.whole(g.columns) + g.around))
     }
     /// The cells of a table that stands in so much room.
-    func cells(_ n: HtmlNode, _ l: HtmlLook, _ room: CGFloat) -> [(HtmlNode, TextCell)] {
+    func cells(_ n: HtmlNode, _ l: HtmlLook, _ room: CGFloat) -> [(HtmlNode, NSTextTableBlock)] {
         let g = grid(n, l)
         guard !g.cells.isEmpty else { return [] }
         let whole = width(n, l, g, room), widths = HtmlColumn.widths(g.columns, whole - g.around)
-        var f = TableFrame(margin: l.margin, border: l.borders, padding: l.collapses ? [0, 0, 0, 0] : l.padding, inks: l.inks, ground: l.ground)
+        var f = TableFrame(margin: l.margin, border: l.borders, padding: l.collapses ? [0, 0, 0, 0] : l.padding, inks: l.inks.map(UIColor.init(cgColor:)), ground: l.ground.map(UIColor.init(cgColor:)))
         if l.centres { f.margin[3] = max(0, HtmlColumn.part((room - whole) / 2)) }
-        let table = TextTable(f, collapses: l.collapses)
+        let table = NSTextTable(f, collapses: l.collapses)
         return g.cells.map { c in
             let outer = widths[c.column..<c.column + c.columns].reduce(0, +) + g.spacing * CGFloat(c.columns - 1), m = l.collapses ? 0 : l.spacing.map { $0 / 2 } ?? 0.5
-            let own = TableFrame(margin: [m, m, m, m], border: c.look.borders, padding: c.look.padding, inks: c.look.inks, ground: c.ground)
-            return (c.node, TextCell(table, row: c.row, rows: c.rows, column: c.column, columns: c.columns, width: max(0, HtmlColumn.over(outer - sides(c.look))), frame: own, lies: c.lies))
+            let own = TableFrame(margin: [m, m, m, m], border: c.look.borders, padding: c.look.padding, inks: c.look.inks.map(UIColor.init(cgColor:)), ground: c.ground.map(UIColor.init(cgColor:)))
+            return (c.node, NSTextTableBlock(table, row: c.row, rows: c.rows, column: c.column, columns: c.columns, width: max(0, HtmlColumn.over(outer - sides(c.look))), frame: own, lies: c.lies))
         }
     }
     /// How wide what is in an element is: at least, where every line ends as soon as it may, and at most, where none ends by itself.

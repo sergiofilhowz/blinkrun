@@ -1,13 +1,12 @@
 // The way to iCloud, which ends at once: nobody is signed in, as on a simulator without an account. What is a person's own can't be had
 // without one. What is public could be read by anybody, but only from Apple's servers.
 
-public let CKAccountChangedNotification = NSNotification.Name.CKAccountChanged
 extension NSNotification.Name { public static let CKAccountChanged = NSNotification.Name("CKAccountChangedNotification") }
 @_foreign public enum CKAccountStatus: Int, Sendable { case couldNotDetermine, available, restricted, noAccount, temporarilyUnavailable }
 
 open class CKContainer: NSObject, @unchecked Sendable {
-    public typealias ApplicationPermissions = CKApplicationPermissions
-    public typealias ApplicationPermissionStatus = CKApplicationPermissionStatus
+    @_foreign("CKApplicationPermissions") public struct ApplicationPermissions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let userDiscoverability = Self(rawValue: 1) }
+    @_foreign("CKApplicationPermissionStatus") public enum ApplicationPermissionStatus: Int, Sendable { case initialState, couldNotComplete, denied, granted }
     public let containerIdentifier: String?
     private static let own = CKContainer(identifier: "iCloud." + (Bundle.main.bundleIdentifier ?? ""))
     public init(identifier: String) { containerIdentifier = identifier }
@@ -54,7 +53,7 @@ extension CKContainer {
     public func requestShareAccess(for: [URL]) async throws -> [URL: Result<Void, any Error>] { try await no() }
     // Who of somebody's friends has the app, as it was asked before iOS 17
     public typealias ApplicationPermissionBlock = CKContainer_Application_PermissionBlock
-    public enum Application { public typealias Permissions = CKApplicationPermissions; public typealias PermissionStatus = CKApplicationPermissionStatus; public typealias PermissionBlock = CKContainer_Application_PermissionBlock }
+    public enum Application { public typealias Permissions = CKContainer.ApplicationPermissions; public typealias PermissionStatus = CKContainer.ApplicationPermissionStatus; public typealias PermissionBlock = CKContainer_Application_PermissionBlock }
     public func discoverAllIdentities(completionHandler f: @escaping @Sendable ([CKUserIdentity]?, (any Error)?) -> Void) { none(f) }
     public func discoverUserIdentity(withEmailAddress: String, completionHandler f: @escaping @Sendable (CKUserIdentity?, (any Error)?) -> Void) { none(f) }
     public func discoverUserIdentity(withPhoneNumber: String, completionHandler f: @escaping @Sendable (CKUserIdentity?, (any Error)?) -> Void) { none(f) }
@@ -77,11 +76,9 @@ extension CKContainer {
     @discardableResult public func configuredWith<R>(configuration c: CKOperation.Configuration? = nil, group g: CKOperationGroup? = nil, body: (CKContainer) throws -> R) rethrows -> R { try body(self) }
     @discardableResult public func configuredWith<R>(configuration c: CKOperation.Configuration? = nil, group g: CKOperationGroup? = nil, body: @Sendable (CKContainer) async throws -> R) async rethrows -> R { try await body(self) }
 }
-public typealias CKContainer_Application_PermissionBlock = @Sendable (CKApplicationPermissionStatus, (any Error)?) -> Void
-public typealias CKContainer_Application_PermissionStatus = CKApplicationPermissionStatus
-public typealias CKContainer_Application_Permissions = CKApplicationPermissions
-@_foreign public struct CKApplicationPermissions: OptionSet, Sendable { public let rawValue: UInt; public init(rawValue: UInt) { self.rawValue = rawValue }; public static let userDiscoverability = Self(rawValue: 1) }
-@_foreign public enum CKApplicationPermissionStatus: Int, Sendable { case initialState, couldNotComplete, denied, granted }
+public typealias CKContainer_Application_PermissionBlock = @Sendable (CKContainer.ApplicationPermissionStatus, (any Error)?) -> Void
+public typealias CKContainer_Application_PermissionStatus = CKContainer.ApplicationPermissionStatus
+public typealias CKContainer_Application_Permissions = CKContainer.ApplicationPermissions
 extension CKError {
     static var signedOut: CKError { CKError(.notAuthenticated, userInfo: [NSLocalizedDescriptionKey: "This request requires an authenticated account"]) }
     static var offline: CKError { CKError(.networkUnavailable, userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."]) }
@@ -102,7 +99,6 @@ open class CKDatabase: NSObject, @unchecked Sendable {
     private func no<T>(writes: Bool = false) async throws -> T { await Task.yield(); throw why(writes: writes) }
     open func add(_ o: CKDatabaseOperation) { o.database = self; Self.line.addOperation(o) }
 
-    public enum RecordSavePolicy: Int, Sendable { case ifServerRecordUnchanged, changedKeys, allKeys }
     open func fetch(withRecordID i: CKRecord.ID, completionHandler f: @escaping @Sendable (CKRecord?, (any Error)?) -> Void) { none(f) }
     open func save(_ r: CKRecord, completionHandler f: @escaping @Sendable (CKRecord?, (any Error)?) -> Void) { none(writes: true, f) }
     open func delete(withRecordID i: CKRecord.ID, completionHandler f: @escaping @Sendable (CKRecord.ID?, (any Error)?) -> Void) { none(writes: true, f) }
@@ -151,7 +147,7 @@ open class CKDatabase: NSObject, @unchecked Sendable {
     @discardableResult open func configuredWith<R>(configuration c: CKOperation.Configuration? = nil, group g: CKOperationGroup? = nil, body: @Sendable (CKDatabase) async throws -> R) async rethrows -> R { try await body(self) }
     open func databaseChanges(since t: CKServerChangeToken?, resultsLimit: Int? = nil) async throws -> (modifications: [DatabaseChange.Modification], deletions: [DatabaseChange.Deletion], changeToken: CKServerChangeToken, moreComing: Bool) { try await no() }
     open func recordZoneChanges(inZoneWith z: CKRecordZone.ID, since t: CKServerChangeToken?, desiredKeys: [CKRecord.FieldKey]? = nil, resultsLimit: Int? = nil) async throws -> (modificationResultsByID: [CKRecord.ID: Result<RecordZoneChange.Modification, any Error>], deletions: [RecordZoneChange.Deletion], changeToken: CKServerChangeToken, moreComing: Bool) { try await no() }
-    public enum DatabaseChange { public struct Modification: Sendable { public let zoneID: CKRecordZone.ID }; public struct Deletion: Sendable { public enum Reason: Int, Sendable { case deleted, purged, encryptedDataReset }; public let zoneID: CKRecordZone.ID, reason: Reason } }
+    public enum DatabaseChange { public struct Modification: Sendable { public let zoneID: CKRecordZone.ID }; public struct Deletion: Sendable { public enum Reason: Sendable { case deleted, purged, encryptedDataReset }; public let zoneID: CKRecordZone.ID, reason: Reason } }
     public enum RecordZoneChange { public struct Modification: @unchecked Sendable { public let record: CKRecord }; public struct Deletion: Sendable { public let recordID: CKRecord.ID, recordType: CKRecord.RecordType } }
 }
 
@@ -160,9 +156,22 @@ open class CKDatabase: NSObject, @unchecked Sendable {
 /// Each says to everybody who waits for it what a database would have said.
 open class CKOperation: Operation, @unchecked Sendable {
     public typealias ID = String
-    open class Configuration: NSObject, @unchecked Sendable { open var container: CKContainer?, qualityOfService = QualityOfService.default, allowsCellularAccess = true, isLongLived = false, timeoutIntervalForRequest: TimeInterval = 60, timeoutIntervalForResource: TimeInterval = 604_800; public override init() { super.init() } }
+    static func newID() -> String { let n = String(UInt64.random(in: 0 ... .max), radix: 16, uppercase: true); return String(repeating: "0", count: 16 - n.count) + n }
+    open class Configuration: NSObject, @unchecked Sendable { open var container: CKContainer?, qualityOfService = QualityOfService.default, allowsCellularAccess = true, isLongLived = false, timeoutIntervalForRequest: TimeInterval = 60, timeoutIntervalForResource: TimeInterval = 604_800; public override init() { super.init() }
+        fileprivate final var own: String { "timeoutForRequest=\(NSNumber(value: timeoutIntervalForRequest)), discretionary=Infers Disc" }
+        open override var description: String { _said("CKOperationConfiguration", own) }
+    }
     open var configuration: Configuration! = Configuration(), group: CKOperationGroup?, longLivedOperationWasPersistedBlock: (() -> Void)?
-    public let operationID: ID = UUID().uuidString
+    public let operationID: ID = newID()
+    open override var description: String {
+        let first: String = switch queuePriority { case .veryLow: "Very Low"; case .low: "Low"; case .high: "High"; case .veryHigh: "Very High"; default: "Normal (default)" }
+        let how: String = switch qualityOfService { case .userInteractive: "User Interactive"; case .userInitiated: "User Initiated"; case .utility: "Utility"; case .background: "Background"; default: "Default (default)" }
+        return _said("\(NSStringFromClass(type(of: self)))", "queuePriority=\(first), operationID=\(operationID), resolvedConfig={ \(configuration.own) }, qos=\(how)")
+    }
+    open override var debugDescription: String {
+        func yes(_ b: Bool) -> String { b ? "YES" : "NO" }
+        return "<\(NSStringFromClass(type(of: self))) 0x\(String(UInt(bitPattern: ObjectIdentifier(self)), radix: 16)) isFinished=\(yes(isFinished)) isReady=\(yes(isReady)) isCancelled=\(yes(isCancelled)) isExecuting=\(yes(isExecuting))>"
+    }
     // What a configuration says now, as it was said to the operation itself before
     open var allowsCellularAccess: Bool { get { configuration.allowsCellularAccess } set { configuration.allowsCellularAccess = newValue } }
     open var container: CKContainer? { get { configuration.container } set { configuration.container = newValue } }
@@ -179,11 +188,12 @@ open class CKOperationGroup: NSObject, NSSecureCoding, @unchecked Sendable {
     @_foreign("CKOperationGroupTransferSize") public enum TransferSize: Int, Sendable { case unknown, kilobytes, megabytes, tensOfMegabytes, hundredsOfMegabytes, gigabytes, tensOfGigabytes, hundredsOfGigabytes }
     public let operationGroupID: String
     open var defaultConfiguration: CKOperation.Configuration! = .init(), name: String?, quantity = 0, expectedSendSize = TransferSize.unknown, expectedReceiveSize = TransferSize.unknown
-    public override init() { operationGroupID = UUID().uuidString; super.init() }
+    public override init() { operationGroupID = CKOperation.newID(); super.init() }
+    open override var description: String { _said("CKOperationGroup", "operationGroupID=\(operationGroupID), defaultConfiguration=\(defaultConfiguration.map { "\($0)" } ?? "(null)")\(name.map { ", name=\($0)" } ?? "")") }
     public static var supportsSecureCoding: Bool { true }
     public func encode(with c: NSCoder) { c.encode(operationGroupID, forKey: "OperationGroupID"); c.encode(name, forKey: "Name"); c.encode(quantity, forKey: "Quantity"); c.encode(expectedSendSize.rawValue, forKey: "ExpectedSendSize"); c.encode(expectedReceiveSize.rawValue, forKey: "ExpectedReceiveSize") }
     public required init(coder c: NSCoder) {
-        operationGroupID = c.decodeObject(of: NSString.self, forKey: "OperationGroupID") as String? ?? UUID().uuidString
+        operationGroupID = c.decodeObject(of: NSString.self, forKey: "OperationGroupID") as String? ?? CKOperation.newID()
         super.init()
         (name, quantity) = (c.decodeObject(of: NSString.self, forKey: "Name") as String?, c.decodeInteger(forKey: "Quantity"))
         (expectedSendSize, expectedReceiveSize) = (TransferSize(rawValue: c.decodeInteger(forKey: "ExpectedSendSize")) ?? .unknown, TransferSize(rawValue: c.decodeInteger(forKey: "ExpectedReceiveSize")) ?? .unknown)
@@ -239,7 +249,7 @@ open class CKFetchDatabaseChangesOperation: CKDatabaseOperation, @unchecked Send
     fileprivate override func fails(_ e: CKError) { fetchDatabaseChangesResultBlock?(.failure(e)); fetchDatabaseChangesCompletionBlock?(nil, false, e) }
 }
 open class CKFetchRecordZoneChangesOperation: CKDatabaseOperation, @unchecked Sendable {
-    open class ZoneConfiguration: NSObject, @unchecked Sendable { open var previousServerChangeToken: CKServerChangeToken?, resultsLimit = 0, desiredKeys: [CKRecord.FieldKey]?; public override init() { super.init() }; public convenience init(previousServerChangeToken: CKServerChangeToken? = nil, resultsLimit: Int? = nil, desiredKeys: [CKRecord.FieldKey]? = nil) { self.init(); (self.previousServerChangeToken, self.resultsLimit, self.desiredKeys) = (previousServerChangeToken, resultsLimit ?? 0, desiredKeys) } }
+    open class ZoneConfiguration: NSObject, @unchecked Sendable { public init?(coder: NSCoder) { unready("an archive of a CKFetchRecordZoneChangesOperation.ZoneConfiguration") }; open var previousServerChangeToken: CKServerChangeToken?, resultsLimit = 0, desiredKeys: [CKRecord.FieldKey]?; public override init() { super.init() }; public convenience init(previousServerChangeToken: CKServerChangeToken? = nil, resultsLimit: Int? = nil, desiredKeys: [CKRecord.FieldKey]? = nil) { self.init(); (self.previousServerChangeToken, self.resultsLimit, self.desiredKeys) = (previousServerChangeToken, resultsLimit ?? 0, desiredKeys) } }
     open var recordZoneIDs: [CKRecordZone.ID]?, configurationsByRecordZoneID: [CKRecordZone.ID: ZoneConfiguration]?, fetchAllChanges = true, recordWasChangedBlock: ((CKRecord.ID, Result<CKRecord, any Error>) -> Void)?, recordChangedBlock: ((CKRecord) -> Void)?, recordWithIDWasDeletedBlock: ((CKRecord.ID, CKRecord.RecordType) -> Void)?
     open var recordZoneChangeTokensUpdatedBlock: ((CKRecordZone.ID, CKServerChangeToken?, Data?) -> Void)?, recordZoneFetchResultBlock: ((CKRecordZone.ID, Result<(serverChangeToken: CKServerChangeToken, clientChangeTokenData: Data?, moreComing: Bool), any Error>) -> Void)?, fetchRecordZoneChangesResultBlock: ((Result<Void, any Error>) -> Void)?, fetchRecordZoneChangesCompletionBlock: (((any Error)?) -> Void)?
     public override init() { super.init() }
