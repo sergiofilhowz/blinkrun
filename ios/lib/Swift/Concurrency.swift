@@ -296,6 +296,20 @@ func _backTo(_ actor: Int) {
     if actor == 0 { _giveActor() } else { _enterActor(unsafeBitCast(actor, to: AnyObject.self)) }
 }
 
+@_native("rt.placed") func _placed(_ code: Int) -> Int
+// A function that knows which actor it belongs to, `@isolated(any)`: its code, and what it holds
+struct _Placed {
+    let code: Int, held: Int
+    var isolation: (any Actor)? {
+        let place = _placed(code)
+        if place == 1 { return MainActor.shared }
+        if place == 0 || (place & 3 == 3 && held == 0) { return nil }
+        let at = place & 3 == 3 ? held + place >> 2 : place >> 2
+        let actor = UnsafePointer<AnyObject?>(bitPattern: at)!.pointee
+        return actor.map { $0 as! any Actor }
+    }
+}
+
 // ---- what is set when it is first asked for ----
 
 // A variable that isn't in a body has a word before it: 0, 1 once it is set, and meanwhile twice the stack that sets it, and 1

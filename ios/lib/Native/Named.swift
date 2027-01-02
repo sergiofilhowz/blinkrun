@@ -56,6 +56,12 @@ public func _written(_ object: AnyObject) -> [String] {
 /// The functions being called, the last one first, a line of each: module, function, address and how far into it
 @_native("rt.calls") public func _calls() -> String
 
+/// The protocol of this name that Objective-C knows, as `any P`
+public func _protocolNamed(_ name: String) -> Any.Type? {
+    let found = _named("P:" + name)
+    return found == 0 ? nil : unsafeBitCast(found, to: Any.Type.self)
+}
+
 @_native("rt.class_named") func _named(_ name: String) -> Int
 /// The class of this name: `Module.Name`, what `@objc(Name)` says, or one of Apple's in what the program has. One that is inside of another
 /// type goes by what `_nameInside` says.

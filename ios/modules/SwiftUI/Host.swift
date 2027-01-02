@@ -652,12 +652,11 @@ extension Box {
         case .named(let n):
             for b in sequence(first: self, next: \.over) {
                 guard let m = b as? Marked, m.name == "coordinateSpace", (m.values[0] as? NamedCoordinateSpace)?.own == s else { continue }
-                // It begins where its view was drawn, which is at a whole pixel; that of a stack is where the stack is.
-                let between = sequence(first: self, next: \.over).prefix { $0 !== m }
-                if between.last(where: { !($0 is FixedSize) && !($0 is Marked) }) is Arranged { return converted(to: m) }
+                // It begins where its view was drawn, which is at a whole pixel.
                 let at = m.frame(in: .global).origin, k = m.env.displayScale
                 func off(_ v: CGFloat) -> CGFloat { let d = v - (v * k).rounded() / k; return abs(d) < 1e-9 ? 0 : d }
-                return converted(to: m).offsetBy(dx: off(at.x), dy: off(at.y))
+                let r = converted(to: m).offsetBy(dx: off(at.x), dy: off(at.y))
+                return CGRect(x: abs(r.minX) < 1e-9 ? 0 : r.minX, y: abs(r.minY) < 1e-9 ? 0 : r.minY, width: r.width, height: r.height)
             }
             if n == AnyHashable("scrollView"), let r = scrolledRoom { return CGRect(x: -r.minX, y: -r.minY, width: frame.width, height: frame.height) }
             return frame(in: .global)

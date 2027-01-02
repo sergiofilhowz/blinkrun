@@ -1,6 +1,7 @@
 import std
 import swiftc::code
 import swiftc::lang
+import swiftc::raw
 
 // Closures and functions inside of functions: what they see of what is around them, and how they
 // come by it.
@@ -726,6 +727,9 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
     }
     let id: u32 = m->instance(key)
     let context: Val = m->make_context(v.node)
+    if (m.w.types.at(v.type).a & lang::FUN_ERASED) != 0 && !v.bare {
+        m->note_place(m.entries[usize(id)], v.node, type)
+    }
     m.at = at
     let to: u32 = m.c->number(i64(m.entries[usize(id)]))
     if (m.w.types.at(v.type).a & lang::FUN_C) != 0 {
@@ -746,6 +750,70 @@ pub fn (m: mut Maker)->solid(v: Val) Val {
         return m->owed(out)
     }
     return out
+}
+
+// Keeps which actor the closure `node` is in, whose code begins at `code`, for who asks it.
+fn (m: mut Maker)->note_place(code: u64, node: u32, type: u32) {
+    let home: lang::Home = m.homes.get(node) ?? lang::Home.Anywhere
+    if home == lang::Home.Main {
+        m.actors_of->put(code, 1)
+        return
+    }
+    var shared: u32 = m->said_actor(node, type)
+    var self: u32 = 0
+    if shared == 0 {
+        let of: lang::ActorOf = m.w->actor_of(m.frames[m.at].decl)
+        if (
+            home != lang::Home.Actor
+            && !(home == lang::Home.Caller && of.whose == lang::Whose.Param)
+        ) {
+            return
+        }
+        match of.whose {
+            lang::Whose.Unknown => return
+            lang::Whose.Shared => shared = of.at
+            lang::Whose.Itself => self = m.w->self_decl(of.at)
+            lang::Whose.Param => {
+                let d: lang::Decl = m.w.decl(m.frames[m.at].decl)
+                self = m.local_at(m.w.params[usize(d.info) + usize(of.at)].node)
+            }
+        }
+    }
+    if shared != 0 {
+        m->keep_shared(code, shared)
+        return
+    }
+    let list: u32 = m->seen_by(node)
+    let whole: u32 = m->context_type(list)
+    let l: Layout = m->layout(whole)
+    for i in 0..<usize(m.lists[usize(list)]) {
+        let f: FieldAt = m.field_at(l, i)
+        if m.lists[usize(list) + 1 + i] == self && m.kind_of(f.type) != lang::Kd.Stored {
+            m.actors_of->put(code, u64(m->box_at(whole) + f.at) * 4 + 3)
+        }
+    }
+}
+
+// The global actor that a closure says that it belongs to, or that its type does; or 0
+fn (m: mut Maker)->said_actor(node: u32, type: u32) u32 {
+    let mods: u32 = m.w.field(m.w.node(node).a, lang::CL_MODS)
+    let decl: u32 = m.frames[m.at].decl
+    let said: u32 = m.w->actor_among(mods, decl, m.w.decl(decl).file)
+    if said != 0 {
+        return said
+    }
+    return m.w.actor_in(type)
+}
+
+// The actor that `type` shares is put where who asks for that of this code finds it.
+fn (m: mut Maker)->keep_shared(code: u64, type: u32) {
+    let at: u64 = m.data->room(8, 8)
+    raw::set64(at, 0)
+    m.actors_of->put(code, at * 4 + 2)
+    let actor: u32 = m->shared_actor(type)
+    if actor != 0 {
+        m.c->store(code::AS_64, m.c->number(i64(at)), 0, actor)
+    }
 }
 
 // Where a closure belongs: where it says, where it goes, or where it is written.
@@ -793,6 +861,7 @@ pub fn (m: mut Maker)->function_value(
                 key.called = m.frames[m.at].called
             }
             let id: u32 = m->instance(key)
+            m->note_decl(id, decl, 0)
             if (d.flags & lang::D_LOCAL) == 0 {
                 return m->code_value(id, of)
             }
@@ -822,12 +891,34 @@ pub fn (m: mut Maker)->function_value(
         )
     }
     if empty || self.form == Vf.Nothing {
-        return m->code_value(m->instance(key), of)
+        let plain: u32 = m->instance(key)
+        m->note_decl(plain, decl, 0)
+        return m->code_value(plain, of)
     }
     key.kind = Ik.Bound
     let held: Val = m->solid(self)
     key.node = held.type
-    return m->holding(m->instance(key), held, of)
+    let bound: u32 = m->instance(key)
+    m->note_decl(bound, decl, held.type)
+    return m->holding(bound, held, of)
+}
+
+// Keeps which actor a declared function belongs to that is a value now: `held` is the type of the
+// `self` that it holds, or 0.
+fn (m: mut Maker)->note_decl(id: u32, decl: u32, held: u32) {
+    let code: u64 = m.entries[usize(id)]
+    match m.w->home_of(decl) {
+        lang::Home.Main => m.actors_of->put(code, 1)
+        lang::Home.Actor => {
+            let of: lang::ActorOf = m.w->actor_of(decl)
+            if of.whose == lang::Whose.Shared {
+                m->keep_shared(code, of.at)
+            } else if of.whose == lang::Whose.Itself && held != 0 && m->is_object(held) {
+                m.actors_of->put(code, u64(m->box_at(held)) * 4 + 3)
+            }
+        }
+        _ => {}
+    }
 }
 
 // ---- calls of values ----

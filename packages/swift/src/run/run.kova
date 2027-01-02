@@ -466,7 +466,7 @@ fn begin_streams(at: u64) {
 const NO_CODE: String = "not ready: a pointer in the place of a method that isn't the implementation of one"
 
 // What the compiler answers, each by its place here
-const ASKS: [68]String = [
+const ASKS: [70]String = [
     "trap",
     "unready",
     "try_failed",
@@ -496,6 +496,8 @@ const ASKS: [68]String = [
     "rt.message",
     "rt.message_holder",
     "rt.symbol",
+    "rt.placed",
+    "rt.goes",
     "rt.calls",
     "rt.inside_any",
     "rt.class_named",
@@ -964,7 +966,7 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             let type: u32 = r.m.info_types.get(asked(1)) ?? 0
             put_kova_text(asked(0), r.m.w.objc_class(type))
         }
-        "meta_cast" => return r->meta_cast(asked(0), asked(1))
+        "meta_cast", "rt.goes" => return r->meta_cast(asked(0), asked(1))
         "meta_of" => return r->meta_of(asked(0))
         "rt.reflect_count" => return r->reflect_count(asked(0), asked(1))
         "rt.reflect_label" => {
@@ -1006,6 +1008,7 @@ fn (r: mut Runner)->answer_function(name: String, io: std::Io) u64!std::IoError 
             put_kova_text(asked(0), calls)
         }
         "rt.symbol" => return r->symbol(text_of(asked(0), asked(1)))
+        "rt.placed" => return r.m.actors_of.get(asked(0)) ?? 0
         "rt.system_told" => return try r->system_told(io)
         "rt.file_closes" => {
             r->file_closes(i32.wrap(i64.wrap(asked(0))))

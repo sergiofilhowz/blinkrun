@@ -115,6 +115,9 @@ pub struct Maker {
     pub data: Store,
     // Declarations whose bodies are checked
     checked: List<bool>,
+    // Code of functions that know where they belong, `@isolated(any)`: 1 for the main actor, the
+    // place of an actor that a type shares + 2, or that of its own in what the function holds + 3.
+    pub actors_of: Map<u64, u64>,
     // Texts of the program by their address
     texts: Map<String, u64>,
     globals: Map<u32, u64>,
@@ -345,6 +348,7 @@ pub fn Maker.new(w: own lang::Program, data: Store, doors: Store) Maker {
         info_types: Map<u64, u32>.new(),
         data: data,
         checked: List<bool>.new(),
+        actors_of: Map<u64, u64>.new(),
         texts: Map<String, u64>.new(),
         globals: Map<u32, u64>.new(),
         revealed: Map<u32, u32>.new(),

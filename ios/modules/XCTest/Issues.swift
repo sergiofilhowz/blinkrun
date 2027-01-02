@@ -192,11 +192,26 @@ extension XCTestObservation {
     public func testCase(_ c: XCTestCase, didFailWithDescription d: String, inFile f: String?, atLine l: Int) {}
 }
 @preconcurrency public final class XCTestObservationCenter: NSObject, @unchecked Sendable {
-    public static let shared = XCTestObservationCenter()
+    @objc(sharedTestObservationCenter) public static let shared = XCTestObservationCenter()
     private var all: [any XCTestObservation] = []
-    public func addTestObserver(_ o: any XCTestObservation) { if !all.contains(where: { $0 === o }) { all.append(o) } }
+    /// By its name, one whose class became an observer while the tests run
+    @objc(addTestObserver:) func add(named o: AnyObject) { addTestObserver(o as? any XCTestObservation ?? Later(o)) }
+    @nonobjc public func addTestObserver(_ o: any XCTestObservation) { if !all.contains(where: { $0 === o }) { all.append(o) } }
     public func removeTestObserver(_ o: any XCTestObservation) { all.removeAll { $0 === o } }
     func tell(_ f: @MainActor (any XCTestObservation) -> Void) { for o in all { here { f(o) } } }
+}
+/// Tells an object what it has a method for.
+private final class Later: NSObject, XCTestObservation {
+    let to: AnyObject
+    init(_ o: AnyObject) { to = o }
+    private func tell(_ name: String, _ a: Any, _ b: Any? = nil) { let s = Selector(name); if s.fits(to) { s.send(to: to, a, b) } }
+    func testBundleWillStart(_ b: Bundle) { tell("testBundleWillStart:", b) }
+    func testBundleDidFinish(_ b: Bundle) { tell("testBundleDidFinish:", b) }
+    func testSuiteWillStart(_ s: XCTestSuite) { tell("testSuiteWillStart:", s) }
+    func testSuiteDidFinish(_ s: XCTestSuite) { tell("testSuiteDidFinish:", s) }
+    func testCaseWillStart(_ c: XCTestCase) { tell("testCaseWillStart:", c) }
+    func testCaseDidFinish(_ c: XCTestCase) { tell("testCaseDidFinish:", c) }
+    func testCase(_ c: XCTestCase, didRecord i: XCTIssue) { tell("testCase:didRecordIssue:", c, i) }
 }
 public let XCTestErrorDomain = "com.apple.XCTestErrorDomain"
 @_foreign("related decl 'e' for XCTestErrorCode") public struct XCTestError: _BridgedStoredNSError, @unchecked Sendable {

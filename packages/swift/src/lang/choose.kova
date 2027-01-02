@@ -81,6 +81,11 @@ fn (w: mut Program)->look_in(type: u32, name: u32, by_type: bool, file: u32) {
     }
     match t.kind {
         Kd.Nominal => w->look_in_nominal(type, name, by_type, file)
+        Kd.Function => {
+            if (t.a & FUN_ERASED) != 0 && name == W_ISOLATION {
+                w->look_in(w->core_of(W_X_PLACED, []), name, by_type, file)
+            }
+        }
         Kd.Dynamic => {
             w->look_in(t.a, name, by_type, file)
             // What a protocol has for everyone has this very `Self`.

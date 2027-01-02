@@ -687,11 +687,7 @@ pub fn (w: mut Program)->read_type(node: u32, at: Where) u32 {
                             }
                         }
                     }
-                    W_ISOLATED => {
-                        if w.whole {
-                            flags |= FUN_ERASED
-                        }
-                    }
+                    W_ISOLATED => flags |= FUN_ERASED
                     _ => {
                         if w.actors.contains(one.a) {
                             let actor: u32 = w->type_named(one.a, at.ctx, at.file)
@@ -1008,8 +1004,11 @@ fn (w: mut Program)->apply_name(node: u32, decl: u32, base: u32, args: u32, at: 
             return T_ERROR
         }
     } else if own_count > 0 {
-        // (`Outer.Name(…)` in an expression says nothing of its arguments, even inside of `Name`.)
-        if w.is_inside(at.ctx, decl) && !(w.open_holes && base != 0) {
+        // (`Outer.Name(…)` and `Module.Name(…)` in an expression say nothing of its arguments, even
+        // inside of `Name`.)
+        let said: Node = w.node(node)
+        let led: bool = said.kind == Nk.Member || (said.kind == Nk.TypeName && said.c != 0)
+        if w.is_inside(at.ctx, decl) && !(w.open_holes && (base != 0 || led)) {
             for i in (total - own_count)..<total {
                 list->push(w->own_arg(w.generics[usize(g)].all[i]))
             }

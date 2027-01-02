@@ -551,6 +551,10 @@ pub struct Program {
     pub hidden: Map<u64, u32>,
     // The storage of a wrapped variable: the call that makes it
     pub wrappers: Map<u32, u32>,
+    // `@Wrapper var x: T` in a body: the type of its `_x`, by the node that stands for it; and
+    // where the first `x = …` makes that one, which it is
+    under_types: Map<u32, u32>,
+    pub firsts: Map<u32, u32>,
     // The wrapped variables of classes whose wrappers go by the object that they are in: what reads
     // and writes them so, or 0
     through: Map<u32, u32>,
@@ -762,6 +766,8 @@ pub fn Program.new(config: own Config, atoms: own Atoms) Program {
         picks: List<Pick>.new(),
         hidden: Map<u64, u32>.new(),
         wrappers: Map<u32, u32>.new(),
+        under_types: Map<u32, u32>.new(),
+        firsts: Map<u32, u32>.new(),
         through: Map<u32, u32>.new(),
         through_of: Map<u32, u32>.new(),
         unwatched: Map<u32, u32>.new(),

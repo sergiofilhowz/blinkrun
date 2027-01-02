@@ -880,6 +880,16 @@ fn (m: mut Maker)->aim(node: u32) Aim {
 fn (m: mut Maker)->aim_name(node: u32, n: lang::Node, x: Names) Aim {
     let p: lang::Pick = x.main
     let d: lang::Decl = m.w.decl(p.decl)
+    let first: u32 = m.w.firsts.get(node) ?? 0
+    let wrapper: ?Bind = m.find(first)
+    if first != 0 && wrapper != null {
+        // It makes the wrapper.
+        var out: Aim = Aim.at(wrapper.val)
+        out.place.shaky = true
+        out.safe = true
+        out.r = Request.of(first, 0, 0, m.mark())
+        return out
+    }
     if (d.flags & lang::D_LOCAL) != 0 && m.w.holder(p.decl) == 0 {
         let found: ?Bind = m.find(p.decl)
         if found == null && (d.flags & lang::D_COMPUTED) != 0 {

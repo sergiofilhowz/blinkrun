@@ -169,9 +169,10 @@ struct TextFinder {
         while i < all.upperBound {
             let c = u[i], before: UInt16 = i > all.lowerBound ? u[i - 1] : 32
             guard c == 43 || c == 40 || TextFinder.isDigit(c), !TextFinder.isPlain(before), ![36, 43, 44, 45, 46, 47, 64, 95, 0xA3, 0x20AC].contains(before) else { i += 1; continue }
-            guard let end = phone(i) else { while i < all.upperBound, TextFinder.isDigit(u[i]) || u[i] == c { i += 1 }; continue }
+            guard let end = phone(i) else { i += 1; while c != 40, i < all.upperBound, TextFinder.isDigit(u[i]) || u[i] == c { i += 1 }; continue }
             let (to, more) = more(end)
-            found.append(NSPhoneNumberCheckingResult(NSRange(i..<to), text(i..<end) + more))
+            let words = text(i..<end).split(separator: " ").joined(separator: " ")
+            found.append(NSPhoneNumberCheckingResult(NSRange(i..<to), words + more))
             i = to
         }
     }
@@ -181,7 +182,8 @@ struct TextFinder {
         var i = from, groups: [Int] = [], ends: [Int] = [], between: [UInt16] = [], plus = false, open = false
         if u[i] == 43 { plus = true; i += 1 }
         while i < all.upperBound, groups.count < 8 {
-            if u[i] == 40, !open { open = true; i += 1 }
+            // Before brackets there is only what calls another country: `1 (888) 555-5512`.
+            if u[i] == 40, !open { if !plus, groups.first ?? 0 > 1 { break }; open = true; i += 1 }
             let s = i
             while i < all.upperBound, TextFinder.isDigit(u[i]) { i += 1 }
             guard i > s else { break }
@@ -190,10 +192,11 @@ struct TextFinder {
             var closed = false
             if open, i < all.upperBound, u[i] == 41 { (open, closed) = (false, true); i += 1; ends[ends.count - 1] = i }
             guard i < all.upperBound else { break }
-            if [32, 160].contains(u[i]) { i += 1; if i + 1 < all.upperBound, [45, 0x2013].contains(u[i]), u[i + 1] == 32 { i += 2 } }
+            if [32, 160].contains(u[i]) { i += 1; if i + 1 < all.upperBound, [45, 0x2013].contains(u[i]), u[i + 1] == 32 { i += 2 }; while closed, i < all.upperBound, u[i] == 32 { i += 1 } }
             else if [45, 46, 47, 0x2010, 0x2011, 0x2013].contains(u[i]) { i += 1 }
             else if u[i] != 40, !(closed && TextFinder.isDigit(u[i])) { break }
         }
+        if open { return nil }
         while let e = ends.last {
             let after: UInt16 = e < all.upperBound ? u[e] : 32
             if fits(groups, between, plus, text(from..<min(from + 4, e))), !TextFinder.isPlain(after), !(after == 37 || after == 64) { return e }

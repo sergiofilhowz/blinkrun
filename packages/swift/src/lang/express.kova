@@ -2281,7 +2281,7 @@ pub fn (w: mut Program)->path_step(decl: u32, before: u32) u32 {
     if (d.flags & D_SETTABLE) == 0 || (d.flags & D_LET) != 0 {
         return W_BIG_KEY_PATH
     }
-    if w.decl(w.type_around(d.parent)).kind.is_class() || (d.flags & D_NONMUTATING) != 0 {
+    if w.holder(decl) != 0 && !w->lies_in_base(decl) {
         return W_BIG_REFERENCE_WRITABLE_KEY_PATH
     }
     if (d.flags & D_WRAPPED) != 0 {

@@ -777,7 +777,9 @@ fn (w: Program).is_function_given(value: u32) bool {
     }
     let decl: u32 = w.picked_at(at).decl
     let d: Decl = w.decl(decl)
-    return (d.kind == Dk.Function && (d.flags & D_LOCAL) != 0) || w.is_lent(decl)
+    // (`let f = { … }`, whose closure is one that stays only if it is given to who keeps it)
+    let named: bool = d.kind == Dk.Var && (d.flags & D_LET) != 0 && w.rules.named.len() > 0
+    return ((d.kind == Dk.Function || named) && (d.flags & D_LOCAL) != 0) || w.is_lent(decl)
 }
 
 // The parameter that the argument number `i` of a list is given for, a place in `params`; or 0

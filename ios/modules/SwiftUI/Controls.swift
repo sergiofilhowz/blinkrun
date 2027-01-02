@@ -312,6 +312,10 @@ public struct NavigationLink<Label: View, Destination: View>: Basic {
     public nonisolated init<V: Hashable>(tag: V, selection: Binding<V?>, @ViewBuilder destination: () -> Destination, @ViewBuilder label: () -> Label) { self.init(isActive: Binding(get: { selection.wrappedValue == tag }, set: { if $0 { selection.wrappedValue = tag } else if selection.wrappedValue == tag { selection.wrappedValue = nil } }), destination: destination, label: label) }
     public nonisolated init<V: Hashable>(destination: Destination, tag: V, selection: Binding<V?>, @ViewBuilder label: () -> Label) { self.init(tag: tag, selection: selection, destination: { destination }, label: label) }
 }
+extension NavigationLink {
+    /// Where it leads is for the column beside it where there is one, which a phone hasn't.
+    public nonisolated func isDetailLink(_ is: Bool) -> some View { self }
+}
 extension NavigationLink where Label == Text {
     public nonisolated init(_ k: LocalizedStringKey, isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination) { self.init(isActive: isActive, destination: destination) { Text(k) } }
     @_disfavoredOverload public nonisolated init<S: StringProtocol>(_ s: S, isActive: Binding<Bool>, @ViewBuilder destination: () -> Destination) { self.init(isActive: isActive, destination: destination) { Text(s) } }

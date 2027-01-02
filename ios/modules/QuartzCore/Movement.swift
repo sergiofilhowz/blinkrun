@@ -407,12 +407,14 @@ extension CAKeyframeAnimation {
         // It stops where the last of the times is, and doesn't go along the line that closes the path if none is given for that.
         if !isPaced, let k = keyTimes, k.count > 1, k.count <= all.count { all.removeLast(all.count + 1 - k.count) }
         guard !all.isEmpty else { return nil }
+        // In a piece that the path doesn't have, for which there is a time, it is nowhere.
+        if !isPaced, let k = keyTimes, k.count > all.count + 1, t >= k[all.count].doubleValue { return (.zero, .zero) }
         func point(_ c: [CGPoint], _ t: CGFloat) -> CGPoint { let u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; return CGPoint(x: k[0] * c[0].x + k[1] * c[1].x + k[2] * c[2].x + k[3] * c[3].x, y: k[0] * c[0].y + k[1] * c[1].y + k[2] * c[2].y + k[3] * c[3].y) }
         func lengths(_ c: [CGPoint]) -> [CGFloat] { var sum: CGFloat = 0, was = c[0], out: [CGFloat] = [0]; for k in 1...32 { let p = point(c, CGFloat(k) / 32); sum += hypot(p.x - was.x, p.y - was.y); was = p; out.append(sum) }; return out }
         if calculationMode == .discrete {
-            // From one point to the next at once: the one where it ends is the last of them.
-            let i = min(piece(t, max(all.count, min(all.count + 1, keyTimes?.count ?? .max))) { _ in 1 }.0, all.count), c = all[min(i, all.count - 1)]
-            return (i < all.count ? c[0] : c[3], CGPoint(x: c[3].x - c[0].x, y: c[3].y - c[0].y))
+            // It is where each piece begins, and never at the end of the last.
+            let c = all[piece(t, all.count) { _ in 1 }.0]
+            return (c[0], CGPoint(x: c[3].x - c[0].x, y: c[3].y - c[0].y))
         }
         var (i, u) = piece(t, all.count) { Double(lengths(all[$0])[32]) }
         if isPaced {

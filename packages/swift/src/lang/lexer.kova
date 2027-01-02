@@ -518,7 +518,8 @@ fn (p: mut Parser)->condition_one(i: usize) Answer {
         // `$Embedded`: a feature
         end = p.word_end(at + 1)
         let feature: u32 = p->intern_range(at + 1, end)
-        return Answer{ at: end, yes: p.config.is_set(p.config.features, feature, at) }
+        let yes: bool = has_feature(p.src[(at + 1)..<end], p.language_at(at)[0] >= 6)
+        return Answer{ at: end, yes: yes || p.config.is_set(p.config.features, feature, at) }
     }
     if end == at {
         p->fail(u32(at), "a condition of #if")
@@ -536,9 +537,8 @@ fn (p: mut Parser)->condition_one(i: usize) Answer {
     let past: usize = p.past_group(open)
     if word == W_SWIFT || word == W_COMPILER || word == W_X_COMPILER_VERSION {
         var version: [2]u32 = [6, 4]
-        let own_one: usize = p.config.more_at(at)
-        if word == W_SWIFT && own_one > 0 {
-            version = p.config.more[own_one - 1].language
+        if word == W_SWIFT {
+            version = p.language_at(at)
         }
         return Answer{ at: past, yes: p.version_holds(from, version) }
     }
@@ -561,10 +561,25 @@ fn (p: mut Parser)->condition_one(i: usize) Answer {
                 yes = p.config.modules.contains(other)
             }
         }
-        W_HAS_FEATURE, W_HAS_ATTRIBUTE => yes = p.config.is_set(p.config.features, name, at)
+        W_HAS_FEATURE => {
+            yes = (
+                has_feature(p.src[from..<p.word_end(from)], p.language_at(at)[0] >= 6)
+                || p.config.is_set(p.config.features, name, at)
+            )
+        }
+        W_HAS_ATTRIBUTE => yes = has_attribute(p.src[from..<p.word_end(from)])
         _ => p->fail(u32(at), "a condition of #if that is known")
     }
     return Answer{ at: past, yes: yes }
+}
+
+// The language that the text at `at` is in
+fn (p: Parser).language_at(at: usize) [2]u32 {
+    let own_one: usize = p.config.more_at(at)
+    if own_one > 0 {
+        return p.config.more[own_one - 1].language
+    }
+    return [6, 4]
 }
 
 // `>=6.0` or `<6.0`, for what has that version.

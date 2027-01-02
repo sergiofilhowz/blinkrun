@@ -1,0 +1,67 @@
+// What `#if hasFeature(…)`, `#if $…` and `#if hasAttribute(…)` say of a Swift 6.4 whoever asks.
+// What a module asks for beside that is among what its files are read with. `six`: they are in the
+// language mode of Swift 6, which has what Swift 5 may ask for.
+fn has_feature(name: String, six: bool) bool {
+    match name {
+        "AsyncAwait", "EffectfulProp", "MarkerProtocol", "Actors", "ConcurrentFunctions" => {
+            return true
+        }
+        "RethrowsProtocol", "GlobalActors", "Sendable", "InheritActorContext" => return true
+        "ImplicitSelfCapture", "UnsafeInheritExecutor", "PrimaryAssociatedTypes2" => return true
+        "SpecializeAttributeWithAvailability", "UnavailableFromAsync" => return true
+        "NoAsyncAvailability", "AssociatedTypeAvailability", "Macros" => return true
+        "FreestandingExpressionMacros", "FreestandingMacros", "AttachedMacros" => return true
+        "ExtensionMacros", "ExtensionMacroAttr", "ExpressionMacroDefaultArguments" => return true
+        "MoveOnly", "MoveOnlyResilientTypes", "MoveOnlyPartialConsumption" => return true
+        "ParameterPacks", "LexicalLifetimes", "RetroactiveAttribute" => return true
+        "TypedThrows", "OptionalIsolatedParameters", "AssociatedTypeImplements" => return true
+        "BitwiseCopyable", "BitwiseCopyable2", "NoncopyableGenerics" => return true
+        "NoncopyableGenerics2", "ConformanceSuppression", "SendingArgsAndResults" => return true
+        "BorrowingSwitch", "IsolatedAny", "IsolatedAny2", "ObjCImplementation" => return true
+        "NonescapableTypes", "MemorySafetyAttributes", "ValueGenericsNameLookup" => return true
+        "AsyncExecutionBehaviorAttributes", "InlineArrayTypeSugar" => return true
+        "NonexhaustiveAttribute", "SE427NoInferenceOnExtension" => return true
+        "ConciseMagicFile", "ForwardTrailingClosures", "StrictConcurrency" => return six
+        "BareSlashRegexLiterals", "DeprecateApplicationMain" => return six
+        "ImportObjcForwardDeclarations", "DisableOutwardActorInference" => return six
+        "IsolatedDefaultValues", "GlobalConcurrency", "InferSendableFromCaptures" => return six
+        "ImplicitOpenExistentials", "RegionBasedIsolation", "DynamicActorIsolation" => return six
+        "NonfrozenEnumExhaustivity", "GlobalActorIsolatedTypesUsability" => return six
+        _ => return false
+    }
+}
+
+fn has_attribute(name: String) bool {
+    match name {
+        "available", "attached", "freestanding", "autoclosure", "escaping", "convention" => {
+            return true
+        }
+        "discardableResult", "dynamicCallable", "dynamicMemberLookup", "frozen" => return true
+        "globalActor", "inlinable", "usableFromInline", "inline", "main", "testable" => return true
+        "objc", "nonobjc", "objcMembers", "propertyWrapper", "resultBuilder" => return true
+        "requires_stored_property_inits", "warn_unqualified_access" => return true
+        "UIApplicationMain", "NSApplicationMain", "unchecked", "preconcurrency" => return true
+        "Sendable", "retroactive", "backDeployed", "NSCopying", "NSManaged" => return true
+        "GKInspectable", "IBAction", "IBOutlet", "IBDesignable", "IBInspectable" => return true
+        "IBSegueAction", "isolated", "concurrent", "unsafe", "safe", "unknown" => return true
+        "implementation", "abi", "nonexhaustive", "specialized", "export", "c" => return true
+        "section", "used", "exclusivity", "differentiable", "derivative" => return true
+        "transpose", "noDerivative", "_exported", "_spi", "_spiOnly" => return true
+        "_spi_available", "_implementationOnly", "_disfavoredOverload" => return true
+        "_documentation", "_marker", "_silgen_name", "_semantics", "_transparent" => return true
+        "_alwaysEmitIntoClient", "_backDeploy", "_specialize", "_cdecl" => return true
+        "_fixed_layout", "_implements", "_nonEphemeral", "_noImplicitCopy" => return true
+        "_optimize", "_originallyDefinedIn", "_typeEraser", "_weakLinked" => return true
+        "_unsafeInheritExecutor", "_inheritActorContext", "_implicitSelfCapture" => return true
+        "_unavailableFromAsync", "_lifetime", "_addressable", "_addressableSelf" => return true
+        "_addressableForDependencies", "_moveOnly", "_rawLayout", "_extern" => return true
+        "_expose", "_section", "_used", "_eagerMove", "_noEagerMove" => return true
+        "_lexicalLifetimes", "_hasStorage", "_preInverseGenerics" => return true
+        "_allowFeatureSuppression", "_staticInitializeObjCMetadata" => return true
+        "_dynamicReplacement", "_assemblyVision", "_effects", "_foreign" => return true
+        "_private", "_show_in_interface", "_objcImplementation", "_restatedObjCConformance" => {
+            return true
+        }
+        _ => return false
+    }
+}

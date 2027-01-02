@@ -177,7 +177,7 @@ fn (a: Domain).is_same(b: Domain) bool {
 
 // ---- what is asked of types and modules ----
 
-fn (w: Program).main_actor() u32 {
+pub fn (w: Program).main_actor() u32 {
     return w.core_type(W_BIG_MAIN_ACTOR)
 }
 

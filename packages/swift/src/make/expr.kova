@@ -1103,8 +1103,16 @@ fn (m: mut Maker)->base_value(node: u32, p: lang::Pick) Val {
         }
     }
     let of: u32 = m->type_of_node(node)
-    if m.kind_of(of) == lang::Kd.Module {
-        return Val.nothing(lang::T_VOID)
+    match m.kind_of(of) {
+        lang::Kd.Module => return Val.nothing(lang::T_VOID)
+        lang::Kd.Function => {
+            if m.kind_of(p.base) == lang::Kd.Nominal {
+                // `f.isolation`
+                let v: Val = m->link(node)
+                return m->loaded(m->solid(v)).as_type(p.base)
+            }
+        }
+        _ => {}
     }
     return m->link(node)
 }
