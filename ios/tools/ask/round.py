@@ -581,8 +581,9 @@ def turn(q):
 
 
 TYPES = re.compile(r"typeText|typeKey|XCUIKeyboardKey|[bB]ecomeFirstResponder|FocusState|defaultFocus|searchFields|[tT]extFields|textViews|\.keyboards")
-SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker|WKWebView|\bWeb(View|Page)\b
-    |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteboard|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
+SYSTEMS = re.compile(r"""UIActivityViewController|ShareLink|file(Importer|Exporter|Mover)|UIDocument(Picker|Browser|Interaction)|PHPicker|[pP]hotosPicker|UIImagePicker
+    |type\s*=\s*[\\"']*(?:datetime-local|date|time|month|week)\b # a page has the app's language and region, but for these fields of it
+    |SFSafari|ASWebAuth|request\w*Authorization|requestAccess|MF(Mail|Message)Compose|QLPreview|quickLookPreview|UIPasteControl|PasteButton|springboard|InterruptionMonitor|Apple(Languages|Locale)""", re.X)
 
 
 def kept(folder):
@@ -593,7 +594,7 @@ def kept(folder):
         return None
     if any(fnmatch.fnmatch(os.path.basename(folder), h) for h in listed):
         return "hold.txt"
-    said = "\n".join(read(f) for f in glob.glob(os.path.join(folder, "**/*.swift"), recursive=True))
+    said = "\n".join(read(f) for end in ("swift", "html", "htm", "js") for f in glob.glob(os.path.join(folder, "**/*." + end), recursive=True))
     if re.search(r"\btypeKey\b", said):
         return "it uses typeKey, after which a phone shows no keyboard of its own any more"
     if os.path.isdir(os.path.join(folder, "Project")) and "XCUIApplication" not in said:  # words for the compiler: nobody opens its app
@@ -813,6 +814,8 @@ def serve(phone, errands):
                 phone.busy, phone.ahead, phone.over = True, seconds, passed() + seconds
                 following = None if any(e[3] for e in part) else beside.submit(lambda: ready(phone, errands.next(phone)))  # nothing beside who measures time
                 todo = [(q, [u for u, _ in us]) for q, us, _, _ in part if units(q)]
+                if todo and passed() + seconds > HARD - 45:  # what was before it took far longer than thought: it's for the next round
+                    todo = []
                 if todo:
                     phone.turn(dark)
                     phone.falls += not chunk(phone, todo)

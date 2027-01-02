@@ -420,7 +420,7 @@ final class Wheel: UIScrollView, UIScrollViewDelegate {
         switch p {
         case .day: day(r, ", ")
         case .hour: String(system: "{0} o’clock", one: "{0} o’clock", halves ? (r % 24 + 11) % 12 + 1 : r % 24)
-        case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m) }()
+        case .minute: { let m = r % round(p) * max(1, min(30, minuteInterval)); return datePickerMode == .countDownTimer ? String(system: "{0} min", one: "{0} min", m) : String(system: "{0} minutes", one: "{0} minute", m, written: words(p, r)) }()
         case .hours: String(system: "{0} hours", one: "{0} hour", r)
         default: words(p, r)
         }

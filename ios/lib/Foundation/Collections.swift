@@ -8,7 +8,7 @@ func eachUntilStopped<S: Sequence>(_ all: S, _ body: (S.Element, UnsafeMutablePo
 func same(_ a: Any, _ b: Any) -> Bool {
     if let a = a as? AnyHashable, let b = b as? AnyHashable, a == b { return true }
     if let x = boxed(a), let y = boxed(b) { return x.isEqual(y) }
-    return type(of: a) is AnyClass && type(of: b) is AnyClass && a as AnyObject === b as AnyObject
+    return type(of: a) is AnyClass && type(of: b) is AnyClass && _EveryObject(it: a as AnyObject).isEqual(b)
 }
 /// As Swift has it, for a key: "a" is the same one whether it comes as a String or as an NSString.
 func plainKey(_ key: Any) -> AnyHashable {

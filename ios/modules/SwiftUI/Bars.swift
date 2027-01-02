@@ -587,7 +587,7 @@ final class StackNode<C: View>: Node, Navigates, Covers, Turns, Flows, Splits, S
         return all
     }
     private func head(_ i: Int, _ n: Notes) -> Head {
-        let at = n.seeks(in: self), under = at == .under
+        let at = n.seeks(in: self), under = at == .under || at == .pulled
         let large = !n.isSought && isLarge(i, n)
         return Head(large: large, tall: (large ? ScreenBox.tall(env) + n.more : 0) + (n.climbs ? ScreenBox.high : 0), tight: large || n.slides != nil || under && !n.isSought && env.verticalSizeClass != .compact, drawer: at == .bottom || n.isSought ? nil : at, closes: n.seek?.ask.isOffered == true && !n.climbs, scheme: n.scheme, isSolid: n.grounds == .visible, named: n.named?.same, slides: n.slides, climbs: n.climbs)
     }

@@ -917,6 +917,21 @@ pub fn (w: mut Program)->erase(type: u32) u32 {
     match t.kind {
         Kd.Opened => return t.a
         Kd.Member => return w->bound(type, w.env)
+        // `func twice() -> some P` of an `any P`: another type for each that may be in it.
+        Kd.Opaque => {
+            let any: u32 = w->bound(type, w.env)
+            if w.types.kind(any) != Kd.Any {
+                return any
+            }
+            // Of a `some Sequence<Element>` it isn't known either what the `Element` is.
+            var list: List<u32> = w.types.list_of(any).clone()
+            for i in 0..<(list.len() / 2) {
+                if w.types.has(list[2 * i + 1], HAS_OPENED) {
+                    list[2 * i + 1] = 0
+                }
+            }
+            return w.types->make(Kd.Any, w->erase(w.types.at(any).a), list)
+        }
         Kd.Nominal => {
             var list: List<u32> = w.types.list_of(type).clone()
             for i in 0..<list.len() {

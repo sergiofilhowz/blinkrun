@@ -53,6 +53,7 @@ public func logb(_ x: CGFloat) -> CGFloat { CGFloat(logb(x.native)) }
     public var x: CGFloat, y: CGFloat
     public init() { (x, y) = (0, 0) }
     public init(x: CGFloat, y: CGFloat) { (self.x, self.y) = (x, y) }
+    public func equalTo(_ b: CGPoint) -> Bool { self == b }
     public init(x: Double, y: Double) { (self.x, self.y) = (CGFloat(x), CGFloat(y)) }
     public init(x: Int, y: Int) { (self.x, self.y) = (CGFloat(x), CGFloat(y)) }
     public static var zero: CGPoint { CGPoint() }
@@ -65,6 +66,7 @@ public func logb(_ x: CGFloat) -> CGFloat { CGFloat(logb(x.native)) }
     public var width: CGFloat, height: CGFloat
     public init() { (width, height) = (0, 0) }
     public init(width: CGFloat, height: CGFloat) { (self.width, self.height) = (width, height) }
+    public func equalTo(_ b: CGSize) -> Bool { self == b }
     public init(width: Double, height: Double) { (self.width, self.height) = (CGFloat(width), CGFloat(height)) }
     public init(width: Int, height: Int) { (self.width, self.height) = (CGFloat(width), CGFloat(height)) }
     public static var zero: CGSize { CGSize() }
@@ -143,6 +145,7 @@ public func CGVectorMake(_ dx: CGFloat, _ dy: CGFloat) -> CGVector { CGVector(dx
         let x = max(minX, b.minX), y = max(minY, b.minY), w = min(maxX, b.maxX) - x, h = min(maxY, b.maxY) - y
         return w < 0 || h < 0 ? .null : CGRect(x: x, y: y, width: w, height: h)
     }
+    public func equalTo(_ b: CGRect) -> Bool { self == b }
     public func intersects(_ b: CGRect) -> Bool {
         guard !isNull, !b.isNull else { return false }
         return min(maxX, b.maxX) > max(minX, b.minX) && min(maxY, b.maxY) > max(minY, b.minY)
@@ -207,15 +210,12 @@ public func CGVectorMake(_ dx: CGFloat, _ dy: CGFloat) -> CGVector { CGVector(dx
     }
 }
 extension CGPoint {
-    public func equalTo(_ other: CGPoint) -> Bool { self == other }
     public func applying(_ t: CGAffineTransform) -> CGPoint { CGPoint(x: t.a * x + t.c * y + t.tx, y: t.b * x + t.d * y + t.ty) }
 }
 extension CGSize {
-    public func equalTo(_ other: CGSize) -> Bool { self == other }
     public func applying(_ t: CGAffineTransform) -> CGSize { CGSize(width: t.a * width + t.c * height, height: t.b * width + t.d * height) }
 }
 extension CGRect {
-    public func equalTo(_ other: CGRect) -> Bool { self == other }
     public func applying(_ t: CGAffineTransform) -> CGRect {
         guard !isNull, !isInfinite else { return self }
         let a = CGPoint(x: minX, y: minY).applying(t), b = CGPoint(x: maxX, y: minY).applying(t), c = CGPoint(x: minX, y: maxY).applying(t), d = CGPoint(x: maxX, y: maxY).applying(t)

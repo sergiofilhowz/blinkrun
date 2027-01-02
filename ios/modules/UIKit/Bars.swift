@@ -764,7 +764,7 @@ extension UINavigationControllerDelegate {
     /// The controller's view with the bars over it.
     private final class Screens: UIView, ToolGround {
         private unowned let own: UINavigationController
-        private let room = Panel(wraps: true)
+        private let room = Panel()
         private(set) weak var shown: UIViewController?
         /// It has no stack any more, and hears with the next layout that it goes.
         fileprivate var last: UIViewController?

@@ -137,6 +137,40 @@ open class NSObject: NSObjectProtocol, Equatable, Hashable, CustomStringConverti
     public final var hashValue: Int { hash }
 }
 
+/// What Apple's Swift gives to an object of a class that isn't below NSObject, for who has it as an `AnyObject`. The compiler puts
+/// these in the object's place, so they have nothing but it.
+struct _EveryObject {
+    let it: AnyObject
+    var superclass: AnyClass? { _EveryClass(it: type(of: it)).superclass() }
+    func isKind(of type: AnyClass) -> Bool { _EveryClass(it: Swift.type(of: it)).isSubclass(of: type) }
+    func isMember(of type: AnyClass) -> Bool { Swift.type(of: it) == type }
+    func isProxy() -> Bool { false }
+    func isEqual(_ object: Any?) -> Bool {
+        guard let object = object as AnyObject? else { return false }
+        func same<T: Equatable>(_ one: T) -> Bool { (object as? T) == one }
+        return it === object || (it as? any Equatable).map { same($0) } ?? false
+    }
+    var hash: Int { (it as? any Hashable)?.hashValue ?? (it is any Equatable ? 1 : Int(bitPattern: ObjectIdentifier(it))) }
+    var description: String { String(reflecting: it) }
+    var debugDescription: String { String(reflecting: it) }
+    func responds(to selector: Selector!) -> Bool {
+        ["superclass", "isKindOfClass:", "isMemberOfClass:", "isProxy", "isEqual:", "hash", "description", "debugDescription", "respondsToSelector:", "conformsToProtocol:", "self", "class"].contains(selector.name) || _message(it, selector.name, 0) != nil
+    }
+}
+struct _EveryClass {
+    let it: AnyClass
+    func superclass() -> AnyClass? { _native_superclass(it) ?? (it == _SwiftObject.self ? nil : _SwiftObject.self) }
+    func isSubclass(of type: AnyClass) -> Bool {
+        var at: AnyClass? = it
+        while let one = at { if one == type { return true }; at = _native_superclass(one) }
+        return type == _SwiftObject.self
+    }
+    func description() -> String { className(it) }
+    func responds(to selector: Selector!) -> Bool { _classMessage(it, selector.name) != nil }
+}
+/// What is above every class that has none above it, by the name that it has there
+@_foreign("_TtCs12_SwiftObject") final class _SwiftObject {}
+
 public protocol NSCoding {
     func encode(with coder: NSCoder)
     init?(coder: NSCoder)

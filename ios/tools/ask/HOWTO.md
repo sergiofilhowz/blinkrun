@@ -96,7 +96,8 @@ before you build on one of them.
 en_US: its dates, numbers and words are right, and so were all words of UIKit and SwiftUI that we looked at ("AutoFill", "Vertical scroll bar"). But **the bar says 09:41 instead of 9:41**, and the keyboard's
 suggestions are missing at times. Don't take either for Apple's rule, nor a Portuguese word of the system. An answer from such a phone begins with the line `region en-BR, pt-BR: …` in `log.txt`.
 Until then these are kept back (nothing to do for you, they keep their place): what types into fields or opens the keyboard, and what shows things that the system writes: permissions, share sheets,
-file and photo pickers, the pasteboard, mail, web views. So is what uses `typeKey`: after it a phone shows no keyboard of its own any more.
+file and photo pickers, the paste button, mail, and web pages with fields for dates or times. (Other web pages go: they have the app's language and region, as measured
+in `ios-ask-web`; only those fields follow the phone, "28 Feb 2027" and "15:30".) So is what uses `typeKey`: after it a phone shows no keyboard of its own any more.
 **If only your lines count** (who has the focus, what was typed) and not how the keyboard looks, what language it has or whether suggestions or a hint lie over
 it, write `// keyboard: any` at the top and touch `ready`: then it goes with the next round. The same if it only looks for a field and opens no keyboard at all.
 It doesn't help with `typeKey`, nor with what shows the system's own screens.

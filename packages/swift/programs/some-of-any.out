@@ -1,0 +1,17 @@
+Pair<Name, Name> a a
+Pair<Name, Name> a a
+Pair<Name, Name> a b
+Pair<Name, Pair<Name, Name>> a a a Pair<Name, Pair<Name, Name>> c a a
+Pair<Name, Name> a a Pair<Name, Name> a 3
+Pair<Name, Name> a a none
+["Pair<Name, Name> a a", "Pair<Name, Name> a a"]
+Pair<Name, Name> a a
+2 ["a!", "a!"]
+Pair<Pair<Name, Name>, Pair<Pair<Name, Name>, Pair<Name, Name>>> a a a a a a
+Pair<Name, Pair<Name, Name>> a a a Pair<Empty, Name> - a
+["Name a", "Empty -", "Pair<Name, Name> a a", "Pair<Empty, Empty> - -"]
+Pair<Pair<Pair<Empty, Name>, Name>, Name> - 0 1 2
+Pair<Pair<Pair<Pair<Empty, Name>, Name>, Name>, Name> - 0 1 2 a
+2 Pair<Name, Name> k k
+Pair<Name, Name> h h Pair<Name, Name> h h Pair<Pair<Pair<Name, Name>, Pair<Name, Name>>, Pair<Pair<Name, Name>, Pair<Name, Name>>> h h h h h h h h
+exit 0

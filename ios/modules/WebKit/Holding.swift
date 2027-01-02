@@ -97,9 +97,9 @@ struct UnderFinger {
             all.append(act("Copy", "doc.on.doc", "Copy") { UIPasteboard.general.items = [["public.url": url, "public.utf8-plain-text": url.absoluteString]] })
             all.append(act("Share…", "square.and.arrow.up", "Share") { web.shares([url], from: it.box) })
         } else {
-            all.append(act("Share…", "square.and.arrow.up", "Share") { unready("sharing a picture of a web page") as Void })
-            all.append(act("Save to Photos", "square.and.arrow.down", "SaveImage") { unready("keeping a picture of a web page") as Void })
-            all.append(act("Copy", "doc.on.doc", "Copy") { unready("copying a picture of a web page") as Void })
+            all.append(act("Share…", "square.and.arrow.up", "Share") { web.takes(pictureAt: at, it.frame) { web.shares([$0], from: it.box) } })
+            if _Permissions.status("photos-add") != .denied { all.append(act("Save to Photos", "square.and.arrow.down", "SaveImage") { web.takes(pictureAt: at, it.frame) { UIImageWriteToSavedPhotosAlbum($0, nil, nil, nil) } }) }
+            all.append(act("Copy", "doc.on.doc", "Copy") { web.takes(pictureAt: at, it.frame) { UIPasteboard.general.items = [["public.png": $0, "public.url": it.picture!]] } })
         }
         return all
     }
@@ -159,6 +159,8 @@ struct UnderFinger {
         now.lines = (0 ..< r.word()).map { _ in r.rect() }
         shows()
         if now.before != was.before || now.hasText != was.hasText { Keyboard.looks() }
+        // By where it is, not by what was written: nothing stands before it in any empty line. A finger may scroll it away.
+        if was.caret != now.caret, was.field.minY == now.field.minY, page.isFirstResponder, !web.isMoving { web.keepsSeen(now.caret) }
         if CACurrentMediaTime() < wants, !now.box.isNull { wants = 0; offers() } else if was.box != now.box { closes() }
     }
     /// The caret and the handles are there while somebody has the use of them.

@@ -8,7 +8,10 @@
     private(set) var hosted: [UIView] = [], placed: [UIView] = []
     init(_ v: UIView) { own = v }
     func start() { placed = [] }
+    /// The app has put one of these views elsewhere (a web view goes into a window of its own while it fills the screen): it is as its new place wants it.
+    func isAway(_ v: UIView) -> Bool { v.superview !== view && hosted.contains { $0 === v } }
     func add(_ v: UIView, _ r: CGRect, _ g: Ground) {
+        if isAway(v) { placed.append(v); return }
         if v.transform == .identity { if v.frame != r { v.frame = r } } else { v.bounds.size = r.size; v.center = CGPoint(x: r.midX, y: r.midY) }
         if v.alpha != g.alpha { v.alpha = g.alpha }
         // The boxes write it, where it comes among them.
@@ -22,7 +25,7 @@
         if now.count != placed.count || !zip(now, placed).allSatisfy({ $0 === $1 }) {
             // What was here and isn't any more was taken out by the app: it stays out until the app puts it back.
             let out = Set(hosted.filter { $0.superview !== view }.map(ObjectIdentifier.init)), here = placed.filter { !out.contains(ObjectIdentifier($0)) }
-            if now.count != here.count || !zip(now, here).allSatisfy({ $0 === $1 }) { for v in here { view.addSubview(v) } }
+            if now.count != here.count || !zip(now, here).allSatisfy({ $0 === $1 }) { for v in here { view.addSubview(v); v.layer.isWrittenAbove = true } }
         }
         hosted = placed
     }

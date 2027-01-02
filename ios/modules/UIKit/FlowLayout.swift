@@ -145,7 +145,7 @@ extension UICollectionViewDelegateFlowLayout {
     open override var collectionViewContentSize: CGSize { isUp ? CGSize(width: across, height: all) : CGSize(width: all, height: across) }
 
     private func snap(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
-        let k = max(1, collectionView?.traitCollection.displayScale ?? 3)
+        let k = max(1, collectionView?.traitCollection.displayScale ?? Phone.current.scale)
         func one(_ v: CGFloat) -> CGFloat { (v * k + 0.5001).rounded(.down) / k }
         return facing(isUp ? CGRect(x: one(x), y: one(y), width: w, height: h) : CGRect(x: one(y), y: one(x), width: h, height: w))
     }

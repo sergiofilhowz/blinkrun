@@ -18,6 +18,9 @@ IN_A_ROW modules__SpriteKit_SwiftUI_SpriteView_swift[] = {
 IN_A_ROW modules__SceneKit_SwiftUI_SceneView_swift[] = {
 #embed "../../ios/modules/_SceneKit_SwiftUI/SceneView.swift" suffix(,)
 10};
+IN_A_ROW modules__RealityKit_SwiftUI_RealityView_swift[] = {
+#embed "../../ios/modules/_RealityKit_SwiftUI/RealityView.swift" suffix(,)
+10};
 IN_A_ROW modules__PassKit_SwiftUI_Buttons_swift[] = {
 #embed "../../ios/modules/_PassKit_SwiftUI/Buttons.swift" suffix(,)
 10};
@@ -105,6 +108,15 @@ IN_A_ROW modules_WebKit_Holding_swift[] = {
 IN_A_ROW modules_WebKit_Heard_swift[] = {
 #embed "../../ios/modules/WebKit/Heard.swift" suffix(,)
 10};
+IN_A_ROW modules_WebKit_Finding_swift[] = {
+#embed "../../ios/modules/WebKit/Finding.swift" suffix(,)
+10};
+IN_A_ROW modules_WebKit_Films_swift[] = {
+#embed "../../ios/modules/WebKit/Films.swift" suffix(,)
+10};
+IN_A_ROW modules_WebKit_Filling_swift[] = {
+#embed "../../ios/modules/WebKit/Filling.swift" suffix(,)
+10};
 IN_A_ROW modules_WebKit_Downloads_swift[] = {
 #embed "../../ios/modules/WebKit/Downloads.swift" suffix(,)
 10};
@@ -149,6 +161,9 @@ IN_A_ROW modules_UIKit_Zooming_swift[] = {
 10};
 IN_A_ROW modules_UIKit_ZoomTurn_swift[] = {
 #embed "../../ios/modules/UIKit/ZoomTurn.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_WritingTools_swift[] = {
+#embed "../../ios/modules/UIKit/WritingTools.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_Wheels_swift[] = {
 #embed "../../ios/modules/UIKit/Wheels.swift" suffix(,)
@@ -200,6 +215,9 @@ IN_A_ROW modules_UIKit_TextNames_swift[] = {
 10};
 IN_A_ROW modules_UIKit_TextItems_swift[] = {
 #embed "../../ios/modules/UIKit/TextItems.swift" suffix(,)
+10};
+IN_A_ROW modules_UIKit_TextInteraction_swift[] = {
+#embed "../../ios/modules/UIKit/TextInteraction.swift" suffix(,)
 10};
 IN_A_ROW modules_UIKit_TextInput_swift[] = {
 #embed "../../ios/modules/UIKit/TextInput.swift" suffix(,)
@@ -936,6 +954,9 @@ IN_A_ROW modules_SpriteKit_Actions_swift[] = {
 IN_A_ROW modules_Speech_Speech_swift[] = {
 #embed "../../ios/modules/Speech/Speech.swift" suffix(,)
 10};
+IN_A_ROW modules_Spatial_Spatial_swift[] = {
+#embed "../../ios/modules/Spatial/Spatial.swift" suffix(,)
+10};
 IN_A_ROW modules_SoundAnalysis_SoundAnalysis_swift[] = {
 #embed "../../ios/modules/SoundAnalysis/SoundAnalysis.swift" suffix(,)
 10};
@@ -1005,8 +1026,44 @@ IN_A_ROW modules_SafariServices_SafariServices_swift[] = {
 IN_A_ROW modules_SafariServices_PageScreen_swift[] = {
 #embed "../../ios/modules/SafariServices/PageScreen.swift" suffix(,)
 10};
+IN_A_ROW modules_RoomPlan_RoomPlan_swift[] = {
+#embed "../../ios/modules/RoomPlan/RoomPlan.swift" suffix(,)
+10};
 IN_A_ROW modules_ReplayKit_ReplayKit_swift[] = {
 #embed "../../ios/modules/ReplayKit/ReplayKit.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_View_swift[] = {
+#embed "../../ios/modules/RealityKit/View.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Values_swift[] = {
+#embed "../../ios/modules/RealityKit/Values.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Shapes_swift[] = {
+#embed "../../ios/modules/RealityKit/Shapes.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Scene_swift[] = {
+#embed "../../ios/modules/RealityKit/Scene.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Parts_swift[] = {
+#embed "../../ios/modules/RealityKit/Parts.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Painter_swift[] = {
+#embed "../../ios/modules/RealityKit/Painter.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Meshes_swift[] = {
+#embed "../../ios/modules/RealityKit/Meshes.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Materials_swift[] = {
+#embed "../../ios/modules/RealityKit/Materials.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Load_swift[] = {
+#embed "../../ios/modules/RealityKit/Load.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Entities_swift[] = {
+#embed "../../ios/modules/RealityKit/Entities.swift" suffix(,)
+10};
+IN_A_ROW modules_RealityKit_Animation_swift[] = {
+#embed "../../ios/modules/RealityKit/Animation.swift" suffix(,)
 10};
 IN_A_ROW modules_QuickLookThumbnailing_QuickLookThumbnailing_swift[] = {
 #embed "../../ios/modules/QuickLookThumbnailing/QuickLookThumbnailing.swift" suffix(,)
@@ -1169,6 +1226,9 @@ IN_A_ROW modules_MetalPerformanceShaders_MetalPerformanceShaders_swift[] = {
 10};
 IN_A_ROW modules_MetalKit_MetalKit_swift[] = {
 #embed "../../ios/modules/MetalKit/MetalKit.swift" suffix(,)
+10};
+IN_A_ROW modules_Metal_Processor_swift[] = {
+#embed "../../ios/modules/Metal/Processor.swift" suffix(,)
 10};
 IN_A_ROW modules_Metal_Metal_swift[] = {
 #embed "../../ios/modules/Metal/Metal.swift" suffix(,)
@@ -1634,6 +1694,9 @@ IN_A_ROW modules_CoreData_Migration_swift[] = {
 10};
 IN_A_ROW modules_CoreData_Merge_swift[] = {
 #embed "../../ios/modules/CoreData/Merge.swift" suffix(,)
+10};
+IN_A_ROW modules_CoreData_Mapping_swift[] = {
+#embed "../../ios/modules/CoreData/Mapping.swift" suffix(,)
 10};
 IN_A_ROW modules_CoreData_Managed_swift[] = {
 #embed "../../ios/modules/CoreData/Managed.swift" suffix(,)
@@ -3845,6 +3908,7 @@ static const struct {
     {"modules/CoreData/File.swift", modules_CoreData_File_swift, sizeof modules_CoreData_File_swift - 1},
     {"modules/CoreData/Inquiry.swift", modules_CoreData_Inquiry_swift, sizeof modules_CoreData_Inquiry_swift - 1},
     {"modules/CoreData/Managed.swift", modules_CoreData_Managed_swift, sizeof modules_CoreData_Managed_swift - 1},
+    {"modules/CoreData/Mapping.swift", modules_CoreData_Mapping_swift, sizeof modules_CoreData_Mapping_swift - 1},
     {"modules/CoreData/Merge.swift", modules_CoreData_Merge_swift, sizeof modules_CoreData_Merge_swift - 1},
     {"modules/CoreData/Migration.swift", modules_CoreData_Migration_swift, sizeof modules_CoreData_Migration_swift - 1},
     {"modules/CoreData/Model.swift", modules_CoreData_Model_swift, sizeof modules_CoreData_Model_swift - 1},
@@ -4000,6 +4064,7 @@ static const struct {
     {"modules/MessageUI/MessageUI.swift", modules_MessageUI_MessageUI_swift, sizeof modules_MessageUI_MessageUI_swift - 1},
     {"modules/Messages/Messages.swift", modules_Messages_Messages_swift, sizeof modules_Messages_Messages_swift - 1},
     {"modules/Metal/Metal.swift", modules_Metal_Metal_swift, sizeof modules_Metal_Metal_swift - 1},
+    {"modules/Metal/Processor.swift", modules_Metal_Processor_swift, sizeof modules_Metal_Processor_swift - 1},
     {"modules/MetalKit/MetalKit.swift", modules_MetalKit_MetalKit_swift, sizeof modules_MetalKit_MetalKit_swift - 1},
     {"modules/MetalPerformanceShaders/MetalPerformanceShaders.swift", modules_MetalPerformanceShaders_MetalPerformanceShaders_swift, sizeof modules_MetalPerformanceShaders_MetalPerformanceShaders_swift - 1},
     {"modules/MetricKit/MetricKit.swift", modules_MetricKit_MetricKit_swift, sizeof modules_MetricKit_MetricKit_swift - 1},
@@ -4054,7 +4119,19 @@ static const struct {
     {"modules/QuartzCore/Movement.swift", modules_QuartzCore_Movement_swift, sizeof modules_QuartzCore_Movement_swift - 1},
     {"modules/QuickLook/QuickLook.swift", modules_QuickLook_QuickLook_swift, sizeof modules_QuickLook_QuickLook_swift - 1},
     {"modules/QuickLookThumbnailing/QuickLookThumbnailing.swift", modules_QuickLookThumbnailing_QuickLookThumbnailing_swift, sizeof modules_QuickLookThumbnailing_QuickLookThumbnailing_swift - 1},
+    {"modules/RealityKit/Animation.swift", modules_RealityKit_Animation_swift, sizeof modules_RealityKit_Animation_swift - 1},
+    {"modules/RealityKit/Entities.swift", modules_RealityKit_Entities_swift, sizeof modules_RealityKit_Entities_swift - 1},
+    {"modules/RealityKit/Load.swift", modules_RealityKit_Load_swift, sizeof modules_RealityKit_Load_swift - 1},
+    {"modules/RealityKit/Materials.swift", modules_RealityKit_Materials_swift, sizeof modules_RealityKit_Materials_swift - 1},
+    {"modules/RealityKit/Meshes.swift", modules_RealityKit_Meshes_swift, sizeof modules_RealityKit_Meshes_swift - 1},
+    {"modules/RealityKit/Painter.swift", modules_RealityKit_Painter_swift, sizeof modules_RealityKit_Painter_swift - 1},
+    {"modules/RealityKit/Parts.swift", modules_RealityKit_Parts_swift, sizeof modules_RealityKit_Parts_swift - 1},
+    {"modules/RealityKit/Scene.swift", modules_RealityKit_Scene_swift, sizeof modules_RealityKit_Scene_swift - 1},
+    {"modules/RealityKit/Shapes.swift", modules_RealityKit_Shapes_swift, sizeof modules_RealityKit_Shapes_swift - 1},
+    {"modules/RealityKit/Values.swift", modules_RealityKit_Values_swift, sizeof modules_RealityKit_Values_swift - 1},
+    {"modules/RealityKit/View.swift", modules_RealityKit_View_swift, sizeof modules_RealityKit_View_swift - 1},
     {"modules/ReplayKit/ReplayKit.swift", modules_ReplayKit_ReplayKit_swift, sizeof modules_ReplayKit_ReplayKit_swift - 1},
+    {"modules/RoomPlan/RoomPlan.swift", modules_RoomPlan_RoomPlan_swift, sizeof modules_RoomPlan_RoomPlan_swift - 1},
     {"modules/SafariServices/PageScreen.swift", modules_SafariServices_PageScreen_swift, sizeof modules_SafariServices_PageScreen_swift - 1},
     {"modules/SafariServices/SafariServices.swift", modules_SafariServices_SafariServices_swift, sizeof modules_SafariServices_SafariServices_swift - 1},
     {"modules/SafetyKit/SafetyKit.swift", modules_SafetyKit_SafetyKit_swift, sizeof modules_SafetyKit_SafetyKit_swift - 1},
@@ -4078,6 +4155,7 @@ static const struct {
     {"modules/ShazamKit/ShazamKit.swift", modules_ShazamKit_ShazamKit_swift, sizeof modules_ShazamKit_ShazamKit_swift - 1},
     {"modules/Social/Social.swift", modules_Social_Social_swift, sizeof modules_Social_Social_swift - 1},
     {"modules/SoundAnalysis/SoundAnalysis.swift", modules_SoundAnalysis_SoundAnalysis_swift, sizeof modules_SoundAnalysis_SoundAnalysis_swift - 1},
+    {"modules/Spatial/Spatial.swift", modules_Spatial_Spatial_swift, sizeof modules_Spatial_Spatial_swift - 1},
     {"modules/Speech/Speech.swift", modules_Speech_Speech_swift, sizeof modules_Speech_Speech_swift - 1},
     {"modules/SpriteKit/Actions.swift", modules_SpriteKit_Actions_swift, sizeof modules_SpriteKit_Actions_swift - 1},
     {"modules/SpriteKit/Archive.swift", modules_SpriteKit_Archive_swift, sizeof modules_SpriteKit_Archive_swift - 1},
@@ -4323,6 +4401,7 @@ static const struct {
     {"modules/UIKit/TextDrag.swift", modules_UIKit_TextDrag_swift, sizeof modules_UIKit_TextDrag_swift - 1},
     {"modules/UIKit/TextDrop.swift", modules_UIKit_TextDrop_swift, sizeof modules_UIKit_TextDrop_swift - 1},
     {"modules/UIKit/TextInput.swift", modules_UIKit_TextInput_swift, sizeof modules_UIKit_TextInput_swift - 1},
+    {"modules/UIKit/TextInteraction.swift", modules_UIKit_TextInteraction_swift, sizeof modules_UIKit_TextInteraction_swift - 1},
     {"modules/UIKit/TextItems.swift", modules_UIKit_TextItems_swift, sizeof modules_UIKit_TextItems_swift - 1},
     {"modules/UIKit/TextNames.swift", modules_UIKit_TextNames_swift, sizeof modules_UIKit_TextNames_swift - 1},
     {"modules/UIKit/TextScope.swift", modules_UIKit_TextScope_swift, sizeof modules_UIKit_TextScope_swift - 1},
@@ -4340,6 +4419,7 @@ static const struct {
     {"modules/UIKit/ViewMore.swift", modules_UIKit_ViewMore_swift, sizeof modules_UIKit_ViewMore_swift - 1},
     {"modules/UIKit/VisualFormat.swift", modules_UIKit_VisualFormat_swift, sizeof modules_UIKit_VisualFormat_swift - 1},
     {"modules/UIKit/Wheels.swift", modules_UIKit_Wheels_swift, sizeof modules_UIKit_Wheels_swift - 1},
+    {"modules/UIKit/WritingTools.swift", modules_UIKit_WritingTools_swift, sizeof modules_UIKit_WritingTools_swift - 1},
     {"modules/UIKit/ZoomTurn.swift", modules_UIKit_ZoomTurn_swift, sizeof modules_UIKit_ZoomTurn_swift - 1},
     {"modules/UIKit/Zooming.swift", modules_UIKit_Zooming_swift, sizeof modules_UIKit_Zooming_swift - 1},
     {"modules/UniformTypeIdentifiers/UTType.swift", modules_UniformTypeIdentifiers_UTType_swift, sizeof modules_UniformTypeIdentifiers_UTType_swift - 1},
@@ -4355,6 +4435,9 @@ static const struct {
     {"modules/WebKit/Challenges.swift", modules_WebKit_Challenges_swift, sizeof modules_WebKit_Challenges_swift - 1},
     {"modules/WebKit/Choices.swift", modules_WebKit_Choices_swift, sizeof modules_WebKit_Choices_swift - 1},
     {"modules/WebKit/Downloads.swift", modules_WebKit_Downloads_swift, sizeof modules_WebKit_Downloads_swift - 1},
+    {"modules/WebKit/Filling.swift", modules_WebKit_Filling_swift, sizeof modules_WebKit_Filling_swift - 1},
+    {"modules/WebKit/Films.swift", modules_WebKit_Films_swift, sizeof modules_WebKit_Films_swift - 1},
+    {"modules/WebKit/Finding.swift", modules_WebKit_Finding_swift, sizeof modules_WebKit_Finding_swift - 1},
     {"modules/WebKit/Heard.swift", modules_WebKit_Heard_swift, sizeof modules_WebKit_Heard_swift - 1},
     {"modules/WebKit/Holding.swift", modules_WebKit_Holding_swift, sizeof modules_WebKit_Holding_swift - 1},
     {"modules/WebKit/Pages.swift", modules_WebKit_Pages_swift, sizeof modules_WebKit_Pages_swift - 1},
@@ -4384,6 +4467,7 @@ static const struct {
     {"modules/_CoreData_SwiftUI/Fetching.swift", modules__CoreData_SwiftUI_Fetching_swift, sizeof modules__CoreData_SwiftUI_Fetching_swift - 1},
     {"modules/_CoreML_Vision/Models.swift", modules__CoreML_Vision_Models_swift, sizeof modules__CoreML_Vision_Models_swift - 1},
     {"modules/_PassKit_SwiftUI/Buttons.swift", modules__PassKit_SwiftUI_Buttons_swift, sizeof modules__PassKit_SwiftUI_Buttons_swift - 1},
+    {"modules/_RealityKit_SwiftUI/RealityView.swift", modules__RealityKit_SwiftUI_RealityView_swift, sizeof modules__RealityKit_SwiftUI_RealityView_swift - 1},
     {"modules/_SceneKit_SwiftUI/SceneView.swift", modules__SceneKit_SwiftUI_SceneView_swift, sizeof modules__SceneKit_SwiftUI_SceneView_swift - 1},
     {"modules/_SpriteKit_SwiftUI/SpriteView.swift", modules__SpriteKit_SwiftUI_SpriteView_swift, sizeof modules__SpriteKit_SwiftUI_SpriteView_swift - 1},
     {"modules/_SwiftData_SwiftUI/Query.swift", modules__SwiftData_SwiftUI_Query_swift, sizeof modules__SwiftData_SwiftUI_Query_swift - 1},

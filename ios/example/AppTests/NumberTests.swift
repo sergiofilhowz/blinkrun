@@ -90,4 +90,42 @@ struct NumberTests {
         CIContext(options: [.workingColorSpace: NSNull()]).render(o, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 1, y: 1, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
         #expect(px == [0, 0, 255, 255])
     }
+
+    private final class Threshold: CIImageProcessorKernel {
+        override class func process(with inputs: [CIImageProcessorInput]?, arguments: [String: Any]?, output: CIImageProcessorOutput) throws {
+            guard let device = MTLCreateSystemDefaultDevice(), let work = output.metalCommandBuffer, let from = inputs?.first?.metalTexture, let to = output.metalTexture, let least = arguments?["least"] as? Float else { return }
+            MPSImageThresholdBinary(device: device, thresholdValue: least, maximumValue: 1, linearGrayColorTransform: nil).encode(commandBuffer: work, sourceTexture: from, destinationTexture: to)
+        }
+    }
+    /// As tests of pictures ask how many px are unlike: by a step of Metal's, and a mean over a room that is given as it is.
+    @Test func howManyPxAreUnlike() throws {
+        let room = CGRect(x: 0, y: 0, width: 8, height: 4), red = CIImage(color: .red).cropped(to: room), half = CIImage(color: .blue).cropped(to: CGRect(x: 0, y: 0, width: 4, height: 4)).composited(over: red)
+        let context = CIContext(options: [.workingColorSpace: NSNull(), .outputColorSpace: NSNull()])
+        func unlike(_ a: CIImage, _ b: CIImage) throws -> Float {
+            let far = try Threshold.apply(withExtent: room, inputs: [a.applyingFilter("CILabDeltaE", parameters: ["inputImage2": b])], arguments: ["least": Float(3)])
+            var v: Float = -1
+            context.render(far.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: room]), toBitmap: &v, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .Rf, colorSpace: nil)
+            return v
+        }
+        #expect(try unlike(red, red) == 0)
+        #expect(try abs(unlike(red, half) - 0.5) < 0.01)
+        #expect(try unlike(red, CIImage(color: .blue).cropped(to: room)) == 1)
+    }
+    /// What Metal keeps and clears without any program of its own.
+    @Test @MainActor func metalClearsAPicture() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice()), d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: 4, height: 3, mipmapped: false)
+        d.usage = [.renderTarget, .shaderRead]
+        let t = try #require(device.makeTexture(descriptor: d)), pass = MTLRenderPassDescriptor(), work = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+        pass.colorAttachments[0].texture = t
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 1, green: 0.2, blue: 0, alpha: 1)
+        try #require(work.makeRenderCommandEncoder(descriptor: pass)).endEncoding()
+        work.commit()
+        work.waitUntilCompleted()
+        var px = [UInt8](repeating: 7, count: 48)
+        t.getBytes(&px, bytesPerRow: 16, from: MTLRegionMake2D(0, 0, 4, 3), mipmapLevel: 0)
+        #expect(Array(px[20..<24]) == [0, 51, 255, 255] && work.status == .completed)
+        let b = try #require(device.makeBuffer(bytes: [1, 2, 3] as [Int32], length: 12, options: .storageModeShared))
+        #expect(b.length == 12 && b.contents().load(fromByteOffset: 4, as: Int32.self) == 2)
+    }
 }

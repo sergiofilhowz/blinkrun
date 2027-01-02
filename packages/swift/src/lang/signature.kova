@@ -455,7 +455,7 @@ fn (w: mut Program)->type_of_var(decl: u32) u32 {
         return w->type_of_wrapped(decl)
     }
     if bind.b == 0 {
-        w->problem(d.node, "`${w.name_of(d.name)}` has neither a type nor a value")
+        w->problem_at_name(decl, "type annotation missing in pattern")
         return T_ERROR
     }
     let type: u32 = w->type_of_value(decl, bind.b, 0)
